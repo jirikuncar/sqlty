@@ -1,4 +1,4 @@
-use sqlparser::ast::{Expr, Statement};
+use sqlparser::ast::{ColumnOption, Expr, GeneratedAs, GeneratedExpressionMode, Statement};
 use sqlparser::dialect::{
     dialect_from_str, BindPlaceholderStyle, ClickHouseDialect, Dialect, GenericDialect,
     MySqlDialect, PostgreSqlDialect, Precedence, SQLiteDialect,
@@ -138,7 +138,7 @@ impl SqlDialect {
 
     pub(crate) fn parser_dialect(self) -> Box<dyn Dialect> {
         match self {
-            Self::Postgres => Box::new(PostgreSqlDialect {}),
+            Self::Postgres => Box::new(Postgres(PostgreSqlDialect {})),
             Self::MySql => Box::new(MySql(MySqlDialect {})),
             Self::Sqlite => Box::new(SQLiteDialect {}),
             Self::ClickHouse => Box::new(ClickHouseDialect {}),
@@ -151,12 +151,29 @@ impl SqlDialect {
 struct MySql(MySqlDialect);
 
 macro_rules! forward {
-    ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
-        impl Dialect for MySql {
+    ($wrapper:ident { $($custom:tt)* } $($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
+        impl Dialect for $wrapper {
             fn dialect(&self) -> std::any::TypeId {
                 self.0.dialect()
             }
 
+            $($custom)*
+
+            $(fn $name(&self, $($arg: $ty),*) -> $ret {
+                self.0.$name($($arg),*)
+            })*
+        }
+    };
+}
+
+const MY_UNARY_MINUS: u8 = 46;
+const MY_CARET: u8 = 45;
+const MY_MUL: u8 = 40;
+const MY_SHIFT: u8 = 25;
+const MY_XOR: u8 = 7;
+
+forward! {
+    MySql {
             fn get_next_precedence(&self, parser: &Parser) -> Option<Result<u8, ParserError>> {
                 let precedence = match &parser.peek_token_ref().token {
                     Token::Caret => MY_CARET,
@@ -177,21 +194,7 @@ macro_rules! forward {
                     _ => self.0.prec_value(prec),
                 }
             }
-
-            $(fn $name(&self, $($arg: $ty),*) -> $ret {
-                self.0.$name($($arg),*)
-            })*
-        }
-    };
-}
-
-const MY_UNARY_MINUS: u8 = 46;
-const MY_CARET: u8 = 45;
-const MY_MUL: u8 = 40;
-const MY_SHIFT: u8 = 25;
-const MY_XOR: u8 = 7;
-
-forward! {
+    }
     supports_string_literal_table_alias(explicit: bool) -> bool;
     is_identifier_start(ch: char) -> bool;
     is_identifier_part(ch: char) -> bool;
@@ -234,6 +237,105 @@ forward! {
     supports_key_column_option() -> bool;
     supports_group_by_with_modifier() -> bool;
     supports_left_associative_joins_without_parens() -> bool;
+}
+
+#[derive(Debug)]
+struct Postgres(PostgreSqlDialect);
+
+forward! {
+    Postgres {
+        fn parse_column_option(
+            &self,
+            parser: &mut Parser,
+        ) -> Result<Option<Result<Option<ColumnOption>, ParserError>>, ParserError> {
+            Ok(parser.maybe_parse(virtual_generated)?.map(Ok))
+        }
+    }
+    supports_cte_materialization() -> bool;
+    identifier_quote_style(identifier: &str) -> Option<char>;
+    ordered_bind_placeholder_style() -> Option<BindPlaceholderStyle>;
+    is_delimited_identifier_start(ch: char) -> bool;
+    is_identifier_start(ch: char) -> bool;
+    is_identifier_part(ch: char) -> bool;
+    supports_unicode_string_literal() -> bool;
+    is_reserved_for_identifier(kw: Keyword) -> bool;
+    is_table_alias(kw: &Keyword, parser: &mut Parser) -> bool;
+    supports_string_literal_column_alias(explicit: bool) -> bool;
+    supports_string_literal_table_alias(explicit: bool) -> bool;
+    is_custom_operator_part(ch: char) -> bool;
+    get_next_precedence(parser: &Parser) -> Option<Result<u8, ParserError>>;
+    supports_filter_during_aggregation() -> bool;
+    supports_group_by_expr() -> bool;
+    supports_drop_group() -> bool;
+    supports_alter_user_as_alter_role() -> bool;
+    supports_create_group() -> bool;
+    supports_create_role_if_not_exists() -> bool;
+    prec_value(prec: Precedence) -> u8;
+    allow_extract_custom() -> bool;
+    allow_extract_single_quotes() -> bool;
+    supports_create_index_with_clause() -> bool;
+    supports_sql_option_without_value() -> bool;
+    supports_explain_with_utility_options() -> bool;
+    supports_listen_notify() -> bool;
+    supports_exclude_constraint() -> bool;
+    supports_factorial_operator() -> bool;
+    supports_bitwise_shift_operators() -> bool;
+    supports_tilde_like_match_operator() -> bool;
+    supports_comparison_in_between_low_bound() -> bool;
+    supports_comment_on() -> bool;
+    supports_load_extension() -> bool;
+    supports_named_fn_args_with_colon_operator() -> bool;
+    supports_named_fn_args_with_expr_name() -> bool;
+    supports_named_fn_args_with_assignment_operator() -> bool;
+    supports_empty_projections() -> bool;
+    supports_nested_comments() -> bool;
+    supports_copy_from_stdin_data() -> bool;
+    supports_string_escape_constant() -> bool;
+    supports_numeric_literal_underscores() -> bool;
+    supports_non_decimal_integer_literals() -> bool;
+    supports_array_typedef_with_brackets() -> bool;
+    supports_geometric_types() -> bool;
+    supports_order_by_using_operator() -> bool;
+    supports_set_names() -> bool;
+    supports_alter_column_type_using() -> bool;
+    supports_left_associative_joins_without_parens() -> bool;
+    supports_notnull_operator() -> bool;
+    supports_interval_options() -> bool;
+    is_interval_qualifier(kw: Keyword) -> bool;
+    supports_insert_table_alias() -> bool;
+    supports_create_table_like_parenthesized() -> bool;
+    supports_select_wildcard_with_alias() -> bool;
+    supports_comma_separated_trim() -> bool;
+    supports_xml_expressions() -> bool;
+    is_custom_type_typed_string(first_keyword: Keyword, qualified: bool) -> bool;
+    supports_aliased_function_args() -> bool;
+    supports_comment_optimizer_hint() -> bool;
+    supports_add_column_if_not_exists() -> bool;
+    supports_attach_partition_of() -> bool;
+    supports_detach_partition_of() -> bool;
+    supports_table_inheritance_markers() -> bool;
+    supports_column_generic_options() -> bool;
+}
+
+fn virtual_generated(parser: &mut Parser) -> Result<Option<ColumnOption>, ParserError> {
+    for keyword in [Keyword::GENERATED, Keyword::ALWAYS, Keyword::AS] {
+        parser.expect_keyword_is(keyword)?;
+    }
+    parser.expect_token(&Token::LParen)?;
+    let expr = parser.parse_expr()?;
+    parser.expect_token(&Token::RParen)?;
+    if parser.peek_keyword(Keyword::STORED) {
+        return parser.expected_ref("VIRTUAL", parser.peek_token_ref());
+    }
+    Ok(Some(ColumnOption::Generated {
+        generated_as: GeneratedAs::Always,
+        sequence_options: None,
+        generation_expr: Some(expr),
+        generation_expr_mode: parser
+            .parse_keyword(Keyword::VIRTUAL)
+            .then_some(GeneratedExpressionMode::Virtual),
+        generated_keyword: true,
+    }))
 }
 
 #[cfg(test)]
