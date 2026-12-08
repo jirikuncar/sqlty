@@ -168,3 +168,22 @@ fn work_grows_linearly_with_operator_chains() {
         format!("SELECT {sum}, {text}, u.id FROM users u")
     });
 }
+
+#[test]
+fn loading_many_unnamed_checks_grows_linearly() {
+    let loaded = |n: usize| {
+        let checks: Vec<String> = (0..n)
+            .map(|i| format!("CHECK (kind <> 'k{i}' OR note IS NOT NULL)"))
+            .collect();
+        let ddl = format!(
+            "CREATE TABLE t (kind TEXT NOT NULL, note TEXT, {});",
+            checks.join(", ")
+        );
+        best(|| load_schema_with_skipped(&ddl, "postgres"))
+    };
+    let (small, large) = (loaded(128), loaded(2048));
+    assert!(
+        large < small * 32 + Duration::from_millis(20),
+        "{small:?} for 128 checks, {large:?} for 2048"
+    );
+}

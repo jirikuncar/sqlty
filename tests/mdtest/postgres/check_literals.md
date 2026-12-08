@@ -293,6 +293,29 @@ SELECT c, e, f, g FROM t
 -- columns: g: typing.Literal['b', 'c'] | None (TEXT)
 ```
 
+### A dropped name is given again
+
+A new `CHECK` takes the first free name, so it reuses the name of one dropped before.
+
+`reused.sql`:
+
+```sql
+CREATE TABLE u (e TEXT CHECK (e IN ('a', 'b')) CHECK (e IN ('b', 'c')));
+ALTER TABLE u DROP CONSTRAINT u_e_check;
+ALTER TABLE u ADD CHECK (e IN ('b', 'd'));
+ALTER TABLE u DROP CONSTRAINT u_e_check;
+```
+
+```toml
+[tool.sqlty]
+schema = "reused.sql"
+```
+
+```sql
+SELECT e FROM u
+-- columns: e: typing.Literal['b', 'c'] | None (TEXT)
+```
+
 ### When the name is not known
 
 A constraint dropped where sqlty cannot tell the names, as after a column changed, still

@@ -35,8 +35,50 @@ pub(super) struct RawTable {
     pub(super) policies: Vec<Policy>,
 }
 
-#[derive(Clone, Default, PartialEq)]
-pub(super) struct NamedChecks(pub(super) Vec<(String, Expr)>);
+#[derive(Clone, Default)]
+pub(super) struct NamedChecks {
+    pub(super) checks: Vec<(String, Expr)>,
+    names: FxHashSet<String>,
+    suffixes: FxHashMap<String, usize>,
+}
+
+impl PartialEq for NamedChecks {
+    fn eq(&self, other: &Self) -> bool {
+        self.checks == other.checks
+    }
+}
+
+impl NamedChecks {
+    fn unused(&mut self, base: String) -> String {
+        let mut suffix = self.suffixes.get(&base).copied().unwrap_or_default();
+        let spell = |suffix| match suffix {
+            0 => base.clone(),
+            n => format!("{base}{n}"),
+        };
+        let mut name = spell(suffix);
+        while self.names.contains(&name) {
+            suffix += 1;
+            name = spell(suffix);
+        }
+        self.suffixes.insert(base, suffix);
+        name
+    }
+
+    fn push(&mut self, name: String, expr: Expr) {
+        self.names.insert(name.clone());
+        self.checks.push((name, expr));
+    }
+
+    pub(super) fn remove(&mut self, name: &str) -> bool {
+        let Some(at) = self.checks.iter().position(|(own, _)| own == name) else {
+            return false;
+        };
+        self.checks.remove(at);
+        self.names.remove(name);
+        self.suffixes.clear();
+        true
+    }
+}
 
 #[derive(Clone, PartialEq)]
 pub(super) struct RawUnique {
@@ -555,22 +597,14 @@ pub(super) fn name_check(
                 (Some(only), None) => format!("{bare}_{}_check", only.name),
                 _ => format!("{bare}_check"),
             };
-            let taken = |name: &str| named.0.iter().any(|(own, _)| own == name);
-            let mut name = base.clone();
-            for n in 1.. {
-                if !taken(&name) {
-                    break;
-                }
-                name = format!("{base}{n}");
-            }
-            name
+            named.unused(base)
         }
     };
     if name.len() > 63 {
         table.named_checks = None;
         return;
     }
-    named.0.push((name, expr.clone()));
+    named.push(name, expr.clone());
 }
 
 struct ColumnsRead<'a>(&'a mut FxHashSet<String>, SqlDialect);
