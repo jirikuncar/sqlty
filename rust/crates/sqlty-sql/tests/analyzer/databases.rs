@@ -305,4 +305,21 @@ fn sqlite_gates_its_own_syntax() {
         ]
     );
     assert_eq!(found("SELECT lag(1) IGNORE NULLS OVER () AS x"), []);
+    for sql in [
+        "UPDATE t SET x = 1 WHERE x = 2 RETURNING x",
+        "INSERT INTO t (x) VALUES (1) RETURNING x",
+    ] {
+        assert_eq!(
+            found(sql),
+            [(
+                syntax,
+                "`RETURNING` needs SQLite 3.35; this database allows >=3.31".to_string()
+            )]
+        );
+    }
+    assert!(parse("SELECT x FROM t", "mysql")
+        .version_gaps(None, Some(&*schema))
+        .is_empty());
+    let postgres = versioned(">=14", &[]);
+    assert!(gaps("SELECT x -> 'a' FROM t", "postgres", None, Some(&*postgres)).is_empty());
 }
