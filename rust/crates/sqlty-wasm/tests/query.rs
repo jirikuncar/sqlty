@@ -877,15 +877,23 @@ fn typescript_types_follow_the_kind_of_each_sql_type() {
         ]
     );
     assert_eq!(
-        types("postgres", "postgres", postgres)[8],
-        "INTERVAL: string"
+        types("postgres", "postgres", postgres)[8..],
+        ["INTERVAL: string", "POINT: string"]
+    );
+    assert_eq!(
+        types(
+            "pg",
+            "duckdb",
+            "CREATE TABLE k (a TINYINT NOT NULL, b UTINYINT NOT NULL, c DATETIME NOT NULL)"
+        ),
+        ["TINYINT: number", "UTINYINT: number", "DATETIME: Date"]
     );
     assert_eq!(
         types(
             "mysql2",
             "mysql",
             "CREATE TABLE k (a TINYINT(1) NOT NULL, b INT UNSIGNED NOT NULL, c DOUBLE NOT NULL, d DATETIME NOT NULL, \
-            e BIT(3) NOT NULL, f GEOMETRY NOT NULL, g DECIMAL(5,2) NOT NULL)"
+            e BIT(3) NOT NULL, f GEOMETRY NOT NULL, g DECIMAL(5,2) NOT NULL, h DOUBLE UNSIGNED NOT NULL)"
         ),
         [
             "TINYINT(1): number",
@@ -895,14 +903,15 @@ fn typescript_types_follow_the_kind_of_each_sql_type() {
             "BIT(3): Buffer",
             "GEOMETRY: unknown",
             "DECIMAL(5, 2): string",
+            "UDOUBLE: number",
         ]
     );
     assert_eq!(
         types(
             "better-sqlite3",
             "sqlite",
-            "CREATE TABLE k (a INTEGER NOT NULL, b JSON NOT NULL, c BLOB NOT NULL)"
+            "CREATE TABLE k (a INTEGER NOT NULL, b JSON NOT NULL, c BLOB NOT NULL, d JSONB NOT NULL, e PHOTOBLOB NOT NULL)"
         ),
-        ["INT: number", "JSON: string", "VARBINARY: Buffer"]
+        ["INT: number", "JSON: string", "VARBINARY: Buffer", "JSONB: Buffer", "PHOTOBLOB: Buffer"]
     );
 }

@@ -189,6 +189,7 @@ fn mysql2(kind: Kind) -> Option<&'static str> {
 fn better_sqlite3(kind: Option<Kind>, python: Option<&str>) -> &'static str {
     match python {
         _ if kind == Some(Kind::Json) => "string",
+        _ if kind == Some(Kind::Bytes) => "Buffer",
         Some("int" | "float") => "number",
         Some("bytes") => "Buffer",
         Some(python) if python == "str" || python.starts_with("typing.Literal[") => "string",
