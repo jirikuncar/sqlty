@@ -8,7 +8,7 @@ import (
 // Column is a result column of a query; PythonType is the Python type sqlty writes for it, such as the Literal of an enum's labels.
 // GoType is the type the types table of the configuration gives it, such as
 // github.com/google/uuid.UUID. Go are the Go types its driver scans it into, best first,
-// and GoField the type a field scanning it is declared as. Fields are the fields of a
+// and GoField the type a field scanning it is declared as, "" when sqlty knows none. Fields are the fields of a
 // composite type, or of the element of an array of one, in declaration order.
 type Column struct {
 	Name       string   `json:"name"`

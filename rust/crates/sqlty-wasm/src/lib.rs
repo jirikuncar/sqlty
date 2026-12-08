@@ -752,9 +752,8 @@ pub fn query(
     let units = sqlty_python::utf16::Utf16::new(sql);
     let full = schema;
     let (routed, schema) = route(sql, dialect, schema);
-    let named = routed
-        .parse::<analyzer::SqlDialect>()
-        .map_or(routed, |dialect| dialect.name());
+    let known = routed.parse::<analyzer::SqlDialect>().ok();
+    let named = known.map_or(routed, |dialect| dialect.name());
     let parsed = parse(sql, routed);
     let nullable = |nullability: Nullability| match nullability {
         Nullability::Nullable => Some(true),
@@ -843,8 +842,8 @@ pub fn query(
                 found["typescript"] = json!(typescript.column(column, sql_type));
             }
             if language == Language::Go {
-                go_column(&mut found, named, sql_type, column.python_type.as_deref(), column.nullability == Nullability::Nullable);
-                if let Some(fields) = sql_type.and_then(|sql_type| composite_fields(sql_type, named, schema?, 0)) {
+                go_column(&mut found, known, sql_type, column.python_type.as_deref(), column.nullability == Nullability::Nullable);
+                if let Some(fields) = sql_type.and_then(|sql_type| composite_fields(sql_type, named, known, schema?, 0)) {
                     found["fields"] = fields;
                 }
             }
@@ -861,8 +860,8 @@ pub fn query(
                 found["typescript"] = json!(typescript.sql(param.sql_type.as_deref(), None));
             }
             if language == Language::Go {
-                found["go"] = json!(param.sql_type.as_deref().and_then(|sql_type| go::binds(named, sql_type)));
-                found["placeholder"] = json!(go::placeholder(named, param.index));
+                found["go"] = json!(param.sql_type.as_deref().and_then(|sql_type| go::binds(known, sql_type)));
+                found["placeholder"] = json!(go::placeholder(known, param.index));
             }
             found
         }).collect::<Vec<_>>(),
@@ -870,14 +869,14 @@ pub fn query(
         "dialect": named,
     });
     if language == Language::Go {
-        answer["database"] = json!(go::database(named));
+        answer["database"] = json!(go::database(known, named));
     }
     answer
 }
 
 fn go_column(
     found: &mut Value,
-    dialect: &str,
+    dialect: Option<analyzer::SqlDialect>,
     sql_type: Option<&str>,
     python_type: Option<&str>,
     nullable: bool,
@@ -893,6 +892,7 @@ fn go_column(
 fn composite_fields(
     sql_type: &str,
     dialect: &str,
+    known: Option<analyzer::SqlDialect>,
     schema: &SchemaData,
     depth: usize,
 ) -> Option<Value> {
@@ -915,7 +915,7 @@ fn composite_fields(
             });
             go_column(
                 &mut found,
-                dialect,
+                known,
                 field.sql_type.as_deref(),
                 field.python_type.as_deref(),
                 field.nullability != Nullability::NonNull,
@@ -923,7 +923,7 @@ fn composite_fields(
             if let Some(fields) = field
                 .sql_type
                 .as_deref()
-                .and_then(|sql_type| composite_fields(sql_type, dialect, schema, depth + 1))
+                .and_then(|sql_type| composite_fields(sql_type, dialect, known, schema, depth + 1))
             {
                 found["fields"] = fields;
             }

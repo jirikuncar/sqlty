@@ -113,7 +113,7 @@ const PGX: &[(&str, &[&str])] = &[
     ("OID", &["uint32"]),
 ];
 
-fn by_sql_type(dialect: &str, sql_type: &str) -> Option<Vec<String>> {
+fn by_sql_type(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String>> {
     if let Some(element) = sql_type
         .strip_prefix("ARRAY<")
         .and_then(|rest| rest.strip_suffix('>'))
@@ -122,9 +122,9 @@ fn by_sql_type(dialect: &str, sql_type: &str) -> Option<Vec<String>> {
         return Some(elements.iter().map(|e| format!("[]{e}")).collect());
     }
     let name = sql_type.split_once('(').map_or(sql_type, |(name, _)| name);
-    let table = match dialect.parse() {
-        Ok(SqlDialect::MySql) => MYSQL,
-        Ok(SqlDialect::Sqlite) => SQLITE,
+    let table = match dialect {
+        Some(SqlDialect::MySql) => MYSQL,
+        Some(SqlDialect::Sqlite) => SQLITE,
         _ => PGX,
     };
     let find = |key: &str| table.iter().find(|(spelled, _)| *spelled == key);
@@ -138,7 +138,7 @@ fn owned(types: &[&str]) -> Vec<String> {
 }
 
 pub(crate) fn scans(
-    dialect: &str,
+    dialect: Option<SqlDialect>,
     sql_type: &str,
     python_type: Option<&str>,
 ) -> Option<Vec<String>> {
@@ -151,9 +151,9 @@ pub(crate) fn scans(
     })
 }
 
-pub(crate) fn binds(dialect: &str, sql_type: &str) -> Option<Vec<String>> {
+pub(crate) fn binds(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String>> {
     let mut found = by_sql_type(dialect, sql_type)?;
-    if dialect.parse() == Ok(SqlDialect::Sqlite) && sql_type == "BOOLEAN" {
+    if dialect == Some(SqlDialect::Sqlite) && sql_type == "BOOLEAN" {
         found.extend(owned(&["int64", "int"]));
     }
     Some(found)
@@ -167,18 +167,18 @@ pub(crate) fn field(best: &str, nullable: bool) -> String {
     }
 }
 
-pub(crate) fn placeholder(dialect: &str, index: usize) -> String {
-    match dialect.parse() {
-        Ok(SqlDialect::MySql | SqlDialect::Sqlite) => index.to_string(),
+pub(crate) fn placeholder(dialect: Option<SqlDialect>, index: usize) -> String {
+    match dialect {
+        Some(SqlDialect::MySql | SqlDialect::Sqlite) => index.to_string(),
         _ => format!("${index}"),
     }
 }
 
-pub(crate) fn database(dialect: &str) -> &str {
-    match dialect.parse() {
-        Ok(SqlDialect::Postgres) => "PostgreSQL",
-        Ok(SqlDialect::MySql) => "MySQL",
-        Ok(SqlDialect::Sqlite) => "SQLite",
-        _ => dialect,
+pub(crate) fn database(dialect: Option<SqlDialect>, named: &str) -> &str {
+    match dialect {
+        Some(SqlDialect::Postgres) => "PostgreSQL",
+        Some(SqlDialect::MySql) => "MySQL",
+        Some(SqlDialect::Sqlite) => "SQLite",
+        _ => named,
     }
 }
