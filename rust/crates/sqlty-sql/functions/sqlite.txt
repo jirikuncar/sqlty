@@ -106,7 +106,7 @@ ltrim(X)	lang_corefunc.html#ltrim
 ltrim(X, Y)	lang_corefunc.html#ltrim
 max(X, Y, ...)	lang_corefunc.html#max_scalar
 max(X)	lang_aggfunc.html#max_agg
-median(X)	lang_aggfunc.html#median
+median(X)	lang_aggfunc.html#median	3.51
 min(X, Y, ...)	lang_corefunc.html#min_scalar
 min(X)	lang_aggfunc.html#min_agg
 mod(X, Y)	lang_mathfunc.html#mod	3.35
@@ -115,9 +115,9 @@ ntile(N)	windowfunctions.html
 nullif(X, Y)	lang_corefunc.html#nullif
 octet_length(X)	lang_corefunc.html#octet_length	3.43
 percent_rank()	windowfunctions.html
-percentile(Y, P)	lang_aggfunc.html#percentile
-percentile_cont(Y, P)	lang_aggfunc.html#percentile_cont
-percentile_disc(Y, P)	lang_aggfunc.html#percentile_disc
+percentile(Y, P)	lang_aggfunc.html#percentile	3.51
+percentile_cont(Y, P)	lang_aggfunc.html#percentile_cont	3.51
+percentile_disc(Y, P)	lang_aggfunc.html#percentile_disc	3.51
 pi()	lang_mathfunc.html#pi	3.35
 pow(X, Y)	lang_mathfunc.html#pow	3.35
 power(X, Y)	lang_mathfunc.html#pow	3.35
@@ -192,7 +192,7 @@ round(X, Y)	lang_corefunc.html#round
 row_number()	windowfunctions.html
 rtrim(X)	lang_corefunc.html#rtrim
 rtrim(X, Y)	lang_corefunc.html#rtrim
-sign(X)	lang_corefunc.html#sign
+sign(X)	lang_corefunc.html#sign	3.35
 sin(X)	lang_mathfunc.html#sin	3.35
 sinh(X)	lang_mathfunc.html#sinh	3.35
 soundex(X)	lang_corefunc.html#soundex

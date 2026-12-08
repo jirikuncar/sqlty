@@ -11,7 +11,7 @@ server than the app supports is typed and nothing is reported.
 |-------|------|-------|
 | 1 | `version` key (top level and per database, inherited); PostgreSQL syntax the oldest allowed version lacks is `unsupported-syntax` in `check`, for queries in Python and `.sql` files | `sqlty-config`, `analyzer/versions.rs`, `Databases::versions`, `sqlty-project` |
 | 2 | The version each function arrived in, per engine; a function missing from the oldest version is `unknown-function` with the same hint | function tables, `analyzer/functions.rs` |
-| 3 | SQLite (`RETURNING` 3.35, `->`/`->>` and `unixepoch()` 3.38) and DuckDB syntax gates | `analyzer/versions.rs` |
+| 3 | SQLite syntax (`RETURNING` 3.35, `->`/`->>` 3.38) and function gates; DuckDB left for later | `analyzer/versions.rs` |
 | 4 | `RETURNING old`/`new` typed when every allowed PostgreSQL version is 18 or later; behavior that changed between allowed versions | analyzer |
 | 5 | `sqlty breaking`, the ESLint plugin (`version` option), `sqlty-vet`, the WebAssembly engine and `sqlty.core` | hosts |
 
@@ -48,7 +48,9 @@ server than the app supports is typed and nothing is reported.
   are `unknown-function` through `SQLITE_SINCE` of the generator, as `since` is now a dotted
   version.
 - Gaps: SQLite syntax newer than 3.31 besides these (`UPDATE ... FROM` 3.33, `RIGHT`/`FULL JOIN`
-  3.39, `IS DISTINCT FROM` 3.39); the math functions also need `SQLITE_ENABLE_MATH_FUNCTIONS`,
-  and before 3.38 the JSON functions `SQLITE_ENABLE_JSON1`, which no `version` can tell.
+  3.39, `IS DISTINCT FROM` 3.39); functions are gated by name, so `iif(B, V)` (3.48) is not
+  reported on 3.32; the math functions also need `SQLITE_ENABLE_MATH_FUNCTIONS`, the
+  percentile ones `SQLITE_ENABLE_PERCENTILE`, and before 3.38 the JSON functions
+  `SQLITE_ENABLE_JSON1`, which no `version` can tell.
 - DuckDB is left for later: its releases break syntax both ways, so a gate list needs its own
   research.

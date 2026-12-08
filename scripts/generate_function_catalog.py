@@ -413,7 +413,7 @@ def mysql_catalog(dsn: str) -> tuple[str, list[str]]:
 SQLITE_DOCS = "https://www.sqlite.org/"
 SQLITE_MATH = (
     "acos acosh asin asinh atan atan2 atanh ceil ceiling cos cosh degrees exp floor ln log log10"
-    " log2 mod pi pow power radians sin sinh sqrt tan tanh trunc"
+    " log2 mod pi pow power radians sign sin sinh sqrt tan tanh trunc"
 )
 SQLITE_JSONB = (
     "jsonb jsonb_array jsonb_extract jsonb_group_array jsonb_group_object jsonb_insert"
@@ -433,6 +433,7 @@ SQLITE_SINCE = {
     "if": "3.48",
     **dict.fromkeys(["unistr", "unistr_quote"], "3.50"),
     **dict.fromkeys(["jsonb_each", "jsonb_tree"], "3.51"),
+    **dict.fromkeys(["median", "percentile", "percentile_cont", "percentile_disc"], "3.51"),
     **dict.fromkeys(["json_array_insert", "jsonb_array_insert"], "3.53"),
 }
 SQLITE_PAGES = (
