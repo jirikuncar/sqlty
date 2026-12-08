@@ -1,9 +1,6 @@
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{
-    Expr, FunctionArgumentClause, FunctionArguments, MergeClauseKind, Spanned, Statement,
-    TableFactor, Visit, Visitor,
-};
+use sqlparser::ast::{Expr, MergeClauseKind, Spanned, Statement, TableFactor, Visit, Visitor};
 use sqlparser::tokenizer::Span;
 
 /// The server versions a database runs on, from a specifier such as `">=14,<18"`.
@@ -137,14 +134,7 @@ impl Visitor for Gates<'_> {
         let Expr::Function(function) = expr else {
             return ControlFlow::Continue(());
         };
-        let in_arguments = match &function.args {
-            FunctionArguments::List(list) => list.clauses.iter().find_map(|clause| match clause {
-                FunctionArgumentClause::IgnoreOrRespectNulls(treatment) => Some(treatment),
-                _ => None,
-            }),
-            _ => None,
-        };
-        if let Some(treatment) = function.null_treatment.as_ref().or(in_arguments) {
+        if let Some(treatment) = &function.null_treatment {
             self.gate(&format!("`{treatment}`"), 19, function.name.span());
         }
         ControlFlow::Continue(())
