@@ -43,8 +43,12 @@ server than the app supports is typed and nothing is reported.
 
 ## Stage 3
 
-- SQLite: `RETURNING` (3.35) and `->`/`->>` (3.38) are `unsupported-syntax`; `unixepoch` (3.38)
-  is `unknown-function` through `SQLITE_SINCE` of the generator, as `since` is now a dotted
+- SQLite: `RETURNING` (3.35) and `->`/`->>` (3.38) are `unsupported-syntax`; the core
+  functions of the release notes since 3.32 (`iif`, math, `unixepoch`, `concat`, `jsonb_*`, ...)
+  are `unknown-function` through `SQLITE_SINCE` of the generator, as `since` is now a dotted
   version.
+- Gaps: SQLite syntax newer than 3.31 besides these (`UPDATE ... FROM` 3.33, `RIGHT`/`FULL JOIN`
+  3.39, `IS DISTINCT FROM` 3.39); the math functions also need `SQLITE_ENABLE_MATH_FUNCTIONS`,
+  and before 3.38 the JSON functions `SQLITE_ENABLE_JSON1`, which no `version` can tell.
 - DuckDB is left for later: its releases break syntax both ways, so a gate list needs its own
   research.

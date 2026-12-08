@@ -230,7 +230,8 @@ b = "--sql sqlty:db=legacy\nSELECT any_value(name) AS n FROM users"
 ## SQLite
 
 The SQLite a Python build links differs by platform, so a SQLite database names its versions
-too. `RETURNING` needs 3.35; the `->` and `->>` operators and `unixepoch()` need 3.38.
+too. `RETURNING` needs 3.35; the `->` and `->>` operators and `unixepoch()` need 3.38, and
+`iif()` 3.32.
 
 ```toml
 [tool.sqlty]
@@ -258,8 +259,10 @@ d = "--sql\nSELECT meta ->> '$.a' AS a FROM notes"
 e = "--sql\nSELECT meta -> '$.a' AS a FROM notes"
 # error[20:29]: [unknown-function] "function `unixepoch` needs SQLite 3.38; this database allows >=3.31"
 f = "--sql\nSELECT unixepoch() AS t"
+# error: [unknown-function] "function `iif` needs SQLite 3.32; this database allows >=3.31"
+g = "--sql\nSELECT iif(id > 1, 'a', 'b') AS x FROM notes"
 # error:
-g = "--sql\nSELECT date('now') AS d"
+h = "--sql\nSELECT date('now') AS d"
 ```
 
 ### A newer SQLite
