@@ -1,6 +1,6 @@
 # Target database versions per database
 
-> **Status:** stages 1 to 4 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001), [#2002](https://github.com/jirikuncar/sqlty/pull/2002) and [#2003](https://github.com/jirikuncar/sqlty/pull/2003); stage 5 in review: removed functions.
+> **Status:** stages 1 to 4 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001), [#2002](https://github.com/jirikuncar/sqlty/pull/2002) and [#2003](https://github.com/jirikuncar/sqlty/pull/2003); stage 5 in [#2004](https://github.com/jirikuncar/sqlty/pull/2004); stage 6 in review: the WebAssembly engine, the ESLint plugin and `sqlty-vet`.
 
 Tracks [#1848](https://github.com/jirikuncar/sqlty/issues/1848): a query valid only on a newer
 server than the app supports is typed and nothing is reported.
@@ -28,8 +28,7 @@ server than the app supports is typed and nothing is reported.
   `IGNORE NULLS`/`RESPECT NULLS` (19). The columns stay typed.
 - A database that sets another `dialect` inherits no top-level `version`.
 - Gaps: `rewrite` still types such queries without a word; `sqlty.core.load_schema` cannot set
-  versions, and the WebAssembly engine rejects `version` in a `sqlty.toml` and ignores it in
-  editor settings, so VS Code for the web reports nothing.
+  versions (the WebAssembly engine reads them since stage 6).
 
 ## Stage 2
 
@@ -83,3 +82,14 @@ server than the app supports is typed and nothing is reported.
   (`">=14,<15"`), and keeps the plain `unknown-function` too; 18's removal of
   `pg_timezone_abbrevs()` (behind the view) and new or dropped overloads of a kept
   function (`json_strip_nulls(json, bool)`, 18) are not checked.
+
+## Stage 6
+
+- The WebAssembly engine reads `version` from a `sqlty.toml` and from the `settings` a host
+  resolved; a file of a database that sets another `dialect` takes no top-level `version`
+  (`project::file_table`), as in `sqlty check`. The `query` op reports the gaps of the
+  database a marker names, so `sqlty-vet` (through `sqlty-ffi`) reports them too.
+- The ESLint plugin takes a `version` option, over the one of `sqlty.toml`.
+- Still open: `sqlty breaking` and `sqlty.core.load_schema`. In the engine, a query whose
+  marker names a database other than the file's is checked with the file's versions;
+  `sqlty-vet` reads the whole project, so it routes them.

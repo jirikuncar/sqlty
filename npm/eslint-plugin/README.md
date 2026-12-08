@@ -41,6 +41,7 @@ export default [
 | `schema` | a `.sql` file, or a list of them, with the `CREATE TABLE` statements, relative to the working directory |
 | `migrationsDir` | a directory whose `.sql` files, in name order, make the schema |
 | `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect sqlty knows, such as `duckdb`, gets the PostgreSQL row types |
+| `version` | the server versions the database runs on, such as `">=16"`, as `version` in `sqlty.toml`: syntax and functions the oldest lacks are reported |
 | `driver` | what JavaScript type each SQL type arrives as: `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/), default) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3), default) for `sqlite`; one of another dialect is a configuration error |
 | `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
 | `overrides.types` | TypeScript type per SQL type or `table.column`, such as `{ "BIGINT": "bigint", "person.address": "Address" }` |
@@ -48,7 +49,7 @@ export default [
 | `enforceType` | `fix` (default) or `suggest` |
 
 The `sqlty.toml` or `pyproject.toml` that `sqlty check` finds for a file gives its schema,
-dialect and rules when the options do not.
+dialect, version and rules when the options do not.
 
 A row type can be a type alias or interface of the same file, such as `sql<User[]>`; one
 imported from another file is not checked.

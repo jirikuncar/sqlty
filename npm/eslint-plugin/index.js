@@ -305,7 +305,7 @@ const checkSql = {
           const found = projectOf(context.physicalFilename);
           project = found && {
             ...found,
-            settings: { ...found.settings, ...(options.dialect && { dialect: options.dialect }), rules: { ...found.settings.rules, ...options.rules } },
+            settings: { ...found.settings, ...(options.dialect && { dialect: options.dialect }), ...(options.version && { version: options.version }), rules: { ...found.settings.rules, ...options.rules } },
           };
           schema = schemaOf(options, context.cwd, project);
         }

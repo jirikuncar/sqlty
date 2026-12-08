@@ -165,7 +165,10 @@ PostgreSQL and SQLite are checked:
   core functions added since 3.31, such as `iif` (3.32), the math functions (3.35) and
   `unixepoch` (3.38).
 
-[#1848](https://github.com/jirikuncar/sqlty/issues/1848) tracks DuckDB and the other hosts.
+`sqlty check`, the language server, the ESLint plugin (which also takes a `version` option),
+`sqlty-vet` and the WebAssembly engine report them.
+[#1848](https://github.com/jirikuncar/sqlty/issues/1848) tracks DuckDB, `sqlty breaking` and
+`sqlty.core`.
 
 ## `driver`
 

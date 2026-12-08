@@ -88,6 +88,27 @@ test("a file reads the schema, dialect and rules of its database and overrides, 
   await assert.rejects(lint("src/q.ts"), /Schema file not found: .*gone\.sql/);
 });
 
+test("the version option, or the sqlty.toml one, reports what the oldest server lacks", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sqlty-eslint-"));
+  fs.writeFileSync(path.join(root, "schema.sql"), "CREATE TABLE users (name TEXT NOT NULL);");
+  const lint = async (options, config) => {
+    if (config) fs.writeFileSync(path.join(root, "sqlty.toml"), config);
+    const eslint = new ESLint({
+      cwd: root,
+      overrideConfigFile: true,
+      overrideConfig: { files: ["**/*.ts"], languageOptions: { parser }, plugins: { sqlty: plugin }, rules: { "sqlty/check-sql": ["error", options] } },
+    });
+    const [result] = await eslint.lintText("sql<{ n: number }>`SELECT regexp_count(name, 'a') AS n FROM users`;", { filePath: path.join(root, "q.ts") });
+    return result.messages.map(({ message }) => message);
+  };
+  const schema = path.join(root, "schema.sql");
+  assert.deepEqual(await lint({ schema, version: ">=14" }), ["function `regexp_count` needs PostgreSQL 15; this database allows >=14 [unknown-function]"]);
+  assert.deepEqual(await lint({ schema }), []);
+  const toml = 'schema = "schema.sql"\nversion = ">=14"\n';
+  assert.deepEqual(await lint({}, toml), ["function `regexp_count` needs PostgreSQL 15; this database allows >=14 [unknown-function]"]);
+  assert.deepEqual(await lint({ version: ">=15" }, toml), []);
+});
+
 test("the driver follows the dialect, and one of another dialect is a configuration error", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sqlty-eslint-"));
   const schema = path.join(dir, "schema.sql");
