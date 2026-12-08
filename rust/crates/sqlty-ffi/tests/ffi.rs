@@ -173,7 +173,10 @@ fn a_column_or_parameter_has_the_configured_type_its_types_entry_names() {
     );
     let go = |kind: &str| -> Vec<Value> {
         let found = answer[kind].as_array().expect("a list");
-        found.iter().map(|item| item["configured"].clone()).collect()
+        found
+            .iter()
+            .map(|item| item["configured"].clone())
+            .collect()
     };
     assert_eq!(
         go("columns"),

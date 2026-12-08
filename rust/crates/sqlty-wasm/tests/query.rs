@@ -703,7 +703,10 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
     );
     let sqlite = go("sqlite", "SELECT ok FROM t WHERE ok = ?");
     assert_eq!(sqlite["columns"][0]["types"], json!(["bool"]));
-    assert_eq!(sqlite["params"][0]["types"], json!(["bool", "int64", "int"]));
+    assert_eq!(
+        sqlite["params"][0]["types"],
+        json!(["bool", "int64", "int"])
+    );
     assert_eq!(sqlite["params"][0]["placeholder"], "1");
     assert_eq!(sqlite["database"], "SQLite");
     let mysql = ask(
