@@ -301,7 +301,16 @@ MERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN UPDATE SET nam
 MERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id, name) VALUES (s.id, s.name) RETURNING old.name, new.name
 -- inferred: tuple[str | None, str | None]
 
+INSERT INTO users (id, name) VALUES (1, 'a') RETURNING old.*
+-- inferred: tuple[int | None, str | None, int | None]
+
+WITH u AS (UPDATE users SET name = 'x' WHERE id = 1 RETURNING "old".name AS before) SELECT before FROM u
+-- inferred: tuple[str]
+
 UPDATE users AS old SET name = 'x' WHERE old.id = 1 RETURNING old.name
+-- inferred: tuple[str]
+
+UPDATE users SET name = 'x' FROM users AS old WHERE old.id = users.id RETURNING old.name
 -- inferred: tuple[str]
 ```
 

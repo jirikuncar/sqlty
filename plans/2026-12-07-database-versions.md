@@ -65,4 +65,6 @@ server than the app supports is typed and nothing is reported.
 - They are typed whatever the versions, as typing follows the newest allowed version and an
   upper bound below 18 is rare.
 - Gaps: `RETURNING WITH (OLD AS o, NEW AS n)` does not parse in sqlparser; `new` keeps the
-  table's declared nullability, not what `SET` and `WHERE` prove of the target.
+  table's declared nullability, not what `SET` and `WHERE` prove of the target; the whole
+  row (`to_jsonb(old)`, `(old).name`) is neither typed nor version-checked; a subquery's own
+  source named `old` in `RETURNING` is reported as the row version.

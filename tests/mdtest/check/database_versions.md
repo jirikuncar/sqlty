@@ -45,8 +45,12 @@ A target or `FROM` table named `old` or `new` is no row version, so it needs no 
 a = "--sql\nUPDATE users SET name = 'x' WHERE id = 1 RETURNING old.name, new.name"
 # error: [unsupported-syntax] "`RETURNING old` needs PostgreSQL 18; this database allows >=16"
 b = "--sql\nDELETE FROM users WHERE id = 1 RETURNING old.*"
+# error: [unsupported-syntax] "`RETURNING old` needs PostgreSQL 18; this database allows >=16"
+e = "--sql\nWITH u AS (UPDATE users SET name = 'x' WHERE id = 1 RETURNING \"old\".name AS n) SELECT n FROM u"
 # error:
 c = "--sql\nUPDATE users AS old SET name = 'x' WHERE old.id = 1 RETURNING old.name"
+# error:
+f = "--sql\nUPDATE users SET name = 'x' FROM users AS old WHERE old.id = users.id RETURNING old.name"
 # error:
 d = "--sql\nUPDATE users SET name = 'x' WHERE id = 1 RETURNING users.name"
 ```

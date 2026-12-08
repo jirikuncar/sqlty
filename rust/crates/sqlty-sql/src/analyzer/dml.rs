@@ -65,6 +65,13 @@ pub(super) fn row_versions(
     let Some(items) = returning(stmt).filter(|_| dialect == SqlDialect::Postgres) else {
         return Vec::new();
     };
+    let read: Vec<(&str, Span)> = ["old", "new"]
+        .into_iter()
+        .filter_map(|version| Some((version, reads_row(items, version)?)))
+        .collect();
+    if read.is_empty() {
+        return Vec::new();
+    }
     let merged = merge_source(stmt);
     let from = [joined_tables(stmt), merged.as_deref(), multi_table(stmt)];
     let named: Vec<String> = dml_scope(stmt, dialect)
@@ -88,16 +95,20 @@ pub(super) fn row_versions(
     };
     let old_null = matches!(stmt, Statement::Insert(_)) || merging(true);
     let new_null = matches!(stmt, Statement::Delete(_)) || merging(false);
-    [("old", old_null), ("new", new_null)]
-        .into_iter()
+    read.into_iter()
         .filter(|(version, _)| !named.iter().any(|name| name == version))
-        .filter_map(|(version, null)| Some((version, null, reads_row(items, version)?)))
+        .map(|(version, span)| {
+            let null = if version == "old" { old_null } else { new_null };
+            (version, null, span)
+        })
         .collect()
 }
 
 fn reads_row(items: &[SelectItem], version: &str) -> Option<Span> {
     let row = |ident: &Ident| {
-        (ident.quote_style.is_none() && ident.value.eq_ignore_ascii_case(version))
+        ident
+            .value
+            .eq_ignore_ascii_case(version)
             .then_some(ident.span)
     };
     let mut found = None;
