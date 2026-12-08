@@ -138,7 +138,10 @@ What makes a column nullable or not:
   `EXCEPT` follows its left side.
 - **DML.** `RETURNING` reads the schema like a `SELECT`. A column the statement writes
   with a value that is never NULL is not NULL, and so is one an `INSERT` leaves out for a
-  `DEFAULT` that never is, unless a `BEFORE` row trigger can change the row.
+  `DEFAULT` that never is, unless a `BEFORE` row trigger can change the row. On PostgreSQL,
+  `RETURNING old.*` and `new.*` read the row before and after the change with the table's
+  declared nullability; `old` is NULL for a row an `INSERT` adds, `new` for one a `DELETE`
+  removes, and either for a `MERGE` that inserts or deletes.
 - **Parameters.** A placeholder echoed into a column (`SELECT %(key)s::text`) can be NULL,
   since a caller may bind `None`. In a call to a [marked helper](helpers.md) or a driver
   whose argument for it has a known type other than `None` (a literal, a name bound to

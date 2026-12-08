@@ -6,6 +6,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
+use super::dml::row_versions;
 use super::names::table_key;
 use super::SqlDialect;
 use crate::catalog::{folded, Catalog};
@@ -204,6 +205,9 @@ impl Visitor for Gates<'_> {
         if let Some(returning) = returning {
             let span = Span::union_iter(returning.iter().map(Spanned::span));
             self.sqlite("`RETURNING`", &[3, 35], span);
+        }
+        for (version, _, span) in row_versions(stmt, self.dialect) {
+            self.postgres(&format!("`RETURNING {version}`"), 18, span);
         }
         ControlFlow::Continue(())
     }
