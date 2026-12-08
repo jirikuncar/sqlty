@@ -309,6 +309,15 @@ export const ternary = (age) => sql\`SELECT id FROM users \${age ? sql\`WHERE no
       errors: [{ message: "Columns `created_at` and `createdAt` both become the key `createdAt`: alias one [row-type]" }],
     },
     {
+      name: "columns that share a key in every variant, though one variant has other problems",
+      options: options({ targets: [{ tag: "sql", fieldTransform: "camel" }] }),
+      code: 'declare const f: boolean; sql`SELECT id AS user_id, id AS "userId" ${f ? sql`` : sql`, nope`} FROM users`;',
+      errors: [
+        { message: "Columns `user_id` and `userId` both become the key `userId`: alias one [row-type]" },
+        { message: "column `nope` does not exist in `users` [unknown-column]" },
+      ],
+    },
+    {
       name: "a row type on a statement that returns no rows is removed",
       options: options(),
       code: "sql<{ id: string }[]>`DELETE FROM users WHERE id = ${id}`; sql<{ id: string }>`UPDATE users SET name = ${name} WHERE id = ${id}`",
@@ -358,6 +367,12 @@ typed.run("check-sql with type information", rule, {
       code: `interface PendingQuery<T> { rows: T } declare const sql: any; declare const where: PendingQuery<unknown>; declare const f: boolean;
         sql\`SELECT nope FROM users \${where}\`;
         sql\`SELECT nope FROM users \${f ? sql\`\` : sql\`\`} \${!f ? sql\`\` : sql\`\`} \${f && f ? sql\`\` : sql\`\`} \${f || f ? sql\`\` : sql\`\`} \${(f) ? sql\`\` : sql\`\`}\`;`,
+    },
+    {
+      name: "a string that is not well-formed UTF-16 is not judged",
+      filename: file,
+      options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: 'declare const sql: any; const s = "\\ud800"; sql`SELECT id FROM users WHERE name = ${s}`',
     },
     {
       name: "an ignored rule",
