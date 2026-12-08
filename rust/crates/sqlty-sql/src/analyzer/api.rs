@@ -452,14 +452,12 @@ impl Parsed {
         let SetExpr::Select(select) = query.body.as_ref() else {
             return None;
         };
-        if query.with.is_some() || query.limit_clause.is_some() || query.order_by.is_some() {
+        if query.with.is_some() {
             return None;
         }
         let schema = schema.unwrap_or_else(|| empty(self.dialect));
         let mut arms = Analyzer::new(schema, self.dialect).select_arms(select)?;
-        for column in arms.iter_mut().flatten().filter(|column| column.null) {
-            column.python_type = Some("None".to_string());
-        }
+        arms.iter_mut().for_each(|columns| null_as_none(columns));
         Some(arms)
     }
 
@@ -487,8 +485,8 @@ impl Parsed {
         analyzer.memo = (analyzer.source.is_none() && self.is_query())
             .then(|| Memo::Record(self.resolved(schema)));
         let Ok(mut columns) = analyzer.statement_columns(stmt);
-        for column in columns.iter_mut().flatten().filter(|column| column.null) {
-            column.python_type = Some("None".to_string());
+        if let Some(columns) = columns.as_mut() {
+            null_as_none(columns);
         }
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
@@ -905,4 +903,10 @@ fn repeats_number(parsed: &Parsed) -> bool {
         })
         .is_break()
     })
+}
+
+fn null_as_none(columns: &mut [Column]) {
+    for column in columns.iter_mut().filter(|column| column.null) {
+        column.python_type = Some("None".to_string());
+    }
 }

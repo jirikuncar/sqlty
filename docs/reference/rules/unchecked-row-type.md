@@ -41,8 +41,10 @@ cards = SQL[Annotated[Card, "card"]]("--sql\nSELECT kind, card_last4 FROM paymen
 
 A union of tuples is checked when the query is a plain `SELECT` from one table whose
 `CHECK` splits its rows into arms, such as one per `kind`: each arm's row type must fit
-some member, or [`narrow-type`](narrow-type.md) names the arm. A `WHERE`, join,
-aggregate, window function or CTE keeps the union unchecked.
+some member, or [`narrow-type`](narrow-type.md) names the arm. Arms the `WHERE`
+rules out need no member. `SELECT *`, `DISTINCT`, a join, an aggregate, a window
+function, a CTE, a `WHERE` that limits a column to some values, or more than 8 row
+types (one per tag value of an arm) keep the union unchecked.
 
 A `| None` is reported by [`optional-row`](optional-row.md) instead, and the rest
 of the row type is checked. `Annotated[Any, ...]` opts out of checks, as `Any` does.

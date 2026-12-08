@@ -58,6 +58,16 @@ from sqlty import SQL
 wider = SQL[tuple[Literal["card"], str | None, None] | tuple[Literal["iban"], None, str]]("--sql\nSELECT kind, card_last4, iban FROM payments")
 ```
 
+`ORDER BY` and `LIMIT` keep every row's type.
+
+```python
+from typing import Literal
+from sqlty import SQL
+
+# error:
+ordered = SQL[tuple[Literal["card"], str, None] | tuple[Literal["iban"], None, str]]("--sql\nSELECT kind, card_last4, iban FROM payments ORDER BY id LIMIT 10")
+```
+
 ## Arms the query excludes
 
 An arm the query's `WHERE` contradicts returns no rows and needs no member.
@@ -91,6 +101,12 @@ CREATE TABLE payments (
     CHECK ((kind IN ('visa', 'amex') AND card_last4 IS NOT NULL AND iban IS NULL)
         OR (kind = 'iban' AND iban IS NOT NULL AND card_last4 IS NULL))
 );
+CREATE TABLE codes (
+    kind TEXT NOT NULL,
+    note TEXT,
+    CHECK ((kind IN ('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h') AND note IS NULL)
+        OR (kind = 'i' AND note IS NOT NULL))
+);
 ```
 
 ```python
@@ -105,10 +121,19 @@ joined = SQL[tuple[Literal["visa", "amex"], str, None] | tuple[Literal["iban"], 
 partial = SQL[tuple[Literal["visa"], str, None] | tuple[Literal["iban"], None, str]]("--sql\nSELECT kind, card_last4, iban FROM payments")
 ```
 
+More than 8 row types stay unchecked.
+
+```python
+from sqlty import SQL
+
+# error: [unchecked-row-type]
+many = SQL[tuple[str, None] | tuple[str, str]]("--sql\nSELECT kind, note FROM codes")
+```
+
 ## Shapes that stay unchecked
 
-A window function, an aggregate, a join, a `WHERE` on the discriminator or a CTE has no per-arm row
-type from the one pass, so the union stays `unchecked-row-type`.
+`SELECT *`, `DISTINCT`, a window function, an aggregate, a join, a `WHERE` on the discriminator or a
+CTE has no per-arm row type from the one pass, so the union stays `unchecked-row-type`.
 
 ```python
 from sqlty import SQL
@@ -119,6 +144,15 @@ window = SQL[tuple[int] | tuple[str]]("--sql\nSELECT first_value(card_last4) OVE
 grouped = SQL[tuple[int] | tuple[str]]("--sql\nSELECT count(*) FROM payments")
 # error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
 filtered = SQL[tuple[int] | tuple[str]]("--sql\nSELECT kind FROM payments WHERE kind = 'card'")
+# error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
+# error: [select-star]
+star = SQL[tuple[int] | tuple[str]]("--sql\nSELECT * FROM payments")
+# error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
+joined = SQL[tuple[int] | tuple[str]]("--sql\nSELECT a.kind FROM payments a JOIN payments b ON a.id = b.id")
+# error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
+distinct = SQL[tuple[int] | tuple[str]]("--sql\nSELECT DISTINCT kind FROM payments")
+# error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
+no_rows = SQL[tuple[int] | tuple[str]]("--sql\nSELECT kind FROM payments WHERE card_last4 IS NOT NULL AND iban IS NOT NULL")
 # error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
 cte = SQL[tuple[int] | tuple[str]]("--sql\nWITH p AS (SELECT kind FROM payments) SELECT kind FROM p")
 ```
