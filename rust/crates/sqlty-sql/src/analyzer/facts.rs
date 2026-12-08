@@ -213,23 +213,8 @@ impl Learned {
     }
 
     fn intersect(self, other: &Learned) -> Learned {
-        let values = self
-            .values
-            .iter()
-            .filter_map(|(reference, column, values)| {
-                let (_, _, others) = other
-                    .values
-                    .iter()
-                    .find(|(r, c, _)| r == reference && c == column)?;
-                Some((
-                    reference.clone(),
-                    column.clone(),
-                    crate::values::union(values.clone(), others.clone()),
-                ))
-            })
-            .collect();
         Learned {
-            values,
+            values: Vec::new(),
             columns: self
                 .columns
                 .into_iter()
@@ -255,10 +240,35 @@ impl Learned {
 }
 
 pub(super) fn merge(cases: Vec<Learned>) -> Learned {
-    cases
-        .into_iter()
-        .reduce(|all, case| all.intersect(&case))
-        .unwrap_or_default()
+    let Some((first, rest)) = cases.split_first() else {
+        return Learned::default();
+    };
+    let values = first
+        .values
+        .iter()
+        .filter_map(|(reference, column, values)| {
+            let mut merged = values.clone();
+            let mut seen: FxHashSet<&Value> = values.iter().collect();
+            for case in rest {
+                let (_, _, others) = case
+                    .values
+                    .iter()
+                    .find(|(r, c, _)| r == reference && c == column)?;
+                for value in others {
+                    if seen.insert(value) {
+                        merged.push(value.clone());
+                    }
+                }
+            }
+            Some((reference.clone(), column.clone(), merged))
+        })
+        .collect();
+    let mut cases = cases.into_iter();
+    let first = cases.next().unwrap_or_default();
+    Learned {
+        values,
+        ..cases.fold(first, |all, case| all.intersect(&case))
+    }
 }
 
 impl Facts {

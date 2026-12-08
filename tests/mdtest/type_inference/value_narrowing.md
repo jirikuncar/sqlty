@@ -48,6 +48,10 @@ SELECT status FROM orders WHERE status = 'new' OR status = 'paid'
 -- An `OR` side that says nothing about the column keeps every value.
 SELECT status FROM orders WHERE status = 'new' OR id = 1
 -- inferred: tuple[typing.Literal['new', 'paid', 'shipped']]
+
+-- Past 32 sides, the sides merge and keep every value one of them allows.
+SELECT status FROM orders WHERE status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'paid' OR status = 'shipped'
+-- inferred: tuple[typing.Literal['paid', 'shipped']]
 ```
 
 Each relation keeps its own condition.

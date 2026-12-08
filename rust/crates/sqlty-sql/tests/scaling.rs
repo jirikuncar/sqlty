@@ -168,3 +168,18 @@ fn work_grows_linearly_with_operator_chains() {
         format!("SELECT {sum}, {text}, u.id FROM users u")
     });
 }
+
+#[test]
+fn work_grows_linearly_with_or_chains_in_where() {
+    grows_linearly_from(32, |n| {
+        let equal: Vec<String> = (0..n).map(|i| format!("u.id = {i}")).collect();
+        let exists: Vec<String> = (0..n)
+            .map(|i| format!("EXISTS (SELECT 1 FROM users v WHERE v.id = u.id + {i})"))
+            .collect();
+        format!(
+            "SELECT u.id FROM users u WHERE ({}) AND ({})",
+            equal.join(" OR "),
+            exists.join(" OR ")
+        )
+    });
+}
