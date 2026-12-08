@@ -12,9 +12,6 @@ pub struct Declared {
     signature: Option<Signature>,
 }
 
-/// A row type: `sqlty.NoRows` (`none`), one value, or struct `fields` matched to columns by
-/// name. With `library`, a library scans the rows and each field's `column` is the name that
-/// library gives it; `judged` is false when the fields were judged on the query's own row type.
 #[derive(Deserialize)]
 struct Row {
     name: String,
@@ -38,10 +35,6 @@ struct Library {
     judged: bool,
 }
 
-/// A Go type as the host reads it: `names` the canonical spellings of its base type and of
-/// that type's underlying type, `full` the base spelled with its package path, `custom` whether
-/// it scans or encodes itself, `elem` and `exported` the element of a slice and the exported
-/// fields of a struct, and `at`/`star` where a `*` is inserted or removed in its declaration.
 #[derive(Deserialize)]
 struct Field {
     name: String,
