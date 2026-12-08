@@ -1,6 +1,6 @@
 # Target database versions per database
 
-> **Status:** stages 1 to 4 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001), [#2002](https://github.com/jirikuncar/sqlty/pull/2002) and [#2003](https://github.com/jirikuncar/sqlty/pull/2003); stage 5 in [#2004](https://github.com/jirikuncar/sqlty/pull/2004); stage 6: the WebAssembly engine, the ESLint plugin and `sqlty-vet` in [#2005](https://github.com/jirikuncar/sqlty/pull/2005), `sqlty.core` in review.
+> **Status:** stages 1 to 4 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001), [#2002](https://github.com/jirikuncar/sqlty/pull/2002) and [#2003](https://github.com/jirikuncar/sqlty/pull/2003); stage 5 in [#2004](https://github.com/jirikuncar/sqlty/pull/2004); stage 6: the WebAssembly engine, the ESLint plugin and `sqlty-vet` in [#2005](https://github.com/jirikuncar/sqlty/pull/2005), `sqlty.core` in [#2006](https://github.com/jirikuncar/sqlty/pull/2006); more SQLite syntax gates (stage 3) in review.
 
 Tracks [#1848](https://github.com/jirikuncar/sqlty/issues/1848): a query valid only on a newer
 server than the app supports is typed and nothing is reported.
@@ -46,8 +46,8 @@ server than the app supports is typed and nothing is reported.
   functions of the release notes since 3.32 (`iif`, math, `unixepoch`, `concat`, `jsonb_*`, ...)
   are `unknown-function` through `SQLITE_SINCE` of the generator, as `since` is now a dotted
   version.
-- Gaps: SQLite syntax newer than 3.31 besides these (`UPDATE ... FROM` 3.33, `RIGHT`/`FULL JOIN`
-  3.39, `IS DISTINCT FROM` 3.39); functions are gated by name, so `iif(B, V)` (3.48) is not
+- `UPDATE ... FROM` (3.33), `RIGHT`/`FULL JOIN` and `IS [NOT] DISTINCT FROM` (3.39) followed.
+- Gaps: `MATERIALIZED` CTEs (3.35) do not parse in sqlparser's SQLite dialect; functions are gated by name, so `iif(B, V)` (3.48) is not
   reported on 3.32; the math functions also need `SQLITE_ENABLE_MATH_FUNCTIONS`, the
   percentile ones `SQLITE_ENABLE_PERCENTILE`, and before 3.38 the JSON functions
   `SQLITE_ENABLE_JSON1`, which no `version` can tell.
