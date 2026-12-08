@@ -291,6 +291,48 @@ fn functions_the_oldest_version_lacks_are_unknown() {
 }
 
 #[test]
+fn functions_a_later_allowed_version_removed_are_unknown() {
+    let removed = |spec: &str, sql: &str| {
+        let schema = versioned(spec, &[]);
+        parse(sql, "postgres")
+            .version_gaps(None, Some(&*schema))
+            .into_iter()
+            .map(|found| found.message)
+            .collect::<Vec<_>>()
+    };
+    let message = |spec: &str| {
+        vec![format!(
+            "function `pg_stop_backup` was removed in PostgreSQL 15; this database allows {spec}"
+        )]
+    };
+    let sql = "SELECT pg_stop_backup()";
+    for spec in [">=14", "<16", "<=15", "==15", "<15.1", "<=15.0.1,<16"] {
+        assert_eq!(removed(spec, sql), message(spec), "{spec}");
+    }
+    for spec in ["<15", "<=14.9", "==14.2", "<16,<15", "<=15,<15"] {
+        assert_eq!(removed(spec, sql), Vec::<String>::new(), "{spec}");
+    }
+    let stand_in = SchemaData::with_databases(
+        &load_schema(
+            "CREATE FUNCTION pg_stop_backup() RETURNS pg_lsn LANGUAGE sql AS 'SELECT NULL'",
+            "postgres",
+        ),
+        Databases {
+            name: DEFAULT.to_string(),
+            absent: false,
+            others: Vec::new(),
+            versions: vec![(DEFAULT.to_string(), ">=14".parse().expect("specifier"))],
+        },
+    );
+    assert!(parse(sql, "postgres")
+        .version_gaps(None, Some(&*stand_in))
+        .is_empty());
+    assert!(parse(sql, "sqlite")
+        .version_gaps(None, Some(&*versioned(">=3.31", &[])))
+        .is_empty());
+}
+
+#[test]
 fn sqlite_gates_its_own_syntax() {
     let schema = SchemaData::with_databases(
         &load_schema("", "sqlite"),

@@ -22,12 +22,15 @@ use crate::signatures::{signatures, Signature};
 /// assert_eq!(versions.to_string(), ">=14,<18");
 /// assert!(versions.lacks(&[17]));
 /// assert!(!versions.lacks(&[14]));
+/// assert!(versions.reaches(&[17, 9]));
+/// assert!(!versions.reaches(&[18]));
 /// assert!("16".parse::<Versions>().is_err());
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Versions {
     spec: String,
     oldest: Option<Vec<u32>>,
+    newest: Option<(Vec<u32>, bool)>,
 }
 
 /// Why a `version` is not a specifier.
@@ -45,6 +48,7 @@ impl std::str::FromStr for Versions {
         let invalid = || InvalidVersions(spec.to_string());
         let mut clauses = Vec::new();
         let mut oldest: Option<Vec<u32>> = None;
+        let mut newest: Option<(Vec<u32>, bool)> = None;
         for clause in spec.split(',').map(str::trim) {
             let split = clause
                 .find(|c: char| c.is_ascii_digit())
@@ -61,6 +65,12 @@ impl std::str::FromStr for Versions {
             while parts.len() > 1 && parts.last() == Some(&0) {
                 parts.pop();
             }
+            if matches!(operator, "<=" | "<" | "==") {
+                let bound = (parts.clone(), operator != "<");
+                if newest.as_ref().is_none_or(|n| bound < *n) {
+                    newest = Some(bound);
+                }
+            }
             if matches!(operator, ">=" | ">" | "==") && oldest.as_ref().is_none_or(|o| parts > *o) {
                 oldest = Some(parts);
             }
@@ -69,6 +79,7 @@ impl std::str::FromStr for Versions {
         Ok(Self {
             spec: clauses.join(","),
             oldest,
+            newest,
         })
     }
 }
@@ -85,7 +96,26 @@ impl Versions {
     pub fn lacks(&self, added: &[u32]) -> bool {
         self.oldest.as_deref().is_some_and(|oldest| oldest < added)
     }
+
+    /// Whether the specifier allows `release` or a later version: without an upper bound,
+    /// every later version is allowed.
+    pub fn reaches(&self, release: &[u32]) -> bool {
+        self.newest.as_ref().is_none_or(|(newest, inclusive)| {
+            match newest.as_slice().cmp(release) {
+                std::cmp::Ordering::Greater => true,
+                std::cmp::Ordering::Equal => *inclusive,
+                std::cmp::Ordering::Less => false,
+            }
+        })
+    }
 }
+
+const POSTGRES_REMOVED: &[(&str, u32)] = &[
+    ("pg_backup_start_time", 15),
+    ("pg_is_in_backup", 15),
+    ("pg_start_backup", 15),
+    ("pg_stop_backup", 15),
+];
 
 pub(super) fn gaps(
     stmt: &Statement,
@@ -170,13 +200,31 @@ impl Gates<'_> {
             .map(Signature::since)
             .min()
             .unwrap_or_default();
-        if self.versions.lacks(added)
-            && !self
+        let removed = POSTGRES_REMOVED
+            .iter()
+            .find(|(removed, _)| *removed == builtin)
+            .map(|(_, release)| *release)
+            .filter(|release| {
+                self.dialect == SqlDialect::Postgres && self.versions.reaches(&[*release])
+            });
+        if !self.versions.lacks(added) && removed.is_none()
+            || self
                 .schema
                 .is_some_and(|schema| schema.defines_function(&table_key(name, self.dialect)))
         {
-            let what = format!("function `{builtin}`");
-            self.report(Rule::UnknownFunction, &what, added, name.span());
+            return;
+        }
+        let what = format!("function `{builtin}`");
+        match removed {
+            Some(release) => self.found.push((
+                Rule::UnknownFunction,
+                format!(
+                    "{what} was removed in {} {release}; this database allows {}",
+                    self.engine, self.versions
+                ),
+                name.span(),
+            )),
+            None => self.report(Rule::UnknownFunction, &what, added, name.span()),
         }
     }
 }
