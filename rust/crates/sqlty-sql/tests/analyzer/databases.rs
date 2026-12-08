@@ -390,6 +390,7 @@ fn sqlite_gates_its_own_syntax() {
             needs("IS DISTINCT FROM", "3.39"),
         ]
     );
+    assert_eq!(found("SELECT 1 FROM t LEFT JOIN u ON u.a = t.a"), []);
     for sql in [
         "UPDATE t SET x = 1 WHERE x = 2 RETURNING x",
         "INSERT INTO t (x) VALUES (1) RETURNING x",
