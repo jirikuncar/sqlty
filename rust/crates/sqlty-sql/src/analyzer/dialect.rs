@@ -248,6 +248,9 @@ forward! {
             &self,
             parser: &mut Parser,
         ) -> Result<Option<Result<Option<ColumnOption>, ParserError>>, ParserError> {
+            if !parser.peek_keyword(Keyword::GENERATED) {
+                return Ok(None);
+            }
             Ok(parser.maybe_parse(virtual_generated)?.map(Ok))
         }
     }

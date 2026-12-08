@@ -486,6 +486,8 @@ const SCHEMAS: &[Case] = &[
     ("postgres", "CREATE TABLE t (id INT); CREATE TABLE u (id INT); DROP TABLE u CASCADE; DROP VIEW IF EXISTS nope; DROP MATERIALIZED VIEW m; DROP TYPE IF EXISTS x; DROP SEQUENCE s", &["id: int | None (INT)"]),
     ("mysql", "CREATE TABLE t (id INT, k INT, UNIQUE KEY uk (k), CONSTRAINT fk FOREIGN KEY (id) REFERENCES u (id)); ALTER TABLE t DROP INDEX uk, DROP FOREIGN KEY fk", &["id: int | None (INT)", "k: int | None (INT)"]),
     ("postgres", "CREATE TABLE t (id INT GENERATED ALWAYS AS (1) STORED, x INT GENERATED ALWAYS AS (t.id + 1) STORED)", &["id: int | None (INT)", "x: int | None (INT)"]),
+    ("postgres", "CREATE TABLE t (id INT, x INT GENERATED ALWAYS AS ())", &["*: None (None)", "skipped table t"]),
+    ("postgres", "CREATE TABLE t (id INT, x INT GENERATED ALWAYS AS (id id))", &["*: None (None)", "skipped table t"]),
     ("duckdb", "CREATE TABLE t (a INTEGER[3], b UNION(n INT, s TEXT), c STRUCT(x INT, y TEXT)[], d MAP(TEXT, INT), e INT[])", &["a: tuple[int, ...] | None (ARRAY<INT>[3])", "b: int | str | None (UNION(n INT, s TEXT))", "c: list[dict[str, int | str]] | None (ARRAY<STRUCT(x INT, y TEXT)>)", "d: dict[str, int] | None (MAP(TEXT, INT))", "e: list[int] | None (ARRAY<INT>)"]),
     ("bigquery", "CREATE TABLE t (a ARRAY<INT64>, b STRUCT<x INT64, y STRING>, c ARRAY<STRUCT<z BOOL>>)", &["a: list[int] | None (ARRAY<BIGINT>)", "b: dict[str, int | str] | None (STRUCT(x BIGINT, y TEXT))", "c: list[dict[str, bool]] | None (ARRAY<STRUCT(z BOOLEAN)>)"]),
     ("postgres", "CREATE TABLE t (a INT ARRAY, b int4[3], c TEXT COLLATE \"C\", d INTEGER)", &["a: list[int] | None (ARRAY<INT>)", "b: list[int] | None (ARRAY<INT>[3])", "c: str | None (TEXT)", "d: int | None (INT)"]),
