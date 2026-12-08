@@ -252,11 +252,7 @@ impl Template {
     ) -> Value {
         let mut checked = Vec::new();
         for variant in self.variants.all() {
-            let (answer, row) = self.check_variant(variant, dialect, driver, rules, &ask);
-            if answer.get("error").is_some() {
-                return answer;
-            }
-            checked.push((answer, row));
+            checked.push(self.check_variant(variant, dialect, driver, rules, &ask));
         }
         let agreed = checked
             .windows(2)
@@ -522,33 +518,37 @@ impl Template {
 }
 
 fn depth_scan(text: &str, mut each: impl FnMut(usize, char, usize) -> bool) {
-    let (mut depth, mut quote) = (0usize, None);
-    let mut chars = text.char_indices().peekable();
+    let (mut depth, mut quote, mut previous) = (0usize, None, ' ');
+    let mut chars = text.char_indices();
     while let Some((at, c)) = chars.next() {
-        match (quote, c) {
+        let arrow = previous == '=' && c == '>';
+        previous = c;
+        let level = match (quote, c) {
             (Some(_), '\\') => {
                 chars.next();
+                continue;
             }
-            (Some(open), _) if c == open => quote = None,
-            (Some(_), _) => {}
-            (None, '\'' | '"' | '`') => quote = Some(c),
+            (Some(open), _) if c == open => {
+                quote = None;
+                continue;
+            }
+            (Some(_), _) => continue,
+            (None, '\'' | '"' | '`') => {
+                quote = Some(c);
+                continue;
+            }
             (None, '(' | '[' | '{' | '<') => {
-                if !each(at, c, depth) {
-                    return;
-                }
                 depth += 1;
+                depth - 1
             }
-            (None, ')' | ']' | '}' | '>') => {
+            (None, ')' | ']' | '}' | '>') if !arrow => {
                 depth = depth.saturating_sub(1);
-                if !each(at, c, depth) {
-                    return;
-                }
+                depth
             }
-            (None, _) => {
-                if !each(at, c, depth) {
-                    return;
-                }
-            }
+            (None, _) => depth,
+        };
+        if !each(at, c, level) {
+            return;
         }
     }
 }
@@ -618,7 +618,7 @@ fn union(text: &str) -> (std::collections::BTreeSet<String>, bool) {
         .map(normalized)
         .filter(|part| !part.is_empty())
         .collect();
-    let null = parts.remove("null");
+    let null = parts.remove("null") | parts.remove("undefined");
     (parts, null)
 }
 

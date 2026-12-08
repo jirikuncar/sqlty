@@ -285,3 +285,24 @@ fn a_composite_column_lists_its_fields() {
     assert_eq!(answer["columns"][0]["fields"][0]["name"], "city");
     unsafe { sqlty_close(project) };
 }
+
+#[test]
+fn a_declared_row_type_is_judged_and_a_bad_declaration_is_an_error() {
+    let (root, project) = open_project(
+        "declared",
+        &[
+            ("sqlty.toml", "schema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id BIGINT PRIMARY KEY);"),
+        ],
+    );
+    let file = path(&root, "q.go");
+    let row = br#"{"row": {"name": "int32", "value": {"name": "R", "type": "int32", "base": "int32", "names": ["int32", "int32"]}}}"#;
+    let answer = declared(project, &file, b"SELECT id FROM users", row);
+    assert_eq!(
+        answer["judged"][0]["message"],
+        "column `id` is BIGINT in PostgreSQL, but R is int32: use int64 or int in Go"
+    );
+    let bad = declared(project, &file, b"SELECT id FROM users", b"{");
+    assert!(bad["error"].is_string());
+    unsafe { sqlty_close(project) };
+}

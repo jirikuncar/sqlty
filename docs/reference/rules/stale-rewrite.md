@@ -69,3 +69,9 @@ q2 = SQL("SELECT id::INTEGER, name::TEXT FROM users")
 # fixed: q1 = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 # fixed: q2 = SQL[tuple[int, str]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
+
+## TypeScript
+
+In the [ESLint plugin](../../recipes/eslint.md), a tagged template without its row type
+is `stale-rewrite` too, and `eslint --fix` writes the row type after the tag. Turning the
+rule off stops both.

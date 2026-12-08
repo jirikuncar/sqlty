@@ -233,6 +233,16 @@ fn each_key_of_a_row_type_is_judged_by_the_row_type_rules() {
             json!(["column-name-mismatch", "`nme` in the row type matches no column of the query"]),
         ]
     );
+    assert_eq!(
+        judged(
+            "{ id: number; email?: string; name: string; 'f\\'': () => void; }[]",
+            &none
+        ),
+        [json!([
+            "column-name-mismatch",
+            "`f\\'` in the row type matches no column of the query"
+        ])]
+    );
     let redundant = "{ id: number | null; email: string | null; name: string }[]";
     assert_eq!(judged(redundant, &none), Vec::<Value>::new());
     assert_eq!(
@@ -297,6 +307,7 @@ fn variants_agree_on_a_row_type_or_leave_it_unjudged() {
     ]));
     assert_eq!(unknown["problems"].as_array().map(Vec::len), Some(1));
     assert_eq!(checked(json!([]))["problems"], json!([]));
+    assert_eq!(compose(&json!({"variants": []}), &json!({}))["sql"], "");
     let failed = ask(
         &json!({"op": "query", "dialect": "nope", "template": {"variants": [variant("SELECT 1")]}}),
     );

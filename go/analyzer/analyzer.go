@@ -683,7 +683,12 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		if !named && by == nil {
 			return
 		}
-		q, sql := s.lookup(arg)
+		var declared engine.Declared
+		if !named {
+			r, _, _ := SQLArgs(pass.TypesInfo.TypeOf(queryExpr(pass, arg)))
+			declared.Row = describeDest(r, pass.TypesInfo.TypeOf(call.Args[i-1]), by, strings.HasPrefix(fn.Name(), "Select"))
+		}
+		q, sql := s.lookup(arg, declared)
 		if q == nil || !placeholders(pass, call, q, named) {
 			return
 		}
@@ -694,12 +699,7 @@ func checkCall(s *scope, call *ast.CallExpr) {
 			checkNamed(pass, call.Args[i+1], q, p)
 			return
 		}
-		r, _, _ := SQLArgs(pass.TypesInfo.TypeOf(queryExpr(pass, arg)))
-		if row := describeDest(r, pass.TypesInfo.TypeOf(call.Args[i-1]), by, strings.HasPrefix(fn.Name(), "Select")); row != nil {
-			if judged, _ := s.query(arg, sql, engine.Declared{Row: row}); judged != nil {
-				reportJudged(pass, call.Args[i-1].Pos(), judged.Judged)
-			}
-		}
+		reportJudged(pass, call.Args[i-1].Pos(), q.Judged)
 		return
 	}
 }
@@ -717,7 +717,7 @@ func placeholders(pass *analysis.Pass, call *ast.CallExpr, q *engine.Query, name
 	return false
 }
 
-func (s *scope) lookup(arg ast.Expr) (*engine.Query, string) {
+func (s *scope) lookup(arg ast.Expr, declared engine.Declared) (*engine.Query, string) {
 	e := queryExpr(s.pass, arg)
 	obj := object(s.pass, ast.Unparen(e))
 	sql, ok := s.queries[obj]
@@ -731,13 +731,9 @@ func (s *scope) lookup(arg ast.Expr) (*engine.Query, string) {
 	if !ok {
 		return nil, ""
 	}
-	q, _ := s.query(arg, sql, engine.Declared{})
-	return q, sql
-}
-
-func (s *scope) query(arg ast.Expr, sql string, declared engine.Declared) (*engine.Query, error) {
 	file := s.pass.Fset.Position(arg.Pos()).Filename
-	return projectFor(filepath.Dir(file)).Query(file, sql, declared)
+	q, _ := projectFor(filepath.Dir(file)).Query(file, sql, declared)
+	return q, sql
 }
 
 func checkNamed(pass *analysis.Pass, arg ast.Expr, q *engine.Query, p types.Type) {

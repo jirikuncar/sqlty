@@ -316,3 +316,23 @@ fn parameters_of_p() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn a_tagged_field_matches_its_exact_name_and_accepted_types_pass() {
+    let mut exact = go("Exact", &["int64"]);
+    exact["column"] = json!("Name");
+    exact["tagged"] = json!(true);
+    let row = json!({"row": {"name": "User", "fields": [exact]}});
+    let (found, answered) = judged(
+        &answer(&json!([{"name": "Name", "types": ["int64"]}])),
+        &row,
+    );
+    assert_eq!(
+        (found, &answered["scanned"]),
+        (Vec::<String>::new(), &json!([]))
+    );
+    let params = json!({"returns_rows": false, "columns": [], "params": [{"index": 1, "types": ["string"], "placeholder": "$1"}]});
+    let signature =
+        json!({"signature": {"name": "func(id string)", "params": [go("id", &["string"])]}});
+    assert_eq!(messages(&params, &signature), Vec::<String>::new());
+}
