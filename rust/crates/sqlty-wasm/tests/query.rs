@@ -621,7 +621,7 @@ fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
     assert_eq!(go["diagnostics"], json!([]));
     assert_eq!(
         go["columns"][0]["fields"],
-        json!([{"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "go": ["string", "[]byte"], "go_field": "*string"}])
+        json!([{"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "types": ["string", "[]byte"], "type": "*string"}])
     );
 }
 
@@ -645,9 +645,9 @@ fn a_composite_column_lists_its_fields_for_go() {
     assert_eq!(
         who[1]["fields"],
         json!([
-            {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "go": ["string", "[]byte"], "go_field": "*string"},
-            {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true, "go": ["int32", "int64", "int"], "go_field": "*int32"},
-            {"name": "line", "sql_type": "TEXT", "python_type": "str", "nullable": false, "go": ["string", "[]byte"], "go_field": "string"},
+            {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "types": ["string", "[]byte"], "type": "*string"},
+            {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true, "types": ["int32", "int64", "int"], "type": "*int32"},
+            {"name": "line", "sql_type": "TEXT", "python_type": "str", "nullable": false, "types": ["string", "[]byte"], "type": "string"},
         ])
     );
     assert_eq!(answer("python")["columns"][1].get("fields"), None);
@@ -681,7 +681,7 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| &c["go_field"])
+        .map(|c| &c["type"])
         .collect();
     assert_eq!(
         fields,
@@ -693,17 +693,17 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
             &json!("*[]string")
         ]
     );
-    assert_eq!(pg["columns"][0]["go"], json!(["int64", "int"]));
-    assert_eq!(pg["params"][0]["go"], json!(["int64", "int"]));
+    assert_eq!(pg["columns"][0]["types"], json!(["int64", "int"]));
+    assert_eq!(pg["params"][0]["types"], json!(["int64", "int"]));
     assert_eq!(pg["params"][0]["placeholder"], "$1");
     assert_eq!(pg["database"], "PostgreSQL");
     assert_eq!(
-        go("postgres", "SELECT mood FROM t")["columns"][0]["go"],
+        go("postgres", "SELECT mood FROM t")["columns"][0]["types"],
         json!(["string", "[]byte"])
     );
     let sqlite = go("sqlite", "SELECT ok FROM t WHERE ok = ?");
-    assert_eq!(sqlite["columns"][0]["go"], json!(["bool"]));
-    assert_eq!(sqlite["params"][0]["go"], json!(["bool", "int64", "int"]));
+    assert_eq!(sqlite["columns"][0]["types"], json!(["bool"]));
+    assert_eq!(sqlite["params"][0]["types"], json!(["bool", "int64", "int"]));
     assert_eq!(sqlite["params"][0]["placeholder"], "1");
     assert_eq!(sqlite["database"], "SQLite");
     let mysql = ask(
@@ -711,11 +711,11 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
         "schema": "CREATE TABLE m (n TINYINT, ok BOOLEAN NOT NULL);"}),
     );
     assert_eq!(
-        mysql["columns"][0]["go"],
+        mysql["columns"][0]["types"],
         json!(["int8", "int16", "int32", "int64", "int"])
     );
     assert_eq!(
-        mysql["columns"][1]["go"],
+        mysql["columns"][1]["types"],
         json!(["bool", "int8", "int16", "int32", "int64", "int"])
     );
     assert_eq!(mysql["database"], "MySQL");

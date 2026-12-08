@@ -75,10 +75,10 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         json!({
             "returns_rows": true,
             "columns": [
-                {"name": "id", "sql_type": "BIGINT", "python_type": "int", "nullable": false, "json": null, "go_type": null, "go": ["int64", "int"], "go_field": "int64"},
-                {"name": "name", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null, "go_type": null, "go": ["string", "[]byte"], "go_field": "*string"},
+                {"name": "id", "sql_type": "BIGINT", "python_type": "int", "nullable": false, "json": null, "configured": null, "types": ["int64", "int"], "type": "int64"},
+                {"name": "name", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null, "configured": null, "types": ["string", "[]byte"], "type": "*string"},
             ],
-            "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null, "go_type": null, "go": ["int64", "int"], "placeholder": "$1"}],
+            "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null, "configured": null, "types": ["int64", "int"], "placeholder": "$1"}],
             "diagnostics": [],
             "dialect": "postgres",
             "database": "PostgreSQL",
@@ -149,7 +149,7 @@ fn a_panic_is_an_error_with_a_bug_report_link() {
 }
 
 #[test]
-fn a_column_or_parameter_has_the_go_type_its_types_entry_names() {
+fn a_column_or_parameter_has_the_configured_type_its_types_entry_names() {
     let (root, project) = open_project(
         "types",
         &[
@@ -173,7 +173,7 @@ fn a_column_or_parameter_has_the_go_type_its_types_entry_names() {
     );
     let go = |kind: &str| -> Vec<Value> {
         let found = answer[kind].as_array().expect("a list");
-        found.iter().map(|item| item["go_type"].clone()).collect()
+        found.iter().map(|item| item["configured"].clone()).collect()
     };
     assert_eq!(
         go("columns"),

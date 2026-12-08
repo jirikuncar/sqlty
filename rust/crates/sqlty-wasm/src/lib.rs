@@ -196,10 +196,10 @@ fn postgres() -> String {
 ///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
 ///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
 ///   set, else `python`) names the types `unknown-type` says are missing. For `go`, each
-///   column has `go` (the Go types its driver scans it into, best first), `go_field` (the
-///   type a field scanning it is declared as) and the `fields` of a composite type; each
-///   parameter `go` (the Go types its driver binds) and `placeholder` (how messages name
-///   it); and the answer `database`, the name of the dialect's database.
+///   column has `types` (the types of `language` its driver reads it into, best first),
+///   `type` (the type a field reading it is declared as) and the `fields` of a composite
+///   type; each parameter `types` (the types its driver binds) and `placeholder` (how
+///   messages name it); and the answer `database`, the name of the dialect's database.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
 ///   checks a language itself and reports the engine's rules.
 /// - `breaking`: `diagnostics` the source gets against `schema` but not against `before`,
@@ -860,7 +860,7 @@ pub fn query(
                 found["typescript"] = json!(typescript.sql(param.sql_type.as_deref(), None));
             }
             if language == Language::Go {
-                found["go"] = json!(param.sql_type.as_deref().and_then(|sql_type| go::binds(known, sql_type)));
+                found["types"] = json!(param.sql_type.as_deref().and_then(|sql_type| go::binds(known, sql_type)));
                 found["placeholder"] = json!(go::placeholder(known, param.index));
             }
             found
@@ -882,11 +882,11 @@ fn go_column(
     nullable: bool,
 ) {
     let scans = sql_type.and_then(|sql_type| go::scans(dialect, sql_type, python_type));
-    found["go_field"] = json!(scans
+    found["type"] = json!(scans
         .as_deref()
         .and_then(<[_]>::first)
         .map(|best| go::field(best, nullable)));
-    found["go"] = json!(scans);
+    found["types"] = json!(scans);
 }
 
 fn composite_fields(

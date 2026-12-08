@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sqlty_open(root: *const u8, len: usize) -> *mut Project
 /// The columns, parameters and diagnostics of `sql`, a query of the file `path`, read with
 /// that file's settings: what the wasm engine's `query` op answers, offsets in UTF-16 code
 /// units of `sql`, plus `warnings` (what the configuration and schemas could not read, each
-/// once per project), and each column's and parameter's `go_type`: the type its `types`
+/// once per project), and each column's and parameter's `configured`: the type its `types`
 /// entry names, by SQL type or by `table.column` for a column, else `null`; `{"error": ...}`
 /// when the project or the query could not be read.
 ///
@@ -108,13 +108,13 @@ pub unsafe extern "C" fn sqlty_query(
             let found = by_type
                 .filter(|value| python == Some(value))
                 .or_else(|| python.filter(|python| by_column.contains(python)));
-            column["go_type"] = json!(found);
+            column["configured"] = json!(found);
         }
         for param in answer["params"].as_array_mut().into_iter().flatten() {
             let found = param["sql_type"]
                 .as_str()
                 .and_then(|sql| overrides.for_type(sql));
-            param["go_type"] = json!(found);
+            param["configured"] = json!(found);
         }
         Ok(answer)
     })

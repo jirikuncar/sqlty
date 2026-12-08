@@ -602,14 +602,14 @@ func checkField(pass *analysis.Pass, at ast.Expr, database string, c engine.Colu
 		}
 		reportFixed(pass, at.Pos(), "redundant-optional", fixes, fmt.Sprintf("column `%s` is never NULL: %s can be %s", c.Name, name, typeName(base)))
 	}
-	if c.GoType != nil {
-		if !fitsOverride(base, *c.GoType) {
-			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in [types], but %s is %s", c.Name, shortName(*c.GoType), name, typeName(base))
+	if c.Configured != nil {
+		if !fitsOverride(base, *c.Configured) {
+			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in [types], but %s is %s", c.Name, shortName(*c.Configured), name, typeName(base))
 		}
 	} else if c.Fields != nil {
 		checkComposite(pass, at, database, c, name, base)
-	} else if c.Go != nil && !accepts(base, c.Go, scans) {
-		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in %s, but %s is %s: use %s in Go", c.Name, *c.SQLType, database, name, typeName(base), strings.Join(c.Go, " or "))
+	} else if c.Types != nil && !accepts(base, c.Types, scans) {
+		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in %s, but %s is %s: use %s in Go", c.Name, *c.SQLType, database, name, typeName(base), strings.Join(c.Types, " or "))
 	}
 }
 
@@ -672,12 +672,12 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 	for _, qp := range q.Params {
 		v := tuple.At(qp.Index - 1)
 		base, _ := nullable(v.Type())
-		if qp.GoType != nil {
-			if !fitsOverride(base, *qp.GoType) {
-				report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in [types], but `%s` in P is %s", qp.Placeholder, shortName(*qp.GoType), v.Name(), typeName(v.Type()))
+		if qp.Configured != nil {
+			if !fitsOverride(base, *qp.Configured) {
+				report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in [types], but `%s` in P is %s", qp.Placeholder, shortName(*qp.Configured), v.Name(), typeName(v.Type()))
 			}
-		} else if qp.Go != nil && !accepts(base, qp.Go, encodes) {
-			report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in %s, but `%s` in P is %s: use %s in Go", qp.Placeholder, *qp.SQLType, q.Database, v.Name(), typeName(v.Type()), strings.Join(qp.Go, " or "))
+		} else if qp.Types != nil && !accepts(base, qp.Types, encodes) {
+			report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in %s, but `%s` in P is %s: use %s in Go", qp.Placeholder, *qp.SQLType, q.Database, v.Name(), typeName(v.Type()), strings.Join(qp.Types, " or "))
 		}
 	}
 }
