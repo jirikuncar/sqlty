@@ -1,6 +1,6 @@
 # Target database versions per database
 
-> **Status:** stages 1 to 4 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001), [#2002](https://github.com/jirikuncar/sqlty/pull/2002) and [#2003](https://github.com/jirikuncar/sqlty/pull/2003); stage 5 in [#2004](https://github.com/jirikuncar/sqlty/pull/2004); stage 6: the WebAssembly engine, the ESLint plugin and `sqlty-vet` in [#2005](https://github.com/jirikuncar/sqlty/pull/2005), `sqlty.core` in [#2006](https://github.com/jirikuncar/sqlty/pull/2006); more SQLite syntax gates (stage 3) in review.
+> **Status:** stages 1 to 4 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001), [#2002](https://github.com/jirikuncar/sqlty/pull/2002) and [#2003](https://github.com/jirikuncar/sqlty/pull/2003); stage 5 in [#2004](https://github.com/jirikuncar/sqlty/pull/2004); stage 6: the WebAssembly engine, the ESLint plugin and `sqlty-vet` in [#2005](https://github.com/jirikuncar/sqlty/pull/2005), `sqlty.core` in [#2006](https://github.com/jirikuncar/sqlty/pull/2006); more SQLite syntax gates (stage 3) in [#2007](https://github.com/jirikuncar/sqlty/pull/2007). Left, each waiting on a decision: DuckDB gates and `sqlty breaking`.
 
 Tracks [#1848](https://github.com/jirikuncar/sqlty/issues/1848): a query valid only on a newer
 server than the app supports is typed and nothing is reported.
