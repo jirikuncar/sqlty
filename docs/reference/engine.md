@@ -13,9 +13,10 @@ the [`sqlty.core`](python-api.md#sqltycore) functions, the
 [magic codec](../guide/magic-codec.md)
 all use it.
 
-Python handles what needs the Python runtime: resolving row types such as
-TypedDicts and dataclasses for `check`, configuration, the CLI and the
-psycopg helpers.
+Row types such as TypedDicts and dataclasses are read from source in Rust
+too. Python keeps what runs in your program: the `SQL` class, the psycopg
+helpers, the magic codec and the `sqlty` entry point that hands its arguments
+to the engine.
 
 Wheels include the compiled extension; building from source needs a
 [Rust toolchain](https://rustup.rs/) 1.99 or newer. There is no pure-Python fallback.
@@ -29,8 +30,9 @@ knows (`bigquery`, `snowflake`, `duckdb`, `clickhouse`, `mssql` or `tsql`,
 error that lists the valid ones: a typo such as `postgress` would otherwise read
 queries as generic SQL. Type names are
 spelled the PostgreSQL way, so `INT64` expands to `BIGINT` and `NUMBER` to
-`DECIMAL`. PostgreSQL, MySQL and SQLite are specified by the test suite; the
-others work on a best-effort basis. `generic` types functions and operators as
+`DECIMAL`. PostgreSQL, MySQL and SQLite are specified by the test suite, and DuckDB's
+type mapping and function catalog too; the others work on a best-effort
+basis. `generic` types functions and operators as
 PostgreSQL does, and the ones PostgreSQL lacks, such as `IF` and `IIF`, as MySQL
 or SQLite does.
 
