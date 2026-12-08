@@ -1,4 +1,4 @@
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use sqlparser::ast::InTarget;
@@ -12,7 +12,7 @@ use super::ast::{conjuncts, has_placeholder};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
-use super::facts::{Facts, Learned, Matched};
+use super::facts::{merged, Facts, Learned, Matched};
 use super::functions::{arg_list, function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::{
@@ -21,6 +21,7 @@ use super::inference::{
 use super::input::{BOUND, PSYCOPG};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
+use super::narrowing::connect;
 use super::registry::{lookup, Behavior};
 use super::resolve::{ColumnRef, Resolved};
 use super::sources::{table_source, Scope, Source};
@@ -846,11 +847,19 @@ impl<'a> Analyzer<'a> {
         facts: &Facts,
     ) -> Nullability {
         if !matches!(operation.1, Expr::BinaryOp { .. }) {
-            return self.spine_nullability(&[operation], &[OnceCell::new()], 0, scope, facts);
+            return self.spine_nullability(
+                &[operation],
+                &[OnceCell::new()],
+                &[SpineCases::default()],
+                0,
+                scope,
+                facts,
+            );
         }
         let spine = operator_spine(operation);
         let types = vec![OnceCell::new(); spine.len()];
-        self.spine_nullability(&spine, &types, 0, scope, facts)
+        let cases: Vec<SpineCases> = spine.iter().map(|_| SpineCases::default()).collect();
+        self.spine_nullability(&spine, &types, &cases, 0, scope, facts)
     }
 
     fn agreed_rule(&self, op: &BinaryOperator) -> Option<&'static BinaryRule> {
@@ -909,6 +918,7 @@ impl<'a> Analyzer<'a> {
         &self,
         spine: &[Operation<'_>],
         types: &[OnceCell<Typed>],
+        cases: &[SpineCases],
         at: usize,
         scope: &Scope,
         facts: &Facts,
@@ -928,7 +938,7 @@ impl<'a> Analyzer<'a> {
         }
         let of = |inner: &Expr| match spine.get(at + 1) {
             Some(child) if std::ptr::eq(inner, child.0) => {
-                self.spine_nullability(spine, types, at + 1, scope, facts)
+                self.spine_nullability(spine, types, cases, at + 1, scope, facts)
             }
             _ => self.operand_nullability(inner, scope, facts),
         };
@@ -956,11 +966,15 @@ impl<'a> Analyzer<'a> {
                 RuleNullability::NonNull => Nullability::NonNull,
                 RuleNullability::ShortCircuit => {
                     let left_nullability = of(left);
-                    let known = match op {
-                        And => self.learn(left, true, scope),
-                        _ if left_nullability == Nullability::NonNull => {
-                            self.learn(left, false, scope)
+                    let learn = |truth| match spine.get(at + 1) {
+                        Some(child) if std::ptr::eq(left, child.0) => {
+                            self.spine_learn(spine, cases, at + 1, truth, scope)
                         }
+                        _ => self.learn(left, truth, scope),
+                    };
+                    let known = match op {
+                        And => learn(true),
+                        _ if left_nullability == Nullability::NonNull => learn(false),
                         _ => Learned::default(),
                     };
                     let right_nullability = self.nullability(right, scope, &facts.with(known));
@@ -973,6 +987,47 @@ impl<'a> Analyzer<'a> {
             };
         }
         any_nullable([of(left), of(right)])
+    }
+
+    fn spine_learn(
+        &self,
+        spine: &[Operation<'_>],
+        cases: &[SpineCases],
+        at: usize,
+        truth: bool,
+        scope: &Scope,
+    ) -> Learned {
+        let cell = &cases[at][usize::from(truth)];
+        if cell.borrow().is_none() {
+            let found = self.spine_cases(spine, cases, at, truth, scope);
+            cell.replace(Some(found));
+        }
+        merged(cell.borrow().as_deref().unwrap_or_default())
+    }
+
+    #[recursive::recursive]
+    fn spine_cases(
+        &self,
+        spine: &[Operation<'_>],
+        cases: &[SpineCases],
+        at: usize,
+        truth: bool,
+        scope: &Scope,
+    ) -> Vec<Learned> {
+        if let Some(found) = cases[at][usize::from(truth)].take() {
+            return found;
+        }
+        let (node, left, op, right) = spine[at];
+        if !matches!(op, BinaryOperator::And | BinaryOperator::Or) {
+            return self.learn_cases(node, truth, scope);
+        }
+        let left = match spine.get(at + 1) {
+            Some(child) if std::ptr::eq(left, child.0) => {
+                self.spine_cases(spine, cases, at + 1, truth, scope)
+            }
+            _ => self.learn_cases(left, truth, scope),
+        };
+        connect(op, truth, left, self.learn_cases(right, truth, scope))
     }
 
     fn substring_nullability(
@@ -1265,6 +1320,8 @@ impl<'a> Analyzer<'a> {
 }
 
 type Operation<'e> = (&'e Expr, &'e Expr, &'e BinaryOperator, &'e Expr);
+
+type SpineCases = [RefCell<Option<Vec<Learned>>>; 2];
 
 fn operator_spine(top: Operation<'_>) -> Vec<Operation<'_>> {
     let mut spine = vec![top];

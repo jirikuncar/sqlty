@@ -375,6 +375,31 @@ SELECT x FROM repeated WHERE kind = 'card'
 -- inferred: tuple[str | None]
 ```
 
+### A CHECK with many arms
+
+Each arm narrows its own column; the cost grows linearly with the number of arms.
+
+`arms.sql`:
+
+```sql
+CREATE TABLE variants (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    c0 TEXT, c1 TEXT, c2 TEXT, c3 TEXT, c4 TEXT, c5 TEXT, c6 TEXT, c7 TEXT,
+    CHECK ((kind = 'k0' AND c0 IS NOT NULL) OR (kind = 'k1' AND c1 IS NOT NULL) OR (kind = 'k2' AND c2 IS NOT NULL) OR (kind = 'k3' AND c3 IS NOT NULL) OR (kind = 'k4' AND c4 IS NOT NULL) OR (kind = 'k5' AND c5 IS NOT NULL) OR (kind = 'k6' AND c6 IS NOT NULL) OR (kind = 'k7' AND c7 IS NOT NULL))
+);
+```
+
+```toml
+[tool.sqlty]
+schema = "arms.sql"
+```
+
+```sql
+SELECT c5, c6 FROM variants WHERE kind = 'k5'
+-- inferred: tuple[str, str | None]
+```
+
 ### A CASE over every value of a nullable column
 
 A row whose `mood` is NULL matches no `WHEN`: the `CASE` is NULL for it.

@@ -261,6 +261,13 @@ pub(super) fn merge(cases: Vec<Learned>) -> Learned {
         .unwrap_or_default()
 }
 
+pub(super) fn merged(cases: &[Learned]) -> Learned {
+    match cases.split_first() {
+        Some((first, rest)) => rest.iter().fold(first.clone(), Learned::intersect),
+        None => Learned::default(),
+    }
+}
+
 impl Facts {
     pub(super) fn with(&self, learned: Learned) -> Facts {
         self.clone().and(learned)

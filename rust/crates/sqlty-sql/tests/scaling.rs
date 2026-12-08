@@ -168,3 +168,45 @@ fn work_grows_linearly_with_operator_chains() {
         format!("SELECT {sum}, {text}, u.id FROM users u")
     });
 }
+
+#[test]
+fn work_grows_linearly_with_projected_or_chains() {
+    grows_linearly_from(8, |n| {
+        let or: Vec<String> = (0..n)
+            .map(|i| format!("(u.id = {i} AND u.name IS NOT NULL)"))
+            .collect();
+        let and: Vec<String> = (0..n)
+            .map(|i| format!("(u.id = {i} OR u.name IS NULL)"))
+            .collect();
+        format!(
+            "SELECT {}, {}, u.id FROM users u",
+            or.join(" OR "),
+            and.join(" AND ")
+        )
+    });
+}
+
+#[test]
+fn checking_a_table_with_many_check_arms_grows_linearly() {
+    let checked = |n: usize| {
+        let columns: Vec<String> = (0..n).map(|i| format!("c{i} TEXT")).collect();
+        let arms: Vec<String> = (0..n)
+            .map(|i| format!("(kind = 'k{i}' AND c{i} IS NOT NULL)"))
+            .collect();
+        let (schema, _) = load_schema_with_skipped(
+            &format!(
+                "CREATE TABLE t (id INT PRIMARY KEY, kind TEXT NOT NULL, {}, CHECK ({}));",
+                columns.join(", "),
+                arms.join(" OR ")
+            ),
+            "postgres",
+        );
+        let sql = "SELECT kind, c0 FROM t WHERE id = 1";
+        best(|| analyze_with_diagnostics(sql, "postgres", Some(&schema)))
+    };
+    let (small, large) = (checked(8), checked(128));
+    assert!(
+        large < small * 32 + Duration::from_millis(20),
+        "{small:?} for 8 arms, {large:?} for 128"
+    );
+}

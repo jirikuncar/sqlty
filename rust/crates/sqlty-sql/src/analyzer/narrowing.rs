@@ -43,6 +43,19 @@ fn either(mut left: Vec<Learned>, right: Vec<Learned>) -> Vec<Learned> {
     possible(left)
 }
 
+pub(super) fn connect(
+    op: &BinaryOperator,
+    truth: bool,
+    left: Vec<Learned>,
+    right: Vec<Learned>,
+) -> Vec<Learned> {
+    if (*op == BinaryOperator::And) == truth {
+        both(left, right)
+    } else {
+        either(left, right)
+    }
+}
+
 fn possible(mut cases: Vec<Learned>) -> Vec<Learned> {
     if cases.iter().any(|case| !case.contradicts()) {
         cases.retain(|case| !case.contradicts());
@@ -192,11 +205,7 @@ impl<'a> Analyzer<'a> {
                     self.learn_cases(left, truth, scope),
                     self.learn_cases(right, truth, scope),
                 );
-                if (*op == And) == truth {
-                    both(l, r)
-                } else {
-                    either(l, r)
-                }
+                connect(op, truth, l, r)
             }
             Expr::IsTrue(inner) if truth => self.learn_cases(inner, true, scope),
             Expr::IsFalse(inner) if truth => self.learn_cases(inner, false, scope),
