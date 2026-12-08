@@ -75,12 +75,13 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         json!({
             "returns_rows": true,
             "columns": [
-                {"name": "id", "sql_type": "BIGINT", "python_type": "int", "nullable": false, "json": null, "go_type": null},
-                {"name": "name", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null, "go_type": null},
+                {"name": "id", "sql_type": "BIGINT", "python_type": "int", "nullable": false, "json": null, "go_type": null, "go": ["int64", "int"], "go_field": "int64"},
+                {"name": "name", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null, "go_type": null, "go": ["string", "[]byte"], "go_field": "*string"},
             ],
-            "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null, "go_type": null}],
+            "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null, "go_type": null, "go": ["int64", "int"], "placeholder": "$1"}],
             "diagnostics": [],
             "dialect": "postgres",
+            "database": "PostgreSQL",
             "warnings": [],
         })
     );

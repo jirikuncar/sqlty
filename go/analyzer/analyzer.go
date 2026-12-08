@@ -468,7 +468,7 @@ func checkRow(s *scope, at ast.Expr, q *engine.Query, r types.Type) {
 			report(pass, at.Pos(), "column-count-mismatch", "query returns %d columns, but its row type %s is one value", len(q.Columns), typeName(r))
 			return
 		}
-		checkField(pass, at, q.Dialect, q.Columns[0], "R", r, nil)
+		checkField(pass, at, q.Database, q.Columns[0], "R", r, nil)
 		return
 	}
 	if slices.ContainsFunc(q.Columns, func(c engine.Column) bool { return c.Name == "*" }) {
@@ -486,7 +486,7 @@ func checkRow(s *scope, at ast.Expr, q *engine.Query, r types.Type) {
 		}
 		scanned[i] = f.v
 		s.scanned(f.v, q.Columns[i])
-		checkField(pass, at, q.Dialect, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type(), s.declared(at, f.v))
+		checkField(pass, at, q.Database, q.Columns[i], typeName(r)+"."+f.v.Name(), f.v.Type(), s.declared(at, f.v))
 	}
 	for i, c := range q.Columns {
 		if scanned[i] == nil {
@@ -524,7 +524,7 @@ func checkDest(pass *analysis.Pass, at ast.Expr, q *engine.Query, r, dest types.
 		if other && len(q.Columns) != 1 {
 			report(pass, at.Pos(), "column-count-mismatch", "query returns %d columns, but %s scans one value into %s", len(q.Columns), by.library, typeName(row))
 		} else if other {
-			checkField(pass, at, q.Dialect, q.Columns[0], typeName(row), row, nil)
+			checkField(pass, at, q.Database, q.Columns[0], typeName(row), row, nil)
 		}
 		return
 	}
@@ -537,7 +537,7 @@ func checkDest(pass *analysis.Pass, at ast.Expr, q *engine.Query, r, dest types.
 		if !ok {
 			report(pass, at.Pos(), "column-name-mismatch", "column `%s` has no field in %s, as %s names fields (`%s`)", c.Name, typeName(row), by.library, by.column("FieldName"))
 		} else if other {
-			checkField(pass, at, q.Dialect, c, typeName(row)+"."+v.Name(), v.Type(), nil)
+			checkField(pass, at, q.Database, c, typeName(row)+"."+v.Name(), v.Type(), nil)
 		}
 	}
 }
@@ -586,7 +586,7 @@ func fieldsBy(st *types.Struct, by *naming) map[string]*types.Var {
 	return out
 }
 
-func checkField(pass *analysis.Pass, at ast.Expr, dialect string, c engine.Column, name string, t types.Type, typ ast.Expr) {
+func checkField(pass *analysis.Pass, at ast.Expr, database string, c engine.Column, name string, t types.Type, typ ast.Expr) {
 	base, canNull := nullable(t)
 	if c.Nullable != nil && *c.Nullable && !canNull {
 		var fixes []analysis.SuggestedFix
@@ -607,13 +607,13 @@ func checkField(pass *analysis.Pass, at ast.Expr, dialect string, c engine.Colum
 			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in [types], but %s is %s", c.Name, shortName(*c.GoType), name, typeName(base))
 		}
 	} else if c.Fields != nil {
-		checkComposite(pass, at, dialect, c, name, base)
-	} else if want := columnTypes(dialect, c); want != nil && !accepts(base, want, scans) {
-		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in %s, but %s is %s: use %s in Go", c.Name, *c.SQLType, dialectName(dialect), name, typeName(base), strings.Join(want, " or "))
+		checkComposite(pass, at, database, c, name, base)
+	} else if c.Go != nil && !accepts(base, c.Go, scans) {
+		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in %s, but %s is %s: use %s in Go", c.Name, *c.SQLType, database, name, typeName(base), strings.Join(c.Go, " or "))
 	}
 }
 
-func checkComposite(pass *analysis.Pass, at ast.Expr, dialect string, c engine.Column, name string, t types.Type) {
+func checkComposite(pass *analysis.Pass, at ast.Expr, database string, c engine.Column, name string, t types.Type) {
 	sqlType := *c.SQLType
 	for strings.HasPrefix(sqlType, "ARRAY<") {
 		slice, ok := t.Underlying().(*types.Slice)
@@ -626,7 +626,7 @@ func checkComposite(pass *analysis.Pass, at ast.Expr, dialect string, c engine.C
 	st, ok := t.Underlying().(*types.Struct)
 	if !ok || strings.HasPrefix(sqlType, "ARRAY<") || scansWhole(t) {
 		if !accepts(t, []string{"string", "[]byte"}, scans) {
-			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in %s, but %s is %s: use a struct of its fields, string or []byte in Go", c.Name, *c.SQLType, dialectName(dialect), name, typeName(t))
+			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in %s, but %s is %s: use a struct of its fields, string or []byte in Go", c.Name, *c.SQLType, database, name, typeName(t))
 		}
 		return
 	}
@@ -643,7 +643,7 @@ func checkComposite(pass *analysis.Pass, at ast.Expr, dialect string, c engine.C
 	for i, f := range exported {
 		field := c.Fields[i]
 		field.Name = c.Name + "." + field.Name
-		checkField(pass, at, dialect, field, typeName(t)+"."+f.Name(), f.Type(), nil)
+		checkField(pass, at, database, field, typeName(t)+"."+f.Name(), f.Type(), nil)
 	}
 }
 
@@ -674,19 +674,12 @@ func checkParams(pass *analysis.Pass, at ast.Expr, q *engine.Query, p types.Type
 		base, _ := nullable(v.Type())
 		if qp.GoType != nil {
 			if !fitsOverride(base, *qp.GoType) {
-				report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in [types], but `%s` in P is %s", placeholder(q.Dialect, qp.Index), shortName(*qp.GoType), v.Name(), typeName(v.Type()))
+				report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in [types], but `%s` in P is %s", qp.Placeholder, shortName(*qp.GoType), v.Name(), typeName(v.Type()))
 			}
-		} else if want := paramTypes(q.Dialect, qp.SQLType); want != nil && !accepts(base, want, encodes) {
-			report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in %s, but `%s` in P is %s: use %s in Go", placeholder(q.Dialect, qp.Index), *qp.SQLType, dialectName(q.Dialect), v.Name(), typeName(v.Type()), strings.Join(want, " or "))
+		} else if qp.Go != nil && !accepts(base, qp.Go, encodes) {
+			report(pass, at.Pos(), "param-type-mismatch", "parameter %s is %s in %s, but `%s` in P is %s: use %s in Go", qp.Placeholder, *qp.SQLType, q.Database, v.Name(), typeName(v.Type()), strings.Join(qp.Go, " or "))
 		}
 	}
-}
-
-func placeholder(dialect string, index int) string {
-	if dialect == "mysql" || dialect == "sqlite" {
-		return strconv.Itoa(index)
-	}
-	return "$" + strconv.Itoa(index)
 }
 
 func takesQuery(fn *types.Func) bool {

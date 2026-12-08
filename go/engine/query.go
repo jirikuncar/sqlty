@@ -7,24 +7,30 @@ import (
 
 // Column is a result column of a query; PythonType is the Python type sqlty writes for it, such as the Literal of an enum's labels.
 // GoType is the type the types table of the configuration gives it, such as
-// github.com/google/uuid.UUID. Fields are the fields of a composite type, or of the
-// element of an array of one, in declaration order.
+// github.com/google/uuid.UUID. Go are the Go types its driver scans it into, best first,
+// and GoField the type a field scanning it is declared as. Fields are the fields of a
+// composite type, or of the element of an array of one, in declaration order.
 type Column struct {
 	Name       string   `json:"name"`
 	SQLType    *string  `json:"sql_type"`
 	PythonType *string  `json:"python_type"`
 	Nullable   *bool    `json:"nullable"`
 	GoType     *string  `json:"go_type"`
+	Go         []string `json:"go"`
+	GoField    string   `json:"go_field"`
 	Fields     []Column `json:"fields"`
 }
 
-// Param is a placeholder of a query, $1 being Index 1.
+// Param is a placeholder of a query, $1 being Index 1; Go are the Go types its driver
+// binds, and Placeholder how messages name it.
 type Param struct {
-	Index    int     `json:"index"`
-	Name     *string `json:"name"`
-	SQLType  *string `json:"sql_type"`
-	Nullable *bool   `json:"nullable"`
-	GoType   *string `json:"go_type"`
+	Index       int      `json:"index"`
+	Name        *string  `json:"name"`
+	SQLType     *string  `json:"sql_type"`
+	Nullable    *bool    `json:"nullable"`
+	GoType      *string  `json:"go_type"`
+	Go          []string `json:"go"`
+	Placeholder string   `json:"placeholder"`
 }
 
 // Diagnostic is what sqlty check reports on a query; Start and End are byte offsets.
@@ -45,7 +51,8 @@ type Edit struct {
 }
 
 // Query is what one parse of a query tells: Columns is nil when they are unknown.
-// Dialect is the canonical name of the dialect it is read in, such as mysql.
+// Dialect is the canonical name of the dialect it is read in, such as mysql, and Database
+// the name of its database, such as MySQL.
 // Warnings are what the configuration and schemas could not read, each once per project.
 type Query struct {
 	ReturnsRows bool         `json:"returns_rows"`
@@ -53,6 +60,7 @@ type Query struct {
 	Params      []Param      `json:"params"`
 	Diagnostics []Diagnostic `json:"diagnostics"`
 	Dialect     string       `json:"dialect"`
+	Database    string       `json:"database"`
 	Warnings    []string     `json:"warnings"`
 	failure
 }

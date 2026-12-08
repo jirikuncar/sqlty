@@ -621,7 +621,7 @@ fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
     assert_eq!(go["diagnostics"], json!([]));
     assert_eq!(
         go["columns"][0]["fields"],
-        json!([{"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true}])
+        json!([{"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "go": ["string", "[]byte"], "go_field": "*string"}])
     );
 }
 
@@ -645,9 +645,9 @@ fn a_composite_column_lists_its_fields_for_go() {
     assert_eq!(
         who[1]["fields"],
         json!([
-            {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true},
-            {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true},
-            {"name": "line", "sql_type": "TEXT", "python_type": "str", "nullable": false},
+            {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "go": ["string", "[]byte"], "go_field": "*string"},
+            {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true, "go": ["int32", "int64", "int"], "go_field": "*int32"},
+            {"name": "line", "sql_type": "TEXT", "python_type": "str", "nullable": false, "go": ["string", "[]byte"], "go_field": "string"},
         ])
     );
     assert_eq!(answer("python")["columns"][1].get("fields"), None);
@@ -661,5 +661,63 @@ fn unknown_type_keeps_a_column_named_like_the_language() {
     assert_eq!(
         answer["diagnostics"][0]["message"],
         "column `t.Python type` has type `R`, which has no Go type"
+    );
+}
+
+#[test]
+fn go_types_are_those_the_driver_of_the_dialect_uses() {
+    let schema = "CREATE TYPE feeling AS ENUM ('ok'); CREATE TABLE t (id BIGINT NOT NULL, name TEXT, price DECIMAL, at POINT, \
+        mood feeling, tags TEXT[], ok BOOLEAN NOT NULL);";
+    let go = |dialect: &str, sql: &str| {
+        ask(
+            &json!({"op": "query", "sql": sql, "schema": schema, "dialect": dialect, "language": "go"}),
+        )
+    };
+    let pg = go(
+        "postgres",
+        "SELECT id, name, price, at, tags FROM t WHERE id = $1",
+    );
+    let fields: Vec<&Value> = pg["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["go_field"])
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            &json!("int64"),
+            &json!("*string"),
+            &json!("pgtype.Numeric"),
+            &Value::Null,
+            &json!("*[]string")
+        ]
+    );
+    assert_eq!(pg["columns"][0]["go"], json!(["int64", "int"]));
+    assert_eq!(pg["params"][0]["go"], json!(["int64", "int"]));
+    assert_eq!(pg["params"][0]["placeholder"], "$1");
+    assert_eq!(pg["database"], "PostgreSQL");
+    let sqlite = go("sqlite", "SELECT ok FROM t WHERE ok = ?");
+    assert_eq!(sqlite["columns"][0]["go"], json!(["bool"]));
+    assert_eq!(sqlite["params"][0]["go"], json!(["bool", "int64", "int"]));
+    assert_eq!(sqlite["params"][0]["placeholder"], "1");
+    assert_eq!(sqlite["database"], "SQLite");
+    let mysql = ask(
+        &json!({"op": "query", "sql": "SELECT n, ok FROM m", "dialect": "mysql", "language": "go",
+        "schema": "CREATE TABLE m (n TINYINT, ok BOOLEAN NOT NULL);"}),
+    );
+    assert_eq!(
+        mysql["columns"][0]["go"],
+        json!(["int8", "int16", "int32", "int64", "int"])
+    );
+    assert_eq!(
+        mysql["columns"][1]["go"],
+        json!(["bool", "int8", "int16", "int32", "int64", "int"])
+    );
+    assert_eq!(mysql["database"], "MySQL");
+    assert_eq!(go("duckdb", "SELECT 1")["database"], "duckdb");
+    assert_eq!(
+        ask(&json!({"op": "query", "sql": "SELECT 1"})).get("database"),
+        None
     );
 }
