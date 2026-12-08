@@ -250,6 +250,19 @@ fn array_constants(expr: &Expr) -> Option<Vec<Value>> {
     }
 }
 
+pub(crate) fn rejects_null(expr: &Expr, is_target: &dyn Fn(&Ident) -> bool) -> bool {
+    match expr {
+        Expr::Nested(inner) => rejects_null(inner, is_target),
+        Expr::IsNotNull(column) => is_column(column, is_target),
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::And,
+            right,
+        } => rejects_null(left, is_target) || rejects_null(right, is_target),
+        _ => false,
+    }
+}
+
 fn is_null_test(expr: &Expr, is_target: &dyn Fn(&Ident) -> bool) -> bool {
     match expr {
         Expr::Nested(inner) => is_null_test(inner, is_target),

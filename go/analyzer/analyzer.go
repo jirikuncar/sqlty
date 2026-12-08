@@ -606,8 +606,44 @@ func checkField(pass *analysis.Pass, at ast.Expr, dialect string, c engine.Colum
 		if !fitsOverride(base, *c.GoType) {
 			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in [types], but %s is %s", c.Name, shortName(*c.GoType), name, typeName(base))
 		}
+	} else if c.Fields != nil {
+		checkComposite(pass, at, dialect, c, name, base)
 	} else if want := columnTypes(dialect, c); want != nil && !accepts(base, want, scans) {
 		report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in %s, but %s is %s: use %s in Go", c.Name, *c.SQLType, dialectName(dialect), name, typeName(base), strings.Join(want, " or "))
+	}
+}
+
+func checkComposite(pass *analysis.Pass, at ast.Expr, dialect string, c engine.Column, name string, t types.Type) {
+	sqlType := *c.SQLType
+	for strings.HasPrefix(sqlType, "ARRAY<") {
+		slice, ok := t.Underlying().(*types.Slice)
+		if !ok || canonical(t) == "[]byte" {
+			break
+		}
+		sqlType = strings.TrimSuffix(strings.TrimPrefix(sqlType, "ARRAY<"), ">")
+		t, _ = nullable(slice.Elem())
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok || strings.HasPrefix(sqlType, "ARRAY<") || scansWhole(t) {
+		if !accepts(t, []string{"string", "[]byte"}, scans) {
+			report(pass, at.Pos(), "column-type-mismatch", "column `%s` is %s in %s, but %s is %s: use a struct of its fields, string or []byte in Go", c.Name, *c.SQLType, dialectName(dialect), name, typeName(t))
+		}
+		return
+	}
+	var exported []*types.Var
+	for f := range st.Fields() {
+		if f.Exported() {
+			exported = append(exported, f)
+		}
+	}
+	if len(exported) != len(c.Fields) {
+		report(pass, at.Pos(), "column-count-mismatch", "composite %s has %d fields, but %s has %d exported fields, scanned in order", sqlType, len(c.Fields), typeName(t), len(exported))
+		return
+	}
+	for i, f := range exported {
+		field := c.Fields[i]
+		field.Name = c.Name + "." + field.Name
+		checkField(pass, at, dialect, field, typeName(t)+"."+f.Name(), f.Type(), nil)
 	}
 }
 

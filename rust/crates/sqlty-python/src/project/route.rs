@@ -141,7 +141,8 @@ impl Router {
 }
 
 /// `table` as the file of `route` reads it: its database's keys on top, `rules`, `types`
-/// and `deprecated-columns` merged, then the rules of its overrides.
+/// and `deprecated-columns` merged, then the rules of its overrides. A database that sets
+/// another `dialect` takes no `version` but its own.
 pub fn file_table(table: &Table, route: &Route) -> Table {
     let mut merged = table.clone();
     merged.remove("databases");
@@ -150,6 +151,14 @@ pub fn file_table(table: &Table, route: &Route) -> Table {
         let databases = table.get("databases")?.as_table()?;
         databases.get(name)?.as_table()
     });
+    if database.is_some_and(|database| {
+        !database.contains_key("version")
+            && database
+                .get("dialect")
+                .is_some_and(|own| Some(own) != table.get("dialect"))
+    }) {
+        merged.remove("version");
+    }
     for (key, value) in database.into_iter().flatten() {
         match (merged.get_mut(key), value) {
             (Some(Value::Table(own)), Value::Table(value))

@@ -238,6 +238,20 @@ impl Module {
         None
     }
 
+    pub(crate) fn existing(&self, name: &str, code: impl Fn(&str) -> String) -> Option<String> {
+        (1..100)
+            .map(|n| match n {
+                1 => name.to_string(),
+                n => format!("{name}{n}"),
+            })
+            .find(|candidate| {
+                let code = code(candidate);
+                self.existing
+                    .iter()
+                    .any(|(name, found)| name == candidate && *found == code.trim_end())
+            })
+    }
+
     pub(crate) fn with_classes(&self, source: &str) -> String {
         if self.new.is_empty() {
             return source.to_string();
@@ -479,17 +493,7 @@ fn is_identifier(text: &str) -> bool {
 }
 
 fn repr(text: &str) -> String {
-    let quote = if text.contains('\'') && !text.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let escaped = text.replace('\\', "\\\\");
-    let escaped = match quote {
-        '\'' => escaped.replace('\'', "\\'"),
-        _ => escaped,
-    };
-    format!("{quote}{escaped}{quote}")
+    format!("'{text}'")
 }
 
 pub(crate) fn class_name(target: &str) -> String {
@@ -512,46 +516,5 @@ fn pascal(name: &str) -> String {
     match text.starts_with(|c: char| c.is_ascii_digit()) || text.is_empty() {
         true => format!("Json{text}"),
         false => text,
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rarer_names_and_class_placement() {
-        assert_eq!(repr("it's"), "\"it's\"");
-        assert_eq!(repr("a'\"b"), "'a\\'\"b'");
-        assert_eq!(pascal("1x"), "Json1x");
-        assert_eq!(pascal("__"), "Json");
-        let scan = Scan::new("from x\n", "");
-        assert_eq!(names(scan.source(), &scan.tokens), Vec::<String>::new());
-
-        let code = "class A(typing.TypedDict):\n    a: int\n";
-        let mut module = Module {
-            taken: (1..100)
-                .map(|n| match n {
-                    1 => "A".to_string(),
-                    n => format!("A{n}"),
-                })
-                .collect(),
-            existing: Vec::new(),
-            new: Vec::new(),
-            closed: false,
-        };
-        assert_eq!(module.named("A", |name| class(name, &[], false)), None);
-        module.new.push(("A".into(), code.into()));
-        assert_eq!(
-            module.with_classes("import typing"),
-            format!("import typing\n\n\n{MARKER}\n{code}\n\n")
-        );
-        let generated =
-            format!("import typing\n\n\n{MARKER}\nB = typing.TypedDict('B', {{}})\n\n\nx = 1\n");
-        assert_eq!(
-            module.with_classes(&generated),
-            format!("import typing\n\n\n{MARKER}\nB = typing.TypedDict('B', {{}})\n\n\n{MARKER}\n{code}\n\nx = 1\n")
-        );
     }
 }

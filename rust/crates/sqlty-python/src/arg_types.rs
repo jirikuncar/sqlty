@@ -6,7 +6,7 @@
 
 use ruff_python_ast::Expr;
 
-use crate::scopes::{Key, Param, Scope};
+use crate::scopes::{dotted, Key, Param, Scope};
 
 /// What a module says about the types of its values.
 pub trait ArgTypes {
@@ -28,10 +28,39 @@ pub trait ArgTypes {
 
     /// What a check compares with the placeholder `key`: the type and literal text of `expr`.
     fn param(&self, key: Key, expr: &Expr, stack: &[Scope]) -> Param {
+        let items = match expr {
+            Expr::Tuple(tuple) if !tuple.elts.iter().any(Expr::is_starred_expr) => Some(
+                tuple
+                    .elts
+                    .iter()
+                    .map(|item| self.arg_type(item, stack))
+                    .collect(),
+            ),
+            _ => None,
+        };
         Param {
             key,
             kind: self.arg_type(expr, stack),
             texts: self.arg_texts(expr, stack),
+            items,
+            class: self.written_class(expr, stack),
+        }
+    }
+
+    /// The class `expr` is an instance of as the module spells it: a call of the class, a
+    /// variable annotated or assigned one, or `list[...]` of it for a list literal of one.
+    fn written_class(&self, expr: &Expr, stack: &[Scope]) -> Option<String> {
+        match expr {
+            Expr::Call(call) => dotted(&call.func),
+            Expr::Name(_) => self.receiver_class(expr, stack),
+            Expr::List(list) => {
+                let mut classes = list.elts.iter().map(|item| self.written_class(item, stack));
+                let first = classes.next()??;
+                classes
+                    .all(|class| class.as_deref() == Some(first.as_str()))
+                    .then(|| format!("list[{first}]"))
+            }
+            _ => None,
         }
     }
 

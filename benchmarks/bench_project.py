@@ -203,7 +203,10 @@ def run(size: str, repeats: int, keep: str | None, exe: str) -> dict:
         metrics: dict[str, dict[str, float]] = {}
         proj = str(root)
         metrics["check"] = measure([exe, "check", "-q", proj], proj, repeats)
-        metrics["rewrite_check"] = measure([exe, "rewrite", "--check", "-q", proj], proj, repeats)
+        for command in ("rewrite", "strip", "format"):
+            metrics[f"{command}_check"] = measure(
+                [exe, command, "--check", "-q", proj], proj, repeats
+            )
         empty = root / "empty"
         empty.mkdir()
         for name in ("pyproject.toml", "schema.sql"):
@@ -268,11 +271,21 @@ def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
         for f in bare:
             f.write_text(texts[f])
     out["precommit_rewrite"] = summarize(runs)
+    runs = []
+    for _ in range(repeats):
+        runs.append(run_measured([exe, "check", "--fix", "-q", *map(str, bare)], str(root)))
+        for f in bare:
+            f.write_text(texts[f])
+    out["precommit_fix"] = summarize(runs)
 
     editor = pkg / "editor.py"
     synth.write_module(editor, queries=EDITOR_QUERIES, tables=spec["tables"])
-    table = "t" + editor.read_text().split("FROM t", 1)[1][:4]
+    text = editor.read_text()
+    table = "t" + text.split("FROM t", 1)[1][:4]
+    before = text[: text.index("FROM t") + len("FROM ")].split("\n")
+    cursor = f"{editor.relative_to(root)}:{len(before)}:{len(before[-1]) + 1}"
     try:
+        out["complete"] = measure([exe, "complete", "-q", cursor], str(root), repeats)
         runs = [lsp.measure(exe, root, editor, table) for _ in range(repeats)]
         for name, metrics in runs[0].items():
             out[name] = {
@@ -294,7 +307,6 @@ def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
     return out
 
 
-ENFORCE_ONE_QUERY = False
 ONE_QUERY_SQL = Path(__file__).parent / "one_query.sql"
 
 
@@ -332,14 +344,13 @@ def check_one_query(result: dict, tables: int) -> bool:
     us, cal = result["one_query_us"], result["calibration_s"]
     lines, over = one_query_lines(us, cal)
     for attempt in range(2, ATTEMPTS + 1):
-        if not (over and ENFORCE_ONE_QUERY):
+        if not over:
             break
         print(f"one_query over budget, measuring again ({attempt}/{ATTEMPTS})", file=sys.stderr)
         us, cal = in_child("one_query", str(tables)), calibrate()
         lines, over = one_query_lines(us, cal)
-    enforced = "budget" if ENFORCE_ONE_QUERY else "reported, not budgeted (ENFORCE_ONE_QUERY)"
-    print(f"one query vs round trip, {enforced}:", *lines, sep="\n  ", file=sys.stderr)
-    return not (over and ENFORCE_ONE_QUERY)
+    print("one query vs round trip:", *lines, sep="\n  ", file=sys.stderr)
+    return not over
 
 
 def flatten(result: dict) -> dict[str, tuple[str, float]]:

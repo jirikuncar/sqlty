@@ -227,7 +227,31 @@ fn a_query_answers_the_dialect_it_is_read_in() {
 }
 
 #[test]
-fn unknown_type_names_go_types() {
+fn a_query_reports_what_the_oldest_server_of_its_database_lacks() {
+    let (root, project) = open_project(
+        "versions",
+        &[(
+            "sqlty.toml",
+            "version = \">=14\"\n\n[databases.new]\nversion = \">=17\"\n",
+        )],
+    );
+    let file = path(&root, "users.go");
+    let messages = |sql: &[u8]| -> Vec<Value> {
+        let answer = query(project, &file, sql);
+        (answer["diagnostics"].as_array().into_iter().flatten())
+            .map(|found| found["message"].clone())
+            .collect()
+    };
+    assert_eq!(
+        messages(b"SELECT regexp_count('a', 'a') AS n"),
+        ["function `regexp_count` needs PostgreSQL 15; this database allows >=14"]
+    );
+    assert!(messages(b"-- sqlty: db=new\nSELECT regexp_count('a', 'a') AS n").is_empty());
+    unsafe { sqlty_close(project) };
+}
+
+#[test]
+fn a_composite_column_lists_its_fields() {
     let (root, project) = open_project(
         "go-types",
         &[
@@ -239,9 +263,7 @@ fn unknown_type_names_go_types() {
         ],
     );
     let answer = query(project, &path(&root, "q.go"), b"SELECT p FROM t");
-    assert_eq!(
-        answer["diagnostics"][0]["message"],
-        "column `p` has type `ADDRESS`, which has no Go type"
-    );
+    assert_eq!(answer["diagnostics"], json!([]));
+    assert_eq!(answer["columns"][0]["fields"][0]["name"], "city");
     unsafe { sqlty_close(project) };
 }

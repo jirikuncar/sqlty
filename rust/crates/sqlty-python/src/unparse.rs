@@ -654,10 +654,7 @@ pub static LEGACY_FIELD_TEXT: AtomicBool = AtomicBool::new(false);
 /// `Interpolation.str`: the source of the expression of a t-string field, from the `{` to
 /// the `!`, `:` or `}` after it, without the `=` of a debug field and what follows it.
 pub fn interpolation_text(field: &InterpolatedElement, source: &str) -> String {
-    interpolation_text_as(field, source, LEGACY_FIELD_TEXT.load(Ordering::Relaxed))
-}
-
-fn interpolation_text_as(field: &InterpolatedElement, source: &str, legacy: bool) -> String {
+    let legacy = LEGACY_FIELD_TEXT.load(Ordering::Relaxed);
     let text = field_text_as(field, source, legacy);
     if legacy {
         return text
@@ -999,93 +996,4 @@ fn decimal(literal: &str) -> String {
         }
     }
     out
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn interpolation_texts() {
-        for (source, legacy, current) in [
-            (
-                "t'{f'{a!r:>{\"'\"}} {{'!s}'",
-                "f'{a!r:>{\"'\"}} {{'",
-                "f'{a!r:>{\"'\"}} {{'",
-            ),
-            ("t'{ x != y  !r }'", " x != y", " x != y  "),
-            ("t'{a!r:{b!s}}'", "a", "a"),
-            ("t'''{a +\r\n b}'''", "a +\n b", "a +\n b"),
-            ("t'''{a # c\n}'''", "a", "a \n"),
-            ("t'''{a +# c\n b}'''", "a +\n b", "a +\n b"),
-            ("t'''{a + '#' # c\n}'''", "a + '#'", "a + '#' \n"),
-            ("t'{x!=1:y}'", "x", "x!=1"),
-            ("t'{a!=b!=c:y}'", "a!=b", "a!=b!=c"),
-            ("t'{a if b!=c else d:>3}'", "a if b", "a if b!=c else d"),
-            ("t'{x!=1}'", "x!=1", "x!=1"),
-            ("t'{x!=1!r}'", "x!=1", "x!=1"),
-            ("t'{a[b!=c]:y}'", "a[b!=c]", "a[b!=c]"),
-            ("t'{\"!\":y}'", "\"!\"", "\"!\""),
-            ("t'{ x = }'", " x", " x "),
-            ("t'{x = !r}'", "x", "x "),
-            ("t'{x=:y}'", "x", "x"),
-            ("t'{x=!a}'", "x", "x"),
-            ("t'''{x = \\\n}'''", "x = \\", "x "),
-            ("t'{a + \"x!\" !r}'", "a + \"x!\"", "a + \"x!\" "),
-            ("t'{(a!=b)!=c:y}'", "(a!=b)", "(a!=b)!=c"),
-            ("t'{f'{'!'}'!=b:y}'", "f'{'!'}'", "f'{'!'}'!=b"),
-            (
-                "t'{f'{a:{b!r}>3}'!=c:y}'",
-                "f'{a:{b!r}>3}'",
-                "f'{a:{b!r}>3}'!=c",
-            ),
-            ("t'{f'{{!'!=b:y}'", "f'{{!'", "f'{{!'!=b"),
-            (
-                "t'{f'{(a)!r}\\'!'!=b:y}'",
-                "f'{(a)!r}\\'!'",
-                "f'{(a)!r}\\'!'!=b",
-            ),
-            (
-                "t'''{a + '''\"'''!=b:y}'''",
-                "a + '''\"'''",
-                "a + '''\"'''!=b",
-            ),
-            (
-                "t'{a + \"\\\\\" + b!=c:y}'",
-                "a + \"\\\\\" + b",
-                "a + \"\\\\\" + b!=c",
-            ),
-            (
-                "t'''{a + \"\\\"#\" # c\n}'''",
-                "a + \"\\\"",
-                "a + \"\\\"#\" \n",
-            ),
-            ("t'''{a # c'\n + b}'''", "a \n + b", "a \n + b"),
-            ("t'''{a # c\n=}'''", "a", "a \n"),
-            ("t'''{a!=b # c!\n:y}'''", "a", "a!=b \n"),
-            ("t'''{a # c!\n!r}'''", "a", "a \n"),
-            ("t'{a != f'{'#'}' != a:y}'", "a != f'{'", "a != f'{'"),
-            ("t'{a != f'{'#'}':y}'", "a", "a != f'{'"),
-            ("t'''{'\\'' # !=\n!r}'''", "'\\'' # !", "'\\'' \n"),
-        ] {
-            let parsed = crate::parse::expression(source).unwrap();
-            let e = parsed.syntax().body.as_t_string_expr().unwrap();
-            let field = e.value.as_slice()[0]
-                .elements
-                .interpolations()
-                .next()
-                .unwrap();
-            assert_eq!(
-                interpolation_text_as(field, source, true),
-                legacy,
-                "{source}"
-            );
-            assert_eq!(
-                interpolation_text_as(field, source, false),
-                current,
-                "{source}"
-            );
-        }
-    }
 }

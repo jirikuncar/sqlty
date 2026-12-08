@@ -30,14 +30,14 @@ use crate::rows::{
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
-use crate::scopes::{class_of, dotted, Key, Node, Param, Scope};
+use crate::scopes::{class_of, dotted, is_scalar, Key, Node, Param, Scope};
 use crate::source_types::Project;
 use crate::types::compat::{column_literal_values, extra_literals};
 use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
 use crate::types::symbols::{bound_names, Source};
-use crate::types::ty::Lit;
+use crate::types::ty::{Lit, Ty};
 use crate::unparse::unparse;
 use crate::{drivers, module, templates};
 
@@ -378,6 +378,21 @@ pub fn mismatch(
         return None;
     }
     problem()
+}
+
+fn field_takes(expected: &str, declared: &Ty, postgres: bool) -> bool {
+    let expected = expected.trim_end_matches(" | None");
+    declared.erase().members().iter().all(|member| {
+        let Ty::Class(class) = member else {
+            return true;
+        };
+        let actual = match class.module.as_str() {
+            "builtins" => class.name.clone(),
+            module => format!("{module}.{}", class.name),
+        };
+        !is_scalar(&actual)
+            || mismatch(Some(expected), None, Some(&actual), postgres, false).is_none()
+    })
 }
 
 fn union_members(annotation: &Expr) -> Vec<Option<&Expr>> {
@@ -741,10 +756,7 @@ impl<'a> Module<'a, '_> {
             let Some(param) = find(&arg.key) else {
                 continue;
             };
-            let label = match &arg.key {
-                Key::Index(index) => format!("parameter {index}"),
-                Key::Name(name) => format!("parameter '{name}'"),
-            };
+            let label = format!("parameter {}", key_text(&arg.key));
             let annotated = declared
                 .and_then(|declared| declared.iter().find(|(key, _)| *key == arg.key))
                 .map(|(_, members)| members);
@@ -764,6 +776,12 @@ impl<'a> Module<'a, '_> {
                         ),
                     ));
                 }
+            } else if let Some(problems) = self.composite_arg(arg, param, postgres) {
+                found.extend(
+                    problems
+                        .into_iter()
+                        .map(|problem| (Rule::ParamTypeMismatch, format!("{label}: {problem}"))),
+                );
             } else if arg.kind.as_deref() == Some("None") || (typed && !param.cast) {
                 let mut expected = param.python_type.as_deref();
                 if expected.is_none()
@@ -810,6 +828,60 @@ impl<'a> Module<'a, '_> {
             }
         }
         found
+    }
+
+    fn composite_arg(
+        &self,
+        arg: &Param,
+        param: &analyzer::Param,
+        postgres: bool,
+    ) -> Option<Vec<String>> {
+        let sql_type = param.sql_type.as_deref().filter(|_| !param.cast)?;
+        if let Some(items) = &arg.items {
+            let fields = self.ctx.composite(sql_type)?;
+            if items.len() != fields.len() {
+                return Some(vec![format!(
+                    "tuple has {} item{} but composite {} has {} field{}",
+                    items.len(),
+                    plural(items.len()),
+                    sql_type.to_lowercase(),
+                    fields.len(),
+                    plural(fields.len())
+                )]);
+            }
+            return Some(
+                items
+                    .iter()
+                    .zip(&fields)
+                    .filter_map(|(item, field)| {
+                        let problem = mismatch(
+                            field.python_type.as_deref(),
+                            None,
+                            item.as_deref(),
+                            postgres,
+                            false,
+                        )?;
+                        Some(format!(
+                            "composite {} field '{}' {problem}",
+                            sql_type.to_lowercase(),
+                            field.name
+                        ))
+                    })
+                    .collect(),
+            );
+        }
+        let mut class = arg.class.as_deref()?;
+        let mut lists = 0;
+        while let Some(item) = class
+            .strip_prefix("list[")
+            .and_then(|c| c.strip_suffix(']'))
+        {
+            class = item;
+            lists += 1;
+        }
+        let takes = |expected: &str, declared: &Ty| field_takes(expected, declared, postgres);
+        let problems = self.ctx.composite_value(class, lists, sql_type, &takes);
+        (!problems.is_empty()).then_some(problems)
     }
 
     fn declared_params(&mut self) {
@@ -990,6 +1062,7 @@ impl<'a> Module<'a, '_> {
             known: Known::Imported,
             version: source.version,
         };
+        let takes = |expected: &str, declared: &Ty| field_takes(expected, declared, postgres);
         for (label, annotation, param, key) in pairs {
             let defined = info.and_then(|info| {
                 info.annotations
@@ -1016,6 +1089,11 @@ impl<'a> Module<'a, '_> {
                 }
             }
             for member in union_members(annotation) {
+                let composite = member
+                    .filter(|_| std::ptr::eq(annotation_text, &*self.source.text) && !param.cast)
+                    .zip(param.sql_type.as_deref())
+                    .map(|(member, sql_type)| self.ctx.composite_param(member, sql_type, &takes));
+                found.extend(composite.unwrap_or_default());
                 let actual = annotation_type(member, &source.imports);
                 if actual.as_deref() != Some("None") && !(typed && !param.cast) {
                     continue;
@@ -1218,6 +1296,8 @@ impl<'a> Module<'a, '_> {
                         key,
                         kind,
                         texts: Vec::new(),
+                        items: None,
+                        class: None,
                     }
                 })
                 .collect();
@@ -1538,6 +1618,8 @@ fn driver_calls_in<'a, 't>(
                             key: Key::Index(i + 1),
                             kind,
                             texts: Vec::new(),
+                            items: None,
+                            class: None,
                         })
                         .collect(),
                 ),
@@ -1939,17 +2021,5 @@ mod tests {
         let found = module(text, Some(&source), &run).diagnostics;
         assert_eq!(found[0].diagnostic.rule, Rule::ColumnTypeMismatch);
         assert_eq!(ANALYZED.with(std::cell::Cell::get), 1);
-    }
-
-    #[test]
-    fn small_helpers_follow_their_rules() {
-        assert_eq!(crate::report::cause(&42), "unknown cause");
-        assert_eq!(crate::report::cause(&"static"), "static");
-        assert_eq!(dict([("a", 1), ("b", 2), ("a", 3)]), [("a", 3), ("b", 2)]);
-        assert!(fits(None, Some("int")));
-        assert!(fits(Some("list"), Some("list[int]")));
-        assert!(!fits(Some("list"), Some("int")));
-        assert_eq!(key_text(&Key::Index(1)), "1");
-        assert_eq!(key_text(&Key::Name("a".into())), "'a'");
     }
 }

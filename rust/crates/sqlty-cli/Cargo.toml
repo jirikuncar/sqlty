@@ -17,6 +17,7 @@ workspace = true
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
+mimalloc.workspace = true
 rayon = "1.12"
 regex.workspace = true
 serde = { version = "1", features = ["derive"] }
@@ -36,9 +37,8 @@ anstyle = "1.0.14"
 anstyle-query = "1.1.5"
 notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 
-# musl's allocator makes `check` about five times slower on all cores.
-[target.'cfg(target_env = "musl")'.dependencies]
-mimalloc.workspace = true
+[target.'cfg(target_os = "linux")'.dependencies]
+libmimalloc-sys = { workspace = true, features = ["extended"] }
 
 [dev-dependencies]
 trycmd = "1.2.1"

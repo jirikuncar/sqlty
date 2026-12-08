@@ -55,6 +55,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`rewrite`, `check`",
         "SQL dialect of queries and schema",
     ),
+    "version": KeyDoc(
+        'version specifier, such as `">=16"`',
+        "any version",
+        "`check`",
+        "Server versions the database runs on: syntax and functions the oldest lacks are reported",
+    ),
     "driver": KeyDoc(
         '`"psycopg"`, `"asyncpg"`',
         "none",
@@ -131,7 +137,7 @@ KEY_DOCS: dict[str, KeyDoc] = {
         '`"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"`',
         '`"tuple"`',
         "`rewrite`, `check --fix`",
-        "What a query run only by `sqlty.drivers` helpers gets as its row type: `tuple`, or a generated class",
+        "What a query run only by `sqlty.drivers` helpers, and a composite column, get as their type: `tuple`, or a generated class",
     ),
     "preview": KeyDoc(
         "boolean",

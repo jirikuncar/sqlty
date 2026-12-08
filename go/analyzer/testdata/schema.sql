@@ -36,3 +36,17 @@ CREATE TABLE extras (
     ref OID NOT NULL,
     cost NUMERIC NOT NULL
 );
+
+CREATE TYPE address AS (street TEXT, zip INTEGER);
+CREATE TYPE person AS (name TEXT, home address);
+CREATE DOMAIN label AS TEXT NOT NULL;
+CREATE TYPE tag AS (name label, note TEXT);
+CREATE TABLE tagged (tag tag NOT NULL);
+
+CREATE TABLE contacts (
+    id BIGINT NOT NULL,
+    home address NOT NULL,
+    work address,
+    past address[] NOT NULL,
+    who person NOT NULL
+);

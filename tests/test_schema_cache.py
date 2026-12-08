@@ -1,3 +1,5 @@
+import pytest
+
 from sqlty import core
 
 
@@ -61,3 +63,24 @@ def test_a_loaded_schema_is_parsed_again_for_another_dialect() -> None:
     assert core.analyze_select("SELECT a FROM t", dialect="postgres", schema_sql=loaded) == (
         core.analyze_select("SELECT a FROM t", dialect="postgres", schema_sql=sql)
     )
+
+
+def test_a_loaded_schema_carries_its_server_versions() -> None:
+    source = "q = \"--sql\\nSELECT regexp_count('a', 'a') AS n\"\n"
+
+    def gaps(schema: core.Schema) -> list[str]:
+        found = core.check_source(source, core.Settings(schema_sql=schema))
+        return [d["message"] for d in found if d["rule"] == "unknown-function"]
+
+    needs = "function `regexp_count` needs PostgreSQL 15; this database allows >=14"
+    assert gaps(core.load_schema("CREATE TABLE t (a INT);", version=">=14")) == [needs]
+    assert gaps(core.load_schema(None, version=">=14")) == [needs]
+    assert gaps(core.load_schema(None, version=">=15")) == []
+    old = core.load_schema(None, version=">=14")
+    project = core.load_schema(None, databases={"old": old}, version=">=15")
+    routed = "q = \"--sql sqlty:db=old\\nSELECT regexp_count('a', 'a') AS n\"\n"
+    found = core.check_source(routed, core.Settings(schema_sql=project))
+    assert [d["message"] for d in found if d["rule"] == "unknown-function"] == [needs]
+    assert gaps(project) == []
+    with pytest.raises(ValueError, match="version must be a specifier"):
+        core.load_schema(None, version="14")

@@ -7,13 +7,15 @@ import (
 
 // Column is a result column of a query; PythonType is the Python type sqlty writes for it, such as the Literal of an enum's labels.
 // GoType is the type the types table of the configuration gives it, such as
-// github.com/google/uuid.UUID.
+// github.com/google/uuid.UUID. Fields are the fields of a composite type, or of the
+// element of an array of one, in declaration order.
 type Column struct {
-	Name       string  `json:"name"`
-	SQLType    *string `json:"sql_type"`
-	PythonType *string `json:"python_type"`
-	Nullable   *bool   `json:"nullable"`
-	GoType     *string `json:"go_type"`
+	Name       string   `json:"name"`
+	SQLType    *string  `json:"sql_type"`
+	PythonType *string  `json:"python_type"`
+	Nullable   *bool    `json:"nullable"`
+	GoType     *string  `json:"go_type"`
+	Fields     []Column `json:"fields"`
 }
 
 // Param is a placeholder of a query, $1 being Index 1.

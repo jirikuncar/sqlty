@@ -23,6 +23,7 @@
 use toml::{Table, Value};
 
 use sqlty_rules::{Group, Rule, Severity};
+use sqlty_sql::analyzer::Versions;
 use sqlty_sql::Dialect;
 
 /// The files a host looks for in each directory, in this order; the closest one with a
@@ -30,8 +31,9 @@ use sqlty_sql::Dialect;
 pub const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
 /// Keys of `[tool.sqlty]` that are not file discovery; see also [`DISCOVERY_KEYS`].
-pub const TOOL_KEYS: [&str; 25] = [
+pub const TOOL_KEYS: [&str; 26] = [
     "dialect",
+    "version",
     "driver",
     "python",
     "python-version",
@@ -86,8 +88,9 @@ pub const OVERRIDE_KEYS: [&str; 3] = ["include", "exclude", "rules"];
 
 /// Keys of a `[tool.sqlty.databases.NAME]` table: what names a catalog, and the files it
 /// applies to. The rest of `[tool.sqlty]` is shared by every database.
-pub const DATABASE_KEYS: [&str; 10] = [
+pub const DATABASE_KEYS: [&str; 11] = [
     "dialect",
+    "version",
     "schema",
     "queries",
     "query-format",
@@ -199,7 +202,14 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
     {
         return fail("[tool.sqlty] max-query-variants must be a positive integer".into());
     }
-    for key in ["dialect", "import-style", "extend", "python", "baseline"] {
+    for key in [
+        "dialect",
+        "version",
+        "import-style",
+        "extend",
+        "python",
+        "baseline",
+    ] {
         if table.get(key).is_some_and(|value| !value.is_str()) {
             return fail(format!("[tool.sqlty] {key} must be a string"));
         }
@@ -237,6 +247,13 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
                 Dialect::NAMES.join(", ")
             ));
         }
+    }
+    if let Some(Err(error)) = table
+        .get("version")
+        .and_then(Value::as_str)
+        .map(str::parse::<Versions>)
+    {
+        return fail(format!("[tool.sqlty] {error}"));
     }
     for key in ["schema", "queries"] {
         if table

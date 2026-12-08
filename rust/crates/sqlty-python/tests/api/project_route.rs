@@ -51,6 +51,29 @@ fn a_file_takes_its_database_and_overrides() {
 }
 
 #[test]
+fn a_database_of_another_dialect_inherits_no_version() {
+    let table: Table = toml::from_str(
+        "dialect = 'postgres'\nversion = '>=14'\n\
+         [databases.local]\ndialect = 'sqlite'\ninclude = ['local']\n\
+         [databases.same]\ndialect = 'postgres'\ninclude = ['same']\n\
+         [databases.own]\ndialect = 'sqlite'\nversion = '>=3.35'\ninclude = ['own']\n",
+    )
+    .unwrap();
+    let version = |path: &str| {
+        let route = route(&table, Path::new("/p"), Path::new(path), &|_: &Path| {
+            Read::Missing
+        });
+        file_table(&table, &route)
+            .get("version")
+            .map(ToString::to_string)
+    };
+    assert_eq!(version("/p/local/a.py"), None);
+    assert_eq!(version("/p/same/a.py").as_deref(), Some("\">=14\""));
+    assert_eq!(version("/p/own/a.py").as_deref(), Some("\">=3.35\""));
+    assert_eq!(version("/p/a.py").as_deref(), Some("\">=14\""));
+}
+
+#[test]
 fn queries_name_files_directories_and_globs() {
     let named = |path: &str, queries: &[&str]| {
         let queries: Vec<String> = queries.iter().map(ToString::to_string).collect();

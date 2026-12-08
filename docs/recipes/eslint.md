@@ -156,6 +156,8 @@ The row type is what the driver hands JavaScript, which is not always the SQL ty
 | `numeric[]` | `string[]` | `number[]` |
 | an enum, a `text` column with a `CHECK (col IN (...))` | `'a' \| 'b'` | `'a' \| 'b'` |
 | an array of an enum | `('a' \| 'b')[]` | `string`, the array's literal text |
+| a composite type (`CREATE TYPE ... AS (...)`) | `string`, the row's text `(Main,Prague)` | `string` |
+| an array of a composite type | `string[]` | `string`, the array's literal text |
 | `json`, `jsonb` | `unknown` | `unknown` |
 | JSON the query builds (`json_build_object`, `json_agg`, `to_json(row)`) | its shape, such as `{ id: number; at: string }` | the same |
 | `bytea` | `Buffer` | `Buffer` |

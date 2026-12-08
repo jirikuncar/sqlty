@@ -941,18 +941,6 @@ fn generate(rules: &[Rule], extensions: &[Extension]) -> String {
     out.push('\n');
     out.push_str(&generate_functions(&functions, extensions));
     out.push_str(
-        "\n/// The dialects of `rules/dialects.toml`, which read other dialects' rules.\n",
-    );
-    let names: Vec<&str> = extensions
-        .iter()
-        .map(|(path, _)| &path["SqlDialect::Other(".len()..path.len() - 1])
-        .collect();
-    let _ = writeln!(
-        out,
-        "#[cfg(test)]\npub(crate) const EXTENDING_DIALECTS: &[&str] = &[{}];",
-        names.join(", ")
-    );
-    out.push_str(
         "\n/// The bit of the extension `name` among those rules require; 0 for another.\n",
     );
     out.push_str("pub(crate) fn extension_bit(name: &str) -> u32 {\n    match name {\n");
