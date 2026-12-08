@@ -1,6 +1,6 @@
 # Target database versions per database
 
-> **Status:** stage 1 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000); stage 2 in review: PostgreSQL function versions.
+> **Status:** stages 1 and 2 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000) and [#2001](https://github.com/jirikuncar/sqlty/pull/2001); stage 3 in review: SQLite gates.
 
 Tracks [#1848](https://github.com/jirikuncar/sqlty/issues/1848): a query valid only on a newer
 server than the app supports is typed and nothing is reported.
@@ -40,3 +40,11 @@ server than the app supports is typed and nothing is reported.
   name.
 - Gaps: by name only, so a new overload of an older function (`random(min, max)`, 17) is not
   reported; a function older than 14 counts as always there.
+
+## Stage 3
+
+- SQLite: `RETURNING` (3.35) and `->`/`->>` (3.38) are `unsupported-syntax`; `unixepoch` (3.38)
+  is `unknown-function` through `SQLITE_SINCE` of the generator, as `since` is now a dotted
+  version.
+- DuckDB is left for later: its releases break syntax both ways, so a gate list needs its own
+  research.

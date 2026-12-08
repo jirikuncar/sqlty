@@ -224,7 +224,7 @@ unhex(X, Y)	lang_corefunc.html#unhex
 unicode(X)	lang_corefunc.html#unicode
 unistr(X)	lang_corefunc.html#unistr
 unistr_quote(X)	lang_corefunc.html#unistr_quote
-unixepoch([time_value, modifier, ...])	lang_datefunc.html
+unixepoch([time_value, modifier, ...])	lang_datefunc.html	3.38
 unlikely(X)	lang_corefunc.html#unlikely
 upper(X)	lang_corefunc.html#upper
 zeroblob(N)	lang_corefunc.html#zeroblob

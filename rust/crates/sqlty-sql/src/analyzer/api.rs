@@ -564,9 +564,8 @@ impl Parsed {
         database: Option<&str>,
         schema: Option<&SchemaData>,
     ) -> Vec<NameDiagnostic> {
-        let Some((schema, databases)) = schema
-            .and_then(|schema| Some((schema, schema.databases()?)))
-            .filter(|_| self.dialect == SqlDialect::Postgres)
+        let Some((schema, databases)) =
+            schema.and_then(|schema| Some((schema, schema.databases()?)))
         else {
             return Vec::new();
         };
@@ -581,7 +580,7 @@ impl Parsed {
             return Vec::new();
         };
         let routed = super::databases::route_named(Some(name), "", schema).1;
-        let gaps = super::versions::postgres_gaps(stmt, versions, routed);
+        let gaps = super::versions::gaps(stmt, self.dialect, versions, routed);
         let spans: Vec<Span> = gaps.iter().map(|(.., span)| *span).collect();
         gaps.into_iter()
             .zip(self.bytes(&spans))

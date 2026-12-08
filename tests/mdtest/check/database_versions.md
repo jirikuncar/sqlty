@@ -108,8 +108,8 @@ c = "--sql\nSELECT jt.x FROM t, JSON_TABLE(t.tags, '$[*]' COLUMNS (x INT PATH '$
 ## Each database has its own versions
 
 A database without `version` inherits the top-level one, unless it sets another `dialect`. A
-query is checked with the versions of the database its marker names, and only PostgreSQL
-syntax is gated so far.
+query is checked with the versions of the database its marker names, against the syntax of
+its engine: PostgreSQL's `IGNORE NULLS` is no SQLite gate.
 
 ```toml
 [tool.sqlty.databases.new]
@@ -225,4 +225,53 @@ CREATE FUNCTION regexp_count(text, text) RETURNS integer LANGUAGE sql AS 'SELECT
 a = "--sql sqlty:db=legacy\nSELECT regexp_count(name, 'a') AS n FROM users"
 # error: [unknown-function] "function `any_value` needs PostgreSQL 16; this database allows >=14"
 b = "--sql sqlty:db=legacy\nSELECT any_value(name) AS n FROM users"
+```
+
+## SQLite
+
+The SQLite a Python build links differs by platform, so a SQLite database names its versions
+too. `RETURNING` needs 3.35; the `->` and `->>` operators and `unixepoch()` need 3.38.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+version = ">=3.31"
+schema = "lite.sql"
+```
+
+`lite.sql`:
+
+```sql
+CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, meta TEXT);
+```
+
+```python
+# error[61:69]: [unsupported-syntax] "`RETURNING` needs SQLite 3.35; this database allows >=3.31"
+a = "--sql\nINSERT INTO notes (body) VALUES ('x') RETURNING id, body"
+# error: [unsupported-syntax] "`RETURNING` needs SQLite 3.35; this database allows >=3.31"
+b = "--sql\nUPDATE notes SET body = 'y' WHERE id = 1 RETURNING id"
+# error: [unsupported-syntax] "`RETURNING` needs SQLite 3.35; this database allows >=3.31"
+c = "--sql\nDELETE FROM notes WHERE id = 1 RETURNING id"
+# error[20:34]: [unsupported-syntax] "`->>` needs SQLite 3.38; this database allows >=3.31"
+d = "--sql\nSELECT meta ->> '$.a' AS a FROM notes"
+# error: [unsupported-syntax] "`->` needs SQLite 3.38; this database allows >=3.31"
+e = "--sql\nSELECT meta -> '$.a' AS a FROM notes"
+# error[20:29]: [unknown-function] "function `unixepoch` needs SQLite 3.38; this database allows >=3.31"
+f = "--sql\nSELECT unixepoch() AS t"
+# error:
+g = "--sql\nSELECT date('now') AS d"
+```
+
+### A newer SQLite
+
+```toml
+[tool.sqlty]
+version = ">=3.38"
+```
+
+```python
+# error:
+a = "--sql\nINSERT INTO notes (body) VALUES ('x') RETURNING id"
+# error:
+d = "--sql\nSELECT meta ->> '$.a' AS a, unixepoch() AS t FROM notes"
 ```

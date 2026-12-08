@@ -42,6 +42,7 @@ in prose (`SQLITE_PROSE`). A list ending in `...` repeats its last parameter. Wh
 arguments than its shortest form, that form's other arguments are optional, so `char()` and
 `date()` pass. `json_each` and `json_tree` return `TABLE`, as does `pragma_<name>` for each
 pragma of `PRAGMA pragma_list` that SQLite reads as a table, with the arguments it takes.
+A function `SQLITE_SINCE` names gets the release that added it, from SQLite's release notes.
 """
 
 from __future__ import annotations
@@ -408,6 +409,7 @@ def mysql_catalog(dsn: str) -> tuple[str, list[str]]:
 
 
 SQLITE_DOCS = "https://www.sqlite.org/"
+SQLITE_SINCE = {"unixepoch": "3.38"}
 SQLITE_PAGES = (
     "lang_corefunc.html",
     "lang_aggfunc.html",
@@ -500,7 +502,11 @@ def sqlite_catalog() -> list[str]:
     lines = {line: doc for line, doc in lines.items() if not line.startswith("json_pretty(")}
     lines.update(SQLITE_PROSE)
     lines.update(sqlite_pragmas(con))
-    return [f"{line}\t{doc}" for line, doc in lines.items()]
+    return [
+        f"{line}\t{doc}"
+        + (f"\t{SQLITE_SINCE[name]}" if (name := line.split("(", 1)[0]) in SQLITE_SINCE else "")
+        for line, doc in lines.items()
+    ]
 
 
 def render(dialect: str, docs: str, source: str, lines: list[str]) -> str:

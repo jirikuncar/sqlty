@@ -13,7 +13,7 @@ struct Signature {
     variadic: bool,
     returns: String,
     page: String,
-    since: u32,
+    since: Vec<u32>,
 }
 
 /// The Rust items of the catalog `text` of `file`, named `name`: a `Catalog` static.
@@ -37,7 +37,7 @@ pub fn compile(file: &str, name: &str, text: &str) -> Result<String, String> {
         let required = s.parameters.iter().filter(|p| !p.optional).count();
         write!(
             code,
-            "        Signature {{ name: {:?}, label: {:?}, returns: {:?}, docs: {name}_DOCS, page: {:?}, since: {}, required: {required}, variadic: {}, parameters: &[",
+            "        Signature {{ name: {:?}, label: {:?}, returns: {:?}, docs: {name}_DOCS, page: {:?}, since: &{:?}, required: {required}, variadic: {}, parameters: &[",
             s.name, s.label, s.returns, s.page, s.since, s.variadic
         )
         .unwrap();
@@ -61,10 +61,12 @@ fn signature(line: &str) -> Result<Signature, String> {
         Some((page, since)) => (
             page,
             since
-                .parse()
-                .map_err(|_| "the release after the page is not a number")?,
+                .split('.')
+                .map(str::parse)
+                .collect::<Result<_, _>>()
+                .map_err(|_| "the release after the page is not a version")?,
         ),
-        None => (page, 0),
+        None => (page, Vec::new()),
     };
     if !label.is_ascii() {
         return Err("a signature must be ASCII".to_string());
