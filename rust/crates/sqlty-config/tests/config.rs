@@ -196,6 +196,17 @@ fn reports_unknown_keys_rules_and_severities() {
             .contains("python-version must be one of: 3.10, 3.11, 3.12, 3.13, 3.14, 3.15"));
     }
     assert!(validate("python-version = \"3.12\"".parse().unwrap(), "sqlty.toml").is_ok());
+    for version in [
+        "version = \"16\"",
+        "version = \">=x\"",
+        "version = \"~=16\"",
+    ] {
+        assert!(invalid(version).contains("version must be a specifier such as \">=16\""));
+    }
+    assert!(invalid("version = 16").contains("version must be a string"));
+    assert!(invalid("[databases.local]\nversion = '3.35'")
+        .contains("[tool.sqlty.databases.local] version must be a specifier"));
+    assert!(validate("version = \">= 14.2, <18\"".parse().unwrap(), "sqlty.toml").is_ok());
     assert!(invalid("types = { DATE = 1 }").contains("types must be a table"));
     assert!(invalid("databases = 1").contains("databases must be a table of tables"));
     assert!(validate(
@@ -208,7 +219,7 @@ fn reports_unknown_keys_rules_and_severities() {
     assert_eq!(
         invalid("[databases.analytics]\nimport-style = 'import sqlty'"),
         "sqlty.toml: unknown key 'import-style' in [tool.sqlty.databases.analytics]; \
-         expected one of: dialect, schema, queries, query-format, rules, types, \
+         expected one of: dialect, version, schema, queries, query-format, rules, types, \
          deprecated-columns, functions, include, exclude"
     );
     assert!(invalid("[databases.a]\ninclude = 'x'").contains("include must be a list"));

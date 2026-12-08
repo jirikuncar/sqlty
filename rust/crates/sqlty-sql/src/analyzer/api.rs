@@ -540,6 +540,62 @@ impl Parsed {
         (columns, found, param_nulls)
     }
 
+    /// `unsupported-syntax` for each construct of the query that the oldest server version
+    /// of its database lacks: of `database` when `schema` routes to it, else of `schema`'s
+    /// own, from its [`Databases::versions`](super::Databases::versions).
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::{load_schema_with_skipped, parse, Databases, SchemaData, DEFAULT};
+    ///
+    /// let (schema, _) = load_schema_with_skipped("", "postgres");
+    /// let databases = Databases {
+    ///     name: DEFAULT.to_string(),
+    ///     absent: true,
+    ///     others: Vec::new(),
+    ///     versions: vec![(DEFAULT.to_string(), ">=16".parse().unwrap())],
+    /// };
+    /// let schema = SchemaData::with_databases(&schema, databases);
+    /// let sql = "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE RETURNING t.id";
+    /// let found = parse(sql, "postgres").version_gaps(None, Some(&schema));
+    /// assert_eq!(found[0].message, "`MERGE ... RETURNING` needs PostgreSQL 17; this database allows >=16");
+    /// ```
+    pub fn version_gaps(
+        &self,
+        database: Option<&str>,
+        schema: Option<&SchemaData>,
+    ) -> Vec<NameDiagnostic> {
+        let Some(databases) = schema.and_then(SchemaData::databases) else {
+            return Vec::new();
+        };
+        let name = database
+            .filter(|name| databases.others.iter().any(|(other, ..)| other == name))
+            .unwrap_or(&databases.name);
+        let versions = databases
+            .versions
+            .iter()
+            .find(|(database, _)| database == name);
+        let (Some((_, versions)), Some(stmt), SqlDialect::Postgres) =
+            (versions, self.first(), self.dialect)
+        else {
+            return Vec::new();
+        };
+        let gaps = super::versions::postgres_gaps(stmt, versions);
+        let spans: Vec<Span> = gaps.iter().map(|(_, span)| *span).collect();
+        gaps.into_iter()
+            .zip(self.bytes(&spans))
+            .map(|((message, _), span)| NameDiagnostic {
+                rule: Rule::UnsupportedSyntax,
+                message,
+                span,
+                replacement: None,
+                table: None,
+                column: None,
+                shadowed_by: None,
+                related: Vec::new(),
+            })
+            .collect()
+    }
+
     /// `rejected-query` for each parameter of `sql`, the text given to [`parse`], that
     /// PostgreSQL types twice without a common type: `id = $1 OR name = $1`.
     ///

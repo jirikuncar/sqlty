@@ -163,7 +163,8 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
     let dialect = dialect(section.str_setting("dialect").unwrap_or("postgres"));
     let sql = section.schema_sql();
     let databases = section.setting("databases").and_then(toml::Value::as_table);
-    if sql.is_none() && types.is_empty() && databases.is_none() {
+    let version = section.str_setting("version");
+    if sql.is_none() && types.is_empty() && databases.is_none() && version.is_none() {
         return Ok(None);
     }
     let overrides = TypeOverrides::new(types, dialect)?;
@@ -173,9 +174,30 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
     } else {
         analyzer::load_schema_with_overrides(text, dialect, overrides)
     };
-    let Some(databases) = databases else {
+    if databases.is_none() && version.is_none() {
         return Ok(Some(schema));
-    };
+    }
+    let databases = databases.cloned().unwrap_or_default();
+    let mut versions = Vec::new();
+    for (name, spec) in std::iter::once((analyzer::DEFAULT, version)).chain(databases.iter().map(
+        |(name, database)| {
+            (
+                name.as_str(),
+                database
+                    .get("version")
+                    .and_then(toml::Value::as_str)
+                    .or(version),
+            )
+        },
+    )) {
+        if let Some(spec) = spec {
+            versions.push((
+                name.to_string(),
+                spec.parse()
+                    .map_err(|e: analyzer::InvalidVersions| e.to_string())?,
+            ));
+        }
+    }
     let others = databases
         .iter()
         .map(|(name, database)| {
@@ -194,6 +216,7 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
         name: analyzer::DEFAULT.to_string(),
         absent: sql.is_none(),
         others,
+        versions,
     };
     Ok(Some(analyzer::SchemaData::with_databases(
         &schema, databases,

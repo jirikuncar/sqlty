@@ -268,7 +268,7 @@ impl Directory {
             .and_then(Value::as_table)
             .cloned()
             .unwrap_or_default();
-        if databases.is_empty() {
+        if databases.is_empty() && !table.contains_key("version") {
             own.types = sorted(own_types(&table, own.dialect));
             own.schema = schema_sql
                 .as_ref()
@@ -341,6 +341,17 @@ impl Directory {
                 Ok((name.clone(), settings.dialect, schema))
             })
             .collect::<Result<_, String>>()?;
+        let versions: Vec<_> = std::iter::once((analyzer::DEFAULT, &table))
+            .chain(
+                databases
+                    .iter()
+                    .filter_map(|(name, database)| Some((name.as_str(), database.as_table()?))),
+            )
+            .filter_map(|(name, database)| {
+                let spec = database.get("version").or(table.get("version"))?;
+                Some((name.to_string(), spec.as_str()?.parse().ok()?))
+            })
+            .collect();
         let mut routed = Vec::new();
         for ((name, mut settings, schema, types), (.., cached)) in named.into_iter().zip(&plain) {
             let loaded = match cached {
@@ -356,6 +367,7 @@ impl Directory {
                 name: name.clone(),
                 absent: schema.is_none(),
                 others,
+                versions: versions.clone(),
             };
             settings.schema = Some(SchemaData::with_databases(&loaded, databases));
             if let Some(SchemaText {

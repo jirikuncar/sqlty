@@ -1,0 +1,156 @@
+# Database versions
+
+`version` names the server versions a database runs on. Syntax the oldest of them lacks is
+`unsupported-syntax`, naming the version that adds it.
+
+```toml
+[tool.sqlty]
+version = ">=16"
+schema = "schema.sql"
+
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, tags JSONB);
+```
+
+## Syntax newer than the oldest version
+
+```python
+# error[20:23]: [unsupported-syntax] "`IGNORE NULLS` needs PostgreSQL 19; this database allows >=16"
+a = "--sql\nSELECT LAG(id, 1, 0) IGNORE NULLS OVER (ORDER BY id) AS x FROM users"
+# error: [unsupported-syntax] "`RESPECT NULLS` needs PostgreSQL 19; this database allows >=16"
+b = "--sql\nSELECT first_value(id) RESPECT NULLS OVER (ORDER BY id) AS x FROM users"
+# error: [unsupported-syntax] "`JSON_TABLE` needs PostgreSQL 17; this database allows >=16"
+c = "--sql\nSELECT jt.x FROM users, JSON_TABLE(tags, '$[*]' COLUMNS (x INT PATH '$.x')) AS jt"
+# error: [unsupported-syntax] "`MERGE ... RETURNING` needs PostgreSQL 17; this database allows >=16"
+d = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN UPDATE SET name = s.name RETURNING u.id"
+# error: [unsupported-syntax] "`WHEN NOT MATCHED BY SOURCE` needs PostgreSQL 17; this database allows >=16"
+e = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE"
+# error:
+f = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE"
+```
+
+## Every allowed version has it
+
+The oldest version is the highest lower bound; an upper bound does not change it.
+
+```toml
+[tool.sqlty]
+version = ">=15, >=17.2, <19"
+```
+
+```python
+# error:
+d = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN UPDATE SET name = s.name RETURNING u.id"
+# error: [unsupported-syntax] "`IGNORE NULLS` needs PostgreSQL 19; this database allows >=15,>=17.2,<19"
+a = "--sql\nSELECT LAG(id) IGNORE NULLS OVER (ORDER BY id) AS x FROM users"
+```
+
+## Strict, exact and excluded versions
+
+`>` and `==` are lower bounds too, and a later lower clause that is lower changes nothing.
+
+```toml
+[tool.sqlty]
+version = "==17.0, >16, !=17.1, <=18"
+```
+
+```python
+# error:
+d = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN UPDATE SET name = s.name RETURNING u.id"
+# error: [unsupported-syntax] "`IGNORE NULLS` needs PostgreSQL 19; this database allows ==17.0,>16,!=17.1,<=18"
+a = "--sql\nSELECT LAG(id) IGNORE NULLS OVER (ORDER BY id) AS x FROM users"
+```
+
+## No lower bound
+
+Without a lower bound any version is allowed, so nothing is reported, as without `version`.
+
+```toml
+[tool.sqlty]
+version = "<18"
+```
+
+```python
+# error:
+a = "--sql\nSELECT LAG(id) IGNORE NULLS OVER (ORDER BY id) AS x FROM users"
+```
+
+## `MERGE` before PostgreSQL 15
+
+```toml
+[tool.sqlty]
+version = ">=14"
+```
+
+```python
+# error: [unsupported-syntax] "`MERGE` needs PostgreSQL 15; this database allows >=14"
+f = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE"
+```
+
+## Without a schema
+
+```toml
+[tool.sqlty]
+schema = []
+```
+
+```python
+# error: [unsupported-syntax] "`JSON_TABLE` needs PostgreSQL 17; this database allows >=16"
+c = "--sql\nSELECT jt.x FROM t, JSON_TABLE(t.tags, '$[*]' COLUMNS (x INT PATH '$.x')) AS jt"
+```
+
+## Each database has its own versions
+
+A database without `version` inherits the top-level one. A query is checked with the versions
+of the database its marker names, and only PostgreSQL syntax is gated so far.
+
+```toml
+[tool.sqlty.databases.new]
+version = ">=17"
+
+[tool.sqlty.databases.inherited]
+
+[tool.sqlty.databases.local]
+dialect = "sqlite"
+version = ">=3.35"
+```
+
+```python
+# error:
+a = "--sql sqlty:db=new\nSELECT jt.x FROM users, JSON_TABLE(tags, '$[*]' COLUMNS (x INT PATH '$.x')) AS jt"
+# error: [unsupported-syntax] "`JSON_TABLE` needs PostgreSQL 17; this database allows >=16"
+b = "--sql sqlty:db=inherited\nSELECT jt.x FROM users, JSON_TABLE(tags, '$[*]' COLUMNS (x INT PATH '$.x')) AS jt"
+# error: [unsupported-syntax] "`IGNORE NULLS` needs PostgreSQL 19; this database allows >=17"
+c = "--sql sqlty:db=new\nSELECT LAG(1) IGNORE NULLS OVER () AS x"
+# error:
+d = "--sql sqlty:db=local\nSELECT 1 AS x"
+```
+
+## Query files
+
+A `.sql` file is checked with the versions of the database its header names.
+
+```toml
+[tool.sqlty.databases.new]
+version = ">=17"
+```
+
+```sql
+-- name: merged
+-- error: [unsupported-syntax] "`MERGE ... RETURNING` needs PostgreSQL 17; this database allows >=16"
+MERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE RETURNING u.id;
+```
+
+```sql
+-- sqlty: db=new
+
+-- name: merged
+-- error:
+MERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE RETURNING u.id;
+```

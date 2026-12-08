@@ -424,6 +424,7 @@ fn parsed_params_follow_the_database_a_query_names() {
             name: "default".to_string(),
             absent: false,
             others: vec![("other".to_string(), "sqlite", Some(other))],
+            versions: Vec::new(),
         },
     ));
     let schema = schema.as_deref();

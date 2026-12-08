@@ -11,6 +11,7 @@ fn project() -> Schema {
                 ("analytics".to_string(), "sqlite", Some(analytics)),
                 ("cache".to_string(), "mysql", None),
             ],
+            versions: Vec::new(),
         },
     )
 }
