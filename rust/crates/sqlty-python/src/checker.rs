@@ -540,6 +540,64 @@ impl Checker<'_> {
         unqualify(&self.spelling.respell(row_type), &self.imported)
     }
 
+    fn union_of_arms(&mut self, annotated: &str, sql_content: &str, at: &At) -> bool {
+        let members = split_top(annotated, '|');
+        if members.len() < 2 || !members.iter().all(|member| member.starts_with("tuple[")) {
+            return false;
+        }
+        let Some(query) = marked_query(sql_content) else {
+            return false;
+        };
+        let (_, schema) = route(&query, self.options.dialect.name(), self.options.schema);
+        let Some(arms) = self.analysis(&query).parsed.arm_columns(schema) else {
+            return false;
+        };
+        let Some(arms) = arms
+            .iter()
+            .map(|columns| sqlty_sql::analyzer::row_type(columns))
+            .collect::<Option<Vec<String>>>()
+        else {
+            return false;
+        };
+        let qualified: Vec<String> = members
+            .iter()
+            .map(|member| spell_unions(&qualify(member, &self.imported)))
+            .collect();
+        let spelled: Vec<String> = members.iter().map(|member| spell_unions(member)).collect();
+        let accepts = |member: &str, arm: &str| {
+            let fits = match (tuple_items(member), tuple_items(arm)) {
+                (Some(ours), Some(theirs)) if ours.len() == theirs.len() => {
+                    ours.iter().zip(&theirs).all(|(a, i)| {
+                        let (a, i) = (format!("tuple[{a}]"), format!("tuple[{i}]"));
+                        refines_tuple(&a, &i) || admits_tuple(&a, &i)
+                    })
+                }
+                _ => false,
+            };
+            fits && literal_findings(member, arm)
+                .iter()
+                .all(|(rule, _)| *rule != Rule::LiteralMismatch)
+        };
+        let mut seen: Vec<String> = Vec::with_capacity(arms.len());
+        for arm in arms {
+            if seen.contains(&arm) {
+                continue;
+            }
+            seen.push(arm.clone());
+            let current = self.spell(arm.clone());
+            let covered = spelled.iter().any(|member| accepts(member, &current))
+                || qualified.iter().any(|member| accepts(member, &arm));
+            if !covered {
+                self.report(
+                    Rule::NarrowType,
+                    format!("SQL[{annotated}] has no member for the row type {current}"),
+                    at,
+                );
+            }
+        }
+        true
+    }
+
     fn annotation(&mut self, call: &Call, sql_content: &str, query: &str, at: &At) {
         let written = call.row_type(self.scan.source());
         let annotated = without_none(written).unwrap_or(written);
@@ -623,6 +681,9 @@ impl Checker<'_> {
             return;
         }
         if let Some(form) = unchecked_form(annotated).filter(|_| !call.is_any(&self.any_calls)) {
+            if self.union_of_arms(annotated, sql_content, at) {
+                return;
+            }
             self.report(
                 Rule::UncheckedRowType,
                 unchecked_message(annotated, form),

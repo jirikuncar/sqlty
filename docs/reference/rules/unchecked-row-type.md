@@ -39,6 +39,11 @@ payments = SQL[Card | Iban]("--sql\nSELECT kind, card_last4, iban FROM payments"
 cards = SQL[Annotated[Card, "card"]]("--sql\nSELECT kind, card_last4 FROM payments")
 ```
 
+A union of tuples is checked when the query is a plain `SELECT` from one table whose
+`CHECK` splits its rows into arms, such as one per `kind`: each arm's row type must fit
+some member, or [`narrow-type`](narrow-type.md) names the arm. A `WHERE`, join,
+aggregate, window function or CTE keeps the union unchecked.
+
 A `| None` is reported by [`optional-row`](optional-row.md) instead, and the rest
 of the row type is checked. `Annotated[Any, ...]` opts out of checks, as `Any` does.
 The rule reads the annotation as written: `typing.Union` and `Union` are

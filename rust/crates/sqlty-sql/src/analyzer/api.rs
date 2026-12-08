@@ -444,6 +444,25 @@ impl Parsed {
         rows
     }
 
+    /// The result columns of each `CHECK` arm of the table a plain one-table `SELECT` reads.
+    pub fn arm_columns(&self, schema: Option<&SchemaData>) -> Option<Vec<Vec<Column>>> {
+        let Statement::Query(query) = self.first()? else {
+            return None;
+        };
+        let SetExpr::Select(select) = query.body.as_ref() else {
+            return None;
+        };
+        if query.with.is_some() || query.limit_clause.is_some() || query.order_by.is_some() {
+            return None;
+        }
+        let schema = schema.unwrap_or_else(|| empty(self.dialect));
+        let mut arms = Analyzer::new(schema, self.dialect).select_arms(select)?;
+        for column in arms.iter_mut().flatten().filter(|column| column.null) {
+            column.python_type = Some("None".to_string());
+        }
+        Some(arms)
+    }
+
     /// [`analyze_with_diagnostics`] of the query.
     pub fn analyze_with_diagnostics(
         &self,

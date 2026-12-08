@@ -2,8 +2,8 @@ use sqlparser::ast::InTarget;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions_mut, BinaryOperator, Expr, Ident, Join, JoinConstraint, JoinOperator, Query,
-    Select, SetExpr, TableFactor, TableWithJoins, UnaryOperator,
+    visit_expressions, visit_expressions_mut, BinaryOperator, Expr, Ident, Join, JoinConstraint,
+    JoinOperator, Query, Select, SelectItem, SetExpr, TableFactor, TableWithJoins, UnaryOperator,
 };
 
 use super::context::Analyzer;
@@ -17,7 +17,7 @@ use super::nullability::rows_pass_where;
 use super::registry::{lookup, Behavior};
 use super::sources::Scope;
 use crate::catalog::{fold, folded};
-use crate::column::Nullability;
+use crate::column::{Column, Nullability};
 use crate::diagnostics::Rule;
 use crate::values::Value;
 use rustc_hash::FxHashSet;
@@ -36,6 +36,27 @@ fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learned> {
         }
     }
     possible(cases)
+}
+
+fn per_value(arm: Learned) -> Vec<Learned> {
+    let split: Vec<ColumnValues> = arm
+        .values
+        .iter()
+        .filter(|(_, _, values)| values.len() > 1)
+        .cloned()
+        .collect();
+    split
+        .into_iter()
+        .fold(vec![arm], |cases, (reference, column, values)| {
+            let single = values
+                .into_iter()
+                .map(|value| Learned {
+                    values: vec![(reference.clone(), column.clone(), vec![value])],
+                    ..Learned::default()
+                })
+                .collect();
+            both(cases, single)
+        })
 }
 
 fn either(mut left: Vec<Learned>, right: Vec<Learned>) -> Vec<Learned> {
@@ -120,6 +141,66 @@ impl<'a> Analyzer<'a> {
         }
         let proven = facts.with(merge(cases.clone()));
         facts.with_cases(self.checked(cases, scope, &proven))
+    }
+
+    pub(super) fn select_arms(&self, select: &Select) -> Option<Vec<Vec<Column>>> {
+        let plain = select.from.len() == 1
+            && select.from[0].joins.is_empty()
+            && select.distinct.is_none()
+            && rows_pass_where(select, self.dialect)
+            && matches!(&select.group_by, sqlparser::ast::GroupByExpr::Expressions(by, _) if by.is_empty());
+        if !plain {
+            return None;
+        }
+        let (mut analyzer, scope) = self.select_scope(select).ok()?;
+        let base = analyzer.select_facts(select, &scope);
+        if base.limits_values() || !base.cases.is_empty() {
+            return None;
+        }
+        let windowed = select.projection.iter().any(|item| match item {
+            SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+                let mut found = false;
+                let _ = visit_expressions(expr, |expr| {
+                    found |= matches!(expr, Expr::Function(func) if func.over.is_some());
+                    ControlFlow::<()>::Continue(())
+                });
+                found
+            }
+            _ => false,
+        });
+        if windowed {
+            return None;
+        }
+        let mut arms = vec![Learned::default()];
+        for check in self.checks_in(&scope, &base) {
+            arms = both(arms, self.learn_cases(&check, true, &scope));
+        }
+        if arms.len() < 2 || !arms.iter().all(Learned::limits_values) {
+            return None;
+        }
+        let keyword = select.select_token.0.span.start;
+        let arms: Vec<Facts> = arms
+            .into_iter()
+            .flat_map(per_value)
+            .map(|arm| base.with(arm))
+            .filter(|arm| !arm.contradicts())
+            .collect();
+        if arms.is_empty() {
+            return None;
+        }
+        arms.into_iter()
+            .map(|arm| {
+                analyzer.facts = arm;
+                analyzer
+                    .projection(
+                        &select.projection,
+                        &scope,
+                        Some(&select.from),
+                        Some(keyword),
+                    )
+                    .ok()
+            })
+            .collect()
     }
 
     pub(super) fn checked(
