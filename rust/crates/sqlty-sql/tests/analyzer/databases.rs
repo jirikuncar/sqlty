@@ -218,6 +218,28 @@ fn the_oldest_version_is_the_highest_lower_bound() {
 }
 
 #[test]
+fn returning_old_and_new_need_postgres_18() {
+    let schema = versioned(">=17", &[]);
+    let schema = Some(&*schema);
+    let found = |sql: &str| gaps(sql, "postgres", None, schema);
+    assert_eq!(
+        found("UPDATE t SET x = 1 RETURNING public.t.x, old.x, s.*, NEW.*"),
+        [
+            "`RETURNING old` needs PostgreSQL 18; this database allows >=17",
+            "`RETURNING new` needs PostgreSQL 18; this database allows >=17",
+        ]
+    );
+    assert!(found("UPDATE t SET x = 1 RETURNING public.t.*, t.x").is_empty());
+    assert!(gaps(
+        "UPDATE t SET x = 1 RETURNING old.x",
+        "postgres",
+        None,
+        Some(&*versioned(">=18", &[]))
+    )
+    .is_empty());
+}
+
+#[test]
 fn functions_the_oldest_version_lacks_are_unknown() {
     let polyfill =
         "CREATE FUNCTION any_value(anyelement) RETURNS anyelement LANGUAGE sql AS 'SELECT $1'";
