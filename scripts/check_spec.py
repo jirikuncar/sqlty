@@ -18,7 +18,7 @@ TEST_DEFINITION = r"(?:\bdef|\bfn|\bfunc)\s+{name}\b|\btest\(\s*[\"'`]{name}"
 COVERAGE = {
     "diagnostics.rules.groups": "rule group",
     "config.keys": "configuration key",
-    "surfaces.cli.commands": "CLI command",
+    "cli.commands": "CLI command",
     "hosts.wasm.protocol": "WebAssembly operation",
 }
 
@@ -35,7 +35,7 @@ class Requirement:
     unknown: list[str] = field(default_factory=list)
 
 
-def requirements(path: Path) -> tuple[list[Requirement], list[str]]:
+def requirements(path: Path, name: str) -> tuple[list[Requirement], list[str]]:
     found: list[Requirement] = []
     malformed: list[str] = []
     fenced = False
@@ -48,10 +48,10 @@ def requirements(path: Path) -> tuple[list[Requirement], list[str]]:
         if fenced:
             continue
         if match := IDENTIFIER.match(line):
-            current = Requirement(match[1], path.name, number)
+            current = Requirement(match[1], name, number)
             found.append(current)
         elif line.startswith("r["):
-            malformed.append(f"{path.name}:{number}: not a requirement identifier: {line!r}")
+            malformed.append(f"{name}:{number}: not a requirement identifier: {line!r}")
         elif not line.strip():
             current = None
         elif current is not None:
@@ -124,7 +124,7 @@ def coverage_problems(found: dict[str, Requirement], root: Path) -> list[str]:
     expected = {
         "diagnostics.rules.groups": front_matter_groups(root),
         "config.keys": config_keys(root),
-        "surfaces.cli.commands": cli_commands(root),
+        "cli.commands": cli_commands(root),
         "hosts.wasm.protocol": wasm_ops(root),
     }
     problems = []
@@ -145,11 +145,11 @@ def coverage_problems(found: dict[str, Requirement], root: Path) -> list[str]:
 
 
 def problems(root: Path = ROOT, spec: Path = SPEC) -> list[str]:
-    files = sorted(spec.glob("*.md"))
+    files = sorted(spec.rglob("*.md"))
     found: list[Requirement] = []
     issues: list[str] = []
     for path in files:
-        parsed, malformed = requirements(path)
+        parsed, malformed = requirements(path, path.relative_to(spec).as_posix())
         found += parsed
         issues += malformed
     identifiers = Counter(requirement.identifier for requirement in found)

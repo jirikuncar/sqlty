@@ -33,13 +33,13 @@ def test_the_specification_is_consistent() -> None:
     ("Verified by: tests/mdtest/check/no_markers.md\n", "Verified by: ../outside\n", "cites '../outside', which is not a path in the repository"),
     ("Verified by: tests/mdtest/check/no_markers.md\n", "Verified by: tests::test_x\n", "cites test test_x in tests, which is not a file"),
     ("tests/test_threads.py::test_free_threaded_build_runs_threads_in_parallel", "tests/test_threads.py::test_gone", "cites test test_gone, which tests/test_threads.py does not define"),
-    ("Verified by: tests/mdtest/check/no_markers.md\n", "", "r[python.marker.no-marker] has neither `Verified by:` nor a status"),
+    ("Verified by: tests/mdtest/check/no_markers.md\n", "", "r[hosts.python.marker.no-marker] has neither `Verified by:` nor a status"),
     ("Status: divergent (D1)\n", "Status: someday\n", "has an unknown status: Status: someday"),
     ("Status: divergent (D1)\n", "Status: divergent (D99)\n", "D99 is cited but not listed in divergences.md"),
     ("Status: divergent (D1)\n", "", "D1 is listed but no requirement cites it"),
     ("`r[core.no-exec]`", "`r[core.gone]`", "r[core.gone] is cited but not defined"),
     ("`respect-gitignore`", "`respect`", "r[config.keys] does not name the configuration key `respect-gitignore`"),
-    ("`skill`, `server`", "`server`", "r[surfaces.cli.commands] does not name the CLI command `skill`"),
+    ("`skill`, `server`", "`server`", "r[cli.commands] does not name the CLI command `skill`"),
     ("`tokens`,", "", "r[hosts.wasm.protocol] does not name the WebAssembly operation `tokens`"),
     ("`suppression` or `internal`", "`internal`", "r[diagnostics.rules.groups] does not name the rule group `suppression`"),
     ("r[config.keys]\n", "r[config.all-keys]\n", "r[config.keys] is missing: it lists every configuration key"),
@@ -48,7 +48,7 @@ def test_the_specification_is_consistent() -> None:
 def test_problems_are_reported(tmp_path: Path, old: str, new: str, problem: str) -> None:
     spec = tmp_path / "spec"
     shutil.copytree(ROOT / "spec", spec)
-    edited = [path for path in spec.glob("*.md") if old in path.read_text(encoding="utf-8")]
+    edited = [path for path in sorted(spec.rglob("*.md")) if old in path.read_text(encoding="utf-8")]
     assert edited, old
     path = edited[0]
     path.write_text(path.read_text(encoding="utf-8").replace(old, new, 1), encoding="utf-8")

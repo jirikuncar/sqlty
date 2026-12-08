@@ -3,7 +3,7 @@
 The SQL engine is `rust/crates/sqlty-sql`. It parses with
 [sqlparser-rs](https://github.com/apache/datafusion-sqlparser-rs) and knows nothing of the
 host language: it answers SQL types, nullability, value sets and JSON shapes, and maps them
-to a host's types only through a type map ([hosts.md](hosts.md)).
+to a host's types only through a type map ([hosts/README.md](hosts/README.md)).
 
 ## Dialects
 

@@ -8,12 +8,15 @@ then is implemented.
 |------|--------|
 | [core.md](core.md) | Purpose, inputs, invariants every surface keeps |
 | [sql.md](sql.md) | SQL analysis: dialects, schemas, placeholders, types, nullability, limits |
-| [python.md](python.md) | The Python host: queries in source, `SQL[R, P]`, row types, helpers, rewrite, strip, codec |
-| [hosts.md](hosts.md) | Go, TypeScript and JavaScript, WebAssembly and the C ABI; parity between hosts |
 | [diagnostics.md](diagnostics.md) | Rules, severities, suppression, baselines, fixes, migrations and `breaking` |
-| [configuration.md](configuration.md) | Where settings come from and how they combine |
-| [surfaces.md](surfaces.md) | CLI, language server, VS Code, playground, Python API |
-| [performance.md](performance.md) | Performance objectives and how they are measured |
+| [config.md](config.md) | Where settings come from and how they combine |
+| [perf.md](perf.md) | Performance objectives and how they are measured |
+| [cli.md](cli.md) | The `sqlty` command line and the shipped agent skills |
+| [editor.md](editor.md) | Language server, VS Code and the playground |
+| [hosts/README.md](hosts/README.md) | Division of work between engine and hosts, parity, WebAssembly and the C ABI |
+| [hosts/python.md](hosts/python.md) | Python: queries in source, `SQL[R, P]`, row types, helpers, rewrite, strip, codec, public API |
+| [hosts/go.md](hosts/go.md) | Go: `sqlty-vet` |
+| [hosts/typescript.md](hosts/typescript.md) | TypeScript and JavaScript: the ESLint plugin |
 | [divergences.md](divergences.md) | Where the code, docs or records and this specification disagree today |
 
 ## Sources
@@ -80,7 +83,7 @@ a divergence is referenced but not listed (or listed but unreferenced), a line s
 with `r[` is not a valid identifier, or a lint rule group, configuration key, CLI command
 or WebAssembly operation exists in the code or reference docs without being named in the
 requirement that lists them (`diagnostics.rules.groups`, `config.keys`,
-`surfaces.cli.commands`, `hosts.wasm.protocol`).
+`cli.commands`, `hosts.wasm.protocol`).
 
 ## Changing sqlty
 
@@ -102,7 +105,7 @@ Every issue, feature or bug fix follows these steps ([`spec` skill](../.claude/s
 4. **Get the delta approved.** Behavior changes, new rules, new config keys and changed
    defaults wait for the maintainer's approval of the spec commit.
 5. **Implement** until every new `Verified by:` passes and the
-   [performance objectives](performance.md) hold.
+   [performance objectives](perf.md) hold.
 6. **Close divergences.** A change that makes code match a divergent requirement removes
    its `D<n>` entry and the `Status: divergent` line in the same pull request.
 

@@ -26,7 +26,7 @@ Verified by: rust/crates/sqlty-sql/clippy.toml
 
 r[core.inputs]
 The inputs of an analysis are: host source text, a schema (DDL as text, zero or more
-files), `.sql` query files, settings (see [configuration.md](configuration.md)) and, for the
+files), `.sql` query files, settings (see [config.md](config.md)) and, for the
 Python host, the source of modules it imports. The result MUST depend on nothing else: not
 on the network, the clock, environment variables other than those the CLI documents, or a
 database.

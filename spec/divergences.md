@@ -7,7 +7,7 @@ that cite it.
 
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
-| D1 | `python.source.cpython` | stale record | ADR and doc fix |
+| D1 | `hosts.python.source.cpython` | stale record | ADR and doc fix |
 | D2 | `sql.dialect.tiers` | stale docs | docs fix |
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code and record | [#2013](https://github.com/jirikuncar/sqlty/pull/2013) and moving the Go checks |
 | D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code and record | [#2014](https://github.com/jirikuncar/sqlty/pull/2014) and the variant merge |
@@ -19,8 +19,8 @@ that cite it.
 ## D1. Unparsed Python "falls back to Python"
 
 Spec: what the Rust parser cannot prove it reads as CPython does is treated as unparsed
-(`r[python.source.cpython]`) and checked from its strings alone
-(`r[python.source.unparsed]`). The code does that (`check::unparsed` in
+(`r[hosts.python.source.cpython]`) and checked from its strings alone
+(`r[hosts.python.source.unparsed]`). The code does that (`check::unparsed` in
 `rust/crates/sqlty-python/src/check.rs`), but [adr/0009](../adr/0009-python-source-matches-cpython.md)
 and the module doc of `rust/crates/sqlty-python/src/parse.rs` still say the caller falls
 back to Python, which was removed with the Python backend in
