@@ -92,6 +92,9 @@ checked file names, so checking an untrusted pull request is safe. The allowlist
 - No code comments. A decision the code cannot show goes in [`adr/`](adr/README.md), a hack in
   an issue; public docs say what problem the item solves. `scripts/check_comments.py` lets a
   file's count in `scripts/comment-baseline.txt` only fall ([`delete-comment`](.claude/skills/delete-comment/SKILL.md)).
+- Logic lives in the Rust engine, so every host shares it. Go and TypeScript or JavaScript
+  keep only what needs their language, mostly reading its syntax and types
+  ([adr/0024](adr/0024-host-code-stays-minimal.md)).
 - No `Any` in Python or `any` in TypeScript that a type checker reads: use `object`/`unknown`,
   a `Protocol`, a type parameter or a named `cast`. A site with no alternative gets a row in
   [adr/0023](adr/0023-explicit-any.md) (`tests/test_explicit_any.py`).
