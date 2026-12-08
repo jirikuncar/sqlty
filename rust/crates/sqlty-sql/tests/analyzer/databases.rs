@@ -369,6 +369,27 @@ fn sqlite_gates_its_own_syntax() {
         ]
     );
     assert_eq!(found("SELECT lag(1) IGNORE NULLS OVER () AS x"), []);
+    let needs = |what: &str, version: &str| {
+        (
+            syntax,
+            format!("`{what}` needs SQLite {version}; this database allows >=3.31"),
+        )
+    };
+    assert_eq!(
+        found("UPDATE t SET x = 1 FROM u RIGHT OUTER JOIN v ON v.a = u.a WHERE t.x IS NOT DISTINCT FROM u.x"),
+        [
+            needs("UPDATE ... FROM", "3.33"),
+            needs("RIGHT JOIN", "3.39"),
+            needs("IS NOT DISTINCT FROM", "3.39"),
+        ]
+    );
+    assert_eq!(
+        found("SELECT 1 FROM t FULL JOIN u ON u.a = t.a WHERE t.x IS DISTINCT FROM 1"),
+        [
+            needs("FULL JOIN", "3.39"),
+            needs("IS DISTINCT FROM", "3.39"),
+        ]
+    );
     for sql in [
         "UPDATE t SET x = 1 WHERE x = 2 RETURNING x",
         "INSERT INTO t (x) VALUES (1) RETURNING x",
