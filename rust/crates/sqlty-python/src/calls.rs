@@ -243,16 +243,14 @@ pub fn helper_calls_in<'a, 't>(
             continue;
         }
         let stack = scan.stack(scope);
-        if scope != 0 {
-            let mentioned = *scoped[scope].get_or_insert_with(|| {
-                let (start, end) = region(scan.scopes[scope], &lines, text.len());
-                pattern
-                    .as_ref()
-                    .is_none_or(|pattern| pattern.is_match(&text[start..end]))
-            });
-            if !mentioned {
-                continue;
-            }
+        let mentioned = *scoped[scope].get_or_insert_with(|| {
+            let region = region(scan.scopes[scope], &lines, text.len());
+            region
+                .zip(pattern.as_ref())
+                .is_none_or(|((start, end), pattern)| pattern.is_match(&text[start..end]))
+        });
+        if !mentioned {
+            continue;
         }
         let helper = match call.func.as_ref() {
             Expr::Name(name) => own.get(name.id.as_str()).or_else(|| {

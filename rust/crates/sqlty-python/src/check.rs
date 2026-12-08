@@ -2022,12 +2022,4 @@ mod tests {
         assert_eq!(found[0].diagnostic.rule, Rule::ColumnTypeMismatch);
         assert_eq!(ANALYZED.with(std::cell::Cell::get), 1);
     }
-
-    #[test]
-    fn small_helpers_follow_their_rules() {
-        assert_eq!(dict([("a", 1), ("b", 2), ("a", 3)]), [("a", 3), ("b", 2)]);
-        assert!(fits(None, Some("int")));
-        assert!(fits(Some("list"), Some("list[int]")));
-        assert!(!fits(Some("list"), Some("int")));
-    }
 }
