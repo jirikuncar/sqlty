@@ -307,7 +307,6 @@ def scenarios(exe: str, root: Path, spec: dict[str, int]) -> dict:
     return out
 
 
-ENFORCE_ONE_QUERY = False
 ONE_QUERY_SQL = Path(__file__).parent / "one_query.sql"
 
 
@@ -345,14 +344,13 @@ def check_one_query(result: dict, tables: int) -> bool:
     us, cal = result["one_query_us"], result["calibration_s"]
     lines, over = one_query_lines(us, cal)
     for attempt in range(2, ATTEMPTS + 1):
-        if not (over and ENFORCE_ONE_QUERY):
+        if not over:
             break
         print(f"one_query over budget, measuring again ({attempt}/{ATTEMPTS})", file=sys.stderr)
         us, cal = in_child("one_query", str(tables)), calibrate()
         lines, over = one_query_lines(us, cal)
-    enforced = "budget" if ENFORCE_ONE_QUERY else "reported, not budgeted (ENFORCE_ONE_QUERY)"
-    print(f"one query vs round trip, {enforced}:", *lines, sep="\n  ", file=sys.stderr)
-    return not (over and ENFORCE_ONE_QUERY)
+    print("one query vs round trip:", *lines, sep="\n  ", file=sys.stderr)
+    return not over
 
 
 def flatten(result: dict) -> dict[str, tuple[str, float]]:
