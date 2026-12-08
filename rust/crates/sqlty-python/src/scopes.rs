@@ -49,6 +49,11 @@ pub struct Param {
     /// Every text the value can be: a `str` literal, a name bound once to one, or the
     /// values of a `str` enum member or class.
     pub texts: Vec<String>,
+    /// The types of the items of a tuple literal, which psycopg sends as a record.
+    pub items: Option<Vec<Option<String>>>,
+    /// The class the value is an instance of as the module spells it, `list[...]` of it for a
+    /// list literal: what a composite parameter compares with the composite's fields.
+    pub class: Option<String>,
 }
 
 /// Scope ids: 0 is the module, then each function and class in pre-order.

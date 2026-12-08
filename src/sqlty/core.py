@@ -46,6 +46,7 @@ def load_schema(
     types: Mapping[str, str] | None = None,
     name: str | None = None,
     databases: Mapping[str, Schema | None] | None = None,
+    version: str | None = None,
 ) -> Schema:
     """Parse ``schema_sql`` once, for passing as ``schema_sql`` to the other functions.
 
@@ -57,6 +58,10 @@ def load_schema(
     sqlty:db=analytics``, is read against it in its dialect. ``name`` is this database's,
     ``"default"`` unless set; ``schema_sql=None`` loads a database without a schema.
 
+    ``version`` names the server versions the database runs on, as ``[tool.sqlty] version``
+    does: ``check_source`` reports syntax and functions the oldest lacks. Each database of
+    ``databases`` keeps the ``version`` it was loaded with.
+
     Example:
         >>> schema = load_schema("CREATE TABLE t (d DATE)", dialect="sqlite", types={"DATE": "datetime.date"})
         >>> infer_type("SELECT d FROM t", dialect="sqlite", schema_sql=schema)
@@ -67,7 +72,8 @@ def load_schema(
         'tuple[int]'
 
     Raises:
-        ValueError: a key of ``types`` is neither a SQL type nor ``table.column``
+        ValueError: a key of ``types`` is neither a SQL type nor ``table.column``, or
+            ``version`` is not a specifier such as ``">=16"``
     """
     return _load_schema(
         schema_sql or "",
@@ -76,6 +82,7 @@ def load_schema(
         name=name,
         absent=schema_sql is None,
         databases=list(databases.items()) if databases is not None else None,
+        version=version,
     )
 
 

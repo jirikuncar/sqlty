@@ -182,6 +182,7 @@ struct SchemaHandle {
     /// Whether queries of this database are read without a schema: it was loaded without one.
     #[pyo3(get)]
     absent: bool,
+    version: Option<analyzer::Versions>,
 }
 
 /// Parse `schema_sql` once, for passing as `schema_sql` to the other functions.
@@ -192,12 +193,14 @@ struct SchemaHandle {
 /// `databases` maps the name of each other database of the project to its schema, `None`
 /// for one without; a query whose marker names one (`--sql sqlty:db=analytics`) is read
 /// against it, in its dialect. `name` is this database's, and `absent` says it has no
-/// schema: its queries are read without one.
+/// schema: its queries are read without one. `version` names the server versions this
+/// database runs on (`">=16"`); each other database keeps the `version` it was loaded with.
 ///
 /// Raises:
-///     ValueError: a key of `types` is neither a SQL type nor `table.column`
+///     ValueError: a key of `types` is neither a SQL type nor `table.column`, or `version`
+///         is not a specifier
 #[pyfunction]
-#[pyo3(signature = (schema_sql, *, dialect = DialectArg::POSTGRES, types = None, name = None, absent = false, databases = None))]
+#[pyo3(signature = (schema_sql, *, dialect = DialectArg::POSTGRES, types = None, name = None, absent = false, databases = None, version = None))]
 #[allow(clippy::too_many_arguments)]
 fn load_schema(
     py: Python<'_>,
@@ -207,8 +210,13 @@ fn load_schema(
     name: Option<String>,
     absent: bool,
     databases: Option<Vec<(String, Option<PyRef<'_, SchemaHandle>>)>>,
+    version: Option<&str>,
 ) -> PyResult<SchemaHandle> {
     let dialect = dialect.0;
+    let version = version
+        .map(str::parse::<analyzer::Versions>)
+        .transpose()
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
     let overrides = analyzer::TypeOverrides::new(&types.unwrap_or_default(), dialect)
         .map_err(PyValueError::new_err)?;
     let loaded = detach(py, || {
@@ -220,10 +228,16 @@ fn load_schema(
         Arc::new(LoadedSchema { schema, skipped })
     });
     let loaded = match databases {
-        None if name.is_none() && !absent => loaded,
+        None if name.is_none() && !absent && version.is_none() => loaded,
         databases => {
+            let databases = databases.unwrap_or_default();
+            let name = name.unwrap_or_else(|| analyzer::DEFAULT.to_string());
+            let versions = (version.clone().map(|own| (name.clone(), own)).into_iter())
+                .chain(databases.iter().filter_map(|(other, handle)| {
+                    Some((other.clone(), handle.as_ref()?.version.clone()?))
+                }))
+                .collect();
             let others = databases
-                .unwrap_or_default()
                 .into_iter()
                 .map(|(other, handle)| match handle {
                     Some(handle) => (
@@ -235,9 +249,10 @@ fn load_schema(
                 })
                 .collect();
             let databases = analyzer::Databases {
-                name: name.unwrap_or_else(|| analyzer::DEFAULT.to_string()),
+                name,
                 absent,
                 others,
+                versions,
             };
             Arc::new(LoadedSchema {
                 schema: analyzer::SchemaData::with_databases(&loaded.schema, databases),
@@ -254,6 +269,7 @@ fn load_schema(
         text: Arc::from(schema_sql),
         dialect,
         absent,
+        version,
     })
 }
 

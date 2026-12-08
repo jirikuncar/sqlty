@@ -19,6 +19,7 @@ def load_schema(
     name: str | None = None,
     absent: bool = False,
     databases: list[tuple[str, Schema | None]] | None = None,
+    version: str | None = None,
 ) -> Schema: ...
 def infer_type(
     sql: str,

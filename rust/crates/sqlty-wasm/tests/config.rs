@@ -56,7 +56,7 @@ fn config_errors_are_reported_as_sqlty_check_reports_them() {
         ("[rules]\nselect-star = \"loud\"", "loud"),
         (
             "schema = \"schema.sql\"",
-            "the WebAssembly engine reads only deprecated-columns, dialect, driver, import-style, max-query-variants, param-types, preview, rules, tenancy, types, not 'schema'",
+            "the WebAssembly engine reads only deprecated-columns, dialect, driver, import-style, max-query-variants, param-types, preview, rules, tenancy, types, version, not 'schema'",
         ),
         ("import-style = \"from x\"", "Unsupported import-style"),
         ("param-types = 1", "param-types must be true or false"),
@@ -91,7 +91,7 @@ fn config_answers_the_sqlty_table_of_a_file() {
     );
     assert_eq!(
         config("/app/sqlty.toml", "dialet = \"sqlite\"")["error"],
-        "/app/sqlty.toml: unknown key 'dialet' in [tool.sqlty] (did you mean 'dialect'?); expected one of: dialect, driver, python, python-version, schema, queries, query-format, rules, overrides, import-style, untyped, json-types, param-types, row-style, preview, max-query-variants, coerce-row-types, functions, types, deprecated-columns, tenancy, format-command, extend, databases, baseline, exclude, extend-exclude, respect-gitignore"
+        "/app/sqlty.toml: unknown key 'dialet' in [tool.sqlty] (did you mean 'dialect'?); expected one of: dialect, version, driver, python, python-version, schema, queries, query-format, rules, overrides, import-style, untyped, json-types, param-types, row-style, preview, max-query-variants, coerce-row-types, functions, types, deprecated-columns, tenancy, format-command, extend, databases, baseline, exclude, extend-exclude, respect-gitignore"
     );
 }
 
@@ -157,6 +157,56 @@ fn settings_of_a_file_take_its_database_and_overrides() {
         at("/w/lite/strict/q.py")["diagnostics"][0]["severity"],
         "error"
     );
+}
+
+#[test]
+fn version_reports_what_the_oldest_allowed_server_lacks() {
+    let source = "q = \"--sql\\nMERGE INTO t USING t s ON t.d = s.d WHEN MATCHED THEN DELETE\"\n";
+    let gaps = |request: Value| -> Vec<String> {
+        let answer = ask(&request);
+        answer["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|found| found["rule"] == "unsupported-syntax")
+            .map(|found| found["message"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let merge = ["`MERGE` needs PostgreSQL 15; this database allows >=14".to_string()];
+    for schema in ["CREATE TABLE t (d DATE NOT NULL);", ""] {
+        assert_eq!(
+            gaps(
+                json!({"op": "analyze", "source": source, "schema": schema, "config": "version = \">=14\""})
+            ),
+            merge
+        );
+        assert_eq!(
+            gaps(
+                json!({"op": "analyze", "source": source, "schema": schema, "settings": {"version": ">=14"}})
+            ),
+            merge
+        );
+    }
+    assert!(
+        gaps(json!({"op": "analyze", "source": source, "config": "version = \">=15\""})).is_empty()
+    );
+    let bad = ask(&json!({"op": "analyze", "source": "", "config": "version = \"14\""}));
+    assert!(
+        bad["error"]
+            .as_str()
+            .unwrap()
+            .contains("version must be a specifier"),
+        "{bad}"
+    );
+    let config =
+        "version = \">=14\"\n\n[databases.lite]\ndialect = \"sqlite\"\ninclude = [\"lite\"]\n";
+    let at = |file: &str| {
+        let files = json!({"/w/sqlty.toml": config});
+        let settings = ask(&json!({"op": "project", "path": "/w", "files": files, "file": file}));
+        gaps(json!({"op": "analyze", "source": source, "settings": settings["config"]}))
+    };
+    assert_eq!(at("/w/app/q.py"), merge);
+    assert!(at("/w/lite/q.py").is_empty());
 }
 
 #[test]

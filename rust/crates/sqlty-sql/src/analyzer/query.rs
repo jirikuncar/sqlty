@@ -40,6 +40,7 @@ impl<'a> Analyzer<'a> {
                 match returning(stmt) {
                     Some(items) => {
                         let scope = dml_scope(stmt, self.dialect);
+                        let target = scope.first().map(|source| source.table.clone());
                         let merged = merge_source(stmt);
                         let joined = joined_tables(stmt)
                             .or(merged.as_deref())
@@ -65,6 +66,7 @@ impl<'a> Analyzer<'a> {
                                 (analyzer, scope)
                             }
                         };
+                        let analyzer = analyzer.with_row_versions(stmt, target);
                         analyzer
                             .projection(items, &scope, None, None)
                             .map(non_empty)
@@ -654,7 +656,16 @@ impl<'a> Analyzer<'a> {
                     SelectItemQualifiedWildcardKind::ObjectName(name),
                     _,
                 ) => {
-                    columns.extend(self.star(Some(&object_name(name)), scope, from));
+                    let reference = object_name(name);
+                    let scope = if from.is_none()
+                        && !scope.reads(&reference)
+                        && self.outer.reads(&reference)
+                    {
+                        &self.outer
+                    } else {
+                        scope
+                    };
+                    columns.extend(self.star(Some(&reference), scope, from));
                     if let Some(rules) = &mut rules {
                         rules.resize(columns.len(), (None, None));
                     }

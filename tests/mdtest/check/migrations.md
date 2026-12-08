@@ -150,6 +150,16 @@ SET lock_timeout = '1min';
 ALTER TABLE users ADD COLUMN bio TEXT;
 ```
 
+## A generated column rewrites the table only when stored
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [table-rewrite] "a stored generated column is computed for every existing row"
+ALTER TABLE users ADD COLUMN id2 BIGINT GENERATED ALWAYS AS (id * 2) STORED;
+ALTER TABLE users ADD COLUMN id3 BIGINT GENERATED ALWAYS AS (id * 3) VIRTUAL;
+ALTER TABLE users ADD COLUMN id4 BIGINT GENERATED ALWAYS AS (id * 4);
+```
+
 ## Vacuuming in and out of a transaction
 
 ```sql migration

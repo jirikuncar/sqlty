@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use rayon::prelude::*;
 use sqlparser::ast::{
     visit_expressions, AlterIndexOperation, ColumnOption, ColumnOptionDef, CommentObject,
-    CreateTable, Expr, IndexColumn, IndexType, Statement, UserDefinedTypeRepresentation,
+    CreateTable, Expr, Ident, IndexColumn, IndexType, Statement, UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
 
@@ -344,20 +344,21 @@ fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut
     });
     if let Some((name, base)) = parsed {
         let mut checked = None;
+        let mut not_null = stmt.domain_not_null();
         let checks = if stmt.has_word("collate") {
             Vec::new()
         } else {
             stmt.domain_checks()
         };
-        for text in checks {
-            let found = parse_part(&text)
-                .and_then(|mut parser| parser.parse_expr().ok())
-                .and_then(|expr| {
-                    values::check_values(&expr, &|ident| ident.value.eq_ignore_ascii_case("value"))
-                });
-            add_values(&mut checked, found);
+        let is_value = |ident: &Ident| ident.value.eq_ignore_ascii_case("value");
+        let parsed = checks
+            .iter()
+            .filter_map(|text| parse_part(text)?.parse_expr().ok());
+        for expr in parsed {
+            not_null |= values::rejects_null(&expr, &is_value);
+            add_values(&mut checked, values::check_values(&expr, &is_value));
         }
-        push(OpKind::Domain(name, base, checked));
+        push(OpKind::Domain(name, base, checked, not_null));
     }
 }
 

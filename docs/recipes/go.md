@@ -120,7 +120,8 @@ conn.TypeMap().RegisterType(t)
 
 pgx fills the exported fields of the struct in the order of the type's fields, not by name, so
 the analyzer compares them in that order: their number, and each field as a column.
-A composite field can always be NULL, so every field is a pointer or another nullable type:
+A composite field can be NULL, unless its type is a domain with `NOT NULL`, so such a field is a
+pointer or another nullable type:
 
 ```go
 type Address struct {

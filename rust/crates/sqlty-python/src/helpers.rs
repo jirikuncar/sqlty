@@ -27,7 +27,7 @@ pub(crate) fn mentions(names: &[String]) -> Option<Arc<Regex>> {
     pattern
 }
 
-pub(crate) fn region(node: Node<'_>, lines: &Lines, len: usize) -> (usize, usize) {
+pub(crate) fn region(node: Node<'_>, lines: &Lines, len: usize) -> Option<(usize, usize)> {
     let (range, decorator): (TextRange, Option<TextRange>) = match node {
         Node::Function(function) => (
             function.range(),
@@ -37,25 +37,10 @@ pub(crate) fn region(node: Node<'_>, lines: &Lines, len: usize) -> (usize, usize
             class.range(),
             class.decorator_list.first().map(Ranged::range),
         ),
-        Node::Module => return (0, len),
+        Node::Module => return None,
     };
     let start = decorator.map_or(range.start(), |d| d.start().min(range.start()));
     let first = lines.line(start.to_usize());
     let last = lines.line(range.end().to_usize().saturating_sub(1));
-    (lines.start(first, len), lines.start(last + 1, len))
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_module_region_is_the_whole_source() {
-        let source = "x = 1\ny = 2\n";
-        assert_eq!(
-            region(Node::Module, &Lines::new(source), source.len()),
-            (0, source.len())
-        );
-    }
+    Some((lines.start(first, len), lines.start(last + 1, len)))
 }

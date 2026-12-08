@@ -6,6 +6,7 @@
 
 pub mod json_shape;
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -97,6 +98,7 @@ pub(crate) struct Check<'a> {
     tuples: Vec<RowQuery>,
     found: Found,
     pub(crate) analyses: Analyses<'a>,
+    module_defs: OnceCell<Dict<Arc<TypeInfo>>>,
 }
 
 impl Check<'_> {
@@ -133,7 +135,7 @@ impl Check<'_> {
         (!columns.is_empty()).then_some(columns)
     }
 
-    fn composite(&self, sql_type: &str) -> Option<Vec<RowColumn>> {
+    pub(crate) fn composite(&self, sql_type: &str) -> Option<Vec<RowColumn>> {
         let options = self.settings.options;
         let fields =
             analyzer::composite_columns(sql_type, options.dialect.name(), options.schema?)?;
@@ -149,22 +151,38 @@ impl Check<'_> {
         let Some(written) = written_class(annotation, &self.source.text) else {
             return Vec::new();
         };
-        let Some(sql_type) = array_items(sql_type, written.lists) else {
+        self.composite_value(&written.class, written.lists, sql_type, takes)
+    }
+
+    pub(crate) fn composite_value(
+        &self,
+        class: &str,
+        lists: usize,
+        sql_type: &str,
+        takes: &Takes<'_>,
+    ) -> Vec<String> {
+        let Some(sql_type) = array_items(sql_type, lists) else {
             return Vec::new();
         };
         let Some(fields) = self.composite(sql_type) else {
             return Vec::new();
         };
-        let class = written.class;
+        let own = if self.type_defs.is_empty() {
+            self.module_defs.get_or_init(|| {
+                extract_type_definitions(self.source, self.settings.index, self.settings.module)
+            })
+        } else {
+            &self.type_defs
+        };
         let imported = self
             .settings
             .index
-            .filter(|_| !self.type_defs.contains(&class))
-            .and_then(|index| index.row_type(self.source, &class));
+            .filter(|_| !own.contains(class))
+            .and_then(|index| index.row_type(self.source, class));
         let (info, defs) = match &imported {
             Some(imported) => (Arc::clone(&imported.info), &*imported.defs),
-            None => match self.type_defs.get(&class) {
-                Some(info) => (Arc::clone(info), &self.type_defs),
+            None => match own.get(class) {
+                Some(info) => (Arc::clone(info), own),
                 None => return Vec::new(),
             },
         };
@@ -176,7 +194,7 @@ impl Check<'_> {
         };
         let composite = format!("composite {}", sql_type.to_lowercase());
         structural
-            .diagnostics(&class, &info, &fields, &composite)
+            .diagnostics(class, &info, &fields, &composite)
             .into_iter()
             .map(|(_, message)| message)
             .collect()
@@ -285,6 +303,7 @@ impl<'a> Check<'a> {
             tuples: Vec::new(),
             found: Found::default(),
             analyses,
+            module_defs: OnceCell::new(),
         };
         ctx.own_defs = ctx.type_defs.clone();
         let (tuples, queries): (Vec<RowQuery>, Vec<RowQuery>) = queries

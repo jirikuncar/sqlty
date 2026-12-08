@@ -78,6 +78,7 @@ mod text_names;
 mod tokens;
 mod type_algebra;
 mod typed;
+mod versions;
 mod views;
 mod writes;
 
@@ -116,6 +117,7 @@ pub use star_expand::expand_star;
 pub use tables::{query_tables, TableRef};
 pub(crate) use text_names::Offsets;
 use typed::Inferred;
+pub use versions::{InvalidVersions, Versions};
 pub(crate) use views::empty;
 #[cfg(test)]
 pub(crate) use views::view_columns;

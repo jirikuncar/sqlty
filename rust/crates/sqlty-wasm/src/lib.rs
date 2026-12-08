@@ -48,8 +48,8 @@ use sqlty_python::types::symbols::Source;
 use sqlty_python::{check, rows};
 use sqlty_sql::analyzer::{
     self, duplicate_columns, explain_select, load_schema_with_overrides, load_schema_with_skipped,
-    param_conflicts, parse, route, row_type, Nullability, RuleRef, Schema, SchemaData,
-    TypeOverrides,
+    param_conflicts, parse, route, row_type, Databases, Nullability, RuleRef, Schema, SchemaData,
+    TypeOverrides, Versions, DEFAULT,
 };
 use sqlty_sql::json::{JsonShape, JsonValue};
 pub use typescript::TypeScript;
@@ -233,9 +233,9 @@ fn postgres() -> String {
 ///
 /// A request that `crashed` gets the `internal-error` of `sqlty check` in place of a check.
 ///
-/// `config` is a `sqlty.toml` whose `dialect`, `driver`, `import-style`, `param-types`,
-/// `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy`
-/// apply; another key, or an invalid one, is an `error`, as `sqlty check` reports it.
+/// `config` is a `sqlty.toml` whose `dialect`, `version`, `driver`, `import-style`,
+/// `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and
+/// `tenancy` apply; another key, or an invalid one, is an `error`, as `sqlty check` reports it.
 /// `settings` replaces it with a table `config` answered, `extend` applied.
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
@@ -319,6 +319,10 @@ pub fn run(request: &str) -> String {
     if request.schema_key.is_some() && schema.is_none() {
         return json!({ "need": "schema" }).to_string();
     }
+    let schema = match settings.version {
+        Some(versions) => Some(versioned(schema, dialect, versions)),
+        None => schema,
+    };
     let before = matches!(op, SourceOp::Breaking)
         .then(|| load(&request.before, None))
         .flatten();
@@ -471,6 +475,7 @@ pub fn run(request: &str) -> String {
 
 struct Settings {
     dialect: Option<String>,
+    version: Option<Versions>,
     import_style: Option<String>,
     param_types: bool,
     variants: Option<usize>,
@@ -506,6 +511,7 @@ fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
     )));
     Settings {
         dialect,
+        version: text("version").and_then(|spec| spec.parse().ok()),
         import_style: text("import-style"),
         param_types: table.get("param-types") != Some(&Value::Bool(false)),
         variants: (table.get("preview") == Some(&Value::Bool(true))).then(|| {
@@ -526,7 +532,7 @@ fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
     }
 }
 
-const READ: [&str; 10] = [
+const READ: [&str; 11] = [
     "deprecated-columns",
     "dialect",
     "driver",
@@ -537,9 +543,22 @@ const READ: [&str; 10] = [
     "rules",
     "tenancy",
     "types",
+    "version",
 ];
 
 const MAX_QUERY_VARIANTS: usize = 64;
+
+fn versioned(schema: Option<Schema>, dialect: &str, versions: Versions) -> Schema {
+    let absent = schema.is_none();
+    let schema = schema.unwrap_or_else(|| load_schema_with_skipped("", dialect).0);
+    let databases = Databases {
+        name: DEFAULT.to_string(),
+        absent,
+        others: Vec::new(),
+        versions: vec![(DEFAULT.to_string(), versions)],
+    };
+    SchemaData::with_databases(&schema, databases)
+}
 
 fn settings(config: &str) -> Result<Settings, String> {
     let table = config::load(config.as_bytes(), "sqlty.toml", "sqlty.toml", true)
@@ -726,6 +745,7 @@ pub fn query(
         None => Language::Python,
     });
     let units = sqlty_python::utf16::Utf16::new(sql);
+    let full = schema;
     let (routed, schema) = route(sql, dialect, schema);
     let named = routed
         .parse::<analyzer::SqlDialect>()
@@ -766,6 +786,7 @@ pub fn query(
     let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
     let params = parsed.params(sql, schema).unwrap_or_default();
     found.extend(param_conflicts(&params));
+    found.extend(parsed.version_gaps(analyzer::database_name(sql), full));
     let mut diagnostics: Vec<Value> = found
         .into_iter()
         .filter(|found| !found.shadowed_by.is_some_and(|rule| rules.is_enabled(rule)))
@@ -859,7 +880,7 @@ fn composite_fields(
                 "name": field.name,
                 "sql_type": field.sql_type,
                 "python_type": field.python_type,
-                "nullable": true,
+                "nullable": field.nullability != Nullability::NonNull,
             });
             if let Some(fields) = field
                 .sql_type

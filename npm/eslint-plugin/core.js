@@ -13,6 +13,7 @@ export const OPTIONS = {
     schema: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
     migrationsDir: { type: "string" },
     dialect: { type: "string" },
+    version: { type: "string" },
     driver: { enum: ["pg", "postgres", "mysql2", "better-sqlite3"] },
     rules: { type: "object", additionalProperties: { enum: ["error", "warn", "ignore"] } },
     enforceType: { enum: ["fix", "suggest"] },
@@ -45,9 +46,10 @@ export const OPTIONS = {
  */
 export function settingsOf(options) {
   const rules = Object.entries(options.rules ?? {}).map(([rule, severity]) => `${JSON.stringify(rule)} = ${JSON.stringify(severity)}`);
+  const version = options.version ? `version = ${JSON.stringify(options.version)}\n` : "";
   return {
     dialect: options.dialect,
-    config: rules.length ? `[rules]\n${rules.join("\n")}\n` : "",
+    config: version + (rules.length ? `[rules]\n${rules.join("\n")}\n` : ""),
     driver: options.driver,
     rules: options.rules,
     overrides: options.overrides?.types,
