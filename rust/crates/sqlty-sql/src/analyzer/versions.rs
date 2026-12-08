@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    Expr, MergeClauseKind, ObjectName, ObjectNamePart, Spanned, Statement, TableFactor, Visit,
-    Visitor,
+    BinaryOperator, Expr, MergeClauseKind, ObjectName, ObjectNamePart, Spanned, Statement,
+    TableFactor, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
@@ -86,12 +86,20 @@ impl Versions {
     }
 }
 
-pub(super) fn postgres_gaps(
+pub(super) fn gaps(
     stmt: &Statement,
+    dialect: SqlDialect,
     versions: &Versions,
     schema: Option<&Catalog>,
 ) -> Vec<(Rule, String, Span)> {
+    let engine = match dialect {
+        SqlDialect::Postgres => "PostgreSQL",
+        SqlDialect::Sqlite => "SQLite",
+        _ => return Vec::new(),
+    };
     let mut gates = Gates {
+        dialect,
+        engine,
         versions,
         schema,
         found: Vec::new(),
@@ -101,23 +109,38 @@ pub(super) fn postgres_gaps(
 }
 
 struct Gates<'a> {
+    dialect: SqlDialect,
+    engine: &'static str,
     versions: &'a Versions,
     schema: Option<&'a Catalog>,
     found: Vec<(Rule, String, Span)>,
 }
 
 impl Gates<'_> {
-    fn gate(&mut self, what: &str, added: u32, span: Span) {
-        self.report(Rule::UnsupportedSyntax, what, added, span);
+    fn postgres(&mut self, what: &str, added: u32, span: Span) {
+        if self.dialect == SqlDialect::Postgres {
+            self.report(Rule::UnsupportedSyntax, what, &[added], span);
+        }
     }
 
-    fn report(&mut self, rule: Rule, what: &str, added: u32, span: Span) {
-        if self.versions.lacks(&[added]) {
+    fn sqlite(&mut self, what: &str, added: &[u32], span: Span) {
+        if self.dialect == SqlDialect::Sqlite {
+            self.report(Rule::UnsupportedSyntax, what, added, span);
+        }
+    }
+
+    fn report(&mut self, rule: Rule, what: &str, added: &[u32], span: Span) {
+        if self.versions.lacks(added) {
+            let added = added
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(".");
             self.found.push((
                 rule,
                 format!(
-                    "{what} needs PostgreSQL {added}; this database allows {}",
-                    self.versions
+                    "{what} needs {} {added}; this database allows {}",
+                    self.engine, self.versions
                 ),
                 span,
             ));
@@ -127,24 +150,29 @@ impl Gates<'_> {
     fn function(&mut self, name: &ObjectName) {
         let fold = |part: &ObjectNamePart| {
             part.as_ident()
-                .map(|ident| folded(ident, SqlDialect::Postgres).into_owned())
+                .map(|ident| folded(ident, self.dialect).into_owned())
         };
         let builtin = match name.0.as_slice() {
             [only] => fold(only),
-            [schema, only] if fold(schema).as_deref() == Some("pg_catalog") => fold(only),
+            [schema, only]
+                if self.dialect == SqlDialect::Postgres
+                    && fold(schema).as_deref() == Some("pg_catalog") =>
+            {
+                fold(only)
+            }
             _ => None,
         };
         let Some(builtin) = builtin else { return };
-        let added = signatures(SqlDialect::Postgres, &builtin)
+        let added = signatures(self.dialect, &builtin)
             .iter()
             .filter(|signature| signature.name == builtin)
             .map(Signature::since)
             .min()
-            .unwrap_or(0);
-        if self.versions.lacks(&[added])
-            && !self.schema.is_some_and(|schema| {
-                schema.defines_function(&table_key(name, SqlDialect::Postgres))
-            })
+            .unwrap_or_default();
+        if self.versions.lacks(added)
+            && !self
+                .schema
+                .is_some_and(|schema| schema.defines_function(&table_key(name, self.dialect)))
         {
             let what = format!("function `{builtin}`");
             self.report(Rule::UnknownFunction, &what, added, name.span());
@@ -157,22 +185,32 @@ impl Visitor for Gates<'_> {
 
     fn pre_visit_statement(&mut self, stmt: &Statement) -> ControlFlow<()> {
         if let Statement::Merge(merge) = stmt {
-            self.gate("`MERGE`", 15, merge.merge_token.0.span);
+            self.postgres("`MERGE`", 15, merge.merge_token.0.span);
             for clause in &merge.clauses {
                 if clause.clause_kind == MergeClauseKind::NotMatchedBySource {
-                    self.gate("`WHEN NOT MATCHED BY SOURCE`", 17, clause.when_token.0.span);
+                    self.postgres("`WHEN NOT MATCHED BY SOURCE`", 17, clause.when_token.0.span);
                 }
             }
             if let Some(output) = &merge.output {
-                self.gate("`MERGE ... RETURNING`", 17, output.span());
+                self.postgres("`MERGE ... RETURNING`", 17, output.span());
             }
+        }
+        let returning = match stmt {
+            Statement::Insert(insert) => insert.returning.as_deref(),
+            Statement::Update(update) => update.returning.as_deref(),
+            Statement::Delete(delete) => delete.returning.as_deref(),
+            _ => None,
+        };
+        if let Some(returning) = returning {
+            let span = Span::union_iter(returning.iter().map(Spanned::span));
+            self.sqlite("`RETURNING`", &[3, 35], span);
         }
         ControlFlow::Continue(())
     }
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
         match factor {
-            TableFactor::JsonTable { .. } => self.gate("`JSON_TABLE`", 17, Span::empty()),
+            TableFactor::JsonTable { .. } => self.postgres("`JSON_TABLE`", 17, Span::empty()),
             TableFactor::Table {
                 name,
                 args: Some(_),
@@ -185,13 +223,19 @@ impl Visitor for Gates<'_> {
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        let Expr::Function(function) = expr else {
-            return ControlFlow::Continue(());
-        };
-        if let Some(treatment) = &function.null_treatment {
-            self.gate(&format!("`{treatment}`"), 19, function.name.span());
+        match expr {
+            Expr::BinaryOp {
+                op: op @ (BinaryOperator::Arrow | BinaryOperator::LongArrow),
+                ..
+            } => self.sqlite(&format!("`{op}`"), &[3, 38], expr.span()),
+            Expr::Function(function) => {
+                if let Some(treatment) = &function.null_treatment {
+                    self.postgres(&format!("`{treatment}`"), 19, function.name.span());
+                }
+                self.function(&function.name);
+            }
+            _ => {}
         }
-        self.function(&function.name);
         ControlFlow::Continue(())
     }
 }

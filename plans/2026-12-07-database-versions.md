@@ -1,6 +1,6 @@
 # Target database versions per database
 
-> **Status:** stage 1 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000); stage 2 in review: PostgreSQL function versions.
+> **Status:** stages 1 and 2 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000) and [#2001](https://github.com/jirikuncar/sqlty/pull/2001); stage 3 in review: SQLite gates.
 
 Tracks [#1848](https://github.com/jirikuncar/sqlty/issues/1848): a query valid only on a newer
 server than the app supports is typed and nothing is reported.
@@ -11,7 +11,7 @@ server than the app supports is typed and nothing is reported.
 |-------|------|-------|
 | 1 | `version` key (top level and per database, inherited); PostgreSQL syntax the oldest allowed version lacks is `unsupported-syntax` in `check`, for queries in Python and `.sql` files | `sqlty-config`, `analyzer/versions.rs`, `Databases::versions`, `sqlty-project` |
 | 2 | The version each function arrived in, per engine; a function missing from the oldest version is `unknown-function` with the same hint | function tables, `analyzer/functions.rs` |
-| 3 | SQLite (`RETURNING` 3.35, `->`/`->>` and `unixepoch()` 3.38) and DuckDB syntax gates | `analyzer/versions.rs` |
+| 3 | SQLite syntax (`RETURNING` 3.35, `->`/`->>` 3.38) and function gates; DuckDB left for later | `analyzer/versions.rs` |
 | 4 | `RETURNING old`/`new` typed when every allowed PostgreSQL version is 18 or later; behavior that changed between allowed versions | analyzer |
 | 5 | `sqlty breaking`, the ESLint plugin (`version` option), `sqlty-vet`, the WebAssembly engine and `sqlty.core` | hosts |
 
@@ -40,3 +40,17 @@ server than the app supports is typed and nothing is reported.
   name.
 - Gaps: by name only, so a new overload of an older function (`random(min, max)`, 17) is not
   reported; a function older than 14 counts as always there.
+
+## Stage 3
+
+- SQLite: `RETURNING` (3.35) and `->`/`->>` (3.38) are `unsupported-syntax`; the core
+  functions of the release notes since 3.32 (`iif`, math, `unixepoch`, `concat`, `jsonb_*`, ...)
+  are `unknown-function` through `SQLITE_SINCE` of the generator, as `since` is now a dotted
+  version.
+- Gaps: SQLite syntax newer than 3.31 besides these (`UPDATE ... FROM` 3.33, `RIGHT`/`FULL JOIN`
+  3.39, `IS DISTINCT FROM` 3.39); functions are gated by name, so `iif(B, V)` (3.48) is not
+  reported on 3.32; the math functions also need `SQLITE_ENABLE_MATH_FUNCTIONS`, the
+  percentile ones `SQLITE_ENABLE_PERCENTILE`, and before 3.38 the JSON functions
+  `SQLITE_ENABLE_JSON1`, which no `version` can tell.
+- DuckDB is left for later: its releases break syntax both ways, so a gate list needs its own
+  research.

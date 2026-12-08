@@ -267,3 +267,59 @@ fn functions_the_oldest_version_lacks_are_unknown() {
         []
     );
 }
+
+#[test]
+fn sqlite_gates_its_own_syntax() {
+    let schema = SchemaData::with_databases(
+        &load_schema("", "sqlite"),
+        Databases {
+            name: DEFAULT.to_string(),
+            absent: true,
+            others: Vec::new(),
+            versions: vec![(DEFAULT.to_string(), ">=3.31".parse().expect("specifier"))],
+        },
+    );
+    let found = |sql: &str| {
+        let found = parse(sql, "sqlite").version_gaps(None, Some(&*schema));
+        found
+            .into_iter()
+            .map(|found| (found.rule, found.message))
+            .collect::<Vec<_>>()
+    };
+    let syntax = sqlty_sql::diagnostics::Rule::UnsupportedSyntax;
+    assert_eq!(
+        found("DELETE FROM t WHERE x ->> '$.a' = 1 RETURNING unixepoch()"),
+        [
+            (
+                syntax,
+                "`RETURNING` needs SQLite 3.35; this database allows >=3.31".to_string()
+            ),
+            (
+                syntax,
+                "`->>` needs SQLite 3.38; this database allows >=3.31".to_string()
+            ),
+            (
+                sqlty_sql::diagnostics::Rule::UnknownFunction,
+                "function `unixepoch` needs SQLite 3.38; this database allows >=3.31".to_string()
+            ),
+        ]
+    );
+    assert_eq!(found("SELECT lag(1) IGNORE NULLS OVER () AS x"), []);
+    for sql in [
+        "UPDATE t SET x = 1 WHERE x = 2 RETURNING x",
+        "INSERT INTO t (x) VALUES (1) RETURNING x",
+    ] {
+        assert_eq!(
+            found(sql),
+            [(
+                syntax,
+                "`RETURNING` needs SQLite 3.35; this database allows >=3.31".to_string()
+            )]
+        );
+    }
+    assert!(parse("SELECT x FROM t", "mysql")
+        .version_gaps(None, Some(&*schema))
+        .is_empty());
+    let postgres = versioned(">=14", &[]);
+    assert!(gaps("SELECT x -> 'a' FROM t", "postgres", None, Some(&*postgres)).is_empty());
+}

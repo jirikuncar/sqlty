@@ -64,4 +64,4 @@ unknown-function = "error"
 
 Only checked when a schema with tables is configured: without one every user function would be unknown. A function the schema declares with `CREATE FUNCTION` is known.
 
-A built-in PostgreSQL function that the oldest server [`version`](../configuration.md#version) of the database lacks is reported with or without a schema, naming the version that adds it, as for `regexp_count` (15) on `version = ">=14"`.
+A built-in PostgreSQL or SQLite function that the oldest server [`version`](../configuration.md#version) of the database lacks is reported with or without a schema, naming the version that adds it, as for `regexp_count` (15) on `version = ">=14"`.
