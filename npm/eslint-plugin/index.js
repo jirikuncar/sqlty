@@ -125,7 +125,7 @@ function expandType(node, sourceCode, text, kept, seen = new Set()) {
 }
 
 /**
- * The values `node` may hold, each as `sent` in `core.js` takes it, by its TypeScript type;
+ * The values `node` may hold, each as the engine judges what the driver sends, by its TypeScript type;
  * `[]` without type information. A `const` bound to a literal is that literal. A member of no
  * value the plugin knows, such as `string`, `any` or an object, is left out.
  */
@@ -139,7 +139,7 @@ function membersOf(node, sourceCode) {
   const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(literal ? init : node));
   return (type.isUnion() ? type.types : [type]).flatMap((member) => {
     if (member.isStringLiteral()) return [{ string: member.value }];
-    if (member.isNumberLiteral()) return [{ number: member.value }];
+    if (member.isNumberLiteral()) return [{ number: String(member.value) }];
     if (typeof member.value?.base10Value === "string") return [{ bigint: `${member.value.negative ? "-" : ""}${member.value.base10Value}` }];
     const name = checker.typeToString(member);
     if (name === "true" || name === "false") return [{ boolean: name === "true" }];
@@ -286,7 +286,7 @@ const checkSql = {
           quasis.at(-1).pieces.push(token);
           continue;
         }
-        expressions.push({ start: token.range[0], end: token.range[1], members: judging && membersOf(token, sourceCode) });
+        expressions.push({ start: token.range[0], end: token.range[1], members: judging ? membersOf(token, sourceCode) : [] });
         quasis.push({ pieces: [] });
       }
       return { quasis, expressions };

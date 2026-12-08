@@ -54,6 +54,7 @@ use sqlty_sql::analyzer::{
 use sqlty_sql::json::{JsonShape, JsonValue};
 pub use typescript::TypeScript;
 
+mod template;
 mod typescript;
 
 #[derive(Deserialize)]
@@ -63,6 +64,7 @@ enum Op {
     Project,
     Schema,
     Legend,
+    Compose,
     #[serde(untagged)]
     Source(SourceOp),
 }
@@ -126,6 +128,12 @@ struct Request {
     schema_files: Vec<(String, usize)>,
     #[serde(default)]
     diagnostics: Vec<sqlty_lsp::editor::Diagnostic>,
+    #[serde(default)]
+    template: Option<template::Template>,
+    #[serde(default)]
+    at: Option<usize>,
+    #[serde(default)]
+    ranges: Vec<(usize, usize)>,
     #[serde(flatten)]
     asked: Asked,
 }
@@ -166,6 +174,18 @@ impl Language {
     }
 }
 
+fn composed(request: &Request) -> Value {
+    let Some(template) = &request.template else {
+        return json!({ "error": "compose needs a template" });
+    };
+    let composed = template.compose(&request.dialect);
+    json!({
+        "sql": composed.sql,
+        "at": request.at.and_then(|at| composed.at(at)),
+        "ranges": request.ranges.iter().map(|&(start, end)| composed.range(start, end)).collect::<Vec<_>>(),
+    })
+}
+
 fn untitled() -> String {
     "untitled:source".to_string()
 }
@@ -195,6 +215,12 @@ fn postgres() -> String {
 ///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
 ///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
 ///   set, else `python`) names the types `unknown-type` says are missing.
+///   With `template` (a tagged template: `quasis`, `expressions` with the `members` their
+///   values may be, `type_arguments`, `tag` and the ESLint `target`), the SQL is composed from
+///   it, what its driver sends is judged, and the answer has `sql`, its row `type` and
+///   `problems` in source offsets, as the ESLint plugin reports them.
+/// - `compose`: the `sql` of `template`, the offset into it of the source offset `at`, and the
+///   source range of each of `ranges` in it, for editor features in a tagged template.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
 ///   checks a language itself and reports the engine's rules.
 /// - `breaking`: `diagnostics` the source gets against `schema` but not against `before`,
@@ -256,6 +282,7 @@ pub fn run(request: &str) -> String {
         Op::Project => return project(&request).to_string(),
         Op::Schema => return schema(&request).to_string(),
         Op::Legend => return json!(sqlty_lsp::editor::legend()).to_string(),
+        Op::Compose => return composed(&request).to_string(),
     };
     let settings = match &request.settings {
         Some(table) => Ok(resolved(table)),
@@ -456,7 +483,26 @@ pub fn run(request: &str) -> String {
         SourceOp::Format => {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style, None) })
         }
-        SourceOp::Query => query(sql, dialect, options.schema, &rules, &request.asked),
+        SourceOp::Query => match &request.template {
+            None => query(sql, dialect, options.schema, &rules, &request.asked),
+            Some(template) => {
+                let asked = &request.asked;
+                let driver = match asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) {
+                    Some(Err(found)) => return error(found),
+                    found => found
+                        .and_then(Result::ok)
+                        .map_or_else(|| typescript::Driver::of(dialect), |types| types.driver()),
+                };
+                template.check(dialect, driver, &rules, |sql, values| {
+                    let asked = Asked {
+                        typescript: asked.typescript.clone(),
+                        values,
+                        language: asked.language,
+                    };
+                    query(sql, dialect, options.schema, &rules, &asked)
+                })
+            }
+        },
         SourceOp::Severities => json!({ "severities": Rule::ALL
             .iter()
             .map(|&rule| (rule.name(), rules.severity(rule).as_str()))
