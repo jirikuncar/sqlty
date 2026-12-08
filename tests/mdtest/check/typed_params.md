@@ -513,6 +513,33 @@ async def run_local(conn: Any, BY_ID: LiteralString) -> None:
     await fetch_one(conn, BY_ID, tuple[str])
 ```
 
+An argument whose type is not known fits any member of `P`, `None` fits an optional one, and
+any list fits a `list[...]`.
+
+```python
+from typing import Any, TypedDict
+
+from sqlty import SQL
+from pkg.db import fetch_one
+
+
+class ByIds(TypedDict):
+    ids: list[int]
+    name: str | None
+
+
+BY_IDS = SQL[tuple[str], ByIds](
+    "--sql\nSELECT name FROM users WHERE id = ANY(%(ids)s) AND name = %(name)s"
+)
+
+
+async def run(conn: Any, unknown: Any) -> None:
+    await fetch_one(conn, BY_IDS, tuple[str], ids=[1, 2], name=None)
+    await fetch_one(conn, BY_IDS, tuple[str], ids=list(range(3)), name=unknown)
+    # error: [param-type-mismatch] "parameter 'ids' expects list[int], got int"
+    await fetch_one(conn, BY_IDS, tuple[str], ids=1, name="ann")
+```
+
 ### `P` imported by the module of the query
 
 `pkg/types.py`:

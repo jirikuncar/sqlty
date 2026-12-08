@@ -18,7 +18,9 @@ files into `sqlty_sql::signatures`.
 
 PostgreSQL: the function tables of `doc/src/sgml/func.sgml` at the tag of the version the
 rules cite. A signature written with keywords (`substring(s FROM n)`, `trim(BOTH ...)`)
-is SQL syntax, not a call, and is left out.
+is SQL syntax, not a call, and is left out. A function whose name `pg_proc.dat` of
+PostgreSQL 14 lacks gets a third field after a tab: the first release whose `pg_proc.dat`
+has it.
 
 DuckDB: `duckdb_functions()` of the version the rules cite, with an overload per arity, and
 `varargs` as optional repeated arguments, `[, type, ...]`. More than four overloads with the
@@ -40,6 +42,9 @@ in prose (`SQLITE_PROSE`). A list ending in `...` repeats its last parameter. Wh
 arguments than its shortest form, that form's other arguments are optional, so `char()` and
 `date()` pass. `json_each` and `json_tree` return `TABLE`, as does `pragma_<name>` for each
 pragma of `PRAGMA pragma_list` that SQLite reads as a table, with the arguments it takes.
+A core function `SQLITE_SINCE` names gets the release that added it, from SQLite's release
+notes (https://www.sqlite.org/changes.html); functions of extensions and of the CLI are left
+out.
 """
 
 from __future__ import annotations
@@ -62,6 +67,7 @@ POSTGRES_SOURCE = (
     f"https://raw.githubusercontent.com/postgres/postgres/{POSTGRES_TAG}/doc/src/sgml/func.sgml"
 )
 POSTGRES_DOCS = "https://www.postgresql.org/docs/17/"
+POSTGRES_RELEASES = {14: "REL_14_0", 15: "REL_15_0", 16: "REL_16_0", 17: POSTGRES_TAG}
 ORDER_BY = re.compile(r"\s*<literal>ORDER BY</literal>\s*<literal>input_sort_columns</literal>")
 POSTGRES_SYNOPSES = {
     "coalesce(value: anyelement, ...) -> anyelement": "#FUNCTIONS-COALESCE-NVL-IFNULL",
@@ -159,7 +165,22 @@ def postgres() -> list[str]:
     for line in POSTGRES_AGGREGATES:
         lines[line] = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
     lines.update(POSTGRES_PG_PROC)
-    return [f"{line}\t{doc}" for line, doc in lines.items()]
+    since = postgres_since()
+    return [
+        f"{line}\t{doc}" + (f"\t{since[name]}" if (name := line.split("(", 1)[0]) in since else "")
+        for line, doc in lines.items()
+    ]
+
+
+def postgres_since() -> dict[str, int]:
+    since: dict[str, int] = {}
+    for release, tag in POSTGRES_RELEASES.items():
+        url = f"https://raw.githubusercontent.com/postgres/postgres/{tag}/src/include/catalog/pg_proc.dat"
+        with urllib.request.urlopen(url) as response:
+            names = set(re.findall(r"proname => '([^']+)'", response.read().decode()))
+        for name in names:
+            since.setdefault(name.lower(), release)
+    return {name: release for name, release in since.items() if release > min(POSTGRES_RELEASES)}
 
 
 DUCKDB_VERSION = "2.0.0"
@@ -390,6 +411,31 @@ def mysql_catalog(dsn: str) -> tuple[str, list[str]]:
 
 
 SQLITE_DOCS = "https://www.sqlite.org/"
+SQLITE_MATH = (
+    "acos acosh asin asinh atan atan2 atanh ceil ceiling cos cosh degrees exp floor ln log log10"
+    " log2 mod pi pow power radians sign sin sinh sqrt tan tanh trunc"
+)
+SQLITE_JSONB = (
+    "jsonb jsonb_array jsonb_extract jsonb_group_array jsonb_group_object jsonb_insert"
+    " jsonb_object jsonb_patch jsonb_remove jsonb_replace jsonb_set"
+)
+SQLITE_SINCE = {
+    "iif": "3.32",
+    "substring": "3.34",
+    **dict.fromkeys(SQLITE_MATH.split(), "3.35"),
+    **dict.fromkeys(["format", "unixepoch"], "3.38"),
+    "unhex": "3.41",
+    "json_error_position": "3.42",
+    **dict.fromkeys(["octet_length", "timediff"], "3.43"),
+    **dict.fromkeys(["concat", "concat_ws", "string_agg"], "3.44"),
+    **dict.fromkeys(SQLITE_JSONB.split(), "3.45"),
+    "json_pretty": "3.46",
+    "if": "3.48",
+    **dict.fromkeys(["unistr", "unistr_quote"], "3.50"),
+    **dict.fromkeys(["jsonb_each", "jsonb_tree"], "3.51"),
+    **dict.fromkeys(["median", "percentile", "percentile_cont", "percentile_disc"], "3.51"),
+    **dict.fromkeys(["json_array_insert", "jsonb_array_insert"], "3.53"),
+}
 SQLITE_PAGES = (
     "lang_corefunc.html",
     "lang_aggfunc.html",
@@ -482,7 +528,11 @@ def sqlite_catalog() -> list[str]:
     lines = {line: doc for line, doc in lines.items() if not line.startswith("json_pretty(")}
     lines.update(SQLITE_PROSE)
     lines.update(sqlite_pragmas(con))
-    return [f"{line}\t{doc}" for line, doc in lines.items()]
+    return [
+        f"{line}\t{doc}"
+        + (f"\t{SQLITE_SINCE[name]}" if (name := line.split("(", 1)[0]) in SQLITE_SINCE else "")
+        for line, doc in lines.items()
+    ]
 
 
 def render(dialect: str, docs: str, source: str, lines: list[str]) -> str:

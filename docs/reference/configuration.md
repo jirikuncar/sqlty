@@ -100,6 +100,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | Key | Type | Default | Used by | Summary |
 |-----|------|---------|---------|---------|
 | [`dialect`](#dialect) | `"postgres"`, `"sqlite"`, `"mysql"`, ... | `"postgres"` | `rewrite`, `check` | SQL dialect of queries and schema |
+| [`version`](#version) | version specifier, such as `">=16"` | any version | `check` | Server versions the database runs on: syntax and functions the oldest lacks are reported |
 | [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
 | [`python`](#python) | path | discovered | `rewrite`, `check` | Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file |
 | [`python-version`](#python-version) | `"3.10"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
@@ -135,6 +136,40 @@ SQL dialect for queries and the schema: `"postgres"` (default), `"sqlite"`,
 `"mysql"`, or another [dialect](engine.md#dialects) sqlparser-rs knows. CLI:
 `--dialect`, which overrides this key. See
 [Dialects](../guide/schema-inference.md#dialects).
+
+## `version`
+
+The server versions the database runs on, as a specifier: `">=16"`, or `">=14,<18"` for an
+app that supports several releases. Clauses use `>=`, `>`, `<=`, `<`, `==` or `!=` and are
+joined by commas. Syntax the oldest allowed version lacks is
+[`unsupported-syntax`](rules/unsupported-syntax.md), and a built-in function it lacks is
+[`unknown-function`](rules/unknown-function.md), each naming the version that adds it. A
+built-in function a later allowed version removed is `unknown-function` too, naming the
+version that removed it. Without a lower bound any version is allowed, so only removed
+functions are reported; without `version` nothing is.
+
+```toml
+[tool.sqlty]
+version = ">=16"
+```
+
+Each [database](#databases) can set its own; one without `version` inherits this one unless
+it sets another `dialect`. `>16` still allows 16.x minor releases: write `>=17` for 17. So far
+PostgreSQL and SQLite are checked:
+
+- PostgreSQL: the syntax `MERGE` (15), `MERGE ... RETURNING`, `WHEN NOT MATCHED BY SOURCE`
+  and `JSON_TABLE` (17), `RETURNING old`/`new` (18), and `IGNORE NULLS`/`RESPECT NULLS`
+  (19), the functions added in 15 to 17, such as `regexp_count` (15) and `any_value` (16),
+  and the exclusive backup functions 15 removed, such as `pg_start_backup`.
+- SQLite: the syntax `UPDATE ... FROM` (3.33), `RETURNING` (3.35), the `->` and `->>`
+  operators (3.38), and `RIGHT` and `FULL` joins and `IS [NOT] DISTINCT FROM` (3.39), and the
+  core functions added since 3.31, such as `iif` (3.32), the math functions (3.35) and
+  `unixepoch` (3.38).
+
+`sqlty check`, the language server, the ESLint plugin (which also takes a `version` option),
+`sqlty-vet` and the WebAssembly engine report them.
+`sqlty.core.load_schema` takes it as `version`.
+[#1848](https://github.com/jirikuncar/sqlty/issues/1848) tracks DuckDB and `sqlty breaking`.
 
 ## `driver`
 
@@ -632,7 +667,7 @@ A file is checked against the first database that names it:
    [`overrides`](#overrides) match.
 3. Any other file uses the default database.
 
-A database takes `dialect`, `schema`, `queries`, `query-format`, `rules`, `types`,
+A database takes `dialect`, `version`, `schema`, `queries`, `query-format`, `rules`, `types`,
 `deprecated-columns` and `functions`. A key it leaves unset is the top-level one; `rules`,
 `types` and `deprecated-columns` merge key by key, so a database changes single entries. Every other setting, such as `import-style`,
 applies to all databases. Its paths and globs are relative to the configuration file.

@@ -52,10 +52,10 @@ const QUERIES = [
   ["UPDATE users SET name = 'a'", false, ["missing-where"]],
 ];
 
-test("a composite column is a tuple in Python, text in TypeScript and has no type in Go", async () => {
+test("a composite column is a tuple in Python, text in TypeScript and a struct in Go", async () => {
   const sql = "SELECT home FROM contacts";
   const found = { python: python(sql, true), typescript: await typescript(sql, true), go: go(sql, true) };
-  assert.deepEqual(found, { python: ["narrow-type"], typescript: ["row-type"], go: ["unknown-type"] });
+  assert.deepEqual(found, { python: ["narrow-type"], typescript: ["row-type"], go: ["column-type-mismatch"] });
 });
 
 for (const [sql, rowType, expected] of QUERIES) {

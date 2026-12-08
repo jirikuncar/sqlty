@@ -43,6 +43,48 @@ fn query_reports_a_parameter_used_as_two_types() {
 }
 
 #[test]
+fn query_reports_what_the_oldest_allowed_server_lacks() {
+    let sql = "SELECT pg_start_backup('x') AS l, regexp_count(name, 'a') AS n FROM users";
+    let found = |settings: Value| -> Vec<(String, String)> {
+        let answer =
+            ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA, "settings": settings}));
+        answer["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|found| {
+                let (start, end) = (
+                    found["start"].as_u64().expect("start"),
+                    found["end"].as_u64().expect("end"),
+                );
+                (
+                    found["message"].as_str().expect("message").to_string(),
+                    sql[usize::try_from(start).expect("offset")
+                        ..usize::try_from(end).expect("offset")]
+                        .to_string(),
+                )
+            })
+            .filter(|(message, _)| message.contains("this database allows"))
+            .collect()
+    };
+    assert_eq!(
+        found(json!({"version": ">=14"})),
+        [
+            (
+                "function `pg_start_backup` was removed in PostgreSQL 15; this database allows >=14".to_string(),
+                "pg_start_backup".to_string()
+            ),
+            (
+                "function `regexp_count` needs PostgreSQL 15; this database allows >=14".to_string(),
+                "regexp_count".to_string()
+            ),
+        ]
+    );
+    assert_eq!(found(json!({"version": ">=14,<15"})).len(), 1);
+    assert!(found(json!({})).is_empty());
+}
+
+#[test]
 fn query_answers_the_labels_of_an_enum_column_as_its_python_type() {
     let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood NOT NULL);";
     let answer = ask(&json!({"op": "query", "sql": "SELECT m FROM t", "schema": schema}));
@@ -573,12 +615,42 @@ fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
         assert_eq!(answer["diagnostics"], json!([]), "{driver}");
         assert_eq!(answer["columns"][0]["typescript"], typed, "{driver}");
     }
+    let plain = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (p address[]);";
     let go =
-        ask(&json!({"op": "query", "sql": "SELECT p FROM t", "schema": arrays, "language": "go"}));
+        ask(&json!({"op": "query", "sql": "SELECT p FROM t", "schema": plain, "language": "go"}));
+    assert_eq!(go["diagnostics"], json!([]));
     assert_eq!(
-        go["diagnostics"][0]["message"],
-        "column `p` has type `ARRAY<ADDRESS>`, which has no Go type"
+        go["columns"][0]["fields"],
+        json!([{"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true}])
     );
+}
+
+#[test]
+fn a_composite_column_lists_its_fields_for_go() {
+    let schema = "CREATE DOMAIN zip AS INT CHECK (VALUE > 0); \
+        CREATE DOMAIN street AS TEXT NOT NULL; \
+        CREATE TYPE address AS (city TEXT, code zip, line street); \
+        CREATE TYPE person AS (name TEXT, homes address[]); \
+        CREATE TABLE t (id INT, who person);";
+    let answer = |language: &str| {
+        ask(
+            &json!({"op": "query", "sql": "SELECT id, who FROM t", "schema": schema, "language": language}),
+        )
+    };
+    let go = answer("go");
+    assert_eq!(go["columns"][0].get("fields"), None);
+    let who = &go["columns"][1]["fields"];
+    assert_eq!(who[0]["name"], "name");
+    assert_eq!(who[1]["sql_type"], "ARRAY<ADDRESS>");
+    assert_eq!(
+        who[1]["fields"],
+        json!([
+            {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true},
+            {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true},
+            {"name": "line", "sql_type": "TEXT", "python_type": "str", "nullable": false},
+        ])
+    );
+    assert_eq!(answer("python")["columns"][1].get("fields"), None);
 }
 
 #[test]

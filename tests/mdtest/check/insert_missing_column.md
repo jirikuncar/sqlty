@@ -48,6 +48,29 @@ i = "--sql\nINSERT INTO t (f, g) SELECT f, g FROM t"
 j = "--sql\nINSERT INTO t (f, g) VALUES (1, 2), (3)"
 ```
 
+## PostgreSQL 18 virtual generated columns
+
+A generated column without `STORED` is virtual since PostgreSQL 18, and an
+`INSERT` leaves it out like a stored one.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    a INTEGER NOT NULL,
+    b INTEGER GENERATED ALWAYS AS (a + 1) VIRTUAL,
+    c INTEGER GENERATED ALWAYS AS (a * 2)
+);
+```
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int, int, int]]("--sql\nINSERT INTO t (a) VALUES (1) RETURNING a, b, c")
+# error: [insert-missing-column] "leaves out `a`"
+b = "--sql\nINSERT INTO t DEFAULT VALUES"
+```
+
 ## Migrations
 
 `ALTER TABLE` sets and drops defaults, and adds columns.

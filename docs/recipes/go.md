@@ -105,6 +105,34 @@ or a type of string kind, `INTERVAL` a `time.Duration`, `INET` a `netip.Prefix`,
 on. A type of your own is accepted for any column when it is a `sql.Scanner`, and for any
 parameter when it is a `driver.Valuer`, as every `pgtype` type is.
 
+### Composite types
+
+A column of a composite type (`CREATE TYPE address AS (street text, zip int)`) scans into a
+struct once pgx knows the type, which it learns from the database:
+
+```go
+t, err := conn.LoadType(ctx, "address")
+if err != nil {
+	return err
+}
+conn.TypeMap().RegisterType(t)
+```
+
+pgx fills the exported fields of the struct in the order of the type's fields, not by name, so
+the analyzer compares them in that order: their number, and each field as a column.
+A composite field can be NULL, unless its type is a domain with `NOT NULL`, so such a field is a
+pointer or another nullable type:
+
+```go
+type Address struct {
+	Street *string
+	Zip    *int32
+}
+```
+
+An array of a composite type scans into a slice of the struct, and an unregistered type
+into a `string` or `[]byte`, as its text `(Main,11000)`.
+
 ## Run it with `database/sql`
 
 `database/sql` runs the query as `string(q)` too, on PostgreSQL, MySQL or SQLite. The
@@ -321,7 +349,7 @@ sets the severity of every rule: `ignore` turns one off, and any other severity 
 | [`column-type-mismatch`](../reference/rules/column-type-mismatch.md) | A field cannot hold every value of the column's type in the dialect: an `int32` for a `BIGINT`. Types the table does not know, interfaces and `pgtype` types are accepted |
 | [`nullable-mismatch`](../reference/rules/nullable-mismatch.md) | A column can be NULL, and its field is not a pointer, `sql.Null*` or `pgtype` type. |
 | [`redundant-optional`](../reference/rules/redundant-optional.md) | A column is never NULL, and its field is a pointer (off by default) |
-| [`column-count-mismatch`](../reference/rules/column-count-mismatch.md) | `R` is `sqlty.NoRows` for a query with rows, or one value such as `int64` for a query of several columns |
+| [`column-count-mismatch`](../reference/rules/column-count-mismatch.md) | `R` is `sqlty.NoRows` for a query with rows, one value such as `int64` for a query of several columns, or a struct for a composite type has another number of exported fields than the type |
 | [`row-type-without-rows`](../reference/rules/row-type-without-rows.md) | `R` is a row type for a statement that returns no rows: use `sqlty.NoRows` |
 | [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq`, pgx or `database/sql` call passes another number of arguments than `P` |
 | [`param-type-mismatch`](../reference/rules/param-type-mismatch.md) | A parameter of `P` cannot hold the placeholder's type, or an argument of a call is not of `P`'s kind: an `int` passes for an `int64`, a `string` does not |

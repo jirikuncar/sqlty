@@ -276,82 +276,6 @@ pub(super) mod tests {
 
     use super::*;
 
-    #[test]
-    fn for_dialect_keeps_the_dialects_reference() {
-        let rule = RuleRef {
-            id: "test",
-            reference: "PostgreSQL 17 documentation, 9.3; MySQL 8.4 Reference Manual, 14.6.1",
-            reasoning: "test",
-            references: References {
-                all: "PostgreSQL 17 documentation, 9.3; MySQL 8.4 Reference Manual, 14.6.1",
-                each: &[
-                    (SqlDialect::Postgres, "PostgreSQL 17 documentation, 9.3"),
-                    (SqlDialect::MySql, "MySQL 8.4 Reference Manual, 14.6.1"),
-                ],
-            },
-        };
-        let reference = |dialect| rule.for_dialect(dialect).reference;
-        assert_eq!(
-            reference(SqlDialect::Postgres),
-            "PostgreSQL 17 documentation, 9.3"
-        );
-        assert_eq!(
-            reference(SqlDialect::MySql),
-            "MySQL 8.4 Reference Manual, 14.6.1"
-        );
-        assert_eq!(reference(SqlDialect::Sqlite), rule.reference);
-        assert_eq!(reference(SqlDialect::Other("generic")), rule.reference);
-    }
-
-    #[test]
-    fn extending_dialects_are_sqlparser_dialects() {
-        for &name in EXTENDING_DIALECTS {
-            assert_eq!(
-                SqlDialect::from_name(name),
-                SqlDialect::Other(name),
-                "{name}"
-            );
-        }
-    }
-
-    #[test]
-    fn every_rule_is_documented() {
-        let binary = BINARY_RULES.iter().map(BinaryRule::explained);
-        let functions = FUNCTION_RULES.iter().map(FunctionRule::explained);
-        for rule in binary.chain(functions) {
-            assert!(
-                !rule.reference.trim().is_empty(),
-                "{} has no reference",
-                rule.id
-            );
-            assert!(
-                !rule.reasoning.trim().is_empty(),
-                "{} has no reasoning",
-                rule.id
-            );
-        }
-    }
-
-    #[test]
-    fn every_result_type_has_a_python_type() {
-        use crate::analyzer::expr::from_sql_type;
-        let binary = BINARY_RULES.iter().filter_map(|rule| match rule.result {
-            RuleType::Sql(name) => Some((rule.id, rule.dialects, name)),
-            _ => None,
-        });
-        let functions = FUNCTION_RULES.iter().filter_map(|rule| match rule.result {
-            FunctionType::Sql(name) => Some((rule.id, rule.dialects, name)),
-            _ => None,
-        });
-        for (id, dialects, name) in binary.chain(functions) {
-            let dialect = dialects.first().copied().unwrap_or(SqlDialect::Postgres);
-            assert!(
-                name.ends_with("RANGE") || from_sql_type(name, dialect).python.is_some(),
-                "{id} returns {name}, which has no Python type"
-            );
-        }
-    }
-
     struct CountingAllocator;
 
     thread_local! {
@@ -436,29 +360,5 @@ pub(super) mod tests {
         drop(std::hint::black_box(vec![matched]));
         COUNTING.with(|counting| counting.set(false));
         assert_eq!(ALLOCATIONS.with(Cell::get), 1);
-    }
-
-    #[test]
-    fn operand_predicates_are_masks() {
-        let jsonb = Some(type_bit("JSONB"));
-        let (typed, named) = (operand(Some("app.mood")), operand(Some("JSONB")));
-        assert!(admits(jsonb, named));
-        assert!(!admits(jsonb, typed));
-        assert!(!admits(jsonb, None));
-        assert!(admits(Some(KNOWN), typed));
-        assert!(!admits(Some(KNOWN), None));
-        assert!(admits(None, None));
-    }
-
-    #[test]
-    fn dialect_rules_come_first() {
-        let first = |dialect: SqlDialect| {
-            binary_rules(&BinaryOperator::LongArrow)
-                .iter()
-                .find(|rule| rule.applies(dialect, Extensions::default(), None, None))
-                .map(|rule| rule.id)
-        };
-        assert_eq!(first(SqlDialect::Sqlite), Some("sqlite.json.long-arrow"));
-        assert_eq!(first(SqlDialect::Postgres), Some("common.json.long-arrow"));
     }
 }

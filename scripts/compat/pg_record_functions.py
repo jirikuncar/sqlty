@@ -75,10 +75,21 @@ def main() -> None:
         "        .ok()\n"
         "        .map(|at| FUNCTIONS[at].1)\n"
         "}\n\n"
-        "#[test]\n"
-        "fn functions_are_sorted() {\n"
-        "    assert!(FUNCTIONS.is_sorted_by_key(|(name, _)| *name));\n"
-        "}\n"
+        "const _: () = {\n"
+        "    let mut at = 1;\n"
+        "    while at < FUNCTIONS.len() {\n"
+        "        let (a, b) = (FUNCTIONS[at - 1].0.as_bytes(), FUNCTIONS[at].0.as_bytes());\n"
+        "        let mut byte = 0;\n"
+        "        while byte < a.len() && byte < b.len() && a[byte] == b[byte] {\n"
+        "            byte += 1;\n"
+        "        }\n"
+        "        assert!(\n"
+        "            byte < b.len() && (byte == a.len() || a[byte] < b[byte]),\n"
+        '            "FUNCTIONS is not sorted"\n'
+        "        );\n"
+        "        at += 1;\n"
+        "    }\n"
+        "};\n"
     )
     subprocess.run(["rustfmt", "--edition", "2021", str(TARGET)], check=True)
 

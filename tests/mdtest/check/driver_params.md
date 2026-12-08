@@ -707,3 +707,66 @@ async def main() -> None:
     # error: [row-type-without-rows] "`fetchone` reads rows from a statement that returns none"
     await (await db.execute("--sql\nDELETE FROM users WHERE id = ?", (1,))).fetchone()
 ```
+
+## Values for a composite parameter
+
+psycopg sends a tuple as a record and a class registered with `register_composite` as the
+composite, so a value for a PostgreSQL composite parameter is compared with the composite's
+fields: a tuple literal by its item count and item types, an instance of a row class written in
+the module, or a list of them for an array, as [`params-type-mismatch`](../../../docs/reference/rules/params-type-mismatch.md)
+compares a class in `P`. A field takes `None`, a `str` the server coerces and any number for a
+number. A cast parameter, a scalar and a value of unknown type are not compared.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE point2 AS (x INTEGER, y INTEGER);
+CREATE TABLE shapes (id INTEGER PRIMARY KEY, p point2, ps point2[]);
+```
+
+```python
+from dataclasses import dataclass
+from typing import Annotated, LiteralString, NamedTuple
+
+import psycopg
+from sqlty import SQL
+
+
+class Point(NamedTuple):
+    x: int | None
+    y: int | None
+
+
+@dataclass
+class Flat:
+    x: int | None
+
+
+def run(query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> None: ...
+
+
+def save(conn: psycopg.Connection, point: Point, flat: Flat, other: object) -> None:
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", ((1, 2),))
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", ((None, "2"),))
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", (Point(1, 2),))
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", (point,))
+    conn.execute("INSERT INTO shapes (id, ps) VALUES (1, %s)", ([point, Point(1, 2)],))
+    # error: [param-type-mismatch] "parameter 1: tuple has 3 items but composite point2 has 2 fields"
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", ((1, 2, 3),))
+    # error: [param-type-mismatch] "parameter 1: composite point2 field 'y' expects int, got bytes"
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", ((1, b"2"),))
+    # error: [param-type-mismatch] "parameter 1: Flat has 1 fields but composite point2 has 2 fields"
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", (Flat(1),))
+    # error: [param-type-mismatch] "parameter 1: Flat has 1 fields but composite point2 has 2 fields"
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", (flat,))
+    # error: [param-type-mismatch] "parameter 1: Flat has 1 fields but composite point2 has 2 fields"
+    conn.execute("INSERT INTO shapes (id, ps) VALUES (1, %s)", ([Flat(1)],))
+    # error: [param-type-mismatch] "parameter 'p': Flat has 1 fields but composite point2 has 2 fields"
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %(p)s)", {"p": Flat(1)})
+    # error: [param-type-mismatch] "parameter 1: tuple has 1 item but composite point2 has 2 fields"
+    run("INSERT INTO shapes (id, p) VALUES (1, %s)", ((1,),))
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s::point2)", ((1, 2, 3),))
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", (other,))
+    conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", ("(1,2)",))
+    conn.execute("INSERT INTO shapes (id, ps) VALUES (1, %s)", ([Flat(1), point],))
+```

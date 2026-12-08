@@ -116,9 +116,8 @@ query of `one_query.sql` (point select, 3-table join, insert with parameters,
 aggregate), as `sqlty rewrite` types it, schema cached: what `sqlty check` spends per
 query, SQL and Python inference together. `make bench-ci` prints each against a
 database round trip (AGENTS.md "Check
-budget": 100 µs times the calibration over 20 ms), marked `OVER` or `under`. It is
-reported, not budgeted, until a one-query check fits: `ENFORCE_ONE_QUERY = True` in
-`bench_project.py` then fails the job, after measuring again up to three runs in all.
+budget": 100 µs times the calibration over 20 ms), marked `OVER` or `under`. One
+over the round trip fails the job, after measuring again up to three runs in all.
 `make bench-rust ARGS=one_query` times the same queries in Rust, with size sweeps
 (joins, selected columns, `IN` list items, `GROUP BY` keys).
 

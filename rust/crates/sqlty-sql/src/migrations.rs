@@ -28,10 +28,10 @@ use sqlparser::ast::{
     AlterTableOperation, AlterType, AlterTypeOperation, Assignment, AssignmentTarget,
     BinaryOperator, CascadeOption, CharacterLength, CheckConstraint, ColumnDef, ColumnOption,
     CopySource, CreateTable, DataType, Delete, DetachPartitionMode, ExactNumberInfo, Expr,
-    ForValues, ForeignKeyConstraint, FromTable, Ident, InTarget, Insert, LockTableMode, Merge,
-    ObjectName, ObjectType, OnConflict, OnConflictAction, OnInsert, Query, ReferentialAction,
-    RenameTableNameKind, ReplicaIdentity, SetExpr, Statement, TableConstraint, TableFactor,
-    TableObject,
+    ForValues, ForeignKeyConstraint, FromTable, GeneratedExpressionMode, Ident, InTarget, Insert,
+    LockTableMode, Merge, ObjectName, ObjectType, OnConflict, OnConflictAction, OnInsert, Query,
+    ReferentialAction, RenameTableNameKind, ReplicaIdentity, SetExpr, Statement, TableConstraint,
+    TableFactor, TableObject,
 };
 
 use crate::analyzer::ast::conjuncts;
@@ -1916,19 +1916,17 @@ fn add_column(table: &ObjectName, column: &ColumnDef, report: &mut impl FnMut(Ru
                 report(Rule::MissingConcurrently, unique_message(table));
             }
             ColumnOption::Generated {
-                generation_expr, ..
+                generation_expr,
+                generation_expr_mode,
+                ..
             } => {
                 generated = true;
-                why = why.or_else(|| {
-                    Some(
-                        match generation_expr {
-                            None => "an identity column fills every existing row",
-                            Some(_) => {
-                                "a stored generated column is computed for every existing row"
-                            }
-                        }
-                        .to_string(),
-                    )
+                why = why.or_else(|| match (generation_expr, generation_expr_mode) {
+                    (None, _) => Some("an identity column fills every existing row".to_string()),
+                    (Some(_), Some(GeneratedExpressionMode::Stored)) => Some(
+                        "a stored generated column is computed for every existing row".to_string(),
+                    ),
+                    (Some(_), _) => None,
                 });
             }
             _ => {}

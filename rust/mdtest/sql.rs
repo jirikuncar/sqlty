@@ -42,7 +42,11 @@ pub fn compute(
                 shapes
             }
         }
-        "rules" => analyzer::explain_select(&text, dialect, schema).map_or_else(none, |columns| {
+        "rules" => {
+            let Some(columns) = analyzer::explain_select(&text, dialect, schema) else {
+                return Ok(none());
+            };
+            untyped_rule_result(&text, dialect, schema, &columns)?;
             let id = |rule: Option<analyzer::RuleRef>| rule.map_or("-", |rule| rule.id);
             lines(columns.into_iter().map(|c| {
                 format!(
@@ -52,7 +56,7 @@ pub fn compute(
                     id(c.nullability_rule)
                 )
             }))
-        }),
+        }
         "params" => analyzer::analyze_params(&text, dialect, schema).map_or_else(none, |params| {
             lines(params.into_iter().map(|p| {
                 let null = match p.nullability {
@@ -70,6 +74,28 @@ pub fn compute(
         }),
         _ => return Err(format!("not a SQL assertion: {kind}")),
     })
+}
+
+fn untyped_rule_result(
+    text: &str,
+    dialect: &str,
+    schema: Option<&analyzer::SchemaData>,
+    rules: &[analyzer::ColumnRules],
+) -> Result<(), String> {
+    let columns = analyzer::analyze_select(text, dialect, schema).unwrap_or_default();
+    for (column, rules) in columns.iter().zip(rules) {
+        if let (Some(rule), Some(sql), None) =
+            (rules.type_rule, &column.sql_type, &column.python_type)
+        {
+            if !sql.ends_with("RANGE") {
+                return Err(format!(
+                    "{} returns {sql}, which has no Python type",
+                    rule.id
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn lines(lines: impl Iterator<Item = String>) -> String {
@@ -137,7 +163,8 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
     let dialect = dialect(section.str_setting("dialect").unwrap_or("postgres"));
     let sql = section.schema_sql();
     let databases = section.setting("databases").and_then(toml::Value::as_table);
-    if sql.is_none() && types.is_empty() && databases.is_none() {
+    let version = section.str_setting("version");
+    if sql.is_none() && types.is_empty() && databases.is_none() && version.is_none() {
         return Ok(None);
     }
     let overrides = TypeOverrides::new(types, dialect)?;
@@ -147,9 +174,34 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
     } else {
         analyzer::load_schema_with_overrides(text, dialect, overrides)
     };
-    let Some(databases) = databases else {
+    if databases.is_none() && version.is_none() {
         return Ok(Some(schema));
-    };
+    }
+    let databases = databases.cloned().unwrap_or_default();
+    let mut versions = Vec::new();
+    for (name, spec) in std::iter::once((analyzer::DEFAULT, version)).chain(databases.iter().map(
+        |(name, database)| {
+            (
+                name.as_str(),
+                database
+                    .get("version")
+                    .and_then(toml::Value::as_str)
+                    .or(version.filter(|_| {
+                        database
+                            .get("dialect")
+                            .is_none_or(|own| Some(own) == section.setting("dialect"))
+                    })),
+            )
+        },
+    )) {
+        if let Some(spec) = spec {
+            versions.push((
+                name.to_string(),
+                spec.parse()
+                    .map_err(|e: analyzer::InvalidVersions| e.to_string())?,
+            ));
+        }
+    }
     let others = databases
         .iter()
         .map(|(name, database)| {
@@ -168,6 +220,7 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
         name: analyzer::DEFAULT.to_string(),
         absent: sql.is_none(),
         others,
+        versions,
     };
     Ok(Some(analyzer::SchemaData::with_databases(
         &schema, databases,

@@ -33,6 +33,7 @@ type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
 const CASES: &[Case] = &[
+    ("sqlite", "UPDATE states SET level = 1 FROM tags WHERE tags.order_id = states.id RETURNING nope", &["[unsupported-syntax] column `nope` may come from tables joined to the target with FROM or USING, which sqlty does not read the columns of"]),
     ("postgres", "SELECT id FROM orders WHERE nope = 1 OR nope = 2", &["[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
     ("postgres", "SELECT id FROM orders WHERE nope = (SELECT (1).x)", &["[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
     ("postgres", "UPDATE states SET status = 'gone', level = 2 WHERE id = 1", &["[literal-write] `states.status` is 'open' or 'shut', not 'gone'", "[literal-write] `states.level` is 1, not 2"]),
@@ -485,6 +486,8 @@ const SCHEMAS: &[Case] = &[
     ("postgres", "CREATE TABLE t (id INT); CREATE TABLE u (id INT); DROP TABLE u CASCADE; DROP VIEW IF EXISTS nope; DROP MATERIALIZED VIEW m; DROP TYPE IF EXISTS x; DROP SEQUENCE s", &["id: int | None (INT)"]),
     ("mysql", "CREATE TABLE t (id INT, k INT, UNIQUE KEY uk (k), CONSTRAINT fk FOREIGN KEY (id) REFERENCES u (id)); ALTER TABLE t DROP INDEX uk, DROP FOREIGN KEY fk", &["id: int | None (INT)", "k: int | None (INT)"]),
     ("postgres", "CREATE TABLE t (id INT GENERATED ALWAYS AS (1) STORED, x INT GENERATED ALWAYS AS (t.id + 1) STORED)", &["id: int | None (INT)", "x: int | None (INT)"]),
+    ("postgres", "CREATE TABLE t (id INT, x INT GENERATED ALWAYS AS ())", &["*: None (None)", "skipped table t"]),
+    ("postgres", "CREATE TABLE t (id INT, x INT GENERATED ALWAYS AS (id id))", &["*: None (None)", "skipped table t"]),
     ("duckdb", "CREATE TABLE t (a INTEGER[3], b UNION(n INT, s TEXT), c STRUCT(x INT, y TEXT)[], d MAP(TEXT, INT), e INT[])", &["a: tuple[int, ...] | None (ARRAY<INT>[3])", "b: int | str | None (UNION(n INT, s TEXT))", "c: list[dict[str, int | str]] | None (ARRAY<STRUCT(x INT, y TEXT)>)", "d: dict[str, int] | None (MAP(TEXT, INT))", "e: list[int] | None (ARRAY<INT>)"]),
     ("bigquery", "CREATE TABLE t (a ARRAY<INT64>, b STRUCT<x INT64, y STRING>, c ARRAY<STRUCT<z BOOL>>)", &["a: list[int] | None (ARRAY<BIGINT>)", "b: dict[str, int | str] | None (STRUCT(x BIGINT, y TEXT))", "c: list[dict[str, bool]] | None (ARRAY<STRUCT(z BOOLEAN)>)"]),
     ("postgres", "CREATE TABLE t (a INT ARRAY, b int4[3], c TEXT COLLATE \"C\", d INTEGER)", &["a: list[int] | None (ARRAY<INT>)", "b: list[int] | None (ARRAY<INT>[3])", "c: str | None (TEXT)", "d: int | None (INT)"]),
@@ -712,6 +715,27 @@ fn explained(dialect: &str, sql: &str) -> Vec<String> {
 #[test]
 fn each_column_names_its_rules() {
     check(EXPLAINED, explained);
+}
+
+#[test]
+fn a_rule_cites_the_documentation_of_the_dialect() {
+    let reference = |dialect: &str| {
+        let columns = analyzer::explain_select("SELECT 1 + 2 AS s", dialect, None).unwrap();
+        columns[0].type_rule.unwrap().reference
+    };
+    assert_eq!(
+        reference("postgres"),
+        "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators"
+    );
+    assert_eq!(
+        reference("mysql"),
+        "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators"
+    );
+    let uncited = reference("clickhouse");
+    assert!(
+        uncited.contains("PostgreSQL 17") && uncited.contains("MySQL 8.4"),
+        "{uncited}"
+    );
 }
 
 fn defined(dialect: &str, ddl: &str) -> Vec<String> {

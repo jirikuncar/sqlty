@@ -48,8 +48,8 @@ use sqlty_python::types::symbols::Source;
 use sqlty_python::{check, rows};
 use sqlty_sql::analyzer::{
     self, duplicate_columns, explain_select, load_schema_with_overrides, load_schema_with_skipped,
-    param_conflicts, parse, route, row_type, Nullability, RuleRef, Schema, SchemaData,
-    TypeOverrides,
+    param_conflicts, parse, route, row_type, Databases, Nullability, RuleRef, Schema, SchemaData,
+    TypeOverrides, Versions, DEFAULT,
 };
 use sqlty_sql::json::{JsonShape, JsonValue};
 pub use typescript::TypeScript;
@@ -233,9 +233,9 @@ fn postgres() -> String {
 ///
 /// A request that `crashed` gets the `internal-error` of `sqlty check` in place of a check.
 ///
-/// `config` is a `sqlty.toml` whose `dialect`, `driver`, `import-style`, `param-types`,
-/// `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy`
-/// apply; another key, or an invalid one, is an `error`, as `sqlty check` reports it.
+/// `config` is a `sqlty.toml` whose `dialect`, `version`, `driver`, `import-style`,
+/// `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and
+/// `tenancy` apply; another key, or an invalid one, is an `error`, as `sqlty check` reports it.
 /// `settings` replaces it with a table `config` answered, `extend` applied.
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
@@ -319,6 +319,10 @@ pub fn run(request: &str) -> String {
     if request.schema_key.is_some() && schema.is_none() {
         return json!({ "need": "schema" }).to_string();
     }
+    let schema = match settings.version {
+        Some(versions) => Some(versioned(schema, dialect, versions)),
+        None => schema,
+    };
     let before = matches!(op, SourceOp::Breaking)
         .then(|| load(&request.before, None))
         .flatten();
@@ -471,6 +475,7 @@ pub fn run(request: &str) -> String {
 
 struct Settings {
     dialect: Option<String>,
+    version: Option<Versions>,
     import_style: Option<String>,
     param_types: bool,
     variants: Option<usize>,
@@ -506,6 +511,7 @@ fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
     )));
     Settings {
         dialect,
+        version: text("version").and_then(|spec| spec.parse().ok()),
         import_style: text("import-style"),
         param_types: table.get("param-types") != Some(&Value::Bool(false)),
         variants: (table.get("preview") == Some(&Value::Bool(true))).then(|| {
@@ -526,7 +532,7 @@ fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
     }
 }
 
-const READ: [&str; 10] = [
+const READ: [&str; 11] = [
     "deprecated-columns",
     "dialect",
     "driver",
@@ -537,9 +543,22 @@ const READ: [&str; 10] = [
     "rules",
     "tenancy",
     "types",
+    "version",
 ];
 
 const MAX_QUERY_VARIANTS: usize = 64;
+
+fn versioned(schema: Option<Schema>, dialect: &str, versions: Versions) -> Schema {
+    let absent = schema.is_none();
+    let schema = schema.unwrap_or_else(|| load_schema_with_skipped("", dialect).0);
+    let databases = Databases {
+        name: DEFAULT.to_string(),
+        absent,
+        others: Vec::new(),
+        versions: vec![(DEFAULT.to_string(), versions)],
+    };
+    SchemaData::with_databases(&schema, databases)
+}
 
 fn settings(config: &str) -> Result<Settings, String> {
     let table = config::load(config.as_bytes(), "sqlty.toml", "sqlty.toml", true)
@@ -726,6 +745,7 @@ pub fn query(
         None => Language::Python,
     });
     let units = sqlty_python::utf16::Utf16::new(sql);
+    let full = schema;
     let (routed, schema) = route(sql, dialect, schema);
     let named = routed
         .parse::<analyzer::SqlDialect>()
@@ -766,6 +786,7 @@ pub fn query(
     let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
     let params = parsed.params(sql, schema).unwrap_or_default();
     found.extend(param_conflicts(&params));
+    found.extend(parsed.version_gaps(analyzer::database_name(sql), full));
     let mut diagnostics: Vec<Value> = found
         .into_iter()
         .filter(|found| !found.shadowed_by.is_some_and(|rule| rules.is_enabled(rule)))
@@ -792,29 +813,6 @@ pub fn query(
             }
         }
     }
-    if let Some(columns) = columns
-        .as_ref()
-        .filter(|_| postgres && language == Language::Go)
-    {
-        let composite = |python: &str| {
-            let element = python.strip_prefix("list[").unwrap_or(python);
-            element.starts_with("tuple[") && !element.ends_with(", ...]")
-        };
-        diagnostics.extend(
-            columns
-                .iter()
-                .filter(|column| column.python_type.as_deref().is_some_and(composite))
-                .filter_map(|column| Some((column, column.sql_type.as_deref()?)))
-                .filter_map(|(column, ty)| {
-                    let message = format!(
-                        "column `{}` has type `{ty}`, which has no {}",
-                        column.name,
-                        language.types()
-                    );
-                    diagnostic(Rule::UnknownType, message, 0..sql.len(), None)
-                }),
-        );
-    }
     if let Some(columns) = &columns {
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         diagnostics.extend(
@@ -839,6 +837,9 @@ pub fn query(
             if let Some(typescript) = &typescript {
                 found["typescript"] = json!(typescript.column(column, sql_type));
             }
+            if let Some(fields) = sql_type.filter(|_| language == Language::Go).and_then(|sql_type| composite_fields(sql_type, named, schema?, 0)) {
+                found["fields"] = fields;
+            }
             found
         }).collect::<Vec<_>>()),
         "params": params.iter().map(|param| {
@@ -856,6 +857,41 @@ pub fn query(
         "diagnostics": diagnostics,
         "dialect": named,
     })
+}
+
+fn composite_fields(
+    sql_type: &str,
+    dialect: &str,
+    schema: &SchemaData,
+    depth: usize,
+) -> Option<Value> {
+    let mut element = sql_type;
+    while let Some(inner) = element
+        .strip_prefix("ARRAY<")
+        .and_then(|e| e.strip_suffix('>'))
+    {
+        element = inner;
+    }
+    let fields = analyzer::composite_columns(element, dialect, schema).filter(|_| depth < 32)?;
+    Some(json!(fields
+        .iter()
+        .map(|field| {
+            let mut found = json!({
+                "name": field.name,
+                "sql_type": field.sql_type,
+                "python_type": field.python_type,
+                "nullable": field.nullability != Nullability::NonNull,
+            });
+            if let Some(fields) = field
+                .sql_type
+                .as_deref()
+                .and_then(|sql_type| composite_fields(sql_type, dialect, schema, depth + 1))
+            {
+                found["fields"] = fields;
+            }
+            found
+        })
+        .collect::<Vec<_>>()))
 }
 
 fn rejected_value(param: &analyzer::Param, value: &Value, postgres: bool) -> Option<String> {

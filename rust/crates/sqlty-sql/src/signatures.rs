@@ -38,6 +38,7 @@ pub struct Signature {
     pub variadic: bool,
     docs: &'static str,
     page: &'static str,
+    since: &'static [u32],
 }
 
 /// One parameter of a [`Signature`].
@@ -81,6 +82,10 @@ impl Signature {
 
     pub(crate) fn page(&self) -> &'static str {
         self.page
+    }
+
+    pub(crate) fn since(&self) -> &'static [u32] {
+        self.since
     }
 
     /// The page of the vendor documentation that describes the function.
