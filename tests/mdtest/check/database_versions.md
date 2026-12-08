@@ -107,8 +107,9 @@ c = "--sql\nSELECT jt.x FROM t, JSON_TABLE(t.tags, '$[*]' COLUMNS (x INT PATH '$
 
 ## Each database has its own versions
 
-A database without `version` inherits the top-level one. A query is checked with the versions
-of the database its marker names, and only PostgreSQL syntax is gated so far.
+A database without `version` inherits the top-level one, unless it sets another `dialect`. A
+query is checked with the versions of the database its marker names, and only PostgreSQL
+syntax is gated so far.
 
 ```toml
 [tool.sqlty.databases.new]
@@ -129,7 +130,27 @@ b = "--sql sqlty:db=inherited\nSELECT jt.x FROM users, JSON_TABLE(tags, '$[*]' C
 # error: [unsupported-syntax] "`IGNORE NULLS` needs PostgreSQL 19; this database allows >=17"
 c = "--sql sqlty:db=new\nSELECT LAG(1) IGNORE NULLS OVER () AS x"
 # error:
-d = "--sql sqlty:db=local\nSELECT 1 AS x"
+d = "--sql sqlty:db=local\nSELECT LAG(1) IGNORE NULLS OVER () AS x"
+```
+
+## A database of another dialect
+
+A version of one engine means nothing to another, so a database that sets its own `dialect`
+inherits no `version`.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+version = ">=3.35"
+schema = []
+
+[tool.sqlty.databases.pg]
+dialect = "postgres"
+```
+
+```python
+# error:
+a = "--sql sqlty:db=pg\nMERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE"
 ```
 
 ## Query files

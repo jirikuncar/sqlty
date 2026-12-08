@@ -564,7 +564,10 @@ impl Parsed {
         database: Option<&str>,
         schema: Option<&SchemaData>,
     ) -> Vec<NameDiagnostic> {
-        let Some(databases) = schema.and_then(SchemaData::databases) else {
+        let Some(databases) = schema
+            .and_then(SchemaData::databases)
+            .filter(|_| self.dialect == SqlDialect::Postgres)
+        else {
             return Vec::new();
         };
         let name = database
@@ -574,9 +577,7 @@ impl Parsed {
             .versions
             .iter()
             .find(|(database, _)| database == name);
-        let (Some((_, versions)), Some(stmt), SqlDialect::Postgres) =
-            (versions, self.first(), self.dialect)
-        else {
+        let (Some((_, versions)), Some(stmt)) = (versions, self.first()) else {
             return Vec::new();
         };
         let gaps = super::versions::postgres_gaps(stmt, versions);

@@ -348,7 +348,12 @@ impl Directory {
                     .filter_map(|(name, database)| Some((name.as_str(), database.as_table()?))),
             )
             .filter_map(|(name, database)| {
-                let spec = database.get("version").or(table.get("version"))?;
+                let inherits = database
+                    .get("dialect")
+                    .is_none_or(|own| Some(own) == table.get("dialect"));
+                let spec = database
+                    .get("version")
+                    .or(table.get("version").filter(|_| inherits))?;
                 Some((name.to_string(), spec.as_str()?.parse().ok()?))
             })
             .collect();

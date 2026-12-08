@@ -25,5 +25,7 @@ server than the app supports is typed and nothing is reported.
   `databases` is routed like one with them.
 - Gates: `MERGE` (15), `MERGE ... RETURNING`, `WHEN NOT MATCHED BY SOURCE`, `JSON_TABLE` (17),
   `IGNORE NULLS`/`RESPECT NULLS` (19). The columns stay typed.
-- Gaps: `rewrite` still types such queries without a word; the WebAssembly engine rejects the
-  key and `sqlty.core.load_schema` cannot set it.
+- A database that sets another `dialect` inherits no top-level `version`.
+- Gaps: `rewrite` still types such queries without a word; `sqlty.core.load_schema` cannot set
+  versions, and the WebAssembly engine rejects `version` in a `sqlty.toml` and ignores it in
+  editor settings, so VS Code for the web reports nothing.

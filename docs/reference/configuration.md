@@ -150,7 +150,8 @@ Without a lower bound, as without `version`, any version is allowed and nothing 
 version = ">=16"
 ```
 
-Each [database](#databases) can set its own; one without `version` inherits this one. So far
+Each [database](#databases) can set its own; one without `version` inherits this one unless
+it sets another `dialect`. `>16` still allows 16.x minor releases: write `>=17` for 17. So far
 only PostgreSQL syntax is checked: `MERGE` (15), `MERGE ... RETURNING`,
 `WHEN NOT MATCHED BY SOURCE` and `JSON_TABLE` (17), and `IGNORE NULLS`/`RESPECT NULLS` (19).
 [#1848](https://github.com/jirikuncar/sqlty/issues/1848) tracks functions, other dialects and

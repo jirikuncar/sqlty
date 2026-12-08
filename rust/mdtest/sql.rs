@@ -186,7 +186,11 @@ pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Sc
                 database
                     .get("version")
                     .and_then(toml::Value::as_str)
-                    .or(version),
+                    .or(version.filter(|_| {
+                        database
+                            .get("dialect")
+                            .is_none_or(|own| Some(own) == section.setting("dialect"))
+                    })),
             )
         },
     )) {
