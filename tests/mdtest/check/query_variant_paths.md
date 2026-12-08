@@ -140,3 +140,288 @@ def find(flag: bool) -> list[tuple[int]]:
     # error: [unparsed-query] "found: SELEC at Line: 1, Column: 1 (variant: line 7)"
     return fetch_all("--sql\nSELEC" + cond, tuple[int])
 ```
+
+## Paths that differ in one opposite condition merge
+
+`a and b` and `not a and b` bind `column` on the same line, so they merge into one path that
+keeps only `b`: the paths stay under the limit of 4096.
+
+```python
+from typing import LiteralString
+
+from db import fetch_all
+
+
+def find(
+    a0: bool, b0: bool,
+    a1: bool, b1: bool,
+    a2: bool, b2: bool,
+    a3: bool, b3: bool,
+    a4: bool, b4: bool,
+    a5: bool, b5: bool,
+    a6: bool, b6: bool,
+    a7: bool, b7: bool,
+    a8: bool, b8: bool,
+    a9: bool, b9: bool,
+    a10: bool, b10: bool,
+    a11: bool, b11: bool,
+    a12: bool, b12: bool,
+) -> list[tuple[str]]:
+    column: LiteralString = "id"
+    if a0:
+        column = "n"
+    if b0:
+        column = "n"
+    if a0:
+        pass
+    if b0:
+        pass
+    if a1:
+        column = "n"
+    if b1:
+        column = "n"
+    if a1:
+        pass
+    if b1:
+        pass
+    if a2:
+        column = "n"
+    if b2:
+        column = "n"
+    if a2:
+        pass
+    if b2:
+        pass
+    if a3:
+        column = "n"
+    if b3:
+        column = "n"
+    if a3:
+        pass
+    if b3:
+        pass
+    if a4:
+        column = "n"
+    if b4:
+        column = "n"
+    if a4:
+        pass
+    if b4:
+        pass
+    if a5:
+        column = "n"
+    if b5:
+        column = "n"
+    if a5:
+        pass
+    if b5:
+        pass
+    if a6:
+        column = "n"
+    if b6:
+        column = "n"
+    if a6:
+        pass
+    if b6:
+        pass
+    if a7:
+        column = "n"
+    if b7:
+        column = "n"
+    if a7:
+        pass
+    if b7:
+        pass
+    if a8:
+        column = "n"
+    if b8:
+        column = "n"
+    if a8:
+        pass
+    if b8:
+        pass
+    if a9:
+        column = "n"
+    if b9:
+        column = "n"
+    if a9:
+        pass
+    if b9:
+        pass
+    if a10:
+        column = "n"
+    if b10:
+        column = "n"
+    if a10:
+        pass
+    if b10:
+        pass
+    if a11:
+        column = "n"
+    if b11:
+        column = "n"
+    if a11:
+        pass
+    if b11:
+        pass
+    if a12:
+        column = "n"
+    if b12:
+        column = "n"
+    if a12:
+        pass
+    if b12:
+        pass
+    # error: [column-type-mismatch] "tuple[str] item 0 is str but query column 'id' infers int"
+    # error: [column-type-mismatch] "tuple[str] item 0 is str but query column 'n' infers int (variant: line 121)"
+    return fetch_all("SELECT " + column + " FROM foos", tuple[str])
+```
+
+## A path whose conditions hold in another merges into it
+
+Rebinding `b` forgets what was known about it, so the path through `else` covers the one
+through `if a` that kept `column`.
+
+```python
+from typing import LiteralString
+
+from db import fetch_all
+
+
+def find(
+    a0: bool, b0: bool,
+    a1: bool, b1: bool,
+    a2: bool, b2: bool,
+    a3: bool, b3: bool,
+    a4: bool, b4: bool,
+    a5: bool, b5: bool,
+    a6: bool, b6: bool,
+    a7: bool, b7: bool,
+    a8: bool, b8: bool,
+    a9: bool, b9: bool,
+    a10: bool, b10: bool,
+    a11: bool, b11: bool,
+    a12: bool, b12: bool,
+) -> list[tuple[str]]:
+    column: LiteralString = "id"
+    if b0:
+        column = "n"
+    if a0:
+        if b0:
+            column = "id"
+    else:
+        b0 = True
+    if b0:
+        pass
+    if b1:
+        column = "n"
+    if a1:
+        if b1:
+            column = "id"
+    else:
+        b1 = True
+    if b1:
+        pass
+    if b2:
+        column = "n"
+    if a2:
+        if b2:
+            column = "id"
+    else:
+        b2 = True
+    if b2:
+        pass
+    if b3:
+        column = "n"
+    if a3:
+        if b3:
+            column = "id"
+    else:
+        b3 = True
+    if b3:
+        pass
+    if b4:
+        column = "n"
+    if a4:
+        if b4:
+            column = "id"
+    else:
+        b4 = True
+    if b4:
+        pass
+    if b5:
+        column = "n"
+    if a5:
+        if b5:
+            column = "id"
+    else:
+        b5 = True
+    if b5:
+        pass
+    if b6:
+        column = "n"
+    if a6:
+        if b6:
+            column = "id"
+    else:
+        b6 = True
+    if b6:
+        pass
+    if b7:
+        column = "n"
+    if a7:
+        if b7:
+            column = "id"
+    else:
+        b7 = True
+    if b7:
+        pass
+    if b8:
+        column = "n"
+    if a8:
+        if b8:
+            column = "id"
+    else:
+        b8 = True
+    if b8:
+        pass
+    if b9:
+        column = "n"
+    if a9:
+        if b9:
+            column = "id"
+    else:
+        b9 = True
+    if b9:
+        pass
+    if b10:
+        column = "n"
+    if a10:
+        if b10:
+            column = "id"
+    else:
+        b10 = True
+    if b10:
+        pass
+    if b11:
+        column = "n"
+    if a11:
+        if b11:
+            column = "id"
+    else:
+        b11 = True
+    if b11:
+        pass
+    if b12:
+        column = "n"
+    if a12:
+        if b12:
+            column = "id"
+    else:
+        b12 = True
+    if b12:
+        pass
+    # error: [column-type-mismatch] "tuple[str] item 0 is str but query column 'id' infers int (variant: line 134)"
+    # error: [column-type-mismatch] "tuple[str] item 0 is str but query column 'n' infers int (variant: line 23)"
+    return fetch_all("SELECT " + column + " FROM foos", tuple[str])
+```
