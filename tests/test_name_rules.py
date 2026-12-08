@@ -34,6 +34,8 @@ DEFAULTS = {
     "set-role": "ignore",
     "weak-credential-hash": "ignore",
     "rejected-query": "error",
+    "leading-wildcard-like": "ignore",
+    "unindexed-or-join": "ignore",
 }
 
 

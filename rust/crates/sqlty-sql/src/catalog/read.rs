@@ -1,10 +1,10 @@
-use std::ops::Range;
+use std::ops::{ControlFlow, Range};
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
-    ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Ident, Statement,
-    UserDefinedTypeRepresentation,
+    visit_expressions, AlterIndexOperation, ColumnOption, ColumnOptionDef, CommentObject,
+    CreateTable, Expr, Ident, IndexColumn, IndexType, Statement, UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
 
@@ -16,9 +16,9 @@ use super::alter::changes_columns;
 use super::columns::{add_values, unique_key};
 use super::names::{fold, parts};
 use super::policies::Change;
-use super::state::{Commented, Loader, Op, OpKind, Taint, TypeDef, ViewTyper};
+use super::state::{Commented, Loader, Op, OpKind, RawIndex, Taint, TypeDef, ViewTyper};
 use super::TypeOverrides;
-use super::{Catalog, NameIndex, SkippedObject};
+use super::{Catalog, Index, IndexMethod, NameIndex, SkippedObject};
 
 pub(super) static COLLATE: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#));
@@ -493,10 +493,62 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
             .as_ref()
             .and_then(|name| name.0.last()?.as_ident());
         let key = unique_key(name, &index.columns, dialect);
-        if let (true, None, Some(key)) = (index.unique, &index.predicate, key) {
-            push(OpKind::UniqueIndex(parts(&index.table_name, dialect), key));
-        }
+        let method = match index.using {
+            None | Some(IndexType::BTree) => IndexMethod::BTree,
+            Some(IndexType::Hash) => IndexMethod::Hash,
+            Some(IndexType::GIN | IndexType::GiST) if index.columns.iter().all(trigram) => {
+                IndexMethod::Trigram
+            }
+            Some(_) => IndexMethod::Other,
+        };
+        let parts_of = index.columns.iter().map(|column| &column.column.expr);
+        let columns = parts_of.clone().map(|expr| match expr {
+            Expr::Identifier(ident) => Some(fold(ident, dialect)),
+            _ => None,
+        });
+        let identifiers = |exprs: &mut dyn Iterator<Item = &Expr>| {
+            let mut found = Vec::new();
+            for expr in exprs {
+                let _ = visit_expressions(expr, |expr| {
+                    if let Expr::Identifier(ident) = expr {
+                        found.push(fold(ident, dialect));
+                    }
+                    ControlFlow::<()>::Continue(())
+                });
+            }
+            found
+        };
+        let reads = identifiers(&mut parts_of.filter(|expr| !matches!(expr, Expr::Identifier(_))));
+        let predicate = identifiers(&mut index.predicate.iter());
+        let table = parts(&index.table_name, dialect);
+        push(match (index.unique, &index.predicate, key) {
+            (true, None, Some(key)) => OpKind::UniqueIndex(table, key),
+            _ => OpKind::Index(
+                table,
+                RawIndex {
+                    name: name.map(|name| fold(name, dialect)),
+                    predicate,
+                    index: Index {
+                        columns: columns.collect(),
+                        reads,
+                        method,
+                    },
+                },
+            ),
+        });
     }
+}
+
+fn trigram(column: &IndexColumn) -> bool {
+    let class = column.operator_class.as_ref();
+    class
+        .and_then(|class| class.0.last()?.as_ident())
+        .is_some_and(|class| {
+            matches!(
+                class.value.to_ascii_lowercase().as_str(),
+                "gin_trgm_ops" | "gist_trgm_ops"
+            )
+        })
 }
 
 fn without_fk_action_columns(sql: &str) -> String {
@@ -560,6 +612,16 @@ pub(super) fn read_alter_or_drop(
             }
             ("table", _) => {}
             ("type", Some(Statement::AlterType(alter))) => push(OpKind::AlterType(alter)),
+            (
+                "index",
+                Some(Statement::AlterIndex {
+                    name,
+                    operation: AlterIndexOperation::RenameIndex { index_name },
+                }),
+            ) => push(OpKind::RenameIndex(
+                parts(&name, dialect),
+                parts(&index_name, dialect).pop().unwrap_or_default(),
+            )),
             ("policy", Some(Statement::AlterPolicy(alter))) if dialect == SqlDialect::Postgres => {
                 let table = parts(&alter.table_name, dialect);
                 push(OpKind::Policy(table, Box::new(Change::Alter(alter))));
