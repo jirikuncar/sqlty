@@ -143,8 +143,8 @@ def find(flag: bool) -> list[tuple[int]]:
 
 ## Paths that differ in one opposite condition merge
 
-`a and not b` and `b` bind `column` on the same line, so they merge into one path that
-remembers neither: the paths stay under the limit of 4096.
+`a and b` and `not a and b` bind `column` on the same line, so they merge into one path that
+keeps only `b`: the paths stay under the limit of 4096.
 
 ```python
 from typing import LiteralString
