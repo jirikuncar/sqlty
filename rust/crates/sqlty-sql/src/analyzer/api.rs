@@ -476,7 +476,7 @@ impl Parsed {
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
         let words = keywords_in(self.input.text());
-        if words[WITH] {
+        if words.with {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -491,7 +491,7 @@ impl Parsed {
                 });
             }
         }
-        if words[WRITES] {
+        if words.writes {
             for (message, span) in super::writes::missing_where(stmt) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -506,7 +506,7 @@ impl Parsed {
                 });
             }
         }
-        if self.dialect == SqlDialect::Postgres && words[GUARDS] {
+        if self.dialect == SqlDialect::Postgres && words.guards {
             for (rule, message, span) in super::security::findings(stmt) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -758,38 +758,37 @@ pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
     matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
-const WITH: usize = 0;
-const WRITES: usize = 1;
-const GUARDS: usize = 2;
+#[derive(Default)]
+struct Keywords {
+    with: bool,
+    writes: bool,
+    guards: bool,
+}
 
-const KEYWORDS: [(&str, usize); 11] = [
-    ("with", WITH),
-    ("update", WRITES),
-    ("delete", WRITES),
-    ("pg_", GUARDS),
-    ("lo_", GUARDS),
-    ("dblink", GUARDS),
-    ("copy", GUARDS),
-    ("role", GUARDS),
-    ("authorization", GUARDS),
-    ("md5", GUARDS),
-    ("sha1", GUARDS),
-];
+const WRITES: [&str; 2] = ["update", "delete"];
 
 static KEYWORD_SEARCH: LazyLock<AhoCorasick> = LazyLock::new(keyword_search);
 
 #[expect(clippy::expect_used, reason = "patterns are written in the source")]
 fn keyword_search() -> AhoCorasick {
+    let words = ["with"]
+        .iter()
+        .chain(&WRITES)
+        .chain(&super::security::GUARDS);
     AhoCorasick::builder()
         .ascii_case_insensitive(true)
-        .build(KEYWORDS.map(|(word, _)| word))
+        .build(words)
         .expect("valid patterns")
 }
 
-fn keywords_in(text: &str) -> [bool; 3] {
-    let mut found = [false; 3];
+fn keywords_in(text: &str) -> Keywords {
+    let mut found = Keywords::default();
     for word in KEYWORD_SEARCH.find_overlapping_iter(text) {
-        found[KEYWORDS[word.pattern().as_usize()].1] = true;
+        match word.pattern().as_usize() {
+            0 => found.with = true,
+            n if n <= WRITES.len() => found.writes = true,
+            _ => found.guards = true,
+        }
     }
     found
 }

@@ -29,6 +29,17 @@ const WEAK_HASHES: [&str; 2] = ["md5", "sha1"];
 
 const CREDENTIALS: [&str; 2] = ["password", "passwd"];
 
+pub(super) const GUARDS: [&str; 8] = [
+    "pg_",
+    "lo_",
+    "dblink",
+    "copy",
+    "role",
+    "authorization",
+    "md5",
+    "sha1",
+];
+
 pub(super) fn findings(stmt: &Statement) -> Vec<(Rule, String, Span)> {
     let mut found = Found(Vec::new());
     let _ = stmt.visit(&mut found);
