@@ -43,7 +43,10 @@ For the same source, settings and schema, the CLI, `sqlty server`, `sqlty.core`,
 WebAssembly engine (playground, VS Code web, ESLint) and `sqlty-vet` MUST report the same
 rules, severities, messages, fixes and types. A deliberate difference MUST be named in a
 requirement. A row type that does not fit its query MUST be reported under the same rule
-name in every host.
+in every host, chosen by the kind of declaration: a `SQL[tuple[...]]` wrapper type by the
+Rewrite rules (`narrow-type`, `stale-type`), a declared row (Go struct, TypeScript type
+argument, Python class) by the Row type rules (`column-type-mismatch`,
+`nullable-mismatch`, ...). No host reports a rule name that has no page.
 Verified by: tests/hosts.test.mjs, tests/test_threads.py::test_check_modules_reports_what_check_source_does, rust/crates/sqlty-wasm/tests/analyze.rs
 Status: divergent (D6)
 

@@ -12,7 +12,7 @@ that cite it.
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code and record | [#2013](https://github.com/jirikuncar/sqlty/pull/2013) and moving the Go checks |
 | D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code and record | [#2014](https://github.com/jirikuncar/sqlty/pull/2014) and the variant merge |
 | D5 | `hosts.answers.language-neutral` | record and code | ADR amendment, #2013, TypeScript and the C ABI onto kinds |
-| D6 | `hosts.parity` | code | decision on one rule name |
+| D6 | `hosts.parity` | code | TypeScript reports Row type rules, not `row-type` |
 | D7 | `diagnostics.rules.severity` | docs | rule page, CONTRIBUTING.md and REVIEW.md wording |
 | D8 | `diagnostics.suppression` | stale record | ADR fix |
 
@@ -85,9 +85,10 @@ TypeScript and the C ABI onto kinds.
 Spec: hosts report the same rule for the same mismatch (`r[hosts.parity]`).
 `tests/hosts.test.mjs` asserts that `SELECT home FROM contacts` with a wrong row type is
 `narrow-type` in Python, `row-type` in TypeScript (not a documented rule) and
-`column-type-mismatch` in Go. Close: pick one rule per kind of mismatch (Python's
-`SQL[tuple[...]]` wrapper is the `rewrite` group, a declared row type the `row-type`
-group) and make every host report it; needs the maintainer's decision.
+`column-type-mismatch` in Go. Decided 2026-12-08: the rule follows the kind of
+declaration (`r[hosts.parity]`), so Python and Go already agree and TypeScript type
+arguments report `column-type-mismatch` and the other Row type rules instead of
+`row-type`. Close: change the ESLint answer and the test.
 
 ## D7. `dynamic-query` ships off without a reason
 
