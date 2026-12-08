@@ -831,4 +831,11 @@ fn go_types_follow_the_kind_of_each_sql_type() {
             "DATETIME: time.Time string",
         ]
     );
+    assert_eq!(
+        types("duckdb", "CREATE TABLE k (a UTINYINT, b UBIGINT)"),
+        [
+            "UTINYINT: byte uint16 uint32 uint64 uint int16 int32 int64 int",
+            "UBIGINT: uint64 uint",
+        ]
+    );
 }

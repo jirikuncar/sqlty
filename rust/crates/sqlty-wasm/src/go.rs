@@ -37,13 +37,6 @@ fn by_sql_type(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String
 fn go(driver: Driver, kind: Kind) -> Option<Vec<String>> {
     let named: &[&str] = match (kind, driver) {
         (Kind::Int { .. }, Driver::Sqlite) => &["int64", "int"],
-        (
-            Kind::Int {
-                bits,
-                signed: false,
-            },
-            Driver::Pgx,
-        ) => return Some(integers(bits, false).into_iter().take(1).collect()),
         (Kind::Int { bits, signed }, _) => return Some(integers(bits, signed)),
         (Kind::Bool, Driver::MySql) => {
             return Some([vec!["bool".to_string()], integers(8, true)].concat())
@@ -66,6 +59,7 @@ fn go(driver: Driver, kind: Kind) -> Option<Vec<String>> {
         (Kind::Interval, Driver::Pgx) => &["pgtype.Interval", "time.Duration"],
         (Kind::Network, Driver::Pgx) => &["netip.Prefix", "netip.Addr", "net.IPNet", "net.IP"],
         (Kind::MacAddr, Driver::Pgx) => &["net.HardwareAddr"],
+        (Kind::Oid, Driver::Pgx) => &["uint32"],
         _ => return None,
     };
     Some(owned(named))

@@ -197,7 +197,7 @@ fn postgres() -> String {
 ///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
 ///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
 ///   set, else `python`) names the types `unknown-type` says are missing. For `go`, each
-///   column has `types` (the types of `language` its driver reads it into, best first),
+///   column has `types` (the Go types its driver reads it into, best first),
 ///   `type` (the type a field reading it is declared as) and the `fields` of a composite
 ///   type; each parameter `types` (the types its driver binds) and `placeholder` (how
 ///   messages name it); and the answer `database`, the name of the dialect's database.

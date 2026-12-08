@@ -16,6 +16,7 @@ pub(crate) enum Kind {
     Interval,
     Network,
     MacAddr,
+    Oid,
 }
 
 pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Kind> {
@@ -34,7 +35,8 @@ pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Kind> 
         "UTINYINT" => int(8, false),
         "USMALLINT" => int(16, false),
         "UMEDIUMINT" => int(24, false),
-        "UINT" | "OID" => int(32, false),
+        "UINT" => int(32, false),
+        "OID" => Some(Kind::Oid),
         "UBIGINT" => int(64, false),
         "FLOAT" => Some(Kind::Float { bits: 32 }),
         "DOUBLE" | "DOUBLE_PRECISION" => Some(Kind::Float { bits: 64 }),
