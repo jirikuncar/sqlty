@@ -1,6 +1,6 @@
 # Target database versions per database
 
-> **Status:** stages 1 to 4 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001), [#2002](https://github.com/jirikuncar/sqlty/pull/2002) and [#2003](https://github.com/jirikuncar/sqlty/pull/2003); stage 5 in [#2004](https://github.com/jirikuncar/sqlty/pull/2004); stage 6 in review: the WebAssembly engine, the ESLint plugin and `sqlty-vet`.
+> **Status:** stages 1 to 4 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001), [#2002](https://github.com/jirikuncar/sqlty/pull/2002) and [#2003](https://github.com/jirikuncar/sqlty/pull/2003); stage 5 in [#2004](https://github.com/jirikuncar/sqlty/pull/2004); stage 6: the WebAssembly engine, the ESLint plugin and `sqlty-vet` in [#2005](https://github.com/jirikuncar/sqlty/pull/2005), `sqlty.core` in review.
 
 Tracks [#1848](https://github.com/jirikuncar/sqlty/issues/1848): a query valid only on a newer
 server than the app supports is typed and nothing is reported.
@@ -27,8 +27,7 @@ server than the app supports is typed and nothing is reported.
 - Gates: `MERGE` (15), `MERGE ... RETURNING`, `WHEN NOT MATCHED BY SOURCE`, `JSON_TABLE` (17),
   `IGNORE NULLS`/`RESPECT NULLS` (19). The columns stay typed.
 - A database that sets another `dialect` inherits no top-level `version`.
-- Gaps: `rewrite` still types such queries without a word; `sqlty.core.load_schema` cannot set
-  versions (the WebAssembly engine reads them since stage 6).
+- Gaps: `rewrite` still types such queries without a word.
 
 ## Stage 2
 
@@ -90,6 +89,8 @@ server than the app supports is typed and nothing is reported.
   (`project::file_table`), as in `sqlty check`. The `query` op reports the gaps of the
   database a marker names, so `sqlty-vet` (through `sqlty-ffi`) reports them too.
 - The ESLint plugin takes a `version` option, over the one of `sqlty.toml`.
-- Still open: `sqlty breaking` and `sqlty.core.load_schema`. In the engine, a query whose
+- `sqlty.core.load_schema(..., version=">=16")`: `check_source` reports what the oldest
+  allowed version lacks; each database of `databases` keeps the `version` it was loaded with.
+- Still open: `sqlty breaking`. In the engine, a query whose
   marker names a database other than the file's is checked with the file's versions;
   `sqlty-vet` reads the whole project, so it routes them.
