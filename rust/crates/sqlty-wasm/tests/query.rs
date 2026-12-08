@@ -176,7 +176,7 @@ fn query_reuses_a_schema_by_its_key_with_typescript_column_types() {
     first["schema"] = json!(SCHEMA);
     ask(&first);
     for _ in 0..10 {
-        assert_eq!(ask(&request)["columns"][0]["typescript"], "string");
+        assert_eq!(ask(&request)["columns"][0]["type"], "string");
     }
 }
 
@@ -300,7 +300,7 @@ fn query_answers_typescript_types_by_driver() {
     for (expression, pg, postgres) in cases {
         let typed = |driver: &str| {
             let request = json!({"op": "query", "sql": format!("SELECT {expression} FROM t"), "schema": schema, "typescript": {"driver": driver}});
-            ask(&request)["columns"][0]["typescript"].clone()
+            ask(&request)["columns"][0]["type"].clone()
         };
         assert_eq!(
             [typed("pg"), typed("postgres")],
@@ -359,7 +359,7 @@ fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
             .as_array()
             .expect("columns")
             .iter()
-            .map(|column| column["typescript"].clone())
+            .map(|column| column["type"].clone())
             .collect();
         assert_eq!(found, expected, "{dialect}");
     }
@@ -396,7 +396,7 @@ fn query_answers_json_the_query_builds_as_its_typescript_type() {
         let columns = answer["columns"].as_array().expect("columns").clone();
         columns
             .into_iter()
-            .map(|column| column["typescript"].clone())
+            .map(|column| column["type"].clone())
             .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -410,7 +410,7 @@ fn query_answers_json_the_query_builds_as_its_typescript_type() {
     );
     assert_eq!(typed(json!({"JSON": "Doc"}))[0], json!("Doc"));
     let request = json!({"op": "query", "sql": "SELECT ARRAY[email] AS a FROM users", "schema": SCHEMA, "typescript": {"types": {"TEXT": "Email"}}});
-    assert_eq!(ask(&request)["columns"][0]["typescript"], "Email[]");
+    assert_eq!(ask(&request)["columns"][0]["type"], "Email[]");
 }
 
 #[test]
@@ -426,7 +426,7 @@ fn query_answers_enum_labels_inside_json_as_typescript_literals() {
         .as_array()
         .expect("columns")
         .iter()
-        .map(|column| column["typescript"].clone())
+        .map(|column| column["type"].clone())
         .collect();
     assert_eq!(
         typed,
@@ -470,7 +470,7 @@ fn query_answers_the_typescript_type_set_for_a_column_wherever_it_is_read() {
             .as_array()
             .expect("columns")
             .iter()
-            .map(|column| &column["typescript"])
+            .map(|column| &column["type"])
             .collect();
         assert_eq!(
             typed,
@@ -483,7 +483,7 @@ fn query_answers_the_typescript_type_set_for_a_column_wherever_it_is_read() {
     let request = json!({"op": "query", "sql": "SELECT 1 FROM person WHERE id = $1 AND profile = $2", "schema": schema, "typescript": {"types": types}});
     let params = &ask(&request)["params"];
     assert_eq!(
-        [&params[0]["typescript"], &params[1]["typescript"]],
+        [&params[0]["type"], &params[1]["type"]],
         ["bigint", "unknown"]
     );
 }
@@ -606,14 +606,14 @@ fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
     assert_eq!(python["columns"][0]["python_type"], "tuple[str | None]");
     let typescript = answer(json!({"typescript": {}}));
     assert_eq!(typescript["diagnostics"], json!([]));
-    assert_eq!(typescript["columns"][0]["typescript"], "string | null");
+    assert_eq!(typescript["columns"][0]["type"], "string | null");
     let arrays = "CREATE SCHEMA geo; CREATE TYPE geo.address AS (city TEXT); \
         CREATE TABLE t (p geo.address[]);";
     for (driver, typed) in [("pg", "string | null"), ("postgres", "string[] | null")] {
         let request = json!({"op": "query", "sql": "SELECT p FROM t", "schema": arrays, "typescript": {"driver": driver}});
         let answer = ask(&request);
         assert_eq!(answer["diagnostics"], json!([]), "{driver}");
-        assert_eq!(answer["columns"][0]["typescript"], typed, "{driver}");
+        assert_eq!(answer["columns"][0]["type"], typed, "{driver}");
     }
     let plain = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (p address[]);";
     let go =
@@ -854,7 +854,7 @@ fn typescript_types_follow_the_kind_of_each_sql_type() {
                 format!(
                     "{}: {}",
                     column["sql_type"].as_str().unwrap(),
-                    column["typescript"].as_str().unwrap()
+                    column["type"].as_str().unwrap()
                 )
             })
             .collect()

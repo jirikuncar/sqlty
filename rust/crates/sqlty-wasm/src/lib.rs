@@ -214,17 +214,19 @@ fn postgres() -> String {
 ///   language; offsets into `sql`. With `schema_key`, `schema` is sent once, not per query.
 ///   With `typescript` (`driver`, `pg` or `postgres` for PostgreSQL, `mysql2` for MySQL,
 ///   `better-sqlite3` for SQLite, the dialect's by default, and `types`, TypeScript types by
-///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
+///   `table.column` or SQL type), each column and parameter has the TypeScript `type` of its
 ///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
 ///   set, else `python`) names the types `unknown-type` says are missing. For `go`, each
 ///   column has `types` (the Go types its driver reads it into, best first),
 ///   `type` (the type a field reading it is declared as) and the `fields` of a composite
 ///   type; each parameter `types` (the types its driver binds) and `placeholder` (how
 ///   messages name it); and the answer `database`, the name of the dialect's database.
-///   With `template` (a tagged template: `quasis`, `expressions` with the `members` their
-///   values may be, `type_arguments`, `tag` and the ESLint `target`), the SQL is composed from
-///   it, what its driver sends is judged, and the answer has `sql`, its row `type` and
-///   `problems` in source offsets, as the ESLint plugin reports them.
+///   With `template` (a tagged template: `quasis` and `expressions` with the `members` their
+///   values may be, or `variants` of them when fragments are spliced in, `type_arguments`,
+///   `tag`, the ESLint `target` and `enforce`), the SQL of each variant is composed, what its
+///   driver sends is judged, and the answer has the first variant's `sql`, the row `type` the
+///   variants agree on and their `problems` in source offsets, each with `fix` edits that
+///   carry a `title` and `autofix` when the first edit is applied without asking.
 /// - `compose`: the `sql` of `template`, the offset into it of the source offset `at`, and the
 ///   source range of each of `ranges` in it, for editor features in a tagged template.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
@@ -886,7 +888,7 @@ pub fn query(
                 "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
             });
             if let Some(typescript) = &typescript {
-                found["typescript"] = json!(typescript.column(column, sql_type));
+                found["type"] = json!(typescript.column(column, sql_type));
             }
             if language == Language::Go {
                 go_column(&mut found, known, sql_type, column.python_type.as_deref(), column.nullability == Nullability::Nullable);
@@ -904,7 +906,7 @@ pub fn query(
                 "nullable": nullable(param.nullability),
             });
             if let Some(typescript) = &typescript {
-                found["typescript"] = json!(typescript.sql(param.sql_type.as_deref(), None));
+                found["type"] = json!(typescript.sql(param.sql_type.as_deref(), None));
             }
             if language == Language::Go {
                 found["types"] = json!(param.sql_type.as_deref().and_then(|sql_type| go::binds(known, sql_type)));

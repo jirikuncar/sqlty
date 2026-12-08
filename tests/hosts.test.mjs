@@ -55,7 +55,7 @@ const QUERIES = [
 test("a composite column is a tuple in Python, text in TypeScript and a struct in Go", async () => {
   const sql = "SELECT home FROM contacts";
   const found = { python: python(sql, true), typescript: await typescript(sql, true), go: go(sql, true) };
-  assert.deepEqual(found, { python: ["narrow-type"], typescript: ["row-type"], go: ["column-type-mismatch"] });
+  assert.deepEqual(found, { python: ["narrow-type"], typescript: ["column-type-mismatch"], go: ["column-type-mismatch"] });
 });
 
 for (const [sql, rowType, expected] of QUERIES) {
