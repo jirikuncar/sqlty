@@ -1,117 +1,27 @@
 use sqlty_sql::analyzer::SqlDialect;
 
+use crate::kind::{kind, Kind};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Driver {
+    MySql,
+    Sqlite,
+    Pgx,
+}
+
+impl Driver {
+    fn of(dialect: Option<SqlDialect>) -> Self {
+        match dialect {
+            Some(SqlDialect::MySql) => Self::MySql,
+            Some(SqlDialect::Sqlite) => Self::Sqlite,
+            _ => Self::Pgx,
+        }
+    }
+}
+
 const TEXT: &[&str] = &["string", "[]byte"];
 const BYTES: &[&str] = &["[]byte", "string"];
-
-const MYSQL: &[(&str, &[&str])] = &[
-    (
-        "TINYINT(1)",
-        &["bool", "int8", "int16", "int32", "int64", "int"],
-    ),
-    (
-        "BOOLEAN",
-        &["bool", "int8", "int16", "int32", "int64", "int"],
-    ),
-    ("TINYINT", &["int8", "int16", "int32", "int64", "int"]),
-    ("SMALLINT", &["int16", "int32", "int64", "int"]),
-    ("MEDIUMINT", &["int32", "int64", "int"]),
-    ("INT", &["int32", "int64", "int"]),
-    ("BIGINT", &["int64", "int"]),
-    ("YEAR", &["int16", "int32", "int64", "int"]),
-    (
-        "UTINYINT",
-        &[
-            "byte", "uint16", "uint32", "uint64", "uint", "int16", "int32", "int64", "int",
-        ],
-    ),
-    (
-        "USMALLINT",
-        &[
-            "uint16", "uint32", "uint64", "uint", "int32", "int64", "int",
-        ],
-    ),
-    (
-        "UMEDIUMINT",
-        &["uint32", "uint64", "uint", "int32", "int64", "int"],
-    ),
-    ("UINT", &["uint32", "uint64", "uint", "int64", "int"]),
-    ("UBIGINT", &["uint64", "uint"]),
-    ("BIT", &["[]byte"]),
-    ("FLOAT", &["float32", "float64"]),
-    ("DOUBLE", &["float64"]),
-    ("DECIMAL", &["string", "[]byte", "float64"]),
-    ("CHAR", TEXT),
-    ("VARCHAR", TEXT),
-    ("TEXT", TEXT),
-    ("ENUM", TEXT),
-    ("SET", TEXT),
-    ("JSON", BYTES),
-    ("BINARY", BYTES),
-    ("VARBINARY", BYTES),
-    ("BLOB", BYTES),
-    ("DATE", &["time.Time", "string", "[]byte"]),
-    ("DATETIME", &["time.Time", "string", "[]byte"]),
-    ("TIMESTAMPTZ", &["time.Time", "string", "[]byte"]),
-    ("TIME", TEXT),
-];
-
-const SQLITE: &[(&str, &[&str])] = &[
-    ("INT", &["int64", "int"]),
-    ("TINYINT", &["int64", "int"]),
-    ("SMALLINT", &["int64", "int"]),
-    ("MEDIUMINT", &["int64", "int"]),
-    ("BIGINT", &["int64", "int"]),
-    ("UNSIGNED_BIG_INT", &["int64", "int"]),
-    ("BOOLEAN", &["bool"]),
-    ("FLOAT", &["float64"]),
-    ("DOUBLE", &["float64"]),
-    ("DOUBLE_PRECISION", &["float64"]),
-    ("DECIMAL", &["float64", "string"]),
-    ("CHAR", TEXT),
-    ("VARCHAR", TEXT),
-    ("TEXT", TEXT),
-    ("JSON", TEXT),
-    ("UUID", TEXT),
-    ("VARBINARY", BYTES),
-    ("DATE", &["time.Time", "string"]),
-    ("DATETIME", &["time.Time", "string"]),
-    ("TIMESTAMP", &["time.Time", "string"]),
-    ("TIME", &["string"]),
-];
-
-const PGX: &[(&str, &[&str])] = &[
-    ("BIGINT", &["int64", "int"]),
-    ("BIGSERIAL", &["int64", "int"]),
-    ("INT", &["int32", "int64", "int"]),
-    ("SERIAL", &["int32", "int64", "int"]),
-    ("SMALLINT", &["int16", "int32", "int64", "int"]),
-    ("SMALLSERIAL", &["int16", "int32", "int64", "int"]),
-    ("TEXT", TEXT),
-    ("VARCHAR", TEXT),
-    ("CHAR", TEXT),
-    ("CITEXT", TEXT),
-    ("NAME", TEXT),
-    ("BOOLEAN", &["bool"]),
-    ("DOUBLE", &["float64"]),
-    ("FLOAT", &["float32", "float64"]),
-    ("DECIMAL", &["pgtype.Numeric", "float64", "string"]),
-    ("TIMESTAMPTZ", &["time.Time"]),
-    ("TIMESTAMP", &["time.Time"]),
-    ("DATE", &["time.Time"]),
-    ("UUID", &["pgtype.UUID", "uuid.UUID", "[16]byte", "string"]),
-    ("VARBINARY", &["[]byte"]),
-    ("INTERVAL", &["pgtype.Interval", "time.Duration"]),
-    (
-        "INET",
-        &["netip.Prefix", "netip.Addr", "net.IPNet", "net.IP"],
-    ),
-    (
-        "CIDR",
-        &["netip.Prefix", "netip.Addr", "net.IPNet", "net.IP"],
-    ),
-    ("MACADDR", &["net.HardwareAddr"]),
-    ("OID", &["uint32"]),
-];
+const WIDTHS: [u8; 4] = [8, 16, 32, 64];
 
 fn by_sql_type(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String>> {
     if let Some(element) = sql_type
@@ -121,16 +31,68 @@ fn by_sql_type(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String
         let elements = by_sql_type(dialect, element)?;
         return Some(elements.iter().map(|e| format!("[]{e}")).collect());
     }
-    let name = sql_type.split_once('(').map_or(sql_type, |(name, _)| name);
-    let table = match dialect {
-        Some(SqlDialect::MySql) => MYSQL,
-        Some(SqlDialect::Sqlite) => SQLITE,
-        _ => PGX,
+    go(Driver::of(dialect), kind(dialect, sql_type)?)
+}
+
+fn go(driver: Driver, kind: Kind) -> Option<Vec<String>> {
+    let named: &[&str] = match (kind, driver) {
+        (Kind::Int { .. }, Driver::Sqlite) => &["int64", "int"],
+        (
+            Kind::Int {
+                bits,
+                signed: false,
+            },
+            Driver::Pgx,
+        ) => return Some(integers(bits, false).into_iter().take(1).collect()),
+        (Kind::Int { bits, signed }, _) => return Some(integers(bits, signed)),
+        (Kind::Bool, Driver::MySql) => {
+            return Some([vec!["bool".to_string()], integers(8, true)].concat())
+        }
+        (Kind::Bool, _) => &["bool"],
+        (Kind::Float { bits: 32 }, Driver::MySql | Driver::Pgx) => &["float32", "float64"],
+        (Kind::Float { .. }, _) => &["float64"],
+        (Kind::Decimal, Driver::MySql) => &["string", "[]byte", "float64"],
+        (Kind::Decimal, Driver::Sqlite) => &["float64", "string"],
+        (Kind::Decimal, Driver::Pgx) => &["pgtype.Numeric", "float64", "string"],
+        (Kind::Text, _) | (Kind::Time, Driver::MySql) => TEXT,
+        (Kind::Json | Kind::Uuid, Driver::Sqlite) => TEXT,
+        (Kind::Bytes | Kind::Json, Driver::MySql) | (Kind::Bytes, Driver::Sqlite) => BYTES,
+        (Kind::Bytes, Driver::Pgx) => &["[]byte"],
+        (Kind::Date | Kind::Timestamp, Driver::MySql) => &["time.Time", "string", "[]byte"],
+        (Kind::Date | Kind::Timestamp, Driver::Sqlite) => &["time.Time", "string"],
+        (Kind::Date | Kind::Timestamp, Driver::Pgx) => &["time.Time"],
+        (Kind::Time, Driver::Sqlite) => &["string"],
+        (Kind::Uuid, Driver::Pgx) => &["pgtype.UUID", "uuid.UUID", "[16]byte", "string"],
+        (Kind::Interval, Driver::Pgx) => &["pgtype.Interval", "time.Duration"],
+        (Kind::Network, Driver::Pgx) => &["netip.Prefix", "netip.Addr", "net.IPNet", "net.IP"],
+        (Kind::MacAddr, Driver::Pgx) => &["net.HardwareAddr"],
+        _ => return None,
     };
-    let find = |key: &str| table.iter().find(|(spelled, _)| *spelled == key);
-    find(sql_type)
-        .or_else(|| find(name))
-        .map(|(_, types)| owned(types))
+    Some(owned(named))
+}
+
+fn integers(bits: u8, signed: bool) -> Vec<String> {
+    let wider = |than: u8| WIDTHS.into_iter().filter(move |&width| width > than);
+    let mut found: Vec<String> = match signed {
+        true => wider(bits - 1).map(|width| format!("int{width}")).collect(),
+        false => {
+            let mut found: Vec<String> = wider(bits - 1).map(unsigned).collect();
+            found.push("uint".to_string());
+            found.extend(wider(bits).map(|width| format!("int{width}")));
+            found
+        }
+    };
+    if signed || bits < 64 {
+        found.push("int".to_string());
+    }
+    found
+}
+
+fn unsigned(bits: u8) -> String {
+    match bits {
+        8 => "byte".to_string(),
+        _ => format!("uint{bits}"),
+    }
 }
 
 fn owned(types: &[&str]) -> Vec<String> {

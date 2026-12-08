@@ -55,6 +55,7 @@ use sqlty_sql::json::{JsonShape, JsonValue};
 pub use typescript::TypeScript;
 
 mod go;
+mod kind;
 mod typescript;
 
 #[derive(Deserialize)]

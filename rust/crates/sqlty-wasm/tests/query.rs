@@ -728,3 +728,107 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
         None
     );
 }
+
+#[test]
+fn go_types_follow_the_kind_of_each_sql_type() {
+    let types = |dialect: &str, schema: &str| -> Vec<String> {
+        let found = ask(
+            &json!({"op": "query", "sql": "SELECT * FROM k", "schema": schema, "dialect": dialect, "language": "go"}),
+        );
+        found["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|column| {
+                let types: Vec<&str> = column["types"].as_array().map_or(vec!["-"], |types| {
+                    types.iter().filter_map(Value::as_str).collect()
+                });
+                format!(
+                    "{}: {}",
+                    column["sql_type"].as_str().unwrap(),
+                    types.join(" ")
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        types(
+            "postgres",
+            "CREATE TABLE k (a BOOLEAN, b SMALLINT, c INT, d BIGINT, e REAL, f DOUBLE PRECISION, g NUMERIC(10,2), \
+            h TEXT, i BYTEA, j JSON, k DATE, l TIME, m TIMESTAMPTZ, n UUID, o INTERVAL, p INET, q MACADDR, r OID, s BIT(3))"
+        ),
+        [
+            "BOOLEAN: bool",
+            "SMALLINT: int16 int32 int64 int",
+            "INT: int32 int64 int",
+            "BIGINT: int64 int",
+            "FLOAT: float32 float64",
+            "DOUBLE: float64",
+            "DECIMAL(10, 2): pgtype.Numeric float64 string",
+            "TEXT: string []byte",
+            "VARBINARY: []byte",
+            "JSON: -",
+            "DATE: time.Time",
+            "TIME: -",
+            "TIMESTAMPTZ: time.Time",
+            "UUID: pgtype.UUID uuid.UUID [16]byte string",
+            "INTERVAL: pgtype.Interval time.Duration",
+            "INET: netip.Prefix netip.Addr net.IPNet net.IP",
+            "MACADDR: net.HardwareAddr",
+            "OID: uint32",
+            "BIT(3): -",
+        ]
+    );
+    assert_eq!(
+        types(
+            "mysql",
+            "CREATE TABLE k (a TINYINT(1), b BOOLEAN, c TINYINT, d MEDIUMINT, e INT UNSIGNED, f TINYINT UNSIGNED, \
+            g MEDIUMINT UNSIGNED, h BIGINT UNSIGNED, i FLOAT, j DOUBLE, k DECIMAL(5,2), l VARCHAR(5), m JSON, n BLOB, \
+            o BIT(3), p DATE, q DATETIME, r TIME, s TIMESTAMP, t YEAR, u ENUM('a'), v SMALLINT UNSIGNED)"
+        ),
+        [
+            "TINYINT(1): bool int8 int16 int32 int64 int",
+            "BOOLEAN: bool int8 int16 int32 int64 int",
+            "TINYINT: int8 int16 int32 int64 int",
+            "MEDIUMINT: int32 int64 int",
+            "UINT: uint32 uint64 uint int64 int",
+            "UTINYINT: byte uint16 uint32 uint64 uint int16 int32 int64 int",
+            "UMEDIUMINT: uint32 uint64 uint int32 int64 int",
+            "UBIGINT: uint64 uint",
+            "FLOAT: float32 float64",
+            "DOUBLE: float64",
+            "DECIMAL(5, 2): string []byte float64",
+            "VARCHAR(5): string []byte",
+            "JSON: []byte string",
+            "BLOB: []byte string",
+            "BIT(3): []byte string",
+            "DATE: time.Time string []byte",
+            "DATETIME: time.Time string []byte",
+            "TIME: string []byte",
+            "TIMESTAMPTZ: time.Time string []byte",
+            "YEAR: int16 int32 int64 int",
+            "ENUM('a'): string []byte",
+            "USMALLINT: uint16 uint32 uint64 uint int32 int64 int",
+        ]
+    );
+    assert_eq!(
+        types(
+            "sqlite",
+            "CREATE TABLE k (a INTEGER, b BOOLEAN, c REAL, d DECIMAL, e TEXT, f BLOB, g JSON, h UUID, i DATE, j TIME, \
+            k DATETIME)"
+        ),
+        [
+            "INT: int64 int",
+            "BOOLEAN: bool",
+            "FLOAT: float64",
+            "DECIMAL: float64 string",
+            "TEXT: string []byte",
+            "VARBINARY: []byte string",
+            "JSON: string []byte",
+            "UUID: string []byte",
+            "DATE: time.Time string",
+            "TIME: string",
+            "DATETIME: time.Time string",
+        ]
+    );
+}
