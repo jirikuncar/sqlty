@@ -129,7 +129,10 @@ fn escape(rest: &[u16]) -> (Vec<u16>, usize) {
         let tail = rest.strip_prefix(&[unit(prefix)])?;
         Some((hex(tail.get(..digits)?)?, digits + 2))
     };
-    if let Some((point, length)) = braced.or_else(|| fixed(b'u', 4)).or_else(|| fixed(b'x', 2)) {
+    if let Some((unit, length)) = fixed(b'u', 4) {
+        return (vec![u16::try_from(unit).unwrap_or(0xFFFD)], length);
+    }
+    if let Some((point, length)) = braced.or_else(|| fixed(b'x', 2)) {
         return (code(point), length);
     }
     match rest {
@@ -261,8 +264,9 @@ impl Template {
         }
         let columns = answer["columns"].as_array().cloned();
         if let Some(columns) = columns.filter(|_| returns_rows && problems.is_empty()) {
-            let typed = self.row_type(&columns, &mut problems);
-            answer["type"] = json!(typed);
+            if let Some(typed) = self.row_type(&columns, &mut problems) {
+                answer["type"] = json!(typed);
+            }
         }
         answer["sql"] = json!(composed.sql);
         answer["problems"] = json!(problems);
@@ -450,7 +454,7 @@ fn sent(member: &Member, sql_type: Option<&str>, driver: Driver) -> Option<Sent>
     };
     let name = spelled.trim();
     let postgres = driver == Driver::Postgres;
-    match member {
+    let value = match member {
         Member::Null(_) => return Some(Sent::Null),
         Member::Undefined(_) if driver == Driver::Pg => return Some(Sent::Null),
         _ if !matches!(driver, Driver::Pg | Driver::Postgres) => return None,
@@ -459,18 +463,20 @@ fn sent(member: &Member, sql_type: Option<&str>, driver: Driver) -> Option<Sent>
                 "is undefined, which postgres.js does not send".to_string(),
             ))
         }
-        _ => {}
-    }
+        Member::Date(_) => None,
+        Member::String(value) | Member::Number(value) | Member::Bigint(value) => {
+            Some(value.clone())
+        }
+        Member::Boolean(value) => Some(value.to_string()),
+    };
     if postgres && matches!(name, "JSON" | "JSONB") {
-        return Some(match member {
-            Member::Bigint(value) => Sent::Error(format!(
+        return Some(match (member, value) {
+            (Member::Bigint(value), _) => Sent::Error(format!(
                 "is {value}n, which postgres.js cannot send as JSON"
             )),
-            Member::Date(_) => Sent::Text(json!(AT).to_string()),
-            Member::String(value) => Sent::Text(json!(value).to_string()),
-            Member::Number(value) => Sent::Text(value.clone()),
-            Member::Boolean(value) => Sent::Text(value.to_string()),
-            Member::Null(_) | Member::Undefined(_) => Sent::Null,
+            (Member::String(value), _) => Sent::Text(json!(value).to_string()),
+            (_, Some(value)) => Sent::Text(value),
+            (_, None) => Sent::Text(json!(AT).to_string()),
         });
     }
     if postgres && name == "BOOLEAN" {
@@ -486,13 +492,10 @@ fn sent(member: &Member, sql_type: Option<&str>, driver: Driver) -> Option<Sent>
             ))
         });
     }
-    Some(Sent::Text(match member {
-        Member::Date(_) if driver == Driver::Pg => "2024-01-02T03:04:05.000+00:00".to_string(),
-        Member::Date(_) => AT.to_string(),
-        Member::String(value) | Member::Number(value) | Member::Bigint(value) => value.clone(),
-        Member::Boolean(value) => value.to_string(),
-        Member::Null(_) | Member::Undefined(_) => return Some(Sent::Null),
-    }))
+    Some(Sent::Text(value.unwrap_or_else(|| match driver {
+        Driver::Pg => "2024-01-02T03:04:05.000+00:00".to_string(),
+        _ => AT.to_string(),
+    })))
 }
 
 fn key(name: &str) -> String {

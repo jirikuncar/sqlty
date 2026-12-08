@@ -138,7 +138,7 @@ function membersOf(node, sourceCode) {
   const literal = init && (init.type === "Literal" || (init.type === "UnaryExpression" && init.operator === "-" && init.argument.type === "Literal"));
   const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(literal ? init : node));
   return (type.isUnion() ? type.types : [type]).flatMap((member) => {
-    if (member.isStringLiteral()) return [{ string: member.value }];
+    if (member.isStringLiteral()) return member.value.isWellFormed() ? [{ string: member.value }] : [];
     if (member.isNumberLiteral()) return [{ number: String(member.value) }];
     if (typeof member.value?.base10Value === "string") return [{ bigint: `${member.value.negative ? "-" : ""}${member.value.base10Value}` }];
     const name = checker.typeToString(member);

@@ -98,6 +98,7 @@ fn escapes_and_line_continuations_are_cooked_and_mapped_back() {
     assert_eq!(cooked("\\u{}\\uZZ\\x4"), "u{}uZZx4");
     assert_eq!(cooked("\\u{110000}"), "\u{FFFD}");
     assert_eq!(cooked("end\\"), "end\\");
+    assert_eq!(cooked("\\uD83D\\uDE00"), "\u{1F600}");
 }
 
 #[test]
@@ -210,7 +211,7 @@ fn columns_that_share_a_key_are_reported_without_a_row_type() {
         &json!({"target": {"fieldTransform": "pascal"}}),
         &json!({}),
     );
-    assert_eq!(found["type"], Value::Null);
+    assert_eq!(found.get("type"), None);
     assert_eq!(
         found["problems"],
         json!([{"rule": "row-type", "message": "Columns `name` and `Name` both become the key `Name`: alias one", "severity": "error",

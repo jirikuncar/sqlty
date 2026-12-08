@@ -42,7 +42,6 @@ export function settingsOf(options) {
     dialect: options.dialect,
     config: version + (rules.length ? `[rules]\n${rules.join("\n")}\n` : ""),
     driver: options.driver,
-    rules: options.rules,
     overrides: options.overrides?.types,
     targets: (options.targets ?? [{ tag: "sql" }]).map((target) => ({ ...target, matches: matcher(target.tag) })),
   };
