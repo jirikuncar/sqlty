@@ -81,6 +81,8 @@ impl Analyzer<'_> {
                     | Rule::RejectedQuery
                     | Rule::NullableNotIn
                     | Rule::CrossJoin
+                    | Rule::LeadingWildcardLike
+                    | Rule::UnindexedOrJoin
             )
         });
     }

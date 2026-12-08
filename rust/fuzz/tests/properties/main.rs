@@ -12,6 +12,7 @@ mod extensions;
 mod facts;
 mod foreign_keys;
 mod fragments;
+mod indexes;
 mod input;
 mod json_types;
 mod migrations;

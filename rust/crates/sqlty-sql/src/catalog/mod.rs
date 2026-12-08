@@ -113,6 +113,44 @@ pub(crate) struct ForeignKey {
     pub referred: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IndexMethod {
+    BTree,
+    Hash,
+    Trigram,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Index {
+    pub columns: Vec<Option<String>>,
+    pub reads: Vec<String>,
+    pub method: IndexMethod,
+}
+
+impl Index {
+    pub(crate) fn holds(&self, column: &str) -> bool {
+        self.columns
+            .iter()
+            .flatten()
+            .chain(&self.reads)
+            .any(|name| name == column)
+    }
+
+    pub(crate) fn leads(&self, column: &str) -> bool {
+        matches!(self.method, IndexMethod::BTree | IndexMethod::Hash)
+            && self.columns.first().and_then(Option::as_deref) == Some(column)
+    }
+
+    pub(crate) fn finds(&self, column: &str) -> bool {
+        match self.method {
+            IndexMethod::BTree | IndexMethod::Hash => self.leads(column),
+            IndexMethod::Trigram => self.columns.iter().flatten().any(|name| name == column),
+            IndexMethod::Other => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct TableRelation {
     columns: Vec<SchemaColumn>,
@@ -122,6 +160,7 @@ struct TableRelation {
     foreign_keys: Vec<ForeignKey>,
     declared_foreign_keys: Vec<ForeignKey>,
     unique: Vec<Vec<String>>,
+    indexes: Vec<Index>,
     row_security: bool,
     force_row_security: bool,
     row_security_at: Range<usize>,
@@ -162,7 +201,7 @@ impl TableRelation {
 
 #[derive(Clone, Debug)]
 enum Relation {
-    Table(TableRelation),
+    Table(Box<TableRelation>),
     View(Vec<Column>),
     Unknown,
 }
@@ -656,6 +695,11 @@ impl Catalog {
                 .chain(unique)
                 .collect(),
         )
+    }
+
+    pub(crate) fn indexes(&self, name: &str) -> &[Index] {
+        self.table_entry(name)
+            .map_or(&[], |(_, table)| &table.indexes)
     }
 
     pub(crate) fn entity<'c>(&'c self, name: &str, column: &'c str) -> Option<(&'c str, &'c str)> {

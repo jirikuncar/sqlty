@@ -15,7 +15,7 @@ use crate::values::{self, Value};
 use super::columns::RawColumn;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
-use super::{Catalog, ForeignKey, Policy, SkippedObject, TypeOverrides};
+use super::{Catalog, ForeignKey, Index, Policy, SkippedObject, TypeOverrides};
 
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct RawTable {
@@ -28,6 +28,7 @@ pub(super) struct RawTable {
     pub(super) row_triggers: Vec<(String, RowEvents)>,
     pub(super) foreign_keys: Vec<RawForeignKey>,
     pub(super) unique: Vec<RawUnique>,
+    pub(super) indexes: Vec<RawIndex>,
     pub(super) row_security: bool,
     pub(super) force_row_security: bool,
     pub(super) row_security_at: Range<usize>,
@@ -44,6 +45,13 @@ pub(super) struct RawUnique {
 }
 
 #[derive(Clone, PartialEq)]
+pub(super) struct RawIndex {
+    pub(super) name: Option<String>,
+    pub(super) predicate: Vec<String>,
+    pub(super) index: Index,
+}
+
+#[derive(Clone, PartialEq)]
 pub(super) struct RawForeignKey {
     pub(super) name: Option<String>,
     pub(super) key: ForeignKey,
@@ -54,7 +62,7 @@ pub(super) struct RawForeignKey {
 
 #[derive(Clone)]
 pub(super) enum Rel {
-    Table(RawTable),
+    Table(Box<RawTable>),
     View(Vec<Column>),
 }
 
@@ -110,6 +118,8 @@ pub(super) enum OpKind {
     Function(Box<CreateFunction>),
     RowTrigger(RowTrigger),
     UniqueIndex(Vec<String>, RawUnique),
+    Index(Vec<String>, RawIndex),
+    RenameIndex(Vec<String>, String),
     DropTrigger(Vec<String>, Option<Vec<String>>),
     Extension(String, Option<String>),
     Policy(Vec<String>, Box<policies::Change>),
@@ -440,10 +450,10 @@ impl Loader {
         let rel = if self.too_wide(rel.width()) {
             self.skipped.push(("limit", key.to_string()));
             match rel {
-                Rel::Table(_) => Rel::Table(RawTable {
+                Rel::Table(_) => Rel::Table(Box::new(RawTable {
                     unknown: true,
                     ..RawTable::default()
-                }),
+                })),
                 Rel::View(_) => Rel::View(vec![Column::unknown("*")]),
             }
         } else {
@@ -470,11 +480,11 @@ impl Loader {
                     for name in std::iter::once(key.clone()).chain(self.descendants(&key)) {
                         self.set_relation(
                             name,
-                            Some(Rel::Table(RawTable {
+                            Some(Rel::Table(Box::new(RawTable {
                                 unknown: true,
                                 parents: parents.clone(),
                                 ..RawTable::default()
-                            })),
+                            }))),
                         );
                     }
                     true
