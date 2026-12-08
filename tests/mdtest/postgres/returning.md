@@ -261,6 +261,55 @@ UPDATE child c SET note = 'x' FROM parent p WHERE p.id = c.parent_id RETURNING *
 -- columns: grand_id: int (INT)
 ```
 
+## RETURNING reads the old and new rows
+
+Since PostgreSQL 18, `RETURNING` reads the row before the change as `old` and after it as
+`new`. `old` is NULL for a row an `INSERT` adds, `new` for a row a `DELETE` removes, and either
+for a `MERGE` whose clauses insert or delete. A target or `FROM` table named `old` or `new`
+hides the row of that name.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER);
+```
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+```sql
+UPDATE users SET name = 'x' WHERE id = 1 RETURNING old.name AS before, new.name AS after, id
+-- inferred: tuple[str, str, int]
+
+UPDATE users SET name = 'x' WHERE id = 1 RETURNING (SELECT old.name) AS before
+-- inferred: tuple[str]
+
+INSERT INTO users (id, name) VALUES (1, 'a') RETURNING old.name, new.name
+-- inferred: tuple[str | None, str]
+
+INSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = 'b' RETURNING old.age, new.name
+-- inferred: tuple[int | None, str]
+
+DELETE FROM users WHERE id = 1 RETURNING old.*, new.name
+-- inferred: tuple[int, str, int | None, str | None]
+
+MERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN UPDATE SET name = s.name RETURNING old.name, new.name
+-- inferred: tuple[str, str]
+
+MERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id, name) VALUES (s.id, s.name) RETURNING old.name, new.name
+-- inferred: tuple[str | None, str | None]
+
+UPDATE users AS old SET name = 'x' WHERE old.id = 1 RETURNING old.name
+-- inferred: tuple[str]
+```
+
+```python
+# error: [unknown-column] "column `nope` does not exist in `old`"
+a = "--sql\nUPDATE users SET name = 'x' WHERE id = 1 RETURNING old.nope"
+```
+
 ## Without a schema, types and expressions
 
 ```sql

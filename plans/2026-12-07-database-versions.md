@@ -1,6 +1,6 @@
 # Target database versions per database
 
-> **Status:** stages 1 and 2 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000) and [#2001](https://github.com/jirikuncar/sqlty/pull/2001); stage 3 in review: SQLite gates.
+> **Status:** stages 1 to 3 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000), [#2001](https://github.com/jirikuncar/sqlty/pull/2001) and [#2002](https://github.com/jirikuncar/sqlty/pull/2002); stage 4 in review: `RETURNING old`/`new`.
 
 Tracks [#1848](https://github.com/jirikuncar/sqlty/issues/1848): a query valid only on a newer
 server than the app supports is typed and nothing is reported.
@@ -12,8 +12,9 @@ server than the app supports is typed and nothing is reported.
 | 1 | `version` key (top level and per database, inherited); PostgreSQL syntax the oldest allowed version lacks is `unsupported-syntax` in `check`, for queries in Python and `.sql` files | `sqlty-config`, `analyzer/versions.rs`, `Databases::versions`, `sqlty-project` |
 | 2 | The version each function arrived in, per engine; a function missing from the oldest version is `unknown-function` with the same hint | function tables, `analyzer/functions.rs` |
 | 3 | SQLite syntax (`RETURNING` 3.35, `->`/`->>` 3.38) and function gates; DuckDB left for later | `analyzer/versions.rs` |
-| 4 | `RETURNING old`/`new` typed when every allowed PostgreSQL version is 18 or later; behavior that changed between allowed versions | analyzer |
-| 5 | `sqlty breaking`, the ESLint plugin (`version` option), `sqlty-vet`, the WebAssembly engine and `sqlty.core` | hosts |
+| 4 | `RETURNING old`/`new` typed, and `unsupported-syntax` before PostgreSQL 18 | analyzer |
+| 5 | Behavior that changed between allowed versions (a result type, a removed function) | analyzer |
+| 6 | `sqlty breaking`, the ESLint plugin (`version` option), `sqlty-vet`, the WebAssembly engine and `sqlty.core` | hosts |
 
 ## Stage 1
 
@@ -54,3 +55,14 @@ server than the app supports is typed and nothing is reported.
   `SQLITE_ENABLE_JSON1`, which no `version` can tell.
 - DuckDB is left for later: its releases break syntax both ways, so a gate list needs its own
   research.
+
+## Stage 4
+
+- On PostgreSQL, `RETURNING` reads `old` and `new` as the target's rows: `old` is NULL for an
+  `INSERT` (also `ON CONFLICT DO UPDATE`) and a `MERGE` that inserts, `new` for a `DELETE` and
+  a `MERGE` that deletes. A target or `FROM`/`USING`/`MERGE` source named `old` or `new` hides it.
+- `RETURNING old`/`new` the oldest allowed version lacks is `unsupported-syntax` (18).
+- They are typed whatever the versions, as typing follows the newest allowed version and an
+  upper bound below 18 is rare.
+- Gaps: `RETURNING WITH (OLD AS o, NEW AS n)` does not parse in sqlparser; `new` keeps the
+  table's declared nullability, not what `SET` and `WHERE` prove of the target.

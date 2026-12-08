@@ -1,16 +1,21 @@
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
+use std::ops::ControlFlow;
+
 use sqlparser::ast::{
     Assignment, AssignmentTarget, Expr, FromTable, Ident, Merge, MergeAction, MergeClauseKind,
     ObjectName, OnConflict, OnConflictAction, OnInsert, OutputClause, Parens, Query, SelectItem,
-    SetExpr, Statement, TableFactor, TableObject, TableWithJoins, UpdateTableFromKind,
+    SelectItemQualifiedWildcardKind, SetExpr, Statement, TableFactor, TableObject, TableWithJoins,
+    UpdateTableFromKind, Visit, Visitor,
 };
+use sqlparser::tokenizer::Span;
 
 use super::ast::selects_into;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::sources::{table_scope, Scope, Source, Table};
+use super::sources::{relation_name, relations, table_scope, Scope, Source, Table};
 use super::writes::{assigned_values, written_rows};
 
 use super::facts::Facts;
@@ -51,6 +56,84 @@ pub(super) fn returning(stmt: &Statement) -> Option<&[SelectItem]> {
         _ => return None,
     };
     items.as_deref().filter(|items| !items.is_empty())
+}
+
+pub(super) fn row_versions(
+    stmt: &Statement,
+    dialect: SqlDialect,
+) -> Vec<(&'static str, bool, Span)> {
+    let Some(items) = returning(stmt).filter(|_| dialect == SqlDialect::Postgres) else {
+        return Vec::new();
+    };
+    let merged = merge_source(stmt);
+    let from = [joined_tables(stmt), merged.as_deref(), multi_table(stmt)];
+    let named: Vec<String> = dml_scope(stmt, dialect)
+        .iter()
+        .map(|source| source.reference.clone())
+        .chain(
+            from.into_iter()
+                .flatten()
+                .flat_map(relations)
+                .filter_map(relation_name),
+        )
+        .collect();
+    let merging = |inserts: bool| match stmt {
+        Statement::Merge(merge) => merge.clauses.iter().any(|clause| {
+            matches!(
+                (&clause.action, inserts),
+                (MergeAction::Insert(_), true) | (MergeAction::Delete { .. }, false)
+            )
+        }),
+        _ => false,
+    };
+    let old_null = matches!(stmt, Statement::Insert(_)) || merging(true);
+    let new_null = matches!(stmt, Statement::Delete(_)) || merging(false);
+    [("old", old_null), ("new", new_null)]
+        .into_iter()
+        .filter(|(version, _)| !named.iter().any(|name| name == version))
+        .filter_map(|(version, null)| Some((version, null, reads_row(items, version)?)))
+        .collect()
+}
+
+fn reads_row(items: &[SelectItem], version: &str) -> Option<Span> {
+    let row = |ident: &Ident| {
+        (ident.quote_style.is_none() && ident.value.eq_ignore_ascii_case(version))
+            .then_some(ident.span)
+    };
+    let mut found = None;
+    for item in items {
+        if let SelectItem::QualifiedWildcard(SelectItemQualifiedWildcardKind::ObjectName(name), _) =
+            item
+        {
+            found = found.or(match name.0.as_slice() {
+                [only] => only.as_ident().and_then(row),
+                _ => None,
+            });
+        }
+        let _ = item.visit(&mut FindRow {
+            row: &row,
+            found: &mut found,
+        });
+    }
+    found
+}
+
+struct FindRow<'a, F> {
+    row: &'a F,
+    found: &'a mut Option<Span>,
+}
+
+impl<F: Fn(&Ident) -> Option<Span>> Visitor for FindRow<'_, F> {
+    type Break = ();
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        if let Expr::CompoundIdentifier(parts) = expr {
+            if let [qualifier, _] = parts.as_slice() {
+                *self.found = self.found.or((self.row)(qualifier));
+            }
+        }
+        ControlFlow::Continue(())
+    }
 }
 
 pub(super) fn merge_source(stmt: &Statement) -> Option<Vec<TableWithJoins>> {
@@ -154,6 +237,28 @@ pub(super) fn dml_scope(stmt: &Statement, dialect: SqlDialect) -> Scope {
 }
 
 impl Analyzer<'_> {
+    pub(super) fn with_row_versions(mut self, stmt: &Statement, target: Option<Table>) -> Self {
+        let Some(Table::Named(key)) = target else {
+            return self;
+        };
+        let versions = row_versions(stmt, self.dialect);
+        if versions.is_empty() {
+            return self;
+        }
+        let rows = versions
+            .iter()
+            .map(|(version, ..)| Source::named((*version).to_string(), key.clone()));
+        self.outer = Rc::new(rows.chain(self.outer.iter().cloned()).collect());
+        self.facts.join(
+            versions
+                .into_iter()
+                .filter(|(_, null, _)| *null)
+                .map(|(version, ..)| version.to_string())
+                .collect(),
+        );
+        self
+    }
+
     pub(super) fn written_facts(&self, stmt: &Statement, scope: &Scope) -> Facts {
         let mut quiet = self.clone();
         quiet.diag = Diagnostics::default();
@@ -722,7 +827,7 @@ fn other_sources() -> Source {
     Source {
         reference: String::new(),
         table: Table::ExtraSources,
-        span: sqlparser::tokenizer::Span::empty(),
+        span: Span::empty(),
         renames: None,
     }
 }

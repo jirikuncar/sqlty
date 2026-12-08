@@ -35,6 +35,22 @@ e = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN NOT MATCHED BY 
 f = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE"
 ```
 
+## `RETURNING old` and `new` before PostgreSQL 18
+
+A target or `FROM` table named `old` or `new` is no row version, so it needs no version.
+
+```python
+# error[64:67]: [unsupported-syntax] "`RETURNING old` needs PostgreSQL 18; this database allows >=16"
+# error[74:77]: [unsupported-syntax] "`RETURNING new` needs PostgreSQL 18; this database allows >=16"
+a = "--sql\nUPDATE users SET name = 'x' WHERE id = 1 RETURNING old.name, new.name"
+# error: [unsupported-syntax] "`RETURNING old` needs PostgreSQL 18; this database allows >=16"
+b = "--sql\nDELETE FROM users WHERE id = 1 RETURNING old.*"
+# error:
+c = "--sql\nUPDATE users AS old SET name = 'x' WHERE old.id = 1 RETURNING old.name"
+# error:
+d = "--sql\nUPDATE users SET name = 'x' WHERE id = 1 RETURNING users.name"
+```
+
 ## Every allowed version has it
 
 The oldest version is the highest lower bound; an upper bound does not change it.
@@ -65,6 +81,18 @@ version = "==17.0, >16, !=17.1, <=18"
 d = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN UPDATE SET name = s.name RETURNING u.id"
 # error: [unsupported-syntax] "`IGNORE NULLS` needs PostgreSQL 19; this database allows ==17.0,>16,!=17.1,<=18"
 a = "--sql\nSELECT LAG(id) IGNORE NULLS OVER (ORDER BY id) AS x FROM users"
+```
+
+### PostgreSQL 18
+
+```toml
+[tool.sqlty]
+version = ">=18"
+```
+
+```python
+# error:
+a = "--sql\nUPDATE users SET name = 'x' WHERE id = 1 RETURNING old.name, new.name"
 ```
 
 ## No lower bound

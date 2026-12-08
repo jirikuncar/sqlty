@@ -156,8 +156,8 @@ it sets another `dialect`. `>16` still allows 16.x minor releases: write `>=17` 
 PostgreSQL and SQLite are checked:
 
 - PostgreSQL: the syntax `MERGE` (15), `MERGE ... RETURNING`, `WHEN NOT MATCHED BY SOURCE`
-  and `JSON_TABLE` (17), and `IGNORE NULLS`/`RESPECT NULLS` (19), and the functions added in
-  15 to 17, such as `regexp_count` (15) and `any_value` (16).
+  and `JSON_TABLE` (17), `RETURNING old`/`new` (18), and `IGNORE NULLS`/`RESPECT NULLS`
+  (19), and the functions added in 15 to 17, such as `regexp_count` (15) and `any_value` (16).
 - SQLite: the syntax `RETURNING` (3.35) and the `->` and `->>` operators (3.38), and the
   core functions added since 3.31, such as `iif` (3.32), the math functions (3.35) and
   `unixepoch` (3.38).
