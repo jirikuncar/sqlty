@@ -1,7 +1,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+
+use aho_corasick::AhoCorasick;
 
 use std::ops::ControlFlow;
 
@@ -473,7 +475,8 @@ impl Parsed {
         }
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
-        if contains_ignore_case(self.input.text(), b"with") {
+        let words = keywords_in(self.input.text());
+        if words[WITH] {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -488,10 +491,7 @@ impl Parsed {
                 });
             }
         }
-        if [b"update".as_slice(), b"delete"]
-            .iter()
-            .any(|word| contains_ignore_case(self.input.text(), word))
-        {
+        if words[WRITES] {
             for (message, span) in super::writes::missing_where(stmt) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -506,8 +506,8 @@ impl Parsed {
                 });
             }
         }
-        if self.dialect == SqlDialect::Postgres {
-            for (rule, message, span) in super::security::findings(stmt, self.input.text()) {
+        if self.dialect == SqlDialect::Postgres && words[GUARDS] {
+            for (rule, message, span) in super::security::findings(stmt) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
                     rule,
@@ -758,10 +758,40 @@ pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
     matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
-pub(super) fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
-    text.as_bytes()
-        .windows(word.len())
-        .any(|found| found[0].eq_ignore_ascii_case(&word[0]) && found.eq_ignore_ascii_case(word))
+const WITH: usize = 0;
+const WRITES: usize = 1;
+const GUARDS: usize = 2;
+
+const KEYWORDS: [(&str, usize); 11] = [
+    ("with", WITH),
+    ("update", WRITES),
+    ("delete", WRITES),
+    ("pg_", GUARDS),
+    ("lo_", GUARDS),
+    ("dblink", GUARDS),
+    ("copy", GUARDS),
+    ("role", GUARDS),
+    ("authorization", GUARDS),
+    ("md5", GUARDS),
+    ("sha1", GUARDS),
+];
+
+static KEYWORD_SEARCH: LazyLock<AhoCorasick> = LazyLock::new(keyword_search);
+
+#[expect(clippy::expect_used, reason = "patterns are written in the source")]
+fn keyword_search() -> AhoCorasick {
+    AhoCorasick::builder()
+        .ascii_case_insensitive(true)
+        .build(KEYWORDS.map(|(word, _)| word))
+        .expect("valid patterns")
+}
+
+fn keywords_in(text: &str) -> [bool; 3] {
+    let mut found = [false; 3];
+    for word in KEYWORD_SEARCH.find_overlapping_iter(text) {
+        found[KEYWORDS[word.pattern().as_usize()].1] = true;
+    }
+    found
 }
 
 /// The parameters of the first statement of `sql`, in order, with their inferred types.
