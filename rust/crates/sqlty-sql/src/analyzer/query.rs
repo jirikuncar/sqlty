@@ -351,6 +351,7 @@ impl<'a> Analyzer<'a> {
             analyzer.check_misplaced_calls(select, &scope);
             analyzer.check_fanout(select, &scope);
             analyzer.check_cross_join(select, &scope);
+            analyzer.check_indexes(select, &scope);
             analyzer.check_comparisons(select, &scope);
             analyzer.check_tenant_select(select, &scope);
             if let Some(selection) = &select.selection {

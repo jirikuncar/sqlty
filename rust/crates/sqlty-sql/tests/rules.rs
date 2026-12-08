@@ -8,7 +8,9 @@ fn sql_rules_list_every_name() {
     assert_eq!(
         names,
         [
+            "unindexed-or-join",
             "missing-where",
+            "leading-wildcard-like",
             "nullable-not-in",
             "cross-join",
             "unknown-table",

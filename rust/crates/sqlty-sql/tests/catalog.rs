@@ -528,6 +528,11 @@ fn unique_keys_follow_constraints_indexes_and_drops() {
     let c = pg("CREATE TABLE o (id int PRIMARY KEY);
         CREATE TABLE t (a int); CREATE UNIQUE INDEX t_a ON t (a); DROP INDEX t_a;");
     assert!(keyed(&c, "postgres", &["a"]).is_empty());
+    let c = pg("CREATE TABLE o (id int PRIMARY KEY);
+        CREATE TABLE t (a int UNIQUE, b int, c int, UNIQUE (b, c));
+        ALTER TABLE t DROP COLUMN a; ALTER TABLE t ADD COLUMN a int;
+        ALTER TABLE t DROP COLUMN c; ALTER TABLE t ADD COLUMN c int;");
+    assert!(keyed(&c, "postgres", &["a", "b", "c"]).is_empty());
     let c = load(
         "CREATE TABLE o (id INTEGER PRIMARY KEY); CREATE TABLE u (x TEXT, y TEXT, n INT);
         CREATE TABLE t (a TEXT, b TEXT, c TEXT, PRIMARY KEY (a, b));",
