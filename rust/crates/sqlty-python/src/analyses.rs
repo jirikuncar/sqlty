@@ -5,8 +5,8 @@ use foldhash::{HashMap, HashSet};
 
 use sqlty_sql::analyzer::SchemaData;
 use sqlty_sql::analyzer::{
-    analyze_params, param_conflicts, parse, route, row_type, Column, Nullability, Param, Parsed,
-    Rows,
+    analyze_params, database_name, param_conflicts, parse, route, row_type, Column, Nullability,
+    Param, Parsed, Rows,
 };
 use sqlty_sql::diagnostics::NameDiagnostic;
 use sqlty_sql::json::{JsonShape, JsonValue};
@@ -98,6 +98,7 @@ impl<'a> Analyses<'a> {
         if let Some(Some(params)) = &params {
             diagnostics.extend(param_conflicts(params));
         }
+        diagnostics.extend(parsed.version_gaps(database_name(query), self.options.schema));
         let analysis = Rc::new(Analysis {
             row_type: columns.as_deref().and_then(row_type),
             parsed,

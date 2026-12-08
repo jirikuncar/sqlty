@@ -55,6 +55,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`rewrite`, `check`",
         "SQL dialect of queries and schema",
     ),
+    "version": KeyDoc(
+        'version specifier, such as `">=16"`',
+        "any version",
+        "`check`",
+        "Server versions the database runs on: syntax the oldest lacks is reported",
+    ),
     "driver": KeyDoc(
         '`"psycopg"`, `"asyncpg"`',
         "none",

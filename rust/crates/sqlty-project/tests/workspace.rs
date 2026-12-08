@@ -406,6 +406,29 @@ fn queries_of_another_dialect_are_counted_and_typed() {
 }
 
 #[test]
+fn each_database_checks_the_versions_it_sets_or_inherits() {
+    const CONFIG: &str = "[tool.sqlty]\nversion = \">=16\"\n\n[tool.sqlty.databases.new]\nversion = \">=17\"\n\n[tool.sqlty.databases.same]\n\n[tool.sqlty.databases.lite]\ndialect = \"sqlite\"\n\n[tool.sqlty.databases.pg]\ndialect = \"postgres\"\n";
+    let mut workspace = opened(&[("/repo/pyproject.toml", CONFIG)]);
+    let merge = "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE RETURNING t.id";
+    let found = |workspace: &mut Workspace, database: &str| {
+        let text = format!("q = SQL[tuple[int]](\"--sql sqlty:db={database}\\n{merge}\")\n");
+        let found = workspace
+            .check(Path::new("/repo/q.py"), &text)
+            .expect("checks");
+        found
+            .iter()
+            .filter(|found| found.rule.name() == "unsupported-syntax")
+            .map(|found| found.message.clone())
+            .collect::<Vec<_>>()
+    };
+    let gap = "`MERGE ... RETURNING` needs PostgreSQL 17; this database allows >=16";
+    assert_eq!(found(&mut workspace, "default"), [gap]);
+    assert_eq!(found(&mut workspace, "same"), [gap]);
+    assert!(found(&mut workspace, "new").is_empty());
+    assert!(found(&mut workspace, "pg").is_empty());
+}
+
+#[test]
 fn types_a_sqlc_slice_as_a_list_of_the_compared_column() {
     let mut workspace = opened(&[
         (

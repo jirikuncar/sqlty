@@ -216,6 +216,8 @@ pub struct Databases {
     pub absent: bool,
     /// The other databases: name, dialect, and schema unless it has none.
     pub others: Vec<(String, &'static str, Option<Arc<Catalog>>)>,
+    /// The server versions of each database that sets them, by name.
+    pub versions: Vec<(String, crate::analyzer::Versions)>,
 }
 
 impl std::ops::Deref for Catalog {

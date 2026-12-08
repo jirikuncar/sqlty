@@ -548,6 +548,7 @@ pub fn check_queries(
             }
             let mut diagnostics = parsed.analyze_with_diagnostics(schema).1;
             diagnostics.extend(parsed.param_conflicts(&body[statement.clone()], schema));
+            diagnostics.extend(parsed.version_gaps(database, options.schema));
             for diagnostic in diagnostics {
                 let mut message = diagnostic.message;
                 let embed = embeds

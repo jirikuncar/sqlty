@@ -238,6 +238,7 @@ fn load_schema(
                 name: name.unwrap_or_else(|| analyzer::DEFAULT.to_string()),
                 absent,
                 others,
+                versions: Vec::new(),
             };
             Arc::new(LoadedSchema {
                 schema: analyzer::SchemaData::with_databases(&loaded.schema, databases),

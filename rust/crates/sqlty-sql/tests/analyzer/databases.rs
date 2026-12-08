@@ -11,6 +11,7 @@ fn project() -> Schema {
                 ("analytics".to_string(), "sqlite", Some(analytics)),
                 ("cache".to_string(), "mysql", None),
             ],
+            versions: Vec::new(),
         },
     )
 }
@@ -81,4 +82,137 @@ fn a_routed_schema_shares_its_tables() {
     let routed = SchemaData::with_databases(&plain, Databases::default());
     assert!(routed.shares_data(&plain));
     assert!(plain.databases().is_none() && routed.databases().is_some());
+}
+
+fn versioned(own: &str, others: &[(&str, &'static str, &str)]) -> Schema {
+    let mut versions = vec![(DEFAULT.to_string(), own.parse().expect("specifier"))];
+    versions.extend(
+        (others.iter()).map(|(name, _, spec)| (name.to_string(), spec.parse().expect("specifier"))),
+    );
+    SchemaData::with_databases(
+        &load_schema("", "postgres"),
+        Databases {
+            name: DEFAULT.to_string(),
+            absent: true,
+            others: (others.iter())
+                .map(|(name, dialect, _)| (name.to_string(), *dialect, None))
+                .collect(),
+            versions,
+        },
+    )
+}
+
+fn gaps(
+    sql: &str,
+    dialect: &str,
+    database: Option<&str>,
+    schema: Option<&SchemaData>,
+) -> Vec<String> {
+    let found = parse(sql, dialect).version_gaps(database, schema);
+    assert!(found
+        .iter()
+        .all(|found| found.rule == sqlty_sql::diagnostics::Rule::UnsupportedSyntax));
+    found.into_iter().map(|found| found.message).collect()
+}
+
+#[test]
+fn syntax_the_oldest_version_lacks_is_reported() {
+    let schema = versioned(">=14", &[]);
+    let schema = Some(&*schema);
+    let merge =
+        "MERGE INTO t USING s ON t.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE RETURNING t.id";
+    assert_eq!(
+        gaps(merge, "postgres", None, schema),
+        [
+            "`MERGE` needs PostgreSQL 15; this database allows >=14",
+            "`WHEN NOT MATCHED BY SOURCE` needs PostgreSQL 17; this database allows >=14",
+            "`MERGE ... RETURNING` needs PostgreSQL 17; this database allows >=14",
+        ]
+    );
+    assert_eq!(
+        gaps(
+            "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE",
+            "postgres",
+            None,
+            schema
+        ),
+        ["`MERGE` needs PostgreSQL 15; this database allows >=14"]
+    );
+    let json_table =
+        "SELECT jt.x FROM JSON_TABLE('[]'::jsonb, '$[*]' COLUMNS (x INT PATH '$.x')) AS jt";
+    assert_eq!(
+        gaps(json_table, "postgres", None, schema),
+        ["`JSON_TABLE` needs PostgreSQL 17; this database allows >=14"]
+    );
+    let found = parse(json_table, "postgres").version_gaps(None, schema);
+    assert_eq!(found[0].span, None);
+    for (sql, treatment) in [
+        ("SELECT lag(1) IGNORE NULLS OVER () AS x", "IGNORE NULLS"),
+        (
+            "SELECT first_value(1) RESPECT NULLS OVER () AS x",
+            "RESPECT NULLS",
+        ),
+    ] {
+        assert_eq!(
+            gaps(sql, "postgres", None, schema),
+            [format!(
+                "`{treatment}` needs PostgreSQL 19; this database allows >=14"
+            )]
+        );
+    }
+    let sql = "SELECT lag(1) IGNORE NULLS OVER () AS x";
+    let found = parse(sql, "postgres").version_gaps(None, schema);
+    assert_eq!(found[0].span.clone().map(|span| &sql[span]), Some("lag"));
+    assert!(gaps(
+        "SELECT count(*) FILTER (WHERE true) FROM t",
+        "postgres",
+        None,
+        schema
+    )
+    .is_empty());
+    assert!(gaps("SELEC 1", "postgres", None, schema).is_empty());
+}
+
+#[test]
+fn a_query_is_gated_by_the_versions_of_its_database() {
+    let schema = versioned(
+        ">=16",
+        &[("new", "postgres", ">=19"), ("lite", "sqlite", ">=3.35")],
+    );
+    let schema = Some(&*schema);
+    let sql = "SELECT lag(1) IGNORE NULLS OVER () AS x";
+    let gap = "`IGNORE NULLS` needs PostgreSQL 19; this database allows >=16";
+    assert_eq!(gaps(sql, "postgres", None, schema), [gap]);
+    assert_eq!(gaps(sql, "postgres", Some("missing"), schema), [gap]);
+    assert!(gaps(sql, "postgres", Some("new"), schema).is_empty());
+    assert!(gaps(sql, "sqlite", Some("lite"), schema).is_empty());
+    assert!(gaps(sql, "postgres", None, None).is_empty());
+    let plain = load_schema("", "postgres");
+    assert!(gaps(sql, "postgres", None, Some(&*plain)).is_empty());
+    let unversioned = SchemaData::with_databases(&plain, Databases::default());
+    assert!(gaps(sql, "postgres", None, Some(&*unversioned)).is_empty());
+}
+
+#[test]
+fn the_oldest_version_is_the_highest_lower_bound() {
+    let lacks =
+        |spec: &str, added: &[u32]| spec.parse::<Versions>().expect("specifier").lacks(added);
+    assert!(lacks(">=14", &[15]));
+    assert!(!lacks(">=15", &[15]));
+    assert!(!lacks(">=15.0.0", &[15]));
+    assert!(lacks(">16", &[17]));
+    assert!(!lacks("==17.1", &[17]));
+    assert!(!lacks(">=14, >=17", &[17]));
+    assert!(!lacks(">=17, >=14", &[17]));
+    assert!(!lacks("<18", &[19]));
+    assert!(!lacks("<=18, !=17", &[19]));
+    let spec: Versions = " >= 14 , < 18 ".parse().expect("specifier");
+    assert_eq!(spec.to_string(), ">=14,<18");
+    for invalid in ["", "16", ">=", "~=16", ">=16,", ">=1x", ">=16.-1", "=>16"] {
+        let error = invalid.parse::<Versions>().expect_err(invalid);
+        assert!(
+            error.to_string().contains(&format!("got {invalid:?}")),
+            "{error}"
+        );
+    }
 }
