@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use sqlty_wasm::run;
 
 const SCHEMA: &str = "CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, email TEXT); \
-    CREATE TABLE t (d DATE, b BOOLEAN, j JSON, n BIGINT, s TEXT);";
+    CREATE TABLE t (d DATE, b BOOLEAN, j JSON, n BIGINT, s TEXT, p NUMERIC(10, 2));";
 
 fn ask(request: &Value) -> Value {
     serde_json::from_str(&run(&request.to_string())).expect("JSON")
@@ -363,6 +363,18 @@ fn interpolated_values_are_judged_as_the_driver_sends_them() {
         [json!([
             "parameter 1 is '2024-01-02T03:04:05.000+00:00', which is not valid JSON",
             90
+        ])]
+    );
+    let found = judged(
+        "postgres",
+        &["SELECT 1 FROM t WHERE d = ", " AND p = "],
+        &json!([[{"date": true}], [{"string": "1.5"}, {"string": "much"}]]),
+    );
+    assert_eq!(
+        found,
+        [json!([
+            "parameter 2 is 'much', which is not valid input for numeric",
+            190
         ])]
     );
     let found = judged("postgres", &sql[..1], &json!([[{"number": "nope"}]]));

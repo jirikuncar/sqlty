@@ -208,9 +208,6 @@ impl Template {
     ) -> Value {
         let composed = self.compose(dialect);
         let mut answer = ask(&composed.sql, Vec::new());
-        if answer.get("error").is_some() {
-            return answer;
-        }
         let mut found: Vec<Value> = answer["diagnostics"]
             .as_array()
             .cloned()
@@ -528,22 +525,22 @@ fn field(transform: Option<&str>, name: &str) -> String {
 
 fn camel(name: &str) -> String {
     let mut out = String::new();
-    let mut underscores = String::new();
-    for c in name.chars() {
-        match c {
-            '_' => underscores.push(c),
-            'a'..='z' | '0'..='9' if !underscores.is_empty() => {
-                underscores.clear();
+    let mut rest = name;
+    while let Some(at) = rest.find('_') {
+        out.push_str(&rest[..at]);
+        let run = rest[at..].trim_start_matches('_');
+        match run.chars().next() {
+            Some(c @ ('a'..='z' | '0'..='9')) => {
                 out.push(c.to_ascii_uppercase());
+                rest = &run[1..];
             }
             _ => {
-                out.push_str(&underscores);
-                underscores.clear();
-                out.push(c);
+                out.push_str(&rest[at..rest.len() - run.len()]);
+                rest = run;
             }
         }
     }
-    out + &underscores
+    out + rest
 }
 
 fn snake(name: &str) -> String {
