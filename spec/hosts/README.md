@@ -21,14 +21,12 @@ users write against, editor and runtime glue, and calls to the engine. SQL and t
 mapping, placeholders, offsets between a query and its source, severities and diagnostics
 MUST live in the engine.
 Verified by: tests/hosts.test.mjs
-Status: divergent (D3)
 
 r[hosts.answers]
 A host MUST send the engine what its language found (template texts and value types,
 struct fields, the source) and report the engine's answer as it is: source offsets, types
 in the host's language, messages. It MUST NOT post-process answers with rules of its own.
-Verified by: tests/hosts.test.mjs
-Status: divergent (D3)
+Verified by: tests/hosts.test.mjs, rust/crates/sqlty-wasm/tests/declared.rs, rust/crates/sqlty-wasm/tests/template.rs
 
 r[hosts.answers.language-neutral]
 The engine's answers MUST NOT hold fields named per host language; a host's types are

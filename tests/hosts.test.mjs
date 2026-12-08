@@ -26,7 +26,8 @@ const python = (sql, rowType) => {
 };
 
 const typescript = async (sql, rowType) => {
-  const source = `declare const sql: any;\n${rowType ? "sql<{ id: number }>" : "sql"}\`${sql}\`;\n`;
+  const tag = rowType === true ? "sql<{ id: number }>" : rowType ? `sql<${rowType}>` : "sql";
+  const source = `declare const sql: any;\n${tag}\`${sql}\`;\n`;
   const settings = { engine: ask, schema: { key: "hosts", text: () => schema }, ...settingsOf({ dialect: "postgres" }) };
   return rules(lint(source, await new Worker().templates(source), settings));
 };
@@ -54,7 +55,7 @@ const QUERIES = [
 
 test("a composite column is a tuple in Python, text in TypeScript and a struct in Go", async () => {
   const sql = "SELECT home FROM contacts";
-  const found = { python: python(sql, true), typescript: await typescript(sql, true), go: go(sql, true) };
+  const found = { python: python(sql, true), typescript: await typescript(sql, "{ home: number }"), go: go(sql, true) };
   assert.deepEqual(found, { python: ["narrow-type"], typescript: ["column-type-mismatch"], go: ["column-type-mismatch"] });
 });
 

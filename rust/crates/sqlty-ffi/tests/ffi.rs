@@ -30,7 +30,21 @@ fn open(root: &[u8]) -> *mut Project {
 }
 
 fn query(project: *mut Project, path: &[u8], sql: &[u8]) -> Value {
-    read(unsafe { sqlty_query(project, path.as_ptr(), path.len(), sql.as_ptr(), sql.len()) })
+    declared(project, path, sql, b"")
+}
+
+fn declared(project: *mut Project, path: &[u8], sql: &[u8], declared: &[u8]) -> Value {
+    read(unsafe {
+        sqlty_query(
+            project,
+            path.as_ptr(),
+            path.len(),
+            sql.as_ptr(),
+            sql.len(),
+            declared.as_ptr(),
+            declared.len(),
+        )
+    })
 }
 
 fn severities(project: *mut Project, path: &[u8]) -> Value {
