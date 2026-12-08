@@ -1,4 +1,4 @@
-import { check, compose, OPTIONS, settingsOf } from "./core.js";
+import { check, OPTIONS, settingsOf } from "./core.js";
 
 export { settingsOf };
 
@@ -28,8 +28,17 @@ export function lint(source, found, settings) {
   return { diagnostics, queries };
 }
 
-export function queries(found, dialect, targets) {
-  return found.filter(({ name }) => targetOf(targets, name)).map(({ quasis, expressions }) => compose(quasis, expressions, dialect));
+export function queries(found, dialect, targets, engine) {
+  return found
+    .filter(({ name }) => targetOf(targets, name))
+    .map(({ quasis, expressions }) => {
+      const composed = (asked) => engine({ op: "compose", dialect, template: { quasis, expressions }, ...asked });
+      return {
+        sql: composed({}).sql,
+        at: (offset) => composed({ at: offset }).at ?? undefined,
+        range: (start, end) => composed({ ranges: [[start, end]] }).ranges[0],
+      };
+    });
 }
 
 function targetOf(targets, name) {

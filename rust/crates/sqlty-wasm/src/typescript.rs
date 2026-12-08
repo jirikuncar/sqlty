@@ -12,7 +12,7 @@ pub(crate) const COLUMN: &str = "\u{0}typescript:";
 /// The TypeScript types a JavaScript driver gives the values of a row, and the ones a project
 /// sets: a key with a dot is `table.column`, any other a SQL type name. The driver follows the
 /// dialect unless set.
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 pub struct TypeScript {
     #[serde(default)]
     driver: Option<Driver>,
@@ -22,7 +22,7 @@ pub struct TypeScript {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-enum Driver {
+pub(crate) enum Driver {
     Pg,
     Postgres,
     Mysql2,
@@ -30,7 +30,7 @@ enum Driver {
 }
 
 impl Driver {
-    fn of(dialect: &str) -> Self {
+    pub(crate) fn of(dialect: &str) -> Self {
         match dialect.parse() {
             Ok(SqlDialect::MySql) => Self::Mysql2,
             Ok(SqlDialect::Sqlite) => Self::BetterSqlite3,
@@ -94,6 +94,10 @@ impl TypeScript {
 }
 
 impl Types<'_> {
+    pub(crate) fn driver(&self) -> Driver {
+        self.driver
+    }
+
     pub(crate) fn column(&self, column: &Column, sql: Option<&str>) -> String {
         let python = column.python_type.as_deref();
         let json = column
