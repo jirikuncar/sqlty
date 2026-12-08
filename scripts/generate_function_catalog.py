@@ -18,7 +18,9 @@ files into `sqlty_sql::signatures`.
 
 PostgreSQL: the function tables of `doc/src/sgml/func.sgml` at the tag of the version the
 rules cite. A signature written with keywords (`substring(s FROM n)`, `trim(BOTH ...)`)
-is SQL syntax, not a call, and is left out.
+is SQL syntax, not a call, and is left out. A function whose name `pg_proc.dat` of
+PostgreSQL 14 lacks gets a third field after a tab: the first release whose `pg_proc.dat`
+has it.
 
 DuckDB: `duckdb_functions()` of the version the rules cite, with an overload per arity, and
 `varargs` as optional repeated arguments, `[, type, ...]`. More than four overloads with the
@@ -62,6 +64,7 @@ POSTGRES_SOURCE = (
     f"https://raw.githubusercontent.com/postgres/postgres/{POSTGRES_TAG}/doc/src/sgml/func.sgml"
 )
 POSTGRES_DOCS = "https://www.postgresql.org/docs/17/"
+POSTGRES_RELEASES = {14: "REL_14_0", 15: "REL_15_0", 16: "REL_16_0", 17: POSTGRES_TAG}
 ORDER_BY = re.compile(r"\s*<literal>ORDER BY</literal>\s*<literal>input_sort_columns</literal>")
 POSTGRES_SYNOPSES = {
     "coalesce(value: anyelement, ...) -> anyelement": "#FUNCTIONS-COALESCE-NVL-IFNULL",
@@ -159,7 +162,22 @@ def postgres() -> list[str]:
     for line in POSTGRES_AGGREGATES:
         lines[line] = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
     lines.update(POSTGRES_PG_PROC)
-    return [f"{line}\t{doc}" for line, doc in lines.items()]
+    since = postgres_since()
+    return [
+        f"{line}\t{doc}" + (f"\t{since[name]}" if (name := line.split("(", 1)[0]) in since else "")
+        for line, doc in lines.items()
+    ]
+
+
+def postgres_since() -> dict[str, int]:
+    since: dict[str, int] = {}
+    for release, tag in POSTGRES_RELEASES.items():
+        url = f"https://raw.githubusercontent.com/postgres/postgres/{tag}/src/include/catalog/pg_proc.dat"
+        with urllib.request.urlopen(url) as response:
+            names = set(re.findall(r"proname => '([^']+)'", response.read().decode()))
+        for name in names:
+            since.setdefault(name.lower(), release)
+    return {name: release for name, release in since.items() if release > min(POSTGRES_RELEASES)}
 
 
 DUCKDB_VERSION = "2.0.0"

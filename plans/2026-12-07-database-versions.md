@@ -1,6 +1,6 @@
 # Target database versions per database
 
-> **Status:** stage 1 in review: `version` and the PostgreSQL syntax gates in `check`.
+> **Status:** stage 1 shipped in [#2000](https://github.com/jirikuncar/sqlty/pull/2000); stage 2 in review: PostgreSQL function versions.
 
 Tracks [#1848](https://github.com/jirikuncar/sqlty/issues/1848): a query valid only on a newer
 server than the app supports is typed and nothing is reported.
@@ -29,3 +29,14 @@ server than the app supports is typed and nothing is reported.
 - Gaps: `rewrite` still types such queries without a word; `sqlty.core.load_schema` cannot set
   versions, and the WebAssembly engine rejects `version` in a `sqlty.toml` and ignores it in
   editor settings, so VS Code for the web reports nothing.
+
+## Stage 2
+
+- `scripts/generate_function_catalog.py` marks each PostgreSQL function whose name
+  `pg_proc.dat` of 14 lacks with the first release whose `pg_proc.dat` has it (15 to 17);
+  `functions/compile.rs` reads it as `Signature::since`.
+- A call, in an expression or `FROM`, of a built-in whose every overload is newer than the
+  oldest allowed version is `unknown-function`, unless the schema defines a function of that
+  name.
+- Gaps: by name only, so a new overload of an older function (`random(min, max)`, 17) is not
+  reported; a function older than 14 counts as always there.

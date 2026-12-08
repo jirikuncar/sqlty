@@ -540,8 +540,8 @@ impl Parsed {
         (columns, found, param_nulls)
     }
 
-    /// `unsupported-syntax` for each construct of the query that the oldest server version
-    /// of its database lacks: of `database` when `schema` routes to it, else of `schema`'s
+    /// `unsupported-syntax` for each construct, and `unknown-function` for each built-in
+    /// function, of the query that the oldest server version of its database lacks: of `database` when `schema` routes to it, else of `schema`'s
     /// own, from its [`Databases::versions`](super::Databases::versions).
     ///
     /// ```
@@ -564,8 +564,8 @@ impl Parsed {
         database: Option<&str>,
         schema: Option<&SchemaData>,
     ) -> Vec<NameDiagnostic> {
-        let Some(databases) = schema
-            .and_then(SchemaData::databases)
+        let Some((schema, databases)) = schema
+            .and_then(|schema| Some((schema, schema.databases()?)))
             .filter(|_| self.dialect == SqlDialect::Postgres)
         else {
             return Vec::new();
@@ -580,12 +580,12 @@ impl Parsed {
         let (Some((_, versions)), Some(stmt)) = (versions, self.first()) else {
             return Vec::new();
         };
-        let gaps = super::versions::postgres_gaps(stmt, versions);
-        let spans: Vec<Span> = gaps.iter().map(|(_, span)| *span).collect();
+        let gaps = super::versions::postgres_gaps(stmt, versions, schema);
+        let spans: Vec<Span> = gaps.iter().map(|(.., span)| *span).collect();
         gaps.into_iter()
             .zip(self.bytes(&spans))
-            .map(|((message, _), span)| NameDiagnostic {
-                rule: Rule::UnsupportedSyntax,
+            .map(|((rule, message, _), span)| NameDiagnostic {
+                rule,
                 message,
                 span,
                 replacement: None,

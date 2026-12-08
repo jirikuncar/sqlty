@@ -12,7 +12,7 @@ acosh(double precision) -> double precision	functions-math.html#FUNCTIONS-MATH-H
 age(timestamp, timestamp) -> interval	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 age(timestamp) -> interval	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 age(xid) -> integer	functions-info.html#FUNCTIONS-PG-SNAPSHOT
-any_value(anyelement) -> anyelement	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
+any_value(anyelement) -> anyelement	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE	16
 area(geometric_type) -> double precision	functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE
 array_agg(anynonarray) -> anyarray	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
 array_agg(anyarray) -> anyarray	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
@@ -28,8 +28,8 @@ array_positions(anycompatiblearray, anycompatible) -> integer[]	functions-array.
 array_prepend(anycompatible, anycompatiblearray) -> anycompatiblearray	functions-array.html#ARRAY-FUNCTIONS-TABLE
 array_remove(anycompatiblearray, anycompatible) -> anycompatiblearray	functions-array.html#ARRAY-FUNCTIONS-TABLE
 array_replace(anycompatiblearray, anycompatible, anycompatible) -> anycompatiblearray	functions-array.html#ARRAY-FUNCTIONS-TABLE
-array_sample(array: anyarray, n: integer) -> anyarray	functions-array.html#ARRAY-FUNCTIONS-TABLE
-array_shuffle(anyarray) -> anyarray	functions-array.html#ARRAY-FUNCTIONS-TABLE
+array_sample(array: anyarray, n: integer) -> anyarray	functions-array.html#ARRAY-FUNCTIONS-TABLE	16
+array_shuffle(anyarray) -> anyarray	functions-array.html#ARRAY-FUNCTIONS-TABLE	16
 array_to_json(anyarray[, boolean]) -> json	functions-json.html#FUNCTIONS-JSON-CREATION-TABLE
 array_to_string(array: anyarray, delimiter: text[, null_string: text]) -> text	functions-array.html#ARRAY-FUNCTIONS-TABLE
 array_to_tsvector(text[]) -> tsvector	functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE
@@ -120,11 +120,11 @@ current_setting(setting_name: text[, missing_ok: boolean]) -> text	functions-adm
 current_time(integer) -> time with time zone	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 current_timestamp(integer) -> timestamp with time zone	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 currval(regclass) -> bigint	functions-sequence.html#FUNCTIONS-SEQUENCE-TABLE
-date_add(timestamp with time zone, interval[, text]) -> timestamp with time zone	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
+date_add(timestamp with time zone, interval[, text]) -> timestamp with time zone	functions-datetime.html#FUNCTIONS-DATETIME-TABLE	16
 date_bin(interval, timestamp, timestamp) -> timestamp	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 date_part(text, timestamp) -> double precision	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 date_part(text, interval) -> double precision	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
-date_subtract(timestamp with time zone, interval[, text]) -> timestamp with time zone	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
+date_subtract(timestamp with time zone, interval[, text]) -> timestamp with time zone	functions-datetime.html#FUNCTIONS-DATETIME-TABLE	16
 date_trunc(text, timestamp) -> timestamp	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 date_trunc(text, timestamp with time zone, text) -> timestamp with time zone	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 date_trunc(text, interval) -> interval	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
@@ -139,8 +139,8 @@ enum_first(anyenum) -> anyenum	functions-enum.html#FUNCTIONS-ENUM-TABLE
 enum_last(anyenum) -> anyenum	functions-enum.html#FUNCTIONS-ENUM-TABLE
 enum_range(anyenum) -> anyarray	functions-enum.html#FUNCTIONS-ENUM-TABLE
 enum_range(anyenum, anyenum) -> anyarray	functions-enum.html#FUNCTIONS-ENUM-TABLE
-erf(double precision) -> double precision	functions-math.html#FUNCTIONS-MATH-FUNC-TABLE
-erfc(double precision) -> double precision	functions-math.html#FUNCTIONS-MATH-FUNC-TABLE
+erf(double precision) -> double precision	functions-math.html#FUNCTIONS-MATH-FUNC-TABLE	16
+erfc(double precision) -> double precision	functions-math.html#FUNCTIONS-MATH-FUNC-TABLE	16
 every(boolean) -> boolean	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
 exp(numeric) -> numeric	functions-math.html#FUNCTIONS-MATH-FUNC-TABLE
 exp(double precision) -> double precision	functions-math.html#FUNCTIONS-MATH-FUNC-TABLE
@@ -171,7 +171,7 @@ has_database_privilege([user: name or oid, ] database: text or oid, privilege: t
 has_foreign_data_wrapper_privilege([user: name or oid, ] fdw: text or oid, privilege: text) -> boolean	functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE
 has_function_privilege([user: name or oid, ] function: text or oid, privilege: text) -> boolean	functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE
 has_language_privilege([user: name or oid, ] language: text or oid, privilege: text) -> boolean	functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE
-has_parameter_privilege([user: name or oid, ] parameter: text, privilege: text) -> boolean	functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE
+has_parameter_privilege([user: name or oid, ] parameter: text, privilege: text) -> boolean	functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE	15
 has_schema_privilege([user: name or oid, ] schema: text or oid, privilege: text) -> boolean	functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE
 has_sequence_privilege([user: name or oid, ] sequence: text or oid, privilege: text) -> boolean	functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE
 has_server_privilege([user: name or oid, ] server: text or oid, privilege: text) -> boolean	functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE
@@ -181,7 +181,7 @@ has_type_privilege([user: name or oid, ] type: text or oid, privilege: text) -> 
 height(box) -> double precision	functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE
 host(inet) -> text	functions-net.html#CIDR-INET-FUNCTIONS-TABLE
 hostmask(inet) -> inet	functions-net.html#CIDR-INET-FUNCTIONS-TABLE
-icu_unicode_version() -> text	functions-info.html#FUNCTIONS-VERSION
+icu_unicode_version() -> text	functions-info.html#FUNCTIONS-VERSION	17
 inet_client_addr() -> inet	functions-info.html#FUNCTIONS-INFO-SESSION-TABLE
 inet_client_port() -> integer	functions-info.html#FUNCTIONS-INFO-SESSION-TABLE
 inet_merge(inet, inet) -> cidr	functions-net.html#CIDR-INET-FUNCTIONS-TABLE
@@ -197,7 +197,7 @@ isfinite(timestamp) -> boolean	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 isfinite(interval) -> boolean	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 isopen(path) -> boolean	functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE
 json_agg(anyelement) -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
-json_agg_strict(anyelement) -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
+json_agg_strict(anyelement) -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE	16
 json_array_elements(json) -> setof json	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 json_array_elements_text(json) -> setof text	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 json_array_length(json) -> integer	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
@@ -212,9 +212,9 @@ json_extract_path_text(from_json: json, VARIADIC path_elems: text[]) -> text	fun
 json_object(text[]) -> json	functions-json.html#FUNCTIONS-JSON-CREATION-TABLE
 json_object(keys: text[], values: text[]) -> json	functions-json.html#FUNCTIONS-JSON-CREATION-TABLE
 json_object_agg(key: "any", value: "any") -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
-json_object_agg_strict(key: "any", value: "any") -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
-json_object_agg_unique(key: "any", value: "any") -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
-json_object_agg_unique_strict(key: "any", value: "any") -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
+json_object_agg_strict(key: "any", value: "any") -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE	16
+json_object_agg_unique(key: "any", value: "any") -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE	16
+json_object_agg_unique_strict(key: "any", value: "any") -> json	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE	16
 json_object_keys(json) -> setof text	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 json_populate_record(base: anyelement, from_json: json) -> anyelement	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 json_populate_record(base: anyelement, from_json: json, use_json_as_text: boolean) -> anyelement	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
@@ -226,7 +226,7 @@ json_to_recordset(json) -> setof record	functions-json.html#FUNCTIONS-JSON-PROCE
 json_to_tsvector([config: regconfig, ] document: json, filter: jsonb) -> tsvector	functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE
 json_typeof(json) -> text	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 jsonb_agg(anyelement) -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
-jsonb_agg_strict(anyelement) -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
+jsonb_agg_strict(anyelement) -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE	16
 jsonb_array_elements(jsonb) -> setof jsonb	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 jsonb_array_elements_text(jsonb) -> setof text	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 jsonb_array_length(jsonb) -> integer	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
@@ -242,9 +242,9 @@ jsonb_insert(jsonb_in: jsonb, path: text[], replacement: jsonb[, insert_after: b
 jsonb_object(text[]) -> jsonb	functions-json.html#FUNCTIONS-JSON-CREATION-TABLE
 jsonb_object(keys: text[], values: text[]) -> jsonb	functions-json.html#FUNCTIONS-JSON-CREATION-TABLE
 jsonb_object_agg(key: "any", value: "any") -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
-jsonb_object_agg_strict(key: "any", value: "any") -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
-jsonb_object_agg_unique(key: "any", value: "any") -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
-jsonb_object_agg_unique_strict(key: "any", value: "any") -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
+jsonb_object_agg_strict(key: "any", value: "any") -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE	16
+jsonb_object_agg_unique(key: "any", value: "any") -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE	16
+jsonb_object_agg_unique_strict(key: "any", value: "any") -> jsonb	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE	16
 jsonb_object_keys(jsonb) -> setof text	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 jsonb_path_exists(target: jsonb, path: jsonpath[, vars: jsonb[, silent: boolean]]) -> boolean	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 jsonb_path_exists_tz(target: jsonb, path: jsonpath[, vars: jsonb[, silent: boolean]]) -> boolean	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
@@ -257,7 +257,7 @@ jsonb_path_query_first(target: jsonb, path: jsonpath[, vars: jsonb[, silent: boo
 jsonb_path_query_first_tz(target: jsonb, path: jsonpath[, vars: jsonb[, silent: boolean]]) -> jsonb	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 jsonb_path_query_tz(target: jsonb, path: jsonpath[, vars: jsonb[, silent: boolean]]) -> setof jsonb	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 jsonb_populate_record(base: anyelement, from_json: jsonb) -> anyelement	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
-jsonb_populate_record_valid(base: anyelement, from_json: json) -> boolean	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
+jsonb_populate_record_valid(base: anyelement, from_json: json) -> boolean	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE	17
 jsonb_populate_recordset(base: anyelement, from_json: jsonb) -> setof anyelement	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 jsonb_pretty(jsonb) -> text	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
 jsonb_set(jsonb_in: jsonb, path: text[], replacement: jsonb[, create_if_missing: boolean]) -> jsonb	functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE
@@ -356,11 +356,11 @@ pg_advisory_xact_lock(key: bigint) -> void	functions-admin.html#FUNCTIONS-ADVISO
 pg_advisory_xact_lock(key1: integer, key2: integer) -> void	functions-admin.html#FUNCTIONS-ADVISORY-LOCKS-TABLE
 pg_advisory_xact_lock_shared(key: bigint) -> void	functions-admin.html#FUNCTIONS-ADVISORY-LOCKS-TABLE
 pg_advisory_xact_lock_shared(key1: integer, key2: integer) -> void	functions-admin.html#FUNCTIONS-ADVISORY-LOCKS-TABLE
-pg_available_wal_summaries() -> setof record(tli bigint, start_lsn pg_lsn, end_lsn pg_lsn)	functions-info.html#FUNCTIONS-WAL-SUMMARY
+pg_available_wal_summaries() -> setof record(tli bigint, start_lsn pg_lsn, end_lsn pg_lsn)	functions-info.html#FUNCTIONS-WAL-SUMMARY	17
 pg_backend_pid() -> integer	functions-info.html#FUNCTIONS-INFO-SESSION-TABLE
-pg_backup_start(label: text[, fast: boolean]) -> pg_lsn	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE
-pg_backup_stop([wait_for_archive: boolean]) -> record(lsn pg_lsn, labelfile text, spcmapfile text)	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE
-pg_basetype(regtype) -> regtype	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
+pg_backup_start(label: text[, fast: boolean]) -> pg_lsn	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE	15
+pg_backup_stop([wait_for_archive: boolean]) -> record(lsn pg_lsn, labelfile text, spcmapfile text)	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE	15
+pg_basetype(regtype) -> regtype	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE	17
 pg_blocking_pids(integer) -> integer[]	functions-info.html#FUNCTIONS-INFO-SESSION-TABLE
 pg_cancel_backend(pid: integer) -> boolean	functions-admin.html#FUNCTIONS-ADMIN-SIGNAL-TABLE
 pg_char_to_encoding(encoding: name) -> integer	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
@@ -369,7 +369,7 @@ pg_collation_actual_version(oid) -> text	functions-admin.html#FUNCTIONS-ADMIN-CO
 pg_collation_is_visible(collation: oid) -> boolean	functions-info.html#FUNCTIONS-INFO-SCHEMA-TABLE
 pg_column_compression("any") -> text	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
 pg_column_size("any") -> integer	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
-pg_column_toast_chunk_id("any") -> oid	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
+pg_column_toast_chunk_id("any") -> oid	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE	17
 pg_conf_load_time() -> timestamp with time zone	functions-info.html#FUNCTIONS-INFO-SESSION-TABLE
 pg_control_checkpoint() -> record	functions-info.html#FUNCTIONS-CONTROLDATA
 pg_control_init() -> record	functions-info.html#FUNCTIONS-CONTROLDATA
@@ -388,7 +388,7 @@ pg_current_wal_insert_lsn() -> pg_lsn	functions-admin.html#FUNCTIONS-ADMIN-BACKU
 pg_current_wal_lsn() -> pg_lsn	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE
 pg_current_xact_id() -> xid8	functions-info.html#FUNCTIONS-PG-SNAPSHOT
 pg_current_xact_id_if_assigned() -> xid8	functions-info.html#FUNCTIONS-PG-SNAPSHOT
-pg_database_collation_actual_version(oid) -> text	functions-admin.html#FUNCTIONS-ADMIN-COLLATION
+pg_database_collation_actual_version(oid) -> text	functions-admin.html#FUNCTIONS-ADMIN-COLLATION	15
 pg_database_size(name) -> bigint	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
 pg_database_size(oid) -> bigint	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
 pg_describe_object(classid: oid, objid: oid, objsubid: integer) -> text	functions-info.html#FUNCTIONS-INFO-OBJECT-TABLE
@@ -421,8 +421,8 @@ pg_get_viewdef(view: oid[, pretty: boolean]) -> text	functions-info.html#FUNCTIO
 pg_get_viewdef(view: oid, wrap_column: integer) -> text	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
 pg_get_viewdef(view: text[, pretty: boolean]) -> text	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
 pg_get_wal_replay_pause_state() -> text	functions-admin.html#FUNCTIONS-RECOVERY-CONTROL-TABLE
-pg_get_wal_resource_managers() -> setof record(rm_id integer, rm_name text, rm_builtin boolean)	functions-admin.html#FUNCTIONS-RECOVERY-INFO-TABLE
-pg_get_wal_summarizer_state() -> record(summarized_tli bigint, summarized_lsn pg_lsn, pending_lsn pg_lsn, summarizer_pid int)	functions-info.html#FUNCTIONS-WAL-SUMMARY
+pg_get_wal_resource_managers() -> setof record(rm_id integer, rm_name text, rm_builtin boolean)	functions-admin.html#FUNCTIONS-RECOVERY-INFO-TABLE	15
+pg_get_wal_summarizer_state() -> record(summarized_tli bigint, summarized_lsn pg_lsn, pending_lsn pg_lsn, summarizer_pid int)	functions-info.html#FUNCTIONS-WAL-SUMMARY	17
 pg_has_role([user: name or oid, ] role: text or oid, privilege: text) -> boolean	functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE
 pg_identify_object(classid: oid, objid: oid, objsubid: integer) -> record(type text, schema text, name text, identity text)	functions-info.html#FUNCTIONS-INFO-OBJECT-TABLE
 pg_identify_object_as_address(classid: oid, objid: oid, objsubid: integer) -> record(type text, object_names text[], object_args text[])	functions-info.html#FUNCTIONS-INFO-OBJECT-TABLE
@@ -431,8 +431,8 @@ pg_index_column_has_property(index: regclass, column: integer, property: text) -
 pg_index_has_property(index: regclass, property: text) -> boolean	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
 pg_indexam_has_property(am: oid, property: text) -> boolean	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
 pg_indexes_size(regclass) -> bigint	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
-pg_input_error_info(value: text, type_name: text) -> record(message text, detail text, hint text, sql_error_code text)	functions-info.html#FUNCTIONS-INFO-VALIDITY-TABLE
-pg_input_is_valid(string: text, type: text) -> boolean	functions-info.html#FUNCTIONS-INFO-VALIDITY-TABLE
+pg_input_error_info(value: text, type_name: text) -> record(message text, detail text, hint text, sql_error_code text)	functions-info.html#FUNCTIONS-INFO-VALIDITY-TABLE	16
+pg_input_is_valid(string: text, type: text) -> boolean	functions-info.html#FUNCTIONS-INFO-VALIDITY-TABLE	16
 pg_is_in_recovery() -> boolean	functions-admin.html#FUNCTIONS-RECOVERY-INFO-TABLE
 pg_is_other_temp_schema(oid) -> boolean	functions-info.html#FUNCTIONS-INFO-SESSION-TABLE
 pg_is_wal_replay_paused() -> boolean	functions-admin.html#FUNCTIONS-RECOVERY-CONTROL-TABLE
@@ -443,7 +443,7 @@ pg_last_wal_replay_lsn() -> pg_lsn	functions-admin.html#FUNCTIONS-RECOVERY-INFO-
 pg_last_xact_replay_timestamp() -> timestamp with time zone	functions-admin.html#FUNCTIONS-RECOVERY-INFO-TABLE
 pg_listening_channels() -> setof text	functions-info.html#FUNCTIONS-INFO-SESSION-TABLE
 pg_log_backend_memory_contexts(pid: integer) -> boolean	functions-admin.html#FUNCTIONS-ADMIN-SIGNAL-TABLE
-pg_log_standby_snapshot() -> pg_lsn	functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION-TABLE
+pg_log_standby_snapshot() -> pg_lsn	functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION-TABLE	16
 pg_logical_emit_message(transactional: boolean, prefix: text, message: text[, flush: boolean]) -> pg_lsn	functions-admin.html#FUNCTIONS-REPLICATION-TABLE
 pg_logical_emit_message(transactional: boolean, prefix: text, message: bytea[, flush: boolean]) -> pg_lsn	functions-admin.html#FUNCTIONS-REPLICATION-TABLE
 pg_logical_slot_get_binary_changes(slot_name: name, upto_lsn: pg_lsn, upto_nchanges: integer, VARIADIC options: text[]) -> setof record(lsn pg_lsn, xid xid, data bytea)	functions-admin.html#FUNCTIONS-REPLICATION-TABLE
@@ -457,9 +457,9 @@ pg_logical_slot_peek_changes(slot_name: name, upto_lsn: pg_lsn, upto_nchanges: i
 pg_ls_archive_statusdir() -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE
 pg_ls_dir(dirname: text[, missing_ok: boolean, include_dot_dirs: boolean]) -> setof text	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE
 pg_ls_logdir() -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE
-pg_ls_logicalmapdir() -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE
-pg_ls_logicalsnapdir() -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE
-pg_ls_replslotdir(slot_name: text) -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE
+pg_ls_logicalmapdir() -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE	15
+pg_ls_logicalsnapdir() -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE	15
+pg_ls_replslotdir(slot_name: text) -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE	15
 pg_ls_tmpdir([tablespace: oid]) -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE
 pg_ls_waldir() -> setof record(name text, size bigint, modification timestamp with time zone)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE
 pg_my_temp_schema() -> oid	functions-info.html#FUNCTIONS-INFO-SESSION-TABLE
@@ -493,18 +493,18 @@ pg_replication_origin_xact_setup(origin_lsn: pg_lsn, origin_timestamp: timestamp
 pg_replication_slot_advance(slot_name: name, upto_lsn: pg_lsn) -> record(slot_name name, end_lsn pg_lsn)	functions-admin.html#FUNCTIONS-REPLICATION-TABLE
 pg_rotate_logfile() -> boolean	functions-admin.html#FUNCTIONS-ADMIN-SIGNAL-TABLE
 pg_safe_snapshot_blocking_pids(integer) -> integer[]	functions-info.html#FUNCTIONS-INFO-SESSION-TABLE
-pg_settings_get_flags(guc: text) -> text[]	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
+pg_settings_get_flags(guc: text) -> text[]	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE	15
 pg_size_bytes(text) -> bigint	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
 pg_size_pretty(bigint) -> text	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
 pg_size_pretty(numeric) -> text	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
 pg_snapshot_xip(pg_snapshot) -> setof xid8	functions-info.html#FUNCTIONS-PG-SNAPSHOT
 pg_snapshot_xmax(pg_snapshot) -> xid8	functions-info.html#FUNCTIONS-PG-SNAPSHOT
 pg_snapshot_xmin(pg_snapshot) -> xid8	functions-info.html#FUNCTIONS-PG-SNAPSHOT
-pg_split_walfile_name(file_name: text) -> record(segment_number numeric, timeline_id bigint)	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE
+pg_split_walfile_name(file_name: text) -> record(segment_number numeric, timeline_id bigint)	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE	16
 pg_stat_file(filename: text[, missing_ok: boolean]) -> record(size bigint, access timestamp with time zone, modification timestamp with time zone, change timestamp with time zone, creation timestamp with time zone, isdir boolean)	functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE
 pg_statistics_obj_is_visible(stat: oid) -> boolean	functions-info.html#FUNCTIONS-INFO-SCHEMA-TABLE
 pg_switch_wal() -> pg_lsn	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE
-pg_sync_replication_slots() -> void	functions-admin.html#FUNCTIONS-REPLICATION-TABLE
+pg_sync_replication_slots() -> void	functions-admin.html#FUNCTIONS-REPLICATION-TABLE	17
 pg_table_is_visible(table: oid) -> boolean	functions-info.html#FUNCTIONS-INFO-SCHEMA-TABLE
 pg_table_size(regclass) -> bigint	functions-admin.html#FUNCTIONS-ADMIN-DBSIZE
 pg_tablespace_databases(tablespace: oid) -> setof oid	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
@@ -532,7 +532,7 @@ pg_visible_in_snapshot(xid8, pg_snapshot) -> boolean	functions-info.html#FUNCTIO
 pg_wal_lsn_diff(lsn1: pg_lsn, lsn2: pg_lsn) -> numeric	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE
 pg_wal_replay_pause() -> void	functions-admin.html#FUNCTIONS-RECOVERY-CONTROL-TABLE
 pg_wal_replay_resume() -> void	functions-admin.html#FUNCTIONS-RECOVERY-CONTROL-TABLE
-pg_wal_summary_contents(tli: bigint, start_lsn: pg_lsn, end_lsn: pg_lsn) -> setof record(relfilenode oid, reltablespace oid, reldatabase oid, relforknumber smallint, relblocknumber bigint, is_limit_block boolean)	functions-info.html#FUNCTIONS-WAL-SUMMARY
+pg_wal_summary_contents(tli: bigint, start_lsn: pg_lsn, end_lsn: pg_lsn) -> setof record(relfilenode oid, reltablespace oid, reldatabase oid, relforknumber smallint, relblocknumber bigint, is_limit_block boolean)	functions-info.html#FUNCTIONS-WAL-SUMMARY	17
 pg_walfile_name(lsn: pg_lsn) -> text	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE
 pg_walfile_name_offset(lsn: pg_lsn) -> record(file_name text, file_offset integer)	functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE
 pg_xact_commit_timestamp(xid) -> timestamp with time zone	functions-info.html#FUNCTIONS-COMMIT-TIMESTAMP
@@ -565,7 +565,7 @@ random() -> double precision	functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE
 random(min: integer, max: integer) -> integer	functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE
 random(min: bigint, max: bigint) -> bigint	functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE
 random(min: numeric, max: numeric) -> numeric	functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE
-random_normal([mean: double precision[, stddev: double precision]]) -> double precision	functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE
+random_normal([mean: double precision[, stddev: double precision]]) -> double precision	functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE	16
 range_agg(value: anyrange) -> anymultirange	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
 range_agg(value: anymultirange) -> anymultirange	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
 range_intersect_agg(value: anyrange) -> anyrange	functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
@@ -573,16 +573,16 @@ range_intersect_agg(value: anymultirange) -> anymultirange	functions-aggregate.h
 range_merge(anyrange, anyrange) -> anyrange	functions-range.html#RANGE-FUNCTIONS-TABLE
 range_merge(anymultirange) -> anyrange	functions-range.html#MULTIRANGE-FUNCTIONS-TABLE
 rank() -> bigint	functions-window.html#FUNCTIONS-WINDOW-TABLE
-regexp_count(string: text, pattern: text[, start: integer[, flags: text]]) -> integer	functions-string.html#FUNCTIONS-STRING-OTHER
-regexp_instr(string: text, pattern: text[, start: integer[, N: integer[, endoption: integer[, flags: text[, subexpr: integer]]]]]) -> integer	functions-string.html#FUNCTIONS-STRING-OTHER
-regexp_like(string: text, pattern: text[, flags: text]) -> boolean	functions-string.html#FUNCTIONS-STRING-OTHER
+regexp_count(string: text, pattern: text[, start: integer[, flags: text]]) -> integer	functions-string.html#FUNCTIONS-STRING-OTHER	15
+regexp_instr(string: text, pattern: text[, start: integer[, N: integer[, endoption: integer[, flags: text[, subexpr: integer]]]]]) -> integer	functions-string.html#FUNCTIONS-STRING-OTHER	15
+regexp_like(string: text, pattern: text[, flags: text]) -> boolean	functions-string.html#FUNCTIONS-STRING-OTHER	15
 regexp_match(string: text, pattern: text[, flags: text]) -> text[]	functions-string.html#FUNCTIONS-STRING-OTHER
 regexp_matches(string: text, pattern: text[, flags: text]) -> setof text[]	functions-string.html#FUNCTIONS-STRING-OTHER
 regexp_replace(string: text, pattern: text, replacement: text[, start: integer][, flags: text]) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
 regexp_replace(string: text, pattern: text, replacement: text, start: integer, N: integer[, flags: text]) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
 regexp_split_to_array(string: text, pattern: text[, flags: text]) -> text[]	functions-string.html#FUNCTIONS-STRING-OTHER
 regexp_split_to_table(string: text, pattern: text[, flags: text]) -> setof text	functions-string.html#FUNCTIONS-STRING-OTHER
-regexp_substr(string: text, pattern: text[, start: integer[, N: integer[, flags: text[, subexpr: integer]]]]) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
+regexp_substr(string: text, pattern: text[, start: integer[, N: integer[, flags: text[, subexpr: integer]]]]) -> text	functions-string.html#FUNCTIONS-STRING-OTHER	15
 regr_avgx(Y: double precision, X: double precision) -> double precision	functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE
 regr_avgy(Y: double precision, X: double precision) -> double precision	functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE
 regr_count(Y: double precision, X: double precision) -> bigint	functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE
@@ -660,8 +660,8 @@ timeofday() -> text	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 to_ascii(string: text) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
 to_ascii(string: text, encoding: name) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
 to_ascii(string: text, encoding: integer) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
-to_bin(integer) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
-to_bin(bigint) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
+to_bin(integer) -> text	functions-string.html#FUNCTIONS-STRING-OTHER	17
+to_bin(bigint) -> text	functions-string.html#FUNCTIONS-STRING-OTHER	17
 to_char(timestamp, text) -> text	functions-formatting.html#FUNCTIONS-FORMATTING-TABLE
 to_char(timestamp with time zone, text) -> text	functions-formatting.html#FUNCTIONS-FORMATTING-TABLE
 to_char(interval, text) -> text	functions-formatting.html#FUNCTIONS-FORMATTING-TABLE
@@ -672,8 +672,8 @@ to_hex(bigint) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
 to_json(anyelement) -> json	functions-json.html#FUNCTIONS-JSON-CREATION-TABLE
 to_jsonb(anyelement) -> jsonb	functions-json.html#FUNCTIONS-JSON-CREATION-TABLE
 to_number(text, text) -> numeric	functions-formatting.html#FUNCTIONS-FORMATTING-TABLE
-to_oct(integer) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
-to_oct(bigint) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
+to_oct(integer) -> text	functions-string.html#FUNCTIONS-STRING-OTHER	17
+to_oct(bigint) -> text	functions-string.html#FUNCTIONS-STRING-OTHER	17
 to_regclass(text) -> regclass	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
 to_regcollation(text) -> regcollation	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
 to_regnamespace(text) -> regnamespace	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
@@ -683,7 +683,7 @@ to_regproc(text) -> regproc	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
 to_regprocedure(text) -> regprocedure	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
 to_regrole(text) -> regrole	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
 to_regtype(text) -> regtype	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
-to_regtypemod(text) -> integer	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE
+to_regtypemod(text) -> integer	functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE	17
 to_timestamp(text, text) -> timestamp with time zone	functions-formatting.html#FUNCTIONS-FORMATTING-TABLE
 to_timestamp(double precision) -> timestamp with time zone	functions-datetime.html#FUNCTIONS-DATETIME-TABLE
 to_tsquery([config: regconfig, ] query: text) -> tsquery	functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE
@@ -729,8 +729,8 @@ txid_snapshot_xmax(txid_snapshot) -> bigint	functions-info.html#FUNCTIONS-TXID-S
 txid_snapshot_xmin(txid_snapshot) -> bigint	functions-info.html#FUNCTIONS-TXID-SNAPSHOT
 txid_status(bigint) -> text	functions-info.html#FUNCTIONS-TXID-SNAPSHOT
 txid_visible_in_snapshot(bigint, txid_snapshot) -> boolean	functions-info.html#FUNCTIONS-TXID-SNAPSHOT
-unicode_assigned(text) -> boolean	functions-string.html#FUNCTIONS-STRING-SQL
-unicode_version() -> text	functions-info.html#FUNCTIONS-VERSION
+unicode_assigned(text) -> boolean	functions-string.html#FUNCTIONS-STRING-SQL	17
+unicode_version() -> text	functions-info.html#FUNCTIONS-VERSION	17
 unistr(text) -> text	functions-string.html#FUNCTIONS-STRING-OTHER
 unnest(tsvector) -> setof record(lexeme text, positions smallint[], weights text)	functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE
 unnest(anyarray) -> setof anyelement	functions-array.html#ARRAY-FUNCTIONS-TABLE
