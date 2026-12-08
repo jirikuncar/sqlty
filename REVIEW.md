@@ -105,6 +105,10 @@ Also Important: code the change adds or grows that makes the next change harder 
   lexer and parser, sqlparser, `ignore`, existing helpers and constants) and fixing
   the cause upstream over a workaround. A workaround names the upstream issue and
   when to drop it.
+- **Rust, not hosts.** Behavior added in Go or TypeScript/JavaScript (`go/`, `npm/`,
+  `editors/`, the playground) that another host would need too, such as SQL or type rules,
+  placeholders, offsets, severities or diagnostics, is Important: it belongs in the engine
+  behind `sqlty-wasm`/`sqlty-ffi` ([adr/0024](adr/0024-host-code-stays-minimal.md)).
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new
   variants.
