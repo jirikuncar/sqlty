@@ -225,7 +225,8 @@ fields take the types the drivers scan, which differ by dialect:
 | `DATETIME`, `TIMESTAMP`, `DATE` | `time.Time` | `time.Time` with `parseTime=true`, `string`, `[]byte` | `time.Time`, `string` |
 | `JSON` | any type, as pgx decodes JSON | `[]byte`, `string` | `string`, `[]byte` |
 
-Other dialects take the PostgreSQL column, and `[types]` overrides an entry of any dialect.
+Other dialects take the PostgreSQL column, where an unsigned integer such as DuckDB's
+`UTINYINT` scans into its unsigned type or wider, or a wider signed one; and `[types]` overrides an entry of any dialect.
 
 ## Configure the schema
 

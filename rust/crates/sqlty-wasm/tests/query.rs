@@ -621,7 +621,7 @@ fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
     assert_eq!(go["diagnostics"], json!([]));
     assert_eq!(
         go["columns"][0]["fields"],
-        json!([{"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true}])
+        json!([{"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "types": ["string", "[]byte"], "type": "*string"}])
     );
 }
 
@@ -645,9 +645,9 @@ fn a_composite_column_lists_its_fields_for_go() {
     assert_eq!(
         who[1]["fields"],
         json!([
-            {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true},
-            {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true},
-            {"name": "line", "sql_type": "TEXT", "python_type": "str", "nullable": false},
+            {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "types": ["string", "[]byte"], "type": "*string"},
+            {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true, "types": ["int32", "int64", "int"], "type": "*int32"},
+            {"name": "line", "sql_type": "TEXT", "python_type": "str", "nullable": false, "types": ["string", "[]byte"], "type": "string"},
         ])
     );
     assert_eq!(answer("python")["columns"][1].get("fields"), None);
@@ -661,5 +661,181 @@ fn unknown_type_keeps_a_column_named_like_the_language() {
     assert_eq!(
         answer["diagnostics"][0]["message"],
         "column `t.Python type` has type `R`, which has no Go type"
+    );
+}
+
+#[test]
+fn go_types_are_those_the_driver_of_the_dialect_uses() {
+    let schema = "CREATE TYPE feeling AS ENUM ('ok'); CREATE TABLE t (id BIGINT NOT NULL, name TEXT, price DECIMAL, at POINT, \
+        mood feeling, tags TEXT[], ok BOOLEAN NOT NULL);";
+    let go = |dialect: &str, sql: &str| {
+        ask(
+            &json!({"op": "query", "sql": sql, "schema": schema, "dialect": dialect, "language": "go"}),
+        )
+    };
+    let pg = go(
+        "postgres",
+        "SELECT id, name, price, at, tags FROM t WHERE id = $1",
+    );
+    let fields: Vec<&Value> = pg["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["type"])
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            &json!("int64"),
+            &json!("*string"),
+            &json!("pgtype.Numeric"),
+            &Value::Null,
+            &json!("*[]string")
+        ]
+    );
+    assert_eq!(pg["columns"][0]["types"], json!(["int64", "int"]));
+    assert_eq!(pg["params"][0]["types"], json!(["int64", "int"]));
+    assert_eq!(pg["params"][0]["placeholder"], "$1");
+    assert_eq!(pg["database"], "PostgreSQL");
+    assert_eq!(
+        go("postgres", "SELECT mood FROM t")["columns"][0]["types"],
+        json!(["string", "[]byte"])
+    );
+    let sqlite = go("sqlite", "SELECT ok FROM t WHERE ok = ?");
+    assert_eq!(sqlite["columns"][0]["types"], json!(["bool"]));
+    assert_eq!(
+        sqlite["params"][0]["types"],
+        json!(["bool", "int64", "int"])
+    );
+    assert_eq!(sqlite["params"][0]["placeholder"], "1");
+    assert_eq!(sqlite["database"], "SQLite");
+    let mysql = ask(
+        &json!({"op": "query", "sql": "SELECT n, ok FROM m", "dialect": "mysql", "language": "go",
+        "schema": "CREATE TABLE m (n TINYINT, ok BOOLEAN NOT NULL);"}),
+    );
+    assert_eq!(
+        mysql["columns"][0]["types"],
+        json!(["int8", "int16", "int32", "int64", "int"])
+    );
+    assert_eq!(
+        mysql["columns"][1]["types"],
+        json!(["bool", "int8", "int16", "int32", "int64", "int"])
+    );
+    assert_eq!(mysql["database"], "MySQL");
+    assert_eq!(go("duckdb", "SELECT 1")["database"], "duckdb");
+    assert_eq!(
+        ask(&json!({"op": "query", "sql": "SELECT 1"})).get("database"),
+        None
+    );
+}
+
+#[test]
+fn go_types_follow_the_kind_of_each_sql_type() {
+    let types = |dialect: &str, schema: &str| -> Vec<String> {
+        let found = ask(
+            &json!({"op": "query", "sql": "SELECT * FROM k", "schema": schema, "dialect": dialect, "language": "go"}),
+        );
+        found["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|column| {
+                let types: Vec<&str> = column["types"].as_array().map_or(vec!["-"], |types| {
+                    types.iter().filter_map(Value::as_str).collect()
+                });
+                format!(
+                    "{}: {}",
+                    column["sql_type"].as_str().unwrap(),
+                    types.join(" ")
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        types(
+            "postgres",
+            "CREATE TABLE k (a BOOLEAN, b SMALLINT, c INT, d BIGINT, e REAL, f DOUBLE PRECISION, g NUMERIC(10,2), \
+            h TEXT, i BYTEA, j JSON, k DATE, l TIME, m TIMESTAMPTZ, n UUID, o INTERVAL, p INET, q MACADDR, r OID, s BIT(3))"
+        ),
+        [
+            "BOOLEAN: bool",
+            "SMALLINT: int16 int32 int64 int",
+            "INT: int32 int64 int",
+            "BIGINT: int64 int",
+            "FLOAT: float32 float64",
+            "DOUBLE: float64",
+            "DECIMAL(10, 2): pgtype.Numeric float64 string",
+            "TEXT: string []byte",
+            "VARBINARY: []byte",
+            "JSON: -",
+            "DATE: time.Time",
+            "TIME: -",
+            "TIMESTAMPTZ: time.Time",
+            "UUID: pgtype.UUID uuid.UUID [16]byte string",
+            "INTERVAL: pgtype.Interval time.Duration",
+            "INET: netip.Prefix netip.Addr net.IPNet net.IP",
+            "MACADDR: net.HardwareAddr",
+            "OID: uint32",
+            "BIT(3): -",
+        ]
+    );
+    assert_eq!(
+        types(
+            "mysql",
+            "CREATE TABLE k (a TINYINT(1), b BOOLEAN, c TINYINT, d MEDIUMINT, e INT UNSIGNED, f TINYINT UNSIGNED, \
+            g MEDIUMINT UNSIGNED, h BIGINT UNSIGNED, i FLOAT, j DOUBLE, k DECIMAL(5,2), l VARCHAR(5), m JSON, n BLOB, \
+            o BIT(3), p DATE, q DATETIME, r TIME, s TIMESTAMP, t YEAR, u ENUM('a'), v SMALLINT UNSIGNED)"
+        ),
+        [
+            "TINYINT(1): bool int8 int16 int32 int64 int",
+            "BOOLEAN: bool int8 int16 int32 int64 int",
+            "TINYINT: int8 int16 int32 int64 int",
+            "MEDIUMINT: int32 int64 int",
+            "UINT: uint32 uint64 uint int64 int",
+            "UTINYINT: byte uint16 uint32 uint64 uint int16 int32 int64 int",
+            "UMEDIUMINT: uint32 uint64 uint int32 int64 int",
+            "UBIGINT: uint64 uint",
+            "FLOAT: float32 float64",
+            "DOUBLE: float64",
+            "DECIMAL(5, 2): string []byte float64",
+            "VARCHAR(5): string []byte",
+            "JSON: []byte string",
+            "BLOB: []byte string",
+            "BIT(3): []byte string",
+            "DATE: time.Time string []byte",
+            "DATETIME: time.Time string []byte",
+            "TIME: string []byte",
+            "TIMESTAMPTZ: time.Time string []byte",
+            "YEAR: int16 int32 int64 int",
+            "ENUM('a'): string []byte",
+            "USMALLINT: uint16 uint32 uint64 uint int32 int64 int",
+        ]
+    );
+    assert_eq!(
+        types(
+            "sqlite",
+            "CREATE TABLE k (a INTEGER, b BOOLEAN, c REAL, d DECIMAL, e TEXT, f BLOB, g JSON, h UUID, i DATE, j TIME, \
+            k DATETIME)"
+        ),
+        [
+            "INT: int64 int",
+            "BOOLEAN: bool",
+            "FLOAT: float64",
+            "DECIMAL: float64 string",
+            "TEXT: string []byte",
+            "VARBINARY: []byte string",
+            "JSON: string []byte",
+            "UUID: string []byte",
+            "DATE: time.Time string",
+            "TIME: string",
+            "DATETIME: time.Time string",
+        ]
+    );
+    assert_eq!(
+        types("duckdb", "CREATE TABLE k (a UTINYINT, b UBIGINT)"),
+        [
+            "UTINYINT: byte uint16 uint32 uint64 uint int16 int32 int64 int",
+            "UBIGINT: uint64 uint",
+        ]
     );
 }
