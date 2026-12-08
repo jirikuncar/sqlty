@@ -386,4 +386,11 @@ fn sqlite_gates_its_own_syntax() {
         .is_empty());
     let postgres = versioned(">=14", &[]);
     assert!(gaps("SELECT x -> 'a' FROM t", "postgres", None, Some(&*postgres)).is_empty());
+    assert!(gaps(
+        "UPDATE t SET x = 1 FROM u RIGHT JOIN v ON v.a = u.a WHERE t.x IS DISTINCT FROM u.x",
+        "postgres",
+        None,
+        Some(&*postgres)
+    )
+    .is_empty());
 }

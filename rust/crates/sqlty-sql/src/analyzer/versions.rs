@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    BinaryOperator, Expr, MergeClauseKind, ObjectName, ObjectNamePart, Spanned, Statement,
-    TableFactor, Visit, Visitor,
+    BinaryOperator, Expr, JoinOperator, MergeClauseKind, ObjectName, ObjectNamePart, Select,
+    Spanned, Statement, TableFactor, TableWithJoins, UpdateTableFromKind, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
@@ -160,6 +160,17 @@ impl Gates<'_> {
         }
     }
 
+    fn joins(&mut self, from: &[TableWithJoins]) {
+        for join in from.iter().flat_map(|table| &table.joins) {
+            let what = match join.join_operator {
+                JoinOperator::Right(_) | JoinOperator::RightOuter(_) => "`RIGHT JOIN`",
+                JoinOperator::FullOuter(_) => "`FULL JOIN`",
+                _ => continue,
+            };
+            self.sqlite(what, &[3, 39], join.span());
+        }
+    }
+
     fn report(&mut self, rule: Rule, what: &str, added: &[u32], span: Span) {
         if self.versions.lacks(added) {
             let added = added
@@ -257,6 +268,21 @@ impl Visitor for Gates<'_> {
         for (version, _, span) in row_versions(stmt, self.dialect) {
             self.postgres(&format!("`RETURNING {version}`"), 18, span);
         }
+        if let Statement::Update(update) = stmt {
+            if let Some(
+                UpdateTableFromKind::AfterSet(from) | UpdateTableFromKind::BeforeSet(from),
+            ) = &update.from
+            {
+                self.sqlite("`UPDATE ... FROM`", &[3, 33], update.update_token.0.span);
+                self.joins(from);
+            }
+            self.joins(std::slice::from_ref(&update.table));
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_select(&mut self, select: &Select) -> ControlFlow<()> {
+        self.joins(&select.from);
         ControlFlow::Continue(())
     }
 
@@ -280,6 +306,10 @@ impl Visitor for Gates<'_> {
                 op: op @ (BinaryOperator::Arrow | BinaryOperator::LongArrow),
                 ..
             } => self.sqlite(&format!("`{op}`"), &[3, 38], expr.span()),
+            Expr::IsDistinctFrom(..) => self.sqlite("`IS DISTINCT FROM`", &[3, 39], expr.span()),
+            Expr::IsNotDistinctFrom(..) => {
+                self.sqlite("`IS NOT DISTINCT FROM`", &[3, 39], expr.span());
+            }
             Expr::Function(function) => {
                 if let Some(treatment) = &function.null_treatment {
                     self.postgres(&format!("`{treatment}`"), 19, function.name.span());

@@ -295,8 +295,9 @@ b = "--sql sqlty:db=legacy\nSELECT any_value(name) AS n FROM users"
 ## SQLite
 
 The SQLite a Python build links differs by platform, so a SQLite database names its versions
-too. `RETURNING` needs 3.35; the `->` and `->>` operators and `unixepoch()` need 3.38, and
-`iif()` 3.32.
+too. `RETURNING` needs 3.35; the `->` and `->>` operators and `unixepoch()` need 3.38,
+`iif()` 3.32, `UPDATE ... FROM` 3.33, and `RIGHT` and `FULL` joins and `IS [NOT] DISTINCT FROM`
+3.39.
 
 ```toml
 [tool.sqlty]
@@ -309,6 +310,7 @@ schema = "lite.sql"
 
 ```sql
 CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, meta TEXT);
+CREATE TABLE tags (note_id INTEGER, name TEXT);
 ```
 
 ```python
@@ -328,13 +330,27 @@ f = "--sql\nSELECT unixepoch() AS t"
 g = "--sql\nSELECT iif(id > 1, 'a', 'b') AS x FROM notes"
 # error:
 h = "--sql\nSELECT date('now') AS d"
+# error[13:19]: [unsupported-syntax] "`UPDATE ... FROM` needs SQLite 3.33; this database allows >=3.31"
+i = "--sql\nUPDATE notes SET body = tags.name FROM tags WHERE tags.note_id = notes.id"
+# error: [unsupported-syntax] "`RIGHT JOIN` needs SQLite 3.39; this database allows >=3.31"
+j = "--sql\nSELECT n.id AS id FROM tags AS t RIGHT JOIN notes AS n ON n.id = t.note_id"
+# error: [unsupported-syntax] "`FULL JOIN` needs SQLite 3.39; this database allows >=3.31"
+k = "--sql\nSELECT t.name AS name FROM notes AS n FULL OUTER JOIN tags AS t ON n.id = t.note_id"
+# error: [unsupported-syntax] "`IS DISTINCT FROM` needs SQLite 3.39; this database allows >=3.31"
+m = "--sql\nSELECT id FROM notes WHERE meta IS DISTINCT FROM body"
+# error: [unsupported-syntax] "`IS NOT DISTINCT FROM` needs SQLite 3.39; this database allows >=3.31"
+n = "--sql\nSELECT id FROM notes WHERE meta IS NOT DISTINCT FROM body"
+# error: [unsupported-syntax] "`RIGHT JOIN` needs SQLite 3.39; this database allows >=3.31"
+o = "--sql\nSELECT id FROM notes WHERE id IN (SELECT n.id FROM tags AS t RIGHT JOIN notes AS n ON n.id = t.note_id)"
+# error:
+p = "--sql\nSELECT n.id AS id FROM notes AS n LEFT JOIN tags AS t ON n.id = t.note_id"
 ```
 
 ### A newer SQLite
 
 ```toml
 [tool.sqlty]
-version = ">=3.38"
+version = ">=3.39"
 ```
 
 ```python
@@ -342,4 +358,8 @@ version = ">=3.38"
 a = "--sql\nINSERT INTO notes (body) VALUES ('x') RETURNING id"
 # error:
 d = "--sql\nSELECT meta ->> '$.a' AS a, unixepoch() AS t FROM notes"
+# error:
+i = "--sql\nUPDATE notes SET body = tags.name FROM tags WHERE tags.note_id = notes.id"
+# error:
+j = "--sql\nSELECT n.id AS id FROM tags AS t RIGHT JOIN notes AS n ON n.id = t.note_id WHERE meta IS DISTINCT FROM body"
 ```
