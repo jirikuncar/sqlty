@@ -4,6 +4,8 @@ use serde::Deserialize;
 use sqlty_sql::analyzer::{Column, Nullability, SqlDialect};
 use sqlty_sql::json::{JsonShape, JsonValue};
 
+use crate::kind::{kind, Kind};
+
 const INTERVAL: &str = "import(\"postgres-interval\").IPostgresInterval";
 pub(crate) const COLUMN: &str = "\u{0}typescript:";
 
@@ -42,6 +44,14 @@ impl Driver {
             Self::Postgres => "postgres",
             Self::Mysql2 => "mysql2",
             Self::BetterSqlite3 => "better-sqlite3",
+        }
+    }
+
+    fn dialect(self) -> SqlDialect {
+        match self {
+            Self::Mysql2 => SqlDialect::MySql,
+            Self::BetterSqlite3 => SqlDialect::Sqlite,
+            Self::Pg | Self::Postgres => SqlDialect::Postgres,
         }
     }
 
@@ -133,22 +143,22 @@ impl Types<'_> {
     }
 
     fn scalar(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
+        let kind = kind(Some(self.driver.dialect()), name);
         match self.driver {
-            Driver::Pg | Driver::Postgres => self.postgres(name),
-            Driver::Mysql2 => mysql2(name),
-            Driver::BetterSqlite3 => Some(better_sqlite3(name, python)),
+            Driver::Pg | Driver::Postgres => self.postgres(kind?),
+            Driver::Mysql2 => mysql2(kind?),
+            Driver::BetterSqlite3 => Some(better_sqlite3(kind, python)),
         }
     }
 
-    fn postgres(&self, name: &str) -> Option<&'static str> {
-        Some(match name {
-            "SMALLINT" | "INT" | "INTEGER" | "SERIAL" | "SMALLSERIAL" | "OID" | "REAL"
-            | "FLOAT" | "DOUBLE" => "number",
-            "BOOLEAN" | "BOOL" => "boolean",
-            "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => "Date",
-            "BYTEA" | "VARBINARY" => "Buffer",
-            "JSON" | "JSONB" => "unknown",
-            "INTERVAL" if self.driver == Driver::Pg => INTERVAL,
+    fn postgres(&self, kind: Kind) -> Option<&'static str> {
+        Some(match kind {
+            Kind::Int { bits: ..=32, .. } | Kind::Oid | Kind::Float { .. } => "number",
+            Kind::Bool => "boolean",
+            Kind::Date | Kind::Timestamp => "Date",
+            Kind::Bytes => "Buffer",
+            Kind::Json => "unknown",
+            Kind::Interval if self.driver == Driver::Pg => INTERVAL,
             _ => return None,
         })
     }
@@ -166,21 +176,19 @@ impl Types<'_> {
     }
 }
 
-fn mysql2(name: &str) -> Option<&'static str> {
-    Some(match name.strip_prefix('U').unwrap_or(name) {
-        "TINYINT" | "SMALLINT" | "MEDIUMINT" | "INT" | "BIGINT" | "YEAR" | "FLOAT" | "DOUBLE"
-        | "BOOLEAN" => "number",
-        "DATE" | "DATETIME" | "TIMESTAMP" | "TIMESTAMPTZ" => "Date",
-        "BLOB" | "BINARY" | "VARBINARY" | "BIT" => "Buffer",
-        "JSON" | "GEOMETRY" | "POINT" | "LINESTRING" | "POLYGON" | "MULTIPOINT"
-        | "MULTILINESTRING" | "MULTIPOLYGON" | "GEOMETRYCOLLECTION" => "unknown",
+fn mysql2(kind: Kind) -> Option<&'static str> {
+    Some(match kind {
+        Kind::Int { .. } | Kind::Bool | Kind::Float { .. } => "number",
+        Kind::Date | Kind::Timestamp => "Date",
+        Kind::Bytes => "Buffer",
+        Kind::Json | Kind::Geometry => "unknown",
         _ => return None,
     })
 }
 
-fn better_sqlite3(name: &str, python: Option<&str>) -> &'static str {
+fn better_sqlite3(kind: Option<Kind>, python: Option<&str>) -> &'static str {
     match python {
-        _ if name == "JSON" => "string",
+        _ if kind == Some(Kind::Json) => "string",
         Some("int" | "float") => "number",
         Some("bytes") => "Buffer",
         Some(python) if python == "str" || python.starts_with("typing.Literal[") => "string",
