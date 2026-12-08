@@ -167,8 +167,8 @@ PostgreSQL and SQLite are checked:
 
 `sqlty check`, the language server, the ESLint plugin (which also takes a `version` option),
 `sqlty-vet` and the WebAssembly engine report them.
-[#1848](https://github.com/jirikuncar/sqlty/issues/1848) tracks DuckDB, `sqlty breaking` and
-`sqlty.core`.
+`sqlty.core.load_schema` takes it as `version`.
+[#1848](https://github.com/jirikuncar/sqlty/issues/1848) tracks DuckDB and `sqlty breaking`.
 
 ## `driver`
 
