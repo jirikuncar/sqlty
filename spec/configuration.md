@@ -1,0 +1,71 @@
+# Configuration
+
+The keys, their types and defaults are normative as listed in the generated table of
+[docs/reference/configuration.md](../docs/reference/configuration.md); the requirements
+below say how settings are found and combined.
+
+## Files
+
+r[config.files]
+Settings MUST be read from `sqlty.toml` (top-level keys), `[tool.sqlty]` in
+`pyproject.toml`, or `[package.metadata.sqlty]` / `[workspace.metadata.sqlty]` in
+`Cargo.toml`. A `pyproject.toml` or `Cargo.toml` without a sqlty table MUST be skipped. In
+one directory the first of `sqlty.toml`, `pyproject.toml`, `Cargo.toml` that holds a sqlty
+table wins and no other is read.
+Verified by: rust/crates/sqlty-config/tests/config.rs, tests/test_config.py
+
+r[config.nearest]
+Each checked file MUST use the nearest configuration above it. Configurations are not
+merged with parent directories unless `extend` names one, applied underneath.
+Relative paths start from the directory of the file that holds them.
+Verified by: rust/crates/sqlty-project/tests/workspace.rs, tests/test_config.py
+
+r[config.validation]
+An unknown key, rule or severity, or a value of the wrong type, MUST be a configuration
+error (exit 2) that names the file and suggests the closest match. Validation MUST be the
+same in every host.
+Verified by: rust/crates/sqlty-config/tests/config.rs, rust/crates/sqlty-wasm/tests/config.rs, tests/test_rule_overrides.py
+
+r[config.flags]
+`--config-file PATH` (or `SQLTY_CONFIG_FILE`) MUST replace the per-file lookup for every
+path, with its relative paths from the current directory. `--isolated` MUST ignore every
+configuration file and cannot be combined with `--config-file`. `-c KEY=VALUE` MUST apply a
+TOML assignment on top, merging tables key by key, last value winning. Flags of the same
+name (`--dialect`, `--schema`, `--exclude`, ...) MUST win over the file.
+Verified by: rust/crates/sqlty-project/tests/flags.rs, tests/test_cli.py
+
+## Keys
+
+r[config.keys]
+The configuration keys are `dialect`, `version`, `driver`, `python`, `python-version`,
+`schema`, `queries`, `query-format`, `rules`, `overrides`, `import-style`, `untyped`,
+`json-types`, `param-types`, `row-style`, `preview`, `max-query-variants`,
+`coerce-row-types`, `functions`, `types`, `deprecated-columns`, `tenancy`,
+`format-command`, `extend`, `databases`, `baseline`, `exclude`, `extend-exclude` and
+`respect-gitignore`. A new key MUST be added here, to `KEY_DOCS` in
+`scripts/generate_docs.py`, and to every host that reads settings.
+Verified by: tests/test_docs.py, scripts/check_spec.py
+
+r[config.databases]
+`[databases.NAME]` MUST give a set of files its own `dialect`, `schema`, `version` and
+helpers; a query MAY name its database in its marker (`--sql sqlty:db=NAME`), and a name
+no database configures is `unknown-database`.
+Verified by: tests/mdtest/check/named_databases.md
+
+r[config.types]
+`[types]` MUST map a SQL type or a `table.column` to the Python type a converter above
+the driver produces, in `rewrite` and `check` alike.
+Verified by: tests/mdtest/type_inference/type_overrides.md
+
+r[config.files.selection]
+Walking a directory MUST skip the default excludes (`.venv`, `.git`, `node_modules`, ...),
+`exclude` or its replacement, `extend-exclude`, and files `.gitignore` ignores unless
+`respect-gitignore = false`. A file named on the command line MUST be processed unless
+`--force-exclude` is given. A path that does not exist is an error.
+Verified by: rust/crates/sqlty-project/tests/disk.rs, tests/test_cli.py
+
+r[config.python-environment]
+The Python environment MUST be found from `python`, `--python`, `VIRTUAL_ENV`, a Conda
+environment, the nearest `.venv`, then `python3` on `PATH`, and only read (its version,
+`site-packages`), never run when it comes with the checkout.
+Verified by: rust/crates/sqlty-cli/tests/environment.rs
