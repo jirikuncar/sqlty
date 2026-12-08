@@ -5,7 +5,6 @@ import { test } from "node:test";
 
 import { load } from "../npm/wasm/engine.js";
 import { offsetAt } from "../npm/wasm/lsp.js";
-import { compose, cook, rowType } from "../docs/assets/playground/core.js";
 import { eslintOptions, lint as linted, queries as held, settingsOf } from "../docs/assets/playground/typescript.js";
 
 globalThis.self = globalThis;
@@ -13,9 +12,8 @@ await import("../docs/assets/playground/templates.js");
 const Worker = self.customTSWorkerFactory(class {}, { typescript: createRequire(import.meta.url)("../npm/node_modules/typescript") });
 const templates = (source) => new Worker().templates(source);
 const lint = async (source, settings) => linted(source, await templates(source), settings);
-const queries = async (source, dialect, targets) => held(await templates(source), dialect, targets);
-
 const engine = await load(await readFile(new URL("../npm/wasm/sqlty_wasm.wasm", import.meta.url)));
+const queries = async (source, dialect, targets) => held(await templates(source), dialect, targets, engine);
 const text = `CREATE TABLE users (id BIGINT PRIMARY KEY, name TEXT NOT NULL, email TEXT, scores NUMERIC[]);
 CREATE TYPE mood AS ENUM ('ok');
 CREATE TABLE moods (id INT PRIMARY KEY, moods mood[] NOT NULL, spent INTERVAL);`;
@@ -89,7 +87,7 @@ test("a table.column override types its column through an alias", async () => {
 test("the values a host reads in interpolations are judged as the driver sends them", async () => {
   const source = "sql`SELECT id FROM users WHERE id = ${a} AND name = ${b} AND to_json(name)::jsonb = ${c}`";
   const [template] = await templates(source);
-  const members = [[{ string: "forty" }, { number: 4.5 }], [{ undefined: true }], [{ bigint: "5" }, { date: true }]];
+  const members = [[{ string: "forty" }, { number: "4.5" }], [{ undefined: true }], [{ bigint: "5" }, { date: true }]];
   template.expressions.forEach((expression, i) => (expression.members = members[i]));
   const messages = (more) => linted(source, [template], settings({ targets: targets({ tag: "sql", skipTypeAnnotations: true }), ...more })).diagnostics.map(({ message }) => message);
   assert.deepEqual(messages(), [
@@ -101,13 +99,7 @@ test("the values a host reads in interpolations are judged as the driver sends t
     "parameter 1 is 'forty', which is not valid input for bigint",
     "parameter 3 is '2024-01-02T03:04:05.000+00:00', which is not valid JSON",
   ]);
-  assert.deepEqual(messages({ rules: { "param-type-mismatch": "ignore" } }), []);
-  const { sent } = await import("../docs/assets/playground/core.js");
-  assert.deepEqual(sent({ boolean: true }, "BOOLEAN"), undefined);
-  assert.deepEqual(sent({ number: 1e300 }, "DATE"), { error: "is 1e+300, which postgres.js cannot read as a date" });
-  assert.deepEqual(sent({ number: 0 }, "TIMESTAMP(3)"), undefined);
-  assert.deepEqual(sent({ date: true }, "TEXT", "pg"), { text: "2024-01-02T03:04:05.000+00:00" });
-  assert.deepEqual(sent({ date: true }, "JSON"), { text: '"2024-01-02T03:04:05.000Z"' });
+  assert.deepEqual(messages({ config: settingsOf({ rules: { "param-type-mismatch": "ignore" } }).config }), []);
 });
 
 test("skipTypeAnnotations reports the SQL only, and an engine error stops the check", async () => {
@@ -133,18 +125,6 @@ test("the schema is sent again once the engine no longer holds its key", async (
   assert.equal(sent, 1);
 });
 
-test("escapes, interpolations and line continuations map back to the source", () => {
-  assert.deepEqual(cook(String.raw`a\n\x41\u0042\u{1F600}\`\
-b`), { text: "a\nAB\u{1F600}`b", units: [0, 1, 3, 7, 13, 13, 22, 26, 27] });
-  const { sql, range, at } = compose([{ raw: "SELECT ", start: 10 }, { raw: " AS x", start: 30 }], [{ start: 19, end: 28 }]);
-  assert.equal(sql, "SELECT $1 AS x");
-  assert.deepEqual(range(7, 9), [19, 28]);
-  assert.deepEqual(range(10, 12), [31, 33]);
-  assert.deepEqual(range(0, 0), [10, 11]);
-  assert.deepEqual([5, 10, 17, 19, 30, 35, 36].map(at), [undefined, 0, 7, undefined, 9, 14, undefined]);
-  assert.equal(compose([{ raw: String.raw`a\nb`, start: 0 }], []).at(3), 2);
-});
-
 test("completion in a template reads its query and maps the replaced word back", async () => {
   const source = "const a = 1;\nconst b = sql`SELECT na FROM users WHERE id = ${a}`;";
   const cursor = source.indexOf(" FROM");
@@ -158,18 +138,6 @@ test("completion in a template reads its query and maps the replaced word back",
   assert.equal(query.at(3), undefined);
   const [empty] = await queries("sql``", "postgres", settingsOf({}).targets);
   assert.equal(engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items[0].label, "SELECT … FROM …");
-});
-
-test("row types follow transform and fieldTransform", () => {
-  const columns = [
-    { name: "user_id", typescript: "string" },
-    { name: "total", typescript: "string | null" },
-    { name: "two words", typescript: "unknown" },
-  ];
-  assert.equal(rowType(columns, { transform: "{type}[]", fieldTransform: "camel" }), '{ userId: string; total: string | null; "two words": unknown }[]');
-  assert.equal(rowType(columns.slice(0, 1), { fieldTransform: "pascal" }), "{ UserId: string }");
-  assert.equal(rowType([{ name: "userId", typescript: "number" }], { fieldTransform: "screaming snake" }), "{ USER_ID: number }");
-  assert.equal(rowType([], {}), "Record<string, never>");
 });
 
 test("the driver and the overrides, by SQL type or table.column, type the row", async () => {

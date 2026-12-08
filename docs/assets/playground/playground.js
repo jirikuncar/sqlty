@@ -396,7 +396,7 @@ async function start(root, signal) {
     const offset = model.getOffsetAt(position);
     if (language === "python") return ask(request(op, offset));
     const eslint = language === "typescript" && linting();
-    const held = eslint ? queries(await tagged(model.getValue()), eslint.dialect, eslint.targets) : goQueries(goChecked());
+    const held = eslint ? queries(await tagged(model.getValue()), eslint.dialect, eslint.targets, ask) : goQueries(goChecked());
     const query = held.find((query) => query.at(offset) !== undefined);
     if (!query) return null;
     const found = ask({ ...request(op, query.at(offset)), ...(eslint && { dialect: eslint.dialect, config: eslint.config }), source: "", sql: query.sql });
