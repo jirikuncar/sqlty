@@ -263,7 +263,11 @@ fn cases(d: &mut Draw<'_>) -> Case {
 fn reported(case: &Case) -> (Option<&'static str>, Vec<(&'static str, String)>) {
     let schema = engine::schema(&case.schema, "postgres");
     let source = format!("q = \"\"\"--sql\n{}\"\"\"\n", case.query);
-    let all = engine::check(&source, "postgres", &schema, None);
+    let rules = [
+        ("leading-wildcard-like", "warn"),
+        ("unindexed-or-join", "warn"),
+    ];
+    let all = engine::check_with(&source, "postgres", &schema, None, &rules);
     let found = all
         .iter()
         .map(|(rule, _)| *rule)

@@ -215,7 +215,6 @@ v3 = SQL[tuple[int]]("--sql\nSELECT s.id FROM shipments s JOIN warehouses w ON w
 v4 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region = s.region")
 # error: [foreign-key-mismatch] "stock (region, code) references warehouses (region, code), compared with w on region only"
 # error: [foreign-key-mismatch] "stock (region, code) references warehouses (region, code), compared with w on code only"
-# error: [unindexed-or-join] "`OR` in this join condition leaves PostgreSQL only a nested loop, and no index of `warehouses` or `stock` serves every branch, so each row is compared with every row of the other table: index a column of each branch, or write one join per branch"
 v5 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region = s.region OR w.code = s.code")
 # error: [foreign-key-mismatch] "stock (region, code) references warehouses (region, code), compared with w on region only"
 v6 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region = s.region AND w.code = $1")

@@ -1,7 +1,7 @@
 ---
 order: 176
 group: "query"
-severity: "warn"
+severity: "ignore"
 fixable: false
 summary: "LIKE pattern starting with a wildcard on a column only B-tree or hash indexes lead"
 origin: "SQL"
@@ -9,7 +9,7 @@ origin: "SQL"
 
 # leading-wildcard-like
 
-Default severity: **warn**
+Default severity: **ignore**
 
 ## What it does
 
@@ -21,6 +21,9 @@ indexed column, which PostgreSQL could probe instead.
 ```toml
 [tool.sqlty]
 schema = "schema.sql"
+
+[tool.sqlty.rules]
+leading-wildcard-like = "warn"
 ```
 
 `schema.sql`:
@@ -57,13 +60,13 @@ collation or a `text_pattern_ops` index.
 
 ## Configuration
 
-A warning by default: the query is correct, only slow on a large table. It reads the indexes
-the schema files create, so an index made elsewhere goes unseen. Turn it off for small
-tables or such schemas:
+Off by default for now: it reads only the indexes the schema files create, so an index
+made elsewhere goes unseen and the rule would report a query the database serves well.
+Turn it on where the schema files hold every index:
 
 ```toml
 [tool.sqlty.rules]
-leading-wildcard-like = "ignore"
+leading-wildcard-like = "warn"
 ```
 
 PostgreSQL only. A pattern held in a parameter or with an `ESCAPE` clause, a column no

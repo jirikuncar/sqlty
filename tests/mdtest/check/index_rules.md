@@ -2,7 +2,8 @@
 
 Two PostgreSQL rules read the indexes the schema files create. `leading-wildcard-like`
 reports a pattern that starts with a wildcard on a column a B-tree index leads, and
-`unindexed-or-join` an `OR` join whose branches no index of either table serves.
+`unindexed-or-join` an `OR` join whose branches no index of either table serves. Both are off
+by default, so a project turns them on.
 
 ```toml
 [tool.sqlty]
@@ -11,6 +12,8 @@ dialect = "postgres"
 
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
+leading-wildcard-like = "warn"
+unindexed-or-join = "warn"
 ```
 
 `schema.sql`:

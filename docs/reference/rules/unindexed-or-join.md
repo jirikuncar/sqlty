@@ -1,7 +1,7 @@
 ---
 order: 174
 group: "query"
-severity: "warn"
+severity: "ignore"
 fixable: false
 summary: "OR in a join condition that no index serves, a nested loop over both tables"
 origin: "SQL"
@@ -9,7 +9,7 @@ origin: "SQL"
 
 # unindexed-or-join
 
-Default severity: **warn**
+Default severity: **ignore**
 
 ## What it does
 
@@ -24,6 +24,9 @@ the `WHERE` conjuncts count too.
 ```toml
 [tool.sqlty]
 schema = "schema.sql"
+
+[tool.sqlty.rules]
+unindexed-or-join = "warn"
 ```
 
 `schema.sql`:
@@ -59,13 +62,13 @@ A `<>` or range branch has no index to add: split it into its own join.
 
 ## Configuration
 
-A warning by default: the query is correct, only slow on large tables. It reads the indexes
-the schema files create, so an index made elsewhere goes unseen. Turn it off for small
-tables or such schemas:
+Off by default for now: it reads only the indexes the schema files create, so an index
+made elsewhere goes unseen and the rule would report a query the database serves well.
+Turn it on where the schema files hold every index:
 
 ```toml
 [tool.sqlty.rules]
-unindexed-or-join = "ignore"
+unindexed-or-join = "warn"
 ```
 
 PostgreSQL only. In a `LEFT JOIN` only the joined table can be the inner side, in a

@@ -39,9 +39,9 @@ stale-type = "error"
 | [`unparsed-query`](rules/unparsed-query.md) | Query | warn | no | Query that does not parse, so sqlty cannot check it |
 | [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's lint rules in a query |
 | [`unknown-database`](rules/unknown-database.md) | Query | error | no | Query marker names a database the project does not configure |
-| [`unindexed-or-join`](rules/unindexed-or-join.md) | Query | warn | no | OR in a join condition that no index serves, a nested loop over both tables |
+| [`unindexed-or-join`](rules/unindexed-or-join.md) | Query | ignore | no | OR in a join condition that no index serves, a nested loop over both tables |
 | [`missing-where`](rules/missing-where.md) | Query | warn | no | UPDATE or DELETE without WHERE, which touches every row |
-| [`leading-wildcard-like`](rules/leading-wildcard-like.md) | Query | warn | no | LIKE pattern starting with a wildcard on a column only B-tree or hash indexes lead |
+| [`leading-wildcard-like`](rules/leading-wildcard-like.md) | Query | ignore | no | LIKE pattern starting with a wildcard on a column only B-tree or hash indexes lead |
 | [`nullable-not-in`](rules/nullable-not-in.md) | Query | warn | yes | NOT IN over a subquery column or list that can hold NULL |
 | [`cross-join`](rules/cross-join.md) | Query | warn | no | Table joined by no condition, a Cartesian product |
 | [`first-row-of-many`](rules/first-row-of-many.md) | Query | ignore | no | Call reads only the first row of a query that can return many |
