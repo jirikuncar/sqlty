@@ -210,8 +210,8 @@ SELECT * FROM s1
 
 A `PRIMARY KEY` or `UNIQUE` constraint `WITHOUT OVERLAPS` (PostgreSQL 18) keys rows as an
 ordinary one does, so a primary key makes its columns NOT NULL however it is added. A
-`PERIOD` foreign key matches ranges, not equal values, so the loader does not read it as a
-key.
+`PERIOD` foreign key matches ranges, not equal values, so the loader leaves it out and keeps
+the rest of the table.
 
 `schema.sql`:
 
@@ -220,11 +220,20 @@ CREATE TABLE rooms (id INT, valid_at DATERANGE, CONSTRAINT rooms_pk PRIMARY KEY 
 CREATE TABLE seats (id INT, valid_at DATERANGE, label TEXT);
 ALTER TABLE seats ADD CONSTRAINT seats_pk PRIMARY KEY (id, valid_at WITHOUT OVERLAPS);
 CREATE TABLE bookings (
-    id INT PRIMARY KEY,
+    id INT,
     room_id INT,
     valid_at DATERANGE,
+    note TEXT DEFAULT 'WITHOUT OVERLAPS',
+    PRIMARY KEY (id, valid_at WITHOUT OVERLAPS),
     FOREIGN KEY (room_id, PERIOD valid_at) REFERENCES rooms (id, PERIOD valid_at)
 );
+CREATE TABLE stays (
+    id INT,
+    room_id INT REFERENCES rooms ON DELETE SET NULL (room_id),
+    valid_at DATERANGE,
+    PRIMARY KEY (id, valid_at WITHOUT OVERLAPS)
+);
+CREATE TABLE holds (LIKE seats, PRIMARY KEY (id, valid_at WITHOUT OVERLAPS));
 ```
 
 ```sql
@@ -234,6 +243,12 @@ SELECT id FROM rooms
 SELECT id, label FROM seats
 -- inferred: tuple[int, str | None]
 
-SELECT id, room_id FROM bookings
+SELECT id, room_id, note FROM bookings
+-- inferred: tuple[int, int | None, str | None]
+
+SELECT id, room_id FROM stays
 -- inferred: tuple[int, int | None]
+
+SELECT id, label FROM holds
+-- inferred: tuple[int, str | None]
 ```
