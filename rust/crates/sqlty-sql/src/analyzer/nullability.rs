@@ -479,17 +479,12 @@ fn returns_one_row(query: &Query, dialect: SqlDialect) -> bool {
 }
 
 impl<'a> Analyzer<'a> {
-    pub(super) fn joined_facts(&self, from: &[TableWithJoins], scope: &Scope) -> Facts {
+    pub(super) fn select_facts(&self, select: &Select, scope: &Scope) -> Facts {
         let mut facts = self.facts.clone();
         facts.without(|reference| scope.reads(reference));
-        let (extended, matched) = self.outer_joins(from);
+        let (extended, matched) = self.outer_joins(&select.from);
         facts.join(extended);
         facts.join_matched(matched);
-        facts
-    }
-
-    pub(super) fn select_facts(&self, select: &Select, scope: &Scope) -> Facts {
-        let mut facts = self.joined_facts(&select.from, scope);
         facts.grouped = is_grouped(select);
         facts.one_group = !facts.grouped && aggregates(select, self.dialect);
         for expr in rolled_up(select) {

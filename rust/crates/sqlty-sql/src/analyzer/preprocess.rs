@@ -4,8 +4,8 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use sqlparser::ast::{
     Assignment, AssignmentTarget, BinaryOperator, DataType, Expr, Function, FunctionArguments,
-    ObjectName, OnInsert, Query, SetExpr, Statement, Value, ValueWithSpan, Values, Visit, VisitMut,
-    Visitor, VisitorMut,
+    ObjectName, OnInsert, Query, SetExpr, Statement, TableFactor, Value, ValueWithSpan, Values,
+    Visit, VisitMut, Visitor, VisitorMut,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::Parser;
@@ -122,6 +122,11 @@ impl VisitorMut for Prepare<'_> {
         ControlFlow::Continue(())
     }
 
+    fn post_visit_table_factor(&mut self, factor: &mut TableFactor) -> ControlFlow<()> {
+        aliased_join(factor);
+        ControlFlow::Continue(())
+    }
+
     fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
         self.depth += 1;
         if self.depth > MAX_DEPTH || unsupported(expr, self.dialect) {
@@ -148,6 +153,35 @@ impl VisitorMut for Prepare<'_> {
         }
         ControlFlow::Continue(())
     }
+}
+
+static SELECT_STAR: LazyLock<Query> = LazyLock::new(|| {
+    let mut stmts = Parser::parse_sql(&sqlparser::dialect::GenericDialect {}, "SELECT * FROM t")
+        .unwrap_or_default();
+    match stmts.pop() {
+        Some(Statement::Query(query)) => *query,
+        _ => unreachable!(),
+    }
+});
+
+fn aliased_join(factor: &mut TableFactor) {
+    let TableFactor::NestedJoin {
+        table_with_joins,
+        alias: alias @ Some(_),
+    } = factor
+    else {
+        return;
+    };
+    let mut subquery = SELECT_STAR.clone();
+    if let SetExpr::Select(select) = &mut *subquery.body {
+        select.from = vec![(**table_with_joins).clone()];
+    }
+    *factor = TableFactor::Derived {
+        lateral: false,
+        subquery: Box::new(subquery),
+        alias: alias.take(),
+        sample: None,
+    };
 }
 
 fn spells_integers(sql: &str) -> bool {

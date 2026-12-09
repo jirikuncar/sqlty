@@ -273,7 +273,6 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
         TableFactor::TableFunction { alias, .. } | TableFactor::Function { alias, .. } => {
             (alias, "table function".to_string())
         }
-        TableFactor::NestedJoin { alias, .. } => (alias, "aliased join".to_string()),
         other => (&None, format!("table expression `{other}`")),
     };
     let reference = alias
@@ -352,9 +351,7 @@ pub(super) fn relation_name(factor: &TableFactor) -> Option<String> {
                 |alias| alias.name.value.to_lowercase(),
             ))
         }
-        TableFactor::Derived { alias, .. }
-        | TableFactor::JsonTable { alias, .. }
-        | TableFactor::NestedJoin { alias, .. } => alias.as_ref(),
+        TableFactor::Derived { alias, .. } | TableFactor::JsonTable { alias, .. } => alias.as_ref(),
         _ => None,
     };
     alias.map(|alias| alias.name.value.to_lowercase())

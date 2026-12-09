@@ -104,4 +104,8 @@ SELECT * FROM (users u LEFT JOIN orders o ON o.user_id = u.id) AS j
 
 SELECT * FROM (users JOIN orders USING (id)) AS j
 -- inferred: tuple[int, str, str | None, datetime.datetime | None, int, decimal.Decimal, str | None, datetime.datetime | None]
+
+-- A LATERAL item inside the join sees the FROM items before it:
+SELECT j.name FROM users u, (orders o JOIN LATERAL (SELECT u.name) x ON true) AS j
+-- inferred: tuple[str]
 ```
