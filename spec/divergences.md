@@ -11,7 +11,6 @@ that cite it.
 | D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | the variant merge in the engine |
 | D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
 | D6 | `hosts.parity` | code | TypeScript reports Row type rules, not `row-type` |
-| D8 | `diagnostics.suppression` | stale record | ADR fix |
 
 ## D3. Go judges row types and parameters
 
@@ -51,10 +50,3 @@ Spec: hosts report the same rule for the same mismatch (`r[hosts.parity]`).
 declaration (`r[hosts.parity]`), so Python and Go already agree and TypeScript type
 arguments report `column-type-mismatch` and the other Row type rules instead of
 `row-type`. Close: change the ESLint answer and the test.
-
-## D8. Line counting in the suppression record
-
-Spec: lines are counted as `ast` counts them, a lone `\r` included
-(`r[diagnostics.suppression]`). The code does (`rust/crates/sqlty-python/src/lines.rs`),
-but [adr/0009](../adr/0009-python-source-matches-cpython.md) still says suppressions count
-lines at `\n` only. Close: reword the ADR bullet.
