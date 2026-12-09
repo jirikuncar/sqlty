@@ -304,6 +304,8 @@ n = SQL[MaybeA]("--sql\nSELECT id::INTEGER FROM t")
 python-version = "3.14"
 ```
 
+T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row).
+
 ```python
 from typing import NamedTuple, TypedDict
 from sqlty import SQLTemplate

@@ -4,12 +4,14 @@ A t-string ([PEP 750](https://peps.python.org/pep-0750/)) whose fields are plain
 values is a query with parameters: `rewrite` wraps it as `SQLTemplate[T]`, and
 `strip` unwraps it.
 
-## Rewrite and strip
+T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row), so the file is read at 3.14.
 
 ```toml
 [tool.sqlty]
 python-version = "3.14"
 ```
+
+## Rewrite and strip
 
 ```python
 user_id = 1
@@ -28,11 +30,6 @@ q = SQLTemplate[tuple[int]](t"--sql\nSELECT id::INTEGER FROM users WHERE id = {u
 ```
 
 ## Braces, expressions and triple quotes
-
-```toml
-[tool.sqlty]
-python-version = "3.14"
-```
 
 Doubled braces are text, and a field may hold any expression.
 
@@ -55,7 +52,6 @@ WHERE id = ANY({ids[:1]}) AND name = {"a" if ids else "b"}"""
 
 ```toml
 [tool.sqlty]
-python-version = "3.14"
 import-style = "import sqlty"
 ```
 
