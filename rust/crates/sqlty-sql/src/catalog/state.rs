@@ -155,6 +155,7 @@ pub(super) enum OpKind {
     Type(ObjectName, TypeDef),
     AlterTable(Box<AlterTable>),
     AlterType(AlterType),
+    AlterComposite(Box<AlterTable>),
     Drop(Box<Statement>),
     Function(Box<CreateFunction>),
     RowTrigger(RowTrigger),

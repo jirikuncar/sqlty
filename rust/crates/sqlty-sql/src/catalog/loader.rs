@@ -121,6 +121,7 @@ impl Loader {
             }
             OpKind::AlterTable(alter) => !self.alter_table(alter, &path),
             OpKind::AlterType(alter) => !self.alter_type(alter, &path),
+            OpKind::AlterComposite(alter) => !self.alter_composite(alter, &path),
             OpKind::Drop(stmt) => {
                 self.drop_objects(stmt, &path);
                 false

@@ -76,6 +76,28 @@ SELECT p, h, w FROM t, u
 -- columns: w: tuple[tuple[int | None, str | None] | None] | None (WRAPPER)
 ```
 
+## Attributes added, dropped, retyped and renamed
+
+`ALTER TYPE ... ADD/DROP/ALTER/RENAME ATTRIBUTE` changes the fields in place, as PostgreSQL
+does: a new field goes last.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE point3 AS (x INT, y INT, z INT);
+ALTER TYPE point3 ADD ATTRIBUTE label TEXT, DROP ATTRIBUTE IF EXISTS z;
+ALTER TYPE point3 ALTER ATTRIBUTE x SET DATA TYPE BIGINT CASCADE;
+ALTER TYPE point3 RENAME ATTRIBUTE y TO height;
+CREATE TABLE shapes (p point3);
+```
+
+```sql
+SELECT p, (p).height, (p).label FROM shapes
+-- columns: p: tuple[int | None, int | None, str | None] | None (POINT3)
+-- columns: height: int | None (INT)
+-- columns: label: str | None (TEXT)
+```
+
 ## A field of a domain that rejects NULL
 
 PostgreSQL checks a domain's `NOT NULL` and `CHECK (VALUE IS NOT NULL)` when it builds the

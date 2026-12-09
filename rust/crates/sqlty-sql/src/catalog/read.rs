@@ -3,8 +3,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
-    visit_expressions, AlterIndexOperation, ColumnOption, ColumnOptionDef, CommentObject,
-    CreateTable, Expr, Ident, IndexColumn, IndexType, Statement, UserDefinedTypeRepresentation,
+    visit_expressions, AlterIndexOperation, AlterTable, ColumnOption, ColumnOptionDef,
+    CommentObject, CreateTable, Expr, Ident, IndexColumn, IndexType, Statement,
+    UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
 
@@ -47,6 +48,10 @@ fn statement_text(stmt: &ddl::Statement) -> String {
 
 static FK_ACTION_COLUMNS: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bON\s+DELETE\s+SET\s+(NULL|DEFAULT)\s*\([^()]*\)"));
+
+static ATTRIBUTE_WORDS: LazyLock<regex::Regex> = LazyLock::new(|| {
+    crate::regex(r"(?i)^(\s*ALTER\s+)TYPE\b|\bATTRIBUTE\b|\b(?:CASCADE|RESTRICT)\b")
+});
 
 static DROP_EXPRESSION: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bDROP\s+EXPRESSION(?:\s+IF\s+EXISTS)?\b"));
@@ -557,6 +562,19 @@ fn without_fk_action_columns(sql: &str) -> String {
         .into_owned()
 }
 
+fn attributes(stmt: &ddl::Statement, dialect: SqlDialect) -> Option<AlterTable> {
+    let text = stmt.sql();
+    let sql = ATTRIBUTE_WORDS.replace_all(&text, |found: &regex::Captures| match found.get(1) {
+        Some(alter) => format!("{}TABLE", alter.as_str()),
+        None if found[0].eq_ignore_ascii_case("attribute") => "COLUMN".to_string(),
+        None => String::new(),
+    });
+    match parse_ddl(&sql, dialect)?.into_iter().next()? {
+        Statement::AlterTable(alter) => Some(alter),
+        _ => None,
+    }
+}
+
 pub(super) fn read_alter_or_drop(
     stmt: &ddl::Statement,
     dialect: SqlDialect,
@@ -635,6 +653,10 @@ pub(super) fn read_alter_or_drop(
                 push(OpKind::Taint(Taint::Type, name));
             }
             ("type", _) if action.first().is_some_and(|w| w == "owner") => {}
+            ("type", _) if stmt.has_word("attribute") => match attributes(stmt, dialect) {
+                Some(alter) => push(OpKind::AlterComposite(Box::new(alter))),
+                None => push(OpKind::Taint(Taint::Type, name)),
+            },
             ("type", _) => push(OpKind::Taint(Taint::Type, name)),
             ("view", _) if action.first().is_some_and(|w| w == "rename") => {
                 push(OpKind::Taint(Taint::Relation, name));
