@@ -578,6 +578,23 @@ impl Statement<'_> {
         )
     }
 
+    pub(crate) fn without_inherited_star(&self) -> Option<String> {
+        let sig: Vec<usize> = (0..self.0.len())
+            .filter(|&at| significant(&self.0[at]))
+            .collect();
+        let word = |i: usize, w: &str| sig.get(i).is_some_and(|&at| is_word(&self.0[at], w));
+        if !word(0, "alter") || !word(1, "table") {
+            return None;
+        }
+        let mut at = 2;
+        if word(at, "if") && word(at + 1, "exists") {
+            at += 2;
+        }
+        let names: Vec<&Piece> = sig[at..].iter().map(|&i| &self.0[i]).collect();
+        let star = sig[at + name_parts(&names).1..].first().copied()?;
+        is_punct(&self.0[star], "*").then(|| render(&self.0[..star]) + &render(&self.0[star + 1..]))
+    }
+
     pub(crate) fn name_parts_after(&self, keyword: &str) -> Vec<String> {
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         let Some(at) = pieces.iter().position(|p| is_word(p, keyword)) else {

@@ -48,9 +48,6 @@ fn statement_text(stmt: &ddl::Statement) -> String {
 static FK_ACTION_COLUMNS: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bON\s+DELETE\s+SET\s+(NULL|DEFAULT)\s*\([^()]*\)"));
 
-static INHERITED_STAR: LazyLock<regex::Regex> =
-    LazyLock::new(|| crate::regex(r#"(?i)^(\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?[\w."$]+)\s*\*"#));
-
 static DROP_EXPRESSION: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bDROP\s+EXPRESSION(?:\s+IF\s+EXISTS)?\b"));
 
@@ -589,6 +586,12 @@ pub(super) fn read_alter_or_drop(
             .or_else(|| parse_ddl(&DROP_EXPRESSION.replace_all(&sql, "DROP DEFAULT"), dialect))
             .or_else(|| parse_ddl(&IDENTITY_OPTIONS.replace_all(&sql, "AS IDENTITY"), dialect))
             .or_else(|| {
+                let unstarred = stmt
+                    .without_inherited_star()
+                    .filter(|_| dialect == SqlDialect::Postgres);
+                unstarred.and_then(|sql| parse_ddl(&sql, dialect))
+            })
+            .or_else(|| {
                 let listed = stmt
                     .respelled_mysql_alter()
                     .filter(|_| dialect == SqlDialect::MySql);
@@ -596,15 +599,6 @@ pub(super) fn read_alter_or_drop(
             })
             .and_then(|stmts| stmts.into_iter().next())
     };
-    if dialect == SqlDialect::Postgres {
-        let sql = stmt.sql();
-        if INHERITED_STAR.is_match(&sql) {
-            for alter in ddl::split_statements(&INHERITED_STAR.replace(&sql, "$1"), false) {
-                read_alter_or_drop(&alter, dialect, push, skipped);
-            }
-            return;
-        }
-    }
     if let (SqlDialect::MySql, Some(_)) = (dialect, stmt.target("rename")) {
         if let Some(Statement::RenameTable(renames)) = parsed() {
             let sql: String = renames
