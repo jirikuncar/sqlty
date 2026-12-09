@@ -411,7 +411,7 @@ class Model(BaseModel):
 
 ### Python version
 
-`python-version`, or the lower bound of `requires-python`, picks the standard library: a module is known from the version that adds it (`annotationlib`, 3.14) until the one that removes it (`aifc`, 3.13). Each pair of sections is the standard-library row of `r[hosts.python.versions]` on both sides of its version.
+`python-version`, or the lower bound of `requires-python`, picks the standard library: a module or class is known from the version that adds it (`annotationlib`, 3.14; `warnings.deprecated`, 3.13) until the one that removes it (`aifc`, 3.13). Each pair of sections is the standard-library row of `r[hosts.python.versions]` on both sides of its version.
 
 #### Python 3.13 lacks `annotationlib`
 
@@ -475,6 +475,38 @@ class Row(TypedDict):
     a: aifc.Aifc_read
 # rows: Row TypedDict
 # rows:   a: aifc.Aifc_read -> ?
+```
+
+#### Python 3.12 lacks `warnings.deprecated`
+
+```toml
+[tool.sqlty]
+python-version = "3.12"
+```
+
+```python
+import warnings
+from typing import TypedDict
+class Row(TypedDict):
+    a: warnings.deprecated
+# rows: Row TypedDict
+# rows:   a: warnings.deprecated -> ?
+```
+
+#### Python 3.13 has it
+
+```toml
+[tool.sqlty]
+python-version = "3.13"
+```
+
+```python
+import warnings
+from typing import TypedDict
+class Row(TypedDict):
+    a: warnings.deprecated
+# rows: Row TypedDict
+# rows:   a: warnings.deprecated
 ```
 
 ## Special forms
