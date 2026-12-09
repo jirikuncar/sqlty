@@ -594,6 +594,14 @@ type ScopeKey = (usize, usize, Vec<usize>);
 
 type NodeKey = (usize, usize);
 
+type ReachedKey = (usize, usize, Vec<String>);
+
+struct Reached<'a> {
+    at: usize,
+    paths: Vec<Path<'a>>,
+    composed: bool,
+}
+
 #[derive(Clone, Copy)]
 enum Follow<'a> {
     Function(&'a StmtFunctionDef),
@@ -878,7 +886,30 @@ impl<'a, 'r> Walk<'a, 'r> {
                 .is_some_and(|stmt| stmt.range().contains_range(target))
                 .then_some((at, target))
         });
+        let resumable = std::ptr::eq(stmts, frame.body)
+            && !branch
+            && returns.is_none()
+            && self.calls == 0
+            && self.depth == 0;
+        let key = resumable.then(|| {
+            let mut relevant: Vec<String> = frame.relevant.iter().cloned().collect();
+            relevant.sort_unstable();
+            (
+                stmts.as_ptr() as usize,
+                Rc::as_ptr(&frame.names) as usize,
+                relevant,
+            )
+        });
         let mut at = 0;
+        if let (Some(key), Some((holding, _))) = (&key, holding) {
+            if let Some(reached) = self.variants.reached.borrow().get(key) {
+                if reached.at <= holding {
+                    at = reached.at;
+                    paths = reached.paths.clone();
+                    self.composed |= reached.composed;
+                }
+            }
+        }
         loop {
             let read = conditioned(&paths);
             let names = frame.relevant.iter().chain(&read).map(String::as_str);
@@ -890,6 +921,14 @@ impl<'a, 'r> Walk<'a, 'r> {
             };
             let node = Node::Stmt(stmt);
             if let Some((_, target)) = holding.filter(|(holding, _)| *holding == at) {
+                if let Some(key) = key {
+                    let reached = Reached {
+                        at,
+                        paths: paths.clone(),
+                        composed: self.composed,
+                    };
+                    self.variants.reached.borrow_mut().insert(key, reached);
+                }
                 return Err(self.enter(frame, node, &paths, target, returns.as_deref_mut()));
             }
             paths = self.statement(frame, node, paths, returns.as_deref_mut(), branch)?;
@@ -1717,6 +1756,7 @@ pub struct Variants<'a> {
     bound: RefCell<HashMap<NodeKey, Rc<HashSet<String>>>>,
     indexes: RefCell<HashMap<NodeKey, Rc<Index>>>,
     modules: RefCell<HashMap<*const Source, Rc<Module<'a>>>>,
+    reached: RefCell<HashMap<ReachedKey, Reached<'a>>>,
 }
 
 impl<'a> Variants<'a> {
@@ -1728,6 +1768,7 @@ impl<'a> Variants<'a> {
             bound: RefCell::default(),
             indexes: RefCell::default(),
             modules: RefCell::default(),
+            reached: RefCell::default(),
         }
     }
 

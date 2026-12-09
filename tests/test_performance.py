@@ -97,8 +97,8 @@ def test_many_schema_or_query_files_scale_linearly(tmp_path, monkeypatch, key, f
     assert large < 12 * small + 0.05
 
 
-def _check_function_seconds(root, count: int, preview: bool) -> float:
-    project = root / f"locals{count}"
+def _check_function_seconds(root, count: int, preview: bool, query: str) -> float:
+    project = root / f"{query}{count}"
     (project / "app").mkdir(parents=True)
     (project / "pyproject.toml").write_text(
         f'[tool.sqlty]\ndialect = "postgres"\nschema = "schema.sql"\npreview = {str(preview).lower()}\n'
@@ -112,8 +112,8 @@ def _check_function_seconds(root, count: int, preview: bool) -> float:
     (project / "app" / "m.py").write_text(
         "from app.db import fetch_all\n\n\ndef find() -> None:\n"
         + "".join(
-            f'    q{i} = "SELECT id FROM users WHERE id = {i}"\n'
-            f"    r{i} = fetch_all(q{i}, tuple[int])\n"
+            f'    {query.format(i=i)} = "SELECT id FROM users WHERE id = {i}"\n'
+            f"    r{i} = fetch_all({query.format(i=i)}, tuple[int])\n"
             for i in range(count)
         )
     )
@@ -126,7 +126,10 @@ def _check_function_seconds(root, count: int, preview: bool) -> float:
 
 
 @pytest.mark.parametrize("preview", [False, True])
-def test_query_variables_in_one_function_scale_linearly(tmp_path, preview: bool) -> None:
-    small = _check_function_seconds(tmp_path, 100, preview)
-    large = _check_function_seconds(tmp_path, 1600, preview)
+@pytest.mark.parametrize("query", ["q{i}", "sql"])
+def test_query_variables_in_one_function_scale_linearly(
+    tmp_path, preview: bool, query: str
+) -> None:
+    small = _check_function_seconds(tmp_path, 100, preview, query)
+    large = _check_function_seconds(tmp_path, 1600, preview, query)
     assert large < 32 * small + 0.05

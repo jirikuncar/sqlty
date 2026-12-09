@@ -470,3 +470,24 @@ def find(a: bool, b: bool) -> list[tuple[int]]:
     # error: [literal-mismatch] "tuple[int] item 0 is int but query column 'id' can be 'x' (variant: line 9)"
     return fetch_all(query, tuple[int])
 ```
+
+## A variable read by several calls
+
+Each call reads the variable as the statements before it leave it.
+
+```python
+from typing import LiteralString
+
+from db import fetch_all
+
+
+def find(flag: bool) -> list[tuple[int]]:
+    query: LiteralString = "SELECT id FROM foos"
+    first = fetch_all(query, tuple[int])
+    if flag:
+        query = "SELECT 'x' AS id"
+    # error: [literal-mismatch] "tuple[int] item 0 is int but query column 'id' can be 'x' (variant: line 10)"
+    second = fetch_all(query, tuple[int])
+    query = "SELECT n FROM foos"
+    return first + second + fetch_all(query, tuple[int])
+```
