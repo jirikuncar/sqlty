@@ -100,6 +100,8 @@ v8 = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o JOIN products p ON NOT (o.cu
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
 v9 = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o, products p WHERE o.total > 1 OR o.customer_id = p.id")
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
+v9_nested = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o, products p WHERE (o.total > 1 OR o.id = 2) OR o.customer_id = p.id")
+# error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
 v10 = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o, products p WHERE NOT (o.customer_id IN (p.id, 3))")
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
 v11 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN products p ON o.id = p.id GROUP BY o.id, o.customer_id, p.id HAVING o.customer_id = p.id")

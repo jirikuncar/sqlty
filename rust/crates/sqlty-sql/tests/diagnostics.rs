@@ -123,6 +123,7 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT * FROM orders o JOIN customers c ON c.id = o.id", &["[entity-mismatch] customers.id holds customers keys, orders.id holds orders keys"]),
     ("postgres", "SELECT * FROM orders o JOIN payments p ON p.order_id = o.customer_id", &["[foreign-key-mismatch] payments.order_id references orders.id, not orders.customer_id", "[entity-mismatch] payments.order_id holds orders keys, orders.customer_id holds customers keys"]),
     ("postgres", "SELECT * FROM orders o WHERE o.customer_id IN (SELECT id FROM payments)", &["[foreign-key-mismatch] orders.customer_id references customers.id, not payments.id", "[entity-mismatch] orders.customer_id holds customers keys, payments.id holds payments keys"]),
+    ("postgres", "SELECT 1 FROM orders o, payments p WHERE (o.id = 1 OR o.id = 2) OR o.customer_id = p.id", &["[foreign-key-mismatch] orders.customer_id references customers.id, not payments.id", "[entity-mismatch] orders.customer_id holds customers keys, payments.id holds payments keys"]),
     ("duckdb", "WITH RECURSIVE t(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t", &["[unsupported-syntax] a VALUES list is not typed"]),
     ("postgres", "WITH RECURSIVE t(n) AS ((SELECT 1 UNION SELECT 2) UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t", &[]),
     ("postgres", "WITH RECURSIVE t(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT n FROM t", &[]),

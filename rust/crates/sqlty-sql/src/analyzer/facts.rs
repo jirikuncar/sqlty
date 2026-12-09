@@ -240,34 +240,35 @@ impl Learned {
 }
 
 pub(super) fn merge(cases: Vec<Learned>) -> Learned {
-    let Some((first, rest)) = cases.split_first() else {
-        return Learned::default();
-    };
-    let values = first
-        .values
-        .iter()
-        .filter_map(|(reference, column, values)| {
-            let mut merged = values.clone();
-            let mut seen: FxHashSet<&Value> = values.iter().collect();
-            for case in rest {
-                let (_, _, others) = case
-                    .values
-                    .iter()
-                    .find(|(r, c, _)| r == reference && c == column)?;
-                for value in others {
-                    if seen.insert(value) {
-                        merged.push(value.clone());
+    let rest = cases.get(1..).unwrap_or_default();
+    let values = cases.first().map_or_else(Vec::new, |first| {
+        first
+            .values
+            .iter()
+            .filter_map(|(reference, column, values)| {
+                let mut merged = values.clone();
+                let mut seen: FxHashSet<&Value> = values.iter().collect();
+                for case in rest {
+                    let (_, _, others) = case
+                        .values
+                        .iter()
+                        .find(|(r, c, _)| r == reference && c == column)?;
+                    for value in others {
+                        if seen.insert(value) {
+                            merged.push(value.clone());
+                        }
                     }
                 }
-            }
-            Some((reference.clone(), column.clone(), merged))
-        })
-        .collect();
-    let mut cases = cases.into_iter();
-    let first = cases.next().unwrap_or_default();
+                Some((reference.clone(), column.clone(), merged))
+            })
+            .collect()
+    });
     Learned {
         values,
-        ..cases.fold(first, |all, case| all.intersect(&case))
+        ..cases
+            .into_iter()
+            .reduce(|all, case| all.intersect(&case))
+            .unwrap_or_default()
     }
 }
 
