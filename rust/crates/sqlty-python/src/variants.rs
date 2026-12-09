@@ -37,7 +37,7 @@ pub struct Variant<'a> {
     pub lines: Vec<usize>,
 }
 
-/// What `query_variants` finds.
+/// What [`Variants::of`] finds.
 #[derive(Debug)]
 pub enum Found<'a> {
     /// The queries, in the order the paths reach them.
@@ -541,15 +541,65 @@ impl Tests<'_> {
     }
 }
 
+#[derive(Default)]
+struct Index {
+    binders: HashMap<String, Vec<usize>>,
+    exits: Vec<usize>,
+}
+
+impl Index {
+    fn next<'n>(&self, at: usize, names: impl Iterator<Item = &'n str>) -> usize {
+        let first = |positions: &[usize]| {
+            positions
+                .get(positions.partition_point(|position| *position < at))
+                .copied()
+        };
+        names
+            .filter_map(|name| first(self.binders.get(name)?))
+            .chain(first(&self.exits))
+            .min()
+            .unwrap_or(usize::MAX)
+    }
+}
+
+fn conditioned(paths: &[Path<'_>]) -> HashSet<String> {
+    let mut read = HashSet::new();
+    for path in paths {
+        for (_, (_, names)) in path.conds.iter() {
+            read.extend(names.iter().cloned());
+        }
+    }
+    read
+}
+
 struct Frame<'a> {
     source: &'a Source,
     body: &'a [Stmt],
+    names: Rc<ScopeNames<'a>>,
+    relevant: HashSet<String>,
+}
+
+#[derive(Default)]
+struct ScopeNames<'a> {
     params: Dict<&'a Parameter>,
     outer: HashSet<String>,
     local: HashSet<String>,
     shadowed: HashSet<String>,
-    relevant: HashSet<String>,
     returns_guarded: bool,
+    values: HashMap<&'a str, Vec<&'a Expr>>,
+    other: HashSet<&'a str>,
+}
+
+type ScopeKey = (usize, usize, Vec<usize>);
+
+type NodeKey = (usize, usize);
+
+type ReachedKey = (usize, usize, Vec<String>);
+
+struct Reached<'a> {
+    at: usize,
+    paths: Vec<Path<'a>>,
+    composed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -565,12 +615,42 @@ impl<'a> Frame<'a> {
         scope: Follow<'a>,
         roots: &[&'a Expr],
         outer: &[Scope<'a>],
+        variants: &Variants<'a>,
     ) -> Option<Self> {
         let body: &'a [Stmt] = match scope {
             Follow::Function(function) => &function.body,
             Follow::Module => source.body(),
             Follow::Constants => &[],
         };
+        let known = variants.names(scope, body, outer);
+        let mut relevant: HashSet<String> = HashSet::new();
+        let mut todo: Vec<String> = roots.iter().flat_map(|root| names(root)).collect();
+        while let Some(name) = todo.pop() {
+            if relevant.contains(&name) {
+                continue;
+            }
+            for value in known.values.get(name.as_str()).into_iter().flatten() {
+                todo.extend(names(value));
+            }
+            relevant.insert(name);
+        }
+        if relevant
+            .iter()
+            .any(|name| known.other.contains(name.as_str()))
+        {
+            return None;
+        }
+        Some(Frame {
+            source,
+            body,
+            names: known,
+            relevant,
+        })
+    }
+}
+
+impl<'a> ScopeNames<'a> {
+    fn of(scope: Follow<'a>, body: &'a [Stmt], outer: &[Scope<'a>]) -> Self {
         let mut params = Dict::new();
         if let Follow::Function(function) = scope {
             for parameter in &function.parameters {
@@ -609,23 +689,7 @@ impl<'a> Frame<'a> {
             .filter(|(_, store)| store.is_none_or(|store| !followed.contains(&store)))
             .map(|(name, _)| *name)
             .collect();
-        let mut relevant: HashSet<String> = HashSet::new();
-        let mut todo: Vec<String> = roots.iter().flat_map(|root| names(root)).collect();
-        while let Some(name) = todo.pop() {
-            if relevant.contains(&name) {
-                continue;
-            }
-            for value in values.get(name.as_str()).into_iter().flatten() {
-                todo.extend(names(value));
-            }
-            relevant.insert(name);
-        }
-        if relevant.iter().any(|name| other.contains(name.as_str())) {
-            return None;
-        }
-        Some(Frame {
-            source,
-            body,
+        ScopeNames {
             params,
             outer: enclosing,
             local: own
@@ -637,9 +701,10 @@ impl<'a> Frame<'a> {
                 Follow::Function(_) => own.defined.iter().map(|name| (*name).to_string()).collect(),
                 _ => HashSet::new(),
             },
-            relevant,
             returns_guarded: own.returns.iter().any(|(_, guarded)| *guarded),
-        })
+            values,
+            other,
+        }
     }
 }
 
@@ -687,18 +752,17 @@ struct Walk<'a, 'r> {
     depth: usize,
     calls: usize,
     touches: HashMap<(usize, usize), bool>,
-    bound: HashMap<(usize, usize), Rc<HashSet<String>>>,
-    modules: HashMap<*const Source, Rc<Module<'a>>>,
+    variants: &'r Variants<'a>,
     conditions: HashMap<*const Expr, Condition>,
 }
 
 impl<'a, 'r> Walk<'a, 'r> {
     fn module(&mut self, source: &'a Source) -> Rc<Module<'a>> {
         let key = std::ptr::from_ref(source);
-        if let Some(found) = self.modules.get(&key) {
+        if let Some(found) = self.variants.modules.borrow().get(&key) {
             return Rc::clone(found);
         }
-        let frame = Frame::new(source, Follow::Constants, &[], &[]);
+        let frame = Frame::new(source, Follow::Constants, &[], &[], self.variants);
         let mut tests = Tests {
             text: &source.text,
             ..Tests::default()
@@ -715,15 +779,14 @@ impl<'a, 'r> Walk<'a, 'r> {
             frame: Rc::new(frame.unwrap_or(Frame {
                 source,
                 body: &[],
-                params: Dict::new(),
-                outer: HashSet::new(),
-                local: HashSet::new(),
-                shadowed: HashSet::new(),
+                names: Rc::default(),
                 relevant: HashSet::new(),
-                returns_guarded: false,
             })),
         });
-        self.modules.insert(key, Rc::clone(&module));
+        self.variants
+            .modules
+            .borrow_mut()
+            .insert(key, Rc::clone(&module));
         module
     }
 
@@ -779,11 +842,7 @@ impl<'a, 'r> Walk<'a, 'r> {
     }
 
     fn bound_names(&mut self, node: Node<'a>) -> Rc<HashSet<String>> {
-        Rc::clone(
-            self.bound
-                .entry(node.id())
-                .or_insert_with(|| Rc::new(Own::of(&[node]).changed_names())),
-        )
+        self.variants.bound(node)
     }
 
     fn touched(&mut self, frame: &Frame<'a>, node: Node<'a>) -> bool {
@@ -807,14 +866,84 @@ impl<'a, 'r> Walk<'a, 'r> {
         mut returns: Option<&mut Vec<(Value<'a>, Lines)>>,
         branch: bool,
     ) -> Walked<'a, Vec<Path<'a>>> {
-        for node in body.nodes() {
-            if let Some(target) = target.filter(|target| node.contains(*target)) {
+        let Body::Stmts(stmts) = body else {
+            for node in body.nodes() {
+                if let Some(target) = target.filter(|target| node.contains(*target)) {
+                    return Err(self.enter(frame, node, &paths, target, returns.as_deref_mut()));
+                }
+                paths = self.step(frame, node, paths, returns.as_deref_mut(), branch)?;
+            }
+            return Ok(paths);
+        };
+        let index = self.variants.index(stmts);
+        let holding = target.and_then(|target| {
+            let at = stmts.partition_point(|stmt| stmt.end() < target.end());
+            stmts
+                .get(at)
+                .is_some_and(|stmt| stmt.range().contains_range(target))
+                .then_some((at, target))
+        });
+        let resumable = std::ptr::eq(stmts, frame.body)
+            && !branch
+            && returns.is_none()
+            && self.calls == 0
+            && self.depth == 0;
+        let key = resumable.then(|| {
+            let mut relevant: Vec<String> = frame.relevant.iter().cloned().collect();
+            relevant.sort_unstable();
+            (
+                stmts.as_ptr() as usize,
+                Rc::as_ptr(&frame.names) as usize,
+                relevant,
+            )
+        });
+        let mut at = 0;
+        let reached = self.variants.reached.borrow();
+        let resumed = (key.as_ref().zip(holding))
+            .and_then(|(key, (holding, _))| reached.get(key).filter(|found| found.at <= holding));
+        if let Some(found) = resumed {
+            at = found.at;
+            paths = found.paths.clone();
+            self.composed |= found.composed;
+        }
+        drop(reached);
+        loop {
+            let read = conditioned(&paths);
+            let names = frame.relevant.iter().chain(&read).map(String::as_str);
+            at = index
+                .next(at, names)
+                .min(holding.map_or(stmts.len(), |(at, _)| at));
+            let Some(stmt) = stmts.get(at) else {
+                return Ok(paths);
+            };
+            let node = Node::Stmt(stmt);
+            if let Some((_, target)) = holding.filter(|(holding, _)| *holding == at) {
+                if let Some(key) = key {
+                    let reached = Reached {
+                        at,
+                        paths: paths.clone(),
+                        composed: self.composed,
+                    };
+                    self.variants.reached.borrow_mut().insert(key, reached);
+                }
                 return Err(self.enter(frame, node, &paths, target, returns.as_deref_mut()));
             }
-            paths = self.statement(frame, node, paths, returns.as_deref_mut(), branch)?;
-            if paths.len() > PATH_LIMIT {
-                return Err(Halt::TooMany);
-            }
+            paths = self.step(frame, node, paths, returns.as_deref_mut(), branch)?;
+            at += 1;
+        }
+    }
+
+    fn step(
+        &mut self,
+        frame: &Frame<'a>,
+        node: Node<'a>,
+        paths: Vec<Path<'a>>,
+        returns: Option<&mut Vec<(Value<'a>, Lines)>>,
+        branch: bool,
+    ) -> Walked<'a, Vec<Path<'a>>> {
+        let paths = self.statement(frame, node, paths, returns, branch)?;
+        if paths.len() > PATH_LIMIT {
+            return Err(Halt::TooMany);
         }
         Ok(paths)
     }
@@ -1245,8 +1374,8 @@ impl<'a, 'r> Walk<'a, 'r> {
         path: &Path<'a>,
         frame: &Frame<'a>,
     ) -> Walked<'a, Vec<Taken<'a>>> {
-        let param = frame.params.get(name).copied();
-        if frame.local.contains(name) || param.is_some() {
+        let param = frame.names.params.get(name).copied();
+        if frame.names.local.contains(name) || param.is_some() {
             if let Some(bound) = path.env.get(name) {
                 let value = bound.value.clone().ok_or(Halt::Dynamic)?;
                 return Ok(vec![(value, bound.lines.clone(), path.clone())]);
@@ -1268,7 +1397,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 })
                 .collect());
         }
-        if frame.outer.contains(name) || frame.shadowed.contains(name) {
+        if frame.names.outer.contains(name) || frame.names.shadowed.contains(name) {
             return Err(Halt::Dynamic);
         }
         let module = self.module(frame.source);
@@ -1310,10 +1439,10 @@ impl<'a, 'r> Walk<'a, 'r> {
     ) -> Walked<'a, Vec<Taken<'a>>> {
         if let Expr::Name(func) = node.func.as_ref() {
             let name = func.id.as_str();
-            let hidden = frame.local.contains(name)
-                || frame.params.get(name).is_some()
-                || frame.outer.contains(name)
-                || frame.shadowed.contains(name);
+            let hidden = frame.names.local.contains(name)
+                || frame.names.params.get(name).is_some()
+                || frame.names.outer.contains(name)
+                || frame.names.shadowed.contains(name);
             if !hidden {
                 let mut defined = frame.source.body().iter().filter_map(|stmt| match stmt {
                     Stmt::FunctionDef(function) if function.name.as_str() == name => Some(function),
@@ -1336,7 +1465,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             found
                 .0
                 .into_iter()
-                .filter(|name| frame.params.get(name).is_some())
+                .filter(|name| frame.names.params.get(name).is_some())
                 .collect()
         };
         read.sort();
@@ -1425,9 +1554,15 @@ impl<'a, 'r> Walk<'a, 'r> {
             .iter()
             .filter_map(|(found, _)| found.value.as_deref())
             .collect();
-        let callee = Frame::new(frame.source, Follow::Function(function), &roots, &[])
-            .ok_or(Halt::Dynamic)?;
-        if callee.returns_guarded {
+        let callee = Frame::new(
+            frame.source,
+            Follow::Function(function),
+            &roots,
+            &[],
+            self.variants,
+        )
+        .ok_or(Halt::Dynamic)?;
+        if callee.names.returns_guarded {
             return Err(Halt::Dynamic);
         }
         let parameters = &function.parameters;
@@ -1448,6 +1583,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             }
         }
         let mut read: Vec<&str> = callee
+            .names
             .params
             .iter()
             .map(|(name, _)| name)
@@ -1459,6 +1595,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         let constants = Rc::clone(&self.module(frame.source).frame);
         for name in read {
             let annotation = callee
+                .names
                 .params
                 .get(name)
                 .and_then(|param| param.annotation.as_deref());
@@ -1620,25 +1757,114 @@ fn strings(pattern: &Pattern, source: &str) -> Option<HashSet<String>> {
     }
 }
 
-/// `query_variants`: the queries `query`, an argument of the call at `call`, takes on the
-/// paths reaching it; `stack` are the functions and classes around the call, outermost
-/// first. `None` where Python computes something the model of [`compose`] does not.
-pub fn query_variants<'a>(
+/// What the query variants of one module's calls share: each scope's names, each
+/// statement's bound names and each module read, built once.
+pub struct Variants<'a> {
     source: &'a Source,
+    names: RefCell<HashMap<ScopeKey, Rc<ScopeNames<'a>>>>,
+    bound: RefCell<HashMap<NodeKey, Rc<HashSet<String>>>>,
+    indexes: RefCell<HashMap<NodeKey, Rc<Index>>>,
+    modules: RefCell<HashMap<*const Source, Rc<Module<'a>>>>,
+    reached: RefCell<HashMap<ReachedKey, Reached<'a>>>,
+}
+
+impl<'a> Variants<'a> {
+    /// No scope read yet, for the calls in `source`.
+    pub fn new(source: &'a Source) -> Self {
+        Variants {
+            source,
+            names: RefCell::default(),
+            bound: RefCell::default(),
+            indexes: RefCell::default(),
+            modules: RefCell::default(),
+            reached: RefCell::default(),
+        }
+    }
+
+    fn bound(&self, node: Node<'a>) -> Rc<HashSet<String>> {
+        Rc::clone(
+            self.bound
+                .borrow_mut()
+                .entry(node.id())
+                .or_insert_with(|| Rc::new(Own::of(&[node]).changed_names())),
+        )
+    }
+
+    fn index(&self, stmts: &'a [Stmt]) -> Rc<Index> {
+        let key = (stmts.as_ptr() as usize, stmts.len());
+        if let Some(found) = self.indexes.borrow().get(&key) {
+            return Rc::clone(found);
+        }
+        let mut index = Index::default();
+        for (at, stmt) in stmts.iter().enumerate() {
+            let node = Node::Stmt(stmt);
+            if Own::of(&[node]).exits {
+                index.exits.push(at);
+            }
+            for name in self.bound(node).iter() {
+                index.binders.entry(name.clone()).or_default().push(at);
+            }
+        }
+        let index = Rc::new(index);
+        self.indexes.borrow_mut().insert(key, Rc::clone(&index));
+        index
+    }
+
+    fn names(
+        &self,
+        scope: Follow<'a>,
+        body: &'a [Stmt],
+        outer: &[Scope<'a>],
+    ) -> Rc<ScopeNames<'a>> {
+        let enclosing = outer.iter().filter_map(|scope| match scope {
+            Scope::Function(function) => Some(std::ptr::from_ref(*function) as usize),
+            _ => None,
+        });
+        let params = match scope {
+            Follow::Function(function) => std::ptr::from_ref(function) as usize,
+            Follow::Module => 1,
+            Follow::Constants => 0,
+        };
+        let key = (body.as_ptr() as usize, params, enclosing.collect());
+        if let Some(found) = self.names.borrow().get(&key) {
+            return Rc::clone(found);
+        }
+        let found = Rc::new(ScopeNames::of(scope, body, outer));
+        self.names.borrow_mut().insert(key, Rc::clone(&found));
+        found
+    }
+
+    /// The queries `query`, an argument of the call at `call`, takes on the paths reaching
+    /// it; `stack` are the functions and classes around the call, outermost first. `None`
+    /// where Python computes something the model of [`compose`] does not.
+    pub fn of(
+        &self,
+        stack: &[Scope<'a>],
+        call: TextRange,
+        query: &'a Expr,
+        limit: usize,
+        resolve: Option<Resolver<'a, '_>>,
+    ) -> Option<Found<'a>> {
+        query_variants(self, stack, call, query, limit, resolve)
+    }
+}
+
+fn query_variants<'a>(
+    variants: &Variants<'a>,
     stack: &[Scope<'a>],
     call: TextRange,
     query: &'a Expr,
     limit: usize,
     resolve: Option<Resolver<'a, '_>>,
 ) -> Option<Found<'a>> {
+    let source = variants.source;
     let mut walk = Walk {
         resolve,
         composed: false,
         depth: 0,
         calls: 0,
         touches: HashMap::new(),
-        bound: HashMap::new(),
-        modules: HashMap::new(),
+        variants,
         conditions: HashMap::new(),
     };
     let (scope, outer) = match stack.split_last() {
@@ -1657,7 +1883,7 @@ pub fn query_variants<'a>(
             reason,
         })
     };
-    let Some(frame) = Frame::new(source, scope, &[query], outer) else {
+    let Some(frame) = Frame::new(source, scope, &[query], outer, variants) else {
         return unchecked(&walk, None);
     };
     let mut found: Vec<(String, Option<Declared<'a>>, Lines)> = Vec::new();
