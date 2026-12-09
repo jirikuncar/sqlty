@@ -348,11 +348,11 @@ class Model(BaseModel):
 
 ## Standard library
 
-A standard-library class derives from the column types typeshed gives it; one of a module the Python version lacks (`asynchat`, gone in 3.12) is unknown.
+A standard-library class derives from the column types typeshed gives it.
 
 ```python
 import typing, typing as t, datetime, uuid, ipaddress, pathlib, enum, http, collections
-import asynchat, builtins
+import builtins
 from typing import *
 from typing import Any, Optional, Union, List, Literal, Annotated, NewType, TypedDict
 from pydantic import BaseModel
@@ -360,7 +360,7 @@ A = pathlib.Path
 B = enum.StrEnum
 C = http.HTTPStatus
 D = collections.deque
-E = asynchat.async_chat
+E = collections.OrderedDict
 F = builtins.ValueError
 G = typing.Any
 H = enum.Enum | Color
@@ -392,7 +392,7 @@ class Model(BaseModel):
 # rows:   b: B -> enum.StrEnum coerced=?
 # rows:   c: C -> http.HTTPStatus coerced=?
 # rows:   d: D -> collections.deque
-# rows:   e: E -> ?
+# rows:   e: E -> collections.OrderedDict
 # rows:   f: F -> ValueError
 # rows:   g: G -> typing.Any
 # rows:   h: H -> enum.Enum | __main__.Color coerced=?
@@ -402,7 +402,7 @@ class Model(BaseModel):
 # rows:   b: B -> ? lax
 # rows:   c: C -> ? lax
 # rows:   d: D -> collections.deque lax
-# rows:   e: E -> ? lax
+# rows:   e: E -> collections.OrderedDict lax
 # rows:   f: F -> ValueError lax
 # rows:   g: G -> typing.Any lax
 # rows:   h: H -> ? lax
@@ -411,7 +411,7 @@ class Model(BaseModel):
 
 ### Python version
 
-`python-version`, or the lower bound of `requires-python`, picks the standard library: `annotationlib` is new in Python 3.14, so 3.13 does not have it.
+`python-version`, or the lower bound of `requires-python`, picks the standard library: a module is known from the version that adds it (`annotationlib`, 3.14) until the one that removes it (`asynchat`, 3.12). Each pair of sections is the standard-library row of `r[hosts.python.versions]` on both sides of its version.
 
 #### Python 3.13 lacks `annotationlib`
 
@@ -443,6 +443,38 @@ class Row(TypedDict):
     a: annotationlib.Format
 # rows: Row TypedDict
 # rows:   a: annotationlib.Format coerced=?
+```
+
+#### Python 3.11 has `asynchat`
+
+```toml
+[tool.sqlty]
+python-version = "3.11"
+```
+
+```python
+import asynchat
+from typing import TypedDict
+class Row(TypedDict):
+    a: asynchat.async_chat
+# rows: Row TypedDict
+# rows:   a: asynchat.async_chat
+```
+
+#### Python 3.12 removed it
+
+```toml
+[tool.sqlty]
+python-version = "3.12"
+```
+
+```python
+import asynchat
+from typing import TypedDict
+class Row(TypedDict):
+    a: asynchat.async_chat
+# rows: Row TypedDict
+# rows:   a: asynchat.async_chat -> ?
 ```
 
 ## Special forms
