@@ -22,7 +22,7 @@ use crate::helpers::{mentions, region};
 use crate::scopes::{dotted, Key, Lines, Node, Param, Scan, Scope};
 use crate::types::info::Dict;
 use crate::types::symbols::Source;
-use crate::variants::{query_variants, Found, Variant};
+use crate::variants::{Found, Variant, Variants};
 
 /// Whether `query` opens with the `--sql` marker, which the engine reads by itself.
 pub fn is_marked(query: &str) -> bool {
@@ -234,6 +234,7 @@ pub fn helper_calls_in<'a, 't>(
     let mut scoped: Vec<Option<bool>> = vec![None; scan.scopes.len()];
     let composed = text.contains("psycopg");
     let mut psycopg: Option<compose::Scan<'a>> = None;
+    let shared = Variants::new(source);
     let resolve = |from: &Source, dotted: &str| {
         helpers.and_then(|helpers| helpers.fragment(from, dotted, module))
     };
@@ -304,14 +305,7 @@ pub fn helper_calls_in<'a, 't>(
             }
             let around = || -> Vec<Node<'a>> { stack.iter().map(|s| scan.scopes[*s]).collect() };
             if let (Some(limit), None) = (variants, &built.query) {
-                match query_variants(
-                    source,
-                    &around(),
-                    call.range(),
-                    query,
-                    limit,
-                    Some(&resolve),
-                ) {
+                match shared.of(&around(), call.range(), query, limit, Some(&resolve)) {
                     None => {}
                     Some(Found::Unchecked { composed, reason }) => {
                         built.reason = reason;
@@ -325,8 +319,7 @@ pub fn helper_calls_in<'a, 't>(
                     }
                 }
             } else if built.dynamic && matches!(query, Expr::Name(_) | Expr::Attribute(_)) {
-                let found =
-                    query_variants(source, &around(), call.range(), query, 1, Some(&resolve));
+                let found = shared.of(&around(), call.range(), query, 1, Some(&resolve));
                 if let Some(Found::Variants(found)) = found {
                     if let Some(declared) = found.into_iter().next().and_then(|v| v.declared) {
                         built.query = Some(declared.query.clone());
