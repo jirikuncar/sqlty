@@ -226,6 +226,7 @@ impl<'s> Analyzer<'s> {
             scope,
             subqueries: 0,
             groups: Vec::new(),
+            or_spans: FxHashMap::default(),
         };
         let projected = LazyCell::new(|| {
             select
@@ -634,9 +635,33 @@ struct Reader<'r, 's> {
     scope: &'r Scope,
     subqueries: usize,
     groups: Vec<Group<'s, 'r>>,
+    or_spans: FxHashMap<*const Expr, Span>,
 }
 
 impl<'r, 's> Reader<'r, 's> {
+    fn span(&mut self, expr: &'r Expr) -> Span {
+        if let Some(span) = self.or_spans.get(&std::ptr::from_ref(expr)) {
+            return *span;
+        }
+        let mut spine = Vec::new();
+        let mut leaf = expr;
+        while let Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Or,
+            right,
+        } = leaf
+        {
+            spine.push((leaf, right));
+            leaf = left;
+        }
+        let mut span = leaf.span();
+        for (node, right) in spine.into_iter().rev() {
+            span = span.union(&right.span());
+            self.or_spans.insert(std::ptr::from_ref(node), span);
+        }
+        span
+    }
+
     fn conjunction(&mut self, terms: Vec<&'r Expr>, group: &mut Group<'s, 'r>) {
         let (mut branches, mut lists) = (Vec::new(), Vec::new());
         let mut alternatives = Vec::new();
@@ -666,7 +691,7 @@ impl<'r, 's> Reader<'r, 's> {
         }
         group.split |= !branches.is_empty() || lists.iter().any(|(_, list, _)| !list.is_empty());
         for branch in branches {
-            let _at = self.analyzer.diag.at(branch.span());
+            let _at = self.analyzer.diag.at(self.span(branch));
             let mut alternative = group.alternative();
             self.conjunction(conjuncts(branch), &mut alternative);
             self.groups.push(alternative);
