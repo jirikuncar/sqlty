@@ -219,3 +219,10 @@ def test_lint_builds_what_the_hooks_of_the_changed_files_need() -> None:
     assert f"extension=$(has '{hooks['sqlty-check-examples']['files']}')" in step["run"]
     assert f"extension=$(has '{hooks['sqlty-rewrite-examples']['files']}')" in step["run"]
     assert f"node=$(has '{hooks['vscode-check']['files']}')" in step["run"]
+
+
+def test_the_coverage_workspace_build_leaves_out_the_extension() -> None:
+    import tomllib
+
+    package = tomllib.loads((ROOT / "rust" / "crates" / "sqlty-ext" / "Cargo.toml").read_text())["package"]["name"]
+    assert f"workspace=(--workspace --exclude {package})" in (ROOT / "scripts" / "coverage.sh").read_text()
