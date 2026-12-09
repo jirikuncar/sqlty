@@ -37,7 +37,7 @@ Verified by: tests/mdtest/check/python_versions.md, tests/mdtest/types/resolutio
 
 | Feature | From | Below it |
 |---------|------|----------|
-| Syntax: type parameter defaults 3.13, t-strings and `except A, B:` without brackets 3.14, `lazy import` 3.15 | the version named | the module is unparsed (`r[hosts.python.source.unparsed]`), as CPython rejects it |
+| Syntax: type parameter defaults 3.13, t-strings and `except A, B:` without brackets 3.14, `lazy import`, unpacking in comprehensions and `case +1:` 3.15 | the version named | the module is unparsed (`r[hosts.python.source.unparsed]`), as CPython rejects it |
 | A standard-library module or class (typeshed `VERSIONS` and `sys.version_info` guards) | its first version, up to its removal | the name is unresolved |
 | `string.templatelib`, so a `SQLTemplate[T]` of a t-string | 3.14 | `sqlty` and `SQLTemplate` import, but no template exists to wrap; t-strings do not parse (first row) |
 | Closed parameter `TypedDict`s (PEP 728), with an explicit `python-version` or `requires-python` | 3.15 | open |
@@ -46,7 +46,8 @@ r[hosts.python.versions.suite]
 The Python mdtests MUST run at every version from 3.12 to 3.15, read as the environment's
 version (not an explicit one). A section that sets `python-version` or `requires-python`
 is read at that version, or its lower bound, alone. A section whose result depends on the
-version MUST set it and name the row of the table above it tests.
+version MUST set it and name the row of the table above it tests, in the section or in
+its file's introduction.
 Verified by: rust/crates/sqlty-python/tests/mdtest.rs::mdtest, tests/mdtest/types/resolution.md
 
 ## Finding queries
