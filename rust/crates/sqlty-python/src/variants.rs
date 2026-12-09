@@ -871,10 +871,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 if let Some(target) = target.filter(|target| node.contains(*target)) {
                     return Err(self.enter(frame, node, &paths, target, returns.as_deref_mut()));
                 }
-                paths = self.statement(frame, node, paths, returns.as_deref_mut(), branch)?;
-                if paths.len() > PATH_LIMIT {
-                    return Err(Halt::TooMany);
-                }
+                paths = self.step(frame, node, paths, returns.as_deref_mut(), branch)?;
             }
             return Ok(paths);
         };
@@ -901,15 +898,15 @@ impl<'a, 'r> Walk<'a, 'r> {
             )
         });
         let mut at = 0;
-        if let (Some(key), Some((holding, _))) = (&key, holding) {
-            if let Some(reached) = self.variants.reached.borrow().get(key) {
-                if reached.at <= holding {
-                    at = reached.at;
-                    paths = reached.paths.clone();
-                    self.composed |= reached.composed;
-                }
-            }
+        let reached = self.variants.reached.borrow();
+        let resumed = (key.as_ref().zip(holding))
+            .and_then(|(key, (holding, _))| reached.get(key).filter(|found| found.at <= holding));
+        if let Some(found) = resumed {
+            at = found.at;
+            paths = found.paths.clone();
+            self.composed |= found.composed;
         }
+        drop(reached);
         loop {
             let read = conditioned(&paths);
             let names = frame.relevant.iter().chain(&read).map(String::as_str);
@@ -931,12 +928,24 @@ impl<'a, 'r> Walk<'a, 'r> {
                 }
                 return Err(self.enter(frame, node, &paths, target, returns.as_deref_mut()));
             }
-            paths = self.statement(frame, node, paths, returns.as_deref_mut(), branch)?;
-            if paths.len() > PATH_LIMIT {
-                return Err(Halt::TooMany);
-            }
+            paths = self.step(frame, node, paths, returns.as_deref_mut(), branch)?;
             at += 1;
         }
+    }
+
+    fn step(
+        &mut self,
+        frame: &Frame<'a>,
+        node: Node<'a>,
+        paths: Vec<Path<'a>>,
+        returns: Option<&mut Vec<(Value<'a>, Lines)>>,
+        branch: bool,
+    ) -> Walked<'a, Vec<Path<'a>>> {
+        let paths = self.statement(frame, node, paths, returns, branch)?;
+        if paths.len() > PATH_LIMIT {
+            return Err(Halt::TooMany);
+        }
+        Ok(paths)
     }
 
     #[expect(clippy::expect_used, reason = "a block holding the target stops at it")]
@@ -1789,17 +1798,10 @@ impl<'a> Variants<'a> {
         let mut index = Index::default();
         for (at, stmt) in stmts.iter().enumerate() {
             let node = Node::Stmt(stmt);
-            let own = Own::of(&[node]);
-            if own.exits {
+            if Own::of(&[node]).exits {
                 index.exits.push(at);
             }
-            let bound = Rc::clone(
-                self.bound
-                    .borrow_mut()
-                    .entry(node.id())
-                    .or_insert_with(|| Rc::new(own.changed_names())),
-            );
-            for name in bound.iter() {
+            for name in self.bound(node).iter() {
                 index.binders.entry(name.clone()).or_default().push(at);
             }
         }
