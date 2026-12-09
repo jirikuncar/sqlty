@@ -42,12 +42,12 @@ sqlty: error: --config: invalid severity 'loud' for rule 'unknown-column' in [to
 
 $ sqlty check --show-settings q.py
 ...
-python-version = "3.14"  # requires-python
+python-version = "3.12"  # requires-python
 ...
 
-$ sqlty check --show-settings --python-version 3.10 q.py
+$ sqlty check --show-settings --python-version 3.13 q.py
 ...
-python-version = "3.10"  # --python-version
+python-version = "3.13"  # --python-version
 ...
 
 $ sqlty check --show-settings -c 'python-version = "3.15"' q.py
@@ -60,7 +60,7 @@ closed-params = true
 $ sqlty check --python-version 3.9 q.py
 ? 2
 error: invalid value '3.9' for '--python-version <VERSION>'
-  [possible values: 3.10, 3.11, 3.12, 3.13, 3.14, 3.15]
+  [possible values: 3.12, 3.13, 3.14, 3.15]
 
   tip: a similar value exists: '3.15'
 
@@ -68,7 +68,7 @@ For more information, try '--help'.
 
 $ sqlty check -c 'python-version = "3.9"' q.py
 ? 2
-sqlty: error: --config: [tool.sqlty] python-version must be one of: 3.10, 3.11, 3.12, 3.13, 3.14, 3.15
+sqlty: error: --config: [tool.sqlty] python-version must be one of: 3.12, 3.13, 3.14, 3.15
 
 $ sqlty check bad
 ? 2

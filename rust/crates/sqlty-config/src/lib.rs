@@ -63,8 +63,9 @@ pub const TOOL_KEYS: [&str; 26] = [
 /// The values `row-style` takes.
 pub const ROW_STYLES: [&str; 5] = ["tuple", "namedtuple", "typeddict", "dataclass", "pydantic"];
 
-/// The values `python-version` takes: the Python versions sqlty reads sources as.
-pub const PYTHON_VERSIONS: [&str; 6] = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"];
+/// The values `python-version` takes: the Python versions sqlty reads sources as
+/// (adr/0025).
+pub const PYTHON_VERSIONS: [&str; 4] = ["3.12", "3.13", "3.14", "3.15"];
 
 /// `(major, minor)` of a `python-version` value, `None` unless it is one of
 /// [`PYTHON_VERSIONS`].
@@ -72,6 +73,12 @@ pub fn python_version(value: &str) -> Option<(u8, u8)> {
     PYTHON_VERSIONS.contains(&value).then_some(())?;
     let (major, minor) = value.split_once('.')?;
     Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
+/// `version` within [`PYTHON_VERSIONS`]: an older one reads as the oldest, a newer one
+/// as the newest.
+pub fn supported_python(version: (u8, u8)) -> (u8, u8) {
+    version.clamp((3, 12), (3, 15))
 }
 
 /// The values `query-format` takes.

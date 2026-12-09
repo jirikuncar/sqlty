@@ -38,9 +38,9 @@ Both run the same Rust engine and read the same configuration.
 
 - The **Python package** belongs in your project's dependencies when your code imports
   `sqlty`, for `SQL[T]` and the [psycopg](../guide/psycopg.md) and
-  [rustmy](../guide/rustmy.md) helpers. It needs Python 3.14 or 3.15.
-- The **native executable** needs no Python. It checks code written for any Python 3
-  version, so it fits CI images, pre-commit and editors outside the project's
+  [rustmy](../guide/rustmy.md) helpers. It needs Python 3.12 to 3.15.
+- The **native executable** needs no Python. It checks code written for Python 3.12 to
+  3.15, so it fits CI images, pre-commit and editors outside the project's
   environment. Builds are static for Linux (x86_64 and aarch64), and native for macOS and
   Windows. Outside a virtual environment it finds the project's from `VIRTUAL_ENV`, an
   active Conda environment or the nearest `.venv`.
@@ -50,7 +50,7 @@ running the command, not for the annotations.
 
 ## Requirements
 
-- Python 3.14 or 3.15 for the `sqlty` package, see
+- Python 3.12 to 3.15 for the `sqlty` package, see
   [Supported Python versions](#supported-python-versions).
 - A [Rust toolchain](https://rustup.rs/) 1.99 or newer, only when no wheel matches your platform, or to
   build from a git checkout.
@@ -76,26 +76,27 @@ uv sync --all-groups
 
 ## Supported Python versions
 
-sqlty supports the two latest CPython releases: 3.14 and 3.15. CI tests both, as well as
-the free-threaded 3.14t and 3.15t. Every release ships wheels for 3.14 and, on Linux,
-3.14t, plus one stable ABI (`abi3t`) wheel per platform that installs on 3.15, 3.15t and
-later.
+sqlty supports CPython 3.12 to 3.15, for the package and for the code it checks
+([`python-version`](../reference/configuration.md#python-version)). CI tests each of them,
+as well as the free-threaded 3.14t and 3.15t. Every release ships wheels for 3.12, 3.13
+and 3.14 and, on Linux, 3.14t, plus one stable ABI (`abi3t`) wheel per platform that
+installs on 3.15, 3.15t and later.
 
 | Python | Status |
 |--------|--------|
 | 3.15 | Supported |
-| 3.14 | Supported |
-| 3.13 and older | Not supported |
+| 3.14 | Supported, t-strings and `SQLTemplate` from here |
+| 3.13 | Supported |
+| 3.12 | Supported, the oldest |
+| 3.11 and older | Not supported |
 
-These are the versions the `sqlty` package installs on. The native executable checks
-code for any Python 3 version.
+Why 3.12: the typing sqlty reads and documents is written in it, with type parameter
+lists and `type` statements for query helpers and row aliases (PEP 695) and f-strings that
+nest quotes (PEP 701). 3.10 reached end of life in October 2026 and 3.11 gets security
+fixes only ([status of Python versions](https://devguide.python.org/versions/)). What only
+a newer Python offers, such as t-strings, works from that version on.
 
-When a new CPython is released, sqlty adds it and drops the oldest supported one. The
-reason is maintenance cost: sqlty's checks follow Python's typing features, and its 3.14
-wheels are built per interpreter.
-
-An older Python stays supported only while a maintainer takes ownership of it: testing
-it, fixing what breaks on it, and answering its issues. To volunteer, open an issue.
+The native executable checks code for the same versions without needing Python itself.
 
 !!! warning "Dropping a Python version can be a major release"
     If keeping an older Python would cause compatibility problems or a burden on the
@@ -146,11 +147,12 @@ Use `uv add sqlty` when your code imports `sqlty`. To run the command alone, use
 `uvx sqlty` if you have uv, and `npx @sqlty/cli` or Homebrew where Python 3.14 isn't at
 hand, such as a CI image or a project on an older Python.
 
-### Why does `pip install sqlty` fail on Python 3.13?
+### Why does `pip install sqlty` fail on Python 3.11?
 
-The `sqlty` package needs Python 3.14 or newer. On an older Python, run the native
-executable, `npx @sqlty/cli check` or `brew install jirikuncar/sqlty/sqlty`: it checks
-code for any Python 3 version.
+The `sqlty` package needs Python 3.12 or newer, see
+[Supported Python versions](#supported-python-versions). On an older Python, the native
+executable, `npx @sqlty/cli check` or `brew install jirikuncar/sqlty/sqlty`, still checks
+the code, read as Python 3.12.
 
 ### Why is the npm package `@sqlty/cli` and not `sqlty`?
 

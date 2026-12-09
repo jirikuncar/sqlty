@@ -15,7 +15,7 @@ Your code imports `sqlty` for `SQL[T]`, so add it to the project's dependencies:
 uv add sqlty          # or: pip install sqlty / poetry add sqlty
 ```
 
-It needs Python 3.14 or 3.15. On an older Python, run the
+It needs Python 3.12 to 3.15. On an older Python, run the
 [native executable](index.md#python-package-or-native-executable) instead:
 `npx @sqlty/cli check` or `brew install jirikuncar/sqlty/sqlty`.
 

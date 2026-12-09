@@ -635,7 +635,7 @@ fn settings(
         (None, None, Some(version)) => (Some(version), "requires-python"),
         (None, None, None) => (None, "environment"),
     };
-    let version = explicit.unwrap_or(environment);
+    let version = explicit.unwrap_or(config::supported_python(environment));
     Ok(FileSettings {
         dialect: dialect_flag
             .and_then(|name| name.parse::<sqlty_sql::Dialect>().ok())
@@ -739,5 +739,5 @@ fn lower_bound(requires_python: &str) -> Option<Version> {
         .captures_iter(requires_python)
         .filter_map(|found| Some((found[1].parse().ok()?, found[2].parse().ok()?)))
         .min()
-        .map(|bound: Version| bound.clamp((3, 10), (3, 15)))
+        .map(config::supported_python)
 }

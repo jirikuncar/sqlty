@@ -173,6 +173,8 @@ jobs:
     strategy:
       matrix:
         python-version:
+          - "3.12"
+          - "3.13"
           - "3.14"
           - "3.15"
         include:
@@ -590,7 +592,7 @@ jobs:
     strategy:
       matrix:
         python-version:
-          - "3.14"
+          - "3.12"
           - "3.15"
       fail-fast: false
 

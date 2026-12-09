@@ -242,11 +242,11 @@ fn reads_sources_as_the_python_version_it_resolves() {
     assert_eq!(shown(&["app"]), "python-version = \"3.13\"  # environment");
     assert_eq!(
         shown(&["old"]),
-        "python-version = \"3.11\"  # requires-python"
+        "python-version = \"3.12\"  # requires-python"
     );
     assert_eq!(
         shown(&["legacy"]),
-        "python-version = \"3.10\"  # requires-python"
+        "python-version = \"3.12\"  # requires-python"
     );
     assert_eq!(
         shown(&["--python-version", "3.15", "old"]),

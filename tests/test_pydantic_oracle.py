@@ -65,7 +65,10 @@ COLUMNS: dict[str, tuple[str, list[list[object]]]] = {
     ),
     "time": ("'01:00'::TIME", [[datetime.time(1)]]),
     "interval": ("'1 day'::INTERVAL", [[datetime.timedelta(1)]]),
-    "uuid": ("gen_random_uuid()", [[uuid.UUID(int=1, version=v) for v in range(1, 9)]]),
+    "uuid": (
+        "gen_random_uuid()",
+        [[uuid.UUID(int=(v << 76) | (2 << 62) | 1) for v in range(1, 9)]],
+    ),
     "inet": (
         "'1.1.1.1'::INET",
         [[ipaddress.IPv4Address("1.1.1.1")], [ipaddress.IPv4Interface("1.1.1.0/24")]],

@@ -177,7 +177,7 @@ def test_supported_pythons_agree() -> None:
     interpreters = step["Set up the supported Pythons"]["with"]["python-version"]
     imported = step["Import the wheel on each Python"]["run"]
 
-    assert len(supported) == 2, "sqlty supports the two latest CPython releases"
+    assert supported[0] == "3.12", "sqlty supports CPython 3.12 and newer (adr/0025)"
     assert project["requires-python"] == f">={supported[0]}"
     assert tests["test"]["strategy"]["matrix"]["python-version"] == supported
     importable = [*supported, f"{supported[-1]}t"]

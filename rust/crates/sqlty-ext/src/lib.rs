@@ -2048,7 +2048,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     recursive::set_minimum_stack_size(STACK_RED_ZONE);
     recursive::set_stack_allocation_size(STACK_SEGMENT);
     let legacy = m.py().eval(
-        c"__import__('ast').parse(\"t'{a !r}'\").body[0].value.values[0].str == 'a'",
+        c"(a := __import__('ast')).unparse(a.parse(\"f'{x!=1=:y}'\", mode='eval').body) == \"f'x{x != 1:y}'\"",
         None,
         None,
     )?;

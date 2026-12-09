@@ -411,7 +411,7 @@ class Model(BaseModel):
 
 ### Python version
 
-`python-version`, or the lower bound of `requires-python`, picks the standard library: a module is known from the version that adds it (`annotationlib`, 3.14) until the one that removes it (`asynchat`, 3.12). Each pair of sections is the standard-library row of `r[hosts.python.versions]` on both sides of its version.
+`python-version`, or the lower bound of `requires-python`, picks the standard library: a module is known from the version that adds it (`annotationlib`, 3.14) until the one that removes it (`aifc`, 3.13). Each pair of sections is the standard-library row of `r[hosts.python.versions]` on both sides of its version.
 
 #### Python 3.13 lacks `annotationlib`
 
@@ -445,23 +445,7 @@ class Row(TypedDict):
 # rows:   a: annotationlib.Format coerced=?
 ```
 
-#### Python 3.11 has `asynchat`
-
-```toml
-[tool.sqlty]
-python-version = "3.11"
-```
-
-```python
-import asynchat
-from typing import TypedDict
-class Row(TypedDict):
-    a: asynchat.async_chat
-# rows: Row TypedDict
-# rows:   a: asynchat.async_chat
-```
-
-#### Python 3.12 removed it
+#### Python 3.12 has `aifc`
 
 ```toml
 [tool.sqlty]
@@ -469,12 +453,28 @@ python-version = "3.12"
 ```
 
 ```python
-import asynchat
+import aifc
 from typing import TypedDict
 class Row(TypedDict):
-    a: asynchat.async_chat
+    a: aifc.Aifc_read
 # rows: Row TypedDict
-# rows:   a: asynchat.async_chat -> ?
+# rows:   a: aifc.Aifc_read
+```
+
+#### Python 3.13 removed it
+
+```toml
+[tool.sqlty]
+python-version = "3.13"
+```
+
+```python
+import aifc
+from typing import TypedDict
+class Row(TypedDict):
+    a: aifc.Aifc_read
+# rows: Row TypedDict
+# rows:   a: aifc.Aifc_read -> ?
 ```
 
 ## Special forms

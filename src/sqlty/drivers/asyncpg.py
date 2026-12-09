@@ -8,8 +8,12 @@ import sys
 from collections import namedtuple
 from collections.abc import Callable, Mapping
 from functools import cache
-from typing import Protocol, cast, get_origin, is_protocol, is_typeddict
+from typing import Protocol, cast, get_origin, is_typeddict
 
+if sys.version_info >= (3, 13):
+    from typing import is_protocol
+else:
+    from typing_extensions import is_protocol
 if sys.version_info >= (3, 15):
     from typing import TypeForm
 else:

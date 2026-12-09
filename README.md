@@ -34,7 +34,7 @@ dump or SQL migrations in the repository.
 | | |
 |---|---|
 | SQL it reads | Python string literals, queries built in `if`/`else` branches ([preview](https://sqlty.kuncar.dev/guide/query-variants/)), [`.sql` files](https://sqlty.kuncar.dev/guide/sql-files/) (aiosql, PugSQL, sqlc), [TypeScript and JavaScript templates](https://sqlty.kuncar.dev/recipes/eslint/), [Go `sqlty.SQL[R, P]`](https://sqlty.kuncar.dev/recipes/go/) (preview), [migrations](https://sqlty.kuncar.dev/migration-safety/) |
-| Python | `sqlty check` on code for any Python 3 with the native executable; `SQL[T]` needs the `sqlty` package, Python 3.14+ |
+| Python | `sqlty check` on code for Python 3.12 to 3.15, also with the native executable; `SQL[T]` needs the `sqlty` package, Python 3.12+ |
 | Lint | [over 80 rules for database apps](https://sqlty.kuncar.dev/linting/), from `select-star` and `unknown-column` to join fan-out and migration locks; sqruff's style rules through the `sqruff` rule |
 | Editors | [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) (also on [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty) for Cursor and VSCodium): diagnostics, quick fixes, completion, hover and SQL syntax highlighting in `--sql` strings; the same language server for Neovim, Vim, Helix and Emacs |
 | Not read | dbt or Jinja templates, SQL assembled from arbitrary runtime strings |

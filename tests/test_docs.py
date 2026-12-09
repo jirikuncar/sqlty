@@ -30,6 +30,7 @@ import sqlty
 from sqlty import _core
 from sqlty.core import Settings, check_source, rewrite_source
 from tests._core_views import NAME_RULES, RULES
+from tests._tstrings import READ, unreadable
 
 POLICY_RULES = {"permissive-policy", "user-editable-policy"}
 
@@ -199,6 +200,8 @@ def test_structured_data_groups_rules_in_llms_txt() -> None:
 def test_playground_links_hold_their_example(page: Path) -> None:
     links = _script("playground_links")
     for session in filter(None, links.examples(page.read_text())):
+        if unreadable(session["source"]):
+            continue
         ast.parse(session["source"])
         assert json.loads(zlib.decompress(base64.urlsafe_b64decode(links.encode(session) + "==")))
         settings = tomllib.loads(session["config"])
@@ -254,6 +257,7 @@ def test_config_key_docs_cover_every_key() -> None:
     assert list(docs.FUNCTION_KEY_DOCS) == list(_core.FUNCTION_KEYS)
 
 
+@pytest.mark.skipif(not READ, reason="its examples use t-strings")
 def test_python_api_doctest() -> None:
     path = ROOT / "docs" / "reference" / "python-api.md"
     text = "\n".join(
@@ -289,7 +293,11 @@ def test_module_doctests(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """``>>>`` examples in docstrings match what the code returns."""
     monkeypatch.chdir(ROOT)
     module = importlib.import_module(name)
-    result = doctest.testmod(module, optionflags=doctest.ELLIPSIS)
+    runner = doctest.DocTestRunner(optionflags=doctest.ELLIPSIS)
+    for test in doctest.DocTestFinder().find(module):
+        if not any(unreadable(example.source) for example in test.examples):
+            runner.run(test)
+    result = runner.summarize(verbose=False)
     assert result.failed == 0
     assert result.attempted > 0 or name not in WITH_EXAMPLES
 
