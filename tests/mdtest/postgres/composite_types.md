@@ -98,3 +98,51 @@ CREATE TABLE items (it item NOT NULL);
 SELECT it FROM items
 -- columns: it: tuple[int, str, int, int, int | None, int | None, int | None, list[int] | None] (ITEM)
 ```
+
+## A composite that contains itself
+
+PostgreSQL rejects a composite that is a member of itself, directly, through an array, a
+domain or another composite. Such a type, and a composite holding one, has no row type.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE node AS (child node[]);
+CREATE TYPE a AS (x b);
+CREATE TYPE b AS (y a);
+CREATE DOMAIN d AS c;
+CREATE TYPE c AS (x d, z INT);
+CREATE TYPE holder AS (n node, z INT);
+CREATE DOMAIN e AS f;
+CREATE DOMAIN f AS e;
+CREATE DOMAIN g AS undeclared;
+CREATE TYPE loose AS (e e, g g);
+CREATE TABLE t (n node, a a, c c, h holder, l loose);
+```
+
+```sql
+SELECT n, a, c, h, l FROM t
+-- columns: n: None (NODE)
+-- columns: a: None (A)
+-- columns: c: None (C)
+-- columns: h: None (HOLDER)
+-- columns: l: None (LOOSE)
+```
+
+### In SQLite
+
+SQLite types a column by the affinity of its type name, as for any name it does not know.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```sql
+SELECT n, a, c, h, l FROM t
+-- columns: n: float | None (NODE)
+-- columns: a: float | None (A)
+-- columns: c: float | None (C)
+-- columns: h: float | None (HOLDER)
+-- columns: l: tuple[float | None, float | None] | None (LOOSE)
+```

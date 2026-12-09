@@ -22,6 +22,8 @@ use super::{
 
 type Keyed<T> = FxHashMap<Arc<str>, T>;
 
+type Composite<'a> = (&'a str, &'a [(String, DataType)]);
+
 #[cfg(test)]
 thread_local! {
     pub(super) static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -249,42 +251,150 @@ impl Loader {
     }
 
     fn user_types(&self, path: &[String]) -> FxHashMap<String, UserType> {
-        let mut composites: FxHashMap<String, Option<String>> = FxHashMap::default();
-        loop {
-            let mut user_types: FxHashMap<String, UserType> = self
-                .types
-                .keys()
-                .filter_map(|key| {
-                    Some((
-                        key.clone(),
-                        self.resolve_user_type(key, path, 0, &composites)?,
-                    ))
-                })
-                .collect();
-            for (old, new) in &self.type_aliases {
-                if let Some(user) = user_types.get(new).cloned() {
-                    user_types.entry(old.clone()).or_insert(user);
+        let mut user_types = self.user_types_with(path, &FxHashMap::default());
+        let rows = self.composite_rows(path, &mut user_types);
+        if rows.is_empty() {
+            return user_types;
+        }
+        self.user_types_with(path, &rows)
+    }
+
+    fn composite_rows(
+        &self,
+        path: &[String],
+        user_types: &mut FxHashMap<String, UserType>,
+    ) -> FxHashMap<String, Option<String>> {
+        let behind: FxHashMap<&str, Composite<'_>> = (self.types.keys())
+            .chain(self.type_aliases.keys())
+            .filter_map(|key| Some((key.as_str(), self.composite_behind(key, path)?)))
+            .collect();
+        let mut dependents: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
+        for (&key, &(composite, _)) in &behind {
+            dependents.entry(composite).or_default().push(key);
+        }
+        for keys in dependents.values_mut() {
+            keys.sort_unstable_by_key(|key| !self.types.contains_key(*key));
+        }
+        let mut rows = FxHashMap::default();
+        let mut cyclic: FxHashMap<&str, Option<bool>> = FxHashMap::default();
+        for (root, def) in &self.types {
+            let TypeDef::Composite(fields) = def else {
+                continue;
+            };
+            if cyclic.contains_key(root.as_str()) {
+                continue;
+            }
+            cyclic.insert(root, None);
+            let mut stack = vec![(root.as_str(), fields.as_slice(), 0, false)];
+            while let Some((key, fields, next, on_cycle)) = stack.last_mut() {
+                if let Some((_, ty)) = fields.get(*next) {
+                    *next += 1;
+                    let field = self
+                        .field_type_key(ty, path, user_types)
+                        .and_then(|found| behind.get(found).copied());
+                    match field.map(|field| (field, cyclic.get(field.0))) {
+                        Some((_, Some(None))) => *on_cycle = true,
+                        Some((_, Some(Some(field_on_cycle)))) => *on_cycle |= field_on_cycle,
+                        Some(((field, fields), None)) => {
+                            cyclic.insert(field, None);
+                            stack.push((field, fields, 0, false));
+                        }
+                        None => {}
+                    }
+                    continue;
+                }
+                let (key, fields, on_cycle) = (*key, *fields, *on_cycle);
+                stack.pop();
+                if let Some((.., parent)) = stack.last_mut() {
+                    *parent |= on_cycle;
+                }
+                cyclic.insert(key, Some(on_cycle));
+                let row = (!on_cycle)
+                    .then(|| self.resolver(path, user_types).row(fields))
+                    .flatten();
+                rows.insert(key.to_string(), row);
+                for &dependent in dependents.get(key).into_iter().flatten() {
+                    let user = match self.type_aliases.get(dependent) {
+                        Some(new) if !self.types.contains_key(dependent) => {
+                            user_types.get(new).cloned()
+                        }
+                        _ => self.resolve_user_type(dependent, path, 0, &rows),
+                    };
+                    user_types.extend(user.map(|user| (dependent.to_string(), user)));
                 }
             }
-            let resolver = Resolver {
-                types: &user_types,
-                path,
-                dialect: self.dialect,
-                overrides: &self.overrides,
-            };
-            let typed: FxHashMap<String, Option<String>> = self
-                .types
-                .iter()
-                .filter_map(|(key, def)| match def {
-                    TypeDef::Composite(fields) => Some((key.clone(), resolver.row(fields))),
-                    _ => None,
-                })
-                .collect();
-            if typed == composites {
-                return user_types;
-            }
-            composites = typed;
         }
+        rows
+    }
+
+    fn user_types_with(
+        &self,
+        path: &[String],
+        composites: &FxHashMap<String, Option<String>>,
+    ) -> FxHashMap<String, UserType> {
+        let mut user_types: FxHashMap<String, UserType> = self
+            .types
+            .keys()
+            .filter_map(|key| {
+                Some((
+                    key.clone(),
+                    self.resolve_user_type(key, path, 0, composites)?,
+                ))
+            })
+            .collect();
+        for (old, new) in &self.type_aliases {
+            if let Some(user) = user_types.get(new).cloned() {
+                user_types.entry(old.clone()).or_insert(user);
+            }
+        }
+        user_types
+    }
+
+    fn resolver<'a>(
+        &'a self,
+        path: &'a [String],
+        types: &'a FxHashMap<String, UserType>,
+    ) -> Resolver<'a> {
+        Resolver {
+            types,
+            path,
+            dialect: self.dialect,
+            overrides: &self.overrides,
+        }
+    }
+
+    fn field_type_key<'a>(
+        &self,
+        ty: &DataType,
+        path: &[String],
+        user_types: &'a FxHashMap<String, UserType>,
+    ) -> Option<&'a str> {
+        match ty {
+            DataType::Array(
+                ArrayElemTypeDef::AngleBracket(inner)
+                | ArrayElemTypeDef::Parenthesis(inner)
+                | ArrayElemTypeDef::Qualified(inner, _)
+                | ArrayElemTypeDef::SquareBracket(inner, _),
+            ) => self.field_type_key(inner, path, user_types),
+            _ => lookup_key(user_types, path, &type_key(ty, self.dialect)?),
+        }
+    }
+
+    fn composite_behind<'a>(&'a self, key: &'a str, path: &[String]) -> Option<Composite<'a>> {
+        let mut key = match self.type_aliases.get(key) {
+            Some(new) if !self.types.contains_key(key) => new.as_str(),
+            _ => key,
+        };
+        for _ in 0..=16 {
+            match self.types.get(key)? {
+                TypeDef::Composite(fields) => return Some((key, fields)),
+                TypeDef::Domain(base, ..) => {
+                    key = lookup_key(&self.types, path, &type_key(base, self.dialect)?)?;
+                }
+                _ => return None,
+            }
+        }
+        None
     }
 
     pub(super) fn resolve_user_type(
