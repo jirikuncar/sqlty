@@ -1,7 +1,7 @@
 //! `ruff_python_parser`, held to what Python's `ast.parse` accepts.
 //!
 //! Each function returns `None` where `ast.parse` rejects the source or the two parsers
-//! may read it differently, so the module is checked as unparsed:
+//! may read it differently, so the caller treats the source as unparsed:
 //!
 //! - a byte order mark, a NUL character, or a `\ud800`-`\udfff` escape (ruff decodes a
 //!   surrogate to U+FFFD, Python keeps it);
