@@ -77,7 +77,8 @@ Verified by: tests/test_no_exec.py::test_no_new_call_executes_code
 ## Platform
 
 r[core.platform.python]
-The Python package MUST install, import and be tested on every CPython from 3.10 to 3.15,
+The Python package MUST install, import and be tested on every CPython from 3.12 to 3.15
+([adr/0025](../adr/0025-python-3-12-and-newer.md)),
 the latest free-threaded build included, with no pure-Python fallback for the engine, and
 checked sources MAY target any of them
 ([`python-version`](../docs/reference/configuration.md#python-version)). What only a newer
