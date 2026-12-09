@@ -108,6 +108,10 @@ v11 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o JOIN products p ON o.id 
 # error: [foreign-key-mismatch] "stock.product_id references products.id, not orders.customer_id"
 v12 = SQL[tuple[int]]("--sql\nSELECT 1 FROM stock s JOIN orders o ON s.product_id = o.customer_id")
 
+# Each branch of an `OR` chain is judged on its own.
+# error[102:122]: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
+v13 = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o, products p WHERE o.total = 1 OR o.total = 2 OR o.customer_id = p.id OR o.total = 3")
+
 # A subquery of a condition is judged in its own scope, which sees the outer one.
 v1 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id)")
 v2 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM customers c WHERE c.id IN (SELECT customer_id FROM orders))")

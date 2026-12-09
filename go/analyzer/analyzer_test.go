@@ -10,7 +10,6 @@ import (
 	"golang.org/x/tools/go/analysis/analysistest"
 
 	"github.com/jirikuncar/sqlty/go/analyzer"
-	"github.com/jirikuncar/sqlty/go/engine"
 )
 
 func withoutFacts() *analysis.Analyzer {
@@ -46,22 +45,4 @@ func TestABadConfigurationIsAnInternalError(t *testing.T) {
 		t.Fatal(err)
 	}
 	analysistest.Run(t, dir, withoutFacts(), "./src")
-}
-
-func TestGoTypeIsTheFirstTypeAColumnScansInto(t *testing.T) {
-	text, bigint, decimal, unknown := "TEXT", "BIGINT", "DECIMAL", "POINT"
-	yes, no := true, false
-	for _, c := range []struct {
-		column engine.Column
-		want   string
-	}{
-		{engine.Column{SQLType: &text, Nullable: &yes}, "*string"},
-		{engine.Column{SQLType: &bigint, Nullable: &no}, "int64"},
-		{engine.Column{SQLType: &decimal, Nullable: &yes}, "pgtype.Numeric"},
-		{engine.Column{SQLType: &unknown}, ""},
-	} {
-		if got := analyzer.GoType("postgres", c.column); got != c.want {
-			t.Errorf("GoType(%s) = %q, want %q", *c.column.SQLType, got, c.want)
-		}
-	}
 }

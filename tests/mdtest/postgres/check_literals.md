@@ -293,6 +293,29 @@ SELECT c, e, f, g FROM t
 -- columns: g: typing.Literal['b', 'c'] | None (TEXT)
 ```
 
+### A dropped name is given again
+
+The next `CHECK` on the column takes the name of a dropped one, as in PostgreSQL.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    id INTEGER PRIMARY KEY,
+    c TEXT CHECK (c IN ('w', 'x', 'y')) CHECK (c IN ('w', 'x', 'z')) CHECK (c IN ('w', 'x', 'y', 'z'))
+);
+ALTER TABLE t DROP CONSTRAINT t_c_check1;
+ALTER TABLE t ADD CHECK (c IN ('w', 'z'));
+ALTER TABLE t DROP CONSTRAINT t_c_check;
+ALTER TABLE t ADD CHECK (c IN ('x', 'y'));
+ALTER TABLE t DROP CONSTRAINT t_c_check;
+```
+
+```sql
+SELECT c FROM t
+-- columns: c: typing.Literal['w', 'z'] | None (TEXT)
+```
+
 ### When the name is not known
 
 A constraint dropped where sqlty cannot tell the names, as after a column changed, still

@@ -54,6 +54,9 @@ use sqlty_sql::analyzer::{
 use sqlty_sql::json::{JsonShape, JsonValue};
 pub use typescript::TypeScript;
 
+mod go;
+mod kind;
+mod template;
 mod typescript;
 
 #[derive(Deserialize)]
@@ -63,6 +66,7 @@ enum Op {
     Project,
     Schema,
     Legend,
+    Compose,
     #[serde(untagged)]
     Source(SourceOp),
 }
@@ -126,6 +130,12 @@ struct Request {
     schema_files: Vec<(String, usize)>,
     #[serde(default)]
     diagnostics: Vec<sqlty_lsp::editor::Diagnostic>,
+    #[serde(default)]
+    template: Option<template::Template>,
+    #[serde(default)]
+    at: Option<usize>,
+    #[serde(default)]
+    ranges: Vec<(usize, usize)>,
     #[serde(flatten)]
     asked: Asked,
 }
@@ -166,6 +176,18 @@ impl Language {
     }
 }
 
+fn composed(request: &Request) -> Value {
+    let Some(template) = &request.template else {
+        return json!({ "error": "compose needs a template" });
+    };
+    let composed = template.compose(&request.dialect);
+    json!({
+        "sql": composed.sql,
+        "at": request.at.and_then(|at| composed.at(at)),
+        "ranges": request.ranges.iter().map(|&(start, end)| composed.range(start, end)).collect::<Vec<_>>(),
+    })
+}
+
 fn untitled() -> String {
     "untitled:source".to_string()
 }
@@ -194,7 +216,17 @@ fn postgres() -> String {
 ///   `better-sqlite3` for SQLite, the dialect's by default, and `types`, TypeScript types by
 ///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
 ///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
-///   set, else `python`) names the types `unknown-type` says are missing.
+///   set, else `python`) names the types `unknown-type` says are missing. For `go`, each
+///   column has `types` (the Go types its driver reads it into, best first),
+///   `type` (the type a field reading it is declared as) and the `fields` of a composite
+///   type; each parameter `types` (the types its driver binds) and `placeholder` (how
+///   messages name it); and the answer `database`, the name of the dialect's database.
+///   With `template` (a tagged template: `quasis`, `expressions` with the `members` their
+///   values may be, `type_arguments`, `tag` and the ESLint `target`), the SQL is composed from
+///   it, what its driver sends is judged, and the answer has `sql`, its row `type` and
+///   `problems` in source offsets, as the ESLint plugin reports them.
+/// - `compose`: the `sql` of `template`, the offset into it of the source offset `at`, and the
+///   source range of each of `ranges` in it, for editor features in a tagged template.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
 ///   checks a language itself and reports the engine's rules.
 /// - `breaking`: `diagnostics` the source gets against `schema` but not against `before`,
@@ -256,6 +288,7 @@ pub fn run(request: &str) -> String {
         Op::Project => return project(&request).to_string(),
         Op::Schema => return schema(&request).to_string(),
         Op::Legend => return json!(sqlty_lsp::editor::legend()).to_string(),
+        Op::Compose => return composed(&request).to_string(),
     };
     let settings = match &request.settings {
         Some(table) => Ok(resolved(table)),
@@ -456,7 +489,26 @@ pub fn run(request: &str) -> String {
         SourceOp::Format => {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style, None) })
         }
-        SourceOp::Query => query(sql, dialect, options.schema, &rules, &request.asked),
+        SourceOp::Query => match &request.template {
+            None => query(sql, dialect, options.schema, &rules, &request.asked),
+            Some(template) => {
+                let asked = &request.asked;
+                let driver = match asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) {
+                    Some(Err(found)) => return error(found),
+                    found => found
+                        .and_then(Result::ok)
+                        .map_or_else(|| typescript::Driver::of(dialect), |types| types.driver()),
+                };
+                template.check(dialect, driver, &rules, |sql, values| {
+                    let asked = Asked {
+                        typescript: asked.typescript.clone(),
+                        values,
+                        language: asked.language,
+                    };
+                    query(sql, dialect, options.schema, &rules, &asked)
+                })
+            }
+        },
         SourceOp::Severities => json!({ "severities": Rule::ALL
             .iter()
             .map(|&rule| (rule.name(), rules.severity(rule).as_str()))
@@ -747,9 +799,8 @@ pub fn query(
     let units = sqlty_python::utf16::Utf16::new(sql);
     let full = schema;
     let (routed, schema) = route(sql, dialect, schema);
-    let named = routed
-        .parse::<analyzer::SqlDialect>()
-        .map_or(routed, |dialect| dialect.name());
+    let known = routed.parse::<analyzer::SqlDialect>().ok();
+    let named = known.map_or(routed, |dialect| dialect.name());
     let parsed = parse(sql, routed);
     let nullable = |nullability: Nullability| match nullability {
         Nullability::Nullable => Some(true),
@@ -823,7 +874,7 @@ pub fn query(
                 }),
         );
     }
-    json!({
+    let mut answer = json!({
         "returns_rows": parsed.returns_rows(),
         "columns": columns.map(|columns| columns.iter().map(|column| {
             let sql_type = column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?));
@@ -837,8 +888,11 @@ pub fn query(
             if let Some(typescript) = &typescript {
                 found["typescript"] = json!(typescript.column(column, sql_type));
             }
-            if let Some(fields) = sql_type.filter(|_| language == Language::Go).and_then(|sql_type| composite_fields(sql_type, named, schema?, 0)) {
-                found["fields"] = fields;
+            if language == Language::Go {
+                go_column(&mut found, known, sql_type, column.python_type.as_deref(), column.nullability == Nullability::Nullable);
+                if let Some(fields) = sql_type.and_then(|sql_type| composite_fields(sql_type, named, known, schema?, 0)) {
+                    found["fields"] = fields;
+                }
             }
             found
         }).collect::<Vec<_>>()),
@@ -852,16 +906,40 @@ pub fn query(
             if let Some(typescript) = &typescript {
                 found["typescript"] = json!(typescript.sql(param.sql_type.as_deref(), None));
             }
+            if language == Language::Go {
+                found["types"] = json!(param.sql_type.as_deref().and_then(|sql_type| go::binds(known, sql_type)));
+                found["placeholder"] = json!(go::placeholder(known, param.index));
+            }
             found
         }).collect::<Vec<_>>(),
         "diagnostics": diagnostics,
         "dialect": named,
-    })
+    });
+    if language == Language::Go {
+        answer["database"] = json!(go::database(known, named));
+    }
+    answer
+}
+
+fn go_column(
+    found: &mut Value,
+    dialect: Option<analyzer::SqlDialect>,
+    sql_type: Option<&str>,
+    python_type: Option<&str>,
+    nullable: bool,
+) {
+    let scans = sql_type.and_then(|sql_type| go::scans(dialect, sql_type, python_type));
+    found["type"] = json!(scans
+        .as_deref()
+        .and_then(<[_]>::first)
+        .map(|best| go::field(best, nullable)));
+    found["types"] = json!(scans);
 }
 
 fn composite_fields(
     sql_type: &str,
     dialect: &str,
+    known: Option<analyzer::SqlDialect>,
     schema: &SchemaData,
     depth: usize,
 ) -> Option<Value> {
@@ -882,10 +960,17 @@ fn composite_fields(
                 "python_type": field.python_type,
                 "nullable": field.nullability != Nullability::NonNull,
             });
+            go_column(
+                &mut found,
+                known,
+                field.sql_type.as_deref(),
+                field.python_type.as_deref(),
+                field.nullability != Nullability::NonNull,
+            );
             if let Some(fields) = field
                 .sql_type
                 .as_deref()
-                .and_then(|sql_type| composite_fields(sql_type, dialect, schema, depth + 1))
+                .and_then(|sql_type| composite_fields(sql_type, dialect, known, schema, depth + 1))
             {
                 found["fields"] = fields;
             }

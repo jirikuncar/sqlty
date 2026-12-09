@@ -95,3 +95,41 @@ def test_many_schema_or_query_files_scale_linearly(tmp_path, monkeypatch, key, f
     small = _check_seconds(tmp_path, monkeypatch, 1000, key, files)
     large = _check_seconds(tmp_path, monkeypatch, 8000, key, files)
     assert large < 12 * small + 0.05
+
+
+def _check_function_seconds(root, count: int, preview: bool, query: str) -> float:
+    project = root / f"{query}{count}"
+    (project / "app").mkdir(parents=True)
+    (project / "pyproject.toml").write_text(
+        f'[tool.sqlty]\ndialect = "postgres"\nschema = "schema.sql"\npreview = {str(preview).lower()}\n'
+    )
+    (project / "schema.sql").write_text("CREATE TABLE users (id integer PRIMARY KEY);\n")
+    (project / "app" / "__init__.py").write_text("")
+    (project / "app" / "db.py").write_text(
+        "from typing import Annotated, LiteralString\n\nfrom sqlty import SQL\n\n\n"
+        "def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...\n"
+    )
+    (project / "app" / "m.py").write_text(
+        "from app.db import fetch_all\n\n\ndef find() -> None:\n"
+        + "".join(
+            f'    {query.format(i=i)} = "SELECT id FROM users WHERE id = {i}"\n'
+            f"    r{i} = fetch_all({query.format(i=i)}, tuple[int])\n"
+            for i in range(count)
+        )
+    )
+    best = float("inf")
+    for _ in range(2):
+        start = time.perf_counter()
+        assert _core.cli(["sqlty", "check", "-q", str(project)]) == 0
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+@pytest.mark.parametrize("preview", [False, True])
+@pytest.mark.parametrize("query", ["q{i}", "sql"])
+def test_query_variables_in_one_function_scale_linearly(
+    tmp_path, preview: bool, query: str
+) -> None:
+    small = _check_function_seconds(tmp_path, 100, preview, query)
+    large = _check_function_seconds(tmp_path, 1600, preview, query)
+    assert large < 32 * small + 0.05
