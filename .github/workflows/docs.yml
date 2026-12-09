@@ -36,6 +36,8 @@ jobs:
     needs: affected
     if: needs.affected.outputs.site == 'true'
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.indexnow.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +84,16 @@ jobs:
           path: site
           retention-days: 7
 
+      - name: List the pages this deploy adds, changes or removes
+        id: indexnow
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          {
+            echo "changed<<EOF"
+            python3 scripts/indexnow.py changed https://sqlty.kuncar.dev/sitemap.xml site/sitemap.xml
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -110,6 +122,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Tell IndexNow search engines what changed
+        env:
+          CHANGED: ${{ needs.build.outputs.changed }}
+        run: printf '%s\n' "$CHANGED" | python3 scripts/indexnow.py submit sqlty.kuncar.dev
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0

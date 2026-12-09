@@ -137,6 +137,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "scripts/offline.py",
             "scripts/playground_links.py",
             "scripts/structured_data.py",
+            "scripts/indexnow.py",
             "scripts/check_playground.py",
             ".github/workflows/docs.yml",
             ".github/workflows/docs-preview-cleanup.yml",

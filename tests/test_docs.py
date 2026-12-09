@@ -100,6 +100,26 @@ def test_migration_safety_lists_every_migration_rule() -> None:
     }
 
 
+def test_indexnow_lists_added_changed_and_removed_pages() -> None:
+    indexnow = _script("indexnow")
+    old = """<url><loc>https://x/a/</loc><lastmod>1</lastmod></url>
+<url><loc>https://x/b/</loc><lastmod>1</lastmod></url>
+<url><loc>https://x/c/</loc><lastmod>1</lastmod></url>"""
+    new = """<url><loc>https://x/a/</loc><lastmod>1</lastmod></url>
+<url><loc>https://x/b/</loc><lastmod>2</lastmod></url>
+<url><loc>https://x/d/</loc><lastmod>1</lastmod></url>"""
+
+    assert indexnow.changed(old, new) == ["https://x/b/", "https://x/d/", "https://x/c/"]
+    assert indexnow.changed(new, new) == []
+
+
+def test_indexnow_key_is_served_at_the_site_root() -> None:
+    key = _script("indexnow").KEY
+
+    assert re.fullmatch(r"[A-Za-z0-9-]{8,128}", key)
+    assert (ROOT / "docs" / f"{key}.txt").read_text().strip() == key
+
+
 def test_structured_data_dates_are_utc(monkeypatch: pytest.MonkeyPatch) -> None:
     script = _script("structured_data")
     log = "\0" + "2026-11-23T09:42:28+01:00\n\ndocs/faq.md\n"
