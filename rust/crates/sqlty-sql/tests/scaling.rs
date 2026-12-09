@@ -170,6 +170,34 @@ fn work_grows_linearly_with_operator_chains() {
 }
 
 #[test]
+fn checking_grows_linearly_with_or_chains_in_where() {
+    let (schema, _) = load_schema_with_skipped(
+        "CREATE TABLE users (id INT PRIMARY KEY, age INT);
+         CREATE TABLE orders (id INT PRIMARY KEY, user_id INT REFERENCES users (id));",
+        "postgres",
+    );
+    let checked = |n: usize| {
+        let ages: Vec<String> = (0..n).map(|i| format!("u.age = {i}")).collect();
+        let exists: Vec<String> = (0..n)
+            .map(|i| {
+                format!("EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND o.id = {i})")
+            })
+            .collect();
+        let sql = format!(
+            "SELECT u.id FROM users u WHERE ({}) AND ({})",
+            ages.join(" OR "),
+            exists.join(" OR ")
+        );
+        best(|| analyze_with_diagnostics(&sql, "postgres", Some(&schema)))
+    };
+    let (small, large) = (checked(48), checked(768));
+    assert!(
+        large < small * 32 + Duration::from_millis(20),
+        "{small:?} for 48 terms, {large:?} for 768"
+    );
+}
+
+#[test]
 fn loading_grows_linearly_with_unnamed_checks() {
     let loaded = |n: usize| {
         let checks: Vec<String> = (0..n)
