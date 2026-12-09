@@ -456,15 +456,27 @@ fn a_table_split_by_check_arms_is_a_union_of_row_types() {
         problems(union, json!({"transform": "{type}[]"})),
         expected(&listed)
     );
-    let typed = check(
+    assert_eq!(
+        problems("({ kind: 'iban'; card: null; iban: string } | { kind: 'visa'; card: string; iban: null } | { kind: 'amex'; card: string; iban: null })[]", json!({"transform": "{type}[]"})),
+        json!([])
+    );
+    assert_eq!(
+        problems("Array<{ kind: 'visa' | 'amex'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }>", json!({"transform": "{type}[]"})),
+        expected(&listed)
+    );
+    assert_eq!(check(sql, &json!({}), &json!({}))["type"], union);
+    let skipped = check(
         sql,
         &json!({"target": {"skipTypeAnnotations": true}}),
         &json!({}),
     );
-    assert_eq!(typed["type"], union);
+    assert_eq!(
+        skipped["type"],
+        "{ kind: 'visa' | 'amex' | 'iban'; card: string | null; iban: string | null }"
+    );
     let filtered = check(
         "SELECT kind, card, iban FROM payments WHERE card IS NOT NULL",
-        &json!({"target": {"skipTypeAnnotations": true}}),
+        &json!({}),
         &json!({}),
     );
     assert_eq!(

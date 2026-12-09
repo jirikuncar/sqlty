@@ -205,6 +205,7 @@ impl Template {
         driver: Driver,
         rules: &RuleConfig,
         ask: impl Fn(&str, Vec<Vec<Value>>) -> Value,
+        arms: impl FnOnce(&str) -> Vec<Vec<String>>,
     ) -> Value {
         let composed = self.compose(dialect);
         let mut answer = ask(&composed.sql, Vec::new());
@@ -259,15 +260,9 @@ impl Template {
                 }));
             }
         }
-        let arms: Vec<Vec<Value>> = answer["arms"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|arm| arm.as_array().cloned().unwrap_or_default())
-            .collect();
         let columns = answer["columns"].as_array().cloned();
         if let Some(columns) = columns.filter(|_| returns_rows && problems.is_empty()) {
-            if let Some(typed) = self.row_type(&columns, &arms, &mut problems) {
+            if let Some(typed) = self.row_type(&columns, || arms(&composed.sql), &mut problems) {
                 answer["type"] = json!(typed);
             }
         }
@@ -312,7 +307,7 @@ impl Template {
     fn row_type(
         &self,
         columns: &[Value],
-        arms: &[Vec<Value>],
+        arms: impl FnOnce() -> Vec<Vec<String>>,
         problems: &mut Vec<Value>,
     ) -> Option<String> {
         let target = &self.target;
@@ -332,31 +327,20 @@ impl Template {
                     _ => None,
                 });
         let unique = keys.iter().collect::<std::collections::HashSet<_>>().len() == keys.len();
-        let typed_of = |columns: &[Value]| {
-            columns
-                .iter()
-                .map(|c| c["typescript"].as_str().unwrap_or("unknown").to_string())
-                .collect::<Vec<_>>()
-        };
         let wrap = |core: String, union: bool| match &target.transform {
             Some(transform) if union => transform.replace("{type}", &format!("({core})")),
             Some(transform) => transform.replace("{type}", &core),
             None => core,
         };
-        let arms = Arms::new(arms.iter().map(|arm| typed_of(arm)).collect());
-        let typed = unique.then(|| {
-            let flat = object(&keys, &typed_of(columns));
-            let union = arms.union(&keys);
-            let suggested = match union {
-                Some((union, many)) => wrap(union, many),
-                None => wrap(flat.clone(), false),
-            };
-            (wrap(flat, false), suggested)
-        });
+        let types: Vec<String> = columns
+            .iter()
+            .map(|c| c["typescript"].as_str().unwrap_or("unknown").to_string())
+            .collect();
+        let flat = unique.then(|| wrap(object(&keys, &types), false));
         if target.skip_type_annotations {
-            return typed.map(|(_, suggested)| suggested);
+            return flat;
         }
-        let Some((flat, typed)) = typed else {
+        let Some(flat) = flat else {
             let (first, second, key) = shared?;
             problems.push(json!({
                 "rule": "row-type",
@@ -370,15 +354,40 @@ impl Template {
             return None;
         };
         let written = self.type_arguments.as_ref();
-        if written.is_some_and(|w| {
-            w.inner.as_deref().is_none_or(|inner| {
-                let inner = normalized(inner);
-                inner == normalized(&flat)
-                    || inner == normalized(&typed)
-                    || (target.transform.is_none() && arms.covered_by(&keys, &inner))
-            })
+        let inner = written.map(|w| w.inner.as_deref().map(normalized));
+        if inner.as_ref().is_some_and(|inner| {
+            inner
+                .as_ref()
+                .is_none_or(|inner| *inner == normalized(&flat))
         }) {
-            return Some(typed);
+            return Some(flat);
+        }
+        let arms = Arms::new(arms());
+        let typed = match arms.union(&keys) {
+            Some((union, many)) => wrap(union, many),
+            None => flat,
+        };
+        let unwrapped = |inner: &str| match &target.transform {
+            None => Some(inner.to_string()),
+            Some(transform) => {
+                let (before, after) = transform.split_once("{type}")?;
+                let core = inner
+                    .strip_prefix(&normalized(before))?
+                    .strip_suffix(&normalized(after))?;
+                Some(
+                    core.strip_prefix('(')
+                        .and_then(|core| core.strip_suffix(')'))
+                        .unwrap_or(core)
+                        .to_string(),
+                )
+            }
+        };
+        if let Some(Some(inner)) = &inner {
+            if *inner == normalized(&typed)
+                || unwrapped(inner).is_some_and(|core| arms.covered_by(&keys, &core))
+            {
+                return Some(typed);
+            }
         }
         let (start, end, message) = match written {
             Some(w) => (
@@ -546,7 +555,12 @@ impl Arms {
         let mut merged: Vec<(Vec<String>, Vec<usize>, Option<usize>)> = Vec::new();
         for (index, arm) in unique.iter().enumerate() {
             let group = merged.iter_mut().find_map(|(types, covers, varying)| {
-                let mut differ = (0..arm.len()).filter(|&i| types[i] != arm[i]);
+                let mut differ = types
+                    .iter()
+                    .zip(arm)
+                    .enumerate()
+                    .filter(|(_, (ours, theirs))| ours != theirs)
+                    .map(|(i, _)| i);
                 let at = differ.next()?;
                 let fits = differ.next().is_none()
                     && varying.is_none_or(|v| v == at)

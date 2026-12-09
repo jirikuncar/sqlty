@@ -165,8 +165,6 @@ export type JsonValue = { shape: JsonShape; nullable: boolean };
 export type QueryAnswer = {
   returns_rows: boolean;
   columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null; typescript?: string }[] | null;
-  /** With `typescript`, the columns of each `CHECK` arm of the table read, when it splits into arms. */
-  arms?: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null; typescript?: string }[][];
   params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null; typescript?: string }[];
   /** A `param-type-mismatch` names the placeholder of the value as `param`. */
   diagnostics: (Omit<Diagnostic, "line"> & { param?: number })[];

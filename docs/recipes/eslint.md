@@ -99,6 +99,18 @@ type User = { id: number; name: string; email: string | null };
 export const user = (id: number) => sql<User[]>`SELECT id, name, email FROM users WHERE id = ${id}`;
 ```
 
+A table whose `CHECK` splits its rows into arms, such as one per `kind`, gives a plain
+one-table `SELECT` a union of row types, one per arm, so `row.kind === "iban"` narrows the
+other columns. Each arm must be a member, written as sqlty writes it; the single object
+type with every value still passes:
+
+```ts
+// CHECK ((kind = 'card' AND card IS NOT NULL AND iban IS NULL)
+//     OR (kind = 'iban' AND iban IS NOT NULL AND card IS NULL))
+export const payments = () =>
+  sql<({ kind: 'card'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string })[]>`SELECT kind, card, iban FROM payments`;
+```
+
 ### Values the parameter cannot take
 
 With type information, each interpolated value is checked against the parameter it fills,

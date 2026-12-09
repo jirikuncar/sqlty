@@ -157,9 +157,9 @@ impl<'a> Analyzer<'a> {
             && matches!(&select.group_by, sqlparser::ast::GroupByExpr::Expressions(by, _) if by.is_empty());
         let projected = projected.filter(|_| plain)?;
         let (mut analyzer, scope) = self.select_scope(select).ok()?;
-        let named = scope.iter().filter_map(|source| source.table.named());
-        if named
-            .clone()
+        if scope
+            .iter()
+            .filter_map(|source| source.table.named())
             .all(|table| self.schema.checks(table).is_empty())
         {
             return None;

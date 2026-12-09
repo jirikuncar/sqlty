@@ -64,7 +64,8 @@ other columns:
 sql<{ kind: 'card'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }>`SELECT kind, card, iban FROM payments`
 ```
 
-Each arm must be a member, and the single object type with every value still passes.
+Each arm must be a member, written as sqlty writes it (members in any order, one per
+value or with the values joined), and the single object type with every value still passes.
 
 Interpolations are parameters (`$1`, `$2`, ...). A `sql` fragment interpolated into a query
 (directly, through a `const`, a `const` arrow function or a branch of `?:`), as in postgres.js
