@@ -129,6 +129,18 @@ SELECT n, a, c, h, l FROM t
 -- columns: l: None (LOOSE)
 ```
 
+### An override breaks the cycle
+
+```toml
+[tool.sqlty.types]
+B = "mymod.B"
+```
+
+```sql
+SELECT a FROM t
+-- columns: a: tuple[mymod.B | None] | None (A)
+```
+
 ### In SQLite
 
 SQLite types a column by the affinity of its type name, as for any name it does not know.

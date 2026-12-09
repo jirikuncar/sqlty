@@ -252,18 +252,11 @@ impl Loader {
 
     fn user_types(&self, path: &[String]) -> FxHashMap<String, UserType> {
         let mut user_types = self.user_types_with(path, &FxHashMap::default());
-        let rows = self.composite_rows(path, &mut user_types);
-        if rows.is_empty() {
-            return user_types;
-        }
-        self.user_types_with(path, &rows)
+        self.composite_rows(path, &mut user_types);
+        user_types
     }
 
-    fn composite_rows(
-        &self,
-        path: &[String],
-        user_types: &mut FxHashMap<String, UserType>,
-    ) -> FxHashMap<String, Option<String>> {
+    fn composite_rows(&self, path: &[String], user_types: &mut FxHashMap<String, UserType>) {
         let behind: FxHashMap<&str, Composite<'_>> = (self.types.keys())
             .chain(self.type_aliases.keys())
             .filter_map(|key| Some((key.as_str(), self.composite_behind(key, path)?)))
@@ -291,6 +284,11 @@ impl Loader {
                     *next += 1;
                     let field = self
                         .field_type_key(ty, path, user_types)
+                        .filter(|found| {
+                            user_types.get(*found).is_none_or(|user| {
+                                self.overrides.for_type(&user.sql_type).is_none()
+                            })
+                        })
                         .and_then(|found| behind.get(found).copied());
                     match field.map(|field| (field, cyclic.get(field.0))) {
                         Some((_, Some(None))) => *on_cycle = true,
@@ -324,7 +322,6 @@ impl Loader {
                 }
             }
         }
-        rows
     }
 
     fn user_types_with(
