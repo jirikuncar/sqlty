@@ -292,7 +292,8 @@ impl Loader {
         };
         if !applied {
             *def = TypeDef::Unknown;
-            self.skipped.push(("type", alter.name.to_string()));
+            self.skipped
+                .push(("type", parts(&alter.name, dialect).join(".")));
         }
         true
     }

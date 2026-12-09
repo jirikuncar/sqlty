@@ -779,6 +779,23 @@ impl Statement<'_> {
         Some(out + &render(&pieces[from..]))
     }
 
+    pub(crate) fn composite_as_table(&self) -> String {
+        let mut nth = 0;
+        self.0
+            .iter()
+            .map(|piece| {
+                nth += usize::from(significant(piece));
+                match *piece {
+                    _ if nth == 2 && is_word(piece, "type") => "TABLE",
+                    _ if is_word(piece, "attribute") => "COLUMN",
+                    _ if is_word(piece, "cascade") || is_word(piece, "restrict") => "",
+                    (Kind::Comment, _) => " ",
+                    (_, text) => text,
+                }
+            })
+            .collect()
+    }
+
     pub(crate) fn not_null_constraints(&self) -> Option<NotNulls> {
         let mut sig = self.0.iter().filter(|p| significant(p));
         let mut lead = sig.next()?;

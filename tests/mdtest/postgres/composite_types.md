@@ -98,6 +98,57 @@ SELECT p, (p).height, (p).label FROM shapes
 -- columns: label: str | None (TEXT)
 ```
 
+## A quoted attribute name
+
+A quoted field name is a name, even when it spells a keyword:
+
+`schema.sql`:
+
+```sql
+CREATE TYPE pair AS (a INT, b INT);
+ALTER TYPE pair RENAME ATTRIBUTE a TO "attribute";
+CREATE TABLE pairs (p pair);
+```
+
+```sql
+SELECT (p)."attribute" FROM pairs
+-- columns: attribute: int | None (INT)
+```
+
+## Attribute changes sqlty cannot follow
+
+An attribute or type that does not exist, a type that is not composite and a statement that does
+not parse leave the type unknown rather than guessed.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE missing AS (a INT);
+ALTER TYPE missing DROP ATTRIBUTE nope;
+CREATE TYPE retyped AS (a INT);
+ALTER TYPE retyped ALTER ATTRIBUTE nope TYPE TEXT;
+CREATE TYPE renamed AS (a INT);
+ALTER TYPE renamed RENAME ATTRIBUTE nope TO b;
+CREATE TYPE unsupported AS (a INT);
+ALTER TYPE unsupported ALTER ATTRIBUTE a DROP NOT NULL;
+CREATE TYPE mood AS ENUM ('ok');
+ALTER TYPE mood ADD ATTRIBUTE a INT;
+CREATE TYPE garbled AS (a INT);
+ALTER TYPE garbled ADD ATTRIBUTE;
+ALTER TYPE ghost ADD ATTRIBUTE a INT;
+CREATE TABLE odd (m missing, r retyped, n renamed, u unsupported, o mood, g garbled);
+```
+
+```sql
+SELECT m, r, n, u, o, g FROM odd
+-- columns: m: None (MISSING)
+-- columns: r: None (RETYPED)
+-- columns: n: None (RENAMED)
+-- columns: u: None (UNSUPPORTED)
+-- columns: o: None (MOOD)
+-- columns: g: None (GARBLED)
+```
+
 ## A field of a domain that rejects NULL
 
 PostgreSQL checks a domain's `NOT NULL` and `CHECK (VALUE IS NOT NULL)` when it builds the

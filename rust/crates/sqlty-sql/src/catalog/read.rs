@@ -49,10 +49,6 @@ fn statement_text(stmt: &ddl::Statement) -> String {
 static FK_ACTION_COLUMNS: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bON\s+DELETE\s+SET\s+(NULL|DEFAULT)\s*\([^()]*\)"));
 
-static ATTRIBUTE_WORDS: LazyLock<regex::Regex> = LazyLock::new(|| {
-    crate::regex(r"(?i)^(\s*ALTER\s+)TYPE\b|\bATTRIBUTE\b|\b(?:CASCADE|RESTRICT)\b")
-});
-
 static DROP_EXPRESSION: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bDROP\s+EXPRESSION(?:\s+IF\s+EXISTS)?\b"));
 
@@ -578,14 +574,9 @@ fn without_fk_action_columns(sql: &str) -> String {
 }
 
 fn attributes(stmt: &ddl::Statement, dialect: SqlDialect) -> Option<AlterTable> {
-    let text = stmt.sql();
-    let sql = ATTRIBUTE_WORDS.replace_all(&text, |found: &regex::Captures| match found.get(1) {
-        Some(alter) => format!("{}TABLE", alter.as_str()),
-        None if found[0].eq_ignore_ascii_case("attribute") => "COLUMN".to_string(),
-        None => String::new(),
-    });
-    match parse_ddl(&sql, dialect)?.into_iter().next()? {
-        Statement::AlterTable(alter) => Some(alter),
+    match parse_ddl(&stmt.composite_as_table(), dialect).and_then(|stmts| stmts.into_iter().next())
+    {
+        Some(Statement::AlterTable(alter)) => Some(alter),
         _ => None,
     }
 }
