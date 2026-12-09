@@ -146,8 +146,8 @@ every dependent crate and every other job. A push to `main`, tested in the queue
 only builds what the light lane builds, so its caches stay warm; the nightly run warms the
 others.
 Jobs that share their setup share a job: one `Rust` job runs the gate of each affected
-crate in a row on one target dir, with the doctests building beside it (`cargo package`
-gets a job of its own, as it rebuilds the dependencies for each crate); the PostgreSQL and
+crate in a row on one target dir (the doctests and `cargo package` get jobs of their own,
+as their builds would share its cores); the PostgreSQL and
 MySQL comparisons share a job and run at once; the performance budget and CodSpeed share a
 release build.
 
