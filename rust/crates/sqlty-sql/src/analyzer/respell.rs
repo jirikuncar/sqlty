@@ -207,7 +207,9 @@ impl<'a> Respell<'a> {
                 let exists = matches!(keyword, Keyword::JsonExists);
                 edits.extend(json_clauses(sql, tokens, i + 1, exists));
             }
-            Keyword::Update if !self.word(i.wrapping_sub(1), "KEY") => {
+            Keyword::Update
+                if !self.word(i.wrapping_sub(1), "KEY") && !self.word(i.wrapping_sub(1), "ON") =>
+            {
                 edits.extend(update_tables(sql, tokens, i));
             }
             Keyword::XmlElement | Keyword::XmlPi if call && self.word(i + 2, "NAME") => {
