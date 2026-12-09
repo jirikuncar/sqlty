@@ -509,6 +509,40 @@ class Row(TypedDict):
 # rows:   a: warnings.deprecated
 ```
 
+A guard that also names a platform still sets the version.
+
+#### Python 3.13 lacks `ctypes.c_double_complex`
+
+```toml
+[tool.sqlty]
+python-version = "3.13"
+```
+
+```python
+import ctypes
+from typing import TypedDict
+class Row(TypedDict):
+    a: ctypes.c_double_complex
+# rows: Row TypedDict
+# rows:   a: ctypes.c_double_complex -> ?
+```
+
+#### Python 3.14 has `ctypes.c_double_complex`
+
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
+```python
+import ctypes
+from typing import TypedDict
+class Row(TypedDict):
+    a: ctypes.c_double_complex
+# rows: Row TypedDict
+# rows:   a: ctypes.c_double_complex
+```
+
 ## Special forms
 
 ```python

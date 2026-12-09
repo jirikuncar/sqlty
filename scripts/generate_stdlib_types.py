@@ -208,6 +208,11 @@ def defined(node: ast.stmt) -> list[str]:
 
 def guarded(test: ast.expr) -> tuple[Span, Span]:
     match test:
+        case ast.BoolOp(op=ast.And(), values=values):
+            inside = EVERY
+            for value in values:
+                inside = intersect(inside, guarded(value)[0])
+            return inside, EVERY
         case ast.Compare(
             left=ast.Attribute(value=ast.Name(id="sys"), attr="version_info"),
             ops=[ast.GtE() | ast.Lt() as op],
