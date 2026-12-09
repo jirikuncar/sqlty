@@ -48,6 +48,9 @@ fn statement_text(stmt: &ddl::Statement) -> String {
 static FK_ACTION_COLUMNS: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bON\s+DELETE\s+SET\s+(NULL|DEFAULT)\s*\([^()]*\)"));
 
+static WITHOUT_OVERLAPS: LazyLock<regex::Regex> =
+    LazyLock::new(|| crate::regex(r"(?i)\s+WITHOUT\s+OVERLAPS\b"));
+
 static DROP_EXPRESSION: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bDROP\s+EXPRESSION(?:\s+IF\s+EXISTS)?\b"));
 
@@ -289,6 +292,7 @@ fn read_create_table(
     let parsed = match &text {
         None => parse_ddl(&stmt.sql(), dialect)
             .or_else(|| parse_ddl(&without_fk_action_columns(&stmt.sql()), dialect))
+            .or_else(|| parse_ddl(&WITHOUT_OVERLAPS.replace_all(&stmt.sql(), ""), dialect))
             .or_else(|| parse_ddl(&stmt.without_constraints()?, dialect))
             .or_else(|| {
                 let text = stmt.without_partitioning()?;
@@ -568,6 +572,7 @@ pub(super) fn read_alter_or_drop(
         parse_ddl(&sql, dialect)
             .or_else(|| parse_ddl(&COLLATE.replace_all(&sql, ""), dialect))
             .or_else(|| parse_ddl(&without_fk_action_columns(&sql), dialect))
+            .or_else(|| parse_ddl(&WITHOUT_OVERLAPS.replace_all(&sql, ""), dialect))
             .or_else(|| parse_ddl(&DROP_EXPRESSION.replace_all(&sql, "DROP DEFAULT"), dialect))
             .or_else(|| parse_ddl(&IDENTITY_OPTIONS.replace_all(&sql, "AS IDENTITY"), dialect))
             .or_else(|| {

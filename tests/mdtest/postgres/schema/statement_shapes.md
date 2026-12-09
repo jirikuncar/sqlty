@@ -205,3 +205,35 @@ SELECT * FROM s1
 -- columns: h: int | None (INT)
 -- columns: i: int | None (INT)
 ```
+
+## Temporal keys keep their columns NOT NULL
+
+A `PRIMARY KEY` or `UNIQUE` constraint `WITHOUT OVERLAPS` (PostgreSQL 18) keys rows as an
+ordinary one does, so a primary key makes its columns NOT NULL however it is added. A
+`PERIOD` foreign key matches ranges, not equal values, so the loader does not read it as a
+key.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE rooms (id INT, valid_at DATERANGE, CONSTRAINT rooms_pk PRIMARY KEY (id, valid_at WITHOUT OVERLAPS));
+CREATE TABLE seats (id INT, valid_at DATERANGE, label TEXT);
+ALTER TABLE seats ADD CONSTRAINT seats_pk PRIMARY KEY (id, valid_at WITHOUT OVERLAPS);
+CREATE TABLE bookings (
+    id INT PRIMARY KEY,
+    room_id INT,
+    valid_at DATERANGE,
+    FOREIGN KEY (room_id, PERIOD valid_at) REFERENCES rooms (id, PERIOD valid_at)
+);
+```
+
+```sql
+SELECT id FROM rooms
+-- inferred: tuple[int]
+
+SELECT id, label FROM seats
+-- inferred: tuple[int, str | None]
+
+SELECT id, room_id FROM bookings
+-- inferred: tuple[int, int | None]
+```
