@@ -77,7 +77,10 @@ Verified by: tests/test_no_exec.py::test_no_new_call_executes_code
 ## Platform
 
 r[core.platform.python]
-The Python package MUST run on the two latest CPython releases, their free-threaded builds
-included, with no pure-Python fallback for the engine. Checked sources MAY target any
-Python from 3.10 to 3.15 ([`python-version`](../docs/reference/configuration.md#python-version)).
+The Python package MUST install, import and be tested on every CPython from 3.10 to 3.15,
+the latest free-threaded build included, with no pure-Python fallback for the engine, and
+checked sources MAY target any of them
+([`python-version`](../docs/reference/configuration.md#python-version)). What only a newer
+Python offers is a row of the `r[hosts.python.versions]` table.
 Verified by: tests/test_packaging.py::test_supported_pythons_agree, tests/test_threads.py::test_free_threaded_build_runs_threads_in_parallel
+Status: planned ([plan](../plans/2026-12-09-python-versions.md))

@@ -40,7 +40,7 @@ Status: planned ([plan](../../plans/2026-12-09-python-versions.md))
 |---------|------|----------|
 | Syntax: `match` 3.10, `except*` 3.11, type parameter lists, `type` statements and PEP 701 f-strings 3.12, type parameter defaults 3.13, t-strings 3.14, `lazy import` 3.15 | the version named | the module is unparsed (`r[hosts.python.source.unparsed]`), as CPython rejects it |
 | A standard-library module or class (typeshed `VERSIONS` and `sys.version_info` guards) | its first version, up to its removal | the name is unresolved |
-| `SQLTemplate[T]` for t-strings | 3.14 | t-strings do not parse (first row) |
+| `SQLTemplate` and `string.templatelib` at runtime; `SQLTemplate[T]` for t-strings | 3.14 | `sqlty` imports without them; t-strings do not parse (first row) |
 | Closed parameter `TypedDict`s (PEP 728), with an explicit `python-version` or `requires-python` | 3.15 | open |
 
 r[hosts.python.versions.suite]
