@@ -1,6 +1,6 @@
 # Divergences
 
-Where code, docs or records disagree with the specification on main `a0ad11f`. Each entry
+Where code, docs or records disagree with the specification on main `40fb2ad`. Each entry
 names the requirements it affects, what the specification says, what is true today, and
 how it closes. A change that closes one deletes its entry and the `Status: divergent` lines
 that cite it.
@@ -9,9 +9,9 @@ that cite it.
 |----|--------------|------|-------------|
 | D1 | `hosts.python.source.cpython` | stale record | ADR and doc fix |
 | D2 | `sql.dialect.tiers` | stale docs | docs fix |
-| D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code and record | [#2013](https://github.com/jirikuncar/sqlty/pull/2013) and moving the Go checks |
-| D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code and record | [#2014](https://github.com/jirikuncar/sqlty/pull/2014) and the variant merge |
-| D5 | `hosts.answers.language-neutral` | record and code | ADR amendment, #2013, TypeScript and the C ABI onto kinds |
+| D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of declared Go rows and parameters |
+| D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | the variant merge in the engine |
+| D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
 | D6 | `hosts.parity` | code | TypeScript reports Row type rules, not `row-type` |
 | D7 | `diagnostics.rules.severity` | docs | rule page, CONTRIBUTING.md and REVIEW.md wording |
 | D8 | `diagnostics.suppression` | stale record | ADR fix |
@@ -36,49 +36,34 @@ The same page says Python resolves row types for `check`; they are read in Rust
 (`rust/crates/sqlty-python/src/types/`), and `src/sqlty` holds no resolver. Close: update
 `engine.md`.
 
-## D3. Go keeps SQL-to-Go type tables
+## D3. Go judges row types and parameters
 
-Spec: type mapping, placeholders and diagnostics live in the engine (`r[hosts.minimal]`,
-`r[core.engine]`). In Go today:
+Spec: placeholders and diagnostics live in the engine (`r[hosts.minimal]`,
+`r[core.engine]`). The engine answers Go types per column and parameter, but
+`go/analyzer/analyzer.go` writes its own diagnostics, messages and fixes for rows, fields,
+composites and parameters (`checkRow`, `checkField`, `checkComposite`, `checkParams`:
+`column-type-mismatch`, `nullable-mismatch`, `redundant-optional`), and the placeholder
+checks of sqlx calls (`placeholders`, `::` in `checkCall`). Close: send the declared row
+and parameters with the query and judge them in the engine.
 
-- `go/analyzer/types.go` (`goTypes`, 262 lines) maps SQL types to Go types per dialect;
-- `go/analyzer/analyzer.go` spells placeholders per dialect (`placeholder`) and writes its
-  own diagnostics, messages and fixes for rows, fields, composites and parameters
-  (`checkRow`, `checkField`, `checkComposite`, `checkParams`): `column-type-mismatch`,
-  `nullable-mismatch`, `redundant-optional`;
-- the Context of [adr/0024](../adr/0024-host-code-stays-minimal.md) says the Go tables
-  already moved into the engine.
+## D4. The ESLint plugin merges variant answers
 
-Close: [#2013](https://github.com/jirikuncar/sqlty/pull/2013) moves the type mapping into
-`sqlty-wasm`; the row, field and parameter checks need an engine operation of their own.
-
-## D4. The ESLint plugin composes and judges in JavaScript
-
-Spec: placeholders, offsets and row types come from the engine, and hosts report answers
-as they are (`r[hosts.answers]`). In the ESLint plugin today:
-
-- `npm/eslint-plugin/core.js` composes SQL from template quasis (`compose`), decides what
-  a driver sends (`sent`) and writes row types (`rowType`);
-- `npm/eslint-plugin/index.js` merges the answers of a template's variants: it drops
-  `row-type` when they disagree, removes duplicates, and turns `row-type-without-rows`
-  into a fix or a suggestion by `enforceType`;
-- the Context of [adr/0024](../adr/0024-host-code-stays-minimal.md) says the ESLint logic
-  already moved into the engine.
-
-Close: [#2014](https://github.com/jirikuncar/sqlty/pull/2014) moves `core.js` behind one
-engine call; the variant merge needs to move too.
+Spec: hosts report answers as they are (`r[hosts.answers]`). `npm/eslint-plugin/index.js`
+checks each variant of a template and merges the answers itself: it removes duplicates,
+drops `row-type` when the variants disagree, and turns a missing row type into a fix or a
+suggestion by `enforceType`. Close: send the variants in one request and merge them in the
+engine.
 
 ## D5. Per-language fields in engine answers
 
 Spec: answers hold language-neutral kinds, never a field per host language
 (`r[hosts.answers.language-neutral]`). The `query` answer of `sqlty-wasm` sets
-`typescript` on each column and parameter (`rust/crates/sqlty-wasm/src/lib.rs`), `sqlty-ffi`
-sets `go_type` on each (`rust/crates/sqlty-ffi/src/lib.rs`, read by `go/engine/query.go`),
-and the
-Consequences of [adr/0024](../adr/0024-host-code-stays-minimal.md) expect answers to grow
-per-language fields (`typescript`, `go`). [#2013](https://github.com/jirikuncar/sqlty/pull/2013)
-answers Go through kinds (`src/kind.rs`) instead. Close: amend ADR 0024, merge #2013, move
-TypeScript and the C ABI onto kinds.
+`typescript` on each column and parameter for TypeScript and `python_type` on every
+column (`rust/crates/sqlty-wasm/src/lib.rs`, published in `npm/wasm/index.d.ts`), while Go
+columns answer `type`; the Consequences of
+[adr/0024](../adr/0024-host-code-stays-minimal.md) expect answers to grow per-language
+fields (`typescript`, `go`). Close: answer each host's type as `type`, drop `python_type`,
+and amend ADR 0024.
 
 ## D6. One row type mismatch, three rule names
 
