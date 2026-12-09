@@ -543,17 +543,16 @@ pub(super) fn alter_op(
 
 fn drop_check(table: &mut RawTable, name: &str, dialect: SqlDialect) {
     if let Some(named) = table.named_checks.as_deref_mut() {
-        let Some(at) = named.0.iter().position(|(own, _)| own == name) else {
+        if !named.remove(name) {
             return;
-        };
-        named.0.remove(at);
+        }
     }
     for column in &mut table.columns {
         column.values = None;
     }
     table.nonnull_groups.clear();
     table.checks.clear();
-    for (_, expr) in table.named_checks.iter().flat_map(|named| &named.0) {
+    for (_, expr) in table.named_checks.iter().flat_map(|named| &named.checks) {
         apply_check(&mut table.columns, expr, dialect);
         table.nonnull_groups.extend(nonnull_groups(expr, dialect));
         table.checks.extend(discriminating(expr));
