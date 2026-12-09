@@ -18,9 +18,10 @@ import re
 import subprocess
 import sys
 import tomllib
+import urllib.request
 import zlib
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -111,6 +112,32 @@ def test_indexnow_lists_added_changed_and_removed_pages() -> None:
 
     assert indexnow.changed(old, new) == ["https://x/b/", "https://x/d/", "https://x/c/"]
     assert indexnow.changed(new, new) == []
+    assert indexnow.changed("", "<loc>https://x/?a=1&amp;b=2</loc>") == ["https://x/?a=1&b=2"]
+
+
+def test_indexnow_posts_the_key_host_and_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    indexnow = _script("indexnow")
+    sent: list[object] = []
+
+    class Response:
+        status = 202
+
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> Response:
+        sent.append(json.loads(cast("bytes", request.data)))
+        return Response()
+
+    monkeypatch.setattr(indexnow.urllib.request, "urlopen", urlopen)
+
+    assert indexnow.submit(["https://x.dev/a/", "https://x.dev/b/"]) == 202
+    assert sent == [
+        {"host": "x.dev", "key": indexnow.KEY, "urlList": ["https://x.dev/a/", "https://x.dev/b/"]}
+    ]
 
 
 def test_indexnow_key_is_served_at_the_site_root() -> None:

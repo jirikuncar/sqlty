@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import html
 import json
 import re
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -11,7 +13,8 @@ ENDPOINT = "https://api.indexnow.org/indexnow"
 
 
 def entries(xml: str) -> dict[str, str]:
-    return dict(re.findall(r"<loc>([^<]*)</loc>\s*(?:<lastmod>([^<]*)</lastmod>)?", xml))
+    pairs = re.findall(r"<loc>([^<]*)</loc>\s*(?:<lastmod>([^<]*)</lastmod>)?", xml)
+    return {html.unescape(url): date for url, date in pairs}
 
 
 def changed(old: str, new: str) -> list[str]:
@@ -21,7 +24,8 @@ def changed(old: str, new: str) -> list[str]:
     ]
 
 
-def submit(host: str, urls: list[str]) -> int:
+def submit(urls: list[str]) -> int:
+    host = urllib.parse.urlsplit(urls[0]).netloc
     body = json.dumps({"host": host, "key": KEY, "urlList": urls}).encode()
     request = urllib.request.Request(
         ENDPOINT, body, {"Content-Type": "application/json; charset=utf-8"}
@@ -36,13 +40,11 @@ def main() -> None:
             with urllib.request.urlopen(live, timeout=30) as response:
                 old = response.read().decode()
             print("\n".join(changed(old, Path(built).read_text())))
-        case ["submit", host]:
+        case ["submit"]:
             if urls := sys.stdin.read().split():
-                print(f"IndexNow: {submit(host, urls)} for {len(urls)} URLs")
+                print(f"IndexNow: {submit(urls)} for {len(urls)} URLs")
         case _:
-            sys.exit(
-                "usage: indexnow.py changed LIVE_SITEMAP_URL BUILT_SITEMAP | submit HOST < URLS"
-            )
+            sys.exit("usage: indexnow.py changed LIVE_SITEMAP_URL BUILT_SITEMAP | submit < URLS")
 
 
 if __name__ == "__main__":

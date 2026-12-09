@@ -87,6 +87,7 @@ jobs:
       - name: List the pages this deploy adds, changes or removes
         id: indexnow
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
         run: |
           {
             echo "changed<<EOF"
@@ -123,11 +124,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Tell IndexNow search engines what changed
-        env:
-          CHANGED: ${{ needs.build.outputs.changed }}
-        run: printf '%s\n' "$CHANGED" | python3 scripts/indexnow.py submit sqlty.kuncar.dev
-
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -139,6 +135,12 @@ jobs:
         run: |
           uvx --python 3.13 --from playwright==1.64.1 playwright install --with-deps chromium-headless-shell
           uvx --python 3.13 --with playwright==1.64.1 python scripts/check_playground.py "${PAGE_URL}playground/"
+
+      - name: Tell IndexNow search engines what changed
+        continue-on-error: true
+        env:
+          CHANGED: ${{ needs.build.outputs.changed }}
+        run: printf '%s\n' "$CHANGED" | python3 scripts/indexnow.py submit
 
   preview:
     name: Preview
