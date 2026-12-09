@@ -217,7 +217,7 @@ the rest of the table.
 
 ```sql
 CREATE TABLE rooms (id INT, valid_at DATERANGE, CONSTRAINT rooms_pk PRIMARY KEY (id, valid_at WITHOUT OVERLAPS));
-CREATE TABLE seats (id INT, valid_at DATERANGE, label TEXT);
+CREATE TABLE seats (id INT, valid_at DATERANGE, label TEXT, UNIQUE (label, valid_at WITHOUT OVERLAPS));
 ALTER TABLE seats ADD CONSTRAINT seats_pk PRIMARY KEY (id, valid_at WITHOUT OVERLAPS);
 CREATE TABLE bookings (
     id INT,
@@ -234,6 +234,11 @@ CREATE TABLE stays (
     PRIMARY KEY (id, valid_at WITHOUT OVERLAPS)
 );
 CREATE TABLE holds (LIKE seats, PRIMARY KEY (id, valid_at WITHOUT OVERLAPS));
+CREATE TABLE visits (
+    FOREIGN KEY (room_id, PERIOD valid_at) REFERENCES rooms (id, PERIOD valid_at),
+    room_id INT NOT NULL,
+    valid_at DATERANGE
+);
 ```
 
 ```sql
@@ -251,4 +256,7 @@ SELECT id, room_id FROM stays
 
 SELECT id, label FROM holds
 -- inferred: tuple[int, str | None]
+
+SELECT room_id FROM visits
+-- inferred: tuple[int]
 ```
