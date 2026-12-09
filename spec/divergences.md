@@ -8,9 +8,7 @@ that cite it.
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of declared Go rows and parameters |
-| D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | the variant merge in the engine |
 | D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
-| D6 | `hosts.parity` | code | TypeScript reports Row type rules, not `row-type` |
 
 ## D3. Go judges row types and parameters
 
@@ -22,14 +20,6 @@ composites and parameters (`checkRow`, `checkField`, `checkComposite`, `checkPar
 checks of sqlx calls (`placeholders`, `::` in `checkCall`). Close: send the declared row
 and parameters with the query and judge them in the engine.
 
-## D4. The ESLint plugin merges variant answers
-
-Spec: hosts report answers as they are (`r[hosts.answers]`). `npm/eslint-plugin/index.js`
-checks each variant of a template and merges the answers itself: it removes duplicates,
-drops `row-type` when the variants disagree, and turns a missing row type into a fix or a
-suggestion by `enforceType`. Close: send the variants in one request and merge them in the
-engine.
-
 ## D5. Per-language fields in engine answers
 
 Spec: answers hold language-neutral kinds, never a field per host language
@@ -40,13 +30,3 @@ columns answer `type`; the Consequences of
 [adr/0024](../adr/0024-host-code-stays-minimal.md) expect answers to grow per-language
 fields (`typescript`, `go`). Close: answer each host's type as `type`, drop `python_type`,
 and amend ADR 0024.
-
-## D6. One row type mismatch, three rule names
-
-Spec: hosts report the same rule for the same mismatch (`r[hosts.parity]`).
-`tests/hosts.test.mjs` asserts that `SELECT home FROM contacts` with a wrong row type is
-`narrow-type` in Python, `row-type` in TypeScript (not a documented rule) and
-`column-type-mismatch` in Go. Decided 2026-12-08: the rule follows the kind of
-declaration (`r[hosts.parity]`), so Python and Go already agree and TypeScript type
-arguments report `column-type-mismatch` and the other Row type rules instead of
-`row-type`. Close: change the ESLint answer and the test.

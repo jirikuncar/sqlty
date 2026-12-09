@@ -14,7 +14,7 @@ Every analysis MUST run in one Rust engine (`rust/crates/sqlty-sql` for SQL,
 `rust/crates/sqlty-python` for Python source), which every surface calls; no surface may
 carry a second implementation of an analysis ([adr/0024](../adr/0024-host-code-stays-minimal.md)).
 Verified by: tests/hosts.test.mjs, tests/test_threads.py::test_check_modules_reports_what_check_source_does
-Status: divergent (D3, D4)
+Status: divergent (D3)
 
 r[core.engine.no-io]
 `sqlty-sql` and `sqlty-python` MUST NOT perform I/O; files, environments and clocks reach
