@@ -9,7 +9,9 @@ const SCHEMA: &str = "CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL
     CREATE TABLE t (d DATE, b BOOLEAN, j JSON, n BIGINT, s TEXT, p NUMERIC(10, 2)); \
     CREATE TABLE payments (kind TEXT NOT NULL, card TEXT, iban TEXT, \
     CHECK ((kind IN ('visa', 'amex') AND card IS NOT NULL AND iban IS NULL) \
-    OR (kind = 'iban' AND iban IS NOT NULL AND card IS NULL)));";
+    OR (kind = 'iban' AND iban IS NOT NULL AND card IS NULL))); \
+    CREATE TABLE tags (kind TEXT NOT NULL, label TEXT, \
+    CHECK ((kind = 'a' AND label IS NOT NULL) OR (kind = 'b' AND label IS NOT NULL)));";
 
 fn ask(request: &Value) -> Value {
     serde_json::from_str(&run(&request.to_string())).expect("JSON")
@@ -478,6 +480,13 @@ fn a_table_split_by_check_arms_is_a_union_of_row_types() {
         "SELECT kind, card, iban FROM payments WHERE card IS NOT NULL",
         &json!({}),
         &json!({}),
+    );
+    let same = check("SELECT label FROM tags", &json!({}), &json!({}));
+    assert_eq!(same["type"], "{ label: string }");
+    let constant = check("SELECT kind, 1 AS n FROM payments", &json!({}), &json!({}));
+    assert_eq!(
+        constant["type"],
+        "{ kind: 'visa' | 'amex' | 'iban'; n: number }"
     );
     assert_eq!(
         filtered["type"],

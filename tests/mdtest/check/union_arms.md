@@ -37,6 +37,20 @@ wrong = SQL[tuple[Literal["card"], str, None] | tuple[Literal["iban"], str, str]
 missing = SQL[tuple[Literal["card"], str, None] | tuple[Literal["card"], str, None]]("--sql\nSELECT kind, card_last4, iban FROM payments")
 ```
 
+`check --fix` writes the union of the arms.
+
+```python
+from typing import Literal
+from sqlty import SQL
+
+wrong = SQL[tuple[Literal["card"], str, None] | tuple[Literal["iban"], str, str]]("--sql\nSELECT kind, card_last4, iban FROM payments")
+# fixed: import typing
+# fixed: from typing import Literal
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: wrong = SQL[tuple[typing.Literal['card'], str, None] | tuple[typing.Literal['iban'], None, str]]("--sql\nSELECT kind, card_last4, iban FROM payments")
+```
+
 A member must also match the arm's literal values, so swapped or unknown tags are reported.
 
 ```python
@@ -108,6 +122,11 @@ CREATE TABLE codes (
         OR (kind = 'i' AND note IS NOT NULL))
 );
 CREATE TABLE notes (note TEXT);
+CREATE TABLE tags (
+    kind TEXT NOT NULL,
+    label TEXT,
+    CHECK ((kind = 'a' AND label IS NOT NULL) OR (kind = 'b' AND label IS NOT NULL))
+);
 ```
 
 ```python
@@ -133,6 +152,18 @@ many = SQL[tuple[str, None] | tuple[str, str]]("--sql\nSELECT kind, note FROM co
 plain = SQL[tuple[str] | tuple[None]]("--sql\nSELECT note FROM notes")
 ```
 
+Arms with the same row type need one member, and a member of another length covers no arm.
+
+```python
+from sqlty import SQL
+
+# error:
+same = SQL[tuple[str] | tuple[int]]("--sql\nSELECT label FROM tags")
+# error: [narrow-type] "SQL[tuple[str] | tuple[int]] has no member for the row type tuple[typing.Literal['a'], str]"
+# error: [narrow-type] "SQL[tuple[str] | tuple[int]] has no member for the row type tuple[typing.Literal['b'], str]"
+short = SQL[tuple[str] | tuple[int]]("--sql\nSELECT kind, label FROM tags")
+```
+
 ## Shapes that stay unchecked
 
 `SELECT *`, `DISTINCT`, a window function, an aggregate, a join, a `WHERE` on the discriminator or a
@@ -154,6 +185,9 @@ star = SQL[tuple[int] | tuple[str]]("--sql\nSELECT * FROM payments")
 joined = SQL[tuple[int] | tuple[str]]("--sql\nSELECT a.kind FROM payments a JOIN payments b ON a.id = b.id")
 # error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
 distinct = SQL[tuple[int] | tuple[str]]("--sql\nSELECT DISTINCT kind FROM payments")
+# error: [unknown-column]
+# error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
+unknown = SQL[tuple[int] | tuple[str]]("--sql\nSELECT nope FROM payments")
 # error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
 no_rows = SQL[tuple[int] | tuple[str]]("--sql\nSELECT kind FROM payments WHERE card_last4 IS NOT NULL AND iban IS NOT NULL")
 # error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
