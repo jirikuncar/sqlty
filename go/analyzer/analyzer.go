@@ -7,6 +7,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -437,14 +438,14 @@ func (s *scope) describeRow(at ast.Expr, r types.Type) (*engine.Row, []*types.Va
 	row := &engine.Row{Name: typeName(r), None: isNoRows(r)}
 	st, ok := r.Underlying().(*types.Struct)
 	if row.None || !ok || scansWhole(r) {
-		value := describe(r, 0)
+		value := describe(r, map[*types.Named]bool{})
 		value.Name = "R"
 		row.Value = &value
 		return row, nil
 	}
 	var vars []*types.Var
 	for _, f := range fields(st) {
-		field := describe(f.v.Type(), 0)
+		field := describe(f.v.Type(), map[*types.Named]bool{})
 		field.Name, field.Column, field.Tagged = f.v.Name(), f.column, f.tagged
 		if typ := s.declared(at, f.v); typ != nil {
 			pos := int(typ.Pos())
@@ -487,24 +488,52 @@ func describeDest(r, dest types.Type, by *naming, all bool) *engine.Row {
 	described := &engine.Row{Name: typeName(row), Library: library}
 	st, ok := row.Underlying().(*types.Struct)
 	if !ok || by.whole(row) {
-		value := describe(row, 0)
+		value := describe(row, map[*types.Named]bool{})
 		described.Value = &value
 		return described
 	}
-	for column, v := range fieldsBy(st, by) {
-		field := describe(v.Type(), 0)
+	found := fieldsBy(st, by)
+	for _, column := range slices.Sorted(maps.Keys(found)) {
+		v := found[column]
+		field := describe(v.Type(), map[*types.Named]bool{})
 		field.Name, field.Column = v.Name(), column
 		described.Fields = append(described.Fields, field)
 	}
 	return described
 }
 
-const describedDepth = 4
+func describe(t types.Type, seen map[*types.Named]bool) engine.Type {
+	d := shallow(t)
+	base, _ := nullable(t)
+	if named, ok := types.Unalias(base).(*types.Named); ok {
+		if seen[named] {
+			return d
+		}
+		seen[named] = true
+		defer delete(seen, named)
+	}
+	if slice, ok := base.Underlying().(*types.Slice); ok && canonical(base) != "[]byte" {
+		elem, _ := nullable(slice.Elem())
+		described := describe(elem, seen)
+		d.Elem = &described
+	}
+	if st, ok := base.Underlying().(*types.Struct); ok && !d.Whole {
+		d.Exported = []engine.Type{}
+		for f := range st.Fields() {
+			if f.Exported() {
+				field := describe(f.Type(), seen)
+				field.Name = f.Name()
+				d.Exported = append(d.Exported, field)
+			}
+		}
+	}
+	return d
+}
 
-func describe(t types.Type, depth int) engine.Type {
+func shallow(t types.Type) engine.Type {
 	base, canNull := nullable(t)
 	_, pointer := t.(*types.Pointer)
-	d := engine.Type{
+	return engine.Type{
 		Type:      typeName(t),
 		Base:      typeName(base),
 		Names:     []string{canonical(base), canonical(base.Underlying())},
@@ -515,25 +544,6 @@ func describe(t types.Type, depth int) engine.Type {
 		Pointer:   pointer,
 		Whole:     scansWhole(base),
 	}
-	if depth == describedDepth {
-		return d
-	}
-	if slice, ok := base.Underlying().(*types.Slice); ok && canonical(base) != "[]byte" {
-		elem, _ := nullable(slice.Elem())
-		described := describe(elem, depth+1)
-		d.Elem = &described
-	}
-	if st, ok := base.Underlying().(*types.Struct); ok {
-		d.Exported = []engine.Type{}
-		for f := range st.Fields() {
-			if f.Exported() {
-				field := describe(f.Type(), depth+1)
-				field.Name = f.Name()
-				d.Exported = append(d.Exported, field)
-			}
-		}
-	}
-	return d
 }
 
 func describeSignature(p types.Type) *engine.Signature {
@@ -544,7 +554,7 @@ func describeSignature(p types.Type) *engine.Signature {
 	}
 	signature.Params = []engine.Type{}
 	for v := range tuple.Variables() {
-		param := describe(v.Type(), describedDepth)
+		param := shallow(v.Type())
 		param.Name = v.Name()
 		base, _ := nullable(v.Type())
 		param.Custom = encodes(base)
