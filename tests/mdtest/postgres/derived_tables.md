@@ -108,4 +108,8 @@ SELECT * FROM (users JOIN orders USING (id)) AS j
 -- A LATERAL item inside the join sees the FROM items before it:
 SELECT j.name FROM users u, (orders o JOIN LATERAL (SELECT u.name) x ON true) AS j
 -- inferred: tuple[str]
+
+-- Without an alias, the parenthesized join stays a join:
+SELECT u.name FROM users u JOIN (orders JOIN users v ON v.id = orders.user_id) USING (id)
+-- inferred: tuple[str]
 ```
