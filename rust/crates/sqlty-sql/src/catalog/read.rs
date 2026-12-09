@@ -236,6 +236,21 @@ fn read_statement(
         if let Some(schemas) = stmt.search_path() {
             return Some(schemas);
         }
+        if let Some(not_null) = stmt.not_null_constraints() {
+            for part in not_null.parts {
+                match part {
+                    ddl::Part::Rest(rest) => {
+                        for rest in ddl::split_statements(&rest, false) {
+                            read_statement(&rest, dialect, push, skipped);
+                        }
+                    }
+                    ddl::Part::NotNull(constraint) => {
+                        push(OpKind::NotNull(not_null.table.clone(), constraint));
+                    }
+                }
+            }
+            return None;
+        }
     }
     if let Some((name, module, args)) = (dialect == SqlDialect::Sqlite)
         .then(|| stmt.virtual_table())
