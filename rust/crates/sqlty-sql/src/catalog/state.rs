@@ -73,9 +73,7 @@ impl NamedChecks {
             return false;
         };
         self.checks.remove(at);
-        if self.checks.iter().all(|(own, _)| own != name) {
-            self.taken.remove(name);
-        }
+        self.taken.remove(name);
         self.next_suffix.clear();
         true
     }
