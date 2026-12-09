@@ -226,6 +226,7 @@ impl<'s> Analyzer<'s> {
             scope,
             subqueries: 0,
             groups: Vec::new(),
+            or_spans: FxHashMap::default(),
         };
         let projected = LazyCell::new(|| {
             select
@@ -634,9 +635,33 @@ struct Reader<'r, 's> {
     scope: &'r Scope,
     subqueries: usize,
     groups: Vec<Group<'s, 'r>>,
+    or_spans: FxHashMap<*const Expr, Span>,
 }
 
 impl<'r, 's> Reader<'r, 's> {
+    fn span(&mut self, expr: &'r Expr) -> Span {
+        if let Some(span) = self.or_spans.get(&std::ptr::from_ref(expr)) {
+            return *span;
+        }
+        let mut spine = vec![expr];
+        while let Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Or,
+            ..
+        } = spine[spine.len() - 1]
+        {
+            spine.push(left);
+        }
+        let mut span = spine.pop().map_or(Span::empty(), Spanned::span);
+        for node in spine.into_iter().rev() {
+            if let Expr::BinaryOp { right, .. } = node {
+                span = span.union(&right.span());
+            }
+            self.or_spans.insert(std::ptr::from_ref(node), span);
+        }
+        span
+    }
+
     fn conjunction(&mut self, terms: Vec<&'r Expr>, group: &mut Group<'s, 'r>) {
         let (mut branches, mut lists) = (Vec::new(), Vec::new());
         let mut alternatives = Vec::new();
@@ -666,7 +691,7 @@ impl<'r, 's> Reader<'r, 's> {
         }
         group.split |= !branches.is_empty() || lists.iter().any(|(_, list, _)| !list.is_empty());
         for branch in branches {
-            let _at = self.analyzer.diag.at(branch.span());
+            let _at = self.analyzer.diag.at(self.span(branch));
             let mut alternative = group.alternative();
             self.conjunction(conjuncts(branch), &mut alternative);
             self.groups.push(alternative);
@@ -687,6 +712,19 @@ impl<'r, 's> Reader<'r, 's> {
     where
         'r: 'g,
     {
+        let read = matches!(
+            expr,
+            Expr::BinaryOp {
+                op: BinaryOperator::Eq | BinaryOperator::NotEq,
+                ..
+            } | Expr::IsNotDistinctFrom(..)
+                | Expr::IsDistinctFrom(..)
+                | Expr::In { .. }
+                | Expr::IsNull(_)
+        );
+        if !read {
+            return false;
+        }
         let _at = self.analyzer.diag.at(expr.span());
         match expr {
             Expr::BinaryOp {

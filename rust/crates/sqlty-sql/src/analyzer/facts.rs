@@ -213,23 +213,8 @@ impl Learned {
     }
 
     fn intersect(self, other: &Learned) -> Learned {
-        let values = self
-            .values
-            .iter()
-            .filter_map(|(reference, column, values)| {
-                let (_, _, others) = other
-                    .values
-                    .iter()
-                    .find(|(r, c, _)| r == reference && c == column)?;
-                Some((
-                    reference.clone(),
-                    column.clone(),
-                    crate::values::union(values.clone(), others.clone()),
-                ))
-            })
-            .collect();
         Learned {
-            values,
+            values: self.values,
             columns: self
                 .columns
                 .into_iter()
@@ -255,10 +240,41 @@ impl Learned {
 }
 
 pub(super) fn merge(cases: Vec<Learned>) -> Learned {
-    cases
-        .into_iter()
-        .reduce(|all, case| all.intersect(&case))
-        .unwrap_or_default()
+    let mut cases = cases.into_iter();
+    let Some(mut all) = cases.next() else {
+        return Learned::default();
+    };
+    let mut seen: Vec<FxHashSet<Value>> = all
+        .values
+        .iter()
+        .map(|(_, _, values)| values.iter().cloned().collect())
+        .collect();
+    for case in cases {
+        let mut kept = 0;
+        for at in 0..all.values.len() {
+            let (reference, column, _) = &all.values[at];
+            let Some((_, _, others)) = case
+                .values
+                .iter()
+                .find(|(r, c, _)| r == reference && c == column)
+            else {
+                continue;
+            };
+            let (_, _, values) = &mut all.values[at];
+            for value in others {
+                if seen[at].insert(value.clone()) {
+                    values.push(value.clone());
+                }
+            }
+            all.values.swap(kept, at);
+            seen.swap(kept, at);
+            kept += 1;
+        }
+        all.values.truncate(kept);
+        seen.truncate(kept);
+        all = all.intersect(&case);
+    }
+    all
 }
 
 impl Facts {
