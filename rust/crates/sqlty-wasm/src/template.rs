@@ -407,7 +407,7 @@ impl Template {
             let members: Vec<String> = keys
                 .iter()
                 .zip(columns)
-                .map(|(key, c)| format!("{key}: {}", c["typescript"].as_str().unwrap_or("unknown")))
+                .map(|(key, c)| format!("{key}: {}", c["type"].as_str().unwrap_or("unknown")))
                 .collect();
             let typed = match members.is_empty() {
                 true => "Record<string, never>".to_string(),
@@ -495,7 +495,7 @@ impl Template {
             .collect();
         let mut found = Vec::new();
         for ((name, field), column) in names.iter().zip(fields).zip(columns) {
-            let expected = column["typescript"].as_str().unwrap_or("unknown");
+            let expected = column["type"].as_str().unwrap_or("unknown");
             let Some(wrote) = by_key.get(field.as_str()) else {
                 found.push((
                     Rule::ColumnNameMismatch,

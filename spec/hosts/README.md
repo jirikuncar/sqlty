@@ -34,7 +34,7 @@ r[hosts.answers.language-neutral]
 The engine's answers MUST NOT hold fields named per host language; a host's types are
 derived from language-neutral kinds the engine answers (SQL type, nullability, value set,
 shape).
-Status: divergent (D5)
+Verified by: rust/crates/sqlty-wasm/tests/query.rs, rust/crates/sqlty-wasm/tests/template.rs
 
 ## Parity
 
