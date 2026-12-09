@@ -531,6 +531,14 @@ SELECT t.name FROM fans f LEFT JOIN teams t ON t.id = f.team_id
 SELECT age IS NOT NULL AND age > 18, age > 18 AND age IS NOT NULL, age IS NULL OR age > 18 FROM users
 -- inferred: tuple[bool, bool | None, bool]
 
+-- Each operand of a chain reads the ones before it.
+SELECT
+    age IS NOT NULL AND nick IS NOT NULL AND age > length(nick),
+    age IS NULL OR nick IS NULL OR age > length(nick),
+    (age IS NOT NULL AND nick IS NULL OR age IS NOT NULL AND id > 1) AND id > 0 AND age <> 5
+FROM users
+-- inferred: tuple[bool, bool, bool]
+
 SELECT
     CASE WHEN age IS NOT NULL THEN age ELSE 0 END,
     CASE WHEN age IS NULL THEN 0 ELSE age END,
