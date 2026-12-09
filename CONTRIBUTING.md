@@ -65,9 +65,10 @@ A new rule ships on, so its check runs for everyone:
 It ships off only for a reason its rule page gives in an "Off by default" line: it
 conflicts with an existing rule or a documented workflow, it enforces a house style or
 deployment choice each team makes, or it reports input sqlty cannot see or would
-misjudge. `redundant-optional` and `redundant-literal` are off because they reject the
-widened annotations of an expand and contract migration; `prefer-text` is a house style;
-`unproven-join` would report every join of a schema that declares no keys.
+misjudge. `redundant-optional` is off because it rejects the widened annotations of an
+expand and contract migration; `redundant-literal` because one shared `Literal` alias
+serves many queries; `prefer-text` is a house style; `unproven-join` would report every
+join of an aggregating query in a schema that declares no keys.
 
 The default set changes only in a major version. Before 1.0.0, any minor version may
 change it, and the release notes list each change.

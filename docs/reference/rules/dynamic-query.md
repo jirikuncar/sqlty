@@ -23,7 +23,8 @@ with more variants than `max-query-variants` is reported here, with their count.
 
 Off by default: passing a helper a query held in a variable or built by a call is
 common and not wrong, and outside `preview` sqlty cannot read such a query, so the rule
-would report working code. Turn it on to list the helper calls `check` skips:
+would report working code. Outside `preview`, turn it on to list the helper calls
+`check` skips:
 
 ```toml
 [tool.sqlty]
