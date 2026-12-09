@@ -589,9 +589,10 @@ impl TypeOverrides {
             .and_then(|sql_type| self.for_type(sql_type))
             .filter(|value| python == Some(value))
             .or_else(|| {
+                static INFERRED: LazyLock<std::collections::BTreeSet<&str>> =
+                    LazyLock::new(crate::analyzer::python_types);
                 python.filter(|python| {
-                    self.columns.values().any(|value| value == python)
-                        && !crate::analyzer::python_types().contains(python)
+                    self.columns.values().any(|value| value == python) && !INFERRED.contains(python)
                 })
             })
     }

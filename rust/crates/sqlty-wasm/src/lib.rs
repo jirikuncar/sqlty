@@ -222,12 +222,13 @@ fn postgres() -> String {
 ///   With `typescript` (`driver`, `pg` or `postgres` for PostgreSQL, `mysql2` for MySQL,
 ///   `better-sqlite3` for SQLite, the dialect's by default, and `types`, TypeScript types by
 ///   `table.column` or SQL type), each column and parameter has the TypeScript `type` of its
-///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
+///   value; for `python`, its Python `type`. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
 ///   set, else `python`) names the types `unknown-type` says are missing. For `go`, each
 ///   column has `types` (the Go types its driver reads it into, best first),
 ///   `type` (the type a field reading it is declared as) and the `fields` of a composite
 ///   type; each parameter `types` (the types its driver binds) and `placeholder` (how
-///   messages name it); and the answer `database`, the name of the dialect's database.
+///   messages name it); each of both `configured`, the `types` entry of the configuration its
+///   type comes from; and the answer `database`, the name of the dialect's database.
 ///   With `template` (a tagged template: `quasis` and `expressions` with the `members` their
 ///   values may be, or `variants` of them when fragments are spliced in, `type_arguments`,
 ///   `tag`, the ESLint `target` and `enforce`), the SQL of each variant is composed, what its
