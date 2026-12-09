@@ -54,6 +54,18 @@ dialect, version and rules when the options do not.
 A row type can be a type alias or interface of the same file, such as `sql<User[]>`; one
 imported from another file is not checked.
 
+A table whose `CHECK` splits its rows into arms, such as one per `kind`, gives a plain
+one-table `SELECT` a union of row types, one per arm, so `row.kind === "iban"` narrows the
+other columns:
+
+```ts
+// CHECK ((kind = 'card' AND card IS NOT NULL AND iban IS NULL)
+//     OR (kind = 'iban' AND iban IS NOT NULL AND card IS NULL))
+sql<{ kind: 'card'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }>`SELECT kind, card, iban FROM payments`
+```
+
+Each arm must be a member, and the single object type with every value still passes.
+
 Interpolations are parameters (`$1`, `$2`, ...). A `sql` fragment interpolated into a query
 (directly, through a `const`, a `const` arrow function or a branch of `?:`), as in postgres.js
 [partial queries](https://github.com/porsager/postgres#partial-queries), is spliced in, and

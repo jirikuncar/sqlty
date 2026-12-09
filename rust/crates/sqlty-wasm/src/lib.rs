@@ -215,7 +215,8 @@ fn postgres() -> String {
 ///   With `typescript` (`driver`, `pg` or `postgres` for PostgreSQL, `mysql2` for MySQL,
 ///   `better-sqlite3` for SQLite, the dialect's by default, and `types`, TypeScript types by
 ///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
-///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
+///   value, and `arms` holds the columns of each `CHECK` arm of a table the query reads, when
+///   it has them, for a row type that is a union. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
 ///   set, else `python`) names the types `unknown-type` says are missing. For `go`, each
 ///   column has `types` (the Go types its driver reads it into, best first),
 ///   `type` (the type a field reading it is declared as) and the `fields` of a composite
@@ -874,28 +875,59 @@ pub fn query(
                 }),
         );
     }
+    let column_json = |column: &analyzer::Column| {
+        let sql_type = column
+            .sql_type
+            .as_deref()
+            .or_else(|| constant_sql_type(column.python_type.as_deref()?));
+        let mut found = json!({
+            "name": column.name,
+            "sql_type": sql_type,
+            "python_type": column.python_type.as_deref().filter(|python| !python.starts_with(typescript::COLUMN)),
+            "nullable": nullable(column.nullability),
+            "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
+        });
+        if let Some(typescript) = &typescript {
+            found["typescript"] = json!(typescript.column(column, sql_type));
+        }
+        if language == Language::Go {
+            go_column(
+                &mut found,
+                known,
+                sql_type,
+                column.python_type.as_deref(),
+                column.nullability == Nullability::Nullable,
+            );
+            if let Some(fields) =
+                sql_type.and_then(|sql_type| composite_fields(sql_type, named, known, schema?, 0))
+            {
+                found["fields"] = fields;
+            }
+        }
+        found
+    };
+    let arms = typescript
+        .as_ref()
+        .and_then(|_| parsed.arm_columns(schema))
+        .map(|arms| {
+            arms.iter()
+                .map(|columns| {
+                    columns
+                        .iter()
+                        .map(|column| {
+                            let mut found = column_json(column);
+                            if column.python_type.as_deref() == Some("None") {
+                                found["typescript"] = json!("null");
+                            }
+                            found
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        });
     let mut answer = json!({
         "returns_rows": parsed.returns_rows(),
-        "columns": columns.map(|columns| columns.iter().map(|column| {
-            let sql_type = column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?));
-            let mut found = json!({
-                "name": column.name,
-                "sql_type": sql_type,
-                "python_type": column.python_type.as_deref().filter(|python| !python.starts_with(typescript::COLUMN)),
-                "nullable": nullable(column.nullability),
-                "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
-            });
-            if let Some(typescript) = &typescript {
-                found["typescript"] = json!(typescript.column(column, sql_type));
-            }
-            if language == Language::Go {
-                go_column(&mut found, known, sql_type, column.python_type.as_deref(), column.nullability == Nullability::Nullable);
-                if let Some(fields) = sql_type.and_then(|sql_type| composite_fields(sql_type, named, known, schema?, 0)) {
-                    found["fields"] = fields;
-                }
-            }
-            found
-        }).collect::<Vec<_>>()),
+        "columns": columns.map(|columns| columns.iter().map(column_json).collect::<Vec<_>>()),
         "params": params.iter().map(|param| {
             let mut found = json!({
                 "index": param.index,
@@ -915,6 +947,9 @@ pub fn query(
         "diagnostics": diagnostics,
         "dialect": named,
     });
+    if let Some(arms) = arms {
+        answer["arms"] = json!(arms);
+    }
     if language == Language::Go {
         answer["database"] = json!(go::database(known, named));
     }

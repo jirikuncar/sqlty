@@ -12,6 +12,7 @@ RuleTester.itOnly = it.only;
 const schema = fileURLToPath(new URL("./fixtures/schema.sql", import.meta.url));
 const empty = fileURLToPath(new URL("./fixtures/empty.sql", import.meta.url));
 const plain = fileURLToPath(new URL("./fixtures/plain.sql", import.meta.url));
+const arms = fileURLToPath(new URL("./fixtures/arms.sql", import.meta.url));
 const tester = new RuleTester({ languageOptions: { parser } });
 const rule = plugin.rules["check-sql"];
 const options = (more = {}) => [{ schema, ...more }];
@@ -21,6 +22,7 @@ tester.run("check-sql", rule, {
   valid: [
     { options: options(), code: `sql<${user}>\`SELECT id, name, email FROM users\`` },
     { options: options(), code: "sql<{ n: number }>`SELECT 1 AS n`" },
+    { options: [{ schema: arms }], code: "sql<{ kind: 'card'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }>`SELECT kind, card, iban FROM payments`" },
     { options: options(), code: "sql`DELETE FROM users WHERE id = ${id}`" },
     { options: options(), code: "sql<{ id: string }>`DELETE FROM users WHERE id = ${id} RETURNING id`" },
     { options: options({ rules: { "row-type-without-rows": "ignore" } }), code: "sql<{ id: string }[]>`DELETE FROM users WHERE id = ${id}`" },
@@ -103,6 +105,13 @@ const build = (n) => (n > 0 ? build(n - 1) : sql\`SELECT 1\`);`,
     },
   ],
   invalid: [
+    {
+      name: "a table split by CHECK arms gets a union row type",
+      options: [{ schema: arms }],
+      code: "sql<{ kind: 'card' | 'iban'; card: string; iban: string }>`SELECT kind, card, iban FROM payments`",
+      output: "sql<{ kind: 'card'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }>`SELECT kind, card, iban FROM payments`",
+      errors: [{ messageId: "incorrectTypeAnnotation" }],
+    },
     {
       name: "a JavaScript file gets SQL problems, not row types",
       filename: "queries.js",

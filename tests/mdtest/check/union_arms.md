@@ -107,6 +107,7 @@ CREATE TABLE codes (
     CHECK ((kind IN ('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h') AND note IS NULL)
         OR (kind = 'i' AND note IS NOT NULL))
 );
+CREATE TABLE notes (note TEXT);
 ```
 
 ```python
@@ -121,13 +122,15 @@ joined = SQL[tuple[Literal["visa", "amex"], str, None] | tuple[Literal["iban"], 
 partial = SQL[tuple[Literal["visa"], str, None] | tuple[Literal["iban"], None, str]]("--sql\nSELECT kind, card_last4, iban FROM payments")
 ```
 
-More than 8 row types stay unchecked.
+More than 8 row types, or a table without arms, stay unchecked.
 
 ```python
 from sqlty import SQL
 
 # error: [unchecked-row-type]
 many = SQL[tuple[str, None] | tuple[str, str]]("--sql\nSELECT kind, note FROM codes")
+# error: [unchecked-row-type]
+plain = SQL[tuple[str] | tuple[None]]("--sql\nSELECT note FROM notes")
 ```
 
 ## Shapes that stay unchecked

@@ -6,7 +6,10 @@ use serde_json::{json, Value};
 use sqlty_wasm::run;
 
 const SCHEMA: &str = "CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, email TEXT); \
-    CREATE TABLE t (d DATE, b BOOLEAN, j JSON, n BIGINT, s TEXT, p NUMERIC(10, 2));";
+    CREATE TABLE t (d DATE, b BOOLEAN, j JSON, n BIGINT, s TEXT, p NUMERIC(10, 2)); \
+    CREATE TABLE payments (kind TEXT NOT NULL, card TEXT, iban TEXT, \
+    CHECK ((kind IN ('visa', 'amex') AND card IS NOT NULL AND iban IS NULL) \
+    OR (kind = 'iban' AND iban IS NOT NULL AND card IS NULL)));";
 
 fn ask(request: &Value) -> Value {
     serde_json::from_str(&run(&request.to_string())).expect("JSON")
@@ -406,4 +409,66 @@ fn only_null_is_judged_for_mysql2_and_better_sqlite3() {
     assert_eq!(request("mysql", json!({"string": "forty"})), json!([]));
     assert_eq!(request("sqlite", json!({"undefined": true})), json!([]));
     assert_eq!(request("sqlite", json!({"null": true})), json!([]));
+}
+
+#[test]
+fn a_table_split_by_check_arms_is_a_union_of_row_types() {
+    let sql = "SELECT kind, card, iban FROM payments";
+    let union = "{ kind: 'visa' | 'amex'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }";
+    let problems = |inner: &str, target: Value| {
+        check(
+            sql,
+            &json!({"type_arguments": {"start": 3, "end": 9, "inner": inner}, "target": target}),
+            &json!({}),
+        )["problems"]
+            .clone()
+    };
+    let expected = |union: &str| {
+        json!([{"rule": "row-type", "message": format!("Row type does not match the query: expected {union}"), "severity": "error", "missing": false,
+            "start": 3, "end": 9, "fix": [{"start": 3, "end": 9, "replacement": format!("<{union}>")}]}])
+    };
+    assert_eq!(problems(union, json!({})), json!([]));
+    assert_eq!(
+        problems("{ kind: 'iban'; card: null; iban: string } | { kind: 'visa'; card: string; iban: null } | { kind: 'amex'; card: string; iban: null } | { kind: 'cash'; card: null; iban: null }", json!({})),
+        json!([])
+    );
+    assert_eq!(
+        problems(
+            "{ kind: 'visa' | 'amex' | 'iban'; card: string | null; iban: string | null }",
+            json!({})
+        ),
+        json!([])
+    );
+    assert_eq!(
+        problems("{ kind: 'visa' | 'amex'; card: string; iban: null } | { kind: 'iban'; card: string; iban: string }", json!({})),
+        expected(union)
+    );
+    assert_eq!(
+        problems("{ kind: 'visa'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }", json!({})),
+        expected(union)
+    );
+    let listed = format!("({union})[]");
+    assert_eq!(
+        problems(&listed, json!({"transform": "{type}[]"})),
+        json!([])
+    );
+    assert_eq!(
+        problems(union, json!({"transform": "{type}[]"})),
+        expected(&listed)
+    );
+    let typed = check(
+        sql,
+        &json!({"target": {"skipTypeAnnotations": true}}),
+        &json!({}),
+    );
+    assert_eq!(typed["type"], union);
+    let filtered = check(
+        "SELECT kind, card, iban FROM payments WHERE card IS NOT NULL",
+        &json!({"target": {"skipTypeAnnotations": true}}),
+        &json!({}),
+    );
+    assert_eq!(
+        filtered["type"],
+        "{ kind: 'visa' | 'amex'; card: string; iban: null }"
+    );
 }
