@@ -98,3 +98,49 @@ CREATE TABLE items (it item NOT NULL);
 SELECT it FROM items
 -- columns: it: tuple[int, str, int, int, int | None, int | None, int | None, list[int] | None] (ITEM)
 ```
+
+## A composite on a cycle
+
+PostgreSQL rejects a composite type that contains itself, directly, through another type, a
+domain or an array. sqlty types such a composite, and every composite on its cycle, as unknown.
+A composite that only uses one is typed from its fields as usual.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE n AS (child n);
+CREATE TYPE a AS (x b);
+CREATE TYPE b AS (y a);
+CREATE DOMAIN d AS c;
+CREATE TYPE c AS (x d);
+CREATE TYPE l AS (x l[]);
+CREATE TYPE outer_row AS (id INT, inner_row a);
+CREATE TABLE t (n n, a a, c c, l l, o outer_row);
+```
+
+```sql
+SELECT n, a, c, l, o FROM t
+-- columns: n: None (N)
+-- columns: a: None (A)
+-- columns: c: None (C)
+-- columns: l: None (L)
+-- columns: o: None (OUTER_ROW)
+```
+
+### In SQLite
+
+SQLite gives an unknown type name a Python type from its affinity.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```sql
+SELECT n, a, c, l, o FROM t
+-- columns: n: float | None (N)
+-- columns: a: float | None (A)
+-- columns: c: float | None (C)
+-- columns: l: float | None (L)
+-- columns: o: tuple[int | None, float | None] | None (OUTER_ROW)
+```

@@ -249,42 +249,84 @@ impl Loader {
     }
 
     fn user_types(&self, path: &[String]) -> FxHashMap<String, UserType> {
+        let none = FxHashMap::default();
+        let mut user_types: FxHashMap<String, UserType> = self
+            .types
+            .keys()
+            .filter_map(|key| Some((key.clone(), self.resolve_user_type(key, path, 0, &none)?)))
+            .collect();
+        for (old, new) in &self.type_aliases {
+            if let Some(user) = user_types.get(new).cloned() {
+                user_types.entry(old.clone()).or_insert(user);
+            }
+        }
+        let keys: Vec<&String> = self
+            .types
+            .iter()
+            .filter(|(_, def)| matches!(def, TypeDef::Composite(_) | TypeDef::Domain(..)))
+            .map(|(key, _)| key)
+            .collect();
+        let index: FxHashMap<&str, usize> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, key)| (key.as_str(), i))
+            .collect();
+        let target = |key: &str| {
+            index
+                .get(key)
+                .or_else(|| index.get(self.type_aliases.get(key)?.as_str()))
+                .copied()
+        };
+        let edges: Vec<Vec<usize>> = keys
+            .iter()
+            .map(|key| match &self.types[*key] {
+                TypeDef::Composite(fields) => fields
+                    .iter()
+                    .filter_map(|(_, ty)| {
+                        let name = type_key(element(ty), self.dialect)?;
+                        target(lookup_key(&user_types, path, &name)?)
+                    })
+                    .collect(),
+                TypeDef::Domain(base, ..) => type_key(base, self.dialect)
+                    .and_then(|name| lookup_key(&self.types, path, &name))
+                    .and_then(|key| index.get(key).copied())
+                    .into_iter()
+                    .collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        let mut aliases: FxHashMap<&str, Vec<&String>> = FxHashMap::default();
+        for (old, new) in &self.type_aliases {
+            if !self.types.contains_key(old) {
+                aliases.entry(new.as_str()).or_default().push(old);
+            }
+        }
         let mut composites: FxHashMap<String, Option<String>> = FxHashMap::default();
-        loop {
-            let mut user_types: FxHashMap<String, UserType> = self
-                .types
-                .keys()
-                .filter_map(|key| {
-                    Some((
-                        key.clone(),
-                        self.resolve_user_type(key, path, 0, &composites)?,
-                    ))
-                })
-                .collect();
-            for (old, new) in &self.type_aliases {
-                if let Some(user) = user_types.get(new).cloned() {
-                    user_types.entry(old.clone()).or_insert(user);
+        for component in components(&edges) {
+            let cyclic = component.len() > 1 || edges[component[0]].contains(&component[0]);
+            for &node in &component {
+                if let TypeDef::Composite(fields) = &self.types[keys[node]] {
+                    let resolver = Resolver {
+                        types: &user_types,
+                        path,
+                        dialect: self.dialect,
+                        overrides: &self.overrides,
+                    };
+                    let row = if cyclic { None } else { resolver.row(fields) };
+                    composites.insert(keys[node].clone(), row);
                 }
             }
-            let resolver = Resolver {
-                types: &user_types,
-                path,
-                dialect: self.dialect,
-                overrides: &self.overrides,
-            };
-            let typed: FxHashMap<String, Option<String>> = self
-                .types
-                .iter()
-                .filter_map(|(key, def)| match def {
-                    TypeDef::Composite(fields) => Some((key.clone(), resolver.row(fields))),
-                    _ => None,
-                })
-                .collect();
-            if typed == composites {
-                return user_types;
+            for &node in &component {
+                let key = keys[node];
+                if let Some(user) = self.resolve_user_type(key, path, 0, &composites) {
+                    for old in aliases.get(key.as_str()).into_iter().flatten() {
+                        user_types.insert((*old).clone(), user.clone());
+                    }
+                    user_types.insert(key.clone(), user);
+                }
             }
-            composites = typed;
         }
+        user_types
     }
 
     pub(super) fn resolve_user_type(
@@ -655,6 +697,70 @@ fn reads_generated(expr: &Expr, columns: &[RawColumn]) -> bool {
         _ => ControlFlow::Continue(()),
     })
     .is_break()
+}
+
+fn element(dt: &DataType) -> &DataType {
+    match dt {
+        DataType::Array(
+            ArrayElemTypeDef::AngleBracket(inner)
+            | ArrayElemTypeDef::Parenthesis(inner)
+            | ArrayElemTypeDef::Qualified(inner, _)
+            | ArrayElemTypeDef::SquareBracket(inner, _),
+        ) => element(inner),
+        _ => dt,
+    }
+}
+
+fn components(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let mut order = vec![usize::MAX; edges.len()];
+    let mut low = vec![0; edges.len()];
+    let mut on_stack = vec![false; edges.len()];
+    let mut stack = Vec::new();
+    let mut found = Vec::new();
+    let mut next = 0;
+    for root in 0..edges.len() {
+        if order[root] != usize::MAX {
+            continue;
+        }
+        let mut frames = vec![(root, 0)];
+        order[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on_stack[root] = true;
+        while let Some(&mut (node, ref mut edge)) = frames.last_mut() {
+            if let Some(&child) = edges[node].get(*edge) {
+                *edge += 1;
+                if order[child] == usize::MAX {
+                    order[child] = next;
+                    low[child] = next;
+                    next += 1;
+                    stack.push(child);
+                    on_stack[child] = true;
+                    frames.push((child, 0));
+                } else if on_stack[child] {
+                    low[node] = low[node].min(order[child]);
+                }
+                continue;
+            }
+            frames.pop();
+            if let Some(&(parent, _)) = frames.last() {
+                low[parent] = low[parent].min(low[node]);
+            }
+            if low[node] == order[node] {
+                let mut component = Vec::new();
+                while let Some(member) = stack.pop() {
+                    on_stack[member] = false;
+                    component.push(member);
+                    if member == node {
+                        break;
+                    }
+                }
+                found.push(component);
+            }
+        }
+    }
+    found
 }
 
 pub(super) fn literal_values(python: Option<&str>) -> Option<Arc<[Value]>> {
