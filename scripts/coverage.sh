@@ -66,7 +66,7 @@ python_package() {
   )
 }
 
-workspace=(--workspace --exclude sqlty-ext)
+workspace=(--workspace --exclude sqlty-core)
 
 crate() {
   local package select
