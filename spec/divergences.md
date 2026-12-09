@@ -28,9 +28,9 @@ the parsed query.
 Spec: source is read as CPython's `ast.parse` at the configured version reads it, and
 syntax that version lacks leaves the module unparsed (`r[hosts.python.source.cpython]`).
 `Source::new` (`rust/crates/sqlty-python/src/types/symbols.rs`) parses with ruff's default
-target and ignores the version, so with `python-version = "3.10"` a t-string is still
+target and ignores the version, so with `python-version = "3.12"` a t-string is still
 wrapped as `SQLTemplate[T]` (every mdtest in `tests/mdtest/rewrite/templates.md` passes at
-3.10). ruff's parser reports such syntax when given the version
+3.12). ruff's parser reports such syntax when given the version
 (`ParseOptions::with_target_version`, `Parsed::unsupported_syntax_errors`). Close: parse
 with the configured version and treat a module with an unsupported-syntax error as
 unparsed.
@@ -39,7 +39,7 @@ unparsed.
 
 Spec: names resolve against the configured version's standard library
 (`r[hosts.python.source.version]`). `stdlib_table.rs` keeps the versions of modules only
-(typeshed `VERSIONS`), so at 3.10 `enum.StrEnum`, which typeshed guards with
-`sys.version_info >= (3, 11)`, still resolves (`tests/mdtest/types/resolution.md`, section
+(typeshed `VERSIONS`), so a class typeshed guards with `sys.version_info`, such as
+`warnings.deprecated` (3.13) at 3.12, still resolves (`tests/mdtest/types/resolution.md`, section
 before "Python version"). Close: generate class version ranges from typeshed's
 `sys.version_info` guards in `scripts/generate_stdlib_types.py`.

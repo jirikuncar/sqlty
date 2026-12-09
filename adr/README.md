@@ -28,3 +28,4 @@ These records hold the decisions the code cannot show: why a limit has its value
 | [0022](0022-packaging-release-and-python-api.md) | Packaging, release and the Python API | Package names, build tool versions, release checks and the public Python surface are fixed by what registries and type checkers require. |
 | [0023](0023-explicit-any.md) | Explicit `Any` only where nothing else types it | Type-checked Python and TypeScript spell `Any`/`any` only at the listed sites, each with its reason. |
 | [0024](0024-host-code-stays-minimal.md) | Language-specific code stays minimal | Logic lives in the Rust engine; Go and TypeScript keep only what reads their syntax and types and calls the engine. |
+| [0025](0025-python-3-12-and-newer.md) | Python 3.12 and newer | The package and `python-version` support CPython 3.12 to 3.15, the versions the documented typing is written in; newer-only features are rows of a version table. |

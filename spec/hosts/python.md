@@ -24,13 +24,14 @@ file sqlty changes keeps its byte order mark and the line ending of its first li
 Verified by: rust/crates/sqlty-cli/tests/cli.rs, tests/test_core_invariants.py::test_crlf_outputs
 
 r[hosts.python.source.version]
-Sources MUST be read as the configured Python version (3.10 to 3.15): its standard
+Sources MUST be read as the configured Python version (3.12 to 3.15): its standard
 library, and closed `TypedDict`s from 3.15 on.
 Verified by: tests/mdtest/check/typeddict_qualifiers.md, tests/mdtest/types/typeddict_openness.md
 Status: divergent (D10)
 
 r[hosts.python.versions]
-Every requirement of this host MUST hold at each `python-version` from 3.10 to 3.15, except
+Every requirement of this host MUST hold at each `python-version` from 3.12 to 3.15
+([adr/0025](../../adr/0025-python-3-12-and-newer.md)), except
 where the table below names the version a feature arrives in: from that version on the
 requirement holds, below it sqlty MUST do what the table says. A new exception is a row
 here and an mdtest at the versions on each side.
@@ -38,13 +39,13 @@ Status: planned ([plan](../../plans/2026-12-09-python-versions.md))
 
 | Feature | From | Below it |
 |---------|------|----------|
-| Syntax: `match` 3.10, `except*` 3.11, type parameter lists, `type` statements and PEP 701 f-strings 3.12, type parameter defaults 3.13, t-strings 3.14, `lazy import` 3.15 | the version named | the module is unparsed (`r[hosts.python.source.unparsed]`), as CPython rejects it |
+| Syntax: type parameter defaults 3.13, t-strings and `except A, B:` without brackets 3.14, `lazy import` 3.15 | the version named | the module is unparsed (`r[hosts.python.source.unparsed]`), as CPython rejects it |
 | A standard-library module or class (typeshed `VERSIONS` and `sys.version_info` guards) | its first version, up to its removal | the name is unresolved |
 | `SQLTemplate` and `string.templatelib` at runtime; `SQLTemplate[T]` for t-strings | 3.14 | `sqlty` imports without them; t-strings do not parse (first row) |
 | Closed parameter `TypedDict`s (PEP 728), with an explicit `python-version` or `requires-python` | 3.15 | open |
 
 r[hosts.python.versions.suite]
-The Python mdtests MUST run at every version from 3.10 to 3.15, read as the environment's
+The Python mdtests MUST run at every version from 3.12 to 3.15, read as the environment's
 version (not an explicit one). A section that sets `python-version` runs at that version
 alone; one that sets `requires-python` runs at each version from its lower bound on. A
 section pinned to a version MUST say which row of the table above it tests.
