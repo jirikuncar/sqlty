@@ -155,6 +155,10 @@ pub struct Asked {
     /// The language the host checks; TypeScript when `typescript` is set, else Python.
     #[serde(default)]
     pub language: Option<Language>,
+    /// The project's `types` entries; with Go, each column and parameter answers as
+    /// `configured` the entry its type comes from, else `null`.
+    #[serde(skip)]
+    pub overrides: Option<TypeOverrides>,
 }
 
 /// A language a host checks queries in, which names the types messages speak of.
@@ -276,7 +280,7 @@ fn postgres() -> String {
 /// `settings` replaces it with a table `config` answered, `extend` applied.
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
-    let request: Request = match serde_json::from_str(request) {
+    let mut request: Request = match serde_json::from_str(request) {
         Ok(request) => request,
         Err(found) => return error(found.to_string()),
     };
@@ -345,6 +349,9 @@ pub fn run(request: &str) -> String {
         Ok(overrides) => overrides,
         Err(found) => return error(format!("[tool.sqlty.types]: {found}")),
     };
+    if request.asked.language == Some(Language::Go) {
+        request.asked.overrides = Some(overrides.clone());
+    }
     let load = |text: &str, key: Option<&str>| {
         cached(key.unwrap_or(text), dialect, &settings.types, || {
             (!text.trim().is_empty()).then(|| match overrides.is_empty() {
@@ -513,6 +520,7 @@ pub fn run(request: &str) -> String {
                         typescript: asked.typescript.clone(),
                         values,
                         language: asked.language,
+                        overrides: None,
                     };
                     query(sql, dialect, options.schema, &rules, &asked)
                 })
@@ -887,18 +895,21 @@ pub fn query(
         "returns_rows": parsed.returns_rows(),
         "columns": columns.map(|columns| columns.iter().map(|column| {
             let sql_type = column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?));
+            let python = column.python_type.as_deref();
             let mut found = json!({
                 "name": column.name,
                 "sql_type": sql_type,
-                "python_type": column.python_type.as_deref().filter(|python| !python.starts_with(typescript::COLUMN)),
                 "nullable": nullable(column.nullability),
                 "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
             });
             if let Some(typescript) = &typescript {
                 found["type"] = json!(typescript.column(column, sql_type));
+            } else if language == Language::Python {
+                found["type"] = json!(python.filter(|python| !python.starts_with(typescript::COLUMN)));
             }
             if language == Language::Go {
-                go_column(&mut found, known, sql_type, column.python_type.as_deref(), column.nullability == Nullability::Nullable);
+                go_column(&mut found, known, sql_type, python, column.nullability == Nullability::Nullable);
+                found["configured"] = json!(asked.overrides.as_ref().and_then(|types| types.configured(sql_type, python)));
                 if let Some(fields) = sql_type.and_then(|sql_type| composite_fields(sql_type, named, known, schema?, 0)) {
                     found["fields"] = fields;
                 }
@@ -914,10 +925,13 @@ pub fn query(
             });
             if let Some(typescript) = &typescript {
                 found["type"] = json!(typescript.sql(param.sql_type.as_deref(), None));
+            } else if language == Language::Python {
+                found["type"] = json!(param.python_type);
             }
             if language == Language::Go {
                 found["types"] = json!(param.sql_type.as_deref().and_then(|sql_type| go::binds(known, sql_type)));
                 found["placeholder"] = json!(go::placeholder(known, param.index));
+                found["configured"] = json!(asked.overrides.as_ref().zip(param.sql_type.as_deref()).and_then(|(types, sql_type)| types.for_type(sql_type)));
             }
             found
         }).collect::<Vec<_>>(),
@@ -966,7 +980,6 @@ fn composite_fields(
             let mut found = json!({
                 "name": field.name,
                 "sql_type": field.sql_type,
-                "python_type": field.python_type,
                 "nullable": field.nullability != Nullability::NonNull,
             });
             go_column(

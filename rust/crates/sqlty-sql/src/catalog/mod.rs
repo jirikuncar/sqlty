@@ -578,6 +578,24 @@ impl TypeOverrides {
         self.types.get(base_name(sql_type)).map(String::as_str)
     }
 
+    /// The entry a column of `sql_type`, typed `python`, takes its type from: the one for its
+    /// SQL type, or a `table.column` one naming a type sqlty does not infer.
+    pub fn configured<'a>(
+        &'a self,
+        sql_type: Option<&str>,
+        python: Option<&'a str>,
+    ) -> Option<&'a str> {
+        sql_type
+            .and_then(|sql_type| self.for_type(sql_type))
+            .filter(|value| python == Some(value))
+            .or_else(|| {
+                python.filter(|python| {
+                    self.columns.values().any(|value| value == python)
+                        && !crate::analyzer::python_types().contains(python)
+                })
+            })
+    }
+
     fn deprecation(&self, relation: &str, column: &str) -> Option<&Deprecation> {
         if self.deprecated.is_empty() {
             return None;
