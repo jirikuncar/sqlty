@@ -166,6 +166,20 @@ const LIKE_COLUMN: &str = "sqlty_like_";
 
 pub(crate) type Like = (String, Vec<String>);
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NotNull {
+    pub name: Option<String>,
+    pub column: String,
+    pub inherit: bool,
+    pub valid: bool,
+}
+
+pub(crate) struct NotNulls {
+    pub table: Vec<String>,
+    pub rest: Option<String>,
+    pub constraints: Vec<NotNull>,
+}
+
 impl Statement<'_> {
     pub(crate) fn sql(&self) -> String {
         render(&self.0).trim().to_string()
@@ -761,6 +775,105 @@ impl Statement<'_> {
         Some(out + &render(&pieces[from..]))
     }
 
+    pub(crate) fn not_null_constraints(&self) -> Option<NotNulls> {
+        let mut sig = self.0.iter().filter(|p| significant(p));
+        let mut lead = sig.next()?;
+        if !is_word(lead, "create") && !is_word(lead, "alter") {
+            return None;
+        }
+        let starts_item = sig.any(|piece| {
+            let item = is_punct(lead, ",") || is_punct(lead, "(") || is_word(lead, "add");
+            lead = piece;
+            item && (is_word(piece, "not") || is_word(piece, "constraint"))
+        });
+        if !starts_item {
+            return None;
+        }
+        let pieces = &self.0;
+        if self.is_create_table() {
+            let open = pieces.iter().position(|p| is_punct(p, "("))?;
+            let close = matching_paren(pieces, open)?;
+            let items = split_top_level(&pieces[open + 1..close], ",");
+            let found: Vec<Option<NotNull>> =
+                items.iter().map(|item| not_null_item(item)).collect();
+            if found.iter().all(Option::is_none) {
+                return None;
+            }
+            let kept: Vec<String> = items
+                .iter()
+                .zip(&found)
+                .filter(|(_, found)| found.is_none())
+                .map(|(item, _)| render(item))
+                .collect();
+            let sig: Vec<&Piece> = pieces[..open].iter().filter(|p| significant(p)).collect();
+            let mut at = sig
+                .iter()
+                .position(|p| is_word(p, "table"))
+                .map_or(0, |at| at + 1);
+            if sig.get(at).is_some_and(|p| is_word(p, "if")) {
+                at += 3;
+            }
+            let rest = format!(
+                "{}{}{}",
+                render(&pieces[..=open]),
+                kept.join(","),
+                render(&pieces[close..])
+            );
+            return Some(NotNulls {
+                table: name_parts(&sig[at.min(sig.len())..]).0,
+                rest: Some(rest),
+                constraints: found
+                    .into_iter()
+                    .flatten()
+                    .map(|constraint| NotNull {
+                        valid: true,
+                        ..constraint
+                    })
+                    .collect(),
+            });
+        }
+        let (kind, table, _) = self.target_and_action("alter")?;
+        if kind != "table" {
+            return None;
+        }
+        let actions = split_top_level(pieces, ",");
+        let found: Vec<Option<(usize, NotNull)>> = actions
+            .iter()
+            .map(|action| {
+                let add = action.iter().position(|p| is_word(p, "add"))?;
+                Some((add, not_null_item(&action[add + 1..])?))
+            })
+            .collect();
+        if found.iter().all(Option::is_none) {
+            return None;
+        }
+        let lead: Vec<&Piece> = pieces.iter().filter(|p| significant(p)).take(5).collect();
+        let word = |i: usize, w: &str| lead.get(i).is_some_and(|p| is_word(p, w));
+        let only = word(2, "only") || (word(2, "if") && word(4, "only"));
+        let head = match &found[0] {
+            Some((add, _)) => render(&actions[0][..*add]),
+            None => String::new(),
+        };
+        let kept: Vec<String> = actions
+            .iter()
+            .zip(&found)
+            .filter(|(_, found)| found.is_none())
+            .map(|(action, _)| render(action))
+            .collect();
+        Some(NotNulls {
+            table,
+            rest: (!kept.is_empty()).then(|| head + &kept.join(",")),
+            constraints: found
+                .into_iter()
+                .flatten()
+                .map(|(_, constraint)| NotNull {
+                    inherit: constraint.inherit && !only,
+                    ..constraint
+                })
+                .collect(),
+        })
+    }
+
     pub(crate) fn without_constraints(&self) -> Option<String> {
         let pieces = &self.0;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
@@ -910,6 +1023,37 @@ fn matching_paren(pieces: &[Piece], open: usize) -> Option<usize> {
         }
     }
     None
+}
+
+fn not_null_item(item: &[Piece]) -> Option<NotNull> {
+    let sig: Vec<&Piece> = item.iter().filter(|p| significant(p)).collect();
+    let word = |i: usize, w: &str| sig.get(i).is_some_and(|p| is_word(p, w));
+    let mut at = 0;
+    let name = if word(0, "constraint") {
+        at = 2;
+        Some(unquote(sig.get(1)?.1))
+    } else {
+        None
+    };
+    if !(word(at, "not") && word(at + 1, "null")) {
+        return None;
+    }
+    let column = unquote(sig.get(at + 2)?.1);
+    at += 3;
+    let inherit = !(word(at, "no") && word(at + 1, "inherit"));
+    if !inherit {
+        at += 2;
+    }
+    let valid = !(word(at, "not") && word(at + 1, "valid"));
+    if !valid {
+        at += 2;
+    }
+    (at == sig.len()).then_some(NotNull {
+        name,
+        column,
+        inherit,
+        valid,
+    })
 }
 
 fn without_column_clauses(item: &[Piece]) -> (String, bool) {

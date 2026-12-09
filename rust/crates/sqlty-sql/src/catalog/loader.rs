@@ -120,6 +120,7 @@ impl Loader {
                 false
             }
             OpKind::AlterTable(alter) => !self.alter_table(alter, &path),
+            OpKind::NotNull(table, not_null) => !self.add_not_null(table, not_null, &path),
             OpKind::AlterType(alter) => !self.alter_type(alter, &path),
             OpKind::Drop(stmt) => {
                 self.drop_objects(stmt, &path);
