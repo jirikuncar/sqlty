@@ -961,6 +961,11 @@ def generic[Tried](tried: Tried) -> None:
 
 #### Driver calls and t-strings
 
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
 The arguments of a driver call and the fields of a t-string are read the same way,
 constants imported from checked modules included.
 

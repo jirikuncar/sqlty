@@ -6,7 +6,7 @@ use sqlty_python::templates::*;
 fn queries_and_types() {
     let source = "def f(n: int):\n    q = t\"--sql\\nSELECT {n}, {x:b}, 5%\" t'{n=:s}'\n\
                       r = t\"{n!r}\"\nw = t\"{n:{w}}\"\nv = t\"{n:}\"\n";
-    let found = templates(source).unwrap();
+    let found = templates(source, (3, 14)).unwrap();
     let queries: Vec<_> = found.iter().map(|t| t.query.as_deref()).collect();
     assert_eq!(
         queries,
@@ -21,7 +21,7 @@ fn queries_and_types() {
 
 #[test]
 fn newlines_read_as_ast_reads_them() {
-    let found = templates("q = t\"\"\"--sql\r\nSELECT {1}\r\n\"\"\"\r\n").unwrap();
+    let found = templates("q = t\"\"\"--sql\r\nSELECT {1}\r\n\"\"\"\r\n", (3, 14)).unwrap();
     assert_eq!(found[0].query.as_deref(), Some("--sql\nSELECT %s\n"));
     assert_eq!(found[0].span, (4, 30));
 }

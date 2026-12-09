@@ -44,6 +44,11 @@ q = f"--sql\nSELECT {column}::INTEGER FROM users"
 
 ## T-strings (PEP 750)
 
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
 A t-string whose fields are values is wrapped as `SQLTemplate[T]`: each `{field}`
 is a parameter. A field with a format spec or a conversion, such as psycopg's
 `{name:i}` identifier, changes the SQL itself, so that template is skipped:

@@ -6,6 +6,11 @@ values is a query with parameters: `rewrite` wraps it as `SQLTemplate[T]`, and
 
 ## Rewrite and strip
 
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
 ```python
 user_id = 1
 q = t"--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = {user_id} AND name LIKE 'a%'"
@@ -23,6 +28,11 @@ q = SQLTemplate[tuple[int]](t"--sql\nSELECT id::INTEGER FROM users WHERE id = {u
 ```
 
 ## Braces, expressions and triple quotes
+
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
 
 Doubled braces are text, and a field may hold any expression.
 
@@ -45,6 +55,7 @@ WHERE id = ANY({ids[:1]}) AND name = {"a" if ids else "b"}"""
 
 ```toml
 [tool.sqlty]
+python-version = "3.14"
 import-style = "import sqlty"
 ```
 

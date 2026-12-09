@@ -17,7 +17,7 @@ fn rejects_what_ast_rejects() {
         &format!("x = {}1", "-".repeat(MAX_DEPTH + 1)),
         &format!("if x: pass\n{}", "elif x: pass\n".repeat(MAX_DEPTH)),
     ] {
-        assert!(module(source).is_none(), "{source:.60}");
+        assert!(module(source, (3, 14)).is_none(), "{source:.60}");
     }
 }
 
@@ -32,14 +32,27 @@ fn accepts_what_ast_accepts() {
         "x = f'{x:{y:{z}}}'\n",
         "x = f'{x:{y:{f'{z:{w}}'}}}'\n",
     ] {
-        assert!(module(source).is_some(), "{source:.60}");
+        assert!(module(source, (3, 14)).is_some(), "{source:.60}");
+    }
+}
+
+#[test]
+fn syntax_a_version_lacks_is_unparsed() {
+    for (source, since) in [
+        ("class A[T = int]: pass\n", (3, 13)),
+        ("x = t'{y}'\n", (3, 14)),
+        ("try: pass\nexcept A, B: pass\n", (3, 14)),
+        ("lazy import x\n", (3, 15)),
+    ] {
+        assert!(module(source, (since.0, since.1 - 1)).is_none(), "{source}");
+        assert!(module(source, since).is_some(), "{source}");
     }
 }
 
 #[test]
 fn newlines_in_strings_read_as_ast_reads_them() {
     let source = "x = (\"\"\"a\r\nb\rc\\r\"\"\"\r\n  'd')\r\n";
-    let parsed = module(source).unwrap();
+    let parsed = module(source, (3, 14)).unwrap();
     let Stmt::Assign(assign) = &parsed.syntax().body[0] else {
         panic!()
     };
@@ -56,7 +69,7 @@ fn deep_nesting_does_not_overflow() {
         format!("x = {}1", "-".repeat(20_000)),
         format!("x = {}1", "lambda: ".repeat(3_000)),
     ] {
-        assert!(module(&source).is_none());
+        assert!(module(&source, (3, 14)).is_none());
     }
 }
 
@@ -67,7 +80,7 @@ fn blocks_nest_up_to_a_hundred_levels() {
             .map(|n| format!("{}if x:\n", " ".repeat(n)))
             .collect();
         source.push_str(&format!("{}pass\n", " ".repeat(levels)));
-        module(&source).is_some()
+        module(&source, (3, 14)).is_some()
     };
     assert!(nested(99));
     assert!(!nested(100));

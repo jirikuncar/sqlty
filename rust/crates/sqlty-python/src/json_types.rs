@@ -289,7 +289,7 @@ impl<'a> Module<'a> {
         let Some(existing) = self.existing.get(name) else {
             return false;
         };
-        crate::parse::module(code).is_some_and(|parsed| {
+        crate::parse::module(code, self.source.version).is_some_and(|parsed| {
             parsed
                 .syntax()
                 .body

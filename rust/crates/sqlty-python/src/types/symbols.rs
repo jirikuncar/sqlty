@@ -50,7 +50,7 @@ impl Source {
         if crate::parse::may_nest_surrogate(&text) {
             return None;
         }
-        let parsed = crate::parse::module(&text)?;
+        let parsed = crate::parse::module(&text, version)?;
         let comments = if text.contains("sqlty:") {
             parsed
                 .tokens()

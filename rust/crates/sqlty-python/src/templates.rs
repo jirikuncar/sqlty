@@ -13,6 +13,7 @@ use crate::frozen::Table;
 use crate::imports::Imports;
 use crate::scopes::{Lines, Scan, Scope};
 use crate::source_types::SourceTypes;
+use crate::types::stdlib::Version;
 
 /// A t-string as the query and parameter types psycopg receives for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,10 +30,10 @@ pub struct Template {
     pub params: Vec<Option<String>>,
 }
 
-/// Every t-string of `source`, in source order, or `None` when it is not read in Rust
-/// (see [`crate::parse`]).
-pub fn templates(source: &str) -> Option<Vec<Template>> {
-    let parsed = crate::parse::module(source)?;
+/// Every t-string of `source`, in source order, or `None` when it is not read in Rust as
+/// Python `version` (see [`crate::parse`]).
+pub fn templates(source: &str, version: Version) -> Option<Vec<Template>> {
+    let parsed = crate::parse::module(source, version)?;
     let body = &parsed.syntax().body;
     Some(of(source, body, &Imports::of(body).imported))
 }

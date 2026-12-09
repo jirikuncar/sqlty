@@ -374,6 +374,11 @@ fn parse_pool() -> Option<&'static rayon::ThreadPool> {
     pool.as_ref().filter(|_| *pid == std::process::id())
 }
 
+fn running(py: Python<'_>) -> (u8, u8) {
+    let version = py.version_info();
+    (version.major, version.minor)
+}
+
 fn detach<T: Send, F: Send + FnOnce() -> T>(py: Python<'_>, f: F) -> T {
     py.detach(|| stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, f))
 }
@@ -1248,11 +1253,13 @@ type PyFacts = (
 );
 
 /// `(names, attributes, imports, any_calls, typing_aliases, driver_calls)` read from
-/// `source` by `sqlty_python::module::facts`, or None when it is not valid Python.
+/// `source` by `sqlty_python::module::facts`, or None when it is not valid Python of the
+/// running version.
 #[pyfunction]
 fn module_facts(py: Python<'_>, source: &str) -> Option<PyFacts> {
+    let version = running(py);
     detach(py, || {
-        let found = sqlty_python::module::facts(source)?;
+        let found = sqlty_python::module::facts(source, version)?;
         let imports = found
             .imports
             .into_iter()
@@ -1287,11 +1294,13 @@ fn module_facts(py: Python<'_>, source: &str) -> Option<PyFacts> {
 type PyTemplate = (usize, (usize, usize), Option<String>, Vec<Option<String>>);
 
 /// `(line, span, query, param types)` of each t-string of `source`, as
-/// `sqlty_python::templates` reads them, or None where Rust does not read `source`.
+/// `sqlty_python::templates` reads them, or None where Rust does not read `source` as the
+/// running Python.
 #[pyfunction]
 fn template_strings(py: Python<'_>, source: &str) -> Option<Vec<PyTemplate>> {
+    let version = running(py);
     detach(py, || {
-        let found = sqlty_python::templates::templates(source)?;
+        let found = sqlty_python::templates::templates(source, version)?;
         Some(
             found
                 .into_iter()
