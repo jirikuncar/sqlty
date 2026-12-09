@@ -87,7 +87,7 @@ does: a new field goes last.
 CREATE TYPE point3 AS (x INT, y INT, z INT);
 ALTER TYPE point3 ADD ATTRIBUTE label TEXT, DROP ATTRIBUTE IF EXISTS z;
 ALTER TYPE point3 ALTER ATTRIBUTE x SET DATA TYPE BIGINT CASCADE;
-ALTER TYPE point3 RENAME ATTRIBUTE y TO height;
+ALTER TYPE point3 RENAME ATTRIBUTE /* was y */ y TO height;
 CREATE TABLE shapes (p point3);
 ```
 
