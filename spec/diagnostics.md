@@ -56,8 +56,8 @@ names offers none ([adr/0014](../adr/0014-diagnostics-rules-and-fixes.md)).
 Verified by: tests/test_name_rules.py
 
 r[diagnostics.rules.untyped-complete]
-With the first six Name rules enabled and a schema configured, no result column MUST be
-left untyped without a diagnostic that says why.
+With the first six Name rules enabled and a schema configured, a result column MUST NOT
+be left untyped without a diagnostic that says why.
 Verified by: tests/mdtest/check/name_diagnostics.md, tests/test_core_invariants.py::test_sum_of_an_unknown_schema_column_is_untyped
 
 r[diagnostics.severity.config]
