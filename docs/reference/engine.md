@@ -14,7 +14,7 @@ the [`sqlty.core`](python-api.md#sqltycore) functions, the
 all use it.
 
 Row types such as TypedDicts and dataclasses are read from source in Rust
-too. Python keeps what runs in your program: the `SQL` class, the psycopg
+too. Python keeps what runs in your program: the `SQL` class, the driver
 helpers, the magic codec and the `sqlty` entry point that hands its arguments
 to the engine.
 
@@ -30,8 +30,8 @@ knows (`bigquery`, `snowflake`, `duckdb`, `clickhouse`, `mssql` or `tsql`,
 error that lists the valid ones: a typo such as `postgress` would otherwise read
 queries as generic SQL. Type names are
 spelled the PostgreSQL way, so `INT64` expands to `BIGINT` and `NUMBER` to
-`DECIMAL`. PostgreSQL, MySQL and SQLite are specified by the test suite, and DuckDB's
-type mapping and function catalog too; the others work on a best-effort
+`DECIMAL`. PostgreSQL, MySQL and SQLite are specified by the test suite; so are
+DuckDB's type mapping and function catalog; the others work on a best-effort
 basis. `generic` types functions and operators as
 PostgreSQL does, and the ones PostgreSQL lacks, such as `IF` and `IIF`, as MySQL
 or SQLite does.
