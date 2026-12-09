@@ -168,3 +168,40 @@ fn work_grows_linearly_with_operator_chains() {
         format!("SELECT {sum}, {text}, u.id FROM users u")
     });
 }
+
+#[test]
+fn work_grows_linearly_with_boolean_chains() {
+    grows_linearly_from(16, |n| {
+        let terms: Vec<String> = (0..n).map(|i| format!("w.c{i} = {i}")).collect();
+        format!(
+            "SELECT {}, {}, u.id FROM users u, wide w",
+            terms.join(" OR "),
+            terms.join(" AND ")
+        )
+    });
+}
+
+#[test]
+fn checking_grows_linearly_with_check_arms() {
+    let checked = |n: usize| {
+        let columns: Vec<String> = (0..n).map(|i| format!("c{i} TEXT")).collect();
+        let arms: Vec<String> = (0..n)
+            .map(|i| format!("(kind = 'k{i}' AND c{i} IS NOT NULL)"))
+            .collect();
+        let (schema, _) = load_schema_with_skipped(
+            &format!(
+                "CREATE TABLE wide (id INT PRIMARY KEY, kind TEXT NOT NULL, {}, CHECK ({}))",
+                columns.join(", "),
+                arms.join(" OR ")
+            ),
+            "postgres",
+        );
+        let sql = "SELECT kind, c0, c1 FROM wide WHERE kind = 'k0'";
+        best(|| analyze_with_diagnostics(sql, "postgres", Some(&schema)))
+    };
+    let (small, large) = (checked(16), checked(256));
+    assert!(
+        large < small * 32 + Duration::from_millis(20),
+        "{small:?} for 16 arms, {large:?} for 256"
+    );
+}
