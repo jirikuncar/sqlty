@@ -24,7 +24,7 @@ use rustc_hash::FxHashSet;
 
 const MAX_CASES: usize = 32;
 
-fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learned> {
+pub(super) fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learned> {
     if let ([_], [_]) = (left.as_slice(), right.as_slice()) {
         let (l, r) = (left.remove(0), right.remove(0));
         return vec![l.union(r)];
@@ -38,7 +38,7 @@ fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learned> {
     possible(cases)
 }
 
-fn either(mut left: Vec<Learned>, right: Vec<Learned>) -> Vec<Learned> {
+pub(super) fn either(mut left: Vec<Learned>, right: Vec<Learned>) -> Vec<Learned> {
     left.extend(right);
     possible(left)
 }
