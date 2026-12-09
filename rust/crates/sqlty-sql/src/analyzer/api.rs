@@ -872,6 +872,9 @@ pub(super) fn params_of(
     if numbered && skipped(stmt, placeholders, dialect).is_some() {
         return None;
     }
+    if placeholders.is_empty() && names.is_empty() {
+        return Some(Vec::new());
+    }
     Some(params_in(
         Read {
             stmt,
