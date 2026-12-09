@@ -56,7 +56,7 @@ SELECT home FROM contacts
 -- columns: home: str (ADDRESS)
 ```
 
-## A renamed composite, and a domain over one
+## A renamed composite, a domain over one and a field of its old name
 
 `schema.sql`:
 
@@ -65,13 +65,15 @@ CREATE TYPE pair AS (a INT, b TEXT);
 CREATE TABLE t (p pair);
 ALTER TYPE pair RENAME TO couple;
 CREATE DOMAIN home AS couple;
-CREATE TABLE u (h home);
+CREATE TYPE wrapper AS (inner_pair pair);
+CREATE TABLE u (h home, w wrapper);
 ```
 
 ```sql
-SELECT p, h FROM t, u
+SELECT p, h, w FROM t, u
 -- columns: p: tuple[int | None, str | None] | None (COUPLE)
 -- columns: h: tuple[int | None, str | None] | None (COUPLE)
+-- columns: w: tuple[tuple[int | None, str | None] | None] | None (WRAPPER)
 ```
 
 ## A field of a domain that rejects NULL
@@ -97,4 +99,50 @@ CREATE TABLE items (it item NOT NULL);
 ```sql
 SELECT it FROM items
 -- columns: it: tuple[int, str, int, int, int | None, int | None, int | None, list[int] | None] (ITEM)
+```
+
+## A composite on a cycle
+
+PostgreSQL rejects a composite type that contains itself, directly, through another type, a
+domain or an array. sqlty types such a composite, and every composite on its cycle, as unknown.
+A composite that only uses one is typed from its fields as usual, so it is unknown where that field is.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE n AS (child n);
+CREATE TYPE a AS (x b);
+CREATE TYPE b AS (y a);
+CREATE DOMAIN d AS c;
+CREATE TYPE c AS (x d);
+CREATE TYPE l AS (x l[]);
+CREATE TYPE outer_row AS (id INT, inner_row a);
+CREATE TABLE t (n n, a a, c c, l l, o outer_row);
+```
+
+```sql
+SELECT n, a, c, l, o FROM t
+-- columns: n: None (N)
+-- columns: a: None (A)
+-- columns: c: None (C)
+-- columns: l: None (L)
+-- columns: o: None (OUTER_ROW)
+```
+
+### In SQLite
+
+SQLite gives an unknown type name a Python type from its affinity.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```sql
+SELECT n, a, c, l, o FROM t
+-- columns: n: float | None (N)
+-- columns: a: float | None (A)
+-- columns: c: float | None (C)
+-- columns: l: float | None (L)
+-- columns: o: tuple[int | None, float | None] | None (OUTER_ROW)
 ```

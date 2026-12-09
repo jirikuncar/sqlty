@@ -9,7 +9,7 @@ use sqlparser::ast::{
 
 use crate::analyzer::{typed, SqlDialect};
 use crate::column::{Column, MAX_COLUMNS};
-use crate::ddl::{Like, RowEvents, RowTrigger};
+use crate::ddl::{self, Like, RowEvents, RowTrigger};
 use crate::values::{self, Value};
 
 use super::columns::RawColumn;
@@ -27,6 +27,7 @@ pub(super) struct RawTable {
     pub(super) named_checks: Option<Box<NamedChecks>>,
     pub(super) row_triggers: Vec<(String, RowEvents)>,
     pub(super) foreign_keys: Vec<RawForeignKey>,
+    pub(super) not_null: Vec<NotNullConstraint>,
     pub(super) unique: Vec<RawUnique>,
     pub(super) indexes: Vec<RawIndex>,
     pub(super) row_security: bool,
@@ -35,8 +36,49 @@ pub(super) struct RawTable {
     pub(super) policies: Vec<Policy>,
 }
 
-#[derive(Clone, Default, PartialEq)]
-pub(super) struct NamedChecks(pub(super) Vec<(String, Expr)>);
+#[derive(Clone, Default)]
+pub(super) struct NamedChecks {
+    pub(super) checks: Vec<(String, Expr)>,
+    taken: FxHashSet<String>,
+    next_suffix: FxHashMap<String, usize>,
+}
+
+impl PartialEq for NamedChecks {
+    fn eq(&self, other: &Self) -> bool {
+        self.checks == other.checks
+    }
+}
+
+impl NamedChecks {
+    fn free_name(&mut self, base: String) -> String {
+        let suffixed = |n: usize| match n {
+            0 => base.clone(),
+            n => format!("{base}{n}"),
+        };
+        let mut n = self.next_suffix.get(&base).copied().unwrap_or(0);
+        while self.taken.contains(&suffixed(n)) {
+            n += 1;
+        }
+        let name = suffixed(n);
+        self.next_suffix.insert(base, n + 1);
+        name
+    }
+
+    fn add(&mut self, name: String, expr: Expr) {
+        self.taken.insert(name.clone());
+        self.checks.push((name, expr));
+    }
+
+    pub(super) fn remove(&mut self, name: &str) -> bool {
+        let Some(at) = self.checks.iter().position(|(own, _)| own == name) else {
+            return false;
+        };
+        self.checks.remove(at);
+        self.taken.remove(name);
+        self.next_suffix.clear();
+        true
+    }
+}
 
 #[derive(Clone, PartialEq)]
 pub(super) struct RawUnique {
@@ -49,6 +91,14 @@ pub(super) struct RawIndex {
     pub(super) name: Option<String>,
     pub(super) predicate: Vec<String>,
     pub(super) index: Index,
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct NotNullConstraint {
+    pub(super) name: String,
+    pub(super) column: String,
+    pub(super) valid: bool,
+    pub(super) inherit: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -113,6 +163,7 @@ pub(super) enum OpKind {
     Domain(ObjectName, DataType, Option<Vec<Value>>, bool),
     Type(ObjectName, TypeDef),
     AlterTable(Box<AlterTable>),
+    NotNull(Vec<String>, ddl::NotNull),
     AlterType(AlterType),
     Drop(Box<Statement>),
     Function(Box<CreateFunction>),
@@ -555,22 +606,14 @@ pub(super) fn name_check(
                 (Some(only), None) => format!("{bare}_{}_check", only.name),
                 _ => format!("{bare}_check"),
             };
-            let taken = |name: &str| named.0.iter().any(|(own, _)| own == name);
-            let mut name = base.clone();
-            for n in 1.. {
-                if !taken(&name) {
-                    break;
-                }
-                name = format!("{base}{n}");
-            }
-            name
+            named.free_name(base)
         }
     };
     if name.len() > 63 {
         table.named_checks = None;
         return;
     }
-    named.0.push((name, expr.clone()));
+    named.add(name, expr.clone());
 }
 
 struct ColumnsRead<'a>(&'a mut FxHashSet<String>, SqlDialect);

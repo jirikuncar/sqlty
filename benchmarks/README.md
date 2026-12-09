@@ -114,10 +114,10 @@ scaled by the calibration loop over its 20 ms), Python when the `python_us_per_f
 `one_query_us` is microseconds for `check_source` of a module holding one typical
 query of `one_query.sql` (point select, 3-table join, insert with parameters,
 aggregate), as `sqlty rewrite` types it, schema cached: what `sqlty check` spends per
-query, SQL and Python inference together. `make bench-ci` prints each against a
-database round trip (AGENTS.md "Check
-budget": 100 µs times the calibration over 20 ms), marked `OVER` or `under`. One
-over the round trip fails the job, after measuring again up to three runs in all.
+query, SQL and Python inference together. With `--compare`, `one_query_instructions`
+counts the instructions of one such check under valgrind (cachegrind) and fails the job
+when any is over the round trip, 900,000 instructions (`.claude/rules/performance.md`).
+Without valgrind the count is skipped and said so.
 `make bench-rust ARGS=one_query` times the same queries in Rust, with size sweeps
 (joins, selected columns, `IN` list items, `GROUP BY` keys).
 

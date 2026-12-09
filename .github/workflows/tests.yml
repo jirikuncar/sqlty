@@ -555,6 +555,9 @@ jobs:
       - name: Build the release extension
         run: uv run maturin develop --release --manifest-path rust/crates/sqlty-ext/Cargo.toml
 
+      - name: Install valgrind
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends valgrind
+
       # Fails when a time (normalised by a calibration loop) or peak RSS is over
       # the budget in benchmarks/baseline.json. See benchmarks/README.md.
       - name: Run benchmarks against the baseline

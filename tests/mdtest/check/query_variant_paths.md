@@ -425,3 +425,86 @@ def find(
     # error: [column-type-mismatch] "tuple[str] item 0 is str but query column 'n' infers int (variant: line 23)"
     return fetch_all("SELECT " + column + " FROM foos", tuple[str])
 ```
+
+## Statements between a query and its call keep their conditions
+
+A guard after unrelated statements still drops the paths it returns on.
+
+```python
+from typing import LiteralString
+
+from db import fetch_all
+
+
+def find(a: bool, b: bool) -> list[tuple[int]]:
+    query: LiteralString = "SELECT id FROM foos"
+    if a:
+        query = "SELECT 'x' AS id"
+    if b:
+        query = "SELECT 'y' AS id"
+    total = 0
+    for i in range(3):
+        total += i
+    if a:
+        return []
+    # error: [literal-mismatch] "tuple[int] item 0 is int but query column 'id' can be 'y' (variant: line 11)"
+    return fetch_all(query, tuple[int])
+```
+
+## A condition bound again no longer holds
+
+```python
+from typing import LiteralString
+
+from db import fetch_all
+
+
+def find(a: bool, b: bool) -> list[tuple[int]]:
+    query: LiteralString = "SELECT id FROM foos"
+    if a:
+        query = "SELECT 'x' AS id"
+    total = 0
+    a = b
+    if a:
+        return []
+    # error: [literal-mismatch] "tuple[int] item 0 is int but query column 'id' can be 'x' (variant: line 9)"
+    return fetch_all(query, tuple[int])
+```
+
+## A variable read by several calls
+
+Each call reads the variable as the statements before it leave it.
+
+```python
+from typing import LiteralString
+
+from db import fetch_all
+
+
+def find(flag: bool) -> list[tuple[int]]:
+    query: LiteralString = "SELECT id FROM foos"
+    first = fetch_all(query, tuple[int])
+    if flag:
+        query = "SELECT 'x' AS id"
+    # error: [literal-mismatch] "tuple[int] item 0 is int but query column 'id' can be 'x' (variant: line 10)"
+    second = fetch_all(query, tuple[int])
+    query = "SELECT n FROM foos"
+    return first + second + fetch_all(query, tuple[int])
+```
+
+## A query in a method
+
+```python
+from typing import LiteralString
+
+from db import fetch_all
+
+
+class Repository:
+    def find(self, flag: bool) -> list[tuple[int]]:
+        query: LiteralString = "SELECT id FROM foos"
+        if flag:
+            query = "SELECT 'x' AS id"
+        # error: [literal-mismatch] "tuple[int] item 0 is int but query column 'id' can be 'x' (variant: line 10)"
+        return fetch_all(query, tuple[int])
+```
