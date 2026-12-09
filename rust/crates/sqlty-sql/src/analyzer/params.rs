@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -81,7 +81,14 @@ struct Hint {
 pub(super) struct Hints(BTreeMap<usize, Hint>);
 
 #[derive(Default)]
-pub(super) struct Sink(Option<Rc<RefCell<Hints>>>);
+pub(super) struct Sink(Option<Rc<Collecting>>);
+
+struct Collecting {
+    hints: RefCell<Hints>,
+    diag: Diagnostics,
+    facts: Facts,
+    param_nulls: Rc<Cell<bool>>,
+}
 
 impl Clone for Sink {
     fn clone(&self) -> Self {
@@ -91,7 +98,12 @@ impl Clone for Sink {
 
 impl Sink {
     pub(super) fn collecting(hints: Hints) -> Self {
-        Sink(Some(Rc::new(RefCell::new(hints))))
+        Sink(Some(Rc::new(Collecting {
+            hints: RefCell::new(hints),
+            diag: Diagnostics::default(),
+            facts: Facts::default(),
+            param_nulls: Rc::default(),
+        })))
     }
 
     pub(super) fn share(&self) -> Self {
@@ -102,8 +114,21 @@ impl Sink {
         self.0.is_some()
     }
 
+    pub(super) fn collect(&self, analyzer: &Analyzer, walk: impl FnOnce(&Analyzer, &mut Hints)) {
+        let Some(collecting) = &self.0 else {
+            return;
+        };
+        let mut plain = analyzer.clone();
+        plain.diag = collecting.diag.clone();
+        plain.explain = None;
+        plain.tenant_sink = None;
+        plain.param_nulls = Rc::clone(&collecting.param_nulls);
+        plain.facts = collecting.facts.clone();
+        walk(&plain, &mut collecting.hints.borrow_mut());
+    }
+
     pub(super) fn take(self) -> Option<Hints> {
-        Some(Rc::try_unwrap(self.0?).ok()?.into_inner())
+        Some(Rc::try_unwrap(self.0?).ok()?.hints.into_inner())
     }
 }
 
@@ -467,19 +492,6 @@ impl<'a> Analyzer<'a> {
         self.scope_of(from).unwrap_or_else(|never| match never {})
     }
 
-    pub(super) fn collect_hints(&self, collect: impl FnOnce(&Self, &mut Hints)) {
-        let Some(sink) = &self.hints.0 else {
-            return;
-        };
-        let mut plain = self.clone();
-        plain.diag = Diagnostics::default();
-        plain.explain = None;
-        plain.tenant_sink = None;
-        plain.param_nulls = Rc::default();
-        plain.facts = Facts::default();
-        collect(&plain, &mut sink.borrow_mut());
-    }
-
     pub(super) fn params_query(&self, query: &Query, out: &mut Hints) {
         let analyzer = match &query.with {
             Some(with) => self
@@ -509,25 +521,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn set_params(&self, body: &SetExpr, out: &mut Hints) {
-        match body {
-            SetExpr::SetOperation { left, right, .. } => {
-                self.set_params(left, out);
-                self.set_params(right, out);
-            }
-            SetExpr::Query(query) if query.with.is_none() => {
-                self.set_params(&query.body, out);
-                self.limit_params(query, out);
-            }
-            SetExpr::Values(values) => self.values_params(values, out),
-            SetExpr::Insert(stmt)
-            | SetExpr::Update(stmt)
-            | SetExpr::Delete(stmt)
-            | SetExpr::Merge(stmt) => self.statement_params(stmt, out),
-            _ => {}
-        }
-    }
-
     pub(super) fn values_params(&self, values: &Values, out: &mut Hints) {
         for expr in values.rows.iter().flat_map(|row| &row.content) {
             self.walk_params(expr, &Scope::new(), out);
@@ -552,31 +545,27 @@ impl<'a> Analyzer<'a> {
     }
 
     fn params_select(&self, select: &Select, out: &mut Hints) {
-        let (analyzer, scope) = self
-            .scope_of(&select.from)
-            .unwrap_or_else(|never| match never {});
-        for factor in relations(&select.from) {
-            if let TableFactor::Derived { subquery, .. } = factor {
-                analyzer.params_query(subquery, out);
-            }
-        }
+        let (analyzer, scope) = self.scope_reading(&select.from);
         analyzer.select_params(select, &scope, out);
     }
 
     pub(super) fn select_params(&self, select: &Select, scope: &Scope, out: &mut Hints) {
         for factor in relations(&select.from) {
-            if let TableFactor::Table {
-                name,
-                args: Some(args),
-                ..
-            } = factor
-            {
-                for arg in &args.args {
-                    if let FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) = arg {
-                        self.walk_params(expr, scope, out);
+            match factor {
+                TableFactor::Derived { subquery, .. } => self.params_query(subquery, out),
+                TableFactor::Table {
+                    name,
+                    args: Some(args),
+                    ..
+                } => {
+                    for arg in &args.args {
+                        if let FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) = arg {
+                            self.walk_params(expr, scope, out);
+                        }
                     }
+                    self.call_params(name, &args.args, scope, out);
                 }
-                self.call_params(name, &args.args, scope, out);
+                _ => {}
             }
         }
         for join in select.from.iter().flat_map(|table| &table.joins) {
@@ -1147,6 +1136,13 @@ impl<'a> Analyzer<'a> {
                 _ => None,
             })
             .collect();
+        if !args
+            .iter()
+            .flatten()
+            .any(|arg| self.param_index(arg).is_some())
+        {
+            return;
+        }
         let function = name;
         let name = object_name(name).to_uppercase();
         let info = lookup(&name);
@@ -1217,8 +1213,11 @@ fn any_argument(expr: &Expr) -> Option<&Expr> {
     let Expr::Function(function) = expr else {
         return None;
     };
-    let name = object_name(&function.name).to_uppercase();
-    if !matches!(name.as_str(), "ANY" | "SOME" | "ALL") {
+    let name = function.name.0.last().and_then(|part| part.as_ident())?;
+    if !["ANY", "SOME", "ALL"]
+        .iter()
+        .any(|quantifier| name.value.eq_ignore_ascii_case(quantifier))
+    {
         return None;
     }
     match arg_list(&function.args) {

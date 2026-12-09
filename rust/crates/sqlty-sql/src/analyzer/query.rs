@@ -35,12 +35,14 @@ impl<'a> Analyzer<'a> {
     pub(super) fn statement_columns(&self, stmt: &Statement) -> Inferred<Option<Vec<Column>>> {
         match stmt {
             Statement::Query(query) if selects_into(&query.body) => {
-                self.collect_hints(|plain, out| plain.params_query(query, out));
+                self.hints
+                    .collect(self, |plain, out| plain.params_query(query, out));
                 Ok(None)
             }
             Statement::Query(query) => self.query_columns(query),
             _ if self.hints.is_collecting() => {
-                self.collect_hints(|plain, out| plain.statement_params(stmt, out));
+                self.hints
+                    .collect(self, |plain, out| plain.statement_params(stmt, out));
                 self.clone().statement_columns(stmt)
             }
             _ => {
@@ -212,7 +214,8 @@ impl<'a> Analyzer<'a> {
                     self.check_positions("ORDER BY", keys, columns);
                 }
                 self.check_limit(query, &Scope::new());
-                self.collect_hints(|plain, out| plain.limit_params(query, out));
+                self.hints
+                    .collect(self, |plain, out| plain.limit_params(query, out));
                 Ok(columns)
             }
         }
@@ -258,9 +261,9 @@ impl<'a> Analyzer<'a> {
 
     pub(super) fn select_columns(&self, select: &Select) -> Inferred<Vec<Column>> {
         let (mut analyzer, scope) = self.scope_of(&select.from)?;
-        analyzer.hints = self.hints.share();
-        analyzer.collect_hints(|plain, out| plain.select_params(select, &scope, out));
-        analyzer.hints = Sink::default();
+        self.hints.collect(&analyzer, |plain, out| {
+            plain.select_params(select, &scope, out);
+        });
         if analyzer.diag.enabled() {
             let conditions = select
                 .from
@@ -376,7 +379,11 @@ impl<'a> Analyzer<'a> {
 
     pub(super) fn set_columns(&self, body: &SetExpr) -> Inferred<Option<Vec<Column>>> {
         let mut branches = Vec::new();
-        for branch in set_branches(body) {
+        for (branch, closed) in set_leaves(body) {
+            if let SetExpr::Values(values) = branch {
+                self.hints
+                    .collect(self, |plain, out| plain.values_params(values, out));
+            }
             branches.push(match branch {
                 SetExpr::Select(select) => Some(self.select_columns(select)?),
                 SetExpr::Query(query) => self.query_columns(query)?,
@@ -393,8 +400,11 @@ impl<'a> Analyzer<'a> {
                     None
                 }
             });
+            for query in closed {
+                self.hints
+                    .collect(self, |plain, out| plain.limit_params(query, out));
+            }
         }
-        self.collect_hints(|plain, out| plain.set_params(body, out));
         if self.diag.enabled() {
             self.check_set_widths(body, &branches);
         }
@@ -895,15 +905,21 @@ fn set_nullability(
     }
 }
 
-pub(super) fn set_branches(body: &SetExpr) -> Vec<&SetExpr> {
+fn set_leaves(body: &SetExpr) -> Vec<(&SetExpr, Vec<&Query>)> {
     match body {
         SetExpr::SetOperation { left, right, .. } => {
-            let mut branches = set_branches(left);
-            branches.extend(set_branches(right));
-            branches
+            let mut leaves = set_leaves(left);
+            leaves.extend(set_leaves(right));
+            leaves
         }
-        SetExpr::Query(query) if query.with.is_none() => set_branches(&query.body),
-        branch => vec![branch],
+        SetExpr::Query(query) if query.with.is_none() => {
+            let mut leaves = set_leaves(&query.body);
+            if let Some((_, closed)) = leaves.last_mut() {
+                closed.push(query);
+            }
+            leaves
+        }
+        branch => vec![(branch, Vec::new())],
     }
 }
 

@@ -141,7 +141,6 @@ impl<'a> Analyzer<'a> {
                     subquery, alias, ..
                 } => {
                     let mut inner = analyzer.clone();
-                    inner.hints = self.hints.share();
                     inner.outer = Rc::new(Scope::from([&scope[..], &analyzer.outer[..]].concat()));
                     inner.tenant_sink = alias.as_ref().and_then(|_| inner.tenant_sink(subquery));
                     let mut columns = inner

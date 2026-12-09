@@ -373,47 +373,77 @@ fn rarer_shapes() {
     }
 }
 
+const QUERIES: &[&str] = &[
+    "",
+    "SELEC 1 %s",
+    "SELECT 1",
+    "SELECT $1",
+    "SELECT $2::int, $1",
+    "SELECT %s::int",
+    "SELECT %(a)s, %(b)s, %(a)s",
+    "SELECT * FROM users WHERE id = %s",
+    "SELECT * FROM users WHERE id = $1 AND name = $2",
+    "SELECT * FROM users WHERE name = :name AND age > @age",
+    "SELECT * FROM users WHERE id = ?",
+    "SELECT * FROM users WHERE id IN (%s, %s)",
+    "SELECT * FROM users WHERE tags @> %s",
+    "SELECT * FROM users WHERE data ? 'a'",
+    "SELECT * FROM users WHERE data ? 'a' AND id = ?",
+    "SELECT * FROM users LIMIT %s OFFSET %s",
+    "SELECT * FROM users WHERE id = %sabc",
+    "SELECT :a$b",
+    "SELECT * FROM users WHERE born + INTERVAL '1 day' > %s",
+    "SELECT %s + INTERVAL '1 day'",
+    "SELECT SUBSTRING(%s FROM 1 FOR %s)",
+    "SELECT generate_series(1, 10, %s)",
+    "SELECT f(%s, %s)",
+    "SELECT 1 FROM users WHERE %s IN (SELECT x FROM things)",
+    "INSERT INTO users (id, name) VALUES (%s, %s)",
+    "INSERT INTO users (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = $3",
+    "UPDATE users SET name = %s WHERE id = %s",
+    "UPDATE users SET name = :n WHERE id = :i",
+    "DELETE FROM users WHERE id = %s LIMIT 1",
+    "WITH c AS (SELECT id FROM users WHERE id = %s) SELECT * FROM c",
+    "SELECT u.id FROM users u JOIN orders o ON o.user_id = u.id WHERE o.total > %s",
+    "CREATE TABLE t (a INT)",
+    "VALUES ($1::int) UNION ALL SELECT age FROM users WHERE name = $1",
+    "(SELECT id FROM users LIMIT $1) UNION ALL SELECT id FROM users WHERE name = $1",
+    "((SELECT id FROM users LIMIT $1) LIMIT $2) UNION SELECT age FROM users WHERE name = $2",
+    "SELECT * FROM users u, LATERAL (SELECT u.name = $1 AS m) x",
+    "SELECT * FROM generate_series(1, $1) g, (SELECT id FROM users WHERE name = $1) d",
+    "WITH RECURSIVE r (n) AS (SELECT $1 UNION ALL SELECT n + 1 FROM r WHERE n < $2) SELECT n FROM r",
+    "WITH c AS (SELECT name FROM users) SELECT * FROM c WHERE name = $1 UNION SELECT $1::int::text",
+    "SELECT id INTO t FROM users WHERE id = $1",
+    "SELECT * FROM users WHERE id = $2",
+    "WITH d AS (SELECT 1) DELETE FROM users WHERE id = $1",
+    "SELECT generate_series($1)",
+];
+
 #[test]
 fn parsed_params_equal_analyze_params() {
-    const QUERIES: &[&str] = &[
-        "",
-        "SELEC 1 %s",
-        "SELECT 1",
-        "SELECT $1",
-        "SELECT $2::int, $1",
-        "SELECT %s::int",
-        "SELECT %(a)s, %(b)s, %(a)s",
-        "SELECT * FROM users WHERE id = %s",
-        "SELECT * FROM users WHERE id = $1 AND name = $2",
-        "SELECT * FROM users WHERE name = :name AND age > @age",
-        "SELECT * FROM users WHERE id = ?",
-        "SELECT * FROM users WHERE id IN (%s, %s)",
-        "SELECT * FROM users WHERE tags @> %s",
-        "SELECT * FROM users WHERE data ? 'a'",
-        "SELECT * FROM users WHERE data ? 'a' AND id = ?",
-        "SELECT * FROM users LIMIT %s OFFSET %s",
-        "SELECT * FROM users WHERE id = %sabc",
-        "SELECT :a$b",
-        "SELECT * FROM users WHERE born + INTERVAL '1 day' > %s",
-        "SELECT %s + INTERVAL '1 day'",
-        "SELECT SUBSTRING(%s FROM 1 FOR %s)",
-        "SELECT generate_series(1, 10, %s)",
-        "SELECT f(%s, %s)",
-        "SELECT 1 FROM users WHERE %s IN (SELECT x FROM things)",
-        "INSERT INTO users (id, name) VALUES (%s, %s)",
-        "INSERT INTO users (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = $3",
-        "UPDATE users SET name = %s WHERE id = %s",
-        "UPDATE users SET name = :n WHERE id = :i",
-        "DELETE FROM users WHERE id = %s LIMIT 1",
-        "WITH c AS (SELECT id FROM users WHERE id = %s) SELECT * FROM c",
-        "SELECT u.id FROM users u JOIN orders o ON o.user_id = u.id WHERE o.total > %s",
-        "CREATE TABLE t (a INT)",
-    ];
     for dialect in ["postgres", "mysql", "sqlite"] {
         let schema = load_schema(&schema_for(dialect), dialect);
         for sql in QUERIES {
             let parsed = parse(sql, dialect);
             for schema in [None, Some(&*schema)] {
+                assert_eq!(
+                    parsed.params(sql, schema),
+                    analyze_params(sql, dialect, schema),
+                    "{dialect}: {sql}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn params_typed_with_the_columns_equal_analyze_params() {
+    for dialect in ["postgres", "mysql", "sqlite"] {
+        let schema = load_schema(&schema_for(dialect), dialect);
+        for sql in QUERIES {
+            for schema in [None, Some(&*schema)] {
+                let parsed = parse(sql, dialect);
+                parsed.columns(schema);
                 assert_eq!(
                     parsed.params(sql, schema),
                     analyze_params(sql, dialect, schema),
