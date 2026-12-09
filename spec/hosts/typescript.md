@@ -11,9 +11,10 @@ A query without its row type MUST be reported as `stale-rewrite`. Each key of a 
 type MUST be judged against its column by the Row type rules (`column-type-mismatch`,
 `nullable-mismatch`, `column-name-mismatch`, `redundant-optional`), and a row type whose
 shape cannot be read against the query as `column-type-mismatch`. Columns that become one
-key MUST be `duplicate-column`. Each of these carries the fix that writes the row type:
-applied by `--fix` with `enforceType: "fix"`, offered as a suggestion with `"suggest"`, and
-not reported when its rule is `ignore`. When the combinations of a template's spliced
+key MUST be `duplicate-column`, with no fix. A missing row type, and the first reported
+problem of a written one, MUST carry the fix that writes the row type: applied by `--fix`
+with `enforceType: "fix"`, offered as a suggestion with `"suggest"`. A problem whose rule is
+`ignore` MUST NOT be reported. When the combinations of a template's spliced
 fragments give different row types, the row type MUST NOT be judged.
 Verified by: rust/crates/sqlty-wasm/tests/template.rs, npm/eslint-plugin/test/check-sql.test.js
 

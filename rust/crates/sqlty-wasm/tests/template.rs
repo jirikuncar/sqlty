@@ -238,11 +238,26 @@ fn each_key_of_a_row_type_is_judged_by_the_row_type_rules() {
             "{ id: number; email?: string; name: string; 'f\\'': () => void; }[]",
             &none
         ),
-        [json!([
-            "column-name-mismatch",
-            "`f\\'` in the row type matches no column of the query"
-        ])]
+        [
+            json!(["nullable-mismatch", "column `email` can be NULL, but `email` in the row type is string | undefined: use string | null"]),
+            json!(["column-name-mismatch", "`f\\'` in the row type matches no column of the query"]),
+        ]
     );
+    assert_eq!(
+        judged(
+            "{ id: number; email?: string | null; name: string }[]",
+            &none
+        ),
+        Vec::<Value>::new()
+    );
+    let wrong = json!({"type_arguments": {"start": 3, "end": 9, "inner": "{ id: string; email: string; name: number }[]"}, "target": {"transform": "{type}[]"}});
+    let fixes: Vec<usize> = check(sql, &wrong, &none)["problems"]
+        .as_array()
+        .expect("problems")
+        .iter()
+        .map(|p| p["fix"].as_array().map_or(0, Vec::len))
+        .collect();
+    assert_eq!(fixes, [1, 0, 0]);
     let redundant = "{ id: number | null; email: string | null; name: string }[]";
     assert_eq!(judged(redundant, &none), Vec::<Value>::new());
     assert_eq!(

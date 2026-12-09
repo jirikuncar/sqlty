@@ -443,13 +443,19 @@ impl Template {
                     .inner
                     .as_deref()
                     .map(|inner| self.judge(inner, &typed, &names, &fields, columns));
-                for (rule, message) in found.into_iter().flatten() {
+                let reported = found
+                    .into_iter()
+                    .flatten()
+                    .filter(|(rule, _)| rules.severity(*rule) != Severity::Ignore);
+                let mut fix = Some(annotate(written.start, written.end));
+                for (rule, message) in reported {
+                    let edits = fix.take().unwrap_or_else(|| json!([]));
                     row.extend(self.annotation(
                         rules,
                         rule,
                         &message,
                         (written.start, written.end),
-                        &annotate(written.start, written.end),
+                        &edits,
                     ));
                 }
             }
@@ -483,31 +489,39 @@ impl Template {
                 format!("Row type does not match the query: expected {typed}"),
             )];
         };
+        let by_key: std::collections::HashMap<&str, &str> = written
+            .iter()
+            .map(|(key, wrote)| (key.as_str(), wrote.as_str()))
+            .collect();
         let mut found = Vec::new();
         for ((name, field), column) in names.iter().zip(fields).zip(columns) {
             let expected = column["typescript"].as_str().unwrap_or("unknown");
-            let Some((_, wrote)) = written.iter().find(|(key, _)| key == field) else {
+            let Some(wrote) = by_key.get(field.as_str()) else {
                 found.push((
                     Rule::ColumnNameMismatch,
                     format!("column `{name}` has no key `{field}` in the row type"),
                 ));
                 continue;
             };
-            let ((want, want_null), (have, have_null)) = (union(expected), union(wrote));
-            if want != have {
+            let (want, have) = (union(expected), union(wrote));
+            if want.types != have.types {
                 found.push((
                     Rule::ColumnTypeMismatch,
                     format!(
                         "column `{name}` is {expected}, but `{field}` in the row type is {wrote}"
                     ),
                 ));
-            } else if want_null && !have_null {
+            } else if want.null && !have.null {
                 found.push((Rule::NullableMismatch, format!("column `{name}` can be NULL, but `{field}` in the row type is {wrote}: use {expected}")));
-            } else if have_null && !want_null {
+            } else if !want.null && (have.null || have.undefined) {
                 found.push((Rule::RedundantOptional, format!("column `{name}` is never NULL: `{field}` in the row type can be {expected}")));
             }
         }
-        for (key, _) in written.iter().filter(|(key, _)| !fields.contains(key)) {
+        let fields: std::collections::HashSet<&str> = fields.iter().map(String::as_str).collect();
+        for (key, _) in written
+            .iter()
+            .filter(|(key, _)| !fields.contains(key.as_str()))
+        {
             found.push((
                 Rule::ColumnNameMismatch,
                 format!("`{key}` in the row type matches no column of the query"),
@@ -612,14 +626,25 @@ fn object(text: &str) -> Option<(&str, Members, &str)> {
     Some((&text[..open], members, &text[close + 1..]))
 }
 
-fn union(text: &str) -> (std::collections::BTreeSet<String>, bool) {
-    let mut parts: std::collections::BTreeSet<String> = split_top(text, &['|'])
+struct Union {
+    types: std::collections::BTreeSet<String>,
+    null: bool,
+    undefined: bool,
+}
+
+fn union(text: &str) -> Union {
+    let mut types: std::collections::BTreeSet<String> = split_top(text, &['|'])
         .into_iter()
         .map(normalized)
         .filter(|part| !part.is_empty())
         .collect();
-    let null = parts.remove("null") | parts.remove("undefined");
-    (parts, null)
+    let null = types.remove("null");
+    let undefined = types.remove("undefined");
+    Union {
+        types,
+        null,
+        undefined,
+    }
 }
 
 fn problem(variant: &Variant, composed: &Composed, found: &Value) -> Value {
