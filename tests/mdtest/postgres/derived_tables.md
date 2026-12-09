@@ -86,3 +86,22 @@ FROM users u
 JOIN LATERAL (SELECT status FROM orders WHERE user_id = u.id LIMIT 1) o ON true
 -- inferred: tuple[int, str | None]
 ```
+
+## Aliased joins
+
+A parenthesized join with an alias reads like a derived table: its columns are the join's
+columns, an alias list renames them, and `USING` merges the joined column.
+
+```sql
+SELECT j.* FROM (users u JOIN orders o ON o.user_id = u.id) AS j(uid, name)
+-- inferred: tuple[int, str, str | None, datetime.datetime | None, int, int, decimal.Decimal, str | None, datetime.datetime | None]
+
+SELECT uid, label, total FROM (users JOIN orders ON orders.user_id = users.id) AS j(uid, label, email, created, oid, owner, total)
+-- inferred: tuple[int, str, decimal.Decimal]
+
+SELECT * FROM (users u LEFT JOIN orders o ON o.user_id = u.id) AS j
+-- inferred: tuple[int, str, str | None, datetime.datetime | None, int | None, int | None, decimal.Decimal | None, str | None, datetime.datetime | None]
+
+SELECT * FROM (users JOIN orders USING (id)) AS j
+-- inferred: tuple[int, str, str | None, datetime.datetime | None, int, decimal.Decimal, str | None, datetime.datetime | None]
+```

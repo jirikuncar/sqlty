@@ -73,7 +73,8 @@ impl<'a> Analyzer<'a> {
                 TableFactor::UNNEST { .. }
                 | TableFactor::Function { .. }
                 | TableFactor::JsonTable { .. }
-                | TableFactor::XmlTable { .. } => relation_name(factor)
+                | TableFactor::XmlTable { .. }
+                | TableFactor::NestedJoin { .. } => relation_name(factor)
                     .is_some_and(|name| self.virtuals.contains_key(&format!("({name})"))),
                 _ => false,
             })

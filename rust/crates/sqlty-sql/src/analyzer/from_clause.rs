@@ -192,6 +192,22 @@ impl<'a> Analyzer<'a> {
                         .unwrap_or_default();
                     scope.push(Source::named(reference, table).at(written_at(factor)));
                 }
+                TableFactor::NestedJoin {
+                    table_with_joins,
+                    alias: Some(alias),
+                } => {
+                    let from = std::slice::from_ref(&**table_with_joins);
+                    let (mut inner, joined) = analyzer.scope_of(from)?;
+                    inner.facts = inner.joined_facts(from, &joined);
+                    let mut columns = inner.star(None, &joined, Some(from));
+                    analyzer.check_alias_count(alias, &columns, Renamed::Derived);
+                    rename_columns(&mut columns, alias, analyzer.dialect);
+                    let reference = alias.name.value.to_lowercase();
+                    let table = format!("({reference})");
+                    analyzer.virtuals = inner.virtuals;
+                    analyzer.virtuals.insert(table.clone(), columns);
+                    scope.push(Source::named(reference, table).at(written_at(factor)));
+                }
                 other if misspelled => {
                     let reference = relation_name(other).unwrap_or_default();
                     let table = format!("({reference})");
