@@ -8,7 +8,6 @@ PREFIX = re.compile(r"(?<![\w'\"])(?:[tT][rR]?|[rR][tT])['\"]")
 
 
 def unreadable(source: str) -> bool:
-    """Whether ``source`` has t-strings the running Python cannot read."""
     if READ:
         return False
     try:

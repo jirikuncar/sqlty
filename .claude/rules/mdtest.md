@@ -61,7 +61,7 @@ its row to the table of `docs/reference/rules.md`.
 - Other languages (`bash`, `text`, ...) and blocks tagged ```` ```python ignore ````
   are prose.
 - Directives: `<!-- mdtest:skip reason -->`, `<!-- mdtest:xfail reason -->`.
-- Python sections run at every `python-version` from 3.10 to 3.15. One whose result
+- Python sections run at every `python-version` from 3.12 to 3.15. One whose result
   depends on the version sets `python-version` (or `requires-python`), runs at that
   version alone, and names its row of the `r[hosts.python.versions]` table.
 - An `` `against.sql`: `` file makes `# error:` assert what `sqlty breaking`
