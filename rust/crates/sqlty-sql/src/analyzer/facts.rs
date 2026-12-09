@@ -241,9 +241,7 @@ impl Learned {
 
 pub(super) fn merge(cases: Vec<Learned>) -> Learned {
     let mut cases = cases.into_iter();
-    let Some(mut all) = cases.next() else {
-        return Learned::default();
-    };
+    let mut all = cases.next().unwrap_or_default();
     let mut seen: Vec<FxHashSet<Value>> = all
         .values
         .iter()

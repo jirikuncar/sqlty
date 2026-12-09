@@ -643,20 +643,20 @@ impl<'r, 's> Reader<'r, 's> {
         if let Some(span) = self.or_spans.get(&std::ptr::from_ref(expr)) {
             return *span;
         }
-        let mut spine = vec![expr];
+        let mut spine = Vec::new();
+        let mut leaf = expr;
         while let Expr::BinaryOp {
             left,
             op: BinaryOperator::Or,
-            ..
-        } = spine[spine.len() - 1]
+            right,
+        } = leaf
         {
-            spine.push(left);
+            spine.push((leaf, right));
+            leaf = left;
         }
-        let mut span = spine.pop().map_or(Span::empty(), Spanned::span);
-        for node in spine.into_iter().rev() {
-            if let Expr::BinaryOp { right, .. } = node {
-                span = span.union(&right.span());
-            }
+        let mut span = leaf.span();
+        for (node, right) in spine.into_iter().rev() {
+            span = span.union(&right.span());
             self.or_spans.insert(std::ptr::from_ref(node), span);
         }
         span
@@ -712,19 +712,6 @@ impl<'r, 's> Reader<'r, 's> {
     where
         'r: 'g,
     {
-        let read = matches!(
-            expr,
-            Expr::BinaryOp {
-                op: BinaryOperator::Eq | BinaryOperator::NotEq,
-                ..
-            } | Expr::IsNotDistinctFrom(..)
-                | Expr::IsDistinctFrom(..)
-                | Expr::In { .. }
-                | Expr::IsNull(_)
-        );
-        if !read {
-            return false;
-        }
         let _at = self.analyzer.diag.at(expr.span());
         match expr {
             Expr::BinaryOp {
