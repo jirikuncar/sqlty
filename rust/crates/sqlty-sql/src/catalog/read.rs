@@ -232,15 +232,17 @@ fn read_statement(
             return Some(schemas);
         }
         if let Some(not_null) = stmt.not_null_constraints() {
-            for rest in not_null
-                .rest
-                .iter()
-                .flat_map(|rest| ddl::split_statements(rest, false))
-            {
-                read_statement(&rest, dialect, push, skipped);
-            }
-            for constraint in not_null.constraints {
-                push(OpKind::NotNull(not_null.table.clone(), constraint));
+            for part in not_null.parts {
+                match part {
+                    ddl::Part::Rest(rest) => {
+                        for rest in ddl::split_statements(&rest, false) {
+                            read_statement(&rest, dialect, push, skipped);
+                        }
+                    }
+                    ddl::Part::NotNull(constraint) => {
+                        push(OpKind::NotNull(not_null.table.clone(), constraint));
+                    }
+                }
             }
             return None;
         }

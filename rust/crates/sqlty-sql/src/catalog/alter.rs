@@ -169,6 +169,7 @@ impl Loader {
                 .unwrap_or_else(|| format!("{bare}_{}_not_null", not_null.column)),
             column: not_null.column.clone(),
             valid: not_null.valid,
+            inherit: not_null.inherit,
         };
         let mut keys = vec![key.clone()];
         if not_null.inherit {
@@ -396,6 +397,7 @@ pub(super) fn alter_op(
                     raw_column(column_def, dialect),
                     column_position.as_ref(),
                 )?;
+                named_not_null(table, column_def, dialect);
             }
         }
         AlterTableOperation::ModifyColumn {
@@ -572,9 +574,15 @@ pub(super) fn alter_op(
         AlterTableOperation::DropConstraint { name, .. } => {
             let name = fold(name, dialect);
             drop_check(table, &name, dialect);
-            drop_not_null(table, &name);
+            drop_not_null(table, key, &name);
             drop_foreign_key(table, &name);
             drop_unique(table, &name);
+        }
+        AlterTableOperation::RenameConstraint { old_name, new_name } => {
+            let old_name = fold(old_name, dialect);
+            for constraint in table.not_null.iter_mut().filter(|c| c.name == old_name) {
+                constraint.name = fold(new_name, dialect);
+            }
         }
         AlterTableOperation::DropIndex { name } => drop_index(table, &fold(name, dialect)),
         AlterTableOperation::DropForeignKey { name, .. } => {
@@ -648,17 +656,38 @@ fn rename_in_keys(table: &mut RawTable, old: &str, new: &str) {
     }
 }
 
-fn drop_not_null(table: &mut RawTable, name: &str) {
-    let Some(at) = table.not_null.iter().position(|c| c.name == name) else {
-        return;
+fn drop_not_null(table: &mut RawTable, key: &str, name: &str) {
+    let column = match table.not_null.iter().position(|c| c.name == name) {
+        Some(at) => table.not_null.remove(at).column,
+        None => {
+            let bare = key.split_once('.').map_or(key, |(_, bare)| bare);
+            let unnamed = name
+                .strip_prefix(bare)
+                .and_then(|rest| rest.strip_prefix('_')?.strip_suffix("_not_null"));
+            match unnamed {
+                Some(column) => column.to_string(),
+                None => return,
+            }
+        }
     };
-    let constraint = table.not_null.remove(at);
-    for column in table
-        .columns
-        .iter_mut()
-        .filter(|c| c.name == constraint.column)
-    {
+    for column in table.columns.iter_mut().filter(|c| c.name == column) {
         column.not_null = column.primary_key;
+    }
+}
+
+pub(super) fn named_not_null(table: &mut RawTable, column: &ColumnDef, dialect: SqlDialect) {
+    if dialect != SqlDialect::Postgres {
+        return;
+    }
+    for option in &column.options {
+        if let (Some(name), ColumnOption::NotNull) = (&option.name, &option.option) {
+            table.not_null.push(NotNullConstraint {
+                name: fold(name, dialect),
+                column: fold(&column.name, dialect),
+                valid: true,
+                inherit: true,
+            });
+        }
     }
 }
 

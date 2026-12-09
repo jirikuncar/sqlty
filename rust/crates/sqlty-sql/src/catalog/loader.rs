@@ -12,6 +12,7 @@ use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
 use crate::ddl::Like;
 use crate::values::{self, Value};
 
+use super::alter::named_not_null;
 use super::columns::{
     apply_check, column_named, discriminating, is_rowid_type, mark_loose_primary_key,
     mark_primary_key, merge_columns, nonnull_groups, raw_column, unique_key, RawColumn,
@@ -318,6 +319,9 @@ impl Loader {
         if let Some(done) = self.declare_columns(&mut table, create, likes, path) {
             return done;
         }
+        for column in &create.columns {
+            named_not_null(&mut table, column, self.dialect);
+        }
         let loose_keys =
             self.dialect == SqlDialect::Sqlite && create.sqlite_table_options.options.is_empty();
         if loose_keys {
@@ -370,6 +374,19 @@ impl Loader {
             }
             table.unknown |= parent_table.unknown;
             merge_columns(&mut table.columns, parent_table.columns.clone());
+            for constraint in &parent_table.not_null {
+                if constraint.inherit {
+                    table.not_null.push(constraint.clone());
+                } else {
+                    for column in table
+                        .columns
+                        .iter_mut()
+                        .filter(|c| c.name == constraint.column)
+                    {
+                        column.not_null = column.primary_key;
+                    }
+                }
+            }
             self.inherited.insert(parent.clone());
             table.parents.push(parent);
         }

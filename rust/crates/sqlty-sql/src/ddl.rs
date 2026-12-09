@@ -174,10 +174,14 @@ pub(crate) struct NotNull {
     pub valid: bool,
 }
 
+pub(crate) enum Part {
+    Rest(String),
+    NotNull(NotNull),
+}
+
 pub(crate) struct NotNulls {
     pub table: Vec<String>,
-    pub rest: Option<String>,
-    pub constraints: Vec<NotNull>,
+    pub parts: Vec<Part>,
 }
 
 impl Statement<'_> {
@@ -799,12 +803,33 @@ impl Statement<'_> {
             if found.iter().all(Option::is_none) {
                 return None;
             }
-            let kept: Vec<String> = items
+            let mut kept: Vec<(Option<String>, String)> = items
                 .iter()
                 .zip(&found)
                 .filter(|(_, found)| found.is_none())
-                .map(|(item, _)| render(item))
+                .map(|(item, _)| {
+                    let lead = item.iter().find(|p| significant(p));
+                    let column = lead.filter(|p| !is_word(p, "constraint"));
+                    (column.map(|p| unquote(p.1)), render(item))
+                })
                 .collect();
+            let mut constraints = Vec::new();
+            for constraint in found.into_iter().flatten() {
+                let declared = kept
+                    .iter_mut()
+                    .find(|(column, _)| column.as_ref() == Some(&constraint.column))
+                    .filter(|_| constraint.inherit);
+                match (declared, &constraint.name) {
+                    (Some((_, item)), Some(name)) => {
+                        item.push_str(&format!(" CONSTRAINT {} NOT NULL", quote(name)));
+                    }
+                    (Some((_, item)), None) => item.push_str(" NOT NULL"),
+                    (None, _) => constraints.push(Part::NotNull(NotNull {
+                        valid: true,
+                        ..constraint
+                    })),
+                }
+            }
             let sig: Vec<&Piece> = pieces[..open].iter().filter(|p| significant(p)).collect();
             let mut at = sig
                 .iter()
@@ -813,23 +838,17 @@ impl Statement<'_> {
             if sig.get(at).is_some_and(|p| is_word(p, "if")) {
                 at += 3;
             }
+            let kept: Vec<String> = kept.into_iter().map(|(_, item)| item).collect();
             let rest = format!(
                 "{}{}{}",
                 render(&pieces[..=open]),
                 kept.join(","),
                 render(&pieces[close..])
             );
+            constraints.insert(0, Part::Rest(rest));
             return Some(NotNulls {
                 table: name_parts(&sig[at.min(sig.len())..]).0,
-                rest: Some(rest),
-                constraints: found
-                    .into_iter()
-                    .flatten()
-                    .map(|constraint| NotNull {
-                        valid: true,
-                        ..constraint
-                    })
-                    .collect(),
+                parts: constraints,
             });
         }
         let (kind, table, _) = self.target_and_action("alter")?;
@@ -837,41 +856,60 @@ impl Statement<'_> {
             return None;
         }
         let actions = split_top_level(pieces, ",");
-        let found: Vec<Option<(usize, NotNull)>> = actions
+        let found: Vec<Option<NotNull>> = actions
             .iter()
             .map(|action| {
                 let add = action.iter().position(|p| is_word(p, "add"))?;
-                Some((add, not_null_item(&action[add + 1..])?))
+                not_null_item(&action[add + 1..])
             })
             .collect();
         if found.iter().all(Option::is_none) {
             return None;
         }
-        let lead: Vec<&Piece> = pieces.iter().filter(|p| significant(p)).take(5).collect();
-        let word = |i: usize, w: &str| lead.get(i).is_some_and(|p| is_word(p, w));
-        let only = word(2, "only") || (word(2, "if") && word(4, "only"));
-        let head = match &found[0] {
-            Some((add, _)) => render(&actions[0][..*add]),
-            None => String::new(),
-        };
-        let kept: Vec<String> = actions
-            .iter()
-            .zip(&found)
-            .filter(|(_, found)| found.is_none())
-            .map(|(action, _)| render(action))
+        let sig: Vec<usize> = (0..pieces.len())
+            .filter(|&at| significant(&pieces[at]))
             .collect();
-        Some(NotNulls {
-            table,
-            rest: (!kept.is_empty()).then(|| head + &kept.join(",")),
-            constraints: found
-                .into_iter()
-                .flatten()
-                .map(|(_, constraint)| NotNull {
-                    inherit: constraint.inherit && !only,
-                    ..constraint
-                })
-                .collect(),
-        })
+        let word = |i: usize, w: &str| sig.get(i).is_some_and(|&at| is_word(&pieces[at], w));
+        let mut at = 2;
+        let exists = word(at, "if");
+        if exists {
+            at += 2;
+        }
+        let only = word(at, "only");
+        if only {
+            at += 1;
+        }
+        let named: Vec<&Piece> = sig[at.min(sig.len())..]
+            .iter()
+            .map(|&i| &pieces[i])
+            .collect();
+        let body = sig
+            .get(at + name_parts(&named).1)
+            .copied()
+            .unwrap_or(pieces.len());
+        let head = render(&pieces[..body]);
+        let mut parts: Vec<Part> = Vec::new();
+        let mut run: Vec<String> = Vec::new();
+        for (n, (action, found)) in actions.iter().zip(found).enumerate() {
+            let action = if n == 0 { &actions[0][body..] } else { action };
+            match found {
+                Some(constraint) => {
+                    if !run.is_empty() {
+                        parts.push(Part::Rest(format!("{head} {}", run.join(","))));
+                        run.clear();
+                    }
+                    parts.push(Part::NotNull(NotNull {
+                        inherit: constraint.inherit && !only,
+                        ..constraint
+                    }));
+                }
+                None => run.push(render(action)),
+            }
+        }
+        if !run.is_empty() {
+            parts.push(Part::Rest(format!("{head} {}", run.join(","))));
+        }
+        Some(NotNulls { table, parts })
     }
 
     pub(crate) fn without_constraints(&self) -> Option<String> {
@@ -1023,6 +1061,10 @@ fn matching_paren(pieces: &[Piece], open: usize) -> Option<usize> {
         }
     }
     None
+}
+
+fn quote(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
 }
 
 fn not_null_item(item: &[Piece]) -> Option<NotNull> {

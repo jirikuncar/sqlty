@@ -98,6 +98,7 @@ pub(super) struct NotNullConstraint {
     pub(super) name: String,
     pub(super) column: String,
     pub(super) valid: bool,
+    pub(super) inherit: bool,
 }
 
 #[derive(Clone, PartialEq)]
