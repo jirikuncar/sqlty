@@ -226,7 +226,6 @@ impl<'s> Analyzer<'s> {
             scope,
             subqueries: 0,
             groups: Vec::new(),
-            spans: FxHashMap::default(),
         };
         let projected = LazyCell::new(|| {
             select
@@ -635,42 +634,18 @@ struct Reader<'r, 's> {
     scope: &'r Scope,
     subqueries: usize,
     groups: Vec<Group<'s, 'r>>,
-    spans: FxHashMap<*const Expr, Span>,
 }
 
 impl<'r, 's> Reader<'r, 's> {
-    fn span(&mut self, expr: &'r Expr) -> Span {
-        let mut spine = Vec::new();
-        let mut node = expr;
-        let mut span = loop {
-            if let Some(span) = self.spans.get(&std::ptr::from_ref(node)) {
-                break *span;
-            }
-            match node {
-                Expr::BinaryOp { left, right, .. } => {
-                    spine.push((node, right));
-                    node = left;
-                }
-                _ => break node.span(),
-            }
-        };
-        for (node, right) in spine.into_iter().rev() {
-            span = span.union(&right.span());
-            self.spans.insert(std::ptr::from_ref(node), span);
-        }
-        span
-    }
-
     fn conjunction(&mut self, terms: Vec<&'r Expr>, group: &mut Group<'s, 'r>) {
         let (mut branches, mut lists) = (Vec::new(), Vec::new());
         let mut alternatives = Vec::new();
         for term in terms {
             match term {
                 Expr::BinaryOp {
-                    left,
                     op: BinaryOperator::Or,
-                    right,
-                } => branches.extend([left, right]),
+                    ..
+                } => branches.extend(disjuncts(term)),
                 Expr::In {
                     expr,
                     target: InTarget::List(list),
@@ -690,8 +665,7 @@ impl<'r, 's> Reader<'r, 's> {
         }
         group.split |= !branches.is_empty() || lists.iter().any(|(_, list, _)| !list.is_empty());
         for branch in branches {
-            let span = self.span(branch);
-            let _at = self.analyzer.diag.at(span);
+            let _at = self.analyzer.diag.at(branch.span());
             let mut alternative = group.alternative();
             self.conjunction(conjuncts(branch), &mut alternative);
             self.groups.push(alternative);
@@ -983,4 +957,30 @@ impl Visitor for Rows<'_, '_, '_, '_> {
         }
         ControlFlow::Continue(())
     }
+}
+
+fn disjuncts(expr: &Expr) -> Vec<&Expr> {
+    let (mut found, mut todo) = (Vec::new(), vec![expr]);
+    while let Some(expr) = todo.pop() {
+        match expr {
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::Or,
+                right,
+            } => todo.extend([right.as_ref(), left.as_ref()]),
+            Expr::Nested(inner)
+                if matches!(
+                    strip(inner),
+                    Expr::BinaryOp {
+                        op: BinaryOperator::Or,
+                        ..
+                    }
+                ) =>
+            {
+                todo.push(inner);
+            }
+            leaf => found.push(leaf),
+        }
+    }
+    found
 }

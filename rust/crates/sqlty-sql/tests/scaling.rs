@@ -13,7 +13,7 @@ use sqlty_sql::highlight::highlight;
 fn schema() -> String {
     let columns: Vec<String> = (0..2048).map(|i| format!("c{i} INT")).collect();
     format!(
-        "CREATE TABLE users (id INT PRIMARY KEY, name TEXT); CREATE TABLE wide ({});",
+        "CREATE TABLE users (id INT PRIMARY KEY, name TEXT); CREATE TABLE codes (a TEXT, b TEXT, c TEXT, d TEXT); CREATE TABLE wide ({});",
         columns.join(", ")
     )
 }
@@ -181,5 +181,15 @@ fn work_grows_linearly_with_or_chains_in_where() {
             equal.join(" OR "),
             exists.join(" OR ")
         )
+    });
+}
+
+#[test]
+fn narrowing_to_many_values_grows_linearly() {
+    grows_linearly_from(50, |n| {
+        let sides: Vec<String> = (0..n)
+            .map(|i| format!("(k.a = 'x{i}' AND k.b = 'x{i}' AND k.c = 'x{i}' AND k.d = 'x{i}')"))
+            .collect();
+        format!("SELECT k.a FROM codes k WHERE {}", sides.join(" OR "))
     });
 }
