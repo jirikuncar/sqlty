@@ -170,6 +170,25 @@ fn work_grows_linearly_with_operator_chains() {
 }
 
 #[test]
+fn loading_grows_linearly_with_unnamed_checks() {
+    let loaded = |n: usize| {
+        let checks: Vec<String> = (0..n)
+            .map(|i| format!("CHECK (kind <> 'k{i}' OR note IS NOT NULL)"))
+            .collect();
+        let ddl = format!(
+            "CREATE TABLE t (kind TEXT NOT NULL, note TEXT, {}); ALTER TABLE t DROP CONSTRAINT t_check1;",
+            checks.join(", ")
+        );
+        best(|| load_schema_with_skipped(&ddl, "postgres"))
+    };
+    let (small, large) = (loaded(128), loaded(2048));
+    assert!(
+        large < small * 32 + Duration::from_millis(20),
+        "{small:?} for 128 checks, {large:?} for 2048"
+    );
+}
+
+#[test]
 fn work_grows_linearly_with_boolean_chains() {
     grows_linearly_from(16, |n| {
         let terms: Vec<String> = (0..n).map(|i| format!("w.c{i} = {i}")).collect();
