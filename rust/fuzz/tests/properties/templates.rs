@@ -60,7 +60,7 @@ fn template_queries_hold_one_placeholder_per_parameter() {
         if python::run(&script).is_err() {
             return Ok(());
         }
-        for found in sqlty_python::templates::templates(&source).unwrap_or_default() {
+        for found in sqlty_python::templates::templates(&source, python::version()).unwrap_or_default() {
             let Some(query) = found.query.filter(|query| MARKER.is_match(query)) else {
                 continue;
             };

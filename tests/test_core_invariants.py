@@ -20,13 +20,19 @@ from sqlty.core import Diagnostic, ParsedSource, helper_sites
 from tests._core_views import NAME_RULES
 from tests._mdtest.parser import parse
 from tests._mdtest.runner import comments, string_constants, without_generated
-from tests._tstrings import unreadable
 
 ROOT = Path(__file__).resolve().parent.parent
 MARKDOWN = [
     *sorted((ROOT / "tests" / "mdtest").rglob("*.md")),
     *sorted((ROOT / "docs").rglob("*.md")),
 ]
+
+
+def _readable(text: str, kind: str) -> bool:
+    try:
+        return kind != "python" or bool(ast.parse(text))
+    except SyntaxError:
+        return False
 
 
 def _corpus(kind: str) -> list[Any]:
@@ -43,7 +49,7 @@ def _corpus(kind: str) -> list[Any]:
                 row_style=settings.get("row-style", "tuple"),
                 param_types=settings.get("param-types", True),
             )
-            units = [u for u in section.units if u.lang == kind and not unreadable(u.code.text)]
+            units = [u for u in section.units if u.lang == kind and _readable(u.code.text, kind)]
             for i, unit in enumerate(units):
                 name = f"{md.relative_to(ROOT)}::{section.name}" + (f"::{i}" if i else "")
                 params.append(pytest.param(unit.code.text, options, id=name))
