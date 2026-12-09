@@ -247,11 +247,11 @@ pub fn parse_error(sql: &str, dialect: &str) -> Option<String> {
 pub fn parse(sql: &str, dialect: &str) -> Parsed {
     let dialect = SqlDialect::from_name(dialect);
     let input = parser_input(sql, dialect).into_owned();
-    let sql = (*input.source != *sql).then(|| Box::from(sql));
     let (read, renumbered) = parse_input_renumbered(input.text(), dialect);
     let (stmts, placeholders) = read.map_or((None, Vec::new()), |read| {
         (Some(read.stmts), read.placeholders)
     });
+    let sql = (!placeholders.is_empty() && *input.source != *sql).then(|| Box::from(sql));
     Parsed {
         input,
         stmts,
@@ -272,8 +272,7 @@ struct Shared {
 
 struct Collected {
     schema: SchemaData,
-    names: Vec<Option<String>>,
-    numbered: bool,
+    shared: Shared,
     hints: Hints,
 }
 
@@ -492,18 +491,13 @@ impl Parsed {
                 Sink::collecting(placeholder_hints(&self.placeholders, &shared.numbers));
         }
         let Ok(mut columns) = match shared {
-            Some(Shared {
-                numbers,
-                names,
-                numbered,
-            }) => {
-                analyzer.numbers = Rc::new(numbers);
+            Some(mut shared) => {
+                analyzer.numbers = Rc::new(std::mem::take(&mut shared.numbers));
                 let columns = analyzer.statement_columns(stmt);
                 if let Some(hints) = std::mem::take(&mut analyzer.hints).take() {
                     *self.collected.borrow_mut() = Some(Collected {
                         schema: schema.clone(),
-                        names,
-                        numbered,
+                        shared,
                         hints,
                     });
                 }
@@ -780,9 +774,12 @@ impl Parsed {
         })
     }
 
-    fn collected(&self, sql: &str, schema: &SchemaData) -> Option<Collected> {
-        let collected = self.collected.borrow_mut().take()?;
-        (collected.schema.is(schema) && self.sql() == sql).then_some(collected)
+    fn reused(&self, sql: &str, schema: &SchemaData) -> Option<(Shared, Option<Hints>)> {
+        let collected = self.collected.borrow_mut().take();
+        match collected.filter(|collected| collected.schema.is(schema) && self.sql() == sql) {
+            Some(collected) => Some((collected.shared, Some(collected.hints))),
+            None => Some((self.shared(sql)?, None)),
+        }
     }
 
     fn sql(&self) -> &str {
@@ -842,69 +839,57 @@ pub(super) fn params_of(
     parsed: Option<&Parsed>,
 ) -> Option<Vec<Param>> {
     let schema = schema.unwrap_or_else(|| empty(dialect));
-    if let Some(parsed) = parsed {
-        if let Some(collected) = parsed.collected(sql, schema) {
-            let stmt = parsed.first()?;
-            if collected.numbered && skipped(stmt, parsed.placeholders(), dialect).is_some() {
-                return None;
-            }
-            return Some(params_from(collected.hints, &collected.names, dialect));
+    let owned;
+    let reused = parsed.and_then(|parsed| Some((parsed, parsed.reused(sql, schema)?)));
+    let (stmt, placeholders, shared, hints) = match reused {
+        Some((parsed, (shared, hints))) => (parsed.first()?, parsed.placeholders(), shared, hints),
+        None => {
+            let styles = styles(dialect);
+            let rewritten = placeholders::rewrite(sql, styles);
+            let numbered = rewritten.text == sql;
+            let read = |rewritten: Rewritten| {
+                #[cfg(test)]
+                PARSED.with(|count| count.set(count.get() + 1));
+                let input = parser_input(&rewritten.text, dialect);
+                let read = parse_placeholders(input.text(), dialect)?;
+                let stmt = read.stmts.into_iter().next()?;
+                Some((stmt, read.placeholders, rewritten.names))
+            };
+            let (stmt, placeholders, names) = read(rewritten).or_else(|| {
+                (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
+                    read(placeholders::rewrite(
+                        sql,
+                        Styles {
+                            question_marks: true,
+                            ..styles
+                        },
+                    ))
+                })?
+            })?;
+            owned = (stmt, placeholders);
+            let shared = Shared {
+                numbers: Numbers::default(),
+                names,
+                numbered,
+            };
+            (&owned.0, owned.1.as_slice(), shared, None)
         }
-        if let Some(shared) = parsed.shared(sql) {
-            let stmt = parsed.first()?;
-            let placeholders = parsed.placeholders();
-            if shared.numbered && skipped(stmt, placeholders, dialect).is_some() {
-                return None;
-            }
-            if placeholders.is_empty() && shared.names.is_empty() {
-                return Some(Vec::new());
-            }
-            return Some(params_in(
-                Read {
-                    stmt,
-                    placeholders,
-                    numbers: shared.numbers,
-                    names: shared.names,
-                },
-                schema,
-                dialect,
-            ));
-        }
-    }
-    let styles = styles(dialect);
-    let rewritten = placeholders::rewrite(sql, styles);
-    let numbered = rewritten.text == sql;
-    let read = |rewritten: Rewritten| {
-        #[cfg(test)]
-        PARSED.with(|count| count.set(count.get() + 1));
-        let input = parser_input(&rewritten.text, dialect);
-        let read = parse_placeholders(input.text(), dialect)?;
-        let stmt = read.stmts.into_iter().next()?;
-        Some((stmt, read.placeholders, rewritten.names))
     };
-    let (stmt, placeholders, names) = read(rewritten).or_else(|| {
-        (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
-            read(placeholders::rewrite(
-                sql,
-                Styles {
-                    question_marks: true,
-                    ..styles
-                },
-            ))
-        })?
-    })?;
-    if numbered && skipped(&stmt, &placeholders, dialect).is_some() {
+    if shared.numbered && skipped(stmt, placeholders, dialect).is_some() {
         return None;
     }
-    if placeholders.is_empty() && names.is_empty() {
+    if let Some(hints) = hints {
+        return Some(params_from(hints, &shared.names, dialect));
+    }
+    if placeholders.is_empty() && shared.names.is_empty() {
         return Some(Vec::new());
     }
     Some(params_in(
         Read {
-            stmt: &stmt,
-            placeholders: &placeholders,
-            numbers: Numbers::default(),
-            names,
+            stmt,
+            placeholders,
+            numbers: shared.numbers,
+            names: shared.names,
         },
         schema,
         dialect,

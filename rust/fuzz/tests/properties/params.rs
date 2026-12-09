@@ -193,3 +193,63 @@ fn param_types_rewrite_runs_and_strips() {
         Ok(())
     });
 }
+
+fn placeholder(d: &mut Draw<'_>) -> String {
+    format!("${}{}", d.int(1, 3), d.pick(&["", "", "::int", "::text"]))
+}
+
+fn condition(d: &mut Draw<'_>) -> String {
+    let p = placeholder(d);
+    match d.int(0, 2) {
+        0 => format!("{} = {p}", d.pick(&["id", "name", "age"])),
+        1 => format!(
+            "{p} IN (SELECT age FROM users WHERE name = {})",
+            placeholder(d)
+        ),
+        _ => format!("age + {p} > 1"),
+    }
+}
+
+fn branch(d: &mut Draw<'_>) -> String {
+    let p = placeholder(d);
+    match d.int(0, 5) {
+        0 => format!("SELECT age FROM users WHERE {}", condition(d)),
+        1 => format!("VALUES ({p})"),
+        2 => format!("(SELECT id FROM users WHERE {} LIMIT {p})", condition(d)),
+        3 => format!("SELECT x.m FROM users u, LATERAL (SELECT u.name = {p} AS m) x"),
+        4 => format!(
+            "SELECT d.id FROM (SELECT id FROM users WHERE {}) d, generate_series(1, {p}) g",
+            condition(d)
+        ),
+        _ => format!("SELECT coalesce({p}, age) FROM users"),
+    }
+}
+
+fn set_query(d: &mut Draw<'_>) -> String {
+    let branches = d.list(1, 3, branch);
+    let body = branches.join(d.pick(&[" UNION ALL ", " UNION ", " EXCEPT "]));
+    let with = if d.bool() {
+        format!("WITH c AS ({}) ", branch(d))
+    } else {
+        String::new()
+    };
+    let limit = if d.bool() {
+        format!(" LIMIT {}", placeholder(d))
+    } else {
+        String::new()
+    };
+    format!("{with}{body}{limit}")
+}
+
+#[test]
+fn params_typed_with_the_columns_match_a_separate_walk() {
+    check(set_query, |sql| {
+        let parsed = sqlty_sql::analyzer::parse(&sql, "postgres");
+        parsed.columns(Some(&POSTGRES_SCHEMA));
+        prop_assert_eq!(
+            parsed.params(&sql, Some(&POSTGRES_SCHEMA)),
+            engine::analyze_params(&sql, "postgres", &POSTGRES_SCHEMA)
+        );
+        Ok(())
+    });
+}
