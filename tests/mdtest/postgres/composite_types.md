@@ -56,7 +56,7 @@ SELECT home FROM contacts
 -- columns: home: str (ADDRESS)
 ```
 
-## A renamed composite, and a domain over one
+## A renamed composite, a domain over one and a field of its old name
 
 `schema.sql`:
 
@@ -65,13 +65,15 @@ CREATE TYPE pair AS (a INT, b TEXT);
 CREATE TABLE t (p pair);
 ALTER TYPE pair RENAME TO couple;
 CREATE DOMAIN home AS couple;
-CREATE TABLE u (h home);
+CREATE TYPE wrapper AS (inner_pair pair);
+CREATE TABLE u (h home, w wrapper);
 ```
 
 ```sql
-SELECT p, h FROM t, u
+SELECT p, h, w FROM t, u
 -- columns: p: tuple[int | None, str | None] | None (COUPLE)
 -- columns: h: tuple[int | None, str | None] | None (COUPLE)
+-- columns: w: tuple[tuple[int | None, str | None] | None] | None (WRAPPER)
 ```
 
 ## A field of a domain that rejects NULL
@@ -103,7 +105,7 @@ SELECT it FROM items
 
 PostgreSQL rejects a composite type that contains itself, directly, through another type, a
 domain or an array. sqlty types such a composite, and every composite on its cycle, as unknown.
-A composite that only uses one is typed from its fields as usual.
+A composite that only uses one is typed from its fields as usual, so it is unknown where that field is.
 
 `schema.sql`:
 

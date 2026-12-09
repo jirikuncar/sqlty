@@ -260,12 +260,7 @@ impl Loader {
                 user_types.entry(old.clone()).or_insert(user);
             }
         }
-        let keys: Vec<&String> = self
-            .types
-            .iter()
-            .filter(|(_, def)| matches!(def, TypeDef::Composite(_) | TypeDef::Domain(..)))
-            .map(|(key, _)| key)
-            .collect();
+        let keys: Vec<&String> = self.types.keys().collect();
         let index: FxHashMap<&str, usize> = keys
             .iter()
             .enumerate()
@@ -297,9 +292,7 @@ impl Loader {
             .collect();
         let mut aliases: FxHashMap<&str, Vec<&String>> = FxHashMap::default();
         for (old, new) in &self.type_aliases {
-            if !self.types.contains_key(old) {
-                aliases.entry(new.as_str()).or_default().push(old);
-            }
+            aliases.entry(new.as_str()).or_default().push(old);
         }
         let mut composites: FxHashMap<String, Option<String>> = FxHashMap::default();
         for component in components(&edges) {
@@ -316,14 +309,17 @@ impl Loader {
                     composites.insert(keys[node].clone(), row);
                 }
             }
-            for &node in &component {
-                let key = keys[node];
-                if let Some(user) = self.resolve_user_type(key, path, 0, &composites) {
-                    for old in aliases.get(key.as_str()).into_iter().flatten() {
-                        user_types.insert((*old).clone(), user.clone());
-                    }
-                    user_types.insert(key.clone(), user);
+            let resolved = component.iter().filter_map(|&node| {
+                Some((
+                    keys[node],
+                    self.resolve_user_type(keys[node], path, 0, &composites)?,
+                ))
+            });
+            for (key, user) in resolved {
+                for old in aliases.get(key.as_str()).into_iter().flatten() {
+                    user_types.insert((*old).clone(), user.clone());
                 }
+                user_types.insert(key.clone(), user);
             }
         }
         user_types
