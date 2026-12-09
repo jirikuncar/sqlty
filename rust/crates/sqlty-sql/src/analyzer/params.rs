@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -5,7 +6,7 @@ use std::rc::Rc;
 use sqlparser::ast::InTarget;
 use sqlparser::ast::{
     Assignment, AssignmentTarget, Function, Insert, LimitClause, ObjectName, OnConflictAction,
-    OnInsert, Query, UpdateTableFromKind, Visit, Visitor,
+    OnInsert, Query, UpdateTableFromKind, Values, Visit, Visitor,
 };
 use sqlparser::ast::{
     BinaryOperator, Expr, FromTable, FunctionArg, FunctionArgExpr, FunctionArguments,
@@ -14,9 +15,10 @@ use sqlparser::ast::{
 };
 
 use crate::catalog::fold;
+use crate::diagnostics::Diagnostics;
 use crate::placeholders::Styles;
 
-use super::context::{Analyzer, Memo, Numbers};
+use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args};
@@ -24,6 +26,7 @@ use super::inference::{binary_rules, operand};
 use super::names::{object_name, table_key};
 use super::sources::{relations, Scope, Source};
 
+use super::facts::Facts;
 use super::registry::lookup;
 use super::sql_type::array_element;
 use super::type_algebra::{is_text, numeric_rank, operand_type, strip, unmatched};
@@ -76,6 +79,33 @@ struct Hint {
 
 #[derive(Default)]
 pub(super) struct Hints(BTreeMap<usize, Hint>);
+
+#[derive(Default)]
+pub(super) struct Sink(Option<Rc<RefCell<Hints>>>);
+
+impl Clone for Sink {
+    fn clone(&self) -> Self {
+        Sink(None)
+    }
+}
+
+impl Sink {
+    pub(super) fn collecting(hints: Hints) -> Self {
+        Sink(Some(Rc::new(RefCell::new(hints))))
+    }
+
+    pub(super) fn share(&self) -> Self {
+        Sink(self.0.clone())
+    }
+
+    pub(super) fn is_collecting(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(super) fn take(self) -> Option<Hints> {
+        Some(Rc::try_unwrap(self.0?).ok()?.into_inner())
+    }
+}
 
 fn widen(python: &str) -> String {
     if let Some(base) = crate::values::base(python) {
@@ -205,7 +235,6 @@ pub(super) struct Read<'a> {
     pub(super) placeholders: &'a [(Location, String)],
     pub(super) numbers: Numbers,
     pub(super) names: Vec<Option<String>>,
-    pub(super) memo: Option<Memo>,
 }
 
 pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) -> Vec<Param> {
@@ -214,16 +243,19 @@ pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) ->
         placeholders,
         numbers,
         names,
-        memo,
     } = read;
-    let mut hints = Hints::default();
-    for index in placeholder_indexes(placeholders, &numbers) {
-        hints.0.entry(index).or_default();
-    }
+    let mut hints = placeholder_hints(placeholders, &numbers);
     let mut analyzer = Analyzer::new(schema, dialect);
     analyzer.numbers = Rc::new(numbers);
-    analyzer.memo = memo;
     analyzer.statement_params(stmt, &mut hints);
+    params_from(hints, &names, dialect)
+}
+
+pub(super) fn params_from(
+    mut hints: Hints,
+    names: &[Option<String>],
+    dialect: SqlDialect,
+) -> Vec<Param> {
     let count = names
         .len()
         .max(hints.0.keys().next_back().copied().unwrap_or(0));
@@ -246,6 +278,14 @@ pub(super) fn params_in(read: Read, schema: &SchemaData, dialect: SqlDialect) ->
             }
         })
         .collect()
+}
+
+pub(super) fn placeholder_hints(placeholders: &[(Location, String)], numbers: &Numbers) -> Hints {
+    let mut hints = Hints::default();
+    for index in placeholder_indexes(placeholders, numbers) {
+        hints.0.entry(index).or_default();
+    }
+    hints
 }
 
 pub(super) fn styles(dialect: SqlDialect) -> Styles {
@@ -427,7 +467,20 @@ impl<'a> Analyzer<'a> {
         self.scope_of(from).unwrap_or_else(|never| match never {})
     }
 
-    fn params_query(&self, query: &Query, out: &mut Hints) {
+    pub(super) fn collect_hints(&self, collect: impl FnOnce(&Self, &mut Hints)) {
+        let Some(sink) = &self.hints.0 else {
+            return;
+        };
+        let mut plain = self.clone();
+        plain.diag = Diagnostics::default();
+        plain.explain = None;
+        plain.tenant_sink = None;
+        plain.param_nulls = Rc::default();
+        plain.facts = Facts::default();
+        collect(&plain, &mut sink.borrow_mut());
+    }
+
+    pub(super) fn params_query(&self, query: &Query, out: &mut Hints) {
         let analyzer = match &query.with {
             Some(with) => self
                 .with_ctes(with, |inner, cte| inner.params_query(&cte.query, out))
@@ -435,20 +488,49 @@ impl<'a> Analyzer<'a> {
             None => self.clone(),
         };
         analyzer.params_body(&query.body, out);
+        analyzer.limit_params(query, out);
+    }
+
+    pub(super) fn limit_params(&self, query: &Query, out: &mut Hints) {
         match &query.limit_clause {
             Some(LimitClause::LimitOffset { limit, offset, .. }) => {
                 for expr in limit.iter().chain(offset.iter().map(|o| &o.value)) {
-                    analyzer.hint_int(expr, out);
+                    self.hint_int(expr, out);
                 }
             }
             Some(LimitClause::OffsetCommaLimit { offset, limit }) => {
-                analyzer.hint_int(offset, out);
-                analyzer.hint_int(limit, out);
+                self.hint_int(offset, out);
+                self.hint_int(limit, out);
             }
             None => {}
         }
         if let Some(quantity) = query.fetch.as_ref().and_then(|f| f.quantity.as_ref()) {
-            analyzer.hint_int(quantity, out);
+            self.hint_int(quantity, out);
+        }
+    }
+
+    pub(super) fn set_params(&self, body: &SetExpr, out: &mut Hints) {
+        match body {
+            SetExpr::SetOperation { left, right, .. } => {
+                self.set_params(left, out);
+                self.set_params(right, out);
+            }
+            SetExpr::Query(query) if query.with.is_none() => {
+                self.set_params(&query.body, out);
+                self.limit_params(query, out);
+            }
+            SetExpr::Values(values) => self.values_params(values, out),
+            SetExpr::Insert(stmt)
+            | SetExpr::Update(stmt)
+            | SetExpr::Delete(stmt)
+            | SetExpr::Merge(stmt) => self.statement_params(stmt, out),
+            _ => {}
+        }
+    }
+
+    pub(super) fn values_params(&self, values: &Values, out: &mut Hints) {
+        for expr in values.rows.iter().flat_map(|row| &row.content) {
+            self.walk_params(expr, &Scope::new(), out);
         }
     }
 
@@ -460,11 +542,7 @@ impl<'a> Analyzer<'a> {
                 self.params_body(right, out);
             }
             SetExpr::Query(query) => self.params_query(query, out),
-            SetExpr::Values(values) => {
-                for expr in values.rows.iter().flat_map(|row| &row.content) {
-                    self.walk_params(expr, &Scope::new(), out);
-                }
-            }
+            SetExpr::Values(values) => self.values_params(values, out),
             SetExpr::Insert(stmt)
             | SetExpr::Update(stmt)
             | SetExpr::Delete(stmt)
@@ -475,41 +553,47 @@ impl<'a> Analyzer<'a> {
 
     fn params_select(&self, select: &Select, out: &mut Hints) {
         let (analyzer, scope) = self
-            .select_scope(select)
+            .scope_of(&select.from)
             .unwrap_or_else(|never| match never {});
         for factor in relations(&select.from) {
-            match factor {
-                TableFactor::Derived { subquery, .. } => analyzer.params_query(subquery, out),
-                TableFactor::Table {
-                    name,
-                    args: Some(args),
-                    ..
-                } => {
-                    for arg in &args.args {
-                        if let FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) = arg {
-                            analyzer.walk_params(expr, &scope, out);
-                        }
+            if let TableFactor::Derived { subquery, .. } = factor {
+                analyzer.params_query(subquery, out);
+            }
+        }
+        analyzer.select_params(select, &scope, out);
+    }
+
+    pub(super) fn select_params(&self, select: &Select, scope: &Scope, out: &mut Hints) {
+        for factor in relations(&select.from) {
+            if let TableFactor::Table {
+                name,
+                args: Some(args),
+                ..
+            } = factor
+            {
+                for arg in &args.args {
+                    if let FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) = arg {
+                        self.walk_params(expr, scope, out);
                     }
-                    analyzer.call_params(name, &args.args, &scope, out);
                 }
-                _ => {}
+                self.call_params(name, &args.args, scope, out);
             }
         }
         for join in select.from.iter().flat_map(|table| &table.joins) {
             if let Some(JoinConstraint::On(on)) = join_on(&join.join_operator) {
-                analyzer.hint_condition(on, out);
-                analyzer.walk_params(on, &scope, out);
+                self.hint_condition(on, out);
+                self.walk_params(on, scope, out);
             }
         }
         for item in &select.projection {
             if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
-                analyzer.walk_params(expr, &scope, out);
+                self.walk_params(expr, scope, out);
             }
         }
         let filters = [&select.selection, &select.having, &select.qualify];
         for expr in filters.into_iter().flatten() {
-            analyzer.hint_condition(expr, out);
-            analyzer.walk_params(expr, &scope, out);
+            self.hint_condition(expr, out);
+            self.walk_params(expr, scope, out);
         }
     }
 

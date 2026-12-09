@@ -1,4 +1,4 @@
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -12,6 +12,7 @@ use crate::diagnostics::Diagnostics;
 use super::dialect::SqlDialect;
 use super::facts::Facts;
 use super::inference::RuleRef;
+use super::params::Sink;
 use super::sources::Scope;
 use super::{Inferred, SchemaData};
 use crate::column::Column;
@@ -32,33 +33,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
     pub(super) numbers: Rc<Numbers>,
-    pub(super) memo: Option<Memo>,
-}
-
-#[derive(Default)]
-pub(super) struct Resolved {
-    pub(super) ctes: OnceCell<(usize, Vec<TypedCte>)>,
-    pub(super) scope: OnceCell<TypedScope>,
-}
-
-pub(super) struct TypedScope {
-    pub(super) select: usize,
-    pub(super) merged: Rc<[String]>,
-    pub(super) virtuals: Option<Virtuals>,
-    pub(super) scope: Scope,
-}
-
-#[derive(Clone)]
-pub(super) enum Memo {
-    Record(Rc<Resolved>),
-    Replay(Rc<Resolved>),
-}
-
-pub(super) struct TypedCte {
-    pub(super) seed: Option<Vec<Column>>,
-    pub(super) columns: Vec<Column>,
-    pub(super) key: Option<Vec<String>>,
-    pub(super) carried: Option<Carried>,
+    pub(super) hints: Sink,
 }
 
 impl<'a> Analyzer<'a> {
@@ -78,7 +53,7 @@ impl<'a> Analyzer<'a> {
             tenant_sink: None,
             param_nulls: Rc::default(),
             numbers: Rc::default(),
-            memo: None,
+            hints: Sink::default(),
         }
     }
 
@@ -151,13 +126,6 @@ pub(super) struct Virtuals {
 }
 
 impl Virtuals {
-    pub(super) fn with_fresh_memo(&self) -> Self {
-        Self {
-            memo: SubqueryMemo::default(),
-            ..self.clone()
-        }
-    }
-
     pub(super) fn get(&self, table: &str) -> Option<&[Column]> {
         self.tables.get(table).map(|columns| &**columns)
     }
@@ -275,10 +243,6 @@ impl Entry {
 pub(super) struct SubqueryMemo(Rc<RefCell<HashMap<u64, Vec<Entry>>>>);
 
 impl SubqueryMemo {
-    pub(super) fn is(&self, other: &SubqueryMemo) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
-    }
-
     pub(super) fn get(
         &self,
         key: u64,

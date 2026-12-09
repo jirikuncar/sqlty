@@ -14,7 +14,7 @@ use crate::values;
 
 use super::aliases::Renamed;
 use super::ast::selects_into;
-use super::context::{Analyzer, Memo, TypedCte};
+use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
 use super::expr::is_field_star;
@@ -23,6 +23,7 @@ use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
 use super::misplaced_calls::window_definitions;
 use super::names::{alias_name, column_name, object_name, rename_columns};
+use super::params::Sink;
 use super::sources::{any_merging_join, Scope, Table};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
 use super::type_algebra::{common_of, common_type, strip};
@@ -33,8 +34,15 @@ use crate::column::{Column, Nullability};
 impl<'a> Analyzer<'a> {
     pub(super) fn statement_columns(&self, stmt: &Statement) -> Inferred<Option<Vec<Column>>> {
         match stmt {
-            Statement::Query(query) if selects_into(&query.body) => Ok(None),
+            Statement::Query(query) if selects_into(&query.body) => {
+                self.collect_hints(|plain, out| plain.params_query(query, out));
+                Ok(None)
+            }
             Statement::Query(query) => self.query_columns(query),
+            _ if self.hints.is_collecting() => {
+                self.collect_hints(|plain, out| plain.statement_params(stmt, out));
+                self.clone().statement_columns(stmt)
+            }
             _ => {
                 self.dml_names(stmt);
                 match returning(stmt) {
@@ -89,37 +97,10 @@ impl<'a> Analyzer<'a> {
         with: &With,
         mut each: impl FnMut(&Self, &Cte),
     ) -> Inferred<Self> {
-        let at = std::ptr::from_ref(with) as usize;
         let mut inner = self.clone();
-        inner.memo = None;
-        let replayed = match &self.memo {
-            Some(Memo::Replay(typed)) => typed.ctes.get().filter(|(typed_at, _)| *typed_at == at),
-            _ => None,
-        };
-        if let Some((_, typed)) = replayed {
-            for (cte, typed) in self
-                .cte_orders
-                .of(with, self.dialect)
-                .into_iter()
-                .zip(typed)
-            {
-                let name = fold(&cte.alias.name, self.dialect);
-                if let Some(seed) = &typed.seed {
-                    inner.virtuals.insert(name.clone(), seed.clone());
-                }
-                each(&inner, cte);
-                inner.virtuals.insert(name.clone(), typed.columns.clone());
-                inner.virtuals.set_key(&name, typed.key.clone());
-                inner.virtuals.set_carried(&name, typed.carried.clone());
-            }
-            inner.memo.clone_from(&self.memo);
-            return Ok(inner);
-        }
-        let mut typed = Vec::new();
         for cte in self.cte_orders.of(with, self.dialect) {
             let name = fold(&cte.alias.name, self.dialect);
             let mut recursive = false;
-            let mut seeded = None;
             if let (true, SetExpr::SetOperation { left, .. }) =
                 (with.recursive, cte.query.body.as_ref())
             {
@@ -132,9 +113,6 @@ impl<'a> Analyzer<'a> {
                         }
                     }
                     rename_columns(&mut seed, &cte.alias, self.dialect);
-                    if let Some(Memo::Record(_)) = &self.memo {
-                        seeded = Some(seed.clone());
-                    }
                     inner.virtuals.insert(name.clone(), seed);
                     recursive = true;
                 }
@@ -152,7 +130,9 @@ impl<'a> Analyzer<'a> {
                 body.tenant_sink = (!recursive)
                     .then(|| inner.tenant_sink(&cte.query))
                     .flatten();
+                body.hints = self.hints.share();
                 let columns = columns_of(&body)?;
+                body.hints = Sink::default();
                 let carried = body.carried(&columns);
                 (columns, carried)
             };
@@ -178,22 +158,11 @@ impl<'a> Analyzer<'a> {
                 .then(|| inner.output_key(&cte.query, &columns))
                 .flatten();
             inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
-            if let Some(Memo::Record(_)) = &self.memo {
-                typed.push(TypedCte {
-                    seed: seeded,
-                    columns: columns.clone(),
-                    key: key.clone(),
-                    carried: carried.clone(),
-                });
-            }
             inner.virtuals.insert(name.clone(), columns);
             inner.virtuals.set_key(&name, key);
             inner.virtuals.set_carried(&name, carried);
         }
-        if let Some(Memo::Record(slot)) = &self.memo {
-            let _ = slot.ctes.set((at, typed));
-        }
-        inner.memo.clone_from(&self.memo);
+        inner.hints = self.hints.share();
         Ok(inner)
     }
 
@@ -243,6 +212,7 @@ impl<'a> Analyzer<'a> {
                     self.check_positions("ORDER BY", keys, columns);
                 }
                 self.check_limit(query, &Scope::new());
+                self.collect_hints(|plain, out| plain.limit_params(query, out));
                 Ok(columns)
             }
         }
@@ -287,7 +257,10 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn select_columns(&self, select: &Select) -> Inferred<Vec<Column>> {
-        let (mut analyzer, scope) = self.select_scope(select)?;
+        let (mut analyzer, scope) = self.scope_of(&select.from)?;
+        analyzer.hints = self.hints.share();
+        analyzer.collect_hints(|plain, out| plain.select_params(select, &scope, out));
+        analyzer.hints = Sink::default();
         if analyzer.diag.enabled() {
             let conditions = select
                 .from
@@ -421,6 +394,7 @@ impl<'a> Analyzer<'a> {
                 }
             });
         }
+        self.collect_hints(|plain, out| plain.set_params(body, out));
         if self.diag.enabled() {
             self.check_set_widths(body, &branches);
         }

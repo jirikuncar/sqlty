@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use sqlparser::ast::{
-    DataType, Expr, JsonTableColumn, Select, Spanned, TableFactor, TableWithJoins, Value,
+    DataType, Expr, JsonTableColumn, Spanned, TableFactor, TableWithJoins, Value,
     XmlTableColumnOption,
 };
 use sqlparser::tokenizer::Span;
@@ -9,7 +9,7 @@ use sqlparser::tokenizer::Span;
 use crate::column::{Column, Nullability};
 
 use super::aliases::Renamed;
-use super::context::{Analyzer, Memo, TypedScope};
+use super::context::Analyzer;
 use super::names::{alias_name, object_name, rename_columns, table_key};
 use super::sources::{
     derived_table, function_name_of, merged_columns, opaque_source, relation_name, relations,
@@ -26,39 +26,9 @@ fn written_name(factor: &TableFactor) -> Option<&sqlparser::ast::Ident> {
 }
 
 impl<'a> Analyzer<'a> {
-    pub(super) fn select_scope(&self, select: &Select) -> Inferred<(Analyzer<'a>, Scope)> {
-        let at = std::ptr::from_ref(select) as usize;
-        let memo = self.memo.as_ref();
-        if let Some(Memo::Replay(typed)) = memo {
-            if let Some(typed) = typed.scope.get().filter(|typed| typed.select == at) {
-                let mut analyzer = self.clone();
-                analyzer.memo = None;
-                analyzer.merged = Rc::clone(&typed.merged);
-                if let Some(virtuals) = &typed.virtuals {
-                    analyzer.virtuals = virtuals.clone();
-                }
-                return Ok((analyzer, typed.scope.clone()));
-            }
-        }
-        let (analyzer, scope) = self.scope_of(&select.from)?;
-        if let Some(Memo::Record(typed)) = memo {
-            if typed.scope.get().is_none() {
-                let _ = typed.scope.set(TypedScope {
-                    select: at,
-                    merged: Rc::clone(&analyzer.merged),
-                    virtuals: (!analyzer.virtuals.memo.is(&self.virtuals.memo))
-                        .then(|| analyzer.virtuals.with_fresh_memo()),
-                    scope: scope.clone(),
-                });
-            }
-        }
-        Ok((analyzer, scope))
-    }
-
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();
-        analyzer.memo = None;
         analyzer.merged = merged_columns(from, analyzer.dialect).into();
         let mut scope = Scope::new();
         for factor in relations(from) {
@@ -171,6 +141,7 @@ impl<'a> Analyzer<'a> {
                     subquery, alias, ..
                 } => {
                     let mut inner = analyzer.clone();
+                    inner.hints = self.hints.share();
                     inner.outer = Rc::new(Scope::from([&scope[..], &analyzer.outer[..]].concat()));
                     inner.tenant_sink = alias.as_ref().and_then(|_| inner.tenant_sink(subquery));
                     let mut columns = inner

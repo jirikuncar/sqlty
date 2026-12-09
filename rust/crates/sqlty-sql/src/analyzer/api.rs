@@ -13,12 +13,14 @@ use crate::diagnostics::{Diagnostics, NameDiagnostic};
 use crate::highlight::Highlight;
 use crate::placeholders::{self, Rewritten, Styles};
 
-use super::context::{Analyzer, Memo, Numbers, Resolved};
+use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
-use super::params::{conflicts, params_in, skipped, styles, Param, Read};
+use super::params::{
+    conflicts, params_from, params_in, placeholder_hints, skipped, styles, Hints, Param, Read, Sink,
+};
 use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, parse_sql, too_deep, Renumbered,
     TooDeep, MAX_DEPTH,
@@ -245,6 +247,7 @@ pub fn parse_error(sql: &str, dialect: &str) -> Option<String> {
 pub fn parse(sql: &str, dialect: &str) -> Parsed {
     let dialect = SqlDialect::from_name(dialect);
     let input = parser_input(sql, dialect).into_owned();
+    let sql = (*input.source != *sql).then(|| Box::from(sql));
     let (read, renumbered) = parse_input_renumbered(input.text(), dialect);
     let (stmts, placeholders) = read.map_or((None, Vec::new()), |read| {
         (Some(read.stmts), read.placeholders)
@@ -253,11 +256,25 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
         input,
         stmts,
         placeholders,
-        resolved: RefCell::default(),
+        sql,
+        collected: RefCell::default(),
         dialect,
         as_written: renumbered.is_none(),
         renumbered,
     }
+}
+
+struct Shared {
+    numbers: Numbers,
+    names: Vec<Option<String>>,
+    numbered: bool,
+}
+
+struct Collected {
+    schema: SchemaData,
+    names: Vec<Option<String>>,
+    numbered: bool,
+    hints: Hints,
 }
 
 /// A query as [`parse`] read it.
@@ -265,7 +282,8 @@ pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
     placeholders: Vec<(Location, String)>,
-    resolved: RefCell<Option<(SchemaData, Rc<Resolved>)>>,
+    sql: Option<Box<str>>,
+    collected: RefCell<Option<Collected>>,
     dialect: SqlDialect,
     as_written: bool,
     renumbered: Option<Renumbered>,
@@ -465,9 +483,34 @@ impl Parsed {
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        analyzer.memo = (analyzer.source.is_none() && self.is_query())
-            .then(|| Memo::Record(self.resolved(schema)));
-        let Ok(mut columns) = analyzer.statement_columns(stmt);
+        let shared =
+            (analyzer.source.is_none() && self.as_written && !self.placeholders.is_empty())
+                .then(|| self.shared(self.sql()))
+                .flatten();
+        if let Some(shared) = &shared {
+            analyzer.hints =
+                Sink::collecting(placeholder_hints(&self.placeholders, &shared.numbers));
+        }
+        let Ok(mut columns) = match shared {
+            Some(Shared {
+                numbers,
+                names,
+                numbered,
+            }) => {
+                analyzer.numbers = Rc::new(numbers);
+                let columns = analyzer.statement_columns(stmt);
+                if let Some(hints) = std::mem::take(&mut analyzer.hints).take() {
+                    *self.collected.borrow_mut() = Some(Collected {
+                        schema: schema.clone(),
+                        names,
+                        numbered,
+                        hints,
+                    });
+                }
+                columns
+            }
+            None => analyzer.statement_columns(stmt),
+        };
         for column in columns.iter_mut().flatten().filter(|column| column.null) {
             column.python_type = Some("None".to_string());
         }
@@ -720,19 +763,30 @@ impl Parsed {
         Some(stars)
     }
 
-    fn resolved(&self, schema: &SchemaData) -> Rc<Resolved> {
-        let resolved = Rc::<Resolved>::default();
-        *self.resolved.borrow_mut() = Some((schema.clone(), Rc::clone(&resolved)));
-        resolved
+    fn shared(&self, sql: &str) -> Option<Shared> {
+        let rewritten = placeholders::rewrite(sql, styles(self.dialect));
+        let numbered = rewritten.text == sql;
+        let numbers = if numbered {
+            Numbers::default()
+        } else if sql.contains("%%") {
+            return None;
+        } else {
+            self.numbering(sql, &rewritten.numbered)?
+        };
+        Some(Shared {
+            numbers,
+            names: rewritten.names,
+            numbered,
+        })
     }
 
-    pub(super) fn replay(&self, schema: &SchemaData) -> Option<Memo> {
-        let (resolved_for, resolved) = self.resolved.borrow_mut().take()?;
-        resolved_for.is(schema).then(|| Memo::Replay(resolved))
+    fn collected(&self, sql: &str, schema: &SchemaData) -> Option<Collected> {
+        let collected = self.collected.borrow_mut().take()?;
+        (collected.schema.is(schema) && self.sql() == sql).then_some(collected)
     }
 
-    fn is_query(&self) -> bool {
-        matches!(self.first(), Some(Statement::Query(_)))
+    fn sql(&self) -> &str {
+        self.sql.as_deref().unwrap_or(&self.input.source)
     }
 
     pub(super) fn placeholders(&self) -> &[(Location, String)] {
@@ -787,6 +841,36 @@ pub(super) fn params_of(
     schema: Option<&SchemaData>,
     parsed: Option<&Parsed>,
 ) -> Option<Vec<Param>> {
+    let schema = schema.unwrap_or_else(|| empty(dialect));
+    if let Some(parsed) = parsed {
+        if let Some(collected) = parsed.collected(sql, schema) {
+            let stmt = parsed.first()?;
+            if collected.numbered && skipped(stmt, parsed.placeholders(), dialect).is_some() {
+                return None;
+            }
+            return Some(params_from(collected.hints, &collected.names, dialect));
+        }
+        if let Some(shared) = parsed.shared(sql) {
+            let stmt = parsed.first()?;
+            let placeholders = parsed.placeholders();
+            if shared.numbered && skipped(stmt, placeholders, dialect).is_some() {
+                return None;
+            }
+            if placeholders.is_empty() && shared.names.is_empty() {
+                return Some(Vec::new());
+            }
+            return Some(params_in(
+                Read {
+                    stmt,
+                    placeholders,
+                    numbers: shared.numbers,
+                    names: shared.names,
+                },
+                schema,
+                dialect,
+            ));
+        }
+    }
     let styles = styles(dialect);
     let rewritten = placeholders::rewrite(sql, styles);
     let numbered = rewritten.text == sql;
@@ -798,49 +882,18 @@ pub(super) fn params_of(
         let stmt = read.stmts.into_iter().next()?;
         Some((stmt, read.placeholders, rewritten.names))
     };
-    let shared = parsed.and_then(|parsed| {
-        let numbers = if rewritten.text == sql {
-            Numbers::default()
-        } else if sql.contains("%%") {
-            return None;
-        } else {
-            parsed.numbering(sql, &rewritten.numbered)?
-        };
-        Some((parsed, numbers))
-    });
-    let schema = schema.unwrap_or_else(|| empty(dialect));
-    let owned;
-    let (stmt, placeholders, numbers, names, memo) = match shared {
-        Some((parsed, numbers)) => (
-            parsed.first()?,
-            parsed.placeholders(),
-            numbers,
-            rewritten.names,
-            parsed.replay(schema),
-        ),
-        None => {
-            let (stmt, placeholders, names) = read(rewritten).or_else(|| {
-                (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
-                    read(placeholders::rewrite(
-                        sql,
-                        Styles {
-                            question_marks: true,
-                            ..styles
-                        },
-                    ))
-                })?
-            })?;
-            owned = (stmt, placeholders);
-            (
-                &owned.0,
-                owned.1.as_slice(),
-                Numbers::default(),
-                names,
-                None,
-            )
-        }
-    };
-    if numbered && skipped(stmt, placeholders, dialect).is_some() {
+    let (stmt, placeholders, names) = read(rewritten).or_else(|| {
+        (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
+            read(placeholders::rewrite(
+                sql,
+                Styles {
+                    question_marks: true,
+                    ..styles
+                },
+            ))
+        })?
+    })?;
+    if numbered && skipped(&stmt, &placeholders, dialect).is_some() {
         return None;
     }
     if placeholders.is_empty() && names.is_empty() {
@@ -848,11 +901,10 @@ pub(super) fn params_of(
     }
     Some(params_in(
         Read {
-            stmt,
-            placeholders,
-            numbers,
+            stmt: &stmt,
+            placeholders: &placeholders,
+            numbers: Numbers::default(),
             names,
-            memo,
         },
         schema,
         dialect,
