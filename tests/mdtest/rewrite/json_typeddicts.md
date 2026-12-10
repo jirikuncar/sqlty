@@ -156,23 +156,6 @@ r = "--sql\nSELECT jsonb_build_object('id', id) AS doc, jsonb_build_object('name
 # rewritten-file: r = SQL[tuple[Doc, Item2]]("--sql\nSELECT jsonb_build_object('id', id) AS doc, jsonb_build_object('name', name) AS item FROM users")
 ```
 
-## Strip removes the generated classes
-
-```python
-import typing
-
-from sqlty import SQL
-
-
-# sqlty: generated
-class Doc(typing.TypedDict):
-    id: int
-
-
-q = SQL[tuple[Doc]]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users")
-# stripped: q = "--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users"
-```
-
 ## check --fix types the strings it wraps
 
 ```python

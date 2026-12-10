@@ -58,6 +58,8 @@ ROUND_TRIP_US = 100
 ROUND_TRIP_CALIBRATION_S = 0.02
 ROUND_TRIP_INSTRUCTIONS = 900_000
 COUNTED_CALLS = 50
+SCALING_PARTS = 120
+SCALING_RATIO = 4.6
 QUERY = re.compile(r'"((?:--sql\\n)?(?:SELECT|WITH) (?:[^"\\]|\\.)*)"')
 MARKER = "--sql\\n"
 MODULE = "from typing import Any\nfrom sqlty import SQL\n{query}\n"
@@ -352,18 +354,40 @@ def one_query_checks(arg: str) -> None:
         core.check_source(modules[name], settings)
 
 
-def one_query_instructions(tables: int) -> dict[str, int] | None:
+def scaling_queries(parts: int) -> dict[str, str]:
+    def terms(term: str, at: range) -> list[str]:
+        return [term.replace("#", str(i)) for i in at]
+
+    columns = ", ".join(terms("c#", range(parts)))
+    half = parts // 2
+    where = terms("c# IS NULL", range(half)) + terms("c# = 1", range(half, parts))
+    return {
+        "facts": f"SELECT {columns} FROM wide WHERE {' AND '.join(where)}",
+        "rollup": f"SELECT {columns} FROM wide GROUP BY ROLLUP ({columns})",
+    }
+
+
+def scaling_checks(arg: str) -> None:
+    from sqlty import core
+
+    name, parts, calls = arg.split(",")
+    columns = ", ".join(f"c{i} INT" for i in range(4 * SCALING_PARTS))
+    settings = core.Settings(schema_sql=core.load_schema(f"CREATE TABLE wide ({columns})"))
+    module = core.rewrite_source(f'q = "--sql\\n{scaling_queries(int(parts))[name]}"\n', settings)
+    for _ in range(int(calls)):
+        core.check_source(module, settings)
+
+
+def instructions(worker: str, args: dict[str, str]) -> dict[str, int] | None:
     valgrind = shutil.which("valgrind")
     if not valgrind:
         return None
-    names = re.findall(r"^-- name: (\S+)", ONE_QUERY_SQL.read_text(), re.MULTILINE)
     tool = [valgrind, "--tool=cachegrind", "--cache-sim=no", "--cachegrind-out-file=/dev/null"]
     env = {**os.environ, "PYTHONHASHSEED": "0"}
 
-    def start(name: str, calls: int) -> subprocess.Popen[str]:
-        worker = [sys.executable, __file__, "--worker", "one_query_checks"]
+    def start(arg: str, calls: int) -> subprocess.Popen[str]:
         return subprocess.Popen(
-            [*tool, *worker, f"{tables},{name},{calls}"],
+            [*tool, sys.executable, __file__, "--worker", worker, f"{arg},{calls}"],
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
@@ -376,10 +400,37 @@ def one_query_instructions(tables: int) -> dict[str, int] | None:
             raise SystemExit(err)
         return int(re.search(r"I\s+refs:\s+([\d,]+)", err)[1].replace(",", ""))
 
-    base = start(names[0], 0)
-    counted = {name: start(name, COUNTED_CALLS) for name in names}
-    warm = refs(base)
-    return {name: (refs(proc) - warm) // COUNTED_CALLS for name, proc in counted.items()}
+    warm = {key: start(arg, 0) for key, arg in args.items()}
+    counted = {key: start(arg, COUNTED_CALLS) for key, arg in args.items()}
+    return {key: (refs(proc) - refs(warm[key])) // COUNTED_CALLS for key, proc in counted.items()}
+
+
+def one_query_instructions(tables: int) -> dict[str, int] | None:
+    names = re.findall(r"^-- name: (\S+)", ONE_QUERY_SQL.read_text(), re.MULTILINE)
+    return instructions("one_query_checks", {name: f"{tables},{name}" for name in names})
+
+
+def scaling_instructions() -> dict[str, int] | None:
+    sizes = (SCALING_PARTS, 4 * SCALING_PARTS)
+    args = {f"{name}.{n}": f"{name},{n}" for name in scaling_queries(1) for n in sizes}
+    return instructions("scaling_checks", args)
+
+
+def check_scaling(counted: dict[str, int] | None) -> bool:
+    if counted is None:
+        print("scaling: valgrind not found, instructions not counted", file=sys.stderr)
+        return True
+    ratios = {
+        name: counted[f"{name}.{4 * SCALING_PARTS}"] / counted[f"{name}.{SCALING_PARTS}"]
+        for name in scaling_queries(1)
+    }
+    lines = [
+        f"scaling.{name}: 4x the parts, {ratio:.2f}x the instructions "
+        f"({'OVER' if ratio > SCALING_RATIO else 'under'} {SCALING_RATIO})"
+        for name, ratio in sorted(ratios.items())
+    ]
+    print("linear scaling:", *lines, sep="\n  ", file=sys.stderr)
+    return all(ratio <= SCALING_RATIO for ratio in ratios.values())
 
 
 def check_one_query(instructions: dict[str, int] | None) -> bool:
@@ -473,6 +524,7 @@ def main() -> int:
             "one_query": lambda: one_query(int(arg)),
             "micro": lambda: micro(int(arg)),
             "one_query_checks": lambda: one_query_checks(arg),
+            "scaling_checks": lambda: scaling_checks(arg),
         }
         print(json.dumps(workers[name]()))
         return 0
@@ -506,14 +558,17 @@ def main() -> int:
             )
             result = run(args.size, args.repeats, args.keep, args.exe)
             failures = over(result)
-    instructions = one_query_instructions(SIZES[args.size]["tables"]) if args.compare else None
-    if instructions:
-        result["one_query_instructions"] = instructions
+    per_query = one_query_instructions(SIZES[args.size]["tables"]) if args.compare else None
+    if per_query:
+        result["one_query_instructions"] = per_query
+    scaling = scaling_instructions() if args.compare else None
+    if scaling:
+        result["scaling_instructions"] = scaling
     text = json.dumps(result, indent=2)
     print(text)
     if args.out:
         Path(args.out).write_text(text + "\n")
-    if args.compare and not check_one_query(instructions):
+    if args.compare and not (check_one_query(per_query) & check_scaling(scaling)):
         return 1
     if args.update_baseline:
         baselines[key] = result

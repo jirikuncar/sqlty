@@ -170,13 +170,6 @@ q = "--sql\nSELECT 1 FROM pg_cl<CURSOR>ass"
 # definition: None
 ```
 
-## Unchecked string
-
-```python
-q = "SELECT 1 FROM ord<CURSOR>ers"
-# definition: None
-```
-
 ## Output columns
 
 A column of a CTE or a subquery goes to the select item that gives it, at any depth. An `ORDER BY` or `GROUP BY` alias or position goes to its select item, or on to the

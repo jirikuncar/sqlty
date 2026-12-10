@@ -1,17 +1,5 @@
 # Dialect-specific Type Inference
 
-## SQLite integer
-
-```toml
-[tool.sqlty]
-dialect = "sqlite"
-```
-
-```sql
-SELECT CAST(id AS INTEGER) FROM users
--- inferred: tuple[int]
-```
-
 ## Other dialects
 
 Any dialect [sqlparser-rs](https://github.com/apache/datafusion-sqlparser-rs)

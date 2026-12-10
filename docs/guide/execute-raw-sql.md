@@ -261,8 +261,9 @@ annotate.
 ## Django
 
 Django runs raw SQL through `connection.cursor()`, with `%s` placeholders for
-every database backend. Mark the query and set `dialect` to your database (on
-MySQL, write the marker as `-- sql`, see [Writing queries](writing-queries.md)):
+every database backend. Set `dialect` to your database: with a schema, the query of
+`cursor.execute` is checked against it as written, and a marker (on MySQL `-- sql`, see
+[Writing queries](writing-queries.md)) also lets `rewrite` type its rows:
 
 ```python
 from django.db import connection
