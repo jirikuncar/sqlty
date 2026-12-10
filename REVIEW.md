@@ -42,7 +42,7 @@ Also Important: code the change adds or grows that makes the next change harder 
 - New lint rules have a page in `docs/reference/rules/` with its front matter (the only place
   its name, severity, group and summary are written).
 - A new lint rule is on by default, per [Lint rule defaults](CONTRIBUTING.md#lint-rule-defaults);
-  one that ships off names on its rule page the rule or workflow it conflicts with.
+  one that ships off says on its rule page why, for a reason that section accepts.
 - Test SQL uses `--sql\n`, never `--sql ` followed by a space.
 - Docstrings and `--help` text explain usage, with a copy-paste example.
 - Pull requests made with an AI agent disclose it, as required by
@@ -77,8 +77,10 @@ Also Important: code the change adds or grows that makes the next change harder 
   per query) and Python inference under `ruff check` of the file (AGENTS.md "Check
   budget"); both scale at most linearly: double the input that the change touches (files,
   queries, tables, columns, statements, nesting, line length) up to 32x and compare times.
-  Look for `contains` on a `Vec`, a clone or rescan per item, and work repeated per query
-  that could run once per file or schema.
+  Look for `contains` on a `Vec`, a `Vec` of `(reference, column, ..)` searched by key
+  (key it in a map), every pair of a list compared, a clone or rescan per item, and work
+  repeated per query that could run once per file or schema. A shape that was quadratic
+  gets a row in `scaling_queries` of `benchmarks/bench_project.py`.
 - **Spans and fixes.** A fix edits only what its rule names, keeps the file
   parsable, and a second `--fix` changes nothing.
 - **Types match the database.** A new or changed inference rule cites the vendor

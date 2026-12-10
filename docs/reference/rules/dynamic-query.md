@@ -17,9 +17,14 @@ Reports a call to a helper (a function with an `Annotated[..., SQL]` query param
 whose query is not a string literal: a variable, a constant, a call that returns the
 query, or a concatenation. A psycopg composition is `unchecked-query` instead, and a
 helper's own query parameter forwarded to another helper is not reported: the calls of
-the outer helper are checked. With [`preview`](../../guide/query-variants.md), a
-query built from literals is checked instead, along every path that builds it; a query
+the outer helper are checked. A query built from literals is checked instead, along
+every path that builds it ([query variants](../../guide/query-variants.md)); a query
 with more variants than `max-query-variants` is reported here, with their count.
+
+Off by default: passing a helper a query held in a variable or built by a call is
+common and not wrong, and sqlty cannot read every such query, so the rule would report
+working code. Turn it on to list the helper calls `check` skips; with
+`preview = false` that includes the queries built in branches:
 
 ```toml
 [tool.sqlty]

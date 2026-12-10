@@ -224,10 +224,12 @@ fn postgres() -> String {
 ///   `type` (the type a field reading it is declared as) and the `fields` of a composite
 ///   type; each parameter `types` (the types its driver binds) and `placeholder` (how
 ///   messages name it); and the answer `database`, the name of the dialect's database.
-///   With `template` (a tagged template: `quasis`, `expressions` with the `members` their
-///   values may be, `type_arguments`, `tag` and the ESLint `target`), the SQL is composed from
-///   it, what its driver sends is judged, and the answer has `sql`, its row `type` and
-///   `problems` in source offsets, as the ESLint plugin reports them.
+///   With `template` (a tagged template: `quasis` and `expressions` with the `members` their
+///   values may be, or `variants` of them when fragments are spliced in, `type_arguments`,
+///   `tag`, the ESLint `target` and `enforce`), the SQL of each variant is composed, what its
+///   driver sends is judged, and the answer has the first variant's `sql`, the row `type` the
+///   variants agree on and their `problems` in source offsets, each with `fix` edits that
+///   carry a `title` and `autofix` when the first edit is applied without asking.
 /// - `compose`: the `sql` of `template`, the offset into it of the source offset `at`, and the
 ///   source range of each of `ranges` in it, for editor features in a tagged template.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
@@ -573,7 +575,7 @@ fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
         version: text("version").and_then(|spec| spec.parse().ok()),
         import_style: text("import-style"),
         param_types: table.get("param-types") != Some(&Value::Bool(false)),
-        variants: (table.get("preview") == Some(&Value::Bool(true))).then(|| {
+        variants: (table.get("preview") != Some(&Value::Bool(false))).then(|| {
             let most = table.get("max-query-variants").and_then(Value::as_u64);
             most.map_or(MAX_QUERY_VARIANTS, |most| {
                 usize::try_from(most).unwrap_or(usize::MAX)
@@ -718,8 +720,9 @@ fn reported(diagnostics: &[Diagnostic], utf16: impl Fn(usize) -> usize) -> Vec<V
 fn described(line: usize, sql: &str, dialect: &str, options: &Options<'_>) -> Value {
     let (routed, schema) = route(sql, dialect, options.schema);
     let parsed = parse(sql, routed);
-    let columns = parsed.columns(schema);
-    let params = parsed.params(sql, schema).unwrap_or_default();
+    let analysis = parsed.analyze_with_params(sql, schema);
+    let columns = analysis.columns;
+    let params = analysis.params.unwrap_or_default();
     let explained = explain_select(sql, dialect, options.schema).unwrap_or_default();
     let rule = |rule: Option<RuleRef>| {
         rule.map(
@@ -841,8 +844,9 @@ pub fn query(
         );
         return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>(), "dialect": named});
     }
-    let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
-    let params = parsed.params(sql, schema).unwrap_or_default();
+    let analysis = parsed.analyze_with_params(sql, schema);
+    let (columns, mut found) = (analysis.columns, analysis.diagnostics);
+    let params = analysis.params.unwrap_or_default();
     found.extend(param_conflicts(&params));
     found.extend(parsed.version_gaps(analyzer::database_name(sql), full));
     let mut diagnostics: Vec<Value> = found

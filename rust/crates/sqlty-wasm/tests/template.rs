@@ -165,8 +165,8 @@ fn a_missing_or_stale_row_type_is_reported_with_its_fix() {
     };
     assert_eq!(
         problems(Value::Null),
-        json!([{"rule": "row-type", "message": "Query is missing its row type: { id: number }", "severity": "error", "missing": true,
-            "start": 0, "end": 3, "fix": [{"start": 3, "end": 3, "replacement": "<{ id: number }>"}]}])
+        json!([{"rule": "stale-rewrite", "message": "Query is missing its row type: { id: number }", "severity": "warn", "autofix": true,
+            "start": 0, "end": 3, "fix": [{"start": 3, "end": 3, "replacement": "<{ id: number }>", "title": "Annotate the row type { id: number }"}]}])
     );
     assert_eq!(
         problems(json!({"start": 3, "end": 20, "inner": "{ id : number ; }"})),
@@ -175,8 +175,8 @@ fn a_missing_or_stale_row_type_is_reported_with_its_fix() {
     assert_eq!(problems(json!({"start": 3, "end": 20})), json!([]));
     assert_eq!(
         problems(json!({"start": 3, "end": 20, "inner": "{ id: string }"})),
-        json!([{"rule": "row-type", "message": "Row type does not match the query: expected { id: number }", "severity": "error", "missing": false,
-            "start": 3, "end": 20, "fix": [{"start": 3, "end": 20, "replacement": "<{ id: number }>"}]}])
+        json!([{"rule": "column-type-mismatch", "message": "column `id` is number, but `id` in the row type is string", "severity": "error", "autofix": true,
+            "start": 3, "end": 20, "fix": [{"start": 3, "end": 20, "replacement": "<{ id: number }>", "title": "Annotate the row type { id: number }"}]}])
     );
     let quoted = check(
         "SELECT id AS \"a b\" FROM users",
@@ -185,7 +185,7 @@ fn a_missing_or_stale_row_type_is_reported_with_its_fix() {
     );
     assert_eq!(
         quoted["problems"][0]["message"],
-        "Row type does not match the query: expected { \"a b\": number }"
+        "`c\"` in the row type matches no column of the query"
     );
     let same = check(
         "SELECT id AS \"a b\" FROM users",
@@ -205,6 +205,131 @@ fn a_missing_or_stale_row_type_is_reported_with_its_fix() {
 }
 
 #[test]
+fn each_key_of_a_row_type_is_judged_by_the_row_type_rules() {
+    let sql = "SELECT id, email, name FROM users";
+    let judged = |inner: &str, more: &Value| {
+        let template = json!({"type_arguments": {"start": 3, "end": 9, "inner": inner}, "target": {"transform": "{type}[]"}});
+        check(sql, &template, more)["problems"]
+            .as_array()
+            .expect("problems")
+            .iter()
+            .map(|p| json!([p["rule"], p["message"]]))
+            .collect::<Vec<_>>()
+    };
+    let none = json!({});
+    assert_eq!(
+        judged(
+            "{ readonly id: number, email: null | string, 'name': string }[]",
+            &none
+        ),
+        Vec::<Value>::new()
+    );
+    assert_eq!(
+        judged("{ id: string; email: string; nme: string }[]", &none),
+        [
+            json!(["column-type-mismatch", "column `id` is number, but `id` in the row type is string"]),
+            json!(["nullable-mismatch", "column `email` can be NULL, but `email` in the row type is string: use string | null"]),
+            json!(["column-name-mismatch", "column `name` has no key `name` in the row type"]),
+            json!(["column-name-mismatch", "`nme` in the row type matches no column of the query"]),
+        ]
+    );
+    assert_eq!(
+        judged(
+            "{ id: number; email?: string; name: string; 'f\\'': () => void; }[]",
+            &none
+        ),
+        [
+            json!(["nullable-mismatch", "column `email` can be NULL, but `email` in the row type is string | undefined: use string | null"]),
+            json!(["column-name-mismatch", "`f\\'` in the row type matches no column of the query"]),
+        ]
+    );
+    assert_eq!(
+        judged(
+            "{ id: number; email?: string | null; name: string }[]",
+            &none
+        ),
+        Vec::<Value>::new()
+    );
+    let wrong = json!({"type_arguments": {"start": 3, "end": 9, "inner": "{ id: string; email: string; name: number }[]"}, "target": {"transform": "{type}[]"}});
+    let fixes: Vec<usize> = check(sql, &wrong, &none)["problems"]
+        .as_array()
+        .expect("problems")
+        .iter()
+        .map(|p| p["fix"].as_array().map_or(0, Vec::len))
+        .collect();
+    assert_eq!(fixes, [1, 0, 0]);
+    let redundant = "{ id: number | null; email: string | null; name: string }[]";
+    assert_eq!(judged(redundant, &none), Vec::<Value>::new());
+    assert_eq!(
+        judged(
+            redundant,
+            &json!({"config": "[rules]\n\"redundant-optional\" = \"warn\"\n"})
+        ),
+        [json!([
+            "redundant-optional",
+            "column `id` is never NULL: `id` in the row type can be number"
+        ])]
+    );
+    for unreadable in [
+        "{ id: number }",
+        "Array<{ id: number }>",
+        "{ id }[]",
+        "User[]",
+    ] {
+        assert_eq!(
+            judged(unreadable, &none),
+            [json!(["column-type-mismatch", "Row type does not match the query: expected { id: number; email: string | null; name: string }[]"])],
+            "{unreadable}"
+        );
+    }
+    let suggested = check(
+        "SELECT id FROM users",
+        &json!({"enforce": "suggest"}),
+        &json!({}),
+    );
+    assert_eq!(suggested["problems"][0]["autofix"], false);
+}
+
+#[test]
+fn variants_agree_on_a_row_type_or_leave_it_unjudged() {
+    let variant = |sql: &str| json!({"quasis": [{"raw": sql, "start": 3}]});
+    let checked = |variants: Value| {
+        ask(
+            &json!({"op": "query", "schema": SCHEMA, "typescript": {}, "template": {
+                "variants": variants, "tag": {"start": 0, "end": 3}, "type_arguments": {"start": 3, "end": 9, "inner": "{ id: string }"},
+            }}),
+        )
+    };
+    let same = checked(json!([
+        variant("SELECT id FROM users"),
+        variant("SELECT id FROM users WHERE id = 1")
+    ]));
+    assert_eq!(
+        (&same["type"], same["problems"].as_array().map(Vec::len)),
+        (&json!("{ id: number }"), Some(1))
+    );
+    let differ = checked(json!([
+        variant("SELECT id FROM users"),
+        variant("SELECT name AS id FROM users")
+    ]));
+    assert_eq!(
+        (differ.get("type"), &differ["problems"]),
+        (None, &json!([]))
+    );
+    let unknown = checked(json!([
+        variant("SELECT nme FROM users"),
+        variant("SELECT nme FROM users")
+    ]));
+    assert_eq!(unknown["problems"].as_array().map(Vec::len), Some(1));
+    assert_eq!(checked(json!([]))["problems"], json!([]));
+    assert_eq!(compose(&json!({"variants": []}), &json!({}))["sql"], "");
+    let failed = ask(
+        &json!({"op": "query", "dialect": "nope", "template": {"variants": [variant("SELECT 1")]}}),
+    );
+    assert!(failed["error"].is_string());
+}
+
+#[test]
 fn columns_that_share_a_key_are_reported_without_a_row_type() {
     let found = check(
         "SELECT name, name AS \"Name\" FROM users",
@@ -214,8 +339,8 @@ fn columns_that_share_a_key_are_reported_without_a_row_type() {
     assert_eq!(found.get("type"), None);
     assert_eq!(
         found["problems"],
-        json!([{"rule": "row-type", "message": "Columns `name` and `Name` both become the key `Name`: alias one", "severity": "error",
-            "missing": false, "start": 0, "end": 3, "fix": []}])
+        json!([{"rule": "duplicate-column", "message": "Columns `name` and `Name` both become the key `Name`: alias one", "severity": "error",
+            "autofix": false, "start": 0, "end": 3, "fix": []}])
     );
     let skipped = check(
         "SELECT name, name AS \"Name\" FROM users",
@@ -231,8 +356,8 @@ fn a_row_type_on_a_statement_without_rows_is_removed() {
     let found = check("DELETE FROM users WHERE id = 1", &template, &json!({}));
     assert_eq!(
         found["problems"],
-        json!([{"rule": "row-type-without-rows", "message": "the statement returns no rows: remove the row type", "severity": "error",
-            "start": 3, "end": 9, "fix": [{"start": 3, "end": 9, "replacement": ""}]}])
+        json!([{"rule": "row-type-without-rows", "message": "the statement returns no rows: remove the row type", "severity": "error", "autofix": true,
+            "start": 3, "end": 9, "fix": [{"start": 3, "end": 9, "replacement": "", "title": "Remove the row type"}]}])
     );
     let ignored = check(
         "DELETE FROM users WHERE id = 1",
@@ -261,7 +386,7 @@ fn sql_problems_point_at_the_source_and_unknown_sql_is_an_error() {
     );
     assert_eq!(
         found["problems"][0]["fix"][0],
-        json!({"start": 10, "end": 13, "replacement": "name"})
+        json!({"start": 10, "end": 13, "replacement": "name", "title": "Replace with `name`"})
     );
     assert_eq!(found.get("type"), None);
     let wrong = check(
@@ -277,7 +402,7 @@ fn sql_problems_point_at_the_source_and_unknown_sql_is_an_error() {
     let defaulted = ask(
         &json!({"op": "query", "schema": SCHEMA, "template": {"quasis": [{"raw": "SELECT id FROM users", "start": 0}]}}),
     );
-    assert_eq!(defaulted["problems"][0]["rule"], "row-type");
+    assert_eq!(defaulted["problems"][0]["rule"], "stale-rewrite");
 }
 
 fn judged(driver: &str, sql: &[&str], members: &Value) -> Vec<Value> {

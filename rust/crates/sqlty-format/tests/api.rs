@@ -175,14 +175,18 @@ fn a_module_check_lints_its_queries_and_drops_what_comments_ignore() {
     }
 }
 
-fn lint_in(files: &[(&str, &str)], source: &str) -> Vec<(&'static str, String)> {
+fn project_of(files: &[(&str, &str)]) -> std::path::PathBuf {
     let mut hasher = std::hash::DefaultHasher::new();
     std::hash::Hash::hash(files, &mut hasher);
-    let project = std::env::temp_dir().join(format!(
+    std::env::temp_dir().join(format!(
         "sqlty-sqruff-{}-{:x}",
         std::process::id(),
         std::hash::Hasher::finish(&hasher)
-    ));
+    ))
+}
+
+fn lint_in(files: &[(&str, &str)], source: &str) -> Vec<(&'static str, String)> {
+    let project = project_of(files);
     std::fs::create_dir_all(&project).expect("the directory is created");
     for (name, text) in files {
         std::fs::write(project.join(name), text).expect("the file is written");
@@ -219,8 +223,9 @@ fn exclude_rules_is_read_as_a_list_too() {
 fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
     let config = "[sqruff]\nexclude_rules = AM06\n[sqruff:rules:capitalisation.keywords]\n\
                   capitalisation_policy = 1\n";
+    let files = [(".sqruff.ini", config)];
     assert_eq!(
-        lint_in(&[(".sqruff.ini", config)], UNUSED_ALIAS),
+        lint_in(&files, UNUSED_ALIAS),
         [
             (
                 "AL05",
@@ -233,12 +238,15 @@ fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
             )
         ]
     );
-    assert!(sqlty_format::warnings().iter().any(|warning| warning
-        .ends_with("sqruff cannot build its rules from the configuration, so its defaults apply")));
+    let [warning] = &sqlty_format::warnings("postgres", &project_of(&files))[..] else {
+        panic!("one warning")
+    };
+    assert!(warning
+        .ends_with("sqruff cannot build its rules from the configuration, so its defaults apply"));
 }
 
 #[test]
-fn the_configuration_names_its_files_and_rules_and_warns_once() {
+fn the_configuration_names_its_files_and_rules_and_what_it_ignores() {
     let project =
         std::env::temp_dir().join(format!("sqlty-sqruff-described-{}", std::process::id()));
     std::fs::create_dir_all(&project).expect("the directory is created");
@@ -250,11 +258,13 @@ fn the_configuration_names_its_files_and_rules_and_warns_once() {
     .expect("written");
     let found = configuration("postgres", Some(&project));
     lint_source(UNUSED_ALIAS, "postgres", &style(), Some(&project));
-    let warned = sqlty_format::warnings();
+    let warned = sqlty_format::warnings("postgres", &project);
+    configuration("mysql", Some(&project));
+    let mysql_warned = sqlty_format::warnings("mysql", &project);
     let unread = configuration("postgres", Some(&project.join("missing")));
     std::fs::write(project.join("sqruff.toml"), "[sqruff\n").expect("written");
     let broken = configuration("duckdb", Some(&project));
-    let broken_warned = sqlty_format::warnings();
+    let broken_warned = sqlty_format::warnings("duckdb", &project);
     std::fs::remove_dir_all(&project).expect("the directory is removed");
     assert_eq!(
         found,
@@ -272,6 +282,7 @@ fn the_configuration_names_its_files_and_rules_and_warns_once() {
             .map(|warning| warning.replacen(&project, "", 1))
             .collect()
     };
+    assert_eq!(mysql_warned, Vec::<String>::new());
     assert_eq!(
         mine(warned),
         [
