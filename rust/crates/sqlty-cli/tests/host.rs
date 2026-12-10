@@ -12,6 +12,7 @@ use sqlty_python::types::stdlib::Version;
 
 struct Crashing {
     err: String,
+    crash: bool,
 }
 
 impl Host for Crashing {
@@ -70,13 +71,26 @@ impl Host for Crashing {
     }
 
     fn version(&self) -> String {
-        panic!("boom")
+        if self.crash {
+            panic!("boom")
+        }
+        "1.2.3".to_owned()
     }
 }
 
 #[test]
-fn a_panic_prints_a_bug_report_link() {
-    let mut host = Crashing { err: String::new() };
+fn a_panic_prints_a_bug_report_link_and_a_healthy_run_does_not() {
+    let mut healthy = Crashing {
+        err: String::new(),
+        crash: false,
+    };
+    let code = run(["sqlty", "version"].map(OsString::from), &mut healthy);
+    assert_eq!(code, 0);
+    assert_eq!(healthy.err, "");
+    let mut host = Crashing {
+        err: String::new(),
+        crash: true,
+    };
     let code = run(["sqlty", "version"].map(OsString::from), &mut host);
     assert_eq!(code, EXIT_ERROR);
     assert_eq!(
