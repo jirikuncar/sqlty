@@ -82,6 +82,9 @@ MODULE = ("x = 1\n", None, 3)
 def test_module_with_a_missing_configuration() -> None:
     with pytest.raises(ValueError, match="no configuration 3"):
         _core.check_modules([MODULE], [CONFIG], version=VERSION)
+    bogus = (*CONFIG[:3], "bogus", *CONFIG[4:])
+    with pytest.raises(ValueError, match="bogus"):
+        _core.check_modules([(*MODULE[:2], 0)], [bogus], version=VERSION)
 
 
 def test_cursor_defaults() -> None:
@@ -99,13 +102,22 @@ def test_cursor_defaults() -> None:
     ]
     source = 'q = "--sql\\nSELECT * FROM "\n'
     found = _core.complete_source(source, 26, schema_sql="CREATE VIEW v AS SELECT 1 AS a;")
-    assert found is not None
-    assert found[3][0] == ("v", "view", "public", None, None)
+    assert found is not None and found[3][0] == ("v", "view", "public", None, None)
     source = 'q = "--sql\\nSELECT a FROM t WHERE a = \'"\n'
     schema = "CREATE TABLE t (a TEXT CHECK (a IN ('x')));"
     found = _core.complete_source(source, len(source) - 2, schema_sql=schema)
-    assert found is not None
-    assert found[3] == [("x", "value", None, None, None)]
+    assert found is not None and found[3] == [("x", "value", None, None, None)]
+    source = 'q = "--sql\\nSELECT uppe"\n'
+    found = _core.complete_source(source, len(source) - 2, limit=1)
+    assert found is not None and found[3] == [
+        ("upper", "function", "upper(text) -> text (+2 more)", None, None)
+    ]
+    schema = "CREATE TABLE a (id INT PRIMARY KEY); CREATE TABLE b (a_id INT REFERENCES a (id));"
+    source = 'q = "--sql\\nSELECT 1 FROM a JOIN "\n'
+    found = _core.complete_source(source, len(source) - 2, schema_sql=schema)
+    assert found is not None and "join" in {kind for _, kind, *_ in found[3]}
+    hovered = _core.hover_source('q = "--sql\\nSELECT id FROM a"\n', 19, schema_sql=schema)
+    assert hovered is not None and "id" in hovered[2]
 
 
 @pytest.mark.parametrize(
@@ -123,8 +135,7 @@ def test_completion_of_unnamed_and_unknown_relations(sql: str, labels: list[str]
         schema_sql="CREATE TABLE p (id INT, name TEXT);",
         limit=2,
     )
-    assert found is not None
-    assert [label for label, *_ in found[3]] == labels
+    assert found is not None and [label for label, *_ in found[3]] == labels
 
 
 def test_check_migrations() -> None:

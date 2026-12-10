@@ -57,7 +57,6 @@ REJECTING_DRIVERS: list[tuple[str, Callable[[Any], object]]] = [
 # fmt: on
 def test_a_row_is_built_as_its_row_type(build: Any, form: Any, expected: Any) -> None:
     built = build(form, (1, "ada"))
-
     assert built == expected
     assert type(built) is type(expected)
 
@@ -65,7 +64,6 @@ def test_a_row_is_built_as_its_row_type(build: Any, form: Any, expected: Any) ->
 @pytest.mark.parametrize("build", ROW_DRIVERS)
 def test_a_protocol_row_is_read_by_attribute(build: Any) -> None:
     row = build(Named, (1, "ada"))
-
     assert (row.id, row.name) == (1, "ada")
 
 
@@ -79,13 +77,9 @@ def test_a_row_type_no_row_can_be_built_as_is_rejected(
 
 
 @pytest.mark.parametrize("scalar", SCALAR_DRIVERS)
-def test_a_scalar_is_the_first_value_of_the_first_row(scalar: Any) -> None:
+def test_a_scalar_is_the_first_value_of_a_row_with_one_column(scalar: Any) -> None:
     assert scalar([(7,), (8,)]) == 7
     assert scalar([(None,)]) is None
-
-
-@pytest.mark.parametrize("scalar", SCALAR_DRIVERS)
-def test_a_scalar_needs_a_row_with_one_column(scalar: Any) -> None:
     with pytest.raises(LookupError, match="no rows"):
         scalar([])
     with pytest.raises(ValueError, match="too many values"):
