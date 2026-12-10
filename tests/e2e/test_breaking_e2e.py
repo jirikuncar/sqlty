@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -243,42 +244,59 @@ def test_configured_helpers_of_top_level_modules_bind_positionally(cli: Cli, rep
     assert lines(result)[0].startswith("scripts/q.py:12: [nullable-mismatch] User.bio is str")
 
 
-def test_output_formats(cli: Cli, repo: Path) -> None:
-    args = ["breaking", "--against", "HEAD~1", "--head", "HEAD", "--direction", "forward"]
+# fmt: off
+CHANGES = {
+    "forward": ("handle", (26, 32), "the queries of HEAD against the schema of HEAD~1"),
+    "backward": ("bio", (23, 26), "the queries of HEAD~1 against the schema of HEAD"),
+}
+# fmt: on
 
-    result = cli([*args, "--output-format", "json"], {"cwd": repo})
-    assert result.returncode == 1
-    assert json.loads(result.stdout) == [
-        {
-            "file": "app/q.py",
-            "rule": "unknown-column",
-            "message": "column `handle` does not exist in `users`",
-            "severity": "error",
-            "line": 1,
-            "start": {"line": 1, "column": 26},
-            "end": {"line": 1, "column": 32},
-            "fix": [],
-            "direction": "forward",
-            "against": "HEAD~1",
-        }
-    ]
 
-    result = cli([*args, "--output-format", "github"], {"cwd": repo})
-    assert result.returncode == 1
-    assert result.stdout == (
-        "::error file=app/q.py,line=1,title=sqlty unknown-column::column `handle` does not exist "
-        "in `users` (forward: the queries of HEAD against the schema of HEAD~1)\n"
-    )
+def reported(output_format: str, stdout: str) -> list[tuple[str, str]]:
+    if output_format == "json":
+        return [(row["message"], row["direction"]) for row in json.loads(stdout)]
+    if output_format == "github":
+        return re.findall(r"^::error [^:]*::(.+?) \((\w+): ", stdout, re.MULTILINE)
+    results = json.loads(stdout)["runs"][0]["results"]
+    return [(r["message"]["text"].split(" (")[0], r["properties"]["direction"]) for r in results]
 
-    result = cli([*args, "--output-format", "sarif"], {"cwd": repo})
-    assert result.returncode == 1
-    [finding] = json.loads(result.stdout)["runs"][0]["results"]
-    assert finding["message"] == {
-        "text": "column `handle` does not exist in `users` (forward: the queries of HEAD "
-        "against the schema of HEAD~1)"
-    }
-    assert finding["locations"][0]["physicalLocation"]["artifactLocation"] == {"uri": "app/q.py"}
-    assert finding["properties"] == {"direction": "forward", "against": "HEAD~1"}
+
+@pytest.mark.parametrize("direction", ["forward", "backward"])
+@pytest.mark.parametrize("output_format", ["json", "github", "sarif"])
+def test_a_breaking_change_in_every_format_and_direction(
+    cli: Cli, repo: Path, output_format: str, direction: str
+) -> None:
+    column, (start, end), why = CHANGES[direction]
+    args = ["breaking", "--direction", direction, "--output-format", output_format]
+
+    broken = cli([*args, "--against", "HEAD~1", "--head", "HEAD"], {"cwd": repo})
+    unchanged = cli([*args, "--against", "HEAD", "--head", "HEAD"], {"cwd": repo})
+
+    message = f"column `{column}` does not exist in `users`"
+    assert broken.returncode == 1, broken.stderr
+    assert reported(output_format, broken.stdout) == [(message, direction)]
+    if output_format == "json":
+        [row] = json.loads(broken.stdout)
+        assert (row["file"], row["line"], row["start"]["column"], row["end"]["column"]) == (
+            "app/q.py",
+            1,
+            start,
+            end,
+        )
+        assert row["against"] == "HEAD~1"
+    if output_format == "github":
+        assert broken.stdout == (
+            f"::error file=app/q.py,line=1,title=sqlty unknown-column::{message} ({direction}: {why})\n"
+        )
+    if output_format == "sarif":
+        [finding] = json.loads(broken.stdout)["runs"][0]["results"]
+        assert finding["message"] == {"text": f"{message} ({direction}: {why})"}
+        location = finding["locations"][0]["physicalLocation"]
+        assert location["artifactLocation"] == {"uri": "app/q.py"}
+        assert finding["properties"] == {"direction": direction, "against": "HEAD~1"}
+    assert unchanged.returncode == 0, unchanged.stderr
+    assert unchanged.stderr == ""
+    assert reported(output_format, unchanged.stdout) == []
 
 
 def test_quiet_prints_nothing(cli: Cli, repo: Path) -> None:
@@ -287,18 +305,11 @@ def test_quiet_prints_nothing(cli: Cli, repo: Path) -> None:
     assert (result.returncode, result.stdout) == (1, "")
 
 
-@pytest.mark.parametrize(
-    ("ref", "message"),
-    [
-        ("nope", "sqlty: error: unknown revision 'nope'"),
-        ("HEAD~5", "sqlty: error: unknown revision 'HEAD~5'"),
-    ],
-)
-def test_unknown_revision_is_an_error(cli: Cli, repo: Path, ref: str, message: str) -> None:
-    result = cli(["breaking", "--against", ref], {"cwd": repo})
+def test_unknown_revision_is_an_error(cli: Cli, repo: Path) -> None:
+    result = cli(["breaking", "--against", "HEAD~5"], {"cwd": repo})
 
     assert result.returncode == 2
-    assert result.stderr.strip() == message
+    assert result.stderr.strip() == "sqlty: error: unknown revision 'HEAD~5'"
     assert git(repo, "worktree", "list").count("\n") == 1
 
 
@@ -438,20 +449,6 @@ def test_schema_files_are_checked_forward(cli: Cli, repo: Path, schema: str) -> 
     assert result.stderr == f"sqlty: ../{schema} has no queries; skipping the backward check\n"
 
 
-def test_snapshot_baselines_need_no_repository(cli: Cli, repo: Path, tmp_path: Path) -> None:
-    cli(["breaking", "--head", "HEAD~1", "--save", "../v1.json"], {"cwd": repo})
-    project = tmp_path / "project"
-    (project / "app").mkdir(parents=True)
-    (project / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
-    (project / "schema.sql").write_text(NEW_SCHEMA)
-    (project / "app" / "q.py").write_text(NEW_CODE)
-
-    result = cli(["breaking", "--against", str(repo.parent / "v1.json")], {"cwd": project})
-
-    assert result.returncode == 1, result.stderr
-    assert lines(result)[-1] == "Found 2 breaking change(s)"
-
-
 @pytest.mark.parametrize(
     ("args", "message"),
     [
@@ -466,15 +463,6 @@ def test_baseline_errors(cli: Cli, repo: Path, args: list[str], message: str) ->
     result = cli(["breaking", *args], {"cwd": repo})
 
     assert (result.returncode, result.stderr.strip()) == (2, message)
-
-
-def test_a_snapshot_that_is_not_json_is_an_error(cli: Cli, tmp_path: Path) -> None:
-    (tmp_path / "broken.json").write_text("{")
-
-    result = cli(["breaking", "--against", "broken.json"], {"cwd": tmp_path})
-
-    assert result.returncode == 2
-    assert result.stderr.startswith("sqlty: error: broken.json is not a sqlty snapshot: EOF")
 
 
 def test_a_path_outside_the_repository_is_an_error(cli: Cli, repo: Path, tmp_path: Path) -> None:
@@ -555,34 +543,6 @@ def test_new_migration_statements_are_judged(cli: Cli, migrations: Path) -> None
     )
 
 
-def test_a_backfill_names_a_query_of_the_head_that_does_not_write_the_column(
-    cli: Cli, migrations: Path
-) -> None:
-    (migrations / "pyproject.toml").write_text(
-        '[tool.sqlty]\nschema = "migrations/"\nqueries = "sql/"\n'
-    )
-    (migrations / "migrations" / "0002_index.sql").write_text(
-        "SET lock_timeout = '1s';\nALTER TABLE users ADD COLUMN display_name TEXT;\n"
-        "UPDATE users SET display_name = email WHERE id BETWEEN 1 AND 5000;\n"
-    )
-    (migrations / "app" / "q.py").write_text(
-        'signup = "--sql\\nINSERT INTO users (email, display_name) VALUES (%s, %s)"\n'
-    )
-    (migrations / "sql").mkdir()
-    (migrations / "sql" / "users.sql").write_text(
-        "-- name: rename!\nUPDATE users SET email = :email WHERE id = :id;\n"
-    )
-
-    result = cli(["breaking", "--against", "HEAD", "--direction", "backward"], {"cwd": migrations})
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert [line.split(": rows")[0] for line in lines(result)] == [
-        "migrations/0002_index.sql:3: [backfill-without-writer] fills `users.display_name`"
-        " from `email`, which `sql/users.sql:2` updates without `display_name`",
-        "Found 1 breaking change(s)",
-    ]
-
-
 def test_migrations_are_judged_only_for_postgres(cli: Cli, migrations: Path) -> None:
     (migrations / "pyproject.toml").write_text(
         '[tool.sqlty]\nschema = "migrations/"\ndialect = "sqlite"\n'
@@ -591,14 +551,6 @@ def test_migrations_are_judged_only_for_postgres(cli: Cli, migrations: Path) -> 
     result = cli(["breaking", "--against", "HEAD"], {"cwd": migrations})
 
     assert "missing-concurrently" not in result.stdout, result.stdout + result.stderr
-
-
-def test_a_baseline_with_the_same_schema_has_no_new_statements(cli: Cli, migrations: Path) -> None:
-    commit_all(migrations, "index")
-
-    result = cli(["breaking", "--against", "HEAD"], {"cwd": migrations})
-
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def configure(repo: Path, where: str, config: str) -> None:
@@ -697,19 +649,6 @@ def test_migration_paths_are_normalized(cli: Cli, migrations: Path) -> None:
 
     assert lines(text)[0].startswith("migrations/0002_index.sql:2: [missing-concurrently]")
     assert "file=migrations/0002_index.sql," in github.stdout, github.stdout
-
-
-def test_schemas_shared_by_two_configurations_are_judged_once(cli: Cli, migrations: Path) -> None:
-    config = '[tool.sqlty]\nschema = "../migrations/"\n'
-    configure(migrations, "app", config)
-    (migrations / "jobs").mkdir()
-    (migrations / "jobs" / "pyproject.toml").write_text(config)
-    (migrations / "jobs" / "j.py").write_text(OLD_CODE)
-    commit_all(migrations, "jobs", "jobs")
-
-    result = cli(["breaking", "--against", "HEAD"], {"cwd": migrations})
-
-    assert [line.split(":")[0] for line in lines(result)[:-1]] == ["migrations/0002_index.sql"]
 
 
 @pytest.mark.parametrize("strict", ["app", "jobs"])

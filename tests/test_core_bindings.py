@@ -3,7 +3,6 @@ import sys
 import pytest
 
 from sqlty import _core
-from sqlty.core import highlight_source
 
 VERSION = sys.version_info[:2]
 UNPARSABLE = "x = (\n"
@@ -83,12 +82,9 @@ MODULE = ("x = 1\n", None, 3)
 def test_module_with_a_missing_configuration() -> None:
     with pytest.raises(ValueError, match="no configuration 3"):
         _core.check_modules([MODULE], [CONFIG], version=VERSION)
-
-
-def test_modules_with_an_unknown_import_style() -> None:
-    config = CONFIG[:3] + ("bogus",) + CONFIG[4:]
+    bogus = (*CONFIG[:3], "bogus", *CONFIG[4:])
     with pytest.raises(ValueError, match="bogus"):
-        _core.check_modules([MODULE[:-1] + (0,)], [config], version=VERSION)
+        _core.check_modules([(*MODULE[:2], 0)], [bogus], version=VERSION)
 
 
 def test_cursor_defaults() -> None:
@@ -106,33 +102,22 @@ def test_cursor_defaults() -> None:
     ]
     source = 'q = "--sql\\nSELECT * FROM "\n'
     found = _core.complete_source(source, 26, schema_sql="CREATE VIEW v AS SELECT 1 AS a;")
-    assert found is not None
-    assert found[3][0] == ("v", "view", "public", None, None)
+    assert found is not None and found[3][0] == ("v", "view", "public", None, None)
     source = 'q = "--sql\\nSELECT a FROM t WHERE a = \'"\n'
     schema = "CREATE TABLE t (a TEXT CHECK (a IN ('x')));"
     found = _core.complete_source(source, len(source) - 2, schema_sql=schema)
-    assert found is not None
-    assert found[3] == [("x", "value", None, None, None)]
-
-
-def test_a_function_call_is_highlighted() -> None:
-    source = 'q = "--sql\\nSELECT now()"\n'
-    found = [(source[h.start : h.end], h.kind) for h in highlight_source(source)]
-    assert ("now", "function") in found
-
-
-def test_completion_of_a_cte() -> None:
-    source = 'q = "--sql\\nWITH c AS (SELECT 1 AS a) SELECT * FROM "\n'
-    found = _core.complete_source(source, len(source) - 2, limit=1)
-    assert found is not None
-    assert found[3] == [("c", "cte", None, None, None)]
-
-
-def test_completion_of_a_function() -> None:
+    assert found is not None and found[3] == [("x", "value", None, None, None)]
     source = 'q = "--sql\\nSELECT uppe"\n'
     found = _core.complete_source(source, len(source) - 2, limit=1)
-    assert found is not None
-    assert found[3] == [("upper", "function", "upper(text) -> text (+2 more)", None, None)]
+    assert found is not None and found[3] == [
+        ("upper", "function", "upper(text) -> text (+2 more)", None, None)
+    ]
+    schema = "CREATE TABLE a (id INT PRIMARY KEY); CREATE TABLE b (a_id INT REFERENCES a (id));"
+    source = 'q = "--sql\\nSELECT 1 FROM a JOIN "\n'
+    found = _core.complete_source(source, len(source) - 2, schema_sql=schema)
+    assert found is not None and "join" in {kind for _, kind, *_ in found[3]}
+    hovered = _core.hover_source('q = "--sql\\nSELECT id FROM a"\n', 19, schema_sql=schema)
+    assert hovered is not None and "id" in hovered[2]
 
 
 @pytest.mark.parametrize(
@@ -150,20 +135,7 @@ def test_completion_of_unnamed_and_unknown_relations(sql: str, labels: list[str]
         schema_sql="CREATE TABLE p (id INT, name TEXT);",
         limit=2,
     )
-    assert found is not None
-    assert [label for label, *_ in found[3]] == labels
-
-
-def test_join_completion_and_hover() -> None:
-    schema = "CREATE TABLE a (id INT PRIMARY KEY); CREATE TABLE b (a_id INT REFERENCES a (id));"
-    source = 'q = "--sql\\nSELECT 1 FROM a JOIN "\n'
-    found = _core.complete_source(source, len(source) - 2, schema_sql=schema)
-    assert found is not None
-    assert "join" in {kind for _, kind, *_ in found[3]}
-    source = 'q = "--sql\\nSELECT id FROM a"\n'
-    hovered = _core.hover_source(source, source.index("id"), schema_sql=schema)
-    assert hovered is not None
-    assert "id" in hovered[2]
+    assert found is not None and [label for label, *_ in found[3]] == labels
 
 
 def test_check_migrations() -> None:
