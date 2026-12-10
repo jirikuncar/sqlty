@@ -647,3 +647,22 @@ fn strings_join_into_one_query_until_their_logical_line_ends() {
         format!("from sqlty import SQL\nx = ({wrapped}\n{wrapped}\n")
     );
 }
+
+#[test]
+fn imports_already_there_are_kept_and_a_removed_import_takes_its_blank_line() {
+    assert_eq!(
+        rewrite_pg("from sqlty import SQL\nq = \"--sql\\nSELECT 1::INTEGER\"\n"),
+        "from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")\n"
+    );
+    assert_eq!(
+        strip_source(
+            "import os\n\nfrom sqlty import SQL\n\nq = SQL[tuple[int]](\"--sql\\nSELECT 1\")\n",
+            None
+        ),
+        "import os\n\nq = \"--sql\\nSELECT 1\"\n"
+    );
+    assert_eq!(
+        strip_source("from datetime import date as d\nfrom datetime import time as datetime_time\nfrom sqlty import SQL\nq = SQL[tuple[d]](\"--sql\\nSELECT 1\")\n", None),
+        "from datetime import date as d\nq = \"--sql\\nSELECT 1\"\n"
+    );
+}

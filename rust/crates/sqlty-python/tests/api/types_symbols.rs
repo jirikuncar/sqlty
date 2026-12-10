@@ -4,7 +4,7 @@ use sqlty_python::unparse::unparse;
 
 #[test]
 fn a_constant_is_a_name_the_module_binds_once_to_a_value() {
-    let text = "import a.b, a.c\nfrom m import x, x as x\nn = n2 = 1\nd = d = 2\no.p = 3\nt: int = 4\nu: int\nv = 1\nv += 1\nw: int\nw = 2\nimport n2\n";
+    let text = "import a.b, a.c\nfrom m import x, x as x\nn = n2 = 1\nd = d = 2\no.p = 3\nt: int = 4\nu: int\nv = 1\nv += 1\nw: int\nw = 2\nimport n2\no.q: int = 5\no.r += 1\n";
     let source = Source::new(text, (3, 14)).unwrap();
     let constants: Vec<(&str, Option<String>)> = ["a", "x", "n", "n2", "d", "t", "u", "v", "w"]
         .into_iter()
@@ -46,6 +46,8 @@ fn classes_are_found_in_loops_and_a_surrogate_is_not_read() {
         panic!()
     };
     assert_eq!(typing.typing_name(&assign.value), None);
+    let parsed = sqlty_python::parse::expression("os.List").unwrap();
+    assert_eq!(typing.typing_name(&parsed.syntax().body), None);
     assert!(Source::new("x = '\\ud800'\n", (3, 14)).is_none());
 }
 
