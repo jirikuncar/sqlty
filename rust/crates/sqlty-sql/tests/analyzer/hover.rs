@@ -121,80 +121,48 @@ fn contents_in(schema: &str, dialect: &str, sql: &str) -> String {
     hover(&sql, cursor, dialect, Some(&schema)).map_or_else(String::new, |found| found.contents)
 }
 
+enum Shown {
+    All,
+    Last,
+    First(usize),
+}
+
 #[test]
-fn rarer_shapes() {
+#[rustfmt::skip]
+fn hover_on_wide_tables_views_aliases_and_untyped_results() {
     let wide = format!(
         "CREATE TABLE wide ({});",
-        (0..51)
-            .map(|n| format!("c{n} INT"))
-            .collect::<Vec<_>>()
-            .join(", ")
+        (0..51).map(|n| format!("c{n} INT")).collect::<Vec<_>>().join(", ")
     );
     let views = "CREATE TABLE t (a INT, b TEXT);
         CREATE VIEW v AS SELECT NULL AS x, a FROM t;";
-    let found = [
-        contents_in(&wide, "postgres", "SELECT 1 FROM wi|de")
-            .lines()
-            .last()
-            .unwrap()
-            .to_string(),
-        contents_in(&wide, "postgres", "SELECT 1 FROM wide w WHERE |w.c0 = 1")
-            .lines()
-            .last()
-            .unwrap()
-            .to_string(),
-        contents_in(views, "sqlite", "SELECT 1 FROM |t"),
-        contents_in(views, "sqlite", "SELECT 1 FROM |v"),
-        contents_in(views, "sqlite", "SELECT 1 FROM v WHERE |x IS NULL"),
-        contents_in(views, "sqlite", "SELECT (zz|z) AS q FROM t"),
-        contents_in(views, "sqlite", "SELECT NULL AS |q FROM t"),
-        contents_in(
-            views,
-            "sqlite",
-            "SELECT u.a AS |q FROM t LEFT JOIN t u ON true",
-        )
-        .lines()
-        .take(3)
-        .collect::<Vec<_>>()
-        .join("|"),
-        contents_in(views, "sqlite", "UPDATE t SET |a = 1"),
-        contents_in(views, "sqlite", "SELECT DISTINCT ON ((a), b) |b FROM t"),
-        contents_in(
-            "CREATE SCHEMA s; CREATE TABLE s.t (a INT);",
-            "postgres",
-            "SELECT 1 FROM |s.t",
-        ),
-        contents_in(views, "postgres", "SELECT a::raster AS |q FROM t"),
-        contents_in(views, "sqlite", "SELECT json_extract(b, '$') AS |q FROM t")
-            .lines()
-            .next()
-            .unwrap()
-            .to_string(),
-        contents_in(
-            "CREATE VIEW p AS SELECT $1::int AS p;",
-            "postgres",
-            "SELECT 1 FROM |p",
-        ),
-        contents_in(views, "postgres", "SELECT DISTINCT |a FROM t"),
+    let schema = "CREATE SCHEMA s; CREATE TABLE s.t (a INT);";
+    let param_view = "CREATE VIEW p AS SELECT $1::int AS p;";
+    let cases: Vec<(&str, &str, &str, Shown, &str)> = vec![
+        (&wide, "postgres", "SELECT 1 FROM wi|de", Shown::Last, "- ..."),
+        (&wide, "postgres", "SELECT 1 FROM wide w WHERE |w.c0 = 1", Shown::Last, "- ..."),
+        (views, "sqlite", "SELECT 1 FROM |t", Shown::All, "Table `t`\n- `a` `INT NULL`\n- `b` `TEXT NULL`"),
+        (views, "sqlite", "SELECT 1 FROM |v", Shown::All, "View `v`\n- `x`\n- `a` `INT NULL`"),
+        (views, "sqlite", "SELECT 1 FROM v WHERE |x IS NULL", Shown::All, "Column `x` of `v`"),
+        (views, "sqlite", "SELECT (zz|z) AS q FROM t", Shown::All, "Result column `q`"),
+        (views, "sqlite", "SELECT NULL AS |q FROM t", Shown::All, "Result column `q`: `None`"),
+        (views, "sqlite", "SELECT u.a AS |q FROM t LEFT JOIN t u ON true", Shown::First(3), "Result column `q`: `int | None` (`INT`)"),
+        (views, "sqlite", "UPDATE t SET |a = 1", Shown::All, "Column `a` of `t`: `INT NULL`"),
+        (views, "sqlite", "SELECT DISTINCT ON ((a), b) |b FROM t", Shown::All, "Result column `b`: `str | None` (`TEXT`)"),
+        (schema, "postgres", "SELECT 1 FROM |s.t", Shown::All, ""),
+        (views, "postgres", "SELECT a::raster AS |q FROM t", Shown::All, "Result column `q`: `RASTER`"),
+        (views, "sqlite", "SELECT json_extract(b, '$') AS |q FROM t", Shown::First(1), "Result column `q`: `typing.Any`"),
+        (param_view, "postgres", "SELECT 1 FROM |p", Shown::All, "View `public.p`\n- `p` `INT`"),
+        (views, "postgres", "SELECT DISTINCT |a FROM t", Shown::All, "Result column `a`: `int | None` (`INT`)"),
     ];
-    assert_eq!(
-        found,
-        [
-            "- ...",
-            "- ...",
-            "Table `t`\n- `a` `INT NULL`\n- `b` `TEXT NULL`",
-            "View `v`\n- `x`\n- `a` `INT NULL`",
-            "Column `x` of `v`",
-            "Result column `q`",
-            "Result column `q`: `None`",
-            "Result column `q`: `int | None` (`INT`)",
-            "Column `a` of `t`: `INT NULL`",
-            "Result column `b`: `str | None` (`TEXT`)",
-            "",
-            "Result column `q`: `RASTER`",
-            "Result column `q`: `typing.Any`",
-            "View `public.p`\n- `p` `INT`",
-            "Result column `a`: `int | None` (`INT`)",
-        ]
-    );
+    for (schema, dialect, sql, shown, expected) in cases {
+        let found = contents_in(schema, dialect, sql);
+        let lines = found.lines();
+        let found = match shown {
+            Shown::All => found.clone(),
+            Shown::Last => lines.last().unwrap_or_default().to_string(),
+            Shown::First(n) => lines.take(n).collect::<Vec<_>>().join("|"),
+        };
+        assert_eq!(found, expected, "{dialect}: {sql}");
+    }
 }
