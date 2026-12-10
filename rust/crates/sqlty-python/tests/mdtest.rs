@@ -20,5 +20,17 @@ mod sql;
 
 #[test]
 fn mdtest() {
-    harness::run(&python::Python { sqruff: None });
+    let failures: Vec<String> = sqlty_python::config::PYTHON_VERSIONS
+        .iter()
+        .flat_map(|name| {
+            let runner = python::Python {
+                sqruff: None,
+                version: sqlty_python::config::python_version(name),
+            };
+            harness::failures(&runner)
+                .into_iter()
+                .map(move |failure| format!("Python {name}: {failure}"))
+        })
+        .collect();
+    harness::assert_passed(&failures);
 }

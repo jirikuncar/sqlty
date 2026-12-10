@@ -46,10 +46,10 @@ Status: planned ([plan](../../plans/2026-12-09-python-versions.md))
 
 r[hosts.python.versions.suite]
 The Python mdtests MUST run at every version from 3.12 to 3.15, read as the environment's
-version (not an explicit one). A section that sets `python-version` runs at that version
-alone; one that sets `requires-python` runs at each version from its lower bound on. A
-section pinned to a version MUST say which row of the table above it tests.
-Status: planned ([plan](../../plans/2026-12-09-python-versions.md))
+version (not an explicit one). A section that sets `python-version` or `requires-python`
+is read at that version, or its lower bound, alone. A section whose result depends on the
+version MUST set it and name the row of the table above it tests.
+Verified by: rust/crates/sqlty-python/tests/mdtest.rs::mdtest, tests/mdtest/types/resolution.md
 
 ## Finding queries
 

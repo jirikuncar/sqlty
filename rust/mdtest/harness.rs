@@ -30,6 +30,22 @@ pub fn root() -> PathBuf {
 /// Runs every owned assertion of the files whose path contains `MDTEST_FILTER`; panics
 /// listing every failure, or with `MDTEST_UPDATE` set writes the actual values instead.
 pub fn run(runner: &dyn Runner) {
+    assert_passed(&failures(runner));
+}
+
+/// Panics listing `failures`, if any.
+pub fn assert_passed(failures: &[String]) {
+    assert!(
+        failures.is_empty(),
+        "{} mdtest failure(s); MDTEST_UPDATE=1 writes the actual values\n\n{}",
+        failures.len(),
+        failures.join("\n\n")
+    );
+}
+
+/// The failures of every owned assertion of the files whose path contains `MDTEST_FILTER`;
+/// none with `MDTEST_UPDATE` set, which writes the actual values instead.
+pub fn failures(runner: &dyn Runner) -> Vec<String> {
     let root = root();
     let filter = std::env::var("MDTEST_FILTER").unwrap_or_default();
     let update = std::env::var_os("MDTEST_UPDATE").is_some();
@@ -51,13 +67,7 @@ pub fn run(runner: &dyn Runner) {
             });
         }
     });
-    let failures = failures.into_inner().unwrap();
-    assert!(
-        failures.is_empty(),
-        "{} mdtest failure(s); MDTEST_UPDATE=1 writes the actual values\n\n{}",
-        failures.len(),
-        failures.join("\n\n")
-    );
+    failures.into_inner().unwrap()
 }
 
 /// The failures of the file at `path`, reported relative to `root`; with `update`, none: the
