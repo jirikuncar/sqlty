@@ -11,7 +11,7 @@ Arguments: `agents` (default) or `threads`.
 
 ## agents
 
-- **Architect** (strongest model): starts from the approved `spec` plan and splits it into small independent tasks with acceptance criteria, files, tests and the expected perf effect. Writes no code.
+- **Architect** (strongest model): starts from the approved `spec` delta and plan and splits it into small independent tasks with acceptance criteria, files, tests and the expected perf effect. Writes no code.
 - **Coders** (fast model): one task each, branch `<area>/<task>` in its own worktree, affected tests only, no PRs.
 - **Integrator**: merges task branches one at a time into `<area>/integration`, runs `make bench-ab` against main after each merge (CPU, wall, RSS, output identical). Rejects a task that regresses beyond noise or breaks the check budget or linear scaling, and returns it to its coder with the numbers.
 
