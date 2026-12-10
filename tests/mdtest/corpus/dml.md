@@ -1,10 +1,7 @@
 # Corpus: data-modifying statements
 
-`RETURNING` yields the rows as stored, so its columns keep the table's nullability, except where the
-statement itself writes a value that is never NULL, a `DEFAULT` fills the column, or a trigger may
-clear it. A statement without `RETURNING` has no row type, and one that returns a column the table
-does not have gives none. A parameter in `COALESCE($n, col)` takes the column's type and admits NULL,
-since the column is the fallback.
+`RETURNING` yields the rows as stored: the table's nullability, unless the statement writes a value that
+is never NULL, a `DEFAULT` fills the column, or a trigger may clear it.
 
 ```toml
 [tool.sqlty]
@@ -74,9 +71,8 @@ UPDATE users SET nick = 'x' WHERE id = 1 RETURNING nick, nope
 
 ### A column the statement writes
 
-A column the statement writes with a value that is never NULL is not NULL in the
-rows it returns. A placeholder can be bound to `None`, so a column written from one
-stays nullable.
+A column written with a value that is never NULL is not NULL in the rows returned; one written
+from a placeholder stays nullable.
 
 ```sql
 INSERT INTO users (id, name, nick) VALUES (1, 'a', 'b'), (2, 'c', upper('d')) RETURNING nick, age
@@ -112,9 +108,7 @@ INSERT INTO users (id, name, nick) VALUES (1, 'a', 'b') ON CONFLICT DO NOTHING R
 
 ## RETURNING a column's DEFAULT
 
-A column an `INSERT` leaves out gets its `DEFAULT`, so it is not NULL in the rows
-returned when the default never is. `VALUES` shorter than the table leaves out its
-last columns, and `DEFAULT VALUES` all of them.
+A column an `INSERT` leaves out gets its `DEFAULT`, so it is not NULL when the default never is.
 
 `schema.sql`:
 
@@ -180,9 +174,8 @@ INSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT DO NOTHING RETURNING ag
 
 ## RETURNING with a BEFORE row trigger
 
-`RETURNING` returns the row after `BEFORE ... FOR EACH ROW` triggers have run, and
-such a trigger can set any column to NULL. A column it may change stays nullable
-unless the table declares it `NOT NULL`, which PostgreSQL checks after the trigger.
+`RETURNING` returns the row after `BEFORE ... FOR EACH ROW` triggers, which can set any column to
+NULL; only a `NOT NULL` declaration, checked after the trigger, keeps it non-null.
 
 `schema.sql`:
 

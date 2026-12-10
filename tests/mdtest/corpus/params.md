@@ -1,11 +1,8 @@
 # Corpus: query parameters
 
-A parameter takes the type of the column, operand or function argument it meets, and is nullable
-when it is assigned to a nullable column. The placeholder spelling is the driver's: MySQL drivers take
-`%s` and `%(name)s`, the protocol itself `?`, and SQLAlchemy's `text()` and sqlc's query files `:name`;
-sqlite3 takes `?`, `?NNN` and `:name`. The type of a placeholder is the same whatever its spelling, so
-the dialect sections differ in the SQL type names of the schema and in what the dialect reads as a
-condition. PostgreSQL's parameters are in [postgres/params.md](../postgres/params.md).
+A parameter takes the type of the column or operand it meets, whatever its spelling (`%s`, `?`, `?NNN`,
+`:name`), and is nullable when assigned to a nullable column. PostgreSQL's are in
+[postgres/params.md](../postgres/params.md).
 
 ## MySQL
 

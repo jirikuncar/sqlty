@@ -1,15 +1,12 @@
 # Corpus: CREATE TABLE ... AS
 
-A table created from a query has the query's column names and types, but what it keeps of the query's
-nullability depends on the dialect: PostgreSQL and SQLite create it without constraints, so every
-column can be NULL, and MySQL keeps `NOT NULL` where the query cannot return NULL.
+A table created from a query keeps its column names and types; PostgreSQL and SQLite drop `NOT NULL`,
+MySQL keeps it where the query cannot return NULL.
 
 ## PostgreSQL
 
-A table created from a query has the query's column names and types. It has no constraints, so every
-column can be NULL and a value a `CHECK` limited may now be any text. `WITH NO DATA` still creates the
-columns, an `ALTER TABLE` that changes them makes them unknown, and a `NULL` column holds whatever is
-inserted later, so it stays untyped.
+No constraints carry over, so a `CHECK`-limited value may now be any text. `WITH NO DATA` still creates the
+columns, an `ALTER TABLE` makes them unknown, and a `NULL` column stays untyped.
 
 ```toml
 [tool.sqlty]
@@ -51,9 +48,6 @@ WITH old AS (SELECT id FROM blank) INSERT INTO blank (id) SELECT id FROM old RET
 
 ## MySQL
 
-A table created from a query has the query's column names and types, and keeps
-`NOT NULL` where the query cannot return NULL.
-
 ```toml
 [tool.sqlty]
 dialect = "mysql"
@@ -80,9 +74,6 @@ SELECT * FROM user_ids
 ```
 
 ## SQLite
-
-A table created from a query has the query's column names and types. It has no
-constraints, so every column can be NULL.
 
 ```toml
 [tool.sqlty]

@@ -1,8 +1,6 @@
 # PostgreSQL Advanced Queries
 
-Window functions, set operations and a CTE keep the nullability of the columns that flow through
-them: the rank is never NULL, a window over a nullable column can be, a set operation is nullable when
-either branch is, and the optional side of a join stays optional through a CTE.
+Window functions, set operations and a CTE keep the nullability of the columns that flow through them.
 
 ```toml
 [tool.sqlty]

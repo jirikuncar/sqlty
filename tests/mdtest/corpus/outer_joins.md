@@ -1,8 +1,7 @@
 # Corpus: outer joins
 
-An outer join null-extends the relation on its optional side, whatever that relation's own
-constraints are, and only a condition NULL cannot satisfy brings it back. Inner joins keep
-each column's declared nullability.
+An outer join null-extends its optional side, whatever the constraints, until a condition NULL
+cannot satisfy brings it back. Inner joins keep the declared nullability.
 
 ```toml
 [tool.sqlty]
@@ -73,9 +72,8 @@ CREATE TABLE prompt_categories (
 
 ## Which side is null-extended
 
-`LEFT JOIN` null-extends the right relation, `RIGHT JOIN` the left one and `FULL JOIN` both, even
-for `NOT NULL` columns; an inner or cross join null-extends nothing. A column of a relation the
-query does not have is unknown, never a guess.
+`LEFT JOIN` null-extends the right relation, `RIGHT JOIN` the left one and `FULL JOIN` both; inner
+and cross joins null-extend nothing. A relation the query does not have is unknown.
 
 `schema.sql`:
 
@@ -428,9 +426,8 @@ SELECT t.name FROM fans f LEFT JOIN teams t ON t.region = f.region AND t.code = 
 
 ### Joins that can miss and scalar subqueries
 
-A nullable key column, a condition that is not exactly the key, a referenced relation
-that is not the table itself, and a referencing row that is itself null-extended can
-all leave the joined row NULL.
+A nullable key, a condition that is not exactly the key, another referenced relation, or a
+null-extended referencing row can leave the joined row NULL.
 
 ```sql
 SELECT t.name FROM players p LEFT JOIN teams t ON t.id = p.coach_id
@@ -582,9 +579,8 @@ SELECT * FROM a LEFT JOIN b USING (id)
 
 ## Dialects
 
-The null-extension rules are the same in every dialect. What differs is which foreign keys are
-enforced: SQLite checks them only after `PRAGMA foreign_keys = ON`, so no key proves a row there;
-MySQL checks them in InnoDB tables, its default engine, and ignores them in the others.
+The rules are the same in every dialect; what differs is which foreign keys are enforced: SQLite
+only after `PRAGMA foreign_keys = ON`, MySQL in InnoDB tables only.
 
 ### MySQL
 
