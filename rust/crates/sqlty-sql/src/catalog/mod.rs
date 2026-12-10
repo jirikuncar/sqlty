@@ -13,6 +13,7 @@ mod resolve;
 mod state;
 #[cfg(test)]
 mod test_support;
+mod view_writes;
 
 pub use column_index::{ColumnOf, NamedColumn};
 pub use joins::Join;
@@ -22,6 +23,7 @@ pub(crate) use names::{fold, folded, lowercase};
 pub(crate) use read::{load_all, load_with};
 #[cfg(test)]
 pub(crate) use test_support::load;
+pub(crate) use view_writes::{ViewKind, ViewWrites};
 
 use rustc_hash::FxHashMap;
 use std::ops::Range;
@@ -339,6 +341,7 @@ pub struct CatalogData {
     index: NameIndex,
     tenants: OnceLock<FxHashMap<Arc<str>, Vec<Vec<String>>>>,
     sources: FxHashMap<Arc<str>, Source>,
+    view_writes: FxHashMap<String, ViewWrites>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -623,6 +626,13 @@ impl Catalog {
             Relation::View(columns) => columns.iter().position(|c| c.name == column),
             Relation::Unknown => None,
         }
+    }
+
+    pub(crate) fn view_writes(&self, name: &str) -> Option<&ViewWrites> {
+        let key = lookup_key(&self.relations, &self.search_path, self.norm(name))?;
+        matches!(self.relations.get(key)?, Relation::View(_))
+            .then(|| self.view_writes.get(key))
+            .flatten()
     }
 
     pub(crate) fn row_triggers(&self, name: &str) -> RowEvents {
