@@ -128,7 +128,7 @@ impl Annotation {
 /// that accept lax-mode conversions. `annotations` holds each field's annotation,
 /// qualifiers stripped and `| None` kept. `coerced` is `field_types` as a Pydantic
 /// validator reads a row that is not Pydantic's (`coerce-row-types`).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct TypeInfo {
     pub name: String,
     pub fields: Vec<(String, String)>,

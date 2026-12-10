@@ -18,6 +18,8 @@ mod check;
 mod checker;
 #[path = "api/common.rs"]
 mod common;
+#[path = "api/compose.rs"]
+mod compose;
 #[path = "api/config.rs"]
 mod config;
 #[path = "api/drivers.rs"]
@@ -74,3 +76,5 @@ mod types_ty;
 mod unparse;
 #[path = "api/utf16.rs"]
 mod utf16;
+#[path = "api/variants.rs"]
+mod variants;
