@@ -27,6 +27,9 @@ func TestQueriesOfOtherPackages(t *testing.T) {
 }
 
 func TestFactsSurviveTheEncodingVetStoresThemIn(t *testing.T) {
+	if len(analyzer.Analyzer.FactTypes) == 0 {
+		t.Fatal("the analyzer declares no facts for vet to store")
+	}
 	for _, fact := range analyzer.Analyzer.FactTypes {
 		fact.AFact()
 		if err := gob.NewEncoder(io.Discard).Encode(fact); err != nil {
