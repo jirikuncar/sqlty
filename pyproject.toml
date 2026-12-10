@@ -177,7 +177,7 @@ module = "asyncpg.*"
 ignore_missing_imports = true
 
 [tool.ty.environment]
-# Python version will be inferred from requires-python
+python-version = "3.15"
 root = ["./src", "./examples"]
 
 [tool.ty.src]
