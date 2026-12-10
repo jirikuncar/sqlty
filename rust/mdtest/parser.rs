@@ -57,6 +57,9 @@ pub struct Unit {
     /// A ```` ```sql schema ```` block: the schema itself, whose `-- error:` `sqlty check`
     /// reports on it.
     pub schema: bool,
+    /// A labelled `.py` file with assertions: the module it is checked as (`pkg/db.py` is
+    /// `pkg.db`).
+    pub module: Option<String>,
 }
 
 impl Unit {
@@ -260,12 +263,15 @@ fn add_block(
     tags: (bool, bool),
 ) {
     if let Some(label) = label {
+        if let Some(module) = label.strip_suffix(".py") {
+            add_python(section, body, start, Some(module.replace('/', ".")));
+        }
         section.files.insert(label, body.join("\n"));
     } else if lang == "toml" {
         let config: toml::Table = body.join("\n").parse().unwrap();
         merge(&mut section.config, config);
     } else if lang == "python" || lang == "py" {
-        add_python(section, body, start);
+        add_python(section, body, start, None);
     } else if lang == "sql" {
         add_sql(section, body, start, tags);
     } else if lang == "ts" {
@@ -287,7 +293,7 @@ fn assertion(kind: &str, value: Option<&str>, line: usize, comment: &'static str
     }
 }
 
-fn add_python(section: &mut Section, body: &[&str], start: usize) {
+fn add_python(section: &mut Section, body: &[&str], start: usize, module: Option<String>) {
     let mut lines = Vec::new();
     let mut assertions: Vec<Assertion> = Vec::new();
     let mut pending: Vec<usize> = Vec::new();
@@ -319,6 +325,19 @@ fn add_python(section: &mut Section, body: &[&str], start: usize) {
         }
         lines.push((md, text));
     }
+    if module.is_some() {
+        if !assertions.is_empty() {
+            section.units.push(Unit {
+                lang: "python",
+                lines,
+                assertions,
+                migration: false,
+                schema: false,
+                module,
+            });
+        }
+        return;
+    }
     if assertions.is_empty() {
         section.setup.extend(lines);
         return;
@@ -331,6 +350,7 @@ fn add_python(section: &mut Section, body: &[&str], start: usize) {
         assertions,
         migration: false,
         schema: false,
+        module: None,
     });
 }
 
@@ -355,6 +375,7 @@ fn add_ts(section: &mut Section, body: &[&str], start: usize) {
             assertions,
             migration: false,
             schema: false,
+            module: None,
         });
     }
 }
@@ -380,6 +401,7 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
                     assertions: std::mem::take(&mut assertions),
                     migration,
                     schema,
+                    module: None,
                 });
             }
         }
@@ -406,6 +428,7 @@ fn add_sql(section: &mut Section, body: &[&str], start: usize, (migration, schem
             assertions,
             migration,
             schema,
+            module: None,
         });
     }
 }

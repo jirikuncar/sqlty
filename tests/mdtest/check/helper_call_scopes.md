@@ -123,3 +123,51 @@ def read():
     # error: [column-type-mismatch]
     return ｆｅｔｃｈ＿ａｌｌ("SELECT name FROM users", tuple[int])
 ```
+
+## A configured helper called in its own module
+
+A `[[functions]]` helper is found when its own module calls it by its bare name, at module
+level and in nested scopes, like a helper annotated `SQL`.
+
+```toml
+[[tool.sqlty.functions]]
+import-path = "pkg.mod._count"
+query-param = "query"
+```
+
+`pkg/mod.py`:
+
+```python
+def _count(conn, query: str) -> int: ...
+
+# error: [unknown-column]
+total = _count(None, "SELECT nope FROM users")
+
+def use(conn) -> int:
+    # error: [unknown-column]
+    return _count(conn, "SELECT nope FROM users")
+
+class Repo:
+    def count(self, conn) -> int:
+        def inner() -> int:
+            # error: [unknown-column]
+            return _count(conn, "SELECT nope FROM users")
+        return inner()
+```
+
+### In a package's `__init__.py`
+
+```toml
+[[tool.sqlty.functions]]
+import-path = "pkg._run"
+query-param = "query"
+```
+
+`pkg/__init__.py`:
+
+```python
+def _run(query: str) -> None: ...
+
+# error: [unknown-column]
+_run("SELECT nope FROM users")
+```

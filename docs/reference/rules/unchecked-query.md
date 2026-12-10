@@ -20,9 +20,9 @@ argument that holds anything besides string literals. `SQL[Any](...)`, with
 composition passed to a helper whose row type is `Any`.
 
 A psycopg composition passed to a helper is flagged too when a part is not a literal.
-With [`preview`](../../guide/query-variants.md), one built from names bound in
-branches is checked along every path instead, unless it has more variants than
-`max-query-variants`.
+One built from names bound in branches is checked along every path instead
+([query variants](../../guide/query-variants.md)), unless it has more variants than
+`max-query-variants` or `preview = false`.
 
 ## Why is this bad?
 
