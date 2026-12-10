@@ -39,7 +39,7 @@ impl<'a> Analyzer<'a> {
             return columns;
         }
         let before = inner.diag.explained();
-        let columns = Rc::new(inner.query_columns(query));
+        let columns = Rc::new(inner.query_columns(query, None));
         let explained = inner.diag.explained() - before;
         memo.insert(key, query, &inner, (Rc::clone(&columns), explained));
         columns

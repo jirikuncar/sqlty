@@ -10,7 +10,6 @@ that cite it.
 | D2 | `sql.dialect.tiers` | stale docs | docs fix |
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
 | D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
-| D7 | `diagnostics.rules.severity` | docs | rule page, CONTRIBUTING.md and REVIEW.md wording |
 | D8 | `diagnostics.suppression` | stale record | ADR fix |
 
 ## D2. Dialect tiers and the engine page
@@ -45,17 +44,6 @@ columns answer `type`; the Consequences of
 [adr/0024](../adr/0024-host-code-stays-minimal.md) expect answers to grow per-language
 fields (`typescript`, `go`). Close: answer each host's type as `type`, drop `python_type`,
 and amend ADR 0024.
-
-## D7. `dynamic-query` ships off without a reason
-
-Spec: a rule that ships off says on its page why (`r[diagnostics.rules.severity]`).
-`docs/reference/rules/dynamic-query.md` has default `ignore` and gives no reason. The other
-24 rules that ship off give one, but most are not the "conflict with an existing rule or a
-documented workflow" that [CONTRIBUTING.md](../CONTRIBUTING.md#lint-rule-defaults) and
-REVIEW.md require: a house style (`prefer-text`, `domain-check`, ...), a deployment choice
-(`broad-grant`, `role-password`, ...), or input sqlty cannot see or would misjudge (`leading-wildcard-like`,
-`unproven-join`). Close: give `dynamic-query` a reason or turn it on, and widen the
-CONTRIBUTING.md and REVIEW.md wording to the reasons the spec accepts.
 
 ## D8. Line counting in the suppression record
 
