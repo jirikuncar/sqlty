@@ -205,7 +205,8 @@ def remove(conn: Conn, age: bytes) -> None:
 #### Imported from another module
 
 A `NewType` or alias of a driver class that another checked module binds is that driver's
-too, also through a package that re-exports it or a name that module binds to the class.
+too, also through a package that re-exports it, a name that module binds to the class, or a
+`NewType` of a name it imports. A cycle of such names is no driver.
 
 `db/types.py`:
 
@@ -230,9 +231,29 @@ Made = partial("Made", Connection)
 from db.types import Tx as Transaction
 ```
 
+`db/pool.py`:
+
+```python
+from typing import NewType
+from db.types import Conn
+from db.cycle import Loop
+
+Pooled = NewType("Pooled", Conn)
+Cycle = NewType("Cycle", Loop)
+```
+
+`db/cycle.py`:
+
+```python
+from db.pool import Cycle
+
+Loop = Cycle
+```
+
 ```python
 import db.types
 from db import Transaction
+from db.pool import Cycle, Pooled
 from db.types import Conn, Local, Made, Rebound, Shadowed, Tx
 
 async def run(
@@ -244,6 +265,8 @@ async def run(
     other: Shadowed,
     made: Made,
     rebound: Rebound,
+    pooled: Pooled,
+    cycle: Cycle,
 ) -> None:
     # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
     await tx.execute("SELECT id FROM users WHERE id = %s", (1, 2))
@@ -258,6 +281,9 @@ async def run(
     other.execute("SELECT id FROM users WHERE id = %s", (1, 2))
     made.execute("SELECT id FROM users WHERE id = %s", (1, 2))
     rebound.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    pooled.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    cycle.execute("SELECT id FROM users WHERE id = %s", (1, 2))
 ```
 
 Not when the module binds the imported name again:

@@ -29,9 +29,7 @@ pub trait ArgTypes {
     /// The class `module.Class` the dotted `name` another checked module binds stands for,
     /// through its aliases and `NewType`s: `psycopg.Connection` for `db.Conn` after
     /// `Conn = NewType("Conn", psycopg.Connection)` in `db`.
-    fn project_class(&self, _name: &str) -> Option<String> {
-        None
-    }
+    fn project_class(&self, name: &str) -> Option<String>;
 
     /// What a check compares with the placeholder `key`: the type and literal text of `expr`.
     fn param(&self, key: Key, expr: &Expr, stack: &[Scope]) -> Param {
