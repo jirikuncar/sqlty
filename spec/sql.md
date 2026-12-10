@@ -166,7 +166,7 @@ Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_ana
 r[sql.analyze-once]
 A query MUST be parsed once and analyzed once per check, its analysis shared by every
 rule, its subqueries memoized ([adr/0005](../adr/0005-analyze-each-query-once.md)).
-Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_nested_subqueries
+Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_the_parts_of_a_query
 
 ## Editor answers
 
