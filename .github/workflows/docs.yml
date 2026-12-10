@@ -137,6 +137,7 @@ jobs:
           uvx --python 3.13 --with playwright==1.64.1 python scripts/check_playground.py "${PAGE_URL}playground/"
 
       - name: Tell IndexNow search engines what changed
+        if: ${{ !cancelled() && steps.deployment.outcome == 'success' }}
         continue-on-error: true
         env:
           CHANGED: ${{ needs.build.outputs.changed }}
