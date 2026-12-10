@@ -202,6 +202,76 @@ def remove(conn: Conn, age: bytes) -> None:
     conn.execute("DELETE FROM users WHERE age = %s", (age,))
 ```
 
+#### Imported from another module
+
+A `NewType` or alias of a driver class that another checked module binds is that driver's
+too, also through a package that re-exports it or a name that module binds to the class.
+
+`db/types.py`:
+
+```python
+from functools import partial
+from typing import Any, NewType
+from psycopg import AsyncConnection, Connection
+
+Tx = NewType("Tx", AsyncConnection[Any])
+Conn = Connection
+Local = NewType("Local", Conn)
+Twice = Connection
+Twice = int
+Rebound = NewType("Rebound", Twice)
+Shadowed = NewType("Shadowed", int)
+Made = partial("Made", Connection)
+```
+
+`db/__init__.py`:
+
+```python
+from db.types import Tx as Transaction
+```
+
+```python
+import db.types
+from db import Transaction
+from db.types import Conn, Local, Made, Rebound, Shadowed, Tx
+
+async def run(
+    tx: Tx,
+    again: Transaction,
+    conn: Conn,
+    local: Local,
+    dotted: db.types.Tx,
+    other: Shadowed,
+    made: Made,
+    rebound: Rebound,
+) -> None:
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    await tx.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    await again.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    conn.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    local.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    await dotted.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    other.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    made.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    rebound.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+```
+
+Not when the module binds the imported name again:
+
+```python
+from db.types import Tx
+
+Tx = object
+
+async def run(tx: Tx) -> None:
+    await tx.execute("SELECT id FROM users WHERE id = %s", (1, 2))
+    # error:
+```
+
 #### A `type` statement is only an annotation
 
 Its value is never evaluated as a query or a connection, and it rebinds the name.
