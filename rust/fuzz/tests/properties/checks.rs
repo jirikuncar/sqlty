@@ -10,7 +10,7 @@ use sqlty_python::rows;
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::scopes::Scan;
 use sqlty_python::types::symbols::Source;
-use sqlty_python::variants::query_variants;
+use sqlty_python::variants::Variants;
 use sqlty_sql::analyzer::Schema;
 
 use crate::definitions::{self, CLASS_NAMES, IMPORTS};
@@ -1092,19 +1092,13 @@ fn call_variants(source: &str, limit: usize) {
         return;
     };
     let scan = Scan::new(source.body());
+    let variants = Variants::new(&source);
     for &(call, scope) in &scan.calls {
         if !call.func.is_name_expr() || call.arguments.args.is_empty() {
             continue;
         }
         let stack: Vec<_> = scan.stack(scope).iter().map(|s| scan.scopes[*s]).collect();
-        query_variants(
-            &source,
-            &stack,
-            call.range(),
-            &call.arguments.args[0],
-            limit,
-            None,
-        );
+        variants.of(&stack, call.range(), &call.arguments.args[0], limit, None);
     }
 }
 

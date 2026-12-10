@@ -10,8 +10,8 @@ use std::rc::Rc;
 
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{
-    ExceptHandler, Expr, ExprAttribute, ExprCall, ExprContext, ExprName, ExprSubscript, Operator,
-    Parameter, Parameters, Pattern, Stmt, StmtFunctionDef, StmtIf, StmtMatch, StmtReturn,
+    ExceptHandler, Expr, ExprAttribute, ExprCall, ExprContext, ExprIf, ExprName, ExprSubscript,
+    Operator, Parameter, Parameters, Pattern, Stmt, StmtFunctionDef, StmtIf, StmtMatch, StmtReturn,
 };
 use ruff_text_size::{Ranged, TextRange};
 
@@ -456,6 +456,56 @@ impl<'a> Visitor<'a> for Names {
     fn visit_expr(&mut self, expr: &'a Expr) {
         if let Expr::Name(name) = expr {
             self.0.insert(name.id.to_string());
+        }
+        visitor::walk_expr(self, expr);
+    }
+}
+
+#[derive(Default)]
+struct Conditionals<'a>(HashMap<*const ExprIf, &'a ExprIf>);
+
+impl<'a> Conditionals<'a> {
+    fn arms(&mut self, expr: &'a Expr) {
+        if let Expr::If(found) = expr {
+            self.0.insert(std::ptr::from_ref(found), found);
+            self.arms(&found.body);
+            self.arms(&found.orelse);
+        }
+    }
+}
+
+impl<'a> Visitor<'a> for Conditionals<'a> {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Expr::Call(call) = expr {
+            if matches!(call.func.as_ref(), Expr::Attribute(attr) if attr.attr.as_str() == "format")
+            {
+                let arguments = &call.arguments;
+                let keywords = arguments.keywords.iter().map(|keyword| &keyword.value);
+                arguments
+                    .args
+                    .iter()
+                    .chain(keywords)
+                    .for_each(|arg| self.arms(arg));
+            }
+        }
+        visitor::walk_expr(self, expr);
+    }
+}
+
+struct ValueNames(HashSet<String>);
+
+impl<'a> Visitor<'a> for ValueNames {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Name(name) => {
+                self.0.insert(name.id.to_string());
+            }
+            Expr::If(node) => {
+                self.visit_expr(&node.body);
+                self.visit_expr(&node.orelse);
+                return;
+            }
+            _ => {}
         }
         visitor::walk_expr(self, expr);
     }
@@ -1459,7 +1509,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             return Err(Halt::Dynamic);
         }
         let mut read: Vec<String> = {
-            let mut found = Names(HashSet::new());
+            let mut found = ValueNames(HashSet::new());
             found.visit_expr(&node.func);
             found.visit_arguments(&node.arguments);
             found
@@ -1483,7 +1533,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         }
         let mut found = Vec::new();
         for path in paths {
-            found.push(self.compose(whole, path, frame)?);
+            found.extend(self.compose(whole, &path, frame)?);
         }
         Ok(found)
     }
@@ -1491,16 +1541,44 @@ impl<'a, 'r> Walk<'a, 'r> {
     fn compose(
         &mut self,
         node: &'a Expr,
-        path: Path<'a>,
+        path: &Path<'a>,
         frame: &Frame<'a>,
-    ) -> Walked<'a, Taken<'a>> {
+    ) -> Walked<'a, Vec<Taken<'a>>> {
+        let mut conditionals = Conditionals::default();
+        conditionals.visit_expr(node);
+        let mut found = Vec::new();
+        let mut choices: Vec<bool> = Vec::new();
+        loop {
+            let once = self.composed_once(node, path, frame, &conditionals.0, &mut choices)?;
+            found.extend(once);
+            while choices.last() == Some(&false) {
+                choices.pop();
+            }
+            match choices.last_mut() {
+                Some(last) => *last = false,
+                None => return Ok(found),
+            }
+            if found.len() >= PATH_LIMIT {
+                return Err(Halt::TooMany);
+            }
+        }
+    }
+
+    fn composed_once(
+        &mut self,
+        node: &'a Expr,
+        path: &Path<'a>,
+        frame: &Frame<'a>,
+        conditionals: &HashMap<*const ExprIf, &'a ExprIf>,
+        choices: &mut Vec<bool>,
+    ) -> Walked<'a, Option<Taken<'a>>> {
         let module = self.module(frame.source);
         let resolve = self.resolve;
         let read = RefCell::new(Lines::new());
         let failed: Cell<Option<Halt<'a>>> = Cell::new(None);
         let walk = RefCell::new(&mut *self);
         let lookup = |name: &ExprName| -> Result<Value<'a>, Stop> {
-            let found = walk.borrow_mut().name(name.id.as_str(), &path, frame);
+            let found = walk.borrow_mut().name(name.id.as_str(), path, frame);
             let mut found = match found {
                 Ok(found) => found,
                 Err(halt) => {
@@ -1519,16 +1597,56 @@ impl<'a, 'r> Walk<'a, 'r> {
                 }
             }
         };
+        let taken = RefCell::new(0);
+        let picked = RefCell::new(std::mem::take(choices));
+        let assumed = RefCell::new(path.clone());
+        let contradicts = Cell::new(false);
+        let choose = |conditional: &ExprIf| -> Result<bool, Stop> {
+            let conditional = conditionals
+                .get(&std::ptr::from_ref(conditional))
+                .ok_or(Stop::Dynamic)?;
+            let mut at = taken.borrow_mut();
+            let mut picked = picked.borrow_mut();
+            if *at == picked.len() {
+                picked.push(true);
+            }
+            let outcome = picked[*at];
+            *at += 1;
+            let next = walk.borrow_mut().assume(
+                std::slice::from_ref(&*assumed.borrow()),
+                &conditional.test,
+                outcome,
+                frame.source,
+            );
+            let Some(next) = next.into_iter().next() else {
+                contradicts.set(true);
+                return Err(Stop::Dynamic);
+            };
+            *assumed.borrow_mut() = next;
+            let arm = if outcome {
+                &conditional.body
+            } else {
+                &conditional.orelse
+            };
+            read.borrow_mut()
+                .insert(frame.source.lines.line(arm.start().to_usize()));
+            Ok(outcome)
+        };
         let mut run = Run::new(&module.scan, resolve, Some(&lookup));
+        run.choose = Some(&choose);
         let value = run.value(node);
         let seen = run.seen;
+        *choices = picked.into_inner();
+        if contradicts.get() {
+            return Ok(None);
+        }
         if let Some(halt) = failed.take() {
             return Err(halt);
         }
         match value {
             Ok(value) => {
                 self.composed = true;
-                Ok((value, read.into_inner(), path))
+                Ok(Some((value, read.into_inner(), assumed.into_inner())))
             }
             Err(Stop::Unread) => Err(Halt::Unread),
             Err(_) => {

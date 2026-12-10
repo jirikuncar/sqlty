@@ -18,9 +18,10 @@ import re
 import subprocess
 import sys
 import tomllib
+import urllib.request
 import zlib
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -98,6 +99,66 @@ def test_migration_safety_lists_every_migration_rule() -> None:
         or r.group == "Security"
         and r.name not in {*NAME_RULES, *POLICY_RULES}
     }
+
+
+def test_indexnow_lists_added_changed_and_removed_pages() -> None:
+    indexnow = _script("indexnow")
+    old = """<url><loc>https://x/a/</loc><lastmod>1</lastmod></url>
+<url><loc>https://x/b/</loc><lastmod>1</lastmod></url>
+<url><loc>https://x/c/</loc><lastmod>1</lastmod></url>"""
+    new = """<url><loc>https://x/a/</loc><lastmod>1</lastmod></url>
+<url><loc>https://x/b/</loc><lastmod>2</lastmod></url>
+<url><loc>https://x/d/</loc><lastmod>1</lastmod></url>"""
+
+    assert indexnow.changed(old, new) == ["https://x/b/", "https://x/d/", "https://x/c/"]
+    assert indexnow.changed(new, new) == []
+    assert indexnow.changed("", "<loc>https://x/?a=1&amp;b=2</loc>") == ["https://x/?a=1&b=2"]
+
+
+def test_indexnow_posts_the_key_host_and_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    indexnow = _script("indexnow")
+    sent: list[object] = []
+
+    class Response:
+        status = 202
+
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> Response:
+        sent.append(json.loads(cast("bytes", request.data)))
+        return Response()
+
+    monkeypatch.setattr(indexnow.urllib.request, "urlopen", urlopen)
+
+    assert indexnow.submit(["https://x.dev/a/", "https://x.dev/b/"]) == 202
+    assert sent == [
+        {"host": "x.dev", "key": indexnow.KEY, "urlList": ["https://x.dev/a/", "https://x.dev/b/"]}
+    ]
+
+
+def test_indexnow_key_is_served_at_the_site_root() -> None:
+    key = _script("indexnow").KEY
+
+    assert re.fullmatch(r"[A-Za-z0-9-]{8,128}", key)
+    assert (ROOT / "docs" / f"{key}.txt").read_text().strip() == key
+
+
+def test_home_same_as_links_are_published_channels() -> None:
+    page = (ROOT / "overrides" / "main.html").read_text()
+    same_as = re.findall(
+        r'^\s+"(https://[^"]+)",?$', page.split('"sameAs": [', 2)[1].split("]")[0], re.M
+    )
+    published = "".join(
+        path.read_text()
+        for path in [*ROOT.glob("docs/**/*.md"), *ROOT.glob("**/README.md")]
+        if "node_modules" not in path.parts and "target" not in path.parts
+    )
+    assert len(same_as) >= 4
+    assert [url for url in same_as if url not in published] == []
 
 
 def test_structured_data_dates_are_utc(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -517,7 +578,7 @@ def test_comparison_page_is_verified_and_has_search_metadata(page: Path) -> None
 def test_bump_version_writes_every_place(tmp_path: Path) -> None:
     places = {
         "rust/Cargo.toml": 9,
-        "rust/fuzz/Cargo.toml": 3,
+        "rust/fuzz/Cargo.toml": 4,
         "rust/Cargo.lock": 12,
         ".claude-plugin/plugin.json": 1,
         ".claude-plugin/marketplace.json": 2,

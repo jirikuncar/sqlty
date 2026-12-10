@@ -4,6 +4,7 @@ use proptest::prelude::*;
 
 use crate::draw::{check, Draw};
 use crate::engine;
+use crate::extensions;
 
 const TABLES: [&str; 2] = ["a", "b"];
 const COLUMNS: [&str; 3] = ["c0", "c1", "c2"];
@@ -295,9 +296,7 @@ static SERVER: LazyLock<Option<Mutex<(postgres::Client, String)>>> = LazyLock::n
     let dsn = std::env::var("SQLTY_PG_DSN").ok()?;
     let mut client =
         postgres::Client::connect(&dsn, postgres::NoTls).expect("connects to SQLTY_PG_DSN");
-    client
-        .batch_execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-        .expect("pg_trgm is available");
+    extensions::create(&mut client, "pg_trgm").expect("pg_trgm is available");
     let trigrams: String = client
         .query_one(
             "SELECT nspname::text FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace

@@ -69,43 +69,69 @@ struct Respell<'a> {
 }
 
 pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
-    if !matches!(
-        dialect,
-        SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
-    ) {
-        return;
-    }
-    let pass = Respell {
-        sql,
-        tokens,
-        dialect,
-    };
-    for (i, token) in tokens.iter().enumerate() {
-        let starts_statement = i == 0 || pass.symbol(i - 1, ";");
-        if dialect == SqlDialect::Postgres && starts_statement {
-            if let Some(edit) = set_constraints(sql, tokens, i).or_else(|| do_block(sql, tokens, i))
-            {
-                edits.push(edit);
-            }
-        }
-        let text = &sql[token.start..token.end];
-        match token.kind {
-            Kind::Word => {
-                if let Some(integer) = prefixed_integer(text, dialect) {
-                    edits.push((token.start, token.end, integer));
-                }
-                if let Some(keyword) = Keyword::of(text) {
-                    pass.keyword(keyword, i, edits);
-                }
-            }
-            Kind::Other => pass.operator(text, i, edits),
-            Kind::Close => pass.star(i, edits),
-            Kind::Open | Kind::Comma => {}
-        }
+    if let Some(pass) = Respell::new(sql, tokens, dialect) {
+        pass.words(edits);
+        pass.symbols(edits);
     }
 }
 
-impl Respell<'_> {
+pub(super) fn respell_words(
+    sql: &str,
+    tokens: &[Token],
+    dialect: SqlDialect,
+    edits: &mut Vec<Edit>,
+) {
+    if let Some(pass) = Respell::new(sql, tokens, dialect) {
+        pass.words(edits);
+    }
+}
+
+impl<'a> Respell<'a> {
+    fn new(sql: &'a str, tokens: &'a [Token], dialect: SqlDialect) -> Option<Self> {
+        matches!(
+            dialect,
+            SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
+        )
+        .then_some(Respell {
+            sql,
+            tokens,
+            dialect,
+        })
+    }
+
+    fn words(&self, edits: &mut Vec<Edit>) {
+        let (sql, tokens) = (self.sql, self.tokens);
+        for (i, token) in tokens.iter().enumerate() {
+            let starts_statement = i == 0 || self.symbol(i - 1, ";");
+            if self.dialect == SqlDialect::Postgres && starts_statement {
+                if let Some(edit) =
+                    set_constraints(sql, tokens, i).or_else(|| do_block(sql, tokens, i))
+                {
+                    edits.push(edit);
+                }
+            }
+            if token.kind == Kind::Word {
+                let text = &sql[token.start..token.end];
+                if let Some(integer) = prefixed_integer(text, self.dialect) {
+                    edits.push((token.start, token.end, integer));
+                }
+                if let Some(keyword) = Keyword::of(text) {
+                    self.keyword(keyword, i, edits);
+                }
+            }
+        }
+    }
+
+    fn symbols(&self, edits: &mut Vec<Edit>) {
+        for (i, token) in self.tokens.iter().enumerate() {
+            match token.kind {
+                Kind::Other => self.operator(&self.sql[token.start..token.end], i, edits),
+                Kind::Close => self.star(i, edits),
+                Kind::Word | Kind::Open | Kind::Comma => {}
+            }
+        }
+    }
+
     fn word(&self, i: usize, name: &str) -> bool {
         self.tokens.get(i).is_some_and(|t| {
             t.kind == Kind::Word && self.sql[t.start..t.end].eq_ignore_ascii_case(name)
@@ -181,7 +207,9 @@ impl Respell<'_> {
                 let exists = matches!(keyword, Keyword::JsonExists);
                 edits.extend(json_clauses(sql, tokens, i + 1, exists));
             }
-            Keyword::Update if !self.word(i.wrapping_sub(1), "KEY") => {
+            Keyword::Update
+                if !self.word(i.wrapping_sub(1), "KEY") && !self.word(i.wrapping_sub(1), "ON") =>
+            {
                 edits.extend(update_tables(sql, tokens, i));
             }
             Keyword::XmlElement | Keyword::XmlPi if call && self.word(i + 2, "NAME") => {
