@@ -294,8 +294,7 @@ def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: ty
 """
 
 
-def test_query_variants_with_preview(project, capsys):
-    (project / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\npreview = true\n')
+def test_query_variants_by_default(project, capsys):
     marker = project / "ran"
     (project / "pkg" / "names.py").write_text("TABLE = 'users'\nWHERE = ' WHERE TRUE'\n")
     (project / "app.py").write_text(
@@ -317,6 +316,12 @@ def test_query_variants_with_preview(project, capsys):
     assert "column-type-mismatch" in out and "(variant: line 7)" in out
     assert out.splitlines()[-1].startswith("Queries: 2 typed, 0 partially typed")
     assert not marker.exists()
+
+    (project / "pyproject.toml").write_text(
+        '[tool.sqlty]\nschema = "schema.sql"\npreview = false\n'
+    )
+    main(["check", "."])
+    assert "column-type-mismatch" not in capsys.readouterr().out
 
 
 def test_compositions_use_fragments_of_other_modules(project, capsys, monkeypatch):

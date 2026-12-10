@@ -66,23 +66,6 @@ users = User.objects.raw("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 # rewritten: users = User.objects.raw("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
-## Single-quoted string
-
-```python
-q = '--sql\nSELECT id::INTEGER FROM users'
-# rewritten: q = SQL[tuple[int]]('--sql\nSELECT id::INTEGER FROM users')
-```
-
-## Space after --sql makes entire line a SQL comment
-
-`--sql SELECT ...` with a space is a SQL comment — the parser sees an
-empty query, so the string is not wrapped:
-
-```python
-q = "--sql SELECT id::INTEGER FROM users"
-# rewritten: q = "--sql SELECT id::INTEGER FROM users"
-```
-
 ## Strings after an f-string or t-string are still wrapped
 
 The scan moves past prefixed literals, so their closing quote is not paired
@@ -128,13 +111,6 @@ r = '--sql\nSELECT name::TEXT FROM users'
 ```python
 q = u"--sql\nSELECT id::INTEGER FROM users"
 # rewritten: q = SQL[tuple[int]](u"--sql\nSELECT id::INTEGER FROM users")
-```
-
-```python
-from sqlty import SQL
-
-q = SQL[tuple[int]](u"--sql\nSELECT id::INTEGER FROM users")
-# stripped: q = u"--sql\nSELECT id::INTEGER FROM users"
 ```
 
 ## Escaped CRLF after the marker

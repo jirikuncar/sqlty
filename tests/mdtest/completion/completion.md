@@ -17,29 +17,10 @@ CREATE VIEW user_names AS SELECT id, name FROM users;
 schema = "schema.sql"
 ```
 
-## Annotated helper
+## Alias lists
 
-A string passed to a parameter marked `Annotated[LiteralString, SQL]` is a query, with
-no `--sql` marker.
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T]) -> list[T]: ...
-
-fetch_all("SELECT <CURSOR> FROM users", tuple[int, str])
-# completions: email column users
-# completions: id column users
-# completions: name column users
-# completions: DISTINCT keyword -
-# completions: DISTINCT ON (…) keyword DISTINCT ON (${1})
-```
-
-## Configured function
-
-A function registered in `[[tool.sqlty.functions]]` needs no marked parameter; the
-query can be passed by keyword.
+A function registered in `[[tool.sqlty.functions]]` needs no marked parameter; which strings
+are queries is told in [Which strings are a query](../queries/query_strings.md).
 
 ```toml
 [[tool.sqlty.functions]]
@@ -56,15 +37,6 @@ from typing import Any, LiteralString
 def fetch_all[T](query: LiteralString, form: type[T]) -> list[T]: ...
 ```
 
-```python
-from pkg.db import fetch_all
-
-fetch_all(query="SELECT o.<CURSOR> FROM users u JOIN orders o ON o.user_id = u.id", form=tuple[int])
-# completions: id column o
-# completions: total column o
-# completions: user_id column o
-```
-
 An alias list renames the columns it lists:
 
 ```python
@@ -76,47 +48,12 @@ fetch_all(query="SELECT o.<CURSOR> FROM orders AS o(oid)", form=tuple[int])
 # completions: user_id column o
 ```
 
-## Method
+## System catalogs
 
-A method marked on its class is a query on a receiver whose class is evident.
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-class Db:
-    def fetch_one[T](self, query: Annotated[LiteralString, SQL], form: type[T]) -> T: ...
-
-db = Db()
-db.fetch_one("SELECT name FROM users WHERE <CURSOR> = 1", str)
-# completions: email column users
-# completions: id column users
-# completions: name column users
-```
-
-## Adjacent literals
-
-Adjacent string literals are one query; a table position completes relation names.
+The schema's relations come before PostgreSQL's system catalogs, which a bare name also finds.
 
 ```python
-q = (
-    "--sql\n"
-    "SELECT count(*) "
-    "FROM us<CURSOR>"
-)
-# completions: user_names view public
-# completions: users table public
-```
-
-## Marker and wrapper
-
-A `--sql` string, wrapped in `SQL[T](...)` or not. The schema's relations come before
-PostgreSQL's system catalogs, which a bare name also finds.
-
-```python
-from sqlty import SQL
-
-q = SQL[tuple[int]]("--sql\nSELECT count(*) FROM <CURSOR>")
+q = "--sql\nSELECT count(*) FROM <CURSOR>"
 # completions: orders table public
 # completions: user_names view public
 # completions: users table public
@@ -436,29 +373,6 @@ Nothing typed, or a qualified name, offers no function.
 
 ```python
 q = "--sql\nSELECT u.low<CURSOR> FROM users u"
-# completions: None
-```
-
-## Does not complete
-
-An unregistered callee, an f-string and a variable are not queries.
-
-```python
-def run(query: str) -> None: ...
-
-run("SELECT <CURSOR> FROM users")
-# completions: None
-```
-
-```python
-table = "users"
-q = f"--sql\nSELECT <CURSOR> FROM {table}"
-# completions: None
-```
-
-```python
-query = "SELECT id FROM users"
-run(query<CURSOR>)
 # completions: None
 ```
 
