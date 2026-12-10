@@ -42,6 +42,7 @@
       "@context": "https://schema.org",
       "@type": "WebSite",
       "name": {{ config.site_name | tojson }},
+      "alternateName": ["sqlty", "SQLTy: type checker and linter for raw SQL"],
       "url": {{ config.site_url | tojson }},
       "description": {{ config.site_description | tojson }}
     }
@@ -66,7 +67,7 @@
         "Formats SQL query strings"
       ],
       "operatingSystem": "Linux, macOS, Windows",
-      "softwareRequirements": "Python 3.14 or newer",
+      "softwareRequirements": "None for the native executable; Python 3.14 or newer for the sqlty package",
       "downloadUrl": "https://pypi.org/project/sqlty/",
       "installUrl": {{ (config.site_url ~ "installation/") | tojson }},
       "license": "https://opensource.org/license/mit",
@@ -80,7 +81,13 @@
         "url": "https://github.com/jirikuncar",
         "contactPoint": { "@type": "ContactPoint", "contactType": "training", "email": "sqlty@kuncar.dev" }
       },
-      "sameAs": [{{ config.repo_url | tojson }}, "https://pypi.org/project/sqlty/"]
+      "sameAs": [
+        {{ config.repo_url | tojson }},
+        "https://pypi.org/project/sqlty/",
+        "https://www.npmjs.com/package/@sqlty/cli",
+        "https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty",
+        "https://open-vsx.org/extension/jirikuncar/sqlty"
+      ]
     }
   </script>
   {% endif %}
@@ -132,6 +139,7 @@
   </script>
   {% endif %}
   <link rel="icon" href="{{ 'assets/favicon/favicon.ico' | url }}" sizes="32x32">
+  <link rel="icon" href="{{ 'assets/favicon/icon-192.png' | url }}" type="image/png" sizes="192x192">
   <script>
     (() => {
       const dark = matchMedia("(prefers-color-scheme: dark)");

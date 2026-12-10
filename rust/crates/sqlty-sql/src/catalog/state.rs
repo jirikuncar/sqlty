@@ -165,6 +165,7 @@ pub(super) enum OpKind {
     AlterTable(Box<AlterTable>),
     NotNull(Vec<String>, ddl::NotNull),
     AlterType(AlterType),
+    AlterComposite(Box<AlterTable>),
     Drop(Box<Statement>),
     Function(Box<CreateFunction>),
     RowTrigger(RowTrigger),

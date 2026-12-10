@@ -21,6 +21,9 @@ Reserve Important for findings that break behavior users rely on:
 - SQL inference slower than a database round trip, Python inference slower than
   `ruff check`, or cost that grows faster than linearly with any input size (AGENTS.md
   "Check budget").
+- Behavior that `spec/` does not state, or that contradicts a requirement left in it: a
+  behavior change without its spec delta, or a delta that leaves an older requirement
+  saying otherwise.
 - A guard weakened: coverage gate, no-exec harness, clippy lints, an mdtest
   assertion removed or loosened, a test skipped, xfailed or deleted to get green, a count
   raised in `scripts/comment-baseline.txt`.
@@ -31,6 +34,9 @@ Also Important: code the change adds or grows that makes the next change harder 
 
 ## Always check
 
+- Behavior changes update `spec/` in the same pull request: each added or changed
+  requirement cites the test that verifies it, and a closed divergence is removed from
+  `spec/divergences.md`.
 - New features and behavior changes have an mdtest in `tests/mdtest/`;
   user-visible behavior is also documented in `docs/`.
 - New lint rules have a page in `docs/reference/rules/` with its front matter (the only place
