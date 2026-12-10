@@ -2,6 +2,7 @@ use proptest::prelude::*;
 
 use crate::draw::{check, Draw};
 use crate::engine;
+use crate::skip;
 
 #[rustfmt::skip]
 const TYPES: [(&str, &str); 26] = [
@@ -199,13 +200,15 @@ def check(schema, rows, query, types):
 #[test]
 fn rustmy_values_have_the_python_types() {
     if std::env::var_os("SQLTY_MYSQL_DSN").is_none() {
-        return eprintln!(
-            "rustmy_values_have_the_python_types: set SQLTY_MYSQL_DSN to compare with a server"
+        return skip::missing(
+            "rustmy_values_have_the_python_types",
+            "SQLTY_MYSQL_DSN to compare with a server",
         );
     }
     if crate::python::run("import rustmy").is_err() {
-        return eprintln!(
-            "rustmy_values_have_the_python_types: set SQLTY_FUZZ_PYTHON to a Python with rustmy"
+        return skip::missing(
+            "rustmy_values_have_the_python_types",
+            "SQLTY_FUZZ_PYTHON to a Python with rustmy",
         );
     }
     check(cases, |case| {

@@ -8,6 +8,7 @@ use sqlty_sql::analyzer;
 use crate::analyzer::{compare, SERVER};
 use crate::draw::check;
 use crate::engine;
+use crate::skip;
 
 const EXTENSIONS: [&str; 7] = [
     "fuzzystrmatch",
@@ -115,8 +116,9 @@ fn schema(extension: &str) -> analyzer::Schema {
 #[test]
 fn extension_calls_have_the_server_types() {
     let Some(server) = SERVER.as_ref() else {
-        return eprintln!(
-            "extension_calls_have_the_server_types: set SQLTY_PG_DSN to compare with a server"
+        return skip::missing(
+            "extension_calls_have_the_server_types",
+            "SQLTY_PG_DSN to compare with a server",
         );
     };
     let mut problems = Vec::new();
@@ -157,7 +159,10 @@ fn extension_calls_have_the_server_types() {
 #[test]
 fn extension_calls_return_null_only_where_typed() {
     let Some(server) = SERVER.as_ref() else {
-        return eprintln!("extension_calls_return_null_only_where_typed: set SQLTY_PG_DSN to compare with a server");
+        return skip::missing(
+            "extension_calls_return_null_only_where_typed",
+            "SQLTY_PG_DSN to compare with a server",
+        );
     };
     let valued: Vec<&(&str, Call)> = CALLS
         .iter()
