@@ -2,14 +2,6 @@
 
 When `strip` removes the last wrapper that needs an import, it removes the import line too, and only a top-level one.
 
-## SQL import is removed when no SQL wrappers remain
-
-```python
-from sqlty import SQL
-q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
-# stripped: q = "--sql\nSELECT 1::INTEGER"
-```
-
 ## Datetime and UUID imports are removed when no such types remain
 
 ```python

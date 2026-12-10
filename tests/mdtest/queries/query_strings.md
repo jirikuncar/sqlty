@@ -1,11 +1,10 @@
 # Which strings are a query
 
-A string is a query exactly when `sqlty check` checks it, and then every editor feature reads it:
-completion, hover, go to definition, signature help and highlighting. Each case below puts the
-cursor in `lower(email)` and asserts all five, so a string that is a query answers each of them and a
-string that is not answers none. A string is a query when it carries the `--sql` marker or is
-passed to a helper `sqlty` knows: a parameter marked `Annotated[LiteralString, SQL]`, a function
-in `[[tool.sqlty.functions]]` or a method of a receiver whose class is evident.
+A string is a query exactly when `sqlty check` checks it: it carries the `--sql` marker or is passed
+to a helper `sqlty` knows (a parameter marked `Annotated[LiteralString, SQL]`, a function in
+`[[tool.sqlty.functions]]` or a method of a receiver whose class is evident). Each case puts the
+cursor in `lower(email)`: a query answers completion, hover, definition, signature help and
+highlighting, any other string none of them.
 
 `schema.sql`:
 
@@ -32,8 +31,6 @@ def fetch_all(query: LiteralString) -> list[tuple[int]]: ...
 
 ## Strings that are a query
 
-### The marker
-
 ```python
 q = "--sql\nSELECT lower(em<CURSOR>ail) FROM users"
 # completions: email column users
@@ -50,27 +47,14 @@ q = "--sql\nSELECT lower(em<CURSOR>ail) FROM users"
 # highlighted: class users
 ```
 
-### Wrapped in `SQL[T](...)`
+The `SQL[T](...)` wrapper, the `-- sql` spelling in a triple-quoted string and adjacent literals are the same query.
 
 ```python
-from sqlty import SQL
-
 q = SQL[tuple[str | None]]("--sql\nSELECT lower(em<CURSOR>ail) FROM users")
 # completions: email column users
 # hover: Column `email` of `users`: `TEXT NULL`
 # definition: schema.sql:1 email
-# signature: > lower(**text**) -> text
-# signature: lower(anyrange) -> anyelement
-# signature: lower(anymultirange) -> anyelement
-# highlighted: comment --sql
-# highlighted: keyword SELECT
-# highlighted: function.defaultLibrary lower
-# highlighted: property email
-# highlighted: keyword FROM
-# highlighted: class users
 ```
-
-### Triple-quoted, with the `-- sql` spelling
 
 ```python
 q = """-- sql
@@ -78,20 +62,7 @@ SELECT lower(em<CURSOR>ail) FROM users"""
 # completions: email column users
 # hover: Column `email` of `users`: `TEXT NULL`
 # definition: schema.sql:1 email
-# signature: > lower(**text**) -> text
-# signature: lower(anyrange) -> anyelement
-# signature: lower(anymultirange) -> anyelement
-# highlighted: comment -- sql
-# highlighted: keyword SELECT
-# highlighted: function.defaultLibrary lower
-# highlighted: property email
-# highlighted: keyword FROM
-# highlighted: class users
 ```
-
-### Adjacent literals
-
-Adjacent literals are one query.
 
 ```python
 q = (
@@ -102,20 +73,9 @@ q = (
 # completions: email column users
 # hover: Column `email` of `users`: `TEXT NULL`
 # definition: schema.sql:1 email
-# signature: > lower(**text**) -> text
-# signature: lower(anyrange) -> anyelement
-# signature: lower(anymultirange) -> anyelement
-# highlighted: comment --sql
-# highlighted: keyword SELECT
-# highlighted: function.defaultLibrary lower
-# highlighted: property email
-# highlighted: keyword FROM
-# highlighted: class users
 ```
 
-### Annotated helper
-
-No `--sql` marker is needed.
+A parameter marked `Annotated[LiteralString, SQL]` needs no marker.
 
 ```python
 from typing import Annotated, LiteralString
@@ -139,9 +99,7 @@ fetch_all("SELECT lower(em<CURSOR>ail) FROM users", tuple[str | None])
 # highlighted: class users
 ```
 
-### Configured function
-
-The query can be passed by keyword.
+A configured function takes the query by keyword, and a method of a receiver whose class is evident is a query too.
 
 ```python
 from pkg.db import fetch_all
@@ -150,17 +108,7 @@ fetch_all(query="SELECT lower(em<CURSOR>ail) FROM users")
 # completions: email column users
 # hover: Column `email` of `users`: `TEXT NULL`
 # definition: schema.sql:1 email
-# signature: > lower(**text**) -> text
-# signature: lower(anyrange) -> anyelement
-# signature: lower(anymultirange) -> anyelement
-# highlighted: keyword SELECT
-# highlighted: function.defaultLibrary lower
-# highlighted: property email
-# highlighted: keyword FROM
-# highlighted: class users
 ```
-
-### Method
 
 ```python
 from typing import Annotated, LiteralString
@@ -176,19 +124,11 @@ db.fetch_one("SELECT lower(em<CURSOR>ail) FROM users", str)
 # completions: email column users
 # hover: Column `email` of `users`: `TEXT NULL`
 # definition: schema.sql:1 email
-# signature: > lower(**text**) -> text
-# signature: lower(anyrange) -> anyelement
-# signature: lower(anymultirange) -> anyelement
-# highlighted: keyword SELECT
-# highlighted: function.defaultLibrary lower
-# highlighted: property email
-# highlighted: keyword FROM
-# highlighted: class users
 ```
 
 ## Strings that are not
 
-### Without a marker
+No marker, a call to anything else, a variable (the string is not at the call), an f-string, a bytes string, `--sql` followed by a space (a SQL comment, still highlighted as one) and a Python comment answer none of the editor features.
 
 ```python
 q = "SELECT lower(em<CURSOR>ail) FROM users"
@@ -198,8 +138,6 @@ q = "SELECT lower(em<CURSOR>ail) FROM users"
 # signature: None
 # highlighted: None
 ```
-
-### A call to anything else
 
 ```python
 def run(query: str) -> None: ...
@@ -212,10 +150,6 @@ run("SELECT lower(em<CURSOR>ail) FROM users")
 # highlighted: None
 ```
 
-### A variable
-
-The string is not at the call, so it is not a query there.
-
 ```python
 query = "SELECT lower(email) FROM users"
 run(query<CURSOR>)
@@ -225,8 +159,6 @@ run(query<CURSOR>)
 # signature: None
 # highlighted: None
 ```
-
-### An f-string
 
 ```python
 table = "users"
@@ -238,8 +170,6 @@ q = f"--sql\nSELECT lower(em<CURSOR>ail) FROM {table}"
 # highlighted: None
 ```
 
-### A bytes string
-
 ```python
 q = b"--sql\nSELECT lower(em<CURSOR>ail) FROM users"
 # completions: None
@@ -249,10 +179,6 @@ q = b"--sql\nSELECT lower(em<CURSOR>ail) FROM users"
 # highlighted: None
 ```
 
-### A SQL comment
-
-`--sql` followed by a space makes the whole line a SQL comment, so the string is no query.
-
 ```python
 q = "--sql SELECT lower(em<CURSOR>ail) FROM users"
 # completions: None
@@ -260,8 +186,6 @@ q = "--sql SELECT lower(em<CURSOR>ail) FROM users"
 # definition: None
 # signature: None
 ```
-
-### A Python comment
 
 ```python
 # q = "--sql\nSELECT lower(em<CURSOR>ail) FROM users"

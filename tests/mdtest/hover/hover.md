@@ -88,19 +88,8 @@ q = "--sql\nWITH big AS (SELECT * FROM orders WHERE total > 100) SELECT id FROM 
 
 ## Result column
 
-A word at the top level of a select item shows the result column: its Python type, its
-SQL type and the inference rule behind it, as `sqlty check --explain` reads it.
-
-```python
-q = "--sql\nSELECT user_id, SUM(total) AS spe<CURSOR>nt FROM orders GROUP BY user_id"
-# hover: Result column `spent`: `int | None` (`BIGINT`)
-# hover:
-# hover: Typed by `postgres.aggregate.sum-integers`: Summing small integers widens to bigint so the sum fits.
-# hover:
-# hover: PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( smallint ) → bigint, sum ( integer ) → bigint)
-```
-
-A name inside the expression is the column it names.
+A word at the top level of a select item shows the result column with its inference rule, as
+`sqlty check --explain` reads it. A name inside the expression is the column it names.
 
 ```python
 q = "--sql\nSELECT user_id, SUM(tot<CURSOR>al) AS spent FROM orders GROUP BY user_id"

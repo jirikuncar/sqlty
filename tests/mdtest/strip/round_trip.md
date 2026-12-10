@@ -1,9 +1,6 @@
 # Strip undoes rewrite
 
-`rewrite` wraps each marked string and adds what the wrapper needs: imports and generated row,
-parameter and JSON classes. `strip` takes all of it away again, so the code you wrote comes back
-unchanged. Each case is a pair of blocks: the file you wrote with what `rewrite` makes of it, then that
-output with what `strip` makes of it, the file you wrote.
+`strip` takes away everything `rewrite` added, so the code you wrote comes back. Each case is a pair of blocks: the file you wrote with its `rewrite`, then that output with its `strip`.
 
 ```toml
 [tool.sqlty]
@@ -17,78 +14,18 @@ json-types = "typing.TypedDict"
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, prefs JSONB);
 ```
 
-## Strings and their prefixes
-
-A plain, a `u` and a t-string query lose their wrapper and the imports it needed.
+## Strings, prefixes and generated classes
 
 ```python
 q = "--sql\nSELECT id::INTEGER FROM users"
 r = u"--sql\nSELECT name::TEXT FROM users"
-# rewritten-file: from sqlty import SQL
-# rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-# rewritten-file: r = SQL[tuple[str]](u"--sql\nSELECT name::TEXT FROM users")
-```
-
-```python
-from sqlty import SQL
-q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-r = SQL[tuple[str]](u"--sql\nSELECT name::TEXT FROM users")
-# stripped: q = "--sql\nSELECT id::INTEGER FROM users"
-# stripped: r = u"--sql\nSELECT name::TEXT FROM users"
-```
-
-```python
 user_id = 1
-q = t"--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = {user_id} AND name LIKE 'a%'"
-# rewritten-file: from sqlty import SQLTemplate
-# rewritten-file: user_id = 1
-# rewritten-file: q = SQLTemplate[tuple[int, str]](t"--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = {user_id} AND name LIKE 'a%'")
-```
-
-```python
-from sqlty import SQLTemplate
-user_id = 1
-q = SQLTemplate[tuple[int, str]](t"--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = {user_id} AND name LIKE 'a%'")
-# stripped: user_id = 1
-# stripped: q = t"--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = {user_id} AND name LIKE 'a%'"
-```
-
-## Parameter classes
-
-```python
+t = t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id}"
 by_id = "--sql\nSELECT name FROM users WHERE id = %(id)s"
+doc = "--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users"
 # rewritten-file: import typing
 # rewritten-file: from sqlty import SQL
-# rewritten-file:
-# rewritten-file:
-# rewritten-file: # sqlty: generated
-# rewritten-file: class ByIdParams(typing.TypedDict):
-# rewritten-file:     id: int | None
-# rewritten-file:
-# rewritten-file:
-# rewritten-file: by_id = SQL[tuple[str], ByIdParams]("--sql\nSELECT name FROM users WHERE id = %(id)s")
-```
-
-```python
-import typing
-from sqlty import SQL
-
-
-# sqlty: generated
-class ByIdParams(typing.TypedDict):
-    id: int | None
-
-
-by_id = SQL[tuple[str], ByIdParams]("--sql\nSELECT name FROM users WHERE id = %(id)s")
-# stripped: by_id = "--sql\nSELECT name FROM users WHERE id = %(id)s"
-```
-
-## JSON classes
-
-```python
-q = "--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users"
-# rewritten-file: import typing
-# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty import SQLTemplate
 # rewritten-file:
 # rewritten-file:
 # rewritten-file: # sqlty: generated
@@ -96,12 +33,23 @@ q = "--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users"
 # rewritten-file:     id: int
 # rewritten-file:
 # rewritten-file:
-# rewritten-file: q = SQL[tuple[Doc]]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users")
+# rewritten-file: # sqlty: generated
+# rewritten-file: class ByIdParams(typing.TypedDict):
+# rewritten-file:     id: int | None
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
+# rewritten-file: r = SQL[tuple[str]](u"--sql\nSELECT name::TEXT FROM users")
+# rewritten-file: user_id = 1
+# rewritten-file: t = SQLTemplate[tuple[int]](t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id}")
+# rewritten-file: by_id = SQL[tuple[str], ByIdParams]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+# rewritten-file: doc = SQL[tuple[Doc]]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users")
 ```
 
 ```python
 import typing
 from sqlty import SQL
+from sqlty import SQLTemplate
 
 
 # sqlty: generated
@@ -109,8 +57,23 @@ class Doc(typing.TypedDict):
     id: int
 
 
-q = SQL[tuple[Doc]]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users")
-# stripped: q = "--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users"
+# sqlty: generated
+class ByIdParams(typing.TypedDict):
+    id: int | None
+
+
+q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
+r = SQL[tuple[str]](u"--sql\nSELECT name::TEXT FROM users")
+user_id = 1
+t = SQLTemplate[tuple[int]](t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id}")
+by_id = SQL[tuple[str], ByIdParams]("--sql\nSELECT name FROM users WHERE id = %(id)s")
+doc = SQL[tuple[Doc]]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users")
+# stripped: q = "--sql\nSELECT id::INTEGER FROM users"
+# stripped: r = u"--sql\nSELECT name::TEXT FROM users"
+# stripped: user_id = 1
+# stripped: t = t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id}"
+# stripped: by_id = "--sql\nSELECT name FROM users WHERE id = %(id)s"
+# stripped: doc = "--sql\nSELECT jsonb_build_object('id', id) AS doc FROM users"
 ```
 
 ## Imports the file already has
@@ -206,9 +169,18 @@ from sqlty.drivers.psycopg import execute
 
 users = "--sql\nSELECT id, name FROM users"
 rows = execute(conn, users).fetchall()
+home = cur.execute("--sql\nSELECT home, past FROM contacts")
 # rewritten-file: import dataclasses
 # rewritten-file: from sqlty import SQL
 # rewritten-file: from sqlty.drivers.psycopg import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: @dataclasses.dataclass
+# rewritten-file: class Address:
+# rewritten-file:     street: str | None
+# rewritten-file:     city: str | None
+# rewritten-file:     zip: int | None
 # rewritten-file:
 # rewritten-file:
 # rewritten-file: # sqlty: generated
@@ -221,12 +193,21 @@ rows = execute(conn, users).fetchall()
 # rewritten-file:
 # rewritten-file: users = SQL[UsersRow]("--sql\nSELECT id, name FROM users")
 # rewritten-file: rows = execute(conn, users).fetchall()
+# rewritten-file: home = cur.execute(SQL[tuple[Address, list[Address] | None]]("--sql\nSELECT home, past FROM contacts"))
 ```
 
 ```python
 import dataclasses
 from sqlty import SQL
 from sqlty.drivers.psycopg import execute
+
+
+# sqlty: generated
+@dataclasses.dataclass
+class Address:
+    street: str | None
+    city: str | None
+    zip: int | None
 
 
 # sqlty: generated
@@ -239,43 +220,11 @@ class UsersRow:
 
 users = SQL[UsersRow]("--sql\nSELECT id, name FROM users")
 rows = execute(conn, users).fetchall()
+home = cur.execute(SQL[tuple[Address, list[Address] | None]]("--sql\nSELECT home, past FROM contacts"))
 # stripped: from sqlty.drivers.psycopg import execute
 # stripped:
 # stripped: users = "--sql\nSELECT id, name FROM users"
 # stripped: rows = execute(conn, users).fetchall()
-```
-
-```python
-home = cur.execute("--sql\nSELECT home, past FROM contacts")
-# rewritten-file: import dataclasses
-# rewritten-file: from sqlty import SQL
-# rewritten-file:
-# rewritten-file:
-# rewritten-file: # sqlty: generated
-# rewritten-file: @dataclasses.dataclass
-# rewritten-file: class Address:
-# rewritten-file:     street: str | None
-# rewritten-file:     city: str | None
-# rewritten-file:     zip: int | None
-# rewritten-file:
-# rewritten-file:
-# rewritten-file: home = cur.execute(SQL[tuple[Address, list[Address] | None]]("--sql\nSELECT home, past FROM contacts"))
-```
-
-```python
-import dataclasses
-from sqlty import SQL
-
-
-# sqlty: generated
-@dataclasses.dataclass
-class Address:
-    street: str | None
-    city: str | None
-    zip: int | None
-
-
-home = cur.execute(SQL[tuple[Address, list[Address] | None]]("--sql\nSELECT home, past FROM contacts"))
 # stripped: home = cur.execute("--sql\nSELECT home, past FROM contacts")
 ```
 
