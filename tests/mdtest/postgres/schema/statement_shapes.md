@@ -216,6 +216,7 @@ the rest of the table.
 `schema.sql`:
 
 ```sql
+CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE TABLE rooms (id INT, valid_at DATERANGE, CONSTRAINT rooms_pk PRIMARY KEY (id, valid_at WITHOUT OVERLAPS));
 CREATE TABLE seats (id INT, valid_at DATERANGE, label TEXT, UNIQUE (label, valid_at WITHOUT OVERLAPS));
 ALTER TABLE seats ADD CONSTRAINT seats_pk PRIMARY KEY (id, valid_at WITHOUT OVERLAPS);
@@ -227,9 +228,10 @@ CREATE TABLE bookings (
     PRIMARY KEY (id, valid_at WITHOUT OVERLAPS),
     FOREIGN KEY (room_id, PERIOD valid_at) REFERENCES rooms (id, PERIOD valid_at)
 );
+CREATE TABLE buildings (id INT PRIMARY KEY);
 CREATE TABLE stays (
     id INT,
-    room_id INT REFERENCES rooms ON DELETE SET NULL (room_id),
+    room_id INT REFERENCES buildings ON DELETE SET NULL (room_id),
     valid_at DATERANGE,
     PRIMARY KEY (id, valid_at WITHOUT OVERLAPS)
 );
