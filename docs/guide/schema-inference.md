@@ -362,6 +362,8 @@ In PostgreSQL the schema is a catalog that the statements build, not a list of
   inherit from it or are its partitions.
 - MySQL's `RENAME TABLE a TO b, c TO d` renames each table in turn.
 - `ALTER TYPE ... ADD VALUE` and `RENAME VALUE` change an enum's `Literal`.
+- `ALTER TYPE ... ADD`, `DROP`, `ALTER` and `RENAME ATTRIBUTE` change a composite
+  type's fields.
 - `DROP TABLE`, `VIEW`, `TYPE`, `DOMAIN`, `FUNCTION` and `SCHEMA`.
 - `PARTITION OF`, `INHERITS` and `LIKE` give a table its parent's columns.
 - `CREATE TABLE ... AS` gives a table the columns of its query. It has no
