@@ -61,6 +61,7 @@ on every path:
 | A lookup in a dict of literals | `ORDER[direction]` with `ORDER = {"asc": "ASC", "desc": "DESC"}` |
 | The return of a function of the module built the same way | `"SELECT id FROM users WHERE " + where(active)` |
 | A `psycopg.sql` composition of these | `sql.SQL("... {}").format(sql.SQL(where))` |
+| A conditional expression among its `.format()` arguments | `.format(x=sql.SQL("a") if flag else sql.SQL("b"))` |
 
 A condition tested twice takes the same branch both times, as long as nothing it reads
 changes in between: a name it reads is assigned or deleted, has an attribute or item
