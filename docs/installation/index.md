@@ -27,7 +27,7 @@ To try it first, the [playground](../playground.md) runs sqlty in your browser.
 | VS Code | `code --install-extension jirikuncar.sqlty` | Editor extension, from the [Marketplace](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) or [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty) |
 | pre-commit | `repo: https://github.com/jirikuncar/sqlty` | Hooks `sqlty-rewrite` and `sqlty-check`, see [CI and pre-commit](../recipes/ci.md#pre-commit) |
 | GitHub Actions | `uv run sqlty check --output-format github .` | Annotations on the diff, see [GitHub Actions](../recipes/ci.md#github-actions) |
-| ESLint | `npm install --save-dev @sqlty/eslint-plugin` | ESLint plugin for `sql` templates, from the next release |
+| ESLint | `npm install --save-dev @sqlty/eslint-plugin` | ESLint plugin for `sql` templates, see [TypeScript and JavaScript](typescript.md) |
 | Go | `go get github.com/jirikuncar/sqlty/go` | `sqlty.SQL` and `pgxq`; `sqlty-vet` checks them, see [Go](go.md) |
 | JavaScript | `npm install @sqlty/wasm` | The engine as WebAssembly, see [Embedding in JavaScript](../recipes/embedding.md) |
 | Claude Code | `/plugin marketplace add jirikuncar/sqlty`, then `/plugin install sqlty@sqlty` | Agent Skills, see [Coding agents](../recipes/agents.md) |
