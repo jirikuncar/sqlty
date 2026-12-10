@@ -61,8 +61,8 @@ followed by a space and SQL is a SQL comment and MUST NOT be read as a query
 Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/multiline_queries.md, docs/guide/writing-queries.md
 
 r[hosts.python.marker.no-marker]
-A file with no marker, no `SQL[...]` wrapper and no configured helper call MUST produce no
-diagnostics.
+A file with no marker, no `SQL[...]` wrapper, no configured helper call and no driver call
+MUST produce no diagnostics.
 Verified by: tests/mdtest/check/no_markers.md
 
 r[hosts.python.marker.fstrings]
@@ -80,7 +80,9 @@ Verified by: tests/mdtest/check/annotated_helpers.md, tests/mdtest/check/helper_
 r[hosts.python.marker.drivers]
 Calls of known drivers (`sqlite3`, psycopg, asyncpg, aiosqlite, rustmy, SQLAlchemy
 `text()`, Django `raw`/cursor) MUST be read with their placeholder style and parameter
-passing, so their parameters are checked.
+passing, so their parameters are checked. With a schema, the query of a driver call MUST be
+checked against it like a marked query, without a marker, and seen by `breaking`; `rewrite`
+MUST leave it as written.
 Verified by: tests/mdtest/check/driver_params.md, tests/mdtest/check/sqlite3_params.md, tests/mdtest/check/aiosqlite_params.md, tests/mdtest/check/rustmy_params.md, docs/guide/execute-raw-sql.md
 
 r[hosts.python.marker.psycopg-sql]

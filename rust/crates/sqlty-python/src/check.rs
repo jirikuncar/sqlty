@@ -1135,9 +1135,18 @@ impl<'a> Module<'a, '_> {
     }
 
     fn unread(&mut self) -> Vec<Unread> {
+        let helpers: HashSet<Option<Span>> =
+            self.found.iter().map(|call| call.query_span).collect();
+        let drivers = self.driver_calls.iter().filter(|call| {
+            self.run.has_schema
+                && !helpers.contains(&call.query_span)
+                && !call.query.as_deref().is_some_and(is_marked)
+        });
         let calls: Vec<Unread> = self
             .calls()
-            .filter_map(|(call, _)| Some((call.query.clone()?, call.line, call.query_span)))
+            .map(|(call, _)| call)
+            .chain(drivers)
+            .filter_map(|call| Some((call.query.clone()?, call.line, call.query_span)))
             .collect();
         calls
             .into_iter()
@@ -1889,7 +1898,7 @@ mod tests {
     }
 
     #[test]
-    fn a_driver_call_alone_is_neither_analyzed_nor_parsed_as_written() {
+    fn each_driver_query_is_parsed_and_analyzed_once() {
         let text = concat!(
             "import psycopg\n",
             "conn = psycopg.connect('')\n",
@@ -1898,7 +1907,7 @@ mod tests {
             "cur.execute('SELECT $1::int AS x', (2,))\n",
             "cur.execute('SELECT %s::int AS y', (3,))\n",
         );
-        assert_eq!(counted(text), (0, 0));
+        assert_eq!(counted(text), (2, 2));
     }
 
     fn walks(text: &str) -> usize {
