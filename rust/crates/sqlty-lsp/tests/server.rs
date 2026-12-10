@@ -1076,10 +1076,20 @@ fn signature_help_names_the_active_parameter_of_a_call() {
     client.open_checked("file:///work/q.py", text);
     let found = client.signature_help("file:///work/q.py", 0, 30);
     assert_eq!(
-        found["signatures"][0]["label"],
-        "left(string: text, n: integer) -> text"
+        found,
+        json!({
+            "signatures": [{
+                "label": "left(string: text, n: integer) -> text",
+                "documentation": {
+                    "kind": "markdown",
+                    "value": "[Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-OTHER)",
+                },
+                "parameters": [{"label": [5, 17]}, {"label": [19, 29]}],
+            }],
+            "activeSignature": 0,
+            "activeParameter": 1,
+        })
     );
-    assert_eq!(found["activeParameter"], 1);
     let upper = client.signature_help("file:///work/q.py", 0, 40);
     assert_eq!(upper["signatures"][0]["label"], "upper(text) -> text");
     assert_eq!(upper["activeParameter"], 0);
