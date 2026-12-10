@@ -107,6 +107,13 @@ CREATE TABLE other (
     CHECK (kind = 'a' AND length(a) > 0 OR kind = 'b'),
     CHECK ((kind = 'a') = (a IS NOT NULL) OR kind > 'b')
 );
+CREATE TABLE swapped (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('a', 'b')),
+    v INTEGER,
+    w INTEGER,
+    CHECK ((kind = 'a' AND v IS NOT NULL) OR (kind = 'b' AND w IS NOT NULL))
+);
 ```
 
 ### WHERE and CASE pick a variant
@@ -132,6 +139,10 @@ SELECT CASE kind WHEN 'card' THEN card_last4 ELSE iban END AS account FROM payme
 
 SELECT CASE WHEN kind = 'card' THEN card_last4 ELSE 'none' END AS last4 FROM payments
 -- inferred: tuple[str]
+
+-- An UPDATE that sets the discriminator drops what its WHERE knew of it:
+UPDATE swapped SET kind = 'b' WHERE kind = 'a' RETURNING CASE WHEN id > 0 THEN COALESCE(v, w) ELSE COALESCE(w, v) END AS r
+-- inferred: tuple[int | None]
 ```
 
 A `WHERE` that a null-extended row fails, such as `p.kind = 'card'`, keeps only the rows
