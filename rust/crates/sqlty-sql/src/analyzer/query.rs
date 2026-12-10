@@ -930,20 +930,26 @@ fn set_nullability(
 }
 
 fn set_leaves(body: &SetExpr) -> Vec<(&SetExpr, Vec<&Query>)> {
+    let mut leaves = Vec::new();
+    closing_leaves(body, Vec::new(), &mut leaves);
+    leaves
+}
+
+fn closing_leaves<'q>(
+    body: &'q SetExpr,
+    closed: Vec<&'q Query>,
+    leaves: &mut Vec<(&'q SetExpr, Vec<&'q Query>)>,
+) {
     match body {
         SetExpr::SetOperation { left, right, .. } => {
-            let mut leaves = set_leaves(left);
-            leaves.extend(set_leaves(right));
-            leaves
+            closing_leaves(left, Vec::new(), leaves);
+            closing_leaves(right, closed, leaves);
         }
         SetExpr::Query(query) if query.with.is_none() => {
-            let mut leaves = set_leaves(&query.body);
-            if let Some((_, closed)) = leaves.last_mut() {
-                closed.push(query);
-            }
-            leaves
+            let inner = std::iter::once(&**query).chain(closed).collect();
+            closing_leaves(&query.body, inner, leaves);
         }
-        branch => vec![(branch, Vec::new())],
+        branch => leaves.push((branch, closed)),
     }
 }
 
