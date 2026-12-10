@@ -364,6 +364,8 @@ def scaling_queries(parts: int) -> dict[str, str]:
     return {
         "facts": f"SELECT {columns} FROM wide WHERE {' AND '.join(where)}",
         "rollup": f"SELECT {columns} FROM wide GROUP BY ROLLUP ({columns})",
+        "case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $#', range(1, parts)))} END FROM wide",
+        "mixed_case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $# WHEN c# = 2 THEN c#', range(1, parts // 2)))} END FROM wide",
     }
 
 
