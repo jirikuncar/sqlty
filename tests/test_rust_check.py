@@ -85,6 +85,7 @@ CASES = {
     "declared fits": ("    SQL[tuple[int, str], tuple[int]]('--sql\\nSELECT id, name FROM t WHERE id = %s')\n", []),
     "names": ("    run('SELECT nope FROM t', int)\n", ["unknown-column"]),
     "unparsed": ("    run('SELEC', int)\n", ["unparsed-query"]),
+    "not a format field": ("    cur.execute('SELECT {x.y}')\n", ["unparsed-query"]),
     "template": ('    t"--sql\\nSELECT id FROM t WHERE id = {s}"\n', ["stale-rewrite"]),
     "literals": (
         "    run('--sql\\nSELECT id FROM t', int)\n    'a' F'{n:>{s}}'\n    '' F'{n}'\n"
@@ -131,7 +132,6 @@ CALLS = {
     ),
     "number twice": ("    await pg.fetch('SELECT id FROM t WHERE id = $1 OR id = $1', b'x')\n", 1),
     "empty query": ("    cur.execute('')\n    run('', int)\n", 0),
-    "not a format field": ("    cur.execute('SELECT {x.y}')\n", 1),
     "qualified any": (
         "    sqlty.SQL[Any]('--sql\\nSELECT 1')\n    x.SQL[Any]('--sql\\nSELECT 1')\n",
         0,
