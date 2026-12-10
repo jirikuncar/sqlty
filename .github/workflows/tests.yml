@@ -235,15 +235,6 @@ jobs:
           COVERAGE_BUILD_ONLY: ${{ env.TEST != 'true' && '1' || '' }}
         run: scripts/coverage.sh python
 
-      - name: Keep the Python coverage for the combined report
-        if: matrix.coverage && env.TEST == 'true' && needs.changes.outputs.light != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: python-coverage-${{ matrix.python-version }}
-          path: .coverage
-          include-hidden-files: true
-          retention-days: 1
-
       - name: Build Rust extension
         if: ${{ !matrix.coverage && env.SKIP != 'true' }}
         run: uv run maturin develop --manifest-path rust/crates/sqlty-ext/Cargo.toml
@@ -265,7 +256,7 @@ jobs:
         run: uv run pytest -m timing -n 0 -p no:randomly
 
       - name: Keep the Python coverage for the combined report
-        if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
+        if: env.TEST == 'true' && needs.changes.outputs.light != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-coverage-${{ matrix.python-version }}
@@ -273,10 +264,10 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-  # Each Python runs lines the other cannot, such as its own imports: the lanes that test both
-  # gate on their combined coverage, with nothing excluded by version.
+  # Each Python imports from typing or typing_extensions as it needs: the lanes that test every
+  # version count those imports in their combined coverage.
   python-coverage:
-    name: Python coverage on 3.14 and 3.15
+    name: Python coverage on every version
     needs: [changes, test]
     if: needs.changes.outputs.python == 'true' && needs.changes.outputs.lane != 'main' && needs.changes.outputs.light != 'true'
     runs-on: ubuntu-latest
@@ -296,9 +287,9 @@ jobs:
 
       - name: Check the combined coverage
         env:
-          COVERAGE_VERSION_EXCLUDE: if MYPY
+          COVERAGE_VERSION_EXCLUDE: ""
         run: |
-          uvx coverage@7.11.0 combine python-coverage-3.14/.coverage python-coverage-3.15/.coverage
+          uvx coverage@7.11.0 combine python-coverage-*/.coverage
           uvx coverage@7.11.0 report
 
   # The guides alone: the tests that read them and their mdtests, without the Python matrix.
