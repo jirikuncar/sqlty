@@ -29,7 +29,9 @@ use super::sources::{relations, Scope, Source};
 use super::facts::Facts;
 use super::registry::lookup;
 use super::sql_type::array_element;
-use super::type_algebra::{is_text, numeric_rank, operand_type, strip, unmatched};
+use super::type_algebra::{
+    is_text, is_unknown_literal, numeric_rank, operand_type, strip, unmatched,
+};
 use super::typed::Typed;
 use super::SchemaData;
 use crate::column::Nullability;
@@ -226,8 +228,16 @@ impl Hint {
     }
 
     fn compare(&mut self, typed: Typed) {
-        if self.typed.python.is_some() && self.conflict.is_none() && !self.stored {
-            let types = [self.typed.clone(), typed.clone()];
+        let literal = is_unknown_literal(&typed);
+        if self.typed.python.is_some() && self.conflict.is_none() {
+            let deduced = match literal && self.stored {
+                true => Typed {
+                    sql: Some(Rc::from("TEXT")),
+                    ..typed.clone()
+                },
+                false => typed.clone(),
+            };
+            let types = [self.typed.clone(), deduced];
             let cast = |a: &str, b: &str| {
                 a.starts_with("TIME") && !a.starts_with("TIMES") && b == "INTERVAL"
             };
@@ -235,6 +245,7 @@ impl Hint {
                 .filter(|&(a, b)| !cast(a, b) && !cast(b, a))
                 .map(|(a, b)| (a.to_string(), b.to_string()));
         }
+        self.stored &= literal;
         self.record(typed, Nullability::Unknown);
     }
 }
