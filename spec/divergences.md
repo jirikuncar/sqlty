@@ -7,22 +7,11 @@ that cite it.
 
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
-| D1 | `hosts.python.source.cpython` | stale record | ADR and doc fix |
 | D2 | `sql.dialect.tiers` | stale docs | docs fix |
-| D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of declared Go rows and parameters |
+| D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
 | D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
 | D7 | `diagnostics.rules.severity` | docs | rule page, CONTRIBUTING.md and REVIEW.md wording |
 | D8 | `diagnostics.suppression` | stale record | ADR fix |
-
-## D1. Unparsed Python "falls back to Python"
-
-Spec: what the Rust parser cannot prove it reads as CPython does is treated as unparsed
-(`r[hosts.python.source.cpython]`) and checked from its strings alone
-(`r[hosts.python.source.unparsed]`). The code does that (`check::unparsed` in
-`rust/crates/sqlty-python/src/check.rs`), but [adr/0009](../adr/0009-python-source-matches-cpython.md)
-and the module doc of `rust/crates/sqlty-python/src/parse.rs` still say the caller falls
-back to Python, which was removed with the Python backend in
-[#1156](https://github.com/jirikuncar/sqlty/pull/1156). Close: reword both.
 
 ## D2. Dialect tiers and the engine page
 
@@ -34,15 +23,17 @@ The same page says Python resolves row types for `check`; they are read in Rust
 (`rust/crates/sqlty-python/src/types/`), and `src/sqlty` holds no resolver. Close: update
 `engine.md`.
 
-## D3. Go judges row types and parameters
+## D3. Go judges how sqlx binds placeholders
 
 Spec: placeholders and diagnostics live in the engine (`r[hosts.minimal]`,
-`r[core.engine]`). The engine answers Go types per column and parameter, but
-`go/analyzer/analyzer.go` writes its own diagnostics, messages and fixes for rows, fields,
-composites and parameters (`checkRow`, `checkField`, `checkComposite`, `checkParams`:
-`column-type-mismatch`, `nullable-mismatch`, `redundant-optional`), and the placeholder
-checks of sqlx calls (`placeholders`, `::` in `checkCall`). Close: send the declared row
-and parameters with the query and judge them in the engine.
+`r[core.engine]`). The engine judges the row types and parameters `sqlty-vet` declares
+(`rust/crates/sqlty-wasm/src/declared.rs`), but `go/analyzer/analyzer.go` still writes two
+placeholder diagnostics itself: `placeholders` reports a numbered query passed to sqlx's
+`Named` functions and a `:name` query passed to the others (`param-count-mismatch`), and
+`checkCall` reports `::` in a query a `Named` function binds (`param-type-mismatch`),
+matching the raw text, so `'::'` in a string literal or comment also fires. Close: send how
+the call binds its placeholders with the declaration and judge both in the engine, from
+the parsed query.
 
 ## D5. Per-language fields in engine answers
 

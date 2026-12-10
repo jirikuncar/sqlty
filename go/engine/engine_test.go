@@ -25,7 +25,7 @@ func open(t testing.TB) *engine.Project {
 }
 
 func TestQueryTypesColumnsAndParams(t *testing.T) {
-	q, err := open(t).Query("q.go", "SELECT id, email FROM users WHERE id = $1")
+	q, err := open(t).Query("q.go", "SELECT id, email FROM users WHERE id = $1", engine.Declared{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestQueryTypesColumnsAndParams(t *testing.T) {
 
 func TestDiagnosticAndFixOffsetsAreBytes(t *testing.T) {
 	sql := "SELECT '\U0001F600', emial FROM users"
-	q, err := open(t).Query("q.go", sql)
+	q, err := open(t).Query("q.go", sql, engine.Declared{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestDiagnosticAndFixOffsetsAreBytes(t *testing.T) {
 }
 
 func TestTextThatIsNotUTF8IsAnError(t *testing.T) {
-	if _, err := open(t).Query("q.go", "\xff"); err == nil {
+	if _, err := open(t).Query("q.go", "\xff", engine.Declared{}); err == nil {
 		t.Fatal("no error")
 	}
 }
@@ -76,7 +76,7 @@ func TestSeveritiesOfAPathThatIsNotUTF8AreAnError(t *testing.T) {
 func BenchmarkQuery(b *testing.B) {
 	p := open(b)
 	for b.Loop() {
-		if _, err := p.Query("q.go", "SELECT id, email FROM users WHERE id = $1"); err != nil {
+		if _, err := p.Query("q.go", "SELECT id, email FROM users WHERE id = $1", engine.Declared{}); err != nil {
 			b.Fatal(err)
 		}
 	}

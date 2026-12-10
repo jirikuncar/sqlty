@@ -681,6 +681,57 @@ impl Statement<'_> {
         .to_string()
     }
 
+    pub(crate) fn without_temporal_keys(&self) -> Option<String> {
+        if !self.has_word("overlaps") && !self.has_word("period") {
+            return None;
+        }
+        let pieces = &self.0;
+        let sig: Vec<usize> = (0..pieces.len())
+            .filter(|&at| significant(&pieces[at]))
+            .collect();
+        let mut cut = vec![false; pieces.len()];
+        for pair in sig.windows(2) {
+            if is_word(&pieces[pair[0]], "without") && is_word(&pieces[pair[1]], "overlaps") {
+                cut[pair[0]..=pair[1]].fill(true);
+            }
+        }
+        let open = pieces.iter().position(|p| is_punct(p, "("));
+        if let Some((open, close)) = open
+            .filter(|_| self.is_create_table())
+            .and_then(|open| Some((open, matching_paren(pieces, open)?)))
+        {
+            let (mut depth, mut from) = (0usize, open);
+            for at in open + 1..=close {
+                let piece = &pieces[at];
+                if depth == 0 && (is_punct(piece, ",") || at == close) {
+                    let item = &pieces[from + 1..at];
+                    let words = |w: &str| item.iter().any(|p| is_word(p, w));
+                    if words("foreign") && words("period") {
+                        let end = if from == open && at < close {
+                            at + 1
+                        } else {
+                            at
+                        };
+                        cut[from + usize::from(from == open)..end].fill(true);
+                    }
+                    from = at;
+                } else if is_punct(piece, "(") {
+                    depth += 1;
+                } else if is_punct(piece, ")") {
+                    depth -= 1;
+                }
+            }
+        }
+        cut.contains(&true).then(|| {
+            pieces
+                .iter()
+                .zip(&cut)
+                .filter(|(_, &cut)| !cut)
+                .map(|(&(kind, text), _)| if kind == Kind::Comment { " " } else { text })
+                .collect()
+        })
+    }
+
     pub(crate) fn without_like(&self, placeholders: bool) -> Option<(String, Vec<Like>)> {
         let pieces = &self.0;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
