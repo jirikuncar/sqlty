@@ -27,7 +27,7 @@ never connects. Its options follow SafeQL's, so a configuration moves over with 
 | Drivers | postgres.js, node-postgres, Slonik, Sequelize, Kysely, Prisma, Vercel Postgres | postgres.js, node-postgres, mysql2, better-sqlite3 |
 | Enum columns | A union of the labels | A union of the labels (next release; `string` in 0.10) |
 | `json_build_object(...)` | The object's shape | The object's shape (next release; `unknown` in 0.10) |
-| `${'abc'}` for an integer | Error | `param-type-mismatch` (next release) |
+| `${'abc'}` for an integer | Error | `param-type-mismatch`, with type information (next release) |
 | Rules beyond types | Types and syntax | Over 80: fan-out aggregates, chasm joins, ungrouped columns, literals no row matches |
 | Other languages | None | Python and Go on the same schema |
 

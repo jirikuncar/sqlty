@@ -73,5 +73,6 @@ database round trip, but it is paid on every call.
 ## Sources
 
 - [Kysely](https://github.com/kysely-org/kysely) 0.29.9, the latest release (2026-12-10): the 40
-  examples of its docs, rewritten as raw SQL templates and as Python strings (2026-11-27)
+  examples of its docs, rewritten as raw SQL templates and as Python strings, and the compile
+  time of three of them, compiled in a loop on Node (2026-11-27)
 - The same templates through `@sqlty/eslint-plugin` built from main (2026-12-10)

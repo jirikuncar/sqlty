@@ -65,5 +65,5 @@ files are the DDL, with `migrationsDir`.
 ## Sources
 
 - [Prisma TypedSQL docs](https://www.prisma.io/docs/orm/prisma-client/using-raw-sql/typedsql), which
-  still ask for the preview flag (2026-12-10); `prisma` 7.10.1 on PostgreSQL 16 (2026-11-29)
+  still ask for the preview flag (2026-12-10); `prisma` 7.10.1, the latest stable release, on PostgreSQL 16 (2026-11-29)
 - The same 12 queries through `@sqlty/eslint-plugin` built from main (2026-12-10)

@@ -35,7 +35,7 @@ complement each other: SQLTy checks, the scanner runs.
 ## Where scany and sqlx are stronger
 
 - Any database, and scanning rows into structs on `database/sql`.
-- `In` expansion and prepared statements.
+- `In` expansion, and sqlx's `Preparex` and `PrepareNamed` statements.
 
 ## Which should you choose?
 
