@@ -794,6 +794,7 @@ async function start(root, signal) {
     const zoomBy = (delta) => mod && (() => zoom(delta));
     const turn = (delta) => steps.length > 0 && (() => go(step + delta));
     const shortcut = {
+      __proto__: null,
       "=": zoomBy(1),
       "+": zoomBy(1),
       "-": zoomBy(-1),
