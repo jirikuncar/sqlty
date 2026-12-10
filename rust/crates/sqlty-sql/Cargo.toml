@@ -12,6 +12,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+aho-corasick.workspace = true
 foldhash.workspace = true
 rayon = "1.12"
 sqlparser.workspace = true

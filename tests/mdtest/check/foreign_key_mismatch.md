@@ -52,6 +52,12 @@ CREATE TABLE shipments (
     FOREIGN KEY (from_region, from_code) REFERENCES warehouses (region, code),
     FOREIGN KEY (to_region, to_code) REFERENCES warehouses (region, code)
 );
+CREATE TABLE tagged_orders (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER REFERENCES customers ON UPDATE CASCADE,
+    product_id INTEGER REFERENCES products ON DELETE SET NULL,
+    tags JSONB NOT NULL DEFAULT JSON_QUERY(jsonb '[1]', '$[*]' WITH WRAPPER)
+);
 ```
 
 ## Single-column keys
@@ -85,6 +91,9 @@ d = SQL[tuple[int]]("--sql\nSELECT n.vip_id FROM vip_notes n JOIN orders o ON o.
 v1 = SQL[tuple[str]]("--sql\nSELECT p.name FROM orders o JOIN products p ON p.id = o.customer_id")
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not products.id"
 v2 = SQL[tuple[str]]("--sql\nSELECT p.name FROM orders o JOIN products p ON o.customer_id = p.id")
+# A table whose default needs a query rewrite keeps its foreign keys.
+# error: [foreign-key-mismatch] "tagged_orders.customer_id references customers.id, not products.id"
+tagged = SQL[tuple[str]]("--sql\nSELECT p.name FROM tagged_orders t JOIN products p ON p.id = t.customer_id")
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not orders.id"
 v3 = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.customer_id <> o.id")
 # error: [foreign-key-mismatch] "orders.customer_id references customers.id, not orders.total"

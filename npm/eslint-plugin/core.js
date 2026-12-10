@@ -42,7 +42,6 @@ export function settingsOf(options) {
     dialect: options.dialect,
     config: version + (rules.length ? `[rules]\n${rules.join("\n")}\n` : ""),
     driver: options.driver,
-    enforce: options.enforceType,
     overrides: options.overrides?.types,
     targets: (options.targets ?? [{ tag: "sql" }]).map((target) => ({ ...target, matches: matcher(target.tag) })),
   };
@@ -57,20 +56,18 @@ function matcher(tag) {
 
 /**
  * Check one template: `quasis` its texts as written, each with the source offset of its start,
- * or `pieces` of them where a fragment was spliced in, and `expressions` the source ranges of
- * its interpolations with the `members` their values may be; or `variants` of both, one per
- * combination of spliced fragments. `typeArguments` is the source range and `inner` text of
- * its `<...>` if written (`inner` undefined when it cannot be read, which leaves it unjudged),
- * `tag` the source range of its tag.
+ * or `pieces` of them where a fragment was spliced in, `expressions` the source ranges of its
+ * interpolations with the `members` their values may be, `typeArguments` the source range and
+ * `inner` text of its `<...>` if written (`inner` undefined when it cannot be read, which leaves
+ * it unjudged), `tag` the source range of its tag.
  * `settings` has the engine, `schema` (`key` and `text()`), `dialect`, `config` (or `project`,
- * the `sqlty.toml` table the file reads, in its place), `driver`, `enforce`, `overrides` and
- * `target`.
+ * the `sqlty.toml` table the file reads, in its place), `driver`, `overrides` and `target`.
  *
- * The answer has `problems`: offsets into the source, each with its `fix` edits, each edit
- * with a `title`, and `autofix` when the first edit applies without asking. `sql`, `columns`,
- * `params` and `type` are what the engine read; `error` says why it could not.
+ * The answer has `problems`: offsets into the source, each with its `fix` edits; the row type
+ * one (`rule: "row-type"`) also says whether it is `missing`. `sql`, `columns`, `params` and
+ * `type` are what the engine read; `error` says why it could not.
  */
-export function check({ quasis, expressions, variants, typeArguments, tag }, settings) {
+export function check({ quasis, expressions, typeArguments, tag }, settings) {
   const { engine, schema, target = {} } = settings;
   const request = {
     op: "query",
@@ -79,7 +76,7 @@ export function check({ quasis, expressions, variants, typeArguments, tag }, set
     config: settings.config ?? "",
     typescript: { driver: settings.driver, types: settings.overrides },
     settings: settings.project,
-    template: { quasis, expressions, variants, type_arguments: typeArguments, tag, target, enforce: settings.enforce },
+    template: { quasis, expressions, type_arguments: typeArguments, tag, target },
   };
   let answer = engine(request);
   if (answer.need === "schema") {

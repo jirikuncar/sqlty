@@ -42,7 +42,7 @@ Also Important: code the change adds or grows that makes the next change harder 
 - New lint rules have a page in `docs/reference/rules/` with its front matter (the only place
   its name, severity, group and summary are written).
 - A new lint rule is on by default, per [Lint rule defaults](CONTRIBUTING.md#lint-rule-defaults);
-  one that ships off says on its rule page why, for a reason that section accepts.
+  one that ships off names on its rule page the rule or workflow it conflicts with.
 - Test SQL uses `--sql\n`, never `--sql ` followed by a space.
 - Docstrings and `--help` text explain usage, with a copy-paste example.
 - Pull requests made with an AI agent disclose it, as required by
