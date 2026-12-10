@@ -26,7 +26,7 @@ const python = (sql, rowType) => {
 };
 
 const typescript = async (sql, rowType) => {
-  const tag = rowType === true ? "sql<{ id: number }>" : rowType ? `sql<${rowType}>` : "sql";
+  const tag = rowType ? `sql<${rowType}>` : "sql";
   const source = `declare const sql: any;\n${tag}\`${sql}\`;\n`;
   const settings = { engine: ask, schema: { key: "hosts", text: () => schema }, ...settingsOf({ dialect: "postgres" }) };
   return rules(lint(source, await new Worker().templates(source), settings));
@@ -61,7 +61,7 @@ test("a composite column is a tuple in Python, text in TypeScript and a struct i
 
 for (const [sql, rowType, expected] of QUERIES) {
   test(`Python, TypeScript and Go report the same rules on ${sql}`, async () => {
-    const found = { python: python(sql, rowType), typescript: await typescript(sql, rowType), go: go(sql, rowType) };
+    const found = { python: python(sql, rowType), typescript: await typescript(sql, rowType && "{ id: number }"), go: go(sql, rowType) };
     assert.deepEqual(found, { python: expected, typescript: expected, go: expected });
   });
 }

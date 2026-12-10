@@ -790,13 +790,21 @@ async function start(root, signal) {
     if (!root.contains(event.target) && !root.classList.contains("sqlty-present")) return;
     if (event.target.closest?.(".monaco-editor")) return;
     const mod = event.ctrlKey || event.metaKey;
-    if (mod && (event.key === "=" || event.key === "+" || event.key === "-")) zoom(event.key === "-" ? -1 : 1);
-    else if (mod && event.shiftKey && event.key.toLowerCase() === "f") presenting(!root.classList.contains("sqlty-present"));
-    else if (event.key === "Escape" && root.classList.contains("sqlty-present") && event.target.tagName !== "SELECT") {
-      presenting(false);
-    } else if (steps.length && (event.key === "PageDown" || event.key === "PageUp")) {
-      go(step + (event.key === "PageDown" ? 1 : -1));
-    } else return;
+    const present = root.classList.contains("sqlty-present");
+    const zoomBy = (delta) => mod && (() => zoom(delta));
+    const turn = (delta) => steps.length > 0 && (() => go(step + delta));
+    const shortcut = {
+      __proto__: null,
+      "=": zoomBy(1),
+      "+": zoomBy(1),
+      "-": zoomBy(-1),
+      F: mod && event.shiftKey && (() => presenting(!present)),
+      Escape: present && event.target.tagName !== "SELECT" && (() => presenting(false)),
+      PageDown: turn(1),
+      PageUp: turn(-1),
+    }[event.key?.length === 1 ? event.key.toUpperCase() : event.key];
+    if (!shortcut) return;
+    shortcut();
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal });
@@ -1045,9 +1053,9 @@ async function start(root, signal) {
 
   navigator.serviceWorker?.ready.then((registration) => registration.active?.postMessage("playground"));
   if (saved.size) root.style.setProperty("--sqlty-font", `${size}px`);
-  if (shared) resume(shared);
-  else if (linkedDeck?.error) linked.textContent = String(linkedDeck.error.message ?? linkedDeck.error);
-  else if (linkedDeck) resume(linkedDeck);
+  const deck = shared ?? linkedDeck;
+  if (!shared && deck?.error) linked.textContent = String(deck.error.message ?? deck.error);
+  else if (deck) resume(deck);
   unembedded();
   refresh();
 
