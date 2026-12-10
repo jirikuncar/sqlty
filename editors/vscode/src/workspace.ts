@@ -21,11 +21,11 @@ function run(
       [...cli.args, ...args],
       { cwd, maxBuffer: 256 * 1024 * 1024 },
       (error, stdout, stderr) => {
-        const code = typeof error?.code === "number" ? error.code : error ? -1 : 0;
+        const code = typeof error?.code === "number" ? error.code : -1;
         if (error && code === -1) {
           reject(error);
         } else {
-          resolve({ stdout, stderr, code });
+          resolve({ stdout, stderr, code: error ? code : 0 });
         }
       },
     );
