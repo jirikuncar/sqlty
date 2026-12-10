@@ -130,7 +130,11 @@ fn header(source: &str) -> (usize, Option<usize>) {
         let last = source[..line_end].trim_end_matches(['\n', '\r']);
         let last_start = last.rfind('\n').map_or(0, |i| i + 1);
         let code = last[last_start..].split('#').next().unwrap_or_default();
-        if let Some(semicolon) = code.find(';') {
+        let statement = code.match_indices(';').map(|(at, _)| at).find(|&at| {
+            let next = code[at + 1..].trim_start();
+            !next.is_empty() && !next.starts_with("from __future__ import")
+        });
+        if let Some(semicolon) = statement {
             end = last_start + semicolon;
             stmt = Some(end);
             break;

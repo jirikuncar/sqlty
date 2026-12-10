@@ -180,6 +180,15 @@ uses them.
 ```python
 from __future__ import annotations; q = "--sql\nSELECT 1::INTEGER"
 # rewritten-file: from __future__ import annotations; from sqlty import SQL; q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
+# stripped: from __future__ import annotations; q = "--sql\nSELECT 1::INTEGER"
+```
+
+A second `from __future__` import on that line stays ahead of them.
+
+```python
+from __future__ import annotations; from __future__ import division; q = "--sql\nSELECT 1::INTEGER"
+# rewritten-file: from __future__ import annotations; from __future__ import division; from sqlty import SQL; q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
+# stripped: from __future__ import annotations; from __future__ import division; q = "--sql\nSELECT 1::INTEGER"
 ```
 
 ### The blank line below a docstring stays

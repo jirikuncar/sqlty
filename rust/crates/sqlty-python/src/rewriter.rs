@@ -7,6 +7,7 @@
 //! implicitly concatenated strings are one query. String content is never changed, only
 //! the `SQL[T](...)` wrapper, so `strip(rewrite(x)) == x`.
 
+use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -310,8 +311,13 @@ fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
     let mut i = 0;
     while i < lines.len() {
         let (line, quoted) = lines[i];
-        if quoted || !unused(line) {
+        if quoted {
             kept.push_str(line);
+            i += 1;
+            continue;
+        }
+        if !unused(line) {
+            kept.push_str(&without_inline_imports(line, &unused));
             i += 1;
             continue;
         }
@@ -331,6 +337,23 @@ fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
         };
     }
     kept
+}
+
+fn without_inline_imports<'s>(line: &'s str, unused: impl Fn(&str) -> bool) -> Cow<'s, str> {
+    let body = line.trim_end_matches(['\n', '\r']);
+    let mut parts = body.split("; ");
+    let first = parts.next().unwrap_or_default();
+    let rest: Vec<&str> = parts.collect();
+    if !first.starts_with("from __future__ import") || !rest.iter().any(|part| unused(part)) {
+        return Cow::Borrowed(line);
+    }
+    let mut kept = first.to_string();
+    for part in rest.into_iter().filter(|part| !unused(part)) {
+        kept.push_str("; ");
+        kept.push_str(part);
+    }
+    kept.push_str(&line[body.len()..]);
+    Cow::Owned(kept)
 }
 
 fn unused_datetime_import(
