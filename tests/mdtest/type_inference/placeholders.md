@@ -80,6 +80,19 @@ INSERT INTO users (id, name) VALUES (%s, %(name)s) RETURNING id, name
 -- inferred: tuple[int, str]
 ```
 
+A placeholder does not change the types or nullability of the columns it filters, in any style:
+
+```sql
+SELECT id, name FROM users WHERE id = %s AND name = %(name)s
+-- inferred: tuple[int, str]
+-- params: 1: int (INT)
+-- params: name: str (TEXT)
+
+SELECT id, name FROM users WHERE id = $1
+-- inferred: tuple[int, str]
+-- params: 1: int (INT)
+```
+
 A declared type that does not match is reported:
 
 ```python

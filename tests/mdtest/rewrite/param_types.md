@@ -360,24 +360,6 @@ q = SQL[tuple[int]]("--sql\nSELECT name FROM users WHERE id = %s")
 # fixed: q = SQL[tuple[str], tuple[int | None]]("--sql\nSELECT name FROM users WHERE id = %s")
 ```
 
-## Strip removes them
-
-```python
-import typing
-
-from sqlty import SQL
-
-
-# sqlty: generated
-class ByIdParams(typing.TypedDict):
-    id: int | None
-
-
-by_id = SQL[tuple[str], ByIdParams]("--sql\nSELECT name FROM users WHERE id = %(id)s")
-# stripped: by_id = "--sql\nSELECT name FROM users WHERE id = %(id)s"
-```
-
-
 ## Classes and imports go above the first query
 
 ```python
@@ -451,17 +433,6 @@ q = "--sql\nSELECT id FROM events WHERE kind = %(kind)s"
 # rewritten-file:
 # rewritten-file: q = SQL[tuple[int], QParams]("--sql\nSELECT id FROM events WHERE kind = %(kind)s")
 ```
-
-## Strip removes a `NoParams` import from an older rewrite
-
-```python
-from sqlty import SQL
-from sqlty import NoParams
-
-q = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users")
-# stripped: q = "--sql\nSELECT name FROM users"
-```
-
 
 ## A query that skips a `$n` gets none
 

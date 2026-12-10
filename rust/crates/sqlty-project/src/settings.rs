@@ -82,7 +82,7 @@ pub struct FileSettings {
     pub closed_params: bool,
     /// The severity of each rule the configuration sets.
     pub rules: HashMap<String, String>,
-    /// `max-query-variants`, or [`MAX_QUERY_VARIANTS`]; `None` unless `preview` is on.
+    /// `max-query-variants`, or [`MAX_QUERY_VARIANTS`]; `None` when `preview` is off.
     pub variants: Option<usize>,
     /// `coerce-row-types`.
     pub coerce: HashSet<String>,
@@ -588,7 +588,6 @@ fn settings(
 ) -> Result<FileSettings, String> {
     let text = |key: &str| table.get(key).and_then(Value::as_str);
     let choice = |key: &str| table.get(key).map(|value| value.as_str().unwrap_or(""));
-    let flag = |key: &str| table.get(key).and_then(Value::as_bool).unwrap_or(false);
     let origin = |key: &str| flags.origin(key, label);
     let untyped = match flags
         .untyped
@@ -618,7 +617,10 @@ fn settings(
             origin("import-style")
         ));
     }
-    let preview = flag("preview");
+    let preview = table
+        .get("preview")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     #[expect(clippy::expect_used, reason = "the configuration checked query-format")]
     let query_format = text("query-format")
         .unwrap_or("auto")
