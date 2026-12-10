@@ -58,3 +58,25 @@ fn a_panic_becomes_an_internal_error() {
     assert!(crash("q = 1\n", &ignored).is_empty());
     assert!(crash("q = 1\n", &[]).is_empty());
 }
+
+#[test]
+fn a_marked_query_a_driver_runs_is_reported_once() {
+    let rules = |text: &str| -> Vec<Rule> {
+        let found = run_module(text, &[], true);
+        found
+            .diagnostics
+            .iter()
+            .map(|reported| reported.diagnostic.rule)
+            .collect()
+    };
+    let call =
+        "import psycopg\ndef f(cur: psycopg.Cursor, x):\n    cur.execute(\"--sql\\nSELEC 1\"";
+    assert_eq!(
+        rules(&format!("{call})\n    s = \"a\" f\"{{x:{{x}}b}}\"\n")),
+        [Rule::UnparsedQuery]
+    );
+    assert_eq!(
+        rules(&format!("{call} f\"{{x:{{x}}b}}\")\n")),
+        [Rule::FstringSkipped]
+    );
+}

@@ -925,12 +925,7 @@ pub fn repr_float(value: f64) -> String {
     let digits = shortest.split_once('e').map_or(0, |(mantissa, _)| {
         mantissa.bytes().filter(u8::is_ascii_digit).count()
     });
-    let rounded = format!("{value:.*e}", digits.saturating_sub(1));
-    let scientific = if rounded.parse::<f64>().ok() == Some(value) {
-        rounded
-    } else {
-        shortest
-    };
+    let scientific = format!("{value:.*e}", digits.saturating_sub(1));
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let exponent: i32 = exponent.parse().unwrap_or(0);
     if (-4..16).contains(&exponent) {
@@ -957,11 +952,6 @@ pub fn repr_float(value: f64) -> String {
         }
         return text;
     }
-    let mantissa = if mantissa.contains('.') {
-        mantissa.trim_end_matches('0').trim_end_matches('.')
-    } else {
-        mantissa
-    };
     let sign = if exponent < 0 { '-' } else { '+' };
     format!("{mantissa}e{sign}{:02}", exponent.abs())
 }

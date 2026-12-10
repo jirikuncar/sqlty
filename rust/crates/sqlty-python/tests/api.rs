@@ -30,6 +30,8 @@ mod fixer;
 mod frozen;
 #[path = "api/index.rs"]
 mod index;
+#[path = "api/json_types.rs"]
+mod json_types;
 #[path = "api/locate.rs"]
 mod locate;
 #[path = "api/migrations.rs"]
