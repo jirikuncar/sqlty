@@ -1,10 +1,8 @@
 name: Fuzz
 
 # Nightly, with Fuzz the engine, and on demand: the property tests of rust/fuzz, the analyzer
-# compared with PostgreSQL and MySQL among them. A pull request runs one example of each, so
-# the properties keep building and running against the engine they test.
+# compared with PostgreSQL and MySQL among them.
 on:
-  pull_request:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
@@ -18,10 +16,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: fuzz-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   fuzz:
@@ -56,10 +50,8 @@ jobs:
     env:
       SQLTY_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
       SQLTY_MYSQL_DSN: mysql://root@127.0.0.1:3306/probe
-      SQLTY_FUZZ_EXAMPLES: ${{ inputs.examples || (github.event_name == 'pull_request' && '1') || '2000' }}
+      SQLTY_FUZZ_EXAMPLES: ${{ inputs.examples || '2000' }}
       SQLTY_FUZZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
-      # The setup action caches rust/target; the nightly run on main saves it for pull requests.
-      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

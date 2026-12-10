@@ -61,7 +61,8 @@ def hit(*changed: str) -> set[str]:
     (["benchmarks/synth.py"], {"python", "bench"}),
     (["tests/check_dist.py"], {"python", "package"}),
     (["scripts/stage_skills.sh"], {"python", "package"}),
-    (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "sqlty-ffi", "vscode", "playground", "site", "go"}),
+    (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "sqlty-ffi", "vscode", "playground", "site", "go", "fuzz"}),
+    (["rust/fuzz/tests/properties/unparse.rs"], {"fuzz"}),
     (["rust/crates/sqlty-cli/src/lib.rs"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site"}),
     (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "compat"}),
     (["rust/Cargo.lock"], EVERYTHING),
@@ -169,6 +170,7 @@ def test_a_lock_change_runs_the_crates_that_lock_what_changed() -> None:
         "vscode",
         "site",
         "playground",
+        "fuzz",
     }
     assert not any(ci_changes.affected(["rust/Cargo.lock"], set()).values())
 
