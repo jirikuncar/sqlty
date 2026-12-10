@@ -208,6 +208,13 @@ impl Hints {
         hint.compare(typed);
     }
 
+    fn add_argument(&mut self, index: usize, typed: Typed) {
+        match self.0.get(&index).is_some_and(|hint| hint.stored) {
+            true => self.add_compared(index, typed),
+            false => self.add(index, typed, Nullability::Unknown),
+        }
+    }
+
     fn add(&mut self, index: usize, typed: Typed, nullability: Nullability) {
         let hint = self.0.entry(index).or_default();
         hint.values = Some(None);
@@ -545,6 +552,20 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn select_params(&self, select: &Select, scope: &Scope, out: &mut Hints) {
+        self.relation_params(select, scope, out);
+        for item in &select.projection {
+            if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
+                self.walk_params(expr, scope, out);
+            }
+        }
+        let filters = [&select.selection, &select.having, &select.qualify];
+        for expr in filters.into_iter().flatten() {
+            self.hint_condition(expr, out);
+            self.walk_params(expr, scope, out);
+        }
+    }
+
+    fn relation_params(&self, select: &Select, scope: &Scope, out: &mut Hints) {
         for factor in relations(&select.from) {
             match factor {
                 TableFactor::Derived { subquery, .. } => self.params_query(subquery, out),
@@ -568,16 +589,6 @@ impl<'a> Analyzer<'a> {
                 self.hint_condition(on, out);
                 self.walk_params(on, scope, out);
             }
-        }
-        for item in &select.projection {
-            if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
-                self.walk_params(expr, scope, out);
-            }
-        }
-        let filters = [&select.selection, &select.having, &select.qualify];
-        for expr in filters.into_iter().flatten() {
-            self.hint_condition(expr, out);
-            self.walk_params(expr, scope, out);
         }
     }
 
@@ -707,6 +718,7 @@ impl<'a> Analyzer<'a> {
             }
             SetExpr::Select(select) => {
                 let (analyzer, scope) = self.scope_reading(&select.from);
+                analyzer.relation_params(select, &scope, out);
                 for (item, column) in select.projection.iter().zip(targets) {
                     let (SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }) =
                         item
@@ -1181,7 +1193,7 @@ impl<'a> Analyzer<'a> {
                     arg.and_then(|arg| self.param_index(arg)),
                     sql_type.is_empty(),
                 ) {
-                    out.add(index, self.param_typed(sql_type), Nullability::Unknown);
+                    out.add_argument(index, self.param_typed(sql_type));
                 }
             }
         } else if let Some(types) = self
@@ -1192,7 +1204,7 @@ impl<'a> Analyzer<'a> {
                 if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
                     let typed: Typed = typed.clone().into();
                     if is_typed(&typed) {
-                        out.add(index, typed, Nullability::Unknown);
+                        out.add_argument(index, typed);
                     }
                 }
             }
