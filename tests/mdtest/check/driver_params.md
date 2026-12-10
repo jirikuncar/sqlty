@@ -317,6 +317,52 @@ def remove(c: psycopg.Connection, other: Conn, age: bytes) -> None:
     # error:
 ```
 
+## The query is checked against the schema
+
+The query of a driver call needs no `--sql` marker: a literal, or a name assigned once to
+one, is checked against the schema like a marked query, once even when it has a marker.
+
+```python
+import psycopg
+
+conn = psycopg.connect("dbname=x")
+# error: [unknown-column] "column `nope` does not exist in `users`"
+conn.execute("DELETE FROM users WHERE nope = %(id)s", {"id": 1})
+# error: [unknown-table] "table `nope` is not defined in the schema"
+conn.execute("SELECT id FROM nope")
+ADD = "INSERT INTO users (id) VALUES (%s)"
+# error: [insert-missing-column] "INSERT into `users` leaves out `name`, which is NOT NULL and has no default"
+conn.execute(ADD, (1,))
+# error: [unknown-column] "column `nope` does not exist in `users`"
+conn.execute("--sql\nSELECT nope FROM users")
+# error: [unparsed-query]
+conn.execute("SELEC id FROM users")
+conn.execute("SELECT id FROM users WHERE id = %s", (1,))
+```
+
+A marked t-string is read by its marker, not as a driver call:
+
+```python
+from sqlty import SQLTemplate
+
+def find(x: int) -> None:
+    # error: [unknown-column] "column `nope` does not exist in `users`"
+    SQLTemplate[tuple[int]](t"--sql\nSELECT nope FROM users WHERE id = {x}")
+```
+
+`rewrite` leaves the query of a driver call as written:
+
+```python
+import psycopg
+
+conn = psycopg.connect("dbname=x")
+conn.execute("SELECT id FROM users WHERE id = %s", (1,))
+# rewritten: import psycopg
+# rewritten:
+# rewritten: conn = psycopg.connect("dbname=x")
+# rewritten: conn.execute("SELECT id FROM users WHERE id = %s", (1,))
+```
+
 ## Unrecognised receivers and unknown arguments are skipped
 
 A rebound name, a row from a variable and parameters passed as `**kwargs` are skipped too.
@@ -433,7 +479,7 @@ async def stored(now: datetime.datetime) -> None:
     # error: [param-type-mismatch] "parameter 1 is an `interval` to PostgreSQL, as asyncpg sends it untyped, so it cannot stand for a `timestamptz`: cast it, `$1::timestamptz`"
     await conn.execute("INSERT INTO keys (id, created_at) VALUES (1, $1 + INTERVAL '1 day')", now)
     # error: [param-type-mismatch] "parameter 1 is an `interval` to PostgreSQL, as asyncpg sends it untyped, so it cannot stand for a `timestamptz`: cast it, `$1::timestamptz`"
-    await conn.execute("UPDATE keys SET created_at = $1 - INTERVAL '1 day'", now)
+    await conn.execute("UPDATE keys SET created_at = $1 - INTERVAL '1 day' WHERE id = 1", now)
     # error: [param-type-mismatch] "parameter 1 expects datetime.timedelta, got datetime.datetime"
     await conn.fetch("SELECT $1 + INTERVAL '1 day'", now)
     await conn.fetch("SELECT $1 + INTERVAL '1 day'", datetime.timedelta(days=1))
@@ -460,12 +506,12 @@ import psycopg
 async def main(name: str, age: int) -> None:
     conn = await asyncpg.connect("postgres://x")
     # error: [param-type-mismatch] "parameter 2 is an `text` to PostgreSQL, as asyncpg sends it untyped, so it cannot stand for a `int`: cast it, `$2::int`"
-    await conn.execute("UPDATE users SET (name, age) = (SELECT $1, $2)", name, age)
-    await conn.execute("UPDATE users SET (name, age) = (SELECT $1, $2::int)", name, age)
-    await conn.execute("UPDATE users SET (name, age) = ($1, $2)", name, age)
-    await conn.execute("INSERT INTO users (name, age) SELECT $1, $2", name, age)
+    await conn.execute("UPDATE users SET (name, age) = (SELECT $1, $2) WHERE id = 1", name, age)
+    await conn.execute("UPDATE users SET (name, age) = (SELECT $1, $2::int) WHERE id = 1", name, age)
+    await conn.execute("UPDATE users SET (name, age) = ($1, $2) WHERE id = 1", name, age)
+    await conn.execute("INSERT INTO users (id, name, age) SELECT 1, $1, $2", name, age)
     with psycopg.connect("dbname=x") as sync:
-        sync.execute("UPDATE users SET (name, age) = (SELECT %s, %s)", (name, age))
+        sync.execute("UPDATE users SET (name, age) = (SELECT %s, %s) WHERE id = 1", (name, age))
 ```
 
 ## Names are resolved per scope
@@ -536,7 +582,7 @@ conn.execute("DELETE FROM users WHERE id = %s")
 
 ## A driver method also configured as a helper
 
-Its parameters are reported once.
+Its parameters and its query are reported once.
 
 ```toml
 [[tool.sqlty.functions]]
@@ -559,6 +605,8 @@ import psycopg
 def rename(conn: psycopg.Connection) -> None:
     # error: [param-count-mismatch] "query has 2 parameters, the call passes 1"
     conn.execute("--sql\nUPDATE users SET name = %s WHERE id = %s", ("a",))
+    # error: [unknown-column] "column `nope` does not exist in `users`"
+    conn.execute("SELECT nope FROM users")
 ```
 
 ## SQLAlchemy `text()`
@@ -865,4 +913,25 @@ def save(conn: psycopg.Connection, point: Point, flat: Flat, other: object) -> N
     conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", (other,))
     conn.execute("INSERT INTO shapes (id, p) VALUES (1, %s)", ("(1,2)",))
     conn.execute("INSERT INTO shapes (id, ps) VALUES (1, %s)", ([Flat(1), point],))
+```
+
+## A driver call breaks against another schema
+
+`sqlty breaking` sees the queries of driver calls in both directions: a column the new
+schema drops, and a NOT NULL column without a default it adds that an `INSERT` leaves out.
+
+`against.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL);
+```
+
+```python
+import psycopg
+
+conn = psycopg.connect("dbname=x")
+# error: [unknown-column] "column `age` does not exist in `users`"
+conn.execute("SELECT age FROM users")
+# error: [insert-missing-column] "INSERT into `users` leaves out `email`, which is NOT NULL and has no default"
+conn.execute("INSERT INTO users (id, name) VALUES (%s, %s)", (1, "a"))
 ```
