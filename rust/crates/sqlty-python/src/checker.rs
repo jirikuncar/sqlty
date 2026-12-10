@@ -1056,12 +1056,11 @@ fn split_top(text: &str, sep: char) -> Vec<&str> {
     let mut escaped = false;
     for (at, ch) in text.char_indices() {
         if let Some(open) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == open {
-                quote = None;
+            match (escaped, ch) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, close) if close == open => quote = None,
+                _ => {}
             }
             continue;
         }
@@ -1330,6 +1329,8 @@ fn list_item(text: &str) -> Option<&str> {
     text.strip_prefix("list[")?.strip_suffix(']')
 }
 
+type Class = (&'static str, fn(&str) -> bool);
+
 fn admits_tuple(annotated: &str, inferred: &str) -> bool {
     fn literal_class(member: &str) -> Option<&'static str> {
         let values = member
@@ -1338,15 +1339,15 @@ fn admits_tuple(annotated: &str, inferred: &str) -> bool {
             .strip_prefix("Literal[")?
             .strip_suffix(']')?;
         let values = split_top(values, ',');
-        if values.iter().all(|v| v.starts_with(['\'', '"'])) {
-            Some("str")
-        } else if values.iter().all(|v| matches!(*v, "True" | "False")) {
-            Some("bool")
-        } else if values.iter().all(|v| v.parse::<i64>().is_ok()) {
-            Some("int")
-        } else {
-            None
-        }
+        let classes: [Class; 3] = [
+            ("str", |v| v.starts_with(['\'', '"'])),
+            ("bool", |v| matches!(v, "True" | "False")),
+            ("int", |v| v.parse::<i64>().is_ok()),
+        ];
+        classes
+            .into_iter()
+            .find(|(_, is)| values.iter().all(|v| is(v)))
+            .map(|(class, _)| class)
     }
     fn admits(annotated: &str, inferred: &str) -> bool {
         let members = union_members(annotated);

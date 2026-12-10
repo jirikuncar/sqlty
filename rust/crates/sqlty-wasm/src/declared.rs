@@ -287,8 +287,8 @@ impl Judge<'_> {
                 fix,
             );
         }
-        if let Some(configured) = column["configured"].as_str() {
-            if !fits_override(field, configured) {
+        match (column["configured"].as_str(), column["fields"].as_array()) {
+            (Some(configured), _) if !fits_override(field, configured) => {
                 let short = configured
                     .rsplit_once('/')
                     .map_or(configured, |(_, short)| short);
@@ -298,23 +298,25 @@ impl Judge<'_> {
                     None,
                 );
             }
-        } else if let Some(fields) = column["fields"].as_array() {
-            self.composite(column, fields, name, field);
-        } else if let Some(types) = column["types"]
-            .as_array()
-            .filter(|_| !accepts(field, column))
-        {
-            let types: Vec<&str> = types.iter().filter_map(Value::as_str).collect();
-            self.report(
-                "column-type-mismatch",
-                &format!(
-                    "column `{column_name}` is {} in {}, but {name} is {base}: use {} in Go",
-                    text(column, "sql_type"),
-                    self.database,
-                    types.join(" or ")
-                ),
-                None,
-            );
+            (None, Some(fields)) => self.composite(column, fields, name, field),
+            (None, None)
+                if let Some(types) = column["types"]
+                    .as_array()
+                    .filter(|_| !accepts(field, column)) =>
+            {
+                let types: Vec<&str> = types.iter().filter_map(Value::as_str).collect();
+                self.report(
+                    "column-type-mismatch",
+                    &format!(
+                        "column `{column_name}` is {} in {}, but {name} is {base}: use {} in Go",
+                        text(column, "sql_type"),
+                        self.database,
+                        types.join(" or ")
+                    ),
+                    None,
+                );
+            }
+            _ => {}
         }
     }
 

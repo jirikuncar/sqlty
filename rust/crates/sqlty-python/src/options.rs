@@ -163,16 +163,16 @@ impl ImportStyle {
         let Some(style) = style.map(str::trim).filter(|style| !style.is_empty()) else {
             return Ok(Self::default());
         };
-        let wrapper_name = if style == "from sqlty import SQL" {
-            "SQL".to_string()
-        } else if let Some(alias) = style.strip_prefix("from sqlty import SQL as ") {
-            alias.trim().to_string()
-        } else if style == "import sqlty" {
-            "sqlty.SQL".to_string()
-        } else if let Some(alias) = style.strip_prefix("import sqlty as ") {
-            format!("{}.SQL", alias.trim())
-        } else {
-            return Err(ConfigError::ImportStyle(style.to_string()));
+        let (import, alias) = match style.split_once(" as ") {
+            Some((import, alias)) => (import, Some(alias.trim())),
+            None => (style, None),
+        };
+        let wrapper_name = match (import, alias) {
+            ("from sqlty import SQL", None) => "SQL".to_string(),
+            ("from sqlty import SQL", Some(alias)) => alias.to_string(),
+            ("import sqlty", None) => "sqlty.SQL".to_string(),
+            ("import sqlty", Some(alias)) => format!("{alias}.SQL"),
+            _ => return Err(ConfigError::ImportStyle(style.to_string())),
         };
         Ok(ImportStyle {
             import_line: style.to_string(),

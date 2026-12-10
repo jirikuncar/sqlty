@@ -504,17 +504,16 @@ impl Template {
                 continue;
             };
             let (want, have) = (union(expected), union(wrote));
-            if want.types != have.types {
-                found.push((
+            match (want.types == have.types, want.null, have.null) {
+                (false, _, _) => found.push((
                     Rule::ColumnTypeMismatch,
                     format!(
                         "column `{name}` is {expected}, but `{field}` in the row type is {wrote}"
                     ),
-                ));
-            } else if want.null && !have.null {
-                found.push((Rule::NullableMismatch, format!("column `{name}` can be NULL, but `{field}` in the row type is {wrote}: use {expected}")));
-            } else if !want.null && (have.null || have.undefined) {
-                found.push((Rule::RedundantOptional, format!("column `{name}` is never NULL: `{field}` in the row type can be {expected}")));
+                )),
+                (true, true, false) => found.push((Rule::NullableMismatch, format!("column `{name}` can be NULL, but `{field}` in the row type is {wrote}: use {expected}"))),
+                (true, false, null) if null || have.undefined => found.push((Rule::RedundantOptional, format!("column `{name}` is never NULL: `{field}` in the row type can be {expected}"))),
+                _ => {}
             }
         }
         let fields: std::collections::HashSet<&str> = fields.iter().map(String::as_str).collect();
