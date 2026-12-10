@@ -3,8 +3,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
-    visit_expressions, AlterIndexOperation, ColumnOption, ColumnOptionDef, CommentObject,
-    CreateTable, Expr, Ident, IndexColumn, IndexType, Statement, UserDefinedTypeRepresentation,
+    visit_expressions, AlterIndexOperation, AlterTable, ColumnOption, ColumnOptionDef,
+    CommentObject, CreateTable, Expr, Ident, IndexColumn, IndexType, Statement,
+    UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
 
@@ -243,6 +244,12 @@ fn read_statement(
                         push(OpKind::NotNull(not_null.table.clone(), constraint));
                     }
                 }
+            }
+            return None;
+        }
+        if let Some(text) = stmt.without_temporal_keys() {
+            for rest in ddl::split_statements(&text, false) {
+                read_statement(&rest, dialect, push, skipped);
             }
             return None;
         }
@@ -572,6 +579,14 @@ fn without_fk_action_columns(sql: &str) -> String {
         .into_owned()
 }
 
+fn attributes(stmt: &ddl::Statement, dialect: SqlDialect) -> Option<AlterTable> {
+    match parse_ddl(&stmt.composite_as_table(), dialect).and_then(|stmts| stmts.into_iter().next())
+    {
+        Some(Statement::AlterTable(alter)) => Some(alter),
+        _ => None,
+    }
+}
+
 pub(super) fn read_alter_or_drop(
     stmt: &ddl::Statement,
     dialect: SqlDialect,
@@ -585,6 +600,12 @@ pub(super) fn read_alter_or_drop(
             .or_else(|| parse_ddl(&without_fk_action_columns(&sql), dialect))
             .or_else(|| parse_ddl(&DROP_EXPRESSION.replace_all(&sql, "DROP DEFAULT"), dialect))
             .or_else(|| parse_ddl(&IDENTITY_OPTIONS.replace_all(&sql, "AS IDENTITY"), dialect))
+            .or_else(|| {
+                let unstarred = stmt
+                    .without_inherited_star()
+                    .filter(|_| dialect == SqlDialect::Postgres);
+                unstarred.and_then(|sql| parse_ddl(&sql, dialect))
+            })
             .or_else(|| {
                 let listed = stmt
                     .respelled_mysql_alter()
@@ -650,6 +671,10 @@ pub(super) fn read_alter_or_drop(
                 push(OpKind::Taint(Taint::Type, name));
             }
             ("type", _) if action.first().is_some_and(|w| w == "owner") => {}
+            ("type", _) if stmt.has_word("attribute") => match attributes(stmt, dialect) {
+                Some(alter) => push(OpKind::AlterComposite(Box::new(alter))),
+                None => push(OpKind::Taint(Taint::Type, name)),
+            },
             ("type", _) => push(OpKind::Taint(Taint::Type, name)),
             ("view", _) if action.first().is_some_and(|w| w == "rename") => {
                 push(OpKind::Taint(Taint::Relation, name));

@@ -252,6 +252,7 @@ def test_every_package_has_its_own_readme_and_keywords(manifest: str) -> None:
         "npm/wasm/README.md",
         "editors/vscode/README.md",
         "go/README.md",
+        "homebrew/README.md",
     ],
 )
 def test_every_published_readme_links_every_language(readme: str) -> None:
@@ -354,6 +355,13 @@ def test_vet_archives_hold_sqlty_vet_and_are_reproducible(tmp_path: Path) -> Non
         b"#!/bin/sh\necho x86_64-unknown-linux-musl\n",
     )
     assert linux.read_bytes() == (tmp_path / "b" / linux.name).read_bytes()
+
+
+def test_homebrew_readme_installs_every_formula() -> None:
+    readme = (ROOT / "homebrew/README.md").read_text()
+
+    for formula in _package_binaries().FORMULAE:
+        assert f"brew install jirikuncar/sqlty/{formula}\n" in readme
 
 
 def test_homebrew_formulae_download_npm_and_the_release(tmp_path: Path) -> None:
