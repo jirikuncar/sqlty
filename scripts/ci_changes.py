@@ -35,6 +35,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "docs/favicon.ico",
             "docs/robots.txt",
             "skills/**",
+            "spec/**",
             "examples/**",
             "scripts/**",
             "benchmarks/**",
