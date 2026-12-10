@@ -9,7 +9,7 @@ use sqlparser::ast::{
 
 use crate::analyzer::{typed, SqlDialect};
 use crate::column::{Column, MAX_COLUMNS};
-use crate::ddl::{Like, RowEvents, RowTrigger};
+use crate::ddl::{self, Like, RowEvents, RowTrigger};
 use crate::values::{self, Value};
 
 use super::columns::RawColumn;
@@ -27,6 +27,7 @@ pub(super) struct RawTable {
     pub(super) named_checks: Option<Box<NamedChecks>>,
     pub(super) row_triggers: Vec<(String, RowEvents)>,
     pub(super) foreign_keys: Vec<RawForeignKey>,
+    pub(super) not_null: Vec<NotNullConstraint>,
     pub(super) unique: Vec<RawUnique>,
     pub(super) indexes: Vec<RawIndex>,
     pub(super) row_security: bool,
@@ -93,6 +94,14 @@ pub(super) struct RawIndex {
 }
 
 #[derive(Clone, PartialEq)]
+pub(super) struct NotNullConstraint {
+    pub(super) name: String,
+    pub(super) column: String,
+    pub(super) valid: bool,
+    pub(super) inherit: bool,
+}
+
+#[derive(Clone, PartialEq)]
 pub(super) struct RawForeignKey {
     pub(super) name: Option<String>,
     pub(super) key: ForeignKey,
@@ -154,7 +163,9 @@ pub(super) enum OpKind {
     Domain(ObjectName, DataType, Option<Vec<Value>>, bool),
     Type(ObjectName, TypeDef),
     AlterTable(Box<AlterTable>),
+    NotNull(Vec<String>, ddl::NotNull),
     AlterType(AlterType),
+    AlterComposite(Box<AlterTable>),
     Drop(Box<Statement>),
     Function(Box<CreateFunction>),
     RowTrigger(RowTrigger),

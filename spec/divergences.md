@@ -7,8 +7,32 @@ that cite it.
 
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
+| D1 | `hosts.python.source.cpython` | stale record | ADR and doc fix |
+| D2 | `sql.dialect.tiers` | stale docs | docs fix |
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of declared Go rows and parameters |
 | D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
+| D7 | `diagnostics.rules.severity` | docs | rule page, CONTRIBUTING.md and REVIEW.md wording |
+| D8 | `diagnostics.suppression` | stale record | ADR fix |
+
+## D1. Unparsed Python "falls back to Python"
+
+Spec: what the Rust parser cannot prove it reads as CPython does is treated as unparsed
+(`r[hosts.python.source.cpython]`) and checked from its strings alone
+(`r[hosts.python.source.unparsed]`). The code does that (`check::unparsed` in
+`rust/crates/sqlty-python/src/check.rs`), but [adr/0009](../adr/0009-python-source-matches-cpython.md)
+and the module doc of `rust/crates/sqlty-python/src/parse.rs` still say the caller falls
+back to Python, which was removed with the Python backend in
+[#1156](https://github.com/jirikuncar/sqlty/pull/1156). Close: reword both.
+
+## D2. Dialect tiers and the engine page
+
+Spec: DuckDB has a specified type mapping and function catalog (`r[sql.dialect.tiers]`).
+[docs/reference/engine.md](../docs/reference/engine.md) says only PostgreSQL, MySQL and
+SQLite are specified and the rest best effort, while
+[types.md](../docs/reference/types.md) checks DuckDB with `tests/test_duckdb_types.py`.
+The same page says Python resolves row types for `check`; they are read in Rust
+(`rust/crates/sqlty-python/src/types/`), and `src/sqlty` holds no resolver. Close: update
+`engine.md`.
 
 ## D3. Go judges row types and parameters
 
@@ -30,3 +54,21 @@ columns answer `type`; the Consequences of
 [adr/0024](../adr/0024-host-code-stays-minimal.md) expect answers to grow per-language
 fields (`typescript`, `go`). Close: answer each host's type as `type`, drop `python_type`,
 and amend ADR 0024.
+
+## D7. `dynamic-query` ships off without a reason
+
+Spec: a rule that ships off says on its page why (`r[diagnostics.rules.severity]`).
+`docs/reference/rules/dynamic-query.md` has default `ignore` and gives no reason. The other
+24 rules that ship off give one, but most are not the "conflict with an existing rule or a
+documented workflow" that [CONTRIBUTING.md](../CONTRIBUTING.md#lint-rule-defaults) and
+REVIEW.md require: a house style (`prefer-text`, `domain-check`, ...), a deployment choice
+(`broad-grant`, `role-password`, ...), or input sqlty cannot see or would misjudge (`leading-wildcard-like`,
+`unproven-join`). Close: give `dynamic-query` a reason or turn it on, and widen the
+CONTRIBUTING.md and REVIEW.md wording to the reasons the spec accepts.
+
+## D8. Line counting in the suppression record
+
+Spec: lines are counted as `ast` counts them, a lone `\r` included
+(`r[diagnostics.suppression]`). The code does (`rust/crates/sqlty-python/src/lines.rs`),
+but [adr/0009](../adr/0009-python-source-matches-cpython.md) still says suppressions count
+lines at `\n` only. Close: reword the ADR bullet.
