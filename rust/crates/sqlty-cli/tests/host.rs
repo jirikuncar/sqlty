@@ -1,7 +1,5 @@
 //! `sqlty_cli::run` on a host of its own: what a host that fails does to the command line.
 
-#![expect(clippy::panic, reason = "the host fails on purpose")]
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -71,9 +69,7 @@ impl Host for Crashing {
     }
 
     fn version(&self) -> String {
-        if self.crash {
-            panic!("boom")
-        }
+        assert!(!self.crash, "boom");
         "1.2.3".to_owned()
     }
 }
