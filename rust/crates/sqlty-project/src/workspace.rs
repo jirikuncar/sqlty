@@ -273,7 +273,12 @@ impl Workspace {
 
     /// What the schemas and configurations could not read since the last call.
     pub fn warnings(&self) -> Vec<String> {
-        for warning in sqlty_format::warnings() {
+        let bases: std::collections::BTreeSet<&Path> = (self.directories.values())
+            .filter_map(|made| made.as_ref().ok())
+            .flat_map(|directory| directory.named())
+            .filter_map(|(_, settings)| settings.base.as_deref())
+            .collect();
+        for warning in bases.into_iter().flat_map(sqlty_format::warnings) {
             self.schemas.warn(warning);
         }
         self.schemas.warnings()

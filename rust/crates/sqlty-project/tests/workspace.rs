@@ -1123,6 +1123,34 @@ fn warns_about_the_sqruff_dialect_a_check_ignores() {
 }
 
 #[test]
+fn each_workspace_warns_about_its_own_sqruff_configuration() {
+    let root = disk_project(
+        "sqruff-own",
+        &[
+            ("sqlty.toml", "[rules]\nsqruff = \"warn\"\n"),
+            (".sqruff", "[sqruff]\ndialect = mysql\n"),
+        ],
+    );
+    let mut checked = open_disk(&root);
+    checked
+        .check(&root.join("q.py"), "q = \"--sql\\nselect a from t t1\"\n")
+        .expect("checks");
+    let other = opened(&[("/repo/pyproject.toml", "[tool.sqlty]\n")]);
+    let mut reopened = open_disk(&root);
+    reopened
+        .check(&root.join("q.py"), "q = \"--sql\\nselect a from t\"\n")
+        .expect("checks");
+    let warned = [other.warnings(), checked.warnings(), reopened.warnings()];
+    fs::remove_dir_all(&root).expect("removes");
+    let ignored = format!(
+        "{}: sqruff dialect = mysql is ignored; queries are linted as postgres, the dialect \
+         of their database",
+        root.join(".sqruff").display()
+    );
+    assert_eq!(warned, [vec![], vec![ignored.clone()], vec![ignored]]);
+}
+
+#[test]
 fn a_database_without_schema_files_has_no_schema_source() {
     let root = disk_project(
         "schema-sources",
