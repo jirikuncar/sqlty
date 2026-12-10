@@ -40,6 +40,7 @@ runs only it). Each runs when the files it depends on change:
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
 | `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
+| `scripts/check_conditionals.py` (no nested conditionals, no `if`/`else if` chain over two conditions) | Python, Rust, Go, JavaScript and TypeScript files |
 | `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations) | always |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
