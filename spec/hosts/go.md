@@ -11,6 +11,13 @@ against the schema of the nearest configuration above each Go file, report each 
 on one line naming its rule, and offer the engine's fixes as suggested fixes.
 Verified by: go/analyzer/analyzer_test.go, go/golangci/plugin_test.go
 
+r[hosts.go.suppression]
+`// sqlty: ignore[rule, ...]` in Go MUST suppress the named rules, and `// sqlty: ignore`
+every rule, for the findings of `sqlty-vet` on its line only; a comment that suppresses
+nothing MUST be reported as `unused-ignore`. The engine MUST read the comments and judge
+what they suppress; the analyzer passes it the comments and findings of each file.
+Verified by: go/analyzer/analyzer_test.go, rust/crates/sqlty-python/tests/api/suppress.rs
+
 r[hosts.go.one-line]
 A finding's text MUST be one line, because query text is untrusted and CI systems run
 workflow commands from output lines ([adr/0001](../../adr/0001-checking-never-runs-user-code.md)).

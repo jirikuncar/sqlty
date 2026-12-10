@@ -277,3 +277,33 @@ fn leaves_lines_inside_strings_and_type_comments_alone() {
     let lines: &[(usize, &[&str])] = &[(1, &["a"]), (3, &["b"]), (6, &["c"])];
     assert_eq!(added(sql, lines, true), (sql.to_string(), vec![1, 3, 6]));
 }
+
+#[test]
+fn go_comments_suppress_on_their_line_and_unknown_rules_stay() {
+    let comments = [
+        (1, "// sqlty: ignore[unknown-table, select-star]"),
+        (2, "//sqlty:ignore"),
+        (3, "// sqlty: ignored"),
+        (4, "/* sqlty: ignore */"),
+    ];
+    let found = [
+        (1, "unknown-table"),
+        (2, "select-star"),
+        (2, "not-a-rule"),
+        (3, "unknown-table"),
+    ];
+    let rules = only(&[Rule::UnknownTable, Rule::SelectStar, Rule::UnusedIgnore]);
+    let (kept, unused) = apply_go(&comments, &found, &rules);
+    assert_eq!(kept, [2, 3]);
+    let unused: Vec<_> = unused
+        .iter()
+        .map(|found| (found.span.start, found.message.as_str()))
+        .collect();
+    assert_eq!(
+        unused,
+        [(
+            0,
+            "'// sqlty: ignore[select-star]' suppresses no diagnostic"
+        )]
+    );
+}

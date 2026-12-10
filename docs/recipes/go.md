@@ -355,6 +355,14 @@ sets the severity of every rule: `ignore` turns one off, and any other severity 
 | [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq`, pgx or `database/sql` call passes another number of arguments than `P` |
 | [`param-type-mismatch`](../reference/rules/param-type-mismatch.md) | A parameter of `P` cannot hold the placeholder's type, or an argument of a call is not of `P`'s kind: an `int` passes for an `int64`, a `string` does not |
 | [`dynamic-query`](../reference/rules/dynamic-query.md) | The query is not a constant string, so it is not checked (off by default) |
+| [`unused-ignore`](../reference/rules/unused-ignore.md) | A `// sqlty: ignore` comment suppresses nothing on its line |
+
+A `// sqlty: ignore[rule, ...]` comment drops the findings of those rules on its line, and
+`// sqlty: ignore` all of them, as `# sqlty: ignore` does in Python:
+
+```go
+var Purge = sqlty.SQL[sqlty.NoRows, sqlty.NoParams](`DELETE FROM legacy_users`) // sqlty: ignore[unknown-table]
+```
 
 ## Run it in golangci-lint
 

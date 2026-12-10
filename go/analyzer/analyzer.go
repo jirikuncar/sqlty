@@ -104,13 +104,56 @@ func run(outer *analysis.Pass) (any, error) {
 	s.remapped = sync.OnceValue(func() bool { return remaps(&pass) })
 	s.collectPrepared()
 	inspect(s)
-	for _, d := range found {
+	for _, d := range suppress(&pass, found) {
 		if fieldFixed(d) && len(s.scans[s.fixed[d.SuggestedFixes[0].TextEdits[0].Pos]]) > 1 {
 			d.SuggestedFixes = nil
 		}
 		outer.Report(d)
 	}
 	return nil, nil
+}
+
+func suppress(pass *analysis.Pass, found []analysis.Diagnostic) []analysis.Diagnostic {
+	var kept []analysis.Diagnostic
+	for _, f := range pass.Files {
+		file := pass.Fset.Position(f.Pos()).Filename
+		var comments []engine.Comment
+		var at []*ast.Comment
+		for _, group := range f.Comments {
+			for _, c := range group.List {
+				if strings.HasPrefix(strings.TrimLeft(strings.TrimPrefix(c.Text, "//"), " \t"), "sqlty:") {
+					comments = append(comments, engine.Comment{Line: pass.Fset.Position(c.Pos()).Line, Text: c.Text})
+					at = append(at, c)
+				}
+			}
+		}
+		var own []analysis.Diagnostic
+		lines := []engine.Found{}
+		for _, d := range found {
+			if p := pass.Fset.Position(d.Pos); p.Filename == file {
+				own = append(own, d)
+				lines = append(lines, engine.Found{Line: p.Line, Rule: d.Category})
+			}
+		}
+		if len(comments) == 0 {
+			kept = append(kept, own...)
+			continue
+		}
+		s, err := projectFor(filepath.Dir(file)).Suppress(file, comments, lines)
+		if err != nil {
+			kept = append(kept, own...)
+			kept = append(kept, analysis.Diagnostic{Pos: at[0].Pos(), Category: "internal-error", Message: oneLine.Replace("[internal-error] " + err.Error())})
+			continue
+		}
+		for _, i := range s.Kept {
+			kept = append(kept, own[i])
+		}
+		for _, u := range s.Unused {
+			c := at[u.Comment]
+			kept = append(kept, analysis.Diagnostic{Pos: c.Pos(), End: c.End(), Category: "unused-ignore", Message: oneLine.Replace("[unused-ignore] " + u.Message)})
+		}
+	}
+	return kept
 }
 
 func fieldFixed(d analysis.Diagnostic) bool {
