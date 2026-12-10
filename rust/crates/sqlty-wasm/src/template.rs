@@ -7,15 +7,38 @@ use crate::typescript::Driver;
 
 #[derive(Deserialize)]
 pub struct Template {
-    quasis: Vec<Quasi>,
-    #[serde(default)]
-    expressions: Vec<Expression>,
+    #[serde(flatten)]
+    variants: Variants,
     #[serde(default)]
     type_arguments: Option<TypeArguments>,
     #[serde(default)]
     tag: Span,
     #[serde(default)]
     target: Target,
+    #[serde(default)]
+    enforce: Enforce,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Variants {
+    Many { variants: Vec<Variant> },
+    One(Variant),
+}
+
+#[derive(Deserialize)]
+struct Variant {
+    quasis: Vec<Quasi>,
+    #[serde(default)]
+    expressions: Vec<Expression>,
+}
+
+#[derive(Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Enforce {
+    #[default]
+    Fix,
+    Suggest,
 }
 
 #[derive(Deserialize)]
@@ -155,8 +178,17 @@ fn escape(rest: &[u16]) -> (Vec<u16>, usize) {
     }
 }
 
-impl Template {
-    pub(crate) fn compose(&self, dialect: &str) -> Composed {
+impl Variants {
+    fn all(&self) -> &[Variant] {
+        match self {
+            Variants::Many { variants } => variants,
+            Variants::One(variant) => std::slice::from_ref(variant),
+        }
+    }
+}
+
+impl Variant {
+    fn compose(&self, dialect: &str) -> Composed {
         let mut sql = Vec::new();
         let mut segments = Vec::new();
         for (i, quasi) in self.quasis.iter().enumerate() {
@@ -198,6 +230,18 @@ impl Template {
             segments,
         }
     }
+}
+
+impl Template {
+    pub(crate) fn compose(&self, dialect: &str) -> Composed {
+        self.variants.all().first().map_or_else(
+            || Composed {
+                sql: String::new(),
+                segments: Vec::new(),
+            },
+            |variant| variant.compose(dialect),
+        )
+    }
 
     pub(crate) fn check(
         &self,
@@ -206,17 +250,64 @@ impl Template {
         rules: &RuleConfig,
         ask: impl Fn(&str, Vec<Vec<Value>>) -> Value,
     ) -> Value {
-        let composed = self.compose(dialect);
+        let mut checked = Vec::new();
+        for variant in self.variants.all() {
+            checked.push(self.check_variant(variant, dialect, driver, rules, &ask));
+        }
+        let agreed = checked
+            .windows(2)
+            .all(|pair| pair[0].0.get("type") == pair[1].0.get("type"));
+        let mut seen = std::collections::HashSet::new();
+        let mut problems = Vec::new();
+        for (answer, row) in &checked {
+            let row = row.iter().filter(|_| agreed);
+            for problem in answer["problems"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .chain(row)
+            {
+                let id = (
+                    problem["rule"].to_string(),
+                    problem["start"].to_string(),
+                    problem["end"].to_string(),
+                    problem["message"].to_string(),
+                );
+                if seen.insert(id) {
+                    problems.push(problem.clone());
+                }
+            }
+        }
+        let Some((mut answer, _)) = checked.into_iter().next() else {
+            return json!({ "problems": [] });
+        };
+        if !agreed {
+            answer.as_object_mut().map(|found| found.remove("type"));
+        }
+        answer["problems"] = json!(problems);
+        answer
+    }
+
+    fn check_variant(
+        &self,
+        variant: &Variant,
+        dialect: &str,
+        driver: Driver,
+        rules: &RuleConfig,
+        ask: impl Fn(&str, Vec<Vec<Value>>) -> Value,
+    ) -> (Value, Vec<Value>) {
+        let composed = variant.compose(dialect);
         let mut answer = ask(&composed.sql, Vec::new());
         let mut found: Vec<Value> = answer["diagnostics"]
             .as_array()
             .cloned()
             .unwrap_or_default();
         let severity = rules.severity(Rule::ParamTypeMismatch);
-        if severity != Severity::Ignore && self.expressions.iter().any(|e| !e.members.is_empty()) {
+        if severity != Severity::Ignore && variant.expressions.iter().any(|e| !e.members.is_empty())
+        {
             let params = answer["params"].as_array().cloned().unwrap_or_default();
             let mut values = Vec::new();
-            for (i, expression) in self.expressions.iter().enumerate() {
+            for (i, expression) in variant.expressions.iter().enumerate() {
                 let sql_type = params.get(i).and_then(|param| param["sql_type"].as_str());
                 let each: Vec<Sent> = expression
                     .members
@@ -244,73 +335,64 @@ impl Template {
                     .cloned(),
             );
         }
-        let mut problems: Vec<Value> = found.iter().map(|d| self.problem(&composed, d)).collect();
+        let mut problems: Vec<Value> = found
+            .iter()
+            .map(|d| problem(variant, &composed, d))
+            .collect();
+        let mut row = Vec::new();
         let returns_rows = answer["returns_rows"] == true;
         if let Some(written) = self.type_arguments.as_ref().filter(|_| !returns_rows) {
-            let severity = rules.severity(Rule::RowTypeWithoutRows);
-            if severity != Severity::Ignore {
-                problems.push(json!({
-                    "rule": Rule::RowTypeWithoutRows.name(),
-                    "message": "the statement returns no rows: remove the row type",
-                    "severity": severity.as_str(),
-                    "start": written.start,
-                    "end": written.end,
-                    "fix": [{"start": written.start, "end": written.end, "replacement": ""}],
-                }));
-            }
+            let fix = json!([{"start": written.start, "end": written.end, "replacement": "", "title": "Remove the row type"}]);
+            problems.extend(self.annotation(
+                rules,
+                Rule::RowTypeWithoutRows,
+                "the statement returns no rows: remove the row type",
+                (written.start, written.end),
+                &fix,
+            ));
         }
         let columns = answer["columns"].as_array().cloned();
         if let Some(columns) = columns.filter(|_| returns_rows && problems.is_empty()) {
-            if let Some(typed) = self.row_type(&columns, &mut problems) {
+            if let Some(typed) = self.row_type(&columns, rules, &mut row) {
                 answer["type"] = json!(typed);
             }
         }
         answer["sql"] = json!(composed.sql);
         answer["problems"] = json!(problems);
-        answer
+        (answer, row)
     }
 
-    fn problem(&self, composed: &Composed, found: &Value) -> Value {
-        let at = |key: &str| {
-            found[key]
-                .as_u64()
-                .and_then(|n| usize::try_from(n).ok())
-                .unwrap_or_default()
-        };
-        let (start, end) = composed.range(at("start"), at("end"));
-        let fix: Vec<Value> = found["fix"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|edit| {
-                let at = |key: &str| {
-                    edit[key]
-                        .as_u64()
-                        .and_then(|n| usize::try_from(n).ok())
-                        .unwrap_or_default()
-                };
-                let (start, end) = composed.range(at("start"), at("end"));
-                json!({"start": start, "end": end, "replacement": edit["replacement"]})
-            })
-            .collect();
-        let (start, end) = match found["param"].as_u64().and_then(|n| {
-            self.expressions
-                .get(usize::try_from(n).ok()?.checked_sub(1)?)
-        }) {
-            Some(expression) => (expression.start, expression.end),
-            None => (start, end),
-        };
-        json!({"rule": found["rule"], "message": found["message"], "severity": found["severity"], "start": start, "end": end, "fix": fix})
+    fn annotation(
+        &self,
+        rules: &RuleConfig,
+        rule: Rule,
+        message: &str,
+        (start, end): (usize, usize),
+        fix: &Value,
+    ) -> Option<Value> {
+        let severity = rules.severity(rule);
+        (severity != Severity::Ignore).then(|| {
+            let autofix = self.enforce == Enforce::Fix && fix.as_array().is_some_and(|edits| !edits.is_empty());
+            json!({"rule": rule.name(), "message": message, "severity": severity.as_str(), "start": start, "end": end, "fix": fix, "autofix": autofix})
+        })
     }
 
-    fn row_type(&self, columns: &[Value], problems: &mut Vec<Value>) -> Option<String> {
+    fn row_type(
+        &self,
+        columns: &[Value],
+        rules: &RuleConfig,
+        row: &mut Vec<Value>,
+    ) -> Option<String> {
         let target = &self.target;
-        let rename = |name: &str| field(target.field_transform.as_deref(), name);
         let names: Vec<&str> = columns
             .iter()
             .map(|c| c["name"].as_str().unwrap_or_default())
             .collect();
-        let keys: Vec<String> = names.iter().map(|name| key(&rename(name))).collect();
+        let fields: Vec<String> = names
+            .iter()
+            .map(|name| field(target.field_transform.as_deref(), name))
+            .collect();
+        let keys: Vec<String> = fields.iter().map(|field| key(field)).collect();
         let mut seen = std::collections::HashMap::new();
         let shared =
             names
@@ -339,50 +421,265 @@ impl Template {
         if target.skip_type_annotations {
             return typed;
         }
+        let tag = (self.tag.start, self.tag.end);
         let Some(typed) = typed else {
             let (first, second, key) = shared?;
-            problems.push(json!({
-                "rule": "row-type",
-                "message": format!("Columns `{first}` and `{second}` both become the key `{key}`: alias one"),
-                "severity": "error",
-                "missing": false,
-                "start": self.tag.start,
-                "end": self.tag.end,
-                "fix": [],
-            }));
+            let message =
+                format!("Columns `{first}` and `{second}` both become the key `{key}`: alias one");
+            row.extend(self.annotation(rules, Rule::DuplicateColumn, &message, tag, &json!([])));
             return None;
         };
-        let written = self.type_arguments.as_ref();
-        if written.is_some_and(|w| {
-            w.inner
-                .as_deref()
-                .is_none_or(|inner| normalized(inner) == normalized(&typed))
-        }) {
-            return Some(typed);
+        let annotate = |start: usize, end: usize| json!([{"start": start, "end": end, "replacement": format!("<{typed}>"), "title": format!("Annotate the row type {typed}")}]);
+        match &self.type_arguments {
+            None => row.extend(self.annotation(
+                rules,
+                Rule::StaleRewrite,
+                &format!("Query is missing its row type: {typed}"),
+                tag,
+                &annotate(self.tag.end, self.tag.end),
+            )),
+            Some(written) => {
+                let found = written
+                    .inner
+                    .as_deref()
+                    .map(|inner| self.judge(inner, &typed, &names, &fields, columns));
+                let reported = found
+                    .into_iter()
+                    .flatten()
+                    .filter(|(rule, _)| rules.severity(*rule) != Severity::Ignore);
+                let mut fix = Some(annotate(written.start, written.end));
+                for (rule, message) in reported {
+                    let edits = fix.take().unwrap_or_else(|| json!([]));
+                    row.extend(self.annotation(
+                        rules,
+                        rule,
+                        &message,
+                        (written.start, written.end),
+                        &edits,
+                    ));
+                }
+            }
         }
-        let (start, end, message) = match written {
-            Some(w) => (
-                w.start,
-                w.end,
-                format!("Row type does not match the query: expected {typed}"),
-            ),
-            None => (
-                self.tag.end,
-                self.tag.end,
-                format!("Query is missing its row type: {typed}"),
-            ),
-        };
-        problems.push(json!({
-            "rule": "row-type",
-            "message": message,
-            "severity": "error",
-            "missing": written.is_none(),
-            "start": written.map_or(self.tag.start, |_| start),
-            "end": written.map_or(self.tag.end, |_| end),
-            "fix": [{"start": start, "end": end, "replacement": format!("<{typed}>")}],
-        }));
         Some(typed)
     }
+
+    fn judge(
+        &self,
+        inner: &str,
+        typed: &str,
+        names: &[&str],
+        fields: &[String],
+        columns: &[Value],
+    ) -> Vec<(Rule, String)> {
+        if normalized(inner) == normalized(typed) {
+            return Vec::new();
+        }
+        let (before, after) = self
+            .target
+            .transform
+            .as_deref()
+            .and_then(|transform| transform.split_once("{type}"))
+            .unwrap_or_default();
+        let written = object(inner).filter(|(prefix, _, suffix)| {
+            normalized(prefix) == normalized(before) && normalized(suffix) == normalized(after)
+        });
+        let Some((_, written, _)) = written else {
+            return vec![(
+                Rule::ColumnTypeMismatch,
+                format!("Row type does not match the query: expected {typed}"),
+            )];
+        };
+        let by_key: std::collections::HashMap<&str, &str> = written
+            .iter()
+            .map(|(key, wrote)| (key.as_str(), wrote.as_str()))
+            .collect();
+        let mut found = Vec::new();
+        for ((name, field), column) in names.iter().zip(fields).zip(columns) {
+            let expected = column["typescript"].as_str().unwrap_or("unknown");
+            let Some(wrote) = by_key.get(field.as_str()) else {
+                found.push((
+                    Rule::ColumnNameMismatch,
+                    format!("column `{name}` has no key `{field}` in the row type"),
+                ));
+                continue;
+            };
+            let (want, have) = (union(expected), union(wrote));
+            if want.types != have.types {
+                found.push((
+                    Rule::ColumnTypeMismatch,
+                    format!(
+                        "column `{name}` is {expected}, but `{field}` in the row type is {wrote}"
+                    ),
+                ));
+            } else if want.null && !have.null {
+                found.push((Rule::NullableMismatch, format!("column `{name}` can be NULL, but `{field}` in the row type is {wrote}: use {expected}")));
+            } else if !want.null && (have.null || have.undefined) {
+                found.push((Rule::RedundantOptional, format!("column `{name}` is never NULL: `{field}` in the row type can be {expected}")));
+            }
+        }
+        let fields: std::collections::HashSet<&str> = fields.iter().map(String::as_str).collect();
+        for (key, _) in written
+            .iter()
+            .filter(|(key, _)| !fields.contains(key.as_str()))
+        {
+            found.push((
+                Rule::ColumnNameMismatch,
+                format!("`{key}` in the row type matches no column of the query"),
+            ));
+        }
+        found
+    }
+}
+
+fn depth_scan(text: &str, mut each: impl FnMut(usize, char, usize) -> bool) {
+    let (mut depth, mut quote, mut previous) = (0usize, None, ' ');
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
+        let arrow = previous == '=' && c == '>';
+        previous = c;
+        let level = match (quote, c) {
+            (Some(_), '\\') => {
+                chars.next();
+                continue;
+            }
+            (Some(open), _) if c == open => {
+                quote = None;
+                continue;
+            }
+            (Some(_), _) => continue,
+            (None, '\'' | '"' | '`') => {
+                quote = Some(c);
+                continue;
+            }
+            (None, '(' | '[' | '{' | '<') => {
+                depth += 1;
+                depth - 1
+            }
+            (None, ')' | ']' | '}' | '>') if !arrow => {
+                depth = depth.saturating_sub(1);
+                depth
+            }
+            (None, _) => depth,
+        };
+        if !each(at, c, level) {
+            return;
+        }
+    }
+}
+
+fn split_top<'a>(text: &'a str, separators: &[char]) -> Vec<&'a str> {
+    let mut parts = Vec::new();
+    let mut from = 0;
+    depth_scan(text, |at, c, depth| {
+        if depth == 0 && separators.contains(&c) {
+            parts.push(&text[from..at]);
+            from = at + c.len_utf8();
+        }
+        true
+    });
+    parts.push(&text[from..]);
+    parts
+}
+
+type Members = Vec<(String, String)>;
+
+fn object(text: &str) -> Option<(&str, Members, &str)> {
+    let mut open = None;
+    let mut close = None;
+    depth_scan(text, |at, c, depth| {
+        match (c, open) {
+            ('{', None) => open = Some((at, depth)),
+            ('}', Some((_, level))) if depth == level => {
+                close = Some(at);
+                return false;
+            }
+            _ => {}
+        }
+        true
+    });
+    let ((open, _), close) = (open?, close?);
+    let mut members = Vec::new();
+    for member in split_top(&text[open + 1..close], &[';', ',', '\n']) {
+        let member = member.trim();
+        if member.is_empty() {
+            continue;
+        }
+        let [key, value] = split_top(member, &[':'])[..] else {
+            return None;
+        };
+        let key = key.trim();
+        let key = key.strip_prefix("readonly ").unwrap_or(key).trim();
+        let (key, optional) = key
+            .strip_suffix('?')
+            .map_or((key, false), |key| (key, true));
+        let key = key
+            .strip_prefix(['\'', '"'])
+            .and_then(|quoted| quoted.strip_suffix(['\'', '"']))
+            .unwrap_or(key);
+        let value = value.trim();
+        let value = match optional {
+            true => format!("{value} | undefined"),
+            false => value.to_string(),
+        };
+        members.push((key.to_string(), value));
+    }
+    Some((&text[..open], members, &text[close + 1..]))
+}
+
+struct Union {
+    types: std::collections::BTreeSet<String>,
+    null: bool,
+    undefined: bool,
+}
+
+fn union(text: &str) -> Union {
+    let mut types: std::collections::BTreeSet<String> = split_top(text, &['|'])
+        .into_iter()
+        .map(normalized)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let null = types.remove("null");
+    let undefined = types.remove("undefined");
+    Union {
+        types,
+        null,
+        undefined,
+    }
+}
+
+fn problem(variant: &Variant, composed: &Composed, found: &Value) -> Value {
+    let at = |key: &str| {
+        found[key]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or_default()
+    };
+    let (start, end) = composed.range(at("start"), at("end"));
+    let fix: Vec<Value> = found["fix"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|edit| {
+            let at = |key: &str| {
+                edit[key]
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .unwrap_or_default()
+            };
+            let (start, end) = composed.range(at("start"), at("end"));
+            let replacement = edit["replacement"].as_str().unwrap_or_default();
+            json!({"start": start, "end": end, "replacement": replacement, "title": format!("Replace with `{replacement}`")})
+        })
+        .collect();
+    let (start, end) = match found["param"].as_u64().and_then(|n| {
+        variant
+            .expressions
+            .get(usize::try_from(n).ok()?.checked_sub(1)?)
+    }) {
+        Some(expression) => (expression.start, expression.end),
+        None => (start, end),
+    };
+    json!({"rule": found["rule"], "message": found["message"], "severity": found["severity"], "start": start, "end": end, "fix": fix, "autofix": false})
 }
 
 impl Composed {

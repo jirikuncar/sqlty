@@ -71,8 +71,15 @@ export const recent = () => sql`SELECT id, emial FROM users ORDER BY id DESC`;
 //                                         ^^^^^ column `emial` does not exist in `users`; did you mean `email`?
 ```
 
-In TypeScript, a query without its row type, or with one that no longer matches the
-query, gets it from `eslint --fix`:
+In TypeScript, a query without its row type
+([`stale-rewrite`](../reference/rules/stale-rewrite.md)), or with one that no longer
+matches the query, gets it from `eslint --fix`. Each key of a written row type is judged
+by the row type rules, as a field of a Go struct or a Python class is:
+[`column-type-mismatch`](../reference/rules/column-type-mismatch.md),
+[`nullable-mismatch`](../reference/rules/nullable-mismatch.md),
+[`column-name-mismatch`](../reference/rules/column-name-mismatch.md) and, when turned on,
+[`redundant-optional`](../reference/rules/redundant-optional.md). Columns that become one
+key are [`duplicate-column`](../reference/rules/duplicate-column.md).
 
 ```ts
 export const user = (id: number) =>
