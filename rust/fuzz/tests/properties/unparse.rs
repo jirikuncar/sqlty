@@ -178,9 +178,9 @@ fn expression(d: &mut Draw<'_>, leaves: &mut usize) -> String {
                 22 => format!("{{{a}: {b} for x in y}}"),
                 23 => format!("f({a} for x in {b})"),
                 24 => format!("(x := {a}, {b})"),
-                25 => format!("f'{{{a}!r:>{{{b}}}}} {{x=}} {{{{'"),
-                26 => format!("f\"\"\"{{{a}}}\n{{ {b} = :x}}\"\"\""),
-                _ => format!("t'{{{a}!s}} {{{b}:{{w}}.2f}}'"),
+                25 => format!("f'{{ {a}!r:>{{{b}}}}} {{x=}} {{{{'"),
+                26 => format!("f\"\"\"{{ {a}}}\n{{ {b} = :x}}\"\"\""),
+                _ => format!("t'{{ {a}!s}} {{ {b}:{{w}}.2f}}'"),
             }
         }
     }

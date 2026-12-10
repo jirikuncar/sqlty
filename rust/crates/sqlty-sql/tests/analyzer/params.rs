@@ -263,6 +263,11 @@ fn rarer_shapes() {
         ),
         (
             "postgres",
+            "INSERT INTO users (id) VALUES (%s) ON CONFLICT DO NOTHING",
+            vec!["int!"],
+        ),
+        (
+            "postgres",
             "UPDATE users SET (name, age) = (%s, %s)",
             vec!["str!", "int?"],
         ),
@@ -320,6 +325,11 @@ fn rarer_shapes() {
             "postgres",
             "SELECT born AT TIME ZONE 'UTC' FROM users",
             vec![],
+        ),
+        (
+            "postgres",
+            "SELECT born AT TIME ZONE 'UTC' FROM users WHERE id = %s",
+            vec!["int"],
         ),
         (
             "postgres",
