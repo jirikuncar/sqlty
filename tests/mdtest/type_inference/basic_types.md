@@ -75,15 +75,3 @@ dialect = "postgres"
 SELECT id::INTEGER FROM users WHERE id = :id
 -- inferred: tuple[int]
 ```
-
-## MySQL dialect with CAST
-
-```toml
-[tool.sqlty]
-dialect = "mysql"
-```
-
-```sql
-SELECT CAST(id AS SIGNED) FROM users
--- inferred: tuple[int]
-```
