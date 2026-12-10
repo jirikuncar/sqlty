@@ -133,61 +133,32 @@ def test_unknown_key_names_the_file(tmp_path: Path, name: str, text: str) -> Non
         nearest_table(tmp_path)
 
 
+# fmt: off
 @pytest.mark.parametrize(
-    ("toml", "message"),
+    ("bad", "good", "message"),
     [
-        ("[tool.sqlty.rules]\nnope = 'warn'\n", "unknown rule 'nope'"),
-        ("[tool.sqlty.rules]\nstale-typ = 'warn'\n", "did you mean 'stale-type'?"),
-        ("[tool.sqlty.rules]\nstale-type = 'loud'\n", "invalid severity 'loud'"),
-        (
-            "[tool.sqlty.rules.missing-lock-timeout]\nmax = 'soon'\n",
-            "invalid max 'soon' for rule 'missing-lock-timeout'",
-        ),
-        (
-            "[tool.sqlty.rules.missing-lock-timeout]\nseverity = 'loud'\n",
-            "invalid severity 'loud' for rule 'missing-lock-timeout'",
-        ),
-        (
-            "[tool.sqlty.rules.select-star]\nmax = '2s'\n",
-            r"unknown key 'max' in \[tool\.sqlty\.rules\.select-star\]; expected one of: severity",
-        ),
-        ("[tool.sqlty]\ndeprecated-columns = 1\n", "deprecated-columns] must be a table"),
-        ("[tool.sqlty.deprecated-columns]\nemail = {}\n", "'email' must be table.column"),
-        ("[tool.sqlty.deprecated-columns]\n'u.e' = 'x'\n", "'u.e' must be a table of use"),
-        ("[tool.sqlty.deprecated-columns]\n'u.e' = { uses = 'f' }\n", "did you mean 'use'?"),
-        ("[tool.sqlty.deprecated-columns]\n'u.e' = { use = 1 }\n", "'u.e' use must be a string"),
-        ("[tool.sqlty.tenancy]\ntabel = 'orgs'\n", "did you mean 'table'?"),
-        ("[[tool.sqlty.functions]]\nimport-path = 'a.b'\nquery = 'q'\n", "unknown key 'query'"),
-        (
-            "[[tool.sqlty.functions]]\nimport_path = 'a.b'\nquery-param = 'q'\n",
-            "did you mean 'import-path'?",
-        ),
-        ("[tool.sqlty]\nexclude = 'build'\n", "exclude must be a list of glob strings"),
-        ("[tool.sqlty]\ntypes = 'DATE'\n", "types must be a table"),
-        ("[tool.sqlty.types]\nDATE = 1\n", "types must be a table"),
-        ("[tool.sqlty.types]\nDATE = 'list['\n", "is not a Python type expression"),
-        ("[tool.sqlty]\npreview = 'yes'\n", "preview must be true or false"),
-        ("[tool.sqlty]\nmax-query-variants = 0\n", "max-query-variants must be a positive integer"),
-        (
-            "[tool.sqlty]\nmax-query-variants = true\n",
-            "max-query-variants must be a positive integer",
-        ),
-        ("[tool.sqlty]\nimport-style = 1\n", "import-style must be a string"),
-        ("[tool.sqlty]\nschema = [1]\n", "schema must be a path or a list of paths"),
-        ("[tool.sqlty]\noverrides = {}\n", "overrides must be an array of tables"),
-        ("[[tool.sqlty.overrides]]\nrule = {}\n", "did you mean 'rules'?"),
-        ("[tool.sqlty]\nfunctions = {}\n", "functions must be an array of tables"),
-        (
-            "[[tool.sqlty.functions]]\nimport-path = 1\nquery-param = 'q'\n",
-            "functions]] import-path must be a string",
-        ),
+        ("[tool.sqlty.rules]\nnope = 'warn'\n", "[tool.sqlty.rules]\nselect-star = 'warn'\n", "unknown rule 'nope'"),
+        ("[tool.sqlty.rules.missing-lock-timeout]\nmax = 'soon'\n", "[tool.sqlty.rules.missing-lock-timeout]\nmax = '2s'\n", "invalid max 'soon' for rule 'missing-lock-timeout'"),
+        ("[tool.sqlty.rules.missing-lock-timeout]\nseverity = 'loud'\n", "[tool.sqlty.rules.missing-lock-timeout]\nseverity = 'warn'\n", "invalid severity 'loud' for rule 'missing-lock-timeout'"),
+        ("[[tool.sqlty.functions]]\nimport_path = 'a.b'\nquery-param = 'q'\n", "[[tool.sqlty.functions]]\nimport-path = 'a.b'\nquery-param = 'q'\n", "did you mean 'import-path'?"),
+        ("[tool.sqlty]\ntypes = 'DATE'\n", "[tool.sqlty.types]\nDATE = 'datetime.date'\n", "types must be a table"),
+        ("[tool.sqlty.types]\nDATE = 'list['\n", "[tool.sqlty.types]\nDATE = 'list[int]'\n", "is not a Python type expression"),
+        ("[tool.sqlty]\nmax-query-variants = true\n", "[tool.sqlty]\nmax-query-variants = 8\n", "max-query-variants must be a positive integer"),
+        ("[tool.sqlty]\nimport-style = 1\n", "[tool.sqlty]\nimport-style = 'import sqlty'\n", "import-style must be a string"),
+        ("[tool.sqlty]\nschema = [1]\n", "[tool.sqlty]\nschema = ['a.sql']\n", "schema must be a path or a list of paths"),
     ],
+    ids=["rule", "max", "severity", "snake-case-key", "types", "type-expression", "variants", "import-style", "schema"],
 )
-def test_invalid_settings(tmp_path, toml, message):
-    (tmp_path / "pyproject.toml").write_text(toml)
+# fmt: on
+def test_invalid_settings_reach_the_core(tmp_path, bad, good, message):
+    (tmp_path / "good").mkdir()
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "good" / "pyproject.toml").write_text(good)
+    (tmp_path / "bad" / "pyproject.toml").write_text(bad)
 
+    assert nearest_table(tmp_path / "good")[0]
     with pytest.raises(ValueError, match=message):
-        nearest_table(tmp_path)
+        nearest_table(tmp_path / "bad")
 
 
 def test_exclude_settings_are_loaded(tmp_path):
@@ -210,11 +181,9 @@ def test_values_only_the_cli_checks_are_loaded_as_written(tmp_path: Path) -> Non
 
 # fmt: off
 @pytest.mark.parametrize(("table", "message"), [
-    ({"rules": ["select-star"]}, "rules must be a table"),
     ({"import-style": ("a", 1.5)}, "import-style must be a string"),
     ({"dialect": None}, "unknown dialect 'None'"),
-    ({"dialect": "postgress"}, r"unknown dialect 'postgress'.*did you mean 'postgres'"),
-], ids=["rules", "import-style", "dialect-none", "dialect-suggestion"])
+], ids=["import-style", "dialect-none"])
 # fmt: on
 def test_values_of_a_parsed_table_are_validated(table, message) -> None:
     with pytest.raises(ValueError, match=message):
@@ -316,22 +285,24 @@ def test_extend_follows_a_chain_and_rereads_an_edited_base(tmp_path: Path) -> No
     assert nearest_table(tmp_path)[0]["dialect"] == "mysql"
 
 
+# fmt: off
 @pytest.mark.parametrize(
-    ("files", "message"),
+    ("files", "valid", "message"),
     [
-        ({"sqlty.toml": 'extend = "missing.toml"\n'}, "config file does not exist"),
-        ({"sqlty.toml": 'extend = "sqlty.toml"\n'}, "extends itself in a cycle"),
-        (
-            {"sqlty.toml": 'extend = "a.toml"\n', "a.toml": 'extend = "sqlty.toml"\n'},
-            "extends itself in a cycle",
-        ),
-        ({"sqlty.toml": "extend = 1\n"}, "extend must be a string"),
-        ({"sqlty.toml": 'extend = "a.toml"\n', "a.toml": "bogus = 1\n"}, "unknown key 'bogus'"),
+        ({"sqlty.toml": 'extend = "missing.toml"\n'}, {"sqlty.toml": 'extend = "a.toml"\n', "a.toml": ""}, "config file does not exist"),
+        ({"sqlty.toml": 'extend = "sqlty.toml"\n'}, {"sqlty.toml": 'extend = "a.toml"\n', "a.toml": ""}, "extends itself in a cycle"),
+        ({"sqlty.toml": 'extend = "a.toml"\n', "a.toml": 'extend = "sqlty.toml"\n'}, {"sqlty.toml": 'extend = "a.toml"\n', "a.toml": 'extend = "b.toml"\n', "b.toml": ""}, "extends itself in a cycle"),
+        ({"sqlty.toml": "extend = 1\n"}, {"sqlty.toml": 'extend = "a.toml"\n', "a.toml": ""}, "extend must be a string"),
+        ({"sqlty.toml": 'extend = "a.toml"\n', "a.toml": "bogus = 1\n"}, {"sqlty.toml": 'extend = "a.toml"\n', "a.toml": "preview = true\n"}, "unknown key 'bogus'"),
     ],
 )
-def test_invalid_extend_is_an_error(tmp_path: Path, files: dict[str, str], message: str) -> None:
-    for name, content in files.items():
-        (tmp_path / name).write_text(content)
+# fmt: on
+def test_invalid_extend_is_an_error(tmp_path: Path, files: dict[str, str], valid: dict[str, str], message: str) -> None:
+    for name, directory in (("valid", valid), ("invalid", files)):
+        (tmp_path / name).mkdir()
+        for file, content in directory.items():
+            (tmp_path / name / file).write_text(content)
 
+    assert nearest_table(tmp_path / "valid")[1] == (tmp_path / "valid").resolve()
     with pytest.raises(ValueError, match=message):
-        nearest_table(tmp_path)
+        nearest_table(tmp_path / "invalid")

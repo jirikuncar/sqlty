@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use sqlparser::ast::helpers::attached_token::AttachedToken;
 use sqlparser::ast::{
     BinaryOperator, DataType, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, UnaryOperator,
@@ -227,8 +225,7 @@ impl<'a> Analyzer<'a> {
                     if !is_null_literal(&when.result) {
                         let mut inner = self.clone();
                         inner.facts = skipped.with(self.learn(&condition, true, scope));
-                        Rc::make_mut(&mut inner.facts.present)
-                            .extend(self.row_guards(&condition, scope));
+                        inner.facts.present(self.row_guards(&condition, scope));
                         shapes.push(inner.json_operand(&when.result, scope)?);
                     }
                     let unmatched = self.learn_not_true(&condition, scope, &skipped);
@@ -252,8 +249,7 @@ impl<'a> Analyzer<'a> {
                     Some(filter) => {
                         let mut inner = self.clone();
                         inner.facts = self.facts.with(self.learn(filter, true, scope));
-                        Rc::make_mut(&mut inner.facts.present)
-                            .extend(self.row_guards(filter, scope));
+                        inner.facts.present(self.row_guards(filter, scope));
                         inner.json_function(&name, &args, scope)
                     }
                     None => self.json_function(&name, &args, scope),

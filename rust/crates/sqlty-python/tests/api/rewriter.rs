@@ -28,20 +28,21 @@ fn strip_source(source: &str, style: Option<&str>) -> String {
 }
 
 #[test]
-fn test_rewrite_basic() {
-    let result = rewrite_pg(r#"q = "--sql\nSELECT 1::INTEGER""#);
-    assert!(result.contains("SQL[tuple[int]]"));
-    assert!(result.contains("from sqlty import SQL"));
-    assert!(result.contains(r#""--sql\nSELECT 1::INTEGER""#));
-}
-
-#[test]
-fn test_strip_basic() {
-    let source = r#"from sqlty import SQL
-q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")"#;
-    let result = strip_source(source, None);
-    assert!(!result.contains("SQL["));
-    assert!(result.contains(r#""--sql\nSELECT 1::INTEGER""#));
+fn rewriting_adds_the_row_type_and_stripping_takes_it_back() {
+    for (source, rewritten) in [
+        (
+            r#"q = "--sql\nSELECT 1::INTEGER""#,
+            "from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")",
+        ),
+        (
+            r#"q = "--sql\nSELECT 1::INTEGER, 'a'::TEXT""#,
+            "from sqlty import SQL\nq = SQL[tuple[int, str]](\"--sql\\nSELECT 1::INTEGER, 'a'::TEXT\")",
+        ),
+        ("x = 1", "x = 1"),
+    ] {
+        assert_eq!(rewrite_pg(source), rewritten);
+        assert_eq!(strip_source(&rewrite_pg(source), None), source);
+    }
 }
 
 #[test]
@@ -370,110 +371,35 @@ fn keep_lines(source: &str) -> String {
     rewrite_source_with(source, &options, true)
 }
 
-const Q: &str = "q = \"--sql\\nSELECT 1::INTEGER AS x\"\n";
-
 #[test]
-fn test_keep_lines_script_mode_docstring() {
-    let source = format!("\n\"\"\"Doc.\"\"\"  # c\n{Q}");
-    assert_eq!(
-        keep_lines(&source),
-        "\n\"\"\"Doc.\"\"\"; from sqlty import SQL  # c\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"
-    );
-}
-
-#[test]
-fn test_keep_lines_shebang_cookie_simple_statement() {
-    let source = format!("#!/usr/bin/env python\n# coding: sqlty\n{Q}");
-    let result = keep_lines(&source);
-    assert!(result
-        .starts_with("#!/usr/bin/env python\n# coding: sqlty\nfrom sqlty import SQL; q = SQL["));
-    assert!(keep_lines(&format!("\n{Q}")).starts_with("\nfrom sqlty import SQL; q = SQL["));
-}
-
-#[test]
-fn test_keep_lines_future() {
-    let source = format!("\nfrom __future__ import (\n    annotations,\n)  # c\n{Q}");
-    assert!(keep_lines(&source).starts_with(
-        "\nfrom __future__ import (\n    annotations,\n); from sqlty import SQL  # c\n"
-    ));
-}
-
-#[test]
-fn test_keep_lines_compound_statement() {
-    let def = format!("\ndef f():\n    pass\n{Q}");
-    assert!(keep_lines(&def).starts_with("\nfrom sqlty import SQL\ndef f():\n"));
-    let blank = format!("\n\n@decorator\ndef f():\n    pass\n{Q}");
-    assert!(keep_lines(&blank).starts_with("\nfrom sqlty import SQL\n@decorator\n"));
-    let comment = format!("\n# c\nif x: y\n{Q}");
-    assert!(keep_lines(&comment).starts_with("\nfrom sqlty import SQL  # c\nif x: y\n"));
-    let doc = format!("\n\"\"\"Doc.\"\"\"\nclass A: pass\n{Q}");
-    assert!(keep_lines(&doc).starts_with("\n\"\"\"Doc.\"\"\"; from sqlty import SQL\nclass A"));
-}
-
-#[test]
-fn test_keep_lines_docstring_semicolon_and_existing_import() {
-    let doc = format!("\n\"\"\"Doc.\"\"\"; x = 1\n{Q}");
-    assert!(keep_lines(&doc).starts_with("\n\"\"\"Doc.\"\"\"; from sqlty import SQL; x = 1\n"));
-    let existing = format!("\nfrom sqlty import SQL\n{Q}");
-    assert_eq!(keep_lines(&existing), rewrite_pg(&existing));
-}
-
-#[test]
-fn test_keep_lines_placement() {
-    let imp = "from sqlty import SQL";
-    for (header, expected) in [
-        ("# coding: sqlty\n", format!("# coding: sqlty\n{imp}; q = ")),
-        (
-            "\"\"\"Multi\nline.\n\"\"\"\n",
-            format!("\"\"\"Multi\nline.\n\"\"\"; {imp}\nq = "),
-        ),
-        (
-            "\n\"\"\"Doc.\"\"\"\nfrom __future__ import annotations\n",
-            format!("\n\"\"\"Doc.\"\"\"\nfrom __future__ import annotations; {imp}\nq = "),
-        ),
-        (
-            "\n  # c\nclass A: pass\n",
-            format!("\n{imp}    # c\nclass A: pass\nq = "),
-        ),
-        (
-            "\nmatch x:\n    case _: pass\n",
-            format!("\n{imp}\nmatch x:\n    case _: pass\nq = "),
-        ),
-        ("\nmatch = 1\n", format!("\n{imp}; match = 1\nq = ")),
+fn keep_lines_places_the_import_on_a_line_that_exists() {
+    for (source, expected) in [
+        ("\n\"\"\"Doc.\"\"\"  # c\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\n\"\"\"Doc.\"\"\"; from sqlty import SQL  # c\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("#!/usr/bin/env python\n# coding: sqlty\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "#!/usr/bin/env python\n# coding: sqlty\nfrom sqlty import SQL; q = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL; q = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\nfrom __future__ import (\n    annotations,\n)  # c\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom __future__ import (\n    annotations,\n); from sqlty import SQL  # c\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\ndef f():\n    pass\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL\ndef f():\n    pass\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\n\n@decorator\ndef f():\n    pass\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL\n@decorator\ndef f():\n    pass\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\n# c\nif x: y\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL  # c\nif x: y\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\n\"\"\"Doc.\"\"\"\nclass A: pass\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\n\"\"\"Doc.\"\"\"; from sqlty import SQL\nclass A: pass\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\n\"\"\"Doc.\"\"\"; x = 1\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\n\"\"\"Doc.\"\"\"; from sqlty import SQL; x = 1\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\nfrom sqlty import SQL\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("# coding: sqlty\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "# coding: sqlty\nfrom sqlty import SQL; q = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\"\"\"Multi\nline.\n\"\"\"\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\"\"\"Multi\nline.\n\"\"\"; from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\n\"\"\"Doc.\"\"\"\nfrom __future__ import annotations\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\n\"\"\"Doc.\"\"\"\nfrom __future__ import annotations; from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\n  # c\nclass A: pass\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL    # c\nclass A: pass\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\nmatch x:\n    case _: pass\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL\nmatch x:\n    case _: pass\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\nmatch = 1\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL; match = 1\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\nq = \\\n    \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL; q = \\\n    SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\n\"\"\"Doc.\"\"\"\r\nq = \"--sql\\nSELECT NOW()::TIMESTAMP AS t, 'a'::UUID AS u\"\r\n", "\n\"\"\"Doc.\"\"\"; import datetime; import uuid; from sqlty import SQL\r\nq = SQL[tuple[datetime.datetime, uuid.UUID]](\"--sql\\nSELECT NOW()::TIMESTAMP AS t, 'a'::UUID AS u\")\r\n"),
+        ("\nfrom __future__ import annotations\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom __future__ import annotations; from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\nimport os\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n", "\nfrom sqlty import SQL; import os\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\n"),
+        ("\r\n\"\"\"Doc.\"\"\"\r\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\r\n", "\r\n\"\"\"Doc.\"\"\"; from sqlty import SQL\r\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER AS x\")\r\n"),
     ] {
-        let result = keep_lines(&format!("{header}{Q}"));
-        assert!(result.starts_with(&expected), "{result:?}");
+        assert_eq!(keep_lines(source), expected, "{source:?}");
     }
-    let continued = keep_lines("\nq = \\\n    \"--sql\\nSELECT 1::INTEGER AS x\"\n");
-    assert!(
-        continued.starts_with(&format!("\n{imp}; q = \\\n    SQL[")),
-        "{continued:?}"
-    );
-}
-
-#[test]
-fn test_keep_lines_datetime_uuid() {
-    let source =
-        "\n\"\"\"Doc.\"\"\"\r\nq = \"--sql\\nSELECT NOW()::TIMESTAMP AS t, 'a'::UUID AS u\"\r\n";
-    assert!(keep_lines(source).starts_with(
-        "\n\"\"\"Doc.\"\"\"; import datetime; import uuid; from sqlty import SQL\r\nq = SQL[tuple[datetime.datetime, uuid.UUID]]("
-    ));
-}
-
-#[test]
-fn test_keep_lines_preserves_line_count() {
-    for source in [
-        format!("\n\"\"\"Doc.\"\"\"\n{Q}"),
-        format!("\nfrom __future__ import annotations\n{Q}"),
-        format!("\n\n@decorator\ndef f():\n    pass\n{Q}"),
-        format!("\nimport os\n{Q}"),
-        format!("\n\"\"\"Doc.\"\"\"\r\n{Q}").replace('\n', "\r\n"),
-    ] {
-        let result = keep_lines(&source);
-        assert!(result.contains("SQL[tuple[int]]"), "{result}");
-        assert_eq!(result.lines().count(), source.lines().count(), "{result}");
-        assert_eq!(result.lines().next(), source.lines().next(), "{result}");
-    }
+    let existing = "\nfrom sqlty import SQL\nq = \"--sql\\nSELECT 1::INTEGER AS x\"\n";
+    assert_eq!(keep_lines(existing), rewrite_pg(existing));
 }
 
 #[test]

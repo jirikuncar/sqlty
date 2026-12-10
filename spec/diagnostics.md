@@ -48,7 +48,7 @@ r[diagnostics.rules.schema-needed]
 Name rules other than `unsupported-syntax`, `duplicate-alias` and `rejected-query` MUST be
 judged only when a schema is configured, and tables, columns and ambiguity only in the
 `postgres`, `mysql` and `sqlite` dialects.
-Verified by: tests/mdtest/check/name_diagnostics.md
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md
 
 r[diagnostics.rules.no-guess]
 A suggestion or fix MUST be offered only when it is unambiguous: a tie between candidate
@@ -58,7 +58,7 @@ Verified by: tests/test_name_rules.py
 r[diagnostics.rules.untyped-complete]
 With the first six Name rules enabled and a schema configured, a result column MUST NOT
 be left untyped without a diagnostic that says why.
-Verified by: tests/mdtest/check/name_diagnostics.md, tests/test_core_invariants.py::test_sum_of_an_unknown_schema_column_is_untyped
+Verified by: tests/mdtest/check/names/tables_and_columns.md, tests/mdtest/check/names/functions_and_types.md, tests/test_core_invariants.py::test_sum_of_an_unknown_schema_column_is_untyped
 
 r[diagnostics.severity.config]
 Severity MUST resolve, later winning: the rule's default, `[rules]` (a group key such as
@@ -77,7 +77,6 @@ them for the statement whose first line it is on, or that it stands alone above.
 reported as `unused-ignore`. `--add-ignore` MUST write one comment per diagnostic line,
 merged into an existing one.
 Verified by: tests/mdtest/check/inline_suppression.md, tests/mdtest/check/unused_ignore.md, tests/test_rust_suppress.py, docs/reference/rules/disable-trigger-all.md
-Status: divergent (D8)
 
 r[diagnostics.baseline]
 With a baseline file, `check` MUST report only diagnostics the baseline does not hold, and
@@ -122,4 +121,4 @@ Verified by: tests/e2e/test_breaking_e2e.py, docs/guide/breaking-changes.md
 r[diagnostics.migrations]
 The Migration, Schema style and Security rules MUST judge only the statements a migration
 adds compared with the baseline schema, and `breaking --fix` MUST apply only their fixes.
-Verified by: tests/mdtest/check/migrations.md, docs/migration-safety.md
+Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md

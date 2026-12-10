@@ -42,6 +42,11 @@ fn a_crashed_request_reports_an_internal_error_in_place_of_its_answer() {
             "fixed": source,
         })
     );
+    let healthy = ask(&json!({"op": "analyze", "source": source, "dialect": "postgres"}));
+    assert!(
+        !healthy.to_string().contains("please report it"),
+        "{healthy}"
+    );
     let ignored = request("analyze", "[rules]\ninternal-error = \"ignore\"");
     assert_eq!(ignored["diagnostics"], json!([]));
     assert_eq!(

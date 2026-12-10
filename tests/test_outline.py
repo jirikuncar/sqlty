@@ -81,9 +81,15 @@ CASES = {
 }
 
 
+ROW = "\nfrom typing import TypedDict\nclass Row(TypedDict):\n    a: int\n"
+
+
 @pytest.mark.parametrize("text", CASES.values(), ids=CASES.keys())
 def test_cases(text: str) -> None:
     assert type_definitions(text, "m", VERSION) == []
+
+    [found] = type_definitions(text + ROW, "m", VERSION) or []
+    assert found.startswith("name: Row Row\nkind: TypedDict\nfields: a=int\n")
 
 
 DECLINED = {

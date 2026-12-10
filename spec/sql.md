@@ -18,7 +18,7 @@ Support comes in tiers. PostgreSQL 17, MySQL 8.4 and SQLite 3 are specified by t
 suite: types, nullability, names and rejected SQL. DuckDB has a specified type mapping and
 function catalog. Every other dialect is best effort: it is parsed and typed, its names
 are not checked, and `check` prints a note when a schema is configured.
-Verified by: tests/mdtest/check/name_diagnostics.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
 
 r[sql.dialect.generic]
 `generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks
@@ -64,7 +64,7 @@ Verified by: rust/crates/sqlty-sql/src/catalog/mod.rs::statements_on_one_table_d
 r[sql.schema.absent]
 Without a schema, a query MUST still be typed from casts and literals; names and `*` are
 unknown, and the rules that need a schema are not judged.
-Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/name_diagnostics.md
+Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/names/schema_less_and_dialects.md
 
 ## Placeholders
 
@@ -72,7 +72,7 @@ r[sql.placeholders.styles]
 `%s`, `%b`, `%t`, `%(name)s`, `%%`, `$1`, `?` and `:name` MUST be read as placeholders in
 the PostgreSQL, MySQL and SQLite dialects. A PostgreSQL query that uses both a JSONB `?`
 operator and a `?` placeholder MUST stay uninferred rather than guess which is which. `%` forms are replaced before parsing, as psycopg does.
-Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/mysql/params.md, tests/mdtest/sqlite/params.md
+Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md
 
 r[sql.placeholders.unknown-type]
 A placeholder MUST be read as a value of unknown type, so it never stops inference, and as
@@ -85,6 +85,16 @@ Each parameter MUST get the type its context gives it (column compared, assigned
 inserted into, function argument, cast), following what the configured driver sends
 ([adr/0012](../adr/0012-python-types-follow-the-drivers.md)).
 Verified by: tests/mdtest/check/param_types.md, tests/mdtest/rewrite/param_types.md
+
+r[sql.placeholders.consistent]
+In PostgreSQL, a parameter whose uses deduce types PostgreSQL cannot reconcile MUST be
+reported as `rejected-query`, naming the parameter and both types: a comparison with
+another type category after the first use, and a function argument or comparison that
+deduces another type category for a parameter only stored so far, which PostgreSQL types
+last (`INSERT INTO foo (id, value) VALUES ($1, coalesce($1, ''))`). A use of the same
+category, a later cast, and a value stored after a `FROM`, `JOIN` or an `UPDATE`'s
+`WHERE` typed it MUST stay accepted.
+Verified by: tests/mdtest/check/repeated_params.md
 
 ## Result types
 
@@ -148,7 +158,7 @@ r[sql.values.literals]
 Enum labels, `CHECK (c IN (...))` lists and `CASE` results MUST give a column a value
 set, except where the database does not enforce it (MySQL `CHECK` before 8.0.16, columns
 with a collation).
-Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgres/check_literals.md, tests/mdtest/sqlite/check_literals.md
+Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgres/check_literals.md, tests/mdtest/type_inference/sqlite_check_literals.md
 
 r[sql.values.json-shape]
 `json_build_object`, `json_agg`, the `jsonb_*` builders and their MySQL counterparts
@@ -166,7 +176,7 @@ Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_ana
 r[sql.analyze-once]
 A query MUST be parsed once and analyzed once per check, its analysis shared by every
 rule, its subqueries memoized ([adr/0005](../adr/0005-analyze-each-query-once.md)).
-Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_nested_subqueries
+Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_the_parts_of_a_query
 
 ## Editor answers
 

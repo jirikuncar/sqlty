@@ -12,17 +12,6 @@ dialect = "postgres"
 unparsed-query = "warn"
 ```
 
-## Silent when the rule is ignored
-
-```toml
-[tool.sqlty.rules]
-unparsed-query = "ignore"
-```
-
-```python
-q = "--sql\nSELECT NULL::xml IS DOCUMENT"
-```
-
 ## Queries that do not parse
 
 A marked string, or a query passed to an annotated helper, that does not parse is reported.

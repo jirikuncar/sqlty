@@ -2,14 +2,6 @@
 
 When `strip` removes the last wrapper that needs an import, it removes the import line too, and only a top-level one.
 
-## SQL import is removed when no SQL wrappers remain
-
-```python
-from sqlty import SQL
-q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
-# stripped: q = "--sql\nSELECT 1::INTEGER"
-```
-
 ## Datetime and UUID imports are removed when no such types remain
 
 ```python
@@ -72,4 +64,16 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER AS n")
 # stripped: import datetime
 # stripped: """
 # stripped: q = "--sql\nSELECT 1::INTEGER AS n"
+```
+
+## A `NoParams` import from an older rewrite is removed
+
+An older `rewrite` wrote `NoParams` for a query without parameters. Strip removes the import with the wrapper.
+
+```python
+from sqlty import SQL
+from sqlty import NoParams
+
+q = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users")
+# stripped: q = "--sql\nSELECT name FROM users"
 ```
