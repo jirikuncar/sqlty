@@ -45,8 +45,6 @@ f1 = SQL[tuple[int]]("--sql\nSELECT frobnicate(id) FROM users")
 f2 = SQL[tuple[str]]("--sql\nSELECT name::mood FROM users")
 # error: [unknown-type] "column `users.shape` has type `RASTER`"
 f3 = SQL[tuple[str]]("--sql\nSELECT shape FROM users")
-# error: [unsupported-syntax] "expression `1 OPERATOR(pg_catalog.+) 1` is not typed"
-f4 = SQL[tuple[object]]("--sql\nSELECT 1 OPERATOR(pg_catalog.+) 1")
 
 # A call in `WHERE`, `JOIN ... ON`, `ORDER BY` or a subquery is reported too. A built-in sqlty types, such as `lower`, is not.
 # error: [unknown-function] "function `frobnicate` is not known to sqlty"

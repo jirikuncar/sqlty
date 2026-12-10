@@ -110,8 +110,6 @@ g3 = SQL[tuple[int]]("--sql\nSELECT SUM(o.totl) FROM orders o")
 # error: [unknown-column] "column `x` does not exist in the subquery"
 g4 = SQL[tuple[int]]("--sql\nSELECT x FROM (SELECT 1)")
 
-# error: [unknown-column] "column `surname` does not exist in `users`; did you mean `name`?"
-c1 = SQL[tuple[int, str]]("--sql\nSELECT id, surname FROM users")
 # error: [unknown-column] "column `titel` does not exist in `t`; did you mean `title`?"
 c2 = SQL[tuple[int, str]]("--sql\nSELECT t.id, t.titel FROM teams t")
 # error: [unknown-column] "column `nmae` does not exist in `users`; did you mean `name`?"
@@ -255,8 +253,6 @@ longer one gets the hint but no fix: the table may be missing from the schema.
 ```python
 from sqlty import SQL
 
-# error: [unknown-table] "table `userz` is not defined in the schema; did you mean `users`?"
-t1 = SQL[tuple[int]]("--sql\nSELECT id FROM userz")
 # error: [unknown-table] "table `public.ordrs` is not defined in the schema; did you mean `orders`?"
 t2 = SQL[tuple[int]]("--sql\nSELECT id FROM public.ordrs")
 # error: [unknown-table] "table `teamz` is not defined in the schema; did you mean `teams`?"

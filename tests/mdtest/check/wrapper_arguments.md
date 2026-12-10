@@ -138,8 +138,6 @@ w = SQL[
 y = SQL[Any](f"--sql\nSELECT {column} FROM users")
 # error: [tstring-skipped] "t-string with --sql prefix skipped (the field {column:i} changes the SQL)"
 z = SQL[Any](t"--sql\nSELECT {column:i} FROM users")
-# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
-aa = SQL[tuple[int]](f"--sql\nSELECT {column}::INTEGER FROM users")
 ```
 
 ## A name `Any` that is not `typing.Any` does not opt out

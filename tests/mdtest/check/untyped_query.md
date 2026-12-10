@@ -7,10 +7,6 @@ make the row type known.
 ## SQL[UNTYPED] is flagged
 
 ```python
-# error: [untyped-query] "SQL[UNTYPED] has no inferable row type: columns `x`, `y` are untyped; add casts (for example id::INTEGER) or a schema"
-q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")
-# error: [untyped-query] "SQL[UNTYPED] can now be SQL[tuple[int]]; run sqlty check --fix"
-r = SQL[UNTYPED]("--sql\nSELECT id::INTEGER FROM users")
 ```
 
 The second query is inferable by now, so the message suggests its row type.

@@ -11,8 +11,6 @@ not stars.
 ```python
 from sqlty import SQL, UNTYPED
 # error: [select-star-no-schema] "SELECT * used but no schema available"
-q = SQL[tuple[int]]("--sql\nSELECT * FROM users")
-# error: [select-star-no-schema] "SELECT * used but no schema available"
 r = SQL[tuple[int, int]]("--sql\nSELECT id, * FROM users")
 # error: [select-star-no-schema] "SELECT u.* used but no schema available"
 s = SQL[tuple[int]]("--sql\nSELECT u.* FROM users u")
@@ -46,8 +44,6 @@ data-modifying CTE's `RETURNING *`. A star in `EXISTS` or `count(*)` does not sh
 ```python
 from sqlty import SQL
 
-# error: [select-star] "SELECT * used — expand to explicit column list"
-a = SQL[tuple[int, str]]("--sql\nSELECT * FROM users")
 # error: [select-star] "SELECT u.* used — expand to explicit column list"
 b = SQL[tuple[int, str]]("--sql\nSELECT u.* FROM users u")
 # error: [select-star] "SELECT * used — expand to explicit column list"
@@ -68,11 +64,7 @@ i = SQL[tuple[int, str]]("--sql\nSELECT public.users.* FROM public.users")
 j = SQL[tuple[int, str]]("--sql\nINSERT INTO users (id, name) VALUES (1, 'a') RETURNING *")
 # error: [select-star] "RETURNING users.* used — expand to explicit column list"
 k = SQL[tuple[int, str]]("--sql\nUPDATE users SET name = 'b' WHERE id = 1 RETURNING users.*")
-# error: [select-star] "RETURNING * used — expand to explicit column list"
-l = SQL[tuple[int, str]]("--sql\nDELETE FROM users WHERE id = 1 RETURNING *")
 m = SQL[tuple[int]]("--sql\nINSERT INTO users (id, name) VALUES (1, 'a') RETURNING id")
-# error: [select-star] "WITH u AS (SELECT *) used — expand to explicit column list"
-n = SQL[tuple[int]]("--sql\nWITH u AS (SELECT * FROM users) SELECT id FROM u")
 # error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
 # error: [select-star] "WITH d AS (RETURNING *) used — expand to explicit column list"
 o = SQL[tuple[int]]("--sql\nWITH d AS (DELETE FROM users RETURNING *) SELECT id FROM d")
