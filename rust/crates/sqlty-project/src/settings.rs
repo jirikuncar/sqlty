@@ -109,14 +109,14 @@ pub struct FileSettings {
 pub struct Schemas {
     loaded: Mutex<HashMap<LoadKey, Schema>>,
     before: Mutex<HashMap<LoadKey, Schema>>,
-    warnings: Mutex<(Vec<String>, usize)>,
+    warnings: Mutex<(Vec<String>, usize, HashSet<String>)>,
 }
 
 impl Schemas {
     /// What the schemas could not read, each once, since the last call.
     pub fn warnings(&self) -> Vec<String> {
         let mut warnings = self.warnings.lock().unwrap_or_else(PoisonError::into_inner);
-        let (all, read) = &mut *warnings;
+        let (all, read, _) = &mut *warnings;
         let new = all[*read..].to_vec();
         *read = all.len();
         new
@@ -124,7 +124,7 @@ impl Schemas {
 
     pub(crate) fn warn(&self, warning: String) {
         let mut warnings = self.warnings.lock().unwrap_or_else(PoisonError::into_inner);
-        if !warnings.0.contains(&warning) {
+        if warnings.2.insert(warning.clone()) {
             warnings.0.push(warning);
         }
     }
