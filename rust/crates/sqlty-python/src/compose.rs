@@ -5,7 +5,7 @@
 //!
 //! Where the model does not cover what Python would compute (a float in a format field, a
 //! list as a literal), evaluation stops with [`Stop::Unread`] and the caller leaves the
-//! query unchecked.
+//! module to Python.
 
 use foldhash::{HashMap, HashMapExt, HashSet};
 use std::fmt::Write as _;

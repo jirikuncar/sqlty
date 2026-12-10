@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS user_ids AS SELECT id FROM users WITH NO DATA;
 CREATE TABLE altered AS SELECT id FROM users;
 CREATE TABLE blank AS SELECT id, NULL AS note FROM users;
 ALTER TABLE altered ADD COLUMN note TEXT;
+-- syntax the schema reads as it reads it in queries
+CREATE VIEW local_times AS SELECT now() AT LOCAL AS at_local, COLLATION FOR ('x'::text) AS coll;
+CREATE VIEW xml_texts AS SELECT xmlserialize(content '<a/>'::xml AS text) AS doc, xmlpi(name php, 'echo') AS pi;
+CREATE TABLE wrapped (id INTEGER NOT NULL, tags JSONB DEFAULT JSON_QUERY(jsonb '[1]', '$[*]' WITH WRAPPER));
 ```
 
 ## View columns
@@ -117,4 +121,16 @@ SELECT * FROM blank
 -- A `NULL` in `RETURNING` is `None`, after a `WITH` too.
 WITH old AS (SELECT id FROM blank) INSERT INTO blank (id) SELECT id FROM old RETURNING id, NULL AS note
 -- inferred: tuple[int | None, None]
+
+-- Syntax the schema reads as queries do
+-- `AT LOCAL`, `COLLATION FOR`, SQL/XML and SQL/JSON clauses parse in a view or a column
+-- default as they do in a query.
+SELECT * FROM local_times
+-- inferred: tuple[datetime.datetime, str | None]
+
+SELECT * FROM xml_texts
+-- inferred: tuple[str, str]
+
+SELECT * FROM wrapped
+-- inferred: tuple[int, typing.Any]
 ```

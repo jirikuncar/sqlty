@@ -28,7 +28,7 @@ PLACES: list[tuple[str, re.Pattern[str], int]] = [
     (
         "rust/fuzz/Cargo.toml",
         re.compile(rf'path = "\.\./crates/sqlty-[\w-]+", version = "{VERSION}"'),
-        3,
+        4,
     ),
     (
         "rust/Cargo.lock",

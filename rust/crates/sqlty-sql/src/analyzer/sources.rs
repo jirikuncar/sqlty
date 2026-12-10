@@ -273,7 +273,6 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
         TableFactor::TableFunction { alias, .. } | TableFactor::Function { alias, .. } => {
             (alias, "table function".to_string())
         }
-        TableFactor::NestedJoin { alias, .. } => (alias, "aliased join".to_string()),
         other => (&None, format!("table expression `{other}`")),
     };
     let reference = alias
