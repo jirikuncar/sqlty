@@ -30,12 +30,7 @@ schema = "schema.sql"
 SELECT amount FROM events UNION ALL SELECT amount FROM archived_events
 -- columns: amount: int (BIGINT)
 
--- `SUM` over a promoted union is numeric:
-SELECT sum(amount) AS total
-FROM (SELECT amount FROM events UNION ALL SELECT amount FROM archived_events) AS u
--- inferred: tuple[decimal.Decimal | None]
-
--- A view over a union resolves the same way:
+-- `SUM` over a promoted union is numeric (the derived-table form is in docs/guide/schema-inference.md); a view over a union resolves the same way:
 SELECT sum(amount) AS total FROM all_events
 -- inferred: tuple[decimal.Decimal | None]
 
