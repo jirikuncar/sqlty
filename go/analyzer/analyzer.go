@@ -781,7 +781,8 @@ func helperQuery(pass *analysis.Pass, call *ast.CallExpr) (int, bool) {
 		return 0, false
 	}
 	i := sig.Params().Len() - 2
-	return i, isSQL(sig.Params().At(i).Type())
+	elem, _ := sig.Params().At(i + 1).Type().(*types.Slice).Elem().Underlying().(*types.Interface)
+	return i, len(call.Args) > i && elem != nil && elem.Empty() && isSQL(sig.Params().At(i).Type())
 }
 
 func placeholders(pass *analysis.Pass, call *ast.CallExpr, q *engine.Query, named bool) bool {

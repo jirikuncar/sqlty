@@ -13,7 +13,7 @@ Verified by: go/analyzer/analyzer_test.go, go/golangci/plugin_test.go
 
 r[hosts.go.helpers]
 A call of a function or method whose last parameters are a `sqlty.SQL[R, P]` and a
-variadic one MUST have its variadic arguments checked against `P`, as `pgxq` calls are
+variadic `...any` MUST have its variadic arguments checked against `P`, as `pgxq` calls are
 (`param-count-mismatch`, `param-type-mismatch`); a call that spreads a slice (`args...`)
 is not checked.
 Verified by: go/analyzer/testdata/helpers/helpers.go

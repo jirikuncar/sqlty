@@ -98,7 +98,7 @@ pgx can run the query itself, as `string(q)`: the analyzer checks the arguments 
 `conn.Query(ctx, string(users.GetUser), email)`, `QueryRow`, `Exec` and `Batch.Queue` too.
 
 A helper of your own is checked like `pgxq` when its last parameters are a `sqlty.SQL[R, P]`
-and a variadic one:
+and a variadic `...any`:
 
 ```go
 func run[R, P any](db *sql.DB, q sqlty.SQL[R, P], args ...any) { db.Exec(string(q), args...) }
