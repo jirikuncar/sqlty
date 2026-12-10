@@ -153,6 +153,22 @@ fn test_import_in_compound_statement_line_is_not_top_level() {
 }
 
 #[test]
+fn imports_joined_to_a_future_line_strip_away() {
+    for future in [
+        "from __future__ import annotations",
+        "from __future__ import annotations; from __future__ import division",
+    ] {
+        let source = format!("{future}; q = \"--sql\\nSELECT 1::INTEGER\"\r\n");
+        let rewritten = rewrite_pg(&source);
+        assert!(
+            rewritten.starts_with(&format!("{future}; from sqlty import SQL; q = SQL[")),
+            "{rewritten}"
+        );
+        assert_eq!(strip_source(&rewritten, None), source);
+    }
+}
+
+#[test]
 fn test_crlf_inserted_lines() {
     for (source, expected) in [
         (
