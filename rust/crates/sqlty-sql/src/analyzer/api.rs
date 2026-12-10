@@ -482,12 +482,7 @@ impl Parsed {
     /// [`Parsed::analyze_with_param_nulls`] and [`Parsed::params`] of `sql`, the text given
     /// to [`parse`], with the parameters typed in the walk that types the columns.
     pub fn analyze_with_params(&self, sql: &str, schema: Option<&SchemaData>) -> QueryAnalysis {
-        let shared = (self.as_written
-            && self.first().is_some()
-            && !self.placeholders.is_empty()
-            && text_source(&self.input.source, self.dialect).is_none())
-        .then(|| self.shared(sql))
-        .flatten();
+        let shared = self.collects_params().then(|| self.shared(sql)).flatten();
         let Some(mut shared) = shared else {
             let (columns, diagnostics, param_nulls) = self.analyze_with_param_nulls(schema);
             return QueryAnalysis {
@@ -513,6 +508,15 @@ impl Parsed {
             params: (!skipped)
                 .then(|| params_from(collector.into_hints(), &shared.names, self.dialect)),
         }
+    }
+
+    /// Whether [`Parsed::analyze_with_params`] types the parameters in the column walk
+    /// rather than in a walk of their own.
+    pub fn collects_params(&self) -> bool {
+        self.as_written
+            && self.first().is_some()
+            && !self.placeholders.is_empty()
+            && text_source(&self.input.source, self.dialect).is_none()
     }
 
     fn analyzed(

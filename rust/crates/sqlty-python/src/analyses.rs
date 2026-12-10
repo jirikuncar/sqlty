@@ -91,13 +91,21 @@ impl<'a> Analyses<'a> {
         ANALYZED.with(|count| count.set(count.get() + 1));
         let (dialect, schema) = self.routed(query);
         let parsed = Rc::new(self.parse(query, dialect));
-        let QueryAnalysis {
-            columns,
-            mut diagnostics,
-            param_nulls,
-            params,
-        } = parsed.analyze_with_params(query, schema);
-        if let (true, Some(params)) = (parsed.repeats_param(query), &params) {
+        let repeats = parsed.repeats_param(query);
+        let (columns, mut diagnostics, param_nulls, params) = if repeats || parsed.collects_params()
+        {
+            let QueryAnalysis {
+                columns,
+                diagnostics,
+                param_nulls,
+                params,
+            } = parsed.analyze_with_params(query, schema);
+            (columns, diagnostics, param_nulls, Some(params))
+        } else {
+            let (columns, diagnostics, param_nulls) = parsed.analyze_with_param_nulls(schema);
+            (columns, diagnostics, param_nulls, None)
+        };
+        if let (true, Some(Some(params))) = (repeats, &params) {
             diagnostics.extend(param_conflicts(params));
         }
         diagnostics.extend(parsed.version_gaps(database_name(query), self.options.schema));
@@ -111,7 +119,7 @@ impl<'a> Analyses<'a> {
         let mut known = self.known.borrow_mut();
         let slot = known.entry(query.to_string()).or_default();
         slot.analysis = Some(Rc::clone(&analysis));
-        slot.params = Some(params);
+        slot.params = params.or(slot.params.take());
         analysis
     }
 
