@@ -19,49 +19,66 @@ fn returning_columns_in_queries() {
     insta::assert_snapshot!(reports(&queries, "postgres", Some(ddl)));
 }
 
-fn rows(sql: &str) -> bool {
-    returns_rows(sql, "postgres")
-}
-
 #[test]
-fn queries_return_rows() {
-    assert!(rows("SELECT 1"));
-    assert!(rows("VALUES (1)"));
-    assert!(rows("WITH c AS (SELECT 1) SELECT * FROM c"));
-}
-
-#[test]
-fn dml_returns_rows_only_with_returning() {
-    assert!(!rows("INSERT INTO t (a) VALUES (1)"));
-    assert!(rows("INSERT INTO t (a) VALUES (1) RETURNING a"));
-    assert!(!rows("UPDATE t SET a = 1"));
-    assert!(rows("UPDATE t SET a = 1 RETURNING *"));
-    assert!(!rows("DELETE FROM t"));
-    assert!(rows("DELETE FROM t RETURNING a"));
-}
-
-#[test]
-fn a_cte_around_dml_follows_the_dml() {
-    assert!(!rows(
-        "WITH d AS (SELECT 1) DELETE FROM t WHERE a IN (SELECT * FROM d)"
-    ));
-    assert!(rows(
-        "WITH d AS (SELECT 1) DELETE FROM t WHERE a IN (SELECT * FROM d) RETURNING a"
-    ));
-}
-
-#[test]
-fn ddl_and_transaction_control_return_no_rows() {
-    assert!(!rows("CREATE TABLE t (a INT)"));
-    assert!(!rows("BEGIN"));
-    assert!(!rows("COMMIT"));
-}
-
-#[test]
-fn merge_returns_rows_only_with_returning() {
+#[rustfmt::skip]
+fn which_statements_return_rows() {
     let merge = "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE";
-    assert!(!rows(merge));
-    assert!(rows(&format!("{merge} RETURNING t.id")));
+    let cases: &[(&str, &str, bool, bool)] = &[
+        ("postgres", "SELECT 1", true, false),
+        ("postgres", "VALUES (1)", true, false),
+        ("postgres", "WITH c AS (SELECT 1) SELECT * FROM c", true, false),
+        ("postgres", "WITH d AS (DELETE FROM t RETURNING id) SELECT * FROM d", true, false),
+        ("postgres", "INSERT INTO t (a) VALUES (1)", false, true),
+        ("postgres", "INSERT INTO t (a) VALUES (1) RETURNING a", true, false),
+        ("postgres", "UPDATE t SET a = 1", false, true),
+        ("postgres", "UPDATE t SET a = 1 RETURNING *", true, false),
+        ("postgres", "DELETE FROM t", false, true),
+        ("postgres", "DELETE FROM t RETURNING a", true, false),
+        ("postgres", "WITH d AS (SELECT 1) DELETE FROM t WHERE a IN (SELECT * FROM d)", false, true),
+        ("postgres", "WITH d AS (SELECT 1) DELETE FROM t WHERE a IN (SELECT * FROM d) RETURNING a", true, false),
+        ("postgres", "WITH s AS (SELECT 1 AS a) INSERT INTO t SELECT a FROM s", false, true),
+        ("postgres", "WITH s AS (SELECT 1 AS a) INSERT INTO t SELECT a FROM s RETURNING a", true, false),
+        ("postgres", merge, false, true),
+        ("postgres", "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE RETURNING t.id", true, false),
+        ("postgres", "CREATE TABLE t (a INT)", false, true),
+        ("postgres", "CREATE INDEX i ON t (a)", false, true),
+        ("postgres", "CREATE VIEW v AS SELECT 1", false, true),
+        ("postgres", "ALTER TABLE t ADD COLUMN b INT", false, true),
+        ("postgres", "DROP TABLE t", false, true),
+        ("postgres", "TRUNCATE t", false, true),
+        ("postgres", "BEGIN", false, false),
+        ("postgres", "COMMIT", false, false),
+        ("postgres", "SET CONSTRAINTS a, \"b\".c DEFERRED", false, false),
+        ("postgres", "DO $$ BEGIN END $$", false, false),
+        ("postgres", "DO LANGUAGE plpgsql 'BEGIN END'", false, false),
+        ("postgres", "DO 'BEGIN END' LANGUAGE plpgsql", false, false),
+        ("postgres", "SHOW search_path", false, false),
+        ("postgres", "EXPLAIN DELETE FROM t", false, false),
+        ("postgres", "", false, false),
+        ("postgres", "SELEC 1", true, false),
+        ("postgres", "SELEC nope", true, false),
+        ("mysql", "SELECT 1", true, false),
+        ("mysql", "INSERT INTO t (a) VALUES (1)", false, true),
+        ("mysql", "UPDATE t SET a = 1", false, true),
+        ("mysql", "DELETE FROM t", false, true),
+        ("mysql", "CREATE TABLE t (a INT)", false, true),
+        ("mysql", "BEGIN", false, false),
+        ("mysql", "SELEC 1", true, false),
+        ("sqlite", "SELECT 1", true, false),
+        ("sqlite", "INSERT INTO t (a) VALUES (1)", false, true),
+        ("sqlite", "INSERT INTO t (a) VALUES (1) RETURNING a", true, false),
+        ("sqlite", "DELETE FROM t", false, true),
+        ("sqlite", "DELETE FROM t RETURNING *", true, false),
+        ("sqlite", "CREATE TABLE t (a INT)", false, true),
+        ("sqlite", "BEGIN", false, false),
+        ("sqlite", "SELEC 1", true, false),
+    ];
+    for (dialect, sql, rows, no_rows) in cases {
+        assert_eq!(returns_rows(sql, dialect), *rows, "{dialect}: {sql}");
+        let parsed = parse(sql, dialect);
+        assert_eq!(parsed.returns_rows(), *rows, "parsed {dialect}: {sql}");
+        assert_eq!(parsed.returns_no_rows(), *no_rows, "{dialect}: {sql}");
+    }
 }
 
 #[test]
