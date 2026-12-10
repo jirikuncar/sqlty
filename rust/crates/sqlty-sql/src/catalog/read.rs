@@ -262,36 +262,30 @@ fn read_statement(
             Some(create) => push(OpKind::Table(Box::new(create), Vec::new())),
             None => skipped.push(("table", name)),
         }
-    } else if stmt.is_create_table() {
+        return None;
+    }
+    if stmt.is_create_table() {
         read_create_table(stmt, dialect, push, skipped);
-    } else if stmt.creates("domain") {
-        read_domain(stmt, dialect, push);
-    } else if stmt.creates("type") {
-        read_type(stmt, dialect, push, skipped);
-    } else if stmt.creates("view") {
-        read_view(stmt, dialect, push, skipped);
-    } else if postgres && stmt.creates("function") {
-        read_function(stmt, dialect, push);
-    } else if postgres && stmt.creates("extension") {
-        read_extension(stmt, dialect, push);
-    } else if postgres && stmt.creates("policy") {
-        read_policy(stmt, dialect, push, skipped);
-    } else if (postgres || dialect == SqlDialect::Other("duckdb"))
-        && stmt.target("comment").is_some()
-    {
-        read_comment(stmt, dialect, push);
-    } else if stmt.creates("index") {
-        read_index(stmt, dialect, push);
-    } else if let Some(trigger) = stmt
-        .before_row_trigger()
-        .filter(|_| matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql))
-    {
-        push(OpKind::RowTrigger(trigger));
-    } else if matches!(
-        dialect,
-        SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
-    ) {
-        read_alter_or_drop(stmt, dialect, push, skipped);
+        return None;
+    }
+    let commented = postgres || dialect == SqlDialect::Other("duckdb");
+    let triggered = matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql);
+    match stmt.created().map(str::to_ascii_lowercase).as_deref() {
+        Some("domain") => read_domain(stmt, dialect, push),
+        Some("type") => read_type(stmt, dialect, push, skipped),
+        Some("view") => read_view(stmt, dialect, push, skipped),
+        Some("function") if postgres => read_function(stmt, dialect, push),
+        Some("extension") if postgres => read_extension(stmt, dialect, push),
+        Some("policy") if postgres => read_policy(stmt, dialect, push, skipped),
+        _ if commented && stmt.target("comment").is_some() => read_comment(stmt, dialect, push),
+        Some("index") => read_index(stmt, dialect, push),
+        _ if let Some(trigger) = stmt.before_row_trigger().filter(|_| triggered) => {
+            push(OpKind::RowTrigger(trigger));
+        }
+        _ if triggered || dialect == SqlDialect::Sqlite => {
+            read_alter_or_drop(stmt, dialect, push, skipped);
+        }
+        _ => {}
     }
     None
 }

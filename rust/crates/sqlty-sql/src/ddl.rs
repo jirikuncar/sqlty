@@ -193,7 +193,7 @@ impl Statement<'_> {
         self.0.iter().map(|piece| piece.1.len()).sum()
     }
 
-    pub(crate) fn creates(&self, object: &str) -> bool {
+    pub(crate) fn created(&self) -> Option<&str> {
         const MODIFIERS: [&str; 8] = [
             "or",
             "unique",
@@ -206,29 +206,27 @@ impl Statement<'_> {
         ];
         let words: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         if !words.first().is_some_and(|p| is_word(p, "create")) {
-            return false;
+            return None;
         }
         let mut at = 1;
         while let Some(word) = words.get(at) {
-            let next = |n: usize, w: &str| words.get(at + n).is_some_and(|p| is_word(p, w));
             let eq = words.get(at + 1).is_some_and(|p| is_punct(p, "="));
-            at += if MODIFIERS.iter().any(|m| is_word(word, m)) {
-                1
-            } else if (is_word(word, "algorithm") && eq)
-                || (is_word(word, "sql") && next(1, "security"))
-            {
-                3
-            } else if is_word(word, "definer") && eq {
-                if words.get(at + 3).is_some_and(|p| is_punct(p, "@")) {
-                    5
-                } else {
-                    3
-                }
-            } else {
-                return is_word(word, object);
+            let modifier = MODIFIERS.iter().any(|m| is_word(word, m));
+            let assigned = eq && (is_word(word, "algorithm") || is_word(word, "definer"));
+            let security =
+                is_word(word, "sql") && words.get(at + 1).is_some_and(|p| is_word(p, "security"));
+            if !modifier && !assigned && !security {
+                return (word.0 == Kind::Word).then_some(word.1);
+            }
+            let host =
+                is_word(word, "definer") && words.get(at + 3).is_some_and(|p| is_punct(p, "@"));
+            at += match (modifier, assigned && host) {
+                (true, _) => 1,
+                (false, true) => 5,
+                (false, false) => 3,
             };
         }
-        false
+        None
     }
 
     pub(crate) fn without_check_option(&self) -> Option<String> {
@@ -703,22 +701,23 @@ impl Statement<'_> {
             let (mut depth, mut from) = (0usize, open);
             for at in open + 1..=close {
                 let piece = &pieces[at];
-                if depth == 0 && (is_punct(piece, ",") || at == close) {
-                    let item = &pieces[from + 1..at];
-                    let words = |w: &str| item.iter().any(|p| is_word(p, w));
-                    if words("foreign") && words("period") {
-                        let end = if from == open && at < close {
-                            at + 1
-                        } else {
-                            at
-                        };
-                        cut[from + usize::from(from == open)..end].fill(true);
+                match piece {
+                    _ if depth == 0 && (is_punct(piece, ",") || at == close) => {
+                        let item = &pieces[from + 1..at];
+                        let words = |w: &str| item.iter().any(|p| is_word(p, w));
+                        if words("foreign") && words("period") {
+                            let end = if from == open && at < close {
+                                at + 1
+                            } else {
+                                at
+                            };
+                            cut[from + usize::from(from == open)..end].fill(true);
+                        }
+                        from = at;
                     }
-                    from = at;
-                } else if is_punct(piece, "(") {
-                    depth += 1;
-                } else if is_punct(piece, ")") {
-                    depth -= 1;
+                    (Kind::Punct, "(") => depth += 1,
+                    (Kind::Punct, ")") => depth -= 1,
+                    _ => {}
                 }
             }
         }
@@ -1120,13 +1119,14 @@ fn unused_prefix(text: &str) -> String {
 fn split_top_level<'a, 'b>(pieces: &'b [Piece<'a>], sep: &str) -> Vec<&'b [Piece<'a>]> {
     let (mut parts, mut depth, mut from) = (Vec::new(), 0usize, 0);
     for (at, piece) in pieces.iter().enumerate() {
-        if is_punct(piece, "(") {
-            depth += 1;
-        } else if is_punct(piece, ")") {
-            depth = depth.saturating_sub(1);
-        } else if depth == 0 && is_punct(piece, sep) {
-            parts.push(&pieces[from..at]);
-            from = at + 1;
+        match piece {
+            (Kind::Punct, "(") => depth += 1,
+            (Kind::Punct, ")") => depth = depth.saturating_sub(1),
+            (Kind::Punct, punct) if depth == 0 && *punct == sep => {
+                parts.push(&pieces[from..at]);
+                from = at + 1;
+            }
+            _ => {}
         }
     }
     parts.push(&pieces[from..]);
@@ -1257,20 +1257,18 @@ impl Cols<'_, '_> {
             n += 1;
         }
         n = self.group(n).unwrap_or(n);
+        const CLAUSES: [(&str, usize); 3] = [("match", 2), ("initially", 2), ("deferrable", 1)];
         loop {
-            if self.word(n, "match") || self.word(n, "initially") {
-                n += 2;
-            } else if self.word(n, "on")
-                && (self.word(n + 1, "delete") || self.word(n + 1, "update"))
-            {
+            if self.word(n, "on") && (self.word(n + 1, "delete") || self.word(n + 1, "update")) {
                 n += 2 + usize::from(self.word(n + 2, "set") || self.word(n + 2, "no")) + 1;
                 n = self.group(n).unwrap_or(n);
-            } else if self.word(n, "deferrable") {
-                n += 1;
-            } else if self.word(n, "not") && self.word(n + 1, "deferrable") {
-                n += 2;
-            } else {
-                return n.min(self.sig.len());
+                continue;
+            }
+            let fixed = CLAUSES.iter().find(|(word, _)| self.word(n, word));
+            let not_deferrable = self.word(n, "not") && self.word(n + 1, "deferrable");
+            match fixed.map(|&(_, len)| len).or(not_deferrable.then_some(2)) {
+                Some(len) => n += len,
+                None => return n.min(self.sig.len()),
             }
         }
     }

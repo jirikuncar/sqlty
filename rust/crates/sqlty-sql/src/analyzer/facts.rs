@@ -84,11 +84,10 @@ impl Facts {
             .rolled_up
             .iter()
             .any(|(r, c)| r == reference && c == column);
-        if rolled {
-            Nullability::Nullable
-        } else if self.is_non_null(reference, column) {
-            Nullability::NonNull
-        } else if self.is_null_extended(reference) {
+        if !rolled && self.is_non_null(reference, column) {
+            return Nullability::NonNull;
+        }
+        if rolled || self.is_null_extended(reference) {
             Nullability::Nullable
         } else {
             declared

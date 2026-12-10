@@ -769,24 +769,21 @@ fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<String> {
 }
 
 fn sqlite_affinity(name: &str) -> Option<String> {
+    const AFFINITIES: [(&[&str], &str); 4] = [
+        (&["INT"], "int"),
+        (&["CHAR", "CLOB", "TEXT"], "str"),
+        (&["BLOB"], "bytes"),
+        (&["REAL", "FLOA", "DOUB"], "float"),
+    ];
     let name = name.to_ascii_uppercase();
-    let has = |part: &str| name.contains(part);
-    Some(
-        if name.is_empty() || name == "ANY" {
-            return None;
-        } else if has("INT") {
-            "int"
-        } else if has("CHAR") || has("CLOB") || has("TEXT") {
-            "str"
-        } else if has("BLOB") {
-            "bytes"
-        } else if has("REAL") || has("FLOA") || has("DOUB") {
-            "float"
-        } else {
-            decimal_type(SqlDialect::Sqlite)
-        }
-        .to_string(),
-    )
+    if name.is_empty() || name == "ANY" {
+        return None;
+    }
+    let affinity = AFFINITIES
+        .iter()
+        .find(|(parts, _)| parts.iter().any(|part| name.contains(part)))
+        .map_or_else(|| decimal_type(SqlDialect::Sqlite), |(_, python)| python);
+    Some(affinity.to_string())
 }
 
 pub(crate) fn mapped(sql: &str, dialect: SqlDialect) -> (Option<Rc<str>>, Rc<str>) {
