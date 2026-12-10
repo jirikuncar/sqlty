@@ -11,6 +11,13 @@ against the schema of the nearest configuration above each Go file, report each 
 on one line naming its rule, and offer the engine's fixes as suggested fixes.
 Verified by: go/analyzer/analyzer_test.go, go/golangci/plugin_test.go
 
+r[hosts.go.helpers]
+A call of a function or method whose last parameters are a `sqlty.SQL[R, P]` and a
+variadic `...any` MUST have its variadic arguments checked against `P`, as `pgxq` calls are
+(`param-count-mismatch`, `param-type-mismatch`); a call that spreads a slice (`args...`)
+is not checked.
+Verified by: go/analyzer/testdata/helpers/helpers.go
+
 r[hosts.go.suppression]
 `// sqlty: ignore[rule, ...]` in Go MUST suppress the named rules, and `// sqlty: ignore`
 every rule, for the findings of `sqlty-vet` on its line only, a finding inside a query

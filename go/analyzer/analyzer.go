@@ -24,7 +24,6 @@ import (
 
 const (
 	sqltyPath = "github.com/jirikuncar/sqlty/go"
-	pgxqPath  = "github.com/jirikuncar/sqlty/go/pgxq"
 
 	sqlxPath    = "github.com/jmoiron/sqlx"
 	pgxscanPath = "github.com/georgysavva/scany/v2/pgxscan"
@@ -673,8 +672,6 @@ func params(p types.Type) (*types.Tuple, bool) {
 
 func takesQuery(fn *types.Func) bool {
 	switch fn.Pkg().Path() {
-	case pgxqPath:
-		return true
 	case "github.com/jackc/pgx/v5", "github.com/jackc/pgx/v5/pgxpool":
 		return slices.Contains([]string{"Query", "QueryRow", "Exec", "Queue"}, fn.Name())
 	case "database/sql":
@@ -722,8 +719,16 @@ func prepares(pass *analysis.Pass, call *ast.CallExpr) bool {
 
 func checkCall(s *scope, call *ast.CallExpr) {
 	pass := s.pass
+	if call.Ellipsis.IsValid() {
+		return
+	}
+	if i, ok := helperQuery(pass, call); ok {
+		p, _ := queryParams(pass, call.Args[i])
+		checkArgs(pass, call, p, call.Args[i+1:])
+		return
+	}
 	fn, ok := callee(pass, call).(*types.Func)
-	if !ok || fn.Pkg() == nil || !takesQuery(fn) || call.Ellipsis.IsValid() {
+	if !ok || fn.Pkg() == nil || !takesQuery(fn) {
 		return
 	}
 	if strings.HasPrefix(fn.FullName(), "(*database/sql.Stmt).") {
@@ -768,6 +773,16 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		reportJudged(pass, call.Args[i-1].Pos(), q.Judged)
 		return
 	}
+}
+
+func helperQuery(pass *analysis.Pass, call *ast.CallExpr) (int, bool) {
+	sig, ok := pass.TypesInfo.TypeOf(call.Fun).(*types.Signature)
+	if !ok || !sig.Variadic() || sig.Params().Len() < 2 {
+		return 0, false
+	}
+	i := sig.Params().Len() - 2
+	elem, _ := sig.Params().At(i + 1).Type().(*types.Slice).Elem().Underlying().(*types.Interface)
+	return i, len(call.Args) > i && elem != nil && elem.Empty() && isSQL(sig.Params().At(i).Type())
 }
 
 func placeholders(pass *analysis.Pass, call *ast.CallExpr, q *engine.Query, named bool) bool {
