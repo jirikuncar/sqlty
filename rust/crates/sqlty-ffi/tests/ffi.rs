@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use sqlty_ffi::{
     guarded, sqlty_answer_bytes, sqlty_answer_free, sqlty_close, sqlty_open, sqlty_query,
-    sqlty_severities, Answer, Project,
+    sqlty_severities, sqlty_suppress, Answer, Project,
 };
 
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -49,6 +49,18 @@ fn declared(project: *mut Project, path: &[u8], sql: &[u8], declared: &[u8]) -> 
 
 fn severities(project: *mut Project, path: &[u8]) -> Value {
     read(unsafe { sqlty_severities(project, path.as_ptr(), path.len()) })
+}
+
+fn suppress(project: *mut Project, path: &[u8], request: &[u8]) -> Value {
+    read(unsafe {
+        sqlty_suppress(
+            project,
+            path.as_ptr(),
+            path.len(),
+            request.as_ptr(),
+            request.len(),
+        )
+    })
 }
 
 fn read(answer: *mut Answer) -> Value {
@@ -143,7 +155,11 @@ fn text_that_is_not_utf8_is_an_error() {
 #[test]
 fn a_project_that_does_not_open_answers_its_error() {
     let project = open(&[0xff]);
-    for answer in [query(project, b"", b""), severities(project, b"")] {
+    for answer in [
+        query(project, b"", b""),
+        severities(project, b""),
+        suppress(project, b"", b"{}"),
+    ] {
         assert!(answer["error"]
             .as_str()
             .expect("an error")
@@ -309,5 +325,25 @@ fn a_declared_row_type_is_judged_and_a_bad_declaration_is_an_error() {
     );
     let bad = declared(project, &file, b"SELECT id FROM users", b"{");
     assert!(bad["error"].is_string());
+    unsafe { sqlty_close(project) };
+}
+
+#[test]
+fn go_comments_suppress_with_the_settings_of_their_file() {
+    let (root, project) = open_project(
+        "suppress",
+        &[("sqlty.toml", "[rules]\nunused-ignore = \"ignore\"\n")],
+    );
+    let file = path(&root, "q.go");
+    let request = json!({
+        "comments": [[1, "// sqlty: ignore[unknown-table]"], [2, "// sqlty: ignore"]],
+        "found": [[1, "unknown-table"]],
+    });
+    let answer = suppress(project, &file, request.to_string().as_bytes());
+    assert_eq!(answer["kept"], json!([]));
+    assert_eq!(answer["unused"], json!([]));
+    for bad in [&b"[]"[..], b"{\"found\": 1}", &[0xff]] {
+        assert!(suppress(project, &file, bad)["error"].is_string());
+    }
     unsafe { sqlty_close(project) };
 }

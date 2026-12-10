@@ -73,7 +73,8 @@ r[diagnostics.suppression]
 `# sqlty: ignore[rule, ...]` in Python MUST suppress the named rules on its line only.
 Lines MUST be counted as `ast` counts them (`\n`, `\r\n` and a lone `\r`) in diagnostics,
 suppressions, CLI output and language server positions alike. In SQL files and migrations, `-- sqlty: ignore[rule, ...]` MUST suppress
-them for the statement whose first line it is on, or that it stands alone above. A comment that suppresses nothing MUST be
+them for the statement whose first line it is on, or that it stands alone above; Go reads
+`// sqlty: ignore[rule, ...]` on its line (`r[hosts.go.suppression]`). A comment that suppresses nothing MUST be
 reported as `unused-ignore`. `--add-ignore` MUST write one comment per diagnostic line,
 merged into an existing one.
 Verified by: tests/mdtest/check/inline_suppression.md, tests/mdtest/check/unused_ignore.md, tests/test_rust_suppress.py, docs/reference/rules/disable-trigger-all.md
