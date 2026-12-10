@@ -204,7 +204,9 @@ static SERVER: LazyLock<Option<Mutex<postgres::Client>>> = LazyLock::new(|| {
 #[test]
 fn rejected_text_is_what_postgres_rejects() {
     let Some(server) = SERVER.as_ref() else {
-        return eprintln!("rejected_text_is_what_postgres_rejects: set SQLTY_PG_DSN to compare with a server");
+        return eprintln!(
+            "rejected_text_is_what_postgres_rejects: set SQLTY_PG_DSN to compare with a server"
+        );
     };
     check(
         |d| d.list(1, 16, text),
