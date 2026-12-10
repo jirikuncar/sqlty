@@ -1057,8 +1057,6 @@ fn hover_says_what_a_word_of_a_query_is() {
     assert_eq!(client.hover("file:///work/q.py", 0, 1), Value::Null);
     assert_eq!(client.hover("file:///nowhere/q.py", 0, 1), Value::Null);
     client.shutdown();
-    signature_help_shows_the_overloads_of_a_call();
-    past_the_last_parameter_none_is_active();
 }
 
 impl Client {
@@ -1071,9 +1069,10 @@ impl Client {
     }
 }
 
-fn signature_help_shows_the_overloads_of_a_call() {
+#[test]
+fn signature_help_names_the_active_parameter_of_a_call() {
     let mut client = Client::start(&json!({}));
-    let text = "q = \"--sql\\nSELECT left(name, 3), upper(name) FROM users\"\n";
+    let text = "q = \"--sql\\nSELECT left(name, 3), upper(name), left(name, 3, 4) FROM users\"\n";
     client.open_checked("file:///work/q.py", text);
     let found = client.signature_help("file:///work/q.py", 0, 30);
     assert_eq!(
@@ -1094,6 +1093,8 @@ fn signature_help_shows_the_overloads_of_a_call() {
     let upper = client.signature_help("file:///work/q.py", 0, 40);
     assert_eq!(upper["signatures"][0]["label"], "upper(text) -> text");
     assert_eq!(upper["activeParameter"], 0);
+    let past = client.signature_help("file:///work/q.py", 0, 61);
+    assert_eq!(past["activeParameter"], 2);
     assert_eq!(
         client.signature_help("file:///work/q.py", 0, 20),
         Value::Null
@@ -1105,17 +1106,7 @@ fn signature_help_shows_the_overloads_of_a_call() {
     client.shutdown();
 }
 
-fn past_the_last_parameter_none_is_active() {
-    let mut client = Client::start(&json!({}));
-    client.open_checked(
-        "file:///work/q.py",
-        "q = \"--sql\\nSELECT left(name, 3, 4)\"\n",
-    );
-    let found = client.signature_help("file:///work/q.py", 0, 33);
-    assert_eq!(found["activeParameter"], 2);
-    client.shutdown();
-}
-
+#[test]
 fn signature_help_can_be_turned_off() {
     let mut client = Client::with(
         &json!({}),
@@ -1143,7 +1134,6 @@ fn hover_can_be_turned_off() {
     client.open_checked("file:///work/q.py", "q = \"--sql\\nSELECT 1 FROM users\"\n");
     assert_eq!(client.hover("file:///work/q.py", 0, 26), Value::Null);
     client.shutdown();
-    signature_help_can_be_turned_off();
 }
 
 impl Client {
