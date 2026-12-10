@@ -73,20 +73,6 @@ grouped = SQL[tuple[int]]("--sql\nSELECT count(*)::int FROM users GROUP BY legac
 inserted = SQL("--sql\nINSERT INTO users (id, email) SELECT id + 1000, legacy_email FROM users")
 ```
 
-## Rule severity
-
-```toml
-[tool.sqlty.rules]
-deprecated-column = "ignore"
-```
-
-```python
-from sqlty import SQL
-
-# error:
-q = SQL[tuple[str | None]]("--sql\nSELECT legacy_email FROM users")
-```
-
 ## In MySQL
 
 ```toml
