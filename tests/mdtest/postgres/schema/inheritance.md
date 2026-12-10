@@ -33,7 +33,7 @@ SELECT sensor FROM measurements_rest
 ## INHERITS
 
 The child lists the parent's columns first, then its own. `ALTER TABLE ONLY` does not
-reach children.
+reach children; `ALTER TABLE name*`, the old spelling of the default, does.
 
 `schema.sql`:
 
@@ -44,6 +44,14 @@ ALTER TABLE cities ADD COLUMN elevation INTEGER;
 CREATE TABLE towns (name TEXT);
 CREATE TABLE ports (state TEXT) INHERITS (towns);
 ALTER TABLE ONLY towns ADD COLUMN elevation INTEGER;
+CREATE TABLE docks (berth INTEGER) INHERITS (ports);
+ALTER TABLE ports* ADD COLUMN depth INTEGER;
+ALTER TABLE ports* RENAME COLUMN state TO region;
+CREATE TABLE "a*" (a INTEGER);
+CREATE TABLE "a" (x INTEGER);
+ALTER TABLE "a*" ADD COLUMN b TEXT;
+CREATE TABLE "my t" (a INTEGER);
+ALTER TABLE "my t" /* all */ * ADD COLUMN b TEXT;
 ```
 
 ```sql
@@ -51,7 +59,25 @@ SELECT * FROM capitals
 -- inferred: tuple[str | None, int | None, str | None, int | None]
 
 SELECT * FROM ports
--- inferred: tuple[str | None, str | None]
+-- columns: name: str | None (TEXT)
+-- columns: region: str | None (TEXT)
+-- columns: depth: int | None (INT)
+
+SELECT * FROM docks
+-- columns: name: str | None (TEXT)
+-- columns: region: str | None (TEXT)
+-- columns: berth: int | None (INT)
+-- columns: depth: int | None (INT)
+
+-- A `*` inside a quoted name is part of the name:
+SELECT * FROM "a*"
+-- inferred: tuple[int | None, str | None]
+
+SELECT * FROM "a"
+-- inferred: tuple[int | None]
+
+SELECT * FROM "my t"
+-- inferred: tuple[int | None, str | None]
 ```
 
 ## LIKE
