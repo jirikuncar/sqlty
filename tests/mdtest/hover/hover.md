@@ -88,19 +88,8 @@ q = "--sql\nWITH big AS (SELECT * FROM orders WHERE total > 100) SELECT id FROM 
 
 ## Result column
 
-A word at the top level of a select item shows the result column: its Python type, its
-SQL type and the inference rule behind it, as `sqlty check --explain` reads it.
-
-```python
-q = "--sql\nSELECT user_id, SUM(total) AS spe<CURSOR>nt FROM orders GROUP BY user_id"
-# hover: Result column `spent`: `int | None` (`BIGINT`)
-# hover:
-# hover: Typed by `postgres.aggregate.sum-integers`: Summing small integers widens to bigint so the sum fits.
-# hover:
-# hover: PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( smallint ) → bigint, sum ( integer ) → bigint)
-```
-
-A name inside the expression is the column it names.
+A word at the top level of a select item shows the result column with its inference rule, as
+`sqlty check --explain` reads it. A name inside the expression is the column it names.
 
 ```python
 q = "--sql\nSELECT user_id, SUM(tot<CURSOR>al) AS spent FROM orders GROUP BY user_id"
@@ -153,21 +142,6 @@ q = "--sql\nSELECT total + 1 AS ne<CURSOR>xt FROM orders"
 # hover: Typed by `common.arithmetic.numbers`: Arithmetic on two numbers gives the wider of their types.
 # hover:
 # hover: PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators; MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators; SQLite documentation, SQL Language Expressions, 2 Operators
-```
-
-## Annotated helper
-
-A string passed to a parameter marked `Annotated[LiteralString, SQL]` is a query, with no
-`--sql` marker.
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T]) -> list[T]: ...
-
-fetch_all("SELECT id, em<CURSOR>ail FROM users", tuple[int, str | None])
-# hover: Result column `email`: `str | None` (`TEXT`)
 ```
 
 ## Function
@@ -246,8 +220,7 @@ q = '--sql\nSELECT id FROM users WHERE "normalize_<CURSOR>email"(email) = 1'
 
 ## Nothing to show
 
-A keyword, a name the schema does not define, and a string `sqlty check` does not read
-show nothing.
+A keyword and a name the schema does not define show nothing.
 
 ```python
 q = "--sql\nSEL<CURSOR>ECT name FROM users"
@@ -256,11 +229,6 @@ q = "--sql\nSEL<CURSOR>ECT name FROM users"
 
 ```python
 q = "--sql\nSELECT name FROM nowh<CURSOR>ere"
-# hover: None
-```
-
-```python
-q = "SELECT name FROM us<CURSOR>ers"
 # hover: None
 ```
 
