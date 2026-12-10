@@ -22,6 +22,11 @@ FIELDS = {
 }
 
 
+def _qualified(python_type: type) -> str:
+    module = python_type.__module__
+    return python_type.__name__ if module == "builtins" else f"{module}.{python_type.__qualname__}"
+
+
 def rows() -> Iterator[Row]:
     import warnings
 
@@ -36,15 +41,7 @@ def rows() -> Iterator[Row]:
     }
     for name, kwargs in FIELDS.items():
         field = getattr(ormar, name)(**kwargs)
-        python_type = field.__type__
-        module = python_type.__module__
-        python = (
-            "typing.Any"
-            if name == "JSON"
-            else python_type.__name__
-            if module == "builtins"
-            else f"{module}.{python_type.__qualname__}"
-        )
+        python = "typing.Any" if name == "JSON" else _qualified(field.__type__)
         for dialect, engine in dialects.items():
             ddl = field.column_type.compile(dialect=engine)
             yield Row("ormar", ormar.__version__, dialect, "column", ddl, python, f"ormar.{name}")
