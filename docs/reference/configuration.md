@@ -114,8 +114,8 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`json-types`](#json-types) | `"typing.Any"`, `"typing.TypedDict"`, `"sqlty.JSON"` | `"typing.Any"` | `rewrite`, `check --fix` | How a JSON column is typed: `typing.Any`, a generated `TypedDict` where its shape is known, and `sqlty.JSON` where it is not |
 | [`param-types`](#param-types) | `true`, `false` | `true` | `rewrite`, `check --fix` | Whether `SQL[R]` calls get the type of their parameters, `SQL[R, P]` |
 | [`row-style`](#row-style) | `"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"` | `"tuple"` | `rewrite`, `check --fix` | What a query run only by `sqlty.drivers` helpers, and a composite column, get as their type: `tuple`, or a generated class |
-| [`preview`](#preview) | boolean | `false` | `check` | Turn on features still in preview: query variants |
-| [`max-query-variants`](#max-query-variants) | positive integer | `64` | `check` | With `preview`, the most variants of a query built in branches that `check` checks |
+| [`preview`](#preview) | boolean | `true` | `check` | Check queries built in branches once per variant; `false` skips them |
+| [`max-query-variants`](#max-query-variants) | positive integer | `64` | `check` | The most variants of a query built in branches that `check` checks |
 | [`coerce-row-types`](#coerce-row-types) | list of strings | `[]` | `check` | `TypedDict`, `NamedTuple` and dataclass rows, as `module.Name`, the code validates with Pydantic |
 | [`functions`](#functions) | array of tables | `[]` | `check` | Helper functions whose string argument is a query |
 | [`types`](#types) | table of SQL type or `table.column` = Python type | `{}` | `rewrite`, `check` | Python types a converter above the driver gives a SQL type or a column |
@@ -372,26 +372,23 @@ Example: [`examples/05_import_style/`](https://github.com/jirikuncar/sqlty/tree/
 
 ## `preview`
 
-`true` turns on features that may still change before they are on by default:
-
-- [Query variants](../guide/query-variants.md): a query built from names bound in
-  branches is checked once per path that builds it, instead of being skipped as
-  `dynamic-query`.
+`true` (default) checks [query variants](../guide/query-variants.md): a query built from
+names bound in branches is checked once per path that builds it. `false` skips such a
+query as `dynamic-query`.
 
 ```toml
 [tool.sqlty]
-preview = true
+preview = false
 ```
 
 ## `max-query-variants`
 
-With `preview`, the most variants of one query that `check` checks, `64` by default. A
+The most variants of one query that `check` checks, `64` by default. A
 query with more is reported as `dynamic-query`, or `unchecked-query` for a
 `psycopg.sql` composition, with the count: it is never checked on part of its variants.
 
 ```toml
 [tool.sqlty]
-preview = true
 max-query-variants = 256
 ```
 
