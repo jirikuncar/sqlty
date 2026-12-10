@@ -43,11 +43,83 @@ type Diagnostic struct {
 	Fix      []Edit `json:"fix"`
 }
 
-// Edit replaces the bytes from Start to End of the query with Replacement.
+// Edit replaces the bytes from Start to End of the query with Replacement; Title names
+// the edit of a Judged problem, whose offsets are positions in the host's files.
 type Edit struct {
 	Start       int    `json:"start"`
 	End         int    `json:"end"`
 	Replacement string `json:"replacement"`
+	Title       string `json:"title"`
+}
+
+// Declared is the row type and the parameters of P a query is declared with, which the
+// engine judges against it.
+type Declared struct {
+	Row       *Row       `json:"row,omitempty"`
+	Signature *Signature `json:"signature,omitempty"`
+}
+
+// Row is a row type: sqlty.NoRows, one Value, or struct Fields matched to columns by name.
+// With Library, that library scans the rows and each field's Column is its name for it.
+type Row struct {
+	Name    string   `json:"name"`
+	None    bool     `json:"none"`
+	Value   *Type    `json:"value,omitempty"`
+	Fields  []Type   `json:"fields,omitempty"`
+	Library *Library `json:"library,omitempty"`
+}
+
+// Library scans rows by field name, as Example shows; Slice is false for a Select into
+// something other than a slice, and Judged whether field types are judged.
+type Library struct {
+	Name    string `json:"name"`
+	Example string `json:"example"`
+	Slice   *bool  `json:"slice,omitempty"`
+	Judged  bool   `json:"judged"`
+}
+
+// Type is a Go type as the analyzer reads it, named Name where it is a field or parameter.
+// Names are the canonical spellings of Base, its type without a pointer or SQL null wrapper,
+// and of its underlying type; Full is Base with its package path. Custom is whether it scans
+// or encodes itself, Whole whether it scans as one value; Elem is the element of a slice and
+// Exported the exported fields of a struct. At and Star are where a field's declaration
+// takes or drops its `*`.
+type Type struct {
+	Name      string   `json:"name"`
+	Column    string   `json:"column"`
+	Tagged    bool     `json:"tagged"`
+	Type      string   `json:"type"`
+	Base      string   `json:"base"`
+	Names     []string `json:"names"`
+	Full      string   `json:"full"`
+	Interface bool     `json:"interface"`
+	Custom    bool     `json:"custom"`
+	Nullable  bool     `json:"nullable"`
+	Pointer   bool     `json:"pointer"`
+	Whole     bool     `json:"whole"`
+	Elem      *Type    `json:"elem,omitempty"`
+	Exported  []Type   `json:"exported"`
+	At        *int     `json:"at,omitempty"`
+	Star      *[2]int  `json:"star,omitempty"`
+}
+
+// Signature is P: Params nil when it is not a func type.
+type Signature struct {
+	Name   string `json:"name"`
+	Params []Type `json:"params"`
+}
+
+// Judged is a problem of what a query is declared with.
+type Judged struct {
+	Rule    string `json:"rule"`
+	Message string `json:"message"`
+	Fix     []Edit `json:"fix"`
+}
+
+// Scanned is a struct field of a Row matched to a column that can be NULL or not.
+type Scanned struct {
+	Field    int  `json:"field"`
+	Nullable bool `json:"nullable"`
 }
 
 // Query is what one parse of a query tells: Columns is nil when they are unknown.
@@ -62,6 +134,8 @@ type Query struct {
 	Dialect     string       `json:"dialect"`
 	Database    string       `json:"database"`
 	Warnings    []string     `json:"warnings"`
+	Judged      []Judged     `json:"judged"`
+	Scanned     []Scanned    `json:"scanned"`
 	failure
 }
 
