@@ -247,6 +247,12 @@ fn read_statement(
             }
             return None;
         }
+        if let Some(text) = stmt.without_temporal_keys() {
+            for rest in ddl::split_statements(&text, false) {
+                read_statement(&rest, dialect, push, skipped);
+            }
+            return None;
+        }
     }
     if let Some((name, module, args)) = (dialect == SqlDialect::Sqlite)
         .then(|| stmt.virtual_table())
