@@ -18,10 +18,14 @@ func Open(string) *Project { return &Project{} }
 // Close does nothing: the page owns the engine.
 func (*Project) Close() {}
 
-// Query types sql with the page's settings.
-func (*Project) Query(_, sql string) (*Query, error) {
+// Query types sql with the page's settings, and judges what it is declared with.
+func (*Project) Query(_, sql string, declared Declared) (*Query, error) {
 	var q Query
-	if err := ask(map[string]any{"op": "query", "sql": sql, "language": "go"}, &q); err != nil {
+	request := map[string]any{}
+	judged, _ := json.Marshal(declared)
+	_ = json.Unmarshal(judged, &request)
+	request["op"], request["sql"], request["language"] = "query", sql, "go"
+	if err := ask(request, &q); err != nil {
 		return nil, err
 	}
 	q.inBytes(sql)

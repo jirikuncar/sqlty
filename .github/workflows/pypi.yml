@@ -906,7 +906,7 @@ jobs:
           python3 scripts/package_binaries.py homebrew "$version" dist/tarballs dist/Formula $formulae
           cat dist/Formula/*.rb
 
-      - name: Push the formula to the tap
+      - name: Push the formula and README to the tap
         if: github.event_name == 'release'
         env:
           TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -914,10 +914,11 @@ jobs:
           git clone --depth 1 "https://x-access-token:$TOKEN@github.com/jirikuncar/homebrew-sqlty.git" tap
           mkdir -p tap/Formula
           cp dist/Formula/*.rb tap/Formula/
+          cp homebrew/README.md tap/
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula
+          git add Formula README.md
           git diff --cached --quiet || git commit -m "sqlty $VERSION"
           git push origin HEAD:main
 
