@@ -1,8 +1,9 @@
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
+use rustc_hash::FxHashSet;
 use sqlparser::ast::InTarget;
 use sqlparser::ast::{
     Assignment, AssignmentTarget, Function, Insert, LimitClause, ObjectName, OnConflictAction,
@@ -1008,14 +1009,37 @@ impl<'a> Analyzer<'a> {
                 else_result,
                 ..
             } => {
-                let results: Vec<&Expr> = conditions
+                let results = conditions
                     .iter()
                     .map(|when| &when.result)
-                    .chain(else_result.as_deref())
-                    .collect();
-                for result in &results {
-                    for other in &results {
-                        self.hint_pair(result, other, false, scope, out);
+                    .chain(else_result.as_deref());
+                let mut placeholders = BTreeSet::new();
+                let mut others = Vec::new();
+                for result in results {
+                    match self.param_index(result) {
+                        Some(index) => {
+                            placeholders.insert(index);
+                        }
+                        None => others.push(result),
+                    }
+                }
+                if !placeholders.is_empty() {
+                    let mut seen = FxHashSet::default();
+                    let typed: Vec<Typed> = others
+                        .into_iter()
+                        .map(|other| {
+                            let Ok(typed) = self.expr(other, scope);
+                            typed
+                        })
+                        .filter(|typed| {
+                            is_typed(typed)
+                                && seen.insert((typed.python.clone(), typed.sql.clone()))
+                        })
+                        .collect();
+                    for index in placeholders {
+                        for typed in &typed {
+                            out.add_compared(index, typed.clone());
+                        }
                     }
                 }
                 if let Some(operand) = operand {
