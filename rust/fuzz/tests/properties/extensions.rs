@@ -1,4 +1,4 @@
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use postgres::SimpleQueryMessage;
 use proptest::prelude::*;
@@ -18,6 +18,13 @@ const EXTENSIONS: [&str; 7] = [
     "pgcrypto",
     "vector",
 ];
+
+static CREATING: Mutex<()> = Mutex::new(());
+
+pub fn create(client: &mut postgres::Client, extension: &str) -> Result<(), postgres::Error> {
+    let _one_at_a_time = CREATING.lock().unwrap_or_else(PoisonError::into_inner);
+    client.batch_execute(&format!("CREATE EXTENSION IF NOT EXISTS {extension}"))
+}
 
 const PSEUDO: [&str; 6] = [
     "internal",
@@ -92,10 +99,7 @@ static CALLS: LazyLock<Vec<(&str, Call)>> = LazyLock::new(|| {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut found = Vec::new();
     for extension in EXTENSIONS {
-        if client
-            .batch_execute(&format!("CREATE EXTENSION IF NOT EXISTS {extension}"))
-            .is_err()
-        {
+        if create(client, extension).is_err() {
             eprintln!("{extension}: not available");
             continue;
         }

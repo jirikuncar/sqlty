@@ -92,7 +92,7 @@ pub use api::{
     analyze_query, analyze_select, analyze_with_diagnostics, composite_columns, infer_type,
     load_schema_on_pool, load_schema_with_overrides, load_schema_with_skipped,
     load_schemas_on_pool, param_conflicts, parse, parse_error, returns_rows, row_type,
-    statement_ranges, Parsed,
+    statement_ranges, Parsed, QueryAnalysis,
 };
 pub use cardinality::Rows;
 pub use complete::{complete, Completions};

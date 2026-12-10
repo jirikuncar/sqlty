@@ -170,3 +170,5 @@ scany
 sqlvet
 testcontainers
 Nushell
+PGlite
+Sequelize

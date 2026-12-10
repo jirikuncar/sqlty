@@ -221,7 +221,7 @@ function rowTypes(dialect, schema, query) {
       { files: ["**/*.ts"], languageOptions: { parser }, plugins: { sqlty: plugin }, rules: { "sqlty/check-sql": ["error", { schema: file, dialect }] } },
       fixtures + "file.ts",
     );
-    const members = /^Query is missing its row type: \{ (.*) \}$/.exec(found.message)[1].split(/; (?=\w+: )/);
+    const members = /^Query is missing its row type: \{ (.*) \} \[stale-rewrite\]$/.exec(found.message)[1].split(/; (?=\w+: )/);
     return Object.fromEntries(members.map((member) => /^(\w+): (.*)$/.exec(member).slice(1)));
   } finally {
     rmSync(dir, { recursive: true });

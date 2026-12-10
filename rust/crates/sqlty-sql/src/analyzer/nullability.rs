@@ -490,7 +490,7 @@ impl<'a> Analyzer<'a> {
         for expr in rolled_up(select) {
             match self.locate_column(expr, scope) {
                 Some((reference, _, column)) => {
-                    Rc::make_mut(&mut facts.rolled_up).push((reference, column));
+                    facts.roll_up(reference, column);
                 }
                 None => {
                     Rc::make_mut(&mut facts.rolled_up_exprs).insert(ExprKey::of(expr));
@@ -714,7 +714,7 @@ impl<'a> Analyzer<'a> {
 
     pub(super) fn always_null(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> bool {
         if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
-            || (facts.null.is_empty() && facts.cases.is_empty())
+            || (!facts.knows_null() && facts.cases.is_empty())
         {
             return false;
         }
@@ -728,11 +728,7 @@ impl<'a> Analyzer<'a> {
         }
         let (reference, column) = (&*resolved.reference, &*resolved.column);
         let null = |facts: &Facts| {
-            facts
-                .null
-                .iter()
-                .any(|(r, c)| r == reference && c == column)
-                && !facts.is_non_null(reference, column)
+            facts.is_null(reference, column) && !facts.is_non_null(reference, column)
         };
         null(facts) || (!facts.cases.is_empty() && facts.cases().all(|case| null(&case)))
     }
@@ -750,12 +746,7 @@ impl<'a> Analyzer<'a> {
         {
             return nullability;
         }
-        let mut columns: Vec<&str> = facts
-            .null
-            .iter()
-            .filter(|(r, _)| r == reference)
-            .map(|(_, c)| c.as_str())
-            .collect();
+        let mut columns: Vec<&str> = facts.null_columns(reference).collect();
         if columns.is_empty() {
             return nullability;
         }
