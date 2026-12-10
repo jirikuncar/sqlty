@@ -9,10 +9,6 @@ sqlty checks the `sql` tagged templates of postgres.js, node-postgres, mysql2 an
 better-sqlite3 through ESLint,
 against the `CREATE TABLE` statements of your `.sql` files. It needs no database.
 
-!!! note "Not on npm yet"
-    `@sqlty/eslint-plugin` is published from the next release on. Until then, try it in
-    the [playground](../playground.md), under the "TypeScript (ESLint plugin)" example.
-
 ## 1. Install
 
 ```bash

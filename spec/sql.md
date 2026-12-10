@@ -19,7 +19,6 @@ suite: types, nullability, names and rejected SQL. DuckDB has a specified type m
 function catalog. Every other dialect is best effort: it is parsed and typed, its names
 are not checked, and `check` prints a note when a schema is configured.
 Verified by: tests/mdtest/check/name_diagnostics.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
-Status: divergent (D2)
 
 r[sql.dialect.generic]
 `generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks
@@ -73,7 +72,7 @@ r[sql.placeholders.styles]
 `%s`, `%b`, `%t`, `%(name)s`, `%%`, `$1`, `?` and `:name` MUST be read as placeholders in
 the PostgreSQL, MySQL and SQLite dialects. A PostgreSQL query that uses both a JSONB `?`
 operator and a `?` placeholder MUST stay uninferred rather than guess which is which. `%` forms are replaced before parsing, as psycopg does.
-Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/mysql/params.md, tests/mdtest/sqlite/params.md
+Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md
 
 r[sql.placeholders.unknown-type]
 A placeholder MUST be read as a value of unknown type, so it never stops inference, and as
@@ -149,7 +148,7 @@ r[sql.values.literals]
 Enum labels, `CHECK (c IN (...))` lists and `CASE` results MUST give a column a value
 set, except where the database does not enforce it (MySQL `CHECK` before 8.0.16, columns
 with a collation).
-Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgres/check_literals.md, tests/mdtest/sqlite/check_literals.md
+Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgres/check_literals.md, tests/mdtest/type_inference/sqlite_check_literals.md
 
 r[sql.values.json-shape]
 `json_build_object`, `json_agg`, the `jsonb_*` builders and their MySQL counterparts

@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{
-    Expr, ExprContext, ExprList, ExprName, ExprTuple, Number, Operator, Parameters, Stmt,
+    Expr, ExprContext, ExprIf, ExprList, ExprName, ExprTuple, Number, Operator, Parameters, Stmt,
 };
 use ruff_text_size::Ranged;
 
@@ -778,12 +778,16 @@ impl<'a> Scan<'a> {
 pub type Resolver<'a, 'r> = &'r dyn Fn(&Source, &str) -> Option<(&'a Source, &'a Expr)>;
 /// `lookup(name)`: the value of a name on the path a walk follows.
 pub type Lookup<'a, 'r> = &'r dyn Fn(&ExprName) -> Eval<Value<'a>>;
+/// `choose(conditional)`: the arm of a conditional expression the walk follows.
+pub type Choose<'r> = &'r dyn Fn(&ExprIf) -> Eval<bool>;
 
 /// One evaluation of an expression.
 pub struct Run<'a, 'r> {
     scan: &'r Scan<'a>,
     resolve: Option<Resolver<'a, 'r>>,
     lookup: Option<Lookup<'a, 'r>>,
+    /// Picks an arm of a conditional expression; without it, one is [`Stop::Dynamic`].
+    pub choose: Option<Choose<'r>>,
     /// Whether a `psycopg.sql` class was called, which tells a composition with a dynamic part
     /// from an expression that is no composition.
     pub seen: bool,
@@ -800,6 +804,7 @@ impl<'a, 'r> Run<'a, 'r> {
             scan,
             resolve,
             lookup,
+            choose: None,
             seen: false,
             depth: 0,
         }
@@ -858,6 +863,13 @@ impl<'a, 'r> Run<'a, 'r> {
                 }
             }
             Expr::Attribute(_) => self.imported(node),
+            Expr::If(node) => {
+                let choose = self.choose.ok_or(Stop::Dynamic)?;
+                match choose(node)? {
+                    true => self.value(&node.body),
+                    false => self.value(&node.orelse),
+                }
+            }
             Expr::List(ExprList { elts: items, .. })
             | Expr::Tuple(ExprTuple { elts: items, .. }) => {
                 if items.iter().any(Expr::is_starred_expr) {
