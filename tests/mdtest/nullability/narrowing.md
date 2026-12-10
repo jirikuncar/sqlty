@@ -336,6 +336,11 @@ WHERE o.region IS NOT NULL
 
 SELECT w.name FROM orders o LEFT JOIN owners w ON w.id = o.id WHERE o.owner_id IS NOT NULL
 -- inferred: tuple[str | None]
+
+-- A subquery's own `o` says nothing of the outer one's key.
+SELECT (SELECT jsonb_build_object('name', w.name) FROM orders o WHERE o.owner_id IS NOT NULL LIMIT 1) AS a
+FROM orders o LEFT JOIN owners w ON w.id = o.owner_id
+-- json: a: {name: string | null}
 ```
 
 ## Narrowing stays in its query
