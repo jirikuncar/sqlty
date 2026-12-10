@@ -130,13 +130,6 @@ q = u"--sql\nSELECT id::INTEGER FROM users"
 # rewritten: q = SQL[tuple[int]](u"--sql\nSELECT id::INTEGER FROM users")
 ```
 
-```python
-from sqlty import SQL
-
-q = SQL[tuple[int]](u"--sql\nSELECT id::INTEGER FROM users")
-# stripped: q = u"--sql\nSELECT id::INTEGER FROM users"
-```
-
 ## Escaped CRLF after the marker
 
 A marker line may end with an escaped `\r\n`, as with `\n`.

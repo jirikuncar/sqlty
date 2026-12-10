@@ -140,34 +140,6 @@ rows = db.execute(conn, users).fetchall()
 # rewritten-file: rows = db.execute(conn, users).fetchall()
 ```
 
-## Strip removes the class
-
-```toml
-[tool.sqlty]
-row-style = "dataclass"
-```
-
-```python
-import dataclasses
-
-from sqlty import SQL
-from sqlty.drivers.psycopg import execute
-
-
-# sqlty: generated
-@dataclasses.dataclass
-class UsersRow:
-    id: int
-    name: str
-
-
-users = SQL[UsersRow]("--sql\nSELECT id, name FROM users")
-rows = execute(conn, users).fetchall()
-# stripped: from sqlty.drivers.psycopg import execute
-# stripped: users = "--sql\nSELECT id, name FROM users"
-# stripped: rows = execute(conn, users).fetchall()
-```
-
 ## `check` accepts the class it wrote
 
 ```python
@@ -886,7 +858,7 @@ wrapped = SQL[tuple[tuple[str | None, str | None, int | None] | None]]("--sql\nS
 # rewritten-file: wrapped = SQL[tuple[Address | None]]("--sql\nSELECT work FROM contacts")
 ```
 
-### `check` accepts the classes, and `strip` removes them
+### `check` accepts the classes
 
 ```python
 import typing
@@ -903,7 +875,6 @@ class Address(typing.NamedTuple):
 
 home = SQL[tuple[Address, list[Address] | None]]("--sql\nSELECT home, past FROM contacts")
 # error:
-# stripped: home = "--sql\nSELECT home, past FROM contacts"
 ```
 
 ### `check --fix` reuses a class when a query changes, under its own name
