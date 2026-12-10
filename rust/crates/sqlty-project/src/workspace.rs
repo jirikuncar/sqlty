@@ -1171,8 +1171,9 @@ impl Workspace {
                 let sql = &query.sql;
                 let (routed, routed_schema) = analyzer::route(sql, dialect, schema);
                 let parsed = analyzer::parse(sql, routed);
-                let row = parsed
-                    .columns(routed_schema)
+                let analysis = parsed.analyze_with_params(sql, routed_schema);
+                let row = analysis
+                    .columns
                     .as_deref()
                     .and_then(analyzer::row_type)
                     .or_else(|| {
@@ -1183,7 +1184,7 @@ impl Workspace {
                         };
                         rows.then(|| "unknown".to_string())
                     });
-                let mut params = parsed.params(sql, routed_schema).unwrap_or_default();
+                let mut params = analysis.params.unwrap_or_default();
                 params.sort_by_key(|param| param.index);
                 let listed: Vec<String> = params
                     .iter()

@@ -15,6 +15,10 @@ Don't assume. Don't hide confusion. Surface tradeoffs.
 - State your assumptions. If uncertain, ask.
 - If a request reads more than one way, present the readings; don't pick silently.
 - If a simpler approach exists, say so. Push back when warranted.
+- Spec first: [`spec/`](spec/README.md) says what sqlty does. An issue, feature or bug fix
+  names the requirements it touches, edits `spec/` first (the delta with its mdtests,
+  committed alone), runs `scripts/check_spec.py`, resolves any contradiction in the spec,
+  and waits for approval of the delta before code ([`spec` skill](.claude/skills/spec/SKILL.md)).
 - A plan goes in `plans/YYYY-MM-DD-<slug>.md`; delete it once shipped and move what is
   left to `plans/2026-02-13-future.md` or an issue.
 
@@ -52,7 +56,7 @@ Define success criteria. Loop until verified.
 - For multi-step work, state each step with its check.
 - Run `uv run prek run --all-files` before every commit and fix what it reports
   ([hooks](DEVELOPMENT.md#hooks)).
-- Done means: prek passes, the
+- Done means: the code does what `spec/` says (no new divergence), prek passes, the
   [performance objectives](#check-budget) hold (measured, not assumed), and a separate
   agent has reviewed the branch with the [`review` skill](.claude/skills/review/SKILL.md),
   given the branch name only.
