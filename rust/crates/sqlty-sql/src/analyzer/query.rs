@@ -687,12 +687,10 @@ impl<'a> Analyzer<'a> {
             }
         }
         if columns.len() > MAX_COLUMNS {
-            if self.diag.enabled() {
-                self.diag.record(
-                    Rule::UnsupportedSyntax,
-                    format!("over {MAX_COLUMNS} result columns are not typed"),
-                );
-            }
+            self.diag.record(
+                Rule::UnsupportedSyntax,
+                format!("over {MAX_COLUMNS} result columns are not typed"),
+            );
             return Ok(vec![Column::unknown("*")]);
         }
         if let (Some(rules), Some(explain)) = (rules, &self.explain) {

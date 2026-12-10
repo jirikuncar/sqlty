@@ -76,10 +76,7 @@ fn unnumbered(offset: usize, grown: &[(usize, usize)]) -> usize {
         if offset <= mark + shift {
             break;
         }
-        if offset <= mark + shift + by {
-            return mark + 1;
-        }
-        shift += by;
+        shift = (shift + by).min(offset - mark - 1);
     }
     offset - shift
 }

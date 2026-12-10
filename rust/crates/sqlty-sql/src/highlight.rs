@@ -136,10 +136,7 @@ pub fn highlight(
             _ => Some(Highlight::Operator),
         };
         after_period = *token == Token::Period;
-        let (Some(start), Some(end)) = (offsets.offset(span.start), offsets.offset(span.end))
-        else {
-            continue;
-        };
+        let [start, end] = [span.start, span.end].map(|at| offsets.offset(at).unwrap_or(sql.len()));
         let end = start + sql[start..end].trim_end().len();
         while names.next_if(|(range, _)| range.start < start).is_some() {}
         let name = names

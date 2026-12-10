@@ -1148,3 +1148,52 @@ fn checks_narrow_integers_and_leave_mixed_values_alone() {
         ]
     );
 }
+
+type Loaded = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+#[rustfmt::skip]
+const LOADED: &[Loaded] = &[
+    ("postgres", "CREATE TABLE p (id int PRIMARY KEY); CREATE TABLE t (a int REFERENCES p, b int); ALTER TABLE t DROP COLUMN b", "t", &["a:INT"]),
+    ("postgres", "CREATE TABLE p (a int); CREATE TABLE t () INHERITS (p); ALTER TABLE t RENAME COLUMN a TO b; ALTER TABLE p ALTER COLUMN a SET NOT NULL", "t", &["b:INT"]),
+    ("postgres", "CREATE VIEW b AS SELECT x FROM missing; CREATE VIEW t AS SELECT * FROM b", "t", &["x:?"]),
+    ("postgres", "CREATE TABLE t AS SELECT CASE WHEN random() > 0.5 THEN 1 ELSE 2 END AS n", "t", &["n:INT"]),
+    ("postgres", "CREATE TABLE t (id INT, at DATE, CONSTRAINT c CHECK (id > 0) NO INHERIT) PARTITION BY RANGE (at) WITH (fillfactor = 70) TABLESPACE fast", "t", &["id:INT", "at:DATE"]),
+    ("postgres", "CREATE TABLE t (id INT, at DATE, EXCLUDE USING gist (at WITH =) WHERE (id > 0)) PARTITION BY RANGE (at) WITH (fillfactor = 70) TABLESPACE fast", "t", &["id:INT", "at:DATE"]),
+    ("postgres", "CREATE TABLE t (a int); CREATE INDEX ON", "t", &["a:INT"]),
+    ("postgres", "CREATE TABLE t (a int); CREATE POLICY p ON nowhere USING (true); CREATE POLICY q; ALTER POLICY r RENAME", "t", &["a:INT", "skipped statement CREATE POLICY q", "skipped statement ALTER POLICY r RENAME"]),
+    ("postgres", "CREATE TABLE t (a int); CREATE FUNCTION; CREATE VIEW", "t", &["a:INT", "skipped view "]),
+    ("mysql", "CREATE TABLE t (a int, b int, CHECK (a > 0) NOT ENFORCED) PARTITION BY HASH (a) PARTITIONS 4", "t", &["a:INT", "b:INT"]),
+    ("postgres", "CREATE TABLE t (id INT, at DATE, CONSTRAINT c UNIQUE NULLS NOT DISTINCT (id) WITH (fillfactor = 1)) PARTITION BY RANGE (at) WITH (fillfactor = 70) TABLESPACE fast", "t", &["id:INT", "at:DATE"]),
+    ("mysql", "CREATE TABLE t LIKE nowhere", "t", &["*", "skipped table t"]),
+    ("mysql", "CREATE TABLE t (x int); RENAME TABLE t TO", "t", &["x:INT"]),
+    ("sqlite", "CREATE VIRTUAL TABLE t USING rtree(id, +, b)", "t", &["*", "skipped table t"]),
+    ("sqlite", "CREATE VIRTUAL TABLE t USING rtree(id, 123, b)", "t", &["*", "skipped table t"]),
+];
+
+fn loaded(dialect: &str, ddl: &str, name: &str) -> Vec<String> {
+    let (schema, skipped) = load_schema_with_skipped(ddl, dialect);
+    let columns =
+        columns(&schema, dialect, name).map_or_else(|| vec!["*".to_string()], |c| spelled(&c));
+    let skipped = skipped
+        .iter()
+        .map(|(kind, name)| format!("skipped {kind} {name}"));
+    columns.into_iter().chain(skipped).collect()
+}
+
+#[test]
+fn each_schema_loads_what_its_statements_define() {
+    let failures: Vec<String> = LOADED
+        .iter()
+        .filter_map(|&(dialect, ddl, name, expected)| {
+            let actual = loaded(dialect, ddl, name);
+            (actual != expected)
+                .then(|| format!("    ({dialect:?}, {ddl:?}, {name:?}, &{actual:?}),"))
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
