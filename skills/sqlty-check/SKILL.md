@@ -118,16 +118,12 @@ q = SQL[tuple[int], tuple[int, int]]("--sql\nSELECT 1 FROM users LIMIT %s")
 
 ### Queries built from parts
 
-A query that isn't a string literal is skipped as `dynamic-query`, which is off
-by default. With `preview = true`, a query built from literals bound in branches is
-checked along every path (`max-query-variants`, `64` by default, caps the paths; a
-query with more is reported, never checked in part). See
-[Query variants](https://sqlty.kuncar.dev/guide/query-variants/).
-
-```toml
-[tool.sqlty]
-preview = true
-```
+A query built from literals bound in branches is checked along every path
+(`max-query-variants`, `64` by default, caps the paths; a query with more is
+reported, never checked in part). See
+[Query variants](https://sqlty.kuncar.dev/guide/query-variants/). Any other query
+that isn't a string literal is skipped as `dynamic-query`, which is off by default;
+`preview = false` skips the branched ones too.
 
 `type-modules` is gone: `check` reads row types from source and never imports a
 module, so don't add it. A name it can't read is unknown and never reported.

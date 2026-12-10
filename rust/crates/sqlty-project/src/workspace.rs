@@ -273,7 +273,15 @@ impl Workspace {
 
     /// What the schemas and configurations could not read since the last call.
     pub fn warnings(&self) -> Vec<String> {
-        for warning in sqlty_format::warnings() {
+        let read: std::collections::BTreeSet<(&Path, &str)> = (self.directories.values())
+            .filter_map(|made| made.as_ref().ok())
+            .flat_map(|directory| directory.named())
+            .filter_map(|(_, settings)| Some((settings.base.as_deref()?, settings.dialect)))
+            .collect();
+        let warnings = read
+            .into_iter()
+            .flat_map(|(base, dialect)| sqlty_format::warnings(dialect, base));
+        for warning in warnings {
             self.schemas.warn(warning);
         }
         self.schemas.warnings()
@@ -1171,8 +1179,9 @@ impl Workspace {
                 let sql = &query.sql;
                 let (routed, routed_schema) = analyzer::route(sql, dialect, schema);
                 let parsed = analyzer::parse(sql, routed);
-                let row = parsed
-                    .columns(routed_schema)
+                let analysis = parsed.analyze_with_params(sql, routed_schema);
+                let row = analysis
+                    .columns
                     .as_deref()
                     .and_then(analyzer::row_type)
                     .or_else(|| {
@@ -1183,7 +1192,7 @@ impl Workspace {
                         };
                         rows.then(|| "unknown".to_string())
                     });
-                let mut params = parsed.params(sql, routed_schema).unwrap_or_default();
+                let mut params = analysis.params.unwrap_or_default();
                 params.sort_by_key(|param| param.index);
                 let listed: Vec<String> = params
                     .iter()

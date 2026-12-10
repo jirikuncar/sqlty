@@ -9,8 +9,9 @@ r[hosts.python.source.cpython]
 The parser MUST answer only where it reads source exactly as CPython's `ast.parse` does;
 anything it cannot prove (byte order mark, NUL, surrogate escapes, grammar-changing
 `__future__` imports, CPython tokenizer limits, nesting past `MAX_DEPTH`, files over
-`MAX_LEN`) MUST be treated as unparsed ([adr/0009](../../adr/0009-python-source-matches-cpython.md)).
+`MAX_LEN`, syntax the configured Python version lacks) MUST be treated as unparsed ([adr/0009](../../adr/0009-python-source-matches-cpython.md)).
 Verified by: rust/crates/sqlty-python/tests/api/parse.rs::rejects_what_ast_rejects, rust/crates/sqlty-python/tests/api/parse.rs::accepts_what_ast_accepts, tests/test_rust_unparse.py::test_expressions_of_the_package
+Status: divergent (D9)
 
 r[hosts.python.source.unparsed]
 A module that does not parse MUST still be checked from what its strings alone tell, by
@@ -23,9 +24,32 @@ file sqlty changes keeps its byte order mark and the line ending of its first li
 Verified by: rust/crates/sqlty-cli/tests/cli.rs, tests/test_core_invariants.py::test_crlf_outputs
 
 r[hosts.python.source.version]
-Sources MUST be read as the configured Python version (3.10 to 3.15): its standard
+Sources MUST be read as the configured Python version (3.12 to 3.15): its standard
 library, and closed `TypedDict`s from 3.15 on.
 Verified by: tests/mdtest/check/typeddict_qualifiers.md, tests/mdtest/types/typeddict_openness.md
+Status: divergent (D10)
+
+r[hosts.python.versions]
+Every requirement of this host MUST hold at each `python-version` from 3.12 to 3.15
+([adr/0025](../../adr/0025-python-3-12-and-newer.md)), except
+where the table below names the version a feature arrives in: from that version on the
+requirement holds, below it sqlty MUST do what the table says. A new exception is a row
+here and an mdtest at the versions on each side.
+Status: planned ([plan](../../plans/2026-12-09-python-versions.md))
+
+| Feature | From | Below it |
+|---------|------|----------|
+| Syntax: type parameter defaults 3.13, t-strings and `except A, B:` without brackets 3.14, `lazy import` 3.15 | the version named | the module is unparsed (`r[hosts.python.source.unparsed]`), as CPython rejects it |
+| A standard-library module or class (typeshed `VERSIONS` and `sys.version_info` guards) | its first version, up to its removal | the name is unresolved |
+| `SQLTemplate` and `string.templatelib` at runtime; `SQLTemplate[T]` for t-strings | 3.14 | `sqlty` imports without them; t-strings do not parse (first row) |
+| Closed parameter `TypedDict`s (PEP 728), with an explicit `python-version` or `requires-python` | 3.15 | open |
+
+r[hosts.python.versions.suite]
+The Python mdtests MUST run at every version from 3.12 to 3.15, read as the environment's
+version (not an explicit one). A section that sets `python-version` runs at that version
+alone; one that sets `requires-python` runs at each version from its lower bound on. A
+section pinned to a version MUST say which row of the table above it tests.
+Status: planned ([plan](../../plans/2026-12-09-python-versions.md))
 
 ## Finding queries
 
@@ -37,8 +61,8 @@ followed by a space and SQL is a SQL comment and MUST NOT be read as a query
 Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/multiline_queries.md, docs/guide/writing-queries.md
 
 r[hosts.python.marker.no-marker]
-A file with no marker, no `SQL[...]` wrapper and no configured helper call MUST produce no
-diagnostics.
+A file with no marker, no `SQL[...]` wrapper, no configured helper call and no driver call
+MUST produce no diagnostics.
 Verified by: tests/mdtest/check/no_markers.md
 
 r[hosts.python.marker.fstrings]
@@ -50,13 +74,18 @@ Verified by: tests/mdtest/rewrite/templates.md, tests/mdtest/check/templates.md,
 r[hosts.python.marker.helpers]
 The string argument of a query helper MUST be read as a query: functions listed in
 `[[functions]]`, functions and methods whose parameter is annotated `SQL[...]`, and their
-re-exports, resolved statically across modules.
+re-exports, resolved statically across modules. A bare-name call to a `[[functions]]`
+helper inside the module its `import-path` names MUST be read the same way, at any scope
+depth.
 Verified by: tests/mdtest/check/annotated_helpers.md, tests/mdtest/check/helper_methods.md, tests/mdtest/check/helper_call_scopes.md, tests/test_helpers.py
 
 r[hosts.python.marker.drivers]
 Calls of known drivers (`sqlite3`, psycopg, asyncpg, aiosqlite, rustmy, SQLAlchemy
 `text()`, Django `raw`/cursor) MUST be read with their placeholder style and parameter
-passing, so their parameters are checked.
+passing, so their parameters are checked. A receiver annotated with a driver class is one,
+also through an alias or `NewType` imported from another checked module. With a schema, the
+query of a driver call MUST be checked against it like a marked query, without a marker, and
+seen by `breaking`; `rewrite` MUST leave it as written.
 Verified by: tests/mdtest/check/driver_params.md, tests/mdtest/check/sqlite3_params.md, tests/mdtest/check/aiosqlite_params.md, tests/mdtest/check/rustmy_params.md, docs/guide/execute-raw-sql.md
 
 r[hosts.python.marker.psycopg-sql]
@@ -66,9 +95,10 @@ short, the query is skipped.
 Verified by: tests/mdtest/check/psycopg_sql.md, tests/test_rust_compose.py
 
 r[hosts.python.marker.variants]
-With `preview = true`, a query assembled from names bound in branches MUST be checked once
-per variant, up to `max-query-variants`.
-Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/test_query_variants_spec.py
+A query assembled from names bound in branches MUST be checked once per variant, up to
+`max-query-variants`, unless `preview = false`. Each arm of a conditional expression among
+the arguments of a psycopg `.format()` is a variant too.
+Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
 
 r[hosts.python.queries-files]
 Named queries in `.sql` files (aiosql, sqlc, PugSQL, PgTyped headers, or one query per
