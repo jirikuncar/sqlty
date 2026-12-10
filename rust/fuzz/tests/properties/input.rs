@@ -4,7 +4,6 @@ use proptest::prelude::*;
 use sqlty_sql::pg_input::rejected;
 
 use crate::draw::{check, Draw};
-use crate::skip;
 
 const TYPES: [(&str, &str, bool); 14] = [
     ("SMALLINT", "smallint", true),
@@ -205,10 +204,7 @@ static SERVER: LazyLock<Option<Mutex<postgres::Client>>> = LazyLock::new(|| {
 #[test]
 fn rejected_text_is_what_postgres_rejects() {
     let Some(server) = SERVER.as_ref() else {
-        return skip::missing(
-            "rejected_text_is_what_postgres_rejects",
-            "SQLTY_PG_DSN to compare with a server",
-        );
+        return eprintln!("rejected_text_is_what_postgres_rejects: set SQLTY_PG_DSN to compare with a server");
     };
     check(
         |d| d.list(1, 16, text),

@@ -8,7 +8,6 @@ use sqlty_sql::analyzer::{self, Column};
 
 use crate::draw::{check, Draw};
 use crate::engine;
-use crate::skip;
 
 #[rustfmt::skip]
 const TYPES: [(&str, &str); 26] = [
@@ -293,7 +292,7 @@ fn load(client: &mut postgres::Client, case: &Case, rows: usize) {
 #[test]
 fn server_agrees() {
     let Some(server) = SERVER.as_ref() else {
-        return skip::missing("server_agrees", "SQLTY_PG_DSN to compare with a server");
+        return eprintln!("server_agrees: set SQLTY_PG_DSN to compare with a server");
     };
     check(
         |d| (cases(d), d.int(0, 2)),
@@ -463,16 +462,12 @@ def check(driver, query, types):
 #[test]
 fn driver_values_have_the_python_types() {
     let Some(server) = SERVER.as_ref() else {
-        return skip::missing(
-            "driver_values_have_the_python_types",
-            "SQLTY_PG_DSN to compare with a server",
+        return eprintln!(
+            "driver_values_have_the_python_types: set SQLTY_PG_DSN to compare with a server"
         );
     };
     if crate::python::run("import asyncpg, psycopg").is_err() {
-        return skip::missing(
-            "driver_values_have_the_python_types",
-            "SQLTY_FUZZ_PYTHON to a Python with psycopg and asyncpg",
-        );
+        return eprintln!("driver_values_have_the_python_types: set SQLTY_FUZZ_PYTHON to a Python with psycopg and asyncpg");
     }
     let asyncpg = sqlty_sql::analyzer::TypeOverrides::new(
         &sqlty_python::config::driver_types("asyncpg", "postgres"),

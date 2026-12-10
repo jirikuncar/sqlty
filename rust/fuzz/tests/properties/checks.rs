@@ -1029,12 +1029,13 @@ fn call_variants(source: &str, limit: usize) {
         return;
     };
     let scan = Scan::new(source.body());
+    let variants = Variants::new(&source);
     for &(call, scope) in &scan.calls {
         if !call.func.is_name_expr() || call.arguments.args.is_empty() {
             continue;
         }
         let stack: Vec<_> = scan.stack(scope).iter().map(|s| scan.scopes[*s]).collect();
-        Variants::new(&source).of(&stack, call.range(), &call.arguments.args[0], limit, None);
+        variants.of(&stack, call.range(), &call.arguments.args[0], limit, None);
     }
 }
 

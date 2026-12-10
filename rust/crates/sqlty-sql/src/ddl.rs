@@ -578,6 +578,23 @@ impl Statement<'_> {
         )
     }
 
+    pub(crate) fn without_inherited_star(&self) -> Option<String> {
+        let sig: Vec<usize> = (0..self.0.len())
+            .filter(|&at| significant(&self.0[at]))
+            .collect();
+        let word = |i: usize, w: &str| sig.get(i).is_some_and(|&at| is_word(&self.0[at], w));
+        if !word(0, "alter") || !word(1, "table") {
+            return None;
+        }
+        let mut at = 2;
+        if word(at, "if") && word(at + 1, "exists") {
+            at += 2;
+        }
+        let names: Vec<&Piece> = sig[at..].iter().map(|&i| &self.0[i]).collect();
+        let star = sig[at + name_parts(&names).1..].first().copied()?;
+        is_punct(&self.0[star], "*").then(|| render(&self.0[..star]) + &render(&self.0[star + 1..]))
+    }
+
     pub(crate) fn name_parts_after(&self, keyword: &str) -> Vec<String> {
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         let Some(at) = pieces.iter().position(|p| is_word(p, keyword)) else {
@@ -662,6 +679,57 @@ impl Statement<'_> {
             _ => name,
         }
         .to_string()
+    }
+
+    pub(crate) fn without_temporal_keys(&self) -> Option<String> {
+        if !self.has_word("overlaps") && !self.has_word("period") {
+            return None;
+        }
+        let pieces = &self.0;
+        let sig: Vec<usize> = (0..pieces.len())
+            .filter(|&at| significant(&pieces[at]))
+            .collect();
+        let mut cut = vec![false; pieces.len()];
+        for pair in sig.windows(2) {
+            if is_word(&pieces[pair[0]], "without") && is_word(&pieces[pair[1]], "overlaps") {
+                cut[pair[0]..=pair[1]].fill(true);
+            }
+        }
+        let open = pieces.iter().position(|p| is_punct(p, "("));
+        if let Some((open, close)) = open
+            .filter(|_| self.is_create_table())
+            .and_then(|open| Some((open, matching_paren(pieces, open)?)))
+        {
+            let (mut depth, mut from) = (0usize, open);
+            for at in open + 1..=close {
+                let piece = &pieces[at];
+                if depth == 0 && (is_punct(piece, ",") || at == close) {
+                    let item = &pieces[from + 1..at];
+                    let words = |w: &str| item.iter().any(|p| is_word(p, w));
+                    if words("foreign") && words("period") {
+                        let end = if from == open && at < close {
+                            at + 1
+                        } else {
+                            at
+                        };
+                        cut[from + usize::from(from == open)..end].fill(true);
+                    }
+                    from = at;
+                } else if is_punct(piece, "(") {
+                    depth += 1;
+                } else if is_punct(piece, ")") {
+                    depth -= 1;
+                }
+            }
+        }
+        cut.contains(&true).then(|| {
+            pieces
+                .iter()
+                .zip(&cut)
+                .filter(|(_, &cut)| !cut)
+                .map(|(&(kind, text), _)| if kind == Kind::Comment { " " } else { text })
+                .collect()
+        })
     }
 
     pub(crate) fn without_like(&self, placeholders: bool) -> Option<(String, Vec<Like>)> {
@@ -777,6 +845,23 @@ impl Statement<'_> {
             }
         }
         Some(out + &render(&pieces[from..]))
+    }
+
+    pub(crate) fn composite_as_table(&self) -> String {
+        let mut nth = 0;
+        self.0
+            .iter()
+            .map(|piece| {
+                nth += usize::from(significant(piece));
+                match *piece {
+                    _ if nth == 2 && is_word(piece, "type") => "TABLE",
+                    _ if is_word(piece, "attribute") => "COLUMN",
+                    _ if is_word(piece, "cascade") || is_word(piece, "restrict") => "",
+                    (Kind::Comment, _) => " ",
+                    (_, text) => text,
+                }
+            })
+            .collect()
     }
 
     pub(crate) fn not_null_constraints(&self) -> Option<NotNulls> {

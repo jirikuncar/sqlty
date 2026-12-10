@@ -4,7 +4,6 @@ use proptest::prelude::*;
 
 use crate::draw::{check, Draw};
 use crate::engine;
-use crate::skip;
 
 const TABLES: [&str; 2] = ["a", "b"];
 const COLUMNS: [&str; 3] = ["c0", "c1", "c2"];
@@ -313,9 +312,8 @@ static SERVER: LazyLock<Option<Mutex<(postgres::Client, String)>>> = LazyLock::n
 #[test]
 fn server_plans_agree_with_the_index_rules() {
     let Some(server) = SERVER.as_ref() else {
-        return skip::missing(
-            "server_plans_agree_with_the_index_rules",
-            "SQLTY_PG_DSN to compare with a server",
+        return eprintln!(
+            "server_plans_agree_with_the_index_rules: set SQLTY_PG_DSN to compare with a server"
         );
     };
     check(cases, |case| {
