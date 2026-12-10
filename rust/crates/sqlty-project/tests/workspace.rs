@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sqlty_project::{
-    par_map, Configs, Disk, FileSettings, Flags, Options, SchemaSource, Shared, Workspace,
+    par_map, Checker, Configs, Disk, FileSettings, Flags, Options, SchemaSource, Shared, Workspace,
 };
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::project::{normalized, Discovery, Files, Kind, Listing, Read};
@@ -743,6 +743,10 @@ fn reads_the_paths_of_a_command_line() {
         .text(Path::new("app/a.py"))
         .expect("read")
         .to_string();
+    assert_eq!(
+        workspace.names(Path::new("app/a.py")),
+        Some(&["a", "app.a", "repo.app.a"].map(String::from)[..])
+    );
     assert!(text.starts_with("q = ") && !text.contains('\r'), "{text:?}");
     workspace.update(Path::new("app/a.py"), &text);
     let found: Vec<_> = workspace
@@ -1640,4 +1644,34 @@ fn an_edit_checks_again_the_modules_that_read_it() {
     let redefined = found(&mut workspace);
     assert_eq!(redefined["sibling"], ["column-type-mismatch"]);
     assert_eq!(redefined["relative"], ["column-type-mismatch"]);
+}
+
+#[test]
+fn reports_what_another_schema_breaks() {
+    let files = tree(COMMAND);
+    let mut workspace = command(&files, &["app/a.py"], flags(&files, None, &[])).expect("opens");
+    let own = workspace.settings(Path::new("app/a.py")).expect("settings");
+    let (sql, dialect, types) = own.schema_key();
+    assert_eq!(
+        sql,
+        Some("CREATE TABLE users (id INT NOT NULL, name TEXT);")
+    );
+    let dropped = "CREATE TABLE users (id INT NOT NULL);";
+    let against = FileSettings {
+        schema: Some(sqlty_project::load_schema(dropped, dialect, types).expect("loads")),
+        ..(*own).clone()
+    };
+    let found = sqlty_project::breaking(
+        "q = \"--sql\\nSELECT id, name FROM users\"\n",
+        None,
+        None,
+        &Checker::of(&own, None),
+        &Checker::of(&against, None),
+    );
+    assert_eq!(rules(&found), ["unknown-column"]);
+    let queries = "-- name: one\nSELECT name FROM users;\n";
+    let found = sqlty_project::breaking_queries(queries, "queries", &own, &against);
+    assert_eq!(rules(&found), ["unknown-column"]);
+    let invalid = [("(".to_string(), "int".to_string())];
+    assert!(sqlty_project::load_schema(dropped, dialect, &invalid).is_err());
 }
