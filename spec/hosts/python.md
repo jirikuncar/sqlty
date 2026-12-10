@@ -74,7 +74,9 @@ Verified by: tests/mdtest/rewrite/templates.md, tests/mdtest/check/templates.md,
 r[hosts.python.marker.helpers]
 The string argument of a query helper MUST be read as a query: functions listed in
 `[[functions]]`, functions and methods whose parameter is annotated `SQL[...]`, and their
-re-exports, resolved statically across modules.
+re-exports, resolved statically across modules. A bare-name call to a `[[functions]]`
+helper inside the module its `import-path` names MUST be read the same way, at any scope
+depth.
 Verified by: tests/mdtest/check/annotated_helpers.md, tests/mdtest/check/helper_methods.md, tests/mdtest/check/helper_call_scopes.md, tests/test_helpers.py
 
 r[hosts.python.marker.drivers]
