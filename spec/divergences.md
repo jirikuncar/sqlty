@@ -8,7 +8,7 @@ that cite it.
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
 | D2 | `sql.dialect.tiers` | stale docs | docs fix |
-| D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of declared Go rows and parameters |
+| D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
 | D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | the variant merge in the engine |
 | D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
 | D6 | `hosts.parity` | code | TypeScript reports Row type rules, not `row-type` |
@@ -25,15 +25,17 @@ The same page says Python resolves row types for `check`; they are read in Rust
 (`rust/crates/sqlty-python/src/types/`), and `src/sqlty` holds no resolver. Close: update
 `engine.md`.
 
-## D3. Go judges row types and parameters
+## D3. Go judges how sqlx binds placeholders
 
 Spec: placeholders and diagnostics live in the engine (`r[hosts.minimal]`,
-`r[core.engine]`). The engine answers Go types per column and parameter, but
-`go/analyzer/analyzer.go` writes its own diagnostics, messages and fixes for rows, fields,
-composites and parameters (`checkRow`, `checkField`, `checkComposite`, `checkParams`:
-`column-type-mismatch`, `nullable-mismatch`, `redundant-optional`), and the placeholder
-checks of sqlx calls (`placeholders`, `::` in `checkCall`). Close: send the declared row
-and parameters with the query and judge them in the engine.
+`r[core.engine]`). The engine judges the row types and parameters `sqlty-vet` declares
+(`rust/crates/sqlty-wasm/src/declared.rs`), but `go/analyzer/analyzer.go` still writes two
+placeholder diagnostics itself: `placeholders` reports a numbered query passed to sqlx's
+`Named` functions and a `:name` query passed to the others (`param-count-mismatch`), and
+`checkCall` reports `::` in a query a `Named` function binds (`param-type-mismatch`),
+matching the raw text, so `'::'` in a string literal or comment also fires. Close: send how
+the call binds its placeholders with the declaration and judge both in the engine, from
+the parsed query.
 
 ## D4. The ESLint plugin merges variant answers
 

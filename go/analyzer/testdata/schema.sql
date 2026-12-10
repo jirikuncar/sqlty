@@ -42,6 +42,10 @@ CREATE TYPE person AS (name TEXT, home address);
 CREATE DOMAIN label AS TEXT NOT NULL;
 CREATE TYPE tag AS (name label, note TEXT);
 CREATE TABLE tagged (tag tag NOT NULL);
+CREATE TYPE l3 AS (n TEXT);
+CREATE TYPE l2 AS (z l3);
+CREATE TYPE l1 AS (y l2[]);
+CREATE TABLE deep (d l1[] NOT NULL);
 
 CREATE TABLE contacts (
     id BIGINT NOT NULL,
