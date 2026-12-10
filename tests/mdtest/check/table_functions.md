@@ -72,6 +72,18 @@ q = SQL[tuple[int]]("--sql\nSELECT n FROM pg_catalog.generate_seriez(1, 3) AS n"
 # fixed: q = SQL[tuple[int]]("--sql\nSELECT n FROM pg_catalog.generate_series(1, 3) AS n")
 ```
 
+A name with no close built-in is no misspelling: it is reported and left as written.
+
+```python
+from sqlty import SQL
+
+# error: [unknown-function] "table function `my_generate_series_helper` is not known to sqlty"
+q = SQL[tuple[int]]("--sql\nSELECT n FROM my_generate_series_helper(1) AS n")
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: q = SQL[tuple[int]]("--sql\nSELECT n FROM my_generate_series_helper(1) AS n")
+```
+
 ## DuckDB
 
 ```toml

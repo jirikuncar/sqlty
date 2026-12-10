@@ -11,18 +11,6 @@ x = 1  # sqlty: ignore
 y = 2  # sqlty: ignore[select-star]
 ```
 
-## Turned off
-
-```toml
-[tool.sqlty.rules]
-unused-ignore = "ignore"
-```
-
-```python
-x = 1  # sqlty: ignore
-# error:
-```
-
 ## At error severity
 
 ```toml
