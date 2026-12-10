@@ -165,6 +165,20 @@ r[sql.values.json-shape]
 MUST give a column a JSON shape; JSON of unknown shape stays unknown.
 Verified by: tests/mdtest/postgres/json_shapes.md, tests/mdtest/mysql/json_shapes.md, tests/mdtest/check/json_shapes.md
 
+## Writes
+
+r[sql.writes.read-only]
+An `INSERT`, `UPDATE`, `DELETE` or `MERGE` into a view the database cannot write MUST be
+reported as `rejected-query`, naming the view and, for a column, the column. PostgreSQL
+rejects writes to a materialized view, to a view that is not automatically updatable
+(a `FROM` other than one table or view, `DISTINCT`, `GROUP BY`, `HAVING`, `LIMIT`, a set
+operation, an aggregate or window call, a top-level `WITH`) and to a view column that is an
+expression, unless an `INSTEAD OF` trigger or an unconditional `DO INSTEAD` rule handles the
+statement (only a trigger for `MERGE`, judged as PostgreSQL 17 does); SQLite rejects a write
+to any view without an `INSTEAD OF` trigger for it. A PostgreSQL view of a view that is not
+materialized, and a write sqlty cannot attribute to one view, MUST NOT be reported.
+Verified by: tests/mdtest/postgres/view_writes.md, tests/mdtest/sqlite/view_writes.md
+
 ## Limits
 
 r[sql.limits]
