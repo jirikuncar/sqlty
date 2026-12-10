@@ -50,6 +50,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             ".cursor-plugin/**",
             ".github/workflows/pypi.yml",
             "npm/sqlty/package.json",
+            "homebrew/**",
         ],
         ["sqlty-ext"],
     ),
