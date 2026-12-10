@@ -54,10 +54,15 @@ dialect = "duckdb"
 ```
 
 ```sql
-SELECT EXTRACT(YEAR FROM placed_at) AS y, EXTRACT(EPOCH FROM placed_at) AS e, EXTRACT(DAY FROM shipped) AS d FROM orders
+SELECT EXTRACT(YEAR FROM placed_at) AS y, EXTRACT(EPOCH FROM placed_at) AS e, EXTRACT(DAY FROM shipped) AS d,
+    EXTRACT(JULIAN FROM shipped) AS j, date_part('year', placed_at) AS part, date_part('epoch', placed_at) AS part_epoch
+FROM orders
 -- columns: y: int (BIGINT)
 -- columns: e: float (DOUBLE)
 -- columns: d: int | None (BIGINT)
+-- columns: j: float | None (DOUBLE)
+-- columns: part: int (BIGINT)
+-- columns: part_epoch: float (DOUBLE)
 ```
 
 ## ClickHouse
@@ -89,4 +94,21 @@ dialect = "generic"
 ```sql
 SELECT EXTRACT(YEAR FROM placed_at) AS y FROM orders
 -- columns: y: decimal.Decimal (DECIMAL)
+```
+
+## SQLite
+
+SQLite has no `EXTRACT`: `strftime('%Y', x)` gives the year as text.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "SQLite has no EXTRACT; use strftime"
+q = SQL("--sql\nSELECT EXTRACT(YEAR FROM placed_at) AS year FROM orders")
+r = SQL[tuple[str | None]]("--sql\nSELECT strftime('%Y', placed_at) AS year FROM orders")
 ```
