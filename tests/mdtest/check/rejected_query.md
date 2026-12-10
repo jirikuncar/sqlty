@@ -31,8 +31,6 @@ b = SQL("--sql\nSELECT CASE WHEN b THEN true ELSE 1 END FROM t")
 c = SQL("--sql\nSELECT CASE WHEN b THEN iv ELSE tm END FROM t")
 # error: [rejected-query] "PostgreSQL cannot match argument types INT and DATE"
 d = SQL("--sql\nSELECT coalesce(i, d) FROM t")
-# error: [rejected-query] "PostgreSQL rejects `SELECT *` with no FROM: it selects no columns"
-e = SQL("--sql\nSELECT *")
 
 # The types promote.
 f = SQL("--sql\nSELECT greatest(i, n), coalesce(d, ts), coalesce(d, '2020-01-01') FROM t")

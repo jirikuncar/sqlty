@@ -8,7 +8,7 @@ use sqlparser::ast::{
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::facts::{merge, ColumnValues, Facts, Learned};
+use super::facts::{merge, restrict, restricted, ColumnValues, Facts, Learned};
 use super::functions::{function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::FunctionNullability;
@@ -257,12 +257,14 @@ impl<'a> Analyzer<'a> {
                 right,
             } if truth => {
                 let mut learned = self.proven(cond, scope);
-                learned
-                    .values
-                    .extend(self.column_values(left, &[right.as_ref()], scope));
-                learned
-                    .values
-                    .extend(self.column_values(right, &[left.as_ref()], scope));
+                restrict(
+                    &mut learned.values,
+                    self.column_values(left, &[right.as_ref()], scope),
+                );
+                restrict(
+                    &mut learned.values,
+                    self.column_values(right, &[left.as_ref()], scope),
+                );
                 learned
             }
             Expr::In {
@@ -273,9 +275,7 @@ impl<'a> Analyzer<'a> {
             } if truth => {
                 let mut learned = self.proven(cond, scope);
                 let list: Vec<&Expr> = list.iter().collect();
-                learned
-                    .values
-                    .extend(self.column_values(inner, &list, scope));
+                restrict(&mut learned.values, self.column_values(inner, &list, scope));
                 learned
             }
             Expr::In {
@@ -286,9 +286,10 @@ impl<'a> Analyzer<'a> {
             } if truth => {
                 let mut learned = self.proven(cond, scope);
                 let list: Vec<&Expr> = list.iter().collect();
-                learned
-                    .values
-                    .extend(self.values_besides(inner, &list, scope));
+                restrict(
+                    &mut learned.values,
+                    self.values_besides(inner, &list, scope),
+                );
                 learned
             }
             Expr::BinaryOp {
@@ -297,12 +298,14 @@ impl<'a> Analyzer<'a> {
                 right,
             } if truth => {
                 let mut learned = self.proven(cond, scope);
-                learned
-                    .values
-                    .extend(self.values_besides(left, &[right.as_ref()], scope));
-                learned
-                    .values
-                    .extend(self.values_besides(right, &[left.as_ref()], scope));
+                restrict(
+                    &mut learned.values,
+                    self.values_besides(left, &[right.as_ref()], scope),
+                );
+                restrict(
+                    &mut learned.values,
+                    self.values_besides(right, &[left.as_ref()], scope),
+                );
                 learned
             }
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right)
@@ -349,7 +352,7 @@ impl<'a> Analyzer<'a> {
             _ => return Learned::default(),
         };
         Learned {
-            values: self.values_besides(column, &constants, scope),
+            values: restricted(self.values_besides(column, &constants, scope)),
             ..Learned::default()
         }
     }
@@ -502,7 +505,7 @@ impl<'a> Analyzer<'a> {
             values: learned
                 .values
                 .into_iter()
-                .filter(|(r, _, _)| outer(r))
+                .filter(|(r, _)| outer(r))
                 .collect(),
             null: learned.null.into_iter().filter(|(r, _)| outer(r)).collect(),
         }

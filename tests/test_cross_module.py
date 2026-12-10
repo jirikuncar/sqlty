@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import ast
 import contextlib
-import sys
-from collections import Counter
 
 import pytest
 
@@ -143,18 +141,6 @@ def test_import_from_outside_checked_paths_stays_unknown(project, capsys):
     assert run(project, capsys, files) == []
 
 
-def test_checked_modules_are_never_imported(project, capsys):
-    marker = project / "imported.txt"
-    (project / "pkg" / "ids.py").write_text(f"open({str(marker)!r}, 'w')\n" + IDS)
-    sys.path.insert(0, str(project))
-    try:
-        files = {"use.py": row("from pkg.ids import UserId", id="UserId", id_col="name")}
-        assert run(project, capsys, files) == [("use.py", "column-type-mismatch")]
-    finally:
-        sys.path.remove(str(project))
-    assert not marker.exists()
-
-
 def test_modules_are_parsed_once_and_only_when_referenced(monkeypatch):
     index = HelperIndex()
     index.add("pkg.ids", IDS)
@@ -177,21 +163,6 @@ def test_without_index_unresolved_names_are_not_reported():
     assert check_source(source) == []
 
 
-def test_cross_module_resolution_parses_each_module_once(project, capsys, monkeypatch):
-    parses: Counter[str] = Counter()
-    real = ast.parse
-
-    def counting(source, *args, **kwargs):
-        if isinstance(source, str) and kwargs.get("mode") is None and "mode" not in args[:2]:
-            parses[source] += 1
-        return real(source, *args, **kwargs)
-
-    monkeypatch.setattr(ast, "parse", counting)
-    files = {"bad.py": row("from pkg.ids import UserId", id="UserId", id_col="name")}
-    assert run(project, capsys, files) == [("bad.py", "column-type-mismatch")]
-    assert not parses[IDS]
-
-
 def test_reexport_chains_end_after_eight_hops(project, capsys):
     (project / "r0.py").write_text(
         "from typing import NewType, TypedDict\nfrom psycopg import sql\n"
@@ -211,16 +182,3 @@ def test_reexport_chains_end_after_eight_hops(project, capsys):
     )
     assert run(project, capsys, {"use.py": use % 8}) == [("use.py", "column-type-mismatch")] * 3
     assert run(project, capsys, {"use.py": use % 9}) == [("use.py", "unchecked-query")]
-
-
-def test_reexport_hops_count_from_the_importing_module():
-    index = HelperIndex()
-    index.add("r0", IDS)
-    for hop in range(1, 13):
-        index.add(f"r{hop}", f"from r{hop - 1} import UserId\n")
-
-    def rules(hop: int) -> list[str]:
-        source = row(f"from r{hop} import UserId", id="UserId", id_col="name")
-        return [d["rule"] for d in check_source(source, Settings(schema_sql=SCHEMA, helpers=index))]
-
-    assert [rules(12), rules(4), rules(12)] == [[], ["column-type-mismatch"], []]

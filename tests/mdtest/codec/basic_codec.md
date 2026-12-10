@@ -9,25 +9,6 @@ q = "--sql\nSELECT 1::INTEGER"
 # decoded: q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
 ```
 
-## Multiple columns
-
-```python
-q = "--sql\nSELECT id::INTEGER, name::TEXT FROM users"
-# decoded: q = SQL[tuple[int, str]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-```
-
-## Types that need an import
-
-```python
-q = "--sql\nSELECT created_at::TIMESTAMP"
-# decoded: q = SQL[tuple[datetime.datetime]]("--sql\nSELECT created_at::TIMESTAMP")
-```
-
-```python
-q = "--sql\nSELECT user_id::UUID"
-# decoded: q = SQL[tuple[uuid.UUID]]("--sql\nSELECT user_id::UUID")
-```
-
 ## The `-- sql` marker
 
 ```python

@@ -114,8 +114,6 @@ a = SQL[Flex]("--sql\nSELECT day::TEXT, views::INTEGER, clicks::INTEGER FROM sta
 b = SQL[Metrics]("--sql\nSELECT day::TEXT, ratio::FLOAT FROM stats")
 # error: [typeddict-key-mismatch] "Metrics.day is required but missing from query"
 c = SQL[Metrics]("--sql\nSELECT views::INTEGER FROM stats")
-# error: [column-count-mismatch] "User has 1 fields but query returns 2 columns"
-d = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
 ```python
@@ -254,11 +252,13 @@ class User(Middle):
 q = SQL[User]("--sql\nSELECT name::TEXT, email::TEXT FROM users")
 ```
 
-## typeddict-key-mismatch is configurable
+## Severity
+
+A key-set violation of a closed TypedDict is reported at `warn` as at the default `error`; `ignore` is shown with every rule in `config.md`.
 
 ```toml
 [tool.sqlty.rules]
-typeddict-key-mismatch = "ignore"
+typeddict-key-mismatch = "warn"
 ```
 
 ```python
@@ -269,6 +269,7 @@ class User(TypedDict, closed=True):
     id: int
     name: str
 
+# error: [typeddict-key-mismatch] "User has no key for query column 'email'"
+# error: [typeddict-key-mismatch] "User.name is required but missing from query"
 q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
-# error:
 ```

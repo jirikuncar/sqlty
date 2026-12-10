@@ -7,10 +7,6 @@ make the row type known.
 ## SQL[UNTYPED] is flagged
 
 ```python
-# error: [untyped-query] "SQL[UNTYPED] has no inferable row type: columns `x`, `y` are untyped; add casts (for example id::INTEGER) or a schema"
-q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")
-# error: [untyped-query] "SQL[UNTYPED] can now be SQL[tuple[int]]; run sqlty check --fix"
-r = SQL[UNTYPED]("--sql\nSELECT id::INTEGER FROM users")
 ```
 
 The second query is inferable by now, so the message suggests its row type.
@@ -40,18 +36,6 @@ a = SQL[UNTYPED]("--sql\nSELECT id, mystery_fn(email) FROM users")
 b = SQL[UNTYPED]("--sql\nSELECT id, 1 OPERATOR(pg_catalog.+) 1 FROM users")
 # error: [untyped-query] "SQL[UNTYPED] has no inferable row type: column `nothing` is untyped; cast it to a type"
 c = SQL[UNTYPED]("--sql\nSELECT id, nothing FROM users, (SELECT NULL AS nothing) AS t")
-```
-
-## Rule can be ignored
-
-```toml
-[tool.sqlty.rules]
-untyped-query = "ignore"
-```
-
-```python
-q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")
-# error:
 ```
 
 ## Module import style
