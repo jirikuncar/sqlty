@@ -516,18 +516,13 @@ impl<'a> Analyzer<'a> {
     }
 
     fn narrowed_values(&self, reference: &str, column: &str, typed: Typed) -> Typed {
-        if self.facts.values.is_empty() {
+        if !self.facts.limits_values() {
             return typed;
         }
         let Some(known) = value_set(&typed) else {
             return typed;
         };
-        let Some((_, _, allowed)) = self
-            .facts
-            .values
-            .iter()
-            .find(|(r, c, _)| r == reference && c == column)
-        else {
+        let Some(allowed) = self.facts.allowed_values(reference, column) else {
             return typed;
         };
         let sql = typed.sql.clone();

@@ -49,5 +49,8 @@ lint does, so `ruff check` on one thread is its bound.
 
 Cost grows at most linearly with input size: files, queries, tables, columns, statements,
 nesting and line length. No `Vec::contains` dedupe, no clone of a table per statement,
-no rescan of the source per query; use a `HashSet`, mutate in place, index once. Prove
-it by doubling the input up to 32x and comparing the time.
+no rescan of the source per query, no `Vec` of `(reference, column, ..)` searched by key,
+no loop over every pair of a list; use a `HashSet` or map, mutate in place, index once.
+Prove it by doubling the input up to 32x; time hides a quadratic term below ~1000 parts,
+so count instructions (`scaling_queries` in `benchmarks/bench_project.py`, run by
+`bench-ci`).
