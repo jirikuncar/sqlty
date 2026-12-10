@@ -7,7 +7,7 @@ sqlty MUST infer the result and parameter types of SQL written as strings in hos
 code (Python, Go, TypeScript and JavaScript) and in `.sql` files, from a schema read as
 text, without connecting to a database, and MUST report where the host code's declared
 types, names or calls disagree with the query.
-Verified by: tests/mdtest/check/contract.md, tests/mdtest/type_inference/contract.md
+Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/type_inference/contract.md
 
 r[core.engine]
 Every analysis MUST run in one Rust engine (`rust/crates/sqlty-sql` for SQL,
