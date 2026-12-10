@@ -107,6 +107,10 @@ fn suggests_like_difflib() {
         suggest("postgress", &Dialect::NAMES),
         " (did you mean 'postgres'?)"
     );
+    assert_eq!(
+        suggest("duck", &Dialect::NAMES),
+        " (did you mean 'duckdb'?)"
+    );
     assert_eq!(suggest("bogus", &TOOL_KEYS), "");
     assert_eq!(suggest("abcd", &["bcde"]), " (did you mean 'bcde'?)");
     assert_eq!(suggest("abcde", &["abcxy"]), " (did you mean 'abcxy'?)");
@@ -125,72 +129,158 @@ fn reports_unknown_keys_rules_and_severities() {
         "sqlty.toml: unknown key 'type-modules' in [tool.sqlty]: removed, since `check` \
              reads row types from source and never imports a module"
     );
-    assert!(invalid("[rules]\nstale-typ = 'warn'").contains("did you mean 'stale-type'?"));
-    assert!(invalid("[rules]\nstale-type = 'loud'").contains("invalid severity 'loud'"));
-    assert!(invalid("[rules]\nstale-type = 1").contains("invalid severity 1"));
-    assert!(invalid("[rules.missing-lock-timeout]\nmax = 2").contains("invalid max 2"));
-    for (toml, message) in [
+    for (toml, message, valid) in [
+        (
+            "[rules]\nstale-typ = 'warn'",
+            "did you mean 'stale-type'?",
+            "[rules]\nstale-type = 'warn'",
+        ),
+        (
+            "[rules]\nstale-type = 'loud'",
+            "invalid severity 'loud'",
+            "[rules]\nstale-type = 'error'",
+        ),
+        (
+            "[rules]\nstale-type = 1",
+            "invalid severity 1",
+            "[rules]\nstale-type = 'ignore'",
+        ),
+        (
+            "[rules.missing-lock-timeout]\nmax = 2",
+            "invalid max 2",
+            "[rules.missing-lock-timeout]\nmax = '2s'",
+        ),
         (
             "deprecated-columns = 1",
             "deprecated-columns] must be a table",
+            "[deprecated-columns]\n'u.e' = {}",
         ),
         (
             "[deprecated-columns]\nemail = {}",
             "'email' must be table.column",
+            "[deprecated-columns]\n'u.email' = {}",
         ),
         (
             "[deprecated-columns]\n'u.e' = 'x'",
             "'u.e' must be a table of use",
+            "[deprecated-columns]\n'u.e' = {}",
         ),
         (
             "[deprecated-columns]\n'u.e' = { uses = 'f' }",
             "did you mean 'use'?",
+            "[deprecated-columns]\n'u.e' = { use = 'f' }",
         ),
         (
             "[deprecated-columns]\n'u.e' = { use = 1 }",
             "'u.e' use must be a string",
+            "[deprecated-columns]\n'u.e' = { use = 'f' }",
         ),
-        ("tenancy = 'orgs'", "tenancy] must be a table"),
-        ("[tenancy]\ntabel = 'orgs'", "did you mean 'table'?"),
-        ("[tenancy]\ntable = ''", "table must name the tenant table"),
+        (
+            "tenancy = 'orgs'",
+            "tenancy] must be a table",
+            "[tenancy]\ntable = 'orgs'",
+        ),
+        (
+            "[tenancy]\ntabel = 'orgs'",
+            "did you mean 'table'?",
+            "[tenancy]\ntable = 'orgs'",
+        ),
+        (
+            "[tenancy]\ntable = ''",
+            "table must name the tenant table",
+            "[tenancy]\ntable = 'orgs'",
+        ),
         (
             "[tenancy]\nsession-functions = ['']",
             "session-functions must be a list of function names",
+            "[tenancy]\ntable = 'orgs'\nsession-functions = ['f']",
         ),
         (
             "[tenancy]\ntable = 'a,b'",
             "table must name the tenant table",
+            "[tenancy]\ntable = 'a'",
         ),
         (
             "[tenancy]\ntable = 'orgs'\ncolumns = ['org']",
             "columns must be a list of table.column",
+            "[tenancy]\ntable = 'orgs'\ncolumns = ['u.org']",
         ),
         (
             "[tenancy]\ntable = 'orgs'\nexclude = 'a.b'",
             "exclude must be a list of table.column",
+            "[tenancy]\ntable = 'orgs'\nexclude = ['a.b']",
+        ),
+        (
+            "[rules.missing-lock-timeout]\nseverity = 1",
+            "invalid severity 1",
+            "[rules.missing-lock-timeout]\nseverity = 'warn'",
+        ),
+        (
+            "[[overrides]]\nrule = {}",
+            "did you mean 'rules'?",
+            "[[overrides]]\nrules = {}",
+        ),
+        (
+            "[[functions]]\nquery = 'q'",
+            "unknown key 'query'",
+            "[[functions]]\nimport-path = 'db.ok'\nquery-param = 'q'",
+        ),
+        (
+            "dialect = 'postgress'",
+            "did you mean 'postgres'?",
+            "dialect = 'postgres'",
+        ),
+        (
+            "dialect = 1",
+            "dialect must be a string",
+            "dialect = 'postgres'",
+        ),
+        (
+            "extend = []",
+            "extend must be a string",
+            "extend = 'base.toml'",
+        ),
+        (
+            "schema = 1",
+            "schema must be a path",
+            "schema = 'schema.sql'",
+        ),
+        (
+            "max-query-variants = 0",
+            "positive integer",
+            "max-query-variants = 4",
+        ),
+        (
+            "coerce-row-types = \"app.User\"",
+            "list of row type names",
+            "coerce-row-types = [\"app.User\"]",
+        ),
+        (
+            "driver = \"psycopg2\"",
+            "must be \"psycopg\" or \"asyncpg\"",
+            "driver = \"psycopg\"",
+        ),
+        (
+            "row-style = \"nope\"",
+            "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic",
+            "row-style = \"tuple\"",
+        ),
+        (
+            "row-style = 1",
+            "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic",
+            "row-style = \"dataclass\"",
         ),
     ] {
         assert!(invalid(toml).contains(message), "{toml}");
+        assert!(
+            validate(valid.parse().unwrap(), "sqlty.toml").is_ok(),
+            "{valid}"
+        );
     }
     assert_eq!(
         invalid("[rules.select-star]\nmax = '2s'"),
         "sqlty.toml: unknown key 'max' in [tool.sqlty.rules.select-star]; expected one of: severity"
     );
-    assert!(invalid("[rules.missing-lock-timeout]\nseverity = 1").contains("invalid severity 1"));
-    assert!(invalid("[[overrides]]\nrule = {}").contains("did you mean 'rules'?"));
-    assert!(invalid("[[functions]]\nquery = 'q'").contains("unknown key 'query'"));
-    assert!(invalid("dialect = 'postgress'").contains("did you mean 'postgres'?"));
-    assert!(invalid("dialect = 1").contains("dialect must be a string"));
-    assert!(invalid("extend = []").contains("extend must be a string"));
-    assert!(invalid("schema = 1").contains("schema must be a path"));
-    assert!(invalid("max-query-variants = 0").contains("positive integer"));
-    assert!(invalid("coerce-row-types = \"app.User\"").contains("list of row type names"));
-    assert!(invalid("driver = \"psycopg2\"").contains("must be \"psycopg\" or \"asyncpg\""));
-    for style in ["row-style = \"nope\"", "row-style = 1"] {
-        assert!(invalid(style).contains(
-            "row-style must be one of: tuple, namedtuple, typeddict, dataclass, pydantic"
-        ));
-    }
     for version in ["python-version = \"3.9\"", "python-version = 3.12"] {
         assert!(invalid(version)
             .contains("python-version must be one of: 3.10, 3.11, 3.12, 3.13, 3.14, 3.15"));
