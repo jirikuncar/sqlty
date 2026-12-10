@@ -214,7 +214,8 @@ fn tables_the_migration_creates_are_exempt() {
             let found = findings(BASELINE, &[&sql]).remove(0);
             let exempt: Vec<_> = rules(&found)
                 .into_iter()
-                .filter(|rule| rule.group() == Group::Migration && !ANY_TABLE.contains(rule))
+                .filter(|rule| !matches!(rule.group(), Group::SchemaStyle | Group::Security))
+                .filter(|rule| !ANY_TABLE.contains(rule))
                 .collect();
             prop_assert!(exempt.is_empty(), "{exempt:?} in\n{sql}");
             Ok(())
