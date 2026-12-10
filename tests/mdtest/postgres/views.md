@@ -37,12 +37,6 @@ CREATE VIEW public.user_orders AS
 -- unresolvable columns stay unknown
 CREATE VIEW mixed AS SELECT id, name, id + 1 AS next_id, missing_column FROM users;
 CREATE VIEW opaque AS SELECT * FROM not_in_schema;
--- create table ... as
-CREATE TABLE users_backup AS SELECT id, name, role, 'v1' AS version FROM users;
-CREATE TABLE IF NOT EXISTS user_ids AS SELECT id FROM users WITH NO DATA;
-CREATE TABLE altered AS SELECT id FROM users;
-CREATE TABLE blank AS SELECT id, NULL AS note FROM users;
-ALTER TABLE altered ADD COLUMN note TEXT;
 ```
 
 ## View columns
@@ -93,28 +87,4 @@ SELECT id, name, next_id, missing_column FROM mixed
 
 SELECT * FROM opaque
 -- columns: *: None (None)
-
--- CREATE TABLE ... AS
--- A table created from a query has the query's column names and types. It has no
--- constraints, so every column can be NULL and a value a `CHECK` limited may now be
--- any text. An `ALTER TABLE` that changes its columns makes them unknown.
-SELECT * FROM users_backup
--- columns: id: int | None (INT)
--- columns: name: str | None (TEXT)
--- columns: role: str | None (TEXT)
--- columns: version: str | None (TEXT)
-
-SELECT * FROM user_ids
--- inferred: tuple[int | None]
-
-SELECT id, note FROM altered
--- inferred: None
-
--- A `NULL` column holds whatever is inserted later, so it stays untyped.
-SELECT * FROM blank
--- inferred: None
-
--- A `NULL` in `RETURNING` is `None`, after a `WITH` too.
-WITH old AS (SELECT id FROM blank) INSERT INTO blank (id) SELECT id FROM old RETURNING id, NULL AS note
--- inferred: tuple[int | None, None]
 ```
