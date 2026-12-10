@@ -343,7 +343,7 @@ impl Analyzer<'_> {
                 let values = insert
                     .source
                     .as_deref()
-                    .map(|source| quiet.query_columns(source).ok().flatten());
+                    .map(|source| quiet.query_columns(source, None).ok().flatten());
                 let written = match &values {
                     None => Some(0),
                     Some(values) => values.as_ref().map(Vec::len),
@@ -493,8 +493,8 @@ impl Analyzer<'_> {
                 let source_columns = (insert.source.as_deref())
                     .filter(|s| self.types_values() || !values(s))
                     .map(|source| match values(source) {
-                        true => reader.query_columns(source),
-                        false => self.query_columns(source),
+                        true => reader.query_columns(source, None),
+                        false => self.query_columns(source, None),
                     });
                 if let TableObject::TableName(name) = &insert.table {
                     let assigned: Vec<ObjectName> = assigned_columns(&insert.assignments);

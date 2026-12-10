@@ -1,7 +1,7 @@
 //! `ruff_python_parser`, held to what Python's `ast.parse` accepts.
 //!
 //! Each function returns `None` where `ast.parse` rejects the source or the two parsers
-//! may read it differently, so the caller falls back to Python:
+//! may read it differently, so the caller treats the source as unparsed:
 //!
 //! - a byte order mark, a NUL character, or a `\ud800`-`\udfff` escape (ruff decodes a
 //!   surrogate to U+FFFD, Python keeps it);
@@ -15,7 +15,7 @@
 //!
 //! The parser recurses once per nesting level and needs up to about 1 KiB of stack per
 //! byte of a deeply nested source, so it runs on a stack of `STACK_PER_BYTE` per byte;
-//! a source longer than [`MAX_LEN`] is left to Python rather than risk overflowing it.
+//! a source longer than [`MAX_LEN`] is unparsed rather than risk overflowing it.
 
 use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{walk_expr, walk_interpolated_string_element, walk_stmt, Visitor};
