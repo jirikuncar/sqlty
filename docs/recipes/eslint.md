@@ -14,10 +14,6 @@ CI, not in a pre-commit hook, not in the editor. Try it in the
 npm install --save-dev eslint @typescript-eslint/parser @sqlty/eslint-plugin
 ```
 
-!!! note "Not on npm yet"
-    `@sqlty/eslint-plugin` is published from the next release on. Until then, try it in the
-    [playground](../playground.md).
-
 ## What it solves
 
 TypeScript sees a query as a string, so it checks nothing inside it. Each problem below
@@ -75,15 +71,8 @@ export const recent = () => sql`SELECT id, emial FROM users ORDER BY id DESC`;
 //                                         ^^^^^ column `emial` does not exist in `users`; did you mean `email`?
 ```
 
-In TypeScript, a query without its row type
-([`stale-rewrite`](../reference/rules/stale-rewrite.md)), or with one that no longer
-matches the query, gets it from `eslint --fix`. Each key of a written row type is judged
-by the row type rules, as a field of a Go struct or a Python class is:
-[`column-type-mismatch`](../reference/rules/column-type-mismatch.md),
-[`nullable-mismatch`](../reference/rules/nullable-mismatch.md),
-[`column-name-mismatch`](../reference/rules/column-name-mismatch.md) and, when turned on,
-[`redundant-optional`](../reference/rules/redundant-optional.md). Columns that become one
-key are [`duplicate-column`](../reference/rules/duplicate-column.md).
+In TypeScript, a query without its row type, or with one that no longer matches the
+query, gets it from `eslint --fix`:
 
 ```ts
 export const user = (id: number) =>

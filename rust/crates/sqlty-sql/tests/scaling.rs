@@ -217,6 +217,22 @@ fn loading_grows_linearly_with_unnamed_checks() {
 }
 
 #[test]
+fn loading_grows_linearly_with_nested_composites() {
+    let loaded = |n: usize| {
+        let types: Vec<String> = (1..n)
+            .map(|i| format!("CREATE TYPE t{i} AS (x t{});", i - 1))
+            .collect();
+        let ddl = format!("CREATE TYPE t0 AS (x INT); {}", types.join(" "));
+        best(|| load_schema_with_skipped(&ddl, "postgres"))
+    };
+    let (small, large) = (loaded(128), loaded(2048));
+    assert!(
+        large < small * 32 + Duration::from_millis(20),
+        "{small:?} for 128 nested composites, {large:?} for 2048"
+    );
+}
+
+#[test]
 fn work_grows_linearly_with_boolean_chains() {
     grows_linearly_from(16, |n| {
         let terms: Vec<String> = (0..n).map(|i| format!("w.c{i} = {i}")).collect();

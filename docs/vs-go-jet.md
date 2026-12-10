@@ -54,4 +54,4 @@ not builder expressions.
 
 ## Sources
 
-- [go-jet](https://github.com/go-jet/jet) 2.16.1 README; still the latest release (2026-12-01); run on PostgreSQL 16 (2026-11-27)
+- [go-jet](https://github.com/go-jet/jet) 2.16.1 README; still the latest release (2026-12-10); run on PostgreSQL 16 (2026-11-27)

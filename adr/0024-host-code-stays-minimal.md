@@ -15,4 +15,4 @@ sqlty runs in several hosts: the CLI and `sqlty server` (Rust), the Python exten
 
 ## Consequences
 
-A change to a check lands once and every host gets it, which keeps hosts in agreement (REVIEW.md "Parity"). The engine's `query` answer gives each column and parameter the types of the asking host's language under the same keys (`type`, `types`), mapped in the engine from language-neutral kinds; no key is named for a language. Its tests cover what host tests used to. A host feature that needs new logic starts with an engine op.
+A change to a check lands once and every host gets it, which keeps hosts in agreement (REVIEW.md "Parity"). The engine's `query` answer grows per-language fields (`typescript`, `go`), and its tests cover what host tests used to. A host feature that needs new logic starts with an engine op.

@@ -155,10 +155,6 @@ pub struct Asked {
     /// The language the host checks; TypeScript when `typescript` is set, else Python.
     #[serde(default)]
     pub language: Option<Language>,
-    /// The project's `types` entries; with Go, each column and parameter answers as
-    /// `configured` the entry its type comes from, else `null`.
-    #[serde(skip)]
-    pub overrides: Option<TypeOverrides>,
 }
 
 /// A language a host checks queries in, which names the types messages speak of.
@@ -221,20 +217,17 @@ fn postgres() -> String {
 ///   language; offsets into `sql`. With `schema_key`, `schema` is sent once, not per query.
 ///   With `typescript` (`driver`, `pg` or `postgres` for PostgreSQL, `mysql2` for MySQL,
 ///   `better-sqlite3` for SQLite, the dialect's by default, and `types`, TypeScript types by
-///   `table.column` or SQL type), each column and parameter has the TypeScript `type` of its
-///   value; for `python`, its Python `type`. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
+///   `table.column` or SQL type), each column and parameter has the `typescript` type of its
+///   value. `language` (`python`, `typescript` or `go`; `typescript` when `typescript` is
 ///   set, else `python`) names the types `unknown-type` says are missing. For `go`, each
 ///   column has `types` (the Go types its driver reads it into, best first),
 ///   `type` (the type a field reading it is declared as) and the `fields` of a composite
 ///   type; each parameter `types` (the types its driver binds) and `placeholder` (how
-///   messages name it); each of both `configured`, the `types` entry of the configuration its
-///   type comes from; and the answer `database`, the name of the dialect's database.
-///   With `template` (a tagged template: `quasis` and `expressions` with the `members` their
-///   values may be, or `variants` of them when fragments are spliced in, `type_arguments`,
-///   `tag`, the ESLint `target` and `enforce`), the SQL of each variant is composed, what its
-///   driver sends is judged, and the answer has the first variant's `sql`, the row `type` the
-///   variants agree on and their `problems` in source offsets, each with `fix` edits that
-///   carry a `title` and `autofix` when the first edit is applied without asking.
+///   messages name it); and the answer `database`, the name of the dialect's database.
+///   With `template` (a tagged template: `quasis`, `expressions` with the `members` their
+///   values may be, `type_arguments`, `tag` and the ESLint `target`), the SQL is composed from
+///   it, what its driver sends is judged, and the answer has `sql`, its row `type` and
+///   `problems` in source offsets, as the ESLint plugin reports them.
 /// - `compose`: the `sql` of `template`, the offset into it of the source offset `at`, and the
 ///   source range of each of `ranges` in it, for editor features in a tagged template.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
@@ -281,7 +274,7 @@ fn postgres() -> String {
 /// `settings` replaces it with a table `config` answered, `extend` applied.
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
-    let mut request: Request = match serde_json::from_str(request) {
+    let request: Request = match serde_json::from_str(request) {
         Ok(request) => request,
         Err(found) => return error(found.to_string()),
     };
@@ -350,9 +343,6 @@ pub fn run(request: &str) -> String {
         Ok(overrides) => overrides,
         Err(found) => return error(format!("[tool.sqlty.types]: {found}")),
     };
-    if request.asked.language == Some(Language::Go) {
-        request.asked.overrides = Some(overrides.clone());
-    }
     let load = |text: &str, key: Option<&str>| {
         cached(key.unwrap_or(text), dialect, &settings.types, || {
             (!text.trim().is_empty()).then(|| match overrides.is_empty() {
@@ -521,7 +511,6 @@ pub fn run(request: &str) -> String {
                         typescript: asked.typescript.clone(),
                         values,
                         language: asked.language,
-                        overrides: None,
                     };
                     query(sql, dialect, options.schema, &rules, &asked)
                 })
@@ -729,8 +718,9 @@ fn reported(diagnostics: &[Diagnostic], utf16: impl Fn(usize) -> usize) -> Vec<V
 fn described(line: usize, sql: &str, dialect: &str, options: &Options<'_>) -> Value {
     let (routed, schema) = route(sql, dialect, options.schema);
     let parsed = parse(sql, routed);
-    let columns = parsed.columns(schema);
-    let params = parsed.params(sql, schema).unwrap_or_default();
+    let analysis = parsed.analyze_with_params(sql, schema);
+    let columns = analysis.columns;
+    let params = analysis.params.unwrap_or_default();
     let explained = explain_select(sql, dialect, options.schema).unwrap_or_default();
     let rule = |rule: Option<RuleRef>| {
         rule.map(
@@ -852,8 +842,9 @@ pub fn query(
         );
         return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>(), "dialect": named});
     }
-    let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
-    let params = parsed.params(sql, schema).unwrap_or_default();
+    let analysis = parsed.analyze_with_params(sql, schema);
+    let (columns, mut found) = (analysis.columns, analysis.diagnostics);
+    let params = analysis.params.unwrap_or_default();
     found.extend(param_conflicts(&params));
     found.extend(parsed.version_gaps(analyzer::database_name(sql), full));
     let mut diagnostics: Vec<Value> = found
@@ -896,21 +887,18 @@ pub fn query(
         "returns_rows": parsed.returns_rows(),
         "columns": columns.map(|columns| columns.iter().map(|column| {
             let sql_type = column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?));
-            let python = column.python_type.as_deref();
             let mut found = json!({
                 "name": column.name,
                 "sql_type": sql_type,
+                "python_type": column.python_type.as_deref().filter(|python| !python.starts_with(typescript::COLUMN)),
                 "nullable": nullable(column.nullability),
                 "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
             });
             if let Some(typescript) = &typescript {
-                found["type"] = json!(typescript.column(column, sql_type));
-            } else if language == Language::Python {
-                found["type"] = json!(python.filter(|python| !python.starts_with(typescript::COLUMN)));
+                found["typescript"] = json!(typescript.column(column, sql_type));
             }
             if language == Language::Go {
-                go_column(&mut found, known, sql_type, python, column.nullability == Nullability::Nullable);
-                found["configured"] = json!(asked.overrides.as_ref().and_then(|types| types.configured(sql_type, python)));
+                go_column(&mut found, known, sql_type, column.python_type.as_deref(), column.nullability == Nullability::Nullable);
                 if let Some(fields) = sql_type.and_then(|sql_type| composite_fields(sql_type, named, known, schema?, 0)) {
                     found["fields"] = fields;
                 }
@@ -925,14 +913,11 @@ pub fn query(
                 "nullable": nullable(param.nullability),
             });
             if let Some(typescript) = &typescript {
-                found["type"] = json!(typescript.sql(param.sql_type.as_deref(), None));
-            } else if language == Language::Python {
-                found["type"] = json!(param.python_type);
+                found["typescript"] = json!(typescript.sql(param.sql_type.as_deref(), None));
             }
             if language == Language::Go {
                 found["types"] = json!(param.sql_type.as_deref().and_then(|sql_type| go::binds(known, sql_type)));
                 found["placeholder"] = json!(go::placeholder(known, param.index));
-                found["configured"] = json!(asked.overrides.as_ref().zip(param.sql_type.as_deref()).and_then(|(types, sql_type)| types.for_type(sql_type)));
             }
             found
         }).collect::<Vec<_>>(),
@@ -981,6 +966,7 @@ fn composite_fields(
             let mut found = json!({
                 "name": field.name,
                 "sql_type": field.sql_type,
+                "python_type": field.python_type,
                 "nullable": field.nullability != Nullability::NonNull,
             });
             go_column(

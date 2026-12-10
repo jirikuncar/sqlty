@@ -48,6 +48,7 @@ jobs:
       vscode: ${{ steps.changes.outputs.vscode }}
       playground: ${{ steps.changes.outputs.playground }}
       go: ${{ steps.changes.outputs.go }}
+      fuzz: ${{ steps.changes.outputs.fuzz }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,7 +79,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, rust, rust-package, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
+    needs: [changes, rust, rust-package, test, docs, free-threaded, wasm, go, fidelity, fuzz, bench, package, vscode, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -528,6 +529,66 @@ jobs:
               SQLTY_MYSQL_DSN: mysql://root@127.0.0.1:3306/probe
             run: uv run --with pymysql pytest tests/test_server_describe.py tests/test_driver_values.py tests/test_rustmy.py -rs -q -n 2
 
+  # One example of each property of rust/fuzz, so they keep building and running against the
+  # engine; the Fuzz workflow runs 2000 every night.
+  fuzz:
+    name: Fuzz properties, one example each
+    needs: changes
+    if: needs.changes.outputs.fuzz == 'true'
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: probe
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      SQLTY_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+      SQLTY_MYSQL_DSN: mysql://root@127.0.0.1:3306/probe
+      SQLTY_FUZZ_EXAMPLES: "1"
+      SQLTY_FUZZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+        with:
+          python-version: "3.14"
+
+      - name: Install the dependencies
+        run: uv sync --no-install-project --no-dev --extra psycopg --extra rustmy --group asyncpg
+
+      # A push to main only builds, for the cache.
+      - name: Build the property tests
+        run: cargo test --release --manifest-path rust/fuzz/Cargo.toml --test properties --no-run
+
+      - name: Run the property tests
+        if: needs.changes.outputs.lane != 'main'
+        run: cargo test --release --manifest-path rust/fuzz/Cargo.toml --test properties
+
   # One release build for both; never in parallel, as bench-ci measures wall time.
   bench:
     name: Performance budget and CodSpeed
@@ -554,6 +615,9 @@ jobs:
 
       - name: Build the release extension
         run: uv run maturin develop --release --manifest-path rust/crates/sqlty-ext/Cargo.toml
+
+      - name: Install valgrind
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends valgrind
 
       # Fails when a time (normalised by a calibration loop) or peak RSS is over
       # the budget in benchmarks/baseline.json. See benchmarks/README.md.

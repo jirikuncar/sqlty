@@ -2040,6 +2040,7 @@ dependencies = [
 name = "sqlty-sql"
 version = "0.10.0"
 dependencies = [
+ "aho-corasick",
  "foldhash",
  "insta",
  "libc",

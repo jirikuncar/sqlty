@@ -21,20 +21,20 @@ users write against, editor and runtime glue, and calls to the engine. SQL and t
 mapping, placeholders, offsets between a query and its source, severities and diagnostics
 MUST live in the engine.
 Verified by: tests/hosts.test.mjs
-Status: divergent (D3)
+Status: divergent (D3, D4)
 
 r[hosts.answers]
 A host MUST send the engine what its language found (template texts and value types,
 struct fields, the source) and report the engine's answer as it is: source offsets, types
 in the host's language, messages. It MUST NOT post-process answers with rules of its own.
 Verified by: tests/hosts.test.mjs
-Status: divergent (D3)
+Status: divergent (D3, D4)
 
 r[hosts.answers.language-neutral]
 The engine's answers MUST NOT hold fields named per host language; a host's types are
 derived from language-neutral kinds the engine answers (SQL type, nullability, value set,
 shape).
-Verified by: rust/crates/sqlty-wasm/tests/query.rs, rust/crates/sqlty-wasm/tests/template.rs
+Status: divergent (D5)
 
 ## Parity
 
@@ -48,6 +48,7 @@ Rewrite rules (`narrow-type`, `stale-type`), a declared row (Go struct, TypeScri
 argument, Python class) by the Row type rules (`column-type-mismatch`,
 `nullable-mismatch`, ...). No host reports a rule name that has no page.
 Verified by: tests/hosts.test.mjs, tests/test_threads.py::test_check_modules_reports_what_check_source_does, rust/crates/sqlty-wasm/tests/analyze.rs
+Status: divergent (D6)
 
 r[hosts.parity.settings]
 Every host MUST read settings with the same resolution and validation

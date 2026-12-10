@@ -77,6 +77,7 @@ them for the statement whose first line it is on, or that it stands alone above.
 reported as `unused-ignore`. `--add-ignore` MUST write one comment per diagnostic line,
 merged into an existing one.
 Verified by: tests/mdtest/check/inline_suppression.md, tests/mdtest/check/unused_ignore.md, tests/test_rust_suppress.py, docs/reference/rules/disable-trigger-all.md
+Status: divergent (D8)
 
 r[diagnostics.baseline]
 With a baseline file, `check` MUST report only diagnostics the baseline does not hold, and

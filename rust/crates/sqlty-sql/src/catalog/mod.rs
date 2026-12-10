@@ -216,11 +216,6 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    pub(crate) fn is(&self, other: &Catalog) -> bool {
-        Arc::ptr_eq(&self.data, &other.data)
-            && self.databases.as_ref().map(Arc::as_ptr) == other.databases.as_ref().map(Arc::as_ptr)
-    }
-
     pub(crate) fn routed(&self, databases: Databases) -> Self {
         Self {
             data: Arc::clone(&self.data),
@@ -576,25 +571,6 @@ impl TypeOverrides {
     /// The type a SQL type name, such as `NUMERIC(10, 2)`, is overridden with.
     pub fn for_type(&self, sql_type: &str) -> Option<&str> {
         self.types.get(base_name(sql_type)).map(String::as_str)
-    }
-
-    /// The entry a column of `sql_type`, typed `python`, takes its type from: the one for its
-    /// SQL type, or a `table.column` one naming a type sqlty does not infer.
-    pub fn configured<'a>(
-        &'a self,
-        sql_type: Option<&str>,
-        python: Option<&'a str>,
-    ) -> Option<&'a str> {
-        sql_type
-            .and_then(|sql_type| self.for_type(sql_type))
-            .filter(|value| python == Some(value))
-            .or_else(|| {
-                static INFERRED: LazyLock<std::collections::BTreeSet<&str>> =
-                    LazyLock::new(crate::analyzer::python_types);
-                python.filter(|python| {
-                    self.columns.values().any(|value| value == python) && !INFERRED.contains(python)
-                })
-            })
     }
 
     fn deprecation(&self, relation: &str, column: &str) -> Option<&Deprecation> {
