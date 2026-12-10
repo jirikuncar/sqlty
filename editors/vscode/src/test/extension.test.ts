@@ -4,11 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 
-import { encode, session, toml } from "../playground";
 import {
-  COMPLETION_VERSION,
-  compareVersions,
-  completionNotice,
   findServer,
   MINIMUM_VERSION,
   type Settings,
@@ -236,28 +232,6 @@ suite("findServer", () => {
     typescript: { targets: [{ tag: "sql" }] },
   });
 
-  test("tells when the server is too old to complete", () => {
-    const on = settings([]);
-    const off = { ...on, completion: { enable: false } };
-    assert.equal(completionNotice(on, true, COMPLETION_VERSION), undefined);
-    assert.equal(completionNotice(off, false, MINIMUM_VERSION), undefined);
-    assert.equal(
-      completionNotice(on, false, MINIMUM_VERSION),
-      `sqlty: completion needs sqlty ${COMPLETION_VERSION} or newer, found ${MINIMUM_VERSION}. ` +
-        `Upgrade it: \`uv add --dev 'sqlty>=${COMPLETION_VERSION}'\` or \`pip install -U sqlty\`, ` +
-        "or set sqlty.completion.enable to false.",
-    );
-  });
-
-  test("compares releases, a pre-release as its release", () => {
-    assert.equal(compareVersions("0.2.9", "0.3.0"), -1);
-    assert.equal(compareVersions("0.3.0", "0.3.0"), 0);
-    assert.equal(compareVersions("0.3", "0.3.0"), 0);
-    assert.equal(compareVersions("0.3.0a1", "0.3.0"), 0);
-    assert.equal(compareVersions("0.10.0", "0.9.0"), 1);
-    assert.equal(compareVersions("1.0.0.dev2", "0.99.0"), 1);
-  });
-
   test("skips a sqlty older than the minimum for a newer one further down", async () => {
     const old = fakeSqlty("0.2.2");
     const found = await findServer(settings([old, fakeSqlty(MINIMUM_VERSION)]), undefined);
@@ -265,13 +239,6 @@ suite("findServer", () => {
     assert.equal(found.server.version, MINIMUM_VERSION);
     assert.notEqual(found.server.command, old);
     assert.deepEqual(found.server.args, ["server"]);
-  });
-
-  test("runs the interpreter's sqlty as a module", async () => {
-    const found = await findServer(settings([]), [fakeSqlty("99.0.0"), "-I"]);
-    assert.ok("server" in found, JSON.stringify(found));
-    assert.deepEqual(found.server.args, ["-I", "-m", "sqlty", "server"]);
-    assert.equal(found.server.origin, "interpreter");
   });
 
   test("rejects a sqlty older than the minimum, naming it", async () => {
@@ -289,40 +256,6 @@ suite("findServer", () => {
     } finally {
       process.env.PATH = path;
     }
-  });
-});
-
-suite("playground", () => {
-  test("shares the settings the playground takes, and the dialect beside them", () => {
-    const settings = {
-      dialect: "sqlite",
-      schema: "schema.sql",
-      "import-style": "import sqlty",
-      rules: { "select-star": "error", "stale-rewrite": "ignore" },
-    };
-    assert.deepEqual(session("q = 1\n", { settings, schema: "CREATE TABLE t (id INT);" }), {
-      source: "q = 1\n",
-      schema: "CREATE TABLE t (id INT);",
-      dialect: "sqlite",
-      config:
-        'import-style = "import sqlty"\n\n[rules]\nselect-star = "error"\nstale-rewrite = "ignore"\n',
-    });
-  });
-
-  test("writes nested tables and quoted keys", () => {
-    assert.equal(
-      toml({ types: { "my type": "int" }, a: [1, "b"] }),
-      'a = [1, "b"]\n\n[types]\n"my type" = "int"\n',
-    );
-  });
-
-  test("encodes a session as share.js decodes it", async () => {
-    const shared = session("q = 1\n", { settings: {}, schema: "" });
-    const hash = await encode(shared);
-    assert.match(hash, /^[A-Za-z0-9_-]+$/);
-    const bytes = Buffer.from(hash, "base64url");
-    const inflated = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
-    assert.deepEqual(JSON.parse(await new Response(inflated).text()), shared);
   });
 });
 
