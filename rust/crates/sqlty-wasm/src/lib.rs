@@ -54,6 +54,7 @@ use sqlty_sql::analyzer::{
 use sqlty_sql::json::{JsonShape, JsonValue};
 pub use typescript::TypeScript;
 
+pub mod declared;
 mod go;
 mod kind;
 mod template;
@@ -138,6 +139,8 @@ struct Request {
     ranges: Vec<(usize, usize)>,
     #[serde(flatten)]
     asked: Asked,
+    #[serde(flatten)]
+    declared: declared::Declared,
 }
 
 /// What a host asks of `query` besides the analysis of its SQL.
@@ -490,7 +493,11 @@ pub fn run(request: &str) -> String {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style, None) })
         }
         SourceOp::Query => match &request.template {
-            None => query(sql, dialect, options.schema, &rules, &request.asked),
+            None => {
+                let mut answer = query(sql, dialect, options.schema, &rules, &request.asked);
+                declared::judge(&mut answer, &request.declared);
+                answer
+            }
             Some(template) => {
                 let asked = &request.asked;
                 let driver = match asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) {
@@ -711,8 +718,9 @@ fn reported(diagnostics: &[Diagnostic], utf16: impl Fn(usize) -> usize) -> Vec<V
 fn described(line: usize, sql: &str, dialect: &str, options: &Options<'_>) -> Value {
     let (routed, schema) = route(sql, dialect, options.schema);
     let parsed = parse(sql, routed);
-    let columns = parsed.columns(schema);
-    let params = parsed.params(sql, schema).unwrap_or_default();
+    let analysis = parsed.analyze_with_params(sql, schema);
+    let columns = analysis.columns;
+    let params = analysis.params.unwrap_or_default();
     let explained = explain_select(sql, dialect, options.schema).unwrap_or_default();
     let rule = |rule: Option<RuleRef>| {
         rule.map(
@@ -834,8 +842,9 @@ pub fn query(
         );
         return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>(), "dialect": named});
     }
-    let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
-    let params = parsed.params(sql, schema).unwrap_or_default();
+    let analysis = parsed.analyze_with_params(sql, schema);
+    let (columns, mut found) = (analysis.columns, analysis.diagnostics);
+    let params = analysis.params.unwrap_or_default();
     found.extend(param_conflicts(&params));
     found.extend(parsed.version_gaps(analyzer::database_name(sql), full));
     let mut diagnostics: Vec<Value> = found
