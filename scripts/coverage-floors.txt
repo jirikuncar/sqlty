@@ -3,4 +3,3 @@
 sqlty-python 729
 sqlty-sql 117
 sqlty-project 42
-sqlty-cli 301
