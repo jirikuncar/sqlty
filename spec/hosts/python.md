@@ -90,8 +90,8 @@ short, the query is skipped.
 Verified by: tests/mdtest/check/psycopg_sql.md, tests/test_rust_compose.py
 
 r[hosts.python.marker.variants]
-With `preview = true`, a query assembled from names bound in branches MUST be checked once
-per variant, up to `max-query-variants`.
+A query assembled from names bound in branches MUST be checked once per variant, up to
+`max-query-variants`, unless `preview = false`.
 Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/test_query_variants_spec.py
 
 r[hosts.python.queries-files]
