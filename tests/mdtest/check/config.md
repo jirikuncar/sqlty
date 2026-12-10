@@ -91,6 +91,8 @@ class Base(TypedDict, closed=True):
     id: int
 
 
+# error: [typeddict-inheritance] "Child cannot set closed=False: base Base is closed"
+# error: [typeddict-inheritance] "Child cannot add key 'name' to closed base Base"
 class Child(Base, closed=False):
     name: str
 
@@ -126,6 +128,7 @@ mismatch = SQL[Wrong]("--sql\nSELECT id, name FROM users")
 # error: [typeddict-key-mismatch] "Closed has no key for query column 'email'"
 # error: [typeddict-key-mismatch] "Closed.name is required but missing from query"
 keys = SQL[Closed]("--sql\nSELECT id, email FROM users")
+child = SQL[Child]("--sql\nSELECT id, name FROM users")
 # error: [unchecked-row-type] "row type A | B is a union, which sqlty cannot check against the query"
 unchecked = SQL[A | B]("--sql\nSELECT id FROM users")
 # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
@@ -240,6 +243,7 @@ shape = SQL[Holder]("--sql\nSELECT jsonb_build_object('id', id, 'total', total) 
 count = SQL[Named]("--sql\nSELECT id, name FROM users")
 mismatch = SQL[Wrong]("--sql\nSELECT id, name FROM users")
 keys = SQL[Closed]("--sql\nSELECT id, email FROM users")
+child = SQL[Child]("--sql\nSELECT id, name FROM users")
 unchecked = SQL[A | B]("--sql\nSELECT id FROM users")
 execute("DELETE FROM users WHERE id = %s", (b"1",))
 conn.execute("SELECT name FROM users").fetchone()
