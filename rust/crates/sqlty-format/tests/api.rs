@@ -238,7 +238,7 @@ fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
             )
         ]
     );
-    let [warning] = &sqlty_format::warnings(&project_of(&files))[..] else {
+    let [warning] = &sqlty_format::warnings("postgres", &project_of(&files))[..] else {
         panic!("one warning")
     };
     assert!(warning
@@ -258,11 +258,13 @@ fn the_configuration_names_its_files_and_rules_and_what_it_ignores() {
     .expect("written");
     let found = configuration("postgres", Some(&project));
     lint_source(UNUSED_ALIAS, "postgres", &style(), Some(&project));
-    let warned = sqlty_format::warnings(&project);
+    let warned = sqlty_format::warnings("postgres", &project);
+    configuration("mysql", Some(&project));
+    let mysql_warned = sqlty_format::warnings("mysql", &project);
     let unread = configuration("postgres", Some(&project.join("missing")));
     std::fs::write(project.join("sqruff.toml"), "[sqruff\n").expect("written");
     let broken = configuration("duckdb", Some(&project));
-    let broken_warned = sqlty_format::warnings(&project);
+    let broken_warned = sqlty_format::warnings("duckdb", &project);
     std::fs::remove_dir_all(&project).expect("the directory is removed");
     assert_eq!(
         found,
@@ -280,9 +282,9 @@ fn the_configuration_names_its_files_and_rules_and_what_it_ignores() {
             .map(|warning| warning.replacen(&project, "", 1))
             .collect()
     };
-    let warned = mine(warned);
+    assert_eq!(mysql_warned, Vec::<String>::new());
     assert_eq!(
-        warned,
+        mine(warned),
         [
             "/sqruff.toml: sqruff dialect = mysql is ignored; queries are linted as postgres, the \
           dialect of their database"
@@ -291,11 +293,10 @@ fn the_configuration_names_its_files_and_rules_and_what_it_ignores() {
     );
     assert_eq!(unread, configuration("postgres", None));
     assert_eq!(broken, configuration("duckdb", None));
-    let [broken_warned, ignored] = &mine(broken_warned)[..] else {
-        panic!("two warnings")
+    let [broken_warned] = &mine(broken_warned)[..] else {
+        panic!("one warning")
     };
     assert!(broken_warned.contains("sqruff.toml: sqruff cannot read it, so its defaults apply"));
-    assert_eq!(ignored, &warned[0]);
 }
 
 #[test]

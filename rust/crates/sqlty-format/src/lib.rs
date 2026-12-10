@@ -326,16 +326,17 @@ const FILES: [&str; 5] = [
     "sqruff.toml",
 ];
 
-type Key = (String, Mode, PathBuf);
+type Projects = HashMap<PathBuf, HashMap<(String, Mode), Arc<Loaded>>>;
 
-static LOADED: LazyLock<Mutex<HashMap<Key, Arc<Loaded>>>> = LazyLock::new(Mutex::default);
+static LOADED: LazyLock<Mutex<Projects>> = LazyLock::new(Mutex::default);
 
 fn loaded(dialect: &str, mode: Mode, project: &Path) -> Arc<Loaded> {
-    let key = (dialect.to_string(), mode, project.to_path_buf());
     let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
     Arc::clone(
         loaded
-            .entry(key)
+            .entry(project.to_path_buf())
+            .or_default()
+            .entry((dialect.to_string(), mode))
             .or_insert_with(|| Arc::new(read_config(dialect, mode, project))),
     )
 }
@@ -348,13 +349,12 @@ fn defaults(dialect: &str, warning: String) -> Loaded {
     }
 }
 
-/// What sqlty ignored of the sqruff configuration of `project` it has read, or why it
-/// could not read it.
-pub fn warnings(project: &Path) -> Vec<String> {
+/// What sqlty ignored of the sqruff configuration of `project` it has read for `dialect`,
+/// or why it could not read it.
+pub fn warnings(dialect: &str, project: &Path) -> Vec<String> {
     let loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut warnings: Vec<String> = loaded
-        .iter()
-        .filter(|((_, _, read), _)| read == project)
+    let mut warnings: Vec<String> = (loaded.get(project).into_iter().flatten())
+        .filter(|((read, _), _)| read == dialect)
         .flat_map(|(_, loaded)| loaded.warnings.iter().cloned())
         .collect();
     warnings.sort();
