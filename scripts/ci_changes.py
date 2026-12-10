@@ -117,6 +117,10 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
         ["sqlty-wasm", "sqlty-lsp"],
     ),
     "go": (["go/**", "Makefile", "scripts/check_go_fixes.sh"], ["sqlty-ffi"]),
+    "fuzz": (
+        ["rust/fuzz/**"],
+        ["sqlty-wasm", "sqlty-project", "sqlty-python", "sqlty-rules", "sqlty-sql"],
+    ),
     "site": (
         [
             "docs/**",
@@ -176,7 +180,6 @@ IGNORED = [
     ".github/**",
     "npm/**",
     "overrides/**",
-    "rust/fuzz/**",
     "zensical.toml",
     "wrangler.jsonc",
     "context7.json",
