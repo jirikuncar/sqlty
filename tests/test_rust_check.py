@@ -123,7 +123,7 @@ CALLS = {
     ),
     "number twice": ("    await pg.fetch('SELECT id FROM t WHERE id = $1 OR id = $1', b'x')\n", 1),
     "empty query": ("    cur.execute('')\n    run('', int)\n", 0),
-    "not a format field": ("    cur.execute('SELECT {x.y}')\n", 0),
+    "not a format field": ("    cur.execute('SELECT {x.y}')\n", 1),
     "qualified any": (
         "    sqlty.SQL[Any]('--sql\\nSELECT 1')\n    x.SQL[Any]('--sql\\nSELECT 1')\n",
         0,

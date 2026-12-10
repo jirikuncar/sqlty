@@ -58,4 +58,4 @@ Yes. SQLTy reads `CREATE TABLE` files and migration directories, so it can read 
 
 ## Sources
 
-- [bob](https://github.com/stephenafamo/bob) 0.51.0 docs: code generation from SQL, query annotations, configuration; still the latest release (2026-12-01); run on PostgreSQL 16 (2026-11-27)
+- [bob](https://github.com/stephenafamo/bob) 0.51.0 docs: code generation from SQL, query annotations, configuration; still the latest release (2026-12-10); run on PostgreSQL 16 (2026-11-27)

@@ -9,7 +9,6 @@ A query built from names bound in branches is checked once per path that builds 
 ```toml
 [tool.sqlty]
 schema = "schema.sql"
-preview = true
 ```
 
 `schema.sql`:
@@ -36,14 +35,10 @@ def users(named: bool) -> list[tuple[int, str]]:
     return fetch_all("SELECT id, name FROM users WHERE " + where, tuple[int, str])
 ```
 
-Without `preview`, the query is not a string literal, so `check` skips it as
-[`dynamic-query`](../reference/rules/dynamic-query.md), which is off by default. With it,
-`check` reads both queries and checks each against `tuple[int, str]`. The one ending in
-`WHERE TRUE` returns users without a name, which `str` does not admit.
-
-!!! note "A preview feature"
-    Query variants are off unless `preview = true` is set in `[tool.sqlty]`. They may
-    change before they are on by default.
+The query is not a string literal, so `check` reads both queries and checks each against
+`tuple[int, str]`. The one ending in `WHERE TRUE` returns users without a name, which
+`str` does not admit. With `preview = false`, `check` skips such a query as
+[`dynamic-query`](../reference/rules/dynamic-query.md), which is off by default.
 
 ## What is followed
 
@@ -61,6 +56,7 @@ on every path:
 | A lookup in a dict of literals | `ORDER[direction]` with `ORDER = {"asc": "ASC", "desc": "DESC"}` |
 | The return of a function of the module built the same way | `"SELECT id FROM users WHERE " + where(active)` |
 | A `psycopg.sql` composition of these | `sql.SQL("... {}").format(sql.SQL(where))` |
+| A conditional expression among its `.format()` arguments | `.format(x=sql.SQL("a") if flag else sql.SQL("b"))` |
 
 A condition tested twice takes the same branch both times, as long as nothing it reads
 changes in between: a name it reads is assigned or deleted, has an attribute or item
@@ -77,7 +73,6 @@ concatenation, not its first literal.
 ```toml
 [tool.sqlty]
 schema = "schema.sql"
-preview = true
 ```
 
 ```python
@@ -107,7 +102,6 @@ unchecked path could hide any query. The call is then `dynamic-query`, or
 ```toml
 [tool.sqlty]
 schema = "schema.sql"
-preview = true
 
 [tool.sqlty.rules]
 dynamic-query = "warn"
@@ -142,7 +136,6 @@ checked on some of them.
 
 ```toml
 [tool.sqlty]
-preview = true
 max-query-variants = 128
 ```
 
