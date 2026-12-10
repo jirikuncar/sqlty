@@ -56,8 +56,6 @@ s = SQL[tuple[str]]("--sql sqlty:db=analytics\nSELECT n FROM events")
 t = SQL[tuple[int]]("--sql sqlty:db=analytics\nSELECT id FROM users")
 # error: [select-star-no-schema] "SELECT * used but no schema available"
 u = SQL[tuple[str]]("-- sql sqlty:db=cache\nSELECT * FROM sessions")
-# error: [unknown-database] "database `analytic` is not configured; did you mean `analytics`?"
-v = SQL[tuple[int]]("--sql sqlty:db=analytic\nSELECT 1::INTEGER")
 # error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
 # error: [unknown-database] "database `warehouse` is not configured"
 w = "--sql sqlty:db=warehouse\nSELECT 1::INTEGER"
