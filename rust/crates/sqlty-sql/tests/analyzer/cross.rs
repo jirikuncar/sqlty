@@ -525,12 +525,19 @@ fn results_past_max_columns_are_untyped_and_exactly_max_are_typed() {
         )
     };
     let (at_limit, past_limit) = (wide_function(MAX_COLUMNS), wide_function(MAX_COLUMNS + 1));
-    let cases: Vec<(&str, String, Option<&Schema>, bool)> = vec![
-        ("values at the limit", values(MAX_COLUMNS), None, true),
+    let cases: Vec<(&str, String, Option<&Schema>, bool, bool)> = vec![
+        (
+            "values at the limit",
+            values(MAX_COLUMNS),
+            None,
+            true,
+            false,
+        ),
         (
             "values past the limit",
             values(MAX_COLUMNS + 1),
             None,
+            false,
             false,
         ),
         (
@@ -538,11 +545,13 @@ fn results_past_max_columns_are_untyped_and_exactly_max_are_typed() {
             "SELECT c0 FROM f()".into(),
             Some(&at_limit),
             true,
+            false,
         ),
         (
             "function past the limit",
             "SELECT c0 FROM f()".into(),
             Some(&past_limit),
+            false,
             false,
         ),
         (
@@ -550,49 +559,59 @@ fn results_past_max_columns_are_untyped_and_exactly_max_are_typed() {
             "SELECT c0 FROM big".into(),
             Some(&big),
             true,
+            false,
         ),
         (
             "star over the one wide table",
             "SELECT * FROM big".into(),
             Some(&big),
             true,
+            false,
         ),
         (
             "star over three",
             "SELECT * FROM big b0, big b1, big b2".into(),
             Some(&big),
             false,
+            true,
         ),
         (
             "qualified stars over three",
             "SELECT b0.*, b1.*, b2.* FROM big b0, big b1, big b2".into(),
             Some(&big),
             false,
+            true,
         ),
         (
             "stars over using joins",
             "SELECT * FROM big b0 JOIN big b1 USING (c0) JOIN big b2 USING (c0), big b3".into(),
             Some(&big),
             false,
+            true,
         ),
         (
             "returning * over a wide join",
             "UPDATE big SET c0 = 1 FROM big b0, big b1 RETURNING *".into(),
             Some(&big),
             false,
+            true,
         ),
-        ("ctes doubling their width", doubling_ctes(), None, false),
+        (
+            "ctes doubling their width",
+            doubling_ctes(),
+            None,
+            false,
+            true,
+        ),
     ];
     let message = format!("over {MAX_COLUMNS} result columns are not typed");
-    for (label, sql, schema, typed) in cases {
+    for (label, sql, schema, typed, expected) in cases {
         let schema = schema.map(|schema| &**schema);
         let inferred = infer_type(&sql, "postgres", schema);
         assert_eq!(inferred.is_some(), typed, "{label}");
         let diagnostics = analyze_with_diagnostics(&sql, "postgres", schema).1;
         let reported = diagnostics.iter().any(|d| d.message == message);
-        let starred =
-            label.contains("star") || label.contains("returning") || label.contains("ctes");
-        assert_eq!(reported, !typed && starred, "{label}");
+        assert_eq!(reported, expected, "{label}");
     }
     assert_eq!(names(&doubling_ctes()), ["*"]);
 }
