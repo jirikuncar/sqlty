@@ -83,6 +83,7 @@ Spec: lines are counted as `ast` counts them, a lone `\r` included
 (`r[diagnostics.suppression]`). The code does (`rust/crates/sqlty-python/src/lines.rs`),
 but [adr/0009](../adr/0009-python-source-matches-cpython.md) still says suppressions count
 lines at `\n` only. Close: reword the ADR bullet.
+
 ## D9. Every Python version's syntax is read at any `python-version`
 
 Spec: source is read as CPython's `ast.parse` at the configured version reads it, and
