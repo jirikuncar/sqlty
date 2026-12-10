@@ -1334,8 +1334,6 @@ fn admits_tuple(annotated: &str, inferred: &str) -> bool {
         let values = split_top(values, ',');
         if values.iter().all(|v| v.starts_with(['\'', '"'])) {
             Some("str")
-        } else if values.iter().all(|v| matches!(*v, "True" | "False")) {
-            Some("bool")
         } else {
             values
                 .iter()

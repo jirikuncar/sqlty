@@ -104,8 +104,80 @@ fn a_row_class_is_written_only_where_a_tuple_row_fits_and_a_name_is_free() {
         assert_eq!(typed, after, "{after}");
     }
     let (before, after) = pair("SELECT 1 AS n", "tuple[int]");
-    assert!(
-        add_row_types(&before, &after, &options, RowStyle::NamedTuple, (3, 14))
-            .contains("Q = SQL[QRow](")
+    let other = "y = dict[str, int]()\n";
+    assert!(add_row_types(
+        &format!("{before}{other}"),
+        &format!("{after}{other}"),
+        &options,
+        RowStyle::NamedTuple,
+        (3, 14)
+    )
+    .contains("Q = SQL[QRow]("));
+}
+
+#[test]
+fn a_type_alias_of_a_scalar_row_is_checked_and_one_with_arguments_is_not() {
+    for alias in ["list[int]", "Literal[1, 2]", "str"] {
+        let text = format!("from typing import Annotated, Final, Literal, Optional\nfrom sqlty import SQL\ntype R = {alias}\nq = SQL[R](\"--sql\\nSELECT a FROM t\")\n");
+        let expected: &[&str] = match alias {
+            "str" => &["4:column-type-mismatch R is expected but query column 'a' infers int"],
+            _ => &[],
+        };
+        assert_eq!(found(&text), expected, "{alias}");
+    }
+}
+
+#[test]
+fn a_nested_typeddict_takes_keys_it_does_not_declare_only_with_extra_items() {
+    for extra in [", extra_items=int", ", extra_items=ReadOnly[Never]", ""] {
+        let text = format!("from typing import Never, ReadOnly, TypedDict\nfrom sqlty import SQL\nclass Inner(TypedDict{extra}):\n    a: int\nclass R(TypedDict):\n    j: Inner\nq = SQL[R](\"--sql\\nSELECT json_build_object('a', 1, 'b', 2) AS j\")\n");
+        let expected: &[&str] = match extra {
+            ", extra_items=int" => &[],
+            _ => &["7:json-shape-mismatch R.j is Inner but query column 'j' builds JSON that does not fit: j has key 'b' that Inner does not declare"],
+        };
+        assert_eq!(found(&text), expected, "{extra}");
+    }
+}
+
+#[test]
+fn a_base_class_defined_below_its_subclass_adds_no_fields() {
+    let text = "from typing import TypedDict\nfrom sqlty import SQL\nclass A(B, TypedDict):\n    a: int\nclass B(TypedDict):\n    b: int\nq = SQL[A](\"--sql\\nSELECT a FROM t\")\n";
+    assert_eq!(found(text), [] as [&str; 0]);
+}
+
+#[test]
+fn a_starred_argument_of_a_generic_row_leaves_its_field_unchecked() {
+    let head =
+        "from typing import TypedDict\nfrom sqlty import SQL\nclass G[T](TypedDict):\n    a: T\n";
+    for row in ["G[*X]", "G[str]"] {
+        let text = format!("{head}q = SQL[{row}](\"--sql\\nSELECT a FROM t\")\n");
+        let expected: &[&str] = match row {
+            "G[str]" => &["5:column-type-mismatch G[str].a is str but query column 'a' infers int"],
+            _ => &[],
+        };
+        assert_eq!(found(&text), expected, "{row}");
+    }
+}
+
+#[test]
+fn a_literal_of_a_float_leaves_its_field_unchecked() {
+    for lit in ["1.5", "-1.5"] {
+        let text = format!("from typing import Literal, TypedDict\nfrom sqlty import SQL\nclass R(TypedDict):\n    a: Literal[{lit}]\nq = SQL[R](\"--sql\\nSELECT a FROM t\")\n");
+        assert_eq!(found(&text), [] as [&str; 0], "{lit}");
+    }
+}
+
+#[test]
+fn a_redefined_base_that_names_its_subclass_is_read_once() {
+    let text = "from typing import TypedDict\nfrom sqlty import SQL\nclass B(TypedDict):\n    b: int\nclass A(B):\n    a: int\nclass B(A):\n    c: int\nq = SQL[A](\"--sql\\nSELECT a FROM t\")\n";
+    assert_eq!(
+        found(text),
+        ["9:column-count-mismatch A has 2 fields but query returns 1 columns"]
     );
+}
+
+#[test]
+fn a_json_key_whose_annotation_is_not_read_takes_any_value() {
+    let text = "from typing import TypedDict\nfrom sqlty import SQL\nclass Inner(TypedDict):\n    x: int\nclass Inner(Inner):\n    a: int\nclass R(TypedDict):\n    j: Inner\nq = SQL[R](\"--sql\\nSELECT json_build_object('a', 1, 'x', 'text') AS j\")\n";
+    assert_eq!(found(text), [] as [&str; 0]);
 }

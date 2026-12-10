@@ -666,3 +666,10 @@ fn imports_already_there_are_kept_and_a_removed_import_takes_its_blank_line() {
         "from datetime import date as d\nq = \"--sql\\nSELECT 1\"\n"
     );
 }
+
+#[test]
+fn a_string_open_at_the_end_of_the_file_is_left_alone() {
+    for source in [r#"q = "--sql\nSELECT 1 \"#, "q = '''--sql\nSELECT 1\n"] {
+        assert_eq!(rewrite_pg(source), source);
+    }
+}

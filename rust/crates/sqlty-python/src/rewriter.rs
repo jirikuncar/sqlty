@@ -89,9 +89,6 @@ pub(crate) fn with_wrapper_imports(
     modules: &[String],
     keep_lines: bool,
 ) -> String {
-    if wrapped.is_empty() {
-        return result;
-    }
     let imports = wrapper_imports(scan, wrapped, istyle, modules);
     if imports.is_empty() {
         return result;

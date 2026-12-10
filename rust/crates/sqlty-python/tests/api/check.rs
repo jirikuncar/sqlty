@@ -83,7 +83,7 @@ fn a_marked_query_a_driver_runs_is_reported_once() {
 
 fn checked(text: &str, rules: &RuleConfig, lint: &dyn Fn(&str) -> Vec<Lint>) -> Vec<String> {
     let (schema, _) = sqlty_sql::analyzer::load_schema_with_skipped(
-        "CREATE TABLE t (id INT NOT NULL, b BYTEA NOT NULL, at TIME NOT NULL, c CHAR(3) NOT NULL, k CHAR(3) NOT NULL CHECK (k IN ('a')));",
+        "CREATE TABLE t (id INT NOT NULL, b BYTEA NOT NULL, at TIME NOT NULL, c CHAR(3) NOT NULL, k CHAR(3) NOT NULL CHECK (k IN ('a')), r INT NOT NULL CHECK (r IN (1, 2)));",
         "postgres",
     );
     let options = Options::new("postgres", Some(&schema), None, false).unwrap();
@@ -117,6 +117,14 @@ fn checked(text: &str, rules: &RuleConfig, lint: &dyn Fn(&str) -> Vec<Lint>) -> 
         .collect()
 }
 
+type Case<'a> = (
+    &'a str,
+    String,
+    &'a RuleConfig,
+    &'a dyn Fn(&str) -> Vec<Lint>,
+    &'a [&'a str],
+);
+
 #[test]
 fn each_check_reports_only_what_its_rules_ask_for() {
     let all = RuleConfig::from_overrides(None).unwrap();
@@ -143,7 +151,7 @@ fn each_check_reports_only_what_its_rules_ask_for() {
         warn(&[Rule::Sqruff, Rule::UnparsedQuery]),
     );
     let head = "import datetime\nimport psycopg\nfrom typing import Annotated, Any, TypedDict\nfrom sqlty import SQL\nclass P(TypedDict):\n    a: int\n";
-    let cases: Vec<(&str, String, &RuleConfig, &dyn Fn(&str) -> Vec<Lint>, &[&str])> = vec![
+    let cases: Vec<Case<'_>> = vec![
         ("names", format!("{head}x = MySQL[int, P](\"SELECT 1\")\ny = SQL[int](\"SELECT 1\")\nz = foo.SQL[int, P](\"SELECT 1\")\nq = SQL[Any, P](\"SELECT %(a)s\")\ndef f():\n    r = SQL[Any, P](\"SELECT %(a)s\")\n"), &all, &none, &[]),
         ("any", format!("{head}q = SQL[\"Any\"](\"SELECT 1\")\nr = SQL[\"(\"](\"SELECT 1\")\ns = SQL[Annotated[Any, 1]](\"SELECT 1\")\nu = SQL[Annotated[Any]](\"SELECT 1\")\n"), &all, &none, &[]),
         ("types", format!("{head}def f(cur: psycopg.Cursor):\n    cur.execute(\"SELECT id FROM t WHERE b = %s AND at = %s\", (b\"x\", datetime.time(1)))\n    cur.execute(\"SELECT id FROM t WHERE b = %s AND at = %s\", (1, 2))\n    cur.execute(\"SELECT id FROM t WHERE c = %s\", (1,))\n    cur.execute(\"\")\n    cur.execute(\"SELECT %(a)s\", {{\"a\": 1, \"a\": 2}})\n"), &all, &none, &["9:param-type-mismatch parameter 1 expects bytes, got int", "9:param-type-mismatch parameter 2 expects datetime.time, got int", "10:param-type-mismatch parameter 1 expects str, got int"]),
@@ -160,4 +168,18 @@ fn each_check_reports_only_what_its_rules_ask_for() {
     }
     let source = Source::new("import sqlty\nfrom typing import Any\nq = sqlty.SQL[Any](\"SELECT 1\")\nr = MySQL[Any](\"SELECT 1\")\n", (3, 14)).unwrap();
     assert_eq!(any_calls(&source, &style_or_default(None)), [40]);
+}
+
+#[test]
+fn a_bound_parameter_keeps_the_json_shape_of_a_column_it_cannot_make_null() {
+    let all = RuleConfig::from_overrides(None).unwrap();
+    let none = |_: &str| Vec::new();
+    let text = |row: &str| {
+        format!("from typing import Annotated, LiteralString, TypedDict\nfrom sqlty import SQL\ndef fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /, **params: object) -> list[T]: ...\nclass R(TypedDict):\n    a: {row}\n    n: int\nrows = fetch_all(\"SELECT json_build_array(r) AS a, COALESCE(%(p)s, 0) AS n FROM t\", R, p=5)\n")
+    };
+    assert_eq!(checked(&text("list[int]"), &all, &none), [] as [&str; 0]);
+    assert_eq!(
+        checked(&text("dict[str, int]"), &all, &none),
+        ["7:json-shape-mismatch R.a is dict[str, int] but query column 'a' builds JSON that does not fit: a is dict[str, int] but the query builds an array"]
+    );
 }
