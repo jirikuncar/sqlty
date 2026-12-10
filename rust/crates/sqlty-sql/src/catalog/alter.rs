@@ -2,8 +2,8 @@ use std::ops::ControlFlow;
 
 use sqlparser::ast::{
     visit_expressions, AlterColumnOperation, AlterTable, AlterTableOperation, AlterType,
-    AlterTypeAddValuePosition, AlterTypeOperation, ColumnDef, ColumnOption, ColumnOptionDef, Expr,
-    Ident, MySQLColumnPosition, ObjectName, RenameTableNameKind, TableConstraint,
+    AlterTypeAddValuePosition, AlterTypeOperation, ColumnDef, ColumnOption, ColumnOptionDef,
+    DataType, Expr, Ident, MySQLColumnPosition, ObjectName, RenameTableNameKind, TableConstraint,
 };
 
 use crate::analyzer::SqlDialect;
@@ -274,6 +274,30 @@ impl Loader {
         true
     }
 
+    pub(super) fn alter_composite(&mut self, alter: &AlterTable, path: &[String]) -> bool {
+        let dialect = self.dialect;
+        let found = self
+            .lookup(&self.types, &parts(&alter.name, dialect), path)
+            .and_then(|key| self.types.get_mut(&key));
+        let Some(def) = found else {
+            return false;
+        };
+        self.cache = None;
+        let applied = match def {
+            TypeDef::Composite(fields) => alter
+                .operations
+                .iter()
+                .all(|op| alter_field(fields, op, dialect)),
+            _ => false,
+        };
+        if !applied {
+            *def = TypeDef::Unknown;
+            self.skipped
+                .push(("type", parts(&alter.name, dialect).join(".")));
+        }
+        true
+    }
+
     pub(super) fn alter_type(&mut self, alter: &AlterType, path: &[String]) -> bool {
         let found = self
             .lookup(&self.types, &parts(&alter.name, self.dialect), path)
@@ -336,6 +360,52 @@ impl Loader {
             }
         }
         true
+    }
+}
+
+fn alter_field(
+    fields: &mut Vec<(String, DataType)>,
+    op: &AlterTableOperation,
+    dialect: SqlDialect,
+) -> bool {
+    let field = |fields: &mut Vec<(String, DataType)>, name: &Ident| {
+        let name = fold(name, dialect);
+        fields.iter().position(|(field, _)| *field == name)
+    };
+    match op {
+        AlterTableOperation::AddColumn { column_def, .. } => {
+            fields.push((
+                fold(&column_def.name, dialect),
+                column_def.data_type.clone(),
+            ));
+            true
+        }
+        AlterTableOperation::DropColumn {
+            column_names,
+            if_exists,
+            ..
+        } => column_names.iter().all(|name| match field(fields, name) {
+            Some(at) => {
+                fields.remove(at);
+                true
+            }
+            None => *if_exists,
+        }),
+        AlterTableOperation::AlterColumn {
+            column_name,
+            op: AlterColumnOperation::SetDataType { data_type, .. },
+        } => field(fields, column_name).is_some_and(|at| {
+            fields[at].1 = data_type.clone();
+            true
+        }),
+        AlterTableOperation::RenameColumn {
+            old_column_name,
+            new_column_name,
+        } => field(fields, old_column_name).is_some_and(|at| {
+            fields[at].0 = fold(new_column_name, dialect);
+            true
+        }),
+        _ => false,
     }
 }
 
