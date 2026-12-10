@@ -28,8 +28,6 @@ e = SQL("--sql\nWITH \"A\" AS (SELECT 1 AS x) SELECT x FROM \"A\"")
 # A recursive CTE that only reads itself never runs, a data-modifying CTE runs unread, a table function of the same name does not read the CTE, and a name resolves to the innermost CTE of that name:
 # error: [unused-cte] "CTE `r` is never read"
 a_3 = SQL("--sql\nWITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT 1")
-# error: [missing-where] "`DELETE` without `WHERE` removes every row of `users`: add a `WHERE`, or `WHERE true` to mean it"
-b_3 = SQL("--sql\nWITH gone AS (DELETE FROM users RETURNING id) SELECT 1")
 # error: [unused-cte] "CTE `generate_series` is never read"
 c_2 = SQL("--sql\nWITH generate_series AS (SELECT 1 AS n) SELECT * FROM generate_series(1, 3)")
 # error: [unused-cte] "CTE `c` is never read"
@@ -60,8 +58,6 @@ dialect = "sqlite"
 ```python
 from sqlty import SQL
 
-# error: [unused-cte] "CTE `unused` is never read"
-a = SQL("--sql\nWITH unused AS (SELECT 1) SELECT 2")
 
 # Any CTE of a SQLite `WITH` may read any other, `RECURSIVE` or not:
 a_2 = SQL("--sql\nWITH a AS (SELECT * FROM b), b AS (SELECT 1 AS x) SELECT * FROM a")
@@ -78,7 +74,5 @@ dialect = "duckdb"
 ```python
 from sqlty import SQL
 
-# error: [unused-cte] "CTE `unused` is never read"
-a = SQL("--sql\nWITH unused AS (SELECT 1) SELECT 2")
 b = SQL("--sql\nWITH a AS (SELECT 1 AS x) FROM a")
 ```

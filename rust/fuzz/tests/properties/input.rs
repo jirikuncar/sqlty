@@ -169,7 +169,7 @@ fn text(d: &mut Draw<'_>) -> String {
 }
 
 #[test]
-fn any_text_is_judged_without_panicking() {
+fn a_verdict_is_stable_and_text_with_a_nul_is_never_rejected() {
     check(
         |d| {
             d.list(1, 8, |d| {
@@ -184,7 +184,9 @@ fn any_text_is_judged_without_panicking() {
         |texts| {
             for text in &texts {
                 for (sqlty, _, _) in TYPES {
-                    let _ = rejected(sqlty, text);
+                    let verdict = rejected(sqlty, text);
+                    prop_assert_eq!(verdict, rejected(sqlty, text), "{} {:?}", sqlty, text);
+                    prop_assert!(!text.contains('\0') || verdict.is_none(), "{sqlty}");
                 }
             }
             Ok(())

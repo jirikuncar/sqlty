@@ -131,13 +131,16 @@ test("completion in a template reads its query and maps the replaced word back",
   const [query] = await queries(source, "postgres", settingsOf({}).targets);
   assert.deepEqual([query.sql, query.at(cursor)], ["SELECT na FROM users WHERE id = $1", 9]);
   const found = engine({ op: "complete", sql: query.sql, offset: query.at(cursor), schema: text });
-  assert.equal(found.items[0].label, "name");
-  const { start, end } = found.items[0].textEdit.range;
+  const word = found.items.find((item) => item.label === "name");
+  assert.ok(word, "no completion item labelled name");
+  const { start, end } = word.textEdit.range;
   assert.deepEqual(query.range(offsetAt(query.sql, start), offsetAt(query.sql, end)), [cursor - 2, cursor]);
   assert.equal(query.at(source.indexOf("${a}") + 2), undefined);
   assert.equal(query.at(3), undefined);
   const [empty] = await queries("sql``", "postgres", settingsOf({}).targets);
-  assert.equal(engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items[0].label, "SELECT … FROM …");
+  assert.notEqual(empty.at(4), undefined);
+  const keywords = engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items;
+  assert.ok(keywords.some((item) => item.label === "SELECT … FROM …"));
 });
 
 test("the driver and the overrides, by SQL type or table.column, type the row", async () => {

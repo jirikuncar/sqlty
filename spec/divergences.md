@@ -8,7 +8,6 @@ that cite it.
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
-| D8 | `diagnostics.suppression` | stale record | ADR fix |
 | D9 | `hosts.python.source.cpython` | code | parse at the configured version, unsupported syntax unparsed |
 | D10 | `hosts.python.source.version` | code | version ranges for standard-library classes |
 
@@ -23,13 +22,6 @@ placeholder diagnostics itself: `placeholders` reports a numbered query passed t
 matching the raw text, so `'::'` in a string literal or comment also fires. Close: send how
 the call binds its placeholders with the declaration and judge both in the engine, from
 the parsed query.
-
-## D8. Line counting in the suppression record
-
-Spec: lines are counted as `ast` counts them, a lone `\r` included
-(`r[diagnostics.suppression]`). The code does (`rust/crates/sqlty-python/src/lines.rs`),
-but [adr/0009](../adr/0009-python-source-matches-cpython.md) still says suppressions count
-lines at `\n` only. Close: reword the ADR bullet.
 
 ## D9. Every Python version's syntax is read at any `python-version`
 

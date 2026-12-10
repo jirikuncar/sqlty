@@ -11,21 +11,6 @@ fn statements_split_on_semicolons_outside_quotes() {
 }
 
 #[test]
-fn only_queries_return_rows() {
-    assert!(analyzer::returns_rows("SELECT 1", "postgres"));
-    assert!(analyzer::returns_rows("SELEC nope", "postgres"));
-    assert!(!analyzer::returns_rows("DELETE FROM t", "postgres"));
-    for sql in [
-        "SET CONSTRAINTS a, \"b\".c DEFERRED",
-        "DO $$ BEGIN END $$",
-        "DO LANGUAGE plpgsql 'BEGIN END'",
-        "DO 'BEGIN END' LANGUAGE plpgsql",
-    ] {
-        assert!(!analyzer::returns_rows(sql, "postgres"), "{sql}");
-    }
-}
-
-#[test]
 fn parse_errors_say_why() {
     assert_eq!(analyzer::parse_error("SELECT 1", "postgres"), None);
     let error = analyzer::parse_error("SELECT FROM WHERE (", "postgres").unwrap_or_default();

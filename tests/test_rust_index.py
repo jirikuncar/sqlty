@@ -74,7 +74,7 @@ def diagnosed(
     dialect: str = "postgres",
     rules: dict[str, str] | None = None,
     variants: int | None = None,
-) -> int:
+) -> list[str]:
     index = HelperIndex()
     for name, source in modules.items():
         index.add(name.removesuffix(".__init__"), ParsedSource(source, name))
@@ -96,7 +96,8 @@ def diagnosed(
         name=name,
         variants=variants,
     )
-    return -1 if found is None else len(found[0])
+    assert found is not None
+    return [diagnostic["rule"] for diagnostic in found[0]]
 
 
 APP = HEAD + "{imports}\nclass Service:\n    def use(self, repo: Db):\n        {call}\n"
@@ -118,10 +119,32 @@ TREE = {
 }
 
 
-@pytest.mark.parametrize("case", CASES.values(), ids=CASES.keys())
-def test_cases(case: tuple[str, str]) -> None:
+EXPECTED = {
+    "imported": ["unknown-column"],
+    "module": ["column-count-mismatch"],
+    "re-exported": ["unknown-column"],
+    "renamed": ["unknown-column"],
+    "method": ["column-type-mismatch"],
+    "registered": ["unknown-column"],
+    "row": ["column-type-mismatch", "column-type-mismatch"],
+    "relative": ["param-count-mismatch"],
+}
+
+
+@pytest.mark.parametrize(
+    ("case", "rules"), [(CASES[n], EXPECTED[n]) for n in CASES], ids=CASES.keys()
+)
+def test_cases(case: tuple[str, str], rules: list[str]) -> None:
     app = APP.format(imports=case[0], call=case[1])
-    assert diagnosed({**TREE, "pkg.app": app}, [REGISTER[0]]) >= 1
+
+    assert diagnosed({**TREE, "pkg.app": app}, [REGISTER[0]]) == rules
+
+
+def test_a_helper_nobody_registered_is_not_read() -> None:
+    imports, call = CASES["registered"]
+    app = APP.format(imports=imports, call=call)
+
+    assert diagnosed({**TREE, "pkg.app": app}, []) == []
 
 
 REVIEWED = {
@@ -214,7 +237,7 @@ def test_reviewed(case: tuple[dict[str, str], str, int]) -> None:
     modules, app, expected = case
     tree = {name: HEAD + source for name, source in modules.items()}
     rules = {"dynamic-query": "warn", "nullable-mismatch": "ignore"}
-    assert diagnosed({**tree, "app": HEAD + app}, [], rules=rules) == expected
+    assert len(diagnosed({**tree, "app": HEAD + app}, [], rules=rules)) == expected
 
 
 def test_registered_file_rust_does_not_read(tmp_path: Path) -> None:

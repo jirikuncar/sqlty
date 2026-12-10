@@ -74,11 +74,17 @@ test("versions compare by release, a pre-release as its release", () => {
   assert.equal(compareVersions("0.3.0a1", "0.3.0"), 0);
   assert.equal(compareVersions("0.10.0", "0.9.9"), 1);
   assert.equal(compareVersions("0.2.0.dev2", "0.3.0"), -1);
+  assert.equal(compareVersions("1.0.0.dev2", "0.99.0"), 1);
   assert.equal(compareVersions("dev", "0.0.0"), 0);
 });
 
 test("completion is noticed only when it is on and not advertised", () => {
-  assert.match(completionNotice(settings, false, "0.3.0")!, /completion needs sqlty 0\.4\.0/);
+  assert.equal(
+    completionNotice(settings, false, "0.3.0"),
+    "sqlty: completion needs sqlty 0.4.0 or newer, found 0.3.0. " +
+      "Upgrade it: `uv add --dev 'sqlty>=0.4.0'` or `pip install -U sqlty`, " +
+      "or set sqlty.completion.enable to false.",
+  );
   assert.equal(completionNotice(settings, true, "0.4.0"), undefined);
   assert.equal(
     completionNotice({ ...settings, completion: { enable: false } }, false, "0.3.0"),

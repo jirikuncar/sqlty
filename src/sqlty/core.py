@@ -109,7 +109,7 @@ class Settings:
 
     ``rules`` maps a rule to its severity, as ``[tool.sqlty.rules]``; ``helpers`` indexes
     the project's modules, so calls to their helpers are checked (``HelperIndex``).
-    ``query_variants`` is ``max-query-variants`` when ``preview`` is on, else ``None``.
+    ``query_variants`` is ``max-query-variants``, or ``None`` with ``preview = false``.
     ``json_types``, ``row_style``, ``param_types`` and ``closed_params`` shape what
     ``rewrite_source`` and ``fix_source`` write.
 
