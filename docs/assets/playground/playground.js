@@ -802,7 +802,7 @@ async function start(root, signal) {
       Escape: present && event.target.tagName !== "SELECT" && (() => presenting(false)),
       PageDown: turn(1),
       PageUp: turn(-1),
-    }[event.key.length === 1 ? event.key.toUpperCase() : event.key];
+    }[event.key?.length === 1 ? event.key.toUpperCase() : event.key];
     if (!shortcut) return;
     shortcut();
     event.preventDefault();
