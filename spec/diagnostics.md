@@ -70,7 +70,8 @@ Verified by: tests/test_rule_overrides.py, tests/mdtest/check/lint_rules.md, rus
 ## Suppression and baselines
 
 r[diagnostics.suppression]
-`# sqlty: ignore[rule, ...]` in Python MUST suppress the named rules on its line only.
+`# sqlty: ignore[rule, ...]` in Python, and `// sqlty: ignore[rule, ...]` in Go
+([`r[hosts.go.suppression]`](hosts/go.md)), MUST suppress the named rules on its line only.
 Lines MUST be counted as `ast` counts them (`\n`, `\r\n` and a lone `\r`) in diagnostics,
 suppressions, CLI output and language server positions alike. In SQL files and migrations, `-- sqlty: ignore[rule, ...]` MUST suppress
 them for the statement whose first line it is on, or that it stands alone above. A comment that suppresses nothing MUST be

@@ -86,6 +86,15 @@ inserted into, function argument, cast), following what the configured driver se
 ([adr/0012](../adr/0012-python-types-follow-the-drivers.md)).
 Verified by: tests/mdtest/check/param_types.md, tests/mdtest/rewrite/param_types.md
 
+r[sql.placeholders.consistent]
+In PostgreSQL, a parameter whose uses deduce types PostgreSQL cannot reconcile MUST be
+reported as `rejected-query`: a comparison of another type category (`id = $1 OR name = $1`)
+and a function argument that unifies it with another type
+(`VALUES ($1, coalesce($1, ''))` into an `INT` and a `TEXT` column: "inconsistent types
+deduced for parameter").
+Verified by: tests/mdtest/check/repeated_params.md
+Status: planned (function arguments, plans/2026-12-10-go-driver-queries.md)
+
 ## Result types
 
 r[sql.types.rows]
@@ -154,6 +163,25 @@ r[sql.values.json-shape]
 `json_build_object`, `json_agg`, the `jsonb_*` builders and their MySQL counterparts
 MUST give a column a JSON shape; JSON of unknown shape stays unknown.
 Verified by: tests/mdtest/postgres/json_shapes.md, tests/mdtest/mysql/json_shapes.md, tests/mdtest/check/json_shapes.md
+
+## Writes
+
+r[sql.writes.read-only]
+An `INSERT`, `UPDATE`, `DELETE` or `MERGE` whose target the database cannot write MUST be
+reported as `rejected-query`, at the target or the column: in PostgreSQL a view that is
+not automatically updatable (more than one relation in `FROM`, `GROUP BY`, `HAVING`,
+`DISTINCT`, aggregates, window functions, set operations, `LIMIT` or `OFFSET`) and has no
+`INSTEAD OF` trigger or unconditional `DO INSTEAD` rule for that statement, a view column
+that is not a column of its base relation, and a materialized view; in SQLite any view
+without an `INSTEAD OF` trigger for that statement. A view PostgreSQL updates
+automatically MUST NOT be reported. MySQL MAY follow its updatable-view rules.
+Status: planned (plans/2026-12-10-go-driver-queries.md)
+
+r[sql.writes.always-true]
+An `UPDATE` or `DELETE` whose `WHERE` holds for every row by its literals alone (`1 = 1`,
+`'a' = 'a'`, or an `OR` with such a branch) MUST be reported as `missing-where`. A bare
+`WHERE true` MUST stay accepted, as the way to mean every row.
+Status: divergent (D11)
 
 ## Limits
 

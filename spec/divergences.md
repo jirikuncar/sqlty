@@ -12,6 +12,7 @@ that cite it.
 | D8 | `diagnostics.suppression` | stale record | ADR fix |
 | D9 | `hosts.python.source.cpython` | code | parse at the configured version, unsupported syntax unparsed |
 | D10 | `hosts.python.source.version` | code | version ranges for standard-library classes |
+| D11 | `sql.writes.always-true` | rule page and code | report literal-only conditions, page example updated |
 
 ## D3. Go judges how sqlx binds placeholders
 
@@ -63,3 +64,11 @@ Spec: names resolve against the configured version's standard library
 `warnings.deprecated` (3.13) at 3.12, still resolves (`tests/mdtest/types/resolution.md`, section
 before "Python version"). Close: generate class version ranges from typeshed's
 `sys.version_info` guards in `scripts/generate_stdlib_types.py`.
+
+## D11. `missing-where` accepts any `WHERE`
+
+Spec: an `UPDATE` or `DELETE` whose `WHERE` holds by its literals alone is reported
+(`r[sql.writes.always-true]`). Today `docs/reference/rules/missing-where.md` says "Any
+`WHERE` says the filter is meant", and `DELETE FROM foo WHERE 1=1` or
+`... WHERE id = $1 OR 1=1` is accepted. Close: report literal-only conditions and their
+`OR` branches, keep a bare `WHERE true`, and update the page and its examples.
