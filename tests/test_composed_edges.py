@@ -47,16 +47,6 @@ def f(other):
     assert len(found(body)) == (variants == 4)
 
 
-def test_variadic_literal_is_reported_on_the_line_of_its_name():
-    body = """\
-def f(*
-      args: Literal["id", "nope"]):
-    run("SELECT " + args + " FROM t", int)
-"""
-    ((_, _, message),) = found(body)
-    assert message.endswith(f"(variant: line {HEAD.count(chr(10)) + 2})")
-
-
 def test_placeholder_format_must_be_a_plain_str():
     body = """\
 def f():

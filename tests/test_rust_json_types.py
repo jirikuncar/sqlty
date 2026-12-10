@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 
 import pytest
@@ -71,9 +72,50 @@ CASES = [
 ]
 
 
-@pytest.mark.parametrize("source", CASES)
-def test_cases(source: str) -> None:
-    same(source)
+# fmt: off
+WRITTEN = {
+    0: (["DocWho", "Doc"], ["tuple[Doc]"]),
+    1: (["JsonbBuildObjectWho", "JsonbBuildObject"], ["tuple[JsonbBuildObject]"]),
+    2: (["U"], ["tuple[U]"]),
+    3: (["DocWho", "Doc2"], ["tuple[Doc2]"]),
+    4: (["DocWho", "Doc"], ["tuple[Doc]"]),
+    5: (["DocWho", "Doc"], ["tuple[Doc]"]),
+    6: (["DocWho", "Doc"], ["tuple[Doc]"]),
+    7: (["DocWho", "Doc"], ["tuple[Doc]"]),
+    8: (["DocWho", "Doc"], ["tuple[Doc]"]),
+    10: (["B"], ["tuple[int, B]"]),
+    11: (["D"], ["tuple[D]"]),
+    12: (["DX", "D"], ["tuple[D]"]),
+    13: (["DValue"], ["tuple[dict[str, DValue] | None]"]),
+    14: (["DocWho", "Doc"], ["tuple[Doc]"]),
+    15: (["DocWho", "Doc"], ["tuple[Doc]", "tuple[Doc]", "tuple[typing.Any]"]),
+    22: ([], ["tuple[None]"]),
+    24: (["DocWho", "Doc"], ["tuple[Doc]"]),
+    25: (["C"], ["tuple[int, dict[str, str | None] | None, C]"]),
+}
+UNCHANGED = [16, 17, 18, 20, 21, 23, 26, 27]
+# fmt: on
+GENERATED = re.compile(r"^(?:class (\w+)\(|(\w+) = typing\.TypedDict)", re.MULTILINE)
+
+
+@pytest.mark.parametrize("index", WRITTEN)
+def test_json_columns_get_a_row_type(index: int) -> None:
+    written = same(CASES[index])
+    classes = [a or b for a, b in GENERATED.findall(written)]
+    rows = [row[:60] for row in re.findall(r"SQL\[(.*?)\]\(", written)]
+
+    assert written != CASES[index]
+    assert (classes, rows) == WRITTEN[index]
+
+
+@pytest.mark.parametrize("index", UNCHANGED)
+def test_queries_without_a_json_shape_are_left_alone(index: int) -> None:
+    assert same(CASES[index]) == CASES[index]
+
+
+@pytest.mark.parametrize("index", [9, 19])
+def test_rewriting_twice_changes_nothing(index: int) -> None:
+    same(CASES[index])
 
 
 def test_a_class_is_written_once() -> None:
