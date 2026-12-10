@@ -80,3 +80,83 @@ fn a_marked_query_a_driver_runs_is_reported_once() {
         [Rule::FstringSkipped]
     );
 }
+
+fn checked(text: &str, rules: &RuleConfig, lint: &dyn Fn(&str) -> Vec<Lint>) -> Vec<String> {
+    let (schema, _) = sqlty_sql::analyzer::load_schema_with_skipped(
+        "CREATE TABLE t (id INT NOT NULL, b BYTEA NOT NULL, at TIME NOT NULL, c CHAR(3) NOT NULL);",
+        "postgres",
+    );
+    let options = Options::new("postgres", Some(&schema), None, false).unwrap();
+    let coerce = HashSet::new();
+    let settings = Settings {
+        options: &options,
+        rules,
+        index: None,
+        module: None,
+        coerce: &coerce,
+    };
+    let run = Run {
+        settings: &settings,
+        has_schema: true,
+        lint,
+        helpers: None,
+        variants: None,
+    };
+    let source = Source::new(text, (3, 14)).map(Arc::new);
+    module(text, source.as_ref(), &run)
+        .diagnostics
+        .into_iter()
+        .map(|reported| {
+            format!(
+                "{}:{} {}",
+                reported.diagnostic.line,
+                reported.diagnostic.rule.name(),
+                reported.diagnostic.message
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn each_check_reports_only_what_its_rules_ask_for() {
+    let all = RuleConfig::from_overrides(None).unwrap();
+    let none = |_: &str| Vec::new();
+    let lint = |_: &str| {
+        vec![Lint {
+            message: "LT01: spacing".into(),
+            span: 0..1,
+            query_start: 0,
+        }]
+    };
+    let warn = |on: &[Rule]| {
+        let overrides = Rule::ALL.into_iter().map(|rule| {
+            (
+                rule.name().to_string(),
+                if on.contains(&rule) { "warn" } else { "ignore" }.to_string(),
+            )
+        });
+        RuleConfig::from_overrides(Some(overrides.collect())).unwrap()
+    };
+    let (sqruff, first, unparsed) = (
+        warn(&[Rule::Sqruff]),
+        warn(&[Rule::FirstRowOfMany]),
+        warn(&[Rule::Sqruff, Rule::UnparsedQuery]),
+    );
+    let head = "import datetime\nimport psycopg\nfrom typing import Annotated, Any, TypedDict\nfrom sqlty import SQL\nclass P(TypedDict):\n    a: int\n";
+    let cases: Vec<(&str, String, &RuleConfig, &dyn Fn(&str) -> Vec<Lint>, &[&str])> = vec![
+        ("names", format!("{head}x = MySQL[int, P](\"SELECT 1\")\ny = SQL[int](\"SELECT 1\")\nz = foo.SQL[int, P](\"SELECT 1\")\nq = SQL[Any, P](\"SELECT %(a)s\")\ndef f():\n    r = SQL[Any, P](\"SELECT %(a)s\")\n"), &all, &none, &[]),
+        ("any", format!("{head}q = SQL[\"Any\"](\"SELECT 1\")\nr = SQL[\"(\"](\"SELECT 1\")\ns = SQL[Annotated[Any, 1]](\"SELECT 1\")\nu = SQL[Annotated[Any]](\"SELECT 1\")\n"), &all, &none, &[]),
+        ("types", format!("{head}def f(cur: psycopg.Cursor):\n    cur.execute(\"SELECT id FROM t WHERE b = %s AND at = %s\", (b\"x\", datetime.time(1)))\n    cur.execute(\"SELECT id FROM t WHERE b = %s AND at = %s\", (1, 2))\n    cur.execute(\"SELECT id FROM t WHERE c = %s\", (1,))\n    cur.execute(\"\")\n    cur.execute(\"SELECT %(a)s\", {{\"a\": 1, \"a\": 2}})\n"), &all, &none, &["9:param-type-mismatch parameter 1 expects bytes, got int", "9:param-type-mismatch parameter 2 expects datetime.time, got int", "10:param-type-mismatch parameter 1 expects str, got int"]),
+        ("declared", format!("{head}q = SQL[Any, P](\"SELEC\")\nr = SQL[Any, P | None](\"SELECT 1\")\ns = SQL[int](\"\")\n"), &all, &none, &["8:params-type-mismatch P.a is not a query parameter"]),
+        ("off", format!("{head}def f(cur: psycopg.Cursor):\n    cur.execute(\"SELECT %s\", (1, 2))\nq = SQL[Any, P](\"SELECT nope\")\n"), &sqruff, &lint, &["1:sqruff LT01: spacing"]),
+        ("unparsed", "q = \"--sql\\nSELEC 1\"\nx = (\n".into(), &unparsed, &lint, &["1:unparsed-query query does not parse: Expected: an SQL statement, found: SELEC at Line: 1, Column: 1", "1:sqruff LT01: spacing"]),
+        ("unchecked rows", format!("{head}x = SQL[Any, P, int](\"SELECT 1\")\ny = SQL[Any, P](q)\nz = SQL[\"Any\"](q)\nw = SQL[\"(\"](q)\nv = SQL[Annotated[Any, 1]](q)\nu = SQL[Annotated[Any]](q)\n"), &all, &none, &[]),
+        ("helper", format!("{head}def run(query: Annotated[str, SQL]) -> None:\n    pass\nrun(\"\")\nrun(\"SELECT 1\")\n"), &all, &none, &[]),
+        ("rows", format!("{head}q = SQL[tuple[int]](\"UPDATE t SET id = 1\")\n"), &first, &none, &[]),
+    ];
+    for (name, text, rules, lint, expected) in cases {
+        assert_eq!(checked(&text, rules, lint), expected, "{name}");
+    }
+    let source = Source::new("import sqlty\nfrom typing import Any\nq = sqlty.SQL[Any](\"SELECT 1\")\nr = MySQL[Any](\"SELECT 1\")\n", (3, 14)).unwrap();
+    assert_eq!(any_calls(&source, &style_or_default(None)), [40]);
+}
