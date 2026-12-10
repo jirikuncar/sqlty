@@ -35,7 +35,7 @@ def diagnosed(
     coerce: frozenset[str] = frozenset(),
     import_style: str | None = None,
     module: str = "pkg.mod",
-) -> int:
+) -> list[str]:
     rust = row_diagnostics(
         source,
         version=sys.version_info[:2],
@@ -46,7 +46,7 @@ def diagnosed(
         coerce=sorted(coerce),
     )
     assert rust is not None
-    return len(rust[0])
+    return [diagnostic["rule"] for diagnostic in rust[0]]
 
 
 HEAD = "from sqlty import SQL\nfrom typing import Annotated, Literal, NamedTuple, TypedDict\n"
@@ -100,9 +100,31 @@ CASES = {
 }
 
 
-@pytest.mark.parametrize("source", CASES.values(), ids=CASES.keys())
-def test_cases(source: str) -> None:
-    assert diagnosed(HEAD + source) >= 1
+EXPECTED = {
+    "count": ["column-count-mismatch"],
+    "type": ["column-type-mismatch"],
+    "nullable": ["nullable-mismatch"],
+    "position": ["column-name-mismatch"],
+    "literal": ["literal-mismatch"],
+    "json": ["json-shape-mismatch"],
+    "alias": ["column-type-mismatch"],
+    "generic": ["column-type-mismatch"],
+    "own base": ["column-count-mismatch"],
+    "empty literal": ["column-count-mismatch"],
+    "starred argument": ["column-count-mismatch"],
+    "argument in an attribute": ["json-shape-mismatch"],
+    "argument as a target": ["json-shape-mismatch"],
+    "deep argument": ["column-type-mismatch", "json-shape-mismatch"],
+    "parameter beside a mark": ["column-type-mismatch"],
+    "composite": ["column-type-mismatch", "nullable-mismatch"],
+}
+
+
+@pytest.mark.parametrize(
+    ("source", "rules"), [(CASES[n], EXPECTED[n]) for n in CASES], ids=CASES.keys()
+)
+def test_cases(source: str, rules: list[str]) -> None:
+    assert diagnosed(HEAD + source) == rules
 
 
 QUIET = {
@@ -115,7 +137,7 @@ QUIET = {
 
 @pytest.mark.parametrize("source", QUIET.values(), ids=QUIET.keys())
 def test_quiet_cases(source: str) -> None:
-    assert diagnosed(HEAD + source) == 0
+    assert diagnosed(HEAD + source) == []
 
 
 OBJECT = "json_build_object('a', id, 'b', name, 'c', ratio, 'd', flag)"
@@ -185,13 +207,62 @@ DEFS = (
 )
 
 
-@pytest.mark.parametrize("shape", JSON.values(), ids=JSON.keys())
-def test_json_shapes(shape: str) -> None:
-    fields = "".join(f"    f{i}: {annotation}\n" for i, annotation in enumerate(ANNOTATIONS))
-    select = ", ".join(f"{shape} AS f{i}" for i in range(len(ANNOTATIONS)))
-    query = f'q = SQL[Row]("--sql\\nSELECT {select} FROM t")\n'
-    source = f"{DEFS}class Row(TypedDict):\n{fields}{query}"
-    assert diagnosed(HEAD + source) >= 1
+COUNTS = {
+    "object": 28, "array": 22, "map": 52, "objects": 51, "optional": 29, "omitted": 29,
+    "nullable items": 27, "deep": 26, "string": 28, "number": 25, "boolean": 24, "null": 52, "any": 24,
+}  # fmt: skip
+
+
+def json_row(shape: str, annotations: list[str]) -> str:
+    fields = "".join(f"    f{i}: {annotation}\n" for i, annotation in enumerate(annotations))
+    select = ", ".join(f"{shape} AS f{i}" for i in range(len(annotations)))
+    return f'{DEFS}class Row(TypedDict):\n{fields}q = SQL[Row]("--sql\\nSELECT {select} FROM t")\n'
+
+
+@pytest.mark.parametrize("shape", JSON)
+def test_json_shapes_mismatch_every_annotation_that_does_not_fit(shape: str) -> None:
+    found = diagnosed(HEAD + json_row(JSON[shape], ANNOTATIONS))
+
+    assert len(found) == COUNTS[shape]
+    assert set(found) <= {"json-shape-mismatch", "nullable-mismatch"}
+
+
+# fmt: off
+FITS = {
+    "object": (["dict", "Any", "object"], ["int", "str", "bool", "list[int]", "dict[str, int]", "tuple[int, str]"]),
+    "array": (["list[Any]", "Sequence", "object"], ["int", "str", "dict[str, int]", "tuple[int, str]"]),
+    "map": (["Any", "object"], ["int", "dict[str, int]"]),
+    "objects": (["Any", "object"], ["int", "str"]),
+    "optional": (["dict", "Any"], ["int", "list[int]"]),
+    "omitted": (["dict", "Any"], ["int", "str"]),
+    "nullable items": (["list[str | None]", "list[Any]", "Any"], ["list[str]", "int"]),
+    "deep": (["list[Any]", "Any"], ["int", "list[int]"]),
+    "string": (["str", "Any", "typing.Optional[str]"], ["int", "bool", "list[int]", "dict[str, int]"]),
+    "number": (["float", "Any"], ["str", "bool", "list[int]"]),
+    "boolean": (["bool", "Any"], ["str", "list[int]", "dict[str, int]"]),
+    "null": (["typing.Optional[str]", "Any"], ["str", "int"]),
+    "any": (["Any", "typing.Optional[str]"], ["int", "str"]),
+}
+# fmt: on
+
+
+@pytest.mark.parametrize("shape", FITS)
+def test_json_shapes_report_the_annotations_that_do_not_fit(shape: str) -> None:
+    fits, misfits = FITS[shape]
+    annotations = [*fits, *misfits]
+    rust = row_diagnostics(
+        HEAD + json_row(JSON[shape], annotations),
+        version=sys.version_info[:2],
+        schema_sql=SCHEMA,
+        rules=None,
+        import_style=None,
+        module="pkg.mod",
+        coerce=[],
+    )
+    assert rust is not None
+    named = {int(diagnostic["message"].split(".f")[1].split()[0]) for diagnostic in rust[0]}
+
+    assert {annotations[i] for i in named} == set(misfits)
 
 
 def test_json_shapes_of_a_module_without_typing_names() -> None:
@@ -200,11 +271,13 @@ def test_json_shapes_of_a_module_without_typing_names() -> None:
         "class Row(typing.TypedDict):\n    v: Inner\n"
         "q = SQL[Row](\"--sql\\nSELECT json_build_object('a', id) AS v FROM t\")\n"
     )
-    assert diagnosed(source) == 1
+    assert diagnosed(source) == ["json-shape-mismatch"]
 
 
 def test_bare_wrapper_with_a_module_import() -> None:
-    assert diagnosed("import sqlty\n" + HEAD + CASES["type"], import_style="import sqlty") == 1
+    assert diagnosed("import sqlty\n" + HEAD + CASES["type"], import_style="import sqlty") == [
+        "column-type-mismatch"
+    ]
 
 
 def test_empty_module_name() -> None:
@@ -213,4 +286,6 @@ def test_empty_module_name() -> None:
         "class Row(TypedDict):\n    a: UserId | None\n"
         "q = SQL[Row]('--sql\\nSELECT id AS a FROM t')\n"
     )
-    assert diagnosed(HEAD + source, {"redundant-optional": "error"}, module="") == 1
+    assert diagnosed(HEAD + source, {"redundant-optional": "error"}, module="") == [
+        "redundant-optional"
+    ]
