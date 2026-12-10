@@ -21,8 +21,10 @@ git diff --stat "$base"
 git status --short   # nothing untracked or unstaged may hide in the review
 ```
 
-Read [REVIEW.md](../../../REVIEW.md), the plan in `plans/` the branch follows, and
-the issue it fixes. Flag files that should not be in the diff (build output,
+Read [REVIEW.md](../../../REVIEW.md), the plan in `plans/` the branch follows, the
+issue it fixes, and the requirements in `spec/` the change touches: the branch's own spec
+delta and every requirement in the same area. Behavior the diff adds or changes that no
+requirement states, or that a remaining requirement contradicts, is Important. Flag files that should not be in the diff (build output,
 `rust/target*`, `.so`, `.wasm`, lockfile churn unrelated to the change).
 
 ## 2. Read
