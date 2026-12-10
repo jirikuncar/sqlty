@@ -82,7 +82,7 @@ CREATE TYPE other AS (a INTEGER, b TEXT);
 CREATE TYPE status AS ENUM ('new', 'done');
 CREATE TYPE kind AS ENUM ('x', 'y');
 CREATE TABLE t (p pair, o other, s status, k kind);
-ALTER TYPE pair ADD ATTRIBUTE c BOOLEAN;
+ALTER TYPE pair SET SCHEMA archive;
 ALTER TYPE status SET SCHEMA archive;
 ALTER TYPE kind OWNER TO app;
 ```
