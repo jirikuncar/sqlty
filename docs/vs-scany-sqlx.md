@@ -25,7 +25,7 @@ complement each other: SQLTy checks, the scanner runs.
 | Drivers | `database/sql` and pgx (scany); `database/sql` (sqlx) | pgx v5 through `pgxq` and direct pgx calls; `database/sql`, sqlx and scany calls |
 | Named parameters | sqlx `:name` | sqlx `:name`, checked against the struct fields or map keys |
 | `IN` lists | `sqlx.In` | `= ANY($1)` |
-| Nested structs | scany: nested and prefixed | Embedded by value, as pgx |
+| Nested structs | Nested and embedded, prefixed with the field name | The same names, checked for each column |
 
 ## Where SQLTy is stronger
 
@@ -35,7 +35,7 @@ complement each other: SQLTy checks, the scanner runs.
 ## Where scany and sqlx are stronger
 
 - Any database, and scanning rows into structs on `database/sql`.
-- `In` expansion and nested structs.
+- `In` expansion and prepared statements.
 
 ## Which should you choose?
 
