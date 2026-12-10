@@ -118,7 +118,8 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new
   variants.
-- **Flat branches.** Three or more conditions on one level, or a conditional nested in
+- **Flat branches.** Three or more conditions on one level (an `if`/`else if` chain or a
+  `match` of only `_` guards), or a conditional that is the whole condition or branch of
   another, become a `match` on the value, a lookup table or early returns
   (`scripts/check_conditionals.py`, the threshold of go-critic's `ifElseChain`).
 - **No comments.** A decision the code cannot show goes in `adr/`, a workaround in an

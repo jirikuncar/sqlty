@@ -17,8 +17,7 @@ from tree_sitter import Language, Node, Parser
 ROOT = Path(__file__).resolve().parent.parent
 MAX_CONDITIONS = 2
 GENERATED = re.compile(
-    r"^(rust/crates/sqlty-python/src/types/stdlib_table\.rs|rust/crates/sqlty-sql/src/analyzer/pg_record_functions\.rs"
-    r"|tests/type_oracle/_stdlib\.py)$"
+    r"^rust/crates/(sqlty-python/src/types/stdlib_table|sqlty-sql/src/analyzer/pg_record_functions)\.rs$"
 )
 PYTHON = Language(tree_sitter_python.language())
 JAVASCRIPT = Language(tree_sitter_javascript.language())
@@ -33,6 +32,8 @@ LANGUAGES = {
 }
 IF = {"if_statement", "if_expression"}
 TERNARY = {"conditional_expression", "ternary_expression"}
+MATCH = {"match_expression", "match_statement"}
+ARMS = {"match_arm", "case_clause"}
 WRAPPERS = {
     "block",
     "statement_block",
@@ -74,6 +75,18 @@ def chain(node: Node, continued: set[int]) -> int:
     return conditions
 
 
+def guards(node: Node) -> int:
+    body = node.child_by_field_name("body")
+    arms = [arm for arm in body.named_children if arm.type in ARMS] if body else []
+    patterns = [arm.child_by_field_name("pattern") or arm.named_children[0] for arm in arms]
+    if not arms or any(pattern.child(0).type != "_" for pattern in patterns):
+        return 0
+    return sum(
+        pattern.child_count > 1 or arm.child_by_field_name("guard") is not None
+        for arm, pattern in zip(arms, patterns, strict=True)
+    )
+
+
 def nested(node: Node) -> bool:
     if node.type in TERNARY:
         return any(is_conditional(sole(child)) for child in node.named_children)
@@ -97,15 +110,16 @@ def findings(path: Path, rel: str) -> Iterator[str]:
             and (conditions := chain(node, continued)) > MAX_CONDITIONS
         ):
             yield f"{where}: if/else chain with {conditions} conditions (at most {MAX_CONDITIONS}): {HINT}"
+        if node.type in MATCH and (conditions := guards(node)) > MAX_CONDITIONS:
+            yield f"{where}: match of only `_` arms with {conditions} guards (at most {MAX_CONDITIONS}): {HINT}"
         if nested(node):
             yield f"{where}: conditional nested in a condition or branch of another: {HINT}"
 
 
 def tracked() -> list[str]:
-    files = subprocess.run(
+    return subprocess.run(
         ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
     ).stdout.split()
-    return [rel for rel in files if Path(rel).suffix in LANGUAGES and not GENERATED.match(rel)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -121,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     problems = [
         problem
         for rel in args.files or tracked()
-        if Path(rel).suffix in LANGUAGES
+        if Path(rel).suffix in LANGUAGES and not GENERATED.match(rel)
         for problem in findings(ROOT / rel, rel)
     ]
     for problem in problems:
