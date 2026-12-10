@@ -9,7 +9,7 @@ metadata:
 
 Arguments: `pr` opens a pull request after the gates pass; `no-fuzz`, `no-perf` skip a gate (say why in the report).
 
-0. **Spec.** If `plans/` has the branch's plan, check the work against its examples and budget; report any gap.
+0. **Spec.** The branch's delta in `spec/` comes first and `uv run python scripts/check_spec.py` passes; every requirement it adds or changes is verified by a passing test, and divergences it closes are deleted. If `plans/` has the branch's plan, check the work against its examples and budget; report any gap.
 1. **Sync.** `git fetch origin +refs/heads/main:refs/remotes/origin/main`, list what merged since the branch point, merge it in. Never rebase or force push.
 2. **Test.** Only the tests the diff affects; format only modified files. Coverage stays at the gate (`make test-coverage` when Rust or Python lines were added).
 3. **Fuzz.** Parser, rule or input-handling changes: run the properties and cargo-fuzz from [DEVELOPMENT.md#fuzzing](../../../DEVELOPMENT.md#fuzzing) with extreme and hostile inputs (deep nesting, huge files, many tables, params, columns, odd unicode). Every crash or mismatch gets a regression test.

@@ -1,0 +1,17 @@
+# Go
+
+r[hosts.go.surface]
+`sqlty.SQL[R, P]` MUST type a query string with its row struct and parameters, and `pgxq`
+MUST run it with pgx v5; neither links the engine nor needs cgo.
+Verified by: go/pgxq/pgxq_test.go
+
+r[hosts.go.vet]
+`sqlty-vet`, under `go vet` and as a golangci-lint plugin, MUST check every `SQL[R, P]`
+against the schema of the nearest configuration above each Go file, report each finding
+on one line naming its rule, and offer the engine's fixes as suggested fixes.
+Verified by: go/analyzer/analyzer_test.go, go/golangci/plugin_test.go
+
+r[hosts.go.one-line]
+A finding's text MUST be one line, because query text is untrusted and CI systems run
+workflow commands from output lines ([adr/0001](../../adr/0001-checking-never-runs-user-code.md)).
+Verified by: go/analyzer/analyzer_test.go

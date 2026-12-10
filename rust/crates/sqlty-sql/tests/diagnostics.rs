@@ -258,7 +258,7 @@ const CASES: &[Case] = &[
     ("clickhouse", "INSERT INTO FUNCTION remote('h', 'db.t') VALUES (1)", &[]),
     ("postgres", "UPDATE (SELECT 1) SET x = 1", &[]),
     ("postgres", "SELECT * FROM pg_class c", &[]),
-    ("postgres", "SELECT * FROM (orders o JOIN customers c ON c.id = o.customer_id) AS j", &["[unsupported-syntax] `*` reads aliased join, which sqlty does not read the columns of"]),
+    ("postgres", "SELECT * FROM (orders o JOIN customers c ON c.id = o.customer_id) AS j", &[]),
     ("postgres", "SELECT * FROM generate_series(1, 2) CROSS JOIN unnest(ARRAY[1]) CROSS JOIN xmltable('/a' PASSING '<a/>' COLUMNS x INT)", &[]),
     ("postgres", "SELECT * FROM LATERAL (SELECT * FROM nowhere) AS x", &["[unknown-table] table `nowhere` is not defined in the schema"]),
     ("mysql", "SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j", &[]),

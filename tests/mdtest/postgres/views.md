@@ -37,6 +37,10 @@ CREATE VIEW public.user_orders AS
 -- unresolvable columns stay unknown
 CREATE VIEW mixed AS SELECT id, name, id + 1 AS next_id, missing_column FROM users;
 CREATE VIEW opaque AS SELECT * FROM not_in_schema;
+-- syntax the schema reads as it reads it in queries
+CREATE VIEW local_times AS SELECT now() AT LOCAL AS at_local, COLLATION FOR ('x'::text) AS coll;
+CREATE VIEW xml_texts AS SELECT xmlserialize(content '<a/>'::xml AS text) AS doc, xmlpi(name php, 'echo') AS pi;
+CREATE TABLE wrapped (id INTEGER NOT NULL, tags JSONB DEFAULT JSON_QUERY(jsonb '[1]', '$[*]' WITH WRAPPER));
 ```
 
 ## View columns
@@ -87,4 +91,16 @@ SELECT id, name, next_id, missing_column FROM mixed
 
 SELECT * FROM opaque
 -- columns: *: None (None)
+
+-- Syntax the schema reads as queries do
+-- `AT LOCAL`, `COLLATION FOR`, SQL/XML and SQL/JSON clauses parse in a view or a column
+-- default as they do in a query.
+SELECT * FROM local_times
+-- inferred: tuple[datetime.datetime, str | None]
+
+SELECT * FROM xml_texts
+-- inferred: tuple[str, str]
+
+SELECT * FROM wrapped
+-- inferred: tuple[int, typing.Any]
 ```
