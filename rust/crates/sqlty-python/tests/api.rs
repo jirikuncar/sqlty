@@ -58,6 +58,8 @@ mod queries;
 mod report;
 #[path = "api/rewriter.rs"]
 mod rewriter;
+#[path = "api/rows.rs"]
+mod rows;
 #[path = "api/rows_json_shape.rs"]
 mod rows_json_shape;
 #[path = "api/rules.rs"]
@@ -72,6 +74,8 @@ mod templates;
 mod types_compat;
 #[path = "api/types_stdlib.rs"]
 mod types_stdlib;
+#[path = "api/types_symbols.rs"]
+mod types_symbols;
 #[path = "api/types_ty.rs"]
 mod types_ty;
 #[path = "api/unparse.rs"]

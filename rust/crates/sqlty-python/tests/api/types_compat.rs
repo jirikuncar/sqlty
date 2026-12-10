@@ -1,6 +1,7 @@
 use crate::common::*;
 use sqlty_python::types::compat::*;
 use sqlty_python::types::resolve::{unwrap_qualifiers, TypingAliases};
+use sqlty_python::types::ty::{builtins, Promotions, Ty};
 use sqlty_python::types::{extract::extract_type_definitions, symbols::Source};
 
 #[test]
@@ -28,4 +29,27 @@ fn a_subscript_of_a_subscript_is_not_a_qualifier() {
     let (unwrapped, required) = unwrap_qualifiers(annotation, &TypingAliases::default());
     assert!(std::ptr::eq(unwrapped, annotation.as_ref()));
     assert_eq!(required, None);
+}
+
+#[test]
+fn a_row_type_takes_a_column_by_its_field_and_a_literal_set_by_value() {
+    let text = "from typing import TypedDict\nclass Row(TypedDict):\n    a: int\n";
+    let source = Arc::new(Source::new(text, (3, 14)).unwrap());
+    let found = extract_type_definitions(&source, None, None);
+    let row = found.get("Row").unwrap();
+    assert!(check_type_compatibility(row, "b", None));
+    assert!(!check_type_compatibility(row, "b", Some("int")));
+    assert!(accepts(None, None, Promotions::Numeric));
+    assert_eq!(set_member(&Lit::Bool(true)), Lit::Int("1".into()));
+    let one = Lit::Int("1".into());
+    let values = Ty::literal([Lit::Bool(true), one.clone()]);
+    assert_eq!(
+        declared_literal_values(&values, &[one.clone()]),
+        Some(vec![Lit::Bool(true)])
+    );
+    let list = Ty::Generic(
+        Arc::clone(builtins().column("list").unwrap()),
+        vec![Ty::any()],
+    );
+    assert_eq!(declared_literal_values(&list, &[one]), None);
 }
