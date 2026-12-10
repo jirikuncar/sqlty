@@ -7,23 +7,11 @@ that cite it.
 
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
-| D2 | `sql.dialect.tiers` | stale docs | docs fix |
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
 | D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | the variant merge in the engine |
 | D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
 | D6 | `hosts.parity` | code | TypeScript reports Row type rules, not `row-type` |
-| D7 | `diagnostics.rules.severity` | docs | rule page, CONTRIBUTING.md and REVIEW.md wording |
 | D8 | `diagnostics.suppression` | stale record | ADR fix |
-
-## D2. Dialect tiers and the engine page
-
-Spec: DuckDB has a specified type mapping and function catalog (`r[sql.dialect.tiers]`).
-[docs/reference/engine.md](../docs/reference/engine.md) says only PostgreSQL, MySQL and
-SQLite are specified and the rest best effort, while
-[types.md](../docs/reference/types.md) checks DuckDB with `tests/test_duckdb_types.py`.
-The same page says Python resolves row types for `check`; they are read in Rust
-(`rust/crates/sqlty-python/src/types/`), and `src/sqlty` holds no resolver. Close: update
-`engine.md`.
 
 ## D3. Go judges how sqlx binds placeholders
 
@@ -65,17 +53,6 @@ Spec: hosts report the same rule for the same mismatch (`r[hosts.parity]`).
 declaration (`r[hosts.parity]`), so Python and Go already agree and TypeScript type
 arguments report `column-type-mismatch` and the other Row type rules instead of
 `row-type`. Close: change the ESLint answer and the test.
-
-## D7. `dynamic-query` ships off without a reason
-
-Spec: a rule that ships off says on its page why (`r[diagnostics.rules.severity]`).
-`docs/reference/rules/dynamic-query.md` has default `ignore` and gives no reason. The other
-24 rules that ship off give one, but most are not the "conflict with an existing rule or a
-documented workflow" that [CONTRIBUTING.md](../CONTRIBUTING.md#lint-rule-defaults) and
-REVIEW.md require: a house style (`prefer-text`, `domain-check`, ...), a deployment choice
-(`broad-grant`, `role-password`, ...), or input sqlty cannot see or would misjudge (`leading-wildcard-like`,
-`unproven-join`). Close: give `dynamic-query` a reason or turn it on, and widen the
-CONTRIBUTING.md and REVIEW.md wording to the reasons the spec accepts.
 
 ## D8. Line counting in the suppression record
 
