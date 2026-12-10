@@ -1,0 +1,192 @@
+# SQL analysis
+
+The SQL engine is `rust/crates/sqlty-sql`. It parses with
+[sqlparser-rs](https://github.com/apache/datafusion-sqlparser-rs) and knows nothing of the
+host language: it answers SQL types, nullability, value sets and JSON shapes, and maps them
+to a host's types only through a type map ([hosts/README.md](hosts/README.md)).
+
+## Dialects
+
+r[sql.dialect.names]
+`dialect` MUST accept `postgres` (the default), `mysql`, `sqlite` and every other name
+sqlparser-rs knows (`duckdb`, `clickhouse`, `bigquery`, `snowflake`, `mssql`, ... and
+`generic`). An unknown name MUST be a configuration error listing the valid ones.
+Verified by: tests/mdtest/type_inference/dialects.md, tests/test_config.py
+
+r[sql.dialect.tiers]
+Support comes in tiers. PostgreSQL 17, MySQL 8.4 and SQLite 3 are specified by the test
+suite: types, nullability, names and rejected SQL. DuckDB has a specified type mapping and
+function catalog. Every other dialect is best effort: it is parsed and typed, its names
+are not checked, and `check` prints a note when a schema is configured.
+Verified by: tests/mdtest/check/name_diagnostics.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
+Status: divergent (D2)
+
+r[sql.dialect.generic]
+`generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks
+(`IF`, `IIF`) as MySQL or SQLite does.
+Verified by: tests/mdtest/type_inference/dialects.md
+
+r[sql.dialect.semantics]
+Operator precedence, subscripts, `CASE` resolution, type categories and the column order of
+merged `*` MUST follow each dialect's documented behaviour
+([adr/0010](../adr/0010-dialect-semantics-in-sql-typing.md)).
+Verified by: tests/mdtest/postgres/star_expansion.md, tests/mdtest/sqlite/star_expansion.md, tests/mdtest/postgres/subscripts.md
+
+r[sql.dialect.versions]
+With `version` set, syntax and functions the oldest allowed server lacks MUST be reported
+as `unsupported-syntax`; without it every version is assumed.
+Verified by: tests/mdtest/check/database_versions.md
+
+## Schemas
+
+r[sql.schema.text]
+A schema is DDL read as text from the configured files, directories and globs, in any
+statement order; a statement MAY refer to objects defined later.
+Verified by: tests/mdtest/postgres/schema/order_independence.md, tests/test_schema_files.py
+
+r[sql.schema.statements]
+`CREATE TABLE`, `ALTER TABLE`, `CREATE VIEW`, `CREATE TYPE` (enum, composite), `CREATE
+DOMAIN`, `CREATE FUNCTION`, `CREATE EXTENSION`, table inheritance and `search_path` MUST
+change the catalog as the database would. A statement that cannot be applied MUST leave
+the rest of the schema loaded.
+Verified by: tests/mdtest/postgres/schema/alter_table.md, tests/mdtest/postgres/schema/functions.md, tests/mdtest/postgres/schema/inheritance.md, tests/mdtest/postgres/schema/search_path.md, tests/mdtest/postgres/schema/unsupported_syntax.md
+
+r[sql.schema.builtin]
+The PostgreSQL built-in catalog (`pg_catalog`, `information_schema`) MUST be available
+without being configured.
+Verified by: tests/mdtest/postgres/schema/builtin_catalog.md
+
+r[sql.schema.linear]
+Loading MUST stay linear in the number of statements: 4x the statements under 5x the
+allocations, with caps on retried bytes and written columns
+([adr/0002](../adr/0002-schema-loading-stays-linear.md)).
+Verified by: rust/crates/sqlty-sql/src/catalog/mod.rs::statements_on_one_table_do_not_copy_it, tests/test_performance.py::test_many_schema_or_query_files_scale_linearly
+
+r[sql.schema.absent]
+Without a schema, a query MUST still be typed from casts and literals; names and `*` are
+unknown, and the rules that need a schema are not judged.
+Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/name_diagnostics.md
+
+## Placeholders
+
+r[sql.placeholders.styles]
+`%s`, `%b`, `%t`, `%(name)s`, `%%`, `$1`, `?` and `:name` MUST be read as placeholders in
+the PostgreSQL, MySQL and SQLite dialects. A PostgreSQL query that uses both a JSONB `?`
+operator and a `?` placeholder MUST stay uninferred rather than guess which is which. `%` forms are replaced before parsing, as psycopg does.
+Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/mysql/params.md, tests/mdtest/sqlite/params.md
+
+r[sql.placeholders.unknown-type]
+A placeholder MUST be read as a value of unknown type, so it never stops inference, and as
+NULL for narrowing, so it proves nothing about nullability
+([adr/0011](../adr/0011-nullability-and-narrowing.md)).
+Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/nullability/narrowing.md
+
+r[sql.placeholders.types]
+Each parameter MUST get the type its context gives it (column compared, assigned or
+inserted into, function argument, cast), following what the configured driver sends
+([adr/0012](../adr/0012-python-types-follow-the-drivers.md)).
+Verified by: tests/mdtest/check/param_types.md, tests/mdtest/rewrite/param_types.md
+
+## Result types
+
+r[sql.types.rows]
+A statement that returns rows (`SELECT`, `VALUES`, `TABLE`, DML with `RETURNING`, also
+behind or inside a CTE) MUST have a row type: one entry per result column with name, SQL
+type, nullability and, where known, value set and JSON shape. A statement that returns no
+rows MUST have none.
+Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/rewrite/contract.md
+
+r[sql.types.rules]
+Operators, functions, aggregates and JSON accessors MUST be typed by inference rules in
+`rust/crates/sqlty-sql/rules/<dialect>/*.inference.toml`. Every rule MUST cite the vendor
+documentation of the targeted version and give its reasoning; overlapping rules for the
+same operands are a build error; every rule is asserted by an mdtest.
+Verified by: tests/mdtest/type_inference/rule_coverage.md, tests/mdtest/type_inference/inference_rules.md, rust/crates/sqlty-sql/tests/inference_compiler.rs
+
+r[sql.types.functions]
+A built-in function MUST be typed by its dialect's rules and catalog
+(`rust/crates/sqlty-sql/functions/<dialect>.txt`, generated from vendor documentation); a
+function defined in the schema by its declared result; any other function leaves its
+column unknown.
+Verified by: tests/mdtest/type_inference/functions.md, tests/mdtest/mysql/functions.md, tests/mdtest/sqlite/functions.md, tests/mdtest/postgres/schema/functions.md
+
+r[sql.types.postgres-resolution]
+PostgreSQL's common-type resolution (`CASE`, `COALESCE`, `GREATEST`, `VALUES`, `ARRAY`,
+set operations) and operator selection MUST match what PostgreSQL 17 describes for every
+query in `tests/fixtures/pg_common_types.toml`, with no known gaps.
+Verified by: tests/test_pg_common_types.py, tests/test_pg_operators.py, tests/mdtest/postgres/union_types.md
+
+r[sql.types.star]
+`*` and `t.*` MUST expand to the columns of the relations they name, in the dialect's
+order, merging `USING` and `NATURAL` columns.
+Verified by: tests/mdtest/check/star_expansion.md, tests/mdtest/postgres/star_expansion.md
+
+r[sql.types.views-ctes]
+Views, CTEs (recursive included), derived tables, `LATERAL` and set-returning functions
+MUST be typed like the queries that define them.
+Verified by: tests/mdtest/postgres/views.md, tests/mdtest/postgres/cte.md, tests/mdtest/postgres/derived_tables.md, tests/mdtest/postgres/set_returning_functions.md
+
+## Nullability
+
+r[sql.nullability.sound]
+A column MUST be typed nullable unless sqlty proves it is not: `NOT NULL` columns,
+literals, outer-join sides, aggregates over empty input, and narrowing by `WHERE`, `ON`,
+`CASE` and `COALESCE` follow the database's semantics.
+Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/soundness.md, tests/mdtest/nullability/narrowing.md
+
+r[sql.nullability.identity]
+Nullability facts MUST be keyed by the resolved identity of a column, never its text, and
+facts about expressions MUST be dropped when entering a nested `SELECT`.
+Verified by: tests/mdtest/nullability/narrowing.md
+
+r[sql.nullability.json-null]
+A JSON extraction that may yield a JSON null MUST be nullable even under `IS NOT NULL`.
+Verified by: tests/mdtest/postgres/json_typing.md
+
+## Value sets and JSON shapes
+
+r[sql.values.literals]
+Enum labels, `CHECK (c IN (...))` lists and `CASE` results MUST give a column a value
+set, except where the database does not enforce it (MySQL `CHECK` before 8.0.16, columns
+with a collation).
+Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgres/check_literals.md, tests/mdtest/sqlite/check_literals.md
+
+r[sql.values.json-shape]
+`json_build_object`, `json_agg`, the `jsonb_*` builders and their MySQL counterparts
+MUST give a column a JSON shape; JSON of unknown shape stays unknown.
+Verified by: tests/mdtest/postgres/json_shapes.md, tests/mdtest/mysql/json_shapes.md, tests/mdtest/check/json_shapes.md
+
+## Limits
+
+r[sql.limits]
+Analysis MUST stop at the database limits and leave the result unknown: 4096 columns per
+relation, 65535 parameters, `MAX_DEPTH` (1000) nested expressions or set operations, 64
+tables merged by a join ([adr/0003](../adr/0003-bounded-analysis-of-hostile-input.md)).
+Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_analyzed, tests/test_threads.py::test_long_chains_of_set_operations_are_not_analyzed
+
+r[sql.analyze-once]
+A query MUST be parsed once and analyzed once per check, its analysis shared by every
+rule, its subqueries memoized ([adr/0005](../adr/0005-analyze-each-query-once.md)).
+Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_nested_subqueries
+
+## Editor answers
+
+r[sql.editor]
+For a cursor in a query the engine MUST answer completion (tables, columns, functions,
+keywords, values), hover (types, comments), signature help (from the function catalog),
+go to definition (into the schema) and semantic tokens, from the schema and the parsed
+query alone.
+Verified by: tests/mdtest/completion/completion.md, tests/mdtest/hover/hover.md, tests/mdtest/signature/signature.md, tests/mdtest/definition/definition.md, tests/mdtest/highlighting/highlighting.md
+
+r[sql.editor.budget]
+Completion per keystroke MUST NOT grow with the number of tables
+([.claude/rules/completion-budget.md](../.claude/rules/completion-budget.md)).
+Verified by: benchmarks/test_benchmarks.py
+
+## Formatting
+
+r[sql.format]
+`sqlty format` MUST lay out query strings with sqruff, change only the string's content
+between its quotes, keep the `--sql` marker and placeholders, and skip queries over the
+sqruff size cap.
+Verified by: tests/mdtest/format/format.md

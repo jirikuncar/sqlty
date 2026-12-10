@@ -152,10 +152,18 @@ union = SQL[tuple[int]]("--sql\nWITH u AS (SELECT id, org_id FROM projects UNION
 # error:
 joined = SQL[tuple[int]]("--sql\nWITH p AS (SELECT id, org_id FROM projects WHERE org_id = %s) SELECT i.id FROM invoices i JOIN p ON p.org_id = i.org_id AND p.id = i.project_id")
 
+# An aliased join is read like a derived table over the join.
+# error:
+aliased_join = SQL[tuple[str]]("--sql\nSELECT j.name FROM (projects p JOIN invoices i ON i.org_id = p.org_id AND i.project_id = p.id AND p.org_id = %s) AS j")
+
 # error:
 grouped = SQL[tuple[int]]("--sql\nSELECT n FROM (SELECT org_id, count(*)::INT AS n FROM projects GROUP BY org_id) c WHERE c.org_id = %s")
 
 # The tenant table is reported where the CTE reads it when the query reading the CTE does not pin the key, or the CTE does not return it.
+# error: [tenant-scope] "`invoices` is read without `invoices.org_id = <parameter>`"
+# error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
+aliased_unpinned = SQL[tuple[str]]("--sql\nSELECT j.name FROM (projects p JOIN invoices i ON i.org_id = p.org_id AND i.project_id = p.id) AS j")
+
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 unpinned = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM projects) SELECT name FROM p")
 

@@ -785,10 +785,24 @@ SELECT CAST(NULL AS INT ARRAY)[1], CAST(NULL AS p[])
 -- columns: p: list | None (ARRAY<P>)
 
 SELECT j.* FROM (f JOIN p ON true) AS j
--- columns: *: None (None)
+-- columns: i: int | None (INT)
+-- columns: tx: str | None (TEXT)
+-- columns: iv: datetime.timedelta | None (INTERVAL)
+-- columns: dt: datetime.date | None (DATE)
+-- columns: vb: str | None (VARBIT)
+-- columns: c: typing.Literal[1, 2] | None (INT)
+-- columns: id: int (INT)
+-- columns: name: str (TEXT)
 
 SELECT * FROM (f JOIN p ON true) AS j
--- columns: *: None (None)
+-- columns: i: int | None (INT)
+-- columns: tx: str | None (TEXT)
+-- columns: iv: datetime.timedelta | None (INTERVAL)
+-- columns: dt: datetime.date | None (DATE)
+-- columns: vb: str | None (VARBIT)
+-- columns: c: typing.Literal[1, 2] | None (INT)
+-- columns: id: int (INT)
+-- columns: name: str (TEXT)
 
 SELECT g.* FROM f, LATERAL generate_series(1, 2) AS g
 -- columns: g: int (INT)
@@ -1018,7 +1032,17 @@ SELECT * FROM p, pg_catalog.pg_nothing GROUP BY p.id
 -- columns: *: None (None)
 
 SELECT * FROM p, (c JOIN f ON true) AS j GROUP BY p.id
--- columns: *: None (None)
+-- columns: id: int (INT)
+-- columns: name: str (TEXT)
+-- columns: id: int (INT)
+-- columns: pid: int | None (INT)
+-- columns: arr: list[int] | None (ARRAY<INT>)
+-- columns: i: int | None (INT)
+-- columns: tx: str | None (TEXT)
+-- columns: iv: datetime.timedelta | None (INTERVAL)
+-- columns: dt: datetime.date | None (DATE)
+-- columns: vb: str | None (VARBIT)
+-- columns: c: typing.Literal[1, 2] | None (INT)
 
 SELECT * FROM p, unnest(ARRAY[1]) GROUP BY p.id
 -- columns: id: int (INT)
@@ -1114,9 +1138,7 @@ q41 = '--sql\nSELECT MIN(ARRAY[]), MAX(ARRAY[i]) FROM f'
 # error: [unsupported-syntax] "expression `(ROW(1, 2)).f1` is not typed"
 q42 = "--sql\nSELECT ARRAY[(1, 2)], (ROW(1, 2)).f1, ('(1,2)'::nope).x"
 q43 = '--sql\nSELECT CAST(NULL AS INT ARRAY)[1], CAST(NULL AS p[])'
-# error: [unsupported-syntax] "`*` reads aliased join, which sqlty does not read the columns of"
 q44 = '--sql\nSELECT j.* FROM (f JOIN p ON true) AS j'
-# error: [unsupported-syntax] "`*` reads aliased join, which sqlty does not read the columns of"
 q45 = '--sql\nSELECT * FROM (f JOIN p ON true) AS j'
 q46 = '--sql\nSELECT g.* FROM f, LATERAL generate_series(1, 2) AS g'
 q47 = '--sql\nSELECT * FROM f, LATERAL generate_series(1, 2) AS g'
@@ -1206,7 +1228,15 @@ q105 = '--sql\nSELECT 1 FROM ptt WHERE (ptt.q)."*" IS NULL'
 q106 = '--sql\nSELECT nope FROM p GROUP BY id'
 # error: [unsupported-syntax] "`*` reads system catalog pg_nothing, which sqlty does not read the columns of"
 q107 = '--sql\nSELECT * FROM p, pg_catalog.pg_nothing GROUP BY p.id'
-# error: [unsupported-syntax] "`*` reads aliased join, which sqlty does not read the columns of"
+# error: [ungrouped-column] "column `j.arr` must appear in GROUP BY or be used in an aggregate function"
+# error: [ungrouped-column] "column `j.c` must appear in GROUP BY or be used in an aggregate function"
+# error: [ungrouped-column] "column `j.dt` must appear in GROUP BY or be used in an aggregate function"
+# error: [ungrouped-column] "column `j.i` must appear in GROUP BY or be used in an aggregate function"
+# error: [ungrouped-column] "column `j.id` must appear in GROUP BY or be used in an aggregate function"
+# error: [ungrouped-column] "column `j.iv` must appear in GROUP BY or be used in an aggregate function"
+# error: [ungrouped-column] "column `j.pid` must appear in GROUP BY or be used in an aggregate function"
+# error: [ungrouped-column] "column `j.tx` must appear in GROUP BY or be used in an aggregate function"
+# error: [ungrouped-column] "column `j.vb` must appear in GROUP BY or be used in an aggregate function"
 q108 = '--sql\nSELECT * FROM p, (c JOIN f ON true) AS j GROUP BY p.id'
 # error: [ungrouped-column] "column `unnest.unnest` must appear in GROUP BY or be used in an aggregate function"
 q109 = '--sql\nSELECT * FROM p, unnest(ARRAY[1]) GROUP BY p.id'
