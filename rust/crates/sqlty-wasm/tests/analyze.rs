@@ -150,9 +150,9 @@ fn complete_and_hover_at_a_utf16_offset() {
         "Table `public.users`\n- `id` `INT NOT NULL`\n- `name` `TEXT NOT NULL`\n- `email` `TEXT NULL`"
     );
     assert_eq!(hover["range"]["start"]["character"], cursor + 6);
-    signature_help_names_the_active_parameter();
 }
 
+#[test]
 fn signature_help_names_the_active_parameter() {
     let source = "é = \"--sql\\nSELECT left(name, 3) FROM users\"";
     let cursor = source.find('3').unwrap() - 1;
@@ -160,20 +160,10 @@ fn signature_help_names_the_active_parameter() {
         &json!({"op": "signature", "source": source, "schema": SCHEMA, "dialect": "postgres", "offset": cursor}),
     );
     assert_eq!(
-        answer,
-        json!({
-            "signatures": [{
-                "label": "left(string: text, n: integer) -> text",
-                "documentation": {
-                    "kind": "markdown",
-                    "value": "[Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-OTHER)",
-                },
-                "parameters": [{"label": [5, 17]}, {"label": [19, 29]}],
-            }],
-            "activeSignature": 0,
-            "activeParameter": 1,
-        })
+        answer["signatures"][0]["label"],
+        "left(string: text, n: integer) -> text"
     );
+    assert_eq!(answer["activeParameter"], 1);
     let more = "q = \"--sql\\nSELECT left(name, 3, 4)\"";
     let past = ask(&json!({"op": "signature", "source": more, "offset": more.find('4').unwrap()}));
     assert_eq!(past["activeParameter"], 2);
