@@ -42,7 +42,7 @@ sqlty cannot type MUST be `warn`. A new rule MUST ship on; a rule that ships off
 MUST say on its page why: the rule or workflow it conflicts with, a house style or
 deployment choice the team makes, or input sqlty cannot see or would misjudge
 ([CONTRIBUTING.md](../CONTRIBUTING.md#lint-rule-defaults)).
-Status: divergent (D7)
+Verified by: tests/test_docs.py::test_a_rule_that_ships_off_says_why
 
 r[diagnostics.rules.schema-needed]
 Name rules other than `unsupported-syntax`, `duplicate-alias` and `rejected-query` MUST be

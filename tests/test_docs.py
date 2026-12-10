@@ -359,6 +359,16 @@ def test_rule_docs() -> None:
     assert orders == sorted(set(orders))
 
 
+def test_a_rule_that_ships_off_says_why() -> None:
+    silent = [
+        rule.name
+        for rule in RULES.values()
+        if rule.default_severity == "ignore"
+        and not re.search(r"^Off by default\b", (RULE_DOCS / f"{rule.name}.md").read_text(), re.M)
+    ]
+    assert silent == []
+
+
 @pytest.mark.parametrize("example", EXAMPLES, ids=[p.name for p in EXAMPLES])
 def test_examples_are_rewritten(example: Path) -> None:
     config, _, config_file = _core.find_config(example.resolve()) or ({}, [], None)
