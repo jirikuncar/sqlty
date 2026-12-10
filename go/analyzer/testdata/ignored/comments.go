@@ -12,3 +12,7 @@ var Clean = sqlty.SQL[sqlty.NoRows, sqlty.NoParams](`DELETE FROM users WHERE id 
 
 // sqlty: ignore[unknown-table] // want "\\[unused-ignore\\] '// sqlty: ignore\\[unknown-table\\]' suppresses no diagnostic"
 var Above = sqlty.SQL[sqlty.NoRows, sqlty.NoParams](`DELETE FROM fooo WHERE id = 1`) // want "\\[unknown-table\\] table `fooo`"
+
+var Multi = sqlty.SQL[sqlty.NoRows, sqlty.NoParams](`
+	DELETE FROM users WHERE fooo = 1
+	AND id = 2`) // sqlty: ignore[unknown-column]

@@ -121,23 +121,25 @@ func suppress(pass *analysis.Pass, found []analysis.Diagnostic) []analysis.Diagn
 		var at []*ast.Comment
 		for _, group := range f.Comments {
 			for _, c := range group.List {
-				if strings.HasPrefix(strings.TrimLeft(strings.TrimPrefix(c.Text, "//"), " \t"), "sqlty:") {
+				if strings.Contains(c.Text, "sqlty:") {
 					comments = append(comments, engine.Comment{Line: pass.Fset.Position(c.Pos()).Line, Text: c.Text})
 					at = append(at, c)
 				}
 			}
 		}
 		var own []analysis.Diagnostic
-		lines := []engine.Found{}
 		for _, d := range found {
-			if p := pass.Fset.Position(d.Pos); p.Filename == file {
+			if pass.Fset.Position(d.Pos).Filename == file {
 				own = append(own, d)
-				lines = append(lines, engine.Found{Line: p.Line, Rule: d.Category})
 			}
 		}
 		if len(comments) == 0 {
 			kept = append(kept, own...)
 			continue
+		}
+		lines := []engine.Found{}
+		for _, d := range own {
+			lines = append(lines, engine.Found{Line: pass.Fset.Position(closing(f, d.Pos)).Line, Rule: d.Category})
 		}
 		s, err := projectFor(filepath.Dir(file)).Suppress(file, comments, lines)
 		if err != nil {
@@ -154,6 +156,17 @@ func suppress(pass *analysis.Pass, found []analysis.Diagnostic) []analysis.Diagn
 		}
 	}
 	return kept
+}
+
+func closing(f *ast.File, pos token.Pos) token.Pos {
+	end := pos
+	ast.Inspect(f, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.BasicLit); ok && lit.Pos() <= pos && pos < lit.End() {
+			end = lit.End()
+		}
+		return n != nil && n.Pos() <= pos && pos < n.End()
+	})
+	return end
 }
 
 func fieldFixed(d analysis.Diagnostic) bool {

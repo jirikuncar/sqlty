@@ -358,7 +358,8 @@ sets the severity of every rule: `ignore` turns one off, and any other severity 
 | [`unused-ignore`](../reference/rules/unused-ignore.md) | A `// sqlty: ignore` comment suppresses nothing on its line |
 
 A `// sqlty: ignore[rule, ...]` comment drops the findings of those rules on its line, and
-`// sqlty: ignore` all of them, as `# sqlty: ignore` does in Python:
+`// sqlty: ignore` all of them, as `# sqlty: ignore` does in Python. A finding inside a
+query of several lines counts on the line the query ends on, after its closing backtick:
 
 ```go
 var Purge = sqlty.SQL[sqlty.NoRows, sqlty.NoParams](`DELETE FROM legacy_users`) // sqlty: ignore[unknown-table]

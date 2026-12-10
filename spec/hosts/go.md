@@ -13,8 +13,9 @@ Verified by: go/analyzer/analyzer_test.go, go/golangci/plugin_test.go
 
 r[hosts.go.suppression]
 `// sqlty: ignore[rule, ...]` in Go MUST suppress the named rules, and `// sqlty: ignore`
-every rule, for the findings of `sqlty-vet` on its line only; a comment that suppresses
-nothing MUST be reported as `unused-ignore`. The engine MUST read the comments and judge
+every rule, for the findings of `sqlty-vet` on its line only, a finding inside a query
+string being on the line the string ends on; a comment that suppresses nothing MUST be
+reported as `unused-ignore`. The engine MUST read the comments and judge
 what they suppress; the analyzer passes it the comments and findings of each file.
 Verified by: go/analyzer/analyzer_test.go, rust/crates/sqlty-python/tests/api/suppress.rs
 
