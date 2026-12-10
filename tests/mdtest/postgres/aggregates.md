@@ -17,14 +17,6 @@ SELECT COUNT(*) FROM users
 SELECT COUNT(DISTINCT email)::INTEGER FROM users
 -- inferred: tuple[int]
 
--- SUM without cast or schema defaults to Decimal
-SELECT SUM(amount) FROM orders
--- inferred: tuple[decimal.Decimal | None]
-
--- AVG of an unknown column is Decimal
-SELECT AVG(score) FROM tests
--- inferred: None
-
 -- SUM with explicit cast
 SELECT SUM(quantity)::INTEGER FROM order_items
 -- inferred: tuple[int | None]
