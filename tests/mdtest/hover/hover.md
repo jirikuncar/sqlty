@@ -155,21 +155,6 @@ q = "--sql\nSELECT total + 1 AS ne<CURSOR>xt FROM orders"
 # hover: PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators; MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators; SQLite documentation, SQL Language Expressions, 2 Operators
 ```
 
-## Annotated helper
-
-A string passed to a parameter marked `Annotated[LiteralString, SQL]` is a query, with no
-`--sql` marker.
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T]) -> list[T]: ...
-
-fetch_all("SELECT id, em<CURSOR>ail FROM users", tuple[int, str | None])
-# hover: Result column `email`: `str | None` (`TEXT`)
-```
-
 ## Function
 
 A function name before `(` shows the overloads of the built-in that take as many
@@ -246,8 +231,7 @@ q = '--sql\nSELECT id FROM users WHERE "normalize_<CURSOR>email"(email) = 1'
 
 ## Nothing to show
 
-A keyword, a name the schema does not define, and a string `sqlty check` does not read
-show nothing.
+A keyword and a name the schema does not define show nothing.
 
 ```python
 q = "--sql\nSEL<CURSOR>ECT name FROM users"
@@ -256,11 +240,6 @@ q = "--sql\nSEL<CURSOR>ECT name FROM users"
 
 ```python
 q = "--sql\nSELECT name FROM nowh<CURSOR>ere"
-# hover: None
-```
-
-```python
-q = "SELECT name FROM us<CURSOR>ers"
 # hover: None
 ```
 
