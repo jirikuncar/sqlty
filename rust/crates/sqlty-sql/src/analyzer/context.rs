@@ -12,7 +12,6 @@ use crate::diagnostics::Diagnostics;
 use super::dialect::SqlDialect;
 use super::facts::Facts;
 use super::inference::RuleRef;
-use super::params::Sink;
 use super::sources::Scope;
 use super::{Inferred, SchemaData};
 use crate::column::Column;
@@ -33,7 +32,6 @@ pub(super) struct Analyzer<'a> {
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
     pub(super) numbers: Rc<Numbers>,
-    pub(super) hints: Sink,
 }
 
 impl<'a> Analyzer<'a> {
@@ -53,7 +51,6 @@ impl<'a> Analyzer<'a> {
             tenant_sink: None,
             param_nulls: Rc::default(),
             numbers: Rc::default(),
-            hints: Sink::default(),
         }
     }
 

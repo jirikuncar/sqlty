@@ -23,7 +23,7 @@ use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
 use super::misplaced_calls::window_definitions;
 use super::names::{alias_name, column_name, object_name, rename_columns};
-use super::params::Sink;
+use super::params::Collector;
 use super::sources::{any_merging_join, Scope, Table};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
 use super::type_algebra::{common_of, common_type, strip};
@@ -32,20 +32,23 @@ use super::Inferred;
 use crate::column::{Column, Nullability};
 
 impl<'a> Analyzer<'a> {
-    pub(super) fn statement_columns(&self, stmt: &Statement) -> Inferred<Option<Vec<Column>>> {
+    pub(super) fn statement_columns(
+        &self,
+        stmt: &Statement,
+        collector: Option<&mut Collector>,
+    ) -> Inferred<Option<Vec<Column>>> {
         match stmt {
             Statement::Query(query) if selects_into(&query.body) => {
-                self.hints
-                    .collect(self, |plain, out| plain.params_query(query, out));
+                if let Some(collector) = collector {
+                    collector.collect(self, |plain, out| plain.params_query(query, out));
+                }
                 Ok(None)
             }
-            Statement::Query(query) => self.query_columns(query),
-            _ if self.hints.is_collecting() => {
-                self.hints
-                    .collect(self, |plain, out| plain.statement_params(stmt, out));
-                self.clone().statement_columns(stmt)
-            }
+            Statement::Query(query) => self.query_columns(query, collector),
             _ => {
+                if let Some(collector) = collector {
+                    collector.collect(self, |plain, out| plain.statement_params(stmt, out));
+                }
                 self.dml_names(stmt);
                 match returning(stmt) {
                     Some(items) => {
@@ -87,16 +90,23 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn query_columns(&self, query: &Query) -> Inferred<Option<Vec<Column>>> {
+    pub(super) fn query_columns(
+        &self,
+        query: &Query,
+        mut collector: Option<&mut Collector>,
+    ) -> Inferred<Option<Vec<Column>>> {
         match &query.with {
-            Some(with) => self.with_ctes(with, |_, _| {})?.query_body(query),
-            None => self.query_body(query),
+            Some(with) => self
+                .with_ctes(with, collector.as_deref_mut(), |_, _| {})?
+                .query_body(query, collector),
+            None => self.query_body(query, collector),
         }
     }
 
     pub(super) fn with_ctes(
         &self,
         with: &With,
+        mut collector: Option<&mut Collector>,
         mut each: impl FnMut(&Self, &Cte),
     ) -> Inferred<Self> {
         let mut inner = self.clone();
@@ -120,9 +130,9 @@ impl<'a> Analyzer<'a> {
                 }
             }
             each(&inner, cte);
-            let columns_of = |inner: &Self| -> Inferred<Vec<Column>> {
+            let columns_of = |inner: &Self, collector| -> Inferred<Vec<Column>> {
                 let mut columns = inner
-                    .query_columns(&cte.query)?
+                    .query_columns(&cte.query, collector)?
                     .unwrap_or_else(|| vec![Column::unknown("*")]);
                 rename_columns(&mut columns, &cte.alias, self.dialect);
                 Ok(columns)
@@ -132,9 +142,7 @@ impl<'a> Analyzer<'a> {
                 body.tenant_sink = (!recursive)
                     .then(|| inner.tenant_sink(&cte.query))
                     .flatten();
-                body.hints = self.hints.share();
-                let columns = columns_of(&body)?;
-                body.hints = Sink::default();
+                let columns = columns_of(&body, collector.as_deref_mut())?;
                 let carried = body.carried(&columns);
                 (columns, carried)
             };
@@ -154,7 +162,7 @@ impl<'a> Analyzer<'a> {
                     break;
                 }
                 inner.virtuals.insert(name.clone(), columns);
-                columns = columns_of(&inner)?;
+                columns = columns_of(&inner, None)?;
             }
             let key = (!recursive)
                 .then(|| inner.output_key(&cte.query, &columns))
@@ -164,13 +172,12 @@ impl<'a> Analyzer<'a> {
             inner.virtuals.set_key(&name, key);
             inner.virtuals.set_carried(&name, carried);
         }
-        inner.hints = self.hints.share();
         Ok(inner)
     }
 
     fn anchor_columns(&self, body: &SetExpr) -> Inferred<Option<Vec<Column>>> {
         Ok(match body {
-            SetExpr::Select(select) => Some(self.select_columns(select)?),
+            SetExpr::Select(select) => Some(self.select_columns(select, None)?),
             SetExpr::SetOperation { left, .. } => self.anchor_columns(left)?,
             SetExpr::Query(query) => self.anchor_columns(&query.body)?,
             SetExpr::Values(values) if self.types_values() => Some(self.values_columns(values)?),
@@ -186,12 +193,16 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    pub(super) fn query_body(&self, query: &Query) -> Inferred<Option<Vec<Column>>> {
+    fn query_body(
+        &self,
+        query: &Query,
+        mut collector: Option<&mut Collector>,
+    ) -> Inferred<Option<Vec<Column>>> {
         match query.body.as_ref() {
             SetExpr::Insert(stmt)
             | SetExpr::Update(stmt)
             | SetExpr::Delete(stmt)
-            | SetExpr::Merge(stmt) => self.statement_columns(stmt),
+            | SetExpr::Merge(stmt) => self.statement_columns(stmt, collector),
             body => {
                 let keys = match &query.order_by {
                     Some(order_by) => match &order_by.kind {
@@ -209,13 +220,14 @@ impl<'a> Analyzer<'a> {
                 if let (SetExpr::Select(select), true) = (body, self.diag.enabled()) {
                     self.check_windows(select, &keys);
                 }
-                let columns = self.set_columns(body)?;
+                let columns = self.set_columns(body, collector.as_deref_mut())?;
                 if let Some(columns) = &columns {
                     self.check_positions("ORDER BY", keys, columns);
                 }
                 self.check_limit(query, &Scope::new());
-                self.hints
-                    .collect(self, |plain, out| plain.limit_params(query, out));
+                if let Some(collector) = collector {
+                    collector.collect(self, |plain, out| plain.limit_params(query, out));
+                }
                 Ok(columns)
             }
         }
@@ -259,11 +271,17 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn select_columns(&self, select: &Select) -> Inferred<Vec<Column>> {
+    fn select_columns(
+        &self,
+        select: &Select,
+        collector: Option<&mut Collector>,
+    ) -> Inferred<Vec<Column>> {
         let (mut analyzer, scope) = self.scope_of(&select.from)?;
-        self.hints.collect(&analyzer, |plain, out| {
-            plain.select_params(select, &scope, out);
-        });
+        if let Some(collector) = collector {
+            collector.collect(&analyzer, |plain, out| {
+                plain.select_params(select, &scope, out);
+            });
+        }
         if analyzer.diag.enabled() {
             let conditions = select
                 .from
@@ -377,16 +395,21 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn set_columns(&self, body: &SetExpr) -> Inferred<Option<Vec<Column>>> {
+    fn set_columns(
+        &self,
+        body: &SetExpr,
+        mut collector: Option<&mut Collector>,
+    ) -> Inferred<Option<Vec<Column>>> {
         let mut branches = Vec::new();
         for (branch, closed) in set_leaves(body) {
-            if let SetExpr::Values(values) = branch {
-                self.hints
-                    .collect(self, |plain, out| plain.values_params(values, out));
+            if let (SetExpr::Values(values), Some(collector)) = (branch, collector.as_deref_mut()) {
+                collector.collect(self, |plain, out| plain.values_params(values, out));
             }
             branches.push(match branch {
-                SetExpr::Select(select) => Some(self.select_columns(select)?),
-                SetExpr::Query(query) => self.query_columns(query)?,
+                SetExpr::Select(select) => {
+                    Some(self.select_columns(select, collector.as_deref_mut())?)
+                }
+                SetExpr::Query(query) => self.query_columns(query, collector.as_deref_mut())?,
                 SetExpr::Values(values) if self.types_values() => {
                     Some(self.values_columns(values)?)
                 }
@@ -400,9 +423,10 @@ impl<'a> Analyzer<'a> {
                     None
                 }
             });
-            for query in closed {
-                self.hints
-                    .collect(self, |plain, out| plain.limit_params(query, out));
+            if let Some(collector) = collector.as_deref_mut() {
+                for query in closed {
+                    collector.collect(self, |plain, out| plain.limit_params(query, out));
+                }
             }
         }
         if self.diag.enabled() {

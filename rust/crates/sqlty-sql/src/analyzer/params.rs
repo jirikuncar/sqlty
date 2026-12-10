@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -80,55 +80,39 @@ struct Hint {
 #[derive(Default)]
 pub(super) struct Hints(BTreeMap<usize, Hint>);
 
-#[derive(Default)]
-pub(super) struct Sink(Option<Rc<Collecting>>);
-
-struct Collecting {
-    hints: RefCell<Hints>,
+pub(super) struct Collector {
+    hints: Hints,
     diag: Diagnostics,
     facts: Facts,
     param_nulls: Rc<Cell<bool>>,
 }
 
-impl Clone for Sink {
-    fn clone(&self) -> Self {
-        Sink(None)
-    }
-}
-
-impl Sink {
-    pub(super) fn collecting(hints: Hints) -> Self {
-        Sink(Some(Rc::new(Collecting {
-            hints: RefCell::new(hints),
+impl Collector {
+    pub(super) fn new(hints: Hints) -> Self {
+        Collector {
+            hints,
             diag: Diagnostics::default(),
             facts: Facts::default(),
             param_nulls: Rc::default(),
-        })))
+        }
     }
 
-    pub(super) fn share(&self) -> Self {
-        Sink(self.0.clone())
-    }
-
-    pub(super) fn is_collecting(&self) -> bool {
-        self.0.is_some()
-    }
-
-    pub(super) fn collect(&self, analyzer: &Analyzer, walk: impl FnOnce(&Analyzer, &mut Hints)) {
-        let Some(collecting) = &self.0 else {
-            return;
-        };
+    pub(super) fn collect(
+        &mut self,
+        analyzer: &Analyzer,
+        walk: impl FnOnce(&Analyzer, &mut Hints),
+    ) {
         let mut plain = analyzer.clone();
-        plain.diag = collecting.diag.clone();
+        plain.diag = self.diag.clone();
         plain.explain = None;
         plain.tenant_sink = None;
-        plain.param_nulls = Rc::clone(&collecting.param_nulls);
-        plain.facts = collecting.facts.clone();
-        walk(&plain, &mut collecting.hints.borrow_mut());
+        plain.param_nulls = Rc::clone(&self.param_nulls);
+        plain.facts = self.facts.clone();
+        walk(&plain, &mut self.hints);
     }
 
-    pub(super) fn take(self) -> Option<Hints> {
-        Some(Rc::try_unwrap(self.0?).ok()?.hints.into_inner())
+    pub(super) fn into_hints(self) -> Hints {
+        self.hints
     }
 }
 
@@ -495,7 +479,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn params_query(&self, query: &Query, out: &mut Hints) {
         let analyzer = match &query.with {
             Some(with) => self
-                .with_ctes(with, |inner, cte| inner.params_query(&cte.query, out))
+                .with_ctes(with, None, |inner, cte| inner.params_query(&cte.query, out))
                 .unwrap_or_else(|never| match never {}),
             None => self.clone(),
         };
@@ -1074,7 +1058,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 if let Some(index) = self.param_index(expr) {
-                    let columns = self.correlated(scope).query_columns(subquery);
+                    let columns = self.correlated(scope).query_columns(subquery, None);
                     let columns = columns.unwrap_or_else(|never| match never {});
                     if let Some([column]) = columns.as_deref() {
                         let typed = Typed::new(column.python_type.clone(), column.sql_type.clone());

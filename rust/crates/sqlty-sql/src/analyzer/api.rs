@@ -19,7 +19,8 @@ use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
 use super::params::{
-    conflicts, params_from, params_in, placeholder_hints, skipped, styles, Hints, Param, Read, Sink,
+    conflicts, params_from, params_in, placeholder_hints, skipped, styles, Collector, Hints, Param,
+    Read,
 };
 use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, parse_sql, too_deep, Renumbered,
@@ -486,24 +487,20 @@ impl Parsed {
             (analyzer.source.is_none() && self.as_written && !self.placeholders.is_empty())
                 .then(|| self.shared(self.sql()))
                 .flatten();
-        if let Some(shared) = &shared {
-            analyzer.hints =
-                Sink::collecting(placeholder_hints(&self.placeholders, &shared.numbers));
-        }
         let Ok(mut columns) = match shared {
             Some(mut shared) => {
+                let mut collector =
+                    Collector::new(placeholder_hints(&self.placeholders, &shared.numbers));
                 analyzer.numbers = Rc::new(std::mem::take(&mut shared.numbers));
-                let columns = analyzer.statement_columns(stmt);
-                if let Some(hints) = std::mem::take(&mut analyzer.hints).take() {
-                    *self.collected.borrow_mut() = Some(Collected {
-                        schema: schema.clone(),
-                        shared,
-                        hints,
-                    });
-                }
+                let columns = analyzer.statement_columns(stmt, Some(&mut collector));
+                *self.collected.borrow_mut() = Some(Collected {
+                    schema: schema.clone(),
+                    shared,
+                    hints: collector.into_hints(),
+                });
                 columns
             }
-            None => analyzer.statement_columns(stmt),
+            None => analyzer.statement_columns(stmt, None),
         };
         for column in columns.iter_mut().flatten().filter(|column| column.null) {
             column.python_type = Some("None".to_string());
@@ -669,7 +666,7 @@ impl Parsed {
         analyzer.diag = Diagnostics::naming();
         analyzer.source = text_source(&self.input.source, self.dialect);
         for stmt in stmts {
-            let _ = analyzer.statement_columns(stmt);
+            let _ = analyzer.statement_columns(stmt, None);
         }
         let mut names = analyzer.diag.names();
         names.extend(
@@ -704,7 +701,7 @@ impl Parsed {
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::probing();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        let _ = analyzer.statement_columns(self.first()?);
+        let _ = analyzer.statement_columns(self.first()?, None);
         analyzer.diag.probed()
     }
 
