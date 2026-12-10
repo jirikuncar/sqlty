@@ -1579,12 +1579,13 @@ fn driver_calls_in<'a, 't>(
     source: &'a Source,
     facts: &ModuleFacts<'a>,
     types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
+    project: bool,
 ) -> (Vec<Call<'a>>, Vec<TupleRow>, Vec<NoRows>) {
     let text = &*source.text;
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
     let mut tuple_rows = Vec::new();
     let mut no_rows = Vec::new();
-    if drivers::may_hold(text) {
+    if drivers::may_hold(text) || project && drivers::calls_methods(text) {
         let sets_rows = sets_rows(text);
         for call in drivers::find_in(text, source.body(), &source.imports, facts.scan(), types()) {
             if let Some(class) = call.row_class.filter(|_| !sets_rows) {
@@ -1769,7 +1770,8 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         run.variants,
         &types,
     );
-    let (driver_calls, tuple_rows, no_rows) = driver_calls_in(source, &facts, &types);
+    let (driver_calls, tuple_rows, no_rows) =
+        driver_calls_in(source, &facts, &types, run.helpers.is_some());
     drop_params_read_by_drivers(&mut found, &driver_calls);
     let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
     let (branched, found) = split_variants(found);

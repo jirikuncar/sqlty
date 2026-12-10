@@ -149,8 +149,8 @@ row) on asyncpg ones. The receiver must be evident in the file: bound to
 `rustmy.Pool(...)`, `rustmy.aio.create_pool(...)`, `<connection>.cursor()` or
 `<pool>.acquire()` (also as `with ... as name` and
 awaited), or annotated with a driver class, directly or through an alias, a `type`
-statement or a `NewType` the file binds once, with or without a row type
-(`Connection[Row]`). The `execute` and `scalar` helpers of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
+statement or a `NewType` the file binds once, or an alias or `NewType` it imports from
+another checked module, with or without a row type (`Connection[Row]`). The `execute` and `scalar` helpers of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
 The query is a literal, `SQL[T]("...")` of one, or a name assigned once to one.
 With a schema, the query is also checked against it like a marked one, with no `--sql`
 marker: unknown tables and columns, `insert-missing-column` and the other SQL rules, and
