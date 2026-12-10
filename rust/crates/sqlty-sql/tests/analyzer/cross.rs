@@ -480,8 +480,18 @@ fn update_narrowing_folds_unquoted_set_columns() {
 
 const MAX_COLUMNS: usize = 4096;
 
-#[test]
-fn a_result_wider_than_max_columns_is_untyped() {
+fn wide_function(columns: usize) -> Schema {
+    let columns: Vec<String> = (0..columns).map(|i| format!("c{i} int")).collect();
+    load_schema(
+        &format!(
+            "CREATE FUNCTION f() RETURNS TABLE ({}) AS 'SELECT 1' LANGUAGE sql;",
+            columns.join(", ")
+        ),
+        "postgres",
+    )
+}
+
+fn doubling_ctes() -> String {
     let ctes: Vec<String> = (1..=20)
         .map(|i| {
             format!(
@@ -490,52 +500,101 @@ fn a_result_wider_than_max_columns_is_untyped() {
             )
         })
         .collect();
-    let sql = format!(
+    format!(
         "WITH c0 AS (SELECT 1 AS a, 2 AS b), {} SELECT * FROM c20",
         ctes.join(", ")
-    );
-    assert_eq!(names(&sql), ["*"]);
-    let diagnostics = analyze_with_diagnostics(&sql, "postgres", None).1;
-    let message = format!("over {MAX_COLUMNS} result columns are not typed");
-    assert!(diagnostics.iter().any(|d| d.message == message));
-    assert_eq!(infer_type(&sql, "postgres", None), None);
+    )
 }
 
 #[test]
-fn values_and_functions_wider_than_max_columns_are_untyped() {
-    let ones = vec!["1"; MAX_COLUMNS + 1].join(", ");
-    let sql = format!("SELECT column1 FROM (VALUES ({ones})) v");
-    assert_eq!(infer_type(&sql, "postgres", None), None);
-    let columns: Vec<String> = (0..=MAX_COLUMNS).map(|i| format!("c{i} int")).collect();
-    let (schema, _) = load_schema_with_skipped(
+fn results_past_max_columns_are_untyped_and_exactly_max_are_typed() {
+    let big = load_schema(
         &format!(
-            "CREATE FUNCTION f() RETURNS TABLE ({}) AS 'SELECT 1' LANGUAGE sql;",
-            columns.join(", ")
+            "CREATE TABLE big ({});",
+            (0..MAX_COLUMNS)
+                .map(|i| format!("c{i} int"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
         "postgres",
     );
-    assert_eq!(
-        infer_type("SELECT c0 FROM f()", "postgres", Some(&schema)),
-        None
-    );
-}
-
-#[test]
-fn stars_over_wide_tables_stop_past_max_columns() {
-    let columns: Vec<String> = (0..MAX_COLUMNS).map(|i| format!("c{i} int")).collect();
-    let schema = format!("CREATE TABLE big ({});", columns.join(", "));
-    let (schema, _) = load_schema_with_skipped(&schema, "postgres");
+    let values = |n: usize| {
+        format!(
+            "SELECT column1 FROM (VALUES ({})) v",
+            vec!["1"; n].join(", ")
+        )
+    };
+    let (at_limit, past_limit) = (wide_function(MAX_COLUMNS), wide_function(MAX_COLUMNS + 1));
+    let cases: Vec<(&str, String, Option<&Schema>, bool)> = vec![
+        ("values at the limit", values(MAX_COLUMNS), None, true),
+        (
+            "values past the limit",
+            values(MAX_COLUMNS + 1),
+            None,
+            false,
+        ),
+        (
+            "function at the limit",
+            "SELECT c0 FROM f()".into(),
+            Some(&at_limit),
+            true,
+        ),
+        (
+            "function past the limit",
+            "SELECT c0 FROM f()".into(),
+            Some(&past_limit),
+            false,
+        ),
+        (
+            "one wide table",
+            "SELECT c0 FROM big".into(),
+            Some(&big),
+            true,
+        ),
+        (
+            "star over the one wide table",
+            "SELECT * FROM big".into(),
+            Some(&big),
+            true,
+        ),
+        (
+            "star over three",
+            "SELECT * FROM big b0, big b1, big b2".into(),
+            Some(&big),
+            false,
+        ),
+        (
+            "qualified stars over three",
+            "SELECT b0.*, b1.*, b2.* FROM big b0, big b1, big b2".into(),
+            Some(&big),
+            false,
+        ),
+        (
+            "stars over using joins",
+            "SELECT * FROM big b0 JOIN big b1 USING (c0) JOIN big b2 USING (c0), big b3".into(),
+            Some(&big),
+            false,
+        ),
+        (
+            "returning * over a wide join",
+            "UPDATE big SET c0 = 1 FROM big b0, big b1 RETURNING *".into(),
+            Some(&big),
+            false,
+        ),
+        ("ctes doubling their width", doubling_ctes(), None, false),
+    ];
     let message = format!("over {MAX_COLUMNS} result columns are not typed");
-    for sql in [
-        "SELECT * FROM big b0, big b1, big b2",
-        "SELECT b0.*, b1.*, b2.* FROM big b0, big b1, big b2",
-        "SELECT * FROM big b0 JOIN big b1 USING (c0) JOIN big b2 USING (c0), big b3",
-        "UPDATE big SET c0 = 1 FROM big b0, big b1 RETURNING *",
-    ] {
-        assert_eq!(infer_type(sql, "postgres", Some(&schema)), None, "{sql}");
-        let diagnostics = analyze_with_diagnostics(sql, "postgres", Some(&schema)).1;
-        assert!(diagnostics.iter().any(|d| d.message == message), "{sql}");
+    for (label, sql, schema, typed) in cases {
+        let schema = schema.map(|schema| &**schema);
+        let inferred = infer_type(&sql, "postgres", schema);
+        assert_eq!(inferred.is_some(), typed, "{label}");
+        let diagnostics = analyze_with_diagnostics(&sql, "postgres", schema).1;
+        let reported = diagnostics.iter().any(|d| d.message == message);
+        let starred =
+            label.contains("star") || label.contains("returning") || label.contains("ctes");
+        assert_eq!(reported, !typed && starred, "{label}");
     }
+    assert_eq!(names(&doubling_ctes()), ["*"]);
 }
 
 #[test]
