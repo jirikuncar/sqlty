@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::dialect::SqlDialect;
-use super::respell::respell;
+use super::respell::{respell, respell_words};
 use super::tokens::{apply, tokens, Edit, Kind, Token};
 
 static SQL_MARKER: LazyLock<Regex> = LazyLock::new(|| crate::regex(r"\A\s*--sql[^\n]*\n?"));
@@ -47,6 +47,12 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
         marker,
         moves,
     }
+}
+
+pub(super) fn respelled_words(sql: &str, dialect: SqlDialect) -> Option<String> {
+    let mut edits = Vec::new();
+    respell_words(sql, &tokens(sql, dialect), dialect, &mut edits);
+    (!edits.is_empty()).then(|| apply(sql, edits).into_owned())
 }
 
 pub(super) struct Input<'a> {

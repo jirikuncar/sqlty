@@ -13,7 +13,7 @@ use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::ast::selects_into;
 use super::dialect::SqlDialect;
-use super::input::{iso_types, parser_input};
+use super::input::{iso_types, parser_input, respelled_words};
 use super::text_names::{line_starts, offset};
 
 pub(super) static QMARK: LazyLock<Regex> = LazyLock::new(|| {
@@ -250,7 +250,7 @@ pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>
         return parse(sql, dialect).or_else(|| parse(&sqlite_type_names(sql)?, dialect));
     }
     if dialect != SqlDialect::MySql {
-        return parse(sql, dialect);
+        return parse(sql, dialect).or_else(|| parse(&respelled_words(sql, dialect)?, dialect));
     }
     let sql = MYSQL_TYPE_FIXES
         .iter()
