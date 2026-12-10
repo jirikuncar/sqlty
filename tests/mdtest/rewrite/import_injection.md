@@ -172,6 +172,16 @@ q = "--sql\nSELECT 1::INTEGER"
 # rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
 ```
 
+### A statement on the line of a `from __future__` import
+
+The imports join that line after the `from __future__` import, ahead of the statement that
+uses them.
+
+```python
+from __future__ import annotations; q = "--sql\nSELECT 1::INTEGER"
+# rewritten-file: from __future__ import annotations; from sqlty import SQL; q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER")
+```
+
 ### The blank line below a docstring stays
 
 The new imports go below it, at the top of the existing import block, so a formatter
