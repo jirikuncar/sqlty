@@ -44,7 +44,7 @@ fn a_row_type_takes_a_column_by_its_field_and_a_literal_set_by_value() {
     let one = Lit::Int("1".into());
     let values = Ty::literal([Lit::Bool(true), one.clone()]);
     assert_eq!(
-        declared_literal_values(&values, &[one.clone()]),
+        declared_literal_values(&values, std::slice::from_ref(&one)),
         Some(vec![Lit::Bool(true)])
     );
     let list = Ty::Generic(
