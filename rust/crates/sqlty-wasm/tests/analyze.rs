@@ -282,6 +282,7 @@ def find(conn: psycopg.Connection, order: Literal["id", "nme"]):
             "12:nullable-mismatch",
             "13:nullable-mismatch",
             "14:param-count-mismatch",
+            "15:unknown-column",
         ]
     );
 }
@@ -300,7 +301,7 @@ fn analyze_reads_a_source_that_does_not_parse() {
 }
 
 #[test]
-fn preview_checks_each_variant_of_a_query_built_in_branches() {
+fn each_variant_of_a_query_built_in_branches_is_checked_unless_preview_is_off() {
     let source = "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\n\
         def run[T](q: Annotated[LiteralString, SQL], t: type[T], /) -> list[T]: ...\n\n\
         def find(active: bool):\n    column = \"id\" if active else \"nme\"\n    \
@@ -314,10 +315,10 @@ fn preview_checks_each_variant_of_a_query_built_in_branches() {
         let rule = |found: &Value| found["rule"].as_str().unwrap().to_string();
         diagnostics.iter().map(rule).collect()
     };
-    assert_eq!(rules(""), Vec::<String>::new());
+    assert_eq!(rules(""), ["unknown-column"]);
     assert_eq!(rules("preview = true"), ["unknown-column"]);
-    let limited = rules("preview = true\nmax-query-variants = 1");
-    assert_eq!(limited, Vec::<String>::new());
+    assert_eq!(rules("preview = false"), Vec::<String>::new());
+    assert_eq!(rules("max-query-variants = 1"), Vec::<String>::new());
 }
 
 #[test]
