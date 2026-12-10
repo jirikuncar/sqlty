@@ -104,16 +104,16 @@ def run(rows: list[Row]) -> Report:
         python = columns[0].python_type if columns else None
         sqlty = python.removesuffix(" | None") if python else None
         nullable = None if python is None else python.endswith(" | None")
-        if row.expected is None:
-            outcome: Outcome = "not-comparable"
-        elif sqlty is None:
-            outcome = "sqlty-gap"
-        elif _same(sqlty, row.expected):
-            outcome = "match"
-        else:
-            outcome = "mismatch"
-        report.results.append(Result(row, sqlty, nullable, outcome))
+        report.results.append(Result(row, sqlty, nullable, _outcome(sqlty, row.expected)))
     return report
+
+
+def _outcome(sqlty: str | None, expected: str | None) -> Outcome:
+    if expected is None:
+        return "not-comparable"
+    if sqlty is None:
+        return "sqlty-gap"
+    return "match" if _same(sqlty, expected) else "mismatch"
 
 
 def _same(sqlty: str, expected: str) -> bool:

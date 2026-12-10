@@ -95,12 +95,16 @@ def _declared(dialect: str, sql_type: str) -> str | None:
 LITERAL = re.compile(r"typing\.Literal\[(.*)\]")
 
 
+def _number_type(value: str) -> str:
+    return "bool" if value in ("True", "False") else "int"
+
+
 def _parts(python_type: str | None) -> set[str]:
     parts = set()
     for part in (python_type or "").split(" | "):
         if literal := LITERAL.fullmatch(part):
             value = literal.group(1).split(", ")[0]
-            part = "str" if value[0] in "'\"" else "bool" if value in ("True", "False") else "int"
+            part = "str" if value[0] in "'\"" else _number_type(value)
         if part and part != "None":
             parts.add(part)
     return parts
@@ -325,21 +329,18 @@ def compare(engine: Engine) -> Results:
             found = _parts(column.python_type)
             if not found:
                 results.untyped.setdefault(probe.function, set()).add(engine_type)
-            elif not expected:
                 continue
-            elif (
-                not expected <= _admitted(found)
-                and found != {"typing.Any"}
-                and (" | ".join(sorted(found)), " | ".join(sorted(expected)))
-                not in engine.TOLERATED
-            ):
-                results.mismatch.append(
-                    f"| `{_cell(probe.query)}` | `{column.python_type}` ({column.sql_type}) "
-                    f"| `{engine_type}` (`{' | '.join(sorted(expected))}`) |"
-                )
-            else:
+            if not expected:
+                continue
+            pair = (" | ".join(sorted(found)), " | ".join(sorted(expected)))
+            if expected <= _admitted(found) or found == {"typing.Any"} or pair in engine.TOLERATED:
                 results.typed.add(probe.function)
                 results.agree += 1
+            else:
+                results.mismatch.append(
+                    f"| `{_cell(probe.query)}` | `{column.python_type}` ({column.sql_type}) "
+                    f"| `{engine_type}` (`{pair[1]}`) |"
+                )
     return results
 
 
