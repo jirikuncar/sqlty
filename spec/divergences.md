@@ -7,7 +7,6 @@ that cite it.
 
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
-| D1 | `hosts.python.source.cpython` | stale record | ADR and doc fix |
 | D2 | `sql.dialect.tiers` | stale docs | docs fix |
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of declared Go rows and parameters |
 | D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | the variant merge in the engine |
@@ -15,16 +14,6 @@ that cite it.
 | D6 | `hosts.parity` | code | TypeScript reports Row type rules, not `row-type` |
 | D7 | `diagnostics.rules.severity` | docs | rule page, CONTRIBUTING.md and REVIEW.md wording |
 | D8 | `diagnostics.suppression` | stale record | ADR fix |
-
-## D1. Unparsed Python "falls back to Python"
-
-Spec: what the Rust parser cannot prove it reads as CPython does is treated as unparsed
-(`r[hosts.python.source.cpython]`) and checked from its strings alone
-(`r[hosts.python.source.unparsed]`). The code does that (`check::unparsed` in
-`rust/crates/sqlty-python/src/check.rs`), but [adr/0009](../adr/0009-python-source-matches-cpython.md)
-and the module doc of `rust/crates/sqlty-python/src/parse.rs` still say the caller falls
-back to Python, which was removed with the Python backend in
-[#1156](https://github.com/jirikuncar/sqlty/pull/1156). Close: reword both.
 
 ## D2. Dialect tiers and the engine page
 
