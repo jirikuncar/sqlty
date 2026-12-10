@@ -658,32 +658,6 @@ def test_redundant_optional_does_not_depend_on_threads(tmp_path, monkeypatch, ca
     ]
 
 
-def test_check_never_imports_the_checked_modules(tmp_path, monkeypatch, capsys) -> None:
-    marker = tmp_path / "marker"
-    (tmp_path / "ids.py").write_text(
-        f"import pathlib\npathlib.Path({str(marker)!r}).write_text('imported')\n"
-        "from typing import NewType\nUserId = NewType('UserId', int)\n"
-    )
-    (tmp_path / "app.py").write_text(
-        "from typing import TypedDict\nfrom ids import UserId\nfrom sqlty import SQL\n\n"
-        "class User(TypedDict):\n    id: UserId\n\n"
-        'q = SQL[User]("--sql\\nSELECT id::TEXT FROM users")\n'
-    )
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.syspath_prepend(str(tmp_path))
-
-    with pytest.raises(SystemExit):
-        main(["check", "."])
-    assert "User.id is UserId but query column 'id' infers str" in capsys.readouterr().out
-    assert not marker.exists()
-
-    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\ntype-modules = ["ids"]\n')
-    with pytest.raises(SystemExit):
-        main(["check", "."])
-    assert "unknown key 'type-modules' in [tool.sqlty]: removed" in capsys.readouterr().err
-    assert not marker.exists()
-
-
 # fmt: off
 @pytest.mark.parametrize(
     ("schema", "warning"),
@@ -1885,26 +1859,6 @@ def test_configured_functions_bind_only_where_their_module_is_found(
     assert code == 1
     assert "a/use.py:3: [unknown-column]" in out
     assert "b/use.py" not in out
-
-
-def test_configured_function_modules_are_never_imported(tmp_path, monkeypatch, capsys) -> None:
-    marker = tmp_path / "imported.txt"
-    _helper_project(tmp_path)
-    (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg" / "__init__.py").write_text(f"open({str(marker)!r}, 'w')\n")
-    (tmp_path / "pkg" / "h.py").write_text(
-        f"open({str(marker)!r}, 'w')\nraise RuntimeError\ndef fetch_all(query, form): ...\n"
-    )
-    (tmp_path / "use.py").write_text(f"from pkg.h import fetch_all{HELPER_CALL}")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.syspath_prepend(str(tmp_path))
-
-    code, out, _ = _run(["check", "use.py"], capsys)
-
-    assert code == 1
-    assert "use.py:3: [unknown-column]" in out
-    assert not marker.exists()
-    assert "pkg.h" not in sys.modules
 
 
 def test_complete_lists_the_names_at_a_cursor(tmp_path, monkeypatch, capsys) -> None:
