@@ -326,6 +326,61 @@ fn apply_marked(
 
 static TYPE_COMMENT: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"^#\s*type:"));
 
+/// What the `// sqlty: ignore` comments of a Go file suppress of the `found` findings of a
+/// host that checks Go itself, each `(line, rule name)`: the indexes of those it keeps, in
+/// order, and an `unused-ignore` for each comment, or rule of one, that suppresses nothing,
+/// its `span` the index of the comment in `comments`. Each comment is `(line, text)`, its
+/// text with the `//`; a finding of a rule sqlty does not know is kept.
+pub fn apply_go(
+    comments: &[(usize, &str)],
+    found: &[(usize, &str)],
+    rules: &RuleConfig,
+) -> (Vec<usize>, Vec<Diagnostic>) {
+    let ignores: Vec<Ignore> = comments
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &(line, text))| {
+            Some(Ignore {
+                line,
+                covers: line,
+                through: line,
+                rules: rules_of(&format!("#{}", text.strip_prefix("//")?))?,
+                span: (index, index + 1),
+            })
+        })
+        .collect();
+    let named = |name: &str| Rule::ALL.iter().copied().find(|rule| rule.name() == name);
+    let mut kept = Vec::new();
+    let mut reported = Vec::new();
+    for (index, &(line, name)) in found.iter().enumerate() {
+        let Some(rule) = named(name) else {
+            kept.push(index);
+            continue;
+        };
+        reported.push(Reported {
+            diagnostic: Diagnostic {
+                rule,
+                message: String::new(),
+                severity: rules.severity(rule),
+                line,
+                span: index..index,
+                fix: Vec::new(),
+                related: Vec::new(),
+            },
+            redundant: None,
+        });
+    }
+    let mut unused = Vec::new();
+    for reported in apply_marked(&ignores, reported, rules, "//") {
+        match reported.diagnostic.rule {
+            Rule::UnusedIgnore => unused.push(reported.diagnostic),
+            _ => kept.push(reported.diagnostic.span.start),
+        }
+    }
+    kept.sort_unstable();
+    (kept, unused)
+}
+
 /// `text` with an ignore comment naming `rules` on each of their lines: merged into the
 /// line's `sqlty: ignore[...]`, put before another comment, or appended. `#` comments for
 /// Python, `--` for a `.sql` file. The lines no comment can go on are returned instead:

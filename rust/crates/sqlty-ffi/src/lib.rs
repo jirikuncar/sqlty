@@ -169,6 +169,45 @@ pub unsafe extern "C" fn sqlty_severities(
     })
 }
 
+/// What the `// sqlty: ignore` comments of the Go file `path` suppress, as the `suppress` op
+/// of the wasm engine answers it with that file's settings: `request` is JSON with its
+/// `comments`, each `[line, text]`, and the `found` findings, each `[line, rule]`.
+///
+/// # Safety
+///
+/// `project` comes from [`sqlty_open`]; `path` and `request` point at their lengths of bytes.
+/// Free the answer with [`sqlty_answer_free`].
+#[no_mangle]
+pub unsafe extern "C" fn sqlty_suppress(
+    project: *const Project,
+    path: *const u8,
+    path_len: usize,
+    request: *const u8,
+    request_len: usize,
+) -> *mut Answer {
+    type Pairs = Vec<(usize, String)>;
+    let request = unsafe {
+        text(path, path_len).and_then(|path| {
+            let request: Map<String, Value> = serde_json::from_str(text(request, request_len)?)
+                .map_err(|error| error.to_string())?;
+            let pairs = |key: &str| -> Result<Pairs, String> {
+                serde_json::from_value(request.get(key).cloned().unwrap_or(json!([])))
+                    .map_err(|error| error.to_string())
+            };
+            Ok((path, pairs("comments")?, pairs("found")?))
+        })
+    };
+    answer(
+        unsafe { &*project },
+        request,
+        |workspace, (path, comments, found)| {
+            let settings = workspace.settings(Path::new(path))?;
+            let rules = Checker::of(&settings, None).rules;
+            Ok(sqlty_wasm::suppress(&comments, &found, &rules))
+        },
+    )
+}
+
 fn answer<T>(
     project: &Project,
     request: Result<T, String>,
@@ -187,7 +226,8 @@ fn answer<T>(
 ///
 /// # Safety
 ///
-/// `answer` comes from [`sqlty_query`] or [`sqlty_severities`] and `len` points at a `usize`.
+/// `answer` comes from [`sqlty_query`], [`sqlty_severities`] or [`sqlty_suppress`] and
+/// `len` points at a `usize`.
 #[no_mangle]
 pub unsafe extern "C" fn sqlty_answer_bytes(answer: *const Answer, len: *mut usize) -> *const u8 {
     let answer = unsafe { &*answer };
@@ -195,11 +235,12 @@ pub unsafe extern "C" fn sqlty_answer_bytes(answer: *const Answer, len: *mut usi
     answer.0.as_ptr()
 }
 
-/// Free an answer of [`sqlty_query`] or [`sqlty_severities`].
+/// Free an answer of [`sqlty_query`], [`sqlty_severities`] or [`sqlty_suppress`].
 ///
 /// # Safety
 ///
-/// `answer` comes from [`sqlty_query`] or [`sqlty_severities`] and is not used after.
+/// `answer` comes from [`sqlty_query`], [`sqlty_severities`] or [`sqlty_suppress`] and is
+/// not used after.
 #[no_mangle]
 pub unsafe extern "C" fn sqlty_answer_free(answer: *mut Answer) {
     drop(unsafe { Box::from_raw(answer) });
