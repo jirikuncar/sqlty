@@ -87,8 +87,8 @@ struct Case {
 static EDITOR_SCHEMA: LazyLock<sqlty_sql::analyzer::Schema> =
     LazyLock::new(|| load_schema_with_skipped(&schema(), "postgres").0);
 
-fn editor(query: String) -> Measured {
-    work(&query, &EDITOR_SCHEMA).to_vec()
+fn editor(query: &str) -> Measured {
+    work(query, &EDITOR_SCHEMA).to_vec()
 }
 
 fn checked(sql: &str, schema: &SchemaData) -> Measured {
@@ -110,14 +110,14 @@ fn ctes(n: usize) -> Measured {
     let ctes: Vec<String> = (0..n)
         .map(|i| format!("c{i} AS (SELECT id, name FROM users)"))
         .collect();
-    editor(format!("WITH {} SELECT u.id FROM c0 u", ctes.join(", ")))
+    editor(&format!("WITH {} SELECT u.id FROM c0 u", ctes.join(", ")))
 }
 
 fn whens(n: usize) -> Measured {
     let whens: Vec<String> = (0..n)
         .map(|i| format!("WHEN u.id = {i} THEN lower(u.name)"))
         .collect();
-    editor(format!(
+    editor(&format!(
         "SELECT CASE {} END, u.id FROM users u",
         whens.join(" ")
     ))
@@ -127,7 +127,7 @@ fn whens_on_distinct_columns(n: usize) -> Measured {
     let whens: Vec<String> = (0..n)
         .map(|i| format!("WHEN w.c{i} IS NULL THEN 0"))
         .collect();
-    editor(format!(
+    editor(&format!(
         "SELECT CASE {} ELSE 1 END, u.id FROM users u, wide w",
         whens.join(" ")
     ))
@@ -136,22 +136,22 @@ fn whens_on_distinct_columns(n: usize) -> Measured {
 fn nested_subqueries(n: usize) -> Measured {
     let open = "(SELECT id, name FROM ".repeat(n);
     let close: String = (0..n).map(|i| format!(") AS s{i}")).collect();
-    editor(format!("SELECT u.id FROM {open}users{close} u"))
+    editor(&format!("SELECT u.id FROM {open}users{close} u"))
 }
 
 fn statements(n: usize) -> Measured {
-    editor("SELECT a.id FROM users a; ".repeat(n) + "SELECT u.id FROM users u")
+    editor(&("SELECT a.id FROM users a; ".repeat(n) + "SELECT u.id FROM users u"))
 }
 
 fn operator_chains(n: usize) -> Measured {
     let sum = vec!["u.id"; n].join(" + ");
     let text = vec!["u.name"; n].join(" || ");
-    editor(format!("SELECT {sum}, {text}, u.id FROM users u"))
+    editor(&format!("SELECT {sum}, {text}, u.id FROM users u"))
 }
 
 fn boolean_chains(n: usize) -> Measured {
     let terms: Vec<String> = (0..n).map(|i| format!("w.c{i} = {i}")).collect();
-    editor(format!(
+    editor(&format!(
         "SELECT {}, {}, u.id FROM users u, wide w",
         terms.join(" OR "),
         terms.join(" AND ")
