@@ -1348,27 +1348,6 @@ enum Judged {
     Module(Run),
 }
 
-fn judged(d: &mut Draw<'_>) -> Judged {
-    match d.int(0, 5) {
-        0 => Judged::Rows(fitted(d), d.pick(&ROW_RULES), d.bool()),
-        1 => Judged::Rows(row_source(d), d.pick(&ROW_RULES), d.bool()),
-        2 => Judged::Module(Run {
-            dialect: d.int(0, 1),
-            untyped: d.bool(),
-            ..run(vec![("pkg.mod", fitted(d))])
-        }),
-        3 => Judged::Module(Run {
-            dialect: d.int(0, 1),
-            rules: d.pick(&CHECK_RULES),
-            untyped: d.bool(),
-            schema: d.bool(),
-            ..run(vec![("pkg.mod", call_source(d))])
-        }),
-        4 => Judged::Module(tree(d)),
-        _ => Judged::Module(variants_tree(d)),
-    }
-}
-
 fn pointing_into(text: &str, found: &Found) -> Result<Vec<String>, TestCaseError> {
     let mut seen = Vec::new();
     let mut last = 0;
@@ -1401,26 +1380,79 @@ fn pointing_into(text: &str, found: &Found) -> Result<Vec<String>, TestCaseError
     Ok(seen)
 }
 
+fn judge(case: Judged) -> Result<(), TestCaseError> {
+    let (text, first, second) = match &case {
+        Judged::Rows(source, rules, coerce) => (
+            source.as_str(),
+            rows_of(source, rules, *coerce),
+            rows_of(source, rules, *coerce),
+        ),
+        Judged::Module(run) => (
+            run.modules.last().expect("a module").1.as_str(),
+            Some(run.check()),
+            Some(run.check()),
+        ),
+    };
+    let seen = |found: &Option<Found>| match found {
+        Some(found) => pointing_into(text, found),
+        None => Ok(Vec::new()),
+    };
+    prop_assert_eq!(seen(&first)?, seen(&second)?);
+    Ok(())
+}
+
 #[test]
-fn diagnostics_point_into_the_source_in_line_order_and_do_not_change_between_runs() {
-    check(judged, |case| {
-        let (text, first, second) = match &case {
-            Judged::Rows(source, rules, coerce) => (
-                source.as_str(),
-                rows_of(source, rules, *coerce),
-                rows_of(source, rules, *coerce),
-            ),
-            Judged::Module(run) => (
-                run.modules.last().expect("a module").1.as_str(),
-                Some(run.check()),
-                Some(run.check()),
-            ),
-        };
-        let seen = |found: &Option<Found>| match found {
-            Some(found) => pointing_into(text, found),
-            None => Ok(Vec::new()),
-        };
-        prop_assert_eq!(seen(&first)?, seen(&second)?);
-        Ok(())
-    });
+fn row_checks_of_fitted_rows_point_into_the_source_and_are_stable() {
+    check(
+        |d| Judged::Rows(fitted(d), d.pick(&ROW_RULES), d.bool()),
+        judge,
+    );
+}
+
+#[test]
+fn row_checks_of_generated_definitions_point_into_the_source_and_are_stable() {
+    check(
+        |d| Judged::Rows(row_source(d), d.pick(&ROW_RULES), d.bool()),
+        judge,
+    );
+}
+
+#[test]
+fn checks_of_fitted_rows_point_into_the_source_and_are_stable() {
+    check(
+        |d| {
+            Judged::Module(Run {
+                dialect: d.int(0, 1),
+                untyped: d.bool(),
+                ..run(vec![("pkg.mod", fitted(d))])
+            })
+        },
+        judge,
+    );
+}
+
+#[test]
+fn checks_of_generated_calls_point_into_the_source_and_are_stable() {
+    check(
+        |d| {
+            Judged::Module(Run {
+                dialect: d.int(0, 1),
+                rules: d.pick(&CHECK_RULES),
+                untyped: d.bool(),
+                schema: d.bool(),
+                ..run(vec![("pkg.mod", call_source(d))])
+            })
+        },
+        judge,
+    );
+}
+
+#[test]
+fn checks_of_generated_packages_point_into_the_source_and_are_stable() {
+    check(|d| Judged::Module(tree(d)), judge);
+}
+
+#[test]
+fn checks_of_query_variants_in_packages_point_into_the_source_and_are_stable() {
+    check(|d| Judged::Module(variants_tree(d)), judge);
 }
