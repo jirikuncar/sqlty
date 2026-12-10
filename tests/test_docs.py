@@ -100,6 +100,20 @@ def test_migration_safety_lists_every_migration_rule() -> None:
     }
 
 
+def test_home_same_as_links_are_published_channels() -> None:
+    page = (ROOT / "overrides" / "main.html").read_text()
+    same_as = re.findall(
+        r'^\s+"(https://[^"]+)",?$', page.split('"sameAs": [', 2)[1].split("]")[0], re.M
+    )
+    published = "".join(
+        path.read_text()
+        for path in [*ROOT.glob("docs/**/*.md"), *ROOT.glob("**/README.md")]
+        if "node_modules" not in path.parts and "target" not in path.parts
+    )
+    assert len(same_as) >= 4
+    assert [url for url in same_as if url not in published] == []
+
+
 def test_structured_data_dates_are_utc(monkeypatch: pytest.MonkeyPatch) -> None:
     script = _script("structured_data")
     log = "\0" + "2026-11-23T09:42:28+01:00\n\ndocs/faq.md\n"
@@ -517,7 +531,7 @@ def test_comparison_page_is_verified_and_has_search_metadata(page: Path) -> None
 def test_bump_version_writes_every_place(tmp_path: Path) -> None:
     places = {
         "rust/Cargo.toml": 9,
-        "rust/fuzz/Cargo.toml": 3,
+        "rust/fuzz/Cargo.toml": 4,
         "rust/Cargo.lock": 12,
         ".claude-plugin/plugin.json": 1,
         ".claude-plugin/marketplace.json": 2,

@@ -2,8 +2,8 @@ use std::ops::ControlFlow;
 
 use sqlparser::ast::{
     visit_expressions, AlterColumnOperation, AlterTable, AlterTableOperation, AlterType,
-    AlterTypeAddValuePosition, AlterTypeOperation, ColumnDef, ColumnOption, ColumnOptionDef, Expr,
-    Ident, MySQLColumnPosition, ObjectName, RenameTableNameKind, TableConstraint,
+    AlterTypeAddValuePosition, AlterTypeOperation, ColumnDef, ColumnOption, ColumnOptionDef,
+    DataType, Expr, Ident, MySQLColumnPosition, ObjectName, RenameTableNameKind, TableConstraint,
 };
 
 use crate::analyzer::SqlDialect;
@@ -14,7 +14,10 @@ use super::columns::{
 };
 use super::names::{fold, parts};
 use super::policies;
-use super::state::{name_check, AlterFail, Loader, RawTable, Rel, Taint, TypeDef, LARGE_ENUM};
+use super::state::{
+    name_check, AlterFail, Loader, NotNullConstraint, RawTable, Rel, Taint, TypeDef, LARGE_ENUM,
+};
+use crate::ddl::NotNull;
 
 impl Loader {
     pub(super) fn alter_table(&mut self, alter: &AlterTable, path: &[String]) -> bool {
@@ -149,6 +152,48 @@ impl Loader {
         true
     }
 
+    pub(super) fn add_not_null(
+        &mut self,
+        name: &[String],
+        not_null: &NotNull,
+        path: &[String],
+    ) -> bool {
+        let Some(key) = self.table_key(name, path) else {
+            return false;
+        };
+        let bare = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
+        let constraint = NotNullConstraint {
+            name: not_null
+                .name
+                .clone()
+                .unwrap_or_else(|| format!("{bare}_{}_not_null", not_null.column)),
+            column: not_null.column.clone(),
+            valid: not_null.valid,
+            inherit: not_null.inherit,
+        };
+        let mut keys = vec![key.clone()];
+        if not_null.inherit {
+            keys.extend(self.descendants(&key));
+        }
+        for key in keys {
+            let constraint = constraint.clone();
+            self.change_table(key, |table| {
+                let Some(column) = table
+                    .columns
+                    .iter_mut()
+                    .find(|c| c.name == constraint.column)
+                else {
+                    return;
+                };
+                if !column.not_null {
+                    column.not_null = constraint.valid;
+                    table.not_null.push(constraint);
+                }
+            });
+        }
+        true
+    }
+
     fn alter_in_place(
         &mut self,
         op: &AlterTableOperation,
@@ -229,6 +274,30 @@ impl Loader {
         true
     }
 
+    pub(super) fn alter_composite(&mut self, alter: &AlterTable, path: &[String]) -> bool {
+        let dialect = self.dialect;
+        let found = self
+            .lookup(&self.types, &parts(&alter.name, dialect), path)
+            .and_then(|key| self.types.get_mut(&key));
+        let Some(def) = found else {
+            return false;
+        };
+        self.cache = None;
+        let applied = match def {
+            TypeDef::Composite(fields) => alter
+                .operations
+                .iter()
+                .all(|op| alter_field(fields, op, dialect)),
+            _ => false,
+        };
+        if !applied {
+            *def = TypeDef::Unknown;
+            self.skipped
+                .push(("type", parts(&alter.name, dialect).join(".")));
+        }
+        true
+    }
+
     pub(super) fn alter_type(&mut self, alter: &AlterType, path: &[String]) -> bool {
         let found = self
             .lookup(&self.types, &parts(&alter.name, self.dialect), path)
@@ -294,6 +363,52 @@ impl Loader {
     }
 }
 
+fn alter_field(
+    fields: &mut Vec<(String, DataType)>,
+    op: &AlterTableOperation,
+    dialect: SqlDialect,
+) -> bool {
+    let field = |fields: &mut Vec<(String, DataType)>, name: &Ident| {
+        let name = fold(name, dialect);
+        fields.iter().position(|(field, _)| *field == name)
+    };
+    match op {
+        AlterTableOperation::AddColumn { column_def, .. } => {
+            fields.push((
+                fold(&column_def.name, dialect),
+                column_def.data_type.clone(),
+            ));
+            true
+        }
+        AlterTableOperation::DropColumn {
+            column_names,
+            if_exists,
+            ..
+        } => column_names.iter().all(|name| match field(fields, name) {
+            Some(at) => {
+                fields.remove(at);
+                true
+            }
+            None => *if_exists,
+        }),
+        AlterTableOperation::AlterColumn {
+            column_name,
+            op: AlterColumnOperation::SetDataType { data_type, .. },
+        } => field(fields, column_name).is_some_and(|at| {
+            fields[at].1 = data_type.clone();
+            true
+        }),
+        AlterTableOperation::RenameColumn {
+            old_column_name,
+            new_column_name,
+        } => field(fields, old_column_name).is_some_and(|at| {
+            fields[at].0 = fold(new_column_name, dialect);
+            true
+        }),
+        _ => false,
+    }
+}
+
 pub(super) fn alter_op(
     table: &mut RawTable,
     key: &str,
@@ -352,6 +467,7 @@ pub(super) fn alter_op(
                     raw_column(column_def, dialect),
                     column_position.as_ref(),
                 )?;
+                named_not_null(table, column_def, dialect);
             }
         }
         AlterTableOperation::ModifyColumn {
@@ -408,6 +524,7 @@ pub(super) fn alter_op(
                         table
                             .foreign_keys
                             .retain(|fk| !fk.key.columns.contains(&name));
+                        table.not_null.retain(|c| c.column != name);
                         table.unique.retain(|key| !key.columns.contains(&name));
                         table.indexes.retain(|raw| {
                             !raw.index.holds(&name) && !raw.predicate.contains(&name)
@@ -450,9 +567,18 @@ pub(super) fn alter_op(
             let Some(at) = position(table, column_name) else {
                 return missing();
             };
+            let name = &table.columns[at].name;
             match op {
-                AlterColumnOperation::SetNotNull => table.columns[at].not_null = true,
-                AlterColumnOperation::DropNotNull => table.columns[at].not_null = false,
+                AlterColumnOperation::SetNotNull => {
+                    for constraint in table.not_null.iter_mut().filter(|c| c.column == *name) {
+                        constraint.valid = true;
+                    }
+                    table.columns[at].not_null = true;
+                }
+                AlterColumnOperation::DropNotNull => {
+                    table.not_null.retain(|c| c.column != *name);
+                    table.columns[at].not_null = false;
+                }
                 AlterColumnOperation::SetDataType { data_type, .. } => {
                     table.columns[at].ty = data_type.clone();
                     table.columns[at].values = None;
@@ -518,8 +644,15 @@ pub(super) fn alter_op(
         AlterTableOperation::DropConstraint { name, .. } => {
             let name = fold(name, dialect);
             drop_check(table, &name, dialect);
+            drop_not_null(table, key, &name);
             drop_foreign_key(table, &name);
             drop_unique(table, &name);
+        }
+        AlterTableOperation::RenameConstraint { old_name, new_name } => {
+            let old_name = fold(old_name, dialect);
+            for constraint in table.not_null.iter_mut().filter(|c| c.name == old_name) {
+                constraint.name = fold(new_name, dialect);
+            }
         }
         AlterTableOperation::DropIndex { name } => drop_index(table, &fold(name, dialect)),
         AlterTableOperation::DropForeignKey { name, .. } => {
@@ -529,6 +662,16 @@ pub(super) fn alter_op(
             let name = fold(name, dialect);
             for fk in &mut table.foreign_keys {
                 fk.validated |= fk.name.as_ref() == Some(&name);
+            }
+            for constraint in table.not_null.iter_mut().filter(|c| c.name == name) {
+                constraint.valid = true;
+                for column in table
+                    .columns
+                    .iter_mut()
+                    .filter(|c| c.name == constraint.column)
+                {
+                    column.not_null = true;
+                }
             }
         }
         AlterTableOperation::EnableRowLevelSecurity => table.row_security = true,
@@ -560,6 +703,9 @@ fn drop_check(table: &mut RawTable, name: &str, dialect: SqlDialect) {
 }
 
 fn rename_in_keys(table: &mut RawTable, old: &str, new: &str) {
+    for constraint in table.not_null.iter_mut().filter(|c| c.column == old) {
+        constraint.column = new.to_string();
+    }
     let foreign = table.foreign_keys.iter_mut().map(|fk| &mut fk.key.columns);
     let unique = table.unique.iter_mut().map(|key| &mut key.columns);
     for column in foreign.chain(unique).flatten() {
@@ -577,6 +723,41 @@ fn rename_in_keys(table: &mut RawTable, old: &str, new: &str) {
     });
     for column in indexed.filter(|column| *column == old) {
         *column = new.to_string();
+    }
+}
+
+fn drop_not_null(table: &mut RawTable, key: &str, name: &str) {
+    let column = match table.not_null.iter().position(|c| c.name == name) {
+        Some(at) => table.not_null.remove(at).column,
+        None => {
+            let bare = key.split_once('.').map_or(key, |(_, bare)| bare);
+            let unnamed = name
+                .strip_prefix(bare)
+                .and_then(|rest| rest.strip_prefix('_')?.strip_suffix("_not_null"));
+            match unnamed {
+                Some(column) => column.to_string(),
+                None => return,
+            }
+        }
+    };
+    for column in table.columns.iter_mut().filter(|c| c.name == column) {
+        column.not_null = column.primary_key;
+    }
+}
+
+pub(super) fn named_not_null(table: &mut RawTable, column: &ColumnDef, dialect: SqlDialect) {
+    if dialect != SqlDialect::Postgres {
+        return;
+    }
+    for option in &column.options {
+        if let (Some(name), ColumnOption::NotNull) = (&option.name, &option.option) {
+            table.not_null.push(NotNullConstraint {
+                name: fold(name, dialect),
+                column: fold(&column.name, dialect),
+                valid: true,
+                inherit: true,
+            });
+        }
     }
 }
 

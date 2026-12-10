@@ -72,6 +72,9 @@ impl Workspace for Fake {
         while text.contains("pause") && !RESUME.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
         }
+        if text.contains("pause") {
+            PAUSED.store(false, Ordering::SeqCst);
+        }
         while text.contains("stall") && !UNSTALL.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1725,7 +1728,9 @@ fn a_buffer_closed_as_its_check_ends_is_left_with_no_diagnostics() {
             "textDocument/didClose",
             json!({"textDocument": {"uri": uri}}),
         );
-        std::thread::sleep(Duration::from_millis(20));
+        while PAUSED.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
     }
     let mut last = std::collections::HashMap::new();
     for published in client.finish() {
