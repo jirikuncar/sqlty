@@ -317,7 +317,7 @@ fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
             continue;
         }
         if !unused(line) {
-            kept.push_str(&without_inline_imports(line, &unused));
+            kept.push_str(&without_inline_imports(line, unused));
             i += 1;
             continue;
         }
