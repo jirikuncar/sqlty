@@ -601,6 +601,12 @@ pub(super) fn read_alter_or_drop(
             .or_else(|| parse_ddl(&DROP_EXPRESSION.replace_all(&sql, "DROP DEFAULT"), dialect))
             .or_else(|| parse_ddl(&IDENTITY_OPTIONS.replace_all(&sql, "AS IDENTITY"), dialect))
             .or_else(|| {
+                let unstarred = stmt
+                    .without_inherited_star()
+                    .filter(|_| dialect == SqlDialect::Postgres);
+                unstarred.and_then(|sql| parse_ddl(&sql, dialect))
+            })
+            .or_else(|| {
                 let listed = stmt
                     .respelled_mysql_alter()
                     .filter(|_| dialect == SqlDialect::MySql);
