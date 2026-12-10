@@ -19,7 +19,7 @@ sys.modules["check_conditionals"] = check_conditionals
 spec.loader.exec_module(check_conditionals)
 
 
-def found(tmp_path: Path, rel: str, source: str) -> list[tuple[int, str]]:
+def flagged(tmp_path: Path, rel: str, source: str) -> list[tuple[int, str]]:
     path = tmp_path / rel
     path.write_text(source)
     problems = check_conditionals.findings(path, rel)
@@ -40,6 +40,9 @@ CASES = [
     ("a.py", "if a:\n    x\nelse:\n    if b:\n        y\n    elif c:\n        z\n", [(1, "chain 3")]),
     ("a.py", "if a:\n    if b:\n        x\n    else:\n        y\nelse:\n    z\n", [(1, "nested")]),
     ("a.py", "if a:\n    if b:\n        x\n    else:\n        y\n", []),
+    ("a.py", "if a:\n    x\nelif b:\n    if c:\n        y\n    else:\n        z\nelse:\n    w\n", [(3, "nested")]),
+    ("a.py", "if a:\n    x\nelif b if c else d:\n    y\nelse:\n    w\n", [(3, "nested")]),
+    ("a.py", "if a:\n    x\nelif b:\n    if c:\n        y\n    else:\n        z\n", []),
     ("a.py", "if a:\n    x\nelse:\n    # why\n    if b:\n        y\n    elif c:\n        z\n", [(1, "chain 3")]),
     ("a.rs", "fn f() -> u8 { if a { 1 } else if b { 2 } else { 3 } }\n", []),
     ("a.rs", "fn f() { if a {} else if b {} else if c {} }\n", [(1, "chain 3")]),
@@ -63,7 +66,7 @@ CASES = [
 
 @pytest.mark.parametrize(("rel", "source", "expected"), CASES)
 def test_findings(tmp_path: Path, rel: str, source: str, expected: list[tuple[int, str]]) -> None:
-    assert found(tmp_path, rel, source) == expected
+    assert flagged(tmp_path, rel, source) == expected
 
 
 def test_main_reports_and_fails(

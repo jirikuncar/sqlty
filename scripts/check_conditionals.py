@@ -87,13 +87,18 @@ def guards(node: Node) -> int:
     )
 
 
+def branches_nest(node: Node) -> bool:
+    return is_conditional(sole(node.child_by_field_name("condition"))) or is_conditional(
+        sole(node.child_by_field_name("consequence"))
+    )
+
+
 def nested(node: Node) -> bool:
     if node.type in TERNARY:
         return any(is_conditional(sole(child)) for child in node.named_children)
-    return is_conditional(node) and (
-        is_conditional(sole(node.child_by_field_name("condition")))
-        or is_conditional(sole(node.child_by_field_name("consequence")))
-    )
+    if node.type == "elif_clause":
+        return node.next_named_sibling is not None and branches_nest(node)
+    return is_conditional(node) and branches_nest(node)
 
 
 def findings(path: Path, rel: str) -> Iterator[str]:
