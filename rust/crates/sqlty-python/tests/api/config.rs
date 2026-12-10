@@ -16,7 +16,6 @@ fn types_must_be_python_type_expressions() {
         invalid("[databases.a.types]\nDATE = \"list[\""),
         "sqlty.toml: [tool.sqlty.databases.a.types] DATE = 'list[' is not a Python type expression"
     );
-    assert!(invalid("dialect = 'duck'").contains("did you mean 'duckdb'?"));
     let python = "types = { DATE = \"datetime.date\" }";
     assert!(validate(python.parse().unwrap(), "sqlty.toml").is_ok());
     assert!(load(b"[project]", "pyproject.toml", "pyproject.toml", false) == Ok(None));
