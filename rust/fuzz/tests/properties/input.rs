@@ -4,6 +4,7 @@ use proptest::prelude::*;
 use sqlty_sql::pg_input::rejected;
 
 use crate::draw::{check, Draw};
+use crate::skip;
 
 const TYPES: [(&str, &str, bool); 14] = [
     ("SMALLINT", "smallint", true),
@@ -169,7 +170,7 @@ fn text(d: &mut Draw<'_>) -> String {
 }
 
 #[test]
-fn any_text_is_judged_without_panicking() {
+fn a_verdict_is_stable_and_text_with_a_nul_is_never_rejected() {
     check(
         |d| {
             d.list(1, 8, |d| {
@@ -184,7 +185,9 @@ fn any_text_is_judged_without_panicking() {
         |texts| {
             for text in &texts {
                 for (sqlty, _, _) in TYPES {
-                    let _ = rejected(sqlty, text);
+                    let verdict = rejected(sqlty, text);
+                    prop_assert_eq!(verdict, rejected(sqlty, text), "{} {:?}", sqlty, text);
+                    prop_assert!(!text.contains('\0') || verdict.is_none(), "{sqlty}");
                 }
             }
             Ok(())
@@ -202,8 +205,9 @@ static SERVER: LazyLock<Option<Mutex<postgres::Client>>> = LazyLock::new(|| {
 #[test]
 fn rejected_text_is_what_postgres_rejects() {
     let Some(server) = SERVER.as_ref() else {
-        return eprintln!(
-            "rejected_text_is_what_postgres_rejects: set SQLTY_PG_DSN to compare with a server"
+        return skip::missing(
+            "rejected_text_is_what_postgres_rejects",
+            "SQLTY_PG_DSN to compare with a server",
         );
     };
     check(

@@ -1,3 +1,4 @@
+use proptest::prelude::*;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -6,11 +7,11 @@ use ruff_text_size::Ranged;
 use sqlty_project::{check_module, Checker};
 use sqlty_python::index::{defines_helpers, helpers_of, Builder, HelperIndex, Module, Roots};
 use sqlty_python::options::Options;
-use sqlty_python::rows;
+use sqlty_python::rows::{self, Found};
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::scopes::Scan;
 use sqlty_python::types::symbols::Source;
-use sqlty_python::variants::query_variants;
+use sqlty_python::variants::Variants;
 use sqlty_sql::analyzer::Schema;
 
 use crate::definitions::{self, CLASS_NAMES, IMPORTS};
@@ -113,7 +114,7 @@ impl Run {
         Some(index.build())
     }
 
-    fn check(&self) {
+    fn check(&self) -> Found {
         let index = self.index();
         let schema = self.schema.then(|| &*SCHEMAS[self.dialect]);
         let coerce = HashSet::new();
@@ -130,7 +131,7 @@ impl Run {
         .expect("a known import style");
         let (name, text) = self.modules.last().expect("a module");
         let parsed = Source::new(text.as_str(), VERSION).map(|s| Arc::new(s.named(Some(name))));
-        check_module(text, parsed.as_ref(), Some(name), &checker);
+        check_module(text, parsed.as_ref(), Some(name), &checker)
     }
 }
 
@@ -375,7 +376,7 @@ fn fitted(d: &mut Draw<'_>) -> String {
     out
 }
 
-fn rows_of(source: &str, rules: Rules, coerce: bool) {
+fn rows_of(source: &str, rules: Rules, coerce: bool) -> Option<Found> {
     let options =
         Options::new("postgres", Some(&SCHEMAS[0]), None, false).expect("a known dialect");
     let rules = self::rules(rules);
@@ -391,46 +392,7 @@ fn rows_of(source: &str, rules: Rules, coerce: bool) {
         module: Some("pkg.mod"),
         coerce: &coerce,
     };
-    if let Some(source) = Source::new(source, VERSION) {
-        rows::check(&Arc::new(source), &settings);
-    }
-}
-
-#[test]
-fn row_checks_of_fitted_rows_do_not_panic() {
-    check(
-        |d| (fitted(d), d.pick(&ROW_RULES), d.bool()),
-        |(source, rules, coerce)| {
-            rows_of(&source, rules, coerce);
-            Ok(())
-        },
-    );
-}
-
-#[test]
-fn row_checks_of_generated_definitions_do_not_panic() {
-    check(
-        |d| (row_source(d), d.pick(&ROW_RULES), d.bool()),
-        |(source, rules, coerce)| {
-            rows_of(&source, rules, coerce);
-            Ok(())
-        },
-    );
-}
-
-#[test]
-fn checks_of_fitted_rows_do_not_panic() {
-    check(
-        |d| Run {
-            dialect: d.int(0, 1),
-            untyped: d.bool(),
-            ..run(vec![("pkg.mod", fitted(d))])
-        },
-        |run| {
-            run.check();
-            Ok(())
-        },
-    );
+    Source::new(source, VERSION).map(|source| rows::check(&Arc::new(source), &settings))
 }
 
 const HEAD: &str = "import datetime, decimal, uuid
@@ -612,23 +574,6 @@ fn call_source(d: &mut Draw<'_>) -> String {
         + SETUP
         + &d.list(1, 6, module_call).concat();
     source.replace("DRIVER", d.pick(&["psycopg", "aiosqlite"]))
-}
-
-#[test]
-fn checks_of_generated_calls_do_not_panic() {
-    check(
-        |d| Run {
-            dialect: d.int(0, 1),
-            rules: d.pick(&CHECK_RULES),
-            untyped: d.bool(),
-            schema: d.bool(),
-            ..run(vec![("pkg.mod", call_source(d))])
-        },
-        |run| {
-            run.check();
-            Ok(())
-        },
-    );
 }
 
 const TREE_HEAD: &str = "import sqlty
@@ -818,14 +763,6 @@ fn tree(d: &mut Draw<'_>) -> Run {
         rules: d.pick(&CHECK_RULES),
         ..run(modules)
     }
-}
-
-#[test]
-fn checks_of_generated_packages_do_not_panic() {
-    check(tree, |run| {
-        run.check();
-        Ok(())
-    });
 }
 
 const VARIANTS_HEAD: &str = "import psycopg
@@ -1097,14 +1034,7 @@ fn call_variants(source: &str, limit: usize) {
             continue;
         }
         let stack: Vec<_> = scan.stack(scope).iter().map(|s| scan.scopes[*s]).collect();
-        query_variants(
-            &source,
-            &stack,
-            call.range(),
-            &call.arguments.args[0],
-            limit,
-            None,
-        );
+        Variants::new(&source).of(&stack, call.range(), &call.arguments.args[0], limit, None);
     }
 }
 
@@ -1254,14 +1184,6 @@ fn variants_tree(d: &mut Draw<'_>) -> Run {
         rules: d.pick(&rules),
         ..run(modules)
     }
-}
-
-#[test]
-fn checks_of_query_variants_in_packages_do_not_panic() {
-    check(variants_tree, |run| {
-        run.check();
-        Ok(())
-    });
 }
 
 const HEADER: &str = "from typing import Annotated\nfrom sqlty import SQL\n";
@@ -1416,6 +1338,89 @@ fn helper_sites_of_generated_modules_do_not_panic() {
             let source = source.named(Some("app.use"));
             sqlty_python::check::sites(&source, Some(&SITES_INDEX), Some("app.use"), None);
         }
+        Ok(())
+    });
+}
+
+#[derive(Debug)]
+enum Judged {
+    Rows(String, Rules, bool),
+    Module(Run),
+}
+
+fn judged(d: &mut Draw<'_>) -> Judged {
+    match d.int(0, 5) {
+        0 => Judged::Rows(fitted(d), d.pick(&ROW_RULES), d.bool()),
+        1 => Judged::Rows(row_source(d), d.pick(&ROW_RULES), d.bool()),
+        2 => Judged::Module(Run {
+            dialect: d.int(0, 1),
+            untyped: d.bool(),
+            ..run(vec![("pkg.mod", fitted(d))])
+        }),
+        3 => Judged::Module(Run {
+            dialect: d.int(0, 1),
+            rules: d.pick(&CHECK_RULES),
+            untyped: d.bool(),
+            schema: d.bool(),
+            ..run(vec![("pkg.mod", call_source(d))])
+        }),
+        4 => Judged::Module(tree(d)),
+        _ => Judged::Module(variants_tree(d)),
+    }
+}
+
+fn pointing_into(text: &str, found: &Found) -> Result<Vec<String>, TestCaseError> {
+    let mut seen = Vec::new();
+    let mut last = 0;
+    for reported in &found.diagnostics {
+        let diagnostic = &reported.diagnostic;
+        let span = &diagnostic.span;
+        prop_assert!(
+            span.start <= span.end
+                && span.end <= text.len()
+                && text.is_char_boundary(span.start)
+                && text.is_char_boundary(span.end),
+            "{} spans {span:?} of {} bytes",
+            diagnostic.message,
+            text.len()
+        );
+        prop_assert!(
+            diagnostic.line >= last && diagnostic.line >= 1,
+            "{} is on line {} after line {last}",
+            diagnostic.message,
+            diagnostic.line
+        );
+        last = diagnostic.line;
+        seen.push(format!(
+            "{}:{}:{span:?}:{}",
+            diagnostic.rule.name(),
+            diagnostic.line,
+            diagnostic.message
+        ));
+    }
+    Ok(seen)
+}
+
+#[test]
+fn diagnostics_point_into_the_source_in_line_order_and_do_not_change_between_runs() {
+    check(judged, |case| {
+        let (text, first, second) = match &case {
+            Judged::Rows(source, rules, coerce) => (
+                source.as_str(),
+                rows_of(source, rules, *coerce),
+                rows_of(source, rules, *coerce),
+            ),
+            Judged::Module(run) => (
+                run.modules.last().expect("a module").1.as_str(),
+                Some(run.check()),
+                Some(run.check()),
+            ),
+        };
+        let seen = |found: &Option<Found>| match found {
+            Some(found) => pointing_into(text, found),
+            None => Ok(Vec::new()),
+        };
+        prop_assert_eq!(seen(&first)?, seen(&second)?);
         Ok(())
     });
 }
