@@ -2027,8 +2027,10 @@ def test_threads_do_not_change_the_output(tmp_path, monkeypatch, capsys, command
         outputs.append((found, sorted(p.read_text() for p in files)))
 
     assert outputs[0] == outputs[1]
-    (_, out, err), written = outputs[0]
+    (code, out, err), written = outputs[0]
     assert out or err or written != sorted(files.values())
+    if command == ["rewrite", "--check"]:
+        assert code == 1
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="SIGINT is not delivered to a child on Windows")
