@@ -139,7 +139,12 @@ fn a_project_that_does_not_open_answers_its_error() {
 }
 
 #[test]
-fn a_panic_is_an_error_with_a_bug_report_link() {
+fn a_panic_is_an_error_with_a_bug_report_link_and_a_return_is_not() {
+    assert_eq!(guarded(|| Ok(7)), Ok(7));
+    assert_eq!(
+        guarded::<()>(|| Err("plain".into())),
+        Err("plain".to_string())
+    );
     let found: Result<(), String> = guarded(|| std::panic::panic_any("boom".to_string()));
     let found = found.expect_err("a panic");
     assert!(

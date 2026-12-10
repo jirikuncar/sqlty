@@ -19,7 +19,7 @@ func TestPrintsItsVersionForGoVet(t *testing.T) {
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), "SQLTY_VET_MAIN=1")
 	out, err := cmd.Output()
-	if err != nil || !strings.Contains(string(out), "version") {
+	if err != nil || !strings.Contains(string(out), " version ") || !strings.Contains(string(out), "sqlty") {
 		t.Fatalf("%s, %v", out, err)
 	}
 }
