@@ -70,7 +70,11 @@ fn rebound_receiver_is_unknown() {
 
 #[test]
 fn bundled_helpers_and_the_names_a_function_binds() {
-    let cases: [(&str, &[&str]); 3] = [
+    let cases: [(&str, &[&str]); 4] = [
+        (
+            "import psycopg\nfrom sqlty import SQL as S, SQL\ntype Row = tuple[int]\ntype A = B\ntype B = A\ndef f(cur: psycopg.Cursor):\n    try:\n        pass\n    except E:\n        pass\n    cur.execute(S[int]('SELECT 1'))\n    cur.execute(SQL[Row]('SELECT 1'))\n    cur.execute(SQL[A]('SELECT 1'))\n",
+            &["12 psycopg \"SELECT 1\" Some(0) None None", "13 psycopg \"SELECT 1\" Some(0) Some(\"A\") None"],
+        ),
         (
             "import sqlty.drivers.asyncpg as d\nasync def f(conn, q):\n    await d.fetch(conn, q, 1)\n    await d.fetch(conn, 'SELECT $1', 1)\n",
             &["4 asyncpg \"SELECT $1\" Some(1) None Some(\"fetch\")"],

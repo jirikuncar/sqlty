@@ -35,4 +35,5 @@ fn every_row_style_name_parses_to_itself() {
     for name in ROW_STYLES {
         assert_eq!(RowStyle::parse(name).map(RowStyle::name), Some(name));
     }
+    assert_eq!(RowStyle::parse("record"), None);
 }

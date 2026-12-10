@@ -53,3 +53,14 @@ fn a_row_type_takes_a_column_by_its_field_and_a_literal_set_by_value() {
     );
     assert_eq!(declared_literal_values(&list, &[one]), None);
 }
+
+#[test]
+fn a_protocol_is_a_row_kind_of_its_own() {
+    let text = "from typing import Protocol\nclass Row(Protocol):\n    a: int\n";
+    let source = Arc::new(Source::new(text, (3, 14)).unwrap());
+    let found = extract_type_definitions(&source, None, None);
+    assert_eq!(
+        found.get("Row").map(|row| row.kind.as_str()),
+        Some("Protocol")
+    );
+}

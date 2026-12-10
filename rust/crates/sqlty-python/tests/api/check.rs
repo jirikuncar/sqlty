@@ -83,7 +83,7 @@ fn a_marked_query_a_driver_runs_is_reported_once() {
 
 fn checked(text: &str, rules: &RuleConfig, lint: &dyn Fn(&str) -> Vec<Lint>) -> Vec<String> {
     let (schema, _) = sqlty_sql::analyzer::load_schema_with_skipped(
-        "CREATE TABLE t (id INT NOT NULL, b BYTEA NOT NULL, at TIME NOT NULL, c CHAR(3) NOT NULL);",
+        "CREATE TABLE t (id INT NOT NULL, b BYTEA NOT NULL, at TIME NOT NULL, c CHAR(3) NOT NULL, k CHAR(3) NOT NULL CHECK (k IN ('a')));",
         "postgres",
     );
     let options = Options::new("postgres", Some(&schema), None, false).unwrap();
@@ -152,6 +152,7 @@ fn each_check_reports_only_what_its_rules_ask_for() {
         ("unparsed", "q = \"--sql\\nSELEC 1\"\nx = (\n".into(), &unparsed, &lint, &["1:unparsed-query query does not parse: Expected: an SQL statement, found: SELEC at Line: 1, Column: 1", "1:sqruff LT01: spacing"]),
         ("unchecked rows", format!("{head}x = SQL[Any, P, int](\"SELECT 1\")\ny = SQL[Any, P](q)\nz = SQL[\"Any\"](q)\nw = SQL[\"(\"](q)\nv = SQL[Annotated[Any, 1]](q)\nu = SQL[Annotated[Any]](q)\n"), &all, &none, &[]),
         ("helper", format!("{head}def run(query: Annotated[str, SQL]) -> None:\n    pass\nrun(\"\")\nrun(\"SELECT 1\")\n"), &all, &none, &[]),
+        ("declared literals", format!("{head}from typing import Literal, Optional\nclass Q(TypedDict):\n    k: Literal['a  ', 1]\nq = SQL[Any, Q](\"SELECT id FROM t WHERE k = %(k)s\")\nr = SQL[Any, Optional[P]](\"SELECT 1\")\n"), &all, &none, &["10:params-type-mismatch Q.k is Literal['a  ', 1] but query parameter 'k' is never 1", "11:params-type-mismatch P.a is not a query parameter"]),
         ("rows", format!("{head}q = SQL[tuple[int]](\"UPDATE t SET id = 1\")\n"), &first, &none, &[]),
     ];
     for (name, text, rules, lint, expected) in cases {
