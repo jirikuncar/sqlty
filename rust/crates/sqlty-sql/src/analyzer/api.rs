@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,8 +18,7 @@ use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
 use super::params::{
-    conflicts, params_from, params_in, placeholder_hints, skipped, styles, Collector, Hints, Param,
-    Read,
+    conflicts, params_from, params_in, placeholder_hints, skipped, styles, Collector, Param, Read,
 };
 use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, parse_sql, too_deep, Renumbered,
@@ -212,7 +210,8 @@ pub fn analyze_query(
 ) -> (Option<Vec<Column>>, Option<Vec<Param>>) {
     let (dialect, schema) = super::route(sql, dialect, schema);
     let parsed = parse(sql, dialect);
-    (parsed.columns(schema), parsed.params(sql, schema))
+    let analysis = parsed.analyze_with_params(sql, schema);
+    (analysis.columns, analysis.params)
 }
 
 /// The byte range of each statement of `sql`: split on `;` outside quotes, comments and
@@ -252,13 +251,10 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
     let (stmts, placeholders) = read.map_or((None, Vec::new()), |read| {
         (Some(read.stmts), read.placeholders)
     });
-    let sql = (!placeholders.is_empty() && *input.source != *sql).then(|| Box::from(sql));
     Parsed {
         input,
         stmts,
         placeholders,
-        sql,
-        collected: RefCell::default(),
         dialect,
         as_written: renumbered.is_none(),
         renumbered,
@@ -271,10 +267,16 @@ struct Shared {
     numbered: bool,
 }
 
-struct Collected {
-    schema: SchemaData,
-    shared: Shared,
-    hints: Hints,
+/// [`Parsed::analyze_with_params`] of a query.
+pub struct QueryAnalysis {
+    /// The result columns, as [`Parsed::columns`] types them.
+    pub columns: Option<Vec<Column>>,
+    /// What [`Parsed::analyze_with_diagnostics`] reports.
+    pub diagnostics: Vec<NameDiagnostic>,
+    /// Whether binding a `%s` can change the columns.
+    pub param_nulls: bool,
+    /// The parameters, as [`Parsed::params`] types them.
+    pub params: Option<Vec<Param>>,
 }
 
 /// A query as [`parse`] read it.
@@ -282,8 +284,6 @@ pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
     placeholders: Vec<(Location, String)>,
-    sql: Option<Box<str>>,
-    collected: RefCell<Option<Collected>>,
     dialect: SqlDialect,
     as_written: bool,
     renumbered: Option<Renumbered>,
@@ -476,6 +476,50 @@ impl Parsed {
         &self,
         schema: Option<&SchemaData>,
     ) -> (Option<Vec<Column>>, Vec<NameDiagnostic>, bool) {
+        self.analyzed(schema, None)
+    }
+
+    /// [`Parsed::analyze_with_param_nulls`] and [`Parsed::params`] of `sql`, the text given
+    /// to [`parse`], with the parameters typed in the walk that types the columns.
+    pub fn analyze_with_params(&self, sql: &str, schema: Option<&SchemaData>) -> QueryAnalysis {
+        let shared = (self.as_written
+            && self.first().is_some()
+            && !self.placeholders.is_empty()
+            && text_source(&self.input.source, self.dialect).is_none())
+        .then(|| self.shared(sql))
+        .flatten();
+        let Some(mut shared) = shared else {
+            let (columns, diagnostics, param_nulls) = self.analyze_with_param_nulls(schema);
+            return QueryAnalysis {
+                columns,
+                diagnostics,
+                param_nulls,
+                params: self.params(sql, schema),
+            };
+        };
+        let mut collector = Collector::new(placeholder_hints(&self.placeholders, &shared.numbers));
+        let numbers = std::mem::take(&mut shared.numbers);
+        let (columns, diagnostics, param_nulls) =
+            self.analyzed(schema, Some((&mut collector, numbers)));
+        let skipped = shared.numbered
+            && self
+                .first()
+                .and_then(|stmt| skipped(stmt, &self.placeholders, self.dialect))
+                .is_some();
+        QueryAnalysis {
+            columns,
+            diagnostics,
+            param_nulls,
+            params: (!skipped)
+                .then(|| params_from(collector.into_hints(), &shared.names, self.dialect)),
+        }
+    }
+
+    fn analyzed(
+        &self,
+        schema: Option<&SchemaData>,
+        collecting: Option<(&mut Collector, Numbers)>,
+    ) -> (Option<Vec<Column>>, Vec<NameDiagnostic>, bool) {
         let Some(stmt) = self.first() else {
             return (None, Vec::new(), false);
         };
@@ -483,25 +527,11 @@ impl Parsed {
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        let shared =
-            (analyzer.source.is_none() && self.as_written && !self.placeholders.is_empty())
-                .then(|| self.shared(self.sql()))
-                .flatten();
-        let Ok(mut columns) = match shared {
-            Some(mut shared) => {
-                let mut collector =
-                    Collector::new(placeholder_hints(&self.placeholders, &shared.numbers));
-                analyzer.numbers = Rc::new(std::mem::take(&mut shared.numbers));
-                let columns = analyzer.statement_columns(stmt, Some(&mut collector));
-                *self.collected.borrow_mut() = Some(Collected {
-                    schema: schema.clone(),
-                    shared,
-                    hints: collector.into_hints(),
-                });
-                columns
-            }
-            None => analyzer.statement_columns(stmt, None),
-        };
+        let collector = collecting.map(|(collector, numbers)| {
+            analyzer.numbers = Rc::new(numbers);
+            collector
+        });
+        let Ok(mut columns) = analyzer.statement_columns(stmt, collector);
         for column in columns.iter_mut().flatten().filter(|column| column.null) {
             column.python_type = Some("None".to_string());
         }
@@ -771,18 +801,6 @@ impl Parsed {
         })
     }
 
-    fn reused(&self, sql: &str, schema: &SchemaData) -> Option<(Shared, Option<Hints>)> {
-        let collected = self.collected.borrow_mut().take();
-        match collected.filter(|collected| collected.schema.is(schema) && self.sql() == sql) {
-            Some(collected) => Some((collected.shared, Some(collected.hints))),
-            None => Some((self.shared(sql)?, None)),
-        }
-    }
-
-    fn sql(&self) -> &str {
-        self.sql.as_deref().unwrap_or(&self.input.source)
-    }
-
     pub(super) fn placeholders(&self) -> &[(Location, String)] {
         &self.placeholders
     }
@@ -837,9 +855,9 @@ pub(super) fn params_of(
 ) -> Option<Vec<Param>> {
     let schema = schema.unwrap_or_else(|| empty(dialect));
     let owned;
-    let reused = parsed.and_then(|parsed| Some((parsed, parsed.reused(sql, schema)?)));
-    let (stmt, placeholders, shared, hints) = match reused {
-        Some((parsed, (shared, hints))) => (parsed.first()?, parsed.placeholders(), shared, hints),
+    let reused = parsed.and_then(|parsed| Some((parsed, parsed.shared(sql)?)));
+    let (stmt, placeholders, shared) = match reused {
+        Some((parsed, shared)) => (parsed.first()?, parsed.placeholders(), shared),
         None => {
             let styles = styles(dialect);
             let rewritten = placeholders::rewrite(sql, styles);
@@ -869,14 +887,11 @@ pub(super) fn params_of(
                 names,
                 numbered,
             };
-            (&owned.0, owned.1.as_slice(), shared, None)
+            (&owned.0, owned.1.as_slice(), shared)
         }
     };
     if shared.numbered && skipped(stmt, placeholders, dialect).is_some() {
         return None;
-    }
-    if let Some(hints) = hints {
-        return Some(params_from(hints, &shared.names, dialect));
     }
     if placeholders.is_empty() && shared.names.is_empty() {
         return Some(Vec::new());

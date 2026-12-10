@@ -442,10 +442,8 @@ fn params_typed_with_the_columns_equal_analyze_params() {
         let schema = load_schema(&schema_for(dialect), dialect);
         for sql in QUERIES {
             for schema in [None, Some(&*schema)] {
-                let parsed = parse(sql, dialect);
-                parsed.columns(schema);
                 assert_eq!(
-                    parsed.params(sql, schema),
+                    parse(sql, dialect).analyze_with_params(sql, schema).params,
                     analyze_params(sql, dialect, schema),
                     "{dialect}: {sql}"
                 );

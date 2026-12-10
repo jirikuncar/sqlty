@@ -6,7 +6,7 @@ use foldhash::{HashMap, HashSet};
 use sqlty_sql::analyzer::SchemaData;
 use sqlty_sql::analyzer::{
     analyze_params, database_name, param_conflicts, parse, route, row_type, Column, Nullability,
-    Param, Parsed, Rows,
+    Param, Parsed, QueryAnalysis, Rows,
 };
 use sqlty_sql::diagnostics::NameDiagnostic;
 use sqlty_sql::json::{JsonShape, JsonValue};
@@ -91,11 +91,13 @@ impl<'a> Analyses<'a> {
         ANALYZED.with(|count| count.set(count.get() + 1));
         let (dialect, schema) = self.routed(query);
         let parsed = Rc::new(self.parse(query, dialect));
-        let (columns, mut diagnostics, param_nulls) = parsed.analyze_with_param_nulls(schema);
-        let params = parsed
-            .repeats_param(query)
-            .then(|| parsed.params(query, schema));
-        if let Some(Some(params)) = &params {
+        let QueryAnalysis {
+            columns,
+            mut diagnostics,
+            param_nulls,
+            params,
+        } = parsed.analyze_with_params(query, schema);
+        if let (true, Some(params)) = (parsed.repeats_param(query), &params) {
             diagnostics.extend(param_conflicts(params));
         }
         diagnostics.extend(parsed.version_gaps(database_name(query), self.options.schema));
@@ -109,7 +111,7 @@ impl<'a> Analyses<'a> {
         let mut known = self.known.borrow_mut();
         let slot = known.entry(query.to_string()).or_default();
         slot.analysis = Some(Rc::clone(&analysis));
-        slot.params = params.or(slot.params.take());
+        slot.params = Some(params);
         analysis
     }
 

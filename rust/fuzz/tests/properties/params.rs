@@ -245,9 +245,10 @@ fn set_query(d: &mut Draw<'_>) -> String {
 fn params_typed_with_the_columns_match_a_separate_walk() {
     check(set_query, |sql| {
         let parsed = sqlty_sql::analyzer::parse(&sql, "postgres");
-        parsed.columns(Some(&POSTGRES_SCHEMA));
         prop_assert_eq!(
-            parsed.params(&sql, Some(&POSTGRES_SCHEMA)),
+            parsed
+                .analyze_with_params(&sql, Some(&POSTGRES_SCHEMA))
+                .params,
             engine::analyze_params(&sql, "postgres", &POSTGRES_SCHEMA)
         );
         Ok(())
