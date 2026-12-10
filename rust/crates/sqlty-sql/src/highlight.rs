@@ -137,7 +137,7 @@ pub fn highlight(
         };
         after_period = *token == Token::Period;
         let [start, end] = [span.start, span.end].map(|at| offsets.offset(at).unwrap_or(sql.len()));
-        let end = start + sql[start..end].trim_end().len();
+        let end = start + sql[start..end.max(start)].trim_end().len();
         while names.next_if(|(range, _)| range.start < start).is_some() {}
         let name = names
             .next_if(|(range, _)| *range == (start..end))
