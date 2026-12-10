@@ -254,11 +254,9 @@ class User(Middle):
 q = SQL[User]("--sql\nSELECT name::TEXT, email::TEXT FROM users")
 ```
 
-## typeddict-key-mismatch severity
+## Severity
 
-A key-set violation of a closed TypedDict is reported at `warn` as at the default `error`, and not at all when the rule is `ignore`.
-
-### warn
+A key-set violation of a closed TypedDict is reported at `warn` as at the default `error`; `ignore` is shown with every rule in `config.md`.
 
 ```toml
 [tool.sqlty.rules]
@@ -276,23 +274,4 @@ class User(TypedDict, closed=True):
 # error: [typeddict-key-mismatch] "User has no key for query column 'email'"
 # error: [typeddict-key-mismatch] "User.name is required but missing from query"
 q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
-```
-
-### ignore
-
-```toml
-[tool.sqlty.rules]
-typeddict-key-mismatch = "ignore"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict, closed=True):
-    id: int
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, email::TEXT FROM users")
-# error:
 ```

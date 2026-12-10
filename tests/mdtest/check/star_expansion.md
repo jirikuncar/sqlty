@@ -84,16 +84,3 @@ stale = SQL[tuple[str, str]]("--sql\nselect * FROM users")
 q = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE EXISTS (SELECT * FROM users)")
 r = SQL[tuple[int]]("--sql\nSELECT count(*)::INTEGER FROM users")
 ```
-
-### With the rule ignored
-
-```toml
-[tool.sqlty.rules]
-select-star = "ignore"
-```
-
-```python
-from sqlty import SQL
-q = SQL[tuple[int, str]]("--sql\nSELECT * FROM users")
-# error:
-```

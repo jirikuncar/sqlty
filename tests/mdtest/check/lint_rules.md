@@ -60,20 +60,6 @@ r = ("--sql\nSELECT 1::INTEGER "
 s = u"--sql\nSELECT 2::INTEGER AS m"
 ```
 
-## All rules disabled — no diagnostics
-
-```toml
-[tool.sqlty.rules]
-select-star = "ignore"
-select-star-no-schema = "ignore"
-```
-
-```python
-from sqlty import SQL
-q = SQL[tuple[str]]("--sql\nSELECT * FROM users")
-# error:
-```
-
 ## Star rule set to error
 
 `schema.sql`:

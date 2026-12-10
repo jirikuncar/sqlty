@@ -42,18 +42,6 @@ b = SQL[UNTYPED]("--sql\nSELECT id, 1 OPERATOR(pg_catalog.+) 1 FROM users")
 c = SQL[UNTYPED]("--sql\nSELECT id, nothing FROM users, (SELECT NULL AS nothing) AS t")
 ```
 
-## Rule can be ignored
-
-```toml
-[tool.sqlty.rules]
-untyped-query = "ignore"
-```
-
-```python
-q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")
-# error:
-```
-
 ## Module import style
 
 ```toml

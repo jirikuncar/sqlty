@@ -140,20 +140,3 @@ def fetch_all[T](query: Annotated[LiteralString, SQL], params: tuple[object, ...
 # error:
 age = fetch_all("SELECT id FROM users WHERE age = %s", (True,), int)
 ```
-
-## Rule configuration
-
-```toml
-[tool.sqlty.rules]
-param-type-mismatch = "ignore"
-```
-
-```python
-from typing import Annotated, LiteralString
-from sqlty import SQL
-
-def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...]) -> None: ...
-
-execute("DELETE FROM users WHERE id = %s", (b"1",))
-# error:
-```

@@ -240,30 +240,6 @@ class Order(TypedDict):
 q = SQL[Order]("--sql\nSELECT status FROM orders")
 ```
 
-## Severity
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-
-[tool.sqlty.rules]
-literal-mismatch = "ignore"
-```
-
-```python
-from typing import Literal, TypedDict
-
-from sqlty import SQL
-
-
-class Order(TypedDict):
-    status: Literal["pending"]
-
-
-q = SQL[Order]("--sql\nSELECT status FROM orders")
-# error:
-```
-
 ## SQL[tuple[...]] rows
 
 A `Literal` item of a `SQL[tuple[...]]` wrapper is compared with the inferred values by set,

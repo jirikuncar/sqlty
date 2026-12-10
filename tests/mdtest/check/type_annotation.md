@@ -239,43 +239,6 @@ a = SQL[tuple[Decimal | None]]("--sql\nSELECT 1::NUMERIC")
 # fixed: a = SQL[tuple[Decimal]]("--sql\nSELECT 1::NUMERIC")
 ```
 
-## Count mismatch rule disabled — no error
-
-```toml
-[tool.sqlty.rules]
-column-count-mismatch = "ignore"
-```
-
-```python
-from typing import NamedTuple
-from sqlty import SQL
-
-class User(NamedTuple):
-    id: int
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-## Type mismatch rule disabled — no error
-
-```toml
-[tool.sqlty.rules]
-column-type-mismatch = "ignore"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class User(TypedDict):
-    id: str
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
 ## Name mismatch when count also mismatches — count reported first
 
 Count mismatch takes priority over name/type checks.
@@ -358,28 +321,4 @@ l = SQL[Annotated[typing.Any, "dynamic"]]("--sql\nSELECT id::INTEGER FROM t")
 # error: [narrow-type] "SQL[int | str] should be SQL[tuple[int]]: a row is never a single value"
 m = SQL[int | str]("--sql\nSELECT id::INTEGER FROM t")
 n = SQL[MaybeA]("--sql\nSELECT id::INTEGER FROM t")
-```
-
-## Unchecked row types - rule disabled
-
-```toml
-[tool.sqlty.rules]
-unchecked-row-type = "ignore"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class A(TypedDict):
-    id: int
-
-class B(TypedDict):
-    id: str
-
-type Row = A | B
-
-# error:
-a = SQL[A | B]("--sql\nSELECT id::INTEGER FROM t")
-b = SQL[Row]("--sql\nSELECT id::INTEGER FROM t")
 ```
