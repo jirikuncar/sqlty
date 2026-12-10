@@ -158,6 +158,110 @@ def fetch_all[T](query: Annotated[LiteralString | psycopg.sql.Composable, SQL], 
 rows = fetch_all(psycopg.sql.SQL("SELECT id FROM users"), str)
 ```
 
+## An inline conditional among the `.format()` arguments
+
+Each arm of a conditional expression passed to `.format()`, by position or keyword, nested or
+next to another, is a variant. A condition tested twice takes the same arm both times, also
+after the `.format()`. A conditional elsewhere in the composition leaves it unchecked.
+
+```python
+from typing import Annotated, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def keyword(c: bool) -> list[tuple[int]]:
+    # error: [unknown-column] "(variant: line 12)"
+    return fetch_all(sql.SQL("SELECT {x} FROM users").format(x=sql.SQL("nope") if c else sql.SQL("id")), tuple[int])
+
+
+def positional(c: bool) -> list[tuple[int]]:
+    # error: [column-type-mismatch] "(variant: line 16)"
+    return fetch_all(sql.SQL("SELECT {} FROM users").format(sql.SQL("id") if c else sql.SQL("name")), tuple[int])
+
+
+def nested(a: bool, b: bool) -> list[tuple[int]]:
+    # error: [column-type-mismatch] "(variant: line 21)"
+    return fetch_all(
+        sql.SQL("SELECT {} FROM users").format(sql.SQL("id") if a else (sql.SQL("id + 1") if b else sql.SQL("name"))),
+        tuple[int],
+    )
+
+
+def same(a: bool) -> list[tuple[int]]:
+    # error:
+    return fetch_all(
+        sql.SQL("SELECT {} FROM {}").format(
+            sql.SQL("k") if a else sql.SQL("id"), sql.SQL("(SELECT 1 AS k) t") if a else sql.SQL("users")
+        ),
+        tuple[int],
+    )
+
+
+def after(a: bool) -> list[tuple[int]]:
+    query = sql.SQL("SELECT {} FROM users").format(sql.SQL("name") if a else sql.SQL("id"))
+    if a:
+        query = sql.SQL("SELECT length({}) FROM users").format(sql.SQL("name"))
+    # error:
+    return fetch_all(query, tuple[int])
+
+
+def elsewhere(c: bool) -> list[tuple[int]]:
+    # error: [unchecked-query]
+    return fetch_all(sql.SQL("SELECT id FROM {}").format(sql.Identifier("users" if c else "orders")), tuple[int])
+
+
+def two(a: bool, b: bool) -> list[tuple[int, int]]:
+    # error: [column-type-mismatch] "(variant: line 49)"
+    return fetch_all(
+        sql.SQL("SELECT {}, {} FROM users").format(
+            sql.SQL("id") if a else sql.SQL("id + 1"), sql.SQL("id") if b else sql.SQL("name")
+        ),
+        tuple[int, int],
+    )
+```
+
+
+### Past `max-query-variants`
+
+The arms multiply, so seven conditionals are 128 variants and thirteen are past the walk's cap.
+
+```python
+from typing import Annotated, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def seven(a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool) -> list[tuple[int]]:
+    # error: [unchecked-query] "query has 128 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all(
+        sql.SQL("SELECT {} + {} + {} + {} + {} + {} + {}").format(
+            sql.SQL("1") if a else sql.SQL("0"), sql.SQL("2") if b else sql.SQL("0"), sql.SQL("3") if c else sql.SQL("0"), sql.SQL("4") if d else sql.SQL("0"), sql.SQL("5") if e else sql.SQL("0"), sql.SQL("6") if f else sql.SQL("0"), sql.SQL("7") if g else sql.SQL("0")
+        ),
+        tuple[int],
+    )
+
+
+def thirteen(a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool, h: bool, i: bool, j: bool, k: bool, l: bool, m: bool) -> list[tuple[int]]:
+    # error: [unchecked-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all(
+        sql.SQL("SELECT {} + {} + {} + {} + {} + {} + {} + {} + {} + {} + {} + {} + {}").format(
+            sql.SQL("1") if a else sql.SQL("0"), sql.SQL("2") if b else sql.SQL("0"), sql.SQL("3") if c else sql.SQL("0"), sql.SQL("4") if d else sql.SQL("0"), sql.SQL("5") if e else sql.SQL("0"), sql.SQL("6") if f else sql.SQL("0"), sql.SQL("7") if g else sql.SQL("0"), sql.SQL("8") if h else sql.SQL("0"), sql.SQL("9") if i else sql.SQL("0"), sql.SQL("10") if j else sql.SQL("0"), sql.SQL("11") if k else sql.SQL("0"), sql.SQL("12") if l else sql.SQL("0"), sql.SQL("13") if m else sql.SQL("0")
+        ),
+        tuple[int],
+    )
+```
+
 ## A class named `Any` does not opt out of unchecked-query
 
 ```python
