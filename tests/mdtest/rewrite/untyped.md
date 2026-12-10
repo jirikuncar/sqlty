@@ -6,93 +6,53 @@ unparseable SQL) are left as plain strings by default. With
 checkers reject treating their rows as a concrete type. Statements that
 return no rows, and the `"--sql SELECT ..."` comment form, stay unwrapped.
 
-## Default: uninferable query is left unwrapped
-
-```python
-q = "--sql\nSELECT x, y FROM pairs"
-# rewritten: q = "--sql\nSELECT x, y FROM pairs"
-```
-
 ## Sentinel
+
+Row-returning queries are wrapped as `SQL[UNTYPED]` only with the sentinel; the default, the
+wrapped `SELECT x, y FROM pairs` and the `UNTYPED` import are the first examples of
+[Untyped queries](../../../docs/guide/untyped.md).
 
 ```toml
 [tool.sqlty]
 untyped = "sentinel"
 ```
 
-### An uninferable query is wrapped as SQL[UNTYPED]
+### Queries that cannot be parsed are wrapped
 
-```python
-q = "--sql\nSELECT x, y FROM pairs"
-# rewritten: q = SQL[UNTYPED]("--sql\nSELECT x, y FROM pairs")
-```
-
-### Statements without rows stay unwrapped
-
-DML without `RETURNING` returns no rows.
-
-```python
-q = "--sql\nDELETE FROM users WHERE id = 1"
-i = "--sql\nINSERT INTO users (id) VALUES (1)"
-u = "--sql\nUPDATE users SET name = 'x'"
-# rewritten: q = "--sql\nDELETE FROM users WHERE id = 1"
-# rewritten: i = "--sql\nINSERT INTO users (id) VALUES (1)"
-# rewritten: u = "--sql\nUPDATE users SET name = 'x'"
-```
-
-So do DDL and transaction control.
-
-```python
-c = "--sql\nCREATE TABLE users (id INTEGER)"
-d = "--sql\nDROP TABLE users"
-b = "--sql\nBEGIN"
-# rewritten: c = "--sql\nCREATE TABLE users (id INTEGER)"
-# rewritten: d = "--sql\nDROP TABLE users"
-# rewritten: b = "--sql\nBEGIN"
-```
-
-The space form is a SQL comment, and an empty query is no query.
-
-```python
-q = "--sql SELECT x, y FROM pairs"
-# rewritten: q = "--sql SELECT x, y FROM pairs"
-```
-
-```python
-q = "--sql\n"
-# rewritten: q = "--sql\n"
-```
-
-### Inferable queries keep their row type
-
-`RETURNING` makes the row type of DML inferable.
-
-```python
-q = "--sql\nDELETE FROM users RETURNING id::INTEGER"
-# rewritten: q = SQL[tuple[int]]("--sql\nDELETE FROM users RETURNING id::INTEGER")
-```
+A syntax error or a half-written statement has no row type either.
 
 ```python
 q = "--sql\nSELECT id::INTEGER FROM users"
 d = "--sql\nSELEC id FROM users"
+e = "--sql\nSELECT id FROM"
 # rewritten-file: from sqlty import SQL
 # rewritten-file: from sqlty import UNTYPED
 # rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 # rewritten-file: d = SQL[UNTYPED]("--sql\nSELEC id FROM users")
+# rewritten-file: e = SQL[UNTYPED]("--sql\nSELECT id FROM")
 ```
 
-### Imports
+### Statements without rows stay unwrapped
 
-`UNTYPED` is imported next to `SQL`.
+DML without `RETURNING`, DDL and transaction control return no rows. The space form is a SQL
+comment, and an empty query is no query.
 
 ```python
-q = "--sql\nSELECT id FROM"
-# rewritten-file: from sqlty import SQL
-# rewritten-file: from sqlty import UNTYPED
-# rewritten-file: q = SQL[UNTYPED]("--sql\nSELECT id FROM")
+i = "--sql\nINSERT INTO users (id) VALUES (1)"
+u = "--sql\nUPDATE users SET name = 'x'"
+d = "--sql\nDROP TABLE users"
+b = "--sql\nBEGIN"
+s = "--sql SELECT x, y FROM pairs"
+e = "--sql\n"
+# rewritten: i = "--sql\nINSERT INTO users (id) VALUES (1)"
+# rewritten: u = "--sql\nUPDATE users SET name = 'x'"
+# rewritten: d = "--sql\nDROP TABLE users"
+# rewritten: b = "--sql\nBEGIN"
+# rewritten: s = "--sql SELECT x, y FROM pairs"
+# rewritten: e = "--sql\n"
 ```
 
-An existing `SQL[UNTYPED]` wrapper is left alone.
+### An existing wrapper is left alone
 
 ```python
 from sqlty import SQL

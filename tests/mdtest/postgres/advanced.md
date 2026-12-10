@@ -1,52 +1,46 @@
 # PostgreSQL Advanced Queries
 
-Window functions, set operations and a real-world query keep the row type of their casts.
+Window functions, set operations and a CTE keep the nullability of the columns that flow through them.
 
 ```toml
 [tool.sqlty]
 dialect = "postgres"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id SERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT, created_at TIMESTAMPTZ NOT NULL, active BOOLEAN NOT NULL);
+CREATE TABLE admins (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL);
+CREATE TABLE archived_users (id INTEGER NOT NULL, email TEXT);
+CREATE TABLE scores (id INTEGER NOT NULL, score DOUBLE PRECISION);
+CREATE TABLE posts (user_id INTEGER NOT NULL, post_id INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL);
+CREATE TABLE transactions (id INTEGER NOT NULL, amount DOUBLE PRECISION, created_at TIMESTAMPTZ NOT NULL);
+CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, total NUMERIC(10, 2), created_at TIMESTAMPTZ NOT NULL);
+CREATE TABLE premium_users (user_id INTEGER NOT NULL);
+CREATE TABLE banned_users (user_id INTEGER NOT NULL);
 ```
 
 ## Window functions and LATERAL
 
 ```sql
-SELECT
-    id::INTEGER,
-    name::TEXT,
-    ROW_NUMBER() OVER (ORDER BY created_at)::INTEGER
-FROM users
--- inferred: tuple[int, str, int]
+SELECT id, name, email, ROW_NUMBER() OVER (ORDER BY created_at) FROM users
+-- inferred: tuple[int, str, str | None, int]
 
--- Window functions — RANK and PARTITION BY
-SELECT
-    id::INTEGER,
-    score::FLOAT,
-    RANK() OVER (ORDER BY score DESC)::INTEGER,
-    DENSE_RANK() OVER (ORDER BY score DESC)::INTEGER
-FROM scores
--- inferred: tuple[int, float, int, int]
+-- RANK and DENSE_RANK are never NULL, the column they order by can be.
+SELECT id, score, RANK() OVER (ORDER BY score DESC), DENSE_RANK() OVER (ORDER BY score DESC) FROM scores
+-- inferred: tuple[int, float | None, int, int]
 
-SELECT
-    user_id::INTEGER,
-    post_id::INTEGER,
-    ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at)::INTEGER
-FROM posts
+SELECT user_id, post_id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at) FROM posts
 -- inferred: tuple[int, int, int]
 
--- Window function — running total
-SELECT
-    id::INTEGER,
-    amount::FLOAT,
-    SUM(amount) OVER (ORDER BY created_at)::FLOAT
-FROM transactions
--- inferred: tuple[int, float, float]
+-- A running total over a nullable column is nullable.
+SELECT id, amount, SUM(amount) OVER (ORDER BY created_at) FROM transactions
+-- inferred: tuple[int, float | None, float | None]
 
--- LATERAL join
-SELECT
-    u.id::INTEGER,
-    u.name::TEXT,
-    recent.total::FLOAT,
-    recent.created_at::TIMESTAMP
+-- A LATERAL subquery that reads the outer row exposes its own columns.
+SELECT u.id, u.name, recent.total, recent.created_at
 FROM users u
 CROSS JOIN LATERAL (
     SELECT total, created_at
@@ -55,61 +49,80 @@ CROSS JOIN LATERAL (
     ORDER BY created_at DESC
     LIMIT 1
 ) recent
--- inferred: tuple[int, str, float, datetime.datetime]
+-- inferred: tuple[int, str, decimal.Decimal | None, datetime.datetime]
 ```
 
 ## Set operations
 
 ```sql
-SELECT id::INTEGER, name::TEXT, 'user'::TEXT as type FROM users
+-- UNION is nullable where either branch is.
+SELECT id, name, email, 'user' AS type FROM users
 UNION
-SELECT id::INTEGER, name::TEXT, 'admin'::TEXT as type FROM admins
--- inferred: tuple[int, str, str]
+SELECT id, name, email, 'admin' AS type FROM admins
+-- inferred: tuple[int, str, str | None, typing.Literal['user', 'admin']]
 
--- UNION ALL
-SELECT id::INTEGER, email::TEXT FROM users
+SELECT id, email FROM admins
 UNION ALL
-SELECT id::INTEGER, email::TEXT FROM archived_users
+SELECT id, email FROM archived_users
+-- inferred: tuple[int, str | None]
+
+SELECT id, email FROM admins
+UNION ALL
+SELECT id, email FROM admins
 -- inferred: tuple[int, str]
 
--- INTERSECT
-SELECT user_id::INTEGER FROM orders WHERE total > 100
+-- INTERSECT is nullable only when both branches are, EXCEPT follows its left side.
+SELECT user_id FROM orders WHERE total > 100
 INTERSECT
-SELECT user_id::INTEGER FROM premium_users
+SELECT user_id FROM premium_users
 -- inferred: tuple[int]
 
--- EXCEPT
-SELECT id::INTEGER FROM users
+SELECT email FROM admins INTERSECT SELECT email FROM users
+-- inferred: tuple[str]
+
+SELECT id FROM users
 EXCEPT
-SELECT user_id::INTEGER FROM banned_users
+SELECT user_id FROM banned_users
 -- inferred: tuple[int]
+
+SELECT email FROM users EXCEPT SELECT email FROM admins
+-- inferred: tuple[str | None]
 ```
 
-## Complex real-world query — user dashboard
+## A CTE read through an outer join
+
+The columns a CTE computes keep their nullability, and the `LEFT JOIN` makes the whole CTE optional.
 
 ```sql
 WITH user_stats AS (
-    SELECT
-        user_id,
-        COUNT(*)::INTEGER as order_count,
-        SUM(total)::FLOAT as total_spent,
-        MAX(created_at)::TIMESTAMP as last_order
+    SELECT user_id, COUNT(*) AS order_count, SUM(total) AS total_spent, MAX(created_at) AS last_order
     FROM orders
     GROUP BY user_id
 )
 SELECT
-    u.id::INTEGER,
-    u.name::TEXT,
-    u.email::TEXT,
-    u.created_at::TIMESTAMP,
-    COALESCE(s.order_count, 0)::INTEGER,
-    COALESCE(s.total_spent, 0.0)::FLOAT,
-    s.last_order::TIMESTAMP,
-    u.active::BOOLEAN
+    u.id,
+    u.name,
+    u.email,
+    COALESCE(s.order_count, 0),
+    COALESCE(s.total_spent, 0.0),
+    s.order_count,
+    s.last_order,
+    u.active
 FROM users u
 LEFT JOIN user_stats s ON u.id = s.user_id
 ORDER BY s.total_spent DESC NULLS LAST
--- inferred: tuple[int, str, str, datetime.datetime, int, float, datetime.datetime | None, bool]
+-- inferred: tuple[int, str, str | None, int, decimal.Decimal, int | None, datetime.datetime | None, bool]
+
+-- An inner join keeps what the CTE computes.
+WITH user_stats AS (
+    SELECT user_id, COUNT(*) AS order_count, MAX(created_at) AS last_order, SUM(total) AS total_spent
+    FROM orders
+    GROUP BY user_id
+)
+SELECT u.id, s.order_count, s.last_order, s.total_spent
+FROM users u
+JOIN user_stats s ON u.id = s.user_id
+-- inferred: tuple[int, int, datetime.datetime, decimal.Decimal | None]
 ```
 
 ## ARRAY of a subquery, GROUPING, COLLATE and OVERLAY
