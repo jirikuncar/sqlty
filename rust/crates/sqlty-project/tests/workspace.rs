@@ -1647,7 +1647,7 @@ fn an_edit_checks_again_the_modules_that_read_it() {
 }
 
 #[test]
-fn reports_what_another_schema_breaks() {
+fn reports_only_what_another_schema_breaks_and_rejects_bad_type_overrides() {
     let files = tree(COMMAND);
     let mut workspace = command(&files, &["app/a.py"], flags(&files, None, &[])).expect("opens");
     let own = workspace.settings(Path::new("app/a.py")).expect("settings");
@@ -1662,16 +1662,25 @@ fn reports_what_another_schema_breaks() {
         ..(*own).clone()
     };
     let found = sqlty_project::breaking(
-        "q = \"--sql\\nSELECT id, name FROM users\"\n",
+        "q = \"--sql\\nSELECT id, name, nope FROM users\"\n",
         None,
         None,
         &Checker::of(&own, None),
         &Checker::of(&against, None),
     );
-    assert_eq!(rules(&found), ["unknown-column"]);
-    let queries = "-- name: one\nSELECT name FROM users;\n";
+    assert_eq!(
+        found.iter().map(|d| d.message.as_str()).collect::<Vec<_>>(),
+        ["column `name` does not exist in `users`"]
+    );
+    let queries = "-- name: one\nSELECT name, nope FROM users;\n";
     let found = sqlty_project::breaking_queries(queries, "queries", &own, &against);
-    assert_eq!(rules(&found), ["unknown-column"]);
+    assert_eq!(
+        found.iter().map(|d| d.message.as_str()).collect::<Vec<_>>(),
+        ["column `name` does not exist in `users`"]
+    );
     let invalid = [("(".to_string(), "int".to_string())];
-    assert!(sqlty_project::load_schema(dropped, dialect, &invalid).is_err());
+    let Err(error) = sqlty_project::load_schema(dropped, dialect, &invalid) else {
+        panic!("an override of `(` loads");
+    };
+    assert!(error.starts_with("[tool.sqlty.types]:"), "{error}");
 }
