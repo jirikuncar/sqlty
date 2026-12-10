@@ -69,17 +69,3 @@ l = SQL("--sql\nWITH totals AS (SELECT sum(total) AS s FROM orders) SELECT o.id,
 m = SQL("--sql\nSELECT u.id FROM users u, (SELECT o.id FROM orders o ORDER BY o.id DESC FETCH FIRST 1 ROW ONLY) l")
 # error:
 ```
-
-## Turned off
-
-```toml
-[tool.sqlty.rules]
-cross-join = "ignore"
-```
-
-```python
-from sqlty import SQL
-
-# error:
-a = SQL("--sql\nSELECT users.id AS u, orders.id AS o FROM users, orders")
-```

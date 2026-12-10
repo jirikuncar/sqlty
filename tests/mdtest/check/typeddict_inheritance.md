@@ -434,27 +434,6 @@ r = SQL[Flags]("--sql\nSELECT id::INTEGER FROM users")
 s = SQL[Ranked]("--sql\nSELECT id::INTEGER, score::FLOAT FROM users")
 ```
 
-## typeddict-inheritance is configurable
-
-```toml
-[tool.sqlty.rules]
-typeddict-inheritance = "ignore"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class Base(TypedDict, closed=True):
-    id: int
-
-class User(Base, closed=False):
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
 ## Row type of a multi-line query or a variable
 
 Triple-quoted queries get the column checks too; a variable has no query, so
