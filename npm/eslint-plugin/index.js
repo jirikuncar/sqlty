@@ -194,11 +194,7 @@ const checkSql = {
     schema: [OPTIONS],
     messages: {
       sql: "{{message}} [{{rule}}]",
-      missingTypeAnnotation: "Query is missing its row type: {{type}}",
-      incorrectTypeAnnotation: "Row type does not match the query: expected {{type}}",
-      apply: "Replace with `{{replacement}}`",
-      annotate: "Annotate the row type {{type}}",
-      remove: "Remove the row type",
+      fix: "{{title}}",
     },
   },
   create(context) {
@@ -322,39 +318,13 @@ const checkSql = {
           project: project?.settings,
           target: typed ? target : { ...target, skipTypeAnnotations: true },
         };
-        const checks = variants.map((variant) => check({ ...templateOf(variant), ...shared }, checkSettings));
-        const failed = checks.find((each) => each.error);
-        if (failed) throw new Error(`sqlty: ${failed.error}`);
-        const agreed = new Set(checks.map((each) => each.type)).size === 1;
-        const found = { type: agreed ? checks[0].type : undefined, problems: [] };
-        const seen = new Set();
-        for (const problem of checks.flatMap((each) => each.problems)) {
-          const id = `${problem.rule} ${problem.start} ${problem.end} ${problem.message}`;
-          if (seen.has(id) || (problem.rule === "row-type" && !agreed)) continue;
-          seen.add(id);
-          found.problems.push(problem);
-        }
+        const found = check({ variants: variants.map(templateOf), ...shared }, checkSettings);
+        if (found.error) throw new Error(`sqlty: ${found.error}`);
         for (const problem of found.problems) {
           const loc = { start: sourceCode.getLocFromIndex(problem.start), end: sourceCode.getLocFromIndex(problem.end) };
           const fixes = problem.fix.map((edit) => (fixer) => fixer.replaceTextRange([edit.start, edit.end], edit.replacement));
-          if (problem.rule === "row-type-without-rows") {
-            const remove = { messageId: "remove", fix: fixes[0] };
-            const fixed = options.enforceType === "suggest" ? { suggest: [remove] } : { fix: fixes[0] };
-            context.report({ loc, messageId: "sql", data: { message: problem.message, rule: problem.rule }, ...fixed });
-            continue;
-          }
-          if (problem.rule !== "row-type" || !found.type) {
-            const suggest = problem.fix.map((edit, i) => ({ messageId: "apply", data: { replacement: edit.replacement }, fix: fixes[i] }));
-            context.report({ loc, messageId: "sql", data: { message: problem.message, rule: problem.rule }, suggest });
-            continue;
-          }
-          const data = { type: found.type };
-          context.report({
-            loc,
-            messageId: problem.missing ? "missingTypeAnnotation" : "incorrectTypeAnnotation",
-            data,
-            ...(options.enforceType === "suggest" ? { suggest: [{ messageId: "annotate", data, fix: fixes[0] }] } : { fix: fixes[0] }),
-          });
+          const suggest = problem.fix.map((edit, i) => ({ messageId: "fix", data: { title: edit.title }, fix: fixes[i] }));
+          context.report({ loc, messageId: "sql", data: { message: problem.message, rule: problem.rule }, ...(problem.autofix ? { fix: fixes[0] } : { suggest }) });
         }
       },
     };
