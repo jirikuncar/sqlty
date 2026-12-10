@@ -16,11 +16,11 @@ sys.path.insert(0, str(ROOT))
 from tests._mdtest.parser import (  # noqa: E402
     _FENCE,
     _HEADING,
-    _LABEL,
     _PY_ASSERTION,
     _TRAILING_ERROR,
     CURSOR,
     _closing_fence,
+    _label,
     _merge,
 )
 
@@ -75,21 +75,24 @@ def examples(text: str) -> list[dict[str, str] | None]:
             end = _closing_fence(lines, i + 1, indent, marker) or len(lines)
             body = lines[i + 1 : end]
             level, config, files = scopes[-1]
-            if label is not None:
-                files[label] = "\n".join(body)
-                if lang in ("python", "py"):
-                    found.append(None)
-            elif lang == "toml" and not indent and "ignore" not in info.split():
-                tool = tomllib.loads("\n".join(body)).get("tool", {}).get("sqlty", {})
-                scopes[-1] = (level, _merge(config, tool), files)
-            elif lang in ("python", "py"):
-                code = [strip(line) for line in body if not _PY_ASSERTION.match(line)]
-                tested = len(code) < len(body) or any(_TRAILING_ERROR.match(line) for line in body)
-                if indent or "ignore" in info.split():
-                    found.append(None)
-                else:
-                    found.append(session([*setup, *code], config, files))
-                    setup = [] if tested else [*setup, *code]
+            match label, lang:
+                case str(), _:
+                    files[label] = "\n".join(body)
+                    if lang in ("python", "py"):
+                        found.append(None)
+                case _, "toml" if not indent and "ignore" not in info.split():
+                    tool = tomllib.loads("\n".join(body)).get("tool", {}).get("sqlty", {})
+                    scopes[-1] = (level, _merge(config, tool), files)
+                case _, "python" | "py":
+                    code = [strip(line) for line in body if not _PY_ASSERTION.match(line)]
+                    tested = len(code) < len(body) or any(
+                        _TRAILING_ERROR.match(line) for line in body
+                    )
+                    if indent or "ignore" in info.split():
+                        found.append(None)
+                    else:
+                        found.append(session([*setup, *code], config, files))
+                        setup = [] if tested else [*setup, *code]
             label = None
             i = end + 1
             continue
@@ -100,11 +103,8 @@ def examples(text: str) -> list[dict[str, str] | None]:
             _, config, files = scopes[-1]
             scopes.append((level, dict(config), dict(files)))
             setup = []
-            label = None
-        elif match := _LABEL.match(lines[i]):
-            label = match.group(1)
-        elif lines[i].strip():
-            label = None
+        if lines[i].strip():
+            label = _label(lines[i])
         i += 1
     return found
 

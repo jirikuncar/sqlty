@@ -160,37 +160,42 @@ def result_pages(queries: list[str], targets: list[str], shots: pathlib.Path) ->
 def summary(results: dict[str, list[Row] | str], targets: list[str]) -> str:
     lines = ["# Search check", ""]
     for source, rows in results.items():
-        lines += [f"## {source}", ""]
-        if isinstance(rows, str):
-            lines += [rows, ""]
-        elif any("ranks" in r or "blocked" in r for r in rows):
-            lines += [
-                "| Engine | Query | " + " | ".join(targets) + " |",
-                "|---" * (len(targets) + 2) + "|",
-            ]
-            for r in rows:
-                cells = (
-                    ["blocked"] * len(targets)
-                    if r.get("blocked")
-                    else [str(r["ranks"][t] or "-") for t in targets]
-                )
-                lines.append(
-                    f"| {r.get('engine', source)} | {r['query']} | " + " | ".join(cells) + " |"
-                )
-        elif rows and "suggestions" in rows[0]:
-            lines += [
-                f"- {r['engine']} `{r['query']}`: {', '.join(r['suggestions'][:8]) or '-'}"
-                for r in rows
-            ]
-        else:
-            lines += ["| Query | Clicks | Impressions | Position |", "|---|---|---|---|"]
-            top = sorted(rows, key=lambda r: -r["impressions"])[:30]
-            lines += [
-                f"| {r['query']} | {r['clicks']} | {r['impressions']} | {r['position']:.1f} |"
-                for r in top
-            ]
-        lines.append("")
+        lines += [f"## {source}", "", *_section(source, rows, targets), ""]
     return "\n".join(lines)
+
+
+def _section(source: str, rows: list[Row] | str, targets: list[str]) -> list[str]:
+    if isinstance(rows, str):
+        return [rows, ""]
+    if any("ranks" in r or "blocked" in r for r in rows):
+        header = "| Engine | Query | " + " | ".join(targets) + " |"
+        return [
+            header,
+            "|---" * (len(targets) + 2) + "|",
+            *(_ranked(source, r, targets) for r in rows),
+        ]
+    if rows and "suggestions" in rows[0]:
+        return [
+            f"- {r['engine']} `{r['query']}`: {', '.join(r['suggestions'][:8]) or '-'}"
+            for r in rows
+        ]
+    top = sorted(rows, key=lambda r: -r["impressions"])[:30]
+    return [
+        "| Query | Clicks | Impressions | Position |",
+        "|---|---|---|---|",
+        *(
+            f"| {r['query']} | {r['clicks']} | {r['impressions']} | {r['position']:.1f} |"
+            for r in top
+        ),
+    ]
+
+
+def _ranked(source: str, row: Row, targets: list[str]) -> str:
+    blocked = row.get("blocked")
+    cells = (
+        ["blocked"] * len(targets) if blocked else [str(row["ranks"][t] or "-") for t in targets]
+    )
+    return f"| {row.get('engine', source)} | {row['query']} | " + " | ".join(cells) + " |"
 
 
 def main() -> None:
