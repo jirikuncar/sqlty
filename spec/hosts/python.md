@@ -9,8 +9,9 @@ r[hosts.python.source.cpython]
 The parser MUST answer only where it reads source exactly as CPython's `ast.parse` does;
 anything it cannot prove (byte order mark, NUL, surrogate escapes, grammar-changing
 `__future__` imports, CPython tokenizer limits, nesting past `MAX_DEPTH`, files over
-`MAX_LEN`) MUST be treated as unparsed ([adr/0009](../../adr/0009-python-source-matches-cpython.md)).
+`MAX_LEN`, syntax the configured Python version lacks) MUST be treated as unparsed ([adr/0009](../../adr/0009-python-source-matches-cpython.md)).
 Verified by: rust/crates/sqlty-python/tests/api/parse.rs::rejects_what_ast_rejects, rust/crates/sqlty-python/tests/api/parse.rs::accepts_what_ast_accepts, tests/test_rust_unparse.py::test_expressions_of_the_package
+Status: divergent (D9)
 
 r[hosts.python.source.unparsed]
 A module that does not parse MUST still be checked from what its strings alone tell, by
@@ -23,9 +24,32 @@ file sqlty changes keeps its byte order mark and the line ending of its first li
 Verified by: rust/crates/sqlty-cli/tests/cli.rs, tests/test_core_invariants.py::test_crlf_outputs
 
 r[hosts.python.source.version]
-Sources MUST be read as the configured Python version (3.10 to 3.15): its standard
+Sources MUST be read as the configured Python version (3.12 to 3.15): its standard
 library, and closed `TypedDict`s from 3.15 on.
 Verified by: tests/mdtest/check/typeddict_qualifiers.md, tests/mdtest/types/typeddict_openness.md
+Status: divergent (D10)
+
+r[hosts.python.versions]
+Every requirement of this host MUST hold at each `python-version` from 3.12 to 3.15
+([adr/0025](../../adr/0025-python-3-12-and-newer.md)), except
+where the table below names the version a feature arrives in: from that version on the
+requirement holds, below it sqlty MUST do what the table says. A new exception is a row
+here and an mdtest at the versions on each side.
+Status: planned ([plan](../../plans/2026-12-09-python-versions.md))
+
+| Feature | From | Below it |
+|---------|------|----------|
+| Syntax: type parameter defaults 3.13, t-strings and `except A, B:` without brackets 3.14, `lazy import` 3.15 | the version named | the module is unparsed (`r[hosts.python.source.unparsed]`), as CPython rejects it |
+| A standard-library module or class (typeshed `VERSIONS` and `sys.version_info` guards) | its first version, up to its removal | the name is unresolved |
+| `SQLTemplate` and `string.templatelib` at runtime; `SQLTemplate[T]` for t-strings | 3.14 | `sqlty` imports without them; t-strings do not parse (first row) |
+| Closed parameter `TypedDict`s (PEP 728), with an explicit `python-version` or `requires-python` | 3.15 | open |
+
+r[hosts.python.versions.suite]
+The Python mdtests MUST run at every version from 3.12 to 3.15, read as the environment's
+version (not an explicit one). A section that sets `python-version` runs at that version
+alone; one that sets `requires-python` runs at each version from its lower bound on. A
+section pinned to a version MUST say which row of the table above it tests.
+Status: planned ([plan](../../plans/2026-12-09-python-versions.md))
 
 ## Finding queries
 
