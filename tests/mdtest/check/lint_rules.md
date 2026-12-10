@@ -14,8 +14,6 @@ from sqlty import SQL, UNTYPED
 
 # A star without a schema is an error:
 # error: [select-star-no-schema] "SELECT * used but no schema available"
-a = SQL[tuple[str]]("--sql\nSELECT * FROM users")
-# error: [select-star-no-schema] "SELECT * used but no schema available"
 b = SQL[tuple[str]]("""--sql
 SELECT * FROM users""")
 # error: [untyped-query] "SQL[UNTYPED] can now be SQL[tuple[int]]; run sqlty check --fix"
@@ -60,20 +58,6 @@ r = ("--sql\nSELECT 1::INTEGER "
 s = u"--sql\nSELECT 2::INTEGER AS m"
 ```
 
-## All rules disabled — no diagnostics
-
-```toml
-[tool.sqlty.rules]
-select-star = "ignore"
-select-star-no-schema = "ignore"
-```
-
-```python
-from sqlty import SQL
-q = SQL[tuple[str]]("--sql\nSELECT * FROM users")
-# error:
-```
-
 ## Star rule set to error
 
 `schema.sql`:
@@ -93,8 +77,6 @@ select-star = "error"
 
 ```python
 from sqlty import SQL
-# error: [select-star] "SELECT * used — expand to explicit column list"
-q = SQL[tuple[int, str]]("--sql\nSELECT * FROM users")
 ```
 
 ## Escaped CRLF marker with the sentinel

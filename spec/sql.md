@@ -18,7 +18,7 @@ Support comes in tiers. PostgreSQL 17, MySQL 8.4 and SQLite 3 are specified by t
 suite: types, nullability, names and rejected SQL. DuckDB has a specified type mapping and
 function catalog. Every other dialect is best effort: it is parsed and typed, its names
 are not checked, and `check` prints a note when a schema is configured.
-Verified by: tests/mdtest/check/name_diagnostics.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
 
 r[sql.dialect.generic]
 `generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks
@@ -64,7 +64,7 @@ Verified by: rust/crates/sqlty-sql/src/catalog/mod.rs::statements_on_one_table_d
 r[sql.schema.absent]
 Without a schema, a query MUST still be typed from casts and literals; names and `*` are
 unknown, and the rules that need a schema are not judged.
-Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/name_diagnostics.md
+Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/names/schema_less_and_dialects.md
 
 ## Placeholders
 
