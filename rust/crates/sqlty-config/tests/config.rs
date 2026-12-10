@@ -352,3 +352,10 @@ fn rarer_configs() {
     );
     assert!(matches!(loaded, Ok(None)));
 }
+
+#[test]
+fn an_unsupported_python_reads_as_the_nearest_supported_one() {
+    assert_eq!(supported_python((3, 10)), (3, 12));
+    assert_eq!(supported_python((3, 13)), (3, 13));
+    assert_eq!(supported_python((3, 16)), (3, 15));
+}
