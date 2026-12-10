@@ -5,6 +5,7 @@ use proptest::prelude::*;
 use sqlty_sql::migrations::{check as findings, Finding, Rule};
 
 use crate::draw::{check, Draw};
+use crate::skip;
 
 const BASELINE: &str = "
 CREATE TYPE mood AS ENUM ('ok');
@@ -234,7 +235,7 @@ const TOKENS: &[&str] = &[
 ];
 
 #[test]
-fn any_token_soup_is_judged_without_panicking() {
+fn any_token_soup_is_judged_with_spans_inside_the_text() {
     check(
         |draw| draw.list(0, 60, |draw| draw.pick(TOKENS)).join(" "),
         |sql| {
@@ -242,7 +243,9 @@ fn any_token_soup_is_judged_without_panicking() {
             for found in &found {
                 spans_hold(&sql, found)?;
             }
-            findings(&sql, &[BASELINE]);
+            for found in &findings(&sql, &[BASELINE]) {
+                spans_hold(BASELINE, found)?;
+            }
             Ok(())
         },
     );
@@ -316,7 +319,10 @@ fn run_on_server(client: &mut postgres::Client, statements: &[String]) -> Ran {
 #[test]
 fn server_agrees_on_migrations() {
     let Some(server) = SERVER.as_ref() else {
-        return eprintln!("server_agrees_on_migrations: set SQLTY_PG_DSN to compare with a server");
+        return skip::missing(
+            "server_agrees_on_migrations",
+            "SQLTY_PG_DSN to compare with a server",
+        );
     };
     check(
         |draw| {

@@ -5,6 +5,7 @@ use proptest::prelude::*;
 
 use crate::draw::{check, Draw};
 use crate::engine;
+use crate::skip;
 
 const RULES: [(&str, &[(&str, &str)]); 5] = [
     (
@@ -368,8 +369,9 @@ static SERVER: LazyLock<Option<Mutex<postgres::Client>>> = LazyLock::new(|| {
 #[test]
 fn server_rejects_the_query_shapes_the_rules_report() {
     let Some(server) = SERVER.as_ref() else {
-        return eprintln!(
-            "server_rejects_the_query_shapes_the_rules_report: set SQLTY_PG_DSN to compare with a server"
+        return skip::missing(
+            "server_rejects_the_query_shapes_the_rules_report",
+            "SQLTY_PG_DSN to compare with a server",
         );
     };
     check(cases, |case| {

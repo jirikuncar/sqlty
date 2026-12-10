@@ -7,6 +7,7 @@ use sqlty_sql::analyzer::Schema;
 
 use crate::analyzer::SERVER;
 use crate::draw::{check, Draw};
+use crate::skip;
 use crate::{engine, python};
 
 const USERS: &str = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);";
@@ -143,7 +144,10 @@ fn never(message: &str) -> BTreeSet<String> {
 #[test]
 fn literal_parameters_are_reported_where_the_column_rejects_them() {
     let Some(server) = SERVER.as_ref() else {
-        return eprintln!("literal_parameters_are_reported_where_the_column_rejects_them: set SQLTY_PG_DSN to compare with a server");
+        return skip::missing(
+            "literal_parameters_are_reported_where_the_column_rejects_them",
+            "SQLTY_PG_DSN to compare with a server",
+        );
     };
     let case = |d: &mut Draw<'_>| {
         let column = limited(d);

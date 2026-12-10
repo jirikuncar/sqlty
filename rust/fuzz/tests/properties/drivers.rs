@@ -4,6 +4,7 @@ use proptest::prelude::*;
 use sqlty_sql::analyzer::Schema;
 
 use crate::draw::{check, Draw};
+use crate::skip;
 use crate::{engine, python};
 
 const SCHEMA: &str =
@@ -70,8 +71,9 @@ fn case(d: &mut Draw<'_>) -> (usize, String, String) {
 #[test]
 fn calls_fail_where_the_driver_fails() {
     if python::run("import psycopg, rustmy").is_err() {
-        return eprintln!(
-            "calls_fail_where_the_driver_fails: set SQLTY_FUZZ_PYTHON to a Python with psycopg and rustmy"
+        return skip::missing(
+            "calls_fail_where_the_driver_fails",
+            "SQLTY_FUZZ_PYTHON to a Python with psycopg and rustmy",
         );
     }
     let server = std::env::var_os("SQLTY_PG_DSN").is_some();
@@ -80,9 +82,10 @@ fn calls_fail_where_the_driver_fails() {
             python::run("import os, psycopg\npsycopg.connect(os.environ['SQLTY_PG_DSN']).close()")
                 .expect("connects to SQLTY_PG_DSN")
         }
-        false => {
-            eprintln!("calls_fail_where_the_driver_fails: set SQLTY_PG_DSN to check psycopg calls")
-        }
+        false => skip::missing(
+            "calls_fail_where_the_driver_fails",
+            "SQLTY_PG_DSN to check psycopg calls",
+        ),
     }
     check(case, |(at, sql, args)| {
         let driver = &DRIVERS[at];
