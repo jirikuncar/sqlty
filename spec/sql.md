@@ -86,6 +86,16 @@ inserted into, function argument, cast), following what the configured driver se
 ([adr/0012](../adr/0012-python-types-follow-the-drivers.md)).
 Verified by: tests/mdtest/check/param_types.md, tests/mdtest/rewrite/param_types.md
 
+r[sql.placeholders.consistent]
+In PostgreSQL, a parameter whose uses deduce types PostgreSQL cannot reconcile MUST be
+reported as `rejected-query`, naming the parameter and both types: a comparison with
+another type category after the first use, and a function argument or comparison that
+deduces another type category for a parameter only stored so far, which PostgreSQL types
+last (`INSERT INTO foo (id, value) VALUES ($1, coalesce($1, ''))`). A use of the same
+category, a later cast, and a value stored after a `FROM`, `JOIN` or an `UPDATE`'s
+`WHERE` typed it MUST stay accepted.
+Verified by: tests/mdtest/check/repeated_params.md
+
 ## Result types
 
 r[sql.types.rows]
