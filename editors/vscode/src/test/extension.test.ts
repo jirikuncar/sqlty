@@ -4,11 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 
-import {
-  findServer,
-  MINIMUM_VERSION,
-  type Settings,
-} from "../server";
+import { findServer, MINIMUM_VERSION, type Settings } from "../server";
 
 suite("sqlty", () => {
   test("shows the diagnostics of sqlty check, and fixes them", async () => {
