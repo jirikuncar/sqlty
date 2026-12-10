@@ -7,22 +7,11 @@ that cite it.
 
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
-| D2 | `sql.dialect.tiers` | stale docs | docs fix |
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
 | D4 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | the variant merge in the engine |
 | D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
 | D6 | `hosts.parity` | code | TypeScript reports Row type rules, not `row-type` |
 | D8 | `diagnostics.suppression` | stale record | ADR fix |
-
-## D2. Dialect tiers and the engine page
-
-Spec: DuckDB has a specified type mapping and function catalog (`r[sql.dialect.tiers]`).
-[docs/reference/engine.md](../docs/reference/engine.md) says only PostgreSQL, MySQL and
-SQLite are specified and the rest best effort, while
-[types.md](../docs/reference/types.md) checks DuckDB with `tests/test_duckdb_types.py`.
-The same page says Python resolves row types for `check`; they are read in Rust
-(`rust/crates/sqlty-python/src/types/`), and `src/sqlty` holds no resolver. Close: update
-`engine.md`.
 
 ## D3. Go judges how sqlx binds placeholders
 
