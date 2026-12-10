@@ -78,6 +78,9 @@ n = SQL[tuple[int]]("--sql\nWITH u AS (SELECT * FROM users) SELECT id FROM u")
 o = SQL[tuple[int]]("--sql\nWITH d AS (DELETE FROM users RETURNING *) SELECT id FROM d")
 # error: [select-star] "WITH u AS (SELECT u.*) and SELECT * used — expand to explicit column list"
 p = SQL[tuple[int, str]]("--sql\nWITH u AS (SELECT u.* FROM users u) SELECT * FROM u")
+# error: [narrow-type] "SQL[tuple[str, str]] should be SQL[tuple[int, str]]"
+# error: [select-star] "SELECT * used — expand to explicit column list"
+stale = SQL[tuple[str, str]]("--sql\nselect * FROM users")
 q = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE EXISTS (SELECT * FROM users)")
 r = SQL[tuple[int]]("--sql\nSELECT count(*)::INTEGER FROM users")
 ```

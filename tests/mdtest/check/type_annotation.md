@@ -182,6 +182,63 @@ class User(TypedDict):
     id: str
 ```
 
+## Equivalent spellings and stale annotations
+
+`Optional[X]`, `Union[X, None]` and `None | X` are the `X | None` sqlty writes, and `tuple[X, ...]`
+is stale whenever the query has a fixed number of columns. A name a module imports is the qualified name sqlty infers: `Decimal`
+after `from decimal import Decimal` is `decimal.Decimal`, and a fix writes it `Decimal`. `datetime`
+fields match their columns imported by name or as a module attribute.
+
+```python
+import decimal as d
+from datetime import date as day
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal, Optional, TypedDict, Union
+from uuid import UUID
+
+from sqlty import SQL
+
+# error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
+stale = SQL[tuple[str]]("--sql\nSELECT id::INTEGER FROM t")
+correct = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM t")
+
+a = SQL[tuple[Optional[int]]]("--sql\nSELECT NULLIF(1::INTEGER, 2)")
+b = SQL[tuple[Union[int, None]]]("--sql\nSELECT NULLIF(1::INTEGER, 2)")
+c = SQL[tuple[None | int]]("--sql\nSELECT NULLIF(1::INTEGER, 2)")
+e = SQL[tuple[Optional[Literal["a", "b"]]]]("--sql\nSELECT NULLIF('a', 'b')")
+# error: [narrow-type] "SQL[tuple[Optional[str]]] should be SQL[tuple[int | None]]"
+f = SQL[tuple[Optional[str]]]("--sql\nSELECT NULLIF(1::INTEGER, 2)")
+# error: [stale-type] "SQL[tuple[int, ...]] should be SQL[tuple[int]]"
+g = SQL[tuple[int, ...]]("--sql\nSELECT 1::INTEGER")
+# error: [stale-type] "SQL[tuple[int, ...]] should be SQL[tuple[int, int]]"
+h = SQL[tuple[int, ...]]("--sql\nSELECT 1::INTEGER, 2::INTEGER")
+
+i = SQL[tuple[Decimal]]("--sql\nSELECT 1::NUMERIC")
+j = SQL[tuple[d.Decimal]]("--sql\nSELECT 1::NUMERIC")
+k = SQL[tuple[UUID, day | None]]("--sql\nSELECT gen_random_uuid(), NULLIF(CURRENT_DATE, CURRENT_DATE)")
+# error: [stale-type] "SQL[tuple[Decimal | None]] should be SQL[tuple[Decimal]]"
+l = SQL[tuple[Decimal | None]]("--sql\nSELECT 1::NUMERIC")
+# error: [narrow-type] "SQL[tuple[UUID]] should be SQL[tuple[Decimal]]"
+m = SQL[tuple[UUID]]("--sql\nSELECT 1::NUMERIC")
+
+class EventAt(TypedDict):
+    id: int
+    created_at: datetime
+
+n = SQL[EventAt]("--sql\nSELECT id::INTEGER, created_at::TIMESTAMP FROM events")
+```
+
+```python
+from decimal import Decimal
+
+# error: [stale-type] "SQL[tuple[Decimal | None]] should be SQL[tuple[Decimal]]"
+a = SQL[tuple[Decimal | None]]("--sql\nSELECT 1::NUMERIC")
+# fixed: from decimal import Decimal
+# fixed:
+# fixed: a = SQL[tuple[Decimal]]("--sql\nSELECT 1::NUMERIC")
+```
+
 ## Count mismatch rule disabled — no error
 
 ```toml
