@@ -30,21 +30,7 @@ fn open(root: &[u8]) -> *mut Project {
 }
 
 fn query(project: *mut Project, path: &[u8], sql: &[u8]) -> Value {
-    declared(project, path, sql, b"")
-}
-
-fn declared(project: *mut Project, path: &[u8], sql: &[u8], declared: &[u8]) -> Value {
-    read(unsafe {
-        sqlty_query(
-            project,
-            path.as_ptr(),
-            path.len(),
-            sql.as_ptr(),
-            sql.len(),
-            declared.as_ptr(),
-            declared.len(),
-        )
-    })
+    read(unsafe { sqlty_query(project, path.as_ptr(), path.len(), sql.as_ptr(), sql.len()) })
 }
 
 fn severities(project: *mut Project, path: &[u8]) -> Value {
@@ -89,8 +75,8 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         json!({
             "returns_rows": true,
             "columns": [
-                {"name": "id", "sql_type": "BIGINT", "nullable": false, "json": null, "configured": null, "types": ["int64", "int"], "type": "int64"},
-                {"name": "name", "sql_type": "TEXT", "nullable": true, "json": null, "configured": null, "types": ["string", "[]byte"], "type": "*string"},
+                {"name": "id", "sql_type": "BIGINT", "python_type": "int", "nullable": false, "json": null, "configured": null, "types": ["int64", "int"], "type": "int64"},
+                {"name": "name", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null, "configured": null, "types": ["string", "[]byte"], "type": "*string"},
             ],
             "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null, "configured": null, "types": ["int64", "int"], "placeholder": "$1"}],
             "diagnostics": [],
@@ -283,26 +269,5 @@ fn a_composite_column_lists_its_fields() {
     let answer = query(project, &path(&root, "q.go"), b"SELECT p FROM t");
     assert_eq!(answer["diagnostics"], json!([]));
     assert_eq!(answer["columns"][0]["fields"][0]["name"], "city");
-    unsafe { sqlty_close(project) };
-}
-
-#[test]
-fn a_declared_row_type_is_judged_and_a_bad_declaration_is_an_error() {
-    let (root, project) = open_project(
-        "declared",
-        &[
-            ("sqlty.toml", "schema = \"schema.sql\"\n"),
-            ("schema.sql", "CREATE TABLE users (id BIGINT PRIMARY KEY);"),
-        ],
-    );
-    let file = path(&root, "q.go");
-    let row = br#"{"row": {"name": "int32", "value": {"name": "R", "type": "int32", "base": "int32", "names": ["int32", "int32"]}}}"#;
-    let answer = declared(project, &file, b"SELECT id FROM users", row);
-    assert_eq!(
-        answer["judged"][0]["message"],
-        "column `id` is BIGINT in PostgreSQL, but R is int32: use int64 or int in Go"
-    );
-    let bad = declared(project, &file, b"SELECT id FROM users", b"{");
-    assert!(bad["error"].is_string());
     unsafe { sqlty_close(project) };
 }

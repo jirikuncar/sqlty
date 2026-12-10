@@ -43,6 +43,18 @@ func nullable(t types.Type) (types.Type, bool) {
 	return t, false
 }
 
+func accepts(t types.Type, want []string, custom func(types.Type) bool) bool {
+	got := []string{canonical(t), canonical(t.Underlying())}
+	for _, w := range want {
+		for _, g := range got {
+			if g == w {
+				return true
+			}
+		}
+	}
+	return types.IsInterface(t) || custom(t)
+}
+
 func scansWhole(t types.Type) bool {
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time" {
 		return true
@@ -76,4 +88,17 @@ func hasMethod(t types.Type, name string, params, results int) bool {
 	}
 	sig := m.Signature()
 	return sig.Params().Len() == params && sig.Results().Len() == results
+}
+
+func fitsOverride(t types.Type, spelled string) bool {
+	t = types.Unalias(t)
+	full := types.TypeString(t, func(p *types.Package) string { return p.Path() })
+	return full == spelled || canonical(t) == spelled || canonical(t.Underlying()) == spelled || types.IsInterface(t)
+}
+
+func shortName(spelled string) string {
+	if slash := strings.LastIndexByte(spelled, '/'); slash >= 0 {
+		return spelled[slash+1:]
+	}
+	return spelled
 }

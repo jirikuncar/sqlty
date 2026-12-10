@@ -49,6 +49,13 @@ ALTER TABLE constrained ENABLE ROW LEVEL SECURITY;
 CREATE TABLE base (id INTEGER, name TEXT);
 CREATE VIEW names AS SELECT * FROM base;
 ALTER TABLE base ADD COLUMN age INTEGER;
+
+CREATE TABLE people (id INTEGER, name TEXT, email TEXT, nick TEXT, CONSTRAINT people_id_nn NOT NULL id);
+ALTER TABLE people ADD CONSTRAINT people_name_nn NOT NULL name NOT VALID;
+ALTER TABLE people ADD CONSTRAINT people_email_nn NOT NULL email NOT VALID;
+ALTER TABLE people VALIDATE CONSTRAINT people_email_nn;
+ALTER TABLE people ADD NOT NULL nick;
+ALTER TABLE people DROP CONSTRAINT people_nick_not_null;
 ```
 
 ## Columns
@@ -103,4 +110,16 @@ SELECT * FROM constrained
 -- A view reads the table as it was when the view was created:
 SELECT * FROM names
 -- inferred: tuple[int | None, str | None]
+```
+
+## NOT NULL constraints
+
+A table-level `NOT NULL` constraint makes its column non-null. One added `NOT VALID`
+checks new rows only, so the rows already there can still be NULL until
+`VALIDATE CONSTRAINT`. `DROP CONSTRAINT` makes the column nullable again; an unnamed
+constraint is named `<table>_<column>_not_null`:
+
+```sql
+SELECT * FROM people
+-- inferred: tuple[int, str | None, str, str | None]
 ```

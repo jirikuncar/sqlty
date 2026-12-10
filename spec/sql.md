@@ -19,6 +19,7 @@ suite: types, nullability, names and rejected SQL. DuckDB has a specified type m
 function catalog. Every other dialect is best effort: it is parsed and typed, its names
 are not checked, and `check` prints a note when a schema is configured.
 Verified by: tests/mdtest/check/name_diagnostics.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
+Status: divergent (D2)
 
 r[sql.dialect.generic]
 `generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks

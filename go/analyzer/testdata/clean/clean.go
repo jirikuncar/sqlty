@@ -191,16 +191,6 @@ type Tagged struct {
 
 var GetTag = sqlty.SQL[Tagged, sqlty.NoParams]("SELECT tag FROM tagged")
 
-type L3 struct{ N *string }
-
-type L2 struct{ Z *L3 }
-
-type L1 struct{ Y *[]L2 }
-
-type Deep struct{ D []L1 }
-
-var GetDeep = sqlty.SQL[Deep, sqlty.NoParams]("SELECT d FROM deep")
-
 var HomeText = sqlty.SQL[string, sqlty.NoParams]("SELECT home FROM contacts")
 
 var PastText = sqlty.SQL[[]string, sqlty.NoParams]("SELECT past FROM contacts")

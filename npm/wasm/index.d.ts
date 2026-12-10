@@ -164,8 +164,8 @@ export type JsonValue = { shape: JsonShape; nullable: boolean };
 /** What `query` answers: `columns` is `null` when unknown, as for SQL that does not parse; offsets count UTF-16 code units of `sql`; `dialect` is the canonical name of the dialect the query is read in. */
 export type QueryAnswer = {
   returns_rows: boolean;
-  columns: { name: string; sql_type: string | null; nullable: boolean | null; json: JsonShape | null; type?: string | null }[] | null;
-  params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null; type?: string | null }[];
+  columns: { name: string; sql_type: string | null; python_type: string | null; nullable: boolean | null; json: JsonShape | null; typescript?: string }[] | null;
+  params: { index: number; name: string | null; sql_type: string | null; nullable: boolean | null; typescript?: string }[];
   /** A `param-type-mismatch` names the placeholder of the value as `param`. */
   diagnostics: (Omit<Diagnostic, "line"> & { param?: number })[];
   dialect: string;

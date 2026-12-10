@@ -58,10 +58,8 @@ query really returns.
 ## How to fix
 
 Drop the extra values, or accept them: a wider `Literal` is correct, just looser than
-needed.
-
-Off by default: one shared `Literal` alias for a status column is used by many queries,
-and each of them returns only some of its values.
+needed. That is why the rule is off by default: one shared `Literal` alias for a status
+column is used by many queries, and each of them returns only some of its values.
 
 ```python
 from typing import Literal, TypedDict
