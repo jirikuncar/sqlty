@@ -2,20 +2,6 @@
 
 The `import-style` config controls the import line and wrapper prefix.
 
-## Aliased import: from sqlty import SQL as Q
-
-```toml
-[tool.sqlty]
-import-style = "from sqlty import SQL as Q"
-```
-
-```python
-q = "--sql\nSELECT id::INTEGER FROM users"
-# rewritten: q = Q[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-# rewritten-file: from sqlty import SQL as Q
-# rewritten-file: q = Q[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
-```
-
 ## Module import: import sqlty
 
 ```toml

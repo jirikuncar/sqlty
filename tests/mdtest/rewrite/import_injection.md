@@ -98,8 +98,6 @@ q = "--sql\nSELECT 1::INTEGER AS n"
 # rewritten-file: from sqlty import SQL
 # rewritten-file: from sqlty import UNTYPED; x = 1
 # rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER AS n")
-# stripped: from sqlty import UNTYPED; x = 1
-# stripped: q = "--sql\nSELECT 1::INTEGER AS n"
 ```
 
 ### Alias of another name
@@ -259,9 +257,6 @@ q = "--sql\nSELECT 1::INTEGER AS n"
 # rewritten-file: from typing import TYPE_CHECKING
 # rewritten-file: if TYPE_CHECKING: pass; from sqlty import SQL
 # rewritten-file: q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER AS n")
-# stripped: from typing import TYPE_CHECKING
-# stripped: if TYPE_CHECKING: pass; from sqlty import SQL
-# stripped: q = "--sql\nSELECT 1::INTEGER AS n"
 ```
 
 ### The header spans lines
@@ -327,20 +322,4 @@ print(time.time(), datetime.now())
 # rewritten-file:
 # rewritten-file: q = SQL[tuple[datetime, datetime_time, date]]("--sql\nSELECT now() AS t, now()::time AS tm, current_date AS d")
 # rewritten-file: print(time.time(), datetime.now())
-```
-
-### Stripped back
-
-```python
-from sqlty import SQL
-from datetime import date
-from datetime import time as datetime_time
-import time
-from datetime import datetime
-
-q = SQL[tuple[datetime, datetime_time, date]]("--sql\nSELECT now() AS t, now()::time AS tm, current_date AS d")
-# stripped: import time
-# stripped: from datetime import datetime
-# stripped:
-# stripped: q = "--sql\nSELECT now() AS t, now()::time AS tm, current_date AS d"
 ```

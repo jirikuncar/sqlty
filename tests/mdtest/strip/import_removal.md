@@ -73,3 +73,15 @@ q = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER AS n")
 # stripped: """
 # stripped: q = "--sql\nSELECT 1::INTEGER AS n"
 ```
+
+## A `NoParams` import from an older rewrite is removed
+
+An older `rewrite` wrote `NoParams` for a query without parameters. Strip removes the import with the wrapper.
+
+```python
+from sqlty import SQL
+from sqlty import NoParams
+
+q = SQL[tuple[str], NoParams]("--sql\nSELECT name FROM users")
+# stripped: q = "--sql\nSELECT name FROM users"
+```
