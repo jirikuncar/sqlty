@@ -65,29 +65,26 @@ def test_checking_never_executes_the_code_it_reads(tmp_path, monkeypatch, capsys
     def writes(name: str) -> str:
         return f"import pathlib\npathlib.Path({str(markers[name])!r}).write_text('ran')\n"
 
-    (tmp_path / "pyproject.toml").write_text(
-        '[tool.sqlty]\nschema = "schema.sql"\n\n[[tool.sqlty.functions]]\n'
-        'import-path = "pkg.h.fetch_all"\nquery-param = "query"\nreturn-type-param = "form"\n'
+    newtype = "from typing import NewType\nUserId = NewType('UserId', int)\n"
+    unresolved = (
+        "from typing import TypedDict\nfrom {} import UserId\nfrom sqlty import SQL\n\n"
+        'class User(TypedDict):\n    id: UserId\n\nq = SQL[User]("--sql\\nSELECT id::TEXT FROM users")\n'
     )
-    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INTEGER NOT NULL);\n")
-    (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg" / "__init__.py").write_text(writes("pkg"))
-    (tmp_path / "pkg" / "h.py").write_text(
-        writes("helper") + "raise RuntimeError\ndef fetch_all(query, form): ...\n"
-    )
-    (tmp_path / "ids.py").write_text(
-        writes("ids") + "from typing import NewType\nUserId = NewType('UserId', int)\n"
-    )
-    (tmp_path / "app.py").write_text(
-        "from typing import TypedDict\nfrom ids import UserId\nfrom sqlty import SQL\n\n"
-        "class User(TypedDict):\n    id: UserId\n\n"
-        'q = SQL[User]("--sql\\nSELECT id::TEXT FROM users")\n'
-        "from pkg.h import fetch_all\n"
-        'fetch_all("SELECT nope FROM users", int)\n'
-    )
-    (tmp_path / "api_ids.py").write_text(
-        writes("api") + "from typing import NewType\nUserId = NewType('UserId', int)\n"
-    )
+    files = {
+        "pyproject.toml": '[tool.sqlty]\nschema = "schema.sql"\n\n[[tool.sqlty.functions]]\n'
+        'import-path = "pkg.h.fetch_all"\nquery-param = "query"\nreturn-type-param = "form"\n',
+        "schema.sql": "CREATE TABLE users (id INTEGER NOT NULL);\n",
+        "pkg/__init__.py": writes("pkg"),
+        "pkg/h.py": writes("helper") + "raise RuntimeError\ndef fetch_all(query, form): ...\n",
+        "ids.py": writes("ids") + newtype,
+        "api_ids.py": writes("api") + newtype,
+        "app.py": unresolved.format("ids")
+        + "from pkg.h import fetch_all\n"
+        + 'fetch_all("SELECT nope FROM users", int)\n',
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
     monkeypatch.chdir(tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
     for module in ("ids", "pkg", "pkg.h", "api_ids"):
@@ -96,13 +93,9 @@ def test_checking_never_executes_the_code_it_reads(tmp_path, monkeypatch, capsys
     with pytest.raises(SystemExit):
         main(["check", "."])
     out = capsys.readouterr().out
-    unresolved = (
-        "from typing import TypedDict\nfrom api_ids import UserId\nfrom sqlty import SQL\n\n"
-        'class User(TypedDict):\n    id: UserId\n\nq = SQL[User]("--sql\\nSELECT id::TEXT FROM users")\n'
-    )
 
     assert "User.id is UserId but query column 'id' infers str" in out
     assert "app.py:10: [unknown-column] column `nope` does not exist in `users`" in out
-    assert check_source(unresolved) == []
+    assert check_source(unresolved.format("api_ids")) == []
     assert [name for name, marker in markers.items() if marker.exists()] == []
     assert not {"ids", "pkg", "pkg.h", "api_ids"} & sys.modules.keys()

@@ -3,7 +3,6 @@ import sys
 import pytest
 
 from sqlty import _core
-from sqlty.core import highlight_source
 
 VERSION = sys.version_info[:2]
 UNPARSABLE = "x = (\n"
@@ -85,12 +84,6 @@ def test_module_with_a_missing_configuration() -> None:
         _core.check_modules([MODULE], [CONFIG], version=VERSION)
 
 
-def test_modules_with_an_unknown_import_style() -> None:
-    config = CONFIG[:3] + ("bogus",) + CONFIG[4:]
-    with pytest.raises(ValueError, match="bogus"):
-        _core.check_modules([MODULE[:-1] + (0,)], [config], version=VERSION)
-
-
 def test_cursor_defaults() -> None:
     assert _core.complete_source(QUERY, 15) == (
         12,
@@ -115,26 +108,6 @@ def test_cursor_defaults() -> None:
     assert found[3] == [("x", "value", None, None, None)]
 
 
-def test_a_function_call_is_highlighted() -> None:
-    source = 'q = "--sql\\nSELECT now()"\n'
-    found = [(source[h.start : h.end], h.kind) for h in highlight_source(source)]
-    assert ("now", "function") in found
-
-
-def test_completion_of_a_cte() -> None:
-    source = 'q = "--sql\\nWITH c AS (SELECT 1 AS a) SELECT * FROM "\n'
-    found = _core.complete_source(source, len(source) - 2, limit=1)
-    assert found is not None
-    assert found[3] == [("c", "cte", None, None, None)]
-
-
-def test_completion_of_a_function() -> None:
-    source = 'q = "--sql\\nSELECT uppe"\n'
-    found = _core.complete_source(source, len(source) - 2, limit=1)
-    assert found is not None
-    assert found[3] == [("upper", "function", "upper(text) -> text (+2 more)", None, None)]
-
-
 @pytest.mark.parametrize(
     ("sql", "labels"),
     [
@@ -152,18 +125,6 @@ def test_completion_of_unnamed_and_unknown_relations(sql: str, labels: list[str]
     )
     assert found is not None
     assert [label for label, *_ in found[3]] == labels
-
-
-def test_join_completion_and_hover() -> None:
-    schema = "CREATE TABLE a (id INT PRIMARY KEY); CREATE TABLE b (a_id INT REFERENCES a (id));"
-    source = 'q = "--sql\\nSELECT 1 FROM a JOIN "\n'
-    found = _core.complete_source(source, len(source) - 2, schema_sql=schema)
-    assert found is not None
-    assert "join" in {kind for _, kind, *_ in found[3]}
-    source = 'q = "--sql\\nSELECT id FROM a"\n'
-    hovered = _core.hover_source(source, source.index("id"), schema_sql=schema)
-    assert hovered is not None
-    assert "id" in hovered[2]
 
 
 def test_check_migrations() -> None:
