@@ -8,7 +8,7 @@ sqlty reads and edits Python in Rust for speed, but the reference is CPython: `a
 
 ## Decisions
 
-- The Rust parser is wrapped so that it answers only where it provably reads source as `ast.parse` does. A byte order mark, NUL, surrogate escapes, unknown or grammar-changing `__future__` imports, CPython tokenizer limits and nesting deeper than `MAX_DEPTH` return `None`, so the caller falls back to Python. A source longer than `MAX_LEN` is left to Python, because the parser recurses once per nesting level and could overflow. [rust/crates/sqlty-python/src/parse.rs:1](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-python/src/parse.rs#L1)
+- The Rust parser is wrapped so that it answers only where it provably reads source as `ast.parse` does. A byte order mark, NUL, surrogate escapes, unknown or grammar-changing `__future__` imports, CPython tokenizer limits and nesting deeper than `MAX_DEPTH` return `None`, so the caller treats the source as unparsed; a module is then checked from its strings alone. A source longer than `MAX_LEN` is unparsed too, because the parser recurses once per nesting level and could overflow. [rust/crates/sqlty-python/src/parse.rs:1](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-python/src/parse.rs#L1)
 - The tokenizer resets bracket depth at any line that can only start a statement, so a lexing gap cannot shift the depth for the rest of the file. [rust/crates/sqlty-python/src/tokens.rs:1](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-python/src/tokens.rs#L1)
 - `repr_float` first takes Rust's shortest round-trip digits, then re-rounds the exact value to that many digits and uses it when it reads back. Of two equally near shortest spellings Python's `repr` picks the even one, while Rust's `{:e}` rounds up. [rust/crates/sqlty-python/src/unparse.rs:951](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-python/src/unparse.rs#L951)
 - The rewriter only adds or removes the `SQL[T]()` wrapper and never modifies string content, which guarantees `strip(rewrite(x)) == x`. [rust/crates/sqlty-python/src/rewriter.rs:1](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-python/src/rewriter.rs#L1)
@@ -19,4 +19,4 @@ sqlty reads and edits Python in Rust for speed, but the reference is CPython: `a
 
 ## Consequences
 
-Where the Rust side cannot prove it agrees with CPython it returns `None` and Python answers. The differential fuzzers compare against CPython; a new construct is added to them. Rewrites never change a line count or a string's content.
+Where the Rust side cannot prove it agrees with CPython it returns `None` and the caller treats the source as unparsed. The differential fuzzers compare against CPython; a new construct is added to them. Rewrites never change a line count or a string's content.
