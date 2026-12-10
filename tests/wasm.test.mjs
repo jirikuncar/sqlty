@@ -13,6 +13,15 @@ test("the module next to the package", () => typed(load()));
 
 test("a file path as a URL", () => typed(load(wasm.href)));
 
+test("a path relative to the page", async () => {
+  globalThis.location = { href: new URL("../npm/wasm/", import.meta.url).href };
+  try {
+    await typed(load("sqlty_wasm.wasm"));
+  } finally {
+    delete globalThis.location;
+  }
+});
+
 test("bytes", async () => typed(load(await readFile(wasm))));
 
 test("a response, or a promise of one", async () => {

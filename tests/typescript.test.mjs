@@ -125,6 +125,11 @@ test("the schema is sent again once the engine no longer holds its key", async (
   assert.equal(sent, 1);
 });
 
+test("a blank schema is not sent, and a query that does not parse reads no columns", async () => {
+  const found = await lint("sql`SELEC`", settings({ schema: { key: "blank", text: () => " " } }));
+  assert.deepEqual(found.queries, [{ line: 1, sql: "SELEC", type: undefined, columns: [], params: [] }]);
+});
+
 test("completion in a template reads its query and maps the replaced word back", async () => {
   const source = "const a = 1;\nconst b = sql`SELECT na FROM users WHERE id = ${a}`;";
   const cursor = source.indexOf(" FROM");
@@ -177,6 +182,7 @@ export default [{
   assert.deepEqual(eslintOptions(commented), { options: { driver: "pg" } });
   assert.deepEqual(eslintOptions('"sqlty/check-sql": "off"'), { options: null });
   assert.deepEqual(eslintOptions('"sqlty/check-sql": 1'), { options: {} });
+  assert.deepEqual(eslintOptions('"sqlty/check-sql": ["warn", // pg\n{ driver: "pg" }]'), { options: { driver: "pg" } });
   const errors = [
     ["rules: {}", "eslint.config.js does not configure sqlty/check-sql"],
     ['"sqlty/check-sql": ["error", { driver: pg }]', "only literal values are read, not pg at offset 41"],
@@ -184,6 +190,7 @@ export default [{
     ['"sqlty/check-sql": ["error", { "a', "unterminated string at offset 31"],
     ['"sqlty/check-sql": ["error", { 1: 2 }]', "expected a key at offset 31"],
     ['"sqlty/check-sql": ["error", { a: 1 // no end', "expected , at offset 45"],
+    ['"sqlty/check-sql": ["error", { a: 1 /* no end', "expected , at offset 45"],
     ['"sqlty/check-sql": ', "only literal values are read, not the end at offset 19"],
     ['"sqlty/check-sql": ["error", "sql"]', "the options of sqlty/check-sql is an object"],
     ['"sqlty/check-sql": ["error", { driver: "p" }]', "driver is one of pg, postgres, mysql2, better-sqlite3"],
@@ -203,4 +210,5 @@ export default [{
   ];
   for (const [config, message] of errors) assert.equal(eslintOptions(config).error.replace("eslint.config.js: ", ""), message, config);
   assert.equal(settingsOf({ rules: { "unknown-column": "warn" } }).config, '[rules]\n"unknown-column" = "warn"\n');
+  assert.equal(settingsOf({ version: "17" }).config, 'version = "17"\n');
 });
