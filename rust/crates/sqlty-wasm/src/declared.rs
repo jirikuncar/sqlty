@@ -1,5 +1,7 @@
 //! The row and parameter types a Go host declares for a query, judged against its answer.
 
+use std::collections::{HashMap, HashSet};
+
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlty_python::utf16::Utf16;
@@ -136,10 +138,22 @@ pub fn ask(
         .iter()
         .any(|(at, _)| sql.as_bytes()[at.start] == b'$');
     let units = Utf16::new(sql);
-    let edits: Vec<(usize, usize, usize)> = rewritten
+    let (mut original, mut respelled) = (0, 0);
+    let edits: Vec<Respelled> = rewritten
         .numbered
         .iter()
-        .map(|(at, number)| (units.at(at.start), at.len(), number.to_string().len() + 1))
+        .map(|(at, number)| {
+            let start = units.at(at.start);
+            let new_start = respelled + start - original;
+            let edit = Respelled {
+                start,
+                len: at.len(),
+                new_start,
+                new_len: number.to_string().len() + 1,
+            };
+            (original, respelled) = (start + edit.len, new_start + edit.new_len);
+            edit
+        })
         .collect();
     let respell = |spanned: &mut Value| {
         for key in ["start", "end"] {
@@ -170,19 +184,22 @@ pub fn ask(
     answer
 }
 
-fn written(edits: &[(usize, usize, usize)], at: usize) -> usize {
-    let (mut original, mut respelled) = (0, 0);
-    for &(start, len, new_len) in edits {
-        let new_start = respelled + start - original;
-        if at < new_start {
-            break;
-        }
-        if at < new_start + new_len {
-            return start;
-        }
-        (original, respelled) = (start + len, new_start + new_len);
+struct Respelled {
+    start: usize,
+    len: usize,
+    new_start: usize,
+    new_len: usize,
+}
+
+fn written(edits: &[Respelled], at: usize) -> usize {
+    let before = edits.partition_point(|edit| edit.new_start <= at);
+    let Some(edit) = before.checked_sub(1).map(|i| &edits[i]) else {
+        return at;
+    };
+    if at < edit.new_start + edit.new_len {
+        return edit.start;
     }
-    original + at - respelled
+    edit.start + edit.len + at - edit.new_start - edit.new_len
 }
 
 impl Declared {
@@ -547,15 +564,22 @@ impl Judge<'_> {
             return;
         };
         let used = placeholder_names(params);
+        let (given, placeholders): (HashSet<&str>, HashSet<&str>) = (
+            names.iter().map(String::as_str).collect(),
+            used.iter().copied().collect(),
+        );
         let outcome = [" (pgx binds NULL)", ": pgx fails"][usize::from(strict)];
-        for name in used.iter().filter(|used| !names.contains(used)) {
+        for name in used.iter().filter(|used| !given.contains(*used)) {
             self.report(
                 "param-count-mismatch",
                 &format!("`@{name}` has no value in {of}{outcome}"),
                 None,
             );
         }
-        for name in names.iter().filter(|name| strict && !used.contains(name)) {
+        for name in names
+            .iter()
+            .filter(|name| strict && !placeholders.contains(name.as_str()))
+        {
             self.report(
                 "param-count-mismatch",
                 &format!("`{name}` of {of} is not a placeholder of the query: pgx fails"),
@@ -573,9 +597,10 @@ impl Judge<'_> {
                 None,
             ),
             "sqlite" => {
+                let given: HashSet<&str> = names.iter().map(String::as_str).collect();
                 for name in placeholder_names(params)
                     .iter()
-                    .filter(|used| !names.contains(used))
+                    .filter(|used| !given.contains(*used))
                 {
                     self.report(
                         "param-count-mismatch",
@@ -602,13 +627,18 @@ impl Judge<'_> {
     }
 
     fn bind(&mut self, names: &[String], params: &[&Value]) {
-        let index = |name: &String| {
-            params
+        let mut indexes: HashMap<&str, u64> = HashMap::new();
+        for param in params {
+            if let (Some(name), Some(index)) = (param["name"].as_str(), param["index"].as_u64()) {
+                indexes.entry(name).or_insert(index);
+            }
+        }
+        self.bound = Some(
+            names
                 .iter()
-                .find(|p| p["name"] == name.as_str())
-                .and_then(|p| p["index"].as_u64())
-        };
-        self.bound = Some(names.iter().map(index).collect());
+                .map(|name| indexes.get(name.as_str()).copied())
+                .collect(),
+        );
     }
 
     fn positional(&mut self, call: &Call, params: &[&Value], sqlite: bool) {
@@ -691,14 +721,13 @@ impl Judge<'_> {
     }
 }
 
-fn placeholder_names(params: &[&Value]) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for name in params.iter().filter_map(|p| p["name"].as_str()) {
-        if !names.iter().any(|seen| seen == name) {
-            names.push(name.to_string());
-        }
-    }
-    names
+fn placeholder_names<'a>(params: &[&'a Value]) -> Vec<&'a str> {
+    let mut seen = HashSet::new();
+    params
+        .iter()
+        .filter_map(|p| p["name"].as_str())
+        .filter(|name| seen.insert(*name))
+        .collect()
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
