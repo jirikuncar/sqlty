@@ -7,7 +7,7 @@ keywords:
   - "typed SQL Go"
   - "pgx code generation"
   - "go vet SQL"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs pggen
@@ -39,8 +39,8 @@ structs, and `go vet` with the SQLTy analyzer checks them against your schema fi
 ## Where pggen is stronger
 
 - It is stable, and generated signatures need no analyzer. SQLTy for Go is a preview.
-- The database decides types, including extensions and composite types (SQLTy checks
-  composite types from the next release).
+- The database decides types, including extensions; SQLTy checks composite types from the
+  schema files.
 
 ## Which should you choose?
 

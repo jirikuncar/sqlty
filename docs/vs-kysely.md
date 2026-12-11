@@ -7,7 +7,7 @@ keywords:
   - "type-safe query builder"
   - "raw SQL TypeScript"
   - "typed SQL TypeScript"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs Kysely
@@ -20,7 +20,7 @@ schema files. Nothing is built at runtime.
 
 ## Quick comparison
 
-| | Kysely 0.29 | [SQLTy ESLint plugin](recipes/eslint.md) 0.10 |
+| | Kysely 0.29 | [SQLTy ESLint plugin](recipes/eslint.md) 0.11 |
 |---|---|---|
 | You write | TypeScript method chains | SQL |
 | Checked by | `tsc`, against a hand-written or generated `Database` interface | ESLint, against `CREATE TABLE` files |

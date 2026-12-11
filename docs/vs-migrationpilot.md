@@ -6,7 +6,7 @@ keywords:
   - "PostgreSQL migration linter"
   - "migration safety"
   - "table locks"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs MigrationPilot
@@ -19,7 +19,7 @@ same tables. This page runs SQLTy on MigrationPilot's own benchmark.
 
 ## Quick comparison
 
-| | MigrationPilot 1.6 | SQLTy 0.10 |
+| | MigrationPilot 1.6 | SQLTy 0.11 |
 |---|---|---|
 | Benchmark hazards caught, strict (33) | 31 | 28; 33 with query-aware `breaking` for drops and renames |
 | False positives (17 safe cases) | 1 | 0 |

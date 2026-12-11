@@ -7,7 +7,7 @@ keywords:
   - "Prisma raw SQL"
   - "queryRawTyped"
   - "typed SQL TypeScript"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs Prisma TypedSQL
@@ -22,14 +22,14 @@ database.
 
 The rows below are the same 12 queries on one schema.
 
-| | Prisma 7.10 TypedSQL | [SQLTy ESLint plugin](recipes/eslint.md) 0.10 |
+| | Prisma 7.10 TypedSQL | [SQLTy ESLint plugin](recipes/eslint.md) 0.11 |
 |---|---|---|
 | Status | Preview feature (`previewFeatures = ["typedSql"]`) | Released |
 | Where queries live | One query per `.sql` file in `prisma/sql/` | `sql` templates next to their call |
 | Needs a database | Yes, to generate | No |
 | Column from the outer side of a `LEFT JOIN` | `string`, though the join makes it nullable | `string \| null` |
 | `count(...)`, `coalesce(name, '')` | `bigint \| null`, `string \| null` | Non-null, as the driver returns them |
-| Enums | `$DbEnums["mood"]` | A union of the labels (next release) |
+| Enums | `$DbEnums["mood"]` | A union of the labels |
 | Rules beyond types | Errors the database reports | Over 80 |
 
 ## Where SQLTy is stronger

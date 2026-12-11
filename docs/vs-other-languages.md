@@ -9,7 +9,7 @@ keywords:
   - "Cornucopia"
   - "Squirrel"
   - "typed SQL"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # Typed SQL in other languages

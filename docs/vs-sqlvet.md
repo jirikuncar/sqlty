@@ -7,7 +7,7 @@ keywords:
   - "raw SQL Go"
   - "go vet SQL"
   - "SQL static analysis Go"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs sqlvet

@@ -6,7 +6,7 @@ keywords:
   - "PostgreSQL migration linter"
   - "lock-safe migrations"
   - "AI-written migrations"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs pgdeadbolt
@@ -18,7 +18,7 @@ linter on `libpg_query` with 16 rules and suggested rewrites. SQLTy's migration 
 
 ## Quick comparison
 
-| | pgdeadbolt 0.1 | SQLTy 0.10 |
+| | pgdeadbolt 0.1 | SQLTy 0.11 |
 |---|---|---|
 | Dangerous forms in its 23 rule cases | Its own tests pass | 19 of 19 that map to a SQLTy rule |
 | Safe forms flagged | None | None of 23 |

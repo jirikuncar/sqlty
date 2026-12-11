@@ -6,7 +6,7 @@ keywords:
   - "sqlglot annotate_types"
   - "SQL type inference"
   - "SQL parser Python"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs sqlglot
@@ -19,7 +19,7 @@ parameters, and reports mismatches. SQLTy runs sqlglot's own type tests to find 
 
 ## Quick comparison
 
-| | sqlglot 30.36 | SQLTy 0.10 |
+| | sqlglot 30.36 | SQLTy 0.11 |
 |---|---|---|
 | What it is | A library you call | A CLI, language server and type checker |
 | Output | SQL types on an AST (`DOUBLE`, `ARRAY<STRING>`) | Python types (`float`, `list[str]`, `X \| None`) and diagnostics |

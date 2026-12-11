@@ -7,7 +7,7 @@ keywords:
   - "sqlc-gen-python"
   - "typed SQL Python"
   - "SQL code generation"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs sqlc
@@ -22,7 +22,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 
 ## Quick comparison
 
-| | sqlc 1.31 with a Python plugin | SQLTy 0.10 |
+| | sqlc 1.31 with a Python plugin | SQLTy 0.11 |
 |-|--------------------------------|-----------|
 | Where queries live | Annotated `.sql` files (`-- name: GetUser :one`) | String literals in Python, or the same annotated `.sql` files |
 | Output | Generated Python modules, regenerated on every change | No generated code: `SQL[T]` annotations that `sqlty rewrite` writes into your source |

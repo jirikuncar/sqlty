@@ -6,7 +6,7 @@ keywords:
   - "asyncpg types"
   - "typed asyncpg queries"
   - "static SQL checks"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs asyncpg_typed
@@ -19,7 +19,7 @@ and checks them statically, before the code runs and without a database.
 
 ## Quick comparison
 
-| | asyncpg_typed 0.1.7 | SQLTy 0.10 |
+| | asyncpg_typed 0.1.7 | SQLTy 0.11 |
 |---|---|---|
 | Types come from | Annotations you write | Casts or a schema; `sqlty rewrite` writes them |
 | Checked | At runtime, on every call, against the live server | Statically, with no database |

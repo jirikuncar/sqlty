@@ -7,7 +7,7 @@ keywords:
   - "ESLint SQL"
   - "typed SQL TypeScript"
   - "postgres.js types"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs SafeQL
@@ -20,14 +20,14 @@ never connects. Its options follow SafeQL's, so a configuration moves over with 
 
 ## Quick comparison
 
-| | SafeQL 5.4 | [SQLTy ESLint plugin](recipes/eslint.md) 0.10 |
+| | SafeQL 5.4 | [SQLTy ESLint plugin](recipes/eslint.md) 0.11 |
 |---|---|---|
 | Types come from | A live PostgreSQL, or a shadow database built from `migrationsDir` | `CREATE TABLE` files or a migrations directory; no database |
 | Databases | PostgreSQL | PostgreSQL, MySQL, SQLite |
 | Drivers | postgres.js, node-postgres, Slonik, Sequelize, Kysely, Prisma, Vercel Postgres | postgres.js, node-postgres, mysql2, better-sqlite3 |
-| Enum columns | A union of the labels | A union of the labels (next release; `string` in 0.10) |
-| `json_build_object(...)` | The object's shape | The object's shape (next release; `unknown` in 0.10) |
-| `${'abc'}` for an integer | Error | `param-type-mismatch`, with type information (next release) |
+| Enum columns | A union of the labels | A union of the labels |
+| `json_build_object(...)` | The object's shape | The object's shape |
+| `${'abc'}` for an integer | Error | `param-type-mismatch`, with type information |
 | Rules beyond types | Types and syntax | Over 80: fan-out aggregates, chasm joins, ungrouped columns, literals no row matches |
 | Other languages | None | Python and Go on the same schema |
 

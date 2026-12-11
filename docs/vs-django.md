@@ -6,7 +6,7 @@ keywords:
   - "Django cursor types"
   - "Django ORM alternative"
   - "typed raw SQL Python"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs Django ORM
@@ -19,7 +19,7 @@ SQLite, and the report is regenerated weekly.
 
 ## Quick comparison
 
-| | Django ORM 6.1 | SQLTy 0.10 |
+| | Django ORM 6.1 | SQLTy 0.11 |
 |---|---|---|
 | You write | Model querysets | SQL strings |
 | Types | Model fields; querysets are typed through django-stubs | Inferred from `CREATE TABLE` and casts |

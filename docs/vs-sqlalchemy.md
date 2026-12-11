@@ -6,7 +6,7 @@ keywords:
   - "SQLAlchemy raw SQL"
   - "ORM vs raw SQL"
   - "typed raw SQL Python"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs SQLAlchemy
@@ -19,7 +19,7 @@ and SQLite, and the report is regenerated weekly.
 
 ## Quick comparison
 
-| | SQLAlchemy 2.1 | SQLTy 0.10 |
+| | SQLAlchemy 2.1 | SQLTy 0.11 |
 |---|---|---|
 | You write | Models and Python expressions, or `text()` | SQL strings |
 | Types come from | `Mapped[...]` annotations on your models | `CREATE TABLE` files and casts |

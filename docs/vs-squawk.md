@@ -6,7 +6,7 @@ keywords:
   - "Squawk"
   - "PostgreSQL migration linter"
   - "zero-downtime migrations"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs Squawk
@@ -20,7 +20,7 @@ migration runs.
 
 ## Quick comparison
 
-| | Squawk 2.74 | SQLTy 0.10 |
+| | Squawk 2.74 | SQLTy 0.11 |
 |-|-------------|-----------|
 | Reads | The SQL files or stdin you pass | New statements in the `schema` files, against a git revision or snapshot |
 | Knows the existing schema | No: only tables created in the same transaction | Yes: every table and column of the baseline |
@@ -29,7 +29,7 @@ migration runs.
 | Rules | Over 70, including schema style (`prefer-text-field`, `prefer-bigint-over-int`) | 17 migration rules, 6 opt-in schema style rules and 5 opt-in security rules, plus the query and row type rules |
 | Transactions | Follows `BEGIN` and `COMMIT`; `assume_in_transaction` for files a tool wraps in one | Follows `BEGIN` and `COMMIT` |
 | Suppression | `-- squawk-ignore rule` | `-- sqlty: ignore[rule]` on or above the statement |
-| PostgreSQL version | `--pg-version` | Not configurable |
+| PostgreSQL version | `--pg-version` | [`version`](reference/configuration.md#version) gates query syntax and functions; the migration rules don't read it |
 | Python code | Not read | Queries checked against both schemas |
 | MigrationPilot benchmark, 33 hazards (strict) | 20 (Squawk 2.62), with 1 false positive in 17 safe cases | 28 (33 with query-aware `breaking`), no false positives |
 
@@ -45,7 +45,7 @@ migration runs.
 
 - **Breadth of style rules** (`ban-*`, `prefer-*`) that apply to any SQL file.
 - **No setup:** it runs on any file, with no baseline revision.
-- **A PostgreSQL version setting** for version-specific advice.
+- **A PostgreSQL version setting for migrations**, for version-specific advice.
 - **Maturity:** a widely used linter with a GitHub Action and docs for each framework.
 
 ## Which should you choose?
@@ -60,7 +60,7 @@ Use both. They don't conflict, and Squawk's style rules complement SQLTy's conte
 
 ## What SQLTy is missing
 
-- A PostgreSQL version setting.
+- A PostgreSQL version setting for the migration rules.
 - Fixes for the lock rules: `sqlty breaking --fix` fixes only the `prefer-identity`
   and `prefer-timestamptz` style rules.
 

@@ -6,7 +6,7 @@ keywords:
   - "SQL highlighting in strings"
   - "VS Code SQL extension"
   - "SQL in Python strings"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs Inline SQL
@@ -21,7 +21,7 @@ in Python against your schema files, as you type.
 
 ## Quick comparison
 
-| | Inline SQL 2.16 | SQLTy 0.10 |
+| | Inline SQL 2.16 | SQLTy 0.11 |
 |---|---|---|
 | Host languages | Python, Go, JS/TS, Ruby, Java, C#, Rust, PHP, Lua, Vue/Svelte | Python, plus `.sql` query files |
 | Highlighting trigger | `--sql`, or a string starting with `SELECT `, `INSERT INTO ` and others | `--sql` on the first line, including f- and t-strings |

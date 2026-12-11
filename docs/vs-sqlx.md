@@ -7,7 +7,7 @@ keywords:
   - "compile-time checked SQL"
   - "query macro"
   - "typed SQL Python"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs SQLx
@@ -21,7 +21,7 @@ guarantee in Python, or who run both languages.
 
 ## Quick comparison
 
-| | SQLx 0.9 | SQLTy 0.10 |
+| | SQLx 0.9 | SQLTy 0.11 |
 |-|----------|-----------|
 | Language | Rust | Python (the native `sqlty` executable checks any Python 3 project; the annotations need Python 3.14) |
 | When it checks | `cargo build`, in the macro expansion | `sqlty check`, the language server, pre-commit or CI |

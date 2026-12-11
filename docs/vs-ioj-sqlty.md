@@ -6,7 +6,7 @@ keywords:
   - "sqlty Go"
   - "pgx code generator"
   - "SQLTy name"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs ioj/sqlty
@@ -20,7 +20,7 @@ reads your schema files and never connects to a database.
 
 ## Quick comparison
 
-| | ioj/sqlty (b0be6ba) | SQLTy 0.10 |
+| | ioj/sqlty (b0be6ba) | SQLTy 0.11 |
 |---|---|---|
 | Language | Go | Python; Go in preview |
 | Approach | Generates Go functions from `.sql` files | Checks inline SQL and `.sql` query files against your types |

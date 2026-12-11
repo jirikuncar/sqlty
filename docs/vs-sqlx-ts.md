@@ -7,7 +7,7 @@ keywords:
   - "SQLx for TypeScript"
   - "compile-time checked SQL"
   - "typed SQL TypeScript"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs sqlx-ts
@@ -21,7 +21,7 @@ live PostgreSQL, MySQL or SQLite database and can generate types. SQLTy's
 
 The rows below are the same 12 queries on one PostgreSQL schema.
 
-| | sqlx-ts 0.49 | [SQLTy ESLint plugin](recipes/eslint.md) 0.10 |
+| | sqlx-ts 0.49 | [SQLTy ESLint plugin](recipes/eslint.md) 0.11 |
 |---|---|---|
 | Needs a database | Yes | No |
 | Databases | PostgreSQL, MySQL, SQLite | PostgreSQL, MySQL, SQLite |

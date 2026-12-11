@@ -7,7 +7,7 @@ keywords:
   - "typed SQL TypeScript"
   - "node-postgres types"
   - "SQL type generation"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs PgTyped
@@ -22,7 +22,7 @@ type after the tag, with no generated files and no database.
 
 The rows below are the same 12 queries on one schema, with node-postgres.
 
-| | PgTyped 2.4 | [SQLTy ESLint plugin](recipes/eslint.md) 0.10 |
+| | PgTyped 2.4 | [SQLTy ESLint plugin](recipes/eslint.md) 0.11 |
 |---|---|---|
 | Output | Generated `.queries.ts` files | The row type after the tag, from `eslint --fix` |
 | Needs a database | Yes, to generate | No |
@@ -43,6 +43,9 @@ The rows below are the same 12 queries on one schema, with node-postgres.
   ([`chasm-join`](reference/rules/chasm-join.md)), and with
   [`entity-mismatch`](reference/rules/entity-mismatch.md) on, `p.id = u.id`.
 - MySQL and SQLite, and Python and Go on the same schema.
+- PgTyped's own `.sql` files: `sqlty check` reads their `/* @name ... */` queries and `@param`
+  expansions ([`query-format = "pgtyped"`](reference/configuration.md#query-format)) and reports
+  a misspelled column without a database.
 
 ## Where PgTyped is stronger
 
@@ -58,8 +61,7 @@ joins and expressions, or one checker for TypeScript, Python and Go.
 
 ## What SQLTy is missing
 
-- Checks of `.sql` files written in PgTyped's `/* @name ... */` format.
-- List expansion with `IN`.
+- List expansion (`IN ${ids}`) in TypeScript templates; `.sql` files expand `IN :ids`.
 
 ## Common questions
 

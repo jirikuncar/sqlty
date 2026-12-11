@@ -7,7 +7,7 @@ keywords:
   - "SQL formatter"
   - "SQL type checker"
   - "SQLFluff in Rust"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs sqruff
@@ -21,7 +21,7 @@ it knows your tables, so it can check column names, types, nullability and param
 
 ## Quick comparison
 
-| | sqruff 0.44 | SQLTy 0.10 |
+| | sqruff 0.44 | SQLTy 0.11 |
 |---|---|---|
 | Checks | Style and some correctness (ambiguous references, unused aliases) | Types, nullability, parameters, schema references, migrations |
 | Knows your schema | No | Yes: DDL and migrations |

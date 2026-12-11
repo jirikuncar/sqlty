@@ -7,7 +7,7 @@ keywords:
   - "Go struct scanning"
   - "typed SQL Go"
   - "go vet SQL"
-verified: "0.10.0"
+verified: "0.11.0"
 ---
 
 # SQLTy vs scany and sqlx
