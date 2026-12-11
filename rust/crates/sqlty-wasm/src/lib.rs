@@ -86,6 +86,7 @@ enum SourceOp {
     Definition,
     Tokens,
     Diagnostics,
+    Suppress,
 }
 
 #[derive(Deserialize)]
@@ -137,6 +138,10 @@ struct Request {
     at: Option<usize>,
     #[serde(default)]
     ranges: Vec<(usize, usize)>,
+    #[serde(default)]
+    comments: Vec<(usize, String)>,
+    #[serde(default)]
+    found: Vec<(usize, String)>,
     #[serde(flatten)]
     asked: Asked,
     #[serde(flatten)]
@@ -234,6 +239,9 @@ fn postgres() -> String {
 ///   source range of each of `ranges` in it, for editor features in a tagged template.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
 ///   checks a language itself and reports the engine's rules.
+/// - `suppress`: what the `// sqlty: ignore` `comments` of a Go file, each `[line, text]`,
+///   leave of the `found` findings of such a host, each `[line, rule]`, as [`suppress`]
+///   answers it.
 /// - `breaking`: `diagnostics` the source gets against `schema` but not against `before`,
 ///   as `sqlty breaking` reports what a schema change breaks.
 /// - `config`: the sqlty table of `source`, the text of the file at `path`, validated as
@@ -497,7 +505,10 @@ pub fn run(request: &str) -> String {
         SourceOp::Query => match &request.template {
             None => {
                 let mut answer = query(sql, dialect, options.schema, &rules, &request.asked);
-                declared::judge(&mut answer, &request.declared);
+                let schema = options
+                    .schema
+                    .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
+                declared::judge(&mut answer, &request.declared, schema);
                 answer
             }
             Some(template) => {
@@ -522,6 +533,7 @@ pub fn run(request: &str) -> String {
             .iter()
             .map(|&rule| (rule.name(), rules.severity(rule).as_str()))
             .collect::<HashMap<_, _>>() }),
+        SourceOp::Suppress => suppress(&request.comments, &request.found, &rules),
         SourceOp::Breaking => {
             let against = check(&options, &schema);
             options.schema = before.as_deref();
@@ -532,6 +544,29 @@ pub fn run(request: &str) -> String {
         }
     };
     answer.to_string()
+}
+
+fn borrowed(all: &[(usize, String)]) -> Vec<(usize, &str)> {
+    all.iter()
+        .map(|(line, text)| (*line, text.as_str()))
+        .collect()
+}
+
+/// The `suppress` answer: of `found`, each `(line, rule name)`, the indexes of those the
+/// `comments` of a Go file (each `(line, text)`) leave `kept`, and an `unused` entry, with the
+/// index of its `comment`, for each comment or rule of one that suppresses nothing.
+pub fn suppress(
+    comments: &[(usize, String)],
+    found: &[(usize, String)],
+    rules: &RuleConfig,
+) -> Value {
+    let (kept, unused) =
+        sqlty_python::suppress::apply_go(&borrowed(comments), &borrowed(found), rules);
+    let unused: Vec<Value> = unused
+        .iter()
+        .map(|found| json!({ "comment": found.span.start, "message": found.message }))
+        .collect();
+    json!({ "kept": kept, "unused": unused })
 }
 
 struct Settings {

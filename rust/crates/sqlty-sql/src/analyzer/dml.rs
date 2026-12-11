@@ -465,6 +465,7 @@ impl Analyzer<'_> {
             self.check_table(&source.table, None);
         }
         self.check_tenant_dml(stmt);
+        self.check_view_writes(stmt);
         let multi = multi_table(stmt);
         let (analyzer, scope) = match (multi, joined_tables(stmt)) {
             (None, None) => (self.clone(), scope),

@@ -339,29 +339,51 @@ fn a_snapshot_reports_only_what_the_schema_of_the_working_tree_breaks() {
 }
 
 #[test]
-fn reports_a_breaking_change_as_a_github_annotation() {
+fn a_breaking_change_is_reported_in_every_output_format() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-github", &files);
+    let root = project("breaking-formats", &files);
     save_snapshot(&root);
+    let formats: [&[&str]; 5] = [
+        &["--output-format", "github"],
+        &["--color", "always"],
+        &["--output-format", "full"],
+        &["--output-format", "gitlab"],
+        &["--output-format", "concise"],
+    ];
+    for format in formats {
+        let args = [&["--against", "snapshot.json"][..], format].concat();
+        let (code, out, err) = breaking(&root, &args);
+        let empty = if format.contains(&"gitlab") { "[]" } else { "" };
+        assert_eq!(
+            (code, out.trim(), err.as_str()),
+            (0, empty, ""),
+            "no breaking change: {format:?}"
+        );
+    }
     write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["--against", "snapshot.json", "--output-format", "github"];
-    let (code, out, err) = breaking(&root, &args);
-    assert_eq!((code, err.as_str()), (1, ""));
-    assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
-    assert!(out.contains("column `handle` does not exist"), "{out}");
-    std::fs::remove_dir_all(&root).expect("removes");
-}
+    let against = ["--against", "snapshot.json"];
 
-#[test]
-fn colors_a_breaking_change_and_its_summary() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-color", &files);
-    save_snapshot(&root);
-    write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["--against", "snapshot.json", "--color", "always"];
-    let (code, out, err) = breaking(&root, &args);
+    let github = breaking(&root, &[&against[..], formats[0]].concat());
+    assert_eq!((github.0, github.2.as_str()), (1, ""));
+    assert!(
+        github.1.starts_with("::error file=app/q.py,line=1"),
+        "{}",
+        github.1
+    );
+    assert!(
+        github.1.contains("column `handle` does not exist"),
+        "{}",
+        github.1
+    );
+    let env = sqlty(
+        &root,
+        &["breaking", "--against", "snapshot.json"],
+        &[("SQLTY_OUTPUT_FORMAT", "github")],
+    );
+    assert_eq!(env, github);
+
+    let (code, out, err) = breaking(&root, &[&against[..], formats[1]].concat());
     assert_eq!((code, err.as_str()), (1, ""));
     assert!(
         out.starts_with("\x1b[1mapp/q.py:1:\x1b[0m \x1b[1m\x1b[31m[unknown-column]\x1b[0m"),
@@ -371,18 +393,9 @@ fn colors_a_breaking_change_and_its_summary() {
         out.ends_with("\x1b[1m\x1b[31mFound 1 breaking change(s)\x1b[0m\n"),
         "{out}"
     );
-    std::fs::remove_dir_all(&root).expect("removes");
-}
 
-#[test]
-fn shows_the_source_of_a_breaking_change_in_full() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-full", &files);
-    save_snapshot(&root);
-    write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["--against", "snapshot.json", "--output-format", "full"];
-    let (code, out, err) = breaking(&root, &args);
+    let full_args = [&against[..], formats[2]].concat();
+    let (code, out, err) = breaking(&root, &full_args);
     assert_eq!((code, err.as_str()), (1, ""));
     assert_eq!(
         out,
@@ -393,24 +406,14 @@ fn shows_the_source_of_a_breaking_change_in_full() {
          |                          ^^^^^^\n\n\
          Found 1 breaking change(s)\n"
     );
-    let colored = breaking(&root, &[&args[..], &["--color", "always"]].concat());
+    let colored = breaking(&root, &[&full_args[..], &["--color", "always"]].concat());
     assert!(
         colored.1.contains("\x1b[1m\x1b[31m^^^^^^\x1b[0m"),
         "{}",
         colored.1
     );
-    std::fs::remove_dir_all(&root).expect("removes");
-}
 
-#[test]
-fn reports_a_breaking_change_as_a_gitlab_code_quality_issue() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-gitlab", &files);
-    save_snapshot(&root);
-    write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["--against", "snapshot.json", "--output-format", "gitlab"];
-    let (code, out, err) = breaking(&root, &args);
+    let (code, out, err) = breaking(&root, &[&against[..], formats[3]].concat());
     assert_eq!((code, err.as_str()), (1, ""));
     let report: serde_json::Value = serde_json::from_str(&out).expect("JSON");
     std::fs::rename(root.join("snapshot.json"), root.join("base.json")).expect("renames");
@@ -429,20 +432,6 @@ fn reports_a_breaking_change_as_a_gitlab_code_quality_issue() {
             .is_some_and(|text| text.contains("(backward: the queries of snapshot.json")),
         "{out}"
     );
-    std::fs::remove_dir_all(&root).expect("removes");
-}
-
-#[test]
-fn reports_a_breaking_change_in_the_format_the_environment_names() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-env-format", &files);
-    save_snapshot(&root);
-    write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["breaking", "--against", "snapshot.json"];
-    let (code, out, err) = sqlty(&root, &args, &[("SQLTY_OUTPUT_FORMAT", "github")]);
-    assert_eq!((code, err.as_str()), (1, ""));
-    assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
     std::fs::remove_dir_all(&root).expect("removes");
 }
 

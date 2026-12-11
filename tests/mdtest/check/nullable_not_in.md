@@ -92,17 +92,3 @@ f = SQL("--sql\nSELECT id FROM users WHERE id NOT IN (1, 2)")
 g = SQL("--sql\nSELECT id FROM users WHERE id NOT IN (SELECT user_id FROM orders WHERE total > %s)")
 # error:
 ```
-
-## Turned off
-
-```toml
-[tool.sqlty.rules]
-nullable-not-in = "ignore"
-```
-
-```python
-from sqlty import SQL
-
-# error:
-a = SQL("--sql\nSELECT id FROM users WHERE id NOT IN (SELECT user_id FROM orders)")
-```

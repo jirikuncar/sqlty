@@ -35,7 +35,7 @@ pub(crate) fn always_holds(expr: &Expr, null: bool) -> bool {
         } => matches!(
             (&**left, &**right),
             (Expr::Value(a), Expr::Value(b))
-                if (a.value == b.value && a.value != Value::Null)
+                if (a.value == b.value && !matches!(a.value, Value::Null | Value::Placeholder(_)))
                     || (null && (a.value == Value::Null || b.value == Value::Null))
         ),
         _ => false,

@@ -56,7 +56,7 @@ def diagnosed(
     rules: dict[str, str] | None = None,
     untyped: bool = False,
     schema: bool = True,
-) -> int:
+) -> list[str]:
     found = module_diagnostics(
         source,
         version=sys.version_info[:2],
@@ -67,31 +67,40 @@ def diagnosed(
         untyped=untyped,
         module="pkg.mod",
     )
-    return -1 if found is None else len(found[0])
+    assert found is not None
+    return [diagnostic["rule"] for diagnostic in found[0]]
 
 
+# fmt: off
 CASES = {
-    "count": "    cur.execute('SELECT id FROM t WHERE id = %s')\n",
-    "type": "    cur.execute('SELECT id FROM t WHERE id = %s', (b'x',))\n",
-    "single": "    cur.execute('SELECT id FROM t WHERE id = %s', 1)\n",
-    "extra": "    cur.execute('SELECT id FROM t WHERE id = %(a)s', {'a': 1, 'z': 2})\n",
-    "helper row": "    run('SELECT id, name FROM t', int)\n",
-    "helper params": "    run('SELECT id FROM t WHERE id = %s', int, (b'x',))\n",
-    "dynamic": "    run(f'SELECT {n}', int)\n",
-    "declared": "    SQL[Row, tuple[int, str]]('--sql\\nSELECT id, name FROM t WHERE id = %s')\n",
-    "names": "    run('SELECT nope FROM t', int)\n",
-    "unparsed": "    run('SELEC', int)\n",
-    "template": '    t"--sql\\nSELECT id FROM t WHERE id = {s}"\n',
-    "literals": "    run('--sql\\nSELECT id FROM t', int)\n    'a' F'{n:>{s}}'\n    '' F'{n}'\n"
-    "    t'{q:>3}'\n    run('SELECT nope FROM t', int)\n",
+    "count": ("    cur.execute('SELECT id FROM t WHERE id = %s')\n", ["param-count-mismatch"]),
+    "type": ("    cur.execute('SELECT id FROM t WHERE id = %s', (b'x',))\n", ["param-type-mismatch"]),
+    "fits": ("    cur.execute('SELECT id FROM t WHERE id = %s', (1,))\n", []),
+    "single": ("    cur.execute('SELECT id FROM t WHERE id = %s', 1)\n", ["param-type-mismatch"]),
+    "extra": ("    cur.execute('SELECT id FROM t WHERE id = %(a)s', {'a': 1, 'z': 2})\n", ["extra-param"]),
+    "helper row": ("    run('SELECT id, name FROM t', int)\n", ["column-count-mismatch"]),
+    "helper params": ("    run('SELECT id FROM t WHERE id = %s', int, (b'x',))\n", ["param-type-mismatch"]),
+    "dynamic": ("    run(f'SELECT {n}', int)\n", []),
+    "declared": ("    SQL[Row, tuple[int, str]]('--sql\\nSELECT id, name FROM t WHERE id = %s')\n", ["params-type-mismatch"]),
+    "declared fits": ("    SQL[tuple[int, str], tuple[int]]('--sql\\nSELECT id, name FROM t WHERE id = %s')\n", []),
+    "names": ("    run('SELECT nope FROM t', int)\n", ["unknown-column"]),
+    "unparsed": ("    run('SELEC', int)\n", ["unparsed-query"]),
+    "not a format field": ("    cur.execute('SELECT {x.y}')\n", ["unparsed-query"]),
+    "template": ('    t"--sql\\nSELECT id FROM t WHERE id = {s}"\n', ["stale-rewrite"]),
+    "literals": (
+        "    run('--sql\\nSELECT id FROM t', int)\n    'a' F'{n:>{s}}'\n    '' F'{n}'\n"
+        "    t'{q:>3}'\n    run('SELECT nope FROM t', int)\n",
+        ["unknown-column"],
+    ),
 }
+# fmt: on
 
 
-@pytest.mark.parametrize("call", CASES.values(), ids=CASES.keys())
-def test_cases(call: str) -> None:
+@pytest.mark.parametrize(("call", "rules"), CASES.values(), ids=CASES.keys())
+def test_cases(call: str, rules: list[str]) -> None:
     driver = "aiosqlite" if "f'" in call else "psycopg"
-    found = diagnosed((HEAD + HELPERS[0] + SETUP + call).replace("DRIVER", driver))
-    assert found >= (driver == "psycopg")
+
+    assert diagnosed((HEAD + HELPERS[0] + SETUP + call).replace("DRIVER", driver)) == rules
 
 
 CALLS = {
@@ -123,7 +132,6 @@ CALLS = {
     ),
     "number twice": ("    await pg.fetch('SELECT id FROM t WHERE id = $1 OR id = $1', b'x')\n", 1),
     "empty query": ("    cur.execute('')\n    run('', int)\n", 0),
-    "not a format field": ("    cur.execute('SELECT {x.y}')\n", 1),
     "qualified any": (
         "    sqlty.SQL[Any]('--sql\\nSELECT 1')\n    x.SQL[Any]('--sql\\nSELECT 1')\n",
         0,
@@ -133,29 +141,56 @@ CALLS = {
 
 @pytest.mark.parametrize(("call", "count"), CALLS.values(), ids=CALLS.keys())
 def test_calls(call: str, count: int) -> None:
-    assert diagnosed((HEAD + HELPERS[0] + SETUP + call).replace("DRIVER", "psycopg")) == count
+    found = diagnosed((HEAD + HELPERS[0] + SETUP + call).replace("DRIVER", "psycopg"))
+
+    assert found == ["param-type-mismatch"] * count
 
 
+# fmt: off
 DECLARED = {
-    "types": "    SQL[Row, tuple[Union[int, str], Optional[bytes], list[int], list[None], "
-    "datetime.time, Annotated[Any, 1], 'Any', datetime.timedelta]]('--sql\\nSELECT id, name "
-    "FROM t WHERE id = %s AND name = %s AND id = ANY(%s) AND id = ANY(%s) AND %s::TIME IS NULL "
-    "AND %s::JSONB IS NULL AND %s::BYTEA IS NULL AND %s::INTERVAL IS NULL')\n",
-    "named": "    class P(TypedDict):\n        a: int\n        b: bytes\n"
-    "    SQL[Row, P]('--sql\\nSELECT id, name FROM t WHERE id = %(a)s AND name = %(b)s')\n",
-    "shapes": "    NOSQL[a, b]\n    SQL[a, b, c]('--sql\\nSELECT 1')\n"
-    "    x.SQL[Row, P]('--sql\\nSELECT 1')\n    SQL[Row, P](QUERY)\n",
-    "unparsed": "    SQL[Row, tuple[int]]('--sql\\nSELEC nope %s')\n",
-    "key twice": "    SQL[Row, Twice]('--sql\\nSELECT id FROM t WHERE id = %(a)s OR id = %(a)s')\n",
-    "inherited": "    SQL[Row, Child]('--sql\\nSELECT id FROM t WHERE id = %(a)s AND id = %(b)s')\n",
+    "types": (
+        "    SQL[Row, tuple[Union[int, str], Optional[bytes], list[int], list[None], "
+        "datetime.time, Annotated[Any, 1], 'Any', datetime.timedelta]]('--sql\\nSELECT id, name "
+        "FROM t WHERE id = %s AND name = %s AND id = ANY(%s) AND id = ANY(%s) AND %s::TIME IS NULL "
+        "AND %s::JSONB IS NULL AND %s::BYTEA IS NULL AND %s::INTERVAL IS NULL')\n",
+        ["params-type-mismatch"],
+    ),
+    "named": (
+        "    class P(TypedDict):\n        a: int\n        b: bytes\n"
+        "    SQL[Row, P]('--sql\\nSELECT id, name FROM t WHERE id = %(a)s AND name = %(b)s')\n",
+        ["params-type-mismatch"],
+    ),
+    "shapes": (
+        "    NOSQL[a, b]\n    SQL[a, b, c]('--sql\\nSELECT 1')\n"
+        "    x.SQL[Row, P]('--sql\\nSELECT 1')\n    SQL[Row, P](QUERY)\n",
+        ["column-count-mismatch"],
+    ),
+    "unparsed": ("    SQL[Row, tuple[int]]('--sql\\nSELEC nope %s')\n", ["unparsed-query"]),
+    "key twice": (
+        "    SQL[tuple[int], Twice]('--sql\\nSELECT id FROM t WHERE id = %(a)s OR id = %(a)s')\n"
+        "    SQL[tuple[int], Twice]('--sql\\nSELECT id FROM t WHERE name = %(a)s')\n",
+        [],
+    ),
+    "inherited": (
+        "    SQL[tuple[int], Child]('--sql\\nSELECT id FROM t WHERE id = %(a)s AND name = %(b)s')\n",
+        ["params-type-mismatch"],
+    ),
+    "inherited fits": (
+        "    SQL[tuple[int], Child]('--sql\\nSELECT id FROM t WHERE id = %(a)s AND id = %(b)s')\n",
+        [],
+    ),
 }
+# fmt: on
 DICTS = "class Twice(TypedDict):\n    a: int\n    a: str\nclass Child(Twice):\n    b: int\n"
 
 
-@pytest.mark.parametrize("call", DECLARED.values(), ids=DECLARED.keys())
-def test_declared_params(call: str) -> None:
+@pytest.mark.parametrize(("call", "rules"), DECLARED.values(), ids=DECLARED.keys())
+def test_declared_params(call: str, rules: list[str]) -> None:
     head = HEAD.replace("DRIVER", "psycopg") + "from typing import Optional, Union\n" + DICTS
-    assert diagnosed(head + HELPERS[0] + SETUP.replace("DRIVER", "psycopg") + call) >= 1
+
+    found = diagnosed(head + HELPERS[0] + SETUP.replace("DRIVER", "psycopg") + call)
+
+    assert found == rules
 
 
 def test_sqruff_of_a_module_that_does_not_parse() -> None:
@@ -163,5 +198,5 @@ def test_sqruff_of_a_module_that_does_not_parse() -> None:
         "from sqlty import SQL\nx = (\nq = SQL[tuple[str, int]]('''--sql\n"
         "SELECT name, COUNT(*) AS n FROM users\nGROUP BY 1\nORDER BY name''')\n"
     )
-    assert diagnosed(source, rules={"sqruff": "warn"}) == 2
-    assert diagnosed("x = (\n", rules={"sqruff": "warn"}) == 0
+    assert diagnosed(source, rules={"sqruff": "warn"}) == ["unknown-table", "sqruff"]
+    assert diagnosed("x = (\n", rules={"sqruff": "warn"}) == []
