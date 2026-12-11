@@ -110,7 +110,8 @@ A query passed as a plain constant string is checked too, once a schema is set: 
 a named constant or a constant concatenation given to `database/sql`, pgx, sqlx or scany. Its
 SQL is checked against the schema, and its placeholders against the call's arguments, with no
 row or parameter types to compare. A project with a schema may see new findings in such
-calls; a query built at run time, or given pgx `NamedArgs`, is not checked.
+calls. A query given pgx `NamedArgs` is not checked, nor is a query built at run time, which
+`dynamic-query` reports.
 
 ```go
 db.Query("SELECT id FROM users WHERE id = $1")          // param-count-mismatch: query takes 1 parameters, 0 given
@@ -374,7 +375,7 @@ sets the severity of every rule: `ignore` turns one off, and any other severity 
 | [`row-type-without-rows`](../reference/rules/row-type-without-rows.md) | `R` is a row type for a statement that returns no rows: use `sqlty.NoRows` |
 | [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq`, pgx, `database/sql` or helper call passes another number of arguments than `P` |
 | [`param-type-mismatch`](../reference/rules/param-type-mismatch.md) | A parameter of `P` cannot hold the placeholder's type, or an argument of a call is not of `P`'s kind: an `int` passes for an `int64`, a `string` does not |
-| [`dynamic-query`](../reference/rules/dynamic-query.md) | The query is not a constant string, so it is not checked (off by default) |
+| [`dynamic-query`](../reference/rules/dynamic-query.md) | The query of a `sqlty.SQL` conversion or a driver call is not a constant string, so it is not checked (off by default) |
 | [`unused-ignore`](../reference/rules/unused-ignore.md) | A `// sqlty: ignore` comment suppresses nothing on its line |
 
 A `// sqlty: ignore[rule, ...]` comment drops the findings of those rules on its line, and

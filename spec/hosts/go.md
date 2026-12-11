@@ -21,6 +21,12 @@ MUST produce nothing. The engine counts and judges; the analyzer passes it the c
 the number of arguments.
 Verified by: go/analyzer/testdata/plain/plain.go, rust/crates/sqlty-wasm/tests/declared.rs
 
+r[hosts.go.drivers.dynamic]
+A query that is not a constant string, passed to a call `r[hosts.go.drivers]` names or
+converted to `sqlty.SQL`, MUST be reported at the query as `dynamic-query`, under that
+rule's severity; `string(q)` of a `sqlty.SQL` value is not reported.
+Verified by: go/analyzer/testdata/plain/plain.go, go/analyzer/testdata/dynamic/dynamic.go
+
 r[hosts.go.helpers]
 A call of a function or method whose last parameters are a `sqlty.SQL[R, P]` and a
 variadic `...any` MUST have its variadic arguments checked against `P`, as `pgxq` calls are

@@ -794,7 +794,11 @@ func checkPlain(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) bool {
 	lit := call.Args[i]
 	tv := pass.TypesInfo.Types[lit]
 	args := call.Args[i+1:]
-	if tv.Value == nil || slices.ContainsFunc(args, func(a ast.Expr) bool { return rewrites(pass.TypesInfo.TypeOf(a)) }) {
+	if tv.Value == nil {
+		report(pass, lit.Pos(), "dynamic-query", "query is not a constant string, so it is not checked")
+		return true
+	}
+	if slices.ContainsFunc(args, func(a ast.Expr) bool { return rewrites(pass.TypesInfo.TypeOf(a)) }) {
 		return true
 	}
 	plain := &engine.Call{Named: strings.HasPrefix(fn.Name(), "Named")}
