@@ -81,7 +81,7 @@ pub fn driver_types(driver: &str, dialect: &str) -> Vec<(String, String)> {
         ("TS", "datetime.datetime"),
         ("TSTZ", "datetime.datetime"),
     ];
-    const ASYNCPG: [(&str, &str); 11] = [
+    const ASYNCPG: [(&str, &str); 12] = [
         ("JSON", "str"),
         ("JSONB", "str"),
         ("BIT", "asyncpg.BitString"),
@@ -93,6 +93,7 @@ pub fn driver_types(driver: &str, dialect: &str) -> Vec<(String, String)> {
         ("PATH", "asyncpg.Path"),
         ("POLYGON", "asyncpg.Polygon"),
         ("CIRCLE", "asyncpg.Circle"),
+        ("OID8", "int"),
     ];
     if dialect != "postgres" {
         return Vec::new();

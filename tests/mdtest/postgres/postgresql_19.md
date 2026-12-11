@@ -118,6 +118,23 @@ SELECT m FROM users, multirange_minus_multi(free, free) AS m
 -- columns: m: psycopg.types.multirange.Multirange[int] (INT4MULTIRANGE)
 ```
 
+## oid8 with asyncpg
+
+psycopg loads `oid8` as text, asyncpg as an integer.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+driver = "asyncpg"
+```
+
+```sql
+SELECT 5::oid8 AS big, 'postgres'::regdatabase AS db
+-- columns: big: int (OID8)
+-- columns: db: str (REGDATABASE)
+```
+
 ## ON CONFLICT DO SELECT
 
 `DO SELECT` returns the conflicting row instead of nothing, optionally locked, and only
@@ -149,4 +166,11 @@ WITH upserted AS (
 )
 SELECT id FROM upserted
 -- inferred: tuple[int]
+```
+
+`DO SELECT` without `ON CONFLICT` is a rule's action, left as written.
+
+```python
+# error:
+rule = "--sql\nCREATE RULE r AS ON INSERT TO users DO SELECT 1"
 ```

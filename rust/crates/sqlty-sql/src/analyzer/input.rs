@@ -157,12 +157,15 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
         tokens.get(i).is_some_and(|t| t.kind == Kind::Word) && text(i).eq_ignore_ascii_case(name)
     };
     let mut skipped = 0;
+    let mut on_conflict = false;
     for i in 0..tokens.len() {
         if i < skipped {
             continue;
         }
         iso_type(sql, tokens, i, edits);
-        if dialect == SqlDialect::Postgres && word(i, "DO") && word(i + 1, "SELECT") {
+        on_conflict |= word(i, "ON") && word(i + 1, "CONFLICT");
+        if dialect == SqlDialect::Postgres && on_conflict && word(i, "DO") && word(i + 1, "SELECT")
+        {
             skipped = do_select(sql, tokens, i + 1, edits);
             continue;
         }
