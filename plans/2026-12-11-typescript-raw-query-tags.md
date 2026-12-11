@@ -1,8 +1,9 @@
 # TypeScript raw-query tags: Prisma and Slonik
 
-Requirements: `r[hosts.typescript.eslint]` (changed), `r[hosts.typescript.call-tags]` and
-`r[hosts.typescript.prisma]` (added). Read and still true: `r[hosts.typescript.row-type]`,
-`r[hosts.typescript.types]`, `r[hosts.parity]`, adr/0012, adr/0024.
+Requirements: `r[hosts.typescript.types]` (changed), `r[hosts.typescript.call-tags]`,
+`r[hosts.typescript.slonik]` and `r[hosts.typescript.prisma]` (added). Read and still true:
+`r[hosts.typescript.eslint]`, `r[hosts.typescript.row-type]`, `r[hosts.parity]`, adr/0012,
+adr/0024.
 
 ## Verified on main 67845c1
 
@@ -21,26 +22,40 @@ Requirements: `r[hosts.typescript.eslint]` (changed), `r[hosts.typescript.call-t
 
 ## Hosts
 
-- Engine (`sqlty-wasm` `typescript.rs`): `Driver::Prisma` with a `prisma(kind, dialect)`
-  mapping; `for_dialect` accepts it on postgres and mysql. Template judging treats it like
-  `mysql2` (null only).
-- ESLint plugin: `driver` enum gains `prisma` (`core.js`, `npm/wasm/index.d.ts`); `tagName`
-  names a call tag `callee()`; `FRAGMENT_TYPES` check gains Slonik tokens. Expected host
-  growth under 15 lines, all syntax reading (adr/0024).
-- Playground `typescript.js` driver check reads the same enum.
+- Engine (`sqlty-wasm` `typescript.rs`, `template.rs`): `Driver::Prisma` and
+  `Driver::Slonik`; `for_dialect` lets prisma fit postgres and mysql. The engine maps
+  Prisma columns, Slonik value tokens to the SQL they render, decides which interpolations
+  leave a template unchecked (by the type name the host sends) and skips row types for
+  slonik.
+- ESLint plugin: `driver` enum gains `prisma` and `slonik` (`core.js`, `npm/wasm/index.d.ts`);
+  `tagName` names a call tag `callee()`; each interpolation sends its type name (or, without
+  types, that it is a call on the tag's object). `FRAGMENT_TYPES` stays postgres.js only.
+  Host growth: syntax reading only (adr/0024).
+- Playground `docs/assets/playground/templates.js` names call tags the same way
+  (`r[hosts.parity]`).
 - Python, Go, CLI, language server: unchanged.
 
 ## Tests
 
-- `rust/crates/sqlty-wasm/tests/template.rs`: `prisma_types_follow_its_raw_query_mapping`
-  (one column per kind, postgres and mysql, arrays, `never` for interval), prisma on sqlite
-  is a configuration error, interpolations judged for null only.
+- `rust/crates/sqlty-wasm/tests/template.rs`: one column per kind under prisma on
+  postgres and mysql, arrays, `never` (not `| null`) for unreadable types, user-defined
+  types `string`, default `{type}[]`, prisma on sqlite is the configuration error, judging
+  as pg/mysql2, Prisma `Sql` interpolation unchecks; slonik writes no row type, value tokens
+  render casts (`SELECT ${sql.uuid(x)} AS id` types `id` as uuid), fragment tokens uncheck.
 - `npm/eslint-plugin/test/check-sql.test.js`: `sql.type(z.object({}))` and
-  `sql.typeAlias("x")` report `unknown-column`; arguments untouched by `--fix`; a template
-  with `${sql.identifier([...])}` is not checked; `${sql.json(x)}` is not judged.
+  `sql.typeAlias("x")` report `unknown-column`, arguments untouched by `--fix`, no
+  `stale-rewrite`; `${sql.identifier([...])}` in a .js file leaves the template unchecked.
 - `npm/eslint-plugin/drivers/drivers.test.js`: the row types written for `prisma` hold the
-  values Prisma 7 returns from PostgreSQL and MySQL (adds `prisma`, `@prisma/client`,
-  `@prisma/adapter-pg`, `@prisma/adapter-mariadb` dev dependencies).
+  values Prisma 7.10 returns from PostgreSQL and MySQL, including `SELECT a = b` on MySQL
+  (adds `prisma`, `@prisma/client`, `@prisma/adapter-pg`, `@prisma/adapter-mariadb` dev
+  dependencies).
+- No mdtest: mdtests run the Python host; the ESLint plugin is tested by the files above.
+
+## Docs
+
+`docs/recipes/eslint.md` driver table and Prisma, Slonik and Sequelize (a `sql` tag inside
+`sequelize.query`) examples; plugin README; `docs/vs-safeql.md` "What SQLTy is missing" and
+`docs/vs-prisma-typedsql.md`.
 
 ## Budget
 
@@ -55,5 +70,5 @@ and `sequelize.query` string calls; `$queryRawTyped` `.sql` files.
 
 ## Open questions
 
-1. Should `INTERVAL` under `prisma` be a reported problem instead of `never`?
-2. Should driver `prisma` default `transform` to `{type}[]`?
+1. Should a column Prisma cannot read be a reported problem (new rule page) rather than
+   `never`?
