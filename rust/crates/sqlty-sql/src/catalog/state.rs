@@ -322,10 +322,10 @@ impl Loader {
     pub(super) fn new_key(&self, name: &ObjectName, path: &[String]) -> String {
         let parts = parts(name, self.dialect);
         match parts.as_slice() {
-            [] => String::new(),
-            [only] => format!("{}.{only}", self.default_schema(path)),
-            _ if self.postgres => key_of(&parts, self.dialect),
-            [.., last] => format!("public.{last}"),
+            [_, _, ..] if self.postgres => key_of(&parts, self.dialect),
+            _ => (parts.last()).map_or_else(String::new, |last| {
+                format!("{}.{last}", self.default_schema(path))
+            }),
         }
     }
 

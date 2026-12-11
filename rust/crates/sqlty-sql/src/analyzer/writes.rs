@@ -8,7 +8,7 @@ use sqlparser::tokenizer::Span;
 
 use super::ast::{always_holds, strip};
 use super::context::Analyzer;
-use super::names::{object_name, table_key};
+use super::names::table_key;
 use crate::catalog::fold;
 
 pub(super) fn missing_where(stmt: &Statement) -> Vec<(String, Span)> {
@@ -98,16 +98,6 @@ impl Analyzer<'_> {
         let ident = column.0.last().and_then(|part| part.as_ident())?;
         Some(fold(ident, self.dialect))
     }
-}
-
-pub(super) fn assigned_names(assignments: &[Assignment]) -> Vec<String> {
-    assignments
-        .iter()
-        .filter_map(|assignment| match &assignment.target {
-            AssignmentTarget::ColumnName(column) => Some(object_name(column)),
-            AssignmentTarget::Tuple(_) => None,
-        })
-        .collect()
 }
 
 pub(super) fn assigned_values(
