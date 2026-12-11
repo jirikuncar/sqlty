@@ -37,6 +37,17 @@ Today:
 0042.sql:4: [constraint-scan] adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it
 ```
 
+## What other tools do
+
+| Tool | Where the lock appears |
+|------|------------------------|
+| [eugene](https://kaaveland.github.io/eugene/print.html) `lint` | In the message: "Statement takes `AccessExclusiveLock` on `public.authors`, blocking reads until constraint `name_not_null` is validated"; `eugene trace` adds a per-statement lock table from a live database |
+| MigrationPilot (`src/locks/classify.ts`) | A per-statement table (lock, blocks reads/writes, long-held) beside the rule messages |
+| [Squawk](https://github.com/sbdchd/squawk) | Mostly the effect only ("table updates are blocked, but reads are still allowed"); some rules name the mode ("requires an `access exclusive` lock which blocks reads and writes") |
+
+Variant A is eugene's lint form. For EXCLUSIVE, eugene lists the blocked operations
+(`FOR UPDATE`, `FOR SHARE`, ...); MigrationPilot reduces it to "blocks writes".
+
 ## Variants
 
 ### A. The message starts with the locks (the delta)
