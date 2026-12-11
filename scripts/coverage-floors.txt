@@ -2,5 +2,4 @@
 # Lower a floor whenever its tests cover more, until the line can go.
 sqlty-python 1
 sqlty-sql 117
-sqlty-project 42
 sqlty-cli 301
