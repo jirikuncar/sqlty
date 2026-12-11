@@ -305,7 +305,7 @@ def toml(rules: list[Rule], version: str) -> str:
             f'type = "{rule.result}"',
             f'nullability = "{rule.nullability}"',
             f'reference.duckdb = "DuckDB {version} duckdb_functions(): {rule.name}"',
-            f'versions.duckdb = ">={".".join(version.split(".")[:2])}"',
+            'versions.duckdb = ">=0"',
             f'docs.duckdb = "{pages[rule.name.upper()]}"',
             f'reasoning = "DuckDB describes {_example(rule)} as {rule.result}."',
         ]

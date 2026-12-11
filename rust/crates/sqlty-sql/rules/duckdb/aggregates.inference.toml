@@ -8,7 +8,7 @@ argument = ["@numeric", "@unsigned", "INT128", "UINT128"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (avg(arg)); duckdb_functions() lists avg(INTEGER), avg(BIGINT), avg(HUGEINT) and avg(DECIMAL) as DOUBLE"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "The mean of any number, an exact one too, is a double."
 
@@ -20,7 +20,7 @@ argument = ["TIME", "TIMETZ", "TIMESTAMP", "TIMESTAMPTZ"]
 type = "@argument-type(0)"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (avg(arg)); duckdb_functions() lists avg(TIME) as TIME and avg(TIMESTAMP) as TIMESTAMP"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "The mean of times or timestamps is a time or timestamp of the same type."
 
@@ -32,7 +32,7 @@ argument = ["DATE"]
 type = "TIMESTAMP"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (avg(arg)); avg(DATE) is described as TIMESTAMP"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "The mean of dates can fall between two days, so it is a timestamp."
 
@@ -44,6 +44,6 @@ argument = ["BOOLEAN", "@integer", "INT128"]
 type = "INT128"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (sum(arg)); duckdb_functions() lists sum(BOOLEAN), sum(INTEGER) and sum(BIGINT) as HUGEINT"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "Summing integers or booleans widens to a 128-bit integer so the sum fits."

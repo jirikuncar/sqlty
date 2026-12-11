@@ -7,7 +7,7 @@ dialects = ["postgres"]
 type = "DATE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.8 Data Type Formatting Functions, Table 9.26 Formatting Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-formatting.html#FUNCTIONS-FORMATTING-TABLE"
 reasoning = "The documentation gives the function a `date` result."
 
@@ -18,7 +18,7 @@ dialects = ["postgres"]
 type = "DECIMAL"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.8 Data Type Formatting Functions, Table 9.26 Formatting Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-formatting.html#FUNCTIONS-FORMATTING-TABLE"
 reasoning = "The documentation gives the function a `numeric` result."
 
@@ -29,6 +29,6 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.8 Data Type Formatting Functions, Table 9.26 Formatting Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-formatting.html#FUNCTIONS-FORMATTING-TABLE"
 reasoning = "The documentation gives the function a `text` result."

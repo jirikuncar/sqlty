@@ -138,7 +138,7 @@ A link to vendor documentation (`check --explain`, `-- docs:` assertions, functi
 and signature help) MUST name the documentation of the oldest allowed version, raised to
 the lowest version the rule or function holds for and lowered to the newest one the vendor
 publishes; without `version`, the newest.
-Verified by: tests/mdtest/type_inference/rule_versions.md, tests/mdtest/hover/hover.md, rust/crates/sqlty-cli/tests/cli/check.md
+Verified by: tests/mdtest/type_inference/rule_versions.md, tests/mdtest/hover/hover.md, rust/crates/sqlty-cli/tests/cli/check.md, rust/crates/sqlty-sql/tests/signatures.rs::signature_help_links_the_oldest_allowed_version
 
 r[sql.types.functions]
 A built-in function MUST be typed by its dialect's rules and catalog

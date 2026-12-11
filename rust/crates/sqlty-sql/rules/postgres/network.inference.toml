@@ -7,7 +7,7 @@ dialects = ["postgres"]
 type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the first argument."
 
@@ -18,7 +18,7 @@ dialects = ["postgres"]
 type = "CIDR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `cidr` result."
 
@@ -29,7 +29,7 @@ dialects = ["postgres"]
 type = "INET"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these an `inet` result."
 
@@ -40,7 +40,7 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these an `integer` result."
 
@@ -51,7 +51,7 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `text` result."
 
@@ -62,7 +62,7 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives the function a `boolean` result."
 
@@ -73,6 +73,6 @@ dialects = ["postgres"]
 type = "MACADDR8"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.41 MAC Address Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#MACADDR-FUNCTIONS-TABLE"
 reasoning = "The documentation gives the function a `macaddr8` result."

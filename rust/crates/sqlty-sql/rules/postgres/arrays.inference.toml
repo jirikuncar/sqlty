@@ -7,7 +7,7 @@ dialects = ["postgres"]
 type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the first argument."
 
@@ -18,7 +18,7 @@ dialects = ["postgres"]
 type = "@argument-type(0)"
 nullability = "all-arguments"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the first argument. It skips NULL arguments, so it is NULL only when every argument is."
 
@@ -29,7 +29,7 @@ dialects = ["postgres"]
 type = "@argument-type(0)"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the first argument. It never returns NULL, even for NULL arguments."
 
@@ -40,7 +40,7 @@ dialects = ["postgres"]
 type = "@argument-type(1)"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the second argument. It never returns NULL, even for NULL arguments."
 
@@ -51,7 +51,7 @@ dialects = ["postgres"]
 type = "@array(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result is an array of the argument's type."
 
@@ -63,7 +63,7 @@ argument = ["TSVECTOR"]
 type = "RECORD"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.43 Text Search Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "Unnesting a `tsvector` gives one `record` of lexeme, positions and weights per lexeme."
 
@@ -75,7 +75,7 @@ argument = ["@multirange"]
 type = "@range(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.20 Range/Multirange Functions and Operators, Table 9.59 Multirange Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-range.html#MULTIRANGE-FUNCTIONS-TABLE"
 reasoning = "Unnesting a multirange gives its ranges, of the matching range type."
 
@@ -86,7 +86,7 @@ dialects = ["postgres"]
 type = "@element(0)"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result is an element of the array argument, every dimension unnested. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
@@ -97,7 +97,7 @@ dialects = ["postgres"]
 type = "ARRAY<INT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives the function an `integer[]` result."
 
@@ -108,7 +108,7 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these an `integer` result."
 
@@ -119,7 +119,7 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these an `integer` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
@@ -130,7 +130,7 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "leading(2)"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `text` result. Only a NULL array or separator makes it NULL: it skips NULL elements."
 
@@ -141,7 +141,7 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `text` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 

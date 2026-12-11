@@ -7,7 +7,7 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.2 Comparison Functions and Operators, Table 9.3 Comparison Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-comparison.html#FUNCTIONS-COMPARISON-FUNC-TABLE"
 reasoning = "The documentation gives each of these an `integer` result. It never returns NULL, even for NULL arguments."
 
@@ -19,6 +19,6 @@ left = ["@text"]
 right = ["@text"]
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, 11.10 Operator Classes and Operator Families (text_pattern_ops compares values character by character)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "indexes-opclass.html"
 reasoning = "The pattern comparisons of `text_pattern_ops` are predicates."

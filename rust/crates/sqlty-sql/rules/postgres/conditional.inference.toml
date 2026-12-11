@@ -7,7 +7,7 @@ dialects = ["postgres"]
 type = "@first-known"
 nullability = "all-arguments"
 reference.postgres = "PostgreSQL 17 documentation, 9.18.4 GREATEST and LEAST"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-conditional.html#FUNCTIONS-GREATEST-LEAST"
 reasoning = "The arguments resolve to one common type, the first known argument's. It skips NULL arguments, so it is NULL only when every argument is."
 

@@ -16,8 +16,9 @@ query names. `--explain`, `-- docs:`, hover and signature help link that version
 ## Left
 
 - A rule page per inference rule (none is generated today) could list versions and links.
-- The function catalog's `since` is per name: `casefold` on 17 is still typed by its
-  catalog signature, though no rule holds (`unknown-function` reports the call).
+- The function catalog's `since` is per name, not per overload: `reverse(bytea)` (18)
+  falls through to the `text` rule on 17.
+- The wasm `Rule` type, the playground and Python `explain_select` do not show the link yet.
 - Completion shows no documentation link, so it has nothing to version.
 
 ## Budget

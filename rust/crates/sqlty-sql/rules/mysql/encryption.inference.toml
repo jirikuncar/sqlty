@@ -7,7 +7,7 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "encryption-functions.html"
 reasoning = "The manual describes each of these as returning a string."
 
@@ -18,7 +18,7 @@ dialects = ["mysql"]
 type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "encryption-functions.html"
 reasoning = "The manual describes each of these as returning a binary string."
 
@@ -29,7 +29,7 @@ dialects = ["mysql"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "encryption-functions.html#function_aes-decrypt"
 reasoning = "The manual describes each of these as returning a binary string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
@@ -40,7 +40,7 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions (STATEMENT_DIGEST(), STATEMENT_DIGEST_TEXT(): If the argument is NULL, the function returns NULL)"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "encryption-functions.html"
 reasoning = "Each returns a digest of a statement as a string, and raises an error for one it cannot parse."
 
@@ -51,6 +51,6 @@ dialects = ["mysql"]
 type = "INT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "encryption-functions.html"
 reasoning = "Each returns an integer, a length or a strength from 0 to 100, and NULL for NULL."

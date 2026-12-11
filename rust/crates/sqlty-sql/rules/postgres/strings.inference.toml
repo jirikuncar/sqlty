@@ -8,7 +8,7 @@ argument = ["@range", "@multirange"]
 type = "@bound"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.20 Range/Multirange Functions and Operators, Table 9.58 Range Functions, Table 9.59 Multirange Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-range.html#RANGE-FUNCTIONS-TABLE"
 reasoning = "A bound has the element type of the range or multirange. It is NULL when the range is empty or the bound is infinite."
 
@@ -19,7 +19,7 @@ dialects = ["postgres"]
 type = "@bound"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.9 SQL String Functions and Operators; 9.20 Range/Multirange Functions and Operators, Table 9.58 Range Functions, Table 9.59 Multirange Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
 reasoning = "A range's bound has the range's element type, and on a string the case-mapped string keeps the string type."
 
@@ -30,7 +30,7 @@ dialects = ["postgres"]
 type = "ARRAY<TEXT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.10 Other String Functions and Operators"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-OTHER"
 reasoning = "The documentation gives each of these a `text[]` result."
 
@@ -41,7 +41,7 @@ dialects = ["postgres"]
 type = "ARRAY<TEXT>"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.10 Other String Functions and Operators"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-OTHER"
 reasoning = "The documentation gives each of these a `text[]` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
@@ -52,7 +52,7 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.9 SQL String Functions and Operators, Table 9.10 Other String Functions and Operators"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
 reasoning = "The documentation gives each of these a `boolean` result."
 
@@ -63,7 +63,7 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.9 SQL String Functions and Operators, Table 9.10 Other String Functions and Operators"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
 reasoning = "The documentation gives each of these an `integer` result."
 
@@ -74,7 +74,7 @@ dialects = ["postgres"]
 type = "NAME"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.10 Other String Functions and Operators"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-OTHER"
 reasoning = "The documentation gives the function a `name` result."
 
@@ -85,7 +85,7 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.9 SQL String Functions and Operators, Table 9.10 Other String Functions and Operators; 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
 reasoning = "The documentation gives each of these a `text` result."
 
@@ -96,7 +96,7 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.9 SQL String Functions and Operators, Table 9.10 Other String Functions and Operators; 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
 reasoning = "The documentation gives each of these a `text` result. It never returns NULL, even for NULL arguments."
 
@@ -118,7 +118,7 @@ dialects = ["postgres"]
 type = "@text(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.9 SQL String Functions and Operators"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
 reasoning = "A string function of a string gives the first argument's string type, a binary string for a binary one."
 

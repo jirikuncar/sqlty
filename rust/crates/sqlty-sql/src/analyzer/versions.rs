@@ -128,6 +128,14 @@ pub(crate) const fn release(version: &[u32]) -> u32 {
     sum
 }
 
+pub(crate) fn added(dialect: SqlDialect, name: &str) -> u32 {
+    signatures(dialect, name)
+        .iter()
+        .map(|signature| release(signature.since()))
+        .min()
+        .unwrap_or(0)
+}
+
 const POSTGRES_REMOVED: &[(&str, u32)] = &[
     ("pg_backup_start_time", 15),
     ("pg_is_in_backup", 15),

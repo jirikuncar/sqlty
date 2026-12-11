@@ -9,7 +9,7 @@ left = ["REAL", "FLOAT"]
 right = ["REAL", "FLOAT"]
 type = "@promote"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (numeric_type + numeric_type → numeric_type)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "Two reals give a real."
 
@@ -21,7 +21,7 @@ left = ["REAL", "FLOAT"]
 right = ["@numeric"]
 type = "DOUBLE"
 reference.postgres = "PostgreSQL 17 documentation, 10.2 Operators, Example 10.1 (operators are resolved among the candidates a type converts to; real has operators only with real)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "typeconv-oper.html"
 reasoning = "PostgreSQL has real operators for two reals only, so a real with another number resolves to double precision."
 
@@ -33,7 +33,7 @@ left = ["@numeric"]
 right = ["REAL", "FLOAT"]
 type = "DOUBLE"
 reference.postgres = "PostgreSQL 17 documentation, 10.2 Operators, Example 10.1 (operators are resolved among the candidates a type converts to; real has operators only with real)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "typeconv-oper.html"
 reasoning = "PostgreSQL has real operators for two reals only, so a real with another number resolves to double precision."
 
@@ -45,7 +45,7 @@ left = ["@numeric"]
 right = ["@numeric"]
 type = "@promote"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (numeric_type / numeric_type → numeric_type)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "Division gives the wider type; a zero divisor raises an error rather than giving NULL."
 
@@ -57,7 +57,7 @@ left = ["DATE"]
 right = ["INTERVAL"]
 type = "TIMESTAMP"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date + interval → timestamp, date - interval → timestamp)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "A date moved by an interval can land within a day, so it becomes a timestamp."
 
@@ -69,7 +69,7 @@ left = ["TIMESTAMP", "TIMESTAMPTZ", "TIME", "TIMETZ"]
 right = ["INTERVAL"]
 type = "@left"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp + interval → timestamp, time with time zone + interval → time with time zone)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "A timestamp or time moved by an interval keeps its type."
 
@@ -81,7 +81,7 @@ left = ["INTERVAL"]
 right = ["DATE"]
 type = "TIMESTAMP"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date + interval → timestamp; + is commutative)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "An interval added to a date gives a timestamp."
 
@@ -93,7 +93,7 @@ left = ["INTERVAL"]
 right = ["TIMESTAMP", "TIMESTAMPTZ", "TIME", "TIMETZ"]
 type = "@right"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp + interval → timestamp; + is commutative)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "An interval added to a timestamp or time keeps its type."
 
@@ -105,7 +105,7 @@ left = ["DATE"]
 right = ["SMALLINT", "INT"]
 type = "DATE"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date + integer → date, date - integer → date)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "Whole days added to or taken from a date give a date."
 
@@ -117,7 +117,7 @@ left = ["SMALLINT", "INT"]
 right = ["DATE"]
 type = "DATE"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date + integer → date; + is commutative)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "Whole days added to a date give a date."
 
@@ -129,7 +129,7 @@ left = ["DATE"]
 right = ["TIME"]
 type = "TIMESTAMP"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date + time → timestamp)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "A date and a time of day make a timestamp."
 
@@ -141,7 +141,7 @@ left = ["TIME"]
 right = ["DATE"]
 type = "TIMESTAMP"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date + time → timestamp; + is commutative)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "A time of day and a date make a timestamp."
 
@@ -153,7 +153,7 @@ left = ["DATE"]
 right = ["TIMETZ"]
 type = "TIMESTAMPTZ"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date + time with time zone → timestamp with time zone)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "A date and a time with time zone make a timestamp with time zone."
 
@@ -165,7 +165,7 @@ left = ["TIMETZ"]
 right = ["DATE"]
 type = "TIMESTAMPTZ"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date + time with time zone → timestamp with time zone; + is commutative)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "A time with time zone and a date make a timestamp with time zone."
 
@@ -177,7 +177,7 @@ left = ["DATE"]
 right = ["DATE"]
 type = "INT"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date - date → integer)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "Subtracting dates counts the days between them."
 
@@ -189,7 +189,7 @@ left = ["TIME"]
 right = ["TIME"]
 type = "INTERVAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (time - time → interval)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "Subtracting times of day gives an interval."
 
@@ -201,7 +201,7 @@ left = ["TIMESTAMP"]
 right = ["TIMESTAMP"]
 type = "INTERVAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp - timestamp → interval)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "Subtracting timestamps gives an interval."
 
@@ -213,7 +213,7 @@ left = ["TIMESTAMPTZ"]
 right = ["TIMESTAMPTZ"]
 type = "INTERVAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp - timestamp → interval)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "Subtracting timestamps with time zone gives an interval."
 
@@ -225,7 +225,7 @@ left = ["TIMESTAMP", "TIMESTAMPTZ"]
 right = ["DATE"]
 type = "INTERVAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp - timestamp → interval); 10.2 Operators (an implicit cast, here date to timestamp, picks that operator)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "The date converts to a timestamp, so the difference is an interval."
 
@@ -237,7 +237,7 @@ left = ["DATE"]
 right = ["TIMESTAMP", "TIMESTAMPTZ"]
 type = "INTERVAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp - timestamp → interval); 10.2 Operators (an implicit cast, here date to timestamp, picks that operator)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "The date converts to a timestamp, so the difference is an interval."
 
@@ -249,7 +249,7 @@ left = ["INTERVAL"]
 right = ["INTERVAL"]
 type = "INTERVAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (interval + interval → interval, interval - interval → interval)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "Adding or subtracting intervals gives an interval."
 
@@ -261,7 +261,7 @@ left = ["INTERVAL"]
 right = ["@numeric"]
 type = "INTERVAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (interval * double precision → interval, interval / double precision → interval)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "Scaling an interval by a number gives an interval."
 
@@ -273,7 +273,7 @@ left = ["@numeric"]
 right = ["INTERVAL"]
 type = "INTERVAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (double precision * interval → interval)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
 reasoning = "Scaling an interval by a number gives an interval."
 
@@ -285,7 +285,7 @@ left = ["@address"]
 right = ["@address"]
 type = "BIGINT"
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet - inet → bigint)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-OPERATORS-TABLE"
 reasoning = "The difference of two addresses is a count."
 
@@ -297,7 +297,7 @@ left = ["@address"]
 right = ["@integer"]
 type = "INET"
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet + bigint → inet, inet - bigint → inet)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-OPERATORS-TABLE"
 reasoning = "An address moved by an offset is an address."
 
@@ -309,7 +309,7 @@ left = ["@integer"]
 right = ["@address"]
 type = "INET"
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (bigint + inet → inet)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-OPERATORS-TABLE"
 reasoning = "An offset added to an address is an address."
 
@@ -321,7 +321,7 @@ left = ["MONEY"]
 right = ["MONEY"]
 type = "MONEY"
 reference.postgres = "PostgreSQL 17 documentation, 8.2 Monetary Types"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "datatype-money.html"
 reasoning = "The sum or difference of two amounts is an amount."
 
@@ -333,7 +333,7 @@ left = ["MONEY"]
 right = ["MONEY"]
 type = "DOUBLE"
 reference.postgres = "PostgreSQL 17 documentation, 8.2 Monetary Types (a money value divided by another money value is double precision)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "datatype-money.html"
 reasoning = "Dividing an amount by an amount cancels the currency and gives a double."
 
@@ -345,7 +345,7 @@ left = ["MONEY"]
 right = ["@numeric"]
 type = "MONEY"
 reference.postgres = "PostgreSQL 17 documentation, 8.2 Monetary Types (a money value divided by an integer is truncated toward zero)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "datatype-money.html"
 reasoning = "An amount multiplied or divided by a number is an amount."
 
@@ -357,7 +357,7 @@ left = ["@numeric"]
 right = ["MONEY"]
 type = "MONEY"
 reference.postgres = "PostgreSQL 17 documentation, 8.2 Monetary Types"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "datatype-money.html"
 reasoning = "A number multiplied by an amount is an amount."
 
@@ -369,7 +369,7 @@ left = ["PG_LSN"]
 right = ["PG_LSN"]
 type = "DECIMAL"
 reference.postgres = "PostgreSQL 17 documentation, 8.20 pg_lsn Type (two LSNs subtracted give the number of bytes separating them)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "datatype-pg-lsn.html"
 reasoning = "The distance between two write-ahead log locations is a byte count, a numeric."
 
@@ -381,7 +381,7 @@ left = ["PG_LSN"]
 right = ["@integer", "DECIMAL", "NUMERIC"]
 type = "PG_LSN"
 reference.postgres = "PostgreSQL 17 documentation, 8.20 pg_lsn Type (+(pg_lsn,numeric) and -(pg_lsn,numeric))"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "datatype-pg-lsn.html"
 reasoning = "A location moved by a number of bytes is a location."
 
@@ -393,7 +393,7 @@ left = ["@integer", "DECIMAL", "NUMERIC"]
 right = ["PG_LSN"]
 type = "PG_LSN"
 reference.postgres = "PostgreSQL 17 documentation, 8.20 pg_lsn Type (+(pg_lsn,numeric))"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "datatype-pg-lsn.html"
 reasoning = "A number of bytes added to a location is a location."
 
@@ -406,7 +406,7 @@ right = ["PATH"]
 type = "PATH"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (path + path → path)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "Two open paths concatenate into a path, and a closed one gives NULL."
 
@@ -418,7 +418,7 @@ left = ["BOX", "CIRCLE", "PATH", "POINT"]
 right = ["POINT"]
 type = "@left"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (geometric_type + point → geometric_type, and -, *, /)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "Translating, scaling or rotating a shape by a point keeps its type."
 
@@ -428,7 +428,7 @@ operators = ["Prefix:PGSquareRoot", "Prefix:PGCubeRoot"]
 dialects = ["postgres"]
 type = "DOUBLE"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (|/ double precision → double precision, ||/ double precision → double precision)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "Square and cube roots take and give a double."
 
@@ -438,7 +438,7 @@ operators = ["Divide", "Modulo"]
 dialects = ["postgres"]
 type = "@unknown"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (numeric_type / numeric_type; division by zero raises an error)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "A zero divisor raises an error, so the result is NULL only when an operand is; other operand types have no known result."
 
@@ -449,7 +449,7 @@ dialects = ["postgres"]
 left = ["@address"]
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet << inet → boolean, inet >> inet → boolean)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-OPERATORS-TABLE"
 reasoning = "On addresses, `<<` and `>>` test whether one network contains the other."
 
@@ -460,7 +460,7 @@ dialects = ["postgres"]
 right = ["@address"]
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet << inet → boolean, inet >> inet → boolean)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-OPERATORS-TABLE"
 reasoning = "On addresses, `<<` and `>>` test whether one network contains the other."
 
@@ -471,7 +471,7 @@ dialects = ["postgres"]
 left = ["@address"]
 type = "INET"
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet & inet → inet, inet | inet → inet)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-OPERATORS-TABLE"
 reasoning = "On addresses, `&` and `|` mask one address with another."
 
@@ -482,7 +482,7 @@ dialects = ["postgres"]
 right = ["@address"]
 type = "INET"
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet & inet → inet, inet | inet → inet)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-OPERATORS-TABLE"
 reasoning = "On addresses, `&` and `|` mask one address with another."
 
@@ -494,7 +494,7 @@ left = ["BIT", "VARBIT"]
 right = ["BIT", "VARBIT"]
 type = "BIT"
 reference.postgres = "PostgreSQL 17 documentation, 9.6, Table 9.14 Bit String Operators (bit & bit → bit, bit | bit → bit, bit # bit → bit)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-bitstring.html#FUNCTIONS-BIT-STRING-OP-TABLE"
 reasoning = "Bitwise operators on bit strings of equal length give a bit string."
 
@@ -506,7 +506,7 @@ left = ["BIT", "VARBIT"]
 right = ["@integer"]
 type = "BIT"
 reference.postgres = "PostgreSQL 17 documentation, 9.6, Table 9.14 Bit String Operators (bit << integer → bit, bit >> integer → bit)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-bitstring.html#FUNCTIONS-BIT-STRING-OP-TABLE"
 reasoning = "A shifted bit string keeps its length."
 
@@ -518,7 +518,7 @@ left = ["MACADDR", "MACADDR8"]
 right = ["MACADDR", "MACADDR8"]
 type = "@left"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators (macaddr and macaddr8 support the bitwise logical operators ~, & and |)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html"
 reasoning = "Masking a MAC address with another gives a MAC address."
 
@@ -530,7 +530,7 @@ left = ["@range", "@multirange"]
 right = ["@range", "@multirange"]
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, 9.20, Table 9.56 Range Operators and Table 9.57 Multirange Operators (anyrange << anyrange → boolean, anyrange >> anyrange → boolean)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-range.html#RANGE-OPERATORS-TABLE"
 reasoning = "On ranges and multiranges, `<<` and `>>` test whether one is strictly left or right of the other."
 
@@ -542,7 +542,7 @@ left = ["@multirange"]
 right = ["@multirange"]
 type = "@left"
 reference.postgres = "PostgreSQL 17 documentation, 9.20, Table 9.57 Multirange Operators (anymultirange + anymultirange → anymultirange, and *, -)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-range.html#MULTIRANGE-OPERATORS-TABLE"
 reasoning = "The union, intersection and difference of two multiranges are a multirange of their type."
 
@@ -554,7 +554,7 @@ left = ["BOX", "CIRCLE", "POINT", "POLYGON"]
 right = ["BOX", "CIRCLE", "POINT", "POLYGON"]
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (geometric_type << geometric_type → boolean, geometric_type >> geometric_type → boolean)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "On shapes, `<<` and `>>` test whether one is strictly left or right of the other."
 
@@ -566,7 +566,7 @@ left = ["@integer"]
 right = ["@integer"]
 type = "@promote"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (integral_type & integral_type → integral_type)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "Bitwise operators on integers give the wider integer type."
 
@@ -578,7 +578,7 @@ left = ["@integer"]
 right = ["@integer"]
 type = "@promote-left"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (integral_type << integer → integral_type)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "A shift keeps the type of the number it shifts."
 
@@ -588,7 +588,7 @@ operators = ["Custom:<<=", "Custom:>>="]
 dialects = ["postgres"]
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet <<= inet → boolean, inet >>= inet → boolean)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-OPERATORS-TABLE"
 reasoning = "`<<=` and `>>=` test whether one network contains or equals the other."
 
@@ -598,7 +598,7 @@ operators = ["Custom:-|-", "AndLt", "AndGt"]
 dialects = ["postgres"]
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, 9.20, Table 9.56 Range Operators (anyrange -|- anyrange → boolean, anyrange &< anyrange → boolean, anyrange &> anyrange → boolean)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-range.html#RANGE-OPERATORS-TABLE"
 reasoning = "Range adjacency and extent tests are predicates."
 
@@ -610,7 +610,7 @@ left = ["@range"]
 right = ["@range"]
 type = "@left"
 reference.postgres = "PostgreSQL 17 documentation, 9.20, Table 9.56 Range Operators (anyrange + anyrange → anyrange, anyrange * anyrange → anyrange, anyrange - anyrange → anyrange)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-range.html#RANGE-OPERATORS-TABLE"
 reasoning = "The union, intersection and difference of two ranges are a range of their type."
 
@@ -620,7 +620,7 @@ operator = "Prefix:BitwiseNot"
 dialects = ["postgres"]
 type = "@right"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (~ integral_type → integral_type), 9.6, Table 9.14 Bit String Operators (~ bit → bit), 9.12, Table 9.39 IP Address Operators (~ inet → inet)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "`~` inverts the bits of an integer, a bit string or an address and keeps its type."
 
@@ -630,6 +630,6 @@ operator = "Prefix:PGAbs"
 dialects = ["postgres"]
 type = "@right"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (@ numeric_type → numeric_type)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "`@` is the absolute value, of the operand's type."

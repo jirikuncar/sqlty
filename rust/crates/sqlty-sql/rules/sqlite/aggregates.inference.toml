@@ -7,7 +7,7 @@ dialects = ["sqlite"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.sqlite = "SQLite documentation, Built-in Aggregate Functions"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "lang_aggfunc.html#sumunc"
 reasoning = "The function returns a floating-point value."
 
@@ -30,6 +30,6 @@ argument = ["@text", "@binary"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.sqlite = "SQLite documentation, Built-in Aggregate Functions (The result of sum() is an integer value if all non-NULL inputs are integers. If any input to sum() is neither an integer nor a NULL, then sum() returns a floating point value)"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "lang_aggfunc.html#sumunc"
 reasoning = "The sum of strings or blobs is an integer or a real, typed as a real."

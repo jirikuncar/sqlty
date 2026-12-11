@@ -7,7 +7,7 @@ dialects = ["postgres"]
 type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.17 Sequence Manipulation Functions, Table 9.53 Sequence Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-sequence.html#FUNCTIONS-SEQUENCE-TABLE"
 reasoning = "The documentation gives each of these a `bigint` result."
 

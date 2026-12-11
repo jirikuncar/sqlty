@@ -122,7 +122,7 @@ export type Diagnostic = {
 
 export type Related = { start: number; end: number; message: string };
 
-export type Rule = { id: string; reference: string; reasoning: string };
+export type Rule = { id: string; reference: string; docs: string | null; reasoning: string };
 
 export type Query = {
   line: number;

@@ -145,3 +145,30 @@ fn signature_help_cases() {
         assert_eq!(active(sql).as_deref(), expected, "{sql}");
     }
 }
+
+#[test]
+fn signature_help_links_the_oldest_allowed_version() {
+    use sqlty_sql::analyzer::{
+        load_schema_with_skipped, signature_help, Databases, SchemaData, DEFAULT,
+    };
+
+    let (schema, _) = load_schema_with_skipped("", "postgres");
+    let databases = Databases {
+        name: DEFAULT.to_string(),
+        absent: true,
+        others: Vec::new(),
+        versions: vec![(DEFAULT.to_string(), ">=16".parse().unwrap())],
+    };
+    let schema = SchemaData::with_databases(&schema, databases);
+    let sql = "SELECT upper('a')";
+    let help = signature_help(sql, sql.find('\'').unwrap(), "postgres", Some(&schema)).unwrap();
+    assert_eq!(
+        help.url(&help.signatures[help.active_signature]),
+        "https://www.postgresql.org/docs/16/functions-string.html#FUNCTIONS-STRING-SQL"
+    );
+    let unversioned = signature_help(sql, sql.find('\'').unwrap(), "postgres", None).unwrap();
+    assert_eq!(
+        unversioned.url(&unversioned.signatures[0]),
+        "https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-SQL"
+    );
+}

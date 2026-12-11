@@ -23,6 +23,7 @@ use super::type_algebra::{
     value_set,
 };
 use super::typed::Typed;
+use super::versions::added;
 use super::{decimal_type, Inferred};
 use crate::catalog::{Extensions, Server};
 use crate::column::Column;
@@ -645,12 +646,13 @@ impl<'a> Analyzer<'a> {
     fn user_call_typed(&self, func: &Function) -> Typed {
         let typed = self.user_function(&func.name, &func.args);
         if typed.python.is_none() && self.diag.enabled() {
-            let rules = function_rules(&self.builtin_name(&func.name));
+            let name = self.builtin_name(&func.name);
+            let rules = function_rules(&name);
             if self.schema.is_empty()
                 || self
                     .schema
                     .defines_function(&table_key(&func.name, self.dialect))
-                || self.too_new(rules)
+                || self.too_new(&name, rules)
             {
                 self.diag.explain_silently();
             } else {
@@ -681,18 +683,24 @@ impl<'a> Analyzer<'a> {
         typed
     }
 
-    fn too_new(&self, rules: &[FunctionRule]) -> bool {
+    fn too_new(&self, name: &str, rules: &[FunctionRule]) -> bool {
         let server = self.schema.server();
         let any_version = Server {
             oldest: 0,
             ..server
         };
-        rules
-            .iter()
-            .any(|rule| rule.available(self.dialect, any_version))
-            && !rules
+        self.unreleased(name)
+            || rules
                 .iter()
-                .any(|rule| rule.available(self.dialect, server))
+                .any(|rule| rule.available(self.dialect, any_version))
+                && !rules
+                    .iter()
+                    .any(|rule| rule.available(self.dialect, server))
+    }
+
+    pub(super) fn unreleased(&self, name: &str) -> bool {
+        let oldest = self.schema.server().oldest;
+        oldest != 0 && added(self.dialect, name) > oldest
     }
 }
 

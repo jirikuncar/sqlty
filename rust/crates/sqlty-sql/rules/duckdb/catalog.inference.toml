@@ -8,7 +8,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): acosh"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes acosh(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -19,7 +19,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): age"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes age(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as INTERVAL."
 
@@ -31,7 +31,7 @@ argument = ["DECIMAL"]
 type = "DECIMAL"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): any_value"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes any_value(CAST(1 AS DECIMAL)) as DECIMAL."
 
@@ -43,7 +43,7 @@ argument = ["DECIMAL"]
 type = "DECIMAL"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): arbitrary"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes arbitrary(CAST(1 AS DECIMAL)) as DECIMAL."
 
@@ -55,7 +55,7 @@ argument = ["@text"]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_extract"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes array_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -66,7 +66,7 @@ dialects = ["duckdb"]
 type = "INT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ascii"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes ascii(CAST('a' AS VARCHAR)) as INT."
 
@@ -77,7 +77,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): asinh"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes asinh(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -88,7 +88,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): atanh"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes atanh(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -99,7 +99,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bar"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes bar(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE), CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as VARCHAR."
 
@@ -110,7 +110,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): base64"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes base64(CAST('a' AS BLOB)) as VARCHAR."
 
@@ -122,7 +122,7 @@ argument = ["@integer", "@text", "@unsigned", "INT128", "UINT128"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bin"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes bin(CAST(1 AS UHUGEINT)) as VARCHAR."
 
@@ -133,7 +133,7 @@ dialects = ["duckdb"]
 type = "INT128"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): binom"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes binom(CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as INT128."
 
@@ -145,7 +145,7 @@ argument = ["@integer", "@unsigned", "INT128", "UINT128"]
 type = "TINYINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bit_count"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes bit_count(CAST(1 AS TINYINT)) as TINYINT."
 
@@ -157,7 +157,7 @@ argument = ["BIT"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bit_count"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes bit_count(CAST('101' AS BIT)) as BIGINT."
 
@@ -168,7 +168,7 @@ dialects = ["duckdb"]
 type = "INT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bit_position"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes bit_position(CAST('101' AS BIT), CAST('101' AS BIT)) as INT."
 
@@ -179,7 +179,7 @@ dialects = ["duckdb"]
 type = "BIT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bitstring"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes bitstring(CAST('a' AS VARCHAR), CAST(1 AS INTEGER)) as BIT."
 
@@ -190,7 +190,7 @@ dialects = ["duckdb"]
 type = "BIT"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bitstring_agg"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes bitstring_agg(CAST(1 AS UTINYINT), CAST(1 AS UTINYINT), CAST(1 AS UTINYINT)) as BIT."
 
@@ -201,7 +201,7 @@ dialects = ["duckdb"]
 type = "VARBINARY"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bitstring_byte_comparable"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes bitstring_byte_comparable(CAST('101' AS BIT)) as VARBINARY."
 
@@ -212,7 +212,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bool_and"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes bool_and(CAST('true' AS BOOLEAN)) as BOOLEAN."
 
@@ -223,7 +223,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bool_or"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes bool_or(CAST('true' AS BOOLEAN)) as BOOLEAN."
 
@@ -234,7 +234,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): cbrt"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes cbrt(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -245,7 +245,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): century"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes century(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -257,7 +257,7 @@ argument = ["@text", "BIT"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): character_length"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes character_length(CAST('101' AS BIT)) as BIGINT."
 
@@ -268,7 +268,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): chr"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes chr(CAST(1 AS INTEGER)) as VARCHAR."
 
@@ -280,7 +280,7 @@ argument = ["@text"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): contains"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes contains(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -291,7 +291,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): corr"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes corr(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -302,7 +302,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): cosh"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes cosh(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -313,7 +313,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): cot"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes cot(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -324,7 +324,7 @@ dialects = ["duckdb"]
 type = "INT128"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): count_if"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes count_if(CAST('true' AS BOOLEAN)) as INT128."
 
@@ -335,7 +335,7 @@ dialects = ["duckdb"]
 type = "INT128"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): countif"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes countif(CAST('true' AS BOOLEAN)) as INT128."
 
@@ -346,7 +346,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): covar_pop"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes covar_pop(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -357,7 +357,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): covar_samp"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes covar_samp(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -368,7 +368,7 @@ dialects = ["duckdb"]
 type = "ARRAY<VARCHAR>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_schemas"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes current_schemas(CAST('true' AS BOOLEAN)) as ARRAY<VARCHAR>."
 
@@ -379,7 +379,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): damerau_levenshtein"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes damerau_levenshtein(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BIGINT."
 
@@ -391,7 +391,7 @@ arguments = [["@text"], ["DATE"]]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_diff"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes date_diff(CAST('a' AS VARCHAR), CAST('2024-01-02' AS DATE), CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -403,7 +403,7 @@ arguments = [["@text"], ["TIME"]]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_diff"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes date_diff(CAST('a' AS VARCHAR), CAST('10:00:00' AS TIME), CAST('10:00:00' AS TIME)) as BIGINT."
 
@@ -415,7 +415,7 @@ arguments = [["@text"], ["TIMESTAMP"]]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_diff"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes date_diff(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as BIGINT."
 
@@ -427,7 +427,7 @@ arguments = [["@text"], ["TIMESTAMPTZ"]]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_diff"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes date_diff(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -438,7 +438,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_sub"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes date_sub(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -450,7 +450,7 @@ arguments = [["@text"], ["DATE"]]
 type = "TIMESTAMP"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_trunc"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes date_trunc(CAST('a' AS VARCHAR), CAST('2024-01-02' AS DATE)) as TIMESTAMP."
 
@@ -462,7 +462,7 @@ arguments = [["@text"], ["INTERVAL"]]
 type = "INTERVAL"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_trunc"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes date_trunc(CAST('a' AS VARCHAR), CAST('1 day' AS INTERVAL)) as INTERVAL."
 
@@ -474,7 +474,7 @@ arguments = [["@text"], ["TIMESTAMP"]]
 type = "TIMESTAMP"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_trunc"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes date_trunc(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as TIMESTAMP."
 
@@ -486,7 +486,7 @@ arguments = [["@text"], ["TIMESTAMPTZ"]]
 type = "TIMESTAMPTZ"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_trunc"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes date_trunc(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as TIMESTAMPTZ."
 
@@ -498,7 +498,7 @@ arguments = [["@text"], ["DATE"]]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datediff"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datediff(CAST('a' AS VARCHAR), CAST('2024-01-02' AS DATE), CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -510,7 +510,7 @@ arguments = [["@text"], ["TIME"]]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datediff"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datediff(CAST('a' AS VARCHAR), CAST('10:00:00' AS TIME), CAST('10:00:00' AS TIME)) as BIGINT."
 
@@ -522,7 +522,7 @@ arguments = [["@text"], ["TIMESTAMP"]]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datediff"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datediff(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as BIGINT."
 
@@ -534,7 +534,7 @@ arguments = [["@text"], ["TIMESTAMPTZ"]]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datediff"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datediff(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -546,7 +546,7 @@ arguments = [["@text"], ["DATE"]]
 type = "DOUBLE"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datepart"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datepart(CAST('a' AS VARCHAR), CAST('2024-01-02' AS DATE)) as DOUBLE."
 
@@ -558,7 +558,7 @@ arguments = [["@text"], ["INTERVAL"]]
 type = "DOUBLE"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datepart"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datepart(CAST('a' AS VARCHAR), CAST('1 day' AS INTERVAL)) as DOUBLE."
 
@@ -570,7 +570,7 @@ arguments = [["@text"], ["TIME"]]
 type = "DOUBLE"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datepart"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datepart(CAST('a' AS VARCHAR), CAST('10:00:00' AS TIME)) as DOUBLE."
 
@@ -582,7 +582,7 @@ arguments = [["@text"], ["TIMETZ"]]
 type = "DOUBLE"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datepart"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datepart(CAST('a' AS VARCHAR), CAST('10:00:00+00' AS TIME WITH TIME ZONE)) as DOUBLE."
 
@@ -594,7 +594,7 @@ arguments = [["@text"], ["TIMESTAMP"]]
 type = "DOUBLE"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datepart"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datepart(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as DOUBLE."
 
@@ -606,7 +606,7 @@ arguments = [["@text"], ["TIMESTAMPTZ"]]
 type = "DOUBLE"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datepart"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datepart(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as DOUBLE."
 
@@ -617,7 +617,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datesub"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datesub(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -629,7 +629,7 @@ arguments = [["@text"], ["DATE"]]
 type = "TIMESTAMP"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datetrunc"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datetrunc(CAST('a' AS VARCHAR), CAST('2024-01-02' AS DATE)) as TIMESTAMP."
 
@@ -641,7 +641,7 @@ arguments = [["@text"], ["INTERVAL"]]
 type = "INTERVAL"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datetrunc"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datetrunc(CAST('a' AS VARCHAR), CAST('1 day' AS INTERVAL)) as INTERVAL."
 
@@ -653,7 +653,7 @@ arguments = [["@text"], ["TIMESTAMP"]]
 type = "TIMESTAMP"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datetrunc"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datetrunc(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as TIMESTAMP."
 
@@ -665,7 +665,7 @@ arguments = [["@text"], ["TIMESTAMPTZ"]]
 type = "TIMESTAMPTZ"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datetrunc"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes datetrunc(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as TIMESTAMPTZ."
 
@@ -676,7 +676,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): day"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes day(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -687,7 +687,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): dayname"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes dayname(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as VARCHAR."
 
@@ -698,7 +698,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): dayofmonth"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes dayofmonth(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -709,7 +709,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): dayofweek"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes dayofweek(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -720,7 +720,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): dayofyear"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes dayofyear(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -731,7 +731,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): decade"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes decade(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -742,7 +742,7 @@ dialects = ["duckdb"]
 type = "DECIMAL"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): decimal_average"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes decimal_average(CAST(1 AS DECIMAL)) as DECIMAL."
 
@@ -753,7 +753,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): decode"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "blob.html"
 reasoning = "DuckDB describes decode(CAST('a' AS BLOB), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -764,7 +764,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): editdist3"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes editdist3(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BIGINT."
 
@@ -775,7 +775,7 @@ dialects = ["duckdb"]
 type = "VARBINARY"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): encode"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "blob.html"
 reasoning = "DuckDB describes encode(CAST('a' AS VARCHAR)) as VARBINARY."
 
@@ -786,7 +786,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ends_with"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes ends_with(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -798,7 +798,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): epoch"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes epoch(CAST('2024-01-02' AS DATE)) as DOUBLE."
 
@@ -810,7 +810,7 @@ argument = ["@integer", "@unsigned", "INT128", "UINT128"]
 type = "TIMESTAMP"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): epoch_ms"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes epoch_ms(CAST(1 AS BIGINT)) as TIMESTAMP."
 
@@ -822,7 +822,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): epoch_ms"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes epoch_ms(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -834,7 +834,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): epoch_ns"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes epoch_ns(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -846,7 +846,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): epoch_us"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes epoch_us(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -858,7 +858,7 @@ argument = ["@integer", "@unsigned", "INT128", "UINT128"]
 type = "ARRAY<BIGINT>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): equi_width_bins"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes equi_width_bins(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST('true' AS BOOLEAN)) as ARRAY<BIGINT>."
 
@@ -870,7 +870,7 @@ argument = ["DOUBLE", "FLOAT", "REAL"]
 type = "ARRAY<DOUBLE>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): equi_width_bins"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes equi_width_bins(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE), CAST(1 AS BIGINT), CAST('true' AS BOOLEAN)) as ARRAY<DOUBLE>."
 
@@ -882,7 +882,7 @@ argument = ["TIMESTAMP"]
 type = "ARRAY<TIMESTAMP>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): equi_width_bins"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes equi_width_bins(CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST(1 AS BIGINT), CAST('true' AS BOOLEAN)) as ARRAY<TIMESTAMP>."
 
@@ -893,7 +893,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): era"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes era(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -904,7 +904,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): even"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes even(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -915,7 +915,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): exp"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes exp(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -926,7 +926,7 @@ dialects = ["duckdb"]
 type = "INT128"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): factorial"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes factorial(CAST(1 AS INTEGER)) as INT128."
 
@@ -937,7 +937,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): favg"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes favg(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -949,7 +949,7 @@ argument = ["DECIMAL"]
 type = "DECIMAL"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): first"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes first(CAST(1 AS DECIMAL)) as DECIMAL."
 
@@ -960,7 +960,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): format_bytes"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes format_bytes(CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -971,7 +971,7 @@ dialects = ["duckdb"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): from_base64"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes from_base64(CAST('a' AS VARCHAR)) as VARBINARY."
 
@@ -982,7 +982,7 @@ dialects = ["duckdb"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): from_binary"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes from_binary(CAST('a' AS VARCHAR)) as VARBINARY."
 
@@ -993,7 +993,7 @@ dialects = ["duckdb"]
 type = "VARBINARY"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): from_hex"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes from_hex(CAST('a' AS VARCHAR)) as VARBINARY."
 
@@ -1004,7 +1004,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): fsum"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes fsum(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -1015,7 +1015,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): gamma"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes gamma(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -1027,7 +1027,7 @@ argument = ["@integer", "@unsigned", "INT128", "UINT128"]
 type = "ARRAY<BIGINT>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): generate_series"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes generate_series(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT)) as ARRAY<BIGINT>."
 
@@ -1039,7 +1039,7 @@ argument = ["TIMESTAMP"]
 type = "ARRAY<TIMESTAMP>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): generate_series"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes generate_series(CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST('1 day' AS INTERVAL)) as ARRAY<TIMESTAMP>."
 
@@ -1051,7 +1051,7 @@ argument = ["TIMESTAMPTZ"]
 type = "ARRAY<TIMESTAMPTZ>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): generate_series"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes generate_series(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('1 day' AS INTERVAL)) as ARRAY<TIMESTAMPTZ>."
 
@@ -1062,7 +1062,7 @@ dialects = ["duckdb"]
 type = "INT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): get_bit"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes get_bit(CAST('101' AS BIT), CAST(1 AS INTEGER)) as INT."
 
@@ -1073,7 +1073,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): hamming"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes hamming(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BIGINT."
 
@@ -1085,7 +1085,7 @@ argument = ["@integer", "@text", "@unsigned", "INT128", "UINT128", "VARBINARY"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): hex"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes hex(CAST(1 AS UHUGEINT)) as VARCHAR."
 
@@ -1097,7 +1097,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): hour"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes hour(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -1108,7 +1108,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): icu_sort_key"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes icu_sort_key(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -1119,7 +1119,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ilike_escape"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes ilike_escape(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -1130,7 +1130,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): in_search_path"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes in_search_path(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -1141,7 +1141,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): instr"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes instr(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BIGINT."
 
@@ -1152,7 +1152,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): isfinite"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes isfinite(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BOOLEAN."
 
@@ -1163,7 +1163,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): isinf"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes isinf(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BOOLEAN."
 
@@ -1174,7 +1174,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): isnan"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes isnan(CAST(1 AS FLOAT)) as BOOLEAN."
 
@@ -1185,7 +1185,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): isodow"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes isodow(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -1196,7 +1196,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): isoyear"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes isoyear(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -1207,7 +1207,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): jaccard"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes jaccard(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as DOUBLE."
 
@@ -1218,7 +1218,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): jaro_similarity"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes jaro_similarity(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -1229,7 +1229,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): jaro_winkler_similarity"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes jaro_winkler_similarity(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -1241,7 +1241,7 @@ arguments = [["JSON"], ["@text"]]
 type = "UBIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_array_length"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_array_length(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as UBIGINT."
 
@@ -1253,7 +1253,7 @@ arguments = [["JSON"], ["ARRAY"]]
 type = "ARRAY<UBIGINT>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_array_length"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_array_length(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<UBIGINT>."
 
@@ -1265,7 +1265,7 @@ arguments = [["@text"], ["@text"]]
 type = "UBIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_array_length"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_array_length(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as UBIGINT."
 
@@ -1277,7 +1277,7 @@ arguments = [["@text"], ["ARRAY"]]
 type = "ARRAY<UBIGINT>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_array_length"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_array_length(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<UBIGINT>."
 
@@ -1288,7 +1288,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_contains"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_contains(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -1299,7 +1299,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_deep_merge"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_deep_merge(CAST(NULL AS JSON), CAST(NULL AS JSON), CAST(NULL AS JSON)) as JSON."
 
@@ -1310,7 +1310,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_deserialize_sql"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_deserialize_sql(CAST(NULL AS JSON)) as VARCHAR."
 
@@ -1322,7 +1322,7 @@ arguments = [["JSON"], ["@text"]]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_exists"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_exists(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -1334,7 +1334,7 @@ arguments = [["JSON"], ["ARRAY"]]
 type = "ARRAY<BOOLEAN>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_exists"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_exists(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<BOOLEAN>."
 
@@ -1346,7 +1346,7 @@ arguments = [["@text"], ["@text"]]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_exists"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_exists(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -1358,7 +1358,7 @@ arguments = [["@text"], ["ARRAY"]]
 type = "ARRAY<BOOLEAN>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_exists"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_exists(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<BOOLEAN>."
 
@@ -1370,7 +1370,7 @@ arguments = [["JSON"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract(CAST(NULL AS JSON), CAST(1 AS BIGINT)) as JSON."
 
@@ -1382,7 +1382,7 @@ arguments = [["JSON"], ["@text"]]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as JSON."
 
@@ -1394,7 +1394,7 @@ arguments = [["JSON"], ["ARRAY"]]
 type = "ARRAY<JSON>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<JSON>."
 
@@ -1406,7 +1406,7 @@ arguments = [["@text"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as JSON."
 
@@ -1418,7 +1418,7 @@ arguments = [["@text"], ["@text"]]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as JSON."
 
@@ -1430,7 +1430,7 @@ arguments = [["@text"], ["ARRAY"]]
 type = "ARRAY<JSON>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<JSON>."
 
@@ -1442,7 +1442,7 @@ arguments = [["JSON"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path(CAST(NULL AS JSON), CAST(1 AS BIGINT)) as JSON."
 
@@ -1454,7 +1454,7 @@ arguments = [["JSON"], ["@text"]]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as JSON."
 
@@ -1466,7 +1466,7 @@ arguments = [["JSON"], ["ARRAY"]]
 type = "ARRAY<JSON>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<JSON>."
 
@@ -1478,7 +1478,7 @@ arguments = [["@text"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as JSON."
 
@@ -1490,7 +1490,7 @@ arguments = [["@text"], ["@text"]]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as JSON."
 
@@ -1502,7 +1502,7 @@ arguments = [["@text"], ["ARRAY"]]
 type = "ARRAY<JSON>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<JSON>."
 
@@ -1514,7 +1514,7 @@ arguments = [["JSON"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path_text"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path_text(CAST(NULL AS JSON), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -1526,7 +1526,7 @@ arguments = [["JSON"], ["@text"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path_text"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path_text(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -1538,7 +1538,7 @@ arguments = [["JSON"], ["ARRAY"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path_text"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path_text(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
 
@@ -1550,7 +1550,7 @@ arguments = [["@text"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path_text"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path_text(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -1562,7 +1562,7 @@ arguments = [["@text"], ["@text"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path_text"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path_text(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -1574,7 +1574,7 @@ arguments = [["@text"], ["ARRAY"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path_text"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_path_text(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
 
@@ -1586,7 +1586,7 @@ arguments = [["JSON"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_string"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_string(CAST(NULL AS JSON), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -1598,7 +1598,7 @@ arguments = [["JSON"], ["@text"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_string"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_string(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -1610,7 +1610,7 @@ arguments = [["JSON"], ["ARRAY"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_string"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_string(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
 
@@ -1622,7 +1622,7 @@ arguments = [["@text"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_string"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_string(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -1634,7 +1634,7 @@ arguments = [["@text"], ["@text"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_string"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_string(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -1646,7 +1646,7 @@ arguments = [["@text"], ["ARRAY"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_string"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_extract_string(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
 
@@ -1657,7 +1657,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_insert"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_insert(CAST(NULL AS JSON), CAST('a' AS VARCHAR), CAST(NULL AS JSON)) as JSON."
 
@@ -1669,7 +1669,7 @@ arguments = [["JSON"], ["@text"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_keys"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_keys(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as ARRAY<VARCHAR>."
 
@@ -1681,7 +1681,7 @@ arguments = [["@text"], ["@text"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_keys"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_keys(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as ARRAY<VARCHAR>."
 
@@ -1692,7 +1692,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_merge_patch"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_merge_patch(CAST(NULL AS JSON), CAST(NULL AS JSON), CAST(NULL AS JSON)) as JSON."
 
@@ -1703,7 +1703,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_merge_patch_diff"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_merge_patch_diff(CAST(NULL AS JSON), CAST(NULL AS JSON)) as JSON."
 
@@ -1714,7 +1714,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_normalize"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_normalize(CAST(NULL AS JSON)) as VARCHAR."
 
@@ -1725,7 +1725,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_pretty"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_pretty(CAST(NULL AS JSON)) as VARCHAR."
 
@@ -1736,7 +1736,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_remove"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_remove(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as JSON."
 
@@ -1747,7 +1747,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_replace"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_replace(CAST(NULL AS JSON), CAST('a' AS VARCHAR), CAST(NULL AS JSON)) as JSON."
 
@@ -1758,7 +1758,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_serialize_plan"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_serialize_plan(CAST('a' AS VARCHAR), CAST('true' AS BOOLEAN), CAST('true' AS BOOLEAN), CAST('true' AS BOOLEAN), CAST('true' AS BOOLEAN), CAST('true' AS BOOLEAN)) as JSON."
 
@@ -1769,7 +1769,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_serialize_sql"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_serialize_sql(CAST('a' AS VARCHAR), CAST('true' AS BOOLEAN), CAST('true' AS BOOLEAN), CAST('true' AS BOOLEAN), CAST('true' AS BOOLEAN)) as JSON."
 
@@ -1780,7 +1780,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_set"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_set(CAST(NULL AS JSON), CAST('a' AS VARCHAR), CAST(NULL AS JSON)) as JSON."
 
@@ -1791,7 +1791,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_strip_nulls"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_strip_nulls(CAST(NULL AS JSON)) as JSON."
 
@@ -1802,7 +1802,7 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_structure"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_structure(CAST('a' AS VARCHAR)) as JSON."
 
@@ -1814,7 +1814,7 @@ arguments = [["JSON"], ["@text"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_type"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_type(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -1826,7 +1826,7 @@ arguments = [["JSON"], ["ARRAY"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_type"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_type(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
 
@@ -1838,7 +1838,7 @@ arguments = [["@text"], ["@text"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_type"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_type(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -1850,7 +1850,7 @@ arguments = [["@text"], ["ARRAY"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_type"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_type(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
 
@@ -1861,7 +1861,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_valid"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_valid(CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -1873,7 +1873,7 @@ arguments = [["JSON"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_value"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_value(CAST(NULL AS JSON), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -1885,7 +1885,7 @@ arguments = [["JSON"], ["@text"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_value"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_value(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -1897,7 +1897,7 @@ arguments = [["JSON"], ["ARRAY"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_value"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_value(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
 
@@ -1909,7 +1909,7 @@ arguments = [["@text"], ["@integer", "@unsigned", "INT128", "UINT128"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_value"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_value(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -1921,7 +1921,7 @@ arguments = [["@text"], ["@text"]]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_value"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_value(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -1933,7 +1933,7 @@ arguments = [["@text"], ["ARRAY"]]
 type = "ARRAY<VARCHAR>"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_value"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_value(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
 
@@ -1944,7 +1944,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): julian"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes julian(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as DOUBLE."
 
@@ -1955,7 +1955,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kahan_sum"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes kahan_sum(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -1966,7 +1966,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kurtosis"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes kurtosis(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -1977,7 +1977,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kurtosis_pop"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes kurtosis_pop(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -1989,7 +1989,7 @@ argument = ["DECIMAL"]
 type = "DECIMAL"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): last"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes last(CAST(1 AS DECIMAL)) as DECIMAL."
 
@@ -2000,7 +2000,7 @@ dialects = ["duckdb"]
 type = "DATE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): last_day"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes last_day(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as DATE."
 
@@ -2011,7 +2011,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): lcase"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes lcase(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2022,7 +2022,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): left"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes left(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -2033,7 +2033,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): left_grapheme"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes left_grapheme(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -2045,7 +2045,7 @@ argument = ["@text", "BIT"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): len"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "list.html"
 reasoning = "DuckDB describes len(CAST('101' AS BIT)) as BIGINT."
 
@@ -2056,7 +2056,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): length_grapheme"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes length_grapheme(CAST('a' AS VARCHAR)) as BIGINT."
 
@@ -2067,7 +2067,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): levenshtein"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes levenshtein(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BIGINT."
 
@@ -2078,7 +2078,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): lgamma"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes lgamma(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2089,7 +2089,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): like_escape"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes like_escape(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -2101,7 +2101,7 @@ argument = ["@text"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_element"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "list.html"
 reasoning = "DuckDB describes list_element(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -2113,7 +2113,7 @@ argument = ["@text"]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_extract"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "list.html"
 reasoning = "DuckDB describes list_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -2124,7 +2124,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ln"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes ln(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2135,7 +2135,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): log"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes log(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2146,7 +2146,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): log10"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes log10(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2157,7 +2157,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): log2"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes log2(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2168,7 +2168,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): lpad"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes lpad(CAST('a' AS VARCHAR), CAST(1 AS INTEGER), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2179,7 +2179,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ltrim"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes ltrim(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2191,7 +2191,7 @@ argument = ["@integer", "@unsigned", "INT128", "UINT128"]
 type = "DATE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_date"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes make_date(CAST(1 AS INTEGER)) as DATE."
 
@@ -2202,7 +2202,7 @@ dialects = ["duckdb"]
 type = "TIME"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_time"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes make_time(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS DOUBLE)) as TIME."
 
@@ -2213,7 +2213,7 @@ dialects = ["duckdb"]
 type = "TIMESTAMP"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_timestamp"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes make_timestamp(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS DOUBLE)) as TIMESTAMP."
 
@@ -2224,7 +2224,7 @@ dialects = ["duckdb"]
 type = "TIMESTAMP"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_timestamp_ms"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes make_timestamp_ms(CAST(1 AS BIGINT)) as TIMESTAMP."
 
@@ -2235,7 +2235,7 @@ dialects = ["duckdb"]
 type = "TIMESTAMPTZ"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_timestamptz"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes make_timestamptz(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS DOUBLE), CAST('a' AS VARCHAR)) as TIMESTAMPTZ."
 
@@ -2246,7 +2246,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): md5"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes md5(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2257,7 +2257,7 @@ dialects = ["duckdb"]
 type = "UINT128"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): md5_number"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes md5_number(CAST('a' AS VARCHAR)) as UINT128."
 
@@ -2269,7 +2269,7 @@ argument = ["@integer", "@unsigned", "DECIMAL", "DOUBLE", "FLOAT", "INT128", "RE
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes mean(CAST(1 AS SMALLINT)) as DOUBLE."
 
@@ -2281,7 +2281,7 @@ argument = ["INTERVAL"]
 type = "INTERVAL"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes mean(CAST('1 day' AS INTERVAL)) as INTERVAL."
 
@@ -2293,7 +2293,7 @@ argument = ["TIME"]
 type = "TIME"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes mean(CAST('10:00:00' AS TIME)) as TIME."
 
@@ -2305,7 +2305,7 @@ argument = ["TIMETZ"]
 type = "TIMETZ"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes mean(CAST('10:00:00+00' AS TIME WITH TIME ZONE)) as TIMETZ."
 
@@ -2317,7 +2317,7 @@ argument = ["TIMESTAMP"]
 type = "TIMESTAMP"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes mean(CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as TIMESTAMP."
 
@@ -2329,7 +2329,7 @@ argument = ["TIMESTAMPTZ"]
 type = "TIMESTAMPTZ"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes mean(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as TIMESTAMPTZ."
 
@@ -2341,7 +2341,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): microsecond"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes microsecond(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -2352,7 +2352,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): millennium"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes millennium(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -2364,7 +2364,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): millisecond"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes millisecond(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -2376,7 +2376,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): minute"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes minute(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -2387,7 +2387,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mismatches"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes mismatches(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BIGINT."
 
@@ -2398,7 +2398,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): month"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes month(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -2409,7 +2409,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): monthname"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes monthname(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as VARCHAR."
 
@@ -2421,7 +2421,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): nanosecond"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes nanosecond(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -2432,7 +2432,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): nfc_normalize"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes nfc_normalize(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2443,7 +2443,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): normalized_interval"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes normalized_interval(CAST('1 day' AS INTERVAL)) as INTERVAL."
 
@@ -2454,7 +2454,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): not_ilike_escape"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes not_ilike_escape(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -2465,7 +2465,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): not_like_escape"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes not_like_escape(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -2476,7 +2476,7 @@ dialects = ["duckdb"]
 type = "INT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ord"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes ord(CAST('a' AS VARCHAR)) as INT."
 
@@ -2487,7 +2487,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_dirname"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes parse_dirname(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2498,7 +2498,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_dirpath"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes parse_dirpath(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2509,7 +2509,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_filename"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes parse_filename(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2520,7 +2520,7 @@ dialects = ["duckdb"]
 type = "UBIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_formatted_bytes"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes parse_formatted_bytes(CAST('a' AS VARCHAR)) as UBIGINT."
 
@@ -2531,7 +2531,7 @@ dialects = ["duckdb"]
 type = "ARRAY<VARCHAR>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_path"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes parse_path(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as ARRAY<VARCHAR>."
 
@@ -2542,7 +2542,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): path_join"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes path_join(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2553,7 +2553,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): pow"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes pow(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2564,7 +2564,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): power"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes power(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2575,7 +2575,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): prefix"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes prefix(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -2586,7 +2586,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): product"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes product(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2597,7 +2597,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): quarter"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes quarter(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -2609,7 +2609,7 @@ argument = ["@integer", "@unsigned", "INT128", "UINT128"]
 type = "ARRAY<BIGINT>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): range"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes range(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT)) as ARRAY<BIGINT>."
 
@@ -2621,7 +2621,7 @@ argument = ["TIMESTAMP"]
 type = "ARRAY<TIMESTAMP>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): range"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes range(CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST('1 day' AS INTERVAL)) as ARRAY<TIMESTAMP>."
 
@@ -2633,7 +2633,7 @@ argument = ["TIMESTAMPTZ"]
 type = "ARRAY<TIMESTAMPTZ>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): range"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes range(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('1 day' AS INTERVAL)) as ARRAY<TIMESTAMPTZ>."
 
@@ -2644,7 +2644,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regexp_escape"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "regular_expressions.html"
 reasoning = "DuckDB describes regexp_escape(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2655,7 +2655,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_avgx"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes regr_avgx(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2666,7 +2666,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_avgy"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes regr_avgy(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2677,7 +2677,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_intercept"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes regr_intercept(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2688,7 +2688,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_r2"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes regr_r2(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2699,7 +2699,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_slope"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes regr_slope(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2710,7 +2710,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_sxx"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes regr_sxx(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2721,7 +2721,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_sxy"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes regr_sxy(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2732,7 +2732,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_syy"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes regr_syy(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2744,7 +2744,7 @@ argument = ["VARBINARY"]
 type = "VARBINARY"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): repeat"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes repeat(CAST('a' AS BLOB), CAST(1 AS BIGINT)) as VARBINARY."
 
@@ -2756,7 +2756,7 @@ argument = ["@text"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): repeat"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes repeat(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -2767,7 +2767,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): reverse"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes reverse(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2778,7 +2778,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): right"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes right(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -2789,7 +2789,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): right_grapheme"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes right_grapheme(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -2800,7 +2800,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): rpad"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes rpad(CAST('a' AS VARCHAR), CAST(1 AS INTEGER), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2811,7 +2811,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): rtrim"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes rtrim(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2823,7 +2823,7 @@ argument = ["DATE", "INTERVAL", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): second"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes second(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -2834,7 +2834,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sem"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes sem(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2845,7 +2845,7 @@ dialects = ["duckdb"]
 type = "BIT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): set_bit"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes set_bit(CAST('101' AS BIT), CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as BIT."
 
@@ -2856,7 +2856,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sha1"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes sha1(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2867,7 +2867,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sha256"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes sha256(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2878,7 +2878,7 @@ dialects = ["duckdb"]
 type = "TINYINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sign"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes sign(CAST(1 AS UTINYINT)) as TINYINT."
 
@@ -2889,7 +2889,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): signbit"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes signbit(CAST(1 AS FLOAT)) as BOOLEAN."
 
@@ -2900,7 +2900,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sinh"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes sinh(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2911,7 +2911,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): skewness"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes skewness(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2922,7 +2922,7 @@ dialects = ["duckdb"]
 type = "ARRAY<VARCHAR>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): split"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes split(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as ARRAY<VARCHAR>."
 
@@ -2933,7 +2933,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sqrt"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes sqrt(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -2944,7 +2944,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): starts_with"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes starts_with(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -2955,7 +2955,7 @@ dialects = ["duckdb"]
 type = "ARRAY<VARCHAR>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): str_split"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes str_split(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as ARRAY<VARCHAR>."
 
@@ -2967,7 +2967,7 @@ arguments = [["DATE"], ["@text"]]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strftime"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes strftime(CAST('2024-01-02' AS DATE), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2979,7 +2979,7 @@ arguments = [["TIMESTAMP"], ["@text"]]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strftime"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes strftime(CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -2991,7 +2991,7 @@ arguments = [["TIMESTAMPTZ"], ["@text"]]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strftime"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes strftime(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -3003,7 +3003,7 @@ arguments = [["@text"], ["DATE"]]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strftime"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes strftime(CAST('a' AS VARCHAR), CAST('2024-01-02' AS DATE)) as VARCHAR."
 
@@ -3015,7 +3015,7 @@ arguments = [["@text"], ["TIMESTAMP"]]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strftime"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes strftime(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as VARCHAR."
 
@@ -3027,7 +3027,7 @@ arguments = [["@text"], ["TIMESTAMPTZ"]]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strftime"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes strftime(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as VARCHAR."
 
@@ -3038,7 +3038,7 @@ dialects = ["duckdb"]
 type = "ARRAY<VARCHAR>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): string_split"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes string_split(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as ARRAY<VARCHAR>."
 
@@ -3049,7 +3049,7 @@ dialects = ["duckdb"]
 type = "ARRAY<VARCHAR>"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): string_to_array"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes string_to_array(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as ARRAY<VARCHAR>."
 
@@ -3060,7 +3060,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strip_accents"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes strip_accents(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -3071,7 +3071,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strlen"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes strlen(CAST('a' AS VARCHAR)) as BIGINT."
 
@@ -3082,7 +3082,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strpos"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes strpos(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BIGINT."
 
@@ -3093,7 +3093,7 @@ dialects = ["duckdb"]
 type = "TIMESTAMP"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strptime"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes strptime(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as TIMESTAMP."
 
@@ -3104,7 +3104,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): substring_grapheme"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes substring_grapheme(CAST('a' AS VARCHAR), CAST(1 AS BIGINT), CAST(1 AS BIGINT)) as VARCHAR."
 
@@ -3115,7 +3115,7 @@ dialects = ["duckdb"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): suffix"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes suffix(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
@@ -3127,7 +3127,7 @@ argument = ["@integer", "@unsigned", "INT128", "UINT128"]
 type = "INT128"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sum_no_overflow"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes sum_no_overflow(CAST(1 AS INTEGER)) as INT128."
 
@@ -3139,7 +3139,7 @@ argument = ["DECIMAL"]
 type = "DECIMAL"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sum_no_overflow"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes sum_no_overflow(CAST(1 AS DECIMAL)) as DECIMAL."
 
@@ -3150,7 +3150,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sumkahan"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes sumkahan(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -3161,7 +3161,7 @@ dialects = ["duckdb"]
 type = "DOUBLE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): tanh"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes tanh(CAST(1 AS DOUBLE)) as DOUBLE."
 
@@ -3173,7 +3173,7 @@ arguments = [["INTERVAL"], ["DATE"]]
 type = "DATE"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): time_bucket"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes time_bucket(CAST('1 day' AS INTERVAL), CAST('2024-01-02' AS DATE), CAST('1 day' AS INTERVAL)) as DATE."
 
@@ -3185,7 +3185,7 @@ arguments = [["INTERVAL"], ["TIME"]]
 type = "TIME"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): time_bucket"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes time_bucket(CAST('1 day' AS INTERVAL), CAST('10:00:00' AS TIME), CAST('10:00:00' AS TIME)) as TIME."
 
@@ -3197,7 +3197,7 @@ arguments = [["INTERVAL"], ["TIMESTAMP"]]
 type = "TIMESTAMP"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): time_bucket"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes time_bucket(CAST('1 day' AS INTERVAL), CAST('2024-01-02 10:00:00' AS TIMESTAMP), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as TIMESTAMP."
 
@@ -3209,7 +3209,7 @@ arguments = [["INTERVAL"], ["TIMESTAMPTZ"]]
 type = "TIMESTAMPTZ"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): time_bucket"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes time_bucket(CAST('1 day' AS INTERVAL), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('a' AS VARCHAR)) as TIMESTAMPTZ."
 
@@ -3220,7 +3220,7 @@ dialects = ["duckdb"]
 type = "UBIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timetz_byte_comparable"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timetz_byte_comparable(CAST('10:00:00+00' AS TIME WITH TIME ZONE)) as UBIGINT."
 
@@ -3232,7 +3232,7 @@ arguments = [["INTERVAL"], ["TIMETZ"]]
 type = "TIMETZ"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timezone(CAST('1 day' AS INTERVAL), CAST('10:00:00+00' AS TIME WITH TIME ZONE)) as TIMETZ."
 
@@ -3244,7 +3244,7 @@ arguments = [["@text"], ["TIMETZ"]]
 type = "TIMETZ"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timezone(CAST('a' AS VARCHAR), CAST('10:00:00+00' AS TIME WITH TIME ZONE)) as TIMETZ."
 
@@ -3256,7 +3256,7 @@ arguments = [["@text"], ["TIMESTAMP"]]
 type = "TIMESTAMPTZ"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timezone(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as TIMESTAMPTZ."
 
@@ -3268,7 +3268,7 @@ arguments = [["@text"], ["TIMESTAMPTZ"]]
 type = "TIMESTAMP"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timezone(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as TIMESTAMP."
 
@@ -3280,7 +3280,7 @@ argument = ["DATE", "INTERVAL"]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone_hour"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timezone_hour(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -3292,7 +3292,7 @@ argument = ["TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone_hour"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timezone_hour(CAST('10:00:00' AS TIME)) as BIGINT."
 
@@ -3304,7 +3304,7 @@ argument = ["DATE", "INTERVAL"]
 type = "BIGINT"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone_minute"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timezone_minute(CAST('2024-01-02' AS DATE)) as BIGINT."
 
@@ -3316,7 +3316,7 @@ argument = ["TIME", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone_minute"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timezone_minute(CAST('10:00:00' AS TIME)) as BIGINT."
 
@@ -3327,7 +3327,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_base"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes to_base(CAST(1 AS BIGINT), CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as VARCHAR."
 
@@ -3338,7 +3338,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_base64"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes to_base64(CAST('a' AS BLOB)) as VARCHAR."
 
@@ -3350,7 +3350,7 @@ argument = ["@integer", "@text", "@unsigned", "INT128", "UINT128"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_binary"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "numeric.html"
 reasoning = "DuckDB describes to_binary(CAST(1 AS UHUGEINT)) as VARCHAR."
 
@@ -3361,7 +3361,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_centuries"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_centuries(CAST(1 AS INTEGER)) as INTERVAL."
 
@@ -3372,7 +3372,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_days"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_days(CAST(1 AS INTEGER)) as INTERVAL."
 
@@ -3383,7 +3383,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_decades"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_decades(CAST(1 AS INTEGER)) as INTERVAL."
 
@@ -3395,7 +3395,7 @@ argument = ["@integer", "@text", "@unsigned", "INT128", "UINT128", "VARBINARY"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_hex"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "numeric.html"
 reasoning = "DuckDB describes to_hex(CAST(1 AS UHUGEINT)) as VARCHAR."
 
@@ -3406,7 +3406,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_hours"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_hours(CAST(1 AS BIGINT)) as INTERVAL."
 
@@ -3417,7 +3417,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_microseconds"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_microseconds(CAST(1 AS BIGINT)) as INTERVAL."
 
@@ -3428,7 +3428,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_millennia"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_millennia(CAST(1 AS INTEGER)) as INTERVAL."
 
@@ -3439,7 +3439,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_milliseconds"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_milliseconds(CAST(1 AS DOUBLE)) as INTERVAL."
 
@@ -3450,7 +3450,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_minutes"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_minutes(CAST(1 AS BIGINT)) as INTERVAL."
 
@@ -3461,7 +3461,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_months"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_months(CAST(1 AS INTEGER)) as INTERVAL."
 
@@ -3472,7 +3472,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_quarters"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_quarters(CAST(1 AS INTEGER)) as INTERVAL."
 
@@ -3483,7 +3483,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_seconds"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_seconds(CAST(1 AS DOUBLE)) as INTERVAL."
 
@@ -3494,7 +3494,7 @@ dialects = ["duckdb"]
 type = "TIMESTAMPTZ"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_timestamp"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_timestamp(CAST(1 AS DOUBLE)) as TIMESTAMPTZ."
 
@@ -3505,7 +3505,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_weeks"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_weeks(CAST(1 AS INTEGER)) as INTERVAL."
 
@@ -3516,7 +3516,7 @@ dialects = ["duckdb"]
 type = "INTERVAL"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_years"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_years(CAST(1 AS INTEGER)) as INTERVAL."
 
@@ -3527,7 +3527,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): translate"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes translate(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -3538,7 +3538,7 @@ dialects = ["duckdb"]
 type = "TIMESTAMP"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): try_strptime"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes try_strptime(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as TIMESTAMP."
 
@@ -3549,7 +3549,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ucase"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes ucase(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -3560,7 +3560,7 @@ dialects = ["duckdb"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): unbin"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes unbin(CAST('a' AS VARCHAR)) as VARBINARY."
 
@@ -3571,7 +3571,7 @@ dialects = ["duckdb"]
 type = "VARBINARY"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): unhex"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes unhex(CAST('a' AS VARCHAR)) as VARBINARY."
 
@@ -3582,7 +3582,7 @@ dialects = ["duckdb"]
 type = "INT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): unicode"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes unicode(CAST('a' AS VARCHAR)) as INT."
 
@@ -3593,7 +3593,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): url_decode"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes url_decode(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -3604,7 +3604,7 @@ dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): url_encode"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes url_encode(CAST('a' AS VARCHAR)) as VARCHAR."
 
@@ -3615,7 +3615,7 @@ dialects = ["duckdb"]
 type = "TIMESTAMPTZ"
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): uuid_extract_timestamp"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes uuid_extract_timestamp(CAST('00000000-0000-0000-0000-000000000001' AS UUID)) as TIMESTAMPTZ."
 
@@ -3626,7 +3626,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): week"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes week(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -3637,7 +3637,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): weekday"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes weekday(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -3648,7 +3648,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): weekofyear"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes weekofyear(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -3659,7 +3659,7 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): year"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes year(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
 
@@ -3670,6 +3670,6 @@ dialects = ["duckdb"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): yearweek"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes yearweek(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."

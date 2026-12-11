@@ -15,7 +15,7 @@ left = ["JSON"]
 type = "JSON"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (json -> text)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
 reasoning = "`->` on a json value gives json; a missing member gives NULL."
 ```
@@ -34,7 +34,7 @@ reasoning = "`->` on a json value gives json; a missing member gives NULL."
 | `extension` | no | The PostgreSQL extension that defines the function or operator: the rule applies only to a schema that runs `CREATE EXTENSION` for it (see [Extensions](#extensions)) |
 | `left-parameter`, `right-parameter` | no | The SQL type (`TEXT`, `ARRAY<TEXT>`, ...) a placeholder on that side gets when the other operand matches its own `left` or `right` |
 | `reference.postgres`, `reference.mysql`, `reference.sqlite`, `reference.duckdb`, `reference.clickhouse` | one at least | The documentation of that database the rule follows: product, version, section. `--explain` and hover show the configured dialect's, or all of them for a dialect none documents |
-| `versions.<database>` | with each `reference` | The server versions the rule holds for, `>=X` or `>=X,<Y`: the release that added the function or operator, from the function catalog's last column when it gives one. With `version` set, a rule whose versions do not admit the oldest allowed version types nothing |
+| `versions.<database>` | with each `reference` | The server versions the rule holds for, `>=X` or `>=X,<Y`: the release that added the function or operator, `>=0` when none is known. With `version` set, a rule whose versions do not admit the oldest allowed version types nothing, nor does any rule a function the oldest lacks (the function catalog's last column) |
 | `docs.<database>` | with each `reference` | The page of that documentation the rule follows, relative to the manual (`functions-string.html#FUNCTIONS-STRING-SQL`), or an `https://` URL for documentation outside it (PostGIS, pgvector). Links name the oldest allowed version's manual (`src/docs.rs` lists the published ones) |
 | `reasoning` | yes | Why, in one sentence |
 
@@ -61,7 +61,7 @@ type = "JSONB"
 nullability = "nullable"
 right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (jsonb -> text → jsonb)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
 reasoning = "`->` on a jsonb value gives jsonb; a missing member or element gives NULL."
 ```
@@ -99,7 +99,7 @@ argument = ["SMALLINT", "INT"]
 type = "BIGINT"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( integer ) → bigint)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing small integers widens to bigint so the sum fits."
 ```
@@ -196,7 +196,7 @@ extension = "hstore"
 type = "ARRAY<TEXT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (akeys, avals, hstore_to_array → text[])"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Each returns the keys, values or pairs as a `text[]`, NULL only for a NULL argument."
 ```

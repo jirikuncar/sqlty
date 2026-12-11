@@ -7,7 +7,7 @@ dialects = ["postgres"]
 type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The result has the type of the first argument."
 
@@ -18,7 +18,7 @@ dialects = ["postgres"]
 type = "@random"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.6 Random Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE"
 reasoning = "Without arguments the result is `double precision`; with bounds it has their type."
 
@@ -29,7 +29,7 @@ dialects = ["postgres"]
 type = "@real"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "Floating-point and integer input give `double precision`, and `numeric` input gives `numeric`."
 
@@ -41,7 +41,7 @@ argument = ["MACADDR", "MACADDR8"]
 type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.41 MAC Address Functions, Table 9.42 MAC Address 8 Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-net.html#MACADDR-FUNCTIONS-TABLE"
 reasoning = "Truncating a MAC address keeps its type: `trunc(macaddr)` gives `macaddr`, `trunc(macaddr8)` gives `macaddr8`."
 
@@ -52,7 +52,7 @@ dialects = ["postgres"]
 type = "@scaled"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The one-argument form follows the argument as `ceil` does, and a scale or base makes it `numeric`."
 
@@ -63,7 +63,7 @@ dialects = ["postgres"]
 type = "DECIMAL"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The documentation gives each of these a `numeric` result."
 
@@ -74,7 +74,7 @@ dialects = ["postgres"]
 type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions, Table 9.6 Random Functions, Table 9.7 Trigonometric Functions, Table 9.8 Hyperbolic Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The documentation gives each of these a `double precision` result."
 
@@ -85,7 +85,7 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The documentation gives each of these an `integer` result."
 
@@ -96,7 +96,7 @@ dialects = ["postgres"]
 type = "@void"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.6 Random Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE"
 reasoning = "The function returns `void`, which the driver reads as None."
 
@@ -107,7 +107,7 @@ dialects = ["postgres"]
 type = "@series"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The overloads take two `integer`, `bigint` or `numeric` arguments and return that type, so the result is the arguments' common type with `smallint` widened to `integer`."
 

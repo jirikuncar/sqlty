@@ -7,7 +7,7 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.30 Event Trigger Functions, Table 9.108 Table Rewrite Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-event-triggers.html#FUNCTIONS-EVENT-TRIGGER-TABLE-REWRITE"
 reasoning = "The documentation gives the function an `integer` result."
 
@@ -18,6 +18,6 @@ dialects = ["postgres"]
 type = "OID"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.30 Event Trigger Functions, Table 9.108 Table Rewrite Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-event-triggers.html#FUNCTIONS-EVENT-TRIGGER-TABLE-REWRITE"
 reasoning = "The documentation gives the function an `oid` result."

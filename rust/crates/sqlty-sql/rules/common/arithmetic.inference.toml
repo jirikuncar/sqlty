@@ -8,13 +8,13 @@ left = ["@numeric"]
 right = ["@numeric"]
 type = "@promote"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "arithmetic-functions.html"
 reference.sqlite = "SQLite documentation, SQL Language Expressions, 2 Operators"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "lang_expr.html#operators_and_parse_affecting_attributes"
 reasoning = "Arithmetic on two numbers gives the wider of their types."
 
@@ -26,10 +26,10 @@ right = ["@numeric"]
 type = "@promote"
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (Division by zero produces a NULL result)"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "arithmetic-functions.html#operator_divide"
 reference.sqlite = "SQLite documentation, SQL Language Expressions, 2 Operators (the result of any binary operator is either a numeric value or NULL)"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "lang_expr.html#operators_and_parse_affecting_attributes"
 reasoning = "Division gives the wider type, and NULL for a zero divisor."
 
@@ -39,7 +39,7 @@ operators = ["Divide", "Modulo"]
 type = "@unknown"
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (Division by zero produces a NULL result)"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "arithmetic-functions.html#operator_divide"
 reasoning = "A division by zero gives NULL whatever the operand types; other operand types have no known result."
 
@@ -50,7 +50,7 @@ left = ["DECIMAL", "NUMERIC"]
 right = ["@integer", "DECIMAL", "NUMERIC"]
 type = "DECIMAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (numeric ^ numeric → numeric)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "`^` keeps exact numbers exact: an integer converts to numeric implicitly, so numeric ^ integer is numeric."
 
@@ -61,7 +61,7 @@ left = ["@integer"]
 right = ["DECIMAL", "NUMERIC"]
 type = "DECIMAL"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (numeric ^ numeric → numeric)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "`^` keeps exact numbers exact: an integer converts to numeric implicitly, so integer ^ numeric is numeric."
 
@@ -70,6 +70,6 @@ id = "common.arithmetic.power"
 operator = "PGExp"
 type = "DOUBLE"
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (double precision ^ double precision → double precision)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "`^` on anything but two exact numbers is computed in double precision."

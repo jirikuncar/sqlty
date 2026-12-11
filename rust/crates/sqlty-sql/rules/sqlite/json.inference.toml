@@ -7,7 +7,7 @@ dialects = ["sqlite"]
 type = "TEXT"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.10 The -> and ->> operators (https://www.sqlite.org/json1.html#jptr)"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "json1.html#jptr"
 reasoning = "`->` gives the text JSON representation of the subcomponent; a missing path gives NULL."
 
@@ -18,7 +18,7 @@ dialects = ["sqlite"]
 type = "@any"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.10 The -> and ->> operators (https://www.sqlite.org/json1.html#jptr)"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "json1.html#jptr"
 reasoning = "`->>` gives the SQL value of the element (INTEGER, REAL or TEXT), not always text; a missing path gives NULL."
 
@@ -29,7 +29,7 @@ dialects = ["sqlite"]
 type = "@any"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.8 The json_extract() function (https://www.sqlite.org/json1.html#jex)"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "json1.html#jex"
 reasoning = "With one path, `json_extract` gives the SQL value of the element (INTEGER, REAL or TEXT), and NULL for a missing path or a JSON null; with more, the text of a JSON array."
 
@@ -51,7 +51,7 @@ dialects = ["sqlite"]
 type = "BIGINT"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "json1.html"
 reasoning = "Each of these returns an integer."
 
@@ -84,7 +84,7 @@ dialects = ["sqlite"]
 type = "TEXT"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "json1.html"
 reasoning = "Each of these returns text."
 
@@ -95,7 +95,7 @@ dialects = ["sqlite"]
 type = "TEXT"
 nullability = "non-null"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "json1.html"
 reasoning = "Each of these returns text. It never returns NULL, even for NULL arguments."
 
@@ -106,7 +106,7 @@ dialects = ["sqlite"]
 type = "TEXT"
 nullability = "aggregate"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.23 Array and object aggregate functions (https://www.sqlite.org/json1.html#jgrouparray)"
-versions.sqlite = ">=3"
+versions.sqlite = ">=0"
 docs.sqlite = "json1.html"
 reasoning = "Each of these returns text, an empty array or object over no rows."
 

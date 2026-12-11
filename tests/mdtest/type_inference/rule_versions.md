@@ -68,13 +68,51 @@ SELECT upper(name) AS u FROM users
 -- docs: u: https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-SQL
 ```
 
+## Older than the oldest manual
+
+A rule holds for every version unless the release that added its function is known, and a
+link names the oldest manual the vendor publishes.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+version = ">=13"
+```
+
+```sql
+SELECT id + 1 AS n, upper(name) AS u FROM users
+-- columns: n: int (INT)
+-- columns: u: str (TEXT)
+-- docs: n: https://www.postgresql.org/docs/14/functions-math.html#FUNCTIONS-MATH-OP-TABLE
+-- docs: u: https://www.postgresql.org/docs/14/functions-string.html#FUNCTIONS-STRING-SQL
+```
+
+## A function newer than the others of its rule
+
+`to_bin` arrived in PostgreSQL 17 and shares a rule with functions older than 14, so on 16
+the call is untyped while `lpad` is typed.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+version = ">=16"
+```
+
+```sql
+SELECT to_bin(id) AS b, lpad(name, 3) AS p FROM users
+-- columns: b: None (None)
+-- columns: p: str (TEXT)
+```
+
 ## MySQL
 
 ```toml
 [tool.sqlty]
 dialect = "mysql"
 schema = "mysql.sql"
-version = ">=8.0"
+version = ">=5.7"
 ```
 
 `mysql.sql`:

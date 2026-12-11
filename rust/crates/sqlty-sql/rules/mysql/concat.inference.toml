@@ -6,6 +6,6 @@ operator = "StringConcat"
 dialects = ["mysql"]
 type = "@unknown"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.4.3 Logical Operators (|| is a synonym for OR unless PIPES_AS_CONCAT is enabled)"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "logical-operators.html#operator_or"
 reasoning = "Whether `||` is OR or concatenation depends on the server's SQL mode, so the result is not typed."

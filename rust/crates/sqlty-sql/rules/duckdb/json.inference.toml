@@ -5,6 +5,6 @@ dialects = ["duckdb"]
 type = "JSON"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0 documentation, JSON Creation Functions (to_json(any))"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "`to_json` gives a `JSON` value, and NULL for a NULL argument."

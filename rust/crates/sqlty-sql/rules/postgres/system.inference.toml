@@ -8,7 +8,7 @@ argument = ["XID"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27, Table 9.82 Transaction ID and Snapshot Information Functions (age ( xid ) → integer)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-PG-SNAPSHOT"
 reasoning = "The age of a transaction ID is a number of transactions, not an interval."
 
@@ -19,7 +19,7 @@ dialects = ["postgres"]
 type = "INTERVAL"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives the function an `interval` result."
 
@@ -30,7 +30,7 @@ dialects = ["postgres"]
 type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.84 Deprecated Transaction ID and Snapshot Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-TXID-SNAPSHOT"
 reasoning = "The documentation gives each of these a `bigint` result."
 
@@ -41,7 +41,7 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions, Table 9.70 Access Privilege Inquiry Functions, Table 9.81 Data Validity Checking Functions, Table 9.82 Transaction ID and Snapshot Information Functions, Table 9.84 Deprecated Transaction ID and Snapshot Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result."
 
@@ -52,7 +52,7 @@ dialects = ["postgres"]
 type = "INET"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these an `inet` result. They are NULL over a Unix-domain socket."
 
@@ -63,7 +63,7 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions, Table 9.74 System Catalog Information Functions, Table 9.82 Transaction ID and Snapshot Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these an `integer` result."
 
@@ -74,7 +74,7 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these an `integer` result. They are NULL over a Unix-domain socket."
 
@@ -85,7 +85,7 @@ dialects = ["postgres"]
 type = "NAME"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these a `name` result."
 
@@ -96,7 +96,7 @@ dialects = ["postgres"]
 type = "NAME"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions (current_schema → name: \"or a null value if the search path is empty\")"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The first schema of the search path is NULL when the path names no existing schema."
 
@@ -107,7 +107,7 @@ dialects = ["postgres"]
 type = "REGTYPE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives the function a `regtype` result."
 
@@ -118,7 +118,7 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions, Table 9.80 Comment Information Functions, Table 9.91 Version Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives each of these a `text` result."
 
@@ -129,7 +129,7 @@ dialects = ["postgres"]
 type = "TIMESTAMPTZ"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these a `timestamp with time zone` result."
 
@@ -140,7 +140,7 @@ dialects = ["postgres"]
 type = "@void"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, NOTIFY, pg_notify(text, text)"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "sql-notify.html"
 reasoning = "The function returns `void`, which the driver reads as None."
 
@@ -151,7 +151,7 @@ dialects = ["postgres"]
 type = "ACLITEM"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.72 aclitem Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-ACLITEM-FN-TABLE"
 reasoning = "The documentation gives the function an `aclitem` result."
 
@@ -162,7 +162,7 @@ dialects = ["postgres"]
 type = "ARRAY<ACLITEM>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.72 aclitem Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-ACLITEM-FN-TABLE"
 reasoning = "The documentation gives the function an `aclitem[]` result."
 
@@ -173,7 +173,7 @@ dialects = ["postgres"]
 type = "ARRAY<INT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these an `integer[]` result."
 
@@ -184,7 +184,7 @@ dialects = ["postgres"]
 type = "ARRAY<NAME>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives the function a `name[]` result."
 
@@ -206,7 +206,7 @@ dialects = ["postgres"]
 type = "BIGINT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.84 Deprecated Transaction ID and Snapshot Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-TXID-SNAPSHOT"
 reasoning = "The documentation gives each of these a `bigint` result. They are NULL for an object that does not exist, or a value the server does not have."
 
@@ -217,7 +217,7 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions, Table 9.70 Access Privilege Inquiry Functions, Table 9.73 Schema Visibility Inquiry Functions, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result. They are NULL for an object that does not exist, or a value the server does not have."
 
@@ -228,7 +228,7 @@ dialects = ["postgres"]
 type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives the function a `double precision` result."
 
@@ -250,7 +250,7 @@ dialects = ["postgres"]
 type = "OID"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these an `oid` result. They are NULL for an object that does not exist, or a value the server does not have."
 
@@ -261,7 +261,7 @@ dialects = ["postgres"]
 type = "PG_SNAPSHOT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.82 Transaction ID and Snapshot Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-PG-SNAPSHOT"
 reasoning = "The documentation gives the function a `pg_snapshot` result."
 
@@ -272,7 +272,7 @@ dialects = ["postgres"]
 type = "RECORD"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.72 aclitem Functions, Table 9.74 System Catalog Information Functions, Table 9.79 Object Information and Addressing Functions, Table 9.81 Data Validity Checking Functions, Table 9.82 Transaction ID and Snapshot Information Functions, Table 9.85 Committed Transaction Information Functions, Table 9.86 Control Data Functions, Table 9.92 WAL Summarization Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-ACLITEM-FN-TABLE"
 reasoning = "The documentation gives each of these a `record` result. They are NULL for an object that does not exist, or a value the server does not have."
 
@@ -283,7 +283,7 @@ dialects = ["postgres"]
 type = "REGCLASS"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives the function a `regclass` result. It is NULL for an object that does not exist, or a value the server does not have."
 
@@ -294,7 +294,7 @@ dialects = ["postgres"]
 type = "REGCOLLATION"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives the function a `regcollation` result. It is NULL for an object that does not exist, or a value the server does not have."
 
@@ -305,7 +305,7 @@ dialects = ["postgres"]
 type = "REGNAMESPACE"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives the function a `regnamespace` result. It is NULL for an object that does not exist, or a value the server does not have."
 
@@ -316,7 +316,7 @@ dialects = ["postgres"]
 type = "REGOPER"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives the function a `regoper` result. It is NULL for an object that does not exist, or a value the server does not have."
 
@@ -327,7 +327,7 @@ dialects = ["postgres"]
 type = "REGOPERATOR"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives the function a `regoperator` result. It is NULL for an object that does not exist, or a value the server does not have."
 
@@ -338,7 +338,7 @@ dialects = ["postgres"]
 type = "REGPROC"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives the function a `regproc` result. It is NULL for an object that does not exist, or a value the server does not have."
 
@@ -349,7 +349,7 @@ dialects = ["postgres"]
 type = "REGPROCEDURE"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives the function a `regprocedure` result. It is NULL for an object that does not exist, or a value the server does not have."
 
@@ -360,7 +360,7 @@ dialects = ["postgres"]
 type = "REGROLE"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives the function a `regrole` result. It is NULL for an object that does not exist, or a value the server does not have."
 
@@ -371,7 +371,7 @@ dialects = ["postgres"]
 type = "REGTYPE"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.74 System Catalog Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-CATALOG-TABLE"
 reasoning = "The documentation gives each of these a `regtype` result. They are NULL for an object that does not exist, or a value the server does not have."
 
@@ -382,7 +382,7 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.69 Session Information Functions, Table 9.74 System Catalog Information Functions, Table 9.79 Object Information and Addressing Functions, Table 9.80 Comment Information Functions, Table 9.82 Transaction ID and Snapshot Information Functions, Table 9.84 Deprecated Transaction ID and Snapshot Information Functions, Table 9.91 Version Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-INFO-SESSION-TABLE"
 reasoning = "The documentation gives each of these a `text` result. They are NULL for an object that does not exist, or a value the server does not have."
 
@@ -393,7 +393,7 @@ dialects = ["postgres"]
 type = "TIMESTAMPTZ"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.85 Committed Transaction Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-COMMIT-TIMESTAMP"
 reasoning = "The documentation gives the function a `timestamp with time zone` result. It is NULL for an object that does not exist, or a value the server does not have."
 
@@ -404,7 +404,7 @@ dialects = ["postgres"]
 type = "TXID_SNAPSHOT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.84 Deprecated Transaction ID and Snapshot Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-TXID-SNAPSHOT"
 reasoning = "The documentation gives the function a `txid_snapshot` result."
 
@@ -415,7 +415,7 @@ dialects = ["postgres"]
 type = "XID8"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.82 Transaction ID and Snapshot Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-PG-SNAPSHOT"
 reasoning = "The documentation gives each of these a `xid8` result. They are NULL for an object that does not exist, or a value the server does not have."
 
@@ -426,7 +426,7 @@ dialects = ["postgres"]
 type = "XID8"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.82 Transaction ID and Snapshot Information Functions"
-versions.postgres = ">=14"
+versions.postgres = ">=0"
 docs.postgres = "functions-info.html#FUNCTIONS-PG-SNAPSHOT"
 reasoning = "The documentation gives each of these a `xid8` result."
 

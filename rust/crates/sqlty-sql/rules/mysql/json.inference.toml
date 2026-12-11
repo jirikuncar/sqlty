@@ -9,7 +9,7 @@ type = "JSON"
 nullability = "nullable"
 right-parameter = "TEXT"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.3 Functions That Search JSON Values (column->path, the same as JSON_EXTRACT(column, path))"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-search-functions.html#operator_json-column-path"
 reasoning = "`->` extracts a JSON value at a path, given as a string; a path that matches nothing gives NULL."
 
@@ -20,7 +20,7 @@ dialects = ["mysql"]
 type = "JSON"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.3 Functions That Search JSON Values (column->path, the same as JSON_EXTRACT(column, path))"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-search-functions.html#operator_json-column-path"
 reasoning = "`->` extracts a JSON value; a path that matches nothing gives NULL."
 
@@ -31,7 +31,7 @@ dialects = ["mysql"]
 type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.5 Functions That Return JSON Value Attributes; 14.17.3 Functions That Search JSON Values; 14.17.8 JSON Utility Functions"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-attribute-functions.html"
 reasoning = "The manual describes each of these as returning an integer."
 
@@ -42,7 +42,7 @@ dialects = ["mysql"]
 type = "INT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.7 JSON Schema Validation Functions"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-validation-functions.html#function_json-schema-valid"
 reasoning = "The manual describes the function as returning an integer."
 
@@ -53,7 +53,7 @@ dialects = ["mysql"]
 type = "JSON"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.2 Functions That Create JSON Values; 14.17.3 Functions That Search JSON Values; 14.17.4 Functions That Modify JSON Values"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-modification-functions.html"
 reasoning = "The manual describes each of these as returning a JSON value."
 
@@ -64,7 +64,7 @@ dialects = ["mysql"]
 type = "JSON"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.2 Functions That Create JSON Values; 14.17.3 Functions That Search JSON Values; 14.17.4 Functions That Modify JSON Values"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-creation-functions.html"
 reasoning = "The manual describes each of these as returning a JSON value. It never returns NULL, even for NULL arguments."
 
@@ -75,7 +75,7 @@ dialects = ["mysql"]
 type = "JSON"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.2 Functions That Create JSON Values; 14.17.3 Functions That Search JSON Values; 14.17.4 Functions That Modify JSON Values"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-search-functions.html"
 reasoning = "The manual describes each of these as returning a JSON value. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
@@ -86,7 +86,7 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.4 Functions That Modify JSON Values; 14.17.5 Functions That Return JSON Value Attributes; 14.17.2 Functions That Create JSON Values; 14.17.8 JSON Utility Functions; 14.17.3 Functions That Search JSON Values"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-modification-functions.html"
 reasoning = "The manual describes each of these as returning a string."
 
@@ -97,7 +97,7 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.4 Functions That Modify JSON Values; 14.17.5 Functions That Return JSON Value Attributes; 14.17.2 Functions That Create JSON Values; 14.17.8 JSON Utility Functions; 14.17.3 Functions That Search JSON Values"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-search-functions.html#function_json-value"
 reasoning = "The manual describes each of these as returning a string. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
@@ -108,7 +108,7 @@ dialects = ["mysql"]
 type = "JSON"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.4 Functions That Modify JSON Values (JSON_MERGE(): Deprecated synonym for JSON_MERGE_PRESERVE())"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-modification-functions.html#function_json-merge"
 reasoning = "The function is JSON_MERGE_PRESERVE, which returns NULL only for a NULL argument."
 
@@ -119,6 +119,6 @@ dialects = ["mysql"]
 type = "JSON"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.7 JSON Schema Validation Functions"
-versions.mysql = ">=8.0"
+versions.mysql = ">=0"
 docs.mysql = "json-validation-functions.html#function_json-schema-validation-report"
 reasoning = "The function returns a JSON report of the validation, and NULL for a NULL argument."

@@ -8,6 +8,6 @@ any-argument = ["@array"]
 type = "@first-known"
 nullability = "non-null"
 reference.duckdb = "DuckDB 2.0 documentation, List Functions (list_concat(list_1, ..., list_n): concatenates lists, NULL inputs are skipped)"
-versions.duckdb = ">=2.0"
+versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "Concatenating lists gives a list of their element type, and skips NULL lists."
