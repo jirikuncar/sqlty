@@ -38,7 +38,7 @@ fn reference_names_each_command_and_how_its_options_are_written() {
         "FILE:LINE:COL",
         "PATHS ...",
         "--dialect DIALECT",
-        "--python-version {3.10,3.11,3.12,3.13,3.14,3.15}",
+        "--python-version {3.12,3.13,3.14,3.15}",
         "-c, --config KEY=VALUE",
         "--isolated",
         "-h, --help",
