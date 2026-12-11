@@ -172,3 +172,113 @@ fn signature_help_links_the_oldest_allowed_version() {
         "https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-SQL"
     );
 }
+
+#[test]
+fn each_catalog_links_the_manual_its_header_names() {
+    for (text, dialect, name) in [
+        (
+            include_str!("../functions/postgres.txt"),
+            Dialect::Postgres,
+            "upper",
+        ),
+        (
+            include_str!("../functions/mysql.txt"),
+            Dialect::MySql,
+            "lpad",
+        ),
+        (
+            include_str!("../functions/sqlite.txt"),
+            Dialect::Sqlite,
+            "upper",
+        ),
+        (
+            include_str!("../functions/duckdb.txt"),
+            Dialect::Other("duckdb"),
+            "upper",
+        ),
+    ] {
+        let base = (text.lines())
+            .find_map(|line| line.strip_prefix("# docs: "))
+            .expect("docs header");
+        let signature = &signatures(dialect, name)[0];
+        assert!(signature.url().starts_with(base), "{}", signature.url());
+    }
+}
+
+fn versioned(
+    dialect: &str,
+    versions: sqlty_sql::analyzer::Versions,
+) -> sqlty_sql::analyzer::Schema {
+    use sqlty_sql::analyzer::{load_schema_with_skipped, Databases, SchemaData, DEFAULT};
+
+    let (schema, _) = load_schema_with_skipped("", dialect);
+    SchemaData::with_databases(
+        &schema,
+        Databases {
+            name: DEFAULT.to_string(),
+            absent: true,
+            others: Vec::new(),
+            versions: vec![(DEFAULT.to_string(), versions)],
+        },
+    )
+}
+
+#[test]
+fn a_link_names_the_oldest_allowed_version_the_vendor_publishes() {
+    use sqlty_sql::analyzer::signature_help;
+
+    let link = |dialect: &str, call: &str, spec: &str| {
+        let schema = versioned(dialect, spec.parse().expect("specifier"));
+        let sql = format!("SELECT {call}");
+        let at = sql.find('(').expect("call") + 1;
+        let help = signature_help(&sql, at, dialect, Some(&schema)).expect("help");
+        help.url(&help.signatures[0])
+    };
+    let pg = |call: &str, spec: &str| link("postgres", call, spec);
+    assert_eq!(
+        pg("upper('a')", ">=12"),
+        "https://www.postgresql.org/docs/14/functions-string.html#FUNCTIONS-STRING-SQL"
+    );
+    assert_eq!(
+        pg("upper('a')", ">=16.2"),
+        "https://www.postgresql.org/docs/16/functions-string.html#FUNCTIONS-STRING-SQL"
+    );
+    assert_eq!(
+        pg("upper('a')", ">=25"),
+        "https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-SQL"
+    );
+    assert!(pg("uuidv7()", ">=16").starts_with("https://www.postgresql.org/docs/18/"));
+    let mysql = |spec: &str| link("mysql", "lpad('a', 2, 'b')", spec);
+    assert!(mysql(">=8.0.35").starts_with("https://dev.mysql.com/doc/refman/8.0/en/"));
+    assert!(mysql(">=8.3").starts_with("https://dev.mysql.com/doc/refman/8.0/en/"));
+    assert!(mysql(">=9").starts_with("https://dev.mysql.com/doc/refman/8.4/en/"));
+    assert!(link("sqlite", "upper('a')", ">=3.40").starts_with("https://www.sqlite.org/"));
+    assert!(link("duckdb", "upper('a')", ">=1.1")
+        .starts_with("https://duckdb.org/docs/2.0/sql/functions/"));
+}
+
+#[test]
+fn a_rule_links_its_page_in_the_manual_or_its_own_url() {
+    use sqlty_sql::analyzer::{explain_select, load_schema_with_skipped};
+
+    let docs = |sql: &str, dialect: &str, schema: &sqlty_sql::analyzer::Schema| {
+        let columns = explain_select(sql, dialect, Some(schema)).expect("columns");
+        columns[0].type_rule.expect("rule").docs().expect("docs")
+    };
+    assert_eq!(
+        docs(
+            "SELECT 1 / 2 AS q",
+            "clickhouse",
+            &versioned("clickhouse", ">=24".parse().expect("specifier"))
+        ),
+        "https://clickhouse.com/docs/sql-reference/functions/arithmetic-functions#divide"
+    );
+    let (vectors, _) = load_schema_with_skipped(
+        "CREATE EXTENSION vector; CREATE TABLE t (v vector(3) NOT NULL)",
+        "postgres",
+    );
+    assert_eq!(
+        docs("SELECT v <-> v AS d FROM t", "postgres", &vectors),
+        "https://github.com/pgvector/pgvector#vector-operators"
+    );
+}

@@ -22,9 +22,7 @@ fn parameters_options_and_repeats() {
         "# A comment.\n# docs: https://x/\n\nb(VARIADIC \"any\") -> int\tb.html\t3.38\na(s: text[], [n: int[, m: int]], ...) -> setof record(k text)\ta.html\n",
     )
     .expect("the catalog compiles");
-    assert!(code.starts_with(
-        "#[cfg(test)]\npub(crate) const T_DOCS: &str = \"https://x/\";\npub(crate) static T: Catalog"
-    ));
+    assert!(code.starts_with("pub(crate) static T: Catalog"));
     let a = code.find("name: \"a\"").expect("a");
     assert!(a < code.find("name: \"b\"").expect("b"), "sorted by name");
     assert!(code.contains(

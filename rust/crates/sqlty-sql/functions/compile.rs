@@ -18,17 +18,16 @@ struct Signature {
 
 /// The Rust items of the catalog `text` of `file`, named `name`: a `Catalog` static.
 pub fn compile(file: &str, name: &str, text: &str) -> Result<String, String> {
-    let mut docs = None;
+    if !text.lines().any(|line| line.starts_with("# docs: ")) {
+        return Err(format!("{file}: no `# docs:` line"));
+    }
     let mut signatures = Vec::new();
     for (number, line) in text.lines().enumerate() {
         let at = |message: &str| format!("{file}:{}: {message}", number + 1);
-        if let Some(url) = line.strip_prefix("# docs: ") {
-            docs = Some(url.to_string());
-        } else if !line.is_empty() && !line.starts_with('#') {
+        if !line.is_empty() && !line.starts_with('#') {
             signatures.push(signature(line).map_err(|e| at(&e))?);
         }
     }
-    let docs = docs.ok_or_else(|| format!("{file}: no `# docs:` line"))?;
     signatures.sort_by(|a, b| a.name.cmp(&b.name));
     let dialect = match name {
         "POSTGRES" => "SqlDialect::Postgres",
@@ -36,9 +35,7 @@ pub fn compile(file: &str, name: &str, text: &str) -> Result<String, String> {
         "SQLITE" => "SqlDialect::Sqlite",
         other => &format!("SqlDialect::Other({:?})", other.to_lowercase()),
     };
-    let mut code = format!(
-        "#[cfg(test)]\npub(crate) const {name}_DOCS: &str = {docs:?};\npub(crate) static {name}: Catalog = Catalog {{\n    signatures: &[\n"
-    );
+    let mut code = format!("pub(crate) static {name}: Catalog = Catalog {{\n    signatures: &[\n");
     for s in &signatures {
         let required = s.parameters.iter().filter(|p| !p.optional).count();
         write!(
