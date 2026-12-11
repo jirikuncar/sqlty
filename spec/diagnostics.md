@@ -124,3 +124,19 @@ r[diagnostics.migrations]
 The Migration, Schema style and Security rules MUST judge only the statements a migration
 adds compared with the baseline schema, and `breaking --fix` MUST apply only their fixes.
 Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+
+r[diagnostics.migrations.default-volatility]
+When a migration adds a column with a `DEFAULT` to a table that has rows, each function the
+default calls MUST be classified as PostgreSQL resolves it: a built-in first (unqualified or
+`pg_catalog.`), then a function the schema or an earlier migration creates (the last
+`CREATE [OR REPLACE] FUNCTION` of that name wins). A built-in is volatile when `pg_proc.dat`
+of the newest PostgreSQL release marks every overload VOLATILE, and stable when it marks none;
+the `uuid-ossp` and `pgcrypto` generators are volatile; SQL value functions such as
+`CURRENT_TIMESTAMP` and `CURRENT_USER` are stable; a created function is volatile unless
+declared `IMMUTABLE` or `STABLE`, except a `LANGUAGE sql` one, which PostgreSQL may inline and
+judge by its body, so it is unclassified. `table-rewrite` MUST report a default that calls a volatile
+function. Otherwise `possibly-volatile-default` (`warn`) MUST report a default that calls a
+function it cannot classify, naming it: neither built-in nor created, or a built-in whose
+overloads differ. A default whose functions are all immutable or stable, `ALTER COLUMN ... SET
+DEFAULT`, and a column added to a table created earlier in the migrations MUST NOT be reported.
+Verified by: tests/mdtest/check/migrations/default_volatility.md
