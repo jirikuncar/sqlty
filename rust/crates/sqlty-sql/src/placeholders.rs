@@ -27,6 +27,9 @@ pub struct Styles {
     pub colon_names: bool,
     /// `@name` and `$name` (SQLite).
     pub sigil_names: bool,
+    /// `@name` as pgx's `NamedArgs` reads it: any `@` before a name, with written `$N`
+    /// listed and dollar quotes skipped.
+    pub pgx_names: bool,
     /// Respell as `$N`, which only PostgreSQL's parser reads as a placeholder; else as `?N`,
     /// which every dialect's does.
     pub dollar_numbers: bool,
@@ -117,57 +120,17 @@ pub fn rewrite(sql: &str, styles: Styles) -> Rewritten {
 /// assert_eq!(found.names, [Some("a".to_string()), Some("b".to_string()), Some("y".to_string())]);
 /// ```
 pub fn pgx_names(sql: &str) -> Rewritten {
-    let bytes = sql.as_bytes();
-    let mut out = String::with_capacity(sql.len());
-    let mut names: Vec<Option<String>> = Vec::new();
-    let mut named: HashMap<&str, usize> = HashMap::new();
-    let mut numbered = Vec::new();
-    let mut copied = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        let skip_to = match bytes[i] {
-            b'\'' => Some(quoted_end(bytes, i, escape_string(bytes, i))),
-            b'"' => Some(quoted_end(bytes, i, false)),
-            b'-' if bytes.get(i + 1) == Some(&b'-') => Some(line_end(bytes, i)),
-            b'/' if bytes.get(i + 1) == Some(&b'*') => Some(block_comment_end(bytes, i)),
-            b'$' => dollar_quote_end(sql, i),
-            _ => None,
-        };
-        if let Some(end) = skip_to {
-            i = end;
-            continue;
-        }
-        let found = match bytes[i] {
-            b'@' => pgx_name(sql, i).map(|(end, name)| {
-                let number = *named.entry(name).or_insert_with(|| {
-                    names.push(Some(name.to_string()));
-                    names.len()
-                });
-                (end, number)
-            }),
-            b'$' => dollar_number(sql, i),
-            _ => None,
-        };
-        let Some((end, number)) = found else {
-            i += 1;
-            continue;
-        };
-        out.push_str(&sql[copied..i]);
-        out.push('$');
-        out.push_str(&number.to_string());
-        numbered.push((i..end, number));
-        copied = end;
-        i = end;
-    }
-    out.push_str(&sql[copied..]);
-    Rewritten {
-        text: out,
-        names,
-        numbered,
-    }
+    rewrite(
+        sql,
+        Styles {
+            pgx_names: true,
+            dollar_numbers: true,
+            ..Styles::default()
+        },
+    )
 }
 
-fn pgx_name(sql: &str, at: usize) -> Option<(usize, &str)> {
+fn pgx_name(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     let first = *sql.as_bytes().get(at + 1)?;
     if !(first.is_ascii_alphabetic() || first == b'_') {
         return None;
@@ -176,16 +139,16 @@ fn pgx_name(sql: &str, at: usize) -> Option<(usize, &str)> {
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
         .count();
-    Some((at + 1 + len, &sql[at + 1..at + 1 + len]))
+    Some((at + 1 + len, Token::Named(&sql[at + 1..at + 1 + len])))
 }
 
-fn dollar_number(sql: &str, at: usize) -> Option<(usize, usize)> {
+fn dollar_number(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     if in_identifier(sql.as_bytes(), at) {
         return None;
     }
     let digits = sql[at + 1..].bytes().take_while(u8::is_ascii_digit).count();
     let number = sql[at + 1..at + 1 + digits].parse().ok()?;
-    Some((at + 1 + digits, number))
+    Some((at + 1 + digits, Token::Numbered(number)))
 }
 
 fn in_identifier(bytes: &[u8], at: usize) -> bool {
@@ -274,6 +237,7 @@ fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, To
             b'`' => Some(quoted_end(bytes, i, false)),
             b'-' if bytes.get(i + 1) == Some(&b'-') => Some(line_end(bytes, i)),
             b'/' if bytes.get(i + 1) == Some(&b'*') => Some(block_comment_end(bytes, i)),
+            b'$' if styles.pgx_names => dollar_quote_end(sql, i),
             _ => None,
         };
         if let Some(end) = skip_to {
@@ -281,6 +245,8 @@ fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, To
             continue;
         }
         let placeholder = match bytes[i] {
+            b'@' if styles.pgx_names => pgx_name(sql, i),
+            b'$' if styles.pgx_names => dollar_number(sql, i),
             b'%' => percent(sql, i),
             b'?' if styles.question_marks && !matches!(bytes.get(i + 1), Some(b'|' | b'&')) => {
                 question_mark(sql, i)

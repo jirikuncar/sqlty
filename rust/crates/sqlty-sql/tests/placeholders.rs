@@ -6,6 +6,7 @@ const ALL: Styles = Styles {
     question_marks: true,
     colon_names: true,
     sigil_names: false,
+    pgx_names: false,
     dollar_numbers: true,
     backslash_escapes: false,
 };
@@ -13,6 +14,7 @@ const PLAIN: Styles = Styles {
     question_marks: false,
     colon_names: false,
     sigil_names: false,
+    pgx_names: false,
     dollar_numbers: true,
     backslash_escapes: false,
 };

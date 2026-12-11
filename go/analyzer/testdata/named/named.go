@@ -2,6 +2,7 @@ package named
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/georgysavva/scany/v2/pgxscan"
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,10 @@ import (
 var Rename = sqlty.SQL[sqlty.NoRows, func(name string, email string)]("UPDATE users SET name = @name WHERE email = @email")
 
 var Search = sqlty.SQL[int64, func(q string)]("SELECT id FROM users WHERE to_tsvector(email) @@to_tsquery($1)")
+
+var ColonAt = sqlty.SQL[int64, func(email string)]("SELECT id FROM users WHERE email = :email AND name <> '@'")
+
+var Colon = sqlty.SQL[int64, func(email string)]("SELECT id FROM users WHERE email = :email AND name <> 'x'")
 
 var Abs = sqlty.SQL[int64, sqlty.NoParams]("SELECT @id FROM users")
 
@@ -54,7 +59,11 @@ func Pgx(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool, email string) 
 	_ = pgxscan.Get(ctx, pool, &u, "SELECT id FROM userz WHERE email = @email", pgx.NamedArgs{"email": email}) // want "\\[unknown-table\\]"
 }
 
-func Typed(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool) {
+func Typed(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool, db *sql.DB, rw pgx.QueryRewriter) {
+	_, _ = conn.Exec(ctx, string(ColonAt), "x")
+	_, _ = conn.Exec(ctx, string(Colon), "x")
+	_, _ = conn.Exec(ctx, string(Rename), rw)
+	_, _ = db.Exec(string(Rename), sql.Named("name", "Ada"), sql.Named("email", "ada@example.com")) // want "the query has @name placeholders, which only pgx's NamedArgs bind"
 	_, _ = conn.Exec(ctx, string(Rename), pgx.NamedArgs{"name": "Ada", "email": "ada@example.com"})
 	_, _ = conn.Exec(ctx, string(Rename), pgx.NamedArgs{"name": "Ada", "email": 1}) // want "\\[param-type-mismatch\\] `email` is int, but func\\(name string, email string\\) expects string"
 	_, _ = conn.Exec(ctx, string(Rename), pgx.NamedArgs{"name": "Ada"})             // want "`@email` has no value in pgx\\.NamedArgs"

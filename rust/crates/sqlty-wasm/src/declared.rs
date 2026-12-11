@@ -133,10 +133,7 @@ pub fn ask(
         return query(sql);
     };
     let mut answer = query(&rewritten.text);
-    let numbered = rewritten
-        .numbered
-        .iter()
-        .any(|(at, _)| sql.as_bytes()[at.start] == b'$');
+    let numbered = numbers(sql, &rewritten);
     let units = Utf16::new(sql);
     let (mut original, mut respelled) = (0, 0);
     let edits: Vec<Respelled> = rewritten
@@ -189,6 +186,9 @@ pub fn ask(
             .as_u64()
             .and_then(|i| usize::try_from(i).ok());
         let name = index.and_then(|i| rewritten.names.get(i.checked_sub(1)?)?.as_deref());
+        if let Some(name) = name {
+            param["placeholder"] = json!(format!("@{name}"));
+        }
         param["name"] = json!(name);
     }
     answer["pgx"] = json!({ "numbered": numbered });
@@ -281,7 +281,7 @@ pub fn judge(answer: &mut Value, declared: &Declared, schema: bool) {
     let params: Vec<&Value> = answer["params"].as_array().into_iter().flatten().collect();
     match (&declared.call, &declared.signature) {
         _ if rejected => {}
-        (Some(call), _) => judge.call(call, &params, answer),
+        (Some(call), signature) => judge.call(call, &params, answer, signature.is_some()),
         (None, Some(signature)) => judge.params(signature, &params),
         (None, None) => {}
     }
@@ -530,7 +530,7 @@ impl Judge<'_> {
         }
     }
 
-    fn call(&mut self, call: &Call, params: &[&Value], answer: &Value) {
+    fn call(&mut self, call: &Call, params: &[&Value], answer: &Value, typed: bool) {
         let dialect = answer["dialect"].as_str().unwrap_or_default();
         match &call.bound {
             Some(Bound::Pgx {
@@ -542,12 +542,13 @@ impl Judge<'_> {
                 let numbered = answer["pgx"]["numbered"] == true;
                 self.pgx(of, *strict, names.as_deref(), *after, numbered, params);
             }
-            Some(Bound::SqlNamed { names }) => self.sql_named(names, params, dialect),
-            None if answer["pgx"].is_object() => self.report(
+            Some(Bound::SqlNamed { .. }) | None if answer["pgx"].is_object() => self.report(
                 "param-count-mismatch",
                 "the query has @name placeholders, which only pgx's NamedArgs bind",
                 None,
             ),
+            Some(Bound::SqlNamed { names }) => self.sql_named(names, params, dialect),
+            None if typed => {}
             None => self.positional(call, params, dialect == "sqlite"),
         }
     }

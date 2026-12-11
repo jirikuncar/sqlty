@@ -406,7 +406,7 @@ fn pgx_named_arguments_read_at_placeholders() {
     assert_eq!(sent, "SELECT $1, 'é' = @é, $2");
     assert_eq!(
         answer["params"],
-        json!([{"index": 1, "name": "email"}, {"index": 2, "name": "name"}])
+        json!([{"index": 1, "name": "email", "placeholder": "@email"}, {"index": 2, "name": "name", "placeholder": "@name"}])
     );
     assert_eq!(
         (

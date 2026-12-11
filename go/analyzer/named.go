@@ -54,11 +54,22 @@ func pgxNamed(pass *analysis.Pass, arg ast.Expr) (string, []namedArg, bool) {
 			return "pgx." + fn.Name(), structArgs(pass.TypesInfo.TypeOf(call.Args[0])), true
 		}
 	}
-	n, ok := types.Unalias(pass.TypesInfo.TypeOf(arg)).(*types.Named)
-	if !ok || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != pgxPath || !strings.HasSuffix(n.Obj().Name(), "NamedArgs") {
-		return "", nil, false
+	t := pass.TypesInfo.TypeOf(arg)
+	n, ok := types.Unalias(t).(*types.Named)
+	if ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == pgxPath && strings.HasSuffix(n.Obj().Name(), "NamedArgs") {
+		return "pgx." + n.Obj().Name(), mapArgs(pass, arg), true
 	}
-	return "pgx." + n.Obj().Name(), mapArgs(pass, arg), true
+	return types.TypeString(t, (*types.Package).Name), nil, rewrites(pass.Pkg, t)
+}
+
+func rewrites(pkg *types.Package, t types.Type) bool {
+	for _, imported := range pkg.Imports() {
+		if imported.Path() == pgxPath {
+			rewriter := imported.Scope().Lookup("QueryRewriter").Type().Underlying().(*types.Interface)
+			return types.Implements(t, rewriter)
+		}
+	}
+	return false
 }
 
 func mapArgs(pass *analysis.Pass, arg ast.Expr) []namedArg {
