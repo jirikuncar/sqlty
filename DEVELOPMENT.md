@@ -154,8 +154,7 @@ release build.
 
 A package's coverage counts its own tests only: a crate's Rust tests, or for the Python
 package pytest and the extension crate's Rust tests. Each must run every line of its
-package, except the crates in `scripts/coverage-floors.txt`, whose tests may not miss
-more lines than their floor there. `make test-coverage PACKAGES=sqlty-lsp` runs the gate
+package. `make test-coverage PACKAGES=sqlty-lsp` runs the gate
 of one package. The Go module's tests must run every statement of `go/`: `make go-test`.
 
 A release publishes the wheels and binaries `main` built from the same inputs (the
