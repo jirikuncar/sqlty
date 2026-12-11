@@ -147,6 +147,33 @@ function defined in the schema by its declared result; any other function leaves
 column unknown.
 Verified by: tests/mdtest/type_inference/functions.md, tests/mdtest/mysql/functions.md, tests/mdtest/sqlite/functions.md, tests/mdtest/postgres/schema/functions.md
 
+r[sql.types.duckdb-generic-functions]
+A DuckDB built-in function or macro whose parameters are generic (`T`, `T[]`, `ANY[]`,
+`MAP(K, V)`, `STRUCT`) MUST be typed as DuckDB 2.0 binds it whenever its result follows
+from the argument types: a fixed type (`list_contains` is `BOOLEAN`, `len` `BIGINT`), an
+argument's type (`list_reverse`, `list_sort`, `list_slice`, `list_distinct`), an argument's
+element type (`list_element`), a list of an argument's type (`list_value`), a map's key or
+value type or a list of either (`map_keys`, `map_values`, `map_extract_value`, `element_at`,
+`m['k']`), or the field a literal names (`st.a`, `st['a']`, `struct_extract(st, 'a')`).
+A result that depends on a lambda body, a value read at run time or a common type of
+several arguments (`list_transform`, `list_reduce`, `list_aggregate`, `current_setting`,
+`greatest`) MUST stay unknown. Nullability follows `r[sql.nullability.sound]`: a call is
+nullable when an argument is, and an element, a map value or a field is always nullable.
+Verified by: tests/mdtest/duckdb/generic_functions.md, tests/test_duckdb_types.py
+
+r[sql.types.duckdb-structs]
+A DuckDB struct literal `{'k': v, ...}` and `struct_pack(k := v, ...)` MUST be typed
+`STRUCT` with one field per key, of its value's type; `row(a, b, ...)` MUST be typed as a
+row of its values' types (a Python `tuple`). Each is never NULL.
+Verified by: tests/mdtest/duckdb/generic_functions.md
+
+r[sql.types.duckdb-session]
+DuckDB functions and macros without arguments MUST be typed by their DuckDB result,
+volatile ones included (`today()`, `uuid()`, `version()`, `current_database()`,
+`current_schema()`), and so MUST the session macros with or without parentheses
+(`current_user`, `session_user`, `current_catalog`, `current_role`, `user`). None is NULL.
+Verified by: tests/mdtest/duckdb/generic_functions.md, tests/test_duckdb_types.py
+
 r[sql.types.postgres-resolution]
 PostgreSQL's common-type resolution (`CASE`, `COALESCE`, `GREATEST`, `VALUES`, `ARRAY`,
 set operations) and operator selection MUST match what PostgreSQL 17 describes for every
