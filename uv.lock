@@ -979,12 +979,6 @@ dev = [
     { name = "pyyaml" },
     { name = "ruff" },
     { name = "rumdl" },
-    { name = "tree-sitter" },
-    { name = "tree-sitter-go" },
-    { name = "tree-sitter-javascript" },
-    { name = "tree-sitter-python" },
-    { name = "tree-sitter-rust" },
-    { name = "tree-sitter-typescript" },
     { name = "ty" },
     { name = "types-pygments" },
     { name = "vale" },
@@ -999,6 +993,14 @@ psycopg = [
 ]
 rustmy = [
     { name = "rustmy" },
+]
+tree-sitter = [
+    { name = "tree-sitter" },
+    { name = "tree-sitter-go" },
+    { name = "tree-sitter-javascript" },
+    { name = "tree-sitter-python" },
+    { name = "tree-sitter-rust" },
+    { name = "tree-sitter-typescript" },
 ]
 
 [package.metadata]
@@ -1028,12 +1030,6 @@ dev = [
     { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "ruff", specifier = ">=0.17.6" },
     { name = "rumdl", specifier = ">=0.3.0" },
-    { name = "tree-sitter", specifier = ">=0.27.0" },
-    { name = "tree-sitter-go", specifier = ">=0.25.0" },
-    { name = "tree-sitter-javascript", specifier = ">=0.25.0" },
-    { name = "tree-sitter-python", specifier = ">=0.25.0" },
-    { name = "tree-sitter-rust", specifier = ">=0.24.2" },
-    { name = "tree-sitter-typescript", specifier = ">=0.23.2" },
     { name = "ty", specifier = ">=0.0.110" },
     { name = "types-pygments", specifier = ">=2.19" },
     { name = "vale", specifier = ">=3.22.0.0" },
@@ -1045,6 +1041,14 @@ duckdb = [
 ]
 psycopg = [{ name = "psycopg", specifier = ">=3.2.12" }]
 rustmy = [{ name = "rustmy", specifier = ">=1.5.1" }]
+tree-sitter = [
+    { name = "tree-sitter", specifier = ">=0.27.0" },
+    { name = "tree-sitter-go", specifier = ">=0.25.0" },
+    { name = "tree-sitter-javascript", specifier = ">=0.25.0" },
+    { name = "tree-sitter-python", specifier = ">=0.25.0" },
+    { name = "tree-sitter-rust", specifier = ">=0.24.2" },
+    { name = "tree-sitter-typescript", specifier = ">=0.23.2" },
+]
 
 [[package]]
 name = "tree-sitter"
