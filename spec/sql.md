@@ -48,8 +48,37 @@ Verified by: tests/mdtest/postgres/postgresql_19.md, tests/mdtest/check/database
 
 r[sql.schema.text]
 A schema is DDL read as text from the configured files, directories and globs, in any
-statement order; a statement MAY refer to objects defined later.
+statement order; a statement MAY refer to objects defined later. Django migrations named
+as `.py` files are read as the DDL they stand for (`r[sql.schema.django]`).
 Verified by: tests/mdtest/postgres/schema/order_independence.md, tests/test_schema_files.py
+
+r[sql.schema.django]
+A `.py` file in the schema MUST be read as a Django migration, from source and without
+importing it (`r[core.no-exec]`), in the PostgreSQL, MySQL and SQLite dialects. Its
+`Migration.operations` MUST change the catalog as `manage.py migrate` does with Django's
+backend for the dialect: `CreateModel`, `DeleteModel`, `RenameModel`, `AlterModelTable`,
+`AddField`, `RemoveField`, `AlterField`, `RenameField`, the SQL of `RunSQL` read as schema,
+and the `database_operations` of `SeparateDatabaseAndState`; other operations change nothing.
+A table is `db_table` or `<app>_<model>`, the app being the directory that holds
+`migrations/`; a column is `db_column` or the field name, `<name>_id` for a relation typed
+as the target's primary key, NOT NULL unless `null=True`, and a `ManyToManyField` without
+`through` adds its table. Migrations apply in `dependencies` order, then by file name, and
+one that `replaces` others stands for them. A field class Django's backend does not type,
+and a relation to a model no read migration creates (`settings.AUTH_USER_MODEL`), MUST give
+a column of unknown type (`r[core.inputs.unknown]`). A `.py` file without a `Migration`
+class adds nothing.
+Verified by: tests/mdtest/postgres/schema/django_migrations.md
+
+r[sql.schema.django.selection]
+A `.py` file MUST be read only when a `schema` entry names it by path or by a glob ending in
+`.py`; a directory entry MUST keep reading only its `.sql` files.
+Status: planned (plans/2026-12-11-django-migrations.md)
+
+r[sql.schema.django.not-judged]
+The statements a Django migration stands for MUST NOT be judged by the migration rules
+(`r[diagnostics.migrations]`); a schema change between two revisions of the migrations MUST
+still be reported by `sqlty breaking`.
+Status: planned (plans/2026-12-11-django-migrations.md)
 
 r[sql.schema.statements]
 `CREATE TABLE`, `ALTER TABLE`, `CREATE VIEW`, `CREATE TYPE` (enum, composite), `CREATE
