@@ -46,11 +46,17 @@ r[config.keys]
 The configuration keys are `dialect`, `version`, `driver`, `python`, `python-version`,
 `schema`, `queries`, `query-format`, `rules`, `overrides`, `import-style`, `untyped`,
 `json-types`, `param-types`, `row-style`, `preview`, `max-query-variants`,
-`coerce-row-types`, `functions`, `types`, `deprecated-columns`, `tenancy`,
+`coerce-row-types`, `functions`, `types`, `deprecated-columns`, `table-rows`, `tenancy`,
 `format-command`, `extend`, `databases`, `baseline`, `exclude`, `extend-exclude` and
 `respect-gitignore`. A new key MUST be added here, to `KEY_DOCS` in
 `scripts/generate_docs.py`, and to every host that reads settings.
 Verified by: tests/test_docs.py, tests/test_spec.py::test_the_specification_is_consistent
+
+r[config.table-rows]
+`table-rows` MUST map a table to its approximate row count, a non-negative integer; another
+value is a configuration error. A key names the table as a migration does: unquoted
+names fold to lower case and a `public.` schema is dropped.
+Verified by: tests/mdtest/check/migrations/backfills.md, rust/crates/sqlty-config/tests/config.rs
 
 r[config.databases]
 `[databases.NAME]` MUST give a set of files its own `dialect`, `schema`, `version` and

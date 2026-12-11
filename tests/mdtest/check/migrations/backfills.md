@@ -175,3 +175,37 @@ CREATE TABLE accounts (id BIGINT PRIMARY KEY, email TEXT);
 -- error: [backfill-without-writer] "fills `accounts.email`, which `app/q.py:3` inserts into `accounts` without: rows it writes after the backfill have no `email`; deploy code that writes `email` first, then backfill"
 INSERT INTO accounts (id, email) SELECT id, email FROM users ON CONFLICT (id) DO NOTHING;
 ```
+
+## A table hinted as small
+
+`table-rows` gives a table's approximate row count. A backfill of a table hinted under
+10,000 rows is not reported, at once or under the lock of its transaction.
+
+```toml
+[tool.sqlty.table-rows]
+users = 250
+```
+
+```sql migration
+SET lock_timeout = '1s';
+-- error:
+UPDATE users SET email = lower(email);
+BEGIN;
+SET LOCAL lock_timeout = '1s';
+ALTER TABLE users ADD COLUMN handle TEXT;
+UPDATE users SET handle = email WHERE id BETWEEN 1 AND 5000;
+COMMIT;
+```
+
+### A hint of 10,000 rows or more
+
+```toml
+[tool.sqlty.table-rows]
+"public.users" = 10_000
+```
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [unbatched-backfill] "`users`"
+UPDATE users SET email = lower(email);
+```

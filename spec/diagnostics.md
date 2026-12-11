@@ -124,3 +124,8 @@ r[diagnostics.migrations]
 The Migration, Schema style and Security rules MUST judge only the statements a migration
 adds compared with the baseline schema, and `breaking --fix` MUST apply only their fixes.
 Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+
+r[diagnostics.migrations.small-tables]
+`unbatched-backfill` and `locked-backfill` MUST NOT report a table that `table-rows` gives
+fewer than 10,000 rows. A table without a hint MUST be reported as without the key.
+Verified by: tests/mdtest/check/migrations/backfills.md
