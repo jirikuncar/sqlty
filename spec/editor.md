@@ -8,7 +8,9 @@ r[editor.lsp.features]
 `sqlty server` MUST offer, in Python strings and `.sql` files: diagnostics as you type,
 code actions for fixes, fix-all, rewrite, strip and format (`source.format.sqlty`),
 completion (with resolve), hover, signature help, go to definition and semantic tokens
-(requested for `.sql` files only).
+(for the languages `highlighting.languages` lists, `.sql` only from VS Code). A
+`sqlty/tokens` request MUST answer the same tokens for any buffer it reads, whatever that
+list says, so an editor can paint them without registering a token provider.
 Verified by: rust/crates/sqlty-lsp/tests/server.rs, rust/crates/sqlty-lsp/tests/completion.rs, rust/crates/sqlty-lsp/tests/definition.rs, rust/crates/sqlty-lsp/tests/highlighting.rs, tests/test_lsp.py
 
 r[editor.lsp.stale]
@@ -34,30 +36,27 @@ VS Code web, refuse a server older than `MINIMUM_VERSION`, and in Restricted Mod
 with the bundled engine until the workspace is trusted.
 Verified by: editors/vscode/src/test/extension.test.ts, editors/vscode/src/test/restricted
 
+r[editor.vscode.highlighting]
+On the desktop, the VS Code extension MUST color the SQL of every string `sqlty server`
+reads as a query in a Python, TypeScript or JavaScript buffer (`r[hosts.python.marker]`,
+`.helpers`, `.drivers`, `SQL[...]` wrappers, the templates of `sqlty.typescript.targets`),
+marker or not, by the engine's token kinds (`r[editor.lsp.legend]`), and keep it colored
+as the buffer changes. It MUST do so without replacing the semantic tokens of the buffer's
+language server, in colors the user can change per token kind, and only with
+`sqlty.highlighting.enable`. A string the server does not read MUST keep its language's
+colors, also when it starts with a SQL keyword (`plain = "SELECT id FROM users"`).
+Status: planned (plans/2026-12-11-engine-string-highlighting.md)
+
 r[editor.vscode.grammars]
-The VS Code extension's grammars MUST color as SQL these strings, when their source text
-starts as `r[editor.vscode.grammars.marker]` or `r[editor.vscode.grammars.keyword]` say: a
-Python string (single or triple-quoted, f- or t-string; not raw or bytes), a TypeScript or
-JavaScript template literal, a Rust string or raw string with up to three `#` (not byte or C
-strings) and a Go string or raw string. In a triple-quoted Python string the start MAY also
-be its first line that is not blank. A later literal of an implicit concatenation is colored
-only when it starts that way itself. Coloring is the grammar's alone: it does not mean `sqlty check` reads the string.
-Status: planned (plans/2026-12-11-keyword-led-highlighting.md)
-
-r[editor.vscode.grammars.marker]
-The source text starts, after spaces or tabs, with `--sql`, or with `-- sql` followed by a
-line end or a `\n` or `\r` escape (`r[hosts.python.marker]` decides what is checked; the
-grammar also colors `--sql SELECT 1`, a comment).
-Status: planned (plans/2026-12-11-keyword-led-highlighting.md)
-
-r[editor.vscode.grammars.keyword]
-The source text starts, after spaces or tabs, with `SELECT`, `WITH`, `INSERT`, `UPDATE` or
-`DELETE` in uppercase, followed by a space, a tab, a line end or a `\n`, `\r` or `\t`
-escape. Every other string MUST keep its language's colors: lowercase or mixed case
-(`select a file`, `Update your profile`), a keyword with nothing after it (`DELETE`) and any
-other first word (`MERGE`, `VALUES`, `CREATE`, `(SELECT`, a leading `/* */` comment).
-All-caps text such as `DELETE ACCOUNT` is colored.
-Status: planned (plans/2026-12-11-keyword-led-highlighting.md)
+The VS Code extension's grammars MUST color as SQL, with no server, a Python string
+(single or triple-quoted, f- or t-string; not raw or bytes), a TypeScript or JavaScript
+template literal, a Rust string or raw string with up to three `#` (not byte or C strings)
+and a Go string or raw string whose source text starts, after spaces or tabs, with `--sql`,
+or with `-- sql` followed by a line end or a `\n` or `\r` escape; in a triple-quoted Python
+string also on its first line that is not blank. A later literal of an implicit
+concatenation is colored only when it starts that way itself. `r[hosts.python.marker]`
+decides what is checked: the grammars also color `--sql SELECT 1`, a comment.
+Status: planned (plans/2026-12-11-engine-string-highlighting.md)
 
 r[editor.playground]
 The docs playground MUST run the WebAssembly engine in the browser with no server, offer
