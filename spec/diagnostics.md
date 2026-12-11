@@ -98,15 +98,16 @@ MUST remain. A suppressed diagnostic MUST NOT be fixed.
 Verified by: tests/test_core_invariants.py::test_fix_leaves_nothing_stale, tests/mdtest/check/fix_suppressed.md
 
 r[diagnostics.fix.sqruff]
-A `sqruff` finding that sqruff marks fixable MUST carry sqruff's fix: the edits sqruff makes
-to the query with only that sqruff rule selected (its options from the project's sqruff
-configuration), mapped onto the source. The fix holds the edits that touch the finding's
-span; when an edit touches no finding of that rule in the query, or more than one, every
-finding of that rule in the query carries all its edits. The finding MUST carry no fix when
-an edit touches a placeholder, or when the edited source does not read back as sqruff's
-fixed query (an escape sequence, a quote or an f-string brace in the way). `check --fix`
-MUST apply them (`r[diagnostics.fix.idempotent]`), and the language server and the
-playground MUST offer them as quick fixes (`r[editor.lsp.features]`).
+A `sqruff` finding MUST carry, as its fix, the edits of sqruff's fix of its query (every rule
+the lint selects, in one run) that touch its span, ends included. When an edit of that fix
+touches no finding or more than one, no finding of that query carries a fix
+(`r[diagnostics.rules.no-guess]`). An edit is written into the string literal with the escapes
+it needs (a quote, a backslash, a newline in a one-line string, a brace in an f- or t-string,
+the file's line ending); a finding MUST carry no fix when an edit touches a placeholder or an
+escape sequence, spans two literals, or needs an escape a raw string cannot write. `check
+--fix` MUST apply the fixes of unsuppressed `sqruff` findings together with sqlty's own fixes
+until neither changes the file (`r[diagnostics.fix.idempotent]`), and every host that reports
+the `sqruff` rule MUST offer them (`r[hosts.parity]`, `r[editor.lsp.features]`).
 Status: planned (plans/2026-12-11-sqruff-fixes.md)
 
 ## Exit codes

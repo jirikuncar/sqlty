@@ -1,64 +1,68 @@
 # Quick fixes for sqruff findings
 
-Requirement: `r[diagnostics.fix.sqruff]`. Keeps `r[diagnostics.fix.scope]`,
-`r[diagnostics.fix.idempotent]` and `r[editor.lsp.features]`.
+Requirement: `r[diagnostics.fix.sqruff]`. Keeps `r[diagnostics.fix.scope]` (a fix edits only
+its finding's span), `r[diagnostics.fix.idempotent]` (sqlty and sqruff fixes loop together),
+`r[diagnostics.rules.no-guess]` (an unsplittable fix is not offered), `r[hosts.parity]` and
+`r[editor.lsp.features]`.
 
-On main 67845c1 every `sqruff` finding has an empty fix (`check::push_sqruff`), and
-`check --fix` never runs sqruff, although sqruff fixes most of its core rules (`AL05`,
-`ST08`, `CV01`, `CP01`, ...).
+On main 67845c1 every `sqruff` finding has an empty fix (`check::push_sqruff`,
+`check::unparsed`), and `check --fix` never runs sqruff, although sqruff fixes most core
+rules (`AL05`, `ST08`, `CV05`, `CP01`, ...).
 
 ## Design
 
 - `sqlty_format::Finding` gains `fix: Vec<Edit>` in source offsets; `check::Lint` carries it
-  into `Diagnostic.fix`. The language server, VS Code and the playground already turn
-  `Diagnostic.fix` into quick fixes, so they need no change.
-- In `lint_with`, for each sqruff rule with a fixable violation in a query, one more sqruff
-  run in fix mode with a linter restricted to that rule (cached per dialect, project and
-  rule, like the lint linter) gives `LintedFile::source_patches()`. Each patch goes to the
-  finding of that rule whose span it touches; a patch touching none or several makes every
-  finding of the rule in the query carry every patch.
-- A patch is mapped with `QueryAt::source_offset`. The fix is dropped when a patch touches a
-  placeholder, or when the edited source, read again with `Queries`, does not give sqruff's
-  fixed query.
-- `sqlty_format::fix_source` applies the fixes of unsuppressed findings, repeating until
-  none is left (at most 8 passes, as `fixer::fix_source`). `module::fix` (CLI `check --fix`,
-  server fix-all), the wasm `fixed` answer and `sqlty.core.fix_module` call it after the
-  sqlty fixes when the `sqruff` rule is on.
-- `docs/reference/rules/sqruff.md`: `fixable: true`, and "How to fix" says
-  `sqlty check --fix` and the editor apply sqruff's fix where it has one.
+  into `Diagnostic.fix` in `push_sqruff` and `unparsed`. The language server, VS Code and the
+  playground turn `Diagnostic.fix` into quick fixes already.
+- In `lint_with`, a query with a fixable violation gets one more sqruff run, in fix mode, with
+  the same cached lint linter (no new linters, no new memory). `source_patches()` are split
+  by position: a patch goes to the finding whose span it touches, ends included (a
+  zero-length insertion at a finding's start touches it). If any patch touches no finding or
+  several, the query's findings carry no fix.
+- Mapping a patch onto the source: both ends in one verbatim piece of one literal
+  (`QueryAt`), none of it on a placeholder; the replacement escaped for that literal
+  (`\` and its quote; `\n` in a one-line string, the file's line ending in a triple-quoted
+  one; `{`/`}` doubled in an f- or t-string); a raw string that would need an escape gets no
+  fix. Identical edits are deduplicated before applying.
+- `sqlty_format::fix_source(source, dialect, style, project, suppressed)` applies the fixes
+  of unsuppressed findings. `module::fix` loops sqlty's fixes (`fixer::fix_module`, `typed`)
+  and sqruff's until neither changes the file, at most 8 rounds, so row types written by sqlty
+  follow aliases sqruff changes. Callers: CLI `check --fix`, server fix-all, wasm `fixed`,
+  `sqlty.core.fix_module` and `fix_source` (`r[hosts.parity]`).
+- mdtest harness: the sqruff runner (`sqlty-format/tests/mdtest.rs`) takes `fixed` in sections
+  where `sqruff` is on, through a new `Fix` hook next to `Lint` and `Format` in
+  `rust/mdtest/python.rs`.
+- `docs/reference/rules/sqruff.md`: `fixable: true`; "How to fix" says `sqlty check --fix`
+  and the editor apply sqruff's fix where it has one.
 
 ## mdtests
 
-`tests/mdtest/check/sqruff.md`, under the existing `sqruff = "warn"` setup:
+`tests/mdtest/check/sqruff.md`, under the existing setup (`sqruff = "warn"`,
+`stale-rewrite = "ignore"`; `cross-join` on `a` has no fix and does not change the output):
 
 ````markdown
 ## Fixes
 
 `sqlty check --fix` applies sqruff's fix to each finding that has one; a suppressed query
-is left alone, and a fix next to a placeholder or an escape sequence keeps them.
+is left alone, and an edit next to a placeholder or an escape sequence keeps them.
 
 ```python
 a = "--sql\nSELECT u.id FROM users AS u JOIN orders AS o ON true"
 b = """--sql
-SELECT DISTINCT(id) FROM t WHERE id <> 1 AND id != 2 AND x = %s"""
+SELECT DISTINCT(id) FROM t WHERE a = NULL AND x = %s"""
 c = "--sql\nSELECT 'a\\b' AS s, name FROM users u"
 d = "--sql\nSELECT DISTINCT(id) FROM t"  # sqlty: ignore[sqruff]
 # fixed: a = "--sql\nSELECT u.id FROM users AS u JOIN orders ON true"
 # fixed: b = """--sql
-# fixed: SELECT DISTINCT id FROM t WHERE id <> 1 AND id <> 2 AND x = %s"""
+# fixed: SELECT DISTINCT id FROM t WHERE a IS NULL AND x = %s"""
 # fixed: c = "--sql\nSELECT 'a\\b' AS s, name FROM users"
 # fixed: d = "--sql\nSELECT DISTINCT(id) FROM t"  # sqlty: ignore[sqruff]
 ```
 
-## A fix that cannot be written back is not offered
+## An edit is escaped for its string
 
-Quoting an identifier would end a `"`-delimited string, so that finding has no fix; in a
-`'`-delimited one it has.
-
-```toml
-[tool.sqlty.rules]
-sqruff = "warn"
-```
+Quoting an identifier inside a `"`-delimited string escapes the quotes; a raw string cannot,
+so it keeps its finding without a fix.
 
 `.sqruff.ini`:
 
@@ -73,45 +77,38 @@ prefer_quoted_identifiers = True
 ```python
 a = "--sql\nSELECT id FROM t"
 b = '--sql\nSELECT id FROM t'
-# fixed: a = "--sql\nSELECT id FROM t"
+c = r"""--sql
+SELECT id FROM t"""
+# fixed: a = "--sql\nSELECT \"id\" FROM \"t\""
 # fixed: b = '--sql\nSELECT "id" FROM "t"'
+# fixed: c = r"""--sql
+# fixed: SELECT id FROM t"""
 ```
 ````
 
-The Rust API tests in `rust/crates/sqlty-format/tests/api.rs`
-pin the per-finding split: two `AL05` findings in one query get one edit each; an edit
-touching two findings is carried by both.
-
-## Hosts
-
-CLI (`check`, `check --fix`), `sqlty server` (diagnostics, quick fix, fix-all), the wasm
-playground and VS Code web, and the Python extension (`check`, `fix_module`) all read the
-same `Finding.fix`. The ESLint plugin and `sqlty-vet` do not run the `sqruff` rule.
+Rust tests: `rust/crates/sqlty-format/tests/api.rs` (two `AL05` findings in one query get one
+edit each; an edit on a placeholder, across two literals, or touching two findings leaves
+the query without fixes; f-string braces doubled; CRLF kept),
+`rust/crates/sqlty-lsp/tests/server.rs` (quick fix offered for a `sqruff` finding),
+`rust/crates/sqlty-wasm/tests/analyze.rs` (diagnostic carries the fix, `fixed` applies it).
 
 ## Budget
 
-The rule is off by default and not part of the per-query SQL budget. A query without a
-fixable finding costs nothing more. A query with one costs one sqruff fix run per fixable
-rule (about one more lint of that query), so the cost stays linear in queries. Measured
-with an interleaved A/B of `sqlty check` with `sqruff = "warn"` on the synthetic project
-and the corpus, vs main, CPU and RSS; `make bench-ab` to confirm the default path is
-unchanged.
+The rule is off by default and outside the per-query SQL budget. With it on, a query with a
+fixable finding costs one more sqruff run with the cached linter (0.4-2 ms per run in
+release, about one lint); a query without one costs nothing more. Linear in queries.
+`check --fix` re-lints each round. Measured: interleaved A/B of `sqlty check` and
+`check --fix` with `sqruff = "warn"` on the synthetic project and the corpus vs main (CPU,
+RSS), and `make bench-ab` for the default path.
 
 ## Out of scope
 
 - sqruff's layout rules: `sqlty format` owns them.
-- A fix for a finding sqruff does not mark fixable.
+- A finding sqruff does not mark fixable.
 
 ## Risks
 
-- sqruff rule options that change fixes (`capitalisation_policy`) must come from the
-  project configuration: the restricted linter copies the lint configuration and only
-  narrows `rules`.
-- sqruff's fix may panic on some inputs: it already runs under `catch_unwind`.
-
-## Open questions
-
-1. When edits cannot be split per finding, should the findings share all edits (planned),
-   or carry no fix?
-2. Should `sqlty.core.fix_module` (Python API) also apply sqruff fixes (planned), or only
-   the CLI, server and playground?
+- A placeholder's stand-in (`ppp`) can steer case rules (`CP02` "consistent").
+- Rules that rename (`CP02`, aliases) change result column names in some databases; the
+  combined loop refreshes row types sqlty wrote, and the rule stays opt-in.
+- sqruff's fix may panic: it runs under `catch_unwind`, as the lint does.
