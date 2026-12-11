@@ -1,6 +1,5 @@
 [tool.sqlty]
 schema = "schema.sql"
-preview = true
 
 [[tool.sqlty.functions]]
 import-path = "app.db.fetch_value"

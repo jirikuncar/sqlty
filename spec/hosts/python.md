@@ -87,8 +87,12 @@ query of a driver call MUST be read as the query of a helper call is, without a 
 literal, a name bound to one, a `psycopg.sql` composition, a concatenation or variants
 (`r[hosts.python.marker.psycopg-sql]`, `r[hosts.python.marker.variants]`) is checked against
 the schema like a marked query, and a query it cannot read is reported as a helper's is
-(`dynamic-query`, `unchecked-query`). Either way it is seen by `breaking`; `rewrite` MUST
-leave it as written. A call whose receiver is not evident is no driver call.
+(`dynamic-query`, `unchecked-query`); the `Any` of `Connection[Any]` is no opt-out. A
+driver call that runs the query parameter of the helper it is in, annotated `SQL` or named
+by `[[functions]]` `query-param`, is neither reported nor counted: the helper's calls are.
+Either way it is seen by `breaking`; `rewrite` MUST leave it as written. A call is a driver
+call when its receiver is evident in the file as above, or, for SQLAlchemy `text()` and
+Django `raw`, by the call itself; any other call is not.
 Verified by: tests/mdtest/check/driver_queries.md, tests/mdtest/check/driver_params.md, tests/mdtest/check/sqlite3_params.md, tests/mdtest/check/aiosqlite_params.md, tests/mdtest/check/rustmy_params.md, docs/guide/execute-raw-sql.md
 
 r[hosts.python.marker.psycopg-sql]

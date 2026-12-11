@@ -8,7 +8,8 @@ STRICT = 'count(*)'
 LOOSE = 'count(nope5)'
 
 
-async def fetch_value(conn: AsyncConnection[Any], query: Any, **params: Any) -> Any: ...
+async def fetch_value(conn: AsyncConnection[Any], query: Any, **params: Any) -> Any:
+    return await (await conn.execute(query, params)).fetchone()
 
 
 def count_expr(*, strict: bool) -> LiteralString:

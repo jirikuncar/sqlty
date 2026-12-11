@@ -23,12 +23,16 @@ Verified by: rust/crates/sqlty-cli/tests/cli.rs
 
 r[cli.check-statistics]
 `check --statistics` MUST count every query `check` reads in the checked Python files once:
-each marked string, helper call and driver call, whatever rules are enabled. Each counts in
-exactly one of: typed, partially typed, without rows (a statement that returns none),
+each marked string, helper call and driver call, whatever rules are enabled; a driver call
+on a helper's own query parameter is not one (`r[hosts.python.marker.drivers]`). Each counts
+in exactly one of: typed, partially typed, without rows (a statement that returns none),
 unparsed, or skipped by the rule that reports it (`fstring-skipped`, `tstring-skipped`,
-`unchecked-query`, `dynamic-query`), so the counts add up to the total it prints. A query
-with variants counts once: unparsed if a variant is, else partially typed if a variant is,
-else typed, else without rows.
+`unchecked-query`, `dynamic-query`), so the counts add up to the total. A query with
+variants counts once: unparsed if a variant is, else partially typed if a variant is, else
+typed if a variant returns rows, else without rows; one past `max-query-variants` is
+skipped. The last line is
+`Queries: N (T typed, P partially typed, W without rows, U unparsed, S skipped)`, followed by
+` (rule: n, ...)` for the skipped ones by rule when S is not 0.
 Verified by: rust/crates/sqlty-cli/tests/cli/statistics.md
 
 r[cli.watch]

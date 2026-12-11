@@ -90,7 +90,7 @@ async def params(conn: AsyncConnection[Any], both: bool) -> None:
 
 
 async def inline(conn: AsyncConnection[Any], by_name: bool) -> None:
-    # error: [unknown-column] "(variant: line 22)"
+    # error: [unknown-column] "(variant: line 21)"
     await conn.execute(sql.SQL("SELECT {} FROM users").format(sql.SQL("nope") if by_name else sql.SQL("id")))
 ```
 
@@ -119,6 +119,114 @@ async def formatted(conn: AsyncConnection[Any], column: str) -> None:
 async def built(conn: AsyncConnection[Any]) -> None:
     # error: [dynamic-query]
     await conn.execute(make_query())
+```
+
+## A row type of `Any` does not opt out
+
+The `Any` of `Connection[Any]` is the row factory, not a declared row, so it is no opt-out
+of `unchecked-query` as `SQL[Any]` is for a helper.
+
+<!-- mdtest:xfail driver calls read literals and names bound to them only -->
+
+```python
+from typing import Any
+
+import psycopg
+from psycopg import sql
+
+
+def find(conn: psycopg.Connection[Any], column: str) -> Any:
+    # error: [unchecked-query]
+    return conn.execute(sql.SQL("SELECT {} FROM users").format(sql.SQL(column))).fetchall()
+```
+
+## Every driver
+
+sqlite3, asyncpg, `executemany`, SQLAlchemy `text()` and a Django cursor read the query the
+same way. SQLAlchemy and Django are known by the call, not by the receiver's annotation.
+
+<!-- mdtest:xfail driver calls read literals and names bound to them only -->
+
+```python
+import sqlite3
+
+import asyncpg
+from django.db import connection
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+COLUMN = "nope"
+
+
+def lite() -> None:
+    conn = sqlite3.connect("app.db")
+    # error: [unknown-column] "column `nope` does not exist in `users`"
+    conn.execute("SELECT " + COLUMN + " FROM users")
+
+
+async def pooled() -> None:
+    conn = await asyncpg.connect("postgres://x")
+    # error: [unknown-column] "column `nope` does not exist in `users`"
+    await conn.fetch("SELECT " + COLUMN + " FROM users")
+    # error: [unknown-column] "column `nope` does not exist in `users`"
+    await conn.executemany("UPDATE users SET name = $1 WHERE " + COLUMN + " = $2", [("a", 1)])
+
+
+def alchemy(session: Session) -> None:
+    # error: [unknown-column] "column `nope` does not exist in `users`"
+    session.execute(text("SELECT " + COLUMN + " FROM users"))
+
+
+def django() -> None:
+    with connection.cursor() as cursor:
+        # error: [unknown-column] "column `nope` does not exist in `users`"
+        cursor.execute("SELECT " + COLUMN + " FROM users")
+```
+
+## The query parameter of a helper
+
+A driver call that runs the query parameter of the helper it is in, annotated `SQL` or
+named by `[[functions]]` `query-param`, is neither reported nor counted: each call of the
+helper is.
+
+```toml
+[[tool.sqlty.functions]]
+import-path = "db.fetch_value"
+query-param = "query"
+```
+
+`db.py`:
+
+```python
+from typing import Annotated, Any, LiteralString
+
+from psycopg import AsyncConnection
+
+from sqlty import SQL
+
+
+async def fetch_value(conn: AsyncConnection[Any], query: str) -> Any:
+    # error:
+    return await (await conn.execute(query)).fetchone()
+
+
+async def fetch_all(conn: AsyncConnection[Any], query: Annotated[LiteralString, SQL]) -> Any:
+    return await (await conn.execute(query)).fetchall()
+```
+
+```python
+from typing import Any
+
+from psycopg import AsyncConnection
+
+from db import fetch_all, fetch_value
+
+
+async def run(conn: AsyncConnection[Any]) -> None:
+    # error: [unknown-column] "column `nope` does not exist in `users`"
+    await fetch_value(conn, "SELECT nope FROM users")
+    # error: [unknown-column] "column `nope` does not exist in `users`"
+    await fetch_all(conn, "SELECT nope FROM users")
 ```
 
 ## Receivers that are not evident are not driver calls
@@ -152,5 +260,5 @@ async def read(conn: AsyncConnection[Any]) -> None:
 
 async def add(conn: AsyncConnection[Any]) -> None:
     # error: [insert-missing-column] "INSERT into `users` leaves out `email`, which is NOT NULL and has no default"
-    await conn.execute(sql.SQL("INSERT INTO {} (id, name) VALUES (%s, %s)").format(sql.Identifier("users")), (1, "a"))
+    await conn.execute(sql.SQL("INSERT INTO {} (id) VALUES (%s)").format(sql.Identifier("users")), (1,))
 ```
