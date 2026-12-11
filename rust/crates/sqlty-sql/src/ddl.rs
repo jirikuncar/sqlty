@@ -949,12 +949,11 @@ impl Statement<'_> {
                 .windows(2)
                 .rposition(|w| is_word(w[0], "alter") && is_word(w[1], "constraint"))?;
             let name = words.get(at + 2)?;
-            if words[at + 3..]
+            words[at + 3..]
                 .windows(2)
                 .any(|w| is_word(w[0], "not") && is_word(w[1], "enforced"))
-            {
-                names.push(unquote(name.1));
-            }
+                .then_some(())?;
+            names.push(unquote(name.1));
         }
         Some((table, names))
     }

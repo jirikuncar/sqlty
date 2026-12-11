@@ -94,19 +94,20 @@ CREATE TABLE items (
     b INTEGER,
     c INTEGER,
     d INTEGER,
+    e INTEGER,
     kind TEXT CHECK (kind IN ('x', 'y')) NOT ENFORCED,
     CONSTRAINT b_set CHECK (b IS NOT NULL) NOT ENFORCED,
     CONSTRAINT c_set CHECK (c IS NOT NULL),
     CONSTRAINT d_set CHECK (d IS NOT NULL)
 );
-ALTER TABLE items ADD CONSTRAINT id_set CHECK (id IS NOT NULL) NOT ENFORCED;
+ALTER TABLE items ADD CONSTRAINT e_set CHECK (e IS NOT NULL) NOT ENFORCED;
 ALTER TABLE items ALTER CONSTRAINT c_set NOT ENFORCED;
 ALTER TABLE items ALTER CONSTRAINT b_set ENFORCED;
 ```
 
 ```sql
-SELECT a, b, c, d, kind FROM items
--- inferred: tuple[int | None, int | None, int | None, int, str | None]
+SELECT a, b, c, d, e, kind FROM items
+-- inferred: tuple[int | None, int | None, int | None, int, int | None, str | None]
 ```
 
 ## A CHECK that ties columns to a discriminator
