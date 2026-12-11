@@ -42,5 +42,6 @@ fn lint(
 fn mdtest() {
     harness::run(&python::Python {
         sqruff: Some((lint, sqlty_format::format_source)),
+        version: None,
     });
 }
