@@ -142,10 +142,12 @@ fn lint_with(linting: &Linting, source: &str, style: &ImportStyle, origin: &str)
         if too_long(&query.text) {
             continue;
         }
-        let linted = linting
+        let remembered = linting.remembered.borrow_mut().take(&query.text);
+        let linted = remembered.unwrap_or_else(|| lint_query(&linting.linter, &query.text));
+        linting
             .remembered
             .borrow_mut()
-            .get_or_lint(&query.text, || lint_query(&linting.linter, &query.text));
+            .keep(&query.text, Rc::clone(&linted));
         for violation in linted.iter() {
             let span = query
                 .source_offset(violation.span.start)
@@ -192,6 +194,7 @@ fn lint_query(linter: &Linter, text: &str) -> Rc<[Violation]> {
 }
 
 const REMEMBERED: usize = 2048;
+const REMEMBERED_BYTES: usize = 8 * 1024;
 
 #[derive(Default)]
 struct Remembered {
@@ -200,20 +203,20 @@ struct Remembered {
 }
 
 impl Remembered {
-    fn get_or_lint(
-        &mut self,
-        text: &str,
-        lint: impl FnOnce() -> Rc<[Violation]>,
-    ) -> Rc<[Violation]> {
-        if let Some(linted) = self.current.get(text) {
-            return Rc::clone(linted);
+    fn take(&mut self, text: &str) -> Option<Rc<[Violation]>> {
+        self.current
+            .remove(text)
+            .or_else(|| self.previous.remove(text))
+    }
+
+    fn keep(&mut self, text: &str, linted: Rc<[Violation]>) {
+        if text.len() > REMEMBERED_BYTES {
+            return;
         }
-        let linted = self.previous.remove(text).unwrap_or_else(lint);
         if self.current.len() == REMEMBERED {
             self.previous = std::mem::take(&mut self.current);
         }
-        self.current.insert(text.to_string(), Rc::clone(&linted));
-        linted
+        self.current.insert(text.to_string(), linted);
     }
 }
 

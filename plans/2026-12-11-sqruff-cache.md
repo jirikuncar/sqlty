@@ -22,8 +22,9 @@ inside sqruff is cached as no findings, as it is reported today.
 
 Bounded by count, as ty and rust-analyzer bound their parse caches: two generations of
 2048 texts per linter; a hit moves into the current one, and a full current one replaces
-the previous one (an approximate least-recently-used, no list to maintain). Texts are those
-sqruff accepts (at most 4096 tokens).
+the previous one (an approximate least-recently-used, no list to maintain). A text over 8 KiB
+is linted every time and not kept, so one linter holds at most 32 MiB of texts; a typical
+query is a few hundred bytes.
 
 Thread-local, no lock: the server checks a buffer on its one worker thread and wasm has one
 thread; rayon workers of `sqlty check` each keep their own, bounded the same way.

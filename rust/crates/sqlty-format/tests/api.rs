@@ -359,3 +359,42 @@ fn an_edit_lints_only_the_query_it_changed() {
         "an edit took {edited:?}, all queries {all:?}"
     );
 }
+
+fn queries(range: std::ops::Range<usize>) -> String {
+    range
+        .map(|i| format!("q{i} = \"--sql\\nselect a{i} from t\"\n"))
+        .collect()
+}
+
+fn timed(source: &str) -> std::time::Duration {
+    let start = std::time::Instant::now();
+    lint_source(source, "postgres", &style(), None);
+    start.elapsed()
+}
+
+#[test]
+fn a_linter_forgets_a_query_after_4096_others() {
+    let first = queries(0..100);
+    timed(&first);
+    let remembered = timed(&first);
+    timed(&queries(100..4196));
+    let forgotten = timed(&first);
+    assert!(
+        forgotten > remembered * 5,
+        "forgotten {forgotten:?}, remembered {remembered:?}"
+    );
+}
+
+#[test]
+fn a_query_over_8_kib_is_not_remembered() {
+    let long = format!("q = \"--sql\\nselect '{}' from t\"\n", "a".repeat(9000));
+    let short = format!("q = \"--sql\\nselect '{}' from t\"\n", "a".repeat(8000));
+    timed(&long);
+    timed(&short);
+    let relinted = timed(&long);
+    let remembered = timed(&short);
+    assert!(
+        relinted > remembered * 5,
+        "over 8 KiB {relinted:?}, under {remembered:?}"
+    );
+}
