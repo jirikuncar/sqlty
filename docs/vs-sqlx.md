@@ -23,7 +23,7 @@ guarantee in Python, or who run both languages.
 
 | | SQLx 0.9 | SQLTy 0.11 |
 |-|----------|-----------|
-| Language | Rust | Python (the native `sqlty` executable checks any Python 3 project; the annotations need Python 3.14) |
+| Language | Rust | Python (the native `sqlty` executable checks any Python 3 project; the annotations need Python 3.12) |
 | When it checks | `cargo build`, in the macro expansion | `sqlty check`, the language server, pre-commit or CI |
 | Types come from | A live database at `DATABASE_URL`, or the `.sqlx` cache that `cargo sqlx prepare` writes from one | `CREATE TABLE` statements in a schema dump or migrations, and casts |
 | Row type | `query!`: an anonymous record; `query_as!`: your struct | `SQL[T]`: a tuple, `TypedDict`, `NamedTuple`, dataclass or Pydantic model |
