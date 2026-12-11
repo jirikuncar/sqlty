@@ -57,6 +57,15 @@ python-version = "3.15"  # --config
 closed-params = true
 ...
 
+$ sqlty check --show-settings --isolated -c 'import-style = "import sqlty"' -c 'types = { "users.id" = "int" }' q.py
+# q.py
+dialect = "postgres"
+...
+import-style = "import sqlty"
+...
+types = { "users.id" = "int" }
+...
+
 $ sqlty check --python-version 3.9 q.py
 ? 2
 error: invalid value '3.9' for '--python-version <VERSION>'

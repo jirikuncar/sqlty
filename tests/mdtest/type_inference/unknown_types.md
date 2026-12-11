@@ -25,6 +25,10 @@ schema = "schema.sql"
 ```sql
 SELECT some_extension_function(id) AS x FROM users
 -- inferred: None
+
+-- A function sqlty knows over the same column is typed.
+SELECT lower(name) AS x FROM users
+-- inferred: tuple[str]
 ```
 
 ```python

@@ -27,7 +27,10 @@ subquery whose number of columns its place does not take: one for a scalar subqu
 left side's for `IN`, `= ANY` and a row. In PostgreSQL and SQLite it also reports an
 aggregate in `WHERE`, `JOIN ... ON`, `GROUP BY`, `FILTER` or another aggregate, a window
 function there or in `HAVING`, a window function such as `row_number` without `OVER`, and an
-`OVER w` whose query has no `WINDOW w`.
+`OVER w` whose query has no `WINDOW w`. It reports a write to a view the database cannot
+write: in PostgreSQL a materialized view, a view that is not automatically updatable or a
+view column that is an expression, with no `INSTEAD OF` trigger or `DO INSTEAD` rule for
+the statement; in SQLite any view without an `INSTEAD OF` trigger.
 
 ```toml
 [tool.sqlty]
@@ -98,6 +101,7 @@ parameters from `$1` without gaps, select the columns by name, or spell the numb
 decimal. In SQLite, read a date part with `strftime`: `strftime('%Y', day)`. Filter on an
 aggregate in `HAVING`, on a window function in an outer query, and add `OVER (...)` to a window
 function.
+Write a view through its base table, or give it an `INSTEAD OF` trigger for the statement.
 
 ## Configuration
 
@@ -108,7 +112,8 @@ An error by default: the database rejects such SQL. Lower or turn it off:
 rejected-query = "warn"
 ```
 
-Needs no schema, except for the values `INSERT` and `UPDATE` write. Results of different types
+Needs no schema, except for the values `INSERT` and `UPDATE` write and writes to views, judged
+in the `postgres` and `sqlite` dialects. Results of different types
 are judged in the `postgres` dialect, by PostgreSQL's type categories: numbers, strings, dates
 and times, booleans and intervals. Operators are judged in the `postgres` dialect too, for
 numbers, strings, booleans, dates, times, UUIDs, JSON and arrays; arithmetic with a date, a

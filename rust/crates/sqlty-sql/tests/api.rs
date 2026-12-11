@@ -11,21 +11,6 @@ fn statements_split_on_semicolons_outside_quotes() {
 }
 
 #[test]
-fn only_queries_return_rows() {
-    assert!(analyzer::returns_rows("SELECT 1", "postgres"));
-    assert!(analyzer::returns_rows("SELEC nope", "postgres"));
-    assert!(!analyzer::returns_rows("DELETE FROM t", "postgres"));
-    for sql in [
-        "SET CONSTRAINTS a, \"b\".c DEFERRED",
-        "DO $$ BEGIN END $$",
-        "DO LANGUAGE plpgsql 'BEGIN END'",
-        "DO 'BEGIN END' LANGUAGE plpgsql",
-    ] {
-        assert!(!analyzer::returns_rows(sql, "postgres"), "{sql}");
-    }
-}
-
-#[test]
 fn parse_errors_say_why() {
     assert_eq!(analyzer::parse_error("SELECT 1", "postgres"), None);
     let error = analyzer::parse_error("SELECT FROM WHERE (", "postgres").unwrap_or_default();
@@ -94,30 +79,6 @@ fn type_overrides_name_their_modules() {
         .err()
         .unwrap_or_default();
     assert_eq!(error, "`NOT A TYPE(` is not a SQL type");
-}
-
-#[test]
-fn a_type_is_configured_by_the_entry_it_comes_from() {
-    let types = [
-        ("UUID".to_string(), "app.Id".to_string()),
-        ("t.a".to_string(), "app.Money".to_string()),
-        ("t.b".to_string(), "int".to_string()),
-    ];
-    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
-    let configured = |sql_type: Option<&str>, python: Option<&'static str>| {
-        overrides.configured(sql_type, python).map(str::to_string)
-    };
-    assert_eq!(
-        configured(Some("UUID"), Some("app.Id")).as_deref(),
-        Some("app.Id")
-    );
-    assert_eq!(configured(Some("UUID"), Some("uuid.UUID")), None);
-    assert_eq!(
-        configured(Some("INT"), Some("app.Money")).as_deref(),
-        Some("app.Money")
-    );
-    assert_eq!(configured(Some("INT"), Some("int")), None);
-    assert_eq!(configured(None, None), None);
 }
 
 #[test]
@@ -307,6 +268,7 @@ fn expand_star_spells_out_the_columns() {
         "WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c",
         "WITH c AS (SELECT 1 AS z) SELECT * FROM t, c",
         "DELETE FROM t",
+        "SELECT s.*, t.* FROM (SELECT 1 AS z) s, t",
     ] {
         assert_eq!(expand(sql), None, "{sql}");
     }

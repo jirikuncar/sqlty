@@ -36,6 +36,9 @@ nav = [
       { "ioj/sqlty" = "vs-ioj-sqlty.md" },
       { "pggen" = "vs-pggen.md" },
       { "scany and sqlx" = "vs-scany-sqlx.md" },
+      { "SafeQL" = "vs-safeql.md" },
+      { "PgTyped" = "vs-pgtyped.md" },
+      { "sqlx-ts" = "vs-sqlx-ts.md" },
       { "Other languages" = "vs-other-languages.md" },
     ] },
     { "ORMs and query builders" = [
@@ -43,6 +46,8 @@ nav = [
       { "Django ORM" = "vs-django.md" },
       { "bob" = "vs-bob.md" },
       { "go-jet" = "vs-go-jet.md" },
+      { "Kysely" = "vs-kysely.md" },
+      { "Prisma TypedSQL" = "vs-prisma-typedsql.md" },
     ] },
     { "SQL linters and libraries" = [
       { "sqruff" = "vs-sqruff.md" },

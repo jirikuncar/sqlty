@@ -33,7 +33,7 @@ pub fn is_marked(query: &str) -> bool {
 }
 
 /// A call that runs a query: a helper call, a driver call or a `--sql` t-string.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Call<'a> {
     pub line: usize,
     /// The query's text; `None` when it is neither a literal nor built from literals the
@@ -254,10 +254,17 @@ pub fn helper_calls_in<'a, 't>(
             continue;
         }
         let helper = match call.func.as_ref() {
-            Expr::Name(name) => own.get(name.id.as_str()).or_else(|| {
-                let (module, original) = functions.get(name.id.as_str())?;
-                lookup(module, original)
-            }),
+            Expr::Name(name) => {
+                own.get(name.id.as_str())
+                    .or_else(|| match functions.get(name.id.as_str()) {
+                        Some((module, original)) => lookup(module, original),
+                        None => {
+                            let module = module?;
+                            let package = module.strip_suffix(".__init__").unwrap_or(module);
+                            helpers?.modules.get(package)?.get(name.id.as_str())
+                        }
+                    })
+            }
             func => func.as_attribute_expr().and_then(|attr| {
                 let prefix = dotted(&attr.value).unwrap_or_default();
                 let name = attr.attr.as_str();

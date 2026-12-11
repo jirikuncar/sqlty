@@ -47,7 +47,7 @@ dump or SQL migrations in the repository.
 | Language | Install | What it checks |
 |----------|---------|----------------|
 | [Python](https://github.com/jirikuncar/sqlty/tree/main/python#readme) | `uvx sqlty check .` or `uv add sqlty` | Query strings marked `--sql`, `SQL[T]` row types for mypy, Pyright and ty, driver call parameters |
-| [TypeScript and JavaScript](https://github.com/jirikuncar/sqlty/tree/main/npm/eslint-plugin#readme) | `npm install --save-dev @sqlty/eslint-plugin` (next release) | `sql` templates of postgres.js and node-postgres, row type as the type argument |
+| [TypeScript and JavaScript](https://github.com/jirikuncar/sqlty/tree/main/npm/eslint-plugin#readme) | `npm install --save-dev @sqlty/eslint-plugin` | `sql` templates of postgres.js and node-postgres, row type as the type argument |
 | [Go](https://github.com/jirikuncar/sqlty/tree/main/go#readme) (preview) | `sqlty-vet` under `go vet` | `sqlty.SQL[R, P]` queries, pgx, `database/sql`, sqlx and scany calls |
 | `.sql` files and migrations | `npx @sqlty/cli check` or `brew install jirikuncar/sqlty/sqlty` | Named queries (aiosql, PugSQL, sqlc) and migration safety, with no Python |
 

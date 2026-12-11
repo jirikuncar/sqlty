@@ -97,10 +97,9 @@ impl Scope {
     }
 
     pub(super) fn with_outer(&self, outer: &Rc<Scope>) -> Rc<Scope> {
-        if let Some((seen, combined)) = self.correlated.get() {
-            if Rc::ptr_eq(seen, outer) {
-                return Rc::clone(combined);
-            }
+        let cached = self.correlated.get();
+        if let Some((_, combined)) = cached.filter(|(seen, _)| Rc::ptr_eq(seen, outer)) {
+            return Rc::clone(combined);
         }
         let combined = Rc::new(Scope::from([&self[..], &outer[..]].concat()));
         let _ = self
@@ -273,7 +272,6 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
         TableFactor::TableFunction { alias, .. } | TableFactor::Function { alias, .. } => {
             (alias, "table function".to_string())
         }
-        TableFactor::NestedJoin { alias, .. } => (alias, "aliased join".to_string()),
         other => (&None, format!("table expression `{other}`")),
     };
     let reference = alias

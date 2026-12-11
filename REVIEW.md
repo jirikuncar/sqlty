@@ -77,8 +77,10 @@ Also Important: code the change adds or grows that makes the next change harder 
   per query) and Python inference under `ruff check` of the file (AGENTS.md "Check
   budget"); both scale at most linearly: double the input that the change touches (files,
   queries, tables, columns, statements, nesting, line length) up to 32x and compare times.
-  Look for `contains` on a `Vec`, a clone or rescan per item, and work repeated per query
-  that could run once per file or schema.
+  Look for `contains` on a `Vec`, a `Vec` of `(reference, column, ..)` searched by key
+  (key it in a map), every pair of a list compared, a clone or rescan per item, and work
+  repeated per query that could run once per file or schema. A shape that was quadratic
+  gets a row in `scaling_queries` of `benchmarks/bench_project.py`.
 - **Spans and fixes.** A fix edits only what its rule names, keeps the file
   parsable, and a second `--fix` changes nothing.
 - **Types match the database.** A new or changed inference rule cites the vendor

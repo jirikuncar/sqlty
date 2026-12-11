@@ -339,29 +339,51 @@ fn a_snapshot_reports_only_what_the_schema_of_the_working_tree_breaks() {
 }
 
 #[test]
-fn reports_a_breaking_change_as_a_github_annotation() {
+fn a_breaking_change_is_reported_in_every_output_format() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-github", &files);
+    let root = project("breaking-formats", &files);
     save_snapshot(&root);
+    let formats: [&[&str]; 5] = [
+        &["--output-format", "github"],
+        &["--color", "always"],
+        &["--output-format", "full"],
+        &["--output-format", "gitlab"],
+        &["--output-format", "concise"],
+    ];
+    for format in formats {
+        let args = [&["--against", "snapshot.json"][..], format].concat();
+        let (code, out, err) = breaking(&root, &args);
+        let empty = if format.contains(&"gitlab") { "[]" } else { "" };
+        assert_eq!(
+            (code, out.trim(), err.as_str()),
+            (0, empty, ""),
+            "no breaking change: {format:?}"
+        );
+    }
     write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["--against", "snapshot.json", "--output-format", "github"];
-    let (code, out, err) = breaking(&root, &args);
-    assert_eq!((code, err.as_str()), (1, ""));
-    assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
-    assert!(out.contains("column `handle` does not exist"), "{out}");
-    std::fs::remove_dir_all(&root).expect("removes");
-}
+    let against = ["--against", "snapshot.json"];
 
-#[test]
-fn colors_a_breaking_change_and_its_summary() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-color", &files);
-    save_snapshot(&root);
-    write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["--against", "snapshot.json", "--color", "always"];
-    let (code, out, err) = breaking(&root, &args);
+    let github = breaking(&root, &[&against[..], formats[0]].concat());
+    assert_eq!((github.0, github.2.as_str()), (1, ""));
+    assert!(
+        github.1.starts_with("::error file=app/q.py,line=1"),
+        "{}",
+        github.1
+    );
+    assert!(
+        github.1.contains("column `handle` does not exist"),
+        "{}",
+        github.1
+    );
+    let env = sqlty(
+        &root,
+        &["breaking", "--against", "snapshot.json"],
+        &[("SQLTY_OUTPUT_FORMAT", "github")],
+    );
+    assert_eq!(env, github);
+
+    let (code, out, err) = breaking(&root, &[&against[..], formats[1]].concat());
     assert_eq!((code, err.as_str()), (1, ""));
     assert!(
         out.starts_with("\x1b[1mapp/q.py:1:\x1b[0m \x1b[1m\x1b[31m[unknown-column]\x1b[0m"),
@@ -371,18 +393,9 @@ fn colors_a_breaking_change_and_its_summary() {
         out.ends_with("\x1b[1m\x1b[31mFound 1 breaking change(s)\x1b[0m\n"),
         "{out}"
     );
-    std::fs::remove_dir_all(&root).expect("removes");
-}
 
-#[test]
-fn shows_the_source_of_a_breaking_change_in_full() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-full", &files);
-    save_snapshot(&root);
-    write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["--against", "snapshot.json", "--output-format", "full"];
-    let (code, out, err) = breaking(&root, &args);
+    let full_args = [&against[..], formats[2]].concat();
+    let (code, out, err) = breaking(&root, &full_args);
     assert_eq!((code, err.as_str()), (1, ""));
     assert_eq!(
         out,
@@ -393,24 +406,14 @@ fn shows_the_source_of_a_breaking_change_in_full() {
          |                          ^^^^^^\n\n\
          Found 1 breaking change(s)\n"
     );
-    let colored = breaking(&root, &[&args[..], &["--color", "always"]].concat());
+    let colored = breaking(&root, &[&full_args[..], &["--color", "always"]].concat());
     assert!(
         colored.1.contains("\x1b[1m\x1b[31m^^^^^^\x1b[0m"),
         "{}",
         colored.1
     );
-    std::fs::remove_dir_all(&root).expect("removes");
-}
 
-#[test]
-fn reports_a_breaking_change_as_a_gitlab_code_quality_issue() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-gitlab", &files);
-    save_snapshot(&root);
-    write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["--against", "snapshot.json", "--output-format", "gitlab"];
-    let (code, out, err) = breaking(&root, &args);
+    let (code, out, err) = breaking(&root, &[&against[..], formats[3]].concat());
     assert_eq!((code, err.as_str()), (1, ""));
     let report: serde_json::Value = serde_json::from_str(&out).expect("JSON");
     std::fs::rename(root.join("snapshot.json"), root.join("base.json")).expect("renames");
@@ -429,20 +432,6 @@ fn reports_a_breaking_change_as_a_gitlab_code_quality_issue() {
             .is_some_and(|text| text.contains("(backward: the queries of snapshot.json")),
         "{out}"
     );
-    std::fs::remove_dir_all(&root).expect("removes");
-}
-
-#[test]
-fn reports_a_breaking_change_in_the_format_the_environment_names() {
-    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
-    let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];
-    let root = project("breaking-env-format", &files);
-    save_snapshot(&root);
-    write(&root, "schema.sql", OLD_SCHEMA);
-    let args = ["breaking", "--against", "snapshot.json"];
-    let (code, out, err) = sqlty(&root, &args, &[("SQLTY_OUTPUT_FORMAT", "github")]);
-    assert_eq!((code, err.as_str()), (1, ""));
-    assert!(out.starts_with("::error file=app/q.py,line=1"), "{out}");
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
@@ -541,6 +530,34 @@ fn a_snapshot_saved_before_databases_were_recorded_knows_the_default_one() {
     assert_eq!((code, err.as_str()), (0, ""));
     assert!(
         out.starts_with("migrations/0002.sql:2: [missing-concurrently]"),
+        "{out}"
+    );
+    write(&root, "pyproject.toml", DATABASES);
+    write(&root, "events/0001.sql", EVENTS);
+    write(&root, "events/0002.sql", INDEX);
+    let (code, out, err) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(!out.contains("events/"), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_revision_judges_the_migrations_of_each_database() {
+    let files = [
+        ("pyproject.toml", DATABASES),
+        ("migrations/0001.sql", USERS),
+        ("events/0001.sql", EVENTS),
+        ("events/q.py", "x = 1\n"),
+    ];
+    let root = project("revision-databases", &files);
+    git(&root, &["init", "--quiet"]);
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "one"]);
+    write(&root, "events/0002.sql", INDEX);
+    let (code, out, err) = breaking(&root, &["--against", "HEAD"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(
+        out.starts_with("events/0002.sql:2: [missing-concurrently]"),
         "{out}"
     );
     std::fs::remove_dir_all(&root).expect("removes");
@@ -843,10 +860,16 @@ fn checks_out_the_schema_a_configuration_reaches_outside_its_directory() {
         out.contains("app/q.py:1: [unknown-column] column `handle`"),
         "{out}"
     );
+    let same = breaking(&root, &["--against", "HEAD", "--head", "HEAD", "app"]);
+    assert_eq!(same, (0, String::new(), String::new()));
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
 fn serve(root: &Path, requests: &[String], wanted: &str) -> (Vec<String>, i32) {
+    serve_steps(root, &[(requests, wanted)])
+}
+
+fn serve_steps(root: &Path, steps: &[(&[String], &str)]) -> (Vec<String>, i32) {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::process::Stdio;
 
@@ -863,27 +886,32 @@ fn serve(root: &Path, requests: &[String], wanted: &str) -> (Vec<String>, i32) {
     let send = |input: &mut std::process::ChildStdin, body: &str| {
         write!(input, "Content-Length: {}\r\n\r\n{body}", body.len()).expect("sends");
     };
-    for request in requests {
-        send(&mut input, request);
-    }
     let mut output = BufReader::new(server.stdout.take().expect("piped"));
     let mut messages = Vec::new();
-    while !messages
-        .last()
-        .is_some_and(|message: &String| message.contains(wanted))
-    {
-        let mut header = String::new();
-        let mut length = 0;
-        while header != "\r\n" {
-            header.clear();
-            output.read_line(&mut header).expect("reads");
-            if let Some(value) = header.strip_prefix("Content-Length: ") {
-                length = value.trim().parse().expect("a length");
+    for (requests, wanted) in steps {
+        for request in *requests {
+            send(&mut input, request);
+        }
+        loop {
+            let mut header = String::new();
+            let mut length = 0;
+            while header != "\r\n" {
+                header.clear();
+                output.read_line(&mut header).expect("reads");
+                if let Some(value) = header.strip_prefix("Content-Length: ") {
+                    length = value.trim().parse().expect("a length");
+                }
+            }
+            let mut body = vec![0; length];
+            output.read_exact(&mut body).expect("reads");
+            messages.push(String::from_utf8(body).expect("UTF-8"));
+            if messages
+                .last()
+                .is_some_and(|message| message.contains(wanted))
+            {
+                break;
             }
         }
-        let mut body = vec![0; length];
-        output.read_exact(&mut body).expect("reads");
-        messages.push(String::from_utf8(body).expect("UTF-8"));
     }
     send(
         &mut input,
@@ -1192,5 +1220,308 @@ fn reports_only_the_diagnostics_the_baseline_does_not_hold() {
          app/b.py:2: [unknown-column] column `nope` does not exist in `users`\n\
          Found 2 error(s)\n",
     );
+    let name = root.file_name().expect("a name").to_string_lossy();
+    for path in [
+        "./sqlty-baseline.json",
+        &format!("../{name}/sqlty-baseline.json"),
+    ] {
+        let (code, out, _) = sqlty(&root, &["check", "--baseline", path, "app/b.py"], &[]);
+        assert_eq!(code, 1, "{path}");
+        assert!(
+            out.starts_with("app/b.py:1: [unknown-column]"),
+            "{path}: {out}"
+        );
+    }
+    write(&root, "sqlty-baseline.json", "[]");
+    let (code, _, err) = sqlty(&root, &["check"], &[]);
+    assert_eq!(code, 2);
+    assert!(
+        err.starts_with("sqlty: error: baseline sqlty-baseline.json is not a sqlty baseline: "),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn checks_the_open_files_against_the_baseline_of_the_editor() {
+    let config = (
+        "svc/pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\n",
+    );
+    let old = "bios = \"--sql\\nSELECT bio FROM users\"\n";
+    let files = [
+        config,
+        ("svc/schema.sql", OLD_SCHEMA),
+        ("svc/base.sql", OLD_SCHEMA),
+        ("svc/app/old.py", old),
+        ("svc/app/moved.py", old),
+        ("svc/app/gone.py", old),
+    ];
+    let root = project("server-baseline", &files);
+    let root = root.canonicalize().expect("exists");
+    git(&root, &["init", "--quiet"]);
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "one"]);
+    write(&root, "svc/schema.sql", NEW_SCHEMA);
+    let moved = format!("{NEW_CODE}{old}");
+    write(&root, "svc/app/moved.py", &moved);
+    std::fs::remove_file(root.join("svc/app/gone.py")).expect("removes");
+    let open = |path: &str, text: &str| {
+        format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file://{}/svc/{path}","languageId":"python","version":1,"text":{text:?}}}}}}}"#,
+            root.display()
+        )
+    };
+    let initialized = r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#.to_string();
+    let serve_with = |at: &Path, breaking: &str, opened: &str, wanted: &str| {
+        let options = format!(r#"{{"breaking":{breaking}}}"#);
+        let requests = [
+            initialize(at, &options),
+            initialized.clone(),
+            opened.to_string(),
+        ];
+        let changed = format!(
+            r#"{{"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{{"changes":[{{"uri":"file://{}/svc/pyproject.toml","type":2}}]}}}}"#,
+            root.display()
+        );
+        let steps: [(&[String], &str); 2] = [(&requests, wanted), (&[changed], wanted)];
+        let (messages, code) = serve_steps(at, &steps);
+        assert_eq!(code, 0);
+        messages.join("\n")
+    };
+    let (svc, moved) = (root.join("svc"), open("app/moved.py", &moved));
+    let both = serve_with(&svc, r#"{"against":"HEAD"}"#, &moved, "schema of HEAD");
+    for wanted in [
+        "column `bio` does not exist in `users` (in the code of HEAD)",
+        "column `bio` does not exist in `users` (in the code of HEAD, line 1)",
+        "column `handle` does not exist in `users` (with the schema of HEAD)",
+    ] {
+        assert!(both.contains(wanted), "{wanted}: {both}");
+    }
+    let backward = r#"{"against":"HEAD","direction":"backward"}"#;
+    let backward = serve_with(&root, backward, &moved, "code of HEAD, line 1");
+    assert!(!backward.contains("schema of HEAD"), "{backward}");
+    let forward = r#"{"against":"HEAD","direction":"forward"}"#;
+    let schema = open("schema.sql", NEW_SCHEMA);
+    let forward = serve_with(&svc, forward, &schema, "svc/schema.sql");
+    assert!(!forward.contains("code of HEAD"), "{forward}");
+    let files = serve_with(
+        &svc,
+        r#"{"against":"base.sql"}"#,
+        &moved,
+        "schema of base.sql",
+    );
+    assert!(!files.contains("code of"), "{files}");
+    let missing = serve_with(
+        &svc,
+        r#"{"against":"nope"}"#,
+        &moved,
+        "unknown revision 'nope'",
+    );
+    assert!(missing.contains("showMessage"), "{missing}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn completes_the_commands_in_each_shell_and_the_rules_where_it_can() {
+    let root = std::env::temp_dir();
+    for (shell, rules) in [
+        ("bash", true),
+        ("elvish", false),
+        ("fish", true),
+        ("nushell", true),
+        ("powershell", false),
+        ("zsh", true),
+    ] {
+        let (code, out, _) = sqlty(&root, &["generate-shell-completion", shell], &[]);
+        assert_eq!(code, 0, "{shell}");
+        assert!(out.contains("check"), "{shell}");
+        assert_eq!(out.contains("select-star"), rules, "{shell}");
+    }
+}
+
+#[test]
+fn checks_out_what_the_configuration_of_the_revision_names() {
+    let found = "app/q.py:1: [unknown-column] column `bio` does not exist in `users` \
+                 (backward: the queries of HEAD against the schema of the working tree)\n\
+                 Found 1 breaking change(s)\n";
+    let root = project(
+        "sparse",
+        &[("app/q.py", "bios = \"--sql\\nSELECT bio FROM users\"\n")],
+    );
+    git(&root, &["init", "--quiet"]);
+    for (schema, wanted) in [
+        ("[\"schema.sql\", \"missing.sql\"]", (1, found)),
+        ("\"*.sql\"", (1, found)),
+        ("\".\"", (1, found)),
+        ("\"missing.sql\"", (0, "")),
+        ("1", (2, "")),
+    ] {
+        write(
+            &root,
+            "pyproject.toml",
+            &format!("[tool.sqlty]\nschema = {schema}\n"),
+        );
+        write(&root, "schema.sql", OLD_SCHEMA);
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "--quiet", "--allow-empty", "-m", schema]);
+        write(&root, "schema.sql", NEW_SCHEMA);
+        let (code, out, _) = breaking(&root, &["--against", "HEAD", "app"]);
+        assert_eq!((code, out.as_str()), wanted, "{schema}");
+    }
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn judges_against_each_snapshot_of_a_directory() {
+    let files = [MIGRATIONS, ("migrations/0001.sql", EVENTS)];
+    let root = project("snapshots", &files);
+    for name in ["monday", "tuesday"] {
+        let saved = breaking(&root, &["--save", &format!("snapshots/{name}.json")]);
+        assert_eq!(saved, (0, String::new(), String::new()));
+    }
+    write(&root, "snapshots/notes.txt", "");
+    write(&root, "empty/notes.txt", "");
+    write(&root, "migrations/0002.sql", INDEX);
+    let (code, out, err) = breaking(&root, &["--against", "snapshots"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    for label in ["monday", "tuesday"] {
+        let wanted = format!("the working tree runs that {label} does not have)\n");
+        assert!(out.contains(&wanted), "{label}: {out}");
+    }
+    let (code, _, err) = breaking(&root, &["--against", "empty"]);
+    assert_eq!(
+        (code, err.as_str()),
+        (2, "sqlty: error: empty has no schema .sql files\n")
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_migration_two_schemas_hold_is_reported_once_at_the_strictest_severity() {
+    let strict =
+        "[tool.sqlty]\nschema = [\"../migrations/0001.sql\", \"../migrations/0002.sql\"]\n\
+        [tool.sqlty.rules]\nmissing-concurrently = \"error\"\n";
+    let files = [
+        (
+            "app/pyproject.toml",
+            "[tool.sqlty]\nschema = \"../migrations/\"\n",
+        ),
+        ("app/q.py", "x = 1\n"),
+        ("jobs/pyproject.toml", strict),
+        ("jobs/j.py", "x = 1\n"),
+        ("web/pyproject.toml", "[tool.sqlty]\nschema = [\"../migrations/0001.sql\", \"../migrations/0000.sql\", \"../migrations/0002.sql\"]\n"),
+        ("web/w.py", "x = 1\n"),
+        ("migrations/0000.sql", USERS),
+        ("migrations/0001.sql", EVENTS),
+    ];
+    let root = project("strictest", &files);
+    let (code, ..) = breaking(&root, &["--save", "snapshot.json"]);
+    assert_eq!(code, 0);
+    write(&root, "migrations/0002.sql", INDEX);
+    let (code, out, err) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!((code, err.as_str()), (1, ""), "{out}");
+    assert_eq!(out.matches("migrations/0002.sql").count(), 1, "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn breaking_reports_as_its_flags_say() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let files = [
+        config,
+        ("schema.sql", NEW_SCHEMA),
+        ("app/q.py", NEW_CODE),
+        ("lib/q.py", NEW_CODE),
+    ];
+    let root = project("breaking-flags", &files);
+    save_snapshot(&root);
+    write(&root, "schema.sql", OLD_SCHEMA);
+    let against = ["--against", "snapshot.json"];
+    let run = |args: &[&str]| breaking(&root, &[&against[..], args].concat());
+    let (code, out, _) = run(&["--output-format", "json"]);
+    let rows: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+    assert_eq!(
+        (code, rows[0]["rule"].as_str()),
+        (1, Some("unknown-column"))
+    );
+    let (code, out, _) = run(&["--output-format", "sarif"]);
+    let log: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+    let message = &log["runs"][0]["results"][0]["message"]["text"];
+    assert!(
+        message
+            .as_str()
+            .is_some_and(|text| text.contains("(backward: the queries")),
+        "{out}"
+    );
+    assert_eq!(code, 1);
+    assert_eq!(run(&["--quiet"]), (1, String::new(), String::new()));
+    let (code, out, _) = run(&["--direction", "backward", "app"]);
+    assert_eq!(code, 1);
+    assert!(out.starts_with("app/q.py:1:"), "{out}");
+    assert_eq!(out.matches("q.py").count(), 1, "{out}");
+    let (code, _, err) = run(&["/"]);
+    assert_eq!(code, 2);
+    assert_eq!(
+        err,
+        format!(
+            "sqlty: error: / is not in {}\n",
+            root.canonicalize().expect("exists").display()
+        )
+    );
+    let (code, _, err) = breaking(&root, &[]);
+    assert_eq!(
+        (code, err.as_str()),
+        (
+            2,
+            "sqlty: error: sqlty breaking needs --against, --save or both\n"
+        )
+    );
+    write(&root, "snapshot.json", "{\"sqlty\": 0}");
+    let (code, _, err) = run(&[]);
+    assert_eq!(code, 2);
+    assert!(
+        err.ends_with("snapshot.json is not a sqlty snapshot of format 1\n"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[cfg(unix)]
+#[test]
+fn watch_checks_each_change_until_interrupted() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let root = project("watch", &[config, SCHEMA, QUERIES]);
+    let mut watching = Command::new(env!("CARGO_BIN_EXE_sqlty"))
+        .args(["check", "--watch"])
+        .current_dir(&root)
+        .env_remove("VIRTUAL_ENV")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("starts");
+    let mut lines = BufReader::new(watching.stdout.take().expect("piped")).lines();
+    let mut wait_for = |wanted: &str| {
+        let found = lines
+            .by_ref()
+            .map_while(Result::ok)
+            .find(|line| line.starts_with(wanted));
+        assert!(found.is_some(), "{wanted}");
+    };
+    wait_for("Found 1 error(s)");
+    write(
+        &root,
+        QUERIES.0,
+        &QUERIES.1.replace("SELECT id", "SELECT nope"),
+    );
+    wait_for("Found 2 error(s)");
+    let pid = watching.id().to_string();
+    let killed = Command::new("kill").args(["-INT", &pid]).status();
+    assert!(killed.expect("runs kill").success());
+    let code = watching.wait().expect("exits").code();
+    assert_eq!(code, Some(sqlty_cli::EXIT_INTERRUPTED));
     std::fs::remove_dir_all(&root).expect("removes");
 }

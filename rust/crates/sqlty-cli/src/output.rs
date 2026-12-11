@@ -506,7 +506,6 @@ pub(crate) fn normalize(path: &Path) -> std::path::PathBuf {
             std::path::Component::ParentDir => {
                 out.pop();
             }
-            std::path::Component::CurDir => {}
             other => out.push(other),
         }
     }

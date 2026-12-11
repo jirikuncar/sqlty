@@ -34,7 +34,7 @@ r[hosts.answers.language-neutral]
 The engine's answers MUST NOT hold fields named per host language; a host's types are
 derived from language-neutral kinds the engine answers (SQL type, nullability, value set,
 shape).
-Verified by: rust/crates/sqlty-wasm/tests/query.rs, rust/crates/sqlty-wasm/tests/template.rs
+Status: divergent (D5)
 
 ## Parity
 
@@ -59,8 +59,8 @@ Verified by: rust/crates/sqlty-wasm/tests/config.rs, rust/crates/sqlty-ffi/tests
 r[hosts.wasm.protocol]
 `sqlty-wasm` MUST take one JSON request and return one JSON answer. Operations:
 `config`, `project`, `schema`, `legend`, `compose`, and per source `analyze`, `complete`,
-`hover`, `signature`, `format`, `breaking`, `query`, `severities`, `definition`, `tokens`,
-`diagnostics`. An invalid request MUST answer an error object, never trap.
+`hover`, `signature`, `format`, `breaking`, `query`, `severities`, `suppress`, `definition`,
+`tokens`, `diagnostics`. An invalid request MUST answer an error object, never trap.
 Verified by: rust/crates/sqlty-wasm/tests/analyze.rs, rust/crates/sqlty-wasm/tests/failures.rs, tests/wasm.test.mjs
 
 r[hosts.wasm.panic]

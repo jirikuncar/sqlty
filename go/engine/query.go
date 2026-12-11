@@ -5,13 +5,15 @@ import (
 	"unicode/utf8"
 )
 
-// Column is a result column of a query. Configured is the type the types table of the configuration gives it, such as
+// Column is a result column of a query; PythonType is the Python type sqlty writes for it, such as the Literal of an enum's labels.
+// Configured is the type the types table of the configuration gives it, such as
 // github.com/google/uuid.UUID. Types are the Go types its driver scans it into, best first,
 // and Type the type a field scanning it is declared as, "" when sqlty knows none. Fields are the fields of a
 // composite type, or of the element of an array of one, in declaration order.
 type Column struct {
 	Name       string   `json:"name"`
 	SQLType    *string  `json:"sql_type"`
+	PythonType *string  `json:"python_type"`
 	Nullable   *bool    `json:"nullable"`
 	Configured *string  `json:"configured"`
 	Types      []string `json:"types"`
@@ -51,10 +53,26 @@ type Edit struct {
 }
 
 // Declared is the row type and the parameters of P a query is declared with, which the
-// engine judges against it.
+// engine judges against it, or the Call that passes it as a plain string.
 type Declared struct {
 	Row       *Row       `json:"row,omitempty"`
 	Signature *Signature `json:"signature,omitempty"`
+	Call      *Call      `json:"call,omitempty"`
+}
+
+// Function is a [[functions]] entry: ImportPath names a Go function or method, such as
+// example.com/app/db.Store.Run, and QueryParam its parameter that takes the query.
+type Function struct {
+	ImportPath string `json:"import_path"`
+	QueryParam string `json:"query_param"`
+}
+
+// Call is a driver call given a constant query string: the engine checks it only with a
+// schema, and compares its placeholders with Args, the number of arguments after it (nil
+// when unknown), or with sqlx's :name binding when Named.
+type Call struct {
+	Args  *int `json:"args,omitempty"`
+	Named bool `json:"named"`
 }
 
 // Row is a row type: sqlty.NoRows, one Value, or struct Fields matched to columns by name.

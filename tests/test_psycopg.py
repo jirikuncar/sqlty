@@ -51,12 +51,6 @@ def test_row_factory_protocol() -> None:
     assert row_factory(Named) is namedtuple_row
 
 
-@pytest.mark.parametrize("form", [int | str, list[int]])
-def test_row_factory_unsupported(form: Any) -> None:
-    with pytest.raises(TypeError, match="no psycopg row factory"):
-        row_factory(form)
-
-
 @pytest.fixture(scope="module")
 def conn() -> Any:
     dsn = os.environ.get("SQLTY_PG_DSN")

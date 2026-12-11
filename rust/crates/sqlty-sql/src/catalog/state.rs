@@ -9,12 +9,13 @@ use sqlparser::ast::{
 
 use crate::analyzer::{typed, SqlDialect};
 use crate::column::{Column, MAX_COLUMNS};
-use crate::ddl::{Like, RowEvents, RowTrigger};
+use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
 use crate::values::{self, Value};
 
 use super::columns::RawColumn;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
+use super::view_writes::ViewKind;
 use super::{Catalog, ForeignKey, Index, Policy, SkippedObject, TypeOverrides};
 
 #[derive(Clone, Default, PartialEq)]
@@ -27,6 +28,7 @@ pub(super) struct RawTable {
     pub(super) named_checks: Option<Box<NamedChecks>>,
     pub(super) row_triggers: Vec<(String, RowEvents)>,
     pub(super) foreign_keys: Vec<RawForeignKey>,
+    pub(super) not_null: Vec<NotNullConstraint>,
     pub(super) unique: Vec<RawUnique>,
     pub(super) indexes: Vec<RawIndex>,
     pub(super) row_security: bool,
@@ -93,6 +95,14 @@ pub(super) struct RawIndex {
 }
 
 #[derive(Clone, PartialEq)]
+pub(super) struct NotNullConstraint {
+    pub(super) name: String,
+    pub(super) column: String,
+    pub(super) valid: bool,
+    pub(super) inherit: bool,
+}
+
+#[derive(Clone, PartialEq)]
 pub(super) struct RawForeignKey {
     pub(super) name: Option<String>,
     pub(super) key: ForeignKey,
@@ -154,10 +164,13 @@ pub(super) enum OpKind {
     Domain(ObjectName, DataType, Option<Vec<Value>>, bool),
     Type(ObjectName, TypeDef),
     AlterTable(Box<AlterTable>),
+    NotNull(Vec<String>, ddl::NotNull),
     AlterType(AlterType),
+    AlterComposite(Box<AlterTable>),
     Drop(Box<Statement>),
     Function(Box<CreateFunction>),
     RowTrigger(RowTrigger),
+    InsteadOf(InsteadOf),
     UniqueIndex(Vec<String>, RawUnique),
     Index(Vec<String>, RawIndex),
     RenameIndex(Vec<String>, String),
@@ -233,6 +246,8 @@ pub(super) struct Loader {
     pub(super) written: usize,
     pub(super) at: Range<usize>,
     pub(super) defined: FxHashMap<String, Defined>,
+    pub(super) views: FxHashMap<String, ViewKind>,
+    pub(super) instead: FxHashMap<String, Vec<InsteadOf>>,
 }
 
 pub(super) const MAX_SCHEMA_COLUMNS: usize = 1 << 21;
@@ -269,6 +284,8 @@ impl Loader {
             written: 0,
             at: 0..0,
             defined: FxHashMap::default(),
+            views: FxHashMap::default(),
+            instead: FxHashMap::default(),
         }
     }
 
@@ -297,16 +314,18 @@ impl Loader {
             written: 0,
             at: 0..0,
             defined: FxHashMap::default(),
+            views: self.views.clone(),
+            instead: self.instead.clone(),
         }
     }
 
     pub(super) fn new_key(&self, name: &ObjectName, path: &[String]) -> String {
         let parts = parts(name, self.dialect);
         match parts.as_slice() {
-            [] => String::new(),
-            [only] => format!("{}.{only}", self.default_schema(path)),
-            _ if self.postgres => key_of(&parts, self.dialect),
-            [.., last] => format!("public.{last}"),
+            [_, _, ..] if self.postgres => key_of(&parts, self.dialect),
+            _ => (parts.last()).map_or_else(String::new, |last| {
+                format!("{}.{last}", self.default_schema(path))
+            }),
         }
     }
 
@@ -466,6 +485,8 @@ impl Loader {
                     .saturating_sub(self.relations.get(&key).map_or(0, Rel::width));
                 self.relations.remove(&key);
                 self.defined.remove(&key);
+                self.views.remove(&key);
+                self.instead.remove(&key);
             }
         }
         if self.cache.is_none() {

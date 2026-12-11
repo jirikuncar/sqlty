@@ -40,7 +40,7 @@ stale-type = "error"
 | [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's lint rules in a query |
 | [`unknown-database`](rules/unknown-database.md) | Query | error | no | Query marker names a database the project does not configure |
 | [`unindexed-or-join`](rules/unindexed-or-join.md) | Query | ignore | no | OR in a join condition that no index serves, a nested loop over both tables |
-| [`missing-where`](rules/missing-where.md) | Query | warn | no | UPDATE or DELETE without WHERE, which touches every row |
+| [`missing-where`](rules/missing-where.md) | Query | warn | no | UPDATE or DELETE without WHERE, or with one always true, which touches every row |
 | [`leading-wildcard-like`](rules/leading-wildcard-like.md) | Query | ignore | no | LIKE pattern starting with a wildcard on a column only B-tree or hash indexes lead |
 | [`nullable-not-in`](rules/nullable-not-in.md) | Query | warn | yes | NOT IN over a subquery column or list that can hold NULL |
 | [`cross-join`](rules/cross-join.md) | Query | warn | no | Table joined by no condition, a Cartesian product |

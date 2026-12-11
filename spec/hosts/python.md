@@ -61,8 +61,8 @@ followed by a space and SQL is a SQL comment and MUST NOT be read as a query
 Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/multiline_queries.md, docs/guide/writing-queries.md
 
 r[hosts.python.marker.no-marker]
-A file with no marker, no `SQL[...]` wrapper and no configured helper call MUST produce no
-diagnostics.
+A file with no marker, no `SQL[...]` wrapper, no configured helper call and no driver call
+MUST produce no diagnostics.
 Verified by: tests/mdtest/check/no_markers.md
 
 r[hosts.python.marker.fstrings]
@@ -74,13 +74,18 @@ Verified by: tests/mdtest/rewrite/templates.md, tests/mdtest/check/templates.md,
 r[hosts.python.marker.helpers]
 The string argument of a query helper MUST be read as a query: functions listed in
 `[[functions]]`, functions and methods whose parameter is annotated `SQL[...]`, and their
-re-exports, resolved statically across modules.
+re-exports, resolved statically across modules. A bare-name call to a `[[functions]]`
+helper inside the module its `import-path` names MUST be read the same way, at any scope
+depth.
 Verified by: tests/mdtest/check/annotated_helpers.md, tests/mdtest/check/helper_methods.md, tests/mdtest/check/helper_call_scopes.md, tests/test_helpers.py
 
 r[hosts.python.marker.drivers]
 Calls of known drivers (`sqlite3`, psycopg, asyncpg, aiosqlite, rustmy, SQLAlchemy
 `text()`, Django `raw`/cursor) MUST be read with their placeholder style and parameter
-passing, so their parameters are checked.
+passing, so their parameters are checked. A receiver annotated with a driver class is one,
+also through an alias or `NewType` imported from another checked module. With a schema, the
+query of a driver call MUST be checked against it like a marked query, without a marker, and
+seen by `breaking`; `rewrite` MUST leave it as written.
 Verified by: tests/mdtest/check/driver_params.md, tests/mdtest/check/sqlite3_params.md, tests/mdtest/check/aiosqlite_params.md, tests/mdtest/check/rustmy_params.md, docs/guide/execute-raw-sql.md
 
 r[hosts.python.marker.psycopg-sql]
@@ -90,9 +95,10 @@ short, the query is skipped.
 Verified by: tests/mdtest/check/psycopg_sql.md, tests/test_rust_compose.py
 
 r[hosts.python.marker.variants]
-With `preview = true`, a query assembled from names bound in branches MUST be checked once
-per variant, up to `max-query-variants`.
-Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/test_query_variants_spec.py
+A query assembled from names bound in branches MUST be checked once per variant, up to
+`max-query-variants`, unless `preview = false`. Each arm of a conditional expression among
+the arguments of a psycopg `.format()` is a variant too.
+Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
 
 r[hosts.python.queries-files]
 Named queries in `.sql` files (aiosql, sqlc, PugSQL, PgTyped headers, or one query per
@@ -149,7 +155,7 @@ r[hosts.python.rewrite]
 its names need in the configured `import-style`. A query of unknown row type stays
 unwrapped, or becomes `SQL[UNTYPED]` with `untyped = "sentinel"`; a statement that returns
 no rows stays unwrapped.
-Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/param_types.md, tests/mdtest/rewrite/untyped.md, tests/mdtest/rewrite/import_style.md, tests/mdtest/rewrite/contract.md
+Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/param_types.md, tests/mdtest/rewrite/untyped.md, tests/mdtest/rewrite/import_style.md, tests/mdtest/rewrite/contract.md, tests/mdtest/rewrite/import_injection.md
 
 r[hosts.python.rewrite.content]
 `rewrite` and `strip` MUST edit only the wrapper and import lines, never string content.

@@ -7,7 +7,7 @@ sqlty MUST infer the result and parameter types of SQL written as strings in hos
 code (Python, Go, TypeScript and JavaScript) and in `.sql` files, from a schema read as
 text, without connecting to a database, and MUST report where the host code's declared
 types, names or calls disagree with the query.
-Verified by: tests/mdtest/check/contract.md, tests/mdtest/type_inference/contract.md
+Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/type_inference/contract.md
 
 r[core.engine]
 Every analysis MUST run in one Rust engine (`rust/crates/sqlty-sql` for SQL,
@@ -67,7 +67,7 @@ r[core.panics]
 The engine MUST NOT panic on any input. A panic that happens anyway MUST surface as an
 `internal-error` diagnostic for the file in `check`, as a crash report with a prefilled
 issue link in the CLI, and as `internal-error` with a restarted engine in WebAssembly hosts.
-Verified by: rust/crates/sqlty-wasm/tests/failures.rs, rust/crates/sqlty-cli/tests/host.rs::a_panic_prints_a_bug_report_link, tests/playground.test.mjs
+Verified by: rust/crates/sqlty-wasm/tests/failures.rs, rust/crates/sqlty-cli/tests/host.rs::a_panic_prints_a_bug_report_link_and_a_healthy_run_does_not, tests/playground.test.mjs
 
 r[core.threat-model]
 Trust boundaries are those of [THREAT_MODEL.md](../THREAT_MODEL.md); a change MUST keep
