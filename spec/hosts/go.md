@@ -30,7 +30,7 @@ call given a pgx rewriter (`r[hosts.go.drivers.named]`), or of a `SQL[R, P]` who
 declares parameters while the query has no numbered placeholder. A name used again keeps
 its number, so `P` lists the names in order of first use. Elsewhere `@` stays an operator
 (`@x`, `@@`, `<@`), and the Python and TypeScript hosts read `@name` as before.
-Status: planned (open question 2 of the [plan](../../plans/2026-12-11-go-named-params.md))
+Status: planned ([plan](../../plans/2026-12-11-go-named-params.md))
 
 r[hosts.go.drivers.named]
 A pgx v5 or `pgxscan` call, or a `r[hosts.go.helpers]` call, whose first argument after the

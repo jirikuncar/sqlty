@@ -107,7 +107,7 @@ A keeps the rule that every placeholder gets an argument, as positional calls ar
 the cost is writing `nil` explicitly. B mirrors pgx exactly and catches only what fails at
 run time.
 
-### 2. Where `@name` is a placeholder
+### 2. Where `@name` is a placeholder (decided: C, 2026-12-11)
 
 ```go
 var Rename = sqlty.SQL[sqlty.NoRows, func(name string, email string)](
