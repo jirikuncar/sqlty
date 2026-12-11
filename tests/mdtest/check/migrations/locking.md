@@ -304,6 +304,30 @@ CREATE TABLE teams (id BIGINT PRIMARY KEY);
 REINDEX INDEX teams_pkey;
 ```
 
+## REPACK
+
+PostgreSQL 19's `REPACK` rewrites the table under an ACCESS EXCLUSIVE lock like `VACUUM FULL`
+and `CLUSTER`; `REPACK (CONCURRENTLY)` does not, but runs only outside a transaction block,
+as does `REPACK` of every table.
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [table-rewrite] "rebuild it online with `REPACK (CONCURRENTLY)`"
+REPACK users USING INDEX users_pkey;
+REPACK (CONCURRENTLY) users;
+CREATE TABLE t (id INT);
+REPACK (VERBOSE) t;
+BEGIN;
+-- error: [table-rewrite] "rebuild it online with `REPACK (CONCURRENTLY)`"
+REPACK users;
+-- error: [concurrently-in-transaction] "PostgreSQL refuses `REPACK (CONCURRENTLY)` inside a transaction block"
+REPACK (CONCURRENTLY) users;
+-- error: [concurrently-in-transaction] "PostgreSQL refuses `REPACK` inside a transaction block"
+-- error: [table-rewrite] "rebuild it online with `REPACK (CONCURRENTLY)`"
+REPACK;
+COMMIT;
+```
+
 ## Reindexing a table the migration creates
 
 ```sql migration

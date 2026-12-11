@@ -1343,6 +1343,10 @@ impl Model {
                 }
             }
             ["cluster", ..] => vec![cluster_table(&original[1..])],
+            ["repack", ..] => match repack(&original[1..]) {
+                (false, Some(table)) => vec![table],
+                _ => Vec::new(),
+            },
             ["vacuum", ..] => {
                 let (options, rest) = split_options(&original[1..]);
                 match vacuum_full(options, rest) {
@@ -1806,6 +1810,25 @@ impl Model {
                     report(Rule::TableRewrite, rewrite_command_message("CLUSTER"));
                 }
                 Judged::strong_unless(!rewrites)
+            }
+            ["repack", ..] => {
+                let (concurrently, table) = repack(&stmt.tokens()[1..]);
+                let rewrites =
+                    !concurrently && !table.as_ref().is_some_and(|t| self.created.contains(t));
+                if rewrites {
+                    report(
+                        Rule::TableRewrite,
+                        "`REPACK` rewrites the table under an ACCESS EXCLUSIVE lock, blocking reads and writes until it finishes: rebuild it online with `REPACK (CONCURRENTLY)`, outside a transaction block".to_string(),
+                    );
+                }
+                Judged {
+                    refused: match (concurrently, &table) {
+                        (true, _) => Some("REPACK (CONCURRENTLY)"),
+                        (false, None) => Some("REPACK"),
+                        (false, Some(_)) => None,
+                    },
+                    ..Judged::strong_unless(!rewrites)
+                }
             }
             ["vacuum", ..] => {
                 let original = stmt.tokens();
@@ -2714,6 +2737,15 @@ fn vacuum_tables(tokens: &[&str]) -> Vec<String> {
         names.push(token_name(&current, &[], &[]));
     }
     names
+}
+
+fn repack(tokens: &[&str]) -> (bool, Option<String>) {
+    let (options, rest) = split_options(tokens);
+    let table = token_name(rest, &[], &["using", "("]);
+    (
+        is_option_on(options, "concurrently"),
+        (!table.is_empty()).then_some(table),
+    )
 }
 
 fn cluster_table(tokens: &[&str]) -> String {
