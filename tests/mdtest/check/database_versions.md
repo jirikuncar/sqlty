@@ -33,6 +33,12 @@ d = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN UP
 e = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE"
 # error:
 f = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE"
+# error: [unsupported-syntax] "`ON CONFLICT DO SELECT` needs PostgreSQL 19; this database allows >=16"
+g = "--sql\nINSERT INTO users (id) VALUES (1) ON CONFLICT (id) DO SELECT RETURNING name"
+# error: [unknown-function] "function `casefold` needs PostgreSQL 18; this database allows >=16"
+# error: [unknown-function] "function `error_on_null` needs PostgreSQL 19; this database allows >=16"
+# error: [unknown-function] "function `uuidv7` needs PostgreSQL 18; this database allows >=16"
+h = "--sql\nSELECT uuidv7() AS u, casefold(name) AS c, error_on_null(name) AS n FROM users"
 ```
 
 ## `RETURNING old` and `new` before PostgreSQL 18

@@ -3,9 +3,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
-    visit_expressions, AlterIndexOperation, AlterTable, ColumnOption, ColumnOptionDef,
-    CommentObject, CreateTable, Expr, Ident, IndexColumn, IndexType, Statement,
-    UserDefinedTypeRepresentation,
+    visit_expressions, AlterIndexOperation, AlterTable, AlterTableOperation, CheckConstraint,
+    ColumnDef, ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Expr, Ident, IndexColumn,
+    IndexType, Statement, TableConstraint, UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
 
@@ -233,6 +233,12 @@ fn read_statement(
         if let Some(schemas) = stmt.search_path() {
             return Some(schemas);
         }
+        if let Some((table, names)) = stmt.unenforced_constraints() {
+            for name in names {
+                push(OpKind::Unenforce(table.clone(), name));
+            }
+            return None;
+        }
         if let Some(not_null) = stmt.not_null_constraints() {
             for part in not_null.parts {
                 match part {
@@ -355,7 +361,7 @@ fn read_create_table(
                 || create.like.is_some()
                 || !likes.is_empty() =>
         {
-            push(OpKind::Table(Box::new(create), likes));
+            push(OpKind::Table(Box::new(enforced_checks(create)), likes));
         }
         Some(_) => {}
         None => skipped.push(("table", stmt.table_name())),
@@ -634,8 +640,21 @@ pub(super) fn read_alter_or_drop(
     }
     if let Some((kind, name, action)) = stmt.target_and_action("alter") {
         match (kind.as_str(), parsed()) {
-            ("table", Some(Statement::AlterTable(alter))) => {
-                push(OpKind::AlterTable(Box::new(alter)));
+            ("table", Some(Statement::AlterTable(mut alter))) => {
+                alter.operations.retain(|op| {
+                    !matches!(op, AlterTableOperation::AddConstraint {
+                        constraint: TableConstraint::Check(check),
+                        ..
+                    } if unenforced(check))
+                });
+                for op in &mut alter.operations {
+                    if let AlterTableOperation::AddColumn { column_def, .. } = op {
+                        enforced_column(column_def);
+                    }
+                }
+                if !alter.operations.is_empty() {
+                    push(OpKind::AlterTable(Box::new(alter)));
+                }
             }
             ("table", _)
                 if dialect == SqlDialect::MySql
@@ -917,4 +936,22 @@ fn mysql_string(quoted: &str) -> Option<String> {
         }
     }
     Some(text)
+}
+
+fn unenforced(check: &CheckConstraint) -> bool {
+    check.enforced == Some(false)
+}
+
+fn enforced_checks(mut create: CreateTable) -> CreateTable {
+    create.constraints.retain(
+        |constraint| !matches!(constraint, TableConstraint::Check(check) if unenforced(check)),
+    );
+    create.columns.iter_mut().for_each(enforced_column);
+    create
+}
+
+fn enforced_column(column: &mut ColumnDef) {
+    column.options.retain(
+        |option| !matches!(&option.option, ColumnOption::Check(check) if unenforced(check)),
+    );
 }

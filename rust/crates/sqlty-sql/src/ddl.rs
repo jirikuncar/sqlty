@@ -937,6 +937,27 @@ impl Statement<'_> {
             .collect()
     }
 
+    pub(crate) fn unenforced_constraints(&self) -> Option<(Vec<String>, Vec<String>)> {
+        let (kind, table, action) = self.target_and_action("alter")?;
+        if kind != "table" || action != ["alter", "constraint"] {
+            return None;
+        }
+        let mut names = Vec::new();
+        for action in split_top_level(&self.0, ",") {
+            let words: Vec<&Piece> = action.iter().filter(|p| significant(p)).collect();
+            let at = words
+                .windows(2)
+                .rposition(|w| is_word(w[0], "alter") && is_word(w[1], "constraint"))?;
+            let name = words.get(at + 2)?;
+            words[at + 3..]
+                .windows(2)
+                .any(|w| is_word(w[0], "not") && is_word(w[1], "enforced"))
+                .then_some(())?;
+            names.push(unquote(name.1));
+        }
+        Some((table, names))
+    }
+
     pub(crate) fn not_null_constraints(&self) -> Option<NotNulls> {
         let mut sig = self.0.iter().filter(|p| significant(p));
         let mut lead = sig.next()?;
