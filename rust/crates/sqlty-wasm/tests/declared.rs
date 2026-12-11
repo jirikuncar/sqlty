@@ -399,7 +399,7 @@ fn pgx_named_arguments_read_at_placeholders() {
     let pgx = json!({"call": {"bound": {"by": "pgx", "of": "pgx.NamedArgs"}}});
     let answered = json!({
         "params": [{"index": 1}, {"index": 2}],
-        "diagnostics": [{"start": 7, "end": 9, "fix": [{"start": 21, "end": 23}]}, {"start": 23, "end": 23}],
+        "diagnostics": [{"start": 7, "end": 9, "fix": [{"start": 21, "end": 23}]}, {"start": 23, "end": 23}, {"start": 2}, {"message": "whole query"}],
     });
     let sql = "SELECT @email, 'é' = @é, @name";
     let (sent, answer) = pgx_answer(&pgx, sql, &answered);
@@ -417,6 +417,8 @@ fn pgx_named_arguments_read_at_placeholders() {
     );
     assert_eq!(answer["diagnostics"][0]["fix"][0]["start"], json!(25));
     assert_eq!(answer["diagnostics"][1]["start"], json!(30));
+    assert_eq!(answer["diagnostics"][2]["start"], json!(2));
+    assert_eq!(answer["diagnostics"][3], json!({"message": "whole query"}));
     assert_eq!(answer["pgx"], json!({"numbered": false}));
     assert_eq!(
         pgx_answer(&pgx, "SELECT $1, @a", &answered).1["pgx"],
@@ -430,6 +432,11 @@ fn pgx_named_arguments_read_at_placeholders() {
     );
     assert_eq!(pgx_answer(&typed(0), "SELECT @a", &answered).0, "SELECT @a");
     assert_eq!(pgx_answer(&json!({}), "SELECT @a", &answered).1, answered);
+    let failed = json!({"error": "no schema"});
+    assert_eq!(
+        pgx_answer(&pgx, "SELECT @a", &failed).1,
+        json!({"error": "no schema", "pgx": {"numbered": false}})
+    );
     let declared: Declared = serde_json::from_value(pgx).expect("declared");
     let mysql = sqlty_wasm::declared::ask(&declared, "SELECT @a", "mysql", None, |sql| json!(sql));
     assert_eq!(mysql, json!("SELECT @a"));

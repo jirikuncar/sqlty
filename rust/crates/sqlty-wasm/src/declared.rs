@@ -165,15 +165,26 @@ pub fn ask(
             }
         }
     };
-    for diagnostic in answer["diagnostics"].as_array_mut().into_iter().flatten() {
+    for diagnostic in answer
+        .get_mut("diagnostics")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
         respell(diagnostic);
-        diagnostic["fix"]
-            .as_array_mut()
+        diagnostic
+            .get_mut("fix")
+            .and_then(Value::as_array_mut)
             .into_iter()
             .flatten()
             .for_each(respell);
     }
-    for param in answer["params"].as_array_mut().into_iter().flatten() {
+    for param in answer
+        .get_mut("params")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
         let index = param["index"]
             .as_u64()
             .and_then(|i| usize::try_from(i).ok());
