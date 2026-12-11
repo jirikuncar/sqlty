@@ -218,6 +218,11 @@ test("whole-file actions offer only the kinds asked for that change the file", a
     "sqlty: rewrite",
   ]);
   assert.deepEqual(await titles(CodeActionKind.Empty.append("source.format.sqlty")), []);
+  const rewrite = await disposable.sourceActions(wrap as never, "source.rewrite.sqlty");
+  assert.deepEqual(
+    rewrite.map((action) => action.title),
+    ["sqlty: rewrite"],
+  );
   const broken = document(join(mkdtempSync(join(tmpdir(), "sqlty-engine-")), "c.py"), "x = 1");
   writeFileSync(join(broken.uri.fsPath, "..", "sqlty.toml"), "schema = [");
   assert.deepEqual(
