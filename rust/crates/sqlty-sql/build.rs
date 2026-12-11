@@ -20,6 +20,7 @@ mod functions;
 mod inference;
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
     let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = crate_dir.join("rules");
     println!("cargo:rerun-if-changed={}", root.display());
