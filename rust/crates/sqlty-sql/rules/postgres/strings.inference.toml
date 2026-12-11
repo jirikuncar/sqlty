@@ -99,3 +99,12 @@ type = "@text(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.4 String Functions and Operators, Table 9.9 SQL String Functions and Operators"
 reasoning = "A string function of a string gives the first argument's string type, a binary string for a binary one."
+
+[[function]]
+id = "postgres.string.casefold"
+function = "CASEFOLD"
+dialects = ["postgres"]
+type = "TEXT"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.4 String Functions and Operators, Table 9.10 Other String Functions and Operators"
+reasoning = "The documentation gives the function a `text` result."

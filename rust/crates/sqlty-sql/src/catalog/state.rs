@@ -165,6 +165,7 @@ pub(super) enum OpKind {
     Type(ObjectName, TypeDef),
     AlterTable(Box<AlterTable>),
     NotNull(Vec<String>, ddl::NotNull),
+    Unenforce(Vec<String>, String),
     AlterType(AlterType),
     AlterComposite(Box<AlterTable>),
     Drop(Box<Statement>),
