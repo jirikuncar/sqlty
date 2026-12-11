@@ -57,22 +57,35 @@ A finding's text MUST be one line, because query text is untrusted and CI system
 workflow commands from output lines ([adr/0001](../../adr/0001-checking-never-runs-user-code.md)).
 Verified by: go/analyzer/analyzer_test.go
 
+r[hosts.go.composites]
+In PostgreSQL, a field of a Go row struct that reads a `CREATE TYPE` composite column, or an
+array of one, MUST be a struct, a pointer to one or a slice of them whose exported fields
+are judged in order against the composite's fields by the Row type rules, at every depth;
+`string`, `[]byte`, an interface and a type with its own `Scan` are accepted, as pgx reads
+an unregistered composite as text.
+Verified by: rust/crates/sqlty-wasm/tests/declared.rs::composites_unwrap_arrays_and_match_exported_fields_in_order
+
 r[hosts.go.nested-rows]
-A field of a Go row struct, or of a struct a call of `r[hosts.go.drivers]` scans into, that
-reads a composite column (a `CREATE TYPE` composite or a row value of
-`r[sql.types.row-values]`), or an array of one, MUST be judged as pgx scans it: a struct,
-a pointer to one or a slice of them has its exported fields judged in order against the
-composite's fields by the Row type rules, at every depth; `string`, `[]byte`, an interface
-and a type with its own `Scan` are accepted.
+In PostgreSQL, a field of a Go row struct, or of a struct `pgxscan` scans into, that reads a
+row value of `r[sql.types.row-values]` MUST be judged as `r[hosts.go.composites]` says,
+except that a `RECORD`, or an array of one, accepts only a struct, a pointer to one, a slice
+of them or a type with its own `Scan` (pgx reads records in binary format only), and that an
+array whose elements can be NULL into a slice of non-pointer structs is `nullable-mismatch`
+(pgx cannot scan NULL into a struct). Calls of `database/sql` and sqlx keep the judging of
+`r[hosts.go.drivers]`.
 Status: planned (plans/2026-12-11-go-nested-rows.md)
 
 r[hosts.go.json-rows]
-A field that reads a JSON column whose shape `r[sql.values.json-shape]` knows MUST be
-judged against that shape as `encoding/json` decodes it, reported as `json-shape-mismatch`
-with the path of each problem: a key fills the field its `json` tag names, else the
-exported field whose name equals it ignoring case; keys no field takes are ignored. A
-scalar the field's Go type cannot hold, a member or key that can be `null` or missing in a
-field that is not a pointer, slice, map or interface, an object or array in a field of
-another kind, and a field no key fills are reported. `json.RawMessage`, an interface and a
-type with its own `UnmarshalJSON` are accepted.
+In PostgreSQL, a field of a Go row struct, or of a struct `pgxscan` scans into, that reads a
+JSON column whose shape `r[sql.values.json-shape]` knows and is not `string`, `[]byte`, a
+`sql.Scanner` or `json.RawMessage` (pgx hands those the raw text) MUST be judged against the
+shape as `encoding/json` fills it, reported as `json-shape-mismatch` with the path of each
+problem. A key fills the field its `json` tag names, else the exported field, promoted from
+an embedded struct too, whose name equals it ignoring case; a `json:"-"` field takes no key,
+and keys no field takes are ignored. Reported: a scalar the field cannot hold (a `,string`
+field takes a string), an object or array in a field of another kind, and, by sqlty's
+policy since `encoding/json` then leaves the zero value without an error, a member or key
+that can be `null` or missing in a field that is not a pointer, slice, map or empty
+interface, and a field no key fills. An empty interface and a type with its own
+`UnmarshalJSON` accept any value.
 Status: planned (plans/2026-12-11-go-nested-rows.md)

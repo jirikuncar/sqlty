@@ -114,12 +114,16 @@ rows MUST have none.
 Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/rewrite/contract.md
 
 r[sql.types.row-values]
-In PostgreSQL, a table, view or alias name used as a value (`SELECT p FROM posts p`,
-`array_agg(p)`, `ARRAY(SELECT p FROM posts p)`) MUST have that relation's row type: a
-composite named after the relation, whose fields are its columns in order with their types
-and nullability, and which is nullable on the outer side of a join. `ROW(a, b)` MUST be a
-`RECORD` whose fields are its arguments, named `f1`, `f2`, ... as PostgreSQL names them.
-Every host maps both as it maps a `CREATE TYPE` composite.
+In PostgreSQL, a `FROM` item used as a value (`SELECT p FROM posts p`, `array_agg(p)`,
+`array_agg(p.*)`, `ARRAY(SELECT p FROM posts p)`), when no column of the query's `FROM`
+items has that name, MUST have its row type: a table or view, or its alias, the composite
+named after it; any other `FROM` item (CTE, derived table, function) a `RECORD`. Its fields
+are the item's columns in order with their types and nullability; the value is nullable on
+the outer side of a join. `ROW(a, b)` and `(a, b)` MUST be a `RECORD` that is never NULL,
+whose fields are its arguments, as nullable as they are, named `f1`, `f2`, ... as
+PostgreSQL names them. An array built from a nullable row value (`array_agg`, `ARRAY(...)`)
+has nullable elements. Python maps a named row type as it maps a `CREATE TYPE` composite
+and keeps a `RECORD` as `tuple[Any, ...]`.
 Status: planned (plans/2026-12-11-go-nested-rows.md)
 
 r[sql.types.rules]
