@@ -1,4 +1,4 @@
-//! Columns of PostgreSQL 17's built-in functions that return `record`
+//! Columns of PostgreSQL 19's built-in functions that return `record`
 //! through OUT parameters. Generated from `pg_proc` by
 //! `scripts/compat/pg_record_functions.py`; do not edit.
 
@@ -25,6 +25,7 @@ static FUNCTIONS: &[(&str, Columns)] = &[
             ("relocatable", "BOOLEAN"),
             ("schema", "NAME"),
             ("requires", "ARRAY<NAME>"),
+            ("location", "TEXT"),
             ("comment", "TEXT"),
         ],
     ),
@@ -33,6 +34,7 @@ static FUNCTIONS: &[(&str, Columns)] = &[
         &[
             ("name", "NAME"),
             ("default_version", "TEXT"),
+            ("location", "TEXT"),
             ("comment", "TEXT"),
         ],
     ),
@@ -62,10 +64,11 @@ static FUNCTIONS: &[(&str, Columns)] = &[
             ("timeline_id", "INT"),
             ("prev_timeline_id", "INT"),
             ("full_page_writes", "BOOLEAN"),
+            ("logical_decoding", "BOOLEAN"),
             ("next_xid", "TEXT"),
             ("next_oid", "OID"),
             ("next_multixact_id", "XID"),
-            ("next_multi_offset", "XID"),
+            ("next_multi_offset", "BIGINT"),
             ("oldest_xid", "XID"),
             ("oldest_xid_dbid", "OID"),
             ("oldest_active_xid", "XID"),
@@ -90,6 +93,7 @@ static FUNCTIONS: &[(&str, Columns)] = &[
             ("large_object_chunk_size", "INT"),
             ("float8_pass_by_value", "BOOLEAN"),
             ("data_page_checksum_version", "INT"),
+            ("default_char_signedness", "BOOLEAN"),
         ],
     ),
     (
@@ -174,12 +178,33 @@ static FUNCTIONS: &[(&str, Columns)] = &[
         &[("source", "TEXT"), ("target", "TEXT"), ("path", "TEXT")],
     ),
     (
+        "pg_get_aios",
+        &[
+            ("pid", "INT"),
+            ("io_id", "INT"),
+            ("io_generation", "BIGINT"),
+            ("state", "TEXT"),
+            ("operation", "TEXT"),
+            ("off", "BIGINT"),
+            ("length", "BIGINT"),
+            ("target", "TEXT"),
+            ("handle_data_len", "SMALLINT"),
+            ("raw_result", "INT"),
+            ("result", "TEXT"),
+            ("target_desc", "TEXT"),
+            ("f_sync", "BOOLEAN"),
+            ("f_localmem", "BOOLEAN"),
+            ("f_buffered", "BOOLEAN"),
+        ],
+    ),
+    (
         "pg_get_backend_memory_contexts",
         &[
             ("name", "TEXT"),
             ("ident", "TEXT"),
-            ("parent", "TEXT"),
+            ("type", "TEXT"),
             ("level", "INT"),
+            ("path", "ARRAY<INT>"),
             ("total_bytes", "BIGINT"),
             ("total_nblocks", "BIGINT"),
             ("free_bytes", "BIGINT"),
@@ -199,6 +224,10 @@ static FUNCTIONS: &[(&str, Columns)] = &[
         ],
     ),
     (
+        "pg_get_dsm_registry_allocations",
+        &[("name", "TEXT"), ("type", "TEXT"), ("size", "BIGINT")],
+    ),
+    (
         "pg_get_keywords",
         &[
             ("word", "TEXT"),
@@ -209,8 +238,25 @@ static FUNCTIONS: &[(&str, Columns)] = &[
         ],
     ),
     (
+        "pg_get_loaded_modules",
+        &[
+            ("module_name", "TEXT"),
+            ("version", "TEXT"),
+            ("file_name", "TEXT"),
+        ],
+    ),
+    (
         "pg_get_multixact_members",
         &[("xid", "XID"), ("mode", "TEXT")],
+    ),
+    (
+        "pg_get_multixact_stats",
+        &[
+            ("num_mxids", "BIGINT"),
+            ("num_members", "BIGINT"),
+            ("members_size", "BIGINT"),
+            ("oldest_multixact", "XID"),
+        ],
     ),
     (
         "pg_get_object_address",
@@ -242,11 +288,21 @@ static FUNCTIONS: &[(&str, Columns)] = &[
             ("wal_status", "TEXT"),
             ("safe_wal_size", "BIGINT"),
             ("two_phase", "BOOLEAN"),
+            ("two_phase_at", "PG_LSN"),
             ("inactive_since", "TIMESTAMPTZ"),
             ("conflicting", "BOOLEAN"),
             ("invalidation_reason", "TEXT"),
             ("failover", "BOOLEAN"),
             ("synced", "BOOLEAN"),
+            ("slotsync_skip_reason", "TEXT"),
+        ],
+    ),
+    (
+        "pg_get_sequence_data",
+        &[
+            ("last_value", "BIGINT"),
+            ("is_called", "BOOLEAN"),
+            ("page_lsn", "PG_LSN"),
         ],
     ),
     (
@@ -257,6 +313,10 @@ static FUNCTIONS: &[(&str, Columns)] = &[
             ("size", "BIGINT"),
             ("allocated_size", "BIGINT"),
         ],
+    ),
+    (
+        "pg_get_shmem_allocations_numa",
+        &[("name", "TEXT"), ("numa_node", "INT"), ("size", "BIGINT")],
     ),
     (
         "pg_get_wait_events",
@@ -354,8 +414,16 @@ static FUNCTIONS: &[(&str, Columns)] = &[
         ],
     ),
     (
+        "pg_logical_slot_get_binary_changes",
+        &[("lsn", "PG_LSN"), ("xid", "XID"), ("data", "VARBINARY")],
+    ),
+    (
         "pg_logical_slot_get_changes",
         &[("lsn", "PG_LSN"), ("xid", "XID"), ("data", "TEXT")],
+    ),
+    (
+        "pg_logical_slot_peek_binary_changes",
+        &[("lsn", "PG_LSN"), ("xid", "XID"), ("data", "VARBINARY")],
     ),
     (
         "pg_logical_slot_peek_changes",
@@ -395,6 +463,14 @@ static FUNCTIONS: &[(&str, Columns)] = &[
     ),
     (
         "pg_ls_replslotdir",
+        &[
+            ("name", "TEXT"),
+            ("size", "BIGINT"),
+            ("modification", "TIMESTAMPTZ"),
+        ],
+    ),
+    (
+        "pg_ls_summariesdir",
         &[
             ("name", "TEXT"),
             ("size", "BIGINT"),
@@ -586,25 +662,92 @@ static FUNCTIONS: &[(&str, Columns)] = &[
         ],
     ),
     (
+        "pg_stat_get_autovacuum_scores",
+        &[
+            ("oid", "OID"),
+            ("score", "DOUBLE"),
+            ("xid_score", "DOUBLE"),
+            ("mxid_score", "DOUBLE"),
+            ("vacuum_score", "DOUBLE"),
+            ("vacuum_insert_score", "DOUBLE"),
+            ("analyze_score", "DOUBLE"),
+            ("do_vacuum", "BOOLEAN"),
+            ("do_analyze", "BOOLEAN"),
+            ("for_wraparound", "BOOLEAN"),
+        ],
+    ),
+    (
+        "pg_stat_get_backend_io",
+        &[
+            ("backend_type", "TEXT"),
+            ("object", "TEXT"),
+            ("context", "TEXT"),
+            ("reads", "BIGINT"),
+            ("read_bytes", "DECIMAL"),
+            ("read_time", "DOUBLE"),
+            ("writes", "BIGINT"),
+            ("write_bytes", "DECIMAL"),
+            ("write_time", "DOUBLE"),
+            ("writebacks", "BIGINT"),
+            ("writeback_time", "DOUBLE"),
+            ("extends", "BIGINT"),
+            ("extend_bytes", "DECIMAL"),
+            ("extend_time", "DOUBLE"),
+            ("hits", "BIGINT"),
+            ("evictions", "BIGINT"),
+            ("reuses", "BIGINT"),
+            ("fsyncs", "BIGINT"),
+            ("fsync_time", "DOUBLE"),
+            ("stats_reset", "TIMESTAMPTZ"),
+        ],
+    ),
+    (
+        "pg_stat_get_backend_subxact",
+        &[("subxact_count", "INT"), ("subxact_overflowed", "BOOLEAN")],
+    ),
+    (
+        "pg_stat_get_backend_wal",
+        &[
+            ("wal_records", "BIGINT"),
+            ("wal_fpi", "BIGINT"),
+            ("wal_bytes", "DECIMAL"),
+            ("wal_fpi_bytes", "DECIMAL"),
+            ("wal_buffers_full", "BIGINT"),
+            ("stats_reset", "TIMESTAMPTZ"),
+        ],
+    ),
+    (
         "pg_stat_get_io",
         &[
             ("backend_type", "TEXT"),
             ("object", "TEXT"),
             ("context", "TEXT"),
             ("reads", "BIGINT"),
+            ("read_bytes", "DECIMAL"),
             ("read_time", "DOUBLE"),
             ("writes", "BIGINT"),
+            ("write_bytes", "DECIMAL"),
             ("write_time", "DOUBLE"),
             ("writebacks", "BIGINT"),
             ("writeback_time", "DOUBLE"),
             ("extends", "BIGINT"),
+            ("extend_bytes", "DECIMAL"),
             ("extend_time", "DOUBLE"),
-            ("op_bytes", "BIGINT"),
             ("hits", "BIGINT"),
             ("evictions", "BIGINT"),
             ("reuses", "BIGINT"),
             ("fsyncs", "BIGINT"),
             ("fsync_time", "DOUBLE"),
+            ("stats_reset", "TIMESTAMPTZ"),
+        ],
+    ),
+    (
+        "pg_stat_get_lock",
+        &[
+            ("locktype", "TEXT"),
+            ("waits", "BIGINT"),
+            ("wait_time", "DOUBLE"),
+            ("fastpath_exceeded", "BIGINT"),
             ("stats_reset", "TIMESTAMPTZ"),
         ],
     ),
@@ -637,6 +780,20 @@ static FUNCTIONS: &[(&str, Columns)] = &[
         ],
     ),
     (
+        "pg_stat_get_recovery",
+        &[
+            ("promote_triggered", "BOOLEAN"),
+            ("last_replayed_read_lsn", "PG_LSN"),
+            ("last_replayed_end_lsn", "PG_LSN"),
+            ("last_replayed_tli", "INT"),
+            ("replay_end_lsn", "PG_LSN"),
+            ("replay_end_tli", "INT"),
+            ("recovery_last_xact_time", "TIMESTAMPTZ"),
+            ("current_chunk_start_time", "TIMESTAMPTZ"),
+            ("pause_state", "TEXT"),
+        ],
+    ),
+    (
         "pg_stat_get_recovery_prefetch",
         &[
             ("stats_reset", "TIMESTAMPTZ"),
@@ -661,8 +818,11 @@ static FUNCTIONS: &[(&str, Columns)] = &[
             ("stream_txns", "BIGINT"),
             ("stream_count", "BIGINT"),
             ("stream_bytes", "BIGINT"),
+            ("mem_exceeded_count", "BIGINT"),
             ("total_txns", "BIGINT"),
             ("total_bytes", "BIGINT"),
+            ("slotsync_skip_count", "BIGINT"),
+            ("slotsync_last_skip", "TIMESTAMPTZ"),
             ("stats_reset", "TIMESTAMPTZ"),
         ],
     ),
@@ -700,7 +860,16 @@ static FUNCTIONS: &[(&str, Columns)] = &[
         &[
             ("subid", "OID"),
             ("apply_error_count", "BIGINT"),
-            ("sync_error_count", "BIGINT"),
+            ("sync_seq_error_count", "BIGINT"),
+            ("sync_table_error_count", "BIGINT"),
+            ("confl_insert_exists", "BIGINT"),
+            ("confl_update_origin_differs", "BIGINT"),
+            ("confl_update_exists", "BIGINT"),
+            ("confl_update_deleted", "BIGINT"),
+            ("confl_update_missing", "BIGINT"),
+            ("confl_delete_origin_differs", "BIGINT"),
+            ("confl_delete_missing", "BIGINT"),
+            ("confl_multiple_unique_conflicts", "BIGINT"),
             ("stats_reset", "TIMESTAMPTZ"),
         ],
     ),
@@ -710,11 +879,8 @@ static FUNCTIONS: &[(&str, Columns)] = &[
             ("wal_records", "BIGINT"),
             ("wal_fpi", "BIGINT"),
             ("wal_bytes", "DECIMAL"),
+            ("wal_fpi_bytes", "DECIMAL"),
             ("wal_buffers_full", "BIGINT"),
-            ("wal_write", "BIGINT"),
-            ("wal_sync", "BIGINT"),
-            ("wal_write_time", "DOUBLE"),
-            ("wal_sync_time", "DOUBLE"),
             ("stats_reset", "TIMESTAMPTZ"),
         ],
     ),
@@ -756,7 +922,15 @@ static FUNCTIONS: &[(&str, Columns)] = &[
         ],
     ),
     (
-        "pg_timezone_abbrevs",
+        "pg_timezone_abbrevs_abbrevs",
+        &[
+            ("abbrev", "TEXT"),
+            ("utc_offset", "INTERVAL"),
+            ("is_dst", "BOOLEAN"),
+        ],
+    ),
+    (
+        "pg_timezone_abbrevs_zone",
         &[
             ("abbrev", "TEXT"),
             ("utc_offset", "INTERVAL"),

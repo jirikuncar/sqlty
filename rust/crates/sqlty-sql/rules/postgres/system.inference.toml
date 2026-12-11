@@ -378,3 +378,39 @@ type = "REGDATABASE"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 19 documentation, 9.28 System Information Functions and Operators, Table 9.77 System Catalog Information Functions"
 reasoning = "The documentation gives the function a `regdatabase` result. It is NULL for a database that does not exist."
+
+[[function]]
+id = "postgres.system.numa-available"
+function = "PG_NUMA_AVAILABLE"
+dialects = ["postgres"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.28 System Information Functions and Operators, Table 9.72 Session Information Functions"
+reasoning = "The documentation gives the function a `boolean` result."
+
+[[function]]
+id = "postgres.system.largeobject-privilege"
+function = "HAS_LARGEOBJECT_PRIVILEGE"
+dialects = ["postgres"]
+type = "BOOLEAN"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, 9.28 System Information Functions and Operators, Table 9.73 Access Privilege Inquiry Functions"
+reasoning = "The documentation gives the function a `boolean` result. It is NULL for a large object that does not exist."
+
+[[function]]
+id = "postgres.system.acl-nullable"
+function = "PG_GET_ACL"
+dialects = ["postgres"]
+type = "ARRAY<ACLITEM>"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, 9.28 System Information Functions and Operators, Table 9.82 Object Information and Addressing Functions"
+reasoning = "The documentation gives the function an `aclitem[]` result. It is NULL for an object that does not exist."
+
+[[function]]
+id = "postgres.system.record"
+functions = ["PG_GET_LOADED_MODULES", "PG_GET_MULTIXACT_STATS"]
+dialects = ["postgres"]
+type = "RECORD"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.28 System Information Functions and Operators, Table 9.72 Session Information Functions, Table 9.85 Transaction ID and Snapshot Information Functions"
+reasoning = "The documentation gives each of these a `record` result."

@@ -61,12 +61,23 @@ SELECT to_regdatabase('postgres') AS db, 'postgres'::regdatabase AS named, 5::oi
 -- columns: db: str | None (REGDATABASE)
 -- columns: named: str (REGDATABASE)
 -- columns: big: str (OID8)
+
+SELECT pg_numa_available() AS numa, has_largeobject_privilege(1::oid, 'SELECT') AS lo, pg_get_acl('pg_class'::regclass, 1259, 0) AS acl, pg_get_sequence_data('users') AS seq, pg_get_multixact_stats() AS mx
+-- columns: numa: bool (BOOLEAN)
+-- columns: lo: bool | None (BOOLEAN)
+-- columns: acl: list[str] | None (ARRAY<ACLITEM>)
+-- columns: seq: tuple[typing.Any, ...] | None (RECORD)
+-- columns: mx: tuple[typing.Any, ...] (RECORD)
+
+SELECT pg_restore_relation_stats('schemaname', 'public', 'relname', 'users', 'reltuples', 1.0::real) AS restored, pg_clear_relation_stats('public', 'users') AS cleared
+-- columns: restored: bool (BOOLEAN)
+-- columns: cleared: None (VOID)
 ```
 
 ## Rules
 
 ```sql
-SELECT error_on_null(name) AS a, tid_block(ctid) AS b, tid_offset(ctid) AS c, uuidv7() AS d, casefold(name) AS e, array_sort(scores) AS f, crc32(avatar) AS g, reverse(avatar) AS h, gamma(2.5) AS i, to_regdatabase('postgres') AS j, range_minus_multi(during, during) AS k FROM users
+SELECT error_on_null(name) AS a, tid_block(ctid) AS b, tid_offset(ctid) AS c, uuidv7() AS d, casefold(name) AS e, array_sort(scores) AS f, crc32(avatar) AS g, reverse(avatar) AS h, gamma(2.5) AS i, to_regdatabase('postgres') AS j, range_minus_multi(during, during) AS k, pg_numa_available() AS l, has_largeobject_privilege(1::oid, 'SELECT') AS m, pg_get_acl('pg_class'::regclass, 1259, 0) AS n, pg_get_loaded_modules() AS o, pg_ls_summariesdir() AS p, pg_get_sequence_data('users') AS q, pg_restore_relation_stats('schemaname', 'public') AS r, pg_clear_relation_stats('public', 'users') AS s FROM users
 -- rules: a: postgres.conditional.error-on-null / postgres.conditional.error-on-null
 -- rules: b: postgres.system.tid-block / postgres.system.tid-block
 -- rules: c: postgres.system.tid-offset / postgres.system.tid-offset
@@ -74,10 +85,18 @@ SELECT error_on_null(name) AS a, tid_block(ctid) AS b, tid_offset(ctid) AS c, uu
 -- rules: e: postgres.string.casefold / postgres.string.casefold
 -- rules: f: postgres.array.reordered / postgres.array.reordered
 -- rules: g: postgres.binary.crc / postgres.binary.crc
--- rules: h: postgres.string.reverse-bytea / postgres.string.reverse-bytea
+-- rules: h: postgres.binary.reverse / postgres.binary.reverse
 -- rules: i: postgres.math.gamma / postgres.math.gamma
 -- rules: j: postgres.system.regdatabase-nullable / postgres.system.regdatabase-nullable
 -- rules: k: postgres.range.minus-multi / postgres.range.minus-multi
+-- rules: l: postgres.system.numa-available / postgres.system.numa-available
+-- rules: m: postgres.system.largeobject-privilege / postgres.system.largeobject-privilege
+-- rules: n: postgres.system.acl-nullable / postgres.system.acl-nullable
+-- rules: o: postgres.system.record / postgres.system.record
+-- rules: p: postgres.admin.summaries-directory / postgres.admin.summaries-directory
+-- rules: q: postgres.sequence.data-nullable / postgres.sequence.data-nullable
+-- rules: r: postgres.admin.statistics-restore / postgres.admin.statistics-restore
+-- rules: s: postgres.admin.statistics-clear / postgres.admin.statistics-clear
 ```
 
 ## Range subtraction with gaps
@@ -109,6 +128,11 @@ INSERT INTO users (id, email, born, scores, during, free) VALUES (1, 'a@example.
 ON CONFLICT (email) DO SELECT
 RETURNING id, name
 -- columns: id: int (INT)
+-- columns: name: str | None (TEXT)
+
+INSERT INTO users (id, email, name, born, scores, during, free) VALUES (1, 'a@example.com', 'Ada', '2000-01-01', '{}', '[1,2)', '{}')
+ON CONFLICT (email) DO SELECT
+RETURNING name
 -- columns: name: str | None (TEXT)
 
 INSERT INTO users (id, email, born, scores, during, free) VALUES (1, $1, '2000-01-01', '{}', '[1,2)', '{}')
