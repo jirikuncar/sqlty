@@ -18,6 +18,33 @@ with `enforceType: "fix"`, offered as a suggestion with `"suggest"`. A problem w
 fragments give different row types, the row type MUST NOT be judged.
 Verified by: rust/crates/sqlty-wasm/tests/template.rs, npm/eslint-plugin/test/check-sql.test.js
 
+r[hosts.typescript.fragments]
+A target template interpolated into another, directly, through a `const`, the expression
+body of a `const` arrow function or a branch of `?:`, MUST be spliced in as SQL, and the
+query checked once per combination whose `?:` tests agree. A template only ever spliced
+into others MUST NOT be checked alone. More than 16 combinations, or an interpolation typed
+as a postgres.js `PendingQuery`, `Helper` or `Fragment` whose template is not found, MUST
+leave the query unchecked.
+Verified by: npm/eslint-plugin/test/check-sql.test.js
+
+r[hosts.typescript.list-helper]
+With postgres.js, a call of the target tag with one argument right after `IN` or `NOT IN`
+(`` IN ${sql(ids)} ``), which postgres.js sends as a parenthesized list of one parameter
+per element, MUST be read as `IN (value)` with one value of the list's element type: the
+query is checked and gets its row type, and each element value the TypeScript type allows
+MUST be judged as an interpolated value. A call of the target tag anywhere else, or with
+another driver, MUST leave the query unchecked.
+Verified by: rust/crates/sqlty-wasm/tests/template.rs, npm/eslint-plugin/test/check-sql.test.js
+
+r[hosts.typescript.in-value]
+With node-postgres or postgres.js, a value interpolated right after `IN` or `NOT IN`
+(`` IN ${ids} ``), which the driver sends as `IN $1` and PostgreSQL does not parse, MUST be
+reported as `rejected-query` at the interpolation, naming the form that works: the list
+helper (`` IN ${sql(ids)} ``) for postgres.js, `` = ANY(${ids}) `` for node-postgres. This
+differs on purpose from `IN :name` in `.sql` files and Python, which list-expanding drivers
+send as a list.
+Verified by: rust/crates/sqlty-wasm/tests/template.rs, npm/eslint-plugin/test/check-sql.test.js
+
 r[hosts.typescript.types]
 Each column's TypeScript type MUST be what the configured driver returns
 (pg-types 2.2 for node-postgres, postgres.js 3.4) ([adr/0012](../../adr/0012-python-types-follow-the-drivers.md)).
