@@ -24,6 +24,14 @@ columns, statements, nesting depth and line length. Scaling tests compare ratios
 input well under 64x the time; 1000 against 8000 files under 12x.
 Verified by: tests/test_performance.py::test_wrapped_and_unwrapped_queries_scale_linearly, tests/test_performance.py::test_many_schema_or_query_files_scale_linearly, tests/test_performance.py::test_nested_expressions_scale_linearly, rust/crates/sqlty-sql/tests/scaling.rs
 
+r[perf.sqruff]
+With the `sqruff` rule on, a thread MUST NOT run sqruff again on a query text it linted
+recently with the same linter (dialect and sqruff configuration), so an edit to one query
+of a file in the server lints that query alone. Findings MUST equal a fresh lint's, at the
+query's current position, and what a thread keeps of earlier lints MUST stay under 8 MiB,
+however many edits were made.
+Status: planned (plans/2026-12-11-sqruff-cache.md)
+
 r[perf.completion]
 Completion, hover and signature help per keystroke MUST NOT grow with the number of
 tables; they are measured at 50, 540 and 5000 tables.
