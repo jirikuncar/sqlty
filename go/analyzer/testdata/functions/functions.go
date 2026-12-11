@@ -8,9 +8,13 @@ import (
 
 type Store struct{ db *sql.DB }
 
-func (s *Store) Run(query string, args ...any) { _, _ = s.db.Exec(query, args...) } // want "\\[dynamic-query\\]"
+func (s *Store) Run(query string, args ...any) { _, _ = s.db.Exec(query, args...) }
 
-func exec(db *sql.DB, q string, args ...any) { _, _ = db.Exec(q, args...) } // want "\\[dynamic-query\\]"
+func exec(db *sql.DB, q string, args ...any) {
+	_, _ = db.Exec(q, args...)
+	where := q
+	_, _ = db.Exec(where) // want "\\[dynamic-query\\]"
+}
 
 type Box[T any] struct{ v T }
 
@@ -20,7 +24,7 @@ func Typed[R, P any](q sqlty.SQL[R, P], args ...any) {}
 
 func count(query int, args ...any) {}
 
-func other(query string, args ...any) {}
+func other(db *sql.DB, query string, args ...any) { _, _ = db.Exec(query, args...) } // want "\\[dynamic-query\\]"
 
 var Del = sqlty.SQL[sqlty.NoRows, func(id int64)]("DELETE FROM users WHERE id = $1")
 
@@ -36,5 +40,9 @@ func Use(s *Store, db *sql.DB, b Box[int], where string) {
 	_ = b.Get("SELECT oops FROM users") // want "\\[unknown-column\\]"
 	Typed(Del, "x")                     // want "argument `id` is string"
 	count(1)
-	other("SELECT oops FROM users")
+	other(db, "SELECT oops FROM users")
+	var anon interface {
+		Run(query string, args ...any)
+	} = s
+	anon.Run("SELECT oops FROM users")
 }

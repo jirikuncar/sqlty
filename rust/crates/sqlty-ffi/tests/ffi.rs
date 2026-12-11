@@ -84,7 +84,7 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         &[
             (
                 "sqlty.toml",
-                "schema = \"schema.sql\"\n\n[[functions]]\nimport-path = \"example.com/app/db.Store.Run\"\nquery-param = \"query\"\n\n[rules]\nunknown-column = \"warn\"\n",
+                "schema = \"schema.sql\"\n\n[[functions]]\nimport-path = \"example.com/app/db.Store.Run\"\nquery-param = \"query\"\n\n[databases.other]\nschema = \"schema.sql\"\n\n[[databases.other.functions]]\nimport-path = \"example.com/app/db.Other\"\nquery-param = \"query\"\n\n[rules]\nunknown-column = \"warn\"\n",
             ),
             (
                 "schema.sql",

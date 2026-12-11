@@ -32,7 +32,9 @@ A `[[functions]]` entry whose `import-path` names a Go function or method by its
 path (`example.com/app/db.run`, `example.com/app/db.Store.Run`) MUST make the string
 parameter `query-param` names a query: its calls are checked as the calls
 `r[hosts.go.drivers]` and `r[hosts.go.drivers.dynamic]` name, through a method value or
-method expression too.
+method expression too, and the helper's own query parameter it passes on is not
+`dynamic-query`. Entries of `[databases.NAME]` and the playground's `sqlty.toml` register
+no Go function.
 Verified by: go/analyzer/testdata/functions/functions.go, rust/crates/sqlty-ffi/tests/ffi.rs
 
 r[hosts.go.helpers]
