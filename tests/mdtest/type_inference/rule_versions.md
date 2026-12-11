@@ -32,8 +32,8 @@ SELECT uuidv7() AS r
 
 ## The oldest allowed version picks the rules and the documentation
 
-`uuidv7` arrived in PostgreSQL 18, so its rule does not hold for 17 and no rule types the
-column.
+`uuidv7` arrived in PostgreSQL 18, so its rule does not hold for 17: no rule types the
+column, and `check` reports the call.
 
 ```toml
 [tool.sqlty]
@@ -47,6 +47,7 @@ SELECT upper(name) AS u FROM users
 -- columns: u: str (TEXT)
 -- docs: u: https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-SQL
 
+-- error: [unknown-function] "function `uuidv7` needs PostgreSQL 18; this database allows >=17"
 SELECT uuidv7() AS r
 -- columns: r: None (None)
 ```
@@ -91,7 +92,7 @@ SELECT id + 1 AS n, upper(name) AS u FROM users
 ## A function newer than the others of its rule
 
 `to_bin` arrived in PostgreSQL 17 and shares a rule with functions older than 14, so on 16
-the call is untyped while `lpad` is typed.
+the call is untyped and reported while `lpad` is typed.
 
 ```toml
 [tool.sqlty]
@@ -101,6 +102,7 @@ version = ">=16"
 ```
 
 ```sql
+-- error: [unknown-function] "function `to_bin` needs PostgreSQL 17; this database allows >=16"
 SELECT to_bin(id) AS b, lpad(name, 3) AS p FROM users
 -- columns: b: None (None)
 -- columns: p: str (TEXT)
@@ -136,6 +138,7 @@ version = ">=17"
 ```
 
 ```sql
+-- error: [unknown-function] "function `uuidv7` needs PostgreSQL 18; this database allows >=17"
 SELECT uuidv7() AS r, upper('a') AS u
 -- columns: r: None (None)
 -- columns: u: str (TEXT)
@@ -156,6 +159,7 @@ schema = "schema.sql"
 
 ```sql
 -- sqlty: db=old
+-- error: [unknown-function] "function `uuidv7` needs PostgreSQL 18; this database allows >=17"
 SELECT uuidv7() AS r, upper(name) AS u FROM users
 -- columns: r: None (None)
 -- columns: u: str (TEXT)
@@ -175,6 +179,7 @@ version = ">=17"
 
 ```sql
 -- sqlty: db=bare
+-- error: [unknown-function] "function `uuidv7` needs PostgreSQL 18; this database allows >=17"
 SELECT uuidv7() AS r, upper('a') AS u
 -- columns: r: None (None)
 -- columns: u: str (TEXT)
