@@ -56,6 +56,12 @@ export type QueryRequest = Omit<Source, "source"> & {
 };
 /** The severity of each rule by name, as `config` or `settings` set them, for a host that checks a language itself. */
 export type SeveritiesRequest = Omit<Source, "source" | "schema"> & { op: "severities" };
+
+export type SuppressRequest = Omit<Source, "source" | "schema"> & {
+  op: "suppress";
+  comments: [number, string][];
+  found: [number, string][];
+};
 /** Validates the sqlty table of the file `path` holding `source`. */
 export type ConfigRequest = { op: "config"; source: string; path: string; required?: boolean };
 /**
@@ -91,6 +97,7 @@ export type Request =
   | BreakingRequest
   | QueryRequest
   | SeveritiesRequest
+  | SuppressRequest
   | ConfigRequest
   | ProjectRequest
   | SchemaRequest;
@@ -195,6 +202,7 @@ export type Answer =
   | { diagnostics: Diagnostic[] }
   | QueryAnswer
   | { severities: Record<string, "error" | "warn" | "ignore"> }
+  | { kept: number[]; unused: { comment: number; message: string }[] }
   | { need: "schema" }
   | { config: Settings }
   | ProjectAnswer
@@ -215,6 +223,7 @@ export interface Engine {
   (request: BreakingRequest): { diagnostics: Diagnostic[] } | Failure;
   (request: QueryRequest): QueryAnswer | { need: "schema" } | Failure;
   (request: SeveritiesRequest): { severities: Record<string, "error" | "warn" | "ignore"> } | Failure;
+  (request: SuppressRequest): { kept: number[]; unused: { comment: number; message: string }[] } | Failure;
   (request: ConfigRequest): { config: Settings } | null | Failure;
   (request: ProjectRequest): ProjectAnswer | Failure;
   (request: SchemaRequest): SchemaAnswer;

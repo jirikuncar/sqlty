@@ -86,6 +86,16 @@ inserted into, function argument, cast), following what the configured driver se
 ([adr/0012](../adr/0012-python-types-follow-the-drivers.md)).
 Verified by: tests/mdtest/check/param_types.md, tests/mdtest/rewrite/param_types.md
 
+r[sql.placeholders.consistent]
+In PostgreSQL, a parameter whose uses deduce types PostgreSQL cannot reconcile MUST be
+reported as `rejected-query`, naming the parameter and both types: a comparison with
+another type category after the first use, and a function argument or comparison that
+deduces another type category for a parameter only stored so far, which PostgreSQL types
+last (`INSERT INTO foo (id, value) VALUES ($1, coalesce($1, ''))`). A use of the same
+category, a later cast, and a value stored after a `FROM`, `JOIN` or an `UPDATE`'s
+`WHERE` typed it MUST stay accepted.
+Verified by: tests/mdtest/check/repeated_params.md
+
 ## Result types
 
 r[sql.types.rows]
@@ -154,6 +164,29 @@ r[sql.values.json-shape]
 `json_build_object`, `json_agg`, the `jsonb_*` builders and their MySQL counterparts
 MUST give a column a JSON shape; JSON of unknown shape stays unknown.
 Verified by: tests/mdtest/postgres/json_shapes.md, tests/mdtest/mysql/json_shapes.md, tests/mdtest/check/json_shapes.md
+
+## Writes
+
+r[sql.writes.read-only]
+An `INSERT`, `UPDATE`, `DELETE` or `MERGE` into a view the database cannot write MUST be
+reported as `rejected-query`, naming the view and, for a column, the column. PostgreSQL
+rejects writes to a materialized view, to a view that is not automatically updatable
+(a `FROM` other than one table or view, `DISTINCT`, `GROUP BY`, `HAVING`, `LIMIT`, a set
+operation, an aggregate or window call, a top-level `WITH`) and to a view column that is an
+expression, unless an `INSTEAD OF` trigger or an unconditional `DO INSTEAD` rule handles the
+statement (only a trigger for `MERGE`, judged as PostgreSQL 17 does); SQLite rejects a write
+to any view without an `INSTEAD OF` trigger for it. A PostgreSQL view of a view that is not
+materialized, and a write sqlty cannot attribute to one view, MUST NOT be reported.
+Verified by: tests/mdtest/postgres/view_writes.md, tests/mdtest/sqlite/view_writes.md
+
+r[sql.writes.always-true]
+An `UPDATE` or `DELETE` whose `WHERE` holds for every row by its literals alone (an
+equality of two equal literals that are not null, such as `1 = 1` or `'a' = 'a'`, or an
+`OR` with `true` or such a branch) MUST be reported as `missing-where`, like one with no
+`WHERE`. A bare `WHERE true` means every row and MUST NOT be reported, nor a
+condition whose truth depends on a column or a parameter. The judgment is the one
+`constant-check` makes of a `CHECK`, except that a `WHERE` drops a row when it is null.
+Verified by: tests/mdtest/check/missing_where.md
 
 ## Limits
 

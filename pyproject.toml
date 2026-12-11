@@ -149,8 +149,9 @@ source = ["src/"]
 
 [tool.coverage.report]
 fail_under = 100
-# Coverage runs on the newest Python; mypy alone reads `MYPY`.
-exclude_also = ["from typing_extensions import", "if MYPY:"]
+# mypy alone reads `MYPY`. One Python never runs another's imports; CI combines every
+# version and sets COVERAGE_VERSION_EXCLUDE empty to count them.
+exclude_also = ["if MYPY:", "${COVERAGE_VERSION_EXCLUDE-from typing_extensions import}"]
 show_missing = true
 skip_covered = true
 

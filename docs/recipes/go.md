@@ -97,6 +97,44 @@ err = conn.SendBatch(ctx, &b).Close()
 pgx can run the query itself, as `string(q)`: the analyzer checks the arguments of
 `conn.Query(ctx, string(users.GetUser), email)`, `QueryRow`, `Exec` and `Batch.Queue` too.
 
+A helper of your own is checked like `pgxq` when its last parameters are a `sqlty.SQL[R, P]`
+and a variadic `...any`:
+
+```go
+func run[R, P any](db *sql.DB, q sqlty.SQL[R, P], args ...any) { db.Exec(string(q), args...) }
+
+run(db, users.AddUser, "bob@example.com") // param-count-mismatch: takes 2 arguments, 1 given
+```
+
+A query passed as a plain constant string is checked too, once a schema is set: a literal,
+a named constant or a constant concatenation given to `database/sql`, pgx, sqlx or scany. Its
+SQL is checked against the schema, and its placeholders against the call's arguments, with no
+row or parameter types to compare. A project with a schema may see new findings in such
+calls. A query given pgx `NamedArgs` is not checked, nor is a query built at run time, which
+`dynamic-query` reports.
+
+```go
+db.Query("SELECT id FROM users WHERE id = $1")          // param-count-mismatch: query takes 1 parameters, 0 given
+db.NamedExec("INSERT INTO users (email, valu) VALUES (:email, :value)", u) // unknown-column
+```
+
+A helper that takes the query as a plain `string` is checked once `[[functions]]` names it
+by its package path, with a method's type:
+
+`sqlty.toml`:
+
+```toml
+[[functions]]
+import-path = "example.com/app/db.Store.Run"
+query-param = "query"
+```
+
+```go
+func (s *Store) Run(query string, args ...any) { s.db.Exec(query, args...) }
+
+s.Run("DELETE FROM fooo WHERE id = $1", 1) // unknown-table
+```
+
 The Go compiler checks what it can: `user` is a `User`, and a `sqlty.SQL` cannot be passed
 where pgx takes a plain `string`. The analyzer checks the rest against the schema.
 
@@ -352,9 +390,18 @@ sets the severity of every rule: `ignore` turns one off, and any other severity 
 | [`redundant-optional`](../reference/rules/redundant-optional.md) | A column is never NULL, and its field is a pointer (off by default) |
 | [`column-count-mismatch`](../reference/rules/column-count-mismatch.md) | `R` is `sqlty.NoRows` for a query with rows, one value such as `int64` for a query of several columns, or a struct for a composite type has another number of exported fields than the type |
 | [`row-type-without-rows`](../reference/rules/row-type-without-rows.md) | `R` is a row type for a statement that returns no rows: use `sqlty.NoRows` |
-| [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq`, pgx or `database/sql` call passes another number of arguments than `P` |
+| [`param-count-mismatch`](../reference/rules/param-count-mismatch.md) | `P` takes another number of parameters than the query, or a `pgxq`, pgx, `database/sql` or helper call passes another number of arguments than `P` |
 | [`param-type-mismatch`](../reference/rules/param-type-mismatch.md) | A parameter of `P` cannot hold the placeholder's type, or an argument of a call is not of `P`'s kind: an `int` passes for an `int64`, a `string` does not |
-| [`dynamic-query`](../reference/rules/dynamic-query.md) | The query is not a constant string, so it is not checked (off by default) |
+| [`dynamic-query`](../reference/rules/dynamic-query.md) | The query of a `sqlty.SQL` conversion or a driver call is not a constant string, so it is not checked (off by default) |
+| [`unused-ignore`](../reference/rules/unused-ignore.md) | A `// sqlty: ignore` comment suppresses nothing on its line |
+
+A `// sqlty: ignore[rule, ...]` comment drops the findings of those rules on its line, and
+`// sqlty: ignore` all of them, as `# sqlty: ignore` does in Python. A finding inside a
+query of several lines counts on the line the query ends on, after its closing backtick:
+
+```go
+var Purge = sqlty.SQL[sqlty.NoRows, sqlty.NoParams](`DELETE FROM legacy_users`) // sqlty: ignore[unknown-table]
+```
 
 ## Run it in golangci-lint
 

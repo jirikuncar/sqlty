@@ -8,7 +8,7 @@ use sqlty_wasm::declared::{judge, Declared};
 fn judged(answer: &Value, declared: &Value) -> (Vec<String>, Value) {
     let mut answer = answer.clone();
     let declared: Declared = serde_json::from_value(declared.clone()).expect("declared");
-    judge(&mut answer, &declared);
+    judge(&mut answer, &declared, true);
     let found = answer["judged"]
         .as_array()
         .into_iter()
@@ -267,6 +267,53 @@ fn rows_a_library_scans_by_field_name() {
         ["[column-count-mismatch] query returns 2 columns, but sqlx scans one value into int32"]
     );
     assert_eq!(messages(&columns, &value(false)), Vec::<String>::new());
+}
+
+#[test]
+fn plain_calls_count_their_arguments() {
+    let query = |dialect: &str, params: Value| json!({"returns_rows": false, "columns": [], "params": params, "diagnostics": [{"rule": "unknown-table"}], "dialect": dialect});
+    let numbered = query(
+        "postgres",
+        json!([{"index": 1}, {"index": 2}, {"index": 1}]),
+    );
+    let named = query("postgres", json!([{"index": 1, "name": "id"}]));
+    let call = |args: Value, named: bool| json!({"call": {"args": args, "named": named}});
+    assert_eq!(
+        messages(&numbered, &call(json!(1), false)),
+        ["[param-count-mismatch] query takes 2 parameters, 1 given"]
+    );
+    assert_eq!(
+        messages(&numbered, &call(json!(2), false)),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        messages(&numbered, &call(Value::Null, false)),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        messages(&numbered, &call(Value::Null, true)),
+        ["[param-count-mismatch] sqlx's Named functions bind :name placeholders, but the query numbers its parameters"]
+    );
+    assert_eq!(
+        messages(&named, &call(Value::Null, true)),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        messages(&named, &call(json!(1), false)),
+        ["[param-count-mismatch] the query has :name placeholders, which only sqlx's Named functions bind"]
+    );
+    let sqlite = query("sqlite", json!([{"index": 1, "name": "id"}]));
+    assert_eq!(
+        messages(&sqlite, &call(json!(5), false)),
+        Vec::<String>::new()
+    );
+    let mut unchecked = numbered;
+    let declared: Declared = serde_json::from_value(call(json!(1), false)).expect("declared");
+    judge(&mut unchecked, &declared, false);
+    assert_eq!(
+        (&unchecked["diagnostics"], unchecked.get("judged")),
+        (&json!([]), None)
+    );
 }
 
 #[test]

@@ -17,13 +17,14 @@ use super::columns::{
     apply_check, column_named, discriminating, is_rowid_type, mark_loose_primary_key,
     mark_primary_key, merge_columns, nonnull_groups, raw_column, unique_key, RawColumn,
 };
-use super::names::{fold, parts, type_key};
+use super::names::{fold, key_of, parts, type_key};
 use super::policies;
 use super::state::{
     forget_values, name_check, primary_key, Commented, Loader, Op, OpKind, RawForeignKey,
     RawFunction, RawReturn, RawTable, RawUnique, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
 };
-use crate::column::{Nullability, MAX_COLUMNS};
+use super::view_writes::{self, Shape, ViewKind};
+use crate::column::{Column, Nullability, MAX_COLUMNS};
 
 impl Loader {
     pub(super) fn run(&mut self, pending: Vec<Op>) {
@@ -186,6 +187,21 @@ impl Loader {
                 });
                 false
             }
+            OpKind::InsteadOf(instead) => {
+                let key = match (
+                    self.lookup(&self.relations, &instead.view, &path),
+                    &instead.view[..],
+                ) {
+                    (Some(key), _) => key,
+                    (None, [only]) => format!("{}.{only}", self.default_schema(&path)),
+                    (None, parts) if self.postgres => key_of(parts, self.dialect),
+                    (None, parts) => format!("public.{}", parts.last().map_or("", String::as_str)),
+                };
+                let entries = self.instead.entry(key).or_default();
+                entries.retain(|entry| entry.name != instead.name || entry.rule != instead.rule);
+                entries.push(instead.clone());
+                false
+            }
             OpKind::Policy(table, stmt) => {
                 let Some(key) = self.table_key(table, &path) else {
                     return false;
@@ -218,6 +234,14 @@ impl Loader {
                     self.change_table(key, |table| {
                         table.row_triggers.retain(|(other, _)| *other != name);
                     });
+                }
+                let view = table
+                    .as_ref()
+                    .and_then(|table| self.lookup(&self.relations, table, &path));
+                for (key, entries) in &mut self.instead {
+                    if view.as_ref().is_none_or(|view| view == key) {
+                        entries.retain(|entry| entry.name.last() != Some(&name));
+                    }
                 }
                 false
             }
@@ -724,9 +748,37 @@ impl Loader {
         if !force && undefined_calls && columns.iter().any(|c| c.python_type.is_none()) {
             return false;
         }
+        match table {
+            true => self.views.remove(&key),
+            false => {
+                let kind = self.view_kind(view, &columns, path);
+                self.views.insert(key.clone(), kind)
+            }
+        };
         self.define(&key, None, true);
         self.set_relation(key, Some(Rel::View(columns)));
         true
+    }
+
+    fn view_kind(&self, view: &CreateView, columns: &[Column], path: &[String]) -> ViewKind {
+        let (base, expressions) = match view_writes::shape(view, columns) {
+            Shape::Materialized => return ViewKind::Materialized,
+            Shape::ReadOnly => return ViewKind::ReadOnly,
+            Shape::Unknown => return ViewKind::Unknown,
+            Shape::OneSource(base, expressions) => (base, expressions),
+        };
+        let found = self.lookup(&self.relations, &parts(base, self.dialect), path);
+        match found
+            .as_ref()
+            .map(|key| (key, self.relations.get(key), self.views.get(key)))
+        {
+            Some((key, Some(Rel::Table(_)), _)) => ViewKind::Updatable {
+                base: key.rsplit('.').next().unwrap_or(key).to_string(),
+                expressions,
+            },
+            Some((_, Some(Rel::View(_)), Some(ViewKind::Materialized))) => ViewKind::ReadOnly,
+            _ => ViewKind::Unknown,
+        }
     }
 
     pub(super) fn view_sources(&self, query: &Query, path: &[String]) -> (bool, bool) {

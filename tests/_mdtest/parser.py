@@ -188,6 +188,13 @@ def parse(path: Path, text: str | None = None) -> list[Section]:
             label = None
             i = end + 1
             continue
+        if directive := _DIRECTIVE.match(line.strip()):
+            name, value = directive.groups()
+            if name not in DIRECTIVES:
+                raise fail(lineno, f"unknown directive mdtest:{name}")
+            stack[-1].directives[name] = value or ""
+            i += 1
+            continue
         if heading := _HEADING.match(line):
             level = len(heading.group(1))
             while stack[-1].level >= level:
@@ -195,16 +202,8 @@ def parse(path: Path, text: str | None = None) -> list[Section]:
             section = stack[-1].child(heading.group(2), level, lineno)
             stack.append(section)
             sections.append(section)
-            label = None
-        elif directive := _DIRECTIVE.match(line.strip()):
-            name, value = directive.groups()
-            if name not in DIRECTIVES:
-                raise fail(lineno, f"unknown directive mdtest:{name}")
-            stack[-1].directives[name] = value or ""
-        elif match := _LABEL.match(line):
-            label = match.group(1)
-        elif line.strip():
-            label = None
+        if line.strip():
+            label = _label(line)
         i += 1
 
     if root.has_code:
@@ -217,6 +216,11 @@ def parse(path: Path, text: str | None = None) -> list[Section]:
         seen[s.name] = s.line
         _validate(s, fail)
     return tests
+
+
+def _label(line: str) -> str | None:
+    match = _LABEL.match(line)
+    return match.group(1) if match else None
 
 
 def _closing_fence(lines: list[str], start: int, indent: str, marker: str) -> int | None:
@@ -239,14 +243,15 @@ def _add_block(
 ) -> None:
     lang = {"py": "python"}.get(lang, lang)
     content = "\n".join(body)
-    if label is not None:
-        section.files[label] = content
-    elif lang == "toml":
-        section.config = _merge(section.config, _parse_config(content, start, fail))
-    elif lang == "python":
-        _add_python(section, body, start, fail)
-    elif lang == "sql":
-        _add_sql(section, body, start, migration="migration" in tags, schema="schema" in tags)
+    match label, lang:
+        case str(), _:
+            section.files[label] = content
+        case _, "toml":
+            section.config = _merge(section.config, _parse_config(content, start, fail))
+        case _, "python":
+            _add_python(section, body, start, fail)
+        case _, "sql":
+            _add_sql(section, body, start, migration="migration" in tags, schema="schema" in tags)
 
 
 def _add_python(section: Section, body: list[str], start: int, fail: Fail) -> None:
