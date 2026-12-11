@@ -1941,7 +1941,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-bench"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "criterion",
  "sqlty-project",
@@ -1951,7 +1951,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-cli"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anstyle",
  "anstyle-query",
@@ -1980,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-config"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "sqlty-rules",
  "sqlty-sql",
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "libmimalloc-sys",
  "mimalloc",
@@ -2013,7 +2013,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-ffi"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde_json",
  "sqlty-project",
@@ -2024,7 +2024,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-format"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "regex",
  "ruff_python_ast",
@@ -2039,7 +2039,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-lsp"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "crossbeam-channel",
  "lsp-server",
@@ -2053,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-project"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "foldhash",
  "rayon",
@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-python"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "foldhash",
  "ignore",
@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-rules"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "toml",
@@ -2098,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-sql"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aho-corasick",
  "foldhash",
@@ -2118,7 +2118,7 @@ dependencies = [
 
 [[package]]
 name = "sqlty-wasm"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "lsp-types",
  "serde",

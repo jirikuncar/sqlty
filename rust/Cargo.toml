@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 description = "Rust engine of sqlty: SQL type inference and Python source rewriting"
 license = "MIT"
@@ -29,14 +29,14 @@ ruff_python_ast = "=0.0.23"
 ruff_python_parser = "=0.0.23"
 ruff_unicode_names2 = "=0.0.23"
 ruff_text_size = "=0.0.23"
-sqlty-rules = { path = "crates/sqlty-rules", version = "0.10.0" }
-sqlty-config = { path = "crates/sqlty-config", version = "0.10.0" }
-sqlty-sql = { path = "crates/sqlty-sql", version = "0.10.0" }
-sqlty-python = { path = "crates/sqlty-python", version = "0.10.0" }
-sqlty-lsp = { path = "crates/sqlty-lsp", version = "0.10.0" }
-sqlty-format = { path = "crates/sqlty-format", version = "0.10.0" }
-sqlty-project = { path = "crates/sqlty-project", version = "0.10.0" }
-sqlty-cli = { path = "crates/sqlty-cli", version = "0.10.0" }
+sqlty-rules = { path = "crates/sqlty-rules", version = "0.11.0" }
+sqlty-config = { path = "crates/sqlty-config", version = "0.11.0" }
+sqlty-sql = { path = "crates/sqlty-sql", version = "0.11.0" }
+sqlty-python = { path = "crates/sqlty-python", version = "0.11.0" }
+sqlty-lsp = { path = "crates/sqlty-lsp", version = "0.11.0" }
+sqlty-format = { path = "crates/sqlty-format", version = "0.11.0" }
+sqlty-project = { path = "crates/sqlty-project", version = "0.11.0" }
+sqlty-cli = { path = "crates/sqlty-cli", version = "0.11.0" }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

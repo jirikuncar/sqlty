@@ -355,7 +355,7 @@ the log; GitHub annotates the first ones on their lines:
 - uses: actions/setup-go@v7
   with:
     go-version-file: go.mod
-- uses: jirikuncar/sqlty/go@v0.10.0
+- uses: jirikuncar/sqlty/go@v0.11.0
   # with:
   #   working-directory: .  # the directory of go.mod
   #   args: ./...           # the flags and packages of go vet
@@ -366,7 +366,7 @@ The release follows the action's commit, so pinning the action to a commit SHA p
 `sqlty-vet` and puts it on `PATH`, for a `go vet` of your own, such as one per module:
 
 ```yaml
-- uses: jirikuncar/sqlty/go@v0.10.0
+- uses: jirikuncar/sqlty/go@v0.11.0
   id: sqlty
   with:
     install-only: true

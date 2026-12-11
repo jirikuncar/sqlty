@@ -1,6 +1,6 @@
 {
   "name": "@sqlty/cli",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Type checker and linter for raw SQL in Python and .sql files: row types, query rules and migration checks from your schema, no ORM or database needed",
   "keywords": [
     "sql",
@@ -41,11 +41,11 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@sqlty/cli-darwin-arm64": "0.10.0",
-    "@sqlty/cli-darwin-x64": "0.10.0",
-    "@sqlty/cli-linux-arm64": "0.10.0",
-    "@sqlty/cli-linux-x64": "0.10.0",
-    "@sqlty/cli-win32-arm64": "0.10.0",
-    "@sqlty/cli-win32-x64": "0.10.0"
+    "@sqlty/cli-darwin-arm64": "0.11.0",
+    "@sqlty/cli-darwin-x64": "0.11.0",
+    "@sqlty/cli-linux-arm64": "0.11.0",
+    "@sqlty/cli-linux-x64": "0.11.0",
+    "@sqlty/cli-win32-arm64": "0.11.0",
+    "@sqlty/cli-win32-x64": "0.11.0"
   }
 }
