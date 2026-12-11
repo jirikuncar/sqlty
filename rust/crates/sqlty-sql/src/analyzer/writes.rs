@@ -6,6 +6,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
+use super::ast::{always_holds, strip};
 use super::context::Analyzer;
 use super::names::table_key;
 use crate::catalog::fold;
@@ -16,30 +17,38 @@ pub(super) fn missing_where(stmt: &Statement) -> Vec<(String, Span)> {
         return found;
     }
     let _ = visit_statements(stmt, |stmt| {
-        let (keyword, verb, target, token) = match stmt {
-            Statement::Update(update) if update.selection.is_none() && update.limit.is_none() => {
+        let (keyword, verb, target, token, selection) = match stmt {
+            Statement::Update(update) if update.limit.is_none() => {
                 let target = name(&update.table.relation);
-                ("UPDATE", "changes", target, &update.update_token)
+                let selection = &update.selection;
+                ("UPDATE", "changes", target, &update.update_token, selection)
             }
-            Statement::Delete(delete) if delete.selection.is_none() && delete.limit.is_none() => {
+            Statement::Delete(delete) if delete.limit.is_none() => {
                 let (FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from)) =
                     &delete.from;
                 let target = match &delete.tables[..] {
                     [table, ..] => Some(aliased(from, table)),
                     [] => from.first().and_then(|table| name(&table.relation)),
                 };
-                ("DELETE", "removes", target, &delete.delete_token)
+                let selection = &delete.selection;
+                ("DELETE", "removes", target, &delete.delete_token, selection)
             }
             _ => return ControlFlow::<()>::Continue(()),
         };
-        if let Some(target) = target {
-            found.push((
+        let message = match (selection, target) {
+            (None, Some(target)) => format!(
+                "`{keyword}` without `WHERE` {verb} every row of `{target}`: add a `WHERE`, or `WHERE true` to mean it"
+            ),
+            (Some(expr), Some(target))
+                if always_holds(expr, false) && !matches!(strip(expr), Expr::Value(_)) =>
+            {
                 format!(
-                    "`{keyword}` without `WHERE` {verb} every row of `{target}`: add a `WHERE`, or `WHERE true` to mean it"
-                ),
-                token.0.span,
-            ));
-        }
+                    "`WHERE {expr}` always holds, so `{keyword}` {verb} every row of `{target}`: fix the `WHERE`, or write `WHERE true` to mean it"
+                )
+            }
+            _ => return ControlFlow::Continue(()),
+        };
+        found.push((message, token.0.span));
         ControlFlow::Continue(())
     });
     found

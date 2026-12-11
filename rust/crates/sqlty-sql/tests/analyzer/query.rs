@@ -223,17 +223,31 @@ fn a_column_carries_a_python_type_and_a_sql_type() {
 }
 
 #[test]
-fn set_operations_take_names_from_the_leftmost_select() {
-    let names = |sql: &str| -> Vec<String> {
-        columns(sql, "postgres")
+#[rustfmt::skip]
+fn the_leftmost_select_names_the_columns_of_a_query_and_of_a_scalar_subquery() {
+    let cases: &[(&str, &[&str])] = &[
+        ("SELECT 1 AS a", &["a"]),
+        ("SELECT 1 AS a UNION SELECT 2 AS b", &["a"]),
+        ("SELECT 2 AS b UNION SELECT 1 AS a", &["b"]),
+        ("(SELECT 3 AS c) UNION SELECT 2 AS b", &["c"]),
+        ("SELECT 1 AS a, 2 AS b UNION SELECT 3 AS c, 4 AS d", &["a", "b"]),
+        ("VALUES (1)", &["column1"]),
+        ("VALUES (1, 2) UNION SELECT 3 AS c, 4 AS d", &["column1", "column2"]),
+        ("SELECT (SELECT 1 AS a)", &["a"]),
+        ("SELECT ((SELECT 1 AS y))", &["y"]),
+        ("SELECT (SELECT 1 AS a UNION SELECT 2 AS b)", &["a"]),
+        ("SELECT (SELECT 1 AS y UNION SELECT 2 AS z)", &["y"]),
+        ("SELECT (SELECT 3 AS c UNION (SELECT 2 AS b))", &["c"]),
+        ("SELECT (SELECT 2 AS b UNION (SELECT 3 AS c))", &["b"]),
+        ("SELECT (VALUES (1))", &["values"]),
+    ];
+    for (sql, expected) in cases {
+        let names: Vec<String> = columns(sql, "postgres")
             .into_iter()
             .map(|c| c.name)
-            .collect()
-    };
-    assert_eq!(names("SELECT 1 AS a"), ["a"]);
-    assert_eq!(names("SELECT 1 AS a UNION SELECT 2 AS b"), ["a"]);
-    assert_eq!(names("(SELECT 3 AS c) UNION SELECT 2 AS b"), ["c"]);
-    assert_eq!(names("VALUES (1)"), ["column1"]);
+            .collect();
+        assert_eq!(names, *expected, "{sql}");
+    }
 }
 
 #[test]
@@ -316,21 +330,6 @@ fn a_star_is_expanded_in_the_leftmost_select_of_a_set_operation() {
         Some("SELECT id::INT, n::TEXT FROM t UNION SELECT 1, 'a'")
     );
     assert_eq!(expand("VALUES (1)"), None);
-}
-
-#[test]
-fn a_scalar_subquery_is_named_by_its_leftmost_select() {
-    let names = |sql: &str| {
-        analyze_select(sql, "postgres", None)
-            .unwrap()
-            .into_iter()
-            .map(|column| column.name)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(names("SELECT (SELECT 1 AS a)"), ["a"]);
-    assert_eq!(names("SELECT (SELECT 1 AS a UNION SELECT 2 AS b)"), ["a"]);
-    assert_eq!(names("SELECT (SELECT 3 AS c UNION (SELECT 2 AS b))"), ["c"]);
-    assert_eq!(names("SELECT (VALUES (1))"), ["values"]);
 }
 
 #[test]

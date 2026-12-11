@@ -153,13 +153,13 @@ def postgres() -> list[str]:
         source,
         re.S,
     ):
-        sect1, table, signature = token.groups()
-        if sect1:
-            page, anchor = f"{sect1}.html", ""
-        elif table:
-            anchor = f"#{table.upper()}"
-        elif signature and (line := postgres_signature(signature)):
-            lines.setdefault(line, f"{page}{anchor}")
+        match token.groups():
+            case (str(sect1), _, _):
+                page, anchor = f"{sect1}.html", ""
+            case (_, str(table), _):
+                anchor = f"#{table.upper()}"
+            case (_, _, str(signature)) if signature and (line := postgres_signature(signature)):
+                lines.setdefault(line, f"{page}{anchor}")
     for line, anchor in POSTGRES_SYNOPSES.items():
         lines[line] = f"functions-conditional.html{anchor}"
     for line in POSTGRES_AGGREGATES:
@@ -548,19 +548,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("dialect", choices=["postgres", "duckdb", "mysql", "sqlite"])
     args = parser.parse_args()
-    if args.dialect == "postgres":
-        text = render("postgres", POSTGRES_DOCS, POSTGRES_SOURCE, postgres())
-    elif args.dialect == "duckdb":
-        text = render("duckdb", DUCKDB_DOCS, DUCKDB_SOURCE, duckdb_catalog())
-    elif args.dialect == "sqlite":
-        text = render(
-            "sqlite",
-            SQLITE_DOCS,
-            f"the SQLite 3 documentation and PRAGMA pragma_list of SQLite {sqlite3.sqlite_version}",
-            sqlite_catalog(),
-        )
-    else:
-        text = render("mysql", MYSQL_DOCS, *mysql_catalog(os.environ["SQLTY_MYSQL_DSN"]))
+    match args.dialect:
+        case "postgres":
+            text = render("postgres", POSTGRES_DOCS, POSTGRES_SOURCE, postgres())
+        case "duckdb":
+            text = render("duckdb", DUCKDB_DOCS, DUCKDB_SOURCE, duckdb_catalog())
+        case "sqlite":
+            text = render(
+                "sqlite",
+                SQLITE_DOCS,
+                f"the SQLite 3 documentation and PRAGMA pragma_list of SQLite {sqlite3.sqlite_version}",
+                sqlite_catalog(),
+            )
+        case _:
+            text = render("mysql", MYSQL_DOCS, *mysql_catalog(os.environ["SQLTY_MYSQL_DSN"]))
     (OUTPUT / f"{args.dialect}.txt").write_text(text)
 
 

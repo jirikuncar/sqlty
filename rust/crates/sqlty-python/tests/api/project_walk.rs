@@ -282,3 +282,55 @@ fn schema_entries_name_files_directories_and_globs() {
     let found = schema_files(&["db".to_string()], Path::new("/q"), &gone).unwrap();
     assert_eq!(found, (vec![PathBuf::from("/q/db/a.sql")], vec![]));
 }
+
+struct Looped(Tree);
+
+impl Files for Looped {
+    fn read(&self, path: &Path) -> Read {
+        self.0.read(path)
+    }
+
+    fn list(&self, path: &Path) -> Listing {
+        self.0.list(path)
+    }
+
+    fn canonical(&self, path: &Path) -> PathBuf {
+        match path.ends_with("loop") {
+            true => PathBuf::from("/p"),
+            false => normalized(path),
+        }
+    }
+}
+
+#[test]
+fn a_glob_does_not_follow_a_link_back_into_a_directory_it_walks() {
+    let tree = Looped(Tree::new(&[
+        ("/p/db/a.sql", Some("")),
+        ("/p/db/loop", None),
+    ]));
+    let (found, _) = schema_files(&["**/*.sql".to_string()], Path::new("/p"), &tree).unwrap();
+    assert_eq!(found, [PathBuf::from("/p/db/a.sql")]);
+}
+
+#[test]
+fn a_path_outside_the_project_is_excluded_by_name_alone() {
+    let discovery = Discovery::new(Box::new(project()), Path::new("/repo"))
+        .isolated()
+        .exclude(&["gen_*.py".to_string()]);
+    assert!(discovery.respects_gitignore(Path::new(".")).unwrap());
+    assert_eq!(
+        discovery.exclusions(Path::new("/elsewhere")).unwrap(),
+        [(PathBuf::from("/repo"), vec!["gen_*.py".to_string()])]
+    );
+    assert!(discovery
+        .is_excluded(Path::new("/elsewhere/gen_a.py"))
+        .unwrap());
+    assert!(!discovery.is_excluded(Path::new("/elsewhere/a.py")).unwrap());
+    let found = Discovery::new(Box::new(project()), Path::new("/repo")).isolated();
+    assert_eq!(
+        found.exclusions(Path::new("/elsewhere")).unwrap()[0].0,
+        PathBuf::from("/elsewhere")
+    );
+    found.forget();
+    assert_eq!(walked(&found, "a"), ["a/b/f.py", "a/g.py"]);
+}

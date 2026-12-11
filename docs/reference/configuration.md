@@ -487,6 +487,17 @@ query-param = "query"
 
 Entries without `import-path` or `query-param` are skipped with a warning.
 
+For Go, `import-path` is the package path and the function name, or a method's type and
+name; `sqlty-vet` checks each call's string argument as it checks a `db.Query` call:
+
+`sqlty.toml`:
+
+```toml
+[[functions]]
+import-path = "example.com/app/db.Store.Run"
+query-param = "query"
+```
+
 ## `types`
 
 The Python type a converter above the driver gives a SQL type or a column. sqlty

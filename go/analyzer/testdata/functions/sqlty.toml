@@ -1,0 +1,24 @@
+schema = "../schema.sql"
+
+[[functions]]
+import-path = "example.com/testdata/functions.Store.Run"
+query-param = "query"
+
+[[functions]]
+import-path = "example.com/testdata/functions.exec"
+query-param = "q"
+
+[[functions]]
+import-path = "example.com/testdata/functions.Box.Get"
+query-param = "query"
+
+[[functions]]
+import-path = "example.com/testdata/functions.Typed"
+query-param = "q"
+
+[[functions]]
+import-path = "example.com/testdata/functions.count"
+query-param = "query"
+
+[rules]
+dynamic-query = "warn"

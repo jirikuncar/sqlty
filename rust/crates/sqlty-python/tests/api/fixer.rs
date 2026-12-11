@@ -66,3 +66,16 @@ d = "--sql SELECT 1""#;
         fixed
     );
 }
+
+#[test]
+fn a_module_that_does_not_parse_keeps_what_its_ignore_comments_suppress() {
+    let options = Options::new("postgres", None, None, false).unwrap();
+    let fix = |source: &str| fix_module(source, None, &options, &RuleConfig::default(), None, None);
+    let query = "q = SQL[tuple[str]](\"--sql\\nSELECT 1::INTEGER\")";
+    let ignored = format!("{query}  # sqlty: ignore\nx = (\n");
+    assert_eq!(fix(&ignored), ignored);
+    assert_eq!(
+        fix(&format!("{query}\nx = (\n")),
+        "q = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")\nx = (\n"
+    );
+}

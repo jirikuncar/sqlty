@@ -276,6 +276,25 @@ class Row(TypedDict):
 q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id, 'total', total) AS doc FROM orders")
 ```
 
+A TypedDict with `extra_items` takes keys it does not declare.
+
+```python
+from typing import TypedDict
+
+from sqlty import SQL
+
+
+class Doc(TypedDict, extra_items=float):
+    id: int
+
+
+class Row(TypedDict):
+    doc: Doc
+
+
+q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id, 'total', total) AS doc FROM orders")
+```
+
 ## Maps
 
 `jsonb_object_agg()` builds an object with arbitrary keys: a `dict[str, ...]`.
@@ -465,29 +484,4 @@ class Row(TypedDict):
 # error: [json-shape-mismatch] "Row.wrong is Wrong but query column 'wrong' builds JSON that does not fit: wrong.legs is str but the query builds an integer"
 q = SQL[Row]("""--sql
 SELECT jsonb_build_object('species', species, 'legs', legs) AS pet, jsonb_build_object('species', species, 'legs', legs) AS loose, jsonb_build_object('species', species, 'legs', legs) AS wrong FROM pet""")
-```
-
-## Configuring the rule
-
-```toml
-[tool.sqlty.rules]
-json-shape-mismatch = "ignore"
-```
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class Doc(TypedDict):
-    id: str
-
-
-class Row(TypedDict):
-    doc: Doc
-
-
-q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
-# error:
 ```

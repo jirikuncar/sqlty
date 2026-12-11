@@ -155,6 +155,21 @@ pub(crate) struct RowTrigger {
     pub events: RowEvents,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct InsteadOf {
+    pub name: Vec<String>,
+    pub view: Vec<String>,
+    pub events: ViewEvents,
+    pub rule: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ViewEvents {
+    pub insert: bool,
+    pub update: bool,
+    pub delete: bool,
+}
+
 /// The statements a row trigger fires for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RowEvents {
@@ -576,6 +591,64 @@ impl Statement<'_> {
                 events,
             },
         )
+    }
+
+    pub(crate) fn instead_of(&self) -> Option<InsteadOf> {
+        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        let word = |at: usize, w: &str| pieces.get(at).is_some_and(|p| is_word(p, w));
+        if !word(0, "create") {
+            return None;
+        }
+        let mut at = 1;
+        while ["or", "replace", "temp", "temporary"]
+            .iter()
+            .any(|w| word(at, w))
+        {
+            at += 1;
+        }
+        let rule = word(at, "rule");
+        if !rule && !word(at, "trigger") {
+            return None;
+        }
+        at += 1;
+        if word(at, "if") && word(at + 1, "not") && word(at + 2, "exists") {
+            at += 3;
+        }
+        let (name, used) = name_parts(&pieces[at..]);
+        at += used;
+        if !rule && !(word(at, "instead") && word(at + 1, "of")) {
+            return None;
+        }
+        let on = at + pieces[at..].iter().position(|p| is_word(p, "on"))?;
+        let fires_on = |event| pieces[at..on].iter().any(|p| is_word(p, event));
+        let mut events = ViewEvents {
+            insert: fires_on("insert"),
+            update: fires_on("update"),
+            delete: fires_on("delete"),
+        };
+        let target = if rule {
+            let (event, to) = (pieces.get(on + 1)?, on + 2);
+            events = ViewEvents {
+                insert: is_word(event, "insert"),
+                update: is_word(event, "update"),
+                delete: is_word(event, "delete"),
+            };
+            let (table, used) = name_parts(&pieces[(to + 1).min(pieces.len())..]);
+            let body = to + 1 + used;
+            let unconditional = word(to, "to") && word(body, "do") && word(body + 1, "instead");
+            if !unconditional {
+                return None;
+            }
+            table
+        } else {
+            name_parts(&pieces[on + 1..]).0
+        };
+        (!target.is_empty()).then_some(InsteadOf {
+            name,
+            view: target,
+            events,
+            rule,
+        })
     }
 
     pub(crate) fn without_inherited_star(&self) -> Option<String> {

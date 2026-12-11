@@ -236,7 +236,7 @@ const TOKENS: &[&str] = &[
 ];
 
 #[test]
-fn any_token_soup_is_judged_without_panicking() {
+fn any_token_soup_is_judged_with_spans_inside_the_text() {
     check(
         |draw| draw.list(0, 60, |draw| draw.pick(TOKENS)).join(" "),
         |sql| {
@@ -244,7 +244,9 @@ fn any_token_soup_is_judged_without_panicking() {
             for found in &found {
                 spans_hold(&sql, found)?;
             }
-            findings(&sql, &[BASELINE]);
+            for found in &findings(&sql, &[BASELINE]) {
+                spans_hold(BASELINE, found)?;
+            }
             Ok(())
         },
     );

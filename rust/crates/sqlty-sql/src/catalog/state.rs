@@ -9,12 +9,13 @@ use sqlparser::ast::{
 
 use crate::analyzer::{typed, SqlDialect};
 use crate::column::{Column, MAX_COLUMNS};
-use crate::ddl::{self, Like, RowEvents, RowTrigger};
+use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
 use crate::values::{self, Value};
 
 use super::columns::RawColumn;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
+use super::view_writes::ViewKind;
 use super::{Catalog, ForeignKey, Index, Policy, SkippedObject, TypeOverrides};
 
 #[derive(Clone, Default, PartialEq)]
@@ -169,6 +170,7 @@ pub(super) enum OpKind {
     Drop(Box<Statement>),
     Function(Box<CreateFunction>),
     RowTrigger(RowTrigger),
+    InsteadOf(InsteadOf),
     UniqueIndex(Vec<String>, RawUnique),
     Index(Vec<String>, RawIndex),
     RenameIndex(Vec<String>, String),
@@ -244,6 +246,8 @@ pub(super) struct Loader {
     pub(super) written: usize,
     pub(super) at: Range<usize>,
     pub(super) defined: FxHashMap<String, Defined>,
+    pub(super) views: FxHashMap<String, ViewKind>,
+    pub(super) instead: FxHashMap<String, Vec<InsteadOf>>,
 }
 
 pub(super) const MAX_SCHEMA_COLUMNS: usize = 1 << 21;
@@ -280,6 +284,8 @@ impl Loader {
             written: 0,
             at: 0..0,
             defined: FxHashMap::default(),
+            views: FxHashMap::default(),
+            instead: FxHashMap::default(),
         }
     }
 
@@ -308,6 +314,8 @@ impl Loader {
             written: 0,
             at: 0..0,
             defined: FxHashMap::default(),
+            views: self.views.clone(),
+            instead: self.instead.clone(),
         }
     }
 
@@ -477,6 +485,8 @@ impl Loader {
                     .saturating_sub(self.relations.get(&key).map_or(0, Rel::width));
                 self.relations.remove(&key);
                 self.defined.remove(&key);
+                self.views.remove(&key);
+                self.instead.remove(&key);
             }
         }
         if self.cache.is_none() {
