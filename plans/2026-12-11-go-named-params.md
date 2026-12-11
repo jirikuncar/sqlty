@@ -71,6 +71,22 @@ names held in a map variable (SQL still checked, names not).
 
 Schema for the examples: `CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT NOT NULL, name TEXT)`.
 
+### What other tools do
+
+- sqlc (PostgreSQL engine, `internal/sql/ast/a_expr.go` `isNamedParam`): `@name` is a
+  shorthand for `sqlc.arg(name)` in every query; it detects the prefix `@` operator applied
+  to a bare column after parsing, so `@@` and `<@` stay operators but `@delta` becomes a
+  parameter. MySQL does not support the shorthand
+  ([docs](https://docs.sqlc.dev/en/latest/howto/named_parameters.html)).
+- sqlx 1.4 (`named.go`): a name with no struct field or map key is an error ("could not
+  find name"); sqlty already reports it for sqlx's `Named` functions.
+- psycopg `%(name)s` with a missing key raises `KeyError`; sqlty reports it in Python.
+- pgx added `StrictNamedArgs` to catch "typos and/or forgotten arguments"
+  ([jackc/pgx#1941](https://github.com/jackc/pgx/pull/1941)); plain `NamedArgs` is the
+  only binding here that turns a missing name into NULL.
+- No Go linter found that checks pgx `NamedArgs` (agnivade/sqlargs checks positional
+  counts only; sqlvet skips them).
+
 ### 1. A `pgx.NamedArgs` key missing for a placeholder
 
 pgx binds NULL for a missing key without an error (only the `Strict` forms fail).
@@ -109,6 +125,8 @@ conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.NamedArgs{"email
 | A. Every Go PostgreSQL query | 2 params; `"email": 1` is `param-type-mismatch` | `@to_tsquery` read as a placeholder: false `param-count-mismatch` | false `param-count-mismatch` | checked |
 | B. Only queries of calls given a rewriter | `query takes 0 parameters, but P has 2` (as today): typed pgx named queries cannot be written | operator, fine | operator, fine | checked |
 | C. B, plus `SQL[R, P]` whose `P` has parameters and the query no `$N` (recommended, in the delta) | 2 params; `"email": 1` is `param-type-mismatch` | has `$1`, so operator, fine | operator, fine | checked |
+
+| D. sqlc's rule: in every Go PostgreSQL query, `@` as a prefix on a bare name (parsed, not lexed) | 2 params, typed | `@@` is a binary operator, fine | read as a parameter, as sqlc does | checked, with pgx's lexer |
 
 C misreads only a `SQL[R, P]` that declares parameters, uses none as `$N` and applies `@`
 to a bare column, which today is already a `param-count-mismatch`.
