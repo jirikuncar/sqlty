@@ -97,10 +97,9 @@ impl Scope {
     }
 
     pub(super) fn with_outer(&self, outer: &Rc<Scope>) -> Rc<Scope> {
-        if let Some((seen, combined)) = self.correlated.get() {
-            if Rc::ptr_eq(seen, outer) {
-                return Rc::clone(combined);
-            }
+        let cached = self.correlated.get();
+        if let Some((_, combined)) = cached.filter(|(seen, _)| Rc::ptr_eq(seen, outer)) {
+            return Rc::clone(combined);
         }
         let combined = Rc::new(Scope::from([&self[..], &outer[..]].concat()));
         let _ = self

@@ -598,6 +598,14 @@ fn a_new_partition_scans_the_default_partition() {
             "ALTER TABLE logs DETACH PARTITION logs_rest; CREATE TABLE logs_10 PARTITION OF logs FOR VALUES FROM ('2026-10-01') TO ('2026-11-01')",
             &[Rule::MissingConcurrently],
         ),
+        (
+            "CREATE TABLE logs_d (at date NOT NULL); ALTER TABLE logs DETACH PARTITION logs_rest; ALTER TABLE logs ATTACH PARTITION logs_d DEFAULT",
+            &[Rule::MissingConcurrently],
+        ),
+        (
+            "CREATE TABLE logs_10 (at date NOT NULL); BEGIN; ALTER TABLE logs ATTACH PARTITION logs_10 FOR VALUES FROM ('2026-10-01') TO ('2026-11-01'); SELECT * FROM logs_rest; COMMIT",
+            &[Rule::ConstraintScan],
+        ),
     ] {
         let migration = format!("SET lock_timeout = '1s'; {migration};");
         assert_eq!(rules(baseline, &migration), expected, "{migration}");
