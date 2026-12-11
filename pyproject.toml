@@ -64,6 +64,7 @@ sqlty = "sqlty.lexer:SQLTyLexer"
 [project.optional-dependencies]
 psycopg = ["psycopg>=3.2.12"]
 rustmy = ["rustmy>=1.5.1"]
+sqlalchemy = ["sqlalchemy>=2.0"]
 
 [build-system]
 requires = ["maturin>=1.15,<2.0"]
@@ -130,6 +131,8 @@ aiosqlite = ["aiosqlite>=0.22.1"]
 asyncpg = ["asyncpg>=0.30.0"]
 # sqlty.drivers.rustmy, the rustmy calls sqlty checks and the values it returns, run with SQLTY_MYSQL_DSN.
 rustmy = ["rustmy>=1.5.1"]
+# sqlty.drivers.sqlalchemy and its type checker test, run on SQLite.
+sqlalchemy = ["sqlalchemy>=2.0"]
 bench = [
     "pytest-codspeed>=5.0.3",
 ]

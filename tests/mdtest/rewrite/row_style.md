@@ -142,7 +142,7 @@ rows = db.execute(conn, users).fetchall()
 # rewritten-file: rows = db.execute(conn, users).fetchall()
 ```
 
-### Run by `sqlty.drivers.sqlalchemy`
+## Run by `sqlty.drivers.sqlalchemy`
 
 ```python
 from sqlty.drivers.sqlalchemy import execute

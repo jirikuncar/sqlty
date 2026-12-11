@@ -652,11 +652,13 @@ async def find_async(session: AsyncSession) -> None:
 
 ### `sqlty.drivers.sqlalchemy`
 
-`execute(conn, query, params)` and `scalar(conn, query, params)` check the mapping against
-the query's `:name` parameters like `execute(text(query), params)`, by position or as
-`params=`.
+`execute(conn, query, params)` and `scalar(conn, query, params)` check a mapping literal, or
+a mapping of known type, against the query's `:name` parameters, by position or as `params=`.
+A query bound with `SQL.bind` is checked too.
 
 ```python
+from typing import Any, TypedDict
+
 from sqlalchemy import Connection
 from sqlalchemy.orm import Session
 from sqlty import SQL
@@ -665,8 +667,14 @@ from sqlty.drivers.sqlalchemy import execute, scalar
 by_id = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users WHERE id = :id")
 
 
-def find(conn: Connection, session: Session) -> None:
+class ById(TypedDict):
+    id: int
+
+
+def find(conn: Connection, session: Session, typed: ById, values: dict[str, Any]) -> None:
     execute(conn, by_id, {"id": 1})
+    execute(conn, by_id, typed)
+    execute(conn, by_id, values)
     # error: [extra-param] "call passes extra parameter 'idd'"
     # error: [param-count-mismatch] "call is missing parameter 'id'"
     execute(session, by_id, {"idd": 1})
@@ -675,6 +683,9 @@ def find(conn: Connection, session: Session) -> None:
     # error: [param-type-mismatch] "parameter 'id' expects int, got str"
     scalar(conn, SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = :id"), {"id": "1"})
     execute(conn, by_id.bind({"id": 1}))
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    execute(conn, by_id.bind({"idd": 1}))
 ```
 
 ### A dialect that does not read `:name`
@@ -686,11 +697,13 @@ dialect = "duckdb"
 
 ```python
 from sqlalchemy import Connection, text
+from sqlty.drivers.sqlalchemy import execute
 
 
 def find(conn: Connection) -> None:
     # error:
     conn.execute(text("SELECT id FROM users WHERE id = :id"), {"id": 1})
+    execute(conn, "SELECT id FROM users WHERE id = :id", {"idd": 1})
 ```
 
 ## Django

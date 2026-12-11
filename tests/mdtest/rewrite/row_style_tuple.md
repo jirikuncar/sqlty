@@ -36,6 +36,26 @@ cur.execute(users)
 # rewritten-file: cur.execute(users)
 ```
 
+### Also run by SQLAlchemy `text()`
+
+`execute(text(query))` returns SQLAlchemy rows, whatever the row type says.
+
+```python
+from sqlalchemy import text
+from sqlty.drivers.sqlalchemy import execute
+
+users = "--sql\nSELECT id, name FROM users"
+rows = execute(conn, users)
+conn.execute(text(users))
+# rewritten-file: from sqlalchemy import text
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.sqlalchemy import execute
+# rewritten-file:
+# rewritten-file: users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
+# rewritten-file: rows = execute(conn, users)
+# rewritten-file: conn.execute(text(users))
+```
+
 ### Passed to another function
 
 ```python

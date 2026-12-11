@@ -197,10 +197,14 @@ Verified by: tests/test_psycopg.py, tests/test_asyncpg.py, tests/test_rustmy.py,
 
 r[hosts.python.drivers.sqlalchemy]
 `sqlty.drivers.sqlalchemy` MUST run a query through `text()` on a SQLAlchemy `Connection` or
-`Session`, with a mapping for its `:name` parameters: `execute` returns `list[R]` and `scalar`
-the single column of the first row, raising `LookupError` when there is none. mypy, Pyright
-and ty MUST see `list[R]` and the column type, and `sqlty check` MUST check the parameters of
-these calls as it does for `execute(text(query), params)`.
+`Session`, with a mapping for its `:name` parameters, given after the query or bound with
+`SQL.bind`; a `Bound` whose parameters are not a mapping MUST raise `TypeError`. `execute`
+returns `list[R]`; `scalar` returns the single column of the first row, raising `LookupError`
+when there is no row (so `None` means SQL `NULL`) and `ValueError` when the row has more than
+one column. mypy, Pyright and ty MUST see `list[R]` and the column type `T` of
+`SQL[tuple[T]]`. `sqlty check` MUST check the parameters of these calls like those of the
+other `sqlty.drivers` helpers: a mapping literal or an argument of known type, on the dialects
+that read `:name`.
 Verified by: tests/test_sqlalchemy.py, tests/typechecks/sql_sqlalchemy.py, tests/mdtest/check/driver_params.md
 
 ## Public API

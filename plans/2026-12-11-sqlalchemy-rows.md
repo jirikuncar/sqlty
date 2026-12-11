@@ -20,14 +20,25 @@ Django 6.1 + django-stubs, for `q = SQL[tuple[int, str]](...)`:
 
 `sqlty.drivers.sqlalchemy` with `execute(conn, query, params=None) -> list[R]` and
 `scalar(conn, query, params=None)`, like `sqlty.drivers.psycopg`: `conn` is a `Connection` or
-`Session`, the query runs as `text(query)`, rows are built from `Row._mapping` by the same
-builder as the asyncpg helpers (moved to `sqlty.drivers._forms`). `Bound` from `SQL.bind`
-works as for the other helpers.
+`Session`, the query runs as `text(query)`, rows are built from `Row._mapping` by
+`sqlty.drivers.asyncpg.row_builder` (that module never imports asyncpg; its error message
+becomes driver-neutral). `Bound` from `SQL.bind` works as for the other helpers. `scalar`
+takes only `SQL[tuple[T]]`: psycopg's explicit `form` overload is out of scope.
+Dependencies: extra and dependency group `sqlalchemy` (`>=2.0`); CI's `--all-groups` installs
+it for pytest and the type checker test.
 
 Rejected: a typed `text(q: SQL[tuple[*Ts]]) -> TypedReturnsRows[*Ts]`. It keeps SQLAlchemy's
 `Result` API and all three checkers agree on it, but it types only tuple rows, relies on
 `sqlalchemy.sql.selectable.TypedReturnsRows` (not exported at the top level) and on 2.1's
-`TypeVarTuple` signature (2.0 uses `Generic[_TP]`).
+`TypeVarTuple` signature (2.0.44 declares `TypedReturnsRows(ExecutableReturnsRows,
+Generic[_TP])`, checked in its source).
+
+## Docs
+
+- `docs/guide/execute-raw-sql.md`: driver table and the SQLAlchemy section use the helpers.
+- `docs/reference/python-api.md`: `sqlty.drivers.sqlalchemy`.
+- `docs/vs-sqlalchemy.md`: drop the "Typed `text()` results" gap. `docs/vs-asyncpg-typed.md`
+  and `docs/vs-django.md`: say why `conn.fetch` and `raw()` are not gaps.
 
 ## Hosts
 
@@ -45,7 +56,8 @@ change in scaling. Measured with `make bench-ab` against main.
 
 - `tuple-rows` for `conn.execute(text(q))` with a class row type.
 - Async (`AsyncConnection`, `AsyncSession`): open question below.
-- Checking Django `raw()` columns against model fields (needs reading models; gap #4).
+- Checking Django `raw()` columns against model fields: needs reading models, gap 4 in
+  the 2026-12-11 comparison notes (no issue).
 
 ## Open questions
 
