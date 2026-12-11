@@ -7,7 +7,7 @@
 #[allow(dead_code, unreachable_pub, clippy::unwrap_used)]
 mod functions;
 
-use functions::compile;
+use functions::{compile, volatility};
 
 fn error(line: &str) -> String {
     compile("t.txt", "T", &format!("# docs: https://x/\n{line}\n"))
@@ -87,4 +87,18 @@ fn errors_name_the_line() {
     ] {
         assert_eq!(error(line), format!("t.txt:2: {message}"), "{line}");
     }
+}
+
+#[test]
+fn volatility_by_name_and_argument_count() {
+    let code = volatility("v.txt", "# A comment.\n\nabs\nrandom\t*\nts_rewrite\t2\n")
+        .expect("the volatility list compiles");
+    assert_eq!(
+        code,
+        "static BUILTINS: &[(&str, Volatile)] = &[\n    (\"abs\", Volatile::Never),\n    (\"random\", Volatile::Always),\n    (\"ts_rewrite\", Volatile::Arities(&[2])),\n];\n"
+    );
+    assert_eq!(
+        volatility("v.txt", "b\na\n").expect_err("unsorted"),
+        "v.txt:2: `a` is not sorted"
+    );
 }

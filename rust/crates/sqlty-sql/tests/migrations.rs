@@ -151,6 +151,9 @@ fn a_default_is_judged_by_the_volatility_of_its_functions() {
         CREATE FUNCTION inlined() RETURNS int LANGUAGE sql AS 'SELECT 1';\n\
         CREATE FUNCTION ret() RETURNS int RETURN stable_name;\n\
         CREATE FUNCTION atomic() RETURNS int BEGIN ATOMIC SELECT 1; END;\n\
+        CREATE OR REPLACE VIEW v AS SELECT 1 AS immutable;\n\
+        CREATE FUNCTION quoted() RETURNS int AS 'SELECT 1' LANGUAGE 'sql';\n\
+        CREATE FUNCTION app.encrypt(t text) RETURNS bytea LANGUAGE plpgsql AS 'x';\n\
         CREATE TABLE not_a_function (id int);"
     );
     for (default, expected) in [
@@ -169,6 +172,9 @@ fn a_default_is_judged_by_the_volatility_of_its_functions() {
         ("ret()", &[UnknownDefaultVolatility]),
         ("atomic()", &[UnknownDefaultVolatility]),
         ("made_up()", &[UnknownDefaultVolatility]),
+        ("quoted()", &[UnknownDefaultVolatility]),
+        ("app.encrypt('x')", &[TableRewrite]),
+        ("json_array(1, 2)", &[]),
         ("a.b.c()", &[UnknownDefaultVolatility]),
         ("made_up() + random()", &[TableRewrite]),
     ] {

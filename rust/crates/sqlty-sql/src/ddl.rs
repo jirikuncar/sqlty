@@ -655,31 +655,16 @@ impl Statement<'_> {
     }
 
     pub(crate) fn created_function(&self) -> Option<CreatedFunction> {
-        let mut head = self.0.iter().filter(|p| significant(p));
-        if !head.next().is_some_and(|p| is_word(p, "create"))
-            || !head
-                .next()
-                .is_some_and(|p| is_word(p, "function") || is_word(p, "or"))
-        {
-            return None;
-        }
-        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
-        let mut at = match pieces.as_slice() {
-            [create, or, replace, function, ..]
-                if is_word(create, "create")
-                    && is_word(or, "or")
-                    && is_word(replace, "replace")
-                    && is_word(function, "function") =>
-            {
-                4
-            }
-            [create, function, ..]
-                if is_word(create, "create") && is_word(function, "function") =>
-            {
-                2
-            }
+        let mut sig = self.0.iter().filter(|p| significant(p));
+        let head = [sig.next(), sig.next(), sig.next(), sig.next()];
+        let word = |i: usize, w: &str| head[i].is_some_and(|p| is_word(p, w));
+        let replace = word(1, "or") && word(2, "replace") && word(3, "function");
+        let mut at = match (word(0, "create"), replace, word(1, "function")) {
+            (true, true, _) => 4,
+            (true, false, true) => 2,
             _ => return None,
         };
+        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
         let (name, used) = name_parts(&pieces[at..]);
         at += used;
         let mut depth = 0usize;
@@ -688,8 +673,10 @@ impl Statement<'_> {
             match piece.1 {
                 "(" => depth += 1,
                 ")" => depth = depth.saturating_sub(1),
-                _ if depth == 0 && piece.0 == Kind::Word => {
-                    let word = piece.1.to_ascii_lowercase();
+                _ if depth == 0
+                    && (piece.0 == Kind::Word || words.last().is_some_and(|w| w == "language")) =>
+                {
+                    let word = unquote(piece.1).to_lowercase();
                     let body = matches!(word.as_str(), "return" | "begin");
                     words.push(word);
                     if body {

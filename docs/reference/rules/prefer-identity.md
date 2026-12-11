@@ -1,5 +1,5 @@
 ---
-order: 458
+order: 459
 group: "schema-style"
 severity: "ignore"
 fixable: true

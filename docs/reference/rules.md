@@ -105,13 +105,13 @@ stale-type = "error"
 | [`rerun-backfill`](rules/rerun-backfill.md) | Migration | warn | no | Migration copies rows in a way that fails or duplicates when run again |
 | [`dropped-delete-action`](rules/dropped-delete-action.md) | Migration | warn | no | Migration drops a foreign key with an ON DELETE or ON UPDATE action |
 | [`backfill-without-writer`](rules/backfill-without-writer.md) | Migration | warn | no | Migration backfills a column that the new code does not write |
+| [`unknown-default-volatility`](rules/unknown-default-volatility.md) | Migration | warn | no | Migration adds a column whose default may rewrite the table |
 | [`prefer-identity`](rules/prefer-identity.md) | Schema style | ignore | yes | Migration declares a serial column or a key narrower than `bigint` |
 | [`prefer-text`](rules/prefer-text.md) | Schema style | ignore | no | Migration declares a `varchar` column with a length |
 | [`prefer-timestamptz`](rules/prefer-timestamptz.md) | Schema style | ignore | yes | Migration declares a timestamp column without a time zone |
 | [`domain-check`](rules/domain-check.md) | Schema style | ignore | no | Migration creates a domain with a CHECK constraint |
 | [`reg-type-column`](rules/reg-type-column.md) | Schema style | ignore | no | Migration declares a column of an OID alias type `pg_upgrade` refuses |
 | [`drop-schema-or-database`](rules/drop-schema-or-database.md) | Schema style | ignore | no | Migration drops a schema or a database |
-| [`unknown-default-volatility`](rules/unknown-default-volatility.md) | Migration | warn | no | Migration adds a column whose default may rewrite the table |
 | [`broad-grant`](rules/broad-grant.md) | Security | ignore | no | Migration grants to PUBLIC or grants ALL privileges |
 | [`privileged-role`](rules/privileged-role.md) | Security | ignore | no | Migration gives a role SUPERUSER, BYPASSRLS, CREATEROLE or REPLICATION |
 | [`role-password`](rules/role-password.md) | Security | ignore | no | Migration sets a role password in a schema file |

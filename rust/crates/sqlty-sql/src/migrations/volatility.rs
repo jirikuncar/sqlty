@@ -20,7 +20,7 @@ pub(super) enum Volatility {
     Unclassified,
 }
 
-const SYNTAX: [&str; 15] = [
+const SYNTAX: [&str; 28] = [
     "coalesce",
     "current_catalog",
     "current_date",
@@ -30,12 +30,25 @@ const SYNTAX: [&str; 15] = [
     "current_timestamp",
     "current_user",
     "greatest",
+    "json_array",
+    "json_exists",
+    "json_query",
+    "json_scalar",
+    "json_serialize",
+    "json_value",
     "least",
     "localtime",
     "localtimestamp",
     "nullif",
     "session_user",
     "user",
+    "xmlconcat",
+    "xmlelement",
+    "xmlforest",
+    "xmlparse",
+    "xmlpi",
+    "xmlroot",
+    "xmlserialize",
 ];
 
 const EXTENSIONS: [(&str, Volatility); 32] = [
@@ -137,33 +150,28 @@ fn call(f: &Function, created: &FxHashMap<String, Volatility>) -> Volatility {
         })
         .flatten();
     if let Some(at) = found {
-        return of_builtin(&BUILTINS[at].1, arguments(f));
+        return of_builtin(&BUILTINS[at].1, f);
     }
-    if let Some((_, volatility)) = EXTENSIONS.iter().find(|(name, _)| *name == last) {
+    if let Some(volatility) = created.get(&super::unqualified(&parts)) {
         return *volatility;
     }
-    created
-        .get(&super::unqualified(&parts))
-        .copied()
-        .unwrap_or(Volatility::Unclassified)
+    EXTENSIONS
+        .iter()
+        .find(|(name, _)| *name == last)
+        .map_or(Volatility::Unclassified, |(_, volatility)| *volatility)
 }
 
-fn of_builtin(volatile: &Volatile, count: usize) -> Volatility {
+fn of_builtin(volatile: &Volatile, f: &Function) -> Volatility {
     let always = match volatile {
         Volatile::Never => false,
         Volatile::Always => true,
-        Volatile::Arities(counts) => counts.contains(&count),
+        Volatile::Arities(counts) => {
+            matches!(&f.args, FunctionArguments::List(list) if counts.contains(&list.args.len()))
+        }
     };
     match always {
         true => Volatility::Volatile,
         false => Volatility::NotVolatile,
-    }
-}
-
-fn arguments(f: &Function) -> usize {
-    match &f.args {
-        FunctionArguments::List(list) => list.args.len(),
-        _ => 0,
     }
 }
 

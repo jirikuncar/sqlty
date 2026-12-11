@@ -16,12 +16,13 @@ of the documentation. After the tab, the page of
 the documentation, relative to the `# docs:` URL of the header. `build.rs` compiles the
 files into `sqlty_sql::signatures`.
 
-PostgreSQL: the function tables of `doc/src/sgml/func/` at the tag of the newest release.
-`postgres-volatility.txt` lists every `proname` of that tag's `pg_proc.dat`, followed by
-`*` when every overload is VOLATILE, or by the argument counts whose overloads all are. A signature written with keywords (`substring(s FROM n)`, `trim(BOTH ...)`)
+PostgreSQL: the function tables of `doc/src/sgml/func/` at the tag of the newest release. A signature written with keywords (`substring(s FROM n)`, `trim(BOTH ...)`)
 is SQL syntax, not a call, and is left out. A function whose name `pg_proc.dat` of
 PostgreSQL 14 lacks gets a third field after a tab: the first release whose `pg_proc.dat`
 has it.
+
+`postgres-volatility.txt` lists every `proname` of that tag's `pg_proc.dat`, followed by `*`
+when every overload is VOLATILE, or by the argument counts whose overloads all are.
 
 DuckDB: `duckdb_functions()` of the version the rules cite, with an overload per arity, and
 `varargs` as optional repeated arguments, `[, type, ...]`. More than four overloads with the
