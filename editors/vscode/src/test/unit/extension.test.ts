@@ -10,6 +10,8 @@ import { server } from "./languageclient";
 import { python } from "./python";
 import {
   calls,
+  CodeAction,
+  CodeActionKind,
   commands,
   document,
   extensions,
@@ -71,6 +73,8 @@ afterEach(async () => {
   process.env.PATH = path;
   server.starting = Promise.resolve();
   server.fails = false;
+  server.actions = null;
+  window.activeTextEditor = undefined;
 });
 
 test("Restricted Mode checks with the engine until the workspace is trusted", async () => {
@@ -274,4 +278,33 @@ test("opening a file drops its workspace check results", async () => {
   collection.set(opened.uri, []);
   await fire("open", opened);
   assert.equal(collection.entries.size, 0);
+});
+
+test("a source action asks the server of the file, not every code action provider", async () => {
+  settings.set("sqlty.path", [sqlty("0.6.0")]);
+  server.capabilities = { codeActionProvider: { codeActionKinds: ["source.rewrite.sqlty"] } };
+  await activate(context as never);
+  const opened = document("/w/q.py", "q = 1\n");
+  window.activeTextEditor = { document: opened };
+  assert.deepEqual(await run("sqlty.rewrite"), [
+    "sqlty: source.rewrite.sqlty changes nothing in this file.",
+  ]);
+  const rewrite = new CodeAction(
+    "sqlty: rewrite",
+    CodeActionKind.Empty.append("source.rewrite.sqlty"),
+  );
+  rewrite.edit = {} as never;
+  server.actions = [{ command: "other" }, rewrite];
+  calls.length = 0;
+  await commands.executeCommand("sqlty.rewrite");
+  const [, method, params] = calls.find(([name]) => name === "client.sendRequest")!;
+  assert.equal(method, "textDocument/codeAction");
+  assert.deepEqual((params as { textDocument: unknown; context: unknown }).textDocument, {
+    uri: opened.uri.toString(),
+  });
+  assert.deepEqual((params as { context: unknown }).context, {
+    diagnostics: [],
+    only: ["source.rewrite.sqlty"],
+  });
+  assert.deepEqual(calls.at(-1), ["workspace.applyEdit", rewrite.edit]);
 });
