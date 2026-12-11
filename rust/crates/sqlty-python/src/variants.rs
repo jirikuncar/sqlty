@@ -27,7 +27,7 @@ const DEPTH: usize = 64;
 const CALLS: usize = 8;
 
 /// One query a call can run, with the lines of the bindings that select it.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Variant<'a> {
     /// The SQL.
     pub query: String,
@@ -38,7 +38,6 @@ pub struct Variant<'a> {
 }
 
 /// What [`Variants::of`] finds.
-#[derive(Debug)]
 pub enum Found<'a> {
     /// The queries, in the order the paths reach them.
     Variants(Vec<Variant<'a>>),
@@ -2010,8 +2009,7 @@ fn query_variants<'a>(
         let body = Body::Stmts(frame.body);
         let paths = match walk.block(&frame, body, vec![Path::default()], Some(call), None, false) {
             Err(Halt::Reached(paths)) => paths,
-            Err(halt) => return Err(halt),
-            Ok(_) => Vec::new(),
+            walked => return walked.map(drop),
         };
         for path in paths {
             for (value, lines, _) in walk.values(Operand::Expr(query), &path, &frame)? {

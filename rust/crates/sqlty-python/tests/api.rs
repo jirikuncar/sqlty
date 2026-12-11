@@ -18,6 +18,8 @@ mod check;
 mod checker;
 #[path = "api/common.rs"]
 mod common;
+#[path = "api/compose.rs"]
+mod compose;
 #[path = "api/config.rs"]
 mod config;
 #[path = "api/drivers.rs"]
@@ -28,6 +30,8 @@ mod fixer;
 mod frozen;
 #[path = "api/index.rs"]
 mod index;
+#[path = "api/json_types.rs"]
+mod json_types;
 #[path = "api/locate.rs"]
 mod locate;
 #[path = "api/migrations.rs"]
@@ -54,6 +58,8 @@ mod queries;
 mod report;
 #[path = "api/rewriter.rs"]
 mod rewriter;
+#[path = "api/rows.rs"]
+mod rows;
 #[path = "api/rows_json_shape.rs"]
 mod rows_json_shape;
 #[path = "api/rules.rs"]
@@ -68,9 +74,13 @@ mod templates;
 mod types_compat;
 #[path = "api/types_stdlib.rs"]
 mod types_stdlib;
+#[path = "api/types_symbols.rs"]
+mod types_symbols;
 #[path = "api/types_ty.rs"]
 mod types_ty;
 #[path = "api/unparse.rs"]
 mod unparse;
 #[path = "api/utf16.rs"]
 mod utf16;
+#[path = "api/variants.rs"]
+mod variants;

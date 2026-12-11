@@ -184,8 +184,7 @@ pub(crate) fn literal_value(expr: &Expr, source: &str) -> Option<Lit> {
         {
             match literal_value(&unary.operand, source)? {
                 Lit::Int(digits) if digits != "0" => Some(Lit::Int(format!("-{digits}"))),
-                Lit::Int(zero) => Some(Lit::Int(zero)),
-                _ => None,
+                zero => Some(zero),
             }
         }
         _ => None,

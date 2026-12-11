@@ -179,7 +179,7 @@ impl Busy {
     fn mark(module: &str, name: Option<&str>) -> Option<Busy> {
         let key = (module.to_string(), name.map(str::to_string));
         BUSY.with_borrow_mut(|all| all.insert(key.clone()))
-            .then_some(Busy(key))
+            .then(|| Busy(key))
     }
 }
 

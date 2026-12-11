@@ -65,6 +65,7 @@ fn roots_are_the_checked_directories_and_package_roots() {
     let paths = [PathBuf::from("src/pkg"), PathBuf::from("scripts/run.py")];
     let files = [
         PathBuf::from("/w/src/pkg/sub/mod.py"),
+        PathBuf::from("/w/src/pkg/sub/other.py"),
         PathBuf::from("/w/src/pkg/__init__.py"),
         PathBuf::from("/w/scripts/run.py"),
     ];

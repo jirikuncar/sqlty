@@ -21,13 +21,6 @@ pub struct Class {
     subclassable: bool,
 }
 
-#[cfg_attr(coverage_nightly, coverage(off))]
-impl std::fmt::Debug for Class {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}", self.module, self.name)
-    }
-}
-
 impl Class {
     /// `type(name, bases, {"__module__": module})`; `None` where that raises `TypeError`.
     pub fn new(name: &str, module: &str, bases: &[Arc<Class>]) -> Option<Arc<Class>> {
@@ -291,13 +284,6 @@ pub enum Ty {
     NewType(Arc<NewType>),
     /// The `...` of `tuple[T, ...]`, its second argument.
     Ellipsis,
-}
-
-#[cfg_attr(coverage_nightly, coverage(off))]
-impl std::fmt::Debug for Ty {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.repr())
-    }
 }
 
 impl Ty {

@@ -284,3 +284,22 @@ async def g():
 # rows: F TypedDict
 # rows:   f: int
 ```
+
+## Extra items of type `Any`
+
+A base whose `extra_items` is `Any` takes a new key of any type.
+
+```python
+from typing import Any, NotRequired, TypedDict
+
+class Loose(TypedDict, extra_items=Any):
+    id: int
+
+class Labelled(Loose):
+    label: NotRequired[str]
+# rows: Loose TypedDict extra_items=typing.Any
+# rows:   id: int
+# rows: Labelled TypedDict extra_items=typing.Any owner=Loose bases=Loose
+# rows:   id: int
+# rows:   label?: str
+```
