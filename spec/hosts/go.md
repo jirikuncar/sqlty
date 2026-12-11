@@ -75,7 +75,7 @@ names kept as written), and scany's by building an `API`
 `dbscan.WithStructTagKey(tag)`, held in a local or package variable assigned once, whose
 `Get` and `Select` are then checked as scany's. `f` MUST be one of `strings.ToLower`,
 `strings.ToUpper` or `dbscan.SnakeCaseMapper`, and `tag` a constant. With any other
-function, option (`reflectx.NewMapperTagFunc`, `dbscan.WithColumnSeparator`,
+function (but see `r[hosts.go.mappers.tagged]`), option (`reflectx.NewMapperTagFunc`, `dbscan.WithColumnSeparator`,
 `dbscan.WithAllowUnknownColumns(true)`) or argument, two different mappers for one library
 in a package, or sqlx's `Unsafe`, that library's destinations and fields in the package
 MUST NOT be checked. The engine maps field names as Go's `strings` functions do; the
@@ -83,16 +83,13 @@ analyzer passes it the field names, tags and the mapper. A mapper set in another
 not seen.
 Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
 
-r[hosts.go.field-tag]
-A `sqlty:"name"` struct tag MUST name the column a field matches for `sqlty-vet` alone; no
-runtime library reads it. A `sqlty` name that differs from the name the library is known to
-use MUST be reported as `column-name-mismatch` at the tag, naming both: the field's tag of
-the library's tag key, or the name a mapper the package sets gives it
-(`r[hosts.go.mappers]`). Otherwise the `sqlty` name wins, so a field named by a mapper
-`sqlty-vet` cannot read, or one set in another package, is checked by it. With a mapper
-in the package that `sqlty-vet` cannot read, a destination whose every exported field carries a `sqlty` tag MUST
-be checked by those names, `sqlty:"-"` leaving a field out; one with an untagged field stays
-unchecked.
+r[hosts.go.mappers.tagged]
+A field tag of the library's tag key (`db`, or the constant key `r[hosts.go.mappers]`
+reads) MUST name the field's column whatever mapper function the package sets, as sqlx's
+`reflectx` and scany's `dbscan` read the tag before the function. With a mapper function
+`sqlty-vet` cannot read, a destination (and a `:name` argument) whose every exported field
+carries that tag MUST still be checked by the tags, `-` leaving a field out; one with an
+untagged field stays unchecked. sqlty reads no tag of its own.
 Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
 
 r[hosts.go.functions]

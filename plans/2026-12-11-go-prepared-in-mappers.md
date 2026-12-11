@@ -4,8 +4,7 @@ Requirements: `r[hosts.go.prepared]`, `r[hosts.go.in]`, `r[hosts.go.mappers]`; c
 `r[hosts.go.drivers.dynamic]`; D3 extended. Builds on `r[hosts.go.drivers]`,
 `r[hosts.go.helpers]`, `r[hosts.minimal]`, `r[hosts.answers]`.
 
-Jiri chose 1a, 2a and 3a (2026-12-11) and asked to check a `sqlty:"..."` field tag:
-decision 4, spec text 4a (`r[hosts.go.field-tag]`).
+Jiri chose 1a, 2a and 3a (2026-12-11); field tags below.
 
 ## Today (main 67845c1)
 
@@ -175,57 +174,42 @@ the argument part of D3 for pgxq calls, helpers and statements alike.
 
 Smallest change; Go grows by the new call sites (about 80 lines) and D3 stays as is.
 
-## Decision 4: a `sqlty:"..."` field tag (`r[hosts.go.field-tag]`)
+## Field tags: `db` instead of a `sqlty` tag (`r[hosts.go.mappers.tagged]`)
 
-Like `json:"..."` names a JSON key, `sqlty:"..."` names the column a field matches. No
-runtime library reads it (pgx `RowToStructByName` reads only `db`; sqlx and scany read the
-tag key their mapper sets), so it only tells `sqlty-vet` what the mapper does.
+Jiri asked (2026-12-11) for an own `sqlty:"..."` tag, then to check `db` tag support.
+Every runtime already reads the `db` tag before any mapper function, so a `db` tag does
+what a `sqlty` tag would, and cannot drift from what runs:
+
+| Reader | Tag | Untagged field | Source |
+|---|---|---|---|
+| pgx `RowToStructByName` (`pgxq`, `R`) | `db` | name, case-insensitive, `_` ignored | pgx v5.13.0 `rows.go` `fieldPosByName` |
+| sqlx `reflectx` | `db` (or `NewMapper(tag)` key) | `NameMapper`/`MapperFunc` function | sqlx v1.4.0 `reflectx/reflect.go` `parseName` |
+| scany `dbscan` | `db` (or `WithStructTagKey`) | `WithFieldNameMapper` function | scany v2.1.4 `dbscan/structref.go` |
+| sqlty-vet today | `db` for all three | library default | `go/analyzer/analyzer.go` `fields`, `fieldsBy` |
+
+The gap: any `MapperFunc` in a package turns off every sqlx destination (`remaps()`), even
+structs whose fields all carry `db` tags. With this requirement they stay checked:
 
 ```go
-db.MapperFunc(myMapper)                 // sqlty-vet cannot read myMapper
+db.MapperFunc(myMapper)                  // sqlty-vet cannot read myMapper
 type Account struct {
-	UserID int64  `sqlty:"user_id"`
-	Email  string `sqlty:"email"`
-	Cache  []byte `sqlty:"-"`
+	UserID int64  `db:"user_id"`
+	Email  string `db:"email"`
+	Cache  []byte `db:"-"`
 }
 _ = db.Get(&a, `SELECT user_id, email, name FROM accounts WHERE user_id = $1`, 1)
+// [column-name-mismatch] column `name` has no field in p.Account, as sqlx names fields (`fieldname`)
+
+type Partial struct {
+	UserID int64 `db:"user_id"`
+	Email  string                         // untagged: myMapper decides, so Partial is not checked
+}
 ```
 
-### 4a. Check-only tag, verified where the runtime name is known (recommended, in the spec)
-
-```text
-myMapper in the package, every field tagged  -> [column-name-mismatch] column `name` has no field in p.Account (checked by sqlty tags)
-myMapper, one field untagged                 -> destination not checked (as 2a)
-no mapper in the package (main sets one)     -> sqlty names win: UserID matched as `user_id`
-UserID int64 `db:"id" sqlty:"user_id"`        -> [column-name-mismatch] sqlty tag names `user_id`, but sqlx reads `id` from the db tag
-db.MapperFunc(strings.ToUpper) + sqlty:"user_id" -> [column-name-mismatch] sqlty tag names `user_id`, but sqlx maps UserID to `USERID`
-```
-
-### 4b. Check-only tag that always wins
-
-Same tag, never compared with the library's name: simplest, but a stale `sqlty` tag hides
-the runtime error it was meant to prevent (`db:"id" sqlty:"user_id"` passes the check and
-fails at run time).
-
-### 4c. No tag of our own: use `sqlty` as the library's tag key
-
-```go
-db.Mapper = reflectx.NewMapperFunc("sqlty", strings.ToLower)     // sqlx
-api, _ := pgxscan.NewAPI(must(pgxscan.NewDBScanAPI(dbscan.WithStructTagKey("sqlty"))))  // scany
-```
-
-Already covered by 2a (a constant tag key is read); the tag then drives the runtime too, so
-the two cannot drift. Does not help a custom mapper function or pgx, which reads only `db`.
-
-### Other tools
-
-[tagliatelle](https://pkg.go.dev/github.com/ldez/tagliatelle) (golangci-lint) checks struct
-tag names against a naming case per tag key (`json: camel`, `db: snake`) and per package.
-[Valk Guard](https://dev.to/eitamring/how-does-a-linter-know-your-column-doesnt-exist-7ff)
-matches Go models to columns by `db` tags only. Runtime mappers use their own tag key, such as
-[sqlstruct](https://pkg.go.dev/github.com/kisielk/sqlstruct)'s `sql:"name"`. No checker found
-reads a tag of its own that runtime code ignores, which is why 4a verifies it wherever the
-runtime name is known.
+A mapper set in another package is assumed absent (sqlx's default); fully `db`-tagged structs
+are right either way. A `sqlty` tag (dropped) would only add a name no runtime reads.
+[tagliatelle](https://pkg.go.dev/github.com/ldez/tagliatelle) can enforce that `db` tags exist
+and follow one case, so a project can keep every row struct tagged.
 
 ## Hosts
 
@@ -268,4 +252,4 @@ scany `API` values passed between packages, gorm and gorp (gap 16).
 1. `sqlx.In`: 1a (chosen).
 2. Mappers: 2a (chosen).
 3. Argument checks: 3a (chosen).
-4. `sqlty` field tag: 4a (recommended), 4b or 4c?
+4. Field tags: `db` tags kept under unreadable mappers, no `sqlty` tag (proposed).
