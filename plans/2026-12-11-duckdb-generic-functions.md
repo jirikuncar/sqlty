@@ -14,21 +14,38 @@ about 100 of the 524 untyped names in `scripts/compat/reports/functions_duckdb.m
 
 ## Design
 
-1. **Generator.** Probe each generic overload with two element types (`INTEGER`, `VARCHAR`;
-   maps `MAP(VARCHAR, INTEGER)` and `MAP(INTEGER, VARCHAR)`) and keep the result kind both
-   probes agree on: a fixed type, `@argument-type(k)`, `@element(k)`, `@array(k)`, or a new
-   map kind. A name whose probes disagree with every kind stays untyped, as today. Also
-   list zero-argument functions, volatile ones without side effects on the result type, and
-   macros (`function_type = 'macro'`). Nullability is measured as today.
-2. **Result kinds** (`compile.rs`): `@map-key(k)`, `@map-value(k)`, each optionally a list
-   (`@array-of(...)` or two flat kinds, whichever keeps `compile.rs` smaller), and
-   `@field(k)` for a struct field named by the string literal at `k`.
-3. **Expressions** (`analyzer/expr.rs`): `{'k': v}` (`Expr::Dictionary`) and
-   `struct_pack(k := v)` build `SqlType::Struct`; `row(...)` builds `SqlType::Row`;
-   `st.a` resolves a struct field when no relation `st` is in scope (DuckDB's order);
-   `m['k']` and `st['a']` subscripts give the value or field type.
-4. **Session macros without parentheses** are identifiers in sqlparser; type them through
-   the same rules as the call form, keyed by dialect (as MySQL's `current_user` already is).
+1. **Generator** (`scripts/generate_duckdb_rules.py`). DuckDB's catalog already states
+   generic results symbolically; map them to result kinds without probing: `T[]` -> `T` is
+   `@element(k)`, `T[]` -> `T[]` `@argument-type(k)`, `T[][]` -> `T[]` `@element(k)`,
+   `MAP(K, V)` -> `K[]`/`V[]`/`V` the map kinds below, a concrete result a fixed type.
+   Probe with `DESCRIBE` only overloads returning `ANY` and macros (untyped parameters:
+   `list_reverse`, `list_slice`), with two element types (`INTEGER`, `VARCHAR`), keeping a
+   kind only when both agree. Varargs `T` -> `T[]` (`list_value`) is a common type: typed
+   in code like `[...]`. Zero-argument functions, volatile ones and macros
+   (`function_type = 'macro'`) join; a `"NULL"` result stays untyped. Text results keep
+   the generator's `VARCHAR`, as the 66 existing ones do.
+2. **Nullability.** `SAMPLES`/`literal` gain list, map and struct samples so generic
+   overloads are measured as concrete ones are; `MAY_FIND_NOTHING` narrows from
+   `^map_|^struct_|element_at` to `map_extract`, `map_extract_value`, `struct_extract`,
+   `list_position`, `list_indexof`, `list_element`, `list_extract`, `array_extract`.
+3. **Type predicates and result kinds** (`compile.rs`): predicates `MAP` and `STRUCT`
+   (`canonical()`/`family()` map them); kinds `@map-keys(k)`, `@map-values(k)`,
+   `@map-value(k)`, `@field(k)` (a string literal names a field, an integer literal numbers
+   one of an unnamed struct), `@struct-pack` and `@row`. Each cites a rule, per
+   `.claude/rules/inference-rules.md`.
+4. **Expressions** (`analyzer/expr.rs`, code because they are syntax): `{'k': v}`
+   (`Expr::Dictionary`) builds `SqlType::Struct`; the tuple `(a, b)` builds `SqlType::Row`
+   in DuckDB as it does in PostgreSQL; `list_value(...)` reuses `array_typed`; `x.a`
+   resolves a column of relation `x`, else a field of struct column `x`, also `t.x.a` and
+   `x.b.c` (`r[sql.types.duckdb-struct-fields]`); `m['k']` and `st['a']` give the value or
+   field type (`r[sql.dialect.semantics]`, adr/0010).
+5. **Session macros without parentheses** are identifiers when no column of that name is in
+   scope; route them to the function rules by dialect and delete MySQL's hard-coded
+   `current_user` branch in `analyzer/expr.rs`, so both dialects take one path.
+6. **Tests.** `tests/test_duckdb_types.py` gains list, map and struct sample columns for
+   generic probes and compares nullability, so the generated rules are checked against
+   DuckDB; `make generate-duckdb-rules` refreshes `catalog.md`. Regenerate
+   `scripts/compat/reports/sqlglot.md` and `functions_duckdb.md`.
 
 ## Hosts
 
@@ -48,14 +65,16 @@ O(fields) on a struct the schema declared. No new pass. Measured with `make benc
   PostgreSQL, MySQL and SQLite only; `scripts/compat/README.md` says so. Its report is
   regenerated (the stale `ARRAY_REVERSE` rows drop out).
 - Lambdas (`list_transform`, `list_filter`), `list_reduce`, `list_aggregate`,
-  `current_setting`, `getvariable`, `greatest`/`least` (common type), `map_concat`,
-  `struct_insert`/`struct_update`/`struct_concat`, `list_zip`, `map_entries`, unions.
+  `current_setting`, `getvariable` (value-dependent, MUST stay unknown).
+- `greatest`/`least`, `map_concat`, `struct_insert`/`struct_update`/`struct_concat`,
+  `list_zip`, `map_entries`, unions (MAY stay unknown; follow-up).
 
 ## Risks
 
 - A probe that agrees on two element types may still differ for a third (decimal width):
-  `tests/test_duckdb_types.py` runs every generated rule against DuckDB.
-- `st.a` as a field must not shadow a table `st`: tested both ways.
+  the extended `tests/test_duckdb_types.py` compares types and nullability with DuckDB.
+- `x.a`: a relation's column wins, then a struct field (DuckDB's per-column order); tested
+  both ways, and a column named like a session macro wins over the macro.
 
 ## Open questions
 

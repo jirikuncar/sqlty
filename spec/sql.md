@@ -149,29 +149,41 @@ Verified by: tests/mdtest/type_inference/functions.md, tests/mdtest/mysql/functi
 
 r[sql.types.duckdb-generic-functions]
 A DuckDB built-in function or macro whose parameters are generic (`T`, `T[]`, `ANY[]`,
-`MAP(K, V)`, `STRUCT`) MUST be typed as DuckDB 2.0 binds it whenever its result follows
-from the argument types: a fixed type (`list_contains` is `BOOLEAN`, `len` `BIGINT`), an
-argument's type (`list_reverse`, `list_sort`, `list_slice`, `list_distinct`), an argument's
-element type (`list_element`), a list of an argument's type (`list_value`), a map's key or
-value type or a list of either (`map_keys`, `map_values`, `map_extract_value`, `element_at`,
-`m['k']`), or the field a literal names (`st.a`, `st['a']`, `struct_extract(st, 'a')`).
-A result that depends on a lambda body, a value read at run time or a common type of
-several arguments (`list_transform`, `list_reduce`, `list_aggregate`, `current_setting`,
-`greatest`) MUST stay unknown. Nullability follows `r[sql.nullability.sound]`: a call is
-nullable when an argument is, and an element, a map value or a field is always nullable.
+`MAP(K, V)`, `STRUCT`) MUST be typed as DuckDB 2.0 binds it when its result is one of: a
+fixed type (`list_contains` is `BOOLEAN`, `len` `BIGINT`); an argument's type
+(`list_reverse`, `list_sort`, `list_slice`, `list_distinct`); an argument's element type
+(`list_element`, `flatten`'s inner list); the common type of its arguments as a list, as
+the list literal `[...]` has it (`list_value`); a map's key or value type, or a list of
+either (`map_keys`, `map_values`, `map_extract_value`, `element_at`, `m['k']`); or the
+field a string literal names, or an integer literal numbers in an unnamed struct (`st.a`,
+`st['a']`, `struct_extract(st, 'a')`, `struct_extract(row(1, 'a'), 1)`). Other generic
+results (`list_zip`, `map_entries`, `map_concat`, `struct_insert`, `greatest`) MAY stay
+unknown. A result that depends on a lambda body or a value read at run time
+(`list_transform`, `list_reduce`, `list_aggregate`, `current_setting`) MUST stay unknown.
+Nullability follows `r[sql.nullability.sound]`: a call is nullable when an argument is,
+and a lookup that may find nothing (`list_position`, `list_element`, `m['k']`, a struct
+field) is nullable.
 Verified by: tests/mdtest/duckdb/generic_functions.md, tests/test_duckdb_types.py
+
+r[sql.types.duckdb-struct-fields]
+In DuckDB, `x.a` MUST name column `a` of relation `x` when `x` has one, and otherwise
+field `a` of a struct column `x` in scope; `t.x.a` and `x.b.c` MUST reach nested fields.
+Verified by: tests/mdtest/duckdb/generic_functions.md
 
 r[sql.types.duckdb-structs]
 A DuckDB struct literal `{'k': v, ...}` and `struct_pack(k := v, ...)` MUST be typed
-`STRUCT` with one field per key, of its value's type; `row(a, b, ...)` MUST be typed as a
-row of its values' types (a Python `tuple`). Each is never NULL.
+`STRUCT` with one field per key, of its value's type; `row(a, b, ...)` and the tuple
+`(a, b, ...)` MUST be typed as a row of their values' types (a Python `tuple`). Each is
+never NULL.
 Verified by: tests/mdtest/duckdb/generic_functions.md
 
 r[sql.types.duckdb-session]
-DuckDB functions and macros without arguments MUST be typed by their DuckDB result,
-volatile ones included (`today()`, `uuid()`, `version()`, `current_database()`,
-`current_schema()`), and so MUST the session macros with or without parentheses
-(`current_user`, `session_user`, `current_catalog`, `current_role`, `user`). None is NULL.
+A DuckDB function or macro without arguments whose result DuckDB types (not `"NULL"`, as
+`inet_client_addr()` is) MUST be typed by that result, volatile ones included (`uuid()`,
+`random()`). The session macros (`current_user`, `session_user`, `current_catalog`,
+`current_role`, `user`) MUST be typed with or without parentheses when no column of that
+name is in scope; a column of that name wins. `today()`, `uuid()`, `version()`,
+`current_database()`, `current_schema()` and the session macros are never NULL.
 Verified by: tests/mdtest/duckdb/generic_functions.md, tests/test_duckdb_types.py
 
 r[sql.types.postgres-resolution]
