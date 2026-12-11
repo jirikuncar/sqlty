@@ -10,6 +10,22 @@ Django has no database-free DDL export: `sqlmigrate`, and `MigrationLoader(None)
 psycopg 3). Prisma needs no code: `schema = "prisma/migrations"` already works, and
 `prisma migrate diff --from-empty --to-schema ... --script` runs offline (Prisma 7.10.1).
 
+## What other tools do
+
+No tool found reads Django migrations without running Django:
+
+- [Atlas Django provider](https://github.com/ariga/atlas-provider-django) runs
+  `python manage.py atlas-provider-django --dialect ...` inside the project, from the models of
+  every installed app (`--apps` narrows them), with a Docker dev database for diffs.
+- [django-migration-linter](https://github.com/3YOURMIND/django-migration-linter/blob/HEAD/docs/usage.md)
+  and Squawk's Django usage lint the output of `sqlmigrate`, which needs a database connection.
+- [django-fake-database-backends](https://pypi.org/project/django-fake-database-backends)
+  made `sqlmigrate` work offline, but its last release (0.1.1, 2018) supports Django 1.11-2.0,
+  and it still imports the project.
+
+Reading the migrations statically is the only way that keeps `r[core.no-exec]`. Tools that run
+Django see every installed app, contrib apps included, which argues for open question 2.
+
 ## Design
 
 - A pass in `sqlty-python` reads every schema `.py` file with the ruff parser it already
@@ -89,4 +105,5 @@ migrations (2,000 files), CPU and RSS of `sqlty check` against the same schema a
 
 1. Read `.py` files named in `schema` only, or also add them to the `migrations` key of #2094?
 2. Map Django's contrib apps (`auth_user`, `django_content_type`, ...) from a bundled copy
-   of their migrations, so queries on them work without listing site-packages?
+   of their migrations, so queries on them work without listing site-packages? Leaning yes:
+   the tools above see them because they run Django.
