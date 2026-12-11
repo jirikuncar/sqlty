@@ -50,7 +50,7 @@ placeholders given positional arguments MUST be `param-count-mismatch`. Names in
 variable, and the errors `StructArgs` raises for an empty `db` tag or a repeated name, are
 not checked. The engine matches names and reports; the analyzer passes it the names and
 compares Go types.
-Status: planned (open question 1 of the [plan](../../plans/2026-12-11-go-named-params.md))
+Status: planned ([plan](../../plans/2026-12-11-go-named-params.md))
 
 r[hosts.go.drivers.sql-named]
 A `database/sql` call whose arguments after the query are all `sql.Named` values MUST be

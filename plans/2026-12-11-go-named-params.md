@@ -87,7 +87,7 @@ Schema for the examples: `CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT 
 - No Go linter found that checks pgx `NamedArgs` (agnivade/sqlargs checks positional
   counts only; sqlvet skips them).
 
-### 1. A `pgx.NamedArgs` key missing for a placeholder
+### 1. A `pgx.NamedArgs` key missing for a placeholder (decided: report for every form, 2026-12-11)
 
 pgx binds NULL for a missing key without an error (only the `Strict` forms fail).
 
