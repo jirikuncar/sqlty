@@ -27,6 +27,45 @@ converted to `sqlty.SQL`, MUST be reported at the query as `dynamic-query`, unde
 rule's severity; `string(q)` of a `sqlty.SQL` value is not reported.
 Verified by: go/analyzer/testdata/plain/plain.go, go/analyzer/testdata/dynamic/dynamic.go
 
+r[hosts.go.prepared]
+A statement prepared from a query and held in a local variable MUST be checked as the
+query is: `database/sql` `Prepare` and sqlx `Preparex` (on a `DB`, `Tx` or `Conn`, and
+their `Context` forms) give a statement whose `Exec`, `Query`, `QueryRow`, `Queryx`,
+`QueryRowx`, `MustExec`, `Get` and `Select` (and `Context` forms) are checked as the driver
+calls of the same name taking that query (`r[hosts.go.drivers]`, `SQL[R, P]` arguments and
+destinations); sqlx `PrepareNamed` gives a statement whose one argument is checked against
+the `:name` placeholders as `NamedExec`'s is, and whose `Get` and `Select` destinations as
+sqlx's are. The prepare call's query is checked once, at the prepare call, also for
+`dynamic-query`. sqlx's `Tx.Stmtx` and `Tx.NamedStmt` of such a statement give the same
+statement. A statement stored elsewhere (a field, a map, a package variable) or assigned
+from two prepare calls is not checked.
+Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
+
+r[hosts.go.in]
+The query of `sqlx.In(query, args...)` MUST be checked as a driver call's query
+(`r[hosts.go.drivers]`), with `?` placeholders in every dialect: each argument binds one
+`?`, and a slice argument other than `[]byte` binds a `?` that MUST be an item of an `IN (...)`
+list, else `param-count-mismatch`. The query `sqlx.In` returns, held in a local
+variable, passed or not through `Rebind` (`sqlx.Rebind` or the method of a `DB`, `Tx` or
+`Conn`), and given to a driver call with the arguments `sqlx.In` returns (`args...`) MUST
+NOT be `dynamic-query`; that call's destination MUST be checked against the columns of the
+query given to `sqlx.In`, and its arguments are not checked again.
+Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
+
+r[hosts.go.mappers]
+Destinations of sqlx and scany calls MUST be matched to columns by the names the package
+configures: a `db` tag, else the field name mapped by the library's default
+(`r[hosts.go.drivers]`) or by a mapper the package sets, `sqlx.NameMapper = f`,
+`x.MapperFunc(f)`, `x.Mapper = reflectx.NewMapperFunc(tag, f)` or `reflectx.NewMapper(tag)`
+for sqlx, and an `API` built with `dbscan.WithFieldNameMapper(f)` or
+`dbscan.WithStructTagKey(tag)` for scany, whose `Get` and `Select` are then checked as
+scany's. `f` MUST be one of `strings.ToLower`, `strings.ToUpper` or
+`dbscan.SnakeCaseMapper`; with any other function, two different mappers for one library in
+a package, or sqlx's `Unsafe` or scany's `WithAllowUnknownColumns`, destinations of that
+library in the package MUST NOT be checked. The engine maps field names; the analyzer
+passes it the field names, tags and the mapper. A mapper set in another package is not seen.
+Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
+
 r[hosts.go.functions]
 A `[[functions]]` entry whose `import-path` names a Go function or method by its package
 path (`example.com/app/db.run`, `example.com/app/db.Store.Run`) MUST make the string
