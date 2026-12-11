@@ -123,3 +123,22 @@ SELECT uuidv7() AS r, upper(name) AS u FROM users
 -- columns: u: str (TEXT)
 -- docs: u: https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-SQL
 ```
+
+## A database without a schema a query names
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.databases.bare]
+version = ">=17"
+```
+
+```sql
+-- sqlty: db=bare
+SELECT uuidv7() AS r, upper('a') AS u
+-- columns: r: None (None)
+-- columns: u: str (TEXT)
+-- docs: u: https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-SQL
+```

@@ -53,7 +53,8 @@ fn a_query_is_read_against_the_database_it_names() {
         Some("tuple[str]")
     );
     let (dialect, routed) = route("--sql sqlty:db=cache\nSELECT 1", "postgres", Some(&*schema));
-    assert_eq!((dialect, routed.is_none()), ("mysql", true));
+    let absent = routed.is_some_and(|schema| schema.absent() && schema.is_empty());
+    assert_eq!((dialect, absent), ("mysql", true));
 }
 
 #[test]

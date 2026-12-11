@@ -226,14 +226,24 @@ impl Catalog {
                 .find(|(name, _)| name == database)
                 .map_or(0, |(_, versions)| versions.oldest_release())
         };
-        for (name, _, schema) in &mut databases.others {
-            if let Some(schema) = schema {
-                *schema = Arc::new(Self {
-                    data: Arc::clone(&schema.data),
-                    databases: schema.databases.clone(),
-                    oldest: oldest_of(name),
-                });
-            }
+        for (name, dialect, schema) in &mut databases.others {
+            let absent = || {
+                Arc::new(Databases {
+                    name: name.clone(),
+                    absent: true,
+                    ..Databases::default()
+                })
+            };
+            let base = schema
+                .as_deref()
+                .unwrap_or_else(|| crate::analyzer::empty(SqlDialect::from_name(dialect)));
+            *schema = Some(Arc::new(Self {
+                data: Arc::clone(&base.data),
+                databases: schema
+                    .as_ref()
+                    .map_or_else(|| Some(absent()), |schema| schema.databases.clone()),
+                oldest: oldest_of(name),
+            }));
         }
         let oldest = oldest_of(&databases.name);
         Self {
