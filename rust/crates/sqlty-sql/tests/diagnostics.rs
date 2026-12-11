@@ -246,6 +246,8 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT o.id FROM orders o, customers o", &["[duplicate-alias] table name `o` is specified more than once"]),
     ("postgres", "UPDATE orders SET note = 'x' RETURNING old.note, new.note", &["[missing-where] `UPDATE` without `WHERE` changes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
     ("postgres", "DELETE FROM orders USING customers", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
+    ("postgres", "DELETE FROM orders WHERE id = $1 OR 1 = 1", &["[missing-where] `WHERE id = $1 OR 1 = 1` always holds, so `DELETE` removes every row of `orders`: fix the `WHERE`, or write `WHERE true` to mean it"]),
+    ("postgres", "DELETE FROM orders WHERE $1 = $1", &[]),
     ("mysql", "DELETE o FROM orders AS o JOIN customers AS c ON c.id = o.customer_id", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
     ("mysql", "DELETE orders FROM orders JOIN customers AS c ON c.id = orders.customer_id", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
     ("mysql", "DELETE FROM orders ORDER BY id LIMIT 10", &[]),
