@@ -54,8 +54,12 @@ Verified by: tests/test_docs.py, tests/test_spec.py::test_the_specification_is_c
 
 r[config.table-rows]
 `table-rows` MUST map a table to its approximate row count, a non-negative integer; another
-value is a configuration error. A key names the table as a migration does: unquoted
-names fold to lower case and a `public.` schema is dropped.
+value, or two keys that name the same table, is a configuration error. A key is read as a
+SQL table name, as a migration statement writes it: unquoted parts fold to lower case,
+quoted parts keep theirs, and a `public.` schema is dropped; another schema names only
+statements qualified with it. A hint applies to the name a statement uses. `extend` and
+`-c` merge it key by key, like `deprecated-columns`; it applies to the migrations of every
+database and is not a `[databases.NAME]` key.
 Verified by: tests/mdtest/check/migrations/backfills.md, rust/crates/sqlty-config/tests/config.rs
 
 r[config.databases]

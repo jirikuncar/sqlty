@@ -179,11 +179,21 @@ INSERT INTO accounts (id, email) SELECT id, email FROM users ON CONFLICT (id) DO
 ## A table hinted as small
 
 `table-rows` gives a table's approximate row count. A backfill of a table hinted under
-10,000 rows is not reported, at once or under the lock of its transaction.
+10,000 rows is not reported, at once or under the lock of its transaction; other tables and
+other rules are judged as before.
+
+`against.sql`:
+
+```sql
+CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT);
+CREATE TABLE teams (id BIGINT PRIMARY KEY, name TEXT);
+CREATE SCHEMA app;
+CREATE TABLE app.users (id BIGINT PRIMARY KEY, email TEXT);
+```
 
 ```toml
 [tool.sqlty.table-rows]
-users = 250
+USERS = 250
 ```
 
 ```sql migration
@@ -195,13 +205,52 @@ SET LOCAL lock_timeout = '1s';
 ALTER TABLE users ADD COLUMN handle TEXT;
 UPDATE users SET handle = email WHERE id BETWEEN 1 AND 5000;
 COMMIT;
+-- error: [unbatched-backfill] "`teams`"
+UPDATE teams SET name = lower(name);
+-- error: [unbatched-backfill] "`app.users`"
+UPDATE app.users SET email = lower(email);
+-- error: [rerun-backfill] "`users`"
+INSERT INTO users (id, email) SELECT id + 1000, email FROM users_import;
 ```
 
-### A hint of 10,000 rows or more
+The hint follows the name a statement uses.
+
+```sql migration
+SET lock_timeout = '1s';
+ALTER TABLE users RENAME TO members;
+-- error: [unbatched-backfill] "`members`"
+UPDATE members SET email = lower(email);
+```
+
+## A hint of 10,000 rows or more
+
+`against.sql`:
+
+```sql
+CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT);
+CREATE SCHEMA app;
+CREATE TABLE app.users (id BIGINT PRIMARY KEY, email TEXT);
+```
 
 ```toml
 [tool.sqlty.table-rows]
 "public.users" = 10_000
+"app.users" = 250
+```
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [unbatched-backfill] "`users`"
+UPDATE users SET email = lower(email);
+-- error:
+UPDATE app.users SET email = lower(email);
+```
+
+## A quoted name keeps its case
+
+```toml
+[tool.sqlty.table-rows]
+'"Users"' = 250
 ```
 
 ```sql migration
