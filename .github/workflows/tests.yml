@@ -394,7 +394,7 @@ jobs:
           npm ci --prefix npm --no-audit --no-fund
           node --test --experimental-test-coverage \
             --test-coverage-include='docs/assets/playground/*.js' --test-coverage-include='npm/wasm/*.js' \
-            --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=92 \
+            --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 \
             tests/playground.test.mjs tests/ask.test.mjs tests/wasm.test.mjs tests/release.test.mjs tests/typescript.test.mjs tests/go.test.mjs tests/hosts.test.mjs
 
       # The workspace links @sqlty/wasm as built above: the plugin runs the engine of its commit.

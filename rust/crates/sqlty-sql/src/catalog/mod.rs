@@ -310,13 +310,11 @@ thread_local! {
 }
 
 #[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
 fn visit() {
     VISITED.with(|count| count.set(count.get() + 1));
 }
 
 #[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn visited(run: impl FnOnce()) -> usize {
     VISITED.with(|count| count.set(0));
     run();

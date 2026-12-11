@@ -85,6 +85,8 @@ test("a session survives its share link", async () => {
   assert.ok(hash.length < JSON.stringify(session).length / 4);
   assert.deepEqual(await decode(hash), session);
   assert.equal(await decode("not-a-session"), null);
+  assert.equal(await decode(await encode(null)), null);
+  assert.equal(await decode(await encode(7)), null);
 });
 
 test("a diagnostic carries its quick fix, and the source what fix and strip make", () => {
@@ -120,6 +122,7 @@ test("a step keeps the files of the step before that it leaves out", () => {
   assert.deepEqual([second.title, second.source, second.schema, second.panel], ["Two", "b", "s", "types"]);
   assert.deepEqual(unfold(fold([first, second])), [first, second]);
   assert.deepEqual(fold([first, second]).steps[1], { title: "Two", source: "b", panel: "types" });
+  assert.equal(fold([first], "Deck").title, "Deck");
 });
 
 test("breaking reports what the new schema breaks in code the old one checks clean", () => {
@@ -137,6 +140,7 @@ test("a step keeps the schema before a change", () => {
 test("a deck without steps is an error", () => {
   assert.throws(() => unfold({ steps: [] }), /steps/);
   assert.throws(() => unfold({ steps: [{ source: 1 }] }), /Step 1/);
+  assert.throws(() => unfold({ steps: [null] }), /Step 1 is not an object/);
 });
 
 test("each step of the docs' Tour in steps is typed", async () => {

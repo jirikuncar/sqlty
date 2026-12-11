@@ -77,10 +77,7 @@ fn unnumbered(offset: usize, grown: &[(usize, usize)]) -> usize {
         if offset <= mark + shift {
             break;
         }
-        if offset <= mark + shift + by {
-            return mark + 1;
-        }
-        shift += by;
+        shift = (shift + by).min(offset - mark - 1);
     }
     offset - shift
 }
@@ -98,7 +95,6 @@ pub fn load_schemas_on_pool(
 }
 
 #[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn load_schema(schema_sql: &str, dialect: &str) -> Schema {
     load_schema_with_skipped(schema_sql, dialect).0
 }
@@ -464,6 +460,23 @@ impl Parsed {
         rows
     }
 
+    /// The result columns of each `CHECK` arm of the table a plain one-table `SELECT` reads.
+    pub fn arm_columns(&self, schema: Option<&SchemaData>) -> Option<Vec<Vec<Column>>> {
+        let Statement::Query(query) = self.first()? else {
+            return None;
+        };
+        let SetExpr::Select(select) = query.body.as_ref() else {
+            return None;
+        };
+        if query.with.is_some() {
+            return None;
+        }
+        let schema = schema.unwrap_or_else(|| empty(self.dialect));
+        let mut arms = Analyzer::new(schema, self.dialect).select_arms(select)?;
+        arms.iter_mut().for_each(|columns| null_as_none(columns));
+        Some(arms)
+    }
+
     /// [`analyze_with_diagnostics`] of the query.
     pub fn analyze_with_diagnostics(
         &self,
@@ -538,8 +551,8 @@ impl Parsed {
             collector
         });
         let Ok(mut columns) = analyzer.statement_columns(stmt, collector);
-        for column in columns.iter_mut().flatten().filter(|column| column.null) {
-            column.python_type = Some("None".to_string());
+        if let Some(columns) = columns.as_mut() {
+            null_as_none(columns);
         }
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
@@ -971,4 +984,10 @@ fn repeats_number(parsed: &Parsed) -> bool {
         })
         .is_break()
     })
+}
+
+fn null_as_none(columns: &mut [Column]) {
+    for column in columns.iter_mut().filter(|column| column.null) {
+        column.python_type = Some("None".to_string());
+    }
 }

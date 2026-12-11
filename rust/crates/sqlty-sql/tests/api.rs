@@ -292,6 +292,7 @@ fn expand_star_spells_out_the_columns() {
         "WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c",
         "WITH c AS (SELECT 1 AS z) SELECT * FROM t, c",
         "DELETE FROM t",
+        "SELECT s.*, t.* FROM (SELECT 1 AS z) s, t",
     ] {
         assert_eq!(expand(sql), None, "{sql}");
     }
