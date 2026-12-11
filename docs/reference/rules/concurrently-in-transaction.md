@@ -13,8 +13,8 @@ Default severity: **error**
 
 ## What it does
 
-Reports a new statement that runs `CONCURRENTLY`, or a `VACUUM`, between `BEGIN`
-(or `START TRANSACTION`) and `COMMIT` in the same migration file.
+Reports a new statement that runs `CONCURRENTLY`, a `VACUUM` or a `REPACK` of every
+table between `BEGIN` (or `START TRANSACTION`) and `COMMIT` in the same migration file.
 
 `against.sql`:
 
@@ -36,10 +36,18 @@ VACUUM (ANALYZE) users;
 COMMIT;
 ```
 
+```sql migration
+BEGIN;
+-- error: [concurrently-in-transaction] "PostgreSQL refuses `REPACK (CONCURRENTLY)` inside a transaction block: run it in a migration without one"
+REPACK (CONCURRENTLY) users;
+COMMIT;
+```
+
 ## Why is this bad?
 
 PostgreSQL refuses `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`,
-`REINDEX CONCURRENTLY`, `DETACH PARTITION ... CONCURRENTLY` and
+`REINDEX CONCURRENTLY`, `DETACH PARTITION ... CONCURRENTLY`,
+`REPACK (CONCURRENTLY)`, `REPACK` of every table and
 [`VACUUM`](https://www.postgresql.org/docs/current/sql-vacuum.html) inside a
 transaction block, so the migration fails.
 
