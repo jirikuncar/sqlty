@@ -28,7 +28,7 @@ func Use(ctx context.Context, db *sql.DB, tx *sql.Tx, conn *sql.Conn) {
 	_, _ = conn.ExecContext(ctx, string(Rename), 1, "ada") // want "argument `name` is int, but func\\(name string, id int64\\) expects string" "argument `id` is string, but func\\(name string, id int64\\) expects int64"
 	_, _ = db.Exec(string(Rename), sql.Named("name", "ada"), sql.Named("id", 1))
 	_, _ = db.Exec(string(Count), "extra") // want "sqlty\\.NoParams takes 0 arguments, 1 given"
-	_, _ = db.Exec("SELECT 1", 1)
+	_, _ = db.Exec("SELECT 1", 1) // want "query takes 0 parameters, 1 given"
 }
 
 func Prepared(ctx context.Context, db *sql.DB, tx *sql.Tx) {

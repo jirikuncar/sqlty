@@ -79,6 +79,38 @@ SELECT COALESCE(a_id, b_id) AS ab, COALESCE(c_id, d_id) AS cd FROM items
 -- inferred: tuple[int | None, int]
 ```
 
+## A CHECK that is not enforced proves nothing
+
+PostgreSQL does not check a `NOT ENFORCED` constraint, so rows may break it: one declared
+so, and one turned off with `ALTER CONSTRAINT ... NOT ENFORCED` (PostgreSQL 19), proves no
+column set and gives no value set. Turning it back on proves nothing either.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    a INTEGER CHECK (a IS NOT NULL) NOT ENFORCED,
+    b INTEGER,
+    c INTEGER,
+    d INTEGER,
+    e INTEGER,
+    kind TEXT CHECK (kind IN ('x', 'y')) NOT ENFORCED,
+    CONSTRAINT b_set CHECK (b IS NOT NULL) NOT ENFORCED,
+    CONSTRAINT c_set CHECK (c IS NOT NULL),
+    CONSTRAINT d_set CHECK (d IS NOT NULL)
+);
+ALTER TABLE items ADD CONSTRAINT e_set CHECK (e IS NOT NULL) NOT ENFORCED;
+ALTER TABLE items ALTER CONSTRAINT c_set NOT ENFORCED;
+ALTER TABLE items ALTER CONSTRAINT b_set ENFORCED;
+ALTER TABLE items ADD COLUMN f TEXT CHECK (f IN ('x', 'y')) NOT ENFORCED;
+```
+
+```sql
+SELECT a, b, c, d, e, kind, f FROM items
+-- inferred: tuple[int | None, int | None, int | None, int, int | None, str | None, str | None]
+```
+
 ## A CHECK that ties columns to a discriminator
 
 A tagged union stored as a discriminator and per-variant columns: the `CHECK` lists, for
@@ -107,6 +139,13 @@ CREATE TABLE other (
     CHECK (kind = 'a' AND length(a) > 0 OR kind = 'b'),
     CHECK ((kind = 'a') = (a IS NOT NULL) OR kind > 'b')
 );
+CREATE TABLE swapped (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('a', 'b')),
+    v INTEGER,
+    w INTEGER,
+    CHECK ((kind = 'a' AND v IS NOT NULL) OR (kind = 'b' AND w IS NOT NULL))
+);
 ```
 
 ### WHERE and CASE pick a variant
@@ -132,6 +171,10 @@ SELECT CASE kind WHEN 'card' THEN card_last4 ELSE iban END AS account FROM payme
 
 SELECT CASE WHEN kind = 'card' THEN card_last4 ELSE 'none' END AS last4 FROM payments
 -- inferred: tuple[str]
+
+-- An UPDATE that sets the discriminator drops what its WHERE knew of it:
+UPDATE swapped SET kind = 'b' WHERE kind = 'a' RETURNING CASE WHEN id > 0 THEN COALESCE(v, w) ELSE COALESCE(w, v) END AS r
+-- inferred: tuple[int | None]
 ```
 
 A `WHERE` that a null-extended row fails, such as `p.kind = 'card'`, keeps only the rows

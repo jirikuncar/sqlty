@@ -22,7 +22,7 @@ report() {
 }
 
 gate() {
-  local others missed floor
+  local others missed
   others=$(grep -vx "$1" <<<"$crates" | paste -sd'|')
   missed=$(
     (cd rust && cargo llvm-cov report --show-missing-lines --ignore-filename-regex "crates/($others)/") |
@@ -32,13 +32,9 @@ gate() {
         for (i = split($0, ranges, ", "); i; i--) n += split(ranges[i], r, "-") > 1 ? r[2] - r[1] + 1 : 1
       } END { print n + 0 }'
   )
-  floor=$(awk -v crate="$1" '$1 == crate { print $2 }' scripts/coverage-floors.txt)
-  floor=${floor:-0}
-  if ((missed > floor)); then
-    echo "::error::$1: $missed lines never run, over its floor of $floor (scripts/coverage-floors.txt)"
+  if ((missed > 0)); then
+    echo "::error::$1: $missed lines never run"
     return 1
-  elif ((missed < floor)); then
-    echo "::warning::$1: $missed lines never run: lower its floor of $floor in scripts/coverage-floors.txt"
   fi
 }
 
@@ -66,7 +62,7 @@ python_package() {
   )
 }
 
-workspace=(--workspace --exclude sqlty-ext)
+workspace=(--workspace --exclude sqlty-core)
 
 crate() {
   local package select

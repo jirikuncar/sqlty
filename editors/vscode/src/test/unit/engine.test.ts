@@ -88,7 +88,7 @@ test("signature help comes from the engine", async () => {
     [
       [
         "left(string: text, n: integer) -> text",
-        "[Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-OTHER)",
+        "[Documentation](https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-OTHER)",
       ],
     ],
   );
@@ -218,6 +218,13 @@ test("whole-file actions offer only the kinds asked for that change the file", a
     "sqlty: rewrite",
   ]);
   assert.deepEqual(await titles(CodeActionKind.Empty.append("source.format.sqlty")), []);
+  const rewrite = await disposable.sourceActions(wrap as never, "source.rewrite.sqlty");
+  assert.deepEqual(
+    rewrite.map((action) => action.title),
+    ["sqlty: rewrite"],
+  );
+  const markdown = document(wrap.uri.fsPath, wrap.getText(), "markdown");
+  assert.deepEqual(await disposable.sourceActions(markdown as never, "source.rewrite.sqlty"), []);
   const broken = document(join(mkdtempSync(join(tmpdir(), "sqlty-engine-")), "c.py"), "x = 1");
   writeFileSync(join(broken.uri.fsPath, "..", "sqlty.toml"), "schema = [");
   assert.deepEqual(

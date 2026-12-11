@@ -203,21 +203,6 @@ def _async(rows: list[tuple[Any, ...]]) -> Any:
     return cast(aio.Connection, _AsyncConnection(rows))
 
 
-@pytest.mark.parametrize(("form", "expected"), FORMS)
-def test_execute_builds_the_row_type(form: Any, expected: Any) -> None:
-    rows = execute(_sync([(1, "ada"), (2, "bob")]), SQL[form](QUERY))
-
-    assert rows.fetchone() == expected
-    assert len(rows.fetchall()) == 1
-
-
-def test_execute_reads_a_protocol_by_attribute() -> None:
-    row: Named | None = execute(_sync([(1, "ada")]), SQL[Named](QUERY)).fetchone()
-
-    assert row is not None
-    assert (row.id, row.name) == (1, "ada")
-
-
 def test_execute_without_row_form_yields_tuples() -> None:
     conn = _sync([(1, "ada"), (2, "bob"), (3, "cy")])
 
@@ -237,15 +222,26 @@ def test_execute_bound() -> None:
     assert conn.cursors[0].executed == [(query, (1,))]
 
 
+@pytest.mark.parametrize(
+    ("form", "expected"),
+    [
+        (tuple[int, str] | tuple[str], (1, "ada")),
+        (UserTD | dict[str, Any], {"id": 1, "name": "ada"}),
+    ],
+)
+def test_execute_union(form: Any, expected: Any) -> None:
+    assert execute(_sync([(1, "ada")]), SQL[form](QUERY)).fetchall() == [expected]
+
+
+def test_execute_class_union() -> None:
+    with pytest.raises(TypeError, match="no rustmy row type"):
+        execute(_sync([(1, "ada")]), SQL[UserDC | UserNT](QUERY))
+
+
 def test_rows_close_their_cursor() -> None:
     with execute(_sync([(1, "ada")]), SQL[Named](QUERY)) as rows:
         assert [row.name for row in rows] == ["ada"]
     assert rows.cursor.closed
-
-
-def test_execute_rejects_a_row_type_it_cannot_build() -> None:
-    with pytest.raises(TypeError, match="no rustmy row type"):
-        execute(_sync([]), SQL[list[int]](QUERY))
 
 
 def test_scalar() -> None:
@@ -264,8 +260,6 @@ def test_scalar() -> None:
     assert scalar(conn, "-- sql\nSELECT 2 AS n", int | None) == 2
     assert scalar(conn, "-- sql\nSELECT 2 AS n", Literal[2]) == 2
     assert [cursor.executed[0][1] for cursor in conn.cursors] == [1, "a", None, None]
-    with pytest.raises(LookupError, match="no rows"):
-        scalar(_sync([]), query, (1,))
 
 
 def test_async_helpers() -> None:

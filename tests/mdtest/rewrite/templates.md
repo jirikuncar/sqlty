@@ -11,7 +11,7 @@ T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row), so th
 python-version = "3.14"
 ```
 
-## Rewrite and strip
+## Rewrite
 
 ```python
 user_id = 1
@@ -19,14 +19,6 @@ q = t"--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = {user_id} AND 
 # rewritten-file: from sqlty import SQLTemplate
 # rewritten-file: user_id = 1
 # rewritten-file: q = SQLTemplate[tuple[int, str]](t"--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = {user_id} AND name LIKE 'a%'")
-```
-
-```python
-from sqlty import SQLTemplate
-user_id = 1
-q = SQLTemplate[tuple[int]](t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id}")
-# stripped: user_id = 1
-# stripped: q = t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id}"
 ```
 
 ## Braces, expressions and triple quotes

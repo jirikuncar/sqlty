@@ -44,3 +44,22 @@ type = "VARBINARY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions, Table 9.13 Text/Binary String Conversion Functions"
 reasoning = "The documentation gives each of these a `bytea` result."
+
+[[function]]
+id = "postgres.binary.crc"
+functions = ["CRC32", "CRC32C"]
+dialects = ["postgres"]
+type = "BIGINT"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
+reasoning = "The documentation gives both a `bigint` result."
+
+[[function]]
+id = "postgres.binary.reverse"
+function = "REVERSE"
+dialects = ["postgres"]
+argument = ["@binary"]
+type = "VARBINARY"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
+reasoning = "`reverse` of a `bytea` gives a `bytea`."

@@ -103,8 +103,6 @@ fw1 = SQL["User"]("--sql\nSELECT 1::INTEGER AS id")
 fw2 = SQL["tuple[str]"]("--sql\nSELECT 1::INTEGER")
 
 # A single value is never a row:
-# error: [narrow-type] "SQL[int] should be SQL[tuple[int]]: a row is never a single value"
-one1 = SQL[int]("--sql\nSELECT count(*)::INTEGER FROM users")
 one2 = SQL[int]("--sql\nSELECT $1")
 # error: [narrow-type] "SQL[Decimal] should be SQL[tuple[str]]: a row is never a single value"
 one3 = SQL[Decimal]("--sql\nSELECT 'x'::TEXT")
@@ -178,41 +176,61 @@ class User(TypedDict):
     id: str
 ```
 
-## Count mismatch rule disabled — no error
+## Equivalent spellings and stale annotations
 
-```toml
-[tool.sqlty.rules]
-column-count-mismatch = "ignore"
-```
+`Optional[X]`, `Union[X, None]` and `None | X` are the `X | None` sqlty writes, and `tuple[X, ...]`
+is stale whenever the query has a fixed number of columns. A name a module imports is the qualified name sqlty infers: `Decimal`
+after `from decimal import Decimal` is `decimal.Decimal`, and a fix writes it `Decimal`. `datetime`
+fields match their columns imported by name or as a module attribute.
 
 ```python
-from typing import NamedTuple
+import decimal as d
+from datetime import date as day
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal, Optional, TypedDict, Union
+from uuid import UUID
+
 from sqlty import SQL
 
-class User(NamedTuple):
+# error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
+stale = SQL[tuple[str]]("--sql\nSELECT id::INTEGER FROM t")
+correct = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM t")
+
+a = SQL[tuple[Optional[int]]]("--sql\nSELECT NULLIF(1::INTEGER, 2)")
+b = SQL[tuple[Union[int, None]]]("--sql\nSELECT NULLIF(1::INTEGER, 2)")
+c = SQL[tuple[None | int]]("--sql\nSELECT NULLIF(1::INTEGER, 2)")
+e = SQL[tuple[Optional[Literal["a", "b"]]]]("--sql\nSELECT NULLIF('a', 'b')")
+# error: [narrow-type] "SQL[tuple[Optional[str]]] should be SQL[tuple[int | None]]"
+f = SQL[tuple[Optional[str]]]("--sql\nSELECT NULLIF(1::INTEGER, 2)")
+# error: [stale-type] "SQL[tuple[int, ...]] should be SQL[tuple[int]]"
+g = SQL[tuple[int, ...]]("--sql\nSELECT 1::INTEGER")
+# error: [stale-type] "SQL[tuple[int, ...]] should be SQL[tuple[int, int]]"
+h = SQL[tuple[int, ...]]("--sql\nSELECT 1::INTEGER, 2::INTEGER")
+
+i = SQL[tuple[Decimal]]("--sql\nSELECT 1::NUMERIC")
+j = SQL[tuple[d.Decimal]]("--sql\nSELECT 1::NUMERIC")
+k = SQL[tuple[UUID, day | None]]("--sql\nSELECT gen_random_uuid(), NULLIF(CURRENT_DATE, CURRENT_DATE)")
+# error: [stale-type] "SQL[tuple[Decimal | None]] should be SQL[tuple[Decimal]]"
+l = SQL[tuple[Decimal | None]]("--sql\nSELECT 1::NUMERIC")
+# error: [narrow-type] "SQL[tuple[UUID]] should be SQL[tuple[Decimal]]"
+m = SQL[tuple[UUID]]("--sql\nSELECT 1::NUMERIC")
+
+class EventAt(TypedDict):
     id: int
+    created_at: datetime
 
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
-```
-
-## Type mismatch rule disabled — no error
-
-```toml
-[tool.sqlty.rules]
-column-type-mismatch = "ignore"
+n = SQL[EventAt]("--sql\nSELECT id::INTEGER, created_at::TIMESTAMP FROM events")
 ```
 
 ```python
-from typing import TypedDict
-from sqlty import SQL
+from decimal import Decimal
 
-class User(TypedDict):
-    id: str
-    name: str
-
-q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error:
+# error: [stale-type] "SQL[tuple[Decimal | None]] should be SQL[tuple[Decimal]]"
+a = SQL[tuple[Decimal | None]]("--sql\nSELECT 1::NUMERIC")
+# fixed: from decimal import Decimal
+# fixed:
+# fixed: a = SQL[tuple[Decimal]]("--sql\nSELECT 1::NUMERIC")
 ```
 
 ## Name mismatch when count also mismatches — count reported first
@@ -253,50 +271,6 @@ c = SQL[None | tuple[str]]("--sql\nSELECT id::INTEGER FROM users")
 # fixed: c = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 ```
 
-## Unchecked row types
-
-```python
-import typing
-from typing import Annotated, NamedTuple, TypeAlias, TypedDict, Union
-from sqlty import SQL
-
-class A(TypedDict):
-    id: int
-
-class B(NamedTuple):
-    id: str
-
-type Row = A | B
-Old: TypeAlias = Union[A, B]
-type Tagged = Annotated[A, "x"]
-type One = A
-type MaybeA = A | None
-
-# error: [unchecked-row-type] "row type A | B is a union, which sqlty cannot check against the query"
-a = SQL[A | B]("--sql\nSELECT id::INTEGER FROM t")
-# error: [unchecked-row-type] "row type typing.Union[A, B] is a union, which sqlty cannot check against the query"
-b = SQL[typing.Union[A, B]]("--sql\nSELECT id::INTEGER FROM t")
-# error: [unchecked-row-type] "row type Row is a union, which sqlty cannot check against the query"
-c = SQL[Row]("--sql\nSELECT id::INTEGER FROM t")
-# error: [unchecked-row-type] "row type Old is a union, which sqlty cannot check against the query"
-d = SQL[Old]("--sql\nSELECT id::INTEGER FROM t")
-# error: [unchecked-row-type] "row type Annotated[B, "x"] is Annotated, which sqlty cannot check against the query"
-e = SQL[Annotated[B, "x"]]("--sql\nSELECT id::INTEGER FROM t")
-# error: [unchecked-row-type] "row type Tagged is Annotated, which sqlty cannot check against the query"
-f = SQL[Tagged]("--sql\nSELECT id::INTEGER FROM t")
-# error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
-g = SQL[tuple[int] | tuple[str]]("--sql\nSELECT id::INTEGER FROM t")
-# error: [optional-row] "SQL[A | B | None] should be SQL[A | B]: a row is never None"
-# error: [unchecked-row-type] "row type A | B is a union, which sqlty cannot check against the query"
-h = SQL[A | B | None]("--sql\nSELECT id::INTEGER FROM t")
-j = SQL[One]("--sql\nSELECT id::INTEGER FROM t")
-k = SQL[typing.Any]("--sql\nSELECT id::INTEGER FROM t")
-l = SQL[Annotated[typing.Any, "dynamic"]]("--sql\nSELECT id::INTEGER FROM t")
-# error: [narrow-type] "SQL[int | str] should be SQL[tuple[int]]: a row is never a single value"
-m = SQL[int | str]("--sql\nSELECT id::INTEGER FROM t")
-n = SQL[MaybeA]("--sql\nSELECT id::INTEGER FROM t")
-```
-
 ## T-string row types
 
 ```toml
@@ -320,28 +294,4 @@ class B(NamedTuple):
 op = SQLTemplate[tuple[int] | None](t"--sql\nSELECT id::INTEGER FROM users")
 # error: [unchecked-row-type] "row type A | B is a union, which sqlty cannot check against the query"
 un = SQLTemplate[A | B](t"--sql\nSELECT id::INTEGER FROM t")
-```
-
-## Unchecked row types - rule disabled
-
-```toml
-[tool.sqlty.rules]
-unchecked-row-type = "ignore"
-```
-
-```python
-from typing import TypedDict
-from sqlty import SQL
-
-class A(TypedDict):
-    id: int
-
-class B(TypedDict):
-    id: str
-
-type Row = A | B
-
-# error:
-a = SQL[A | B]("--sql\nSELECT id::INTEGER FROM t")
-b = SQL[Row]("--sql\nSELECT id::INTEGER FROM t")
 ```

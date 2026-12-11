@@ -1847,7 +1847,7 @@ fn call_variants(
             .map(|&(call, scope)| {
                 let query: &Expr = &call.arguments.args[0];
                 let at = sqlty_python::calls::query_span(call, query).0;
-                let stack: Vec<_> = scan.stack(scope).iter().map(|s| scan.scopes[*s]).collect();
+                let stack: Vec<_> = scan.stack(scope).iter().map(|s| scan.local(*s)).collect();
                 match shared.of(&stack, call.range(), query, limit, None) {
                     None => (at, false, None, false, None),
                     Some(Found::Unchecked { composed, reason }) => {

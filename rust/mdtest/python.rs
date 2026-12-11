@@ -117,7 +117,7 @@ impl harness::Runner for Python {
                     .collect()
             }
             (None, "sql") => run.queries(&text, own)?,
-            (None, _) => run.check(&text, own)?,
+            (None, _) => run.check(&text, own, unit.module.as_deref())?,
             (Some(against), "sql") => {
                 let own = run.queries(&text, own)?;
                 let found = run.queries(&text, Some(against))?;
@@ -127,8 +127,9 @@ impl harness::Runner for Python {
                     .collect()
             }
             (Some(against), _) => {
-                let own = run.check(&text, own)?;
-                let found = run.check(&text, Some(against))?;
+                let module = unit.module.as_deref();
+                let own = run.check(&text, own, module)?;
+                let found = run.check(&text, Some(against), module)?;
                 breaking::breaking(&own, found, key, |d| d.rule.name())
             }
         };
@@ -465,7 +466,12 @@ impl<'s> Run<'s> {
         Ok(written)
     }
 
-    fn check(&self, text: &str, schema: Option<&Schema>) -> Result<Vec<Diagnostic>, String> {
+    fn check(
+        &self,
+        text: &str,
+        schema: Option<&Schema>,
+        module: Option<&str>,
+    ) -> Result<Vec<Diagnostic>, String> {
         let options = Options::new(
             self.dialect,
             schema.map(|s| &**s),
@@ -478,7 +484,7 @@ impl<'s> Run<'s> {
             options: &options,
             rules: &self.rules,
             index: types.as_ref(),
-            module: None,
+            module,
             coerce: &self.coerce,
         };
         let has_schema =

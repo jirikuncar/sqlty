@@ -21,12 +21,10 @@ function run(
       [...cli.args, ...args],
       { cwd, maxBuffer: 256 * 1024 * 1024 },
       (error, stdout, stderr) => {
-        const code = typeof error?.code === "number" ? error.code : error ? -1 : 0;
-        if (error && code === -1) {
-          reject(error);
-        } else {
-          resolve({ stdout, stderr, code });
-        }
+        if (!error) return resolve({ stdout, stderr, code: 0 });
+        const code = typeof error.code === "number" ? error.code : -1;
+        if (code === -1) return reject(error);
+        resolve({ stdout, stderr, code });
       },
     );
     token?.onCancellationRequested(() => child.kill());

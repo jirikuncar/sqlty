@@ -38,6 +38,12 @@ fn locks_of_each_statement() {
         ("CLUSTER VERBOSE public.users", &[TableRewrite]),
         ("CLUSTER", &[TableRewrite]),
         ("VACUUM FULL users", &[TableRewrite]),
+        ("REPACK users USING INDEX users_email", &[TableRewrite]),
+        ("REPACK (CONCURRENTLY) users", &[]),
+        ("REPACK", &[TableRewrite]),
+        ("CREATE TABLE t (id int); REPACK (VERBOSE) t", &[]),
+        ("BEGIN; REPACK (CONCURRENTLY) users; COMMIT", &[ConcurrentlyInTransaction]),
+        ("BEGIN; REPACK users; ALTER TABLE teams ADD COLUMN x int; COMMIT", &[TableRewrite, MultiTableLock]),
         ("VACUUM FULL", &[TableRewrite]),
         ("VACUUM users", &[]),
         ("VACUUM (FULL, ANALYZE) users", &[TableRewrite]),
@@ -597,6 +603,14 @@ fn a_new_partition_scans_the_default_partition() {
         (
             "ALTER TABLE logs DETACH PARTITION logs_rest; CREATE TABLE logs_10 PARTITION OF logs FOR VALUES FROM ('2026-10-01') TO ('2026-11-01')",
             &[Rule::MissingConcurrently],
+        ),
+        (
+            "CREATE TABLE logs_d (at date NOT NULL); ALTER TABLE logs DETACH PARTITION logs_rest; ALTER TABLE logs ATTACH PARTITION logs_d DEFAULT",
+            &[Rule::MissingConcurrently],
+        ),
+        (
+            "CREATE TABLE logs_10 (at date NOT NULL); BEGIN; ALTER TABLE logs ATTACH PARTITION logs_10 FOR VALUES FROM ('2026-10-01') TO ('2026-11-01'); SELECT * FROM logs_rest; COMMIT",
+            &[Rule::ConstraintScan],
         ),
     ] {
         let migration = format!("SET lock_timeout = '1s'; {migration};");

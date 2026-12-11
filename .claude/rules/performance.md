@@ -19,6 +19,11 @@ takes 20 ms. Real setups are slower: 126 µs (socket) and 211 µs (TCP) on a loa
 ([Cybertec](https://www.cybertec-postgresql.com/en/?p=4197)), 230-400 µs within one
 cloud zone ([Bailis](https://bailis.org/blog/communication-costs-in-real-world-networks/)).
 
+On shared CI runners a time varies up to 2x with the CPU type, even between two native
+calls in one run, and a Python calibration loop does not follow it. So the check of one
+query is budgeted in instructions: 900,000, the 100 µs at the 8.4 to 9.9 instructions
+per ns `check_source` ran at on runners whose calibration loop takes 20 ms.
+
 Python inference parses with ruff's parser and makes one pass over the module, as a
 lint does, so `ruff check` on one thread is its bound.
 
@@ -44,5 +49,8 @@ lint does, so `ruff check` on one thread is its bound.
 
 Cost grows at most linearly with input size: files, queries, tables, columns, statements,
 nesting and line length. No `Vec::contains` dedupe, no clone of a table per statement,
-no rescan of the source per query; use a `HashSet`, mutate in place, index once. Prove
-it by doubling the input up to 32x and comparing the time.
+no rescan of the source per query, no `Vec` of `(reference, column, ..)` searched by key,
+no loop over every pair of a list; use a `HashSet` or map, mutate in place, index once.
+Prove it by doubling the input up to 32x; time hides a quadratic term below ~1000 parts,
+so count instructions (`scaling_queries` in `benchmarks/bench_project.py`, run by
+`bench-ci`).

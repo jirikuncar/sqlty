@@ -143,3 +143,30 @@ type = "VARBINARY"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.105 Generic File Access Functions"
 reasoning = "The documentation gives the function a `bytea` result. It is NULL for an object that does not exist, or a value the server does not have."
+
+[[function]]
+id = "postgres.admin.statistics-restore"
+functions = ["PG_RESTORE_RELATION_STATS", "PG_RESTORE_ATTRIBUTE_STATS", "PG_RESTORE_EXTENDED_STATS"]
+dialects = ["postgres"]
+type = "BOOLEAN"
+nullability = "non-null"
+reference.postgres = "PostgreSQL 19 documentation, 9.29 System Administration Functions, Table 9.106 Database Object Statistics Manipulation Functions"
+reasoning = "The documentation gives each of these a `boolean` result: false when a statistic could not be restored."
+
+[[function]]
+id = "postgres.admin.statistics-clear"
+functions = ["PG_CLEAR_RELATION_STATS", "PG_CLEAR_ATTRIBUTE_STATS", "PG_CLEAR_EXTENDED_STATS"]
+dialects = ["postgres"]
+type = "@void"
+nullability = "non-null"
+reference.postgres = "PostgreSQL 19 documentation, 9.29 System Administration Functions, Table 9.106 Database Object Statistics Manipulation Functions"
+reasoning = "Each of these returns `void`, which the driver reads as None."
+
+[[function]]
+id = "postgres.admin.summaries-directory"
+function = "PG_LS_SUMMARIESDIR"
+dialects = ["postgres"]
+type = "RECORD"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.29 System Administration Functions, Table 9.109 Generic File Access Functions"
+reasoning = "The documentation gives the function a `setof record` result."

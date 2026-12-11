@@ -26,7 +26,7 @@ const EXTENSIONS_DIR: &str = "rules/postgres/extensions/";
 
 const DOCUMENTED: [&str; 5] = ["postgres", "mysql", "sqlite", "duckdb", "clickhouse"];
 
-const SQL_TYPES: [&str; 100] = [
+const SQL_TYPES: [&str; 102] = [
     "UDECIMAL",
     "UTINYINT",
     "USMALLINT",
@@ -111,9 +111,11 @@ const SQL_TYPES: [&str; 100] = [
     "PG_SNAPSHOT",
     "TXID_SNAPSHOT",
     "XID8",
+    "OID8",
     "REGCONFIG",
     "REGCLASS",
     "REGCOLLATION",
+    "REGDATABASE",
     "REGNAMESPACE",
     "REGOPER",
     "REGOPERATOR",
@@ -623,22 +625,25 @@ fn check(def: RuleDef, function: bool, file: &str, tier: u8) -> Result<Rule, Str
         if let Some(name) = operators.iter().find(|name| !named(name)) {
             return fail(format!("function {name:?} is not an upper-case name"));
         }
-    } else if let Some(name) = operators.iter().find(|name| !is_operator(name)) {
-        return fail(format!(
-            "operator {name:?} is neither a sqlparser `BinaryOperator` variant, `Custom:<text>` \
-             nor `Prefix:<UnaryOperator variant>`"
-        ));
-    } else if operators.iter().any(|name| name.starts_with("Prefix:")) {
-        if !def.left.is_empty() || def.left_parameter.is_some() {
-            return fail("a prefix operator has no left operand".to_string());
+    } else {
+        if let Some(name) = operators.iter().find(|name| !is_operator(name)) {
+            return fail(format!(
+                "operator {name:?} is neither a sqlparser `BinaryOperator` variant, `Custom:<text>` \
+                 nor `Prefix:<UnaryOperator variant>`"
+            ));
         }
-        if def.nullability != "operands" {
-            return fail(
-                "a prefix operator is NULL when its operand is: drop `nullability`".to_string(),
-            );
-        }
-        if def.result.starts_with('@') && def.result != "@right" {
-            return fail("a prefix operator's type is a SQL type or `@right`".to_string());
+        if operators.iter().any(|name| name.starts_with("Prefix:")) {
+            if !def.left.is_empty() || def.left_parameter.is_some() {
+                return fail("a prefix operator has no left operand".to_string());
+            }
+            if def.nullability != "operands" {
+                return fail(
+                    "a prefix operator is NULL when its operand is: drop `nullability`".to_string(),
+                );
+            }
+            if def.result.starts_with('@') && def.result != "@right" {
+                return fail("a prefix operator's type is a SQL type or `@right`".to_string());
+            }
         }
     }
     let mut dialects = Vec::new();
@@ -737,14 +742,15 @@ fn operand_types(names: &[String]) -> Result<Types, String> {
         known: false,
     };
     for name in names {
-        if name == "@known" {
-            pred.known = true;
-        } else if let Some((_, members)) = CLASSES.iter().find(|(class, _)| class == name) {
-            pred.types.extend(members.iter().copied());
-        } else if let Some(known) = SQL_TYPES.iter().find(|known| *known == name) {
-            pred.types.insert(*known);
-        } else {
-            return Err(format!("unknown operand type {name:?}"));
+        match name.as_str() {
+            "@known" => pred.known = true,
+            _ if let Some((_, members)) = CLASSES.iter().find(|(class, _)| class == name) => {
+                pred.types.extend(members.iter().copied());
+            }
+            _ if let Some(known) = SQL_TYPES.iter().find(|known| *known == name) => {
+                pred.types.insert(*known);
+            }
+            _ => return Err(format!("unknown operand type {name:?}")),
         }
     }
     Ok(Some(pred))

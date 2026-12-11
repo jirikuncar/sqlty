@@ -69,43 +69,69 @@ struct Respell<'a> {
 }
 
 pub(super) fn respell(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
-    if !matches!(
-        dialect,
-        SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
-    ) {
-        return;
-    }
-    let pass = Respell {
-        sql,
-        tokens,
-        dialect,
-    };
-    for (i, token) in tokens.iter().enumerate() {
-        let starts_statement = i == 0 || pass.symbol(i - 1, ";");
-        if dialect == SqlDialect::Postgres && starts_statement {
-            if let Some(edit) = set_constraints(sql, tokens, i).or_else(|| do_block(sql, tokens, i))
-            {
-                edits.push(edit);
-            }
-        }
-        let text = &sql[token.start..token.end];
-        match token.kind {
-            Kind::Word => {
-                if let Some(integer) = prefixed_integer(text, dialect) {
-                    edits.push((token.start, token.end, integer));
-                }
-                if let Some(keyword) = Keyword::of(text) {
-                    pass.keyword(keyword, i, edits);
-                }
-            }
-            Kind::Other => pass.operator(text, i, edits),
-            Kind::Close => pass.star(i, edits),
-            Kind::Open | Kind::Comma => {}
-        }
+    if let Some(pass) = Respell::new(sql, tokens, dialect) {
+        pass.words(edits);
+        pass.symbols(edits);
     }
 }
 
-impl Respell<'_> {
+pub(super) fn respell_words(
+    sql: &str,
+    tokens: &[Token],
+    dialect: SqlDialect,
+    edits: &mut Vec<Edit>,
+) {
+    if let Some(pass) = Respell::new(sql, tokens, dialect) {
+        pass.words(edits);
+    }
+}
+
+impl<'a> Respell<'a> {
+    fn new(sql: &'a str, tokens: &'a [Token], dialect: SqlDialect) -> Option<Self> {
+        matches!(
+            dialect,
+            SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
+        )
+        .then_some(Respell {
+            sql,
+            tokens,
+            dialect,
+        })
+    }
+
+    fn words(&self, edits: &mut Vec<Edit>) {
+        let (sql, tokens) = (self.sql, self.tokens);
+        for (i, token) in tokens.iter().enumerate() {
+            let starts_statement = i == 0 || self.symbol(i - 1, ";");
+            if self.dialect == SqlDialect::Postgres && starts_statement {
+                if let Some(edit) =
+                    set_constraints(sql, tokens, i).or_else(|| do_block(sql, tokens, i))
+                {
+                    edits.push(edit);
+                }
+            }
+            if token.kind == Kind::Word {
+                let text = &sql[token.start..token.end];
+                if let Some(integer) = prefixed_integer(text, self.dialect) {
+                    edits.push((token.start, token.end, integer));
+                }
+                if let Some(keyword) = Keyword::of(text) {
+                    self.keyword(keyword, i, edits);
+                }
+            }
+        }
+    }
+
+    fn symbols(&self, edits: &mut Vec<Edit>) {
+        for (i, token) in self.tokens.iter().enumerate() {
+            match token.kind {
+                Kind::Other => self.operator(&self.sql[token.start..token.end], i, edits),
+                Kind::Close => self.star(i, edits),
+                Kind::Word | Kind::Open | Kind::Comma => {}
+            }
+        }
+    }
+
     fn word(&self, i: usize, name: &str) -> bool {
         self.tokens.get(i).is_some_and(|t| {
             t.kind == Kind::Word && self.sql[t.start..t.end].eq_ignore_ascii_case(name)
@@ -181,7 +207,9 @@ impl Respell<'_> {
                 let exists = matches!(keyword, Keyword::JsonExists);
                 edits.extend(json_clauses(sql, tokens, i + 1, exists));
             }
-            Keyword::Update if !self.word(i.wrapping_sub(1), "KEY") => {
+            Keyword::Update
+                if !self.word(i.wrapping_sub(1), "KEY") && !self.word(i.wrapping_sub(1), "ON") =>
+            {
                 edits.extend(update_tables(sql, tokens, i));
             }
             Keyword::XmlElement | Keyword::XmlPi if call && self.word(i + 2, "NAME") => {
@@ -326,17 +354,21 @@ impl Respell<'_> {
 
     fn xml_root(&self, i: usize, edits: &mut Vec<Edit>) {
         for j in arguments(self.tokens, i + 1) {
-            if self.word(j, "VERSION") {
-                self.replace(j, j, "", edits);
-            } else if self.word(j, "NO")
-                && self.word(j + 1, "VALUE")
-                && self.word(j.wrapping_sub(1), "VERSION")
-            {
-                self.replace(j, j + 1, "NULL", edits);
-            } else if self.tokens[j].kind == Kind::Comma && self.word(j + 1, "STANDALONE") {
-                let end = closing(self.tokens, i + 1)
-                    .map_or(self.sql.len(), |close| self.tokens[close].start);
-                edits.push((self.tokens[j].start, end, String::new()));
+            match self.tokens[j].kind {
+                Kind::Word if self.word(j, "VERSION") => self.replace(j, j, "", edits),
+                Kind::Word
+                    if self.word(j, "NO")
+                        && self.word(j + 1, "VALUE")
+                        && self.word(j.wrapping_sub(1), "VERSION") =>
+                {
+                    self.replace(j, j + 1, "NULL", edits);
+                }
+                Kind::Comma if self.word(j + 1, "STANDALONE") => {
+                    let end = closing(self.tokens, i + 1)
+                        .map_or(self.sql.len(), |close| self.tokens[close].start);
+                    edits.push((self.tokens[j].start, end, String::new()));
+                }
+                _ => {}
             }
         }
     }
@@ -561,6 +593,8 @@ fn update_tables(sql: &str, tokens: &[Token], update: usize) -> Vec<(usize, usiz
     Vec::new()
 }
 
+const XMLTABLE_OPTIONS: [&str; 4] = ["PATH", "DEFAULT", "NOT", "NULL"];
+
 fn xmltable_options(sql: &str, tokens: &[Token], open: usize) -> Vec<(usize, usize, String)> {
     let word = |j: usize, name: &str| {
         let token = &tokens[j];
@@ -582,15 +616,17 @@ fn xmltable_options(sql: &str, tokens: &[Token], open: usize) -> Vec<(usize, usi
         rest = comma.map_or(&[][..], |k| &rest[k + 1..]);
         let mut options: Vec<(u8, usize)> = Vec::new();
         for (k, &j) in column.iter().enumerate() {
+            let Some(rank) = XMLTABLE_OPTIONS.iter().position(|name| word(j, name)) else {
+                continue;
+            };
             let after = |name: &str| k > 0 && word(column[k - 1], name);
-            if word(j, "PATH") {
-                options.push((0, tokens[j].start));
-            } else if word(j, "DEFAULT") {
-                options.push((1, tokens[j].start));
-            } else if word(j, "NOT") && column.get(k + 1).is_some_and(|&n| word(n, "NULL")) {
-                options.push((2, tokens[j].start));
-            } else if word(j, "NULL") && !(after("PATH") || after("DEFAULT") || after("NOT")) {
-                options.push((3, tokens[j].start));
+            let applies = match XMLTABLE_OPTIONS[rank] {
+                "NOT" => column.get(k + 1).is_some_and(|&n| word(n, "NULL")),
+                "NULL" => !(after("PATH") || after("DEFAULT") || after("NOT")),
+                _ => true,
+            };
+            if applies {
+                options.push((rank as u8, tokens[j].start));
             }
         }
         if options.is_sorted_by_key(|&(rank, _)| rank) && options.iter().all(|o| o.0 < 3) {

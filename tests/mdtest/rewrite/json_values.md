@@ -80,16 +80,6 @@ q = "--sql\nSELECT id, data FROM events"
 # rewritten-file: q = sy.SQL[tuple[int, sy.JSON]]("--sql\nSELECT id, data FROM events")
 ```
 
-## Strip removes the import
-
-```python
-import sqlty
-from sqlty import SQL
-
-q = SQL[tuple[int, sqlty.JSON]]("--sql\nSELECT id, data FROM events")
-# stripped: q = "--sql\nSELECT id, data FROM events"
-```
-
 ## check --fix types the strings it wraps
 
 ```python

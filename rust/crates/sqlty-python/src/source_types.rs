@@ -109,9 +109,9 @@ impl<'a, 's> SourceTypes<'a, 's> {
     }
 
     fn bound_once(&self, scope: Scope, name: &str) -> bool {
-        match self.scan.scopes[scope] {
-            Node::Module => self.source.is_some_and(|source| !source.rebound(name)),
-            Node::Function(function) if !function.parameters.includes(name) => {
+        match self.scan.node(scope) {
+            None => self.source.is_some_and(|source| !source.rebound(name)),
+            Some(Node::Function(function)) if !function.parameters.includes(name) => {
                 let mut bound = self.bound.borrow_mut();
                 let counts = bound
                     .entry(scope)
@@ -303,6 +303,40 @@ impl ArgTypes for SourceTypes<'_, '_> {
         qualified(dotted(expr), self.imported)
     }
 
+    fn project_class(&self, dotted: &str) -> Option<String> {
+        let project = self.project?;
+        let own = self.source?;
+        if own.rebound(dotted.split('.').next().unwrap_or_default()) {
+            return None;
+        }
+        let (mut source, mut value) = project.helpers.fragment(own, dotted, project.module)?;
+        for _ in 0..8 {
+            if let Expr::Call(call) = value {
+                let func = qualified(self::dotted(&call.func), &source.imports)?;
+                if !matches!(
+                    func.as_str(),
+                    "typing.NewType" | "typing_extensions.NewType"
+                ) {
+                    return None;
+                }
+                value = call.arguments.args.get(1)?;
+            }
+            if let Expr::Subscript(sub) = value {
+                value = &sub.value;
+            }
+            let name = self::dotted(value)?;
+            if let Some(local) = source.constant(&name) {
+                value = local;
+                continue;
+            }
+            match project.helpers.fragment(source, &name, None) {
+                Some(next) => (source, value) = next,
+                None => return qualified(Some(name), &source.imports),
+            }
+        }
+        None
+    }
+
     fn receiver_class(&self, receiver: &Expr, stack: &[Scope]) -> Option<String> {
         let base = match receiver {
             Expr::Attribute(attr) => attr.value.as_ref(),
@@ -313,7 +347,7 @@ impl ArgTypes for SourceTypes<'_, '_> {
         };
         for pair in stack.windows(2).rev() {
             let (Node::Class(class), Node::Function(method)) =
-                (self.scan.scopes[pair[0]], self.scan.scopes[pair[1]])
+                (self.scan.local(pair[0]), self.scan.local(pair[1]))
             else {
                 continue;
             };

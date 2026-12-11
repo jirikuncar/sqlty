@@ -77,8 +77,10 @@ Also Important: code the change adds or grows that makes the next change harder 
   per query) and Python inference under `ruff check` of the file (AGENTS.md "Check
   budget"); both scale at most linearly: double the input that the change touches (files,
   queries, tables, columns, statements, nesting, line length) up to 32x and compare times.
-  Look for `contains` on a `Vec`, a clone or rescan per item, and work repeated per query
-  that could run once per file or schema.
+  Look for `contains` on a `Vec`, a `Vec` of `(reference, column, ..)` searched by key
+  (key it in a map), every pair of a list compared, a clone or rescan per item, and work
+  repeated per query that could run once per file or schema. A shape that was quadratic
+  gets a row in `scaling_queries` of `benchmarks/bench_project.py`.
 - **Spans and fixes.** A fix edits only what its rule names, keeps the file
   parsable, and a second `--fix` changes nothing.
 - **Types match the database.** A new or changed inference rule cites the vendor
@@ -118,6 +120,10 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new
   variants.
+- **Flat branches.** Three or more conditions on one level (an `if`/`else if` chain or a
+  `match` of only `_` guards), or a conditional that is the whole condition or branch of
+  another, become a `match` on the value, a lookup table or early returns
+  (`scripts/check_conditionals.py`, the threshold of go-critic's `ifElseChain`).
 - **No comments.** A decision the code cannot show goes in `adr/`, a workaround in an
   issue; public docs say what problem the item solves and are never stale
   (`scripts/check_comments.py`).

@@ -1,11 +1,13 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    BinaryOperator, Expr, JoinOperator, MergeClauseKind, ObjectName, ObjectNamePart, Select,
-    Spanned, Statement, TableFactor, TableWithJoins, UpdateTableFromKind, Visit, Visitor,
+    BinaryOperator, Expr, JoinOperator, MergeClauseKind, ObjectName, ObjectNamePart, OnConflict,
+    OnConflictAction, OnInsert, Select, Spanned, Statement, TableFactor, TableWithJoins,
+    UpdateTableFromKind, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
+use super::ast::is_do_select;
 use super::dml::row_versions;
 use super::names::table_key;
 use super::SqlDialect;
@@ -253,6 +255,19 @@ impl Visitor for Gates<'_> {
             }
             if let Some(output) = &merge.output {
                 self.postgres("`MERGE ... RETURNING`", 17, output.span());
+            }
+        }
+        if let Statement::Insert(insert) = stmt {
+            if let Some(
+                on @ OnInsert::OnConflict(OnConflict {
+                    action: OnConflictAction::DoUpdate(update),
+                    ..
+                }),
+            ) = &insert.on
+            {
+                if is_do_select(update) {
+                    self.postgres("`ON CONFLICT DO SELECT`", 19, on.span());
+                }
             }
         }
         let returning = match stmt {

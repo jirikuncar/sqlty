@@ -7,7 +7,6 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::api::contains_ignore_case;
 use crate::diagnostics::Rule;
 
 const SERVER_FUNCTIONS: [&str; 13] = [
@@ -30,21 +29,18 @@ const WEAK_HASHES: [&str; 2] = ["md5", "sha1"];
 
 const CREDENTIALS: [&str; 2] = ["password", "passwd"];
 
-const GUARDS: [&[u8]; 8] = [
-    b"pg_",
-    b"lo_",
-    b"dblink",
-    b"copy",
-    b"role",
-    b"authorization",
-    b"md5",
-    b"sha1",
+pub(super) const GUARDS: [&str; 8] = [
+    "pg_",
+    "lo_",
+    "dblink",
+    "copy",
+    "role",
+    "authorization",
+    "md5",
+    "sha1",
 ];
 
-pub(super) fn findings(stmt: &Statement, text: &str) -> Vec<(Rule, String, Span)> {
-    if !GUARDS.iter().any(|guard| contains_ignore_case(text, guard)) {
-        return Vec::new();
-    }
+pub(super) fn findings(stmt: &Statement) -> Vec<(Rule, String, Span)> {
     let mut found = Found(Vec::new());
     let _ = stmt.visit(&mut found);
     found.0

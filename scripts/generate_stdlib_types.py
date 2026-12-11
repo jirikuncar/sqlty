@@ -94,37 +94,33 @@ class Stubs:
             for name in defined(node):
                 qualname = f"{module}.{name}"
                 self.spans[qualname] = union(self.spans.get(qualname), span)
-            if isinstance(node, ast.If):
-                inside, outside = guarded(node.test)
-                self._read(module, package, node.body, intersect(span, inside))
-                self._read(module, package, node.orelse, intersect(span, outside))
-            elif isinstance(node, ast.ClassDef):
-                self.classes[f"{module}.{node.name}"] = node
-                names[node.name] = f"{module}.{node.name}"
-                exports.add(node.name)
-            elif (
-                isinstance(node, ast.Assign)
-                and len(node.targets) == 1
-                and isinstance(target := node.targets[0], ast.Name)
-                and isinstance(node.value, ast.Name)
-            ):
-                names.setdefault(target.id, f"{module}.{node.value.id}")
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.asname:
-                        names[alias.asname] = alias.name
-                    else:
-                        names[alias.name.partition(".")[0]] = alias.name.partition(".")[0]
-            elif isinstance(node, ast.ImportFrom):
-                base = package.rsplit(".", node.level - 1)[0] if node.level > 1 else package
-                source = ".".join(filter(None, [base if node.level else "", node.module or ""]))
-                for alias in node.names:
-                    if alias.name == "*":
-                        self.stars.setdefault(module, []).append(source)
-                    else:
-                        names.setdefault(alias.asname or alias.name, f"{source}.{alias.name}")
-                        if alias.asname == alias.name:
-                            exports.add(alias.name)
+            match node:
+                case ast.If():
+                    inside, outside = guarded(node.test)
+                    self._read(module, package, node.body, intersect(span, inside))
+                    self._read(module, package, node.orelse, intersect(span, outside))
+                case ast.ClassDef():
+                    self.classes[f"{module}.{node.name}"] = node
+                    names[node.name] = f"{module}.{node.name}"
+                    exports.add(node.name)
+                case ast.Assign(targets=[ast.Name(id=target)], value=ast.Name(id=value)):
+                    names.setdefault(target, f"{module}.{value}")
+                case ast.Import():
+                    for alias in node.names:
+                        if alias.asname:
+                            names[alias.asname] = alias.name
+                        else:
+                            names[alias.name.partition(".")[0]] = alias.name.partition(".")[0]
+                case ast.ImportFrom():
+                    base = package.rsplit(".", node.level - 1)[0] if node.level > 1 else package
+                    source = ".".join(filter(None, [base if node.level else "", node.module or ""]))
+                    for alias in node.names:
+                        if alias.name == "*":
+                            self.stars.setdefault(module, []).append(source)
+                        else:
+                            names.setdefault(alias.asname or alias.name, f"{source}.{alias.name}")
+                            if alias.asname == alias.name:
+                                exports.add(alias.name)
 
     def resolve(self, module: str, node: ast.expr) -> str | None:
         if isinstance(node, ast.Subscript):

@@ -29,6 +29,7 @@ from rustmy.converters import Params
 from rustmy.cursors import Cursor, DictCursor, DictRow, Row
 
 from sqlty import SQL, Bound, row_form
+from sqlty.drivers._forms import uniform
 
 __all__ = ["AsyncRows", "Rows", "execute", "execute_async", "scalar", "scalar_async"]
 
@@ -37,6 +38,7 @@ type _Plan[T] = Callable[[list[str]], _Build[T]]
 
 
 def _plan[T](form: TypeForm[T]) -> tuple[bool, _Plan[T]]:
+    form = cast(TypeForm[T], uniform(form))
     origin = get_origin(form) or form
     if origin is tuple:
         return False, lambda names: lambda row: cast(T, row)

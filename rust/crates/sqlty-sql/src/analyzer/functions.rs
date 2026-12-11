@@ -267,15 +267,14 @@ impl<'a> Analyzer<'a> {
             Returns::Random if args.is_empty() => sql("DOUBLE"),
             Returns::Random | Returns::Series => {
                 let bounds = [arg(0)?, arg(1)?];
-                match common_of(bounds, self.dialect)
-                    .as_ref()
-                    .and_then(operand_type)
-                {
-                    Some("SMALLINT" | "INT") => sql("INT"),
-                    Some("BIGINT") => sql("BIGINT"),
-                    Some("DECIMAL" | "NUMERIC") => sql("DECIMAL"),
-                    Some("TIMESTAMP") => sql("TIMESTAMP"),
-                    Some("TIMESTAMPTZ" | "DATE") => sql("TIMESTAMPTZ"),
+                let common = common_of(bounds, self.dialect);
+                match (returns, common.as_ref().and_then(operand_type)) {
+                    (_, Some("SMALLINT" | "INT")) => sql("INT"),
+                    (_, Some("BIGINT")) => sql("BIGINT"),
+                    (_, Some("DECIMAL" | "NUMERIC")) => sql("DECIMAL"),
+                    (_, Some("TIMESTAMP")) => sql("TIMESTAMP"),
+                    (Returns::Random, Some("DATE")) => sql("DATE"),
+                    (_, Some("TIMESTAMPTZ" | "DATE")) => sql("TIMESTAMPTZ"),
                     _ => Ok(Typed::UNKNOWN),
                 }
             }
@@ -420,7 +419,7 @@ fn valueless(expr: &Expr) -> bool {
     }
 }
 
-pub(super) fn is_aggregate_call(expr: &Expr) -> bool {
+pub(crate) fn is_aggregate_call(expr: &Expr) -> bool {
     let Expr::Function(func) = expr else {
         return false;
     };

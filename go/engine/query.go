@@ -51,10 +51,26 @@ type Edit struct {
 }
 
 // Declared is the row type and the parameters of P a query is declared with, which the
-// engine judges against it.
+// engine judges against it, or the Call that passes it as a plain string.
 type Declared struct {
 	Row       *Row       `json:"row,omitempty"`
 	Signature *Signature `json:"signature,omitempty"`
+	Call      *Call      `json:"call,omitempty"`
+}
+
+// Function is a [[functions]] entry: ImportPath names a Go function or method, such as
+// example.com/app/db.Store.Run, and QueryParam its parameter that takes the query.
+type Function struct {
+	ImportPath string `json:"import_path"`
+	QueryParam string `json:"query_param"`
+}
+
+// Call is a driver call given a constant query string: the engine checks it only with a
+// schema, and compares its placeholders with Args, the number of arguments after it (nil
+// when unknown), or with sqlx's :name binding when Named.
+type Call struct {
+	Args  *int `json:"args,omitempty"`
+	Named bool `json:"named"`
 }
 
 // Row is a row type: sqlty.NoRows, one Value, or struct Fields matched to columns by name.

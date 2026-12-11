@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::dialect::SqlDialect;
-use super::respell::respell;
+use super::respell::{respell, respell_words};
 use super::tokens::{apply, tokens, Edit, Kind, Token};
 
 static SQL_MARKER: LazyLock<Regex> = LazyLock::new(|| crate::regex(r"\A\s*--sql[^\n]*\n?"));
@@ -47,6 +47,12 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
         marker,
         moves,
     }
+}
+
+pub(super) fn respelled_words(sql: &str, dialect: SqlDialect) -> Option<String> {
+    let mut edits = Vec::new();
+    respell_words(sql, &tokens(sql, dialect), dialect, &mut edits);
+    (!edits.is_empty()).then(|| apply(sql, edits).into_owned())
 }
 
 pub(super) struct Input<'a> {
@@ -133,16 +139,20 @@ fn sqlite_array(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
             && matches!(tokens[i - 2].kind, Kind::Open | Kind::Comma));
     if text(i + 1) == "[" && text(i + 2) == "]" && tokens[i + 1].start == token.end {
         edits.push((token.end, tokens[i + 2].end, " ARRAY".to_string()));
-    } else if declares && word.eq_ignore_ascii_case("ARRAY") {
-        edits.push((token.start, token.start, "ANY ".to_string()));
-    } else if let Some(element) = word
-        .get(..6)
-        .filter(|prefix| declares && prefix.eq_ignore_ascii_case("ARRAY_"))
+    } else if declares {
+        edits.extend(declared_array(token, word));
+    }
+}
+
+fn declared_array(token: &Token, word: &str) -> Option<Edit> {
+    if word.eq_ignore_ascii_case("ARRAY") {
+        return Some((token.start, token.start, "ANY ".to_string()));
+    }
+    word.get(..6)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("ARRAY_"))
         .and(word.get(6..))
         .filter(|element| !element.is_empty())
-    {
-        edits.push((token.start, token.end, format!("{element} ARRAY")));
-    }
+        .map(|element| (token.start, token.end, format!("{element} ARRAY")))
 }
 
 fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
@@ -150,8 +160,19 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
     let word = |i: usize, name: &str| {
         tokens.get(i).is_some_and(|t| t.kind == Kind::Word) && text(i).eq_ignore_ascii_case(name)
     };
+    let mut skipped = 0;
+    let mut on_conflict = false;
     for i in 0..tokens.len() {
+        if i < skipped {
+            continue;
+        }
         iso_type(sql, tokens, i, edits);
+        on_conflict |= word(i, "ON") && word(i + 1, "CONFLICT");
+        if dialect == SqlDialect::Postgres && on_conflict && word(i, "DO") && word(i + 1, "SELECT")
+        {
+            skipped = do_select(sql, tokens, i + 1, edits);
+            continue;
+        }
         if dialect == SqlDialect::Postgres && word(i, "FOR") {
             row_lock(sql, tokens, i, edits);
         }
@@ -172,6 +193,33 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
             edits.push((tokens[i].start, tokens[i].end, "SELECT * FROM".to_string()));
         }
     }
+}
+
+pub(super) const DO_SELECT: &str = "sqlty do select";
+
+fn do_select(sql: &str, tokens: &[Token], select: usize, edits: &mut Vec<Edit>) -> usize {
+    let lock = [
+        &["FOR", "UPDATE"][..],
+        &["FOR", "NO", "KEY", "UPDATE"],
+        &["FOR", "SHARE"],
+        &["FOR", "KEY", "SHARE"],
+    ]
+    .into_iter()
+    .find(|words| {
+        words.iter().enumerate().all(|(k, name)| {
+            tokens.get(select + 1 + k).is_some_and(|t| {
+                t.kind == Kind::Word && sql[t.start..t.end].eq_ignore_ascii_case(name)
+            })
+        })
+    })
+    .map_or(0, <[&str]>::len);
+    let last = select + lock;
+    edits.push((
+        tokens[select].start,
+        tokens[last].end,
+        format!("UPDATE SET \"{DO_SELECT}\" = DEFAULT"),
+    ));
+    last + 1
 }
 
 fn iso_type(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
@@ -205,17 +253,24 @@ fn row_lock(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
     let word = |j: usize, name: &str| {
         tokens.get(j).is_some_and(|t| t.kind == Kind::Word) && text(j).eq_ignore_ascii_case(name)
     };
-    let mode = if word(i + 1, "NO") && word(i + 2, "KEY") && word(i + 3, "UPDATE") {
-        edits.push((tokens[i + 1].start, tokens[i + 3].start, String::new()));
-        i + 3
-    } else if word(i + 1, "KEY") && word(i + 2, "SHARE") {
-        edits.push((tokens[i + 1].start, tokens[i + 2].start, String::new()));
-        i + 2
-    } else if word(i + 1, "UPDATE") || word(i + 1, "SHARE") {
-        i + 1
-    } else {
+    const MODES: [&[&str]; 4] = [
+        &["NO", "KEY", "UPDATE"],
+        &["KEY", "SHARE"],
+        &["UPDATE"],
+        &["SHARE"],
+    ];
+    let Some(words) = MODES.iter().find(|words| {
+        words
+            .iter()
+            .enumerate()
+            .all(|(k, name)| word(i + 1 + k, name))
+    }) else {
         return;
     };
+    let mode = i + words.len();
+    if words.len() > 1 {
+        edits.push((tokens[i + 1].start, tokens[mode].start, String::new()));
+    }
     if !word(mode + 1, "OF") {
         return;
     }

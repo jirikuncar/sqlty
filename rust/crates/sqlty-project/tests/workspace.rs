@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sqlty_project::{
-    par_map, Configs, Disk, FileSettings, Flags, Options, SchemaSource, Shared, Workspace,
+    par_map, Checker, Configs, Disk, FileSettings, Flags, Options, SchemaSource, Shared, Workspace,
 };
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::project::{normalized, Discovery, Files, Kind, Listing, Read};
@@ -743,6 +743,10 @@ fn reads_the_paths_of_a_command_line() {
         .text(Path::new("app/a.py"))
         .expect("read")
         .to_string();
+    assert_eq!(
+        workspace.names(Path::new("app/a.py")),
+        Some(&["a", "app.a", "repo.app.a"].map(String::from)[..])
+    );
     assert!(text.starts_with("q = ") && !text.contains('\r'), "{text:?}");
     workspace.update(Path::new("app/a.py"), &text);
     let found: Vec<_> = workspace
@@ -1120,6 +1124,34 @@ fn warns_about_the_sqruff_dialect_a_check_ignores() {
             root.join(".sqruff").display()
         )]
     );
+}
+
+#[test]
+fn each_workspace_warns_about_its_own_sqruff_configuration() {
+    let root = disk_project(
+        "sqruff-own",
+        &[
+            ("sqlty.toml", "[rules]\nsqruff = \"warn\"\n"),
+            (".sqruff", "[sqruff]\ndialect = mysql\n"),
+        ],
+    );
+    let mut checked = open_disk(&root);
+    checked
+        .check(&root.join("q.py"), "q = \"--sql\\nselect a from t t1\"\n")
+        .expect("checks");
+    let other = opened(&[("/repo/pyproject.toml", "[tool.sqlty]\n")]);
+    let mut reopened = open_disk(&root);
+    reopened
+        .check(&root.join("q.py"), "q = \"--sql\\nselect a from t\"\n")
+        .expect("checks");
+    let warned = [other.warnings(), checked.warnings(), reopened.warnings()];
+    fs::remove_dir_all(&root).expect("removes");
+    let ignored = format!(
+        "{}: sqruff dialect = mysql is ignored; queries are linted as postgres, the dialect \
+         of their database",
+        root.join(".sqruff").display()
+    );
+    assert_eq!(warned, [vec![], vec![ignored.clone()], vec![ignored]]);
 }
 
 #[test]
@@ -1640,4 +1672,43 @@ fn an_edit_checks_again_the_modules_that_read_it() {
     let redefined = found(&mut workspace);
     assert_eq!(redefined["sibling"], ["column-type-mismatch"]);
     assert_eq!(redefined["relative"], ["column-type-mismatch"]);
+}
+
+#[test]
+fn reports_only_what_another_schema_breaks_and_rejects_bad_type_overrides() {
+    let files = tree(COMMAND);
+    let mut workspace = command(&files, &["app/a.py"], flags(&files, None, &[])).expect("opens");
+    let own = workspace.settings(Path::new("app/a.py")).expect("settings");
+    let (sql, dialect, types) = own.schema_key();
+    assert_eq!(
+        sql,
+        Some("CREATE TABLE users (id INT NOT NULL, name TEXT);")
+    );
+    let dropped = "CREATE TABLE users (id INT NOT NULL);";
+    let against = FileSettings {
+        schema: Some(sqlty_project::load_schema(dropped, dialect, types).expect("loads")),
+        ..(*own).clone()
+    };
+    let found = sqlty_project::breaking(
+        "q = \"--sql\\nSELECT id, name, nope FROM users\"\n",
+        None,
+        None,
+        &Checker::of(&own, None),
+        &Checker::of(&against, None),
+    );
+    assert_eq!(
+        found.iter().map(|d| d.message.as_str()).collect::<Vec<_>>(),
+        ["column `name` does not exist in `users`"]
+    );
+    let queries = "-- name: one\nSELECT name, nope FROM users;\n";
+    let found = sqlty_project::breaking_queries(queries, "queries", &own, &against);
+    assert_eq!(
+        found.iter().map(|d| d.message.as_str()).collect::<Vec<_>>(),
+        ["column `name` does not exist in `users`"]
+    );
+    let invalid = [("(".to_string(), "int".to_string())];
+    let Err(error) = sqlty_project::load_schema(dropped, dialect, &invalid) else {
+        panic!("an override of `(` loads");
+    };
+    assert!(error.starts_with("[tool.sqlty.types]:"), "{error}");
 }

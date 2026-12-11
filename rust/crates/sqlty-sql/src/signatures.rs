@@ -13,7 +13,7 @@
 //! assert!(text.accepts(1) && text.accepts(2) && !text.accepts(3));
 //! assert_eq!(
 //!     text.url(),
-//!     "https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-SQL"
+//!     "https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-SQL"
 //! );
 //! ```
 

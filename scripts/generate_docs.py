@@ -141,15 +141,15 @@ KEY_DOCS: dict[str, KeyDoc] = {
     ),
     "preview": KeyDoc(
         "boolean",
-        "`false`",
+        "`true`",
         "`check`",
-        "Turn on features still in preview: query variants",
+        "Check queries built in branches once per variant; `false` skips them",
     ),
     "max-query-variants": KeyDoc(
         "positive integer",
         "`64`",
         "`check`",
-        "With `preview`, the most variants of a query built in branches that `check` checks",
+        "The most variants of a query built in branches that `check` checks",
     ),
     "coerce-row-types": KeyDoc(
         "list of strings",

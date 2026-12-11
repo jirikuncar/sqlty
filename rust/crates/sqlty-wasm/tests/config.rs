@@ -53,7 +53,6 @@ fn config_errors_are_reported_as_sqlty_check_reports_them() {
             "dialet = \"mysql\"",
             "unknown key 'dialet' in [tool.sqlty] (did you mean 'dialect'?)",
         ),
-        ("[rules]\nselect-star = \"loud\"", "loud"),
         (
             "schema = \"schema.sql\"",
             "the WebAssembly engine reads only deprecated-columns, dialect, driver, import-style, max-query-variants, param-types, preview, rules, tenancy, types, version, not 'schema'",

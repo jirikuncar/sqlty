@@ -266,7 +266,7 @@ fn json_output_prints_one_document_per_check_without_clearing() {
 }
 
 #[test]
-fn the_file_watcher_reports_a_write_and_stops_when_interrupted() {
+fn the_file_watcher_reports_writes_close_together_and_stops_when_interrupted() {
     let root = host("native", Vec::new()).root;
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stopped = Arc::clone(&stop);
@@ -274,17 +274,21 @@ fn the_file_watcher_reports_a_write_and_stops_when_interrupted() {
     let missing = root.join("missing");
     let mut changes =
         FileChanges::new(&[root.clone(), missing], Box::new(interrupted)).expect("watches");
-    let written = root.join("app/a.py");
+    let written = [root.join("app/a.py"), root.join("app/b.py")];
+    for path in &written {
+        fs::write(path, UNKNOWN).expect("writes");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let batch = changes.next().expect("a batch");
+    assert_eq!(batch, written, "one batch holds the writes close together");
+    let later = written[0].clone();
     let writer = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(200));
-        fs::write(&written, UNKNOWN).expect("writes");
+        fs::write(&later, UNKNOWN).expect("writes");
     });
     let batch = changes.next().expect("a batch");
     writer.join().expect("joins");
-    assert!(
-        batch.iter().any(|path| path.ends_with("app/a.py")),
-        "{batch:?}"
-    );
+    assert_eq!(batch, written[..1], "a write after a quiet spell");
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     assert_eq!(changes.next(), None);
 }

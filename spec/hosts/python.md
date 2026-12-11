@@ -60,8 +60,8 @@ followed by a space and SQL is a SQL comment and MUST NOT be read as a query
 Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/multiline_queries.md, docs/guide/writing-queries.md
 
 r[hosts.python.marker.no-marker]
-A file with no marker, no `SQL[...]` wrapper and no configured helper call MUST produce no
-diagnostics.
+A file with no marker, no `SQL[...]` wrapper, no configured helper call and no driver call
+MUST produce no diagnostics.
 Verified by: tests/mdtest/check/no_markers.md
 
 r[hosts.python.marker.fstrings]
@@ -73,13 +73,18 @@ Verified by: tests/mdtest/rewrite/templates.md, tests/mdtest/check/templates.md,
 r[hosts.python.marker.helpers]
 The string argument of a query helper MUST be read as a query: functions listed in
 `[[functions]]`, functions and methods whose parameter is annotated `SQL[...]`, and their
-re-exports, resolved statically across modules.
+re-exports, resolved statically across modules. A bare-name call to a `[[functions]]`
+helper inside the module its `import-path` names MUST be read the same way, at any scope
+depth.
 Verified by: tests/mdtest/check/annotated_helpers.md, tests/mdtest/check/helper_methods.md, tests/mdtest/check/helper_call_scopes.md, tests/test_helpers.py
 
 r[hosts.python.marker.drivers]
 Calls of known drivers (`sqlite3`, psycopg, asyncpg, aiosqlite, rustmy, SQLAlchemy
 `text()`, Django `raw`/cursor) MUST be read with their placeholder style and parameter
-passing, so their parameters are checked.
+passing, so their parameters are checked. A receiver annotated with a driver class is one,
+also through an alias or `NewType` imported from another checked module. With a schema, the
+query of a driver call MUST be checked against it like a marked query, without a marker, and
+seen by `breaking`; `rewrite` MUST leave it as written.
 Verified by: tests/mdtest/check/driver_params.md, tests/mdtest/check/sqlite3_params.md, tests/mdtest/check/aiosqlite_params.md, tests/mdtest/check/rustmy_params.md, docs/guide/execute-raw-sql.md
 
 r[hosts.python.marker.psycopg-sql]
@@ -89,9 +94,10 @@ short, the query is skipped.
 Verified by: tests/mdtest/check/psycopg_sql.md, tests/test_rust_compose.py
 
 r[hosts.python.marker.variants]
-With `preview = true`, a query assembled from names bound in branches MUST be checked once
-per variant, up to `max-query-variants`.
-Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/test_query_variants_spec.py
+A query assembled from names bound in branches MUST be checked once per variant, up to
+`max-query-variants`, unless `preview = false`. Each arm of a conditional expression among
+the arguments of a psycopg `.format()` is a variant too.
+Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
 
 r[hosts.python.queries-files]
 Named queries in `.sql` files (aiosql, sqlc, PugSQL, PgTyped headers, or one query per
@@ -110,8 +116,13 @@ Verified by: tests/test_typecheckers.py, docs/reference/python-api.md
 
 r[hosts.python.sql.row-forms]
 `R` MUST be one of: `tuple[...]`, a `NamedTuple`, a `TypedDict`, a dataclass, a Pydantic
-model, a `Protocol`, or an alias of one; anything else is `unchecked-row-type`.
-Verified by: tests/mdtest/types/row_types.md, tests/mdtest/types/pydantic_models.md, tests/mdtest/check/aliases_and_generics.md, tests/mdtest/check/match_by_name.md
+model, a `Protocol`, or an alias of one; anything else is `unchecked-row-type`. A union of
+tuples, or of named row types, MUST be checked when the query is a plain one-table `SELECT`
+whose table `CHECK` splits rows into arms: every arm's row type MUST fit some member. An arm
+no tuple member fits is `narrow-type`; an arm no named member fits MUST report the
+mismatches of the one member whose `Literal` values match it, else `literal-mismatch`; any
+other union is `unchecked-row-type`.
+Verified by: tests/mdtest/types/row_types.md, tests/mdtest/types/pydantic_models.md, tests/mdtest/check/aliases_and_generics.md, tests/mdtest/check/match_by_name.md, tests/mdtest/check/union_arms.md
 
 r[hosts.python.sql.row-check]
 A row type MUST be checked against the query's columns: count, order or names, types,
@@ -148,7 +159,7 @@ r[hosts.python.rewrite]
 its names need in the configured `import-style`. A query of unknown row type stays
 unwrapped, or becomes `SQL[UNTYPED]` with `untyped = "sentinel"`; a statement that returns
 no rows stays unwrapped.
-Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/param_types.md, tests/mdtest/rewrite/untyped.md, tests/mdtest/rewrite/import_style.md, tests/mdtest/rewrite/contract.md
+Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/param_types.md, tests/mdtest/rewrite/untyped.md, tests/mdtest/rewrite/import_style.md, tests/mdtest/rewrite/contract.md, tests/mdtest/rewrite/import_injection.md
 
 r[hosts.python.rewrite.content]
 `rewrite` and `strip` MUST edit only the wrapper and import lines, never string content.
@@ -179,7 +190,9 @@ Verified by: tests/mdtest/codec/basic_codec.md, tests/test_magic_integration.py:
 
 r[hosts.python.drivers.helpers]
 `sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` MUST run a
-`SQL[R, P]` query and return rows of type `R`, building named rows with `row_form`.
+`SQL[R, P]` query and return rows of type `R`, building named rows with `row_form`. A union
+`R` whose members are all tuples, or all `TypedDict`s and `dict`s, MUST be built as those
+are; a union of other classes MUST raise `TypeError`.
 Verified by: tests/test_psycopg.py, tests/test_asyncpg.py, tests/test_rustmy.py
 
 ## Public API
