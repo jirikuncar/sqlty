@@ -19,6 +19,21 @@ checked with the ESLint plugin and run against PostgreSQL 16 with postgres.js.
 Spliced templates (`const`, `?:`, arrow) already compose; the gap is the list helper and
 the plain value after `IN`.
 
+## Other tools
+
+- SafeQL ([postgres.js plugin](https://github.com/ts-safeql/safeql/blob/main/docs/compatibility/postgres.js.md),
+  experimental): rewrites `sql(array)` in `IN (...)` and `VALUES (...)`, identifier helpers
+  (`sql("users")`), object helpers in `INSERT`/`UPDATE`, multi-row inserts and statically
+  known `sql.unsafe`, choosing the builder from the last keyword before it "exactly as
+  postgres.js" does. Ternary fragments are unsupported. A plain `IN ${ids}` reaches
+  PostgreSQL's `PREPARE` as `IN $1` and fails there, so SafeQL reports it.
+- Slonik ([README](https://github.com/gajus/slonik)): no list expansion; lists are
+  `= ANY(${sql.array(ids, "int4")})`, the form node-postgres users write.
+- PgTyped and aiosql: `IN :ids` expands, which sqlty already types as `= ANY`.
+
+sqlty already splices ternary fragments, which SafeQL does not. This delta matches SafeQL on
+`IN ${sql(ids)}` and `IN ${ids}`; the other helper positions are option B of the decision.
+
 ## Examples after the change
 
 ### `r[hosts.typescript.list-helper]`
