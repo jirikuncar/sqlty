@@ -92,6 +92,18 @@ the query without fixes; f-string braces doubled; CRLF kept),
 `rust/crates/sqlty-lsp/tests/server.rs` (quick fix offered for a `sqruff` finding),
 `rust/crates/sqlty-wasm/tests/analyze.rs` (diagnostic carries the fix, `fixed` applies it).
 
+## Other tools
+
+- sqlfluff 3.4: each violation keeps its rule's own `LintFix`es (`SQLLintError.fixes`,
+  `core/errors.py` `to_dict`), from the first lint pass, so a fix is per violation. sqruff
+  0.44 drops them (`LintResult::to_linting_error` keeps only `fixable`), hence the position
+  split here. Keeping them upstream in sqruff would make the split exact.
+- vscode-sqlfluff: quick fixes only add `-- noqa` or exclude the rule
+  (`features/providers/linter/actions/quickFix.ts`); fixing is whole-document formatting.
+  The sqruff language server offers no quick fixes.
+- ruff and ESLint: one fix per diagnostic; fix-all applies non-overlapping fixes and
+  re-lints until stable (ruff up to 100 passes, ESLint 10), as `check --fix` does here.
+
 ## Budget
 
 The rule is off by default and outside the per-query SQL budget. With it on, a query with a
