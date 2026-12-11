@@ -106,6 +106,17 @@ func run[R, P any](db *sql.DB, q sqlty.SQL[R, P], args ...any) { db.Exec(string(
 run(db, users.AddUser, "bob@example.com") // param-count-mismatch: takes 2 arguments, 1 given
 ```
 
+A query passed as a plain constant string is checked too, once a schema is set: a literal,
+a named constant or a constant concatenation given to `database/sql`, pgx, sqlx or scany. Its
+SQL is checked against the schema, and its placeholders against the call's arguments, with no
+row or parameter types to compare. A project with a schema may see new findings in such
+calls; a query built at run time, or given pgx `NamedArgs`, is not checked.
+
+```go
+db.Query("SELECT id FROM users WHERE id = $1")          // param-count-mismatch: query takes 1 parameters, 0 given
+db.NamedExec("INSERT INTO users (email, valu) VALUES (:email, :value)", u) // unknown-column
+```
+
 The Go compiler checks what it can: `user` is a `User`, and a `sqlty.SQL` cannot be passed
 where pgx takes a plain `string`. The analyzer checks the rest against the schema.
 

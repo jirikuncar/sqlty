@@ -1,4 +1,5 @@
-// Package analyzer checks sqlty.SQL[R, P] queries against the schema with the sqlty engine.
+// Package analyzer checks sqlty.SQL[R, P] queries, and constant queries of driver calls,
+// against the schema with the sqlty engine.
 package analyzer
 
 import (
@@ -30,10 +31,11 @@ const (
 	sqlscanPath = "github.com/georgysavva/scany/v2/sqlscan"
 )
 
-// Analyzer reports sqlty.SQL queries whose row type R or parameters P do not fit the query.
+// Analyzer reports sqlty.SQL queries whose row type R or parameters P do not fit the query,
+// and constant queries of driver calls that do not fit the schema or the call's arguments.
 var Analyzer = &analysis.Analyzer{
 	Name: "sqlty",
-	Doc:  "check sqlty.SQL[R, P] queries against the schema of sqlty.toml or pyproject.toml [tool.sqlty]",
+	Doc:  "check sqlty.SQL[R, P] queries and constant driver-call queries against the schema of sqlty.toml or pyproject.toml [tool.sqlty]",
 	Run:  run,
 
 	FactTypes: []analysis.Fact{new(queryFact)},
@@ -719,6 +721,9 @@ func prepares(pass *analysis.Pass, call *ast.CallExpr) bool {
 
 func checkCall(s *scope, call *ast.CallExpr) {
 	pass := s.pass
+	if fn, ok := callee(pass, call).(*types.Func); ok && fn.Pkg() != nil && takesQuery(fn) && checkPlain(pass, call, fn) {
+		return
+	}
 	if call.Ellipsis.IsValid() {
 		return
 	}
@@ -773,6 +778,42 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		reportJudged(pass, call.Args[i-1].Pos(), q.Judged)
 		return
 	}
+}
+
+func checkPlain(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) bool {
+	sig := fn.Signature()
+	i := slices.IndexFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool {
+		return types.Identical(v.Type(), types.Typ[types.String])
+	})
+	if i < 0 || i >= len(call.Args) {
+		return false
+	}
+	if _, typed := queryParams(pass, call.Args[i]); typed {
+		return false
+	}
+	lit := call.Args[i]
+	tv := pass.TypesInfo.Types[lit]
+	args := call.Args[i+1:]
+	if tv.Value == nil || slices.ContainsFunc(args, func(a ast.Expr) bool { return rewrites(pass.TypesInfo.TypeOf(a)) }) {
+		return true
+	}
+	plain := &engine.Call{Named: strings.HasPrefix(fn.Name(), "Named")}
+	if sig.Variadic() && i == sig.Params().Len()-2 && !call.Ellipsis.IsValid() && !slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
+		plain.Args = new(len(args))
+	}
+	sql := constant.StringVal(tv.Value)
+	q, err := ask(pass, lit.Pos(), sql, engine.Declared{Call: plain})
+	if err != nil {
+		if severities(pass, lit.Pos()) != nil {
+			report(pass, lit.Pos(), "internal-error", "%v", err)
+		}
+		return true
+	}
+	for _, d := range q.Diagnostics {
+		reportFixed(pass, position(pass.Fset, lit, d.Start), d.Rule, sqlFixes(lit, sql, d.Fix), d.Message)
+	}
+	reportJudged(pass, call.Pos(), q.Judged)
+	return true
 }
 
 func helperQuery(pass *analysis.Pass, call *ast.CallExpr) (int, bool) {
@@ -969,6 +1010,11 @@ func queryExpr(pass *analysis.Pass, arg ast.Expr) ast.Expr {
 func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
 	_, p, ok := SQLArgs(pass.TypesInfo.TypeOf(queryExpr(pass, arg)))
 	return p, ok
+}
+
+func rewrites(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "github.com/jackc/pgx/v5" && strings.HasSuffix(n.Obj().Name(), "NamedArgs")
 }
 
 func isOption(t types.Type) bool {
