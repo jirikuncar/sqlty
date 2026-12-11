@@ -35,21 +35,21 @@ with the bundled engine until the workspace is trusted.
 Verified by: editors/vscode/src/test/extension.test.ts, editors/vscode/src/test/restricted
 
 r[editor.zed]
-The Zed extension MUST run `sqlty server` for Python and SQL buffers, and for TypeScript,
-TSX and JavaScript buffers once the user names `sqlty` in their `language_servers`, under
-the language identifiers the server reads (`python`, `sql`, `typescript`,
-`typescriptreact`, `javascript`). It MUST run the executable at `lsp.sqlty.binary.path`,
-else `sqlty` on the worktree's `PATH`, else the native executable of the newest
-`@sqlty/cli-<os>-<arch>` npm package, which it installs in its own work directory and
-keeps using when the registry cannot be reached. It MUST pass
-`lsp.sqlty.initialization_options` to the server unchanged, and leave starting the server
-in an untrusted worktree to Zed's worktree trust.
+The Zed extension MUST declare the language server `sqlty` for Python and SQL (the
+`SQL` language of Zed's `sql` extension) and, opted in by the user's `language_servers`,
+for TypeScript, TSX and JavaScript, under the language identifiers `sqlty server` reads
+(`python`, `sql`, `typescript`, `typescriptreact`, `javascript`). It MUST run
+`sqlty server` from `lsp.sqlty.binary.path` (a relative path resolved against the
+worktree root), else `sqlty` on the worktree's `PATH`, else the native executable of the
+newest `@sqlty/cli-<os>-<arch>` npm package, installed in its work directory and kept in
+use when the registry cannot be reached. `lsp.sqlty.initialization_options` MUST reach the
+server unchanged.
 Status: planned (plans/2026-12-11-zed-extension.md)
 
 r[editor.zed.registry]
-`editors/zed` MUST meet the publishing prerequisites of Zed's extension registry: an MIT
-license file in that directory, a version equal to sqlty's (`scripts/bump_version.py`), and
-a build for `wasm32-wasip2`, so it can be listed with `path = "editors/zed"`.
+`editors/zed` MUST meet the publishing prerequisites of Zed's extension registry, so it
+can be listed with `path = "editors/zed"`: an id that names a language-server-only
+extension, an MIT license file in that directory, and no bundled server.
 Status: planned (plans/2026-12-11-zed-extension.md)
 
 r[editor.playground]

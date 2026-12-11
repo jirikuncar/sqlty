@@ -1,28 +1,32 @@
 # Zed extension
 
 Requirements: `r[editor.zed]`, `r[editor.zed.registry]`. Zed users have no sqlty extension
-today; `docs/vs-sqruff.md` names the gap.
+today; `docs/vs-sqruff.md` names the gap twice.
 
 ## Design
 
-`editors/zed`, a Rust crate built by Zed for `wasm32-wasip2` against `zed_extension_api`
-0.7, outside the `rust/` workspace (as sqruff keeps `editors/zed` in its repository).
+`editors/zed`, a Rust crate Zed builds for `wasm32-wasip2` against `zed_extension_api`
+0.7 (Zed 0.205 and newer), outside the `rust/` workspace, as sqruff keeps `editors/zed` in
+its repository.
 
-- `extension.toml`: one language server `sqlty` for `Python`, `SQL`, `TypeScript`, `TSX`
-  and `JavaScript`, with `language_ids` mapping them to `python`, `sql`, `typescript`,
-  `typescriptreact` and `javascript` (the ids `sqlty server` accepts; Zed's default for
-  `TSX` would be `tsx`), and `opt_in_languages` for the last three (question 3).
-- `language_server_command`: `lsp.sqlty.binary` path and arguments from the settings, else
-  `worktree.which("sqlty")`, else `npm_install_package("@sqlty/cli-<os>-<arch>", latest)`
-  and `node_modules/@sqlty/cli-<os>-<arch>/bin/sqlty[.exe]`. The npm platform packages are
-  the only published native executables (GitHub Releases carry no assets). Offline, the
-  installed version is used.
-- `language_server_initialization_options`: `lsp.sqlty.initialization_options` as is, the
-  same keys as `docs/recipes/editors.md`.
-- No semantic token rules: the server's token types are standard ones Zed's default rules
-  style. The docs tell users to set `"semantic_tokens": "combined"` for highlighting.
-- `LICENSE` symlink to the root MIT license; version in `scripts/bump_version.py`.
-- Docs: `docs/recipes/zed.md`; `docs/vs-sqruff.md` drops "no Zed extension yet".
+- `extension.toml`: id `sqlty-lsp` (question 1), one language server `sqlty` for `Python`,
+  `SQL`, `TypeScript`, `TSX` and `JavaScript`, `opt_in_languages` for the last three
+  (question 3), and `language_ids = { TSX = "typescriptreact" }` (Zed's default is the
+  lowercased name, `tsx`, which `sqlty server` drops). Its own version, starting at 0.1.0
+  and raised only when the extension changes: the registry does not tie it to sqlty's.
+- `language_server_command`: `lsp.sqlty.binary` path (joined to `worktree.root_path()`
+  when relative, since Zed would join it to the extension's work directory), arguments
+  (default `server`) and env; else `worktree.which("sqlty")`; else the npm package
+  (question 2). The npm platform packages are the only published native executables:
+  GitHub Releases of sqlty carry no assets.
+- No `language_server_initialization_options`: Zed merges `lsp.sqlty.initialization_options`
+  into the server's itself, so the keys of `docs/recipes/editors.md` work as they are.
+- No semantic token rules: every token type the server sends is a standard one that Zed's
+  default rules style. Highlighting needs `"semantic_tokens": "combined"`, off by default.
+- `LICENSE` symlink to the root MIT license.
+- Docs: `docs/recipes/zed.md` (install, the `sql` extension for `.sql` files, opting in
+  TypeScript, `binary.path`, settings, highlighting); `docs/vs-sqruff.md` drops both
+  "no Zed extension" lines.
 
 ## Hosts
 
@@ -37,38 +41,48 @@ start without `sqlty` on `PATH` downloads one npm package (39 to 54 MB unpacked 
 
 ## Tests
 
-- Unit tests (native `cargo test` in `editors/zed`) for the executable choice and the npm
-  package and path per platform; the functions that call Zed stay one line each.
-- `tests/test_zed.py`: the manifest's language ids are the ones `sqlty server` accepts
-  (`SCRIPTS` plus `python` and `sql`), its version is sqlty's, the license is MIT.
-- CI job for `editors/zed` changes: `cargo test`, `cargo clippy`,
-  `cargo build --target wasm32-wasip2`.
+- Native `cargo test` in `editors/zed` for the pure parts: the choice between configured
+  path (absolute and relative), `PATH` and npm; the npm package and binary path per
+  platform, and the error for a platform with no package; the installed version used
+  when the latest cannot be fetched. The calls into Zed stay one line each.
+- `tests/test_zed.py`: the manifest's language ids are a subset of those `sqlty server`
+  accepts (`SCRIPTS` plus `python` and `sql`), TSX maps to `typescriptreact`,
+  `opt_in_languages` holds TypeScript, TSX and JavaScript, the license file is MIT, and
+  the extension's dependencies are only `zed_extension_api`.
+- CI job on `editors/zed` changes: `cargo fmt --check`, `cargo clippy`, `cargo test`,
+  `cargo build --target wasm32-wasip2`. prek's cargo hooks cover `rust/` only, so the job
+  is the guard.
 
 ## Out of scope
 
-- Publishing to the registry: a pull request to `zed-industries/extensions` adding the
-  submodule with `path = "editors/zed"`, made by the maintainer after a manual test in Zed.
-- A minimum server version check (VS Code's `MINIMUM_VERSION`): the extension cannot run
-  `sqlty version` without a process capability.
-- Highlighting of SQL strings with tree-sitter injections.
+- Publishing: a pull request to `zed-industries/extensions` adding the submodule with
+  `path = "editors/zed"`, after a manual test in Zed at that commit (a registry rule).
+- A minimum server version check like VS Code's `MINIMUM_VERSION`: it would need the
+  `process:exec` capability to run `sqlty version`; left out to keep the extension small.
+- Tree-sitter injections for SQL strings.
 
 ## Risks
 
-- Zed's `semantic_tokens` is off by default, and with ty or basedpyright also sending tokens
-  for Python the result in `combined` mode is untested.
-- Code that calls Zed cannot run outside Zed, so it is tested by hand in a dev extension.
+- A `sqlty` on `PATH` older than VS Code's `MINIMUM_VERSION` (0.3.0) runs unchecked.
+- Zed before `opt_in_languages` support starts the server for TypeScript too.
+- With ty or basedpyright also sending semantic tokens for Python, `combined` mode is
+  untested.
+- Code that calls Zed cannot run outside Zed: tested by hand as a dev extension, which this
+  container cannot do (no Zed), so the maintainer's manual test is the end-to-end check.
 
-## Open questions
+## Questions
+
+The requirements are written for the recommended answers; another answer changes them as
+each option says.
 
 ### 1. Extension id
 
-The id is the name in Zed's Extensions page and in the registry; the settings key stays
-`lsp.sqlty` either way, since it is the language server's name, not the extension's.
+The id is the name on Zed's Extensions page and in the registry. The settings key stays
+`lsp.sqlty` either way, since it is the language server's name.
 
-(a) `sqlty`, as `ty` and `sqruff` are listed today:
+(a) `sqlty`, as `ty` and `sqruff` are listed:
 
 ```toml
-# editors/zed/extension.toml
 id = "sqlty"
 name = "SQLTy"
 ```
@@ -81,40 +95,40 @@ id = "sqlty-lsp"
 name = "SQLTy"
 ```
 
-Recommended: (b). Reviewers of `zed-industries/extensions` enforce the prerequisites on new
-submissions; `ty` and `sqruff` predate or slipped past the rule.
+Recommended: (b), the written prerequisite. With (a), `r[editor.zed.registry]` drops "an
+id that names a language-server-only extension" and the registry review may ask for (b).
 
 ### 2. When `sqlty` is not on the worktree's `PATH`
 
-A uv project has sqlty in `.venv/bin`, which is on `PATH` only when Zed starts from the
-activated environment (or direnv, mise, ... activate it).
+A uv project has sqlty in `.venv/bin`, on `PATH` only when Zed starts from the activated
+environment or direnv or mise activates it.
 
 (a) Install the native executable from npm:
 
 ```text
-open app.py -> status bar "Downloading sqlty" (first time, 39-54 MB)
--> ~/Library/Application Support/Zed/extensions/work/sqlty-lsp/node_modules/
-   @sqlty/cli-darwin-arm64/bin/sqlty server
+open app.py -> status "Downloading" (first time only)
+-> <Zed data dir>/extensions/work/sqlty-lsp/node_modules/@sqlty/cli-darwin-arm64/bin/sqlty server
 ```
 
-It works with no setup. The version is npm's newest, which may differ from the project's
-`uv.lock`; a user who wants the locked one sets:
+Works with no setup. The version is npm's newest, which may differ from the project's
+`uv.lock`; to run the locked one:
 
 ```json
 { "lsp": { "sqlty": { "binary": { "path": ".venv/bin/sqlty" } } } }
 ```
 
-(b) Show an error and start nothing:
+(b) Start nothing and show:
 
 ```text
 sqlty: no sqlty on PATH. Run `uv add --dev sqlty` and start Zed from the activated
 environment, or set lsp.sqlty.binary.path.
 ```
 
-The server always matches what CI runs, at the cost of a setup step for every user, and
-the extension has about 40 fewer lines (no npm code, no platform table).
+The server always matches what CI runs, at the cost of a setup step for every user; the
+extension has no npm code and no platform table (about 40 lines fewer).
 
-Recommended: (a), as ty, ruff and sqruff download their server.
+Recommended: (a), as ty, ruff and sqruff download their server. With (b), the npm clause
+of `r[editor.zed]` becomes "else report how to install sqlty".
 
 ### 3. TypeScript and JavaScript buffers
 
@@ -124,8 +138,7 @@ diagnostics (ESLint reports them).
 (a) Start by default: opening any `.ts` file starts `sqlty server` next to the TypeScript
 server, also in projects that do not use sqlty.
 
-(b) Opt in (`opt_in_languages = ["TypeScript", "TSX", "JavaScript"]`): Python and SQL start
-by default; a TypeScript project names the server:
+(b) Opt in: Python and SQL start by default; a TypeScript project names the server:
 
 ```json
 {
@@ -136,6 +149,6 @@ by default; a TypeScript project names the server:
 }
 ```
 
-Recommended: (b). Someone who installs a sqlty extension writes Python with sqlty, but a
-TypeScript project of theirs rarely uses the ESLint plugin; VS Code also starts on
-`onLanguage:python`, `onLanguage:sql` and `sqlty.toml` only, never on TypeScript alone.
+Recommended: (b). VS Code also starts on `onLanguage:python`, `onLanguage:sql` and
+`sqlty.toml` only, never on TypeScript alone. With (a), `r[editor.zed]` drops "opted in by
+the user's `language_servers`".
