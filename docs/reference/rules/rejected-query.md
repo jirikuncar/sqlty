@@ -31,6 +31,10 @@ function there or in `HAVING`, a window function such as `row_number` without `O
 write: in PostgreSQL a materialized view, a view that is not automatically updatable or a
 view column that is an expression, with no `INSTEAD OF` trigger or `DO INSTEAD` rule for
 the statement; in SQLite any view without an `INSTEAD OF` trigger.
+It also reports what one database rejects though a close one takes it: `RETURNING` in
+MySQL, and in MariaDB `UPDATE ... RETURNING`, the `->` and `->>` operators, `CAST(... AS
+JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(... RETURNING type)`; in CockroachDB
+`MERGE`, `JSON_TABLE`, `TABLESAMPLE` and `AS OF SYSTEM TIME` below the top-level statement.
 
 ```toml
 [tool.sqlty]

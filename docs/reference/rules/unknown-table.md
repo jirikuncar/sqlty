@@ -13,7 +13,8 @@ Default severity: **error**
 
 ## What it does
 
-Reports a query that reads a table the configured schema does not define: a `FROM` or `JOIN` item, a DML target with `RETURNING`, or a qualifier (`x.id`, `x.*`) that names no table or alias in the query.
+Reports a query that reads a table the configured schema does not define: a `FROM` or `JOIN` item, a DML target with `RETURNING`, a qualifier (`x.id`, `x.*`) that names no table or alias in the query, or, in MariaDB, a
+sequence no `CREATE SEQUENCE` defines.
 
 ```toml
 [tool.sqlty]

@@ -8,17 +8,19 @@ to a host's types only through a type map ([hosts/README.md](hosts/README.md)).
 ## Dialects
 
 r[sql.dialect.names]
-`dialect` MUST accept `postgres` (the default), `mysql`, `sqlite` and every other name
-sqlparser-rs knows (`duckdb`, `clickhouse`, `bigquery`, `snowflake`, `mssql`, ... and
+`dialect` MUST accept `postgres` (the default), `mysql`, `sqlite`, `mariadb`, `cockroachdb`
+and every other name sqlparser-rs knows (`duckdb`, `clickhouse`, `bigquery`, `snowflake`, `mssql`, ... and
 `generic`). An unknown name MUST be a configuration error listing the valid ones.
-Verified by: tests/mdtest/type_inference/dialects.md, tests/test_config.py
+Verified by: tests/mdtest/type_inference/dialects.md, tests/test_config.py, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.tiers]
 Support comes in tiers. PostgreSQL 17, MySQL 8.4 and SQLite 3 are specified by the test
-suite: types, nullability, names and rejected SQL. DuckDB has a specified type mapping and
-function catalog. Every other dialect is best effort: it is parsed and typed, its names
+suite: types, nullability, names and rejected SQL. MariaDB 12.3 and CockroachDB 26.4 are
+specified as their differences from MySQL and PostgreSQL (`r[sql.dialect.mariadb]`,
+`r[sql.dialect.cockroachdb]` and the requirements under them). DuckDB has a specified type mapping and function catalog.
+Every other dialect is best effort: it is parsed and typed, its names
 are not checked, and `check` prints a note when a schema is configured.
-Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.generic]
 `generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks
@@ -43,6 +45,91 @@ functions and types of every release up to PostgreSQL 19, such as `error_on_null
 `random(date, date)`, `oid8` and `regdatabase`. The function catalog MUST come from the
 newest release's documentation and name the release that added each function after 14.
 Verified by: tests/mdtest/postgres/postgresql_19.md, tests/mdtest/check/database_versions.md
+
+r[sql.dialect.mariadb]
+`mariadb` MUST parse, check names, read placeholders, report `mysql-sql-marker` and type
+as `mysql` does, with PyMySQL's Python types, except where the requirements below say
+MariaDB 12.3 differs from MySQL 8.4.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.returning]
+In `mariadb`, `INSERT`, `REPLACE` and `DELETE ... RETURNING` MUST return rows, and
+`UPDATE ... RETURNING` MUST be `rejected-query`.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.sequences]
+In `mariadb`, `CREATE SEQUENCE` MUST be part of the schema and a sequence MUST be named by
+`NEXT VALUE FOR s`, `PREVIOUS VALUE FOR s`, `NEXTVAL(s)`, `LASTVAL(s)` and `SETVAL(s, n)`;
+a name no `CREATE SEQUENCE` defines is `unknown-table`. They are `BIGINT` (`BIGINT
+UNSIGNED` for an unsigned sequence): `NEXT VALUE FOR` and `NEXTVAL` never NULL, `PREVIOUS
+VALUE FOR` and `LASTVAL` NULL before the session's first `NEXTVAL`, `SETVAL` NULL when it
+does not move the sequence.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.types]
+In `mariadb`, `UUID`, `INET4` and `INET6` columns MUST be `str` and `VECTOR(n)` `bytes`, as
+PyMySQL returns them.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.functions]
+The `mariadb` function catalog MUST come from the help tables of a MariaDB 12.3 server: a
+MySQL function MariaDB lacks is `unknown-function`, and every function of the catalog MUST
+be typed, by MySQL's rule where MySQL has the function, else by a rule citing MariaDB's
+documentation.
+Verified by: tests/mdtest/mariadb/mariadb.md, tests/mdtest/type_inference/rule_coverage.md
+
+r[sql.dialect.mariadb.rejected]
+In `mariadb`, MySQL syntax MariaDB rejects MUST be `rejected-query`: the `->` and `->>`
+JSON operators, `CAST(... AS JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(...
+RETURNING type)`.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.cockroachdb]
+`cockroachdb` MUST parse, check names, read placeholders and type as `postgres` does, with
+psycopg's Python types and `json-types`, except where the requirements below say
+CockroachDB 26.4 differs from PostgreSQL.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.upsert]
+In `cockroachdb`, `UPSERT INTO t (cols) ...` MUST be read as `INSERT INTO t (cols) ... ON
+CONFLICT (primary key) DO UPDATE SET` each listed column to its new value: a column it
+leaves out keeps the stored value of a conflicting row, so its default proves nothing.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.historical]
+In `cockroachdb`, `AS OF SYSTEM TIME expr` after the `FROM` list of a top-level `SELECT`
+MUST be accepted and change no type; in a subquery, a CTE or a branch of a set operation
+it MUST be `rejected-query`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.types]
+In `cockroachdb`, `INT`, `INTEGER`, `SERIAL` and `SERIAL4` MUST be `BIGINT`, `STRING`
+`TEXT`, an integer literal `BIGINT`, and `/` of two integers `DECIMAL`. A table without a
+primary key MUST have a hidden `rowid BIGINT NOT NULL` column that `*` leaves out.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.functions]
+The `cockroachdb` function catalog MUST come from the built-in functions of a CockroachDB
+26.4 server, with their argument and result types: a PostgreSQL function CockroachDB lacks
+is `unknown-function`, and a function is typed by the result type of the catalog overload
+its arguments match. PostgreSQL's rule types it where that result depends on the arguments
+(`anyelement`), and gives its nullability.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.rejected]
+In `cockroachdb`, PostgreSQL syntax CockroachDB rejects MUST be `rejected-query`: `MERGE`,
+`JSON_TABLE` and `TABLESAMPLE`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.vendor-version]
+`version` MUST be a configuration error with `mariadb` and `cockroachdb`: their catalogs
+name no release, and MySQL's and PostgreSQL's version ranges do not apply to them.
+Verified by: rust/crates/sqlty-cli/tests/cli/config.md
+
+r[sql.dialect.mysql-returning]
+In `mysql`, a `RETURNING` clause of `INSERT`, `REPLACE`, `UPDATE` or `DELETE` MUST be
+`rejected-query`, naming `dialect = "mariadb"` for MariaDB: MySQL has none.
+Verified by: tests/mdtest/mysql/returning.md
 
 ## Schemas
 
@@ -78,9 +165,9 @@ Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/names/s
 
 r[sql.placeholders.styles]
 `%s`, `%b`, `%t`, `%(name)s`, `%%`, `$1`, `?` and `:name` MUST be read as placeholders in
-the PostgreSQL, MySQL and SQLite dialects. A PostgreSQL query that uses both a JSONB `?`
+the PostgreSQL, MySQL, SQLite, MariaDB and CockroachDB dialects. A PostgreSQL query that uses both a JSONB `?`
 operator and a `?` placeholder MUST stay uninferred rather than guess which is which. `%` forms are replaced before parsing, as psycopg does.
-Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md
+Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.placeholders.unknown-type]
 A placeholder MUST be read as a value of unknown type, so it never stops inference, and as

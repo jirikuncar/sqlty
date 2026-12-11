@@ -1,0 +1,138 @@
+# CockroachDB
+
+`cockroachdb` reads queries as `postgres` does and differs where CockroachDB 26.4 differs
+from PostgreSQL: `UPSERT`, `AS OF SYSTEM TIME`, integer width and division, the hidden
+`rowid`, its own functions and PostgreSQL syntax it rejects.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (
+    id INT PRIMARY KEY DEFAULT unique_rowid(),
+    name STRING NOT NULL,
+    nick STRING,
+    score INT DEFAULT 0,
+    created TIMESTAMPTZ NOT NULL DEFAULT now(),
+    tags STRING[]
+);
+CREATE TABLE events (n SERIAL, body STRING NOT NULL);
+```
+
+```toml
+[tool.sqlty]
+dialect = "cockroachdb"
+schema = "schema.sql"
+```
+
+## Types
+
+`INT` and `SERIAL` are eight bytes, `STRING` is `TEXT`, an integer literal is `BIGINT` and
+dividing two integers gives a `DECIMAL`.
+
+```sql
+SELECT id, name, nick, tags, 1 AS one, id / 2 AS half FROM users
+-- columns: id: int (BIGINT)
+-- columns: name: str (TEXT)
+-- columns: nick: str | None (TEXT)
+-- columns: tags: list[str] | None (ARRAY<TEXT>)
+-- columns: one: int (BIGINT)
+-- columns: half: decimal.Decimal (DECIMAL)
+```
+
+A table without a primary key has a hidden `rowid`, which `*` leaves out.
+
+```sql
+SELECT rowid, n FROM events
+-- columns: rowid: int (BIGINT)
+-- columns: n: int (BIGINT)
+
+SELECT * FROM events
+-- columns: n: int (BIGINT)
+-- columns: body: str (TEXT)
+```
+
+## `UPSERT`
+
+`UPSERT INTO` returns rows with `RETURNING`. A column it leaves out keeps the stored value
+of an existing row, so its default proves nothing.
+
+```sql
+UPSERT INTO users (id, name) VALUES ($1, $2) RETURNING id, created, score
+-- columns: id: int (BIGINT)
+-- columns: created: datetime.datetime (TIMESTAMPTZ)
+-- columns: score: int | None (BIGINT)
+-- params: 1: int (BIGINT)
+-- params: 2: str (TEXT)
+```
+
+## `AS OF SYSTEM TIME`
+
+A historical read of a top-level `SELECT` has the types of the same query without it.
+
+```sql
+SELECT id, name FROM users AS OF SYSTEM TIME '-10s' WHERE id = $1
+-- columns: id: int (BIGINT)
+-- columns: name: str (TEXT)
+
+SELECT u.id FROM users AS u AS OF SYSTEM TIME follower_read_timestamp()
+-- columns: id: int (BIGINT)
+```
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "CockroachDB takes `AS OF SYSTEM TIME` only on a top-level statement"
+a = SQL("--sql\nSELECT n FROM (SELECT id AS n FROM users AS OF SYSTEM TIME '-10s') AS t")
+# error: [rejected-query] "CockroachDB takes `AS OF SYSTEM TIME` only on a top-level statement"
+b = SQL("--sql\nSELECT id FROM users UNION ALL SELECT id FROM users AS OF SYSTEM TIME '-10s'")
+```
+
+## Functions
+
+A function is typed by CockroachDB's catalog: `length` is `BIGINT` and `extract` a `float`,
+where PostgreSQL gives `INT` and `NUMERIC`. A function only CockroachDB has is typed; one
+only PostgreSQL has is unknown.
+
+```sql
+SELECT length(name) AS len, extract(year FROM created) AS y, unique_rowid() AS a, cluster_logical_timestamp() AS b, to_english(id) AS c, gen_random_uuid() AS d, coalesce(nick, name) AS e FROM users
+-- columns: len: int (BIGINT)
+-- columns: y: float (DOUBLE)
+-- columns: a: int (BIGINT)
+-- columns: b: decimal.Decimal (DECIMAL)
+-- columns: c: str (TEXT)
+-- columns: d: uuid.UUID (UUID)
+-- columns: e: str (TEXT)
+```
+
+```python
+from sqlty import SQL
+
+# error: [unknown-function] "function `regexp_count` is not known to sqlty, so its result is untyped"
+a = SQL("--sql\nSELECT regexp_count(name, 'a') AS x FROM users")
+# error: [unknown-function] "function `date_bin` is not known to sqlty, so its result is untyped"
+b = SQL("--sql\nSELECT date_bin('1 hour', created, now()) AS x FROM users")
+```
+
+## PostgreSQL syntax CockroachDB rejects
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "CockroachDB has no `MERGE`; use UPSERT or INSERT ... ON CONFLICT"
+a = SQL("--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DELETE")
+# error: [rejected-query] "CockroachDB has no `JSON_TABLE`"
+b = SQL("--sql\nSELECT jt.x FROM JSON_TABLE('[]'::jsonb, '$[*]' COLUMNS (x INT PATH '$.x')) AS jt")
+# error: [rejected-query] "CockroachDB has no `TABLESAMPLE`"
+c = SQL("--sql\nSELECT id FROM users TABLESAMPLE SYSTEM (10)")
+```
+
+## Names
+
+Names are checked as in PostgreSQL.
+
+```python
+from sqlty import SQL
+
+# error: [unknown-column] "column `nope` does not exist in `users`"
+a = SQL("--sql\nSELECT nope FROM users")
+```

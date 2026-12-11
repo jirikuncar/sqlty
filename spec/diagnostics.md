@@ -48,8 +48,8 @@ Verified by: tests/test_docs.py::test_a_rule_that_ships_off_says_why
 r[diagnostics.rules.schema-needed]
 Name rules other than `unsupported-syntax`, `duplicate-alias` and `rejected-query` MUST be
 judged only when a schema is configured, and tables, columns and ambiguity only in the
-`postgres`, `mysql` and `sqlite` dialects.
-Verified by: tests/mdtest/check/names/schema_less_and_dialects.md
+`postgres`, `mysql`, `sqlite`, `mariadb` and `cockroachdb` dialects.
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[diagnostics.rules.no-guess]
 A suggestion or fix MUST be offered only when it is unambiguous: a tie between candidate

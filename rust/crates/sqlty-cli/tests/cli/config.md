@@ -24,7 +24,7 @@ Found 1 error(s)
 
 $ sqlty check --dialect nosuch q.py
 ? 2
-error: invalid value 'nosuch' for '--dialect <DIALECT>': unknown dialect 'nosuch'; expected one of: postgres, mysql, sqlite, clickhouse, generic, ansi, bigquery, databricks, duckdb, hive, mssql, oracle, redshift, snowflake, spark, sparksql, teradata
+error: invalid value 'nosuch' for '--dialect <DIALECT>': unknown dialect 'nosuch'; expected one of: postgres, mysql, sqlite, mariadb, cockroachdb, clickhouse, generic, ansi, bigquery, databricks, duckdb, hive, mssql, oracle, redshift, snowflake, spark, sparksql, teradata
 
 For more information, try '--help'.
 
@@ -78,6 +78,14 @@ For more information, try '--help'.
 $ sqlty check -c 'python-version = "3.9"' q.py
 ? 2
 sqlty: error: --config: [tool.sqlty] python-version must be one of: 3.12, 3.13, 3.14, 3.15
+
+$ sqlty check -c 'dialect = "mariadb"' -c 'version = ">=11.4"' q.py
+? 2
+sqlty: error: --config: [tool.sqlty] version is not supported with dialect mariadb: its function catalog names no release
+
+$ sqlty check -c 'dialect = "cockroachdb"' -c 'version = ">=26"' q.py
+? 2
+sqlty: error: --config: [tool.sqlty] version is not supported with dialect cockroachdb: its function catalog names no release
 
 $ sqlty check bad
 ? 2
