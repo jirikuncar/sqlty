@@ -35,7 +35,8 @@ Verified by: rust/crates/sqlty-sql/tests/placeholders.rs::pgx_names, rust/crates
 r[hosts.go.drivers.named]
 A pgx v5 or `pgxscan` call, or a `r[hosts.go.helpers]` call, whose first argument after the
 query and any `QueryExecMode` or `QueryResultFormats` options is a `pgx.NamedArgs`, a
-`pgx.StrictNamedArgs`, or a call of `pgx.StructArgs` or `pgx.StrictStructArgs`, MUST check
+`pgx.StrictNamedArgs`, a call of `pgx.StructArgs` or `pgx.StrictStructArgs`, or another
+`pgx.QueryRewriter` (whose names are not known), MUST check
 the query's SQL as `r[hosts.go.drivers]` does, and report as `param-count-mismatch` any
 numbered placeholder (the rewrite leaves it in place, bound to a named value) and any
 argument after the rewriter (pgx drops it). When the names are known, from a composite
@@ -46,7 +47,8 @@ exported fields, named by the `db` tag up to its first comma, else the field nam
 `Strict` forms) and, for the `Strict` forms, each name no placeholder uses. With
 `SQL[R, P]`, each value MUST fit the parameter of `P` its placeholder numbers
 (`param-type-mismatch`), as values of sqlx's `Named` functions do. A query with `@name`
-placeholders given positional arguments MUST be `param-count-mismatch`. Names in a map
+placeholders given positional or `sql.Named` arguments MUST be `param-count-mismatch`.
+`P` is matched by position: its parameter names are not compared with the `@name`s. Names in a map
 variable, and the errors `StructArgs` raises for an empty `db` tag or a repeated name, are
 not checked. The engine matches names and reports; the analyzer passes it the names and
 compares Go types.
@@ -58,7 +60,8 @@ checked as its driver binds them. On SQLite by name: each `:name`, `@name` or `$
 placeholder no argument names, and any `?` placeholder (mattn/go-sqlite3 leaves it NULL),
 is `param-count-mismatch`, and with `SQL[R, P]` each value fits its parameter
 (`param-type-mismatch`). On PostgreSQL by position, as pgx's and lib/pq's `database/sql`
-drivers drop the names, so the values are checked as other arguments are. On MySQL the
+drivers drop the names, so the values are checked as other arguments are (a query read
+with pgx's `@name`s is `r[hosts.go.drivers.named]`). On MySQL the
 call is `param-count-mismatch`, since go-sql-driver/mysql rejects named arguments. Other
 dialects, and a call that also passes a `sql.Out` or a value without a name, are not
 checked.
