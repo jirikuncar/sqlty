@@ -30,7 +30,7 @@ linted most recently, per sqruff configuration and dialect, and MUST NOT lint a 
 text again: an edit to one query of a file in the server lints that query alone. Findings
 MUST equal a fresh lint's, at the query's current position. A thread MUST remember at most
 4096 query texts, however many edits were made.
-Status: planned (plans/2026-12-11-sqruff-cache.md)
+Verified by: rust/crates/sqlty-format/tests/api.rs::an_edit_lints_only_the_query_it_changed, rust/crates/sqlty-format/tests/api.rs::a_remembered_query_reports_at_its_new_position, rust/crates/sqlty-format/tests/api.rs::a_placeholder_is_remembered_apart_from_text_of_the_same_length
 
 r[perf.completion]
 Completion, hover and signature help per keystroke MUST NOT grow with the number of

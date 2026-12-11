@@ -64,7 +64,8 @@ sqruff = "warn"
 
 sqruff's layout rules are left out: [`sqlty format`](../../guide/formatting.md)
 lays out queries. Only the Python checks (`sqlty check`, `sqlty server` and the
-playground) run this rule: the ESLint plugin and `sqlty-vet` ignore it.
+playground) run this rule: the ESLint plugin and `sqlty-vet` ignore it. In the editor, a
+query is linted again only when its text changes, so an edit costs one query's lint.
 
 sqlty reads the sqruff configuration (`.sqlfluff`, `.sqruff`, `.sqruff.ini`,
 `pyproject.toml` or `sqruff.toml`) in the directory of `sqlty.toml` or `pyproject.toml`,

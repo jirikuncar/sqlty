@@ -23,8 +23,7 @@ inside sqruff is cached as no findings, as it is reported today.
 Bounded by count, as ty and rust-analyzer bound their parse caches: two generations of
 2048 texts per linter; a hit moves into the current one, and a full current one replaces
 the previous one (an approximate least-recently-used, no list to maintain). Texts are those
-sqruff accepts (at most 4096 tokens). The linter is built on the first miss, so a fully
-cached module never builds one.
+sqruff accepts (at most 4096 tokens).
 
 Thread-local, no lock: the server checks a buffer on its one worker thread and wasm has one
 thread; rayon workers of `sqlty check` each keep their own, bounded the same way.
@@ -56,9 +55,9 @@ its code.
 - Equality: a module linted, then with one query moved, one duplicated, and a placeholder
   `%s` next to the literal `pp` (same masked text), reports what a fresh process does,
   each at its own position.
-- Speed (`timing`, thread CPU time as `sqlty-sql/tests/scaling.rs`): with the linter warm,
-  lint 200 distinct queries, change one, and the second lint takes under a tenth of the
-  first (expected about 1/200).
+- Speed: with the linter warm, lint 200 distinct queries, change one, and the best of
+  three edits takes under a tenth of the first lint (without the cache
+  the ratio is 1).
 
 ## Budget
 

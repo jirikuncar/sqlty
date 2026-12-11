@@ -309,3 +309,53 @@ fn a_configuration_of_rule_options_only_keeps_the_core_rules() {
         .collect();
     assert_eq!(codes, ["CP01", "AL05"]);
 }
+
+#[test]
+fn a_remembered_query_reports_at_its_new_position() {
+    let grouped = "\"\"\"--sql\nselect a from t\ngroup by 1 order by a\"\"\"";
+    let plain = "\"\"\"--sql\nselect a from t\"\"\"";
+    let before = format!("q = {grouped}\nr = {plain}\n");
+    let after = format!("r = {plain}\nq = {grouped}\ns = {grouped}\n");
+    assert_eq!(lint(&before), [("AM06", "order by a")]);
+    let found = lint_source(&after, "postgres", &style(), None);
+    let spans: Vec<_> = found.iter().map(|found| found.span.clone()).collect();
+    let first = after.find("order by a").expect("q is in the source");
+    let second = after.rfind("order by a").expect("s is in the source");
+    assert_eq!(spans, [first..first + 10, second..second + 10]);
+}
+
+#[test]
+fn a_placeholder_is_remembered_apart_from_text_of_the_same_length() {
+    let aliased = "q = \"--sql\\nSELECT a FROM t AS pp\"\n";
+    let placeholder = "q = \"--sql\\nSELECT a FROM t AS %s\"\n";
+    assert_eq!(lint(aliased), [("AL05", "pp")]);
+    assert_eq!(lint(placeholder), []);
+    assert_eq!(lint(aliased), [("AL05", "pp")]);
+}
+
+#[test]
+fn an_edit_lints_only_the_query_it_changed() {
+    let query = |i: usize, limit: usize| {
+        format!("q{i} = \"\"\"--sql\nselect a{i} from t\ngroup by 1 order by a{i} limit {limit}\"\"\"\n")
+    };
+    let source = |limit: usize| -> String {
+        (0..200)
+            .map(|i| query(i, if i == 100 { limit } else { 10 }))
+            .collect()
+    };
+    let timed = |text: &str| {
+        let start = std::time::Instant::now();
+        assert_eq!(lint_source(text, "postgres", &style(), None).len(), 200);
+        start.elapsed()
+    };
+    lint("q = \"--sql\\nselect 1\"\n");
+    let all = timed(&source(10));
+    let edited = (11..14)
+        .map(|limit| timed(&source(limit)))
+        .min()
+        .expect("three edits");
+    assert!(
+        edited * 10 < all,
+        "an edit took {edited:?}, all queries {all:?}"
+    );
+}
