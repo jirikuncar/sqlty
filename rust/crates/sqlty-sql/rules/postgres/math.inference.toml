@@ -90,3 +90,12 @@ type = "@series"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
 reasoning = "The overloads take two `integer`, `bigint` or `numeric` arguments and return that type, so the result is the arguments' common type with `smallint` widened to `integer`."
+
+[[function]]
+id = "postgres.math.gamma"
+functions = ["GAMMA", "LGAMMA"]
+dialects = ["postgres"]
+type = "DOUBLE"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
+reasoning = "The documentation gives both a `double precision` result."

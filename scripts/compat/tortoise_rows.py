@@ -6,6 +6,10 @@ from collections.abc import Iterator
 from harness import Row
 
 DIALECTS = {"postgres": "postgres", "mysql": "mysql", "sqlite": "sqlite"}
+ARGUMENTS: dict[str, dict[str, int]] = {
+    "CharField": {"max_length": 100},
+    "DecimalField": {"max_digits": 10, "decimal_places": 2},
+}
 
 
 def _python(field_type: object) -> str | None:
@@ -25,11 +29,7 @@ def rows() -> Iterator[Row]:
         if not (inspect.isclass(cls) and issubclass(cls, fields.Field)) or cls is fields.Field:
             continue
         try:
-            field = (
-                cls(max_length=100)
-                if name == "CharField"
-                else (cls(max_digits=10, decimal_places=2) if name == "DecimalField" else cls())
-            )
+            field = cls(**ARGUMENTS.get(name, {}))
         except TypeError:
             continue
         for dialect, db in DIALECTS.items():

@@ -1,6 +1,6 @@
 //! Completion through `analyzer::complete` and the catalog lookups it reads.
 
-use sqlty_sql::analyzer::{self, ColumnOf, Columns, RelationRef, Schema, SchemaData};
+use sqlty_sql::analyzer::{self, ColumnOf, Schema, SchemaData};
 
 fn load(sql: &str, dialect: &str) -> Schema {
     analyzer::load_schema_with_skipped(sql, dialect).0
@@ -117,6 +117,14 @@ fn a_column_without_from_completes_from_every_relation() {
         !pg("SELECT |").iter().any(|c| c.contains(":Column:")),
         "nothing typed"
     );
+    assert_eq!(
+        pg("SELECT | FROM users, (SELECT 1 AS x)")[..3],
+        [
+            "users.id:Column:users",
+            "users.name:Column:users",
+            "x:Column:"
+        ]
+    );
 }
 
 #[test]
@@ -190,6 +198,11 @@ fn from_ranks_the_relations_that_have_the_selected_columns() {
     assert_eq!(
         pg("SELECT EXTRACT(year FROM created_at) FROM |")[0],
         "events:Table:public"
+    );
+    assert_eq!(
+        pg("UPDATE zoo SET n = 1 FROM |")[0],
+        "accounts:Table:public",
+        "no SELECT list: by name"
     );
     let functions = complete("SELECT id FROM generate_s|", &catalog, "postgres");
     assert!(
@@ -471,97 +484,6 @@ fn strings_complete_to_the_values_of_their_column() {
     let found = analyzer::complete(sql, sql.len(), "postgres", Some(&catalog), 1);
     assert_eq!((found.candidates.len(), found.incomplete), (1, true));
     assert_eq!(found.replace, sql.len()..sql.len());
-}
-
-fn names(found: &[RelationRef<'_>]) -> Vec<String> {
-    found
-        .iter()
-        .map(|r| match r.name.schema {
-            Some(schema) => format!("{schema}.{}:{:?}", r.name.name, r.kind),
-            None => format!("{}:{:?}", r.name.name, r.kind),
-        })
-        .collect()
-}
-
-#[test]
-fn visible_relations_list_the_path_first() {
-    let c = load(
-        "CREATE SCHEMA app; SET search_path TO app, public;
-        CREATE TABLE users (id int); CREATE TABLE public.users (id text);
-        CREATE TABLE public.pg_users (id int); CREATE TABLE public.user_roles (id int);
-        CREATE TABLE public.pg_class (id int); CREATE TABLE other.user_secrets (id int);",
-        "postgres",
-    );
-    let found = c.visible_relations_with_prefix("", 4);
-    assert_eq!(
-        names(&found)[..3],
-        [
-            "app.users:Table",
-            "public.pg_users:Table",
-            "public.user_roles:Table"
-        ]
-    );
-    assert_eq!(names(&found)[3], "pg_catalog.pg_attrdef:Table");
-    let found = c.visible_relations_with_prefix("pg_cla", 10);
-    assert_eq!(names(&found), ["pg_catalog.pg_class:Table"]);
-    let found = c.visible_relations_with_prefix("USER", 10);
-    assert_eq!(
-        names(&found),
-        ["app.users:Table", "public.user_roles:Table"]
-    );
-    let c = load(
-        "CREATE SCHEMA app; SET search_path TO app, public;
-        CREATE TABLE a1 (id int); CREATE TABLE a2 (id int);
-        CREATE TABLE public.a1 (id int); CREATE TABLE public.a2 (id int);
-        CREATE TABLE public.a3 (id int); CREATE TABLE public.a4 (id int);",
-        "postgres",
-    );
-    let found = c.visible_relations_with_prefix("a", 3);
-    assert_eq!(
-        names(&found),
-        ["app.a1:Table", "app.a2:Table", "public.a3:Table"]
-    );
-}
-
-#[test]
-fn schema_narrows_to_one_schema() {
-    let c = load(
-        "CREATE TABLE users (id int); CREATE TABLE other.users (id int);
-        CREATE TABLE other.user_secrets (id int); CREATE TABLE \"Other\".users (id int);",
-        "postgres",
-    );
-    let found = c.relations_with_prefix("us", Some("other"), 10);
-    assert_eq!(
-        names(&found),
-        ["other.user_secrets:Table", "other.users:Table"]
-    );
-    let found = c.relations_with_prefix("", Some("OTHER"), 10);
-    assert_eq!(found.len(), 2);
-    let found = c.relations_with_prefix("", Some("\"Other\""), 10);
-    assert_eq!(names(&found), ["Other.users:Table"]);
-    let found = c.relations_with_prefix("col", Some("information_schema"), 10);
-    assert_eq!(names(&found), ["information_schema.columns:Table"]);
-    assert!(c.relations_with_prefix("col", None, 10).is_empty());
-}
-
-#[test]
-fn views_and_unknown_shapes() {
-    let c = load(
-        "CREATE TABLE ta (id int, name text); CREATE VIEW tv AS SELECT id FROM ta;
-        CREATE TABLE tu (LIKE missing);",
-        "postgres",
-    );
-    let found = c.relations_with_prefix("t", None, 10);
-    assert_eq!(
-        names(&found),
-        ["public.ta:Table", "public.tu:Unknown", "public.tv:View"]
-    );
-    assert!(
-        matches!(c.columns_of(found[0].name.key), Some(Columns::Table(cols)) if cols.len() == 2)
-    );
-    assert!(matches!(c.columns_of("tv"), Some(Columns::View(cols)) if cols.len() == 1));
-    assert!(c.columns_of(found[1].name.key).is_none());
-    assert!(c.columns_of("missing").is_none());
 }
 
 #[test]

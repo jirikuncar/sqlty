@@ -24,18 +24,19 @@ def private_uses(source: str) -> int:
     attributes: list[ast.Attribute] = []
     uses = 0
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Attribute):
-            attributes.append(node)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name.split(".")[0] == "sqlty":
-                    uses += private(alias.name)
-                    modules.add(alias.asname or "sqlty")
-        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "sqlty":
-            uses += sum(private(f"{node.module}.{alias.name}") for alias in node.names)
-            modules.update(alias.asname or alias.name for alias in node.names)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            uses += bool(re.fullmatch(r"sqlty(\.\w+)+", node.value) and private(node.value))
+        match node:
+            case ast.Attribute():
+                attributes.append(node)
+            case ast.Import():
+                for alias in node.names:
+                    if alias.name.split(".")[0] == "sqlty":
+                        uses += private(alias.name)
+                        modules.add(alias.asname or "sqlty")
+            case ast.ImportFrom(module=str(module)) if module.split(".")[0] == "sqlty":
+                uses += sum(private(f"{module}.{alias.name}") for alias in node.names)
+                modules.update(alias.asname or alias.name for alias in node.names)
+            case ast.Constant(value=str(value)):
+                uses += bool(re.fullmatch(r"sqlty(\.\w+)+", value) and private(value))
     return uses + sum(
         ast.unparse(a.value).split(".")[0] in modules and private(a.attr) for a in attributes
     )

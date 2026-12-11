@@ -95,28 +95,28 @@ pub fn highlight(
                 let cast_type = |first: usize| Highlight::Type {
                     builtin: builtin(qualified(&tokens, first, schema), SchemaData::defines_type),
                 };
-                if let Some(first) = typed.filter(|&first| first != at) {
-                    Some(cast_type(first))
-                } else if word.quote_style.is_none()
-                    && !after_period
-                    && KEYWORDS
-                        .binary_search(&word.value.to_ascii_uppercase().as_str())
-                        .is_ok()
-                    && !(CALLED_KEYWORDS
-                        .iter()
-                        .any(|k| word.value.eq_ignore_ascii_case(k))
-                        && calls.binary_search(&at).is_ok())
-                {
-                    Some(Highlight::Keyword)
-                } else if calls.binary_search(&at).is_ok() {
-                    Some(Highlight::Function {
+                let called = || calls.binary_search(&at).is_ok();
+                let keyword = || {
+                    word.quote_style.is_none()
+                        && !after_period
+                        && KEYWORDS
+                            .binary_search(&word.value.to_ascii_uppercase().as_str())
+                            .is_ok()
+                        && !(CALLED_KEYWORDS
+                            .iter()
+                            .any(|k| word.value.eq_ignore_ascii_case(k))
+                            && called())
+                };
+                match typed.filter(|&first| first != at) {
+                    Some(first) => Some(cast_type(first)),
+                    None if keyword() => Some(Highlight::Keyword),
+                    None if called() => Some(Highlight::Function {
                         builtin: builtin(
                             qualified(&tokens, at, schema),
                             SchemaData::defines_function,
                         ),
-                    })
-                } else {
-                    typed.map(cast_type)
+                    }),
+                    None => typed.map(cast_type),
                 }
             }
             Token::Number(..) => Some(Highlight::Number),
@@ -136,11 +136,8 @@ pub fn highlight(
             _ => Some(Highlight::Operator),
         };
         after_period = *token == Token::Period;
-        let (Some(start), Some(end)) = (offsets.offset(span.start), offsets.offset(span.end))
-        else {
-            continue;
-        };
-        let end = start + sql[start..end].trim_end().len();
+        let [start, end] = [span.start, span.end].map(|at| offsets.offset(at).unwrap_or(sql.len()));
+        let end = start + sql[start..end.max(start)].trim_end().len();
         while names.next_if(|(range, _)| range.start < start).is_some() {}
         let name = names
             .next_if(|(range, _)| *range == (start..end))

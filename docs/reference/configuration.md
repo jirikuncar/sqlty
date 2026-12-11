@@ -114,8 +114,8 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`json-types`](#json-types) | `"typing.Any"`, `"typing.TypedDict"`, `"sqlty.JSON"` | `"typing.Any"` | `rewrite`, `check --fix` | How a JSON column is typed: `typing.Any`, a generated `TypedDict` where its shape is known, and `sqlty.JSON` where it is not |
 | [`param-types`](#param-types) | `true`, `false` | `true` | `rewrite`, `check --fix` | Whether `SQL[R]` calls get the type of their parameters, `SQL[R, P]` |
 | [`row-style`](#row-style) | `"tuple"`, `"namedtuple"`, `"typeddict"`, `"dataclass"`, `"pydantic"` | `"tuple"` | `rewrite`, `check --fix` | What a query run only by `sqlty.drivers` helpers, and a composite column, get as their type: `tuple`, or a generated class |
-| [`preview`](#preview) | boolean | `false` | `check` | Turn on features still in preview: query variants |
-| [`max-query-variants`](#max-query-variants) | positive integer | `64` | `check` | With `preview`, the most variants of a query built in branches that `check` checks |
+| [`preview`](#preview) | boolean | `true` | `check` | Check queries built in branches once per variant; `false` skips them |
+| [`max-query-variants`](#max-query-variants) | positive integer | `64` | `check` | The most variants of a query built in branches that `check` checks |
 | [`coerce-row-types`](#coerce-row-types) | list of strings | `[]` | `check` | `TypedDict`, `NamedTuple` and dataclass rows, as `module.Name`, the code validates with Pydantic |
 | [`functions`](#functions) | array of tables | `[]` | `check` | Helper functions whose string argument is a query |
 | [`types`](#types) | table of SQL type or `table.column` = Python type | `{}` | `rewrite`, `check` | Python types a converter above the driver gives a SQL type or a column |
@@ -158,9 +158,10 @@ it sets another `dialect`. `>16` still allows 16.x minor releases: write `>=17` 
 PostgreSQL and SQLite are checked:
 
 - PostgreSQL: the syntax `MERGE` (15), `MERGE ... RETURNING`, `WHEN NOT MATCHED BY SOURCE`
-  and `JSON_TABLE` (17), `RETURNING old`/`new` (18), and `IGNORE NULLS`/`RESPECT NULLS`
-  (19), the functions added in 15 to 17, such as `regexp_count` (15) and `any_value` (16),
-  and the exclusive backup functions 15 removed, such as `pg_start_backup`.
+  and `JSON_TABLE` (17), `RETURNING old`/`new` (18), `IGNORE NULLS`/`RESPECT NULLS` and
+  `ON CONFLICT DO SELECT` (19), the functions added in 15 to 19, such as `regexp_count` (15),
+  `uuidv7` (18) and `error_on_null` (19), and the exclusive backup functions 15 removed, such
+  as `pg_start_backup`.
 - SQLite: the syntax `UPDATE ... FROM` (3.33), `RETURNING` (3.35), the `->` and `->>`
   operators (3.38), and `RIGHT` and `FULL` joins and `IS [NOT] DISTINCT FROM` (3.39), and the
   core functions added since 3.31, such as `iif` (3.32), the math functions (3.35) and
@@ -372,26 +373,23 @@ Example: [`examples/05_import_style/`](https://github.com/jirikuncar/sqlty/tree/
 
 ## `preview`
 
-`true` turns on features that may still change before they are on by default:
-
-- [Query variants](../guide/query-variants.md): a query built from names bound in
-  branches is checked once per path that builds it, instead of being skipped as
-  `dynamic-query`.
+`true` (default) checks [query variants](../guide/query-variants.md): a query built from
+names bound in branches is checked once per path that builds it. `false` skips such a
+query as `dynamic-query`.
 
 ```toml
 [tool.sqlty]
-preview = true
+preview = false
 ```
 
 ## `max-query-variants`
 
-With `preview`, the most variants of one query that `check` checks, `64` by default. A
+The most variants of one query that `check` checks, `64` by default. A
 query with more is reported as `dynamic-query`, or `unchecked-query` for a
 `psycopg.sql` composition, with the count: it is never checked on part of its variants.
 
 ```toml
 [tool.sqlty]
-preview = true
 max-query-variants = 256
 ```
 
@@ -489,6 +487,17 @@ query-param = "query"
 <!-- /generated:config-function-keys -->
 
 Entries without `import-path` or `query-param` are skipped with a warning.
+
+For Go, `import-path` is the package path and the function name, or a method's type and
+name; `sqlty-vet` checks each call's string argument as it checks a `db.Query` call:
+
+`sqlty.toml`:
+
+```toml
+[[functions]]
+import-path = "example.com/app/db.Store.Run"
+query-param = "query"
+```
 
 ## `types`
 

@@ -147,6 +147,8 @@ itself, or sqlty's own `sys.path`, and never imports it. Without a definition,
 they are checked only when passed by keyword (`fetch_all(query="...", form=int)`).
 For an `@overload`ed helper, positions come from the implementation, or from the
 first overload naming both parameters when the implementation does not.
+Calls are found in the modules that import the helper and, by its bare name, in
+`pkg.db` itself.
 
 ### Re-exported names
 

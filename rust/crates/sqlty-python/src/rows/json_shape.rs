@@ -304,20 +304,19 @@ fn check_member(
                 mismatch(built, member, path, out);
             }
         }
-        JsonShape::Object(fields) => {
-            if mapping {
+        JsonShape::Object(fields) => match row_type {
+            _ if mapping => {
                 if let Some(parts) = mapping_parts(member, path, ctx, out) {
                     for field in fields {
                         let inner = join(path, &field.name);
                         check(&field.value, &parts, &inner, ctx, out, depth + 1);
                     }
                 }
-            } else if let Some(info) = row_type {
-                check_row_type(fields, info, path, ctx, out, depth);
-            } else if builtin || list {
-                mismatch(built, member, path, out);
             }
-        }
+            Some(info) => check_row_type(fields, info, path, ctx, out, depth),
+            None if builtin || list => mismatch(built, member, path, out),
+            None => {}
+        },
         scalar => {
             if (builtin || list || mapping || row_type.is_some())
                 && !scalar_heads(scalar, ctx.lax).contains(&head)

@@ -4,7 +4,7 @@ use proptest::prelude::*;
 use ruff_text_size::Ranged;
 use sqlty_python::scopes::Scan;
 use sqlty_python::types::symbols::Source;
-use sqlty_python::variants::{query_variants, Found};
+use sqlty_python::variants::{Found, Variants};
 
 use crate::draw::{check, Draw};
 use crate::engine::VERSION;
@@ -201,10 +201,9 @@ fn read(source: &str) -> (Option<BTreeSet<String>>, Option<String>) {
     let stack: Vec<_> = scan
         .stack(scope)
         .iter()
-        .map(|scope| scan.scopes[*scope])
+        .map(|scope| scan.local(*scope))
         .collect();
-    match query_variants(
-        &source,
+    match Variants::new(&source).of(
         &stack,
         call.range(),
         &call.arguments.args[0],

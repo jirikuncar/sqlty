@@ -24,7 +24,7 @@ pub(crate) fn view_columns(
     view: &sqlparser::ast::CreateView,
 ) -> Vec<Column> {
     let analyzer = Analyzer::new(catalog, dialect);
-    let mut columns = match analyzer.query_columns(&view.query) {
+    let mut columns = match analyzer.query_columns(&view.query, None) {
         Ok(Some(columns)) => columns,
         _ => vec![Column::unknown("*")],
     };

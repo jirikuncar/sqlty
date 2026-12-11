@@ -34,6 +34,12 @@ TOML assignment on top, merging tables key by key, last value winning. Flags of 
 name (`--dialect`, `--schema`, `--exclude`, ...) MUST win over the file.
 Verified by: rust/crates/sqlty-project/tests/flags.rs, tests/test_cli.py
 
+r[config.warnings]
+A workspace MUST warn, once each, about what its own configurations and schemas could not
+read or ignore, such as a sqruff `dialect` that differs from the database's. Warnings of
+another workspace in the same process MUST NOT appear in it.
+Verified by: rust/crates/sqlty-project/tests/workspace.rs::each_workspace_warns_about_its_own_sqruff_configuration
+
 ## Keys
 
 r[config.keys]

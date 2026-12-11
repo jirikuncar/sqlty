@@ -17,7 +17,7 @@ use super::context::{Analyzer, Branch, Carried, TenantSink, Unpinned};
 use super::grouping::has_aggregate;
 use super::names::{object_name, table_key};
 use super::sources::{any_merging_join, relation_name, Scope};
-use super::writes::{assigned_names, written_rows};
+use super::writes::{assigned_values, written_rows};
 use crate::column::Column;
 use crate::diagnostics::{Diagnostics, Rule};
 
@@ -219,21 +219,19 @@ impl Analyzer<'_> {
             let (reference, options) = match item {
                 SelectItem::UnnamedExpr(expr)
                 | SelectItem::ExprWithAlias { expr, .. }
-                | SelectItem::ExprWithAliases { expr, .. } => {
-                    if has_window(expr) {
-                        return None;
-                    }
+                | SelectItem::ExprWithAliases { expr, .. }
+                    if !has_window(expr) =>
+                {
                     let node = self.local_node(expr, scope);
                     passed.push(node.filter(|node| !grouped || keys.contains(node)));
                     continue;
                 }
                 SelectItem::Wildcard(options) => (None, options),
-                SelectItem::QualifiedWildcard(kind, options) => {
-                    let SelectItemQualifiedWildcardKind::ObjectName(name) = kind else {
-                        return None;
-                    };
-                    (Some(object_name(name)), options)
-                }
+                SelectItem::QualifiedWildcard(
+                    SelectItemQualifiedWildcardKind::ObjectName(name),
+                    options,
+                ) => (Some(object_name(name)), options),
+                _ => return None,
             };
             if *options != WildcardAdditionalOptions::default()
                 || reference.is_none() && any_merging_join(&select.from)
@@ -481,12 +479,13 @@ impl Analyzer<'_> {
         if catalog.is_tenant_table(&key) {
             return;
         }
-        let assigned = assigned_names(&insert.assignments);
         let (columns, rows): (Vec<String>, Vec<Vec<&Expr>>) = match &insert.source {
-            None => (
-                assigned,
-                vec![insert.assignments.iter().map(|a| &a.value).collect()],
-            ),
+            None => {
+                let (columns, row) = assigned_values(&insert.assignments)
+                    .map(|(column, value)| (object_name(column), value))
+                    .unzip();
+                (columns, vec![row])
+            }
             Some(source) => {
                 let columns = match insert.columns.is_empty() {
                     false => insert.columns.iter().map(object_name).collect(),
@@ -849,7 +848,7 @@ fn body_selects(query: &Query, into: &mut Vec<*const Select>) -> bool {
     query.limit_clause.is_none() && query.fetch.is_none() && set(&query.body, into)
 }
 
-fn has_window(expr: &Expr) -> bool {
+pub(super) fn has_window(expr: &Expr) -> bool {
     let mut found = false;
     let _ = visit_expressions(expr, |expr| {
         found |= matches!(expr, Expr::Function(func) if func.over.is_some());

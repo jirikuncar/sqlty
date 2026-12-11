@@ -1,6 +1,12 @@
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{visit_expressions, BinaryOperator, Expr, Select, SetExpr, Value, Visit};
+use sqlparser::ast::{
+    visit_expressions, BinaryOperator, DoUpdate, Expr, Select, SetExpr, Value, Visit,
+};
+
+pub(crate) fn is_do_select(update: &DoUpdate) -> bool {
+    update.assignments.is_empty()
+}
 
 pub(crate) fn conjuncts(expr: &Expr) -> Vec<&Expr> {
     match expr {
@@ -35,7 +41,7 @@ pub(crate) fn always_holds(expr: &Expr, null: bool) -> bool {
         } => matches!(
             (&**left, &**right),
             (Expr::Value(a), Expr::Value(b))
-                if (a.value == b.value && a.value != Value::Null)
+                if (a.value == b.value && !matches!(a.value, Value::Null | Value::Placeholder(_)))
                     || (null && (a.value == Value::Null || b.value == Value::Null))
         ),
         _ => false,

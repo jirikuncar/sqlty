@@ -755,25 +755,28 @@ fn without_comments(text: &str, legacy: bool) -> String {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if c == '\\' && !legacy {
-            out.push(c);
-            i += 1;
-            out.extend(chars.get(i));
-        } else if c == '"' || c == '\'' {
-            if !in_string {
-                in_string = true;
-                quote = c;
-            } else if c == quote {
-                in_string = false;
-            }
-            out.push(c);
-        } else if c == '#' && !in_string {
-            while i < chars.len() && chars[i] != '\n' {
+        match c {
+            '\\' if !legacy => {
+                out.push(c);
                 i += 1;
+                out.extend(chars.get(i));
             }
-            out.extend(chars.get(i));
-        } else {
-            out.push(c);
+            '"' | '\'' => {
+                if !in_string {
+                    in_string = true;
+                    quote = c;
+                } else if c == quote {
+                    in_string = false;
+                }
+                out.push(c);
+            }
+            '#' if !in_string => {
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+                out.extend(chars.get(i));
+            }
+            _ => out.push(c),
         }
         i += 1;
     }
@@ -957,11 +960,6 @@ pub fn repr_float(value: f64) -> String {
         }
         return text;
     }
-    let mantissa = if mantissa.contains('.') {
-        mantissa.trim_end_matches('0').trim_end_matches('.')
-    } else {
-        mantissa
-    };
     let sign = if exponent < 0 { '-' } else { '+' };
     format!("{mantissa}e{sign}{:02}", exponent.abs())
 }

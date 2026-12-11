@@ -16,8 +16,7 @@ of the documentation. After the tab, the page of
 the documentation, relative to the `# docs:` URL of the header. `build.rs` compiles the
 files into `sqlty_sql::signatures`.
 
-PostgreSQL: the function tables of `doc/src/sgml/func.sgml` at the tag of the version the
-rules cite. A signature written with keywords (`substring(s FROM n)`, `trim(BOTH ...)`)
+PostgreSQL: the function tables of `doc/src/sgml/func/` at the tag of the newest release. A signature written with keywords (`substring(s FROM n)`, `trim(BOTH ...)`)
 is SQL syntax, not a call, and is left out. A function whose name `pg_proc.dat` of
 PostgreSQL 14 lacks gets a third field after a tab: the first release whose `pg_proc.dat`
 has it.
@@ -62,12 +61,18 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "rust" / "crates" / "sqlty-sql" / "functions"
 
-POSTGRES_TAG = "REL_17_12"
-POSTGRES_SOURCE = (
-    f"https://raw.githubusercontent.com/postgres/postgres/{POSTGRES_TAG}/doc/src/sgml/func.sgml"
-)
-POSTGRES_DOCS = "https://www.postgresql.org/docs/17/"
-POSTGRES_RELEASES = {14: "REL_14_0", 15: "REL_15_0", 16: "REL_16_0", 17: POSTGRES_TAG}
+POSTGRES_TAG = "REL_19_0"
+POSTGRES_SOURCE = f"https://raw.githubusercontent.com/postgres/postgres/{POSTGRES_TAG}/doc/src/sgml/func/func.sgml"
+POSTGRES_DOCS = "https://www.postgresql.org/docs/19/"
+POSTGRES_RELEASES = {
+    14: "REL_14_0",
+    15: "REL_15_0",
+    16: "REL_16_0",
+    17: "REL_17_0",
+    18: "REL_18_0",
+    19: POSTGRES_TAG,
+}
+NULL_TREATMENT = re.compile(r"\s*<optional>\s*<parameter>null treatment</parameter>\s*</optional>")
 ORDER_BY = re.compile(r"\s*<literal>ORDER BY</literal>\s*<literal>input_sort_columns</literal>")
 POSTGRES_SYNOPSES = {
     "coalesce(value: anyelement, ...) -> anyelement": "#FUNCTIONS-COALESCE-NVL-IFNULL",
@@ -111,7 +116,7 @@ def optional_defaults(params: str) -> str:
 
 def postgres_signature(markup: str) -> str | None:
     markup = re.sub(r"<indexterm.*?</indexterm>", "", markup, flags=re.S)
-    markup = re.sub(r"\s+", " ", markup).strip()
+    markup = re.sub(r"\s+", " ", NULL_TREATMENT.sub("", markup)).strip()
     found = re.match(r"<function>(\w+)</function> \((.*?)\) <returnvalue>(.*)$", markup)
     if not found:
         return None
@@ -143,9 +148,17 @@ def postgres_signature(markup: str) -> str | None:
     return f"{name.lower()}({params}) -> {result}"
 
 
+def fetch(url: str) -> str:
+    with urllib.request.urlopen(url) as response:
+        return response.read().decode()
+
+
 def postgres() -> list[str]:
-    with urllib.request.urlopen(POSTGRES_SOURCE) as response:
-        source = response.read().decode()
+    source = re.sub(
+        r"&(func-[\w-]+);",
+        lambda entity: fetch(urllib.parse.urljoin(POSTGRES_SOURCE, f"{entity[1]}.sgml")),
+        fetch(POSTGRES_SOURCE),
+    )
     lines: dict[str, str] = {}
     page = anchor = ""
     for token in re.finditer(
@@ -153,13 +166,13 @@ def postgres() -> list[str]:
         source,
         re.S,
     ):
-        sect1, table, signature = token.groups()
-        if sect1:
-            page, anchor = f"{sect1}.html", ""
-        elif table:
-            anchor = f"#{table.upper()}"
-        elif signature and (line := postgres_signature(signature)):
-            lines.setdefault(line, f"{page}{anchor}")
+        match token.groups():
+            case (str(sect1), _, _):
+                page, anchor = f"{sect1}.html", ""
+            case (_, str(table), _):
+                anchor = f"#{table.upper()}"
+            case (_, _, str(signature)) if signature and (line := postgres_signature(signature)):
+                lines.setdefault(line, f"{page}{anchor}")
     for line, anchor in POSTGRES_SYNOPSES.items():
         lines[line] = f"functions-conditional.html{anchor}"
     for line in POSTGRES_AGGREGATES:
@@ -548,19 +561,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("dialect", choices=["postgres", "duckdb", "mysql", "sqlite"])
     args = parser.parse_args()
-    if args.dialect == "postgres":
-        text = render("postgres", POSTGRES_DOCS, POSTGRES_SOURCE, postgres())
-    elif args.dialect == "duckdb":
-        text = render("duckdb", DUCKDB_DOCS, DUCKDB_SOURCE, duckdb_catalog())
-    elif args.dialect == "sqlite":
-        text = render(
-            "sqlite",
-            SQLITE_DOCS,
-            f"the SQLite 3 documentation and PRAGMA pragma_list of SQLite {sqlite3.sqlite_version}",
-            sqlite_catalog(),
-        )
-    else:
-        text = render("mysql", MYSQL_DOCS, *mysql_catalog(os.environ["SQLTY_MYSQL_DSN"]))
+    match args.dialect:
+        case "postgres":
+            text = render("postgres", POSTGRES_DOCS, POSTGRES_SOURCE, postgres())
+        case "duckdb":
+            text = render("duckdb", DUCKDB_DOCS, DUCKDB_SOURCE, duckdb_catalog())
+        case "sqlite":
+            text = render(
+                "sqlite",
+                SQLITE_DOCS,
+                f"the SQLite 3 documentation and PRAGMA pragma_list of SQLite {sqlite3.sqlite_version}",
+                sqlite_catalog(),
+            )
+        case _:
+            text = render("mysql", MYSQL_DOCS, *mysql_catalog(os.environ["SQLTY_MYSQL_DSN"]))
     (OUTPUT / f"{args.dialect}.txt").write_text(text)
 
 

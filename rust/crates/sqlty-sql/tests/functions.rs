@@ -71,7 +71,7 @@ fn functions_complete_after_columns() {
 #[test]
 fn a_called_function_hovers_its_fitting_overloads() {
     let one = "```sql\nltrim(string: text[, characters: text]) -> text\n```\n\n\
-        [Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-SQL)";
+        [Documentation](https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-SQL)";
     assert_eq!(
         hovered("SELECT 1 FROM users WHERE lt|rim(name) = ''").as_deref(),
         Some(one)

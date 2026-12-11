@@ -21,13 +21,6 @@ pub struct Class {
     subclassable: bool,
 }
 
-#[cfg_attr(coverage_nightly, coverage(off))]
-impl std::fmt::Debug for Class {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}", self.module, self.name)
-    }
-}
-
 impl Class {
     /// `type(name, bases, {"__module__": module})`; `None` where that raises `TypeError`.
     pub fn new(name: &str, module: &str, bases: &[Arc<Class>]) -> Option<Arc<Class>> {
@@ -293,13 +286,6 @@ pub enum Ty {
     Ellipsis,
 }
 
-#[cfg_attr(coverage_nightly, coverage(off))]
-impl std::fmt::Debug for Ty {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.repr())
-    }
-}
-
 impl Ty {
     pub fn any() -> Ty {
         Ty::Class(Arc::clone(&builtins().any))
@@ -502,26 +488,27 @@ pub enum Promotions {
 impl Promotions {
     fn from(self, target: &Arc<Class>) -> Vec<&'static Arc<Class>> {
         let b = builtins();
-        let is = |class: &Arc<Class>| Arc::ptr_eq(target, class);
-        if is(&b.float) {
-            vec![&b.int]
-        } else if is(&b.complex) {
-            vec![&b.int, &b.float]
-        } else if self == Promotions::Numeric {
-            Vec::new()
-        } else if is(&b.int) {
-            vec![&b.decimal, &b.float]
-        } else if is(&b.decimal) {
-            vec![&b.int, &b.float]
-        } else if is(&b.bool) {
-            vec![&b.int]
-        } else if is(&b.datetime) {
-            vec![&b.date]
-        } else if is(&b.tuple) || is(&b.set) || is(&b.frozenset) {
-            vec![&b.list]
+        let numeric: [(&Arc<Class>, &[&'static Arc<Class>]); 2] =
+            [(&b.float, &[&b.int]), (&b.complex, &[&b.int, &b.float])];
+        let lax: [(&Arc<Class>, &[&'static Arc<Class>]); 7] = [
+            (&b.int, &[&b.decimal, &b.float]),
+            (&b.decimal, &[&b.int, &b.float]),
+            (&b.bool, &[&b.int]),
+            (&b.datetime, &[&b.date]),
+            (&b.tuple, &[&b.list]),
+            (&b.set, &[&b.list]),
+            (&b.frozenset, &[&b.list]),
+        ];
+        let lax = if self == Promotions::Lax {
+            &lax[..]
         } else {
-            Vec::new()
-        }
+            &[]
+        };
+        numeric
+            .iter()
+            .chain(lax)
+            .find(|(class, _)| Arc::ptr_eq(target, class))
+            .map_or_else(Vec::new, |(_, sources)| sources.to_vec())
     }
 }
 

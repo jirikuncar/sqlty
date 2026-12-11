@@ -8,3 +8,12 @@ type = "@first-known"
 nullability = "all-arguments"
 reference.postgres = "PostgreSQL 17 documentation, 9.18.4 GREATEST and LEAST"
 reasoning = "The arguments resolve to one common type, the first known argument's. It skips NULL arguments, so it is NULL only when every argument is."
+
+[[function]]
+id = "postgres.conditional.error-on-null"
+function = "ERROR_ON_NULL"
+dialects = ["postgres"]
+type = "@argument"
+nullability = "non-null"
+reference.postgres = "PostgreSQL 19 documentation, 9.2 Comparison Functions and Operators, Table 9.3 Comparison Functions"
+reasoning = "The function returns its argument and raises an error instead of returning NULL."

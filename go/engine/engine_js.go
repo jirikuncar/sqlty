@@ -42,6 +42,17 @@ func (*Project) Severities(string) (map[string]string, []string, error) {
 	return s.Severities, nil, err
 }
 
+// Functions are none: the page's settings register no Go functions.
+func (*Project) Functions(string) []Function { return nil }
+
+// Suppress is what the sqlty: ignore comments of a file suppress of found, with the page's
+// settings.
+func (*Project) Suppress(_ string, comments []Comment, found []Found) (*Suppressed, error) {
+	var s Suppressed
+	err := ask(map[string]any{"op": "suppress", "comments": comments, "found": found}, &s)
+	return &s, err
+}
+
 func ask(request map[string]any, v interface{ err() error }) error {
 	answer := js.Global().Get("sqltyGo").Call("engine", request).String()
 	return errors.Join(json.Unmarshal([]byte(answer), v), v.err())

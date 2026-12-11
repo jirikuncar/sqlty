@@ -150,6 +150,14 @@ pub fn may_hold(text: &str) -> bool {
         || text.contains(".objects.raw(")
 }
 
+/// Whether `text` calls a driver method on some receiver, which a module may type with a
+/// class another module binds.
+pub fn calls_methods(text: &str) -> bool {
+    [".execute", ".fetch", ".scalar", ".raw"]
+        .iter()
+        .any(|method| text.contains(method))
+}
+
 fn is_raw(attr: &ruff_python_ast::ExprAttribute) -> bool {
     attr.attr.as_str() == "raw"
         && attr
@@ -527,9 +535,9 @@ impl<'a> Finder<'a, '_> {
     fn of(&mut self, scope: Scope) -> &HashMap<&'a str, Vec<Binding<'a>>> {
         if !self.bindings.contains_key(&scope) {
             let mut binder = Binder::default();
-            match self.scan.scopes[scope] {
-                Node::Module | Node::Class(_) => binder.visit_body(self.body),
-                Node::Function(function) => {
+            match self.scan.node(scope) {
+                None | Some(Node::Class(_)) => binder.visit_body(self.body),
+                Some(Node::Function(function)) => {
                     let parameters = &function.parameters;
                     let all = parameters
                         .posonlyargs
@@ -610,7 +618,7 @@ impl<'a> Finder<'a, '_> {
                 expr = &sub.value;
             }
             let Expr::Name(name) = expr else {
-                return self.types.qualified(expr);
+                return self.known_class(expr);
             };
             let name = name.id.as_str();
             if !seen.insert(name) {
@@ -628,9 +636,9 @@ impl<'a> Finder<'a, '_> {
                 }
                 Some(&[(None, None)]) => match self.alias(name, chain) {
                     Some(value) => value,
-                    None => return self.types.qualified(expr),
+                    None => return self.known_class(expr),
                 },
-                _ => return self.types.qualified(expr),
+                _ => return self.known_class(expr),
             };
             expr = match value {
                 Expr::Call(call)
@@ -645,6 +653,16 @@ impl<'a> Finder<'a, '_> {
                 _ => return None,
             };
         }
+    }
+
+    fn known_class(&self, expr: &Expr) -> Option<String> {
+        let qualified = self.types.qualified(expr)?;
+        if class_driver(&qualified).is_some() {
+            return Some(qualified);
+        }
+        dotted(expr)
+            .and_then(|name| self.types.project_class(&name))
+            .or(Some(qualified))
     }
 
     fn kind(
@@ -704,9 +722,6 @@ impl<'a> Finder<'a, '_> {
             first => first,
         };
         let func = wrapped.as_call_expr()?.func.as_subscript_expr()?;
-        if !matches!(dotted(&func.value).as_deref(), Some("SQL" | "sqlty.SQL")) {
-            return None;
-        }
         let row = match func.slice.as_ref() {
             Expr::Tuple(tuple) => tuple.elts.first()?,
             row => row,
@@ -718,10 +733,8 @@ impl<'a> Finder<'a, '_> {
             let found = self
                 .alias(alias.id.as_str(), chain)
                 .or_else(|| self.bound(alias.id.as_str(), chain));
-            match found {
-                Some(value @ (Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_)))
-                    if seen.insert(alias.id.as_str()) =>
-                {
+            match found.filter(|_| seen.insert(alias.id.as_str())) {
+                Some(value @ (Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_))) => {
                     target = value;
                 }
                 _ => break,

@@ -48,6 +48,7 @@ jobs:
       vscode: ${{ steps.changes.outputs.vscode }}
       playground: ${{ steps.changes.outputs.playground }}
       go: ${{ steps.changes.outputs.go }}
+      fuzz: ${{ steps.changes.outputs.fuzz }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,7 +79,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, rust, rust-package, test, docs, free-threaded, wasm, go, fidelity, bench, package, vscode, lint]
+    needs: [changes, rust, rust-package, test, python-coverage, docs, free-threaded, wasm, go, fidelity, fuzz, bench, package, vscode, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -244,7 +245,9 @@ jobs:
       - parallel:
           - name: Run tests
             if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
-            run: uv run pytest
+            env:
+              COVERAGE_FILE: ${{ github.workspace }}/.coverage
+            run: uv run pytest --cov --cov-fail-under=0
 
           - name: Run the extension's Rust tests
             if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
@@ -253,6 +256,43 @@ jobs:
       - name: Run timing tests
         if: ${{ !matrix.coverage && env.SKIP != 'true' && env.TEST == 'true' }}
         run: uv run pytest -m timing -n 0 -p no:randomly
+
+      - name: Keep the Python coverage for the combined report
+        if: env.TEST == 'true' && needs.changes.outputs.light != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-coverage-${{ matrix.python-version }}
+          path: .coverage
+          include-hidden-files: true
+          retention-days: 1
+
+  # Each Python imports from typing or typing_extensions as it needs: the lanes that test every
+  # version count those imports in their combined coverage.
+  python-coverage:
+    name: Python coverage on every version
+    needs: [changes, test]
+    if: needs.changes.outputs.python == 'true' && needs.changes.outputs.lane != 'main' && needs.changes.outputs.light != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: python-coverage-*
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.7"
+          enable-cache: false
+
+      - name: Check the combined coverage
+        env:
+          COVERAGE_VERSION_EXCLUDE: ""
+        run: |
+          uvx coverage@7.11.0 combine python-coverage-*/.coverage
+          uvx coverage@7.11.0 report
 
   # The guides alone: the tests that read them and their mdtests, without the Python matrix.
   docs:
@@ -356,7 +396,7 @@ jobs:
           npm ci --prefix npm --no-audit --no-fund
           node --test --experimental-test-coverage \
             --test-coverage-include='docs/assets/playground/*.js' --test-coverage-include='npm/wasm/*.js' \
-            --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=92 \
+            --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 \
             tests/playground.test.mjs tests/ask.test.mjs tests/wasm.test.mjs tests/release.test.mjs tests/typescript.test.mjs tests/go.test.mjs tests/hosts.test.mjs
 
       # The workspace links @sqlty/wasm as built above: the plugin runs the engine of its commit.
@@ -530,6 +570,66 @@ jobs:
               SQLTY_MYSQL_DSN: mysql://root@127.0.0.1:3306/probe
             run: uv run --with pymysql pytest tests/test_server_describe.py tests/test_driver_values.py tests/test_rustmy.py -rs -q -n 2
 
+  # One example of each property of rust/fuzz, so they keep building and running against the
+  # engine; the Fuzz workflow runs 2000 every night.
+  fuzz:
+    name: Fuzz properties, one example each
+    needs: changes
+    if: needs.changes.outputs.fuzz == 'true'
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: probe
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      SQLTY_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+      SQLTY_MYSQL_DSN: mysql://root@127.0.0.1:3306/probe
+      SQLTY_FUZZ_EXAMPLES: "1"
+      SQLTY_FUZZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+        with:
+          python-version: "3.14"
+
+      - name: Install the dependencies
+        run: uv sync --no-install-project --no-dev --extra psycopg --extra rustmy --group asyncpg
+
+      # A push to main only builds, for the cache.
+      - name: Build the property tests
+        run: cargo test --release --manifest-path rust/fuzz/Cargo.toml --test properties --no-run
+
+      - name: Run the property tests
+        if: needs.changes.outputs.lane != 'main'
+        run: cargo test --release --manifest-path rust/fuzz/Cargo.toml --test properties
+
   # One release build for both; never in parallel, as bench-ci measures wall time.
   bench:
     name: Performance budget and CodSpeed
@@ -556,6 +656,9 @@ jobs:
 
       - name: Build the release extension
         run: uv run maturin develop --release --manifest-path rust/crates/sqlty-ext/Cargo.toml
+
+      - name: Install valgrind
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends valgrind
 
       # Fails when a time (normalised by a calibration loop) or peak RSS is over
       # the budget in benchmarks/baseline.json. See benchmarks/README.md.
@@ -593,6 +696,8 @@ jobs:
       matrix:
         python-version:
           - "3.12"
+          - "3.13"
+          - "3.14"
           - "3.15"
       fail-fast: false
 

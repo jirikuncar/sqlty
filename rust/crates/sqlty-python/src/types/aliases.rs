@@ -47,14 +47,19 @@ impl TypingAliases {
                 Some(module) => TYPING_MODULES.contains(&module.as_str()),
                 None => TYPING_MODULES.contains(&entry.original.as_str()),
             };
-            if typing && entry.module.is_some() && entry.original == "*" {
-                star = true;
-                names.retain(|name, _| TYPING.get(name).is_none());
-            } else if typing {
-                names.insert(entry.local.clone(), Some(entry.original.clone()));
-            } else if entry.original != "*" {
-                let bound = entry.local.split('.').next().unwrap_or_default();
-                names.insert(bound.to_string(), None);
+            match (typing, entry.original.as_str()) {
+                (true, "*") if entry.module.is_some() => {
+                    star = true;
+                    names.retain(|name, _| TYPING.get(name).is_none());
+                }
+                (true, _) => {
+                    names.insert(entry.local.clone(), Some(entry.original.clone()));
+                }
+                (false, "*") => {}
+                (false, _) => {
+                    let bound = entry.local.split('.').next().unwrap_or_default();
+                    names.insert(bound.to_string(), None);
+                }
             }
         }
         Self {

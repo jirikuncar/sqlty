@@ -1,7 +1,8 @@
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+
+use aho_corasick::AhoCorasick;
 
 use std::ops::ControlFlow;
 
@@ -13,12 +14,14 @@ use crate::diagnostics::{Diagnostics, NameDiagnostic};
 use crate::highlight::Highlight;
 use crate::placeholders::{self, Rewritten, Styles};
 
-use super::context::{Analyzer, Memo, Numbers, Resolved};
+use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
-use super::params::{conflicts, params_in, skipped, styles, Param, Read};
+use super::params::{
+    conflicts, params_from, params_in, placeholder_hints, skipped, styles, Collector, Param, Read,
+};
 use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, parse_sql, too_deep, Renumbered,
     TooDeep, MAX_DEPTH,
@@ -74,10 +77,7 @@ fn unnumbered(offset: usize, grown: &[(usize, usize)]) -> usize {
         if offset <= mark + shift {
             break;
         }
-        if offset <= mark + shift + by {
-            return mark + 1;
-        }
-        shift += by;
+        shift = (shift + by).min(offset - mark - 1);
     }
     offset - shift
 }
@@ -95,7 +95,6 @@ pub fn load_schemas_on_pool(
 }
 
 #[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn load_schema(schema_sql: &str, dialect: &str) -> Schema {
     load_schema_with_skipped(schema_sql, dialect).0
 }
@@ -209,7 +208,8 @@ pub fn analyze_query(
 ) -> (Option<Vec<Column>>, Option<Vec<Param>>) {
     let (dialect, schema) = super::route(sql, dialect, schema);
     let parsed = parse(sql, dialect);
-    (parsed.columns(schema), parsed.params(sql, schema))
+    let analysis = parsed.analyze_with_params(sql, schema);
+    (analysis.columns, analysis.params)
 }
 
 /// The byte range of each statement of `sql`: split on `;` outside quotes, comments and
@@ -253,11 +253,28 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
         input,
         stmts,
         placeholders,
-        resolved: RefCell::default(),
         dialect,
         as_written: renumbered.is_none(),
         renumbered,
     }
+}
+
+struct Shared {
+    numbers: Numbers,
+    names: Vec<Option<String>>,
+    numbered: bool,
+}
+
+/// [`Parsed::analyze_with_params`] of a query.
+pub struct QueryAnalysis {
+    /// The result columns, as [`Parsed::columns`] types them.
+    pub columns: Option<Vec<Column>>,
+    /// What [`Parsed::analyze_with_diagnostics`] reports.
+    pub diagnostics: Vec<NameDiagnostic>,
+    /// Whether binding a `%s` can change the columns.
+    pub param_nulls: bool,
+    /// The parameters, as [`Parsed::params`] types them.
+    pub params: Option<Vec<Param>>,
 }
 
 /// A query as [`parse`] read it.
@@ -265,7 +282,6 @@ pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
     placeholders: Vec<(Location, String)>,
-    resolved: RefCell<Option<(SchemaData, Rc<Resolved>)>>,
     dialect: SqlDialect,
     as_written: bool,
     renumbered: Option<Renumbered>,
@@ -444,6 +460,23 @@ impl Parsed {
         rows
     }
 
+    /// The result columns of each `CHECK` arm of the table a plain one-table `SELECT` reads.
+    pub fn arm_columns(&self, schema: Option<&SchemaData>) -> Option<Vec<Vec<Column>>> {
+        let Statement::Query(query) = self.first()? else {
+            return None;
+        };
+        let SetExpr::Select(select) = query.body.as_ref() else {
+            return None;
+        };
+        if query.with.is_some() {
+            return None;
+        }
+        let schema = schema.unwrap_or_else(|| empty(self.dialect));
+        let mut arms = Analyzer::new(schema, self.dialect).select_arms(select)?;
+        arms.iter_mut().for_each(|columns| null_as_none(columns));
+        Some(arms)
+    }
+
     /// [`analyze_with_diagnostics`] of the query.
     pub fn analyze_with_diagnostics(
         &self,
@@ -458,6 +491,54 @@ impl Parsed {
         &self,
         schema: Option<&SchemaData>,
     ) -> (Option<Vec<Column>>, Vec<NameDiagnostic>, bool) {
+        self.analyzed(schema, None)
+    }
+
+    /// [`Parsed::analyze_with_param_nulls`] and [`Parsed::params`] of `sql`, the text given
+    /// to [`parse`], with the parameters typed in the walk that types the columns.
+    pub fn analyze_with_params(&self, sql: &str, schema: Option<&SchemaData>) -> QueryAnalysis {
+        let shared = self.collects_params().then(|| self.shared(sql)).flatten();
+        let Some(mut shared) = shared else {
+            let (columns, diagnostics, param_nulls) = self.analyze_with_param_nulls(schema);
+            return QueryAnalysis {
+                columns,
+                diagnostics,
+                param_nulls,
+                params: self.params(sql, schema),
+            };
+        };
+        let mut collector = Collector::new(placeholder_hints(&self.placeholders, &shared.numbers));
+        let numbers = std::mem::take(&mut shared.numbers);
+        let (columns, diagnostics, param_nulls) =
+            self.analyzed(schema, Some((&mut collector, numbers)));
+        let skipped = shared.numbered
+            && self
+                .first()
+                .and_then(|stmt| skipped(stmt, &self.placeholders, self.dialect))
+                .is_some();
+        QueryAnalysis {
+            columns,
+            diagnostics,
+            param_nulls,
+            params: (!skipped)
+                .then(|| params_from(collector.into_hints(), &shared.names, self.dialect)),
+        }
+    }
+
+    /// Whether [`Parsed::analyze_with_params`] types the parameters in the column walk
+    /// rather than in a walk of their own.
+    pub fn collects_params(&self) -> bool {
+        self.as_written
+            && self.first().is_some()
+            && !self.placeholders.is_empty()
+            && text_source(&self.input.source, self.dialect).is_none()
+    }
+
+    fn analyzed(
+        &self,
+        schema: Option<&SchemaData>,
+        collecting: Option<(&mut Collector, Numbers)>,
+    ) -> (Option<Vec<Column>>, Vec<NameDiagnostic>, bool) {
         let Some(stmt) = self.first() else {
             return (None, Vec::new(), false);
         };
@@ -465,15 +546,18 @@ impl Parsed {
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::collecting();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        analyzer.memo = (analyzer.source.is_none() && self.is_query())
-            .then(|| Memo::Record(self.resolved(schema)));
-        let Ok(mut columns) = analyzer.statement_columns(stmt);
-        for column in columns.iter_mut().flatten().filter(|column| column.null) {
-            column.python_type = Some("None".to_string());
+        let collector = collecting.map(|(collector, numbers)| {
+            analyzer.numbers = Rc::new(numbers);
+            collector
+        });
+        let Ok(mut columns) = analyzer.statement_columns(stmt, collector);
+        if let Some(columns) = columns.as_mut() {
+            null_as_none(columns);
         }
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
-        if contains_ignore_case(self.input.text(), b"with") {
+        let words = keywords_in(self.input.text());
+        if words.with {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -488,10 +572,7 @@ impl Parsed {
                 });
             }
         }
-        if [b"update".as_slice(), b"delete"]
-            .iter()
-            .any(|word| contains_ignore_case(self.input.text(), word))
-        {
+        if words.writes {
             for (message, span) in super::writes::missing_where(stmt) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -506,8 +587,8 @@ impl Parsed {
                 });
             }
         }
-        if self.dialect == SqlDialect::Postgres {
-            for (rule, message, span) in super::security::findings(stmt, self.input.text()) {
+        if self.dialect == SqlDialect::Postgres && words.guards {
+            for (rule, message, span) in super::security::findings(stmt) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
                     rule,
@@ -632,7 +713,7 @@ impl Parsed {
         analyzer.diag = Diagnostics::naming();
         analyzer.source = text_source(&self.input.source, self.dialect);
         for stmt in stmts {
-            let _ = analyzer.statement_columns(stmt);
+            let _ = analyzer.statement_columns(stmt, None);
         }
         let mut names = analyzer.diag.names();
         names.extend(
@@ -667,7 +748,7 @@ impl Parsed {
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::probing();
         analyzer.source = text_source(&self.input.source, self.dialect);
-        let _ = analyzer.statement_columns(self.first()?);
+        let _ = analyzer.statement_columns(self.first()?, None);
         analyzer.diag.probed()
     }
 
@@ -720,19 +801,21 @@ impl Parsed {
         Some(stars)
     }
 
-    fn resolved(&self, schema: &SchemaData) -> Rc<Resolved> {
-        let resolved = Rc::<Resolved>::default();
-        *self.resolved.borrow_mut() = Some((schema.clone(), Rc::clone(&resolved)));
-        resolved
-    }
-
-    pub(super) fn replay(&self, schema: &SchemaData) -> Option<Memo> {
-        let (resolved_for, resolved) = self.resolved.borrow_mut().take()?;
-        resolved_for.is(schema).then(|| Memo::Replay(resolved))
-    }
-
-    fn is_query(&self) -> bool {
-        matches!(self.first(), Some(Statement::Query(_)))
+    fn shared(&self, sql: &str) -> Option<Shared> {
+        let rewritten = placeholders::rewrite(sql, styles(self.dialect));
+        let numbered = rewritten.text == sql;
+        let numbers = if numbered {
+            Numbers::default()
+        } else if sql.contains("%%") {
+            return None;
+        } else {
+            self.numbering(sql, &rewritten.numbered)?
+        };
+        Some(Shared {
+            numbers,
+            names: rewritten.names,
+            numbered,
+        })
     }
 
     pub(super) fn placeholders(&self) -> &[(Location, String)] {
@@ -758,10 +841,39 @@ pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
     matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
-pub(super) fn contains_ignore_case(text: &str, word: &[u8]) -> bool {
-    text.as_bytes()
-        .windows(word.len())
-        .any(|found| found[0].eq_ignore_ascii_case(&word[0]) && found.eq_ignore_ascii_case(word))
+#[derive(Default)]
+struct Keywords {
+    with: bool,
+    writes: bool,
+    guards: bool,
+}
+
+const WRITES: [&str; 2] = ["update", "delete"];
+
+static KEYWORD_SEARCH: LazyLock<AhoCorasick> = LazyLock::new(keyword_search);
+
+#[expect(clippy::expect_used, reason = "patterns are written in the source")]
+fn keyword_search() -> AhoCorasick {
+    let words = ["with"]
+        .iter()
+        .chain(&WRITES)
+        .chain(&super::security::GUARDS);
+    AhoCorasick::builder()
+        .ascii_case_insensitive(true)
+        .build(words)
+        .expect("valid patterns")
+}
+
+fn keywords_in(text: &str) -> Keywords {
+    let mut found = Keywords::default();
+    for word in KEYWORD_SEARCH.find_overlapping_iter(text) {
+        match word.pattern().as_usize() {
+            0 => found.with = true,
+            n if n <= WRITES.len() => found.writes = true,
+            _ => found.guards = true,
+        }
+    }
+    found
 }
 
 /// The parameters of the first statement of `sql`, in order, with their inferred types.
@@ -787,38 +899,23 @@ pub(super) fn params_of(
     schema: Option<&SchemaData>,
     parsed: Option<&Parsed>,
 ) -> Option<Vec<Param>> {
-    let styles = styles(dialect);
-    let rewritten = placeholders::rewrite(sql, styles);
-    let numbered = rewritten.text == sql;
-    let read = |rewritten: Rewritten| {
-        #[cfg(test)]
-        PARSED.with(|count| count.set(count.get() + 1));
-        let input = parser_input(&rewritten.text, dialect);
-        let read = parse_placeholders(input.text(), dialect)?;
-        let stmt = read.stmts.into_iter().next()?;
-        Some((stmt, read.placeholders, rewritten.names))
-    };
-    let shared = parsed.and_then(|parsed| {
-        let numbers = if rewritten.text == sql {
-            Numbers::default()
-        } else if sql.contains("%%") {
-            return None;
-        } else {
-            parsed.numbering(sql, &rewritten.numbered)?
-        };
-        Some((parsed, numbers))
-    });
     let schema = schema.unwrap_or_else(|| empty(dialect));
     let owned;
-    let (stmt, placeholders, numbers, names, memo) = match shared {
-        Some((parsed, numbers)) => (
-            parsed.first()?,
-            parsed.placeholders(),
-            numbers,
-            rewritten.names,
-            parsed.replay(schema),
-        ),
+    let reused = parsed.and_then(|parsed| Some((parsed, parsed.shared(sql)?)));
+    let (stmt, placeholders, shared) = match reused {
+        Some((parsed, shared)) => (parsed.first()?, parsed.placeholders(), shared),
         None => {
+            let styles = styles(dialect);
+            let rewritten = placeholders::rewrite(sql, styles);
+            let numbered = rewritten.text == sql;
+            let read = |rewritten: Rewritten| {
+                #[cfg(test)]
+                PARSED.with(|count| count.set(count.get() + 1));
+                let input = parser_input(&rewritten.text, dialect);
+                let read = parse_placeholders(input.text(), dialect)?;
+                let stmt = read.stmts.into_iter().next()?;
+                Some((stmt, read.placeholders, rewritten.names))
+            };
             let (stmt, placeholders, names) = read(rewritten).or_else(|| {
                 (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
                     read(placeholders::rewrite(
@@ -831,25 +928,26 @@ pub(super) fn params_of(
                 })?
             })?;
             owned = (stmt, placeholders);
-            (
-                &owned.0,
-                owned.1.as_slice(),
-                Numbers::default(),
+            let shared = Shared {
+                numbers: Numbers::default(),
                 names,
-                None,
-            )
+                numbered,
+            };
+            (&owned.0, owned.1.as_slice(), shared)
         }
     };
-    if numbered && skipped(stmt, placeholders, dialect).is_some() {
+    if shared.numbered && skipped(stmt, placeholders, dialect).is_some() {
         return None;
+    }
+    if placeholders.is_empty() && shared.names.is_empty() {
+        return Some(Vec::new());
     }
     Some(params_in(
         Read {
             stmt,
             placeholders,
-            numbers,
-            names,
-            memo,
+            numbers: shared.numbers,
+            names: shared.names,
         },
         schema,
         dialect,
@@ -886,4 +984,10 @@ fn repeats_number(parsed: &Parsed) -> bool {
         })
         .is_break()
     })
+}
+
+fn null_as_none(columns: &mut [Column]) {
+    for column in columns.iter_mut().filter(|column| column.null) {
+        column.python_type = Some("None".to_string());
+    }
 }

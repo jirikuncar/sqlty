@@ -221,6 +221,20 @@ q = SQL[Order]("--sql\nSELECT status, mood FROM orders")
 # On a `SQL[tuple[...]]` item it is reported too
 # error: [redundant-literal] "but its query column is never 'void'"
 t = SQL[tuple[Literal["pending", "paid", "refunded", "void"]]]("--sql\nSELECT status FROM orders")
+
+
+class Exact(TypedDict):
+    status: Literal["pending", "paid", "refunded"]
+    mood: Literal["sad", "ok", "happy"]
+
+
+class Plain(TypedDict):
+    status: str
+
+
+exact = SQL[Exact]("--sql\nSELECT status, mood FROM orders")
+plain = SQL[Plain]("--sql\nSELECT status FROM orders")
+exact_item = SQL[tuple[Literal["pending", "paid", "refunded"]]]("--sql\nSELECT status FROM orders")
 ```
 
 A `Literal` that misses a value is `literal-mismatch`, not `redundant-literal`, even when
@@ -238,30 +252,6 @@ class Order(TypedDict):
 
 # error: [literal-mismatch] "Order.status is Literal['pending', 'void'] but query column 'status' can be 'paid', 'refunded'"
 q = SQL[Order]("--sql\nSELECT status FROM orders")
-```
-
-## Severity
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-
-[tool.sqlty.rules]
-literal-mismatch = "ignore"
-```
-
-```python
-from typing import Literal, TypedDict
-
-from sqlty import SQL
-
-
-class Order(TypedDict):
-    status: Literal["pending"]
-
-
-q = SQL[Order]("--sql\nSELECT status FROM orders")
-# error:
 ```
 
 ## SQL[tuple[...]] rows

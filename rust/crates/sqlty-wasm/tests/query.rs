@@ -218,6 +218,22 @@ fn severities_are_those_the_config_sets() {
 }
 
 #[test]
+fn suppress_keeps_what_go_comments_leave() {
+    let config = "[rules]\nunused-ignore = \"warn\"\n";
+    let answer = ask(&json!({
+        "op": "suppress",
+        "config": config,
+        "comments": [[1, "// sqlty: ignore[unknown-table]"], [3, "// sqlty: ignore"]],
+        "found": [[1, "unknown-table"], [2, "unknown-table"]],
+    }));
+    assert_eq!(answer["kept"], json!([1]));
+    assert_eq!(
+        answer["unused"],
+        json!([{"comment": 1, "message": "'// sqlty: ignore' suppresses no diagnostic"}])
+    );
+}
+
+#[test]
 fn query_answers_the_shape_of_json_the_query_builds() {
     let sql = "SELECT json_build_object('id', id, 'email', email) AS j, json_agg(name) AS names, \
                jsonb_object_agg(name, id) AS ids, '{}'::json AS doc FROM users GROUP BY id";

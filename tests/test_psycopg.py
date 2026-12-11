@@ -36,6 +36,8 @@ def test_row_form_missing(query: Any) -> None:
         (tuple[int, ...], tuple_row),
         (dict[str, Any], dict_row),
         (UserTD, dict_row),
+        (tuple[int] | tuple[str], tuple_row),
+        (UserTD | dict[str, Any], dict_row),
     ],
 )
 def test_row_factory_builtin(form: Any, factory: Any) -> None:
@@ -51,8 +53,8 @@ def test_row_factory_protocol() -> None:
     assert row_factory(Named) is namedtuple_row
 
 
-@pytest.mark.parametrize("form", [int | str, list[int]])
-def test_row_factory_unsupported(form: Any) -> None:
+@pytest.mark.parametrize("form", [UserDC | UserNT, UserTD | tuple[int, str]])
+def test_row_factory_mixed_union(form: Any) -> None:
     with pytest.raises(TypeError, match="no psycopg row factory"):
         row_factory(form)
 

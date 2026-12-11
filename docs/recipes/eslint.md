@@ -14,10 +14,6 @@ CI, not in a pre-commit hook, not in the editor. Try it in the
 npm install --save-dev eslint @typescript-eslint/parser @sqlty/eslint-plugin
 ```
 
-!!! note "Not on npm yet"
-    `@sqlty/eslint-plugin` is published from the next release on. Until then, try it in the
-    [playground](../playground.md).
-
 ## What it solves
 
 TypeScript sees a query as a string, so it checks nothing inside it. Each problem below
@@ -104,6 +100,18 @@ return the same row can share one. Its keys follow the query's columns, in their
 type User = { id: number; name: string; email: string | null };
 
 export const user = (id: number) => sql<User[]>`SELECT id, name, email FROM users WHERE id = ${id}`;
+```
+
+A table whose `CHECK` splits its rows into arms, such as one per `kind`, gives a plain
+one-table `SELECT` a union of row types, one per arm, so `row.kind === "iban"` narrows the
+other columns. Each arm must be a member, written as sqlty writes it; the single object
+type with every value still passes:
+
+```ts
+// CHECK ((kind = 'card' AND card IS NOT NULL AND iban IS NULL)
+//     OR (kind = 'iban' AND iban IS NOT NULL AND card IS NULL))
+export const payments = () =>
+  sql<({ kind: 'card'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string })[]>`SELECT kind, card, iban FROM payments`;
 ```
 
 ### Values the parameter cannot take

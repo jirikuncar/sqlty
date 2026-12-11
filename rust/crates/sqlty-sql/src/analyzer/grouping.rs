@@ -21,28 +21,21 @@ impl Analyzer<'_> {
             return;
         };
         for item in &select.projection {
-            let star = match item {
+            match item {
                 SelectItem::Wildcard(_) if any_merging_join(&select.from) => {
                     self.check_merged_star(&grouped, &select.from, scope);
-                    continue;
                 }
-                SelectItem::Wildcard(_) => Some(None),
+                SelectItem::Wildcard(_) => self.check_star(&grouped, None, scope),
                 SelectItem::QualifiedWildcard(
                     SelectItemQualifiedWildcardKind::ObjectName(name),
                     _,
-                ) => Some(Some(object_name(name))),
-                _ => None,
-            };
-            if let Some(reference) = star {
-                self.check_star(&grouped, reference.as_deref(), scope);
-                continue;
+                ) => self.check_star(&grouped, Some(&object_name(name)), scope),
+                _ => {}
             }
-            let (SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }) = item
-            else {
-                continue;
-            };
-            if !grouped.items.contains(&(item as *const SelectItem)) {
-                self.check_ungrouped(expr, &grouped, scope);
+            if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
+                if !grouped.items.contains(&(item as *const SelectItem)) {
+                    self.check_ungrouped(expr, &grouped, scope);
+                }
             }
         }
         if let Some(having) = &select.having {
@@ -221,13 +214,12 @@ impl Analyzer<'_> {
     }
 
     fn check_merged_star(&self, grouped: &Grouped, from: &[TableWithJoins], scope: &Scope) {
-        for (reference, column) in self.merged_star_references(from, scope).unwrap_or_default() {
-            let Some(table) = scope
-                .find(&reference)
-                .and_then(|source| source.table.named())
-            else {
-                continue;
-            };
+        let references = self.merged_star_references(from, scope).unwrap_or_default();
+        let named = references.into_iter().filter_map(|(reference, column)| {
+            let table = scope.find(&reference)?.table.named()?;
+            Some((table, reference, column))
+        });
+        for (table, reference, column) in named {
             let columns = match self.virtual_columns(table) {
                 Some(_) => &[][..],
                 None => self.schema.table(table).unwrap_or_default(),

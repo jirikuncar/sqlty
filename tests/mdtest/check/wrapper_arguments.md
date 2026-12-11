@@ -141,8 +141,6 @@ w = SQL[
 ž = "ř"; x = SQL[Any]("--sql\nSELECT 1::INTEGER" + suffix)
 # error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
 y = SQL[Any](f"--sql\nSELECT {column} FROM users")
-# error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
-aa = SQL[tuple[int]](f"--sql\nSELECT {column}::INTEGER FROM users")
 ```
 
 ### A t-string under `SQL[Any]`

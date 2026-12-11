@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{
-    Expr, ExprContext, ExprList, ExprName, ExprTuple, Number, Operator, Parameters, Stmt,
+    Expr, ExprContext, ExprIf, ExprList, ExprName, ExprTuple, Number, Operator, Parameters, Stmt,
 };
 use ruff_text_size::Ranged;
 
@@ -34,15 +34,8 @@ pub struct Declared<'a> {
     pub source: &'a Source,
 }
 
-impl std::fmt::Debug for Declared<'_> {
-    #[cfg_attr(coverage_nightly, coverage(off))]
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Declared({:?})", self.query)
-    }
-}
-
 /// A value an expression takes.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum Value<'a> {
     None,
     Bool(bool),
@@ -392,6 +385,31 @@ impl<'a> Arguments<'a> {
     fn only(self, name: &str) -> Eval<Value<'a>> {
         self.bind(&[name])?.pop().flatten().ok_or(Stop::Error)
     }
+
+    fn keyword(&self, name: &str) -> Option<&Value<'a>> {
+        self.kwargs
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value)
+    }
+}
+
+enum FieldName<'n> {
+    Next,
+    Position(&'n str),
+    ForeignDigits,
+    Keyword(&'n str),
+}
+
+impl<'n> FieldName<'n> {
+    fn of(name: &'n str) -> Self {
+        match name {
+            "" => Self::Next,
+            _ if name.bytes().all(|byte| byte.is_ascii_digit()) => Self::Position(name),
+            _ if name.chars().all(char::is_numeric) => Self::ForeignDigits,
+            _ => Self::Keyword(name),
+        }
+    }
 }
 
 fn composed(parts: Vec<Value<'_>>) -> Value<'_> {
@@ -457,28 +475,21 @@ fn sql_format<'a>(template: &str, arguments: &Arguments<'a>) -> Eval<Value<'a>> 
         if !part.literal.is_empty() {
             parts.push(Value::Sql(part.literal));
         }
-        let index = if !name.is_empty() && name.chars().all(|c| c.is_ascii_digit()) {
-            if auto.is_some_and(|auto| auto > 0) {
-                return Err(Stop::Error);
+        let value = match FieldName::of(name) {
+            FieldName::Next => {
+                let index = auto.ok_or(Stop::Error)?;
+                auto = Some(index + 1);
+                arguments.args.get(index)
             }
-            auto = None;
-            Some(name.parse::<usize>().map_err(|_| Stop::Error)?)
-        } else if !name.is_empty() && !name.is_ascii() && name.chars().all(char::is_numeric) {
-            return Err(Stop::Unread);
-        } else if name.is_empty() {
-            let index = auto.ok_or(Stop::Error)?;
-            auto = Some(index + 1);
-            Some(index)
-        } else {
-            None
-        };
-        let value = match index {
-            Some(index) => arguments.args.get(index),
-            None => arguments
-                .kwargs
-                .iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value),
+            FieldName::Position(_) if auto.is_some_and(|auto| auto > 0) => return Err(Stop::Error),
+            FieldName::Position(digits) => {
+                auto = None;
+                arguments
+                    .args
+                    .get(digits.parse::<usize>().map_err(|_| Stop::Error)?)
+            }
+            FieldName::ForeignDigits => return Err(Stop::Unread),
+            FieldName::Keyword(name) => arguments.keyword(name),
         };
         parts.push(value.ok_or(Stop::Error)?.clone());
     }
@@ -497,30 +508,23 @@ fn str_format<'a>(template: &str, arguments: &Arguments<'a>) -> Eval<Value<'a>> 
         if name.contains(['.', '[']) || !spec.is_empty() || conversion.is_some() {
             return Err(Stop::Unread);
         }
-        let value = if name.is_empty() {
-            if manual {
-                return Err(Stop::Error);
+        let value = match FieldName::of(name) {
+            FieldName::Next if manual => return Err(Stop::Error),
+            FieldName::Next => {
+                let index = auto.ok_or(Stop::Error)?;
+                auto = Some(index + 1);
+                arguments.args.get(index)
             }
-            let index = auto.ok_or(Stop::Error)?;
-            auto = Some(index + 1);
-            arguments.args.get(index)
-        } else if !name.is_ascii() && name.chars().all(char::is_numeric) {
-            return Err(Stop::Unread);
-        } else if name.chars().all(|c| c.is_ascii_digit()) {
-            if auto.is_some_and(|auto| auto > 0) {
-                return Err(Stop::Error);
+            FieldName::ForeignDigits => return Err(Stop::Unread),
+            FieldName::Position(_) if auto.is_some_and(|auto| auto > 0) => return Err(Stop::Error),
+            FieldName::Position(digits) => {
+                auto = None;
+                manual = true;
+                arguments
+                    .args
+                    .get(digits.parse::<usize>().map_err(|_| Stop::Error)?)
             }
-            auto = None;
-            manual = true;
-            arguments
-                .args
-                .get(name.parse::<usize>().map_err(|_| Stop::Error)?)
-        } else {
-            arguments
-                .kwargs
-                .iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value)
+            FieldName::Keyword(name) => arguments.keyword(name),
         };
         match value.ok_or(Stop::Error)? {
             Value::None => out.push_str("None"),
@@ -785,12 +789,16 @@ impl<'a> Scan<'a> {
 pub type Resolver<'a, 'r> = &'r dyn Fn(&Source, &str) -> Option<(&'a Source, &'a Expr)>;
 /// `lookup(name)`: the value of a name on the path a walk follows.
 pub type Lookup<'a, 'r> = &'r dyn Fn(&ExprName) -> Eval<Value<'a>>;
+/// `choose(conditional)`: the arm of a conditional expression the walk follows.
+pub type Choose<'r> = &'r dyn Fn(&ExprIf) -> Eval<bool>;
 
 /// One evaluation of an expression.
 pub struct Run<'a, 'r> {
     scan: &'r Scan<'a>,
     resolve: Option<Resolver<'a, 'r>>,
     lookup: Option<Lookup<'a, 'r>>,
+    /// Picks an arm of a conditional expression; without it, one is [`Stop::Dynamic`].
+    pub choose: Option<Choose<'r>>,
     /// Whether a `psycopg.sql` class was called, which tells a composition with a dynamic part
     /// from an expression that is no composition.
     pub seen: bool,
@@ -807,6 +815,7 @@ impl<'a, 'r> Run<'a, 'r> {
             scan,
             resolve,
             lookup,
+            choose: None,
             seen: false,
             depth: 0,
         }
@@ -865,6 +874,13 @@ impl<'a, 'r> Run<'a, 'r> {
                 }
             }
             Expr::Attribute(_) => self.imported(node),
+            Expr::If(node) => {
+                let choose = self.choose.ok_or(Stop::Dynamic)?;
+                match choose(node)? {
+                    true => self.value(&node.body),
+                    false => self.value(&node.orelse),
+                }
+            }
             Expr::List(ExprList { elts: items, .. })
             | Expr::Tuple(ExprTuple { elts: items, .. }) => {
                 if items.iter().any(Expr::is_starred_expr) {

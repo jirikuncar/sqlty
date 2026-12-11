@@ -193,15 +193,19 @@ def _types() -> dict[str, tuple[str, typing.Any]]:
     found = {}
     for name in sorted(set(_known()) - STRICT):
         annotation = _annotation(name)
-        tp = getattr(pydantic, name)
-        if name == "conlist":
-            tp = tp(int)
-        elif name.startswith("con"):
-            tp = tp()
-        elif name == "Json":
-            tp = tp[int]
-        found[name] = (annotation, tp)
+        found[name] = (annotation, _instantiate(name, getattr(pydantic, name)))
     return found
+
+
+def _instantiate(name: str, tp: typing.Any) -> typing.Any:
+    match name:
+        case "conlist":
+            return tp(int)
+        case "Json":
+            return tp[int]
+        case _ if name.startswith("con"):
+            return tp()
+    return tp
 
 
 def _rejected(annotation: str) -> set[str]:

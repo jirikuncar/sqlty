@@ -10,6 +10,16 @@ pub struct Declared {
     row: Option<Row>,
     #[serde(default)]
     signature: Option<Signature>,
+    #[serde(default)]
+    call: Option<Call>,
+}
+
+#[derive(Deserialize)]
+struct Call {
+    #[serde(default)]
+    args: Option<usize>,
+    #[serde(default)]
+    named: bool,
 }
 
 #[derive(Deserialize)]
@@ -84,9 +94,15 @@ struct Judge<'a> {
 
 /// Add to `answer`, a Go `query` answer, the problems of what `declared` says of it as
 /// `judged`, each with its `fix` edits in the host's offsets, and, per struct field matched to
-/// a column, `scanned`: its `field` index and whether the column is `nullable`.
-pub fn judge(answer: &mut Value, declared: &Declared) {
-    if declared.row.is_none() && declared.signature.is_none() {
+/// a column, `scanned`: its `field` index and whether the column is `nullable`. A `call` passes
+/// a plain string query: without a `schema` it is not checked, and with one its placeholders
+/// are judged against the call's arguments.
+pub fn judge(answer: &mut Value, declared: &Declared, schema: bool) {
+    if declared.call.is_some() && !schema {
+        answer["diagnostics"] = json!([]);
+        return;
+    }
+    if declared.row.is_none() && declared.signature.is_none() && declared.call.is_none() {
         return;
     }
     let mut judge = Judge {
@@ -111,9 +127,13 @@ pub fn judge(answer: &mut Value, declared: &Declared) {
         .into_iter()
         .flatten()
         .any(|d| d["rule"] == "rejected-query");
+    let params: Vec<&Value> = answer["params"].as_array().into_iter().flatten().collect();
     if let Some(signature) = declared.signature.as_ref().filter(|_| !rejected) {
-        let params: Vec<&Value> = answer["params"].as_array().into_iter().flatten().collect();
         judge.params(signature, &params);
+    }
+    if let Some(call) = declared.call.as_ref().filter(|_| !rejected) {
+        let sqlite = answer["dialect"] == "sqlite";
+        judge.call(call, &params, sqlite);
     }
     let (found, scanned) = (judge.found, judge.scanned);
     answer["judged"] = json!(found);
@@ -287,8 +307,8 @@ impl Judge<'_> {
                 fix,
             );
         }
-        if let Some(configured) = column["configured"].as_str() {
-            if !fits_override(field, configured) {
+        match (column["configured"].as_str(), column["fields"].as_array()) {
+            (Some(configured), _) if !fits_override(field, configured) => {
                 let short = configured
                     .rsplit_once('/')
                     .map_or(configured, |(_, short)| short);
@@ -298,23 +318,25 @@ impl Judge<'_> {
                     None,
                 );
             }
-        } else if let Some(fields) = column["fields"].as_array() {
-            self.composite(column, fields, name, field);
-        } else if let Some(types) = column["types"]
-            .as_array()
-            .filter(|_| !accepts(field, column))
-        {
-            let types: Vec<&str> = types.iter().filter_map(Value::as_str).collect();
-            self.report(
-                "column-type-mismatch",
-                &format!(
-                    "column `{column_name}` is {} in {}, but {name} is {base}: use {} in Go",
-                    text(column, "sql_type"),
-                    self.database,
-                    types.join(" or ")
-                ),
-                None,
-            );
+            (None, Some(fields)) => self.composite(column, fields, name, field),
+            (None, None)
+                if let Some(types) = column["types"]
+                    .as_array()
+                    .filter(|_| !accepts(field, column)) =>
+            {
+                let types: Vec<&str> = types.iter().filter_map(Value::as_str).collect();
+                self.report(
+                    "column-type-mismatch",
+                    &format!(
+                        "column `{column_name}` is {} in {}, but {name} is {base}: use {} in Go",
+                        text(column, "sql_type"),
+                        self.database,
+                        types.join(" or ")
+                    ),
+                    None,
+                );
+            }
+            _ => {}
         }
     }
 
@@ -352,6 +374,36 @@ impl Judge<'_> {
             let mut inner = inner.clone();
             inner["name"] = json!(format!("{column_name}.{}", text(&inner, "name")));
             self.field(&inner, &format!("{}.{}", at.base, part.name), part);
+        }
+    }
+
+    fn call(&mut self, call: &Call, params: &[&Value], sqlite: bool) {
+        let named = params.iter().any(|p| p["name"].is_string());
+        let numbered = params.iter().any(|p| !p["name"].is_string());
+        if call.named && numbered {
+            return self.report("param-count-mismatch", "sqlx's Named functions bind :name placeholders, but the query numbers its parameters", None);
+        }
+        if !call.named && named && !sqlite {
+            return self.report(
+                "param-count-mismatch",
+                "the query has :name placeholders, which only sqlx's Named functions bind",
+                None,
+            );
+        }
+        let Some(args) = call.args.filter(|_| !call.named && !named) else {
+            return;
+        };
+        let count = params
+            .iter()
+            .filter_map(|p| p["index"].as_u64())
+            .max()
+            .unwrap_or_default();
+        if usize::try_from(count).ok() != Some(args) {
+            self.report(
+                "param-count-mismatch",
+                &format!("query takes {count} parameters, {args} given"),
+                None,
+            );
         }
     }
 
