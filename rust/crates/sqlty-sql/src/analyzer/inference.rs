@@ -2,7 +2,8 @@ use sqlparser::ast::{BinaryOperator, UnaryOperator};
 
 use super::dialect::SqlDialect;
 use super::sql_type::type_base;
-use crate::catalog::Extensions;
+use super::versions::release;
+use crate::catalog::Server;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RuleType {
@@ -36,25 +37,58 @@ pub struct RuleRef {
     /// Why the rule types the operator or function so, in one sentence.
     pub reasoning: &'static str,
     references: References,
+    server: Option<(SqlDialect, u32)>,
 }
 
 impl RuleRef {
-    /// The rule with only the documentation of `dialect` as its reference, when the rule
-    /// cites it; with every citation otherwise.
-    #[must_use]
-    pub fn for_dialect(self, dialect: SqlDialect) -> Self {
-        let cited = self.references.each.iter().find(|(d, _)| *d == dialect);
+    pub(crate) fn for_server(self, dialect: SqlDialect, oldest: u32) -> Self {
         Self {
-            reference: cited.map_or(self.references.all, |(_, text)| text),
+            reference: self
+                .references
+                .of(dialect)
+                .map_or(self.references.all, |cited| cited.text),
+            server: Some((dialect, oldest)),
             ..self
         }
+    }
+
+    /// The URL of the documentation page the rule follows, for the dialect it was read in
+    /// and the oldest server version its database allows (`r[sql.docs-version]`); `None`
+    /// when the rule does not cite that dialect.
+    #[must_use]
+    pub fn docs(&self) -> Option<String> {
+        let (dialect, oldest) = self.server?;
+        let cited = self.references.of(dialect)?;
+        Some(crate::docs::link(dialect, cited.docs, cited.since, oldest))
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct References {
     pub(crate) all: &'static str,
-    pub(crate) each: &'static [(SqlDialect, &'static str)],
+    pub(crate) each: &'static [Cited],
+}
+
+impl References {
+    fn of(&self, dialect: SqlDialect) -> Option<&'static Cited> {
+        self.each.iter().find(|cited| cited.dialect == dialect)
+    }
+
+    fn hold(&self, dialect: SqlDialect, oldest: u32) -> bool {
+        oldest == 0
+            || self
+                .of(dialect)
+                .is_none_or(|cited| cited.since <= oldest && oldest < cited.before)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Cited {
+    pub(crate) dialect: SqlDialect,
+    pub(crate) text: &'static str,
+    pub(crate) docs: &'static str,
+    pub(crate) since: u32,
+    pub(crate) before: u32,
 }
 
 pub(crate) fn extension_name(bit: u32) -> Option<&'static str> {
@@ -83,13 +117,14 @@ impl BinaryRule {
             reference: self.references.all,
             reasoning: self.reasoning,
             references: self.references,
+            server: None,
         }
     }
 
     pub(crate) fn parameter(
         &self,
         dialect: SqlDialect,
-        extensions: Extensions,
+        server: Server,
         left: bool,
         other: Option<Operand>,
     ) -> Option<&'static str> {
@@ -98,12 +133,13 @@ impl BinaryRule {
         } else {
             (self.right_parameter, self.left)
         };
-        parameter.filter(|_| self.in_dialect(dialect, extensions) && admits(other_types, other))
+        parameter.filter(|_| self.in_dialect(dialect, server) && admits(other_types, other))
     }
 
-    pub(crate) fn in_dialect(&self, dialect: SqlDialect, extensions: Extensions) -> bool {
+    pub(crate) fn in_dialect(&self, dialect: SqlDialect, server: Server) -> bool {
         (self.dialects.is_empty() || self.dialects.contains(&dialect))
-            && extensions.admit(self.extension)
+            && server.extensions.admit(self.extension)
+            && self.references.hold(dialect, server.oldest)
     }
 
     pub(crate) fn reads_left(&self) -> bool {
@@ -117,11 +153,11 @@ impl BinaryRule {
     pub(crate) fn applies(
         &self,
         dialect: SqlDialect,
-        extensions: Extensions,
+        server: Server,
         left: Option<Operand>,
         right: Option<Operand>,
     ) -> bool {
-        self.in_dialect(dialect, extensions) && admits(self.left, left) && admits(self.right, right)
+        self.in_dialect(dialect, server) && admits(self.left, left) && admits(self.right, right)
     }
 }
 
@@ -197,6 +233,7 @@ impl FunctionRule {
             reference: self.references.all,
             reasoning: self.reasoning,
             references: self.references,
+            server: None,
         }
     }
 
@@ -222,12 +259,12 @@ impl FunctionRule {
     pub(crate) fn applies(
         &self,
         dialect: SqlDialect,
-        extensions: Extensions,
+        server: Server,
         argument: Option<Operand>,
         second: Option<Operand>,
         all: &[Option<Operand>],
     ) -> bool {
-        self.available(dialect, extensions)
+        self.available(dialect, server)
             && admits(self.argument, argument)
             && admits(self.second, second)
             && self.any.is_none_or(|_| {
@@ -240,18 +277,19 @@ impl FunctionRule {
 }
 
 impl FunctionRule {
-    pub(crate) fn available(&self, dialect: SqlDialect, extensions: Extensions) -> bool {
+    pub(crate) fn available(&self, dialect: SqlDialect, server: Server) -> bool {
         (self.dialects.is_empty() || self.dialects.contains(&dialect))
-            && extensions.admit(self.extension)
+            && server.extensions.admit(self.extension)
+            && self.references.hold(dialect, server.oldest)
     }
 }
 
-pub(crate) fn typed_by_rule(name: &str, dialect: SqlDialect, extensions: Extensions) -> bool {
+pub(crate) fn typed_by_rule(name: &str, dialect: SqlDialect, server: Server) -> bool {
     function_rules(name).iter().any(|rule| {
         rule.argument.is_none()
             && rule.second.is_none()
             && rule.any.is_none()
-            && rule.available(dialect, extensions)
+            && rule.available(dialect, server)
     })
 }
 
@@ -275,6 +313,7 @@ pub(super) mod tests {
     use std::cell::Cell;
 
     use super::*;
+    use crate::catalog::Extensions;
 
     struct CountingAllocator;
 
@@ -330,13 +369,24 @@ pub(super) mod tests {
                 for rule in binary_rules(op) {
                     matched += usize::from(rule.applies(
                         dialect,
-                        Extensions(1),
+                        Server {
+                            extensions: Extensions(1),
+                            oldest: 0,
+                        },
                         operand(Some("INT")),
                         operand(Some("JSONB")),
                     ));
                     matched += usize::from(
-                        rule.parameter(dialect, Extensions(1), false, operand(Some("JSONB")))
-                            .is_some(),
+                        rule.parameter(
+                            dialect,
+                            Server {
+                                extensions: Extensions(1),
+                                oldest: 0,
+                            },
+                            false,
+                            operand(Some("JSONB")),
+                        )
+                        .is_some(),
                     );
                 }
             }
@@ -345,7 +395,10 @@ pub(super) mod tests {
             for rule in function_rules(name) {
                 matched += usize::from(rule.applies(
                     SqlDialect::Postgres,
-                    Extensions(1),
+                    Server {
+                        extensions: Extensions(1),
+                        oldest: 0,
+                    },
                     operand(Some("SMALLINT")),
                     operand(Some("TEXT")),
                     &[],

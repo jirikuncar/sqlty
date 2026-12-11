@@ -13,6 +13,8 @@ type = "BOOLEAN"
 left-parameter = "GEOMETRY"
 right-parameter = "GEOMETRY"
 reference.postgres = "PostGIS 3.5 Manual, 7.10.1 Bounding Box Operators (&&, &&&, &<, &<|, &>, <<, <<|, >>, @, |&>, |>>, ~, ~= on geometry A, geometry B → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/geometry_overlaps.html"
 reasoning = "Each compares the bounding boxes of two geometries, true or false, NULL only for a NULL operand."
 
 [[rule]]
@@ -26,6 +28,8 @@ type = "BOOLEAN"
 left-parameter = "GEOGRAPHY"
 right-parameter = "GEOGRAPHY"
 reference.postgres = "PostGIS 3.5 Manual, 7.10.1 Bounding Box Operators (boolean &&( geography A , geography B ))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/geometry_overlaps.html"
 reasoning = "Two geographies' boxes overlap or not, NULL only for a NULL operand."
 
 [[rule]]
@@ -39,6 +43,8 @@ nullability = "nullable"
 left-parameter = "GEOMETRY"
 right-parameter = "GEOMETRY"
 reference.postgres = "PostGIS 3.5 Manual, 7.10.2 Distance Operators (double precision <->( geometry A , geometry B ), <->( geography A , geography B ), <<->>, |=|)"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/geometry_distance_knn.html"
 reasoning = "A distance is a `double precision`, NULL when either shape is empty."
 
 [[rule]]
@@ -52,6 +58,8 @@ nullability = "nullable"
 left-parameter = "GEOGRAPHY"
 right-parameter = "GEOGRAPHY"
 reference.postgres = "PostGIS 3.5 Manual, 7.10.2 Distance Operators (double precision <->( geography A , geography B ))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/geometry_distance_knn.html"
 reasoning = "A distance between geographies is a `double precision`, NULL when either is empty."
 
 [[rule]]
@@ -64,6 +72,8 @@ type = "DOUBLE"
 left-parameter = "GEOMETRY"
 right-parameter = "GEOMETRY"
 reference.postgres = "PostGIS 3.5 Manual, 7.10.2 Distance Operators (double precision <#>( geometry A , geometry B ))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/geometry_distance_box.html"
 reasoning = "The distance between two bounding boxes is a `double precision`, NULL only for a NULL operand."
 
 [[function]]
@@ -74,6 +84,8 @@ extension = "postgis"
 type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.12 Measurement Functions (float ST_Area(geometry g1), float ST_Length(geometry a_2dlinestring), float ST_Perimeter(geometry g1))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_Area.html"
 reasoning = "An area, length or perimeter is a `double precision`; an empty shape measures 0."
 
 [[function]]
@@ -84,6 +96,8 @@ extension = "postgis"
 type = "DOUBLE"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.12 Measurement Functions (float ST_Distance(geometry g1, geometry g2), float ST_Azimuth(geometry origin, geometry target), float ST_Angle(geometry point1, geometry point2, geometry point3, geometry point4)); 7.19 Linear Referencing (float8 ST_LineLocatePoint(geometry a_linestring, geometry a_point))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_Distance.html"
 reasoning = "A distance, bearing or fraction is a `double precision`, NULL for an empty shape or two equal points."
 
 [[function]]
@@ -94,6 +108,8 @@ extension = "postgis"
 type = "DOUBLE"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (float ST_X(geometry a_point), float ST_Z(geometry a_point)); 7.18 Bounding Box Functions (float ST_XMin(box3d aGeomorBox2DorBox3D))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_X.html"
 reasoning = "A coordinate is a `double precision`, NULL for an empty point or a missing Z or M."
 
 [[function]]
@@ -104,6 +120,8 @@ extension = "postgis"
 type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.11 Spatial Relationships (boolean ST_Intersects( geometry geomA , geometry geomB ), boolean ST_DWithin(geometry g1, geometry g2, double precision distance_of_srid)); 7.4 Geometry Accessors (boolean ST_IsEmpty(geometry geomA)); 7.6 Geometry Validation (boolean ST_IsValid(geometry g))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_Intersects.html"
 reasoning = "Each tests two shapes or one, true or false, NULL only for a NULL argument."
 
 [[function]]
@@ -114,6 +132,8 @@ extension = "postgis"
 type = "BOOLEAN"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.11.2 Distance Relationships (boolean ST_PointInsideCircle(geometry a_point, float center_x, float center_y, float radius))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_PointInsideCircle.html"
 reasoning = "Whether a point lies in the circle, NULL for an empty point or a geometry that is not a point."
 
 [[function]]
@@ -124,6 +144,8 @@ extension = "postgis"
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.7 Spatial Reference System Functions (integer ST_SRID(geometry g1)); 7.4 Geometry Accessors (integer ST_Dimension(geometry g), integer ST_NPoints(geometry g1), integer ST_NumGeometries(geometry geom))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_SRID.html"
 reasoning = "An identifier or a count is an `integer`, NULL only for a NULL argument."
 
 [[function]]
@@ -134,6 +156,8 @@ extension = "postgis"
 type = "INT"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (integer ST_NumPoints(geometry g1): NULL for other than a LineString; integer ST_NumInteriorRings(geometry a_polygon): NULL for other than a polygon)"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_NumPoints.html"
 reasoning = "A count of a part some kinds of geometry lack is an `integer`, NULL for those kinds."
 
 [[function]]
@@ -144,6 +168,8 @@ extension = "postgis"
 type = "SMALLINT"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (ST_CoordDim, ST_NDims: the number of coordinate dimensions; smallint ST_Zmflag(geometry geomA))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_CoordDim.html"
 reasoning = "PostGIS 3.5 declares each as returning `smallint` in `pg_proc`, though the manual writes `integer` for the first two; NULL only for a NULL argument."
 
 [[function]]
@@ -154,6 +180,8 @@ extension = "postgis"
 type = "INT"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.17 Clustering Functions (integer ST_ClusterDBSCAN(geometry winset geom, float8 eps, integer minpoints): NULL for a geometry in no cluster)"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_ClusterDBSCAN.html"
 reasoning = "A cluster number is an `integer`, NULL for noise or an empty geometry."
 
 [[function]]
@@ -164,6 +192,8 @@ extension = "postgis"
 type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.9 Geometry Output (text ST_AsText(geometry g1), text ST_AsGeoJSON(geometry geom)); 7.4 Geometry Accessors (text ST_GeometryType(geometry g1)); 7.6 Geometry Validation (text ST_IsValidReason(geometry geomA))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_AsText.html"
 reasoning = "Each writes a shape or its description as `text`, NULL only for a NULL argument."
 
 [[function]]
@@ -174,6 +204,8 @@ extension = "postgis"
 type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.9 Geometry Output (text ST_GeoHash(geometry geom, integer maxchars=full_precision_of_point), text ST_AsKML(geometry geom), text ST_AsGML(geometry geom)); 7.4 Geometry Accessors (text GeometryType(geometry geomA))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_GeoHash.html"
 reasoning = "These write `text`, NULL for an empty shape or one they cannot write."
 
 [[function]]
@@ -184,6 +216,8 @@ extension = "postgis"
 type = "BYTEA"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.9.2 Well-Known Binary (WKB) (bytea ST_AsBinary(geometry g1), bytea ST_AsEWKB(geometry g1))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_AsBinary.html"
 reasoning = "Well-known binary is a `bytea`, NULL only for a NULL argument."
 
 [[function]]
@@ -195,6 +229,8 @@ argument = ["GEOGRAPHY"]
 type = "GEOGRAPHY"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.14 Geometry Processing (geography ST_Buffer(geography g1, float radius_of_buffer_in_meters), geography ST_Centroid(geography g1))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_Buffer.html"
 reasoning = "On a geography, these return a geography."
 
 [[function]]
@@ -206,6 +242,8 @@ argument = ["GEOGRAPHY"]
 type = "GEOGRAPHY"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.12 Measurement Functions (geography ST_ClosestPoint(geography geom1, geography geom2), geography ST_ShortestLine(geography geom1, geography geom2)); 7.19 Linear Referencing (geography ST_LineSubstring(geography a_linestring, float8 startfraction, float8 endfraction), geography ST_LineInterpolatePoint(geography a_linestring, float8 a_fraction)); 7.5 Geometry Editors (geography ST_Project(geography g1, float distance, float azimuth)); 7.13 Overlay Functions (geography ST_Intersection( geography geogA , geography geogB ))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_ClosestPoint.html"
 reasoning = "On geographies, these return a geography, NULL for an empty one."
 
 [[function]]
@@ -216,6 +254,8 @@ extension = "postgis"
 type = "GEOMETRY"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.3 Geometry Constructors (geometry ST_MakePoint(double precision x, double precision y)); 7.8 Geometry Input (geometry ST_GeomFromText(text WKT)); 7.7 Spatial Reference System Functions (geometry ST_Transform(geometry g1, integer srid)); 7.14 Geometry Processing (geometry ST_Buffer(geometry g1, float radius_of_buffer)); 7.5 Geometry Editors; 7.16 Affine Transformations"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_MakePoint.html"
 reasoning = "Each builds or changes a shape and returns a geometry, an empty one for empty input, NULL only for a NULL argument."
 
 [[function]]
@@ -226,6 +266,8 @@ extension = "postgis"
 type = "GEOMETRY"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.4 Geometry Accessors (geometry ST_StartPoint(geometry geomA): NULL for other than a line, geometry ST_GeometryN(geometry geomA, integer n)); 7.4 Geometry Accessors (geometry ST_Boundary(geometry geomA): NULL for a GEOMETRYCOLLECTION); 7.14 Geometry Processing (geometry ST_Simplify(geometry geom, float tolerance): NULL when a polygon collapses); 7.16 Affine Transformations (geometry ST_Rotate(geometry geomA, float rotRadians, geometry pointOrigin): NULL for an empty origin); 7.12 Measurement Functions (geometry ST_ClosestPoint(geometry geom1, geometry geom2)); 7.13 Overlay Functions (geometry ST_Union(geometry set g1field)); 7.3 Geometry Constructors (geometry ST_Collect(geometry set g1field)); 7.8 Geometry Input (geometry ST_PointFromText(text WKT): NULL for WKT of another kind)"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_StartPoint.html"
 reasoning = "A geometry, NULL for a part the shape lacks, an empty shape, input of another kind, or an aggregate over no rows."
 
 [[function]]
@@ -236,6 +278,8 @@ extension = "postgis"
 type = "GEOGRAPHY"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.8 Geometry Input (geography ST_GeogFromText(text EWKT), geography ST_GeogFromWKB(bytea wkb))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_GeogFromText.html"
 reasoning = "Reading a geography gives a geography, NULL only for a NULL argument."
 
 [[function]]
@@ -246,6 +290,8 @@ extension = "postgis"
 type = "BOX2D"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.18 Bounding Box Functions (box2d Box2D(geometry geom), box2d ST_Extent(geometry set geomfield))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/Box2D.html"
 reasoning = "A 2D bounding box, NULL for an empty shape or an aggregate over no rows."
 
 [[function]]
@@ -256,6 +302,8 @@ extension = "postgis"
 type = "BOX2D"
 nullability = "strict"
 reference.postgres = "PostGIS 3.5 Manual, 7.18 Bounding Box Functions (box2d ST_MakeBox2D(geometry pointLowLeft, geometry pointUpRight))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_MakeBox2D.html"
 reasoning = "The box between two points is a `box2d`."
 
 [[function]]
@@ -266,4 +314,6 @@ extension = "postgis"
 type = "BOX3D"
 nullability = "nullable"
 reference.postgres = "PostGIS 3.5 Manual, 7.18 Bounding Box Functions (box3d Box3D(geometry geom), box3d ST_3DExtent(geometry set geomfield))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/Box3D.html"
 reasoning = "A 3D bounding box, NULL for an empty shape or an aggregate over no rows."

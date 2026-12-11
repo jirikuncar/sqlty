@@ -799,6 +799,7 @@ fn reads_the_paths_of_a_command_line() {
         explained[0],
         "  total: type and nullability by inference rule postgres.aggregate.sum-integers"
     );
+    assert_eq!(explained[3], "    Documentation: https://www.postgresql.org/docs/19/functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE");
     assert_eq!(
         workspace
             .explain(Path::new("app/a.py"), 0)

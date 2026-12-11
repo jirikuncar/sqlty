@@ -12,6 +12,8 @@ right = ["@numeric", "@unsigned", "UDECIMAL", "UDOUBLE", "YEAR", "BIT", "BOOLEAN
 type = "@promote-decimal"
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (/ Division; Division by zero produces a NULL result; If any of the operands of a +, -, /, *, % is a real or string value, the precision of the result is the precision of the operand with the maximum precision); 14.3 Type Conversion in Expression Evaluation (MySQL automatically converts strings to numbers as necessary); 11.1.5 Bit-Value Literals (In numeric contexts, MySQL treats a bit literal like an integer)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html#operator_divide"
 reasoning = "`/` on integers, which unsigned, `YEAR`, `BIT` and `BOOLEAN` operands become, gives an exact decimal; on a string, which becomes a double, a double; and NULL for a zero divisor."
 
 [[rule]]
@@ -21,6 +23,8 @@ dialects = ["mysql"]
 type = "@unknown"
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (Division by zero produces a NULL result)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html#operator_divide"
 reasoning = "A division by zero gives NULL whatever the operand types."
 
 [[rule]]
@@ -30,6 +34,8 @@ dialects = ["mysql"]
 type = "BIGINT"
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (DIV; the operands are converted to DECIMAL and divided before converting the result to BIGINT; Division by zero produces a NULL result)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html#operator_div"
 reasoning = "`DIV` gives a BIGINT, and NULL for a zero divisor."
 
 [[rule]]
@@ -40,6 +46,8 @@ left = ["@unsigned", "YEAR", "BIT"]
 right = ["@integer", "@unsigned", "YEAR", "BIT", "BOOLEAN"]
 type = "UBIGINT"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (If both operands are integers and any of them are unsigned, the result is an unsigned integer)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html"
 reasoning = "Integer arithmetic with an unsigned operand is unsigned, at BIGINT precision."
 
 [[rule]]
@@ -51,6 +59,8 @@ right = ["@unsigned", "YEAR", "BIT"]
 type = "UBIGINT"
 shadows = ["mysql.arithmetic.converted", "mysql.arithmetic.converted-right"]
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (If both operands are integers and any of them are unsigned, the result is an unsigned integer)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html"
 reasoning = "Integer arithmetic with an unsigned operand is unsigned, at BIGINT precision."
 
 [[rule]]
@@ -61,6 +71,8 @@ left = ["@unsigned", "UDECIMAL", "UDOUBLE", "YEAR", "BIT", "BOOLEAN", "@text", "
 right = ["@numeric", "@unsigned", "UDECIMAL", "UDOUBLE", "YEAR", "BIT", "BOOLEAN", "@text", "ENUM", "SET"]
 type = "@promote"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (In the case of -, +, and *, the result is calculated with BIGINT (64-bit) precision if both operands are integers. If any of the operands of a +, -, /, *, % is a real or string value, the precision of the result is the precision of the operand with the maximum precision); 14.3 Type Conversion in Expression Evaluation (MySQL automatically converts strings to numbers as necessary); 11.1.5 Bit-Value Literals (In numeric contexts, MySQL treats a bit literal like an integer)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html"
 reasoning = "MySQL computes with the operands converted to numbers: integers for unsigned, `YEAR`, `BIT` and `BOOLEAN` values, doubles for strings. Dates read as numbers (`20240101`) stay untyped."
 
 [[rule]]
@@ -71,6 +83,8 @@ left = ["@numeric"]
 right = ["@unsigned", "UDECIMAL", "UDOUBLE", "YEAR", "BIT", "BOOLEAN", "@text", "ENUM", "SET"]
 type = "@promote"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (In the case of -, +, and *, the result is calculated with BIGINT (64-bit) precision if both operands are integers. If any of the operands of a +, -, /, *, % is a real or string value, the precision of the result is the precision of the operand with the maximum precision); 14.3 Type Conversion in Expression Evaluation (MySQL automatically converts strings to numbers as necessary); 11.1.5 Bit-Value Literals (In numeric contexts, MySQL treats a bit literal like an integer)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html"
 reasoning = "MySQL computes with the operands converted to numbers: integers for unsigned, `YEAR`, `BIT` and `BOOLEAN` values, doubles for strings. Dates read as numbers (`20240101`) stay untyped."
 
 [[rule]]
@@ -82,6 +96,8 @@ right = ["@numeric", "@unsigned", "UDECIMAL", "UDOUBLE", "YEAR", "BIT", "BOOLEAN
 type = "@promote"
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (In the case of -, +, and *, the result is calculated with BIGINT (64-bit) precision if both operands are integers. If any of the operands of a +, -, /, *, % is a real or string value, the precision of the result is the precision of the operand with the maximum precision); 14.3 Type Conversion in Expression Evaluation (MySQL automatically converts strings to numbers as necessary); 11.1.5 Bit-Value Literals (In numeric contexts, MySQL treats a bit literal like an integer); 14.6.2 Mathematical Functions (MOD(N,0) returns NULL)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html#operator_mod"
 reasoning = "The remainder of the operands converted to numbers has their wider type, and is NULL for a zero divisor."
 
 [[rule]]
@@ -93,6 +109,8 @@ right = ["@unsigned", "UDECIMAL", "UDOUBLE", "YEAR", "BIT", "BOOLEAN", "@text", 
 type = "@promote"
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (In the case of -, +, and *, the result is calculated with BIGINT (64-bit) precision if both operands are integers. If any of the operands of a +, -, /, *, % is a real or string value, the precision of the result is the precision of the operand with the maximum precision); 14.3 Type Conversion in Expression Evaluation (MySQL automatically converts strings to numbers as necessary); 11.1.5 Bit-Value Literals (In numeric contexts, MySQL treats a bit literal like an integer); 14.6.2 Mathematical Functions (MOD(N,0) returns NULL)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html#operator_mod"
 reasoning = "The remainder of the operands converted to numbers has their wider type, and is NULL for a zero divisor."
 
 [[rule]]
@@ -102,6 +120,8 @@ dialects = ["mysql"]
 right = ["@unsigned", "YEAR", "BIT", "BOOLEAN"]
 type = "BIGINT"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (- Unary minus. This operator changes the sign of the operand); 11.1.5 Bit-Value Literals (In numeric contexts, MySQL treats a bit literal like an integer)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html#operator_unary-minus"
 reasoning = "Negating an unsigned, `YEAR`, `BIT` or `BOOLEAN` value gives a signed integer."
 
 [[rule]]
@@ -111,6 +131,8 @@ dialects = ["mysql"]
 right = ["@temporal", "@text", "ENUM", "SET"]
 type = "DOUBLE"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (- Unary minus. This operator changes the sign of the operand); 14.3 Type Conversion in Expression Evaluation (MySQL automatically converts strings to numbers as necessary)"
+versions.mysql = ">=0"
+docs.mysql = "arithmetic-functions.html#operator_unary-minus"
 reasoning = "Negating a temporal value or a string gives a double."
 
 [[rule]]
@@ -121,6 +143,8 @@ left = ["@numeric", "@unsigned", "UDECIMAL", "UDOUBLE", "YEAR", "BIT", "BOOLEAN"
 right = ["@numeric", "@unsigned", "UDECIMAL", "UDOUBLE", "YEAR", "BIT", "BOOLEAN", "@text", "ENUM", "SET"]
 type = "UBIGINT"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.12 Bit Functions and Operators (Binary-string evaluation occurs when the arguments have a binary string type ... Numeric evaluation occurs otherwise, with argument conversion to unsigned 64-bit integers as necessary. Numeric evaluation produces an unsigned 64-bit integer)"
+versions.mysql = ">=0"
+docs.mysql = "bit-functions.html"
 reasoning = "Bit operations on anything but binary strings give an unsigned 64-bit integer."
 
 [[rule]]
@@ -130,4 +154,6 @@ dialects = ["mysql"]
 right = ["@numeric", "@unsigned", "UDECIMAL", "UDOUBLE", "YEAR", "BIT", "BOOLEAN", "@text", "ENUM", "SET"]
 type = "UBIGINT"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.12 Bit Functions and Operators (Binary-string evaluation occurs when the arguments have a binary string type ... Numeric evaluation occurs otherwise, with argument conversion to unsigned 64-bit integers as necessary. Numeric evaluation produces an unsigned 64-bit integer)"
+versions.mysql = ">=0"
+docs.mysql = "bit-functions.html#operator_bitwise-invert"
 reasoning = "`~` on anything but a binary string gives an unsigned 64-bit integer."

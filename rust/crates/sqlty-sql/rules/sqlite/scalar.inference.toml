@@ -7,6 +7,8 @@ dialects = ["sqlite"]
 type = "@first-known(1)"
 nullability = "code"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (if() is an alias for iif(), since 3.48.0)"
+versions.sqlite = ">=3.32"
+docs.sqlite = "lang_corefunc.html#iif"
 reasoning = "The result is one of the branches, from the second argument on, resolved to their common type. Its nullability depends on the window frame or the condition, which `analyzer/nullability.rs` reads."
 
 [[function]]
@@ -16,6 +18,8 @@ dialects = ["sqlite"]
 type = "@first-known"
 nullability = "all-arguments"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html#ifnull"
 reasoning = "The arguments resolve to one common type, the first known argument's. It skips NULL arguments, so it is NULL only when every argument is."
 
 [[function]]
@@ -25,6 +29,8 @@ dialects = ["sqlite"]
 type = "@same(0)"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html"
 reasoning = "The result is one of the first argument's values, so it keeps its type and values."
 
 [[function]]
@@ -34,6 +40,8 @@ dialects = ["sqlite"]
 type = "BIGINT"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns an integer."
 
 [[function]]
@@ -43,6 +51,8 @@ dialects = ["sqlite"]
 type = "BLOB"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns a BLOB."
 
 [[function]]
@@ -52,6 +62,8 @@ dialects = ["sqlite"]
 type = "BLOB"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=3.41"
+docs.sqlite = "lang_corefunc.html#unhex"
 reasoning = "Each of these returns a BLOB. SQLite also returns NULL for a value it cannot read: text that is not a date or not hexadecimal, or a number outside a math function's domain."
 
 [[function]]
@@ -61,6 +73,8 @@ dialects = ["sqlite"]
 type = "DOUBLE"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html#round"
 reasoning = "The function returns a floating-point value."
 
 [[function]]
@@ -70,6 +84,8 @@ dialects = ["sqlite"]
 type = "TEXT"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns text."
 
 [[function]]
@@ -79,6 +95,8 @@ dialects = ["sqlite"]
 type = "TEXT"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns text. SQLite returns NULL for an empty result, such as `printf('%s', '')`, and `sqlite_compileoption_get(N)` for an `N` out of range."
 
 [[function]]
@@ -88,6 +106,8 @@ dialects = ["sqlite"]
 type = "TEXT"
 nullability = "non-null"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns text. It never returns NULL, even for NULL arguments."
 
 [[function]]
@@ -97,4 +117,6 @@ dialects = ["sqlite"]
 type = "BIGINT"
 nullability = "non-null"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (subtype(X) returns 0 for a value without a subtype)"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html"
 reasoning = "The subtype is an integer, 0 for a NULL or a value without one."

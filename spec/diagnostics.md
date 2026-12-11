@@ -16,7 +16,8 @@ Verified by: rust/crates/sqlty-cli/tests/cli.rs, tests/test_cli.py
 
 r[diagnostics.explain]
 `check --explain` MUST print, under a type diagnostic, the inference rule behind each
-column's type and nullability, with its reference and reasoning; without `--explain`
+column's type and nullability, with its reference, documentation link (`r[sql.docs-version]`)
+and reasoning; without `--explain`
 recording rules MUST cost nothing.
 Verified by: tests/mdtest/type_inference/inference_rules.md
 

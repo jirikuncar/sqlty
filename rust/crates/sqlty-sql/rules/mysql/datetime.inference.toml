@@ -7,6 +7,8 @@ dialects = ["mysql"]
 type = "@argument-type(0)"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "The result has the type of the first argument. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -16,6 +18,8 @@ dialects = ["mysql"]
 type = "@date-add"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "Adding to a DATE gives a DATE for day units and a DATETIME for time units; a DATETIME stays one. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -25,6 +29,8 @@ dialects = ["mysql"]
 type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning an integer."
 
 [[function]]
@@ -34,6 +40,8 @@ dialects = ["mysql"]
 type = "DATE"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a DATE value."
 
 [[function]]
@@ -43,6 +51,8 @@ dialects = ["mysql"]
 type = "DATE"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a DATE value. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -52,6 +62,8 @@ dialects = ["mysql"]
 type = "DATETIME"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a DATETIME value."
 
 [[function]]
@@ -61,6 +73,8 @@ dialects = ["mysql"]
 type = "DATETIME"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html#function_now"
 reasoning = "The manual describes each of these as returning a DATETIME value. It never returns NULL, even for NULL arguments."
 
 [[function]]
@@ -71,6 +85,8 @@ arguments = [[], ["@text"]]
 type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions (FROM_UNIXTIME(unix_timestamp, format): if format is given, the result is formatted according to the format string)"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html#function_from-unixtime"
 reasoning = "With a format, the timestamp is formatted as a string, as DATE_FORMAT does; NULL for a timestamp out of range."
 
 [[function]]
@@ -80,6 +96,8 @@ dialects = ["mysql"]
 type = "DATETIME"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a DATETIME value. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -89,6 +107,8 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a string."
 
 [[function]]
@@ -98,6 +118,8 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html#function_get-format"
 reasoning = "The manual describes each of these as returning a string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -107,6 +129,8 @@ dialects = ["mysql"]
 type = "TIME"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a TIME value."
 
 [[function]]
@@ -116,6 +140,8 @@ dialects = ["mysql"]
 type = "TIME"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html#function_current-time"
 reasoning = "The manual describes each of these as returning a TIME value. It never returns NULL, even for NULL arguments."
 
 [[function]]
@@ -125,6 +151,8 @@ dialects = ["mysql"]
 type = "TIME"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a TIME value. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -134,6 +162,8 @@ dialects = ["mysql"]
 type = "@str-to-date(1)"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html#function_str-to-date"
 reasoning = "A literal format decides between DATE, TIME and DATETIME by the parts it reads. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -143,4 +173,6 @@ dialects = ["mysql"]
 type = "@timestamp-add"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html#function_timestampadd"
 reasoning = "As DATE_ADD: the unit decides between DATE and DATETIME for a DATE argument. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."

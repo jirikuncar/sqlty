@@ -53,7 +53,8 @@ fn a_query_is_read_against_the_database_it_names() {
         Some("tuple[str]")
     );
     let (dialect, routed) = route("--sql sqlty:db=cache\nSELECT 1", "postgres", Some(&*schema));
-    assert_eq!((dialect, routed.is_none()), ("mysql", true));
+    let absent = routed.is_some_and(|schema| schema.absent() && schema.is_empty());
+    assert_eq!((dialect, absent), ("mysql", true));
 }
 
 #[test]
@@ -428,4 +429,27 @@ fn sqlite_gates_its_own_syntax() {
         Some(&*postgres)
     )
     .is_empty());
+}
+
+#[test]
+fn a_rule_newer_than_the_oldest_version_leaves_its_function_untyped_and_unexplained() {
+    let sql = "SELECT json_arrayagg(1) AS a";
+    let typed = |spec: &str| {
+        let schema = SchemaData::with_databases(
+            &load_schema("CREATE TABLE t (id INTEGER)", "postgres"),
+            Databases {
+                name: DEFAULT.to_string(),
+                absent: false,
+                others: Vec::new(),
+                versions: vec![(DEFAULT.to_string(), spec.parse().expect("specifier"))],
+            },
+        );
+        let (columns, found) = analyze_with_diagnostics(sql, "postgres", Some(&*schema));
+        assert!(found
+            .iter()
+            .all(|found| found.rule != sqlty_sql::diagnostics::Rule::UnknownFunction));
+        columns.expect("columns")[0].python_type.clone()
+    };
+    assert_eq!(typed(">=15"), None);
+    assert!(typed(">=16").is_some());
 }

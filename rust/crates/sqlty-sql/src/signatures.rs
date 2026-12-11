@@ -36,7 +36,7 @@ pub struct Signature {
     pub required: usize,
     /// Whether the last parameter repeats.
     pub variadic: bool,
-    docs: &'static str,
+    dialect: SqlDialect,
     page: &'static str,
     since: &'static [u32],
 }
@@ -88,9 +88,15 @@ impl Signature {
         self.since
     }
 
-    /// The page of the vendor documentation that describes the function.
+    /// The page of the vendor documentation that describes the function, in its newest
+    /// version.
     pub fn url(&self) -> String {
-        format!("{}{}", self.docs, self.page)
+        self.url_for(0)
+    }
+
+    pub(crate) fn url_for(&self, oldest: u32) -> String {
+        let since = crate::analyzer::versions::release(self.since);
+        crate::docs::link(self.dialect, self.page, since, oldest)
     }
 }
 

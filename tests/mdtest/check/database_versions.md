@@ -369,3 +369,17 @@ i = "--sql\nUPDATE notes SET body = tags.name FROM tags WHERE tags.note_id = not
 # error:
 j = "--sql\nSELECT n.id AS id FROM tags AS t RIGHT JOIN notes AS n ON n.id = t.note_id WHERE meta IS DISTINCT FROM body"
 ```
+
+## A query file without a schema
+
+```toml
+[tool.sqlty]
+version = ">=16"
+schema = []
+```
+
+```sql
+-- name: everyone
+-- error: [select-star-no-schema] "SELECT * used but no schema available"
+SELECT * FROM users;
+```

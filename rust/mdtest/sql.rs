@@ -2,7 +2,9 @@ use super::parser::{Section, Unit};
 use sqlty_sql::analyzer::{self, Databases, Nullability, Schema, TypeOverrides};
 use sqlty_sql::json::{JsonShape, JsonValue};
 
-pub const KINDS: [&str; 6] = ["inferred", "expanded", "columns", "json", "params", "rules"];
+pub const KINDS: [&str; 7] = [
+    "inferred", "expanded", "columns", "json", "params", "rules", "docs",
+];
 
 pub fn compute(
     section: &Section,
@@ -57,6 +59,13 @@ pub fn compute(
                 )
             }))
         }
+        "docs" => analyzer::explain_select(&text, dialect, schema).map_or_else(none, |columns| {
+            lines(
+                columns
+                    .into_iter()
+                    .filter_map(|c| Some(format!("{}: {}", c.name, c.type_rule?.docs()?))),
+            )
+        }),
         "params" => analyzer::analyze_params(&text, dialect, schema).map_or_else(none, |params| {
             lines(params.into_iter().map(|p| {
                 let null = match p.nullability {
