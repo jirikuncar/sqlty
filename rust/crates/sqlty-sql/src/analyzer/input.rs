@@ -139,16 +139,20 @@ fn sqlite_array(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
             && matches!(tokens[i - 2].kind, Kind::Open | Kind::Comma));
     if text(i + 1) == "[" && text(i + 2) == "]" && tokens[i + 1].start == token.end {
         edits.push((token.end, tokens[i + 2].end, " ARRAY".to_string()));
-    } else if declares && word.eq_ignore_ascii_case("ARRAY") {
-        edits.push((token.start, token.start, "ANY ".to_string()));
-    } else if let Some(element) = word
-        .get(..6)
-        .filter(|prefix| declares && prefix.eq_ignore_ascii_case("ARRAY_"))
+    } else if declares {
+        edits.extend(declared_array(token, word));
+    }
+}
+
+fn declared_array(token: &Token, word: &str) -> Option<Edit> {
+    if word.eq_ignore_ascii_case("ARRAY") {
+        return Some((token.start, token.start, "ANY ".to_string()));
+    }
+    word.get(..6)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("ARRAY_"))
         .and(word.get(6..))
         .filter(|element| !element.is_empty())
-    {
-        edits.push((token.start, token.end, format!("{element} ARRAY")));
-    }
+        .map(|element| (token.start, token.end, format!("{element} ARRAY")))
 }
 
 fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
@@ -249,17 +253,24 @@ fn row_lock(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
     let word = |j: usize, name: &str| {
         tokens.get(j).is_some_and(|t| t.kind == Kind::Word) && text(j).eq_ignore_ascii_case(name)
     };
-    let mode = if word(i + 1, "NO") && word(i + 2, "KEY") && word(i + 3, "UPDATE") {
-        edits.push((tokens[i + 1].start, tokens[i + 3].start, String::new()));
-        i + 3
-    } else if word(i + 1, "KEY") && word(i + 2, "SHARE") {
-        edits.push((tokens[i + 1].start, tokens[i + 2].start, String::new()));
-        i + 2
-    } else if word(i + 1, "UPDATE") || word(i + 1, "SHARE") {
-        i + 1
-    } else {
+    const MODES: [&[&str]; 4] = [
+        &["NO", "KEY", "UPDATE"],
+        &["KEY", "SHARE"],
+        &["UPDATE"],
+        &["SHARE"],
+    ];
+    let Some(words) = MODES.iter().find(|words| {
+        words
+            .iter()
+            .enumerate()
+            .all(|(k, name)| word(i + 1 + k, name))
+    }) else {
         return;
     };
+    let mode = i + words.len();
+    if words.len() > 1 {
+        edits.push((tokens[i + 1].start, tokens[mode].start, String::new()));
+    }
     if !word(mode + 1, "OF") {
         return;
     }
