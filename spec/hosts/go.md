@@ -56,3 +56,23 @@ r[hosts.go.one-line]
 A finding's text MUST be one line, because query text is untrusted and CI systems run
 workflow commands from output lines ([adr/0001](../../adr/0001-checking-never-runs-user-code.md)).
 Verified by: go/analyzer/analyzer_test.go
+
+r[hosts.go.nested-rows]
+A field of a Go row struct, or of a struct a call of `r[hosts.go.drivers]` scans into, that
+reads a composite column (a `CREATE TYPE` composite or a row value of
+`r[sql.types.row-values]`), or an array of one, MUST be judged as pgx scans it: a struct,
+a pointer to one or a slice of them has its exported fields judged in order against the
+composite's fields by the Row type rules, at every depth; `string`, `[]byte`, an interface
+and a type with its own `Scan` are accepted.
+Status: planned (plans/2026-12-11-go-nested-rows.md)
+
+r[hosts.go.json-rows]
+A field that reads a JSON column whose shape `r[sql.values.json-shape]` knows MUST be
+judged against that shape as `encoding/json` decodes it, reported as `json-shape-mismatch`
+with the path of each problem: a key fills the field its `json` tag names, else the
+exported field whose name equals it ignoring case; keys no field takes are ignored. A
+scalar the field's Go type cannot hold, a member or key that can be `null` or missing in a
+field that is not a pointer, slice, map or interface, an object or array in a field of
+another kind, and a field no key fills are reported. `json.RawMessage`, an interface and a
+type with its own `UnmarshalJSON` are accepted.
+Status: planned (plans/2026-12-11-go-nested-rows.md)

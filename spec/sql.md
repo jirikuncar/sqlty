@@ -113,6 +113,15 @@ type, nullability and, where known, value set and JSON shape. A statement that r
 rows MUST have none.
 Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/rewrite/contract.md
 
+r[sql.types.row-values]
+In PostgreSQL, a table, view or alias name used as a value (`SELECT p FROM posts p`,
+`array_agg(p)`, `ARRAY(SELECT p FROM posts p)`) MUST have that relation's row type: a
+composite named after the relation, whose fields are its columns in order with their types
+and nullability, and which is nullable on the outer side of a join. `ROW(a, b)` MUST be a
+`RECORD` whose fields are its arguments, named `f1`, `f2`, ... as PostgreSQL names them.
+Every host maps both as it maps a `CREATE TYPE` composite.
+Status: planned (plans/2026-12-11-go-nested-rows.md)
+
 r[sql.types.rules]
 Operators, functions, aggregates and JSON accessors MUST be typed by inference rules in
 `rust/crates/sqlty-sql/rules/<dialect>/*.inference.toml`. Every rule MUST cite the vendor
