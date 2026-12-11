@@ -16,6 +16,11 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 
 ## stale-type and row types
 
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
 ```python
 from typing import TypedDict
 from sqlty import SQLTemplate
@@ -33,6 +38,11 @@ c = SQLTemplate[tuple[int, str]](t"--sql\nSELECT id, name FROM users WHERE id = 
 ```
 
 ## check --fix
+
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
 
 ```python
 from sqlty import SQLTemplate

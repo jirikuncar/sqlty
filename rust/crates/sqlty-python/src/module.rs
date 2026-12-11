@@ -18,6 +18,7 @@ pub use crate::imports::{Import, Imports};
 use crate::scopes::Scan;
 use crate::source_types::SourceTypes;
 use crate::types::resolve::TypingAliases;
+use crate::types::stdlib::Version;
 
 /// What a module imports and calls, from one parse, so Python need not walk its own `ast`.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -36,20 +37,20 @@ pub struct Facts {
     pub driver_calls: Vec<DriverCall>,
 }
 
-/// The facts of `source`, or `None` when it is not valid Python.
+/// The facts of `source`, or `None` when it is not valid Python `version`.
 ///
 /// # Example
 ///
 /// ```
 /// use sqlty_python::module::facts;
 ///
-/// let found = facts("from typing import Any as A\nfrom m import run as r\nr(SQL[A]('x'))\n").unwrap();
+/// let found = facts("from typing import Any as A\nfrom m import run as r\nr(SQL[A]('x'))\n", (3, 14)).unwrap();
 /// assert_eq!(found.names, ["r"]);
 /// assert_eq!(found.typing_aliases, [("A".to_string(), "Any".to_string())]);
 /// assert_eq!(found.any_calls, [(53, "SQL".to_string())]);
 /// ```
-pub fn facts(source: &str) -> Option<Facts> {
-    let parsed = crate::parse::module(source)?;
+pub fn facts(source: &str, version: Version) -> Option<Facts> {
+    let parsed = crate::parse::module(source, version)?;
     let module = parsed.syntax();
     let Imports {
         entries,

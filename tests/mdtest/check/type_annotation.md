@@ -29,7 +29,7 @@ from collections.abc import Set
 from decimal import Decimal
 from ipaddress import IPv4Address
 from typing import Annotated, NamedTuple, Optional, Protocol, TypeAlias, TypedDict, Union
-from sqlty import SQL, SQLTemplate
+from sqlty import SQL
 
 class File(TypedDict):
     data: int
@@ -130,8 +130,6 @@ op3 = SQL[typing.Optional[tuple[int]]]("--sql\nSELECT id::INTEGER FROM users")
 op4 = SQL[Union[Pair, None]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 # error: [optional-row] "SQL[Pair | None] should be SQL[Pair]: a row is never None"
 op5 = SQL["Pair | None"]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
-# error: [optional-row] "SQLTemplate[tuple[int] | None] should be SQLTemplate[tuple[int]]: a row is never None"
-op6 = SQLTemplate[tuple[int] | None](t"--sql\nSELECT id::INTEGER FROM users")
 # error: [narrow-type] "SQL[int] should be SQL[tuple[int]]: a row is never a single value"
 # error: [optional-row] "SQL[int | None] should be SQL[int]: a row is never None"
 op7 = SQL[int | None]("--sql\nSELECT id::INTEGER FROM users")
@@ -167,8 +165,6 @@ un7 = SQL[tuple[int] | tuple[str]]("--sql\nSELECT id::INTEGER FROM t")
 # error: [optional-row] "SQL[A | B | None] should be SQL[A | B]: a row is never None"
 # error: [unchecked-row-type] "row type A | B is a union, which sqlty cannot check against the query"
 un8 = SQL[A | B | None]("--sql\nSELECT id::INTEGER FROM t")
-# error: [unchecked-row-type] "row type A | B is a union, which sqlty cannot check against the query"
-un9 = SQLTemplate[A | B](t"--sql\nSELECT id::INTEGER FROM t")
 un10 = SQL[One]("--sql\nSELECT id::INTEGER FROM t")
 un11 = SQL[typing.Any]("--sql\nSELECT id::INTEGER FROM t")
 un12 = SQL[Annotated[typing.Any, "dynamic"]]("--sql\nSELECT id::INTEGER FROM t")
@@ -273,4 +269,27 @@ c = SQL[None | tuple[str]]("--sql\nSELECT id::INTEGER FROM users")
 # fixed: a = SQL["tuple[int]"]("--sql\nSELECT id::INTEGER FROM users")
 # fixed: b = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 # fixed: c = SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
+```
+
+## T-string row types
+
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
+```python
+from typing import NamedTuple, TypedDict
+from sqlty import SQLTemplate
+
+class A(TypedDict):
+    id: int
+
+class B(NamedTuple):
+    id: str
+
+# error: [optional-row] "SQLTemplate[tuple[int] | None] should be SQLTemplate[tuple[int]]: a row is never None"
+op = SQLTemplate[tuple[int] | None](t"--sql\nSELECT id::INTEGER FROM users")
+# error: [unchecked-row-type] "row type A | B is a union, which sqlty cannot check against the query"
+un = SQLTemplate[A | B](t"--sql\nSELECT id::INTEGER FROM t")
 ```

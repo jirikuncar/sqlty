@@ -4,6 +4,7 @@
 
 ```toml
 [tool.sqlty]
+python-version = "3.14"
 schema = "schema.sql"
 json-types = "typing.TypedDict"
 ```

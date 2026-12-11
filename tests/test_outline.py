@@ -7,6 +7,7 @@ import pytest
 from sqlty._core import type_definitions
 
 VERSION = sys.version_info[:2]
+NEWEST = (3, 15)
 
 CASES = {
     "f-strings": 'x = f"{a!r}" f"{ b = !s:>10}" f"{c:{d}.{e}f}" f\'{"q"}\' rf"\\d{x}" F"{{}}{x}{{"\n',
@@ -86,9 +87,9 @@ ROW = "\nfrom typing import TypedDict\nclass Row(TypedDict):\n    a: int\n"
 
 @pytest.mark.parametrize("text", CASES.values(), ids=CASES.keys())
 def test_cases(text: str) -> None:
-    assert type_definitions(text, "m", VERSION) == []
+    assert type_definitions(text, "m", NEWEST) == []
 
-    [found] = type_definitions(text + ROW, "m", VERSION) or []
+    [found] = type_definitions(text + ROW, "m", NEWEST) or []
     assert found.startswith("name: Row Row\nkind: TypedDict\nfields: a=int\n")
 
 

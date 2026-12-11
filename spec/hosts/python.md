@@ -10,8 +10,7 @@ The parser MUST answer only where it reads source exactly as CPython's `ast.pars
 anything it cannot prove (byte order mark, NUL, surrogate escapes, grammar-changing
 `__future__` imports, CPython tokenizer limits, nesting past `MAX_DEPTH`, files over
 `MAX_LEN`, syntax the configured Python version lacks) MUST be treated as unparsed ([adr/0009](../../adr/0009-python-source-matches-cpython.md)).
-Verified by: rust/crates/sqlty-python/tests/api/parse.rs::rejects_what_ast_rejects, rust/crates/sqlty-python/tests/api/parse.rs::accepts_what_ast_accepts, tests/test_rust_unparse.py::test_expressions_of_the_package
-Status: divergent (D9)
+Verified by: rust/crates/sqlty-python/tests/api/parse.rs::rejects_what_ast_rejects, rust/crates/sqlty-python/tests/api/parse.rs::accepts_what_ast_accepts, rust/crates/sqlty-python/tests/api/parse.rs::syntax_a_version_lacks_is_unparsed, tests/mdtest/check/python_versions.md, tests/test_rust_unparse.py::test_expressions_of_the_package
 
 r[hosts.python.source.unparsed]
 A module that does not parse MUST still be checked from what its strings alone tell, by
