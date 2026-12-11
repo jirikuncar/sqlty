@@ -20,13 +20,28 @@ query offsets. After the lookup, spans move to source offsets and the origin is 
 so a query that only moved, or sits twice in a file, reports at its own position. A panic
 inside sqruff is cached as no findings, as it is reported today.
 
-Two generations per linter: a hit is moved into the current one; when the current one
-passes 4 MiB of keys and results it replaces the previous one. A query whose text is over
-64 KiB is linted every time, not kept. The linter is built on the first miss, so a fully
+Bounded by count, as ty and rust-analyzer bound their parse caches: two generations of
+2048 texts per linter; a hit moves into the current one, and a full current one replaces
+the previous one (an approximate least-recently-used, no list to maintain). Texts are those
+sqruff accepts (at most 4096 tokens). The linter is built on the first miss, so a fully
 cached module never builds one.
 
 Thread-local, no lock: the server checks a buffer on its one worker thread and wasm has one
 thread; rayon workers of `sqlty check` each keep their own, bounded the same way.
+
+## Prior art
+
+| Tool | What it reuses | Key | Bound |
+|------|----------------|-----|-------|
+| ty (ruff `aa76787`, `ruff_db/src/parsed.rs:36`) | parsed module | file revision (salsa) | 200 entries, sieve eviction |
+| rust-analyzer (`271bcc0`, `base-db/src/lib.rs:69`) | syntax trees | file text (salsa) | 128 entries, LRU; `lru.capacity` setting |
+| ruff CLI (`crates/ruff/src/cache.rs:73`, `:248`) | lint results per file, on disk | mtime, permissions, settings hash | entries unseen for 30 days dropped |
+| ESLint `--cache` (`6577127`, `lib/cli-engine/lint-result-cache.js`) | lint results per file, on disk | metadata or content hash, config hash | none |
+| sqruff LSP (`1ede0a2`, `crates/lsp/src/lib.rs:325`) | nothing | - | lints the whole document on each change |
+
+Editors (ty, rust-analyzer) keep a fixed number of entries in memory; CLIs (ruff, ESLint)
+persist per file across runs. This plan does the first; a persistent cache for `sqlty check`
+is out of scope.
 
 ## Hosts
 
@@ -55,6 +70,7 @@ its code.
 ## Out of scope
 
 - `sqlty format` and the format code action (layout rules per request, not per keystroke).
+- A cache on disk for `sqlty check` across runs (ruff, ESLint `--cache`).
 - The sqruff configuration (`LOADED`) is read once per process, so the server may not see
   an edited `.sqruff` until restart. Pre-existing; to verify and fix separately.
 

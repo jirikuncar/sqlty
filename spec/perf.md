@@ -25,11 +25,11 @@ input well under 64x the time; 1000 against 8000 files under 12x.
 Verified by: tests/test_performance.py::test_wrapped_and_unwrapped_queries_scale_linearly, tests/test_performance.py::test_many_schema_or_query_files_scale_linearly, tests/test_performance.py::test_nested_expressions_scale_linearly, rust/crates/sqlty-sql/tests/scaling.rs
 
 r[perf.sqruff]
-With the `sqruff` rule on, a thread MUST NOT run sqruff again on a query text it linted
-recently with the same linter (dialect and sqruff configuration), so an edit to one query
-of a file in the server lints that query alone. Findings MUST equal a fresh lint's, at the
-query's current position, and what a thread keeps of earlier lints MUST stay under 8 MiB,
-however many edits were made.
+With the `sqruff` rule on, sqlty MUST remember sqruff's findings for the query texts it
+linted most recently, per sqruff configuration and dialect, and MUST NOT lint a remembered
+text again: an edit to one query of a file in the server lints that query alone. Findings
+MUST equal a fresh lint's, at the query's current position. A thread MUST remember at most
+4096 query texts, however many edits were made.
 Status: planned (plans/2026-12-11-sqruff-cache.md)
 
 r[perf.completion]
