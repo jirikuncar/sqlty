@@ -58,24 +58,32 @@ leaves the query unchecked, as do node-postgres, mysql2 and better-sqlite3.
 
 ```ts
 sql`SELECT id FROM users WHERE id IN ${ids}`;
-// postgres.js: postgres.js sends this as `IN $1`, which PostgreSQL does not parse:
-//   write `IN ${sql(...)}` [rejected-query]
-// node-postgres: ... does not parse: write `= ANY(${...})` [rejected-query]
 ```
 
-No fix: the tag's name and the driver's list form are the author's to write. `IN :ids` in
-`.sql` files and Python stays a list parameter (SQLAlchemy, aiosql and PgTyped expand it).
+```text
+with postgres.js:   the driver sends this as `IN $1`, which PostgreSQL does not parse: use `IN ${sql(...)}` [rejected-query]
+with node-postgres: the driver sends this as `IN $1`, which PostgreSQL does not parse: use `= ANY(${...})` [rejected-query]
+```
+
+Only with type information (`.ts` files with a TypeScript program) and a value whose type is
+known and no postgres.js `Helper`, `PendingQuery` or `Fragment`: a `.js` file, or a helper
+passed in as a parameter of unknown type (`function q(list) { return sql`... IN ${list}` }`),
+reports nothing. No fix: the tag's name and the driver's list form are the author's to
+write. `IN :ids` and `IN $1` in `.sql` files and Python stay list parameters: those hosts
+cannot tell whether their driver expands lists (SQLAlchemy, aiosql and PgTyped do; asyncpg
+and psycopg 3 do not).
 
 ## Design
 
-- Host (`npm/eslint-plugin/index.js`): a call of the target tag with one argument becomes
-  an interpolation marked `list`, its `members` read from the argument's element type
-  (`T[]`, `readonly T[]`, tuples). The host does not decide where a list may stand.
+- Host (`npm/eslint-plugin/index.js`): a call of the target tag whose one argument is typed
+  as an array or tuple becomes an interpolation marked `list`, its `members` read from the
+  element type; a value whose type is known and no fragment type is marked `typed`. The
+  host does not decide where a list may stand.
 - Engine (`sqlty-wasm/src/template.rs`): when composing, a `list` interpolation whose last
   word before it is `IN` becomes `($n)`; anywhere else, or with another driver, the variant
-  is unchecked and the template answers no problems and no type. A plain interpolation
-  right after `IN` is `rejected-query` with the driver's message. `rejected-query` page
-  gains the case.
+  is unchecked and the template answers no problems and no type. A `typed` interpolation
+  right after `IN` is `rejected-query` with the driver's message (rule page updated in the
+  spec commit).
 - Docs: `docs/recipes/eslint.md` names the list helper.
 
 ## Tests
@@ -87,8 +95,8 @@ above through ESLint with type information.
 
 ## Budget
 
-One backward scan over the cooked text per interpolation, bounded by the whitespace before
-it: linear, no extra parse. Measured with the `qb-*` harness (`sqlty_wasm::run` per
+One backward scan over the cooked text per interpolation, over the whitespace before it to
+one word: linear, no extra parse. Measured with the `qb-*` harness (`sqlty_wasm::run` per
 template, interleaved A/B vs main) on a template with 1 and 16 interpolations; expected
 within noise.
 
@@ -96,4 +104,11 @@ within noise.
 
 - Element judging of a plain array (`` = ANY(${ids}) `` with `number[]` against `text`):
   arrays send no members today.
-- Insert, update, values and identifier helpers.
+- Insert, update, values and identifier helpers; `sql(object)` after `IN`.
+- `IN /* c */ ${...}`: a comment between `IN` and the value is not skipped (a miss, never
+  a false report).
+- `NOT IN ${sql([])}`: postgres.js sends `NOT IN (null)`, which returns no rows.
+- `IN (${sql(ids)})` (fails at runtime for two or more elements) and `IN (${ids})` (compares
+  with an array): both stay as today.
+- `hosts.typescript.types` and `docs/recipes/eslint.md` name postgres.js 3.4 while the
+  plugin pins 4.2.0 (predates this work).

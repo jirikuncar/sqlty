@@ -28,22 +28,28 @@ leave the query unchecked.
 Verified by: npm/eslint-plugin/test/check-sql.test.js
 
 r[hosts.typescript.list-helper]
-With postgres.js, a call of the target tag with one argument right after `IN` or `NOT IN`
-(`` IN ${sql(ids)} ``), which postgres.js sends as a parenthesized list of one parameter
-per element, MUST be read as `IN (value)` with one value of the list's element type: the
-query is checked and gets its row type, and each element value the TypeScript type allows
-MUST be judged as an interpolated value. A call of the target tag anywhere else, or with
-another driver, MUST leave the query unchecked.
+With postgres.js, a call of the target tag whose one argument is typed as an array or tuple,
+right after `IN` or `NOT IN` with only whitespace between (`` IN ${sql(ids)} ``), which
+postgres.js sends as a parenthesized list of one parameter per element, MUST be read as
+`IN (value)` with one value of the element type: the query is checked and gets its row
+type, and each element value the TypeScript type allows MUST be judged as an interpolated
+value. Any other call of the target tag (another argument, another place, another driver)
+MUST leave the query unchecked.
 Verified by: rust/crates/sqlty-wasm/tests/template.rs, npm/eslint-plugin/test/check-sql.test.js
+Status: planned (plans/2026-12-11-typescript-list-helper.md)
 
 r[hosts.typescript.in-value]
-With node-postgres or postgres.js, a value interpolated right after `IN` or `NOT IN`
-(`` IN ${ids} ``), which the driver sends as `IN $1` and PostgreSQL does not parse, MUST be
-reported as `rejected-query` at the interpolation, naming the form that works: the list
-helper (`` IN ${sql(ids)} ``) for postgres.js, `` = ANY(${ids}) `` for node-postgres. This
-differs on purpose from `IN :name` in `.sql` files and Python, which list-expanding drivers
-send as a list.
+With node-postgres or postgres.js and type information, a value right after `IN` or
+`NOT IN` with only whitespace between (`` IN ${ids} ``) whose TypeScript type is known and
+is no postgres.js `PendingQuery`, `Helper` or `Fragment` MUST be reported as
+`rejected-query` at the interpolation: the driver sends it as `IN $1`, which PostgreSQL does
+not parse. The message MUST name the form that works: the list helper for postgres.js,
+`= ANY(...)` for node-postgres. Without type information, or for a value of unknown type,
+nothing MUST be reported. `IN :name` and `IN $n` elsewhere stay list parameters, typed like
+`= ANY(...)`, because those hosts cannot tell whether their driver expands lists; the
+ESLint plugin knows its driver does not.
 Verified by: rust/crates/sqlty-wasm/tests/template.rs, npm/eslint-plugin/test/check-sql.test.js
+Status: planned (plans/2026-12-11-typescript-list-helper.md)
 
 r[hosts.typescript.types]
 Each column's TypeScript type MUST be what the configured driver returns
