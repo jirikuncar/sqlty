@@ -125,23 +125,20 @@ Every inference rule MUST state, for each database it cites in `reference`, the 
 versions it holds for (a specifier such as `">=14"`) and the page of that database's
 documentation it follows (such as `functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER`);
 the build fails without them.
-Status: planned (plans/2026-12-11-versioned-rules.md)
 Verified by: rust/crates/sqlty-sql/tests/inference_compiler.rs
 
 r[sql.types.rule-version-filter]
 With `version` set, a rule whose versions do not admit the oldest allowed version MUST NOT
 type an expression: the next rule for the operands does, or the expression stays untyped.
 Without `version` every rule applies.
-Status: planned (plans/2026-12-11-versioned-rules.md)
 Verified by: tests/mdtest/type_inference/rule_versions.md
 
 r[sql.docs-version]
-A link to vendor documentation (`check --explain`, `-- rules:` assertions, function hover,
-completion and signature help) MUST name the documentation of the oldest allowed version,
-raised to the lowest version the rule or function holds for and lowered to the newest one
-the vendor publishes; without `version`, the newest.
-Status: planned (plans/2026-12-11-versioned-rules.md)
-Verified by: tests/mdtest/type_inference/rule_versions.md, tests/mdtest/hover/hover.md
+A link to vendor documentation (`check --explain`, `-- docs:` assertions, function hover
+and signature help) MUST name the documentation of the oldest allowed version, raised to
+the lowest version the rule or function holds for and lowered to the newest one the vendor
+publishes; without `version`, the newest.
+Verified by: tests/mdtest/type_inference/rule_versions.md, tests/mdtest/hover/hover.md, rust/crates/sqlty-cli/tests/cli/check.md
 
 r[sql.types.functions]
 A built-in function MUST be typed by its dialect's rules and catalog

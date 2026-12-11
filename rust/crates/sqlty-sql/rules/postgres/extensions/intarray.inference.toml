@@ -11,6 +11,8 @@ type = "ARRAY<INT>"
 left-parameter = "ARRAY<INT>"
 right-parameter = "ARRAY<INT>"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Operators (integer[] & integer[] → integer[])"
+versions.postgres = ">=14"
+docs.postgres = "intarray.html#INTARRAY-FUNCS-OPS"
 reasoning = "The intersection of two `integer[]` is an `integer[]`."
 
 [[rule]]
@@ -24,6 +26,8 @@ type = "ARRAY<INT>"
 left-parameter = "ARRAY<INT>"
 right-parameter = "ARRAY<INT>"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Operators (integer[] | integer → integer[], integer[] + integer[] → integer[])"
+versions.postgres = ">=14"
+docs.postgres = "intarray.html#INTARRAY-FUNCS-OPS"
 reasoning = "Union, adding and removing elements or arrays give an `integer[]`."
 
 [[rule]]
@@ -36,6 +40,8 @@ right = ["INT", "SMALLINT"]
 type = "INT"
 right-parameter = "INT"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Operators (integer[] # integer → integer)"
+versions.postgres = ">=14"
+docs.postgres = "intarray.html#INTARRAY-FUNCS-OPS"
 reasoning = "The index of the first matching element, 0 if none."
 
 [[function]]
@@ -46,6 +52,8 @@ extension = "intarray"
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Functions (icount ( integer[] ) → integer, idx ( integer[], item integer ) → integer)"
+versions.postgres = ">=14"
+docs.postgres = "intarray.html#INTARRAY-FUNCS-OPS"
 reasoning = "A count or an index is an `integer`, NULL only for a NULL argument."
 
 [[function]]
@@ -56,4 +64,6 @@ extension = "intarray"
 type = "ARRAY<INT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Functions (sort ( integer[] ) → integer[], intset ( integer ) → integer[])"
+versions.postgres = ">=14"
+docs.postgres = "intarray.html#INTARRAY-FUNCS-OPS"
 reasoning = "Each gives an `integer[]`, NULL only for a NULL argument."

@@ -28,6 +28,15 @@ pub struct SignatureHelp {
     pub active_parameter: Option<usize>,
     /// The bytes of the function's name.
     pub name: Range<usize>,
+    oldest: u32,
+}
+
+impl SignatureHelp {
+    /// The documentation of `signature`, one of [`SignatureHelp::signatures`], in the
+    /// version of the oldest server the database allows (`r[sql.docs-version]`).
+    pub fn url(&self, signature: &Signature) -> String {
+        signature.url_for(self.oldest)
+    }
 }
 
 const NOT_A_CALL: [&str; 8] = [
@@ -60,7 +69,8 @@ pub fn signature_help(
     dialect: &str,
     schema: Option<&SchemaData>,
 ) -> Option<SignatureHelp> {
-    let dialect = SqlDialect::from_name(super::route(query, dialect, schema).0);
+    let (dialect, routed) = super::route(query, dialect, schema);
+    let dialect = SqlDialect::from_name(dialect);
     let tokens = lex(query.get(..cursor)?)?;
     let mut open: Vec<Option<Call>> = Vec::new();
     for (at, tok) in tokens.iter().enumerate() {
@@ -110,6 +120,7 @@ pub fn signature_help(
         active_signature: active,
         active_parameter,
         name: word.span.clone(),
+        oldest: routed.map_or(0, |schema| schema.server().oldest),
     })
 }
 

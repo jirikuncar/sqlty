@@ -7,6 +7,8 @@ dialects = ["postgres"]
 type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.17 Sequence Manipulation Functions, Table 9.53 Sequence Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-sequence.html#FUNCTIONS-SEQUENCE-TABLE"
 reasoning = "The documentation gives each of these a `bigint` result."
 
 [[function]]
@@ -16,4 +18,6 @@ dialects = ["postgres"]
 type = "RECORD"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 19 documentation, 9.18 Sequence Manipulation Functions, Table 9.56 Sequence Functions"
+versions.postgres = ">=18"
+docs.postgres = "functions-sequence.html#FUNCTIONS-SEQUENCE-TABLE"
 reasoning = "The documentation gives the function a `record` result. It is NULL for a relation that is not a sequence."

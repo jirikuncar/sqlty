@@ -87,6 +87,7 @@ q.py:2: [narrow-type] SQL[tuple[int, str]] should be SQL[tuple[int | None, str |
   total: type and nullability by inference rule postgres.aggregate.sum-integers
     Summing small integers widens to bigint so the sum fits.
     Reference: PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( smallint ) → bigint, sum ( integer ) → bigint)
+    Documentation: https://www.postgresql.org/docs/19/functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
 ```
 
 A column gets the rules of its outermost operator or function call. A column
@@ -94,6 +95,11 @@ reference, a cast, a literal or a set operation has none. A rule shared by
 several databases cites the documentation of each; only the configured
 dialect's is printed, and every one for a dialect none of them documents, such
 as `generic`.
+
+Each rule also names the server versions it holds for. With
+[`version`](configuration.md#version) set, a rule that does not hold for the
+oldest allowed version types nothing, and the documentation link, like a
+function's on hover, names that version's manual.
 
 The analyzer records the rules only when asked to, so `check` without
 `--explain` pays nothing for them. To add or change a rule, see

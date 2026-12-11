@@ -6,6 +6,8 @@ operators = ["BitwiseAnd", "BitwiseOr", "PGBitwiseShiftLeft", "PGBitwiseShiftRig
 dialects = ["sqlite"]
 type = "BIGINT"
 reference.sqlite = "SQLite documentation, SQL Language Expressions, 2 Operators (The result of any binary operator is either a numeric value or NULL)"
+versions.sqlite = ">=3"
+docs.sqlite = "lang_expr.html#operators_and_parse_affecting_attributes"
 reasoning = "`&`, `|`, `<<` and `>>` convert their operands to 64-bit integers, so the result is an integer."
 
 [[rule]]
@@ -14,4 +16,6 @@ operator = "Prefix:BitwiseNot"
 dialects = ["sqlite"]
 type = "BIGINT"
 reference.sqlite = "SQLite documentation, SQL Language Expressions, 2 Operators, and Parse-Affecting Attributes (~ [expr])"
+versions.sqlite = ">=3"
+docs.sqlite = "lang_expr.html#operators_and_parse_affecting_attributes"
 reasoning = "`~` inverts the bits of its operand read as a 64-bit integer, so the result is an integer for any operand but NULL."

@@ -93,6 +93,7 @@ app/queries.py:7: [narrow-type] SQL[tuple[str]] should be SQL[tuple[int | None]]
   sum: type and nullability by inference rule postgres.aggregate.sum-integers
     Summing small integers widens to bigint so the sum fits.
     Reference: PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( smallint ) → bigint, sum ( integer ) → bigint)
+    Documentation: https://www.postgresql.org/docs/19/functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE
 app/queries.py:9: [stale-rewrite] Source has --sql strings that aren't wrapped in SQL[T]
 app/queries.py:11: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
 Found 2 error(s), 2 warning(s)

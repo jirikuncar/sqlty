@@ -299,9 +299,11 @@ version = ">=16"
 ```
 
 ```python
-q = "--sql\nSELECT up<CURSOR>per(name) FROM users"
+q = "--sql\nSELECT name FROM users WHERE up<CURSOR>per(name) = 'A'"
 # hover: ```sql
 # hover: upper(text) -> text
+# hover: upper(anyrange) -> anyelement
+# hover: upper(anymultirange) -> anyelement
 # hover: ```
 # hover:
 # hover: [Documentation](https://www.postgresql.org/docs/16/functions-string.html#FUNCTIONS-STRING-SQL)

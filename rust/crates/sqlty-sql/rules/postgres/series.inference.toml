@@ -7,6 +7,8 @@ dialects = ["postgres"]
 type = "@series"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.26 Set Returning Functions, Table 9.67 Series Generating Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-srf.html#FUNCTIONS-SRF-SERIES"
 reasoning = "The series has the type of its bounds: integers, numerics or timestamps."
 
 [[function]]
@@ -16,4 +18,6 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.26 Set Returning Functions, Table 9.68 Subscript Generating Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-srf.html#FUNCTIONS-SRF-SUBSCRIPTS"
 reasoning = "The documentation gives the function an `integer` result."

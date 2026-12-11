@@ -99,6 +99,10 @@ impl Versions {
         self.oldest.as_deref().is_some_and(|oldest| oldest < added)
     }
 
+    pub(crate) fn oldest_release(&self) -> u32 {
+        self.oldest.as_deref().map_or(0, release)
+    }
+
     /// Whether the specifier allows `release` or a later version: without an upper bound,
     /// every later version is allowed.
     pub fn reaches(&self, release: &[u32]) -> bool {
@@ -110,6 +114,18 @@ impl Versions {
             }
         })
     }
+}
+
+pub(crate) const fn release(version: &[u32]) -> u32 {
+    let weights = [1_000_000, 1_000, 1];
+    let mut sum = 0;
+    let mut i = 0;
+    while i < version.len() && i < weights.len() {
+        let part = if version[i] < 999 { version[i] } else { 999 };
+        sum += part * weights[i];
+        i += 1;
+    }
+    sum
 }
 
 const POSTGRES_REMOVED: &[(&str, u32)] = &[

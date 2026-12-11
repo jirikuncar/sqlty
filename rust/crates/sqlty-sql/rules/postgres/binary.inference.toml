@@ -7,6 +7,8 @@ dialects = ["postgres"]
 type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The result has the type of the first argument."
 
 [[function]]
@@ -16,6 +18,8 @@ dialects = ["postgres"]
 type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions; 9.6 Bit String Functions and Operators, Table 9.15 Bit String Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The documentation gives the function a `bigint` result."
 
 [[function]]
@@ -25,6 +29,8 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions; 9.6 Bit String Functions and Operators, Table 9.15 Bit String Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The documentation gives each of these an `integer` result."
 
 [[function]]
@@ -34,6 +40,8 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.13 Text/Binary String Conversion Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-CONVERSIONS"
 reasoning = "The documentation gives each of these a `text` result."
 
 [[function]]
@@ -43,6 +51,8 @@ dialects = ["postgres"]
 type = "VARBINARY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions, Table 9.13 Text/Binary String Conversion Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The documentation gives each of these a `bytea` result."
 
 [[function]]
@@ -52,6 +62,8 @@ dialects = ["postgres"]
 type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 19 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
+versions.postgres = ">=18"
+docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The documentation gives both a `bigint` result."
 
 [[function]]
@@ -62,4 +74,6 @@ argument = ["@binary"]
 type = "VARBINARY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 19 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
+versions.postgres = ">=18"
+docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "`reverse` of a `bytea` gives a `bytea`."

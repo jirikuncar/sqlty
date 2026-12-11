@@ -7,6 +7,8 @@ dialects = ["postgres"]
 type = "UUID"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.47 uuid-ossp — a UUID generator, Table F.33 Functions for UUID Generation"
+versions.postgres = ">=14"
+docs.postgres = "uuid-ossp.html#UUID-OSSP-FUNCTIONS"
 reasoning = "The documentation gives each of these an `uuid` result."
 
 [[function]]
@@ -16,6 +18,8 @@ dialects = ["postgres"]
 type = "UUID"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, F.47 uuid-ossp — a UUID generator, Table F.33 Functions for UUID Generation"
+versions.postgres = ">=14"
+docs.postgres = "uuid-ossp.html#UUID-OSSP-FUNCTIONS"
 reasoning = "The documentation gives each of these an `uuid` result. It never returns NULL, even for NULL arguments."
 
 [[function]]
@@ -25,4 +29,6 @@ dialects = ["postgres"]
 type = "VARBINARY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.26.5 pgcrypto Random-Data Functions; F.26.1 pgcrypto General Hashing Functions"
+versions.postgres = ">=14"
+docs.postgres = "pgcrypto.html#PGCRYPTO-RANDOM-DATA-FUNCS"
 reasoning = "The documentation gives each of these a `bytea` result."

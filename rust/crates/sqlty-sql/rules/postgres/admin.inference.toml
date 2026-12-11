@@ -7,6 +7,8 @@ dialects = ["postgres"]
 type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.100 Database Object Size Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-DBSIZE"
 reasoning = "The documentation gives each of these a `bigint` result."
 
 [[function]]
@@ -16,6 +18,8 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.94 Server Signaling Functions, Table 9.96 Recovery Information Functions, Table 9.106 Advisory Lock Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-SIGNAL-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result."
 
 [[function]]
@@ -25,6 +29,8 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.100 Database Object Size Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-DBSIZE"
 reasoning = "The documentation gives the function an `integer` result."
 
 [[function]]
@@ -34,6 +40,8 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.93 Configuration Settings Functions, Table 9.95 Backup Control Functions, Table 9.100 Database Object Size Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-SET-TABLE"
 reasoning = "The documentation gives each of these a `text` result."
 
 [[function]]
@@ -43,6 +51,8 @@ dialects = ["postgres"]
 type = "@void"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.97 Recovery Control Functions, Table 9.99 Replication Management Functions, Table 9.104 Index Maintenance Functions, Table 9.106 Advisory Lock Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-RECOVERY-CONTROL-TABLE"
 reasoning = "Each of these returns `void`, which the driver reads as None."
 
 [[function]]
@@ -52,6 +62,8 @@ dialects = ["postgres"]
 type = "BIGINT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.100 Database Object Size Functions, Table 9.104 Index Maintenance Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-DBSIZE"
 reasoning = "The documentation gives each of these a `bigint` result. They are NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -61,6 +73,8 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.94 Server Signaling Functions, Table 9.97 Recovery Control Functions, Table 9.99 Replication Management Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-SIGNAL-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result. They are NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -70,6 +84,8 @@ dialects = ["postgres"]
 type = "DECIMAL"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.95 Backup Control Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE"
 reasoning = "The documentation gives the function a `numeric` result."
 
 [[function]]
@@ -79,6 +95,8 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.102 Collation Management Functions, Table 9.104 Index Maintenance Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-COLLATION"
 reasoning = "The documentation gives each of these an `integer` result. They are NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -88,6 +106,8 @@ dialects = ["postgres"]
 type = "OID"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.99 Replication Management Functions, Table 9.100 Database Object Size Functions, Table 9.101 Database Object Location Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-REPLICATION-TABLE"
 reasoning = "The documentation gives each of these an `oid` result. They are NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -97,6 +117,8 @@ dialects = ["postgres"]
 type = "PG_LSN"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.95 Backup Control Functions, Table 9.96 Recovery Information Functions, Table 9.98 Snapshot Synchronization Functions, Table 9.99 Replication Management Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE"
 reasoning = "The documentation gives each of these a `pg_lsn` result. They are NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -106,6 +128,8 @@ dialects = ["postgres"]
 type = "RECORD"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.95 Backup Control Functions, Table 9.96 Recovery Information Functions, Table 9.99 Replication Management Functions, Table 9.103 Partitioning Information Functions, Table 9.105 Generic File Access Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-BACKUP-TABLE"
 reasoning = "The documentation gives each of these a `record` result. They are NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -115,6 +139,8 @@ dialects = ["postgres"]
 type = "REGCLASS"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.101 Database Object Location Functions, Table 9.103 Partitioning Information Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-DBLOCATION"
 reasoning = "The documentation gives each of these a `regclass` result. They are NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -124,6 +150,8 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.97 Recovery Control Functions, Table 9.98 Snapshot Synchronization Functions, Table 9.100 Database Object Size Functions, Table 9.101 Database Object Location Functions, Table 9.102 Collation Management Functions, Table 9.105 Generic File Access Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-RECOVERY-CONTROL-TABLE"
 reasoning = "The documentation gives each of these a `text` result. They are NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -133,6 +161,8 @@ dialects = ["postgres"]
 type = "TIMESTAMPTZ"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.96 Recovery Information Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-RECOVERY-INFO-TABLE"
 reasoning = "The documentation gives the function a `timestamp with time zone` result. It is NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -142,6 +172,8 @@ dialects = ["postgres"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.105 Generic File Access Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE"
 reasoning = "The documentation gives the function a `bytea` result. It is NULL for an object that does not exist, or a value the server does not have."
 
 [[function]]
@@ -151,6 +183,8 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 19 documentation, 9.29 System Administration Functions, Table 9.106 Database Object Statistics Manipulation Functions"
+versions.postgres = ">=18"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-STATSMOD"
 reasoning = "The documentation gives each of these a `boolean` result: false when a statistic could not be restored."
 
 [[function]]
@@ -160,6 +194,8 @@ dialects = ["postgres"]
 type = "@void"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 19 documentation, 9.29 System Administration Functions, Table 9.106 Database Object Statistics Manipulation Functions"
+versions.postgres = ">=18"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-STATSMOD"
 reasoning = "Each of these returns `void`, which the driver reads as None."
 
 [[function]]
@@ -169,4 +205,6 @@ dialects = ["postgres"]
 type = "RECORD"
 nullability = "strict"
 reference.postgres = "PostgreSQL 19 documentation, 9.29 System Administration Functions, Table 9.109 Generic File Access Functions"
+versions.postgres = ">=18"
+docs.postgres = "functions-admin.html#FUNCTIONS-ADMIN-GENFILE-TABLE"
 reasoning = "The documentation gives the function a `setof record` result."

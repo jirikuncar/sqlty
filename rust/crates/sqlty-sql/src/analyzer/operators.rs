@@ -121,7 +121,7 @@ impl Analyzer<'_> {
         prefix_rules(op).iter().find(|rule| {
             rule.applies(
                 self.dialect,
-                self.schema.extensions(),
+                self.schema.server(),
                 None,
                 rule_operand(typed),
             )
@@ -186,7 +186,7 @@ impl Analyzer<'_> {
             let (l, r) = (rule_operand(&operands.0), rule_operand(&operands.1));
             let found = rules
                 .iter()
-                .find(|rule| rule.applies(self.dialect, self.schema.extensions(), l, r));
+                .find(|rule| rule.applies(self.dialect, self.schema.server(), l, r));
             return Ok((found, Some(operands)));
         }
         let side = |read: bool, expr: &Expr| -> Inferred<Option<Typed>> {
@@ -199,7 +199,7 @@ impl Analyzer<'_> {
         );
         let found = rules
             .iter()
-            .find(|rule| rule.applies(self.dialect, self.schema.extensions(), l, r));
+            .find(|rule| rule.applies(self.dialect, self.schema.server(), l, r));
         Ok((found, None))
     }
 }

@@ -772,7 +772,7 @@ fn described(line: usize, sql: &str, dialect: &str, options: &Options<'_>) -> Va
     let explained = explain_select(sql, dialect, options.schema).unwrap_or_default();
     let rule = |rule: Option<RuleRef>| {
         rule.map(
-            |rule| json!({"id": rule.id, "reference": rule.reference, "reasoning": rule.reasoning}),
+            |rule| json!({"id": rule.id, "reference": rule.reference, "docs": rule.docs(), "reasoning": rule.reasoning}),
         )
     };
     json!({

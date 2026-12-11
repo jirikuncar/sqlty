@@ -304,6 +304,10 @@ struct RuleFile {
 struct FunctionDef {
     id: String,
     reference: BTreeMap<String, String>,
+    #[serde(default)]
+    versions: BTreeMap<String, String>,
+    #[serde(default)]
+    docs: BTreeMap<String, String>,
     reasoning: String,
     #[serde(default)]
     function: Option<String>,
@@ -359,6 +363,8 @@ impl FunctionDef {
         Ok(RuleDef {
             id: self.id,
             reference: self.reference,
+            versions: self.versions,
+            docs: self.docs,
             reasoning: self.reasoning,
             operator: self.function,
             operators: self.functions,
@@ -383,6 +389,10 @@ impl FunctionDef {
 struct RuleDef {
     id: String,
     reference: BTreeMap<String, String>,
+    #[serde(default)]
+    versions: BTreeMap<String, String>,
+    #[serde(default)]
+    docs: BTreeMap<String, String>,
     reasoning: String,
     #[serde(default)]
     operator: Option<String>,
@@ -548,17 +558,22 @@ fn extensions(text: &str) -> Result<Vec<Extension>, String> {
         .collect()
 }
 
-fn references(cited: &BTreeMap<String, String>) -> String {
+fn references(def: &RuleDef) -> String {
     let by_dialect: Vec<(&str, &str)> = DOCUMENTED
         .iter()
-        .filter_map(|dialect| Some((*dialect, cited.get(*dialect)?.trim())))
+        .filter_map(|dialect| Some((*dialect, def.reference.get(*dialect)?.trim())))
         .collect();
     let all: Vec<&str> = by_dialect.iter().map(|(_, text)| *text).collect();
     let each: Vec<String> = by_dialect
         .iter()
         .map(|(dialect, text)| {
             let rust = DIALECTS.iter().find(|(name, _)| name == dialect).unwrap().1;
-            format!("({rust}, {text:?})")
+            let (since, before) = versions(&def.versions[*dialect]).unwrap();
+            format!(
+                "Cited {{ dialect: {rust}, text: {text:?}, docs: {:?}, since: release(&{since:?}), before: {} }}",
+                def.docs[*dialect],
+                before.map_or("u32::MAX".to_string(), |before| format!("release(&{before:?})")),
+            )
         })
         .collect();
     format!(
@@ -566,6 +581,34 @@ fn references(cited: &BTreeMap<String, String>) -> String {
         all.join("; "),
         each.join(", ")
     )
+}
+
+fn versions(spec: &str) -> Option<(Vec<u32>, Option<Vec<u32>>)> {
+    let release = |text: &str| -> Option<Vec<u32>> {
+        let mut parts: Vec<u32> = text
+            .split('.')
+            .map(|part| part.parse().ok())
+            .collect::<Option<_>>()?;
+        while parts.len() > 1 && parts.last() == Some(&0) {
+            parts.pop();
+        }
+        Some(parts)
+    };
+    let (since, before) = match spec.split_once(',') {
+        Some((since, before)) => (since, Some(release(before.strip_prefix('<')?)?)),
+        None => (spec, None),
+    };
+    let since = release(since.strip_prefix(">=")?)?;
+    before
+        .as_ref()
+        .is_none_or(|before| since < *before)
+        .then_some((since, before))
+}
+
+fn documentation(page: &str) -> bool {
+    !page.is_empty()
+        && !page.contains(char::is_whitespace)
+        && (page.starts_with("https://") || !page.contains(':'))
 }
 
 fn applies_to(name: &str, rule: &Rule, rules: &[&Rule], extensions: &[Extension]) -> String {
@@ -604,6 +647,34 @@ fn check(def: RuleDef, function: bool, file: &str, tier: u8) -> Result<Rule, Str
         return fail(format!(
             "`reference.{dialect}`: cite one of {}",
             DOCUMENTED.join(", ")
+        ));
+    }
+    for dialect in def.reference.keys() {
+        match (def.versions.get(dialect), def.docs.get(dialect)) {
+            (Some(spec), Some(page)) => {
+                if versions(spec).is_none() {
+                    return fail(format!(
+                        "`versions.{dialect}` {spec:?} is not `>=X` or `>=X,<Y`"
+                    ));
+                }
+                if !documentation(page) {
+                    return fail(format!(
+                        "`docs.{dialect}` {page:?} is not a page of the documentation or an https URL"
+                    ));
+                }
+            }
+            _ => {
+                return fail(format!(
+                    "`reference.{dialect}` needs `versions.{dialect}` and `docs.{dialect}`"
+                ))
+            }
+        }
+    }
+    if let Some(dialect) = (def.versions.keys().chain(def.docs.keys()))
+        .find(|dialect| !def.reference.contains_key(*dialect))
+    {
+        return fail(format!(
+            "`{dialect}` has versions or docs but no `reference.{dialect}`"
         ));
     }
     let operators: Vec<String> = def.operator.iter().chain(&def.operators).cloned().collect();
@@ -998,7 +1069,7 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             def.id,
             rule.file,
             def.id,
-            references(&def.reference),
+            references(def),
             def.reasoning.trim(),
             applies_to(name, rule, rules, extensions),
             operand(&rule.left),
@@ -1068,7 +1139,7 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
             def.id,
             rule.file,
             def.id,
-            references(&def.reference),
+            references(def),
             def.reasoning.trim(),
             applies_to(op, rule, rules, extensions),
             operand(&rule.left),

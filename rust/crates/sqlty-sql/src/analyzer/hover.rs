@@ -230,7 +230,11 @@ fn function(
     for overload in &shown {
         let _ = writeln!(text, "{}", overload.label);
     }
-    let _ = write!(text, "```\n\n[Documentation]({})", shown[0].url());
+    let _ = write!(
+        text,
+        "```\n\n[Documentation]({})",
+        shown[0].url_for(schema.server().oldest)
+    );
     Some(text)
 }
 

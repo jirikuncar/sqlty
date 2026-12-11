@@ -7,6 +7,8 @@ operators = ["Arrow", "HashArrow"]
 type = "@unknown"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (json -> text, json #> text[])"
+versions.postgres = ">=14"
+docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
 reasoning = "`->` and `#>` give JSON in a form each dialect defines; a missing member or path gives NULL."
 
 [[rule]]
@@ -17,7 +19,11 @@ type = "TEXT"
 nullability = "nullable"
 right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (json ->> text → text)"
+versions.postgres = ">=14"
+docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.3 Functions That Search JSON Values (->>)"
+versions.mysql = ">=8.0"
+docs.mysql = "json-search-functions.html#operator_json-inline-path"
 reasoning = "`->>` on a JSON value takes a key or path as text, and extracts the member as text."
 
 [[rule]]
@@ -28,6 +34,8 @@ type = "TEXT"
 nullability = "nullable"
 right-parameter = "ARRAY<TEXT>"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (json #>> text[] → text)"
+versions.postgres = ">=14"
+docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
 reasoning = "`#>>` on a JSON value takes a path as text[], and extracts the value at it as text."
 
 [[rule]]
@@ -36,7 +44,11 @@ operator = "LongArrow"
 type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (json ->> text, json ->> integer)"
+versions.postgres = ">=14"
+docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.17.3 Functions That Search JSON Values (->>)"
+versions.mysql = ">=8.0"
+docs.mysql = "json-search-functions.html#operator_json-inline-path"
 reasoning = "`->>` extracts a member or element as text; a missing member or a JSON null gives NULL."
 
 [[rule]]
@@ -45,4 +57,6 @@ operator = "HashLongArrow"
 type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (json #>> text[])"
+versions.postgres = ">=14"
+docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
 reasoning = "`#>>` extracts the value at a path as text; a missing path or a JSON null gives NULL."

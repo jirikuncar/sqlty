@@ -17,6 +17,8 @@ left = ["@json"]
 type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, Table 9.45"
+versions.postgres = ">=14"
+docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
 reasoning = "Text out."
 "#;
 
@@ -42,6 +44,17 @@ fn a_rule_becomes_data_and_a_match_arm() {
     assert!(code.contains(r#"id: "test.long-arrow""#));
     assert_eq!(predicates(&code, "left"), ["JSON | JSONB"]);
     assert!(code.contains("BinaryOperator::LongArrow => &BINARY_RULES[0..1]"));
+}
+
+#[test]
+fn a_rule_keeps_the_versions_and_page_it_cites() {
+    let code = compile_one("rules/common/a.inference.toml", VALID).unwrap();
+    assert!(code.contains(
+        r#"docs: "functions-json.html#FUNCTIONS-JSON-OP-TABLE", since: release(&[14]), before: u32::MAX"#
+    ));
+    let bounded = VALID.replace("\">=14\"", "\">=14,<18.1\"");
+    let code = compile_one("rules/common/a.inference.toml", &bounded).unwrap();
+    assert!(code.contains("since: release(&[14]), before: release(&[18, 1])"));
 }
 
 #[test]
@@ -130,6 +143,38 @@ fn errors_name_the_rule_and_file() {
         (
             VALID.replace("reference.postgres", "reference.oracle"),
             "`reference.oracle`: cite one of postgres, mysql, sqlite",
+        ),
+        (
+            VALID.replace("versions.postgres = \">=14\"\n", ""),
+            "`reference.postgres` needs `versions.postgres` and `docs.postgres`",
+        ),
+        (
+            VALID.replace("docs.postgres", "docs.mysql"),
+            "`reference.postgres` needs `versions.postgres` and `docs.postgres`",
+        ),
+        (
+            VALID.replace("\nreasoning", "\nversions.mysql = \">=8.0\"\nreasoning"),
+            "`mysql` has versions or docs but no `reference.mysql`",
+        ),
+        (
+            VALID.replace("\">=14\"", "\"14\""),
+            "`versions.postgres` \"14\" is not `>=X` or `>=X,<Y`",
+        ),
+        (
+            VALID.replace("\">=14\"", "\">=17,<16\""),
+            "`versions.postgres` \">=17,<16\" is not `>=X` or `>=X,<Y`",
+        ),
+        (
+            VALID.replace("\">=14\"", "\">=a\""),
+            "`versions.postgres` \">=a\" is not `>=X` or `>=X,<Y`",
+        ),
+        (
+            VALID.replace("functions-json.html", "http://example.com/"),
+            "is not a page of the documentation or an https URL",
+        ),
+        (
+            VALID.replace("functions-json.html", "functions json.html"),
+            "is not a page of the documentation or an https URL",
         ),
         (
             VALID.replace("operator =", "dialects = [\"postgres\"]\noperator ="),
@@ -285,6 +330,8 @@ argument = ["@integer"]
 type = "BIGINT"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, Table 9.60"
+versions.postgres = ">=14"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Wider."
 "#;
 
@@ -417,7 +464,7 @@ fn parameter_types_are_generated_and_checked() {
 fn function(id: &str, dialect: &str, name: &str) -> String {
     format!(
         "[[function]]\nid = {id:?}\nfunction = {name:?}\ndialects = [{dialect:?}]\ntype = \"TEXT\"\nnullability = \"strict\"\n\
-         reference.postgres = \"Reference\"\nreasoning = \"Reason.\"\n"
+         reference.postgres = \"Reference\"\nversions.postgres = \">=14\"\ndocs.postgres = \"p.html\"\nreasoning = \"Reason.\"\n"
     )
 }
 

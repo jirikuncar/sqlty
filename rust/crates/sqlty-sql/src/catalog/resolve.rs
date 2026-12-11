@@ -180,6 +180,7 @@ impl Loader {
         Catalog {
             data: Arc::new(data),
             databases: None,
+            oldest: 0,
         }
     }
 

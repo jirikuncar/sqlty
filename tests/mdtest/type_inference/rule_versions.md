@@ -25,13 +25,15 @@ SELECT upper(name) AS u, casefold(name) AS c FROM users
 -- columns: c: str (TEXT)
 -- docs: u: https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-SQL
 -- docs: c: https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-OTHER
+
+SELECT uuidv7() AS r
+-- columns: r: uuid.UUID (UUID)
 ```
 
 ## The oldest allowed version picks the rules and the documentation
 
-`casefold` arrived in PostgreSQL 18, so its rule does not hold for 17: the function is
-unknown and its column untyped. `reverse` of a `bytea` arrived in 18 as well; on 17 only
-`reverse(text)` exists, so no rule types it.
+`uuidv7` arrived in PostgreSQL 18, so its rule does not hold for 17 and no rule types the
+column.
 
 ```toml
 [tool.sqlty]
@@ -45,8 +47,8 @@ SELECT upper(name) AS u FROM users
 -- columns: u: str (TEXT)
 -- docs: u: https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-SQL
 
-SELECT reverse(avatar) AS r FROM users
--- inferred: tuple[typing.Any]
+SELECT uuidv7() AS r
+-- columns: r: None (None)
 ```
 
 ## A version older than the rule or newer than the documentation
@@ -84,5 +86,40 @@ CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL);
 ```sql
 SELECT upper(name) AS u FROM users
 -- columns: u: str (TEXT)
--- docs: u: https://dev.mysql.com/doc/refman/8.0/en/string-functions.html#function_upper
+-- docs: u: https://dev.mysql.com/doc/refman/8.0/en/string-functions.html
+```
+
+## Without a schema
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+version = ">=17"
+```
+
+```sql
+SELECT uuidv7() AS r, upper('a') AS u
+-- columns: r: None (None)
+-- columns: u: str (TEXT)
+-- docs: u: https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-SQL
+```
+
+## A database a query names
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.databases.old]
+version = ">=17"
+schema = "schema.sql"
+```
+
+```sql
+-- sqlty: db=old
+SELECT uuidv7() AS r, upper(name) AS u FROM users
+-- columns: r: None (None)
+-- columns: u: str (TEXT)
+-- docs: u: https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-SQL
 ```

@@ -7,6 +7,8 @@ dialects = ["postgres"]
 type = "SMALLINT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.14 UUID Functions"
+versions.postgres = ">=17"
+docs.postgres = "functions-uuid.html"
 reasoning = "The documentation gives the function a `smallint` result. It is NULL for a UUID that is not RFC 9562 variant."
 
 [[function]]
@@ -16,6 +18,8 @@ dialects = ["postgres"]
 type = "TIMESTAMPTZ"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.14 UUID Functions"
+versions.postgres = ">=17"
+docs.postgres = "functions-uuid.html"
 reasoning = "The documentation gives the function a `timestamp with time zone` result. It is NULL for a UUID version other than 1 and 7."
 
 [[function]]
@@ -25,6 +29,8 @@ dialects = ["postgres"]
 type = "UUID"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.14 UUID Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-uuid.html"
 reasoning = "The documentation gives the function an `uuid` result. It never returns NULL, even for NULL arguments."
 
 [[function]]
@@ -34,4 +40,6 @@ dialects = ["postgres"]
 type = "UUID"
 nullability = "strict"
 reference.postgres = "PostgreSQL 19 documentation, 9.15 UUID Functions, Table 9.46 UUID Generation Functions"
+versions.postgres = ">=18"
+docs.postgres = "functions-uuid.html#FUNC_UUID_GEN_TABLE"
 reasoning = "The documentation gives both a `uuid` result; `uuidv7(shift)` is NULL only for a NULL shift."

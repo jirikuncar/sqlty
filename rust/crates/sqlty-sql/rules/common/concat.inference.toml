@@ -7,6 +7,8 @@ left = ["JSONB"]
 type = "JSONB"
 shadows = ["common.concat.text-right"]
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb || jsonb → jsonb)"
+versions.postgres = ">=14"
+docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
 reasoning = "`||` on a jsonb value merges JSON."
 
 [[rule]]
@@ -16,6 +18,8 @@ right = ["JSONB"]
 type = "JSONB"
 shadows = ["common.concat.text"]
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb || jsonb → jsonb)"
+versions.postgres = ">=14"
+docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
 reasoning = "`||` on a jsonb value merges JSON."
 
 [[rule]]
@@ -24,7 +28,11 @@ operator = "StringConcat"
 left = ["@text"]
 type = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, 9.4, Table 9.9 SQL String Functions and Operators (text || anynonarray → text)"
+versions.postgres = ">=14"
+docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
 reference.sqlite = "SQLite documentation, SQL Language Expressions, 2 Operators (|| concatenate)"
+versions.sqlite = ">=3"
+docs.sqlite = "lang_expr.html#operators_and_parse_affecting_attributes"
 reasoning = "`||` with text on either side concatenates into text."
 
 [[rule]]
@@ -33,5 +41,9 @@ operator = "StringConcat"
 right = ["@text"]
 type = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, 9.4, Table 9.9 SQL String Functions and Operators (anynonarray || text → text)"
+versions.postgres = ">=14"
+docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
 reference.sqlite = "SQLite documentation, SQL Language Expressions, 2 Operators (|| concatenate)"
+versions.sqlite = ">=3"
+docs.sqlite = "lang_expr.html#operators_and_parse_affecting_attributes"
 reasoning = "`||` with text on either side concatenates into text."

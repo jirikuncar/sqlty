@@ -30,14 +30,20 @@ pub fn compile(file: &str, name: &str, text: &str) -> Result<String, String> {
     }
     let docs = docs.ok_or_else(|| format!("{file}: no `# docs:` line"))?;
     signatures.sort_by(|a, b| a.name.cmp(&b.name));
+    let dialect = match name {
+        "POSTGRES" => "SqlDialect::Postgres",
+        "MYSQL" => "SqlDialect::MySql",
+        "SQLITE" => "SqlDialect::Sqlite",
+        other => &format!("SqlDialect::Other({:?})", other.to_lowercase()),
+    };
     let mut code = format!(
-        "const {name}_DOCS: &str = {docs:?};\npub(crate) static {name}: Catalog = Catalog {{\n    signatures: &[\n"
+        "#[cfg(test)]\npub(crate) const {name}_DOCS: &str = {docs:?};\npub(crate) static {name}: Catalog = Catalog {{\n    signatures: &[\n"
     );
     for s in &signatures {
         let required = s.parameters.iter().filter(|p| !p.optional).count();
         write!(
             code,
-            "        Signature {{ name: {:?}, label: {:?}, returns: {:?}, docs: {name}_DOCS, page: {:?}, since: &{:?}, required: {required}, variadic: {}, parameters: &[",
+            "        Signature {{ name: {:?}, label: {:?}, returns: {:?}, dialect: {dialect}, page: {:?}, since: &{:?}, required: {required}, variadic: {}, parameters: &[",
             s.name, s.label, s.returns, s.page, s.since, s.variadic
         )
         .unwrap();

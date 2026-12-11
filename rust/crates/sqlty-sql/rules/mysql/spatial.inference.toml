@@ -9,6 +9,8 @@ arguments = [[], ["@numeric"]]
 type = "GEOMETRY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.7.2 Point Property Functions (ST_X(p [, new_x_val]): with the optional second argument, returns a Point object like the first argument); 14.16.7.1 General Geometry Property Functions (ST_SRID(g [, srid]))"
+versions.mysql = ">=8.0"
+docs.mysql = "gis-point-property-functions.html"
 reasoning = "With a second argument, these return the first argument's geometry with that coordinate or SRID set."
 
 [[function]]
@@ -18,6 +20,8 @@ dialects = ["mysql"]
 type = "DOUBLE"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.13 Spatial Convenience Functions; 14.16.7.4 Polygon and MultiPolygon Property Functions; 14.16.7.2 Point Property Functions; 14.16.10 Spatial Geohash Functions"
+versions.mysql = ">=8.0"
+docs.mysql = "spatial-convenience-functions.html"
 reasoning = "The manual describes each of these as returning a DOUBLE, and NULL for a NULL argument."
 
 [[function]]
@@ -27,6 +31,8 @@ dialects = ["mysql"]
 type = "DOUBLE"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.9.1 Spatial Relation Functions That Use Object Shapes; 14.16.7.3 LineString and MultiLineString Property Functions"
+versions.mysql = ">=8.0"
+docs.mysql = "spatial-relation-functions-object-shapes.html"
 reasoning = "The manual describes each of these as returning a DOUBLE; an empty geometry, or a point for ST_Length, gives NULL."
 
 [[function]]
@@ -36,6 +42,8 @@ dialects = ["mysql"]
 type = "INT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.9.1 Spatial Relation Functions That Use Object Shapes; 14.16.9.2 Spatial Relation Functions That Use Minimum Bounding Rectangles"
+versions.mysql = ">=8.0"
+docs.mysql = "spatial-relation-functions-object-shapes.html"
 reasoning = "Each returns 1 or 0 for whether the relation holds, and NULL when a geometry is empty."
 
 [[function]]
@@ -45,6 +53,8 @@ dialects = ["mysql"]
 type = "INT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.7.1 General Geometry Property Functions; 14.16.13 Spatial Convenience Functions (ST_IsValid())"
+versions.mysql = ">=8.0"
+docs.mysql = "gis-general-property-functions.html"
 reasoning = "The manual describes each of these as returning 1 or 0, or an SRID, for any geometry."
 
 [[function]]
@@ -54,6 +64,8 @@ dialects = ["mysql"]
 type = "INT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.7.1 General Geometry Property Functions; 14.16.7.3 LineString and MultiLineString Property Functions; 14.16.7.4 Polygon and MultiPolygon Property Functions; 14.16.7.5 GeometryCollection Property Functions"
+versions.mysql = ">=8.0"
+docs.mysql = "gis-general-property-functions.html"
 reasoning = "Each returns an integer, and NULL for an empty geometry or one of another kind."
 
 [[function]]
@@ -63,6 +75,8 @@ dialects = ["mysql"]
 type = "GEOMETRY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.3 Functions That Create Geometry Values from WKT Values; 14.16.4 Functions That Create Geometry Values from WKB Values; 14.16.5 MySQL-Specific Functions That Create Geometry Values; 14.16.11 Spatial GeoJSON Functions; 14.16.7.1 General Geometry Property Functions (ST_Envelope()); 14.16.8 Spatial Operator Functions; 14.16.13 Spatial Convenience Functions (ST_MakeEnvelope())"
+versions.mysql = ">=8.0"
+docs.mysql = "gis-wkt-functions.html"
 reasoning = "Each builds a geometry, or raises an error for input it cannot read, and returns NULL for a NULL argument."
 
 [[function]]
@@ -72,6 +86,8 @@ dialects = ["mysql"]
 type = "POINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.5 MySQL-Specific Functions That Create Geometry Values (Point(x, y)); 14.16.10 Spatial Geohash Functions (ST_PointFromGeoHash())"
+versions.mysql = ">=8.0"
+docs.mysql = "gis-mysql-specific-functions.html"
 reasoning = "Each builds a Point from its coordinates or geohash."
 
 [[function]]
@@ -81,6 +97,8 @@ dialects = ["mysql"]
 type = "GEOMETRY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.5 MySQL-Specific Functions That Create Geometry Values (LineString(): If the number of arguments is less than two, the return value is NULL); 14.16.7.3 LineString and MultiLineString Property Functions; 14.16.7.4 Polygon and MultiPolygon Property Functions; 14.16.7.5 GeometryCollection Property Functions; 14.16.8 Spatial Operator Functions; 14.16.13 Spatial Convenience Functions (ST_Validate(): NULL if the argument is not geometrically valid)"
+versions.mysql = ">=8.0"
+docs.mysql = "gis-mysql-specific-functions.html"
 reasoning = "Each returns a geometry, and NULL for an empty or invalid geometry, one of another kind, an index out of range, or too few points."
 
 [[function]]
@@ -90,6 +108,8 @@ dialects = ["mysql"]
 type = "GEOMETRY"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.12 Spatial Aggregate Functions"
+versions.mysql = ">=8.0"
+docs.mysql = "spatial-aggregate-functions.html#function_st-collect"
 reasoning = "The aggregate collects the group's geometries into one; an empty or all-NULL group gives NULL."
 
 [[function]]
@@ -99,6 +119,8 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.6 Geometry Format Conversion Functions; 14.16.7.1 General Geometry Property Functions (ST_GeometryType()); 14.16.10 Spatial Geohash Functions (ST_GeoHash())"
+versions.mysql = ">=8.0"
+docs.mysql = "gis-general-property-functions.html"
 reasoning = "Each returns a string, for an empty geometry too."
 
 [[function]]
@@ -108,6 +130,8 @@ dialects = ["mysql"]
 type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.6 Geometry Format Conversion Functions; 14.16.8 Spatial Operator Functions (ST_Buffer_Strategy())"
+versions.mysql = ">=8.0"
+docs.mysql = "spatial-operator-functions.html#function_st-buffer-strategy"
 reasoning = "Each returns a binary string: the WKB of a geometry, or a strategy byte string for ST_Buffer."
 
 [[function]]
@@ -117,4 +141,6 @@ dialects = ["mysql"]
 type = "JSON"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.16.11 Spatial GeoJSON Functions"
+versions.mysql = ">=8.0"
+docs.mysql = "spatial-geojson-functions.html#function_st-asgeojson"
 reasoning = "The function returns the geometry as a GeoJSON object."

@@ -7,6 +7,8 @@ dialects = ["postgres"]
 type = "@range(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.20 Range/Multirange Functions and Operators, Table 9.58 Range Functions, Table 9.59 Multirange Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-range.html#RANGE-FUNCTIONS-TABLE"
 reasoning = "The result is the range type of the argument, which is a range or a multirange."
 
 [[function]]
@@ -16,6 +18,8 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.20 Range/Multirange Functions and Operators, Table 9.58 Range Functions, Table 9.59 Multirange Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-range.html#RANGE-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result."
 
 [[function]]
@@ -25,6 +29,8 @@ dialects = ["postgres"]
 type = "DATERANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The documentation gives the function a `daterange` result."
 
 [[function]]
@@ -34,6 +40,8 @@ dialects = ["postgres"]
 type = "INT4RANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The documentation gives the function an `int4range` result."
 
 [[function]]
@@ -43,6 +51,8 @@ dialects = ["postgres"]
 type = "INT8RANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The documentation gives the function an `int8range` result."
 
 [[function]]
@@ -52,6 +62,8 @@ dialects = ["postgres"]
 type = "NUMRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The documentation gives the function a `numrange` result."
 
 [[function]]
@@ -61,6 +73,8 @@ dialects = ["postgres"]
 type = "TSRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The documentation gives the function a `tsrange` result."
 
 [[function]]
@@ -70,6 +84,8 @@ dialects = ["postgres"]
 type = "TSTZRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The documentation gives the function a `tstzrange` result."
 
 [[function]]
@@ -79,6 +95,8 @@ dialects = ["postgres"]
 type = "@multirange(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.20 Range/Multirange Functions and Operators, Table 9.59 Multirange Functions"
+versions.postgres = ">=14"
+docs.postgres = "functions-range.html#MULTIRANGE-FUNCTIONS-TABLE"
 reasoning = "The result is the multirange type of the range argument."
 
 [[function]]
@@ -88,6 +106,8 @@ dialects = ["postgres"]
 type = "DATEMULTIRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges (Each range type also has a multirange constructor with the same name as the multirange type)"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The constructor gives a `datemultirange` from zero or more ranges; it is strict, and a NULL member is an error."
 
 [[function]]
@@ -97,6 +117,8 @@ dialects = ["postgres"]
 type = "INT4MULTIRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges (Each range type also has a multirange constructor with the same name as the multirange type)"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The constructor gives an `int4multirange` from zero or more ranges; it is strict, and a NULL member is an error."
 
 [[function]]
@@ -106,6 +128,8 @@ dialects = ["postgres"]
 type = "INT8MULTIRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges (Each range type also has a multirange constructor with the same name as the multirange type)"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The constructor gives an `int8multirange` from zero or more ranges; it is strict, and a NULL member is an error."
 
 [[function]]
@@ -115,6 +139,8 @@ dialects = ["postgres"]
 type = "NUMMULTIRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges (Each range type also has a multirange constructor with the same name as the multirange type)"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The constructor gives a `nummultirange` from zero or more ranges; it is strict, and a NULL member is an error."
 
 [[function]]
@@ -124,6 +150,8 @@ dialects = ["postgres"]
 type = "TSMULTIRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges (Each range type also has a multirange constructor with the same name as the multirange type)"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The constructor gives a `tsmultirange` from zero or more ranges; it is strict, and a NULL member is an error."
 
 [[function]]
@@ -133,6 +161,8 @@ dialects = ["postgres"]
 type = "TSTZMULTIRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges (Each range type also has a multirange constructor with the same name as the multirange type)"
+versions.postgres = ">=14"
+docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
 reasoning = "The constructor gives a `tstzmultirange` from zero or more ranges; it is strict, and a NULL member is an error."
 
 [[function]]
@@ -142,4 +172,6 @@ dialects = ["postgres"]
 type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 19 documentation, 9.21 Range/Multirange Functions and Operators, Table 9.61 Range Functions, Table 9.62 Multirange Functions"
+versions.postgres = ">=19"
+docs.postgres = "functions-range.html"
 reasoning = "Each row of the set is a range or multirange of the first argument's type."

@@ -11,7 +11,7 @@ use sqlparser::tokenizer::Span;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::{arg_list, extract_type, positional_args};
-use super::inference::{extension_name, function_rules, FunctionType, Returns};
+use super::inference::{extension_name, function_rules, FunctionRule, FunctionType, Returns};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::operators::OperandTyping;
@@ -24,7 +24,7 @@ use super::type_algebra::{
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
-use crate::catalog::Extensions;
+use crate::catalog::{Extensions, Server};
 use crate::column::Column;
 
 pub(super) fn range_element(sql_type: &str) -> Option<&'static str> {
@@ -645,16 +645,26 @@ impl<'a> Analyzer<'a> {
     fn user_call_typed(&self, func: &Function) -> Typed {
         let typed = self.user_function(&func.name, &func.args);
         if typed.python.is_none() && self.diag.enabled() {
+            let rules = function_rules(&self.builtin_name(&func.name));
             if self.schema.is_empty()
                 || self
                     .schema
                     .defines_function(&table_key(&func.name, self.dialect))
+                || self.too_new(rules)
             {
                 self.diag.explain_silently();
             } else {
-                let extension = function_rules(&self.builtin_name(&func.name))
+                let extension = rules
                     .iter()
-                    .filter(|rule| rule.available(self.dialect, Extensions(u32::MAX)))
+                    .filter(|rule| {
+                        rule.available(
+                            self.dialect,
+                            Server {
+                                extensions: Extensions(u32::MAX),
+                                oldest: 0,
+                            },
+                        )
+                    })
                     .find_map(|rule| extension_name(rule.extension));
                 let hint = extension.map_or(String::new(), |name| {
                     format!("; it comes with `CREATE EXTENSION {name}`, which the schema lacks")
@@ -669,6 +679,20 @@ impl<'a> Analyzer<'a> {
             }
         }
         typed
+    }
+
+    fn too_new(&self, rules: &[FunctionRule]) -> bool {
+        let server = self.schema.server();
+        let any_version = Server {
+            oldest: 0,
+            ..server
+        };
+        rules
+            .iter()
+            .any(|rule| rule.available(self.dialect, any_version))
+            && !rules
+                .iter()
+                .any(|rule| rule.available(self.dialect, server))
     }
 }
 
