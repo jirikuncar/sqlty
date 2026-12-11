@@ -42,5 +42,7 @@ def test_typescript_and_javascript_start_only_when_named() -> None:
     assert SERVER["opt_in_languages"] == ["TypeScript", "TSX", "JavaScript"]
 
 
-def test_the_extension_directory_is_mit_licensed() -> None:
+def test_the_extension_meets_the_registry_prerequisites() -> None:
+    assert MANIFEST["id"] == "sqlty"
     assert (ZED / "LICENSE").read_text().startswith("MIT License")
+    assert not (ZED / "bin").exists()

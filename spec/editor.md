@@ -42,15 +42,14 @@ for TypeScript, TSX and JavaScript, under the language identifiers `sqlty server
 `sqlty server` from `lsp.sqlty.binary.path` (a relative path resolved against the
 worktree root), else `sqlty` on the worktree's `PATH`, else the native executable of the
 newest `@sqlty/cli-<os>-<arch>` npm package, installed in its work directory and kept in
-use when the registry cannot be reached. `lsp.sqlty.initialization_options` MUST reach the
-server unchanged.
+use when the registry cannot be reached or an update fails.
 Verified by: tests/test_zed.py, editors/zed/tests/command.rs
 
 r[editor.zed.registry]
 `editors/zed` MUST meet the publishing prerequisites of Zed's extension registry, so it
 can be listed with `path = "editors/zed"`: a kebab-case id without `zed` or `extension`,
 an MIT license file in that directory, and no bundled server.
-Verified by: tests/test_zed.py::test_the_extension_directory_is_mit_licensed
+Verified by: tests/test_zed.py::test_the_extension_meets_the_registry_prerequisites
 
 r[editor.playground]
 The docs playground MUST run the WebAssembly engine in the browser with no server, offer

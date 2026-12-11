@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use sqlty_zed::{configured, executable, package, to_install};
+use sqlty_zed::{configured, executable, found, kept, package, to_install};
 use zed_extension_api::{Architecture, Os};
 
 #[test]
@@ -102,4 +102,25 @@ fn a_relative_configured_path_is_read_from_the_worktree_root() {
         configured("/project", "/usr/local/bin/sqlty"),
         "/usr/local/bin/sqlty"
     );
+}
+
+#[test]
+fn a_configured_path_comes_before_the_one_on_path() {
+    let on_path = || Some("/usr/bin/sqlty".to_string());
+    assert_eq!(
+        found("/project", Some("bin/sqlty".into()), on_path),
+        Some("/project/bin/sqlty".into())
+    );
+    assert_eq!(
+        found("/project", None, on_path),
+        Some("/usr/bin/sqlty".into())
+    );
+    assert_eq!(found("/project", None, || None), None);
+}
+
+#[test]
+fn a_failed_update_keeps_the_installed_version() {
+    assert_eq!(kept(Err("no space".into()), Some("0.10.0".into())), Ok(()));
+    assert_eq!(kept(Err("no space".into()), None), Err("no space".into()));
+    assert_eq!(kept(Ok(()), None), Ok(()));
 }

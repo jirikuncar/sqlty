@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use zed_extension_api::{
@@ -50,21 +51,38 @@ pub fn to_install(latest: Result<String>, installed: Option<String>) -> Result<O
     }
 }
 
+pub fn kept(installed: Result<()>, previous: Option<String>) -> Result<()> {
+    match (installed, previous) {
+        (Err(error), None) => Err(error),
+        _ => Ok(()),
+    }
+}
+
 pub fn configured(root: &str, path: &str) -> String {
     Path::new(root).join(path).to_string_lossy().into_owned()
+}
+
+pub fn found(
+    root: &str,
+    path: Option<String>,
+    on_path: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    path.map(|path| configured(root, &path)).or_else(on_path)
 }
 
 fn install(id: &LanguageServerId) -> Result<String> {
     let (os, arch) = zed::current_platform();
     let package = package(os, arch)?;
     let installed = zed::npm_package_installed_version(&package.name)?;
-    if let Some(version) = to_install(zed::npm_package_latest_version(&package.name), installed)? {
+    let latest = zed::npm_package_latest_version(&package.name);
+    if let Some(version) = to_install(latest, installed.clone())? {
         zed::set_language_server_installation_status(
             id,
             &LanguageServerInstallationStatus::Downloading,
         );
-        zed::npm_install_package(&package.name, &version)?;
+        let result = zed::npm_install_package(&package.name, &version);
         zed::set_language_server_installation_status(id, &LanguageServerInstallationStatus::None);
+        kept(result, installed)?;
     }
     let work_dir = std::env::current_dir().map_err(|error| error.to_string())?;
     Ok(executable(&work_dir, &package)
@@ -72,11 +90,28 @@ fn install(id: &LanguageServerId) -> Result<String> {
         .into_owned())
 }
 
-struct Sqlty;
+struct Sqlty {
+    installed: Option<String>,
+}
+
+impl Sqlty {
+    fn installed(&mut self, id: &LanguageServerId) -> Result<String> {
+        if let Some(path) = self
+            .installed
+            .as_ref()
+            .filter(|path| fs::metadata(path).is_ok_and(|stat| stat.is_file()))
+        {
+            return Ok(path.clone());
+        }
+        let path = install(id)?;
+        self.installed = Some(path.clone());
+        Ok(path)
+    }
+}
 
 impl zed::Extension for Sqlty {
     fn new() -> Self {
-        Sqlty
+        Sqlty { installed: None }
     }
 
     fn language_server_command(
@@ -90,10 +125,8 @@ impl zed::Extension for Sqlty {
             .map_or((None, None, None), |binary| {
                 (binary.path, binary.arguments, binary.env)
             });
-        let command = path
-            .map(|path| configured(&worktree.root_path(), &path))
-            .or_else(|| worktree.which("sqlty"))
-            .map_or_else(|| install(id), Ok)?;
+        let command = found(&worktree.root_path(), path, || worktree.which("sqlty"))
+            .map_or_else(|| self.installed(id), Ok)?;
         Ok(zed::Command {
             command,
             args: arguments.unwrap_or_else(|| vec!["server".into()]),
