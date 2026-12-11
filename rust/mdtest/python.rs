@@ -1,7 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::parser::{Section, Unit};
 use super::{harness, sql};
@@ -49,12 +49,21 @@ pub type Lint = fn(&str, &str, &ImportStyle, Option<&Path>) -> Vec<check::Lint>;
 /// sqruff's layout of a module's queries.
 pub type Format = fn(&str, &str, &ImportStyle, Option<&Path>) -> String;
 /// The Python assertions; with `sqruff`, only those that need its linter or formatter.
+/// With `version`, the sections that set no Python version are read as that environment's
+/// Python, and those that set another one are left out.
 pub struct Python {
     pub sqruff: Option<(Lint, Format)>,
+    pub version: Option<(u8, u8)>,
 }
 
 impl harness::Runner for Python {
     fn owns(&self, section: &Section, unit: &Unit, kind: &str) -> bool {
+        if self
+            .version
+            .is_some_and(|version| pinned(section).is_some_and(|pin| pin != version))
+        {
+            return false;
+        }
         if self.sqruff.is_some() {
             return unit.lang == "python"
                 && (kind == "formatted" || kind == "error" && lints(section));
@@ -69,7 +78,7 @@ impl harness::Runner for Python {
     }
 
     fn compute(&self, section: &Section, unit: &Unit, kind: &str) -> Result<String, String> {
-        let run = Run::new(section, self.sqruff)?;
+        let run = Run::new(section, self.sqruff, self.version)?;
         if unit.migration {
             let fixed = |text: &str| {
                 let edits = migration_diagnostics(section, &run, text)
@@ -91,7 +100,7 @@ impl harness::Runner for Python {
     }
 
     fn diagnostics(&self, section: &Section, unit: &Unit) -> Result<Vec<harness::Found>, String> {
-        let run = Run::new(section, self.sqruff)?;
+        let run = Run::new(section, self.sqruff, self.version)?;
         let text = unit.text();
         let own = run.schema.as_ref();
         let found = match (&run.against, unit.lang) {
@@ -221,13 +230,17 @@ struct Run<'s> {
 }
 
 impl<'s> Run<'s> {
-    fn new(section: &'s Section, sqruff: Option<(Lint, Format)>) -> Result<Self, String> {
+    fn new(
+        section: &'s Section,
+        sqruff: Option<(Lint, Format)>,
+        environment: Option<(u8, u8)>,
+    ) -> Result<Self, String> {
         let dialect = sql::dialect(section.str_setting("dialect").unwrap_or("postgres"));
         let defaults = section
             .str_setting("driver")
             .map(|driver| config::driver_types(driver, dialect))
             .unwrap_or_default();
-        let schema = sql::schema(section, &sql::types(section, defaults))?;
+        let schema = schema(section, defaults)?;
         let flag = |key: &str, default: bool| {
             section
                 .setting(key)
@@ -239,15 +252,8 @@ impl<'s> Run<'s> {
                 .into_iter()
                 .collect::<HashMap<_, _>>()
         });
-        let requires = section
-            .config
-            .get("project")
-            .and_then(|project| project.get("requires-python"))
-            .and_then(toml::Value::as_str);
-        let explicit = section
-            .str_setting("python-version")
-            .and_then(config::python_version)
-            .or(requires.and_then(lower_bound));
+        let explicit = pinned(section);
+        let version = explicit.or(environment).unwrap_or(VERSION);
         Ok(Run {
             section,
             dialect,
@@ -264,7 +270,7 @@ impl<'s> Run<'s> {
                 .and_then(RowStyle::parse)
                 .unwrap_or_default(),
             closed_params: explicit.is_some_and(|version| version >= (3, 15)),
-            version: explicit.unwrap_or(VERSION),
+            version,
             rules: RuleConfig::from_overrides(rules).map_err(|e| e.to_string())?,
             variants: flag("preview", true).then(|| {
                 let max = section.setting("max-query-variants");
@@ -278,7 +284,7 @@ impl<'s> Run<'s> {
                 .flatten()
                 .filter_map(|name| name.as_str().map(str::to_string))
                 .collect(),
-            helpers: helpers(section),
+            helpers: helpers(section, version),
             against: section
                 .files
                 .get("against.sql")
@@ -592,7 +598,7 @@ impl<'s> Run<'s> {
     }
 }
 
-fn helpers(section: &Section) -> Option<Arc<HelperIndex>> {
+fn helpers(section: &Section, version: (u8, u8)) -> Option<Arc<HelperIndex>> {
     let modules: Vec<(String, &String)> = section
         .files
         .iter()
@@ -629,9 +635,9 @@ fn helpers(section: &Section) -> Option<Arc<HelperIndex>> {
     if modules.is_empty() && functions.is_empty() {
         return None;
     }
-    let mut index = Builder::new(VERSION);
+    let mut index = Builder::new(version);
     for (module, text) in modules {
-        let source = Module::new(Arc::from(text.as_str()), &module, VERSION);
+        let source = Module::new(Arc::from(text.as_str()), &module, version);
         let found = defines_helpers(text)
             .then(|| source.source().map(|parsed| helpers_of(parsed)))
             .flatten()
@@ -647,6 +653,29 @@ fn helpers(section: &Section) -> Option<Arc<HelperIndex>> {
         index.register(&path, &query, row.as_deref(), roots, database.as_deref());
     }
     Some(index.build())
+}
+
+fn schema(section: &Section, defaults: Vec<(String, String)>) -> Result<Option<Schema>, String> {
+    static LOADED: Mutex<BTreeMap<(PathBuf, usize), Option<Schema>>> = Mutex::new(BTreeMap::new());
+    let key = (section.path.clone(), section.line);
+    if let Some(schema) = LOADED.lock().unwrap().get(&key) {
+        return Ok(schema.clone());
+    }
+    let schema = sql::schema(section, &sql::types(section, defaults))?;
+    LOADED.lock().unwrap().insert(key, schema.clone());
+    Ok(schema)
+}
+
+fn pinned(section: &Section) -> Option<(u8, u8)> {
+    let requires = section
+        .config
+        .get("project")
+        .and_then(|project| project.get("requires-python"))
+        .and_then(toml::Value::as_str);
+    section
+        .str_setting("python-version")
+        .and_then(config::python_version)
+        .or(requires.and_then(lower_bound))
 }
 
 fn lower_bound(requires: &str) -> Option<(u8, u8)> {
