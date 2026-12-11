@@ -34,6 +34,31 @@ VS Code web, refuse a server older than `MINIMUM_VERSION`, and in Restricted Mod
 with the bundled engine until the workspace is trusted.
 Verified by: editors/vscode/src/test/extension.test.ts, editors/vscode/src/test/restricted
 
+r[editor.vscode.grammars]
+The VS Code extension's grammars MUST color as SQL these strings, when their source text
+starts as `r[editor.vscode.grammars.marker]` or `r[editor.vscode.grammars.keyword]` say: a
+Python string (single or triple-quoted, f- or t-string; not raw or bytes), a TypeScript or
+JavaScript template literal, a Rust string or raw string with up to three `#` (not byte or C
+strings) and a Go string or raw string. In a triple-quoted Python string the start MAY also
+be its first line that is not blank. A later literal of an implicit concatenation is colored
+only when it starts that way itself. Coloring is the grammar's alone: it does not mean `sqlty check` reads the string.
+Status: planned (plans/2026-12-11-keyword-led-highlighting.md)
+
+r[editor.vscode.grammars.marker]
+The source text starts, after spaces or tabs, with `--sql`, or with `-- sql` followed by a
+line end or a `\n` or `\r` escape (`r[hosts.python.marker]` decides what is checked; the
+grammar also colors `--sql SELECT 1`, a comment).
+Status: planned (plans/2026-12-11-keyword-led-highlighting.md)
+
+r[editor.vscode.grammars.keyword]
+The source text starts, after spaces or tabs, with `SELECT`, `WITH`, `INSERT`, `UPDATE` or
+`DELETE` in uppercase, followed by a space, a tab, a line end or a `\n`, `\r` or `\t`
+escape. Every other string MUST keep its language's colors: lowercase or mixed case
+(`select a file`, `Update your profile`), a keyword with nothing after it (`DELETE`) and any
+other first word (`MERGE`, `VALUES`, `CREATE`, `(SELECT`, a leading `/* */` comment).
+All-caps text such as `DELETE ACCOUNT` is colored.
+Status: planned (plans/2026-12-11-keyword-led-highlighting.md)
+
 r[editor.playground]
 The docs playground MUST run the WebAssembly engine in the browser with no server, offer
 Python, TypeScript (ESLint) and Go examples, and keep share links up to 8000 characters
