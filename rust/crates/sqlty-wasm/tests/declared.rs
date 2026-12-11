@@ -515,3 +515,36 @@ fn sql_named_arguments_bind_as_the_driver_does() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn named_arguments_that_bind_every_placeholder_are_accepted() {
+    let query = |dialect: &str, pgx: bool| {
+        let mut answer = json!({"returns_rows": false, "columns": [], "params": [{"index": 1, "name": "email"}, {"index": 2, "name": "id"}], "diagnostics": [], "dialect": dialect});
+        if pgx {
+            answer["pgx"] = json!({"numbered": false});
+        }
+        answer
+    };
+    let pgx = json!({"call": {"bound": {"by": "pgx", "of": "pgx.StrictNamedArgs", "strict": true, "names": ["id", "email"]}}});
+    let (found, answer) = judged(&query("postgres", true), &pgx);
+    assert_eq!(found, Vec::<String>::new());
+    assert_eq!(answer["bound"], json!([2, 1]));
+    let sql_named = json!({"call": {"bound": {"by": "sql-named", "names": ["id", "email"]}}});
+    assert_eq!(
+        messages(&query("sqlite", false), &sql_named),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        messages(&query("postgres", true), &sql_named),
+        ["[param-count-mismatch] the query has @name placeholders, which only pgx's NamedArgs bind"]
+    );
+    let typed = json!({"signature": {"name": "func", "params": [go("email", &["string"]), go("id", &["int64"])]}, "call": {}});
+    assert_eq!(
+        messages(&query("postgres", false), &typed),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        messages(&query("postgres", true), &typed),
+        ["[param-count-mismatch] the query has @name placeholders, which only pgx's NamedArgs bind"]
+    );
+}
