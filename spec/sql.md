@@ -32,8 +32,9 @@ merged `*` MUST follow each dialect's documented behaviour
 Verified by: tests/mdtest/postgres/star_expansion.md, tests/mdtest/sqlite/star_expansion.md, tests/mdtest/postgres/subscripts.md
 
 r[sql.dialect.versions]
-With `version` set, syntax and functions the oldest allowed server lacks MUST be reported
-as `unsupported-syntax`; without it every version is assumed.
+With `version` set, syntax and function names the oldest allowed server lacks MUST be
+reported as `unsupported-syntax`; without it every version is assumed. An overload a later
+release adds to an older name, such as `random(date, date)` in PostgreSQL 19, is not reported.
 Verified by: tests/mdtest/check/database_versions.md
 
 r[sql.dialect.postgres-releases]
@@ -151,9 +152,10 @@ literals, outer-join sides, aggregates over empty input, and narrowing by `WHERE
 Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/soundness.md, tests/mdtest/nullability/narrowing.md
 
 r[sql.nullability.unenforced]
-A PostgreSQL `CHECK` constraint that is `NOT ENFORCED`, declared so or turned off with
-`ALTER CONSTRAINT ... NOT ENFORCED`, MUST NOT prove a column set nor give it a value set.
-Verified by: tests/mdtest/nullability/check_constraints.md
+A PostgreSQL `CHECK` or foreign key that is `NOT ENFORCED`, declared so or turned off with
+`ALTER CONSTRAINT ... NOT ENFORCED`, MUST NOT prove a column set, give it a value set, nor
+prove a referenced row.
+Verified by: tests/mdtest/nullability/check_constraints.md, tests/mdtest/corpus/outer_joins.md
 
 r[sql.nullability.identity]
 Nullability facts MUST be keyed by the resolved identity of a column, never its text, and
