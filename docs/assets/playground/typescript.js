@@ -23,7 +23,7 @@ export function lint(source, found, settings) {
     const checked = check(template, { ...rest, target });
     if (checked.error) return { error: checked.error, diagnostics: [], queries: [] };
     diagnostics.push(...checked.problems.map((problem) => ({ ...problem, line: line(problem.start) })));
-    queries.push({ line: line(template.tag.start), sql: checked.sql, type: checked.type, columns: checked.columns ?? [], params: checked.params ?? [] });
+    queries.push({ line: line(template.tag.start), sql: checked.sql, type: checked.type, columns: checked.columns ?? [], params: checked.params });
   }
   return { diagnostics, queries };
 }
@@ -70,7 +70,7 @@ function checked(options) {
 
 function fits(value, schema, at) {
   const name = at || "the options of sqlty/check-sql";
-  const type = (value === null && "null") || (Array.isArray(value) && "array") || typeof value;
+  const type = Array.isArray(value) ? "array" : typeof value;
   if (schema.anyOf) {
     const branch = schema.anyOf.find((each) => each.type === type);
     if (!branch) throw new Error(`${name} is ${schema.anyOf.map((each) => each.type).join(" or ")}`);
