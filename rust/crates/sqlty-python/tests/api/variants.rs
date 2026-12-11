@@ -28,7 +28,7 @@ fn variants(module: &str) -> String {
     let stack: Vec<Node> = scan
         .stack(*scope)
         .iter()
-        .map(|at| scan.scopes[*at])
+        .map(|at| scan.local(*at))
         .collect();
     let shared = Variants::new(&source);
     match shared.of(

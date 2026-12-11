@@ -59,11 +59,9 @@ pub struct Param {
 /// Scope ids: 0 is the module, then each function and class in pre-order.
 pub type Scope = usize;
 
-/// The node of a scope.
+/// The node of a function or class scope.
 #[derive(Clone, Copy)]
 pub enum Node<'a> {
-    /// The module.
-    Module,
     /// A function or method.
     Function(&'a StmtFunctionDef),
     /// A class.
@@ -78,8 +76,7 @@ thread_local! {
 /// What one walk of a module collects: its scopes, the classes names hold, every call and
 /// t-string with its innermost scope, and every string literal.
 pub struct Scan<'a> {
-    /// The scopes, by id.
-    pub scopes: Vec<Node<'a>>,
+    nodes: Vec<Node<'a>>,
     paths: Vec<Vec<Scope>>,
     stack: Vec<Scope>,
     pub(crate) types: HashMap<(Scope, &'a str), Option<String>>,
@@ -105,7 +102,7 @@ impl<'a> Scan<'a> {
         WALKS.with(|count| count.set(count.get() + 1));
         let mut walker = Walker {
             scan: Self {
-                scopes: vec![Node::Module],
+                nodes: Vec::new(),
                 paths: vec![Vec::new()],
                 stack: Vec::new(),
                 types: HashMap::new(),
@@ -129,9 +126,24 @@ impl<'a> Scan<'a> {
         &self.paths[scope]
     }
 
+    /// The number of scopes, the module included.
+    pub fn count(&self) -> usize {
+        self.paths.len()
+    }
+
+    /// The function or class `scope` is; `None` for the module.
+    pub fn node(&self, scope: Scope) -> Option<Node<'a>> {
+        scope.checked_sub(1).map(|at| self.nodes[at])
+    }
+
+    /// The function or class of a scope on a [`Scan::stack`], which never holds the module.
+    pub fn local(&self, scope: Scope) -> Node<'a> {
+        self.nodes[scope - 1]
+    }
+
     /// Whether `scope` is a class.
     pub fn is_class(&self, scope: Scope) -> bool {
-        matches!(self.scopes[scope], Node::Class(_))
+        matches!(self.node(scope), Some(Node::Class(_)))
     }
 }
 
@@ -186,7 +198,7 @@ impl<'a> Scan<'a> {
                         continue;
                     };
                     if let (Node::Class(_), Node::Function(function)) =
-                        (self.scopes[class], self.scopes[method])
+                        (self.local(class), self.local(method))
                     {
                         if function
                             .parameters
@@ -217,8 +229,8 @@ impl<'a> Visitor<'a> for Walker<'a> {
         match stmt {
             Stmt::FunctionDef(node) => {
                 self.scan.bind_unknown([node.name.as_str()]);
-                let scope = self.scan.scopes.len();
-                self.scan.scopes.push(Node::Function(node));
+                self.scan.nodes.push(Node::Function(node));
+                let scope = self.scan.nodes.len();
                 let parameters = &node.parameters;
                 for parameter in parameters
                     .posonlyargs
@@ -240,8 +252,8 @@ impl<'a> Visitor<'a> for Walker<'a> {
             }
             Stmt::ClassDef(node) => {
                 self.scan.bind_unknown([node.name.as_str()]);
-                let scope = self.scan.scopes.len();
-                self.scan.scopes.push(Node::Class(node));
+                self.scan.nodes.push(Node::Class(node));
+                let scope = self.scan.nodes.len();
                 self.scan.generic(scope, node.type_params.as_deref());
                 self.scan.stack.push(scope);
                 self.scan.paths.push(self.scan.stack.clone());
