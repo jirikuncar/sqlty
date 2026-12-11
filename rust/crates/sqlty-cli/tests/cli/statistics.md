@@ -1,7 +1,8 @@
 # Statistics
 
 Every query is counted once: marked strings, helper calls and driver calls, a query with
-variants once, and statements without rows in their own bucket. The driver call in
+variants once with its variants on a line of their own, and statements without rows in
+their own bucket. The driver call in
 `fetch_value` runs the helper's own query parameter, so its callers count instead.
 
 ```console
@@ -19,5 +20,6 @@ app/queries.py:43: [unchecked-query] psycopg query is not built from literals on
 app/queries.py:47: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
 Found 7 error(s), 3 warning(s)
 Queries: 11 (1 typed, 3 partially typed, 3 without rows, 1 unparsed, 3 skipped) (fstring-skipped: 1, unchecked-query: 1, dynamic-query: 1)
+Variants: 4 in 2 queries (2 typed, 2 partially typed, 0 without rows, 0 unparsed)
 
 ```

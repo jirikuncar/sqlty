@@ -31,7 +31,8 @@ On the reproducer `--statistics` prints 4 queries (variants counted), not 6.
   `Source` as its frame, under the same `CALLS` limit. A variant chosen in another module is labelled `(variant: line N of module)`.
 - **Statistics.** Count from the sites `check` builds (helper, driver, marked), not a
   second scan, so a query `check` reads cannot be missed. One bucket per site; variants
-  fold to the worst. A statement without rows gets its own bucket. Output:
+  fold to the worst, and are also counted on a `Variants:` line, as coverage.py reports
+  branches apart from statements. A statement without rows gets its own bucket. Output:
   `Queries: 11 (1 typed, 3 partially typed, 3 without rows, 1 unparsed, 3 skipped) (fstring-skipped: 1, ...)`.
 
 ## Hosts
