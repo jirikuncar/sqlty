@@ -119,8 +119,10 @@ r[hosts.python.sql.row-forms]
 `R` MUST be one of: `tuple[...]`, a `NamedTuple`, a `TypedDict`, a dataclass, a Pydantic
 model, a `Protocol`, or an alias of one; anything else is `unchecked-row-type`. A union of
 tuples, or of named row types, MUST be checked when the query is a plain one-table `SELECT`
-whose table `CHECK` splits rows into arms: every arm's row type MUST fit some member, else
-`narrow-type`; any other union is `unchecked-row-type`.
+whose table `CHECK` splits rows into arms: every arm's row type MUST fit some member. An arm
+no tuple member fits is `narrow-type`; an arm no named member fits MUST report the
+mismatches of the one member whose `Literal` values match it, else `literal-mismatch`; any
+other union is `unchecked-row-type`.
 Verified by: tests/mdtest/types/row_types.md, tests/mdtest/types/pydantic_models.md, tests/mdtest/check/aliases_and_generics.md, tests/mdtest/check/match_by_name.md, tests/mdtest/check/union_arms.md
 
 r[hosts.python.sql.row-check]

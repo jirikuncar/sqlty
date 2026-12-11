@@ -436,7 +436,14 @@ impl<'a> Check<'a> {
     }
 
     fn union_arms(&mut self, (line, written, query, span): &RowQuery, members: &[String]) {
-        let arms = query.as_deref().and_then(|query| self.analyses.arms(query));
+        let Some(query) = query.as_deref() else {
+            return;
+        };
+        let arms = self.analyses.arms(query).and_then(|arms| {
+            arms.into_iter()
+                .map(|arm| Some((analyzer::row_type(&arm)?, arm)))
+                .collect::<Option<Vec<_>>>()
+        });
         let infos: Option<Vec<(&str, Arc<TypeInfo>)>> = members
             .iter()
             .map(|member| Some((member.as_str(), self.type_defs.get(member).cloned()?)))
@@ -446,10 +453,10 @@ impl<'a> Check<'a> {
             self.report(Rule::UncheckedRowType, message, *line, Some(*span));
             return;
         };
+        let every_rule = RuleConfig::default();
         let hint = |rule: &Rule| matches!(rule, Rule::RedundantOptional | Rule::RedundantLiteral);
         let mut found: Vec<Finding> = Vec::new();
-        for arm in arms {
-            let shown = analyzer::row_type(&arm).unwrap_or_default();
+        for (shown, arm) in arms {
             let columns: Vec<RowColumn> = arm.into_iter().map(RowColumn::from).collect();
             let fits: Vec<(&Arc<TypeInfo>, Vec<Finding>)> = infos
                 .iter()
@@ -459,7 +466,7 @@ impl<'a> Check<'a> {
                         .get(*name)
                         .map_or(&self.type_defs, |defs| defs);
                     let structural = Structural {
-                        rules: self.settings.rules,
+                        rules: &every_rule,
                         defs,
                         composite: &|sql_type: &str| self.composite(sql_type),
                         takes: None,
@@ -474,7 +481,7 @@ impl<'a> Check<'a> {
                 .collect();
             if let Some((info, _)) = fits.iter().find(|(_, errors)| errors.is_empty()) {
                 let info = Arc::clone(info);
-                self.need_nullable(&info, &columns);
+                need_nullable(self, &info, &columns);
                 continue;
             }
             let tagged: Vec<Vec<Finding>> = fits
@@ -490,7 +497,7 @@ impl<'a> Check<'a> {
                 Ok([errors]) => errors,
                 Err(_) => vec![(
                     Rule::LiteralMismatch,
-                    format!("{written} has no member for the row type {shown}"),
+                    format!("SQL[{written}] has no member for the row type {shown}"),
                 )],
             };
             for finding in arm_found {
@@ -501,20 +508,6 @@ impl<'a> Check<'a> {
         }
         for (rule, message) in found {
             self.report(rule, message, *line, Some(*span));
-        }
-    }
-
-    fn need_nullable(&mut self, info: &TypeInfo, columns: &[RowColumn]) {
-        for (index, column) in columns.iter().enumerate() {
-            let field = if info.kind == Kind::NamedTuple {
-                info.fields.get(index).map(|(field, _)| field.as_str())
-            } else {
-                info.field_for(&column.name)
-            };
-            if let Some(field) = field.filter(|_| column.nullable != Some(false)) {
-                let key = (info.module.clone(), info.name.clone(), field.to_string());
-                self.found.needed.insert(key);
-            }
         }
     }
 
@@ -666,17 +659,7 @@ fn check_structural(
             duplicate_columns(ctx, &columns, query.as_deref(), (*line, *span));
             keep_last(&mut columns);
         }
-        for (index, column) in columns.iter().enumerate() {
-            let field = if info.kind == Kind::NamedTuple {
-                info.fields.get(index).map(|(field, _)| field.as_str())
-            } else {
-                info.field_for(&column.name)
-            };
-            if let Some(field) = field.filter(|_| column.nullable != Some(false)) {
-                let key = (info.module.clone(), info.name.clone(), field.to_string());
-                ctx.found.needed.insert(key);
-            }
-        }
+        need_nullable(ctx, &info, &columns);
         let found = {
             let defs = ctx
                 .imported_defs
@@ -701,6 +684,20 @@ fn check_structural(
                     reported.redundant = Some(key);
                 }
             }
+        }
+    }
+}
+
+fn need_nullable(ctx: &mut Check<'_>, info: &TypeInfo, columns: &[RowColumn]) {
+    for (index, column) in columns.iter().enumerate() {
+        let field = if info.kind == Kind::NamedTuple {
+            info.fields.get(index).map(|(field, _)| field.as_str())
+        } else {
+            info.field_for(&column.name)
+        };
+        if let Some(field) = field.filter(|_| column.nullable != Some(false)) {
+            let key = (info.module.clone(), info.name.clone(), field.to_string());
+            ctx.found.needed.insert(key);
         }
     }
 }

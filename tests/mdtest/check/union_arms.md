@@ -200,7 +200,7 @@ A union of `TypedDict`, `NamedTuple`, dataclass or Pydantic row types, inline or
 an alias, is checked the same way: every arm must fit some member. A member fits an arm
 when its fields match the arm's columns, so the `Literal` discriminator picks the member.
 An arm no member fits reports the mismatches of the one member whose literals match it,
-or `literal-mismatch` when no member's do.
+or `literal-mismatch` naming the arm otherwise.
 
 ```toml
 [tool.sqlty]
@@ -268,10 +268,38 @@ mixed = SQL[CardRow | IbanRow]("--sql\nSELECT kind, card_last4, iban FROM paymen
 # error: [nullable-mismatch] "WrongIban.card_last4 is str but query column 'card_last4' can be NULL"
 wrong = SQL[Card | WrongIban]("--sql\nSELECT kind, card_last4, iban FROM payments")
 
-# error: [literal-mismatch] "Card | Card has no member for the row type tuple[typing.Literal['iban'], None, str]"
+# error: [literal-mismatch] "SQL[Card | Card] has no member for the row type tuple[typing.Literal['iban'], None, str]"
 missing = SQL[Card | Card]("--sql\nSELECT kind, card_last4, iban FROM payments")
 
 cards = SQL[Card | Card]("--sql\nSELECT kind, card_last4, iban FROM payments WHERE card_last4 IS NOT NULL")
+```
+
+A string without the `--sql` marker is not a query, so its union is not checked, as for a
+single row type.
+
+```python
+from typing import Literal, TypedDict
+from sqlty import SQL
+
+
+class Card(TypedDict):
+    kind: Literal["card"]
+    card_last4: str
+    iban: None
+
+
+class Iban(TypedDict):
+    kind: Literal["iban"]
+    card_last4: None
+    iban: str
+
+
+query = "SELECT 1"
+
+# error:
+unmarked = SQL[Card | Iban]("SELECT kind, card_last4, iban FROM payments")
+# error:
+named = SQL[Card | Iban](query)
 ```
 
 A union with a member sqlty cannot resolve, or over a query without arms, stays unchecked.
@@ -290,6 +318,52 @@ class Note(TypedDict):
 unknown = SQL[Note | Unknown]("--sql\nSELECT note FROM notes")
 # error: [unchecked-row-type] "row type Note | Note is a union, which sqlty cannot check against the query"
 plain = SQL[Note | Note]("--sql\nSELECT note FROM notes")
+```
+
+## Class members with `literal-mismatch` off
+
+A member's `Literal` values pick the arm it covers even when `literal-mismatch` is off.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+
+[tool.sqlty.rules]
+literal-mismatch = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE payments (
+    id SERIAL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    card_last4 TEXT,
+    iban TEXT,
+    CHECK ((kind = 'card' AND card_last4 IS NOT NULL AND iban IS NULL)
+        OR (kind = 'iban' AND iban IS NOT NULL AND card_last4 IS NULL))
+);
+```
+
+```python
+from typing import Literal, TypedDict
+from sqlty import SQL
+
+
+class Card(TypedDict):
+    kind: Literal["card"]
+    card_last4: str
+    iban: None
+
+
+class WrongIban(TypedDict):
+    kind: Literal["iban"]
+    card_last4: str
+    iban: str
+
+
+# error: [nullable-mismatch] "WrongIban.card_last4 is str but query column 'card_last4' can be NULL"
+wrong = SQL[Card | WrongIban]("--sql\nSELECT kind, card_last4, iban FROM payments")
 ```
 
 ## Class members sharing an arm's mismatch
