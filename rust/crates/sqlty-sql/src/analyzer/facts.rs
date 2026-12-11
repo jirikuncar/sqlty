@@ -127,11 +127,11 @@ impl Facts {
         column: &str,
         declared: Nullability,
     ) -> Nullability {
-        if has(&self.rolled_up, reference, column) {
-            Nullability::Nullable
-        } else if self.is_non_null(reference, column) {
-            Nullability::NonNull
-        } else if self.is_null_extended(reference) {
+        let rolled = has(&self.rolled_up, reference, column);
+        if !rolled && self.is_non_null(reference, column) {
+            return Nullability::NonNull;
+        }
+        if rolled || self.is_null_extended(reference) {
             Nullability::Nullable
         } else {
             declared

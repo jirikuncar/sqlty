@@ -243,18 +243,15 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
     }
     let (a, b) = (category(&left)?, category(&right)?);
     const TEMPORAL: [&str; 3] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ"];
-    let common = if let (Some(x), Some(y)) = (numeric_rank(a), numeric_rank(b)) {
-        NUMERIC_RANKS[x.max(y)][0]
-    } else if is_text(&left) && is_text(&right) {
-        a
-    } else if let (Some(x), Some(y)) = (
-        TEMPORAL.iter().position(|ty| *ty == a),
-        TEMPORAL.iter().position(|ty| *ty == b),
-    ) {
-        TEMPORAL[x.max(y)]
-    } else {
-        return None;
-    };
+    let temporal = |ty: &str| TEMPORAL.iter().position(|known| *known == ty);
+    let common = (numeric_rank(a).zip(numeric_rank(b)))
+        .map(|(x, y)| NUMERIC_RANKS[x.max(y)][0])
+        .or_else(|| (is_text(&left) && is_text(&right)).then_some(a))
+        .or_else(|| {
+            temporal(a)
+                .zip(temporal(b))
+                .map(|(x, y)| TEMPORAL[x.max(y)])
+        })?;
     Some(Typed::of_sql(common, dialect))
 }
 
