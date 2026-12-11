@@ -20,6 +20,8 @@ CREATE VIEW tagged_view AS SELECT * FROM tagged;
 CREATE FUNCTION order_count() RETURNS INT LANGUAGE sql AS 'SELECT 1';
 CREATE TABLE pairs (a INTEGER REFERENCES orders, b INTEGER REFERENCES customers, PRIMARY KEY (a, b));
 CREATE TABLE pair_notes (a INTEGER, b INTEGER, FOREIGN KEY (a, b) REFERENCES pairs (a, b));
+CREATE TABLE warehouses (region TEXT, code TEXT, PRIMARY KEY (region, code));
+CREATE TABLE shipments (from_region TEXT, from_code TEXT, to_region TEXT, to_code TEXT, FOREIGN KEY (from_region, from_code) REFERENCES warehouses, FOREIGN KEY (to_region, to_code) REFERENCES warehouses);
 CREATE FUNCTION tag_count(x INT, y nope) RETURNS INT LANGUAGE sql AS 'SELECT 1';
 CREATE FUNCTION all_orders() RETURNS SETOF orders LANGUAGE sql AS 'SELECT * FROM orders';
 CREATE VIEW lost AS SELECT * FROM nowhere;
@@ -33,6 +35,23 @@ type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
 const CASES: &[Case] = &[
+    ("postgres", "SELECT 1 FROM payments p JOIN customers c ON NOT (p.order_id = c.id)", &["[foreign-key-mismatch] payments.order_id references orders.id, not customers.id", "[entity-mismatch] payments.order_id holds orders keys, customers.id holds customers keys"]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON NOT (p.a = n.a AND lower(p.b::text) = 'x')", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a AND lower(p.b::text) = n.b::text", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a AND n.b IS NULL", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n WHERE n.a IN (SELECT p.a FROM pairs p WHERE 3 = p.b)", &["[foreign-key-mismatch] pair_notes (a, b) references pairs (a, b), compared with p on a only"]),
+    ("postgres", "SELECT 1 FROM shipments s JOIN warehouses w ON w.region = s.from_region AND w.code = s.to_code", &["[foreign-key-mismatch] shipments (from_region, from_code) and (to_region, to_code) mixed: from_region = w.region, to_code = w.code"]),
+    ("postgres", "SELECT 1 FROM shipments s JOIN warehouses w ON w.region = s.from_region AND w.code = s.from_code AND w.code = s.to_code", &[]),
+    ("postgres", "SELECT 1 FROM payments p JOIN tags t ON t.order_id = p.order_id", &[]),
+    ("postgres", "SELECT 1 FROM orders o JOIN payments p ON o.customer_id IN (p.id)", &["[foreign-key-mismatch] orders.customer_id references customers.id, not payments.id", "[entity-mismatch] orders.customer_id holds customers keys, payments.id holds payments keys"]),
+    ("postgres", "SELECT 1 FROM orders o, payments p WHERE NOT (o.customer_id IN (p.id, 3))", &["[foreign-key-mismatch] orders.customer_id references customers.id, not payments.id", "[entity-mismatch] orders.customer_id holds customers keys, payments.id holds payments keys"]),
+    ("postgres", "SELECT * FROM tags JOIN payments USING (order_id) GROUP BY order_id", &["[ungrouped-column] column `tags.label` must appear in GROUP BY or be used in an aggregate function", "[ungrouped-column] column `payments.id` must appear in GROUP BY or be used in an aggregate function", "[ungrouped-column] column `payments.amount` must appear in GROUP BY or be used in an aggregate function"]),
+    ("postgres", "SELECT * FROM tags JOIN (SELECT 1 AS order_id, 2 AS extra) s USING (order_id) GROUP BY order_id", &["[ungrouped-column] column `tags.label` must appear in GROUP BY or be used in an aggregate function", "[ungrouped-column] column `s.extra` must appear in GROUP BY or be used in an aggregate function"]),
+    ("postgres", "SELECT * FROM tags GROUP BY 3", &["[ungrouped-column] column `tags.order_id` must appear in GROUP BY or be used in an aggregate function", "[ungrouped-column] column `tags.label` must appear in GROUP BY or be used in an aggregate function", "[position-out-of-range] GROUP BY position 3 is not in the select list (2 columns)"]),
+    ("postgres", "SELECT (SELECT count(*) FROM tags t HAVING o.note IS NULL) FROM orders o", &[]),
+    ("postgres", "SELECT id FROM orders, (SELECT 1 AS id)", &["[ambiguous-column] column reference `id` is ambiguous: `orders`, the subquery all have it"]),
+    ("postgres", "SELECT nope FROM orders WHERE note IS NULL", &["[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
+    ("sqlite", "WITH a AS (SELECT 1 AS x), c AS (TABLE main.a) SELECT * FROM c", &["[unsupported-syntax] a TABLE query is not typed", "[unused-cte] CTE `a` is never read"]),
     ("sqlite", "UPDATE states SET level = 1 FROM tags WHERE tags.order_id = states.id RETURNING nope", &["[unsupported-syntax] column `nope` may come from tables joined to the target with FROM or USING, which sqlty does not read the columns of"]),
     ("postgres", "SELECT id FROM orders WHERE nope = 1 OR nope = 2", &["[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
     ("postgres", "SELECT id FROM orders WHERE nope = (SELECT (1).x)", &["[unknown-column] column `nope` does not exist in `orders`; did you mean `note`?"]),
@@ -553,6 +572,7 @@ const SCHEMAS: &[Case] = &[
 
 #[rustfmt::skip]
 const PARAMS: &[Case] = &[
+    ("postgres", "SELECT GREATEST($1, 2)", &["1: int (None) Unknown"]),
     ("postgres", "DELETE FROM states WHERE id = %(x)s OR status = %(x)s OR level = %(x)s", &["1 x: int (INT) Unknown conflicts INT and TEXT"]),
     ("sqlite", "DELETE FROM states WHERE id = :x OR status = :x", &["1 x: int (INT) Unknown"]),
     ("postgres", "DELETE FROM states WHERE $1::text IS NULL OR id = $1", &["1: str (TEXT) Unknown cast conflicts TEXT and INT"]),
@@ -600,6 +620,7 @@ const PARAMS: &[Case] = &[
 
 #[rustfmt::skip]
 const EXPLAINED: &[Case] = &[
+    ("postgres", "WITH x AS (SELECT 1) INSERT INTO tags VALUES (1, 'a') RETURNING label", &["label: -, -"]),
     ("postgres", "SELECT (id + 1), -id, SUM(id), id, (o).*, 1 FROM orders o", &["?column?: common.arithmetic.numbers, common.arithmetic.numbers", "?column?: -, -", "sum: postgres.aggregate.sum-integers, postgres.aggregate.sum-integers", "id: -, -", "id: -, -", "customer_id: -, -", "note: -, -", "?column?: -, -"]),
     ("postgres", "(SELECT SUM(id) FROM orders)", &["sum: postgres.aggregate.sum-integers, postgres.aggregate.sum-integers"]),
     ("postgres", "SELECT 1 UNION SELECT 2", &["?column?: -, -"]),
