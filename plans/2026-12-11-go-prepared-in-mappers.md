@@ -56,6 +56,21 @@ Not checked, as for `database/sql` statements today: a statement in a field, map
 package variable, one whose address is taken, or a variable assigned from anything but
 prepare calls of one query.
 
+## Prior art
+
+- [sqlvet](https://github.com/houqp/sqlvet) (0bcecda, `pkg/vet/gosource.go`) checks every
+  `database/sql` and sqlx function with a parameter named `query`, so it parses the query at
+  `Preparex`, `PrepareNamed` and `sqlx.In`, and treats `Rebind`/`Rebindx` as pass-through
+  (`isPassThroughFunc`): `db.Query(db.Rebind("..."))` is checked as the constant. It never
+  follows a statement to its `Exec` or `Get`, counts no arguments and reads no
+  destinations, so mappers do not arise; its own test marks a `sqlx.In` call
+  `// sqlvet: ignore`. sqlty follows it for `Rebind` of a constant (changed in
+  `r[hosts.go.in]`; `testdata/sqlxscany` line 108 then expects a check, not `dynamic-query`).
+- [sqlargs](https://github.com/agnivade/sqlargs) counts PostgreSQL `$N` placeholders
+  against arguments; its README names no prepared statements, `sqlx.In` or named binding.
+- No static tool found reads sqlx or scany name mappers; they apply only at run time
+  (sqlx `reflectx`, scany `dbscan.API`).
+
 ## Decision 1: `sqlx.In` (`r[hosts.go.in]`)
 
 ```go

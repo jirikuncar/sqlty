@@ -58,7 +58,8 @@ call or from `Rebind` of itself (`sqlx.Rebind` or the method of a `DB`, `Tx` or 
 given, directly or through `Rebind`, to a driver call with the arguments `sqlx.In` returns
 (`args...`) MUST NOT be `dynamic-query`; that call's destination MUST be checked against
 the columns of the query given to `sqlx.In`, and its arguments are not checked again.
-`Rebind` of anything else stays `dynamic-query`.
+`Rebind` of a constant query MUST be checked as that constant, with `?` placeholders;
+`Rebind` of any other value stays `dynamic-query`.
 Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
 
 r[hosts.go.mappers]
