@@ -721,8 +721,10 @@ func prepares(pass *analysis.Pass, call *ast.CallExpr) bool {
 
 func checkCall(s *scope, call *ast.CallExpr) {
 	pass := s.pass
-	if fn, ok := callee(pass, call).(*types.Func); ok && fn.Pkg() != nil && takesQuery(fn) && checkPlain(pass, call, fn) {
-		return
+	if fn, ok := callee(pass, call).(*types.Func); ok && fn.Pkg() != nil {
+		if i, ok := plainQuery(pass, call, fn); ok && checkPlain(pass, call, fn, i) {
+			return
+		}
 	}
 	if call.Ellipsis.IsValid() {
 		return
@@ -780,14 +782,56 @@ func checkCall(s *scope, call *ast.CallExpr) {
 	}
 }
 
-func checkPlain(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) bool {
-	sig := fn.Signature()
-	i := slices.IndexFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool {
-		return types.Identical(v.Type(), types.Typ[types.String])
-	})
-	if i < 0 || i >= len(call.Args) {
-		return false
+func plainQuery(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) (int, bool) {
+	params := slices.Collect(pass.TypesInfo.TypeOf(call.Fun).(*types.Signature).Params().Variables())
+	i := -1
+	if takesQuery(fn) {
+		i = slices.IndexFunc(params, func(v *types.Var) bool { return types.Identical(v.Type(), types.Typ[types.String]) })
+	} else if name, ok := configured(pass, call, fn); ok {
+		i = slices.IndexFunc(params, func(v *types.Var) bool { return v.Name() == name && isString(v.Type()) })
 	}
+	return i, i >= 0 && i < len(call.Args)
+}
+
+var functionsOf sync.Map
+
+func configured(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) (string, bool) {
+	file := pass.Fset.Position(call.Pos()).Filename
+	read, _ := functionsOf.LoadOrStore(file, sync.OnceValue(func() []engine.Function {
+		return projectFor(filepath.Dir(file)).Functions(file)
+	}))
+	path := goPath(fn.Origin())
+	for _, f := range read.(func() []engine.Function)() {
+		if f.ImportPath == path {
+			return f.QueryParam, true
+		}
+	}
+	return "", false
+}
+
+func goPath(fn *types.Func) string {
+	recv := fn.Signature().Recv()
+	if recv == nil {
+		return fn.Pkg().Path() + "." + fn.Name()
+	}
+	t := recv.Type()
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return ""
+	}
+	return fn.Pkg().Path() + "." + named.Obj().Name() + "." + fn.Name()
+}
+
+func isString(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsString != 0
+}
+
+func checkPlain(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func, i int) bool {
+	sig := pass.TypesInfo.TypeOf(call.Fun).(*types.Signature)
 	if _, typed := queryParams(pass, call.Args[i]); typed {
 		return false
 	}
@@ -801,7 +845,7 @@ func checkPlain(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) bool {
 	if slices.ContainsFunc(args, func(a ast.Expr) bool { return rewrites(pass.TypesInfo.TypeOf(a)) }) {
 		return true
 	}
-	plain := &engine.Call{Named: strings.HasPrefix(fn.Name(), "Named")}
+	plain := &engine.Call{Named: takesQuery(fn) && strings.HasPrefix(fn.Name(), "Named")}
 	if sig.Variadic() && i == sig.Params().Len()-2 && !call.Ellipsis.IsValid() && !slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
 		plain.Args = new(len(args))
 	}

@@ -142,8 +142,9 @@ pub unsafe extern "C" fn sqlty_query(
     )
 }
 
-/// `{"severities": ..., "warnings": ...}`: the severity of each rule by name in the settings
-/// of the file `path`, and what the configuration and schemas could not read, as
+/// `{"severities": ..., "functions": ..., "warnings": ...}`: the severity of each rule by name
+/// in the settings of the file `path`, its `[[functions]]` (`import_path`, `query_param`), and
+/// what the configuration and schemas could not read, as
 /// [`sqlty_query`] answers it; `{"error": ...}` when the project could not be read.
 ///
 /// # Safety
@@ -166,8 +167,12 @@ pub unsafe extern "C" fn sqlty_severities(
                 json!(rules.severity(rule).as_str()),
             )
         });
+        let functions = settings.functions.iter().map(
+            |function| json!({"import_path": function.import_path, "query_param": function.query}),
+        );
         Ok(json!({
             "severities": named.collect::<Map<_, _>>(),
+            "functions": functions.collect::<Vec<_>>(),
             "warnings": workspace.warnings(),
         }))
     })

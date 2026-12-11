@@ -85,6 +85,21 @@ func (p *Project) Severities(path string) (severities map[string]string, warning
 	return s.Severities, s.Warnings, err
 }
 
+// Functions are the [[functions]] of the settings of the file at path: the Go functions and
+// methods that take a query, as Severities reads them.
+func (p *Project) Functions(path string) []Function {
+	f, fn := bytes(path)
+	answer := C.sqlty_severities(p.handle, f, fn)
+	runtime.KeepAlive(path)
+	runtime.KeepAlive(p)
+	var s struct {
+		Functions []Function `json:"functions"`
+		failure
+	}
+	_ = decode(answer, &s)
+	return s.Functions
+}
+
 // Suppress is what the sqlty: ignore comments of the file at path suppress of found, with
 // the settings of that file.
 func (p *Project) Suppress(path string, comments []Comment, found []Found) (*Suppressed, error) {
