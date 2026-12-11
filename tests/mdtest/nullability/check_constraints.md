@@ -103,11 +103,12 @@ CREATE TABLE items (
 ALTER TABLE items ADD CONSTRAINT e_set CHECK (e IS NOT NULL) NOT ENFORCED;
 ALTER TABLE items ALTER CONSTRAINT c_set NOT ENFORCED;
 ALTER TABLE items ALTER CONSTRAINT b_set ENFORCED;
+ALTER TABLE items ADD COLUMN f TEXT CHECK (f IN ('x', 'y')) NOT ENFORCED;
 ```
 
 ```sql
-SELECT a, b, c, d, e, kind FROM items
--- inferred: tuple[int | None, int | None, int | None, int, int | None, str | None]
+SELECT a, b, c, d, e, kind, f FROM items
+-- inferred: tuple[int | None, int | None, int | None, int, int | None, str | None, str | None]
 ```
 
 ## A CHECK that ties columns to a discriminator

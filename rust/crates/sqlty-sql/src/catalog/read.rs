@@ -4,8 +4,8 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use rayon::prelude::*;
 use sqlparser::ast::{
     visit_expressions, AlterIndexOperation, AlterTable, AlterTableOperation, CheckConstraint,
-    ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Expr, Ident, IndexColumn, IndexType,
-    Statement, TableConstraint, UserDefinedTypeRepresentation,
+    ColumnDef, ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Expr, Ident, IndexColumn,
+    IndexType, Statement, TableConstraint, UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
 
@@ -647,6 +647,11 @@ pub(super) fn read_alter_or_drop(
                         ..
                     } if unenforced(check))
                 });
+                for op in &mut alter.operations {
+                    if let AlterTableOperation::AddColumn { column_def, .. } = op {
+                        enforced_column(column_def);
+                    }
+                }
                 if !alter.operations.is_empty() {
                     push(OpKind::AlterTable(Box::new(alter)));
                 }
@@ -941,10 +946,12 @@ fn enforced_checks(mut create: CreateTable) -> CreateTable {
     create.constraints.retain(
         |constraint| !matches!(constraint, TableConstraint::Check(check) if unenforced(check)),
     );
-    for column in &mut create.columns {
-        column.options.retain(
-            |option| !matches!(&option.option, ColumnOption::Check(check) if unenforced(check)),
-        );
-    }
+    create.columns.iter_mut().for_each(enforced_column);
     create
+}
+
+fn enforced_column(column: &mut ColumnDef) {
+    column.options.retain(
+        |option| !matches!(&option.option, ColumnOption::Check(check) if unenforced(check)),
+    );
 }

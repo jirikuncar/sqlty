@@ -199,11 +199,15 @@ impl Loader {
             return false;
         };
         let dialect = self.dialect;
+        let bare = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
         for key in std::iter::once(key.clone()).chain(self.descendants(&key)) {
             self.change_table(key, |table| {
                 drop_check(table, constraint, dialect);
                 for fk in &mut table.foreign_keys {
-                    fk.immediate &= fk.name.as_deref() != Some(constraint);
+                    fk.immediate &= match &fk.name {
+                        Some(name) => name != constraint,
+                        None => *constraint != format!("{bare}_{}_fkey", fk.key.columns.join("_")),
+                    };
                 }
             });
         }

@@ -516,23 +516,26 @@ CREATE TABLE players (
     next_id INTEGER NOT NULL,
     rival_id INTEGER NOT NULL REFERENCES teams (id) NOT ENFORCED,
     home_id INTEGER NOT NULL,
+    guest_id INTEGER NOT NULL REFERENCES teams (id),
     CONSTRAINT home FOREIGN KEY (home_id) REFERENCES teams (id)
 );
 ALTER TABLE players ADD CONSTRAINT former FOREIGN KEY (former_id) REFERENCES teams (id) NOT VALID;
 ALTER TABLE players ADD CONSTRAINT next FOREIGN KEY (next_id) REFERENCES teams (id) NOT VALID;
 ALTER TABLE players VALIDATE CONSTRAINT next;
 ALTER TABLE players ALTER CONSTRAINT home NOT ENFORCED;
+ALTER TABLE players ALTER CONSTRAINT players_guest_id_fkey NOT ENFORCED;
 ```
 
 ```sql
-SELECT t.name, s.name, f.name, n.name, r.name, h.name FROM players p
+SELECT t.name, s.name, f.name, n.name, r.name, h.name, g.name FROM players p
 LEFT JOIN teams t ON t.id = p.team_id
 LEFT JOIN secrets s ON s.id = p.secret_id
 LEFT JOIN teams f ON f.id = p.former_id
 LEFT JOIN teams n ON n.id = p.next_id
 LEFT JOIN teams r ON r.id = p.rival_id
 LEFT JOIN teams h ON h.id = p.home_id
--- inferred: tuple[str | None, str | None, str | None, str, str | None, str | None]
+LEFT JOIN teams g ON g.id = p.guest_id
+-- inferred: tuple[str | None, str | None, str | None, str, str | None, str | None, str | None]
 
 SELECT (SELECT t.name FROM teams t WHERE t.id = p.team_id) FROM players p
 -- inferred: tuple[str | None]
