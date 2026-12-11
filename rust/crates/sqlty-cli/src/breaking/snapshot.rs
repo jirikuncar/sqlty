@@ -259,6 +259,7 @@ impl Snapshot {
                 param_types: true,
                 closed_params: false,
                 rules,
+                small_tables: Vec::new(),
                 variants: None,
                 coerce: HashSet::new(),
                 functions,

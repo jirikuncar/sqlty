@@ -208,7 +208,10 @@ fn extended(
                 crate::config::merge_rules(under, over);
             }
             (Some(Value::Table(under)), Value::Table(over))
-                if matches!(key.as_str(), "types" | "deprecated-columns" | "databases") =>
+                if matches!(
+                    key.as_str(),
+                    "types" | "deprecated-columns" | "table-rows" | "databases"
+                ) =>
             {
                 under.extend(over);
             }

@@ -1243,7 +1243,7 @@ fn lock_timeout_values_read_as_postgres_reads_them() {
     }
     let max = |set: &str| {
         let migration = format!("SET lock_timeout = {set}; LOCK TABLE users;");
-        let found = check_with(USERS, &[(&migration, Some("2s"))], &[]).remove(0);
+        let found = check_with(USERS, &[(&migration, Some("2s"))], &[], &[]).remove(0);
         found.into_iter().map(|f| f.message).collect::<Vec<_>>()
     };
     assert_eq!(
@@ -1319,7 +1319,7 @@ fn a_backfill_names_a_writer_that_leaves_its_column_out() {
             .map(|(at, sql)| (format!("q{at}"), sql.to_string()))
             .collect();
         let migration = format!("SET lock_timeout = '1s';\n{migration}");
-        check_with(baseline, &[(&migration, None)], &writers)
+        check_with(baseline, &[(&migration, None)], &writers, &[])
             .remove(0)
             .into_iter()
             .filter(|f| f.rule == Rule::BackfillWithoutWriter)

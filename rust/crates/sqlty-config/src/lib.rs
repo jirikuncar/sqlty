@@ -20,6 +20,8 @@
 //! assert!(typo.to_string().contains("did you mean 'dialect'?"));
 //! ```
 
+use std::collections::HashMap;
+
 use toml::{Table, Value};
 
 use sqlty_rules::{Group, Rule, Severity};
@@ -31,7 +33,7 @@ use sqlty_sql::Dialect;
 pub const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
 /// Keys of `[tool.sqlty]` that are not file discovery; see also [`DISCOVERY_KEYS`].
-pub const TOOL_KEYS: [&str; 26] = [
+pub const TOOL_KEYS: [&str; 27] = [
     "dialect",
     "version",
     "driver",
@@ -53,6 +55,7 @@ pub const TOOL_KEYS: [&str; 26] = [
     "functions",
     "types",
     "deprecated-columns",
+    "table-rows",
     "tenancy",
     "format-command",
     "extend",
@@ -413,6 +416,9 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
     if let Some(columns) = table.get("deprecated-columns") {
         check_deprecated(columns).map_err(named)?;
     }
+    if let Some(rows) = table.get("table-rows") {
+        check_table_rows(rows).map_err(named)?;
+    }
     if let Some(tenancy) = table.get("tenancy") {
         check_tenancy(tenancy).map_err(named)?;
     }
@@ -567,6 +573,43 @@ pub fn rule_entries(rules: Option<&Value>) -> Vec<(String, String)> {
         }
     }
     entries
+}
+
+fn check_table_rows(rows: &Value) -> Result<(), String> {
+    let place = "[tool.sqlty.table-rows]";
+    let Some(rows) = rows.as_table() else {
+        return Err(format!("{place} must be a table of table = row count"));
+    };
+    let mut named = HashMap::new();
+    for (key, count) in rows {
+        let Some(table) = sqlty_sql::migrations::table_key(key) else {
+            return Err(format!("{place} '{key}' must be a table name"));
+        };
+        if !count.as_integer().is_some_and(|count| count >= 0) {
+            return Err(format!(
+                "{place} '{key}' must be a row count, a non-negative integer"
+            ));
+        }
+        if let Some(other) = named.insert(table, key) {
+            return Err(format!("{place} '{other}' and '{key}' name the same table"));
+        }
+    }
+    Ok(())
+}
+
+/// The tables a checked table's `table-rows` hints under
+/// [`sqlty_sql::migrations::SMALL_TABLE_ROWS`] rows, as migrations name them.
+pub fn small_tables(table: &Table) -> Vec<String> {
+    let rows = table.get("table-rows").and_then(Value::as_table);
+    rows.into_iter()
+        .flatten()
+        .filter(|(_, count)| {
+            count
+                .as_integer()
+                .is_some_and(|count| count < sqlty_sql::migrations::SMALL_TABLE_ROWS)
+        })
+        .filter_map(|(key, _)| sqlty_sql::migrations::table_key(key))
+        .collect()
 }
 
 /// Keys of a `[tool.sqlty.deprecated-columns]` entry.

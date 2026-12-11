@@ -51,6 +51,16 @@ UPDATE orders SET region = 'eu' WHERE id IN (SELECT id FROM orders WHERE region 
 
 ## Configuration
 
+A table hinted under 10,000 rows in [`table-rows`](../configuration.md#table-rows) is
+safe to change at once and is not reported:
+
+```toml
+[tool.sqlty.table-rows]
+countries = 250
+```
+
+Otherwise ignore the statement with `-- sqlty: ignore[locked-backfill]`, or set the rule's severity:
+
 ```toml
 [tool.sqlty.rules]
 locked-backfill = "error"

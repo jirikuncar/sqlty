@@ -47,6 +47,20 @@ fn deprecated_columns_are_carried_with_the_types() {
 }
 
 #[test]
+fn tables_hinted_under_ten_thousand_rows_are_small() {
+    let table: Table =
+        "users = 9_999\n'public.Teams' = 0\n'\"Big\"' = 10_000\n'app.x' = 1\n'x;' = 1"
+            .parse()
+            .unwrap();
+    let mut small = small_tables(&Table::from_iter([(
+        "table-rows".to_string(),
+        Value::Table(table),
+    )]));
+    small.sort();
+    assert_eq!(small, ["app.x", "teams", "users"]);
+}
+
+#[test]
 fn tenancy_is_carried_with_the_types() {
     let table = "[tenancy]\ntable = 'public.orgs'\nexclude = ['a.b', 'c.d']";
     let table = validate(table.parse().unwrap(), "sqlty.toml")
@@ -174,6 +188,46 @@ fn reports_unknown_keys_rules_and_severities() {
             "[deprecated-columns]\n'u.e' = { use = 1 }",
             "'u.e' use must be a string",
             "[deprecated-columns]\n'u.e' = { use = 'f' }",
+        ),
+        (
+            "table-rows = 250",
+            "table-rows] must be a table of table = row count",
+            "[table-rows]\nusers = 250",
+        ),
+        (
+            "[table-rows]\n'users;' = 250",
+            "'users;' must be a table name",
+            "[table-rows]\nusers = 250",
+        ),
+        (
+            "[table-rows]\nusers = -1",
+            "'users' must be a row count, a non-negative integer",
+            "[table-rows]\nusers = 0",
+        ),
+        (
+            "[table-rows]\nusers = 2.5",
+            "'users' must be a row count",
+            "[table-rows]\nusers = 2",
+        ),
+        (
+            "[table-rows]\nusers = '250'",
+            "'users' must be a row count",
+            "[table-rows]\nusers = 250",
+        ),
+        (
+            "[table-rows]\nusers = { rows = 250 }",
+            "'users' must be a row count",
+            "[table-rows]\nusers = 250",
+        ),
+        (
+            "[table-rows]\nusers = 1\n'public.USERS' = 2",
+            "'users' and 'public.USERS' name the same table",
+            "[table-rows]\nusers = 1\n'app.users' = 2",
+        ),
+        (
+            "[databases.x.table-rows]\nusers = 1",
+            "unknown key 'table-rows'",
+            "[table-rows]\nusers = 1",
         ),
         (
             "tenancy = 'orgs'",

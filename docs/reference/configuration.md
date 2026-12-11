@@ -120,6 +120,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`functions`](#functions) | array of tables | `[]` | `check` | Helper functions whose string argument is a query |
 | [`types`](#types) | table of SQL type or `table.column` = Python type | `{}` | `rewrite`, `check` | Python types a converter above the driver gives a SQL type or a column |
 | [`deprecated-columns`](#deprecated-columns) | table of `table.column` = `{ use, remove-after }` | `{}` | `check` | Columns scheduled for removal: `deprecated-column` reports every read |
+| [`table-rows`](#table-rows) | table of table = row count | `{}` | `breaking` | Approximate row counts: backfill rules skip a table under 10,000 rows |
 | [`tenancy`](#tenancy) | table of `table`, `exclude`, `columns`, `session-functions` | none | `check` | The tenant table: `tenant-scope` reports queries that do not filter by its key |
 | [`format-command`](#format-command) | list of strings | none | `rewrite`, `check --fix` | Formatter run on each file `rewrite` or `check --fix` changes, with the path appended |
 | [`extend`](#extend) | string | none | `rewrite`, `strip`, `check`, magic codec | Another configuration file this one is applied on top of, relative to this file |
@@ -559,6 +560,23 @@ reads one; writing it stays allowed until the migration that drops it.
 
 Both are optional. A schema in the key is dropped, as in [`types`](#types).
 
+## `table-rows`
+
+Approximate row counts of the tables migrations change, such as `reltuples` of
+`pg_class` in production. [`unbatched-backfill`](rules/unbatched-backfill.md) and
+[`locked-backfill`](rules/locked-backfill.md) leave a backfill of a table under 10,000
+rows alone; a table without a hint is judged as before.
+
+```toml
+[tool.sqlty.table-rows]
+countries = 250
+orders = 50_000_000
+```
+
+A key is a table name as SQL writes it: unquoted names fold to lower case, `"Users"`
+keeps its case, and `public.` is dropped. A table in another schema is named with it,
+`app.orders`. Two keys naming the same table are an error.
+
 ## `tenancy`
 
 The tenant table of a multi-tenant schema. The
@@ -641,7 +659,7 @@ select-star = "error"
 
 The package's settings are applied on top of the extended file's:
 
-- `rules`, `types` and `deprecated-columns` merge key by key, so the package adds or changes single entries.
+- `rules`, `types`, `deprecated-columns` and `table-rows` merge key by key, so the package adds or changes single entries.
 - Any other key the package sets replaces the extended one, `functions` and `overrides` included.
 - `schema` and `queries` of the extended file keep pointing at the files it names.
 - `exclude`, `extend-exclude` and `overrides` globs match paths relative to the package's file.

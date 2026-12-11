@@ -82,6 +82,8 @@ pub struct FileSettings {
     pub closed_params: bool,
     /// The severity of each rule the configuration sets.
     pub rules: HashMap<String, String>,
+    /// The tables `table-rows` hints as small, as migrations name them.
+    pub small_tables: Vec<String>,
     /// `max-query-variants`, or [`MAX_QUERY_VARIANTS`]; `None` when `preview` is off.
     pub variants: Option<usize>,
     /// `coerce-row-types`.
@@ -661,6 +663,7 @@ fn settings(
         rules: config::rule_entries(table.get("rules"))
             .into_iter()
             .collect(),
+        small_tables: config::small_tables(table),
         variants: preview.then(|| {
             variants.map_or(MAX_QUERY_VARIANTS, |most| {
                 usize::try_from(most.max(1)).unwrap_or(usize::MAX)

@@ -179,7 +179,8 @@ fn migration_diagnostics(section: &Section, run: &Run, text: &str) -> Vec<Diagno
         .flat_map(|(path, text)| sqlty_python::migrations::queries_of(path, text, &style, None))
         .collect();
     let files = [(text, &run.rules)];
-    sqlty_python::migrations::check_migrations_with(baseline, &files, &writers)
+    let small = config::small_tables(section.settings());
+    sqlty_python::migrations::check_migrations_with(baseline, &files, &writers, &small)
         .into_iter()
         .flatten()
         .collect()

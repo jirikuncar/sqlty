@@ -103,12 +103,12 @@ fn extend_merges_tables_and_rebases_paths() {
         (
             "/w/app/sqlty.toml",
             "extend = \"../base/sqlty.toml\"\ndialect = \"sqlite\"\nrules = { select-star = \"warn\" }\n\
-                 [databases.main]\nschema = \"own.sql\"\n",
+                 table-rows = { teams = 9 }\n[databases.main]\nschema = \"own.sql\"\n",
         ),
         (
             "/w/base/sqlty.toml",
             "dialect = \"mysql\"\nschema = [\"s/*.sql\"]\nqueries = \"q\"\n\
-                 rules = { extra-param = \"error\" }\n\
+                 rules = { extra-param = \"error\" }\ntable-rows = { users = 1, teams = 2 }\n\
                  [databases.main]\nschema = \"main.sql\"\n[databases.logs]\nschema = \"logs.sql\"\n",
         ),
     ];
@@ -121,6 +121,7 @@ fn extend_merges_tables_and_rebases_paths() {
     let shown: Table = toml::from_str(
         "dialect = \"sqlite\"\nschema = [\"../base/s/*.sql\"]\nqueries = [\"../base/q\"]\n\
              rules = { extra-param = \"error\", select-star = \"warn\" }\n\
+             table-rows = { users = 1, teams = 9 }\n\
              [databases.main]\nschema = \"own.sql\"\ninclude = []\nexclude = []\n\
              [databases.logs]\nschema = [\"../base/logs.sql\"]\ninclude = []\nexclude = []\n",
     )

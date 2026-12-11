@@ -25,7 +25,7 @@ same tables. This page runs SQLTy on MigrationPilot's own benchmark.
 | False positives (17 safe cases) | 1 | 0 |
 | Knows the existing schema | No: each file on its own | Yes: the baseline revision |
 | Drops and renames | Flags each one | Flags one only when a query still reads the object |
-| Table sizes | Not known | Not known: flags a small-table backfill too |
+| Table sizes | Not known | From `table-rows` hints: no backfill rule under 10,000 rows |
 | Distribution | npm | PyPI, npm (`@sqlty/cli`) |
 | Python code | Not read | Queries checked against the old and new schema |
 
@@ -55,7 +55,6 @@ lint step to know both.
 
 ## What SQLTy is missing
 
-- Table size awareness, which neither tool has: `unbatched-backfill` fires on small tables too.
 - Explanations of the lock each statement takes, beyond each rule's page.
 
 ## Common questions

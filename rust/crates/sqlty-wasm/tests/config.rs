@@ -90,7 +90,7 @@ fn config_answers_the_sqlty_table_of_a_file() {
     );
     assert_eq!(
         config("/app/sqlty.toml", "dialet = \"sqlite\"")["error"],
-        "/app/sqlty.toml: unknown key 'dialet' in [tool.sqlty] (did you mean 'dialect'?); expected one of: dialect, version, driver, python, python-version, schema, queries, query-format, rules, overrides, import-style, untyped, json-types, param-types, row-style, preview, max-query-variants, coerce-row-types, functions, types, deprecated-columns, tenancy, format-command, extend, databases, baseline, exclude, extend-exclude, respect-gitignore"
+        "/app/sqlty.toml: unknown key 'dialet' in [tool.sqlty] (did you mean 'dialect'?); expected one of: dialect, version, driver, python, python-version, schema, queries, query-format, rules, overrides, import-style, untyped, json-types, param-types, row-style, preview, max-query-variants, coerce-row-types, functions, types, deprecated-columns, table-rows, tenancy, format-command, extend, databases, baseline, exclude, extend-exclude, respect-gitignore"
     );
 }
 

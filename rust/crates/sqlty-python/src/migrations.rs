@@ -19,22 +19,24 @@ pub fn check_migrations(
     rules: &RuleConfig,
 ) -> Vec<Vec<Diagnostic>> {
     let files: Vec<(&str, &RuleConfig)> = files.iter().map(|sql| (*sql, rules)).collect();
-    check_migrations_with(baseline, &files, &[])
+    check_migrations_with(baseline, &files, &[], &[])
 }
 
 /// [`check_migrations`] with the rules of each file: `[(sql, rules)]`, the severities of
 /// the overrides its path matches; and the queries of the code deployed with them,
-/// `[(label, sql)]` as [`queries_of`] gives them.
+/// `[(label, sql)]` as [`queries_of`] gives them; and the `small` tables `table-rows` hints,
+/// whose backfills are not unbatched or locked.
 pub fn check_migrations_with(
     baseline: &str,
     files: &[(&str, &RuleConfig)],
     writers: &[(String, String)],
+    small: &[String],
 ) -> Vec<Vec<Diagnostic>> {
     let sources: Vec<(&str, Option<&str>)> = files
         .iter()
         .map(|(sql, rules)| (*sql, rules.lock_timeout_max.as_deref()))
         .collect();
-    sqlty_sql::migrations::check_with(baseline, &sources, writers)
+    sqlty_sql::migrations::check_with(baseline, &sources, writers, small)
         .into_iter()
         .zip(files)
         .map(|(found, (sql, rules))| diagnosed(sql, found, rules))

@@ -175,6 +175,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`check`",
         "Columns scheduled for removal: `deprecated-column` reports every read",
     ),
+    "table-rows": KeyDoc(
+        "table of table = row count",
+        "`{}`",
+        "`breaking`",
+        "Approximate row counts: backfill rules skip a table under 10,000 rows",
+    ),
     "tenancy": KeyDoc(
         "table of `table`, `exclude`, `columns`, `session-functions`",
         "none",

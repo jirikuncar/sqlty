@@ -70,19 +70,24 @@ const SERIAL: [&str; 6] = [
 /// for the statements `baseline` does not have.
 pub fn check(baseline: &str, files: &[&str]) -> Vec<Vec<Finding>> {
     let files: Vec<(&str, Option<&str>)> = files.iter().map(|sql| (*sql, None)).collect();
-    check_with(baseline, &files, &[])
+    check_with(baseline, &files, &[], &[])
 }
 
 /// [`check`] with the longest `lock_timeout` each file may set, such as `"2s"`: a longer one
 /// counts as unset. `writers` are the queries of the code deployed with the migrations, as
 /// `(label, sql)`: a backfill of a column some `INSERT` or `UPDATE` among them does not write
-/// is reported, naming the first by label.
+/// is reported, naming the first by label. A backfill of one of `small` tables, as
+/// [`table_key`] names them, is not unbatched or locked.
 pub fn check_with(
     baseline: &str,
     files: &[(&str, Option<&str>)],
     writers: &[(String, String)],
+    small: &[String],
 ) -> Vec<Vec<Finding>> {
-    let mut model = Model::default();
+    let mut model = Model {
+        small: small.iter().cloned().collect(),
+        ..Model::default()
+    };
     for (label, sql) in writers {
         let stmts = crate::analyzer::parse_query(sql, SqlDialect::Postgres).unwrap_or_default();
         for write in stmts.iter().filter_map(written) {
@@ -113,6 +118,7 @@ pub fn check_with(
 struct Model {
     applied: FxHashMap<String, usize>,
     created: FxHashSet<String>,
+    small: FxHashSet<String>,
     index_tables: FxHashMap<String, String>,
     tables: FxHashSet<String>,
     types: FxHashMap<String, FxHashMap<String, DataType>>,
@@ -335,6 +341,7 @@ impl Model {
                     .as_ref()
                     .and_then(backfilled)
                     .filter(|(target, _)| !self.created.contains(&target.table))
+                    .filter(|(target, _)| !self.small.contains(&target.table))
                 {
                     let table = target.table.clone();
                     if !selection.is_some_and(|selection| self.batched(&target, selection)) {
@@ -2807,6 +2814,32 @@ fn timeout(value: &str) -> Option<String> {
     let value = value.trim_matches('\'');
     let off = value == "default" || lock_timeout_ms(value) == Some(0.0);
     (!off).then(|| value.to_string())
+}
+
+/// Tables hinted with fewer rows are small: `unbatched-backfill` and `locked-backfill`
+/// leave their backfills alone.
+pub const SMALL_TABLE_ROWS: i64 = 10_000;
+
+/// The table a `table-rows` key names, as a migration statement written with it does:
+/// unquoted parts fold to lower case and a `public.` schema is dropped; `None` unless
+/// `name` is one table name.
+///
+/// Example:
+///
+/// ```
+/// use sqlty_sql::migrations::table_key;
+///
+/// assert_eq!(table_key("public.USERS").as_deref(), Some("users"));
+/// assert_eq!(table_key("app.\"Users\"").as_deref(), Some("app.Users"));
+/// assert_eq!(table_key("users; DROP"), None);
+/// ```
+pub fn table_key(name: &str) -> Option<String> {
+    let dialect = sqlparser::dialect::PostgreSqlDialect {};
+    let mut parser = sqlparser::parser::Parser::new(&dialect)
+        .try_with_sql(name)
+        .ok()?;
+    let parsed = parser.parse_object_name(false).ok()?;
+    (parser.peek_token().token == sqlparser::tokenizer::Token::EOF).then(|| key(&parsed))
 }
 
 /// The milliseconds of a `lock_timeout` value as PostgreSQL reads it: a number of `us`, `ms`,

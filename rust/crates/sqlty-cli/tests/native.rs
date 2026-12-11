@@ -564,6 +564,25 @@ fn a_revision_judges_the_migrations_of_each_database() {
 }
 
 #[test]
+fn a_table_hinted_as_small_is_backfilled_at_once() {
+    let root = project("table-rows", &[MIGRATIONS, ("migrations/0001.sql", USERS)]);
+    save_snapshot(&root);
+    let backfill = "SET lock_timeout = '1s';\nUPDATE users SET bio = '';\n";
+    write(&root, "migrations/0002.sql", backfill);
+    let (code, out, err) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(
+        out.starts_with("migrations/0002.sql:2: [unbatched-backfill]"),
+        "{out}"
+    );
+    let small = "[tool.sqlty]\nschema = \"migrations/\"\ntable-rows = { users = 250 }\n";
+    write(&root, "pyproject.toml", small);
+    let quiet = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(quiet, (0, String::new(), String::new()));
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_rule_group_key_turns_on_the_schema_style_rules() {
     let root = project("style", &[MIGRATIONS, ("migrations/0001.sql", USERS)]);
     save_snapshot(&root);

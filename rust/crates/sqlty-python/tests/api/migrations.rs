@@ -48,7 +48,7 @@ fn a_backfill_names_a_query_of_a_module_or_a_query_file() {
     let labels: Vec<&str> = writers.iter().map(|(label, _)| label.as_str()).collect();
     assert_eq!(labels, ["app/q.py:2", "sql/users.sql:2"]);
     let migration = "SET lock_timeout = '1s';\nUPDATE users SET bio = '' WHERE id BETWEEN 1 AND 9;";
-    let found = check_migrations_with(BASELINE, &[(migration, &rules(&[]))], &writers);
+    let found = check_migrations_with(BASELINE, &[(migration, &rules(&[]))], &writers, &[]);
     let [diagnostic] = found[0].as_slice() else {
         panic!("{found:?}");
     };
@@ -68,7 +68,7 @@ fn each_file_has_its_own_severities() {
         rules(&[("missing-concurrently", "warn")]),
         rules(&[("missing-concurrently", "error")]),
     );
-    let found = check_migrations_with(BASELINE, &[(first, &warn), (second, &error)], &[]);
+    let found = check_migrations_with(BASELINE, &[(first, &warn), (second, &error)], &[], &[]);
     let severities: Vec<Vec<Severity>> = found
         .iter()
         .map(|found| found.iter().map(|d| d.severity).collect())
