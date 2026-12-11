@@ -16,8 +16,9 @@ A string literal, named constant or constant concatenation passed as the query o
 `database/sql`, pgx v5, sqlx or scany call that `sqlty-vet` checks for `SQL[R, P]` MUST,
 when a schema is set, be checked with the SQL rules, and its placeholders compared with the
 call's arguments (`param-count-mismatch`): sqlx's `Named` functions bind `:name`, the others
-numbered placeholders. Without a schema it MUST produce nothing. The engine counts and
-judges; the analyzer passes it the constant and the number of arguments.
+numbered placeholders; a query given pgx `NamedArgs` is not checked. Without a schema it
+MUST produce nothing. The engine counts and judges; the analyzer passes it the constant and
+the number of arguments.
 Verified by: go/analyzer/testdata/plain/plain.go, rust/crates/sqlty-wasm/tests/declared.rs
 
 r[hosts.go.helpers]

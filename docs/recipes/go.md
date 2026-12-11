@@ -110,7 +110,7 @@ A query passed as a plain constant string is checked too, once a schema is set: 
 a named constant or a constant concatenation given to `database/sql`, pgx, sqlx or scany. Its
 SQL is checked against the schema, and its placeholders against the call's arguments, with no
 row or parameter types to compare. A project with a schema may see new findings in such
-calls; a query built at run time is not checked.
+calls; a query built at run time, or given pgx `NamedArgs`, is not checked.
 
 ```go
 db.Query("SELECT id FROM users WHERE id = $1")          // param-count-mismatch: query takes 1 parameters, 0 given

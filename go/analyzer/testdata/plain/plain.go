@@ -33,7 +33,7 @@ func DatabaseSQL(ctx context.Context, db *sql.DB, tx *sql.Tx, email string) {
 	_, _ = db.Query("SELECT id FROM users WHERE id = $1", args...)
 	_, _ = db.Query("SELECT id FROM users WHERE " + email)
 	_, _ = db.Prepare("SELECT oops FROM users") // want "\\[unknown-column\\]"
-	_, _ = db.Exec("\xff") // want "\\[internal-error\\] .*invalid utf-8"
+	_, _ = db.Exec("\xff")                      // want "\\[internal-error\\] .*invalid utf-8"
 }
 
 func Pgx(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool) {
@@ -41,6 +41,8 @@ func Pgx(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool) {
 	_ = pool.QueryRow(ctx, "SELECT id FROM users WHERE id = $1", pgx.QueryExecModeSimpleProtocol, 1)
 	var b pgx.Batch
 	b.Queue("SELECT oops FROM users") // want "\\[unknown-column\\]"
+	_, _ = conn.Exec(ctx, "INSERT INTO users (email) VALUES (@email)", pgx.NamedArgs{"email": "ada"})
+	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.StrictNamedArgs{"email": "ada"})
 }
 
 func Sqlx(ctx context.Context, db *sqlx.DB, pool *pgxpool.Pool) {

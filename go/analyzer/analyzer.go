@@ -1,4 +1,5 @@
-// Package analyzer checks sqlty.SQL[R, P] queries against the schema with the sqlty engine.
+// Package analyzer checks sqlty.SQL[R, P] queries, and constant queries of driver calls,
+// against the schema with the sqlty engine.
 package analyzer
 
 import (
@@ -30,10 +31,11 @@ const (
 	sqlscanPath = "github.com/georgysavva/scany/v2/sqlscan"
 )
 
-// Analyzer reports sqlty.SQL queries whose row type R or parameters P do not fit the query.
+// Analyzer reports sqlty.SQL queries whose row type R or parameters P do not fit the query,
+// and constant queries of driver calls that do not fit the schema or the call's arguments.
 var Analyzer = &analysis.Analyzer{
 	Name: "sqlty",
-	Doc:  "check sqlty.SQL[R, P] queries against the schema of sqlty.toml or pyproject.toml [tool.sqlty]",
+	Doc:  "check sqlty.SQL[R, P] queries and constant driver-call queries against the schema of sqlty.toml or pyproject.toml [tool.sqlty]",
 	Run:  run,
 
 	FactTypes: []analysis.Fact{new(queryFact)},
@@ -791,11 +793,11 @@ func checkPlain(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) bool {
 	}
 	lit := call.Args[i]
 	tv := pass.TypesInfo.Types[lit]
-	if tv.Value == nil {
+	args := call.Args[i+1:]
+	if tv.Value == nil || slices.ContainsFunc(args, func(a ast.Expr) bool { return rewrites(pass.TypesInfo.TypeOf(a)) }) {
 		return true
 	}
 	plain := &engine.Call{Named: strings.HasPrefix(fn.Name(), "Named")}
-	args := call.Args[i+1:]
 	if sig.Variadic() && i == sig.Params().Len()-2 && !call.Ellipsis.IsValid() && !slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
 		plain.Args = new(len(args))
 	}
@@ -1008,6 +1010,11 @@ func queryExpr(pass *analysis.Pass, arg ast.Expr) ast.Expr {
 func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
 	_, p, ok := SQLArgs(pass.TypesInfo.TypeOf(queryExpr(pass, arg)))
 	return p, ok
+}
+
+func rewrites(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "github.com/jackc/pgx/v5" && strings.HasSuffix(n.Obj().Name(), "NamedArgs")
 }
 
 func isOption(t types.Type) bool {
