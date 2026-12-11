@@ -8,3 +8,12 @@ type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.17 Sequence Manipulation Functions, Table 9.53 Sequence Functions"
 reasoning = "The documentation gives each of these a `bigint` result."
+
+[[function]]
+id = "postgres.sequence.data-nullable"
+function = "PG_GET_SEQUENCE_DATA"
+dialects = ["postgres"]
+type = "RECORD"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, 9.18 Sequence Manipulation Functions, Table 9.56 Sequence Functions"
+reasoning = "The documentation gives the function a `record` result. It is NULL for a relation that is not a sequence."

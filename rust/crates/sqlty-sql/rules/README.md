@@ -254,7 +254,8 @@ rule types leaves its column untyped.
    type it too. One only some of them have stays in their directories, with
    `dialects`, so the others still report `unknown-function` for it.
 2. Check the `reference` against the vendor documentation of the version the
-   tests target (PostgreSQL 17 for the fidelity tests, MySQL 8.4, SQLite 3, DuckDB 2.0) and
+   tests target (PostgreSQL 17 for the fidelity tests, or the later release that added the
+   function, MySQL 8.4, SQLite 3, DuckDB 2.0) and
    cite the section and table. The ISO standard is not freely available, so it
    is not cited.
 3. Delete the `match` arm the rule replaces: a behaviour lives in one place.

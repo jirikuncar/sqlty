@@ -1343,6 +1343,10 @@ impl Model {
                 }
             }
             ["cluster", ..] => vec![cluster_table(&original[1..])],
+            ["repack", ..] => match repack(&original[1..]) {
+                (false, Some(table)) => vec![table],
+                _ => Vec::new(),
+            },
             ["vacuum", ..] => {
                 let (options, rest) = split_options(&original[1..]);
                 match vacuum_full(options, rest) {
@@ -1563,7 +1567,10 @@ impl Model {
                 let rewrites =
                     vacuum.full && !vacuum.table_name.as_ref().is_some_and(|t| self.is_new(t));
                 if rewrites {
-                    report(Rule::TableRewrite, rewrite_command_message("VACUUM FULL"));
+                    report(
+                        Rule::TableRewrite,
+                        rewrite_command_message("VACUUM FULL", PG_REPACK),
+                    );
                 }
                 Judged {
                     refused: Some("VACUUM"),
@@ -1803,9 +1810,34 @@ impl Model {
             ["cluster", ..] => {
                 let rewrites = !self.created.contains(&cluster_table(&stmt.tokens()[1..]));
                 if rewrites {
-                    report(Rule::TableRewrite, rewrite_command_message("CLUSTER"));
+                    report(
+                        Rule::TableRewrite,
+                        rewrite_command_message("CLUSTER", PG_REPACK),
+                    );
                 }
                 Judged::strong_unless(!rewrites)
+            }
+            ["repack", ..] => {
+                let (concurrently, table) = repack(&stmt.tokens()[1..]);
+                let rewrites =
+                    !concurrently && !table.as_ref().is_some_and(|t| self.created.contains(t));
+                if rewrites {
+                    report(
+                        Rule::TableRewrite,
+                        rewrite_command_message(
+                            "REPACK",
+                            "`REPACK (CONCURRENTLY)`, outside a transaction block",
+                        ),
+                    );
+                }
+                Judged {
+                    refused: match (concurrently, &table) {
+                        (true, _) => Some("REPACK (CONCURRENTLY)"),
+                        (false, None) => Some("REPACK"),
+                        (false, Some(_)) => None,
+                    },
+                    ..Judged::strong_unless(table.is_some_and(|t| self.created.contains(&t)))
+                }
             }
             ["vacuum", ..] => {
                 let original = stmt.tokens();
@@ -1814,7 +1846,10 @@ impl Model {
                 let rewrites = full
                     && !(!tables.is_empty() && tables.iter().all(|t| self.created.contains(t)));
                 if rewrites {
-                    report(Rule::TableRewrite, rewrite_command_message("VACUUM FULL"));
+                    report(
+                        Rule::TableRewrite,
+                        rewrite_command_message("VACUUM FULL", PG_REPACK),
+                    );
                 }
                 Judged {
                     refused: Some("VACUUM"),
@@ -2265,9 +2300,11 @@ fn drop_index_message() -> String {
     "`DROP INDEX` waits for an ACCESS EXCLUSIVE lock on its table, and every query of the table waits behind it: drop it `CONCURRENTLY`".to_string()
 }
 
-fn rewrite_command_message(command: &str) -> String {
+const PG_REPACK: &str = "pg_repack or pg_squeeze, outside migrations";
+
+fn rewrite_command_message(command: &str, online: &str) -> String {
     format!(
-        "`{command}` rewrites the table under an ACCESS EXCLUSIVE lock, blocking reads and writes until it finishes: rebuild it online with pg_repack or pg_squeeze, outside migrations"
+        "`{command}` rewrites the table under an ACCESS EXCLUSIVE lock, blocking reads and writes until it finishes: rebuild it online with {online}"
     )
 }
 
@@ -2714,6 +2751,15 @@ fn vacuum_tables(tokens: &[&str]) -> Vec<String> {
         names.push(token_name(&current, &[], &[]));
     }
     names
+}
+
+fn repack(tokens: &[&str]) -> (bool, Option<String>) {
+    let (options, rest) = split_options(tokens);
+    let table = token_name(rest, &[], &["using", "("]);
+    (
+        is_option_on(options, "concurrently"),
+        (!table.is_empty()).then_some(table),
+    )
 }
 
 fn cluster_table(tokens: &[&str]) -> String {

@@ -18,7 +18,8 @@ Reports a new statement that rewrites a table that already has rows:
 `clock_timestamp()`, `nextval()`...), a `serial` type, an identity column or a
 stored generated column; `ALTER COLUMN ... TYPE` to a type that needs a rewrite,
 or with a `USING` expression that computes a new value;
-`SET LOGGED`, `SET UNLOGGED` and `SET TABLESPACE`; `VACUUM FULL` and `CLUSTER`.
+`SET LOGGED`, `SET UNLOGGED` and `SET TABLESPACE`; `VACUUM FULL`, `CLUSTER` and
+PostgreSQL 19's `REPACK` without `CONCURRENTLY`.
 
 `against.sql`:
 
@@ -34,6 +35,8 @@ ALTER TABLE users ADD COLUMN token UUID DEFAULT gen_random_uuid();
 ALTER TABLE users ALTER COLUMN id TYPE BIGINT;
 -- error: [table-rewrite] "`VACUUM FULL` rewrites the table under an ACCESS EXCLUSIVE lock"
 VACUUM FULL users;
+-- error: [table-rewrite] "`REPACK` rewrites the table under an ACCESS EXCLUSIVE lock, blocking reads and writes until it finishes: rebuild it online with `REPACK (CONCURRENTLY)`, outside a transaction block"
+REPACK users;
 ```
 
 A constant or stable default (`now()`) is stored once, not per row, and a type
@@ -82,8 +85,8 @@ holds `ACCESS EXCLUSIVE`: no query of the table runs until it is done.
 
 Add the column without the default, backfill it in batches, then set the
 default. To change a type, add a new column, write both, backfill, and switch
-reads over. Rebuild a bloated table online with `pg_repack` or `pg_squeeze`, outside
-migrations.
+reads over. Rebuild a bloated table online with `REPACK (CONCURRENTLY)` on PostgreSQL 19,
+or `pg_repack` or `pg_squeeze` before it, outside migrations.
 
 ## Configuration
 
