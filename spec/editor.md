@@ -44,13 +44,13 @@ worktree root), else `sqlty` on the worktree's `PATH`, else the native executabl
 newest `@sqlty/cli-<os>-<arch>` npm package, installed in its work directory and kept in
 use when the registry cannot be reached. `lsp.sqlty.initialization_options` MUST reach the
 server unchanged.
-Status: planned (plans/2026-12-11-zed-extension.md)
+Verified by: tests/test_zed.py, editors/zed/tests/command.rs
 
 r[editor.zed.registry]
 `editors/zed` MUST meet the publishing prerequisites of Zed's extension registry, so it
 can be listed with `path = "editors/zed"`: a kebab-case id without `zed` or `extension`,
 an MIT license file in that directory, and no bundled server.
-Status: planned (plans/2026-12-11-zed-extension.md)
+Verified by: tests/test_zed.py::test_the_extension_directory_is_mit_licensed
 
 r[editor.playground]
 The docs playground MUST run the WebAssembly engine in the browser with no server, offer

@@ -58,6 +58,7 @@ The [Quickstart](../quickstart.md) walks through one file.
 | Editor | Setup |
 |--------|-------|
 | VS Code, Cursor, VSCodium | `code --install-extension jirikuncar.sqlty`, see [VS Code](../recipes/vscode.md) |
+| Zed | The sqlty extension, see [Zed](../recipes/zed.md) |
 | Neovim, Vim, Helix, Emacs | `sqlty server` as a language server, see [Neovim, Vim, Helix and Emacs](../recipes/editors.md) |
 
 The editor runs the `sqlty` of your project's environment, so it reports what CI reports.
