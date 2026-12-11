@@ -3,7 +3,7 @@
 ## Supported versions
 
 Only the latest release receives security fixes, in every channel it ships
-through: PyPI (`sqlty`, on the two latest CPython releases, see
+through: PyPI (`sqlty`, on CPython 3.12 to 3.15, see
 [Supported Python versions](https://sqlty.kuncar.dev/installation/#supported-python-versions)),
 npm (`sqlty`, `@sqlty/wasm`), Homebrew, the VS Code Marketplace and Open VSX.
 

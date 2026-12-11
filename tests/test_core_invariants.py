@@ -20,6 +20,7 @@ from sqlty.core import Diagnostic, ParsedSource, helper_sites
 from tests._core_views import NAME_RULES
 from tests._mdtest.parser import parse
 from tests._mdtest.runner import comments, string_constants, without_generated
+from tests._tstrings import unreadable
 
 ROOT = Path(__file__).resolve().parent.parent
 MARKDOWN = [
@@ -42,7 +43,7 @@ def _corpus(kind: str) -> list[Any]:
                 row_style=settings.get("row-style", "tuple"),
                 param_types=settings.get("param-types", True),
             )
-            units = [u for u in section.units if u.lang == kind]
+            units = [u for u in section.units if u.lang == kind and not unreadable(u.code.text)]
             for i, unit in enumerate(units):
                 name = f"{md.relative_to(ROOT)}::{section.name}" + (f"::{i}" if i else "")
                 params.append(pytest.param(unit.code.text, options, id=name))
@@ -202,7 +203,9 @@ def test_completion_finds_what_check_reads(source: str, options: core.Settings) 
     parsed = ParsedSource(source)
     style = options.import_style
     tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
-    templates = {token.start[0] for token in tokens if token.type == tokenize.TSTRING_START}
+    templates = {
+        token.start[0] for token in tokens if token.type == getattr(tokenize, "TSTRING_START", None)
+    }
     expected = collections.Counter(
         _tail(text)
         for line, kind, text in query_sites(

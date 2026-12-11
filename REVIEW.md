@@ -66,7 +66,7 @@ Also Important: code the change adds or grows that makes the next change harder 
   settings it reads). Differences on purpose are listed in the plan, not silent.
 - **CPython parity.** `unparse` and anything that rebuilds Python text matches
   `ast.unparse`/the interpreter, including `LEGACY_FIELD_TEXT` for t-/f-string
-  field text across 3.14 and 3.15. Test against the interpreter, not a hand-written
+  field text across 3.12 to 3.15. Test against the interpreter, not a hand-written
   expectation.
 - **Order and determinism.** Output must not depend on set/hash order, which
   module was checked first, thread count or test order (pytest-randomly, xdist).

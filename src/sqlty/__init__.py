@@ -1,14 +1,21 @@
 """SQLTy - Type-safe SQL queries for Python."""
 
 import sys
-from string.templatelib import Template
-from typing import TYPE_CHECKING, Any, Generic, NamedTuple, TypeVar, get_args, overload
+from typing import TYPE_CHECKING, Any, Generic, NamedTuple, get_args, overload
 
 if sys.version_info >= (3, 15):
     from typing import TypedDict, TypeForm
 else:
     from typing_extensions import Sentinel as sentinel
     from typing_extensions import TypedDict, TypeForm
+if sys.version_info >= (3, 13):
+    from typing import TypeVar
+else:
+    from typing_extensions import TypeVar
+if sys.version_info < (3, 14):
+    Template = object
+else:
+    from string.templatelib import Template
 
 
 def __getattr__(name: str) -> str:
@@ -47,7 +54,7 @@ class SQL(str, Generic[R_co, P_contra]):  # noqa: UP046
 
         def __sqlty_row__(self) -> R_co: ...
 
-    def bind(self, params: P_contra, /) -> Bound[R_co]:
+    def bind(self, params: P_contra, /) -> "Bound[R_co]":
         """The query with ``params``, checked against ``P``: ``cursor.execute(*bound)`` runs it."""
         return Bound(self, params)
 
