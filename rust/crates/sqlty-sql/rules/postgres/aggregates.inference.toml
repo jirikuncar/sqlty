@@ -8,6 +8,8 @@ argument = ["SMALLINT", "INT"]
 type = "BIGINT"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( smallint ) → bigint, sum ( integer ) → bigint)"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing small integers widens to bigint so the sum fits."
 
 [[function]]
@@ -18,6 +20,8 @@ argument = ["BIGINT", "DECIMAL", "NUMERIC"]
 type = "DECIMAL"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( bigint ) → numeric, sum ( numeric ) → numeric)"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing bigints or numerics gives an exact numeric."
 
 [[function]]
@@ -28,6 +32,8 @@ argument = ["FLOAT"]
 type = "FLOAT"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( real ) → real)"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing reals gives a real."
 
 [[function]]
@@ -38,6 +44,8 @@ argument = ["DOUBLE"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( double precision ) → double precision)"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing doubles gives a double."
 
 [[function]]
@@ -48,6 +56,8 @@ argument = ["VARCHAR"]
 type = "@argument-as TEXT"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (max ( see text ): available for any numeric, string, ... type); the text operators read varchar as text"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "PostgreSQL has no min or max for varchar: it reads the values as text, so the result is text."
 
 [[function]]
@@ -58,6 +68,8 @@ argument = ["@binary"]
 type = "BYTEA"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (string_agg ( value bytea, delimiter bytea ) → bytea)"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Binary strings concatenate into a binary string."
 
 [[function]]
@@ -67,6 +79,8 @@ dialects = ["postgres"]
 type = "@argument-type(0)"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The result has the type of the first argument."
 
 [[function]]
@@ -76,6 +90,8 @@ dialects = ["postgres"]
 type = "@array(0)"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The result is an array of the argument's type."
 
 [[function]]
@@ -85,6 +101,8 @@ dialects = ["postgres"]
 type = "@mean"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
 reasoning = "The statistic is `double precision` for floating-point input and `numeric` otherwise, an interval's an interval."
 
 [[function]]
@@ -94,6 +112,8 @@ dialects = ["postgres"]
 type = "@same(0)"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=16"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The result is one of the first argument's values, so it keeps its type and values."
 
 [[function]]
@@ -103,6 +123,8 @@ dialects = ["postgres"]
 type = "BIGINT"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
 reasoning = "The documentation gives the function a `bigint` result. It never returns NULL, even for NULL arguments."
 
 [[function]]
@@ -112,6 +134,8 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result."
 
 [[function]]
@@ -121,6 +145,8 @@ dialects = ["postgres"]
 type = "DOUBLE"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
 reasoning = "The documentation gives each of these a `double precision` result."
 
 [[function]]
@@ -130,6 +156,8 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.64 Grouping Operations"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-GROUPING-TABLE"
 reasoning = "The documentation gives the function an `integer` result. It never returns NULL, even for NULL arguments."
 
 [[function]]
@@ -139,6 +167,8 @@ dialects = ["postgres"]
 type = "JSON"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `json` result."
 
 [[function]]
@@ -148,6 +178,8 @@ dialects = ["postgres"]
 type = "JSONB"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `jsonb` result."
 
 [[function]]
@@ -157,6 +189,8 @@ dialects = ["postgres"]
 type = "JSON"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=16"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `json` result."
 
 [[function]]
@@ -166,6 +200,8 @@ dialects = ["postgres"]
 type = "JSON"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=16"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `json` result."
 
 [[function]]
@@ -175,6 +211,8 @@ dialects = ["postgres"]
 type = "JSONB"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=16"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `jsonb` result."
 
 [[function]]
@@ -184,6 +222,8 @@ dialects = ["postgres"]
 type = "XML"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.15.1 Producing XML Content"
+versions.postgres = ">=0"
+docs.postgres = "functions-xml.html#FUNCTIONS-PRODUCING-XML"
 reasoning = "`xmlagg` concatenates `xml` values into one `xml` value, NULL when every input is."
 
 [[function]]
@@ -193,4 +233,6 @@ dialects = ["postgres"]
 type = "@multirange(0)"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The result is the multirange type of the argument, a range or a multirange. It is NULL when every input is."

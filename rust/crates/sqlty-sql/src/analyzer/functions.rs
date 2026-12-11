@@ -288,7 +288,7 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Inferred<Option<(&'static FunctionRule, RuleArguments)>> {
         let rules = function_rules(name);
-        if rules.is_empty() {
+        if rules.is_empty() || self.unreleased(name) {
             return Ok(None);
         }
         let typed = |position: usize| -> Inferred<Option<Typed>> {
@@ -310,7 +310,7 @@ impl<'a> Analyzer<'a> {
         }
         let found = rules
             .iter()
-            .find(|rule| rule.applies(self.dialect, self.schema.extensions(), first, second, &all));
+            .find(|rule| rule.applies(self.dialect, self.schema.server(), first, second, &all));
         Ok(found.map(|rule| (rule, typed.clone())))
     }
 

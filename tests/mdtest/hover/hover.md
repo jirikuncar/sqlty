@@ -287,3 +287,24 @@ A position past the select list names nothing.
 q = "--sql\nSELECT id FROM users ORDER BY <CURSOR>3"
 # hover: None
 ```
+
+## Documentation of the oldest allowed version
+
+With `version` set, a function links the documentation of the oldest allowed version.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+version = ">=16"
+```
+
+```python
+q = "--sql\nSELECT name FROM users WHERE up<CURSOR>per(name) = 'A'"
+# hover: ```sql
+# hover: upper(text) -> text
+# hover: upper(anyrange) -> anyelement
+# hover: upper(anymultirange) -> anyelement
+# hover: ```
+# hover:
+# hover: [Documentation](https://www.postgresql.org/docs/16/functions-string.html#FUNCTIONS-STRING-SQL)
+```

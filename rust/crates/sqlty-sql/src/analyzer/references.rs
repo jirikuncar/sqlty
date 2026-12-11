@@ -148,7 +148,7 @@ impl Visitor for References<'_, '_> {
                 .iter()
                 .any(|rule| {
                     rule.extension == 0
-                        || rule.available(analyzer.dialect, analyzer.schema.extensions())
+                        || rule.available(analyzer.dialect, analyzer.schema.server())
                 })
                 && !analyzer.schema.is_empty()
                 && !analyzer

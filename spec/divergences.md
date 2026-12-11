@@ -8,8 +8,6 @@ that cite it.
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
-| D9 | `hosts.python.source.cpython` | code | parse at the configured version, unsupported syntax unparsed |
-| D10 | `hosts.python.source.version` | code | version ranges for standard-library classes |
 
 ## D3. Go judges how sqlx binds placeholders
 
@@ -23,24 +21,3 @@ matching the raw text, so `'::'` in a string literal or comment also fires. The 
 judges both for a plain constant query (`r[hosts.go.drivers]`), so the messages live twice. Close: send how
 the call binds its placeholders with the declaration and judge both in the engine, from
 the parsed query.
-
-## D9. Every Python version's syntax is read at any `python-version`
-
-Spec: source is read as CPython's `ast.parse` at the configured version reads it, and
-syntax that version lacks leaves the module unparsed (`r[hosts.python.source.cpython]`).
-`Source::new` (`rust/crates/sqlty-python/src/types/symbols.rs`) parses with ruff's default
-target and ignores the version, so with `python-version = "3.12"` a t-string is still
-wrapped as `SQLTemplate[T]` (every mdtest in `tests/mdtest/rewrite/templates.md` passes at
-3.12). ruff's parser reports such syntax when given the version
-(`ParseOptions::with_target_version`, `Parsed::unsupported_syntax_errors`). Close: parse
-with the configured version and treat a module with an unsupported-syntax error as
-unparsed.
-
-## D10. Standard-library classes resolve at every version
-
-Spec: names resolve against the configured version's standard library
-(`r[hosts.python.source.version]`). `stdlib_table.rs` keeps the versions of modules only
-(typeshed `VERSIONS`), so a class typeshed guards with `sys.version_info`, such as
-`warnings.deprecated` (3.13) at 3.12, still resolves (`tests/mdtest/types/resolution.md`, section
-before "Python version"). Close: generate class version ranges from typeshed's
-`sys.version_info` guards in `scripts/generate_stdlib_types.py`.

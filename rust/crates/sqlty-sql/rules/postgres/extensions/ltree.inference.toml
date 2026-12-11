@@ -10,6 +10,8 @@ type = "BOOLEAN"
 left-parameter = "LTREE"
 right-parameter = "LTREE"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (ltree @> ltree → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "A path is an ancestor or descendant of another path."
 
 [[rule]]
@@ -20,6 +22,8 @@ left = ["LTREE"]
 type = "BOOLEAN"
 right-parameter = "LQUERY"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (ltree ~ lquery → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "A path matches an `lquery` or not."
 
 [[rule]]
@@ -31,6 +35,8 @@ right = ["LTREE", "@text"]
 type = "LTREE"
 right-parameter = "LTREE"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (ltree || ltree → ltree, ltree || text → ltree)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "Concatenating a path with a path or text gives a path."
 
 [[rule]]
@@ -42,6 +48,8 @@ right = ["LTREE"]
 type = "LTREE"
 left-parameter = "LTREE"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (text || ltree → ltree)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "Text before a path gives a path."
 
 [[function]]
@@ -52,6 +60,8 @@ extension = "ltree"
 type = "LTREE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Functions (subpath ( ltree, integer ) → ltree)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "A part of a path, or text read as one, is a path, NULL only for a NULL argument."
 
 [[function]]
@@ -62,6 +72,8 @@ extension = "ltree"
 type = "LTREE"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Functions (lca ( ltree [, ltree [, ... ]] ) → ltree)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "An empty path among the arguments, or an empty array, has a NULL `lca`."
 
 [[function]]
@@ -72,6 +84,8 @@ extension = "ltree"
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Functions (nlevel ( ltree ) → integer, index ( a ltree, b ltree ) → integer)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "A count of labels or a position is an `integer`, -1 when not found."
 
 [[function]]
@@ -82,6 +96,8 @@ extension = "ltree"
 type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Functions (ltree2text ( ltree ) → text)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "A path written as text."
 
 [[rule]]
@@ -91,6 +107,8 @@ dialects = ["postgres"]
 extension = "ltree"
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (operators <@, @>, @ and ~ have analogues ^<@, ^@>, ^@, ^~, which are the same except they do not use indexes)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "Each `^` operator is the operator after it without an index, which tells whether paths match."
 
 [[rule]]
@@ -101,4 +119,6 @@ extension = "ltree"
 type = "LTREE"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (ltree[] ?@> ltree → ltree: returns first array entry that is an ancestor of ltree, or NULL if none)"
+versions.postgres = ">=0"
+docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "The first path of the array that matches, NULL when none does."

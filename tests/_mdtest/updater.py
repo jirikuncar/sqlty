@@ -28,7 +28,7 @@ class Updater:
         return line + sum(d for _, e, d in self._edits if e <= line)
 
     def _splice(self, start: int, end: int, new: list[str]) -> None:
-        text = self.path.read_text(newline="")
+        text = self.path.read_bytes().decode()
         eol = "\r\n" if "\r\n" in text else "\n"
         lines = text.split("\n")
         at = self._at(start)

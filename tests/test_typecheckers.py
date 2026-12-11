@@ -3,17 +3,26 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 TYPECHECKS_DIR = Path(__file__).parent / "typechecks"
-TYPECHECK_FILES = sorted(TYPECHECKS_DIR.glob("sql_*.py"))
+RUNNING = "{}.{}".format(*sys.version_info)
+TYPECHECK_FILES = sorted(
+    path
+    for path in TYPECHECKS_DIR.glob("sql_*.py")
+    if sys.version_info >= (3, 14) or path.name != "sql_template.py"
+)
 MISUSE = TYPECHECKS_DIR / "untyped_misuse.py"
 PARAMS_MISUSE = TYPECHECKS_DIR / "params_misuse.py"
 CHECKERS = {
-    "mypy": (["mypy", "--no-error-summary"], r"^(\S+\.py):(\d+): error:(.*)$"),
-    "pyright": (["pyright"], r"^\s*(\S+\.py):(\d+):\d+ - error:(.*)$"),
+    "mypy": (
+        ["mypy", "--no-error-summary", "--python-version", RUNNING],
+        r"^(\S+\.py):(\d+): error:(.*)$",
+    ),
+    "pyright": (["pyright", "--pythonversion", RUNNING], r"^\s*(\S+\.py):(\d+):\d+ - error:(.*)$"),
     "ty": (
         [
             "ty",
@@ -22,6 +31,8 @@ CHECKERS = {
             "concise",
             "--project",
             str(TYPECHECKS_DIR.parent.parent),
+            "--python-version",
+            RUNNING,
         ],
         r"^(\S+\.py):(\d+):\d+: error(.*)$",
     ),

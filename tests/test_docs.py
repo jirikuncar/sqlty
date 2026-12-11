@@ -31,6 +31,7 @@ import sqlty
 from sqlty import _core
 from sqlty.core import Settings, check_source, rewrite_source
 from tests._core_views import NAME_RULES, RULES
+from tests._tstrings import READ, unreadable
 
 POLICY_RULES = {"permissive-policy", "user-editable-policy"}
 
@@ -161,6 +162,13 @@ def test_home_same_as_links_are_published_channels() -> None:
     assert [url for url in same_as if url not in published] == []
 
 
+def test_robots_txt_has_only_fields_google_understands() -> None:
+    lines = (ROOT / "docs" / "robots.txt").read_text().splitlines()
+    fields = {line.split(":", 1)[0].lower() for line in lines if line and not line.startswith("#")}
+
+    assert fields <= {"user-agent", "allow", "disallow", "sitemap"}
+
+
 def test_structured_data_dates_are_utc(monkeypatch: pytest.MonkeyPatch) -> None:
     script = _script("structured_data")
     log = "\0" + "2026-11-23T09:42:28+01:00\n\ndocs/faq.md\n"
@@ -260,6 +268,8 @@ def test_structured_data_groups_rules_in_llms_txt() -> None:
 def test_playground_links_hold_their_example(page: Path) -> None:
     links = _script("playground_links")
     for session in filter(None, links.examples(page.read_text())):
+        if unreadable(session["source"]):
+            continue
         ast.parse(session["source"])
         assert json.loads(zlib.decompress(base64.urlsafe_b64decode(links.encode(session) + "==")))
         settings = tomllib.loads(session["config"])
@@ -315,6 +325,7 @@ def test_config_key_docs_cover_every_key() -> None:
     assert list(docs.FUNCTION_KEY_DOCS) == list(_core.FUNCTION_KEYS)
 
 
+@pytest.mark.skipif(not READ, reason="its examples use t-strings")
 def test_python_api_doctest() -> None:
     path = ROOT / "docs" / "reference" / "python-api.md"
     text = "\n".join(
@@ -350,7 +361,11 @@ def test_module_doctests(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """``>>>`` examples in docstrings match what the code returns."""
     monkeypatch.chdir(ROOT)
     module = importlib.import_module(name)
-    result = doctest.testmod(module, optionflags=doctest.ELLIPSIS)
+    runner = doctest.DocTestRunner(optionflags=doctest.ELLIPSIS)
+    for test in doctest.DocTestFinder().find(module):
+        if not any(unreadable(example.source) for example in test.examples):
+            runner.run(test)
+    result = runner.summarize(verbose=False)
     assert result.failed == 0
     assert result.attempted > 0 or name not in WITH_EXAMPLES
 

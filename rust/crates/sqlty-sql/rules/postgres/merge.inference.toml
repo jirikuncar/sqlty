@@ -7,4 +7,6 @@ dialects = ["postgres"]
 type = "TEXT"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.23 Merge Support Functions, Table 9.66 Merge Support Functions"
+versions.postgres = ">=17"
+docs.postgres = "functions-merge-support.html#FUNCTIONS-MERGE-SUPPORT-TABLE"
 reasoning = "The documentation gives the function a `text` result: the command run for the row, `INSERT`, `UPDATE` or `DELETE`."

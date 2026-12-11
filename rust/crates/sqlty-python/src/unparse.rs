@@ -646,8 +646,8 @@ pub(crate) fn constants(expr: &Expr, source: &str) -> Vec<String> {
     out
 }
 
-/// Whether field text is read as the tokenizer of CPython 3.15.0b4 and 3.14.6 did (later
-/// releases changed it): the extension sets it from the interpreter it runs in, so that
+/// Whether field text is read as the tokenizer of CPython 3.12, 3.14.6 and 3.15.0b4 did
+/// (3.13 and later releases differ): the extension sets it from the interpreter it runs in, so that
 /// both engines spell a field alike.
 pub static LEGACY_FIELD_TEXT: AtomicBool = AtomicBool::new(false);
 

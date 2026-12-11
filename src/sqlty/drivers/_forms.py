@@ -1,8 +1,9 @@
+from types import UnionType
 from typing import Union, get_args, get_origin, is_typeddict
 
 
 def uniform(form: object) -> object:
-    if get_origin(form) is not Union:
+    if get_origin(form) not in (Union, UnionType):
         return form
     for shape in (tuple, dict):
         if all(

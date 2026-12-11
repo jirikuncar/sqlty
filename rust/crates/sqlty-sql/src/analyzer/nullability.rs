@@ -847,7 +847,7 @@ impl<'a> Analyzer<'a> {
     fn agreed_rule(&self, op: &BinaryOperator) -> Option<&'static BinaryRule> {
         let mut rules = binary_rules(op)
             .iter()
-            .filter(|rule| rule.in_dialect(self.dialect, self.schema.extensions()));
+            .filter(|rule| rule.in_dialect(self.dialect, self.schema.server()));
         rules.next().filter(|first| {
             let mut last = *first;
             rules.all(|rule| {
@@ -1314,7 +1314,7 @@ impl<'a> Analyzer<'a> {
                     _ => Nullability::Nullable,
                 }
             }
-            _ if typed_by_rule(&name, self.dialect, self.schema.extensions()) && all_positional => {
+            _ if typed_by_rule(&name, self.dialect, self.schema.server()) && all_positional => {
                 any_nullable(args.iter().map(|arg| of(arg)))
             }
             _ => match self

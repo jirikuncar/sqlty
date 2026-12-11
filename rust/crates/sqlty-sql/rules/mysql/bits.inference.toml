@@ -7,4 +7,6 @@ dialects = ["mysql"]
 type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.12 Bit Functions and Operators"
+versions.mysql = ">=0"
+docs.mysql = "bit-functions.html#function_bit-count"
 reasoning = "The manual describes the function as returning an integer."

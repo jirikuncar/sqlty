@@ -7,6 +7,8 @@ dialects = ["postgres"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.37 Geometric Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result."
 
 [[function]]
@@ -16,6 +18,8 @@ dialects = ["postgres"]
 type = "BOX"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.38 Geometric Type Conversion Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-CONV-TABLE"
 reasoning = "The documentation gives each of these a `box` result."
 
 [[function]]
@@ -25,6 +29,8 @@ dialects = ["postgres"]
 type = "CIRCLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.38 Geometric Type Conversion Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-CONV-TABLE"
 reasoning = "The documentation gives the function a `circle` result."
 
 [[function]]
@@ -34,6 +40,8 @@ dialects = ["postgres"]
 type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.37 Geometric Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE"
 reasoning = "The documentation gives each of these a `double precision` result."
 
 [[function]]
@@ -43,6 +51,8 @@ dialects = ["postgres"]
 type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.37 Geometric Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE"
 reasoning = "The documentation gives the function an `integer` result."
 
 [[function]]
@@ -52,6 +62,8 @@ dialects = ["postgres"]
 type = "LINE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.38 Geometric Type Conversion Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-CONV-TABLE"
 reasoning = "The documentation gives the function a `line` result."
 
 [[function]]
@@ -61,6 +73,8 @@ dialects = ["postgres"]
 type = "LSEG"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.37 Geometric Functions, Table 9.38 Geometric Type Conversion Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE"
 reasoning = "The documentation gives each of these a `lseg` result."
 
 [[function]]
@@ -70,6 +84,8 @@ dialects = ["postgres"]
 type = "PATH"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.37 Geometric Functions, Table 9.38 Geometric Type Conversion Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE"
 reasoning = "The documentation gives each of these a `path` result."
 
 [[function]]
@@ -79,6 +95,8 @@ dialects = ["postgres"]
 type = "POINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.37 Geometric Functions, Table 9.38 Geometric Type Conversion Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE"
 reasoning = "The documentation gives each of these a `point` result."
 
 [[function]]
@@ -88,6 +106,8 @@ dialects = ["postgres"]
 type = "POLYGON"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11 Geometric Functions and Operators, Table 9.38 Geometric Type Conversion Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-CONV-TABLE"
 reasoning = "The documentation gives the function a `polygon` result."
 
 [[rule]]
@@ -97,6 +117,8 @@ dialects = ["postgres"]
 left = ["BOX", "CIRCLE", "LINE", "LSEG", "PATH", "POINT", "POLYGON"]
 type = "DOUBLE"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (geometric_type <-> geometric_type → double precision)"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "The distance between two shapes is a double."
 
 [[rule]]
@@ -105,6 +127,8 @@ operators = ["QuestionDash", "QuestionDashPipe", "QuestionHash", "QuestionDouble
 dialects = ["postgres"]
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (?#, ?-, ?-|, ?||, &<|, <<|, |>>, |&>, <^, >^, ~= → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "These operators test how two shapes lie: intersecting, aligned, above, below or the same."
 
 [[rule]]
@@ -116,6 +140,8 @@ right = ["BOX"]
 type = "BOX"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (box # box → box)"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "The intersection of two boxes is a box, or NULL when they do not overlap."
 
 [[rule]]
@@ -127,6 +153,8 @@ right = ["LINE", "LSEG"]
 type = "POINT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (geometric_type # geometric_type → point)"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "Two lines or segments meet at a point, or NULL when they do not intersect."
 
 [[rule]]
@@ -136,6 +164,8 @@ dialects = ["postgres"]
 type = "POINT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (geometric_type ## geometric_type → point)"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "The closest point to the first shape on the second is a point, or NULL for parallel segments."
 
 [[rule]]
@@ -145,6 +175,8 @@ dialects = ["postgres"]
 right = ["BOX", "CIRCLE", "LSEG", "POLYGON"]
 type = "POINT"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (@@ geometric_type → point)"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "The center of a shape is a point."
 
 [[rule]]
@@ -154,6 +186,8 @@ dialects = ["postgres"]
 right = ["LSEG", "PATH"]
 type = "DOUBLE"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (@-@ geometric_type → double precision)"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "The total length of a segment or path is a double."
 
 [[rule]]
@@ -163,6 +197,8 @@ dialects = ["postgres"]
 right = ["PATH", "POLYGON"]
 type = "INT"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (# geometric_type → integer)"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "The number of points of a path or polygon is an integer."
 
 [[rule]]
@@ -172,4 +208,6 @@ dialects = ["postgres"]
 right = ["LINE", "LSEG"]
 type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.36 Geometric Operators (?- line → boolean, ?| line → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-OP-TABLE"
 reasoning = "Whether a line or segment is horizontal or vertical is a predicate."

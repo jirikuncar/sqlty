@@ -4,6 +4,13 @@ A t-string ([PEP 750](https://peps.python.org/pep-0750/)) whose fields are plain
 values is a query with parameters: `rewrite` wraps it as `SQLTemplate[T]`, and
 `strip` unwraps it.
 
+T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row), so the file is read at 3.14.
+
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
 ## Rewrite
 
 ```python

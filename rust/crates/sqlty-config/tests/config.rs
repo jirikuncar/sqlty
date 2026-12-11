@@ -281,9 +281,8 @@ fn reports_unknown_keys_rules_and_severities() {
         invalid("[rules.select-star]\nmax = '2s'"),
         "sqlty.toml: unknown key 'max' in [tool.sqlty.rules.select-star]; expected one of: severity"
     );
-    for version in ["python-version = \"3.9\"", "python-version = 3.12"] {
-        assert!(invalid(version)
-            .contains("python-version must be one of: 3.10, 3.11, 3.12, 3.13, 3.14, 3.15"));
+    for version in ["python-version = \"3.11\"", "python-version = 3.12"] {
+        assert!(invalid(version).contains("python-version must be one of: 3.12, 3.13, 3.14, 3.15"));
     }
     assert!(validate("python-version = \"3.12\"".parse().unwrap(), "sqlty.toml").is_ok());
     for version in [
@@ -442,4 +441,11 @@ fn rarer_configs() {
         false,
     );
     assert!(matches!(loaded, Ok(None)));
+}
+
+#[test]
+fn an_unsupported_python_reads_as_the_nearest_supported_one() {
+    assert_eq!(supported_python((3, 10)), (3, 12));
+    assert_eq!(supported_python((3, 13)), (3, 13));
+    assert_eq!(supported_python((3, 16)), (3, 15));
 }

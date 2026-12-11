@@ -1071,6 +1071,7 @@ impl Workspace {
                 ));
                 lines.push(format!("    {}", rule.reasoning));
                 lines.push(format!("    Reference: {}", rule.reference));
+                lines.extend(rule.docs().map(|docs| format!("    Documentation: {docs}")));
             }
         }
         Ok(lines)

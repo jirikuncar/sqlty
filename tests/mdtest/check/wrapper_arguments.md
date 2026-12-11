@@ -136,6 +136,21 @@ w = SQL[
 ž = "ř"; x = SQL[Any]("--sql\nSELECT 1::INTEGER" + suffix)
 # error: [fstring-skipped] "f-string with --sql prefix skipped (f-strings cannot be statically rewritten)"
 y = SQL[Any](f"--sql\nSELECT {column} FROM users")
+```
+
+### A t-string under `SQL[Any]`
+
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
+T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row).
+
+```python
+from typing import Any
+from sqlty import SQL
+
 # error: [tstring-skipped] "t-string with --sql prefix skipped (the field {column:i} changes the SQL)"
 z = SQL[Any](t"--sql\nSELECT {column:i} FROM users")
 ```

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import sys
-
 import pytest
 
 from sqlty._core import load_schema, module_diagnostics
@@ -59,7 +57,7 @@ def diagnosed(
 ) -> list[str]:
     found = module_diagnostics(
         source,
-        version=sys.version_info[:2],
+        version=(3, 15),
         dialect=dialect,
         schema_sql=SCHEMAS[dialect] if schema else None,
         rules=rules,

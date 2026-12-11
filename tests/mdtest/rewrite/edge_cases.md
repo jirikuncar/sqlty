@@ -68,6 +68,13 @@ users = User.objects.raw("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 
 ## Strings after an f-string or t-string are still wrapped
 
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
+T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row).
+
 The scan moves past prefixed literals, so their closing quote is not paired
 with the next string's opening quote.
 

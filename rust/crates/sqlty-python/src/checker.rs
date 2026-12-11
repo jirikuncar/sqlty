@@ -483,7 +483,8 @@ impl Checker<'_> {
     fn select_star(&mut self, call: &Call, sql_content: &str, query: &str, at: &At) {
         let stars = self.analysis(query).parsed.result_stars();
         let (dialect, schema) = route(query, self.options.dialect.name(), self.options.schema);
-        let Some((rule, message)) = star_finding(stars, query, schema.is_some()) else {
+        let Some((rule, message)) = star_finding(stars, query, schema.is_some_and(|s| !s.absent()))
+        else {
             return;
         };
         let fix = match (rule, call.strings.as_slice(), schema) {

@@ -3,8 +3,11 @@
 `SQLTemplate[T](t"...")` is checked like `SQL[T]("...")`; each field is a
 parameter.
 
+T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row), so the file is read at 3.14.
+
 ```toml
 [tool.sqlty]
+python-version = "3.14"
 schema = "schema.sql"
 ```
 

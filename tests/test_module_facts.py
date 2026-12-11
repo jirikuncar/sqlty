@@ -49,7 +49,7 @@ def is_any(node: ast.expr, aliases: dict[str, str]) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         try:
             node = ast.parse(node.value, mode="eval").body
-        except SyntaxError, ValueError:
+        except (SyntaxError, ValueError):
             return False
     if (
         isinstance(node, ast.Subscript)
@@ -90,7 +90,7 @@ def any_calls(tree: ast.Module, text: str, wrapper: str) -> list[int]:
 def assert_same(text: str) -> None:
     try:
         tree = ast.parse(text)
-    except SyntaxError, ValueError:
+    except (SyntaxError, ValueError):
         return
     rust = ParsedSource(text).facts
     assert rust is not None, f"ruff rejects what ast parses:\n{text}"

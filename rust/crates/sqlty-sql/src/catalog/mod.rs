@@ -215,13 +215,55 @@ enum Relation {
 pub struct Catalog {
     data: Arc<CatalogData>,
     pub(crate) databases: Option<Arc<Databases>>,
+    oldest: u32,
 }
 
 impl Catalog {
-    pub(crate) fn routed(&self, databases: Databases) -> Self {
+    pub(crate) fn routed(&self, mut databases: Databases) -> Self {
+        let versions = &databases.versions;
+        let oldest_of = |database: &str| {
+            (versions.iter())
+                .find(|(name, _)| name == database)
+                .map_or(0, |(_, versions)| versions.oldest_release())
+        };
+        for (name, dialect, schema) in &mut databases.others {
+            let absent = || {
+                Arc::new(Databases {
+                    name: name.clone(),
+                    absent: true,
+                    ..Databases::default()
+                })
+            };
+            let base = schema
+                .as_deref()
+                .unwrap_or_else(|| crate::analyzer::empty(SqlDialect::from_name(dialect)));
+            *schema = Some(Arc::new(Self {
+                data: Arc::clone(&base.data),
+                databases: schema
+                    .as_ref()
+                    .map_or_else(|| Some(absent()), |schema| schema.databases.clone()),
+                oldest: oldest_of(name),
+            }));
+        }
+        let oldest = oldest_of(&databases.name);
         Self {
             data: Arc::clone(&self.data),
             databases: Some(Arc::new(databases)),
+            oldest,
+        }
+    }
+
+    /// Whether the database has no schema: this one is empty and stands for none.
+    pub fn absent(&self) -> bool {
+        self.databases
+            .as_ref()
+            .is_some_and(|databases| databases.absent)
+    }
+
+    pub(crate) fn server(&self) -> Server {
+        Server {
+            extensions: self.data.extensions,
+            oldest: self.oldest,
         }
     }
 
@@ -809,10 +851,6 @@ impl Catalog {
             || lookup_key(&self.unknown_functions, &self.search_path, name).is_some()
     }
 
-    pub(crate) fn extensions(&self) -> Extensions {
-        self.extensions
-    }
-
     pub(crate) fn has_extension_schema(&self, schema: &str) -> bool {
         self.extension_schemas.iter().any(|within| within == schema)
     }
@@ -1061,4 +1099,10 @@ impl Extensions {
     pub(crate) fn admit(self, bit: u32) -> bool {
         bit == 0 || self.0 & bit != 0
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Server {
+    pub(crate) extensions: Extensions,
+    pub(crate) oldest: u32,
 }
