@@ -24,10 +24,14 @@ db.Exec("SELECT id FROM users WHERE email = $1", sql.Named("email", "ada"), sql.
   order of first use; a missing key binds nil, extra keys are ignored. `StrictNamedArgs`
   errors on both. `StructArgs`/`StrictStructArgs` take exported fields by `db` tag (up to
   the first comma, `-` skips) else the Go field name, and skip embedded structs.
-- pgx `stdlib`: `convertNamedArguments` drops `NamedValue.Name`, so `sql.Named` binds by
-  position.
-- mattn/go-sqlite3 1.14.53 binds a name to `:name`, `@name` and `$name`; modernc.org/sqlite
-  1.64 looks the name up the same way.
+- pgx options (`QueryExecMode`, `QueryResultFormats*`) may precede the rewriter
+  (`conn.go`); the rewrite leaves `$N` in place and ignores arguments after the rewriter.
+  Without a rewriter PostgreSQL reads `@x` as absolute value, and `@@`, `<@` are operators.
+- pgx `stdlib` (`convertNamedArguments`) and lib/pq 1.12 drop `NamedValue.Name`, so
+  `sql.Named` binds by position.
+- mattn/go-sqlite3 1.14.53 binds a name to `:name`, `@name` and `$name` and leaves a
+  missing one NULL; modernc.org/sqlite 1.64 looks names up the same way but errors on a
+  missing one. With all-named arguments mattn leaves `?` NULL, modernc binds by position.
 - go-sql-driver/mysql 1.11: "mysql: driver does not support the use of Named Parameters".
 
 ## Hosts
@@ -65,8 +69,46 @@ names held in a map variable (SQL still checked, names not).
 
 ## Open questions
 
-1. A `pgx.NamedArgs` key missing for a placeholder binds NULL without an error. Report it
-   (recommended: almost always a typo) or only for the `Strict` forms?
-2. Read `@name` as a placeholder in every Go PostgreSQL query (recommended: `SQL[R, P]`
-   declarations can name pgx parameters), or only at calls given `NamedArgs` (declarations
-   with `@name` keep failing)?
+Schema for the examples: `CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT NOT NULL, name TEXT)`.
+
+### 1. A `pgx.NamedArgs` key missing for a placeholder
+
+pgx binds NULL for a missing key without an error (only the `Strict` forms fail).
+
+```go
+conn.Exec(ctx, "UPDATE users SET name = @name WHERE email = @email",
+	pgx.NamedArgs{"name": "Ada", "emial": "ada@example.com"})
+conn.Exec(ctx, "UPDATE users SET name = @name WHERE id = @id",
+	pgx.NamedArgs{"id": 1}) // meant: clear the name
+```
+
+| Option | First call | Second call |
+|--------|------------|-------------|
+| A. Report for every form (recommended) | `param-count-mismatch: @email has no value in pgx.NamedArgs (pgx binds NULL)`; the typo would update no row | reported too; written `"name": nil` to mean NULL |
+| B. Report only for `StrictNamedArgs` / `StrictStructArgs` | nothing; the query silently matches `email = NULL` | nothing |
+
+A keeps the rule that every placeholder gets an argument, as positional calls are checked;
+the cost is writing `nil` explicitly. B mirrors pgx exactly and catches only what fails at
+run time.
+
+### 2. Where `@name` is a placeholder
+
+```go
+var Rename = sqlty.SQL[sqlty.NoRows, func(name string, email string)](
+	"UPDATE users SET name = @name WHERE email = @email")
+var Search = sqlty.SQL[int64, func(q string)](
+	"SELECT id FROM docs WHERE tsv @@to_tsquery($1)")
+
+conn.Exec(ctx, string(Rename), pgx.NamedArgs{"name": "Ada", "email": 1})
+conn.Exec(ctx, "SELECT @delta FROM moves")// absolute value of column delta
+conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.NamedArgs{"email": "a"})
+```
+
+| Option | `Rename` | `Search` | `SELECT @delta` | NamedArgs call |
+|--------|----------|----------|-----------------|----------------|
+| A. Every Go PostgreSQL query | 2 params; `"email": 1` is `param-type-mismatch` | `@to_tsquery` read as a placeholder: false `param-count-mismatch` | false `param-count-mismatch` | checked |
+| B. Only queries of calls given a rewriter | `query takes 0 parameters, but P has 2` (as today): typed pgx named queries cannot be written | operator, fine | operator, fine | checked |
+| C. B, plus `SQL[R, P]` whose `P` has parameters and the query no `$N` (recommended, in the delta) | 2 params; `"email": 1` is `param-type-mismatch` | has `$1`, so operator, fine | operator, fine | checked |
+
+C misreads only a `SQL[R, P]` that declares parameters, uses none as `$N` and applies `@`
+to a bare column, which today is already a `param-count-mismatch`.

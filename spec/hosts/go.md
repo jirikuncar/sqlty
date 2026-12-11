@@ -15,44 +15,53 @@ r[hosts.go.drivers]
 A string literal, named constant or constant concatenation passed as the query of a
 `database/sql`, pgx v5, sqlx or scany call that `sqlty-vet` checks for `SQL[R, P]` MUST,
 when a schema is set, be checked with the SQL rules, and its placeholders compared with the
-call's arguments (`param-count-mismatch`): sqlx's `Named` functions bind `:name`, the others
-numbered placeholders, a pgx call given named arguments `r[hosts.go.drivers.named]`.
-Without a schema it MUST produce nothing. The engine counts and judges; the analyzer passes it the constant and
-the number of arguments.
+call's arguments (`param-count-mismatch`): sqlx's `Named` functions bind `:name`, pgx named
+arguments `@name` (`r[hosts.go.drivers.named]`), `sql.Named` values as their driver does
+(`r[hosts.go.drivers.sql-named]`), the others numbered placeholders. Without a schema it
+MUST produce nothing. The engine counts, matches names and judges; the analyzer passes it
+the constant, the number of arguments and the names they give.
 Verified by: go/analyzer/testdata/plain/plain.go, rust/crates/sqlty-wasm/tests/declared.rs
 
 r[hosts.go.placeholders.pgx]
-In a Go query on PostgreSQL, `@name` MUST be read as a named placeholder, as pgx's
-`NamedArgs` rewrite reads it: `@`, then a letter or `_`, then letters, digits or `_`, outside
-strings, quoted identifiers, dollar quotes and comments. A name used again keeps its number,
-so `P` of a `SQL[R, P]` lists the names in order of first use. `@` before anything else
-stays an operator (`@>`, `@ -1`), and the Python and TypeScript hosts read `@name` as before.
-Status: planned ([plan](../../plans/2026-12-11-go-named-params.md))
+A Go query on PostgreSQL MUST read `@name` as a named placeholder, as pgx's `NamedArgs`
+rewrite reads it (`@`, then an ASCII letter or `_`, then ASCII letters, digits or `_`,
+outside strings, quoted identifiers, dollar quotes and comments), when it is the query of a
+call given a pgx rewriter (`r[hosts.go.drivers.named]`), or of a `SQL[R, P]` whose `P`
+declares parameters while the query has no numbered placeholder. A name used again keeps
+its number, so `P` lists the names in order of first use. Elsewhere `@` stays an operator
+(`@x`, `@@`, `<@`), and the Python and TypeScript hosts read `@name` as before.
+Status: planned (open question 2 of the [plan](../../plans/2026-12-11-go-named-params.md))
 
 r[hosts.go.drivers.named]
 A pgx v5 or `pgxscan` call, or a `r[hosts.go.helpers]` call, whose first argument after the
-query is a `pgx.NamedArgs`, a `pgx.StrictNamedArgs`, or a call of `pgx.StructArgs` or
-`pgx.StrictStructArgs`, MUST check the query's SQL as `r[hosts.go.drivers]` does. When the
-names are known, from a composite literal with constant string keys or the struct type of
-a `StructArgs` argument (its exported fields, named by the `db` tag up to its first comma,
-else the field name; `db:"-"` and embedded structs skipped, as pgx does), it MUST report as
+query and any `QueryExecMode` or `QueryResultFormats` options is a `pgx.NamedArgs`, a
+`pgx.StrictNamedArgs`, or a call of `pgx.StructArgs` or `pgx.StrictStructArgs`, MUST check
+the query's SQL as `r[hosts.go.drivers]` does, and report as `param-count-mismatch` any
+numbered placeholder (the rewrite leaves it in place, bound to a named value) and any
+argument after the rewriter (pgx drops it). When the names are known, from a composite
+literal with constant string keys or the struct type of a `StructArgs` argument (its
+exported fields, named by the `db` tag up to its first comma, else the field name;
+`db:"-"` and embedded structs skipped, as pgx does), it MUST report as
 `param-count-mismatch` each `@name` no name binds (pgx binds NULL, or fails for the
-`Strict` forms), for the `Strict` forms each name no placeholder uses, and numbered
-placeholders the rewrite leaves unbound. With `SQL[R, P]`, each value MUST fit the
-parameter of `P` its placeholder numbers (`param-type-mismatch`), as values of sqlx's
-`Named` functions do. A query with `@name` placeholders given other arguments MUST be
-`param-count-mismatch`. The engine matches names and reports; the analyzer passes it the
-names and compares Go types.
-Status: planned ([plan](../../plans/2026-12-11-go-named-params.md))
+`Strict` forms) and, for the `Strict` forms, each name no placeholder uses. With
+`SQL[R, P]`, each value MUST fit the parameter of `P` its placeholder numbers
+(`param-type-mismatch`), as values of sqlx's `Named` functions do. A query with `@name`
+placeholders given positional arguments MUST be `param-count-mismatch`. Names in a map
+variable, and the errors `StructArgs` raises for an empty `db` tag or a repeated name, are
+not checked. The engine matches names and reports; the analyzer passes it the names and
+compares Go types.
+Status: planned (open question 1 of the [plan](../../plans/2026-12-11-go-named-params.md))
 
 r[hosts.go.drivers.sql-named]
 A `database/sql` call whose arguments after the query are all `sql.Named` values MUST be
-checked as its driver binds them: on SQLite by name, each `:name`, `@name` or `$name`
-placeholder no argument names being `param-count-mismatch` and, with `SQL[R, P]`, each
-value fitting its parameter (`param-type-mismatch`); on PostgreSQL by position, as pgx's
-`database/sql` driver ignores the names, so they are checked as other arguments are; on
-MySQL as `param-type-mismatch`, since go-sql-driver/mysql rejects named arguments. A call
-that also passes a `sql.Out` or a value without a name is not checked.
+checked as its driver binds them. On SQLite by name: each `:name`, `@name` or `$name`
+placeholder no argument names, and any `?` placeholder (mattn/go-sqlite3 leaves it NULL),
+is `param-count-mismatch`, and with `SQL[R, P]` each value fits its parameter
+(`param-type-mismatch`). On PostgreSQL by position, as pgx's and lib/pq's `database/sql`
+drivers drop the names, so the values are checked as other arguments are. On MySQL the
+call is `param-count-mismatch`, since go-sql-driver/mysql rejects named arguments. Other
+dialects, and a call that also passes a `sql.Out` or a value without a name, are not
+checked.
 Status: planned ([plan](../../plans/2026-12-11-go-named-params.md))
 
 r[hosts.go.drivers.dynamic]
@@ -75,7 +84,8 @@ r[hosts.go.helpers]
 A call of a function or method whose last parameters are a `sqlty.SQL[R, P]` and a
 variadic `...any` MUST have its variadic arguments checked against `P`, as `pgxq` calls are
 (`param-count-mismatch`, `param-type-mismatch`); a call that spreads a slice (`args...`)
-is not checked.
+is not checked, and one whose first variadic argument is a pgx rewriter is checked as
+`r[hosts.go.drivers.named]` says.
 Verified by: go/analyzer/testdata/helpers/helpers.go
 
 r[hosts.go.suppression]
