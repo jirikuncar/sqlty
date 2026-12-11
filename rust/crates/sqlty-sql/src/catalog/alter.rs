@@ -194,6 +194,22 @@ impl Loader {
         true
     }
 
+    pub(super) fn unenforce(&mut self, name: &[String], constraint: &str, path: &[String]) -> bool {
+        let Some(key) = self.table_key(name, path) else {
+            return false;
+        };
+        let dialect = self.dialect;
+        for key in std::iter::once(key.clone()).chain(self.descendants(&key)) {
+            self.change_table(key, |table| {
+                drop_check(table, constraint, dialect);
+                for fk in &mut table.foreign_keys {
+                    fk.immediate &= fk.name.as_deref() != Some(constraint);
+                }
+            });
+        }
+        true
+    }
+
     fn alter_in_place(
         &mut self,
         op: &AlterTableOperation,

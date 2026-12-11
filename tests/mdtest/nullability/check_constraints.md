@@ -79,6 +79,36 @@ SELECT COALESCE(a_id, b_id) AS ab, COALESCE(c_id, d_id) AS cd FROM items
 -- inferred: tuple[int | None, int]
 ```
 
+## A CHECK that is not enforced proves nothing
+
+PostgreSQL does not check a `NOT ENFORCED` constraint, so rows may break it: one declared
+so, and one turned off with `ALTER CONSTRAINT ... NOT ENFORCED` (PostgreSQL 19), proves no
+column set and gives no value set. Turning it back on proves nothing either.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    a INTEGER CHECK (a IS NOT NULL) NOT ENFORCED,
+    b INTEGER,
+    c INTEGER,
+    d INTEGER,
+    kind TEXT CHECK (kind IN ('x', 'y')) NOT ENFORCED,
+    CONSTRAINT b_set CHECK (b IS NOT NULL) NOT ENFORCED,
+    CONSTRAINT c_set CHECK (c IS NOT NULL),
+    CONSTRAINT d_set CHECK (d IS NOT NULL)
+);
+ALTER TABLE items ADD CONSTRAINT id_set CHECK (id IS NOT NULL) NOT ENFORCED;
+ALTER TABLE items ALTER CONSTRAINT c_set NOT ENFORCED;
+ALTER TABLE items ALTER CONSTRAINT b_set ENFORCED;
+```
+
+```sql
+SELECT a, b, c, d, kind FROM items
+-- inferred: tuple[int | None, int | None, int | None, int, str | None]
+```
+
 ## A CHECK that ties columns to a discriminator
 
 A tagged union stored as a discriminator and per-variant columns: the `CHECK` lists, for
