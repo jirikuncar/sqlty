@@ -357,6 +357,7 @@ struct Migrations {
     files: Vec<(PathBuf, PathBuf, RuleConfig)>,
     texts: OnceCell<Vec<Arc<str>>>,
     writers: Vec<(String, String)>,
+    small: Vec<String>,
 }
 
 fn address(sql: &Arc<str>) -> *const u8 {
@@ -415,6 +416,8 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
                 for ((_, _, known), rules) in sets[at].files.iter_mut().zip(rules) {
                     *known = known.strictest(&rules);
                 }
+                let small = &source.settings.small_tables;
+                sets[at].small.retain(|table| small.contains(table));
                 at
             }
             None => {
@@ -431,6 +434,7 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
                     files,
                     texts: OnceCell::new(),
                     writers: Vec::new(),
+                    small: source.settings.small_tables.clone(),
                 });
                 sets.len() - 1
             }
@@ -485,7 +489,7 @@ fn migrations(
                 .zip(&set.files)
                 .map(|(text, (_, _, rules))| (&**text, rules))
                 .collect();
-            let found = check_migrations_with(&baseline, &checked, &set.writers, &own.small_tables);
+            let found = check_migrations_with(&baseline, &checked, &set.writers, &set.small);
             for (((path, ..), text), found) in set.files.iter().zip(texts).zip(found) {
                 for diagnostic in found {
                     let key = (path.clone(), diagnostic.rule, diagnostic.span.clone());

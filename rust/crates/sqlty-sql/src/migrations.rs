@@ -2835,11 +2835,27 @@ pub const SMALL_TABLE_ROWS: i64 = 10_000;
 /// ```
 pub fn table_key(name: &str) -> Option<String> {
     let dialect = sqlparser::dialect::PostgreSqlDialect {};
-    let mut parser = sqlparser::parser::Parser::new(&dialect)
-        .try_with_sql(name)
+    let tokens = sqlparser::tokenizer::Tokenizer::new(&dialect, name)
+        .tokenize()
         .ok()?;
-    let parsed = parser.parse_object_name(false).ok()?;
-    (parser.peek_token().token == sqlparser::tokenizer::Token::EOF).then(|| key(&parsed))
+    let parts = tokens
+        .iter()
+        .enumerate()
+        .filter_map(|(at, token)| match (at % 2, token) {
+            (0, sqlparser::tokenizer::Token::Word(word)) if !word.value.is_empty() => {
+                Some(Some(Ident {
+                    value: word.value.clone(),
+                    quote_style: word.quote_style,
+                    span: sqlparser::tokenizer::Span::empty(),
+                }))
+            }
+            (1, sqlparser::tokenizer::Token::Period) => Some(None),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let complete = parts.len() == tokens.len() && tokens.len() % 2 == 1 && tokens.len() <= 5;
+    let idents: Vec<Ident> = parts.into_iter().flatten().collect();
+    complete.then(|| key(&ObjectName::from(idents)))
 }
 
 /// The milliseconds of a `lock_timeout` value as PostgreSQL reads it: a number of `us`, `ms`,

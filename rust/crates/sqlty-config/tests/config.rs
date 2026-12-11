@@ -200,6 +200,36 @@ fn reports_unknown_keys_rules_and_severities() {
             "[table-rows]\nusers = 250",
         ),
         (
+            "[table-rows]\n'\"\"' = 1",
+            "'\"\"' must be a table name",
+            "[table-rows]\nusers = 1",
+        ),
+        (
+            "[table-rows]\n'users -- c' = 1",
+            "'users -- c' must be a table name",
+            "[table-rows]\nusers = 1",
+        ),
+        (
+            "[table-rows]\n'users /* c */' = 1",
+            "'users /* c */' must be a table name",
+            "[table-rows]\nusers = 1",
+        ),
+        (
+            "[table-rows]\n'a.b.c.d' = 1",
+            "'a.b.c.d' must be a table name",
+            "[table-rows]\nusers = 1",
+        ),
+        (
+            "[table-rows]\n'a..b' = 1",
+            "'a..b' must be a table name",
+            "[table-rows]\nusers = 1",
+        ),
+        (
+            "[table-rows]\n'.a' = 1",
+            "'.a' must be a table name",
+            "[table-rows]\nusers = 1",
+        ),
+        (
             "[table-rows]\nusers = -1",
             "'users' must be a row count, a non-negative integer",
             "[table-rows]\nusers = 0",

@@ -207,11 +207,14 @@ fn extended(
             (Some(Value::Table(under)), Value::Table(over)) if key == "rules" => {
                 crate::config::merge_rules(under, over);
             }
+            (Some(Value::Table(under)), Value::Table(over)) if key == "table-rows" => {
+                let named = |key: &str| sqlty_sql::migrations::table_key(key);
+                let replaced: Vec<_> = over.keys().filter_map(|key| named(key)).collect();
+                under.retain(|key, _| !named(key).is_some_and(|table| replaced.contains(&table)));
+                under.extend(over);
+            }
             (Some(Value::Table(under)), Value::Table(over))
-                if matches!(
-                    key.as_str(),
-                    "types" | "deprecated-columns" | "table-rows" | "databases"
-                ) =>
+                if matches!(key.as_str(), "types" | "deprecated-columns" | "databases") =>
             {
                 under.extend(over);
             }
