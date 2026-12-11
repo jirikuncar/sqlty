@@ -127,18 +127,45 @@ Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrat
 
 r[diagnostics.migrations.fixes]
 A Migration rule MUST offer a fix exactly where the safe statement follows from the reported
-one and the schema alone, and the fixed migration MUST NOT gain a finding:
-`missing-concurrently` adds `CONCURRENTLY` to `CREATE INDEX` and to a `DROP INDEX` of one
-index without `CASCADE`; `concurrent-index-if-not-exists`, and `missing-concurrently` on
-`CREATE INDEX IF NOT EXISTS`, drop the `IF NOT EXISTS` and put
-`DROP INDEX CONCURRENTLY IF EXISTS` of the index, qualified as its table is, on a line of
-its own before the statement; `constraint-scan` adds `NOT VALID` to a named `FOREIGN KEY` or
-`CHECK` constraint of `ALTER TABLE` and puts `ALTER TABLE ... VALIDATE CONSTRAINT` of it on a
-line of its own after the statement; `missing-lock-timeout` replaces a `lock_timeout` above
-`max` with `max`, and otherwise puts `SET lock_timeout` of `max`, or `'2s'` without one, on a
-line of its own before the reported statement; `truncate-cascade` replaces `CASCADE` with
-the tables it empties, named in the order the foreign keys reach them. The
-`CONCURRENTLY` and `constraint-scan` fixes MUST NOT be offered for a statement between
-`BEGIN` and `COMMIT`. Every other Migration rule offers none, and its page says why under
-"How to fix".
+one and the schema alone, as the `diagnostics.migrations.fixes.*` requirements list. Each
+fix MUST keep the case of the statement's keywords and the indentation of its first line,
+end every statement it touches or adds with `;`, and leave the fixed migration with no
+finding its rules did not report before. The `CONCURRENTLY` and `constraint-scan` fixes
+MUST NOT be offered for a statement in a transaction block, as
+`concurrently-in-transaction` tracks it.
 Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.concurrently]
+`missing-concurrently` MUST add `CONCURRENTLY` to `CREATE INDEX`, and to a `DROP INDEX` of
+one index without `CASCADE` on a table that is not partitioned.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.if-not-exists]
+`concurrent-index-if-not-exists`, and `missing-concurrently` on `CREATE INDEX IF NOT
+EXISTS`, MUST remove `IF NOT EXISTS` and put `DROP INDEX CONCURRENTLY IF EXISTS` of the
+index, qualified as its table is, on a line of its own before the statement; not when the
+baseline or an earlier statement defines an index of that name.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.not-valid]
+`constraint-scan` MUST add `NOT VALID` to a named `FOREIGN KEY` or `CHECK` constraint of
+`ALTER TABLE` on a table that is not partitioned, and put `ALTER TABLE ... VALIDATE
+CONSTRAINT` of it on a line of its own after the statement.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.lock-timeout]
+`missing-lock-timeout` MUST offer a fix only when its `max` is set: a new
+`SET lock_timeout` above `max` gets `max` as its value; otherwise
+`SET lock_timeout = '<max>';` goes on a line of its own before the reported statement,
+above any line another fix puts there.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.truncate]
+`truncate-cascade` MUST replace `CASCADE` with the tables it also empties, breadth-first
+along the foreign keys that reference the named tables, each level in the order the schema
+declares the keys; not when the schema does not define a table it names.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.no-fix]
+The page of every Migration rule without a fix MUST say why under "How to fix".
+Status: planned (plans/2026-12-11-migration-lock-fixes.md)

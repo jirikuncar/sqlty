@@ -1,6 +1,8 @@
 # Fixes for the migration lock rules
 
-Requirements: `r[diagnostics.migrations.fixes]` (new), `r[editor.lsp.migrations]` (new),
+Requirements: `r[diagnostics.migrations.fixes]` and its `.concurrently`, `.if-not-exists`,
+`.not-valid`, `.lock-timeout`, `.truncate` (new), `r[diagnostics.migrations.no-fix]` (new),
+`r[editor.lsp.migrations]` (new),
 `r[diagnostics.migrations]`, `r[diagnostics.rules.no-guess]`, `r[diagnostics.fix.scope]`,
 `r[hosts.parity]`.
 
@@ -14,9 +16,11 @@ Today `sqlty breaking --fix` fixes only `prefer-identity` and `prefer-timestampt
    built from the statement's tokens, as `timestamptz_fix` does, so the CLI, `sqlty.core`
    and the mdtest harness get it through `Finding.fix`. Rule pages: `fixable: true` for
    the five rules, a "How to fix" line naming `sqlty breaking --fix`; the other Migration
-   pages say why there is no fix.
-2. Editor (`sqlty-cli/src/server.rs`): `check_backward` also runs
-   `breaking::migrations` on the schema files; `backward_of` keeps the fix when the buffer
+   pages say why there is no fix, checked by a `tests/test_docs.py` test
+   (`r[diagnostics.migrations.no-fix]`).
+2. Editor (`sqlty-cli/src/server.rs`): the baseline check also runs
+   `breaking::migrations` on the schema files for every direction and baseline (schema
+   baselines included), as `breaking.rs` does; `backward_of` keeps the fix when the buffer
    equals the checked text (`same`), so `quick_fix` offers it.
 
 ## Hosts
@@ -38,6 +42,10 @@ Measured with `make bench-ab` (breaking scenario) and the migration extremes
 - `REINDEX`, `DETACH PARTITION`, `REFRESH MATERIALIZED VIEW` and `ADD UNIQUE`/`PRIMARY KEY`
   `CONCURRENTLY` (version-dependent, default partition, unique index needed, index name
   to invent).
+- `NOT VALID` foreign keys of partitioned tables (PostgreSQL 18 and later only): needs the
+  migration rules to read `version`.
+- `missing-concurrently` still reports `DROP INDEX` of a partitioned table's index, which
+  PostgreSQL can't drop `CONCURRENTLY`; its message should say so (separate fix).
 - Migrations run inside an implicit transaction (gap 6): once that setting exists, the
   `CONCURRENTLY` and `constraint-scan` fixes follow it like `BEGIN`.
 
@@ -50,5 +58,5 @@ Measured with `make bench-ab` (breaking scenario) and the migration extremes
 
 ## Open questions
 
-Asked as a decision with worked examples: the `lock_timeout` value written without `max`,
-and whether the editor stage ships on this branch.
+Asked as a decision with worked examples: whether `missing-lock-timeout` fixes without
+`max` (the delta says no), and whether the editor stage ships on this branch.
