@@ -17,7 +17,7 @@ use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::placeholders::percent_placeholders_in;
 
 use crate::analyses::Analyses;
-use crate::calls::{helper_calls_in, is_marked, Call};
+use crate::calls::{helper_calls_in, is_marked, runs_helper_query, Call, Reader};
 use crate::chars::is_word;
 use crate::checker;
 use crate::diagnostic::{Diagnostic, Found, Reported};
@@ -30,7 +30,7 @@ use crate::rows::{
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
-use crate::scopes::{class_of, dotted, is_scalar, Key, Node, Param, Scope};
+use crate::scopes::{class_of, dotted, is_scalar, Key, Lines, Node, Param, Scope};
 use crate::source_types::Project;
 use crate::types::compat::{column_literal_values, extra_literals};
 use crate::types::info::{Dict, Kind, TypeInfo};
@@ -39,6 +39,7 @@ use crate::types::resolve::{slice_items, NoNames, Resolver};
 use crate::types::symbols::{bound_names, Source};
 use crate::types::ty::{Lit, Ty};
 use crate::unparse::unparse;
+use crate::variants::Line;
 use crate::{drivers, module, templates};
 
 /// A finding of the SQL linter, which the caller runs.
@@ -95,6 +96,19 @@ fn fits(actual: Option<&str>, expected: Option<&str>) -> bool {
     )
 }
 
+fn variant_lines(lines: &[Line<'_>]) -> String {
+    let own: Vec<String> = lines
+        .iter()
+        .filter(|line| line.module.is_none())
+        .map(|line| line.line.to_string())
+        .collect();
+    let other = lines
+        .iter()
+        .filter_map(|line| Some(format!("line {} of {}", line.line, line.module?)));
+    let own = (!own.is_empty()).then(|| format!("line {}", own.join(", ")));
+    own.into_iter().chain(other).collect::<Vec<_>>().join(", ")
+}
+
 fn merge_variants(diagnostics: Vec<Reported>, calls: &[Call<'_>]) -> Vec<Reported> {
     let mut found: HashMap<usize, Vec<Reported>> = HashMap::new();
     let mut merged = Vec::new();
@@ -130,11 +144,10 @@ fn merge_variants(diagnostics: Vec<Reported>, calls: &[Call<'_>]) -> Vec<Reporte
                 }
                 one.diagnostic.line = call.line;
                 if !common.contains(&key) && !variant.lines.is_empty() {
-                    let lines: Vec<String> = variant.lines.iter().map(usize::to_string).collect();
                     let _ = write!(
                         one.diagnostic.message,
-                        " (variant: line {})",
-                        lines.join(", ")
+                        " (variant: {})",
+                        variant_lines(&variant.lines)
                     );
                 }
                 merged.push(one);
@@ -1463,10 +1476,7 @@ pub fn unparsed(text: &str, run: &Run<'_>) -> Found {
         found = checker::check_source_with_imports(text, options, rules, &[]);
     }
     if rules.is_enabled(Rule::Sqruff) {
-        let (severity, lines) = (
-            rules.severity(Rule::Sqruff),
-            crate::scopes::Lines::new(text),
-        );
+        let (severity, lines) = (rules.severity(Rule::Sqruff), Lines::new(text));
         found.extend((run.lint)(text).into_iter().map(|lint| Diagnostic {
             rule: Rule::Sqruff,
             message: lint.message,
@@ -1576,19 +1586,58 @@ fn tuple_rows_reported(tuple_rows: Vec<TupleRow>, run: &Run<'_>) -> Vec<Reported
         .collect()
 }
 
+struct DriverCalls<'a> {
+    read: Vec<Call<'a>>,
+    built: Vec<Call<'a>>,
+    tuple_rows: Vec<TupleRow>,
+    no_rows: Vec<NoRows>,
+}
+
 fn driver_calls_in<'a, 't>(
     source: &'a Source,
     facts: &ModuleFacts<'a>,
     types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
-    project: bool,
-) -> (Vec<Call<'a>>, Vec<TupleRow>, Vec<NoRows>) {
+    run: &Run<'a>,
+) -> DriverCalls<'a> {
     let text = &*source.text;
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
+    let mut built_calls: Vec<Call<'_>> = Vec::new();
     let mut tuple_rows = Vec::new();
     let mut no_rows = Vec::new();
+    let project = run.helpers.is_some();
     if drivers::may_hold(text) || project && drivers::calls_methods(text) {
         let sets_rows = sets_rows(text);
-        for call in drivers::find_in(text, source.body(), &source.imports, facts.scan(), types()) {
+        let scan = facts.scan();
+        let (found, unread) =
+            drivers::find_all_in(text, source.body(), &source.imports, scan, types());
+        let module = run.settings.module;
+        let mut reader = Reader::new(source, run.helpers, module, run.variants);
+        let lines = Lines::new(text);
+        for unread in unread {
+            let helpers = run.helpers.map(|helpers| (helpers, module));
+            if runs_helper_query(unread.query, &unread.stack, scan, source, helpers) {
+                continue;
+            }
+            let built = reader.read(scan, unread.query, unread.call, &unread.stack);
+            let call = unread.found;
+            built_calls.push(Call {
+                line: call.line,
+                query: built.query,
+                row: None,
+                params: call.params,
+                end_line: Some(lines.line(unread.call.end().to_usize().saturating_sub(1))),
+                driver: Some(call.driver),
+                single: call.single,
+                dynamic: built.dynamic,
+                reason: built.reason,
+                variants: built.variants,
+                declared: built.declared,
+                configured: false,
+                query_span: Some(call.query_span),
+                literal: false,
+            });
+        }
+        for call in found {
             if let Some(class) = call.row_class.filter(|_| !sets_rows) {
                 tuple_rows.push((call.line, class, call.driver, call.query_span));
             }
@@ -1647,7 +1696,12 @@ fn driver_calls_in<'a, 't>(
             });
         }
     }
-    (driver_calls, tuple_rows, no_rows)
+    DriverCalls {
+        read: driver_calls,
+        built: built_calls,
+        tuple_rows,
+        no_rows,
+    }
 }
 
 fn drop_params_read_by_drivers(found: &mut [Call<'_>], driver_calls: &[Call<'_>]) {
@@ -1771,9 +1825,20 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         run.variants,
         &types,
     );
-    let (driver_calls, tuple_rows, no_rows) =
-        driver_calls_in(source, &facts, &types, run.helpers.is_some());
+    let DriverCalls {
+        read: driver_calls,
+        built,
+        tuple_rows,
+        no_rows,
+    } = driver_calls_in(source, &facts, &types, run);
     drop_params_read_by_drivers(&mut found, &driver_calls);
+    let by_helpers: HashSet<Option<Span>> = found.iter().map(|call| call.query_span).collect();
+    found.extend(
+        built
+            .into_iter()
+            .filter(|call| !by_helpers.contains(&call.query_span)),
+    );
+    found.sort_by_key(|call| (call.line, call.query_span));
     let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
     let (branched, found) = split_variants(found);
     base.retain(|diagnostic| {

@@ -108,7 +108,7 @@ the arguments of a psycopg `.format()` is a variant too. So is each return of an
 function, defined in the module or imported from another checked module, whose returns are
 all literals, names bound to them, conditional expressions of these, or concatenations of
 these with its `LiteralString` parameters.
-Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
+Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/imported_fragments.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
 
 r[hosts.python.queries-files]
 Named queries in `.sql` files (aiosql, sqlc, PugSQL, PgTyped headers, or one query per

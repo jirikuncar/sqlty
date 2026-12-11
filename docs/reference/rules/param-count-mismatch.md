@@ -36,8 +36,8 @@ connection, when the file binds the receiver to `psycopg.connect(...)`,
 `rustmy.aio.create_pool(...)`, `<connection>.cursor()`, `<pool>.acquire()` or a
 driver class annotation, the `execute` and
 `scalar` helpers of `sqlty.drivers.psycopg`, a Django cursor and `Model.objects.raw`, and
-SQLAlchemy's `execute(text(query), {...})` with a dict literal. The query is a literal,
-`SQL[T]("...")` of one, or a name assigned once to one.
+SQLAlchemy's `execute(text(query), {...})` with a dict literal. The query is read as a helper's is, each
+variant of one built in branches on its own.
 
 Positional arguments for named placeholders, or the reverse, and calls that do
 not spell their arguments out (`params` as a variable, `*rest`, `**kwargs`),

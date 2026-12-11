@@ -21,8 +21,6 @@ dynamic-query = "warn"
 
 ## A composition
 
-<!-- mdtest:xfail driver calls read literals and names bound to them only -->
-
 ```python
 from typing import Any
 
@@ -46,8 +44,6 @@ async def unmodelled(conn: AsyncConnection[Any], column: str) -> None:
 
 ## A concatenation
 
-<!-- mdtest:xfail driver calls read literals and names bound to them only -->
-
 ```python
 from typing import Any
 
@@ -64,8 +60,6 @@ async def joined(conn: AsyncConnection[Any]) -> None:
 ## Variants
 
 Each variant is checked, its parameters too.
-
-<!-- mdtest:xfail driver calls read literals and names bound to them only -->
 
 ```python
 from typing import Any, LiteralString
@@ -98,8 +92,6 @@ async def inline(conn: AsyncConnection[Any], by_name: bool) -> None:
 
 A parameter, an f-string or the result of an unknown call is reported, as for a helper.
 
-<!-- mdtest:xfail driver calls read literals and names bound to them only -->
-
 ```python
 from typing import Any
 
@@ -126,8 +118,6 @@ async def built(conn: AsyncConnection[Any]) -> None:
 The `Any` of `Connection[Any]` is the row factory, not a declared row, so it is no opt-out
 of `unchecked-query` as `SQL[Any]` is for a helper.
 
-<!-- mdtest:xfail driver calls read literals and names bound to them only -->
-
 ```python
 from typing import Any
 
@@ -144,8 +134,6 @@ def find(conn: psycopg.Connection[Any], column: str) -> Any:
 
 sqlite3, asyncpg, `executemany`, SQLAlchemy `text()` and a Django cursor read the query the
 same way. SQLAlchemy and Django are known by the call, not by the receiver's annotation.
-
-<!-- mdtest:xfail driver calls read literals and names bound to them only -->
 
 ```python
 import sqlite3
@@ -238,8 +226,6 @@ def remove(db, query: str) -> None:
 ```
 
 ## A composition breaks against another schema
-
-<!-- mdtest:xfail driver calls read literals and names bound to them only -->
 
 `against.sql`:
 

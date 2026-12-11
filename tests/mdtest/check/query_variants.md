@@ -232,53 +232,6 @@ def find(foo: str | None) -> list[tuple[int, str]]:
     return fetch_all("SELECT id, foo FROM foos WHERE " + where(foo), tuple[int, str])
 ```
 
-## A function imported from another module that returns a fragment
-
-Its returns may be names its module binds to literals, and a conditional expression of them.
-
-<!-- mdtest:xfail only functions of the same module are followed -->
-
-`fragments.py`:
-
-```python
-from typing import LiteralString
-
-NULL = "foo IS NULL"
-NOT_NULL = "foo IS NOT NULL"
-
-
-def where(foo: str | None) -> LiteralString:
-    return NULL if foo is None else NOT_NULL
-
-
-def count(*, strict: bool) -> LiteralString:
-    if strict:
-        return "count(*)"
-    return "count(nope)"
-```
-
-```python
-import fragments
-from fragments import count, where
-
-from db import fetch_all
-
-
-def find(foo: str | None) -> list[tuple[int, str]]:
-    # error: [nullable-mismatch] "(variant: line 8 of fragments)"
-    return fetch_all("SELECT id, foo FROM foos WHERE " + where(foo), tuple[int, str])
-
-
-def total(strict: bool) -> list[tuple[int]]:
-    # error: [unknown-column] "(variant: line 14 of fragments)"
-    return fetch_all("SELECT " + count(strict=strict) + " FROM foos", tuple[int])
-
-
-def dotted(strict: bool) -> list[tuple[int]]:
-    # error: [unknown-column] "(variant: line 14 of fragments)"
-    return fetch_all("SELECT " + fragments.count(strict=strict) + " FROM foos", tuple[int])
-```
-
 ## A literal dict lookup
 
 ```python

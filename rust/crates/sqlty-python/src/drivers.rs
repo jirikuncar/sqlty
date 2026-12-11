@@ -186,6 +186,29 @@ pub fn find_in<'a>(
     scan: &Scan<'a>,
     types: &dyn ArgTypes,
 ) -> Vec<DriverCall> {
+    find_all_in(source, body, imported, scan, types).0
+}
+
+/// A recognised driver call whose query is neither a literal nor a name bound to one.
+pub struct Unread<'a> {
+    /// The call with an empty `query`.
+    pub found: DriverCall,
+    /// The call expression.
+    pub call: &'a ExprCall,
+    /// The expression the query comes from.
+    pub query: &'a Expr,
+    /// The functions and classes around the call, outermost first.
+    pub stack: Vec<Scope>,
+}
+
+/// [`find_in`], and the calls whose query it cannot read.
+pub fn find_all_in<'a>(
+    source: &str,
+    body: &'a [Stmt],
+    imported: &Table,
+    scan: &Scan<'a>,
+    types: &dyn ArgTypes,
+) -> (Vec<DriverCall>, Vec<Unread<'a>>) {
     let helpers = imported.values().any(|name| {
         let dotted = format!("{name}.");
         BUNDLED
@@ -204,6 +227,7 @@ pub fn find_in<'a>(
         lines: None,
         source,
         found: Vec::new(),
+        unread: Vec::new(),
         row_class: None,
         reads_rows: None,
         chained: chained(scan),
@@ -215,10 +239,12 @@ pub fn find_in<'a>(
     }
     let mut found = finder.found;
     found.sort_by_key(|call| call.query_span);
-    found
+    (found, finder.unread)
 }
 
 type Binding<'a> = (Option<&'a Expr>, Option<&'a Expr>);
+
+type Query<'a> = Result<String, &'a Expr>;
 
 struct Finder<'a, 's> {
     scan: &'s Scan<'a>,
@@ -230,6 +256,7 @@ struct Finder<'a, 's> {
     lines: Option<Lines>,
     source: &'s str,
     found: Vec<DriverCall>,
+    unread: Vec<Unread<'a>>,
     row_class: Option<String>,
     reads_rows: Option<&'static str>,
     chained: HashMap<(usize, usize), &'static str>,
@@ -245,31 +272,32 @@ impl<'a> Finder<'a, '_> {
             .collect();
         if let Some((driver, bundled)) = self.bundled(call, stack) {
             for (first, arg) in bundled {
-                let query = self.query_of(first, &chain);
-                self.calls(call, first, arg, driver, query, stack, false);
+                if let Ok(query) = self.query_of(first, &chain) {
+                    self.calls(call, first, arg, driver, Ok(query), stack, false);
+                }
             }
             return;
         }
         if let Some((first, items)) = self.bundled_asyncpg(call) {
-            if let Some(query) = self.query_of(first, &chain) {
+            if let Ok(query) = self.query_of(first, &chain) {
                 let params = items
                     .iter()
                     .enumerate()
                     .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
                     .collect();
-                self.push(call, first, query, Some(params), "asyncpg", None);
+                self.push(call, first, Ok(query), Some(params), "asyncpg", None, stack);
             }
             return;
         }
         let args = &call.arguments.args;
         if call.func.as_attribute_expr().is_some_and(is_raw) {
-            if let Some((first, query)) = args
+            if let Some(first) = args
                 .first()
                 .filter(|_| !args.iter().any(|arg| matches!(arg, Expr::Starred(_))))
-                .and_then(|first| Some((first, self.query_of(first, &chain)?)))
             {
+                let query = self.query_of(first, &chain);
                 let arg = args.get(1).or_else(|| keyword(call, "params"));
-                self.calls(call, first, arg, "django", Some(query), stack, false);
+                self.calls(call, first, arg, "django", query, stack, false);
             }
             return;
         }
@@ -290,9 +318,9 @@ impl<'a> Finder<'a, '_> {
                     .get(1)
                     .or_else(|| keyword(call, "parameters"))
                     .or_else(|| keyword(call, "params"));
-                if arg.is_some_and(|arg| matches!(arg, Expr::Dict(_))) {
+                if arg.is_none_or(|arg| matches!(arg, Expr::Dict(_))) {
                     self.reads_rows = None;
-                    self.calls(call, &args[0], arg, "sqlalchemy", Some(query), stack, false);
+                    self.calls(call, &args[0], arg, "sqlalchemy", query, stack, false);
                 }
                 return;
             }
@@ -302,13 +330,10 @@ impl<'a> Finder<'a, '_> {
         };
         let checked = methods(driver).contains(&attr)
             && !args.iter().any(|arg| matches!(arg, Expr::Starred(_)));
-        let Some((first, query)) = args
-            .first()
-            .filter(|_| checked)
-            .and_then(|first| Some((first, self.query_of(first, &chain)?)))
-        else {
+        let Some(first) = args.first().filter(|_| checked) else {
             return;
         };
+        let query = self.query_of(first, &chain);
         self.row_class = ROWS
             .contains(&(driver, attr))
             .then(|| self.row_class(first, &chain))
@@ -343,7 +368,15 @@ impl<'a> Finder<'a, '_> {
                     .enumerate()
                     .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
                     .collect();
-                self.push(call, first, query.clone(), Some(params), driver, None);
+                self.push(
+                    call,
+                    first,
+                    query.clone(),
+                    Some(params),
+                    driver,
+                    None,
+                    stack,
+                );
             }
             return;
         }
@@ -362,23 +395,15 @@ impl<'a> Finder<'a, '_> {
             }
         }
         if attr != "executemany" {
-            self.calls(call, first, arg, driver, Some(query), stack, false);
+            self.calls(call, first, arg, driver, query, stack, false);
         } else if let Some(rows) = arg.and_then(elements) {
             for row in rows {
-                self.calls(
-                    call,
-                    first,
-                    Some(row),
-                    driver,
-                    Some(query.clone()),
-                    stack,
-                    true,
-                );
+                self.calls(call, first, Some(row), driver, query.clone(), stack, true);
             }
         }
     }
 
-    fn text_query(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<String> {
+    fn text_query(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<Query<'a>> {
         let first = match first {
             Expr::Name(name) => self.bound(name.id.as_str(), chain)?,
             first => first,
@@ -392,14 +417,16 @@ impl<'a> Finder<'a, '_> {
         {
             return None;
         }
-        self.query_of(&text.arguments.args[0], chain)
+        Some(self.query_of(&text.arguments.args[0], chain))
     }
 
-    fn query_of(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<String> {
-        literal(Some(first), self.source).or_else(|| match first {
-            Expr::Name(name) => self.query(name.id.as_str(), chain),
-            _ => None,
-        })
+    fn query_of(&mut self, first: &'a Expr, chain: &[Scope]) -> Query<'a> {
+        literal(Some(first), self.source)
+            .or_else(|| match first {
+                Expr::Name(name) => self.query(name.id.as_str(), chain),
+                _ => None,
+            })
+            .ok_or(first)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -409,13 +436,10 @@ impl<'a> Finder<'a, '_> {
         first: &'a Expr,
         arg: Option<&'a Expr>,
         driver: &'static str,
-        query: Option<String>,
+        query: Query<'a>,
         stack: &[Scope],
         many: bool,
     ) {
-        let Some(query) = query else {
-            return;
-        };
         let mut params = match arg {
             None => Some(Vec::new()),
             Some(Expr::NoneLiteral(_)) if driver == "rustmy" && !many => Some(Vec::new()),
@@ -425,7 +449,10 @@ impl<'a> Finder<'a, '_> {
             (Some(arg), None) => self.types.arg_type(arg, stack),
             _ => None,
         };
-        if driver == "rustmy" && kind.as_deref().is_some_and(is_scalar) && !has_named(&query) {
+        if driver == "rustmy"
+            && kind.as_deref().is_some_and(is_scalar)
+            && !query.as_deref().is_ok_and(has_named)
+        {
             kind = None;
             params = arg.map(|arg| vec![self.types.param(Key::Index(1), arg, stack)]);
         }
@@ -436,29 +463,46 @@ impl<'a> Finder<'a, '_> {
         if many && params.is_none() && single.is_none() {
             return;
         }
-        self.push(call, first, query, params, driver, single);
+        self.push(call, first, query, params, driver, single, stack);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn push(
         &mut self,
-        call: &ExprCall,
+        call: &'a ExprCall,
         first: &Expr,
-        query: String,
+        query: Query<'a>,
         params: Option<Vec<Param>>,
         driver: &'static str,
         single: Option<String>,
+        stack: &[Scope],
     ) {
         let line = self.line(call.start().to_usize());
-        self.found.push(DriverCall {
+        let mut found = DriverCall {
             line,
-            query,
+            query: String::new(),
             params,
             driver,
             single,
             query_span: (first.start().to_usize(), first.end().to_usize()),
             row_class: self.row_class.take(),
             reads_rows: self.reads_rows.take(),
-        });
+        };
+        match query {
+            Ok(query) => {
+                found.query = query;
+                self.found.push(found);
+            }
+            Err(query) => {
+                found.query_span = (query.start().to_usize(), query.end().to_usize());
+                self.unread.push(Unread {
+                    found,
+                    call,
+                    query,
+                    stack: stack.to_vec(),
+                });
+            }
+        }
     }
 
     fn line(&mut self, offset: usize) -> usize {

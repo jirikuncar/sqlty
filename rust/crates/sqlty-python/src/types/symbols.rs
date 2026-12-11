@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor};
 use ruff_python_ast::{
-    self as ast, ExceptHandler, Expr, ExprContext, ModModule, Operator, Stmt, StmtClassDef, UnaryOp,
+    self as ast, ExceptHandler, Expr, ExprContext, ModModule, Operator, Stmt, StmtClassDef,
+    StmtFunctionDef, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextRange};
 
@@ -41,6 +42,7 @@ pub struct Source {
     globals: std::sync::OnceLock<HashSet<String>>,
     local: std::sync::OnceLock<HashMap<String, Local>>,
     pub(crate) kinds: std::sync::OnceLock<HashMap<String, Option<String>>>,
+    functions: std::sync::OnceLock<HashMap<String, usize>>,
 }
 
 impl Source {
@@ -76,6 +78,7 @@ impl Source {
             globals: std::sync::OnceLock::new(),
             local: std::sync::OnceLock::new(),
             kinds: std::sync::OnceLock::new(),
+            functions: std::sync::OnceLock::new(),
             syntax,
             comments,
             version,
@@ -118,6 +121,22 @@ impl Source {
         self.module = module.map(str::to_string);
         self.targets = std::sync::OnceLock::new();
         self
+    }
+
+    /// The undecorated module-level `def name` when the module binds `name` only there.
+    pub fn function(&self, name: &str) -> Option<&StmtFunctionDef> {
+        let functions = self.functions.get_or_init(|| {
+            let defined =
+                self.body().iter().enumerate().filter_map(|(at, stmt)| {
+                    Some((stmt.as_function_def_stmt()?.name.to_string(), at))
+                });
+            defined.collect()
+        });
+        let function = self
+            .body()
+            .get(*functions.get(name)?)?
+            .as_function_def_stmt()?;
+        (function.decorator_list.is_empty() && !self.rebound(name)).then_some(function)
     }
 
     /// `imports_of` this module: the functions and modules its imports bind.
