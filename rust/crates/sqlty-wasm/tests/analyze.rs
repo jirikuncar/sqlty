@@ -166,7 +166,7 @@ fn signature_help_names_the_active_parameter() {
                 "label": "left(string: text, n: integer) -> text",
                 "documentation": {
                     "kind": "markdown",
-                    "value": "[Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-OTHER)",
+                    "value": "[Documentation](https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-OTHER)",
                 },
                 "parameters": [{"label": [5, 17]}, {"label": [19, 29]}],
             }],

@@ -88,7 +88,7 @@ test("signature help comes from the engine", async () => {
     [
       [
         "left(string: text, n: integer) -> text",
-        "[Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-OTHER)",
+        "[Documentation](https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-OTHER)",
       ],
     ],
   );

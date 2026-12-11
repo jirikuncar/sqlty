@@ -1167,6 +1167,7 @@ const LOADED: &[Loaded] = &[
     ("postgres", "CREATE TABLE t (a int); CREATE INDEX ON", "t", &["a:INT"]),
     ("postgres", "CREATE TABLE t (a int); CREATE POLICY p ON nowhere USING (true); CREATE POLICY q; ALTER POLICY r RENAME", "t", &["a:INT", "skipped statement CREATE POLICY q", "skipped statement ALTER POLICY r RENAME"]),
     ("postgres", "CREATE TABLE t (a int); CREATE FUNCTION; CREATE VIEW", "t", &["a:INT", "skipped view "]),
+    ("postgres", "CREATE TABLE t (a int); ALTER TABLE nowhere ALTER CONSTRAINT c NOT ENFORCED", "t", &["a:INT"]),
     ("mysql", "CREATE TABLE t (a int, b int, CHECK (a > 0) NOT ENFORCED) PARTITION BY HASH (a) PARTITIONS 4", "t", &["a:INT", "b:INT"]),
     ("postgres", "CREATE TABLE t (id INT, at DATE, CONSTRAINT c UNIQUE NULLS NOT DISTINCT (id) WITH (fillfactor = 1)) PARTITION BY RANGE (at) WITH (fillfactor = 70) TABLESPACE fast", "t", &["id:INT", "at:DATE"]),
     ("mysql", "CREATE TABLE t LIKE nowhere", "t", &["*", "skipped table t"]),

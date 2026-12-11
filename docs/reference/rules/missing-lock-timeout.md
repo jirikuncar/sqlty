@@ -16,7 +16,8 @@ Default severity: **warn**
 Reports the first new statement of a migration file that takes a lock that
 blocks writes to a table that has rows (`ALTER TABLE`, `DROP TABLE`,
 `DROP INDEX`, `LOCK TABLE`, `TRUNCATE`, `CREATE INDEX`, `REINDEX` and
-`REFRESH MATERIALIZED VIEW` without `CONCURRENTLY`, `VACUUM FULL`, `CLUSTER`)
+`REFRESH MATERIALIZED VIEW` without `CONCURRENTLY`, `VACUUM FULL`, `CLUSTER`,
+`REPACK`, even `CONCURRENTLY`, which swaps the files under ACCESS EXCLUSIVE)
 before the file sets `lock_timeout`. Once per file.
 
 `against.sql`:
