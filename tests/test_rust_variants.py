@@ -45,10 +45,14 @@ SIGNATURES = [
 ]
 
 
-def same(source: str, limit: int = 64) -> int:
+def rows(source: str, start: int, limit: int = 64) -> list[tuple[bool, list[str] | None]]:
     found = call_variants(source, sys.version_info[:2], limit)
     assert found is not None
-    return sum(bool(read) for _, read, *_ in found)
+    return [
+        (read, None if variants is None else sorted(text for text, _, _ in variants))
+        for at, read, variants, *_ in found
+        if at >= start
+    ]
 
 
 CASES = {
@@ -134,20 +138,69 @@ CASES = {
 }
 
 
-@pytest.mark.parametrize("body", CASES.values(), ids=CASES.keys())
-def test_cases(body: str) -> None:
-    assert same(HEAD + SIGNATURES[0] + "\n" + body) >= 1
+# fmt: off
+EXPECTED = {
+    "conditional": [(True, ["SELECT id FROM users a", "SELECT id FROM users b"])],
+    "branches": [(True, ["SELECT id FROM users", "SELECT id FROM users x", "SELECT id FROM users y"])],
+    "literal": [
+        (True, ["SELECT id FROM userscreated DESC WHERE a", "SELECT id FROM userscreated DESC WHERE b", "SELECT id FROM userscreated WHERE a", "SELECT id FROM userscreated WHERE b"]),
+        (True, ["a", "b"]),
+    ],
+    "match": [(True, ["SELECT id FROM users one", "SELECT id FROM users rest"])],
+    "returns": [(True, ["a", "b"]), (True, [" yes", "a", "b"])],
+    "declared": [(True, ["SELECT %s", "SELECT 1"])],
+    "composed": [(True, ['SELECT "a", "b" FROM "a"', 'SELECT "a", "b" FROM "b"'])],
+    "dynamic": [(True, None)],
+    "loop": [(True, None)],
+    "inside": [(True, None)],
+    "composed unbound": [(True, None), (True, ["SELECT id FROM users"])],
+    "starred": [(True, None), (True, None), (True, None), (True, ["users"]), (True, ["SELECT id FROM users"])],
+    "unpassed": [(True, [" WHERE ap", " WHERE b", " yes", "q"]), (True, None), (True, ["SELECT id FROM users"])],
+    "patterns": [(True, ["SELECT id FROM users one", "SELECT id FROM users rest"]), (True, ["SELECT id FROM users"])],
+    "annotations": [(True, ["anew", "aold", "bnew", "bold"]), (True, ["a", "b"]), (True, ["SELECT id FROM users"])],
+    "values": [(True, None), (True, ["SELECT id FROM users"])],
+    "statements": [
+        (True, ["SELECT id FROM users x x x x a m m", "SELECT id FROM users x x x x b m m", "SELECT id FROM users x x x x o m m", "SELECT id FROM users x x x x r m m"]),
+        (False, None),
+        (True, ["SELECT id FROM users"]),
+    ],
+    "nonlocal": [(True, None)],
+    "default": [(True, None), (True, None), (True, None), (True, ["SELECT id FROM users"])],
+}
+COUNTS = {"dict": (8, 5), "flow": (17, 5), "more": (12, 5), "unread": (9, 3), "loops": (7, 7)}
+# fmt: on
+
+
+@pytest.mark.parametrize("name", EXPECTED)
+def test_calls_read_their_variants(name: str) -> None:
+    prefix = HEAD + SIGNATURES[0] + "\n"
+
+    assert rows(prefix + CASES[name], len(prefix)) == EXPECTED[name]
+
+
+@pytest.mark.parametrize("name", COUNTS)
+def test_a_dense_module_reads_the_calls_it_can_resolve(name: str) -> None:
+    prefix = HEAD + SIGNATURES[0] + "\n"
+
+    found = rows(prefix + CASES[name], len(prefix))
+
+    assert (len(found), sum(variants is not None for _, variants in found)) == COUNTS[name]
 
 
 def test_a_module_without_psycopg() -> None:
-    assert (
-        same("from sqlty import SQL\ndef build(flag):\n    run(other(flag))\n    run('SELECT 1')\n")
-        >= 1
-    )
+    source = "from sqlty import SQL\ndef build(flag):\n    run(other(flag))\n    run('SELECT 1')\n"
+
+    assert rows(source, 0) == [(True, None), (True, None), (True, ["SELECT 1"])]
 
 
-def test_limits() -> None:
+def test_more_variants_than_the_limit_are_not_read() -> None:
     flags = "".join(f"    q += ' a{i}' if f{i} else ' b{i}'\n" for i in range(13))
     source = HEAD + "def build(**f):\n    q = BASE\n" + flags + "    run(q)\n"
-    assert same(source) >= 1
-    assert same(HEAD + SIGNATURES[0] + "\n" + CASES["literal"], limit=3) >= 1
+    prefix = HEAD + SIGNATURES[0] + "\n"
+
+    assert rows(source, len(HEAD)) == [(True, None)]
+    assert rows(prefix + CASES["literal"], len(prefix), limit=3) == [
+        (True, None),
+        (True, ["a", "b"]),
+    ]
+    assert len(rows(prefix + CASES["literal"], len(prefix))[0][1] or []) == 4

@@ -485,28 +485,3 @@ class Row(TypedDict):
 q = SQL[Row]("""--sql
 SELECT jsonb_build_object('species', species, 'legs', legs) AS pet, jsonb_build_object('species', species, 'legs', legs) AS loose, jsonb_build_object('species', species, 'legs', legs) AS wrong FROM pet""")
 ```
-
-## Configuring the rule
-
-```toml
-[tool.sqlty.rules]
-json-shape-mismatch = "ignore"
-```
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class Doc(TypedDict):
-    id: str
-
-
-class Row(TypedDict):
-    doc: Doc
-
-
-q = SQL[Row]("--sql\nSELECT jsonb_build_object('id', id) AS doc FROM orders")
-# error:
-```

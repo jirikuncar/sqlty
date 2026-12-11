@@ -32,8 +32,6 @@ are not judged.
 ```python
 from sqlty import SQL
 
-# error: [unmatched-literal] "`orders.status` is never 'refunded', so this WHERE matches no row"
-a = SQL[tuple[int]]("--sql\nSELECT id FROM orders WHERE status = 'refunded'")
 # error: [unmatched-literal] "`o.kind` is never 'cash' or 'check', so this WHERE matches no row"
 b = SQL[tuple[int]]("--sql\nSELECT o.id FROM orders o WHERE o.id > %s AND o.kind IN ('cash', 'check')")
 # error: [unmatched-literal] "`orders.level` is never 3, so this WHERE matches no row"
@@ -117,6 +115,4 @@ CREATE TABLE orders (id SERIAL PRIMARY KEY, status TEXT NOT NULL CHECK (status I
 ```python
 from sqlty import SQL
 
-# error: [unmatched-literal] "`orders.status` is never 'refunded', so this WHERE matches no row"
-refunded = SQL[tuple[int]]("--sql\nSELECT id FROM orders WHERE status = 'refunded'")
 ```

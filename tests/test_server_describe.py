@@ -16,6 +16,7 @@ from tests._mdtest.parser import parse
 
 ROOT = Path(__file__).parent.parent
 SOURCES = [ROOT / "tests" / "mdtest", ROOT / "docs"]
+LITERAL_TYPES = {"'": "str", '"': "str", "T": "bool", "F": "bool"}
 
 KNOWN_DIFFERENCES: dict[str, str] = {
     "mysql:tests/mdtest/mysql/functions.md:338": "MySQL predicates are `int`; sqlty types `MEMBER OF` like `IN`",
@@ -92,7 +93,7 @@ def python_type(column: core.ColumnInfo) -> str | None:
     python = (column.python_type or "").removesuffix(" | None")
     if python.startswith("typing.Literal["):
         value = python.removeprefix("typing.Literal[")
-        return "str" if value[0] in "'\"" else "bool" if value[0] in "TF" else "int"
+        return LITERAL_TYPES.get(value[0], "int")
     return None if python in {"", "typing.Any"} else python
 
 

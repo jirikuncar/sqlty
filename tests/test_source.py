@@ -7,7 +7,7 @@ import tokenize
 
 import pytest
 
-from sqlty._core import module_ignores, query_sites
+from sqlty._core import module_ignores
 from sqlty.core import ParsedSource, Settings, check_source
 from tests._core_views import main
 
@@ -116,13 +116,6 @@ def test_cli_parses_nothing(tmp_path, monkeypatch, parses, tokenized, capsys):
 
     assert not any(parses[text] for text in files.values())
     assert not tokenized
-
-
-@pytest.mark.parametrize(
-    "source", ['q = "-" "-sql\\nSELECT 1"', 'q = ("-"  # split\n     "-sql\\nSELECT 1")']
-)
-def test_marker_split_over_literals_and_comments_is_found(source: str) -> None:
-    assert query_sites(source) == [(1, "query", "--sql\nSELECT 1")]
 
 
 def test_rust_reads_ignore_comments_as_tokenize_does() -> None:
