@@ -113,3 +113,21 @@ fn a_bare_carriage_return_ends_a_line() {
     assert_eq!(found[0].len(), 1, "{found:?}");
     assert_eq!(found[0][0].line, 3, "{found:?}");
 }
+
+#[test]
+fn a_schema_finding_split_across_files_belongs_to_neither() {
+    let (first, second) = (
+        "CREATE TABLE notes (org_id INT);\nALTER TABLE notes",
+        "ENABLE ROW LEVEL SECURITY;\nCREATE POLICY t ON notes USING (org_id = current_setting('app.org')::int);",
+    );
+    let (schema, _) =
+        sqlty_sql::analyzer::load_schema_with_skipped(&format!("{first}\n{second}"), "postgres");
+    let rules = RuleConfig::default();
+    let found = check_schema(&schema, &[(first, &rules), (second, &rules)]);
+    assert!(found.iter().all(Vec::is_empty), "{found:?}");
+    let joined = format!("{first}\n{second}");
+    assert_eq!(
+        check_schema(&schema, &[(&joined, &rules)])[0][0].span,
+        33..76
+    );
+}

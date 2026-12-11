@@ -155,6 +155,11 @@ def test_the_codec_ignores_a_config_that_does_not_parse(tmp_path):
     assert b"pyproject.toml" in done.stderr
 
 
+def test_the_incremental_decoder_transforms_the_module_once_all_of_it_is_read():
+    code = b'q = """--sql\nSELECT 1::INTEGER\n"""'
+    assert list(codecs.iterdecode([code[:10], code[10:]], "sqlty")) == [decode(code)[0]]
+
+
 def test_the_stream_reader_decodes_the_whole_stream():
     import sqlty.magic  # noqa: F401  (registers the codec)
 
