@@ -110,13 +110,37 @@ A query passed as a plain constant string is checked too, once a schema is set: 
 a named constant or a constant concatenation given to `database/sql`, pgx, sqlx or scany. Its
 SQL is checked against the schema, and its placeholders against the call's arguments, with no
 row or parameter types to compare. A project with a schema may see new findings in such
-calls. A query given pgx `NamedArgs` is not checked, nor is a query built at run time, which
-`dynamic-query` reports.
+calls. A query built at run time is not checked: `dynamic-query` reports it.
 
 ```go
 db.Query("SELECT id FROM users WHERE id = $1")          // param-count-mismatch: query takes 1 parameters, 0 given
 db.NamedExec("INSERT INTO users (email, valu) VALUES (:email, :value)", u) // unknown-column
 ```
+
+### Named arguments
+
+pgx's `NamedArgs`, `StrictNamedArgs`, `StructArgs` and `StrictStructArgs` bind `@name`
+placeholders. The analyzer checks each placeholder has a value: pgx binds NULL for a
+missing `NamedArgs` key, so write `nil` to mean NULL. A `Strict` form also may not name
+anything the query does not use, and a struct gives its exported fields, named by their
+`db` tag or else the field name. With `sqlty.SQL[R, P]`, each value must fit its parameter of
+`P`, and the query names its parameters `@name` once `P` declares them and it numbers none:
+
+```go
+var Rename = sqlty.SQL[sqlty.NoRows, func(name string, email string)](
+	"UPDATE users SET name = @name WHERE email = @email")
+
+conn.Exec(ctx, string(Rename), pgx.NamedArgs{"name": "Ada", "emial": "ada@example.com"})
+// param-count-mismatch: `@email` has no value in pgx.NamedArgs (pgx binds NULL)
+conn.Exec(ctx, string(Rename), pgx.NamedArgs{"name": "Ada", "email": 1})
+// param-type-mismatch: `email` is int, but func(name string, email string) expects string
+conn.Exec(ctx, string(Rename), "Ada", "ada@example.com")
+// param-count-mismatch: the query has @name placeholders, which only pgx's NamedArgs bind
+```
+
+`database/sql`'s `sql.Named` values are checked as the driver binds them: by name on SQLite
+(`:name`, `@name`, `$name`), by position on PostgreSQL, whose drivers drop the names, and
+reported on MySQL, whose driver rejects them.
 
 A helper that takes the query as a plain `string` is checked once `[[functions]]` names it
 by its package path, with a method's type:
@@ -187,7 +211,7 @@ _, err = stmt.ExecContext(ctx, "bob@example.com", nil)
 
 A `*sql.Stmt` held in a field or a package variable is not checked, nor is a local one that
 is assigned anything else or has its address taken, nor are the arguments of a call that
-passes a `sql.Named` or `sql.Out`. `R` is checked against the query, but not against the
+passes a `sql.Out`. `R` is checked against the query, but not against the
 `Scan` that reads its rows: `database/sql` scans columns by position into the arguments of
 `Scan`.
 

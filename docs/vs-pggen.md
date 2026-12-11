@@ -49,7 +49,6 @@ want your own structs, pgx v5 and no database in the build.
 
 ## What SQLTy is missing
 
-- Named parameters.
 - A prebuilt `sqlty-vet` for Windows and Alpine Linux, and a golangci-lint plugin that builds
   without a checkout of the repository.
 

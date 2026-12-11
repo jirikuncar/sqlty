@@ -92,17 +92,16 @@ pub unsafe extern "C" fn sqlty_query(
         |workspace, (path, sql, declared)| {
             let settings = workspace.settings(Path::new(path))?;
             let rules = Checker::of(&settings, None).rules;
-            let mut answer = sqlty_wasm::query(
-                sql,
-                settings.dialect,
-                settings.schema.as_deref(),
-                &rules,
-                &sqlty_wasm::Asked {
-                    language: Some(sqlty_wasm::Language::Go),
-                    overrides: Some(TypeOverrides::new(&settings.types, settings.dialect)?),
-                    ..sqlty_wasm::Asked::default()
-                },
-            );
+            let asked = sqlty_wasm::Asked {
+                language: Some(sqlty_wasm::Language::Go),
+                overrides: Some(TypeOverrides::new(&settings.types, settings.dialect)?),
+                ..sqlty_wasm::Asked::default()
+            };
+            let schema = settings.schema.as_deref();
+            let mut answer =
+                sqlty_wasm::declared::ask(&declared, sql, settings.dialect, schema, |sql| {
+                    sqlty_wasm::query(sql, settings.dialect, schema, &rules, &asked)
+                });
             answer["warnings"] = json!(workspace.warnings());
             let schema = settings
                 .schema

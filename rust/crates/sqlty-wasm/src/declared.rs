@@ -2,6 +2,9 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlty_python::utf16::Utf16;
+use sqlty_sql::analyzer::{route, SchemaData, SqlDialect};
+use sqlty_sql::placeholders::{pgx_names, Rewritten};
 
 /// What a Go host declares for a query: its row type and the parameters of `P`.
 #[derive(Default, Deserialize)]
@@ -20,6 +23,25 @@ struct Call {
     args: Option<usize>,
     #[serde(default)]
     named: bool,
+    #[serde(default)]
+    bound: Option<Bound>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "by", rename_all = "kebab-case")]
+enum Bound {
+    Pgx {
+        of: String,
+        #[serde(default)]
+        strict: bool,
+        #[serde(default)]
+        names: Option<Vec<String>>,
+        #[serde(default)]
+        after: usize,
+    },
+    SqlNamed {
+        names: Vec<String>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -90,15 +112,115 @@ struct Judge<'a> {
     database: &'a str,
     found: Vec<Value>,
     scanned: Vec<Value>,
+    bound: Option<Vec<Option<u64>>>,
+}
+
+/// The answer `query` gives for `sql`, read as pgx sends it when `declared` runs it with pgx's
+/// named arguments, or declares parameters for a query that names its placeholders `@name`
+/// and numbers none (`r[hosts.go.placeholders.pgx]`, PostgreSQL only): offsets stay in `sql`,
+/// each parameter answers its `name`, and `pgx` says whether `sql` also numbers placeholders.
+pub fn ask(
+    declared: &Declared,
+    sql: &str,
+    dialect: &str,
+    schema: Option<&SchemaData>,
+    query: impl FnOnce(&str) -> Value,
+) -> Value {
+    let postgres = || route(sql, dialect, schema).0.parse() == Ok(SqlDialect::Postgres);
+    let Some(rewritten) = declared.pgx(sql).filter(|_| postgres()) else {
+        return query(sql);
+    };
+    let mut answer = query(&rewritten.text);
+    let numbered = rewritten
+        .numbered
+        .iter()
+        .any(|(at, _)| sql.as_bytes()[at.start] == b'$');
+    let units = Utf16::new(sql);
+    let edits: Vec<(usize, usize, usize)> = rewritten
+        .numbered
+        .iter()
+        .map(|(at, number)| (units.at(at.start), at.len(), number.to_string().len() + 1))
+        .collect();
+    let respell = |spanned: &mut Value| {
+        for key in ["start", "end"] {
+            if let Some(at) = spanned[key]
+                .as_u64()
+                .and_then(|at| usize::try_from(at).ok())
+            {
+                spanned[key] = json!(written(&edits, at));
+            }
+        }
+    };
+    for diagnostic in answer["diagnostics"].as_array_mut().into_iter().flatten() {
+        respell(diagnostic);
+        diagnostic["fix"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .for_each(respell);
+    }
+    for param in answer["params"].as_array_mut().into_iter().flatten() {
+        let index = param["index"]
+            .as_u64()
+            .and_then(|i| usize::try_from(i).ok());
+        let name = index.and_then(|i| rewritten.names.get(i.checked_sub(1)?)?.as_deref());
+        param["name"] = json!(name);
+    }
+    answer["pgx"] = json!({ "numbered": numbered });
+    answer
+}
+
+fn written(edits: &[(usize, usize, usize)], at: usize) -> usize {
+    let (mut original, mut respelled) = (0, 0);
+    for &(start, len, new_len) in edits {
+        let new_start = respelled + start - original;
+        if at < new_start {
+            break;
+        }
+        if at < new_start + new_len {
+            return start;
+        }
+        (original, respelled) = (start + len, new_start + new_len);
+    }
+    original + at - respelled
+}
+
+impl Declared {
+    fn pgx(&self, sql: &str) -> Option<Rewritten> {
+        let bound = self
+            .call
+            .as_ref()
+            .is_some_and(|call| matches!(call.bound, Some(Bound::Pgx { .. })));
+        let typed = self
+            .signature
+            .as_ref()
+            .and_then(|signature| signature.params.as_ref())
+            .is_some_and(|params| !params.is_empty());
+        if !bound && !typed {
+            return None;
+        }
+        let found = pgx_names(sql);
+        let declares = typed && !found.names.is_empty() && !numbers(sql, &found);
+        (bound || declares).then_some(found)
+    }
+}
+
+fn numbers(sql: &str, rewritten: &Rewritten) -> bool {
+    rewritten
+        .numbered
+        .iter()
+        .any(|(at, _)| sql.as_bytes()[at.start] == b'$')
 }
 
 /// Add to `answer`, a Go `query` answer, the problems of what `declared` says of it as
 /// `judged`, each with its `fix` edits in the host's offsets, and, per struct field matched to
 /// a column, `scanned`: its `field` index and whether the column is `nullable`. A `call` passes
 /// a plain string query: without a `schema` it is not checked, and with one its placeholders
-/// are judged against the call's arguments.
+/// are judged against the call's arguments. A `call` with a `signature` passes a `SQL[R, P]`:
+/// only its arguments are judged. Named arguments answer `bound`: per name, the index of the
+/// parameter it binds.
 pub fn judge(answer: &mut Value, declared: &Declared, schema: bool) {
-    if declared.call.is_some() && !schema {
+    if declared.call.is_some() && declared.signature.is_none() && !schema {
         answer["diagnostics"] = json!([]);
         return;
     }
@@ -109,6 +231,7 @@ pub fn judge(answer: &mut Value, declared: &Declared, schema: bool) {
         database: answer["database"].as_str().unwrap_or_default(),
         found: Vec::new(),
         scanned: Vec::new(),
+        bound: None,
     };
     let columns: Vec<&Value> = answer["columns"].as_array().into_iter().flatten().collect();
     let rows = answer["returns_rows"] == true;
@@ -128,16 +251,18 @@ pub fn judge(answer: &mut Value, declared: &Declared, schema: bool) {
         .flatten()
         .any(|d| d["rule"] == "rejected-query");
     let params: Vec<&Value> = answer["params"].as_array().into_iter().flatten().collect();
-    if let Some(signature) = declared.signature.as_ref().filter(|_| !rejected) {
-        judge.params(signature, &params);
+    match (&declared.call, &declared.signature) {
+        _ if rejected => {}
+        (Some(call), _) => judge.call(call, &params, answer),
+        (None, Some(signature)) => judge.params(signature, &params),
+        (None, None) => {}
     }
-    if let Some(call) = declared.call.as_ref().filter(|_| !rejected) {
-        let sqlite = answer["dialect"] == "sqlite";
-        judge.call(call, &params, sqlite);
-    }
-    let (found, scanned) = (judge.found, judge.scanned);
+    let (found, scanned, bound) = (judge.found, judge.scanned, judge.bound);
     answer["judged"] = json!(found);
     answer["scanned"] = json!(scanned);
+    if let Some(bound) = bound {
+        answer["bound"] = json!(bound);
+    }
 }
 
 impl Judge<'_> {
@@ -377,7 +502,116 @@ impl Judge<'_> {
         }
     }
 
-    fn call(&mut self, call: &Call, params: &[&Value], sqlite: bool) {
+    fn call(&mut self, call: &Call, params: &[&Value], answer: &Value) {
+        let dialect = answer["dialect"].as_str().unwrap_or_default();
+        match &call.bound {
+            Some(Bound::Pgx {
+                of,
+                strict,
+                names,
+                after,
+            }) => {
+                let numbered = answer["pgx"]["numbered"] == true;
+                self.pgx(of, *strict, names.as_deref(), *after, numbered, params);
+            }
+            Some(Bound::SqlNamed { names }) => self.sql_named(names, params, dialect),
+            None if answer["pgx"].is_object() => self.report(
+                "param-count-mismatch",
+                "the query has @name placeholders, which only pgx's NamedArgs bind",
+                None,
+            ),
+            None => self.positional(call, params, dialect == "sqlite"),
+        }
+    }
+
+    fn pgx(
+        &mut self,
+        of: &str,
+        strict: bool,
+        names: Option<&[String]>,
+        after: usize,
+        numbered: bool,
+        params: &[&Value],
+    ) {
+        if numbered {
+            self.report("param-count-mismatch", &format!("pgx rewrites only the @name placeholders of a query given {of}, so its numbered placeholders take the named values"), None);
+        }
+        if after > 0 {
+            self.report(
+                "param-count-mismatch",
+                &format!("pgx drops the {after} arguments after {of}"),
+                None,
+            );
+        }
+        let Some(names) = names else {
+            return;
+        };
+        let used = placeholder_names(params);
+        let outcome = [" (pgx binds NULL)", ": pgx fails"][usize::from(strict)];
+        for name in used.iter().filter(|used| !names.contains(used)) {
+            self.report(
+                "param-count-mismatch",
+                &format!("`@{name}` has no value in {of}{outcome}"),
+                None,
+            );
+        }
+        for name in names.iter().filter(|name| strict && !used.contains(name)) {
+            self.report(
+                "param-count-mismatch",
+                &format!("`{name}` of {of} is not a placeholder of the query: pgx fails"),
+                None,
+            );
+        }
+        self.bind(names, params);
+    }
+
+    fn sql_named(&mut self, names: &[String], params: &[&Value], dialect: &str) {
+        match dialect {
+            "mysql" => self.report(
+                "param-count-mismatch",
+                "go-sql-driver/mysql rejects sql.Named arguments",
+                None,
+            ),
+            "sqlite" => {
+                for name in placeholder_names(params)
+                    .iter()
+                    .filter(|used| !names.contains(used))
+                {
+                    self.report(
+                        "param-count-mismatch",
+                        &format!("parameter `{name}` has no sql.Named argument"),
+                        None,
+                    );
+                }
+                if params.iter().any(|p| !p["name"].is_string()) {
+                    self.report("param-count-mismatch", "mattn/go-sqlite3 binds sql.Named arguments by name, so the query's `?` placeholders stay NULL", None);
+                }
+                self.bind(names, params);
+            }
+            "postgres" => {
+                let given = Call {
+                    args: Some(names.len()),
+                    named: false,
+                    bound: None,
+                };
+                self.positional(&given, params, false);
+                self.bound = Some((1..=names.len() as u64).map(Some).collect());
+            }
+            _ => {}
+        }
+    }
+
+    fn bind(&mut self, names: &[String], params: &[&Value]) {
+        let index = |name: &String| {
+            params
+                .iter()
+                .find(|p| p["name"] == name.as_str())
+                .and_then(|p| p["index"].as_u64())
+        };
+        self.bound = Some(names.iter().map(index).collect());
+    }
+
+    fn positional(&mut self, call: &Call, params: &[&Value], sqlite: bool) {
         let named = params.iter().any(|p| p["name"].is_string());
         let numbered = params.iter().any(|p| !p["name"].is_string());
         if call.named && numbered {
@@ -455,6 +689,16 @@ impl Judge<'_> {
             }
         }
     }
+}
+
+fn placeholder_names(params: &[&Value]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in params.iter().filter_map(|p| p["name"].as_str()) {
+        if !names.iter().any(|seen| seen == name) {
+            names.push(name.to_string());
+        }
+    }
+    names
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {

@@ -65,12 +65,24 @@ type Function struct {
 	QueryParam string `json:"query_param"`
 }
 
-// Call is a driver call given a constant query string: the engine checks it only with a
+// Call is a driver call given a query: the engine checks a constant string only with a
 // schema, and compares its placeholders with Args, the number of arguments after it (nil
-// when unknown), or with sqlx's :name binding when Named.
+// when unknown), with sqlx's :name binding when Named, or with the names Bound gives.
 type Call struct {
-	Args  *int `json:"args,omitempty"`
-	Named bool `json:"named"`
+	Args  *int   `json:"args,omitempty"`
+	Named bool   `json:"named"`
+	Bound *Bound `json:"bound,omitempty"`
+}
+
+// Bound is the named arguments of a call: By "pgx" for pgx's NamedArgs, StructArgs and their
+// Strict forms (Of names it, Names its keys when known, After the arguments that follow it),
+// or "sql-named" for database/sql's sql.Named values.
+type Bound struct {
+	By     string   `json:"by"`
+	Of     string   `json:"of,omitempty"`
+	Strict bool     `json:"strict,omitempty"`
+	Names  []string `json:"names"`
+	After  int      `json:"after,omitempty"`
 }
 
 // Row is a row type: sqlty.NoRows, one Value, or struct Fields matched to columns by name.
@@ -150,6 +162,7 @@ type Query struct {
 	Warnings    []string     `json:"warnings"`
 	Judged      []Judged     `json:"judged"`
 	Scanned     []Scanned    `json:"scanned"`
+	Bound       []*int       `json:"bound"`
 	failure
 }
 

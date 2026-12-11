@@ -33,7 +33,7 @@ func DatabaseSQL(ctx context.Context, db *sql.DB, tx *sql.Tx, email string) {
 	_, _ = db.Exec("DELETE FROM " + "userz WHERE id = 1")               // want "\\[unknown-table\\]"
 	_, _ = db.Query(marked)                                             // want "\\[unknown-table\\]"
 	_, _ = db.Query("SELECT id FROM users WHERE email = $1", email)
-	_, _ = db.Exec("UPDATE users SET name = $1 WHERE id = $2", sql.Named("name", "ada"))
+	_, _ = db.Exec("UPDATE users SET name = $1 WHERE id = $2", sql.Named("name", "ada")) // want "query takes 2 parameters, 1 given"
 	args := []any{1, 2}
 	_, _ = db.Query("SELECT id FROM users WHERE id = $1", args...)
 	_, _ = db.Query("SELECT id FROM users WHERE " + email)      // want "\\[dynamic-query\\] query is not a constant string, so it is not checked"

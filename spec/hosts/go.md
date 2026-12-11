@@ -30,7 +30,7 @@ call given a pgx rewriter (`r[hosts.go.drivers.named]`), or of a `SQL[R, P]` who
 declares parameters while the query has no numbered placeholder. A name used again keeps
 its number, so `P` lists the names in order of first use. Elsewhere `@` stays an operator
 (`@x`, `@@`, `<@`), and the Python and TypeScript hosts read `@name` as before.
-Status: planned ([plan](../../plans/2026-12-11-go-named-params.md))
+Verified by: rust/crates/sqlty-sql/tests/placeholders.rs::pgx_names, rust/crates/sqlty-wasm/tests/declared.rs::pgx_named_arguments_read_at_placeholders, go/analyzer/testdata/named/named.go
 
 r[hosts.go.drivers.named]
 A pgx v5 or `pgxscan` call, or a `r[hosts.go.helpers]` call, whose first argument after the
@@ -50,7 +50,7 @@ placeholders given positional arguments MUST be `param-count-mismatch`. Names in
 variable, and the errors `StructArgs` raises for an empty `db` tag or a repeated name, are
 not checked. The engine matches names and reports; the analyzer passes it the names and
 compares Go types.
-Status: planned ([plan](../../plans/2026-12-11-go-named-params.md))
+Verified by: go/analyzer/testdata/named/named.go, rust/crates/sqlty-wasm/tests/declared.rs::pgx_names_are_judged
 
 r[hosts.go.drivers.sql-named]
 A `database/sql` call whose arguments after the query are all `sql.Named` values MUST be
@@ -62,7 +62,7 @@ drivers drop the names, so the values are checked as other arguments are. On MyS
 call is `param-count-mismatch`, since go-sql-driver/mysql rejects named arguments. Other
 dialects, and a call that also passes a `sql.Out` or a value without a name, are not
 checked.
-Status: planned ([plan](../../plans/2026-12-11-go-named-params.md))
+Verified by: go/analyzer/testdata/sqlite/sqlite.go, go/analyzer/testdata/mysql/mysql.go, go/analyzer/testdata/databasesql/databasesql.go, rust/crates/sqlty-wasm/tests/declared.rs::sql_named_arguments_bind_as_the_driver_does
 
 r[hosts.go.drivers.dynamic]
 A query that is not a constant string, passed to a call `r[hosts.go.drivers]` names or

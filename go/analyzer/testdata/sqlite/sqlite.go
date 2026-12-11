@@ -35,4 +35,10 @@ var ByID = sqlty.SQL[User, func(id int64)](`SELECT id, email, name, active, scor
 func Use(ctx context.Context, db *sql.DB) {
 	stmt, _ := db.PrepareContext(ctx, string(GetUser))
 	_ = stmt.QueryRowContext(ctx, "1") // want "argument `id` is string, but func\\(id int64\\) expects int64"
+	_ = db.QueryRowContext(ctx, string(ByID), sql.Named("id", 1))
+	_ = db.QueryRowContext(ctx, string(ByID), sql.Named("id", "1"))  // want "\\[param-type-mismatch\\] `id` is string, but func\\(id int64\\) expects int64"
+	_ = db.QueryRowContext(ctx, string(ByID), sql.Named("ID", 1))    // want "\\[param-count-mismatch\\] parameter `id` has no sql\\.Named argument"
+	_ = db.QueryRowContext(ctx, string(GetUser), sql.Named("id", 1)) // want "the query's `\\?` placeholders stay NULL"
+	_, _ = db.ExecContext(ctx, "DELETE FROM users WHERE email = @email", sql.Named("email", "a"))
+	_, _ = db.ExecContext(ctx, "DELETE FROM users WHERE email = $email", sql.Named("mail", "a")) // want "parameter `email` has no sql\\.Named argument"
 }

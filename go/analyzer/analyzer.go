@@ -681,7 +681,7 @@ func params(p types.Type) (*types.Tuple, bool) {
 
 func takesQuery(fn *types.Func) bool {
 	switch fn.Pkg().Path() {
-	case "github.com/jackc/pgx/v5", "github.com/jackc/pgx/v5/pgxpool":
+	case pgxPath, pgxPath + "/pgxpool":
 		return slices.Contains([]string{"Query", "QueryRow", "Exec", "Queue"}, fn.Name())
 	case "database/sql":
 		return slices.Contains([]string{"Query", "QueryRow", "Exec", "Prepare"}, strings.TrimSuffix(fn.Name(), "Context"))
@@ -737,8 +737,7 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		return
 	}
 	if i, ok := helperQuery(pass, call); ok {
-		p, _ := queryParams(pass, call.Args[i])
-		checkArgs(pass, call, p, call.Args[i+1:])
+		checkTyped(s, call, call.Args[i], call.Args[i+1:])
 		return
 	}
 	fn, ok := callee(pass, call).(*types.Func)
@@ -762,7 +761,7 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		}
 		named := strings.HasPrefix(fn.Name(), "Named")
 		if !named {
-			checkArgs(pass, call, p, call.Args[i+1:])
+			checkTyped(s, call, arg, call.Args[i+1:])
 		}
 		by := s.scansInto(fn)
 		if !named && by == nil {
@@ -865,10 +864,8 @@ func checkPlain(s *scope, call *ast.CallExpr, fn *types.Func, i int) bool {
 		}
 		return true
 	}
-	if slices.ContainsFunc(args, func(a ast.Expr) bool { return rewrites(pass.TypesInfo.TypeOf(a)) }) {
-		return true
-	}
-	plain := &engine.Call{Named: takesQuery(fn) && strings.HasPrefix(fn.Name(), "Named")}
+	bound, _ := boundArgs(pass, args)
+	plain := &engine.Call{Named: takesQuery(fn) && strings.HasPrefix(fn.Name(), "Named"), Bound: bound}
 	if sig.Variadic() && i == sig.Params().Len()-2 && !call.Ellipsis.IsValid() && !slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
 		plain.Args = new(len(args))
 	}
@@ -911,6 +908,14 @@ func placeholders(pass *analysis.Pass, call *ast.CallExpr, q *engine.Query, name
 }
 
 func (s *scope) lookup(arg ast.Expr, declared engine.Declared) (*engine.Query, string) {
+	sql, ok := s.sqlOf(arg)
+	if !ok {
+		return nil, ""
+	}
+	return s.query(arg, sql, declared), sql
+}
+
+func (s *scope) sqlOf(arg ast.Expr) (string, bool) {
 	e := queryExpr(s.pass, arg)
 	obj := object(s.pass, ast.Unparen(e))
 	sql, ok := s.queries[obj]
@@ -921,12 +926,13 @@ func (s *scope) lookup(arg ast.Expr, declared engine.Declared) (*engine.Query, s
 	if tv := s.pass.TypesInfo.Types[e]; tv.Value != nil {
 		sql, ok = constant.StringVal(tv.Value), true
 	}
-	if !ok {
-		return nil, ""
-	}
+	return sql, ok
+}
+
+func (s *scope) query(arg ast.Expr, sql string, declared engine.Declared) *engine.Query {
 	file := s.pass.Fset.Position(arg.Pos()).Filename
 	q, _ := projectFor(filepath.Dir(file)).Query(file, sql, declared)
-	return q, sql
+	return q
 }
 
 func checkNamed(pass *analysis.Pass, arg ast.Expr, q *engine.Query, p types.Type) {
@@ -938,15 +944,13 @@ func checkNamed(pass *analysis.Pass, arg ast.Expr, q *engine.Query, p types.Type
 	got := map[string]types.Type{}
 	in := ""
 	t := pass.TypesInfo.TypeOf(arg)
-	if lit, ok := ast.Unparen(arg).(*ast.CompositeLit); ok && isMap(t) {
-		for _, e := range lit.Elts {
-			kv := e.(*ast.KeyValueExpr)
-			key := pass.TypesInfo.Types[kv.Key].Value
-			if key == nil || key.Kind() != constant.String {
-				return
-			}
-			got[constant.StringVal(key)] = pass.TypesInfo.TypeOf(kv.Value)
-			fits[constant.StringVal(key)] = func(want types.Type) bool { return fitsArg(pass, kv.Value, want) }
+	if _, ok := ast.Unparen(arg).(*ast.CompositeLit); ok && isMap(t) {
+		named := mapArgs(pass, arg)
+		if named == nil {
+			return
+		}
+		for _, n := range named {
+			got[n.name], fits[n.name] = n.typ, n.fits
 		}
 		in = "the keys of the map"
 	} else {
@@ -1083,18 +1087,13 @@ func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
 	return p, ok
 }
 
-func rewrites(t types.Type) bool {
-	n, ok := types.Unalias(t).(*types.Named)
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "github.com/jackc/pgx/v5" && strings.HasSuffix(n.Obj().Name(), "NamedArgs")
-}
-
 func isOption(t types.Type) bool {
 	n, ok := types.Unalias(t).(*types.Named)
 	if !ok || n.Obj().Pkg() == nil {
 		return false
 	}
 	switch n.Obj().Pkg().Path() {
-	case "github.com/jackc/pgx/v5":
+	case pgxPath:
 		return true
 	case "database/sql":
 		return n.Obj().Name() == "NamedArg" || n.Obj().Name() == "Out"

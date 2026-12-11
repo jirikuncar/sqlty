@@ -51,7 +51,8 @@ pub struct Rewritten {
     /// Name of `$1`, `$2`, ... as far as the rewrite numbered them: `None` for a positional
     /// placeholder. `$N` written in the query are not listed.
     pub names: Vec<Option<String>>,
-    pub(crate) numbered: Vec<(std::ops::Range<usize>, usize)>,
+    /// Where each placeholder was in the query, and its number.
+    pub numbered: Vec<(std::ops::Range<usize>, usize)>,
 }
 
 /// `sql` with its placeholders respelled `$N` or `?N` (see [`Styles::dollar_numbers`]),
@@ -101,6 +102,116 @@ pub fn rewrite(sql: &str, styles: Styles) -> Rewritten {
         names,
         numbered,
     }
+}
+
+/// `sql` with pgx's `@name` placeholders respelled `$N`, as pgx's `NamedArgs` rewrite does:
+/// `@`, then an ASCII letter or `_`, then ASCII letters, digits or `_`, outside strings,
+/// quoted identifiers, dollar quotes and comments; a name used again keeps its number.
+/// `$N` written in the query stays and is listed in `numbered`, as pgx leaves it.
+///
+/// ```
+/// use sqlty_sql::placeholders::pgx_names;
+///
+/// let found = pgx_names("SELECT @a, $1, @b, @a, '@c', $$@d$$, x @@y, @ 1, a@>b");
+/// assert_eq!(found.text, "SELECT $1, $1, $2, $1, '@c', $$@d$$, x @$3, @ 1, a@>b");
+/// assert_eq!(found.names, [Some("a".to_string()), Some("b".to_string()), Some("y".to_string())]);
+/// ```
+pub fn pgx_names(sql: &str) -> Rewritten {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len());
+    let mut names: Vec<Option<String>> = Vec::new();
+    let mut named: HashMap<&str, usize> = HashMap::new();
+    let mut numbered = Vec::new();
+    let mut copied = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let skip_to = match bytes[i] {
+            b'\'' => Some(quoted_end(bytes, i, escape_string(bytes, i))),
+            b'"' => Some(quoted_end(bytes, i, false)),
+            b'-' if bytes.get(i + 1) == Some(&b'-') => Some(line_end(bytes, i)),
+            b'/' if bytes.get(i + 1) == Some(&b'*') => Some(block_comment_end(bytes, i)),
+            b'$' => dollar_quote_end(sql, i),
+            _ => None,
+        };
+        if let Some(end) = skip_to {
+            i = end;
+            continue;
+        }
+        let found = match bytes[i] {
+            b'@' => pgx_name(sql, i).map(|(end, name)| {
+                let number = *named.entry(name).or_insert_with(|| {
+                    names.push(Some(name.to_string()));
+                    names.len()
+                });
+                (end, number)
+            }),
+            b'$' => dollar_number(sql, i),
+            _ => None,
+        };
+        let Some((end, number)) = found else {
+            i += 1;
+            continue;
+        };
+        out.push_str(&sql[copied..i]);
+        out.push('$');
+        out.push_str(&number.to_string());
+        numbered.push((i..end, number));
+        copied = end;
+        i = end;
+    }
+    out.push_str(&sql[copied..]);
+    Rewritten {
+        text: out,
+        names,
+        numbered,
+    }
+}
+
+fn pgx_name(sql: &str, at: usize) -> Option<(usize, &str)> {
+    let first = *sql.as_bytes().get(at + 1)?;
+    if !(first.is_ascii_alphabetic() || first == b'_') {
+        return None;
+    }
+    let len = sql[at + 1..]
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        .count();
+    Some((at + 1 + len, &sql[at + 1..at + 1 + len]))
+}
+
+fn dollar_number(sql: &str, at: usize) -> Option<(usize, usize)> {
+    if in_identifier(sql.as_bytes(), at) {
+        return None;
+    }
+    let digits = sql[at + 1..].bytes().take_while(u8::is_ascii_digit).count();
+    let number = sql[at + 1..at + 1 + digits].parse().ok()?;
+    Some((at + 1 + digits, number))
+}
+
+fn in_identifier(bytes: &[u8], at: usize) -> bool {
+    at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || matches!(bytes[at - 1], b'_' | b'$'))
+}
+
+fn dollar_quote_end(sql: &str, at: usize) -> Option<usize> {
+    let bytes = sql.as_bytes();
+    if in_identifier(bytes, at) {
+        return None;
+    }
+    let tag_len = sql[at + 1..]
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        .count();
+    let tag_end = at + 1 + tag_len;
+    let starts_with_digit = bytes.get(at + 1).is_some_and(u8::is_ascii_digit);
+    if bytes.get(tag_end) != Some(&b'$') || starts_with_digit {
+        return None;
+    }
+    let tag = &sql[at..=tag_end];
+    Some(
+        sql[tag_end + 1..]
+            .find(tag)
+            .map_or(sql.len(), |n| tag_end + 1 + n + tag.len()),
+    )
 }
 
 pub(crate) fn repeats_name(sql: &str, styles: Styles) -> bool {

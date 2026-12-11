@@ -512,7 +512,10 @@ pub fn run(request: &str) -> String {
         }
         SourceOp::Query => match &request.template {
             None => {
-                let mut answer = query(sql, dialect, options.schema, &rules, &request.asked);
+                let mut answer =
+                    declared::ask(&request.declared, sql, dialect, options.schema, |sql| {
+                        query(sql, dialect, options.schema, &rules, &request.asked)
+                    });
                 let schema = options
                     .schema
                     .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
