@@ -55,7 +55,8 @@ recognized, `t.Union` through `import typing as t` is not.
 
 sqlty would check nothing: a member whose fields do not match the query, or a
 column that can be NULL under a `str` field, goes unreported. The psycopg
-helpers cannot build such rows either, so `execute` raises `TypeError`.
+helpers build a union of tuples or of `TypedDict`s, but raise `TypeError` for a union of
+other classes.
 
 ## Fix
 

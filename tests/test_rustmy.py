@@ -222,6 +222,22 @@ def test_execute_bound() -> None:
     assert conn.cursors[0].executed == [(query, (1,))]
 
 
+@pytest.mark.parametrize(
+    ("form", "expected"),
+    [
+        (tuple[int, str] | tuple[str], (1, "ada")),
+        (UserTD | dict[str, Any], {"id": 1, "name": "ada"}),
+    ],
+)
+def test_execute_union(form: Any, expected: Any) -> None:
+    assert execute(_sync([(1, "ada")]), SQL[form](QUERY)).fetchall() == [expected]
+
+
+def test_execute_class_union() -> None:
+    with pytest.raises(TypeError, match="no rustmy row type"):
+        execute(_sync([(1, "ada")]), SQL[UserDC | UserNT](QUERY))
+
+
 def test_rows_close_their_cursor() -> None:
     with execute(_sync([(1, "ada")]), SQL[Named](QUERY)) as rows:
         assert [row.name for row in rows] == ["ada"]
