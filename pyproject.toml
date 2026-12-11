@@ -107,6 +107,15 @@ dev = [
     "pytest-xdist>=3.8.0",
     "types-pygments>=2.19",
 ]
+# The parsers of the comment and conditional gates; their abi3 wheels do not load on free-threaded Python.
+tree-sitter = [
+    "tree-sitter>=0.27.0",
+    "tree-sitter-go>=0.25.0",
+    "tree-sitter-javascript>=0.25.0",
+    "tree-sitter-python>=0.25.0",
+    "tree-sitter-rust>=0.24.2",
+    "tree-sitter-typescript>=0.23.2",
+]
 # Only the DuckDB type tests need it, and it has no wheel for every Python.
 duckdb = [
     "duckdb>=1.4.0",
