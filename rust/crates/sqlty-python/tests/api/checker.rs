@@ -602,3 +602,45 @@ fn a_wrapper_call_is_reported_on_the_line_it_starts() {
     let lines: Vec<(usize, Rule)> = check_pg(source).iter().map(|d| (d.line, d.rule)).collect();
     assert_eq!(lines, [(1, Rule::NarrowType), (3, Rule::NarrowType)]);
 }
+
+#[test]
+fn a_literal_column_is_its_class_and_a_query_with_no_type_says_why() {
+    let (schema, _) = sqlty_sql::analyzer::load_schema_with_skipped(
+        "CREATE TABLE t (b BOOLEAN NOT NULL CHECK (b IN (TRUE)));",
+        "postgres",
+    );
+    let messages = |source: &str| -> Vec<String> {
+        let found = check_source(
+            source,
+            "postgres",
+            Some(&schema),
+            &RuleConfig::default(),
+            None,
+            false,
+            &[],
+        );
+        found.into_iter().map(|d| d.message).collect()
+    };
+    assert_eq!(
+        messages("from sqlty import SQL\nq = SQL[tuple[str]](\"--sql\\nSELECT b FROM t\")\n"),
+        ["SQL[tuple[str]] should be SQL[tuple[bool]]"]
+    );
+    assert_eq!(
+        messages("from sqlty import SQL, UNTYPED\nq = SQL[UNTYPED](\"--sql\\nSET x = 1\")\n"),
+        ["SQL[UNTYPED] has no inferable row type: cast it to a type"]
+    );
+}
+
+#[test]
+fn a_skipped_string_is_a_site_named_by_its_rule() {
+    let sites = query_sites(
+        "a = f\"--sql\\nSELECT {x}\"\nb = \"--sql\\nSELECT 1\"\n",
+        &ImportStyle::default(),
+        &[],
+    );
+    let named: Vec<(usize, &str)> = sites
+        .iter()
+        .map(|(line, kind, _)| (*line, kind.name()))
+        .collect();
+    assert_eq!(named, [(1, "fstring-skipped"), (2, "query")]);
+}

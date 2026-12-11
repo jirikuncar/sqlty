@@ -85,15 +85,14 @@ pub(crate) fn escaped_offset(text: &str, decoded: usize, end: bool) -> usize {
 pub(crate) fn escapes(text: &str, mut piece: impl FnMut(&str, Range<usize>)) {
     let mut rest = text;
     let position = |rest: &str| text.len() - rest.len();
-    while let Some(at) = rest.find('\\') {
+    while let Some((at, next)) = rest
+        .find('\\')
+        .and_then(|at| Some((at, rest[at + 1..].chars().next()?)))
+    {
         let start = position(rest);
         piece(&rest[..at], start..start + at);
         let from = start + at;
         let escape = &rest[at + 1..];
-        let Some(next) = escape.chars().next() else {
-            piece("\\", from..from + 1);
-            return;
-        };
         if next == '\r' {
             rest = escape[1..].strip_prefix('\n').unwrap_or(&escape[1..]);
             piece("", from..position(rest));

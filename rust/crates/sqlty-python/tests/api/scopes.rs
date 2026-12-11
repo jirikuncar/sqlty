@@ -34,6 +34,7 @@ fn lines_end_at_newline_carriage_return_or_both() {
     let lines = Lines::new("a\nb\r\nc\rd");
     let found: Vec<usize> = [0, 2, 5, 7].map(|offset| lines.line(offset)).into();
     assert_eq!(found, [1, 2, 3, 4]);
+    assert_eq!(Lines::new("a\nb").into_starts(), [0, 2]);
 }
 
 #[test]
@@ -55,4 +56,21 @@ fn a_function_binds_imports_and_loop_targets_untyped() {
         found,
         [None, None, None, None, int.clone(), int.clone(), int]
     );
+}
+
+#[test]
+fn an_annotation_without_a_class_takes_the_class_its_value_calls() {
+    let text = "import datetime\nfrom typing import Final\nx: Final = datetime.date(1, 1, 1)\ny: datetime.date | None = datetime.date(1, 1, 1)\nz: Final = 1\nh(x, y, z)\n";
+    let source = Source::new(text, (3, 14)).unwrap();
+    let facts = sqlty_python::facts::ModuleFacts::new(&source);
+    let types = facts.arg_types(None);
+    let (call, scope) = facts.scan().calls.last().copied().unwrap();
+    let found: Vec<Option<String>> = call
+        .arguments
+        .args
+        .iter()
+        .map(|arg| types.arg_type(arg, facts.scan().stack(scope)))
+        .collect();
+    let date = Some("datetime.date".to_string());
+    assert_eq!(found, [date.clone(), date, Some("int".to_string())]);
 }

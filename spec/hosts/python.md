@@ -155,7 +155,7 @@ r[hosts.python.rewrite]
 its names need in the configured `import-style`. A query of unknown row type stays
 unwrapped, or becomes `SQL[UNTYPED]` with `untyped = "sentinel"`; a statement that returns
 no rows stays unwrapped.
-Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/param_types.md, tests/mdtest/rewrite/untyped.md, tests/mdtest/rewrite/import_style.md, tests/mdtest/rewrite/contract.md
+Verified by: tests/mdtest/rewrite/basic_rewrite.md, tests/mdtest/rewrite/param_types.md, tests/mdtest/rewrite/untyped.md, tests/mdtest/rewrite/import_style.md, tests/mdtest/rewrite/contract.md, tests/mdtest/rewrite/import_injection.md
 
 r[hosts.python.rewrite.content]
 `rewrite` and `strip` MUST edit only the wrapper and import lines, never string content.
