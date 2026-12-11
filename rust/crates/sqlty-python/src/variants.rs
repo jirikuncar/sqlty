@@ -1985,7 +1985,7 @@ fn query_variants<'a>(
         conditions: HashMap::new(),
     };
     let (scope, outer) = match stack.split_last() {
-        None | Some((Scope::Module, _)) => (Follow::Module, &[][..]),
+        None => (Follow::Module, &[][..]),
         Some((Scope::Function(function), outer)) => (Follow::Function(function), outer),
         Some((Scope::Class(_), _)) => {
             return Some(Found::Unchecked {

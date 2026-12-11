@@ -27,8 +27,8 @@ pub(crate) fn mentions(names: &[String]) -> Option<Arc<Regex>> {
     pattern
 }
 
-pub(crate) fn region(node: Node<'_>, lines: &Lines, len: usize) -> Option<(usize, usize)> {
-    let (range, decorator): (TextRange, Option<TextRange>) = match node {
+pub(crate) fn region(node: Option<Node<'_>>, lines: &Lines, len: usize) -> Option<(usize, usize)> {
+    let (range, decorator): (TextRange, Option<TextRange>) = match node? {
         Node::Function(function) => (
             function.range(),
             function.decorator_list.first().map(Ranged::range),
@@ -37,7 +37,6 @@ pub(crate) fn region(node: Node<'_>, lines: &Lines, len: usize) -> Option<(usize
             class.range(),
             class.decorator_list.first().map(Ranged::range),
         ),
-        Node::Module => return None,
     };
     let start = decorator.map_or(range.start(), |d| d.start().min(range.start()));
     let first = lines.line(start.to_usize());

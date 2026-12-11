@@ -231,7 +231,7 @@ pub fn helper_calls_in<'a, 't>(
             lookup(module, &format!("{original}.{name}"))
         }),
     };
-    let mut scoped: Vec<Option<bool>> = vec![None; scan.scopes.len()];
+    let mut scoped: Vec<Option<bool>> = vec![None; scan.count()];
     let composed = text.contains("psycopg");
     let mut psycopg: Option<compose::Scan<'a>> = None;
     let shared = Variants::new(source);
@@ -245,7 +245,7 @@ pub fn helper_calls_in<'a, 't>(
         }
         let stack = scan.stack(scope);
         let mentioned = *scoped[scope].get_or_insert_with(|| {
-            let region = region(scan.scopes[scope], &lines, text.len());
+            let region = region(scan.node(scope), &lines, text.len());
             region
                 .zip(pattern.as_ref())
                 .is_none_or(|((start, end), pattern)| pattern.is_match(&text[start..end]))
@@ -310,7 +310,7 @@ pub fn helper_calls_in<'a, 't>(
                 Rendered::Unchecked => built.dynamic = false,
                 Rendered::None => {}
             }
-            let around = || -> Vec<Node<'a>> { stack.iter().map(|s| scan.scopes[*s]).collect() };
+            let around = || -> Vec<Node<'a>> { stack.iter().map(|s| scan.local(*s)).collect() };
             if let (Some(limit), None) = (variants, &built.query) {
                 match shared.of(&around(), call.range(), query, limit, Some(&resolve)) {
                     None => {}
@@ -410,7 +410,7 @@ fn forwarded(
         return false;
     };
     for &scope in stack.iter().rev() {
-        let Node::Function(function) = scan.scopes[scope] else {
+        let Node::Function(function) = scan.local(scope) else {
             continue;
         };
         if let Some(parameter) = named_parameters(&function.parameters)
