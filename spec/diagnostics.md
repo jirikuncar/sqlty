@@ -124,3 +124,18 @@ r[diagnostics.migrations]
 The Migration, Schema style and Security rules MUST judge only the statements a migration
 adds compared with the baseline schema, and `breaking --fix` MUST apply only their fixes.
 Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+
+r[diagnostics.migrations.locks]
+A diagnostic of `missing-concurrently`, `table-rewrite`, `constraint-scan`,
+`missing-lock-timeout`, `multi-table-lock` or `locked-backfill` MUST name each lock it is
+about as "MODE lock on `relation` blocks WHAT": the strictest PostgreSQL table-level lock
+mode the statement takes on that relation (`ALTER TABLE` takes the strictest of its
+subcommands), and what that mode blocks by PostgreSQL's conflict table: `reads and writes`
+(ACCESS EXCLUSIVE), ``writes and `SELECT ... FOR UPDATE` `` (EXCLUSIVE), `writes` (SHARE ROW
+EXCLUSIVE, SHARE). Relations that take the same mode are joined with `and` (a foreign key
+locks both tables). `DROP INDEX` names the index's table; `REINDEX` names the index, whose
+ACCESS EXCLUSIVE lock blocks the planner on every query of its table. A rule about a lock an
+earlier statement of the transaction took (`multi-table-lock`, `locked-backfill`,
+`constraint-scan` of a validation) names that lock. The modes and what each blocks MUST come
+from one table in the engine, so every host reports the same words (`r[hosts.parity]`).
+Verified by: tests/mdtest/check/migrations/lock_modes.md
