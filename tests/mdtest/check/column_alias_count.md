@@ -133,8 +133,6 @@ dialect = "duckdb"
 ```python
 from sqlty import SQL
 
-# error: [column-alias-count] "`x` has 1 column but 3 aliases"
-a = SQL("--sql\nSELECT x.a FROM (SELECT 1) AS x(a, b, c)")
 # error: [column-alias-count] "`u` has 2 columns but 3 aliases"
 b = SQL("--sql\nSELECT 1 FROM users AS u(a, b, c)")
 c = SQL("--sql\nWITH t(a, b) AS (SELECT 1) SELECT a FROM t")

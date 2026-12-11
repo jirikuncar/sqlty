@@ -160,23 +160,8 @@ async def run() -> None:
 import psycopg
 
 conn = psycopg.connect("")
-# error:
+# error: [unknown-table]
 conn.execute("SELECT x FROM missing WHERE y = %s", (1,)).fetchone()
 conn.execute("WITH u AS (SELECT name FROM users) SELECT name FROM u").fetchone()
 conn.execute("SELECT name FROM users UNION SELECT email FROM users").fetchone()
-```
-
-## Off by default
-
-```toml
-[tool.sqlty.rules]
-first-row-of-many = "ignore"
-```
-
-```python
-import psycopg
-
-conn = psycopg.connect("")
-# error:
-conn.execute("SELECT name FROM users").fetchone()
 ```

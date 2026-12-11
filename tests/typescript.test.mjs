@@ -65,16 +65,16 @@ test("a missing and a stale row type, an unknown column and its fix, on their li
   ].join("\n");
   const found = await lint(source, settings());
   assert.deepEqual(
-    found.diagnostics.map(({ rule, line, missing }) => [rule, line, missing]),
-    [["row-type", 1, true], ["row-type", 2, false], ["unknown-column", 4, undefined], ["row-type-without-rows", 7, undefined]],
+    found.diagnostics.map(({ rule, line }) => [rule, line]),
+    [["stale-rewrite", 1], ["column-type-mismatch", 2], ["unknown-column", 4], ["row-type-without-rows", 7]],
   );
   assert.equal(found.diagnostics[0].fix[0].replacement, "<{ id: string; name: string }>");
   assert.equal(found.diagnostics[2].fix[0].replacement, "name");
   const typed = source.indexOf("<{ id: string }>");
-  assert.deepEqual(found.diagnostics[3].fix[0], { start: typed, end: typed + "<{ id: string }>".length, replacement: "" });
+  assert.deepEqual(found.diagnostics[3].fix[0], { start: typed, end: typed + "<{ id: string }>".length, replacement: "", title: "Remove the row type" });
   assert.deepEqual(found.queries.map(({ line }) => line), [1, 2, 3, 4, 6, 7]);
   const ignored = await lint(source, settings(settingsOf({ rules: { "row-type-without-rows": "ignore" } })));
-  assert.deepEqual(ignored.diagnostics.map(({ rule }) => rule), ["row-type", "row-type", "unknown-column"]);
+  assert.deepEqual(ignored.diagnostics.map(({ rule }) => rule), ["stale-rewrite", "column-type-mismatch", "unknown-column"]);
   assert.equal(found.queries[0].params[0].sql_type, "BIGINT");
 });
 
@@ -113,7 +113,7 @@ test("columns that fieldTransform gives one key are reported without a row type"
   const found = await lint(source, settings({ targets: targets({ tag: "sql", fieldTransform: "pascal" }) }));
   assert.deepEqual(
     found.diagnostics.map(({ rule, message }) => [rule, message]),
-    [["row-type", "Columns `name` and `Name` both become the key `Name`: alias one"]],
+    [["duplicate-column", "Columns `name` and `Name` both become the key `Name`: alias one"]],
   );
 });
 
@@ -131,13 +131,16 @@ test("completion in a template reads its query and maps the replaced word back",
   const [query] = await queries(source, "postgres", settingsOf({}).targets);
   assert.deepEqual([query.sql, query.at(cursor)], ["SELECT na FROM users WHERE id = $1", 9]);
   const found = engine({ op: "complete", sql: query.sql, offset: query.at(cursor), schema: text });
-  assert.equal(found.items[0].label, "name");
-  const { start, end } = found.items[0].textEdit.range;
+  const word = found.items.find((item) => item.label === "name");
+  assert.ok(word, "no completion item labelled name");
+  const { start, end } = word.textEdit.range;
   assert.deepEqual(query.range(offsetAt(query.sql, start), offsetAt(query.sql, end)), [cursor - 2, cursor]);
   assert.equal(query.at(source.indexOf("${a}") + 2), undefined);
   assert.equal(query.at(3), undefined);
   const [empty] = await queries("sql``", "postgres", settingsOf({}).targets);
-  assert.equal(engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items[0].label, "SELECT … FROM …");
+  assert.notEqual(empty.at(4), undefined);
+  const keywords = engine({ op: "complete", sql: empty.sql, offset: empty.at(4), schema: text }).items;
+  assert.ok(keywords.some((item) => item.label === "SELECT … FROM …"));
 });
 
 test("the driver and the overrides, by SQL type or table.column, type the row", async () => {

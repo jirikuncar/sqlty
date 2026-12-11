@@ -3,7 +3,7 @@ order: 175
 group: "query"
 severity: "warn"
 fixable: false
-summary: "UPDATE or DELETE without WHERE, which touches every row"
+summary: "UPDATE or DELETE without WHERE, or with one always true, which touches every row"
 origin: "SQL"
 ---
 
@@ -13,8 +13,9 @@ Default severity: **warn**
 
 ## What it does
 
-Reports an `UPDATE` or `DELETE` with no `WHERE`, on its keyword: inside a CTE too, and
-with `UPDATE ... FROM` or `DELETE ... USING`.
+Reports an `UPDATE` or `DELETE` with no `WHERE`, or with a `WHERE` true for every row by
+its literals alone, on its keyword: inside a CTE too, and with `UPDATE ... FROM` or
+`DELETE ... USING`.
 
 ```python
 from sqlty import SQL
@@ -23,7 +24,17 @@ from sqlty import SQL
 q = SQL[tuple[()]]("--sql\nDELETE FROM users")
 ```
 
-Any `WHERE` says the filter is meant, `WHERE true` included:
+A `WHERE` that holds whatever the row, such as `1 = 1` or an `OR` with such a branch, is
+reported too, like a `CHECK` that [`constant-check`](constant-check.md) reports:
+
+```python
+from sqlty import SQL
+
+# error: [missing-where] "`WHERE id = $1 OR 1 = 1` always holds, so `DELETE` removes every row of `users`: fix the `WHERE`, or write `WHERE true` to mean it"
+q = SQL[tuple[()]]("--sql\nDELETE FROM users WHERE id = $1 OR 1 = 1")
+```
+
+A bare `WHERE true` says every row is meant:
 
 ```python
 from sqlty import SQL
@@ -34,12 +45,12 @@ q = SQL[tuple[()]]("--sql\nUPDATE users SET name = 'x' WHERE true")
 
 ## Why is this bad?
 
-A forgotten `WHERE` rewrites or empties the whole table, and the database runs it
-without a complaint.
+A forgotten `WHERE`, or one left as `1 = 1` from debugging, rewrites or empties the whole
+table, and the database runs it without a complaint.
 
 ## How to fix
 
-Add the `WHERE` the statement was meant to have, or `WHERE true` when it is meant to
+Write the `WHERE` the statement was meant to have, or `WHERE true` when it is meant to
 touch every row.
 
 ## Configuration

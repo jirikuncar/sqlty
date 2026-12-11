@@ -72,3 +72,25 @@ fn blocks_nest_up_to_a_hundred_levels() {
     assert!(nested(99));
     assert!(!nested(100));
 }
+
+#[test]
+fn an_expression_is_read_as_ast_reads_it_in_eval_mode() {
+    let deep = format!("{}1{}", "(".repeat(201), ")".repeat(201));
+    let huge = "1".repeat(4301);
+    for source in ["a\n  ", &deep, &huge] {
+        assert!(expression(source).is_none(), "{source:.60}");
+    }
+    for source in [&format!("0x{}", "f".repeat(4301)), "a"] {
+        assert!(expression(source).is_some(), "{source:.60}");
+    }
+    assert!(module("f()\nx = 1\n").is_some());
+}
+
+#[test]
+fn a_string_may_spell_a_surrogate_in_either_escape() {
+    let found: Vec<bool> = ["'\\ud800'", "'\\U0000DC00'", "'\\U0001d800'", "'\\u0041'"]
+        .into_iter()
+        .map(may_nest_surrogate)
+        .collect();
+    assert_eq!(found, [true, true, false, false]);
+}

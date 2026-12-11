@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use sqlty_ffi::{
     guarded, sqlty_answer_bytes, sqlty_answer_free, sqlty_close, sqlty_open, sqlty_query,
-    sqlty_severities, Answer, Project,
+    sqlty_severities, sqlty_suppress, Answer, Project,
 };
 
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -30,11 +30,37 @@ fn open(root: &[u8]) -> *mut Project {
 }
 
 fn query(project: *mut Project, path: &[u8], sql: &[u8]) -> Value {
-    read(unsafe { sqlty_query(project, path.as_ptr(), path.len(), sql.as_ptr(), sql.len()) })
+    declared(project, path, sql, b"")
+}
+
+fn declared(project: *mut Project, path: &[u8], sql: &[u8], declared: &[u8]) -> Value {
+    read(unsafe {
+        sqlty_query(
+            project,
+            path.as_ptr(),
+            path.len(),
+            sql.as_ptr(),
+            sql.len(),
+            declared.as_ptr(),
+            declared.len(),
+        )
+    })
 }
 
 fn severities(project: *mut Project, path: &[u8]) -> Value {
     read(unsafe { sqlty_severities(project, path.as_ptr(), path.len()) })
+}
+
+fn suppress(project: *mut Project, path: &[u8], request: &[u8]) -> Value {
+    read(unsafe {
+        sqlty_suppress(
+            project,
+            path.as_ptr(),
+            path.len(),
+            request.as_ptr(),
+            request.len(),
+        )
+    })
 }
 
 fn read(answer: *mut Answer) -> Value {
@@ -58,7 +84,7 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         &[
             (
                 "sqlty.toml",
-                "schema = \"schema.sql\"\n\n[rules]\nunknown-column = \"warn\"\n",
+                "schema = \"schema.sql\"\n\n[[functions]]\nimport-path = \"example.com/app/db.Store.Run\"\nquery-param = \"query\"\n\n[databases.other]\nschema = \"schema.sql\"\n\n[[databases.other.functions]]\nimport-path = \"example.com/app/db.Other\"\nquery-param = \"query\"\n\n[rules]\nunknown-column = \"warn\"\n",
             ),
             (
                 "schema.sql",
@@ -70,6 +96,10 @@ fn a_query_is_read_with_the_settings_of_its_file() {
     let answer = severities(project, &file);
     assert_eq!(answer["severities"]["unknown-column"], "warn");
     assert_eq!(answer["severities"]["redundant-optional"], "ignore");
+    assert_eq!(
+        answer["functions"],
+        json!([{"import_path": "example.com/app/db.Store.Run", "query_param": "query"}])
+    );
     assert_eq!(
         query(project, &file, b"SELECT id, name FROM users WHERE id = $1"),
         json!({
@@ -129,7 +159,11 @@ fn text_that_is_not_utf8_is_an_error() {
 #[test]
 fn a_project_that_does_not_open_answers_its_error() {
     let project = open(&[0xff]);
-    for answer in [query(project, b"", b""), severities(project, b"")] {
+    for answer in [
+        query(project, b"", b""),
+        severities(project, b""),
+        suppress(project, b"", b"{}"),
+    ] {
         assert!(answer["error"]
             .as_str()
             .expect("an error")
@@ -139,7 +173,12 @@ fn a_project_that_does_not_open_answers_its_error() {
 }
 
 #[test]
-fn a_panic_is_an_error_with_a_bug_report_link() {
+fn a_panic_is_an_error_with_a_bug_report_link_and_a_return_is_not() {
+    assert_eq!(guarded(|| Ok(7)), Ok(7));
+    assert_eq!(
+        guarded::<()>(|| Err("plain".into())),
+        Err("plain".to_string())
+    );
     let found: Result<(), String> = guarded(|| std::panic::panic_any("boom".to_string()));
     let found = found.expect_err("a panic");
     assert!(
@@ -269,5 +308,46 @@ fn a_composite_column_lists_its_fields() {
     let answer = query(project, &path(&root, "q.go"), b"SELECT p FROM t");
     assert_eq!(answer["diagnostics"], json!([]));
     assert_eq!(answer["columns"][0]["fields"][0]["name"], "city");
+    unsafe { sqlty_close(project) };
+}
+
+#[test]
+fn a_declared_row_type_is_judged_and_a_bad_declaration_is_an_error() {
+    let (root, project) = open_project(
+        "declared",
+        &[
+            ("sqlty.toml", "schema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id BIGINT PRIMARY KEY);"),
+        ],
+    );
+    let file = path(&root, "q.go");
+    let row = br#"{"row": {"name": "int32", "value": {"name": "R", "type": "int32", "base": "int32", "names": ["int32", "int32"]}}}"#;
+    let answer = declared(project, &file, b"SELECT id FROM users", row);
+    assert_eq!(
+        answer["judged"][0]["message"],
+        "column `id` is BIGINT in PostgreSQL, but R is int32: use int64 or int in Go"
+    );
+    let bad = declared(project, &file, b"SELECT id FROM users", b"{");
+    assert!(bad["error"].is_string());
+    unsafe { sqlty_close(project) };
+}
+
+#[test]
+fn go_comments_suppress_with_the_settings_of_their_file() {
+    let (root, project) = open_project(
+        "suppress",
+        &[("sqlty.toml", "[rules]\nunused-ignore = \"ignore\"\n")],
+    );
+    let file = path(&root, "q.go");
+    let request = json!({
+        "comments": [[1, "// sqlty: ignore[unknown-table]"], [2, "// sqlty: ignore"]],
+        "found": [[1, "unknown-table"]],
+    });
+    let answer = suppress(project, &file, request.to_string().as_bytes());
+    assert_eq!(answer["kept"], json!([]));
+    assert_eq!(answer["unused"], json!([]));
+    for bad in [&b"[]"[..], b"{\"found\": 1}", &[0xff]] {
+        assert!(suppress(project, &file, bad)["error"].is_string());
+    }
     unsafe { sqlty_close(project) };
 }

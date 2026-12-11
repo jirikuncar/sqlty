@@ -4,8 +4,8 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use sqlparser::ast::{
     Assignment, AssignmentTarget, BinaryOperator, DataType, Expr, Function, FunctionArguments,
-    ObjectName, OnInsert, Query, SetExpr, Statement, Value, ValueWithSpan, Values, Visit, VisitMut,
-    Visitor, VisitorMut,
+    ObjectName, OnInsert, Query, Select, SetExpr, Statement, TableFactor, Value, ValueWithSpan,
+    Values, Visit, VisitMut, Visitor, VisitorMut,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::Parser;
@@ -13,7 +13,7 @@ use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::ast::selects_into;
 use super::dialect::SqlDialect;
-use super::input::{iso_types, parser_input};
+use super::input::{iso_types, parser_input, respelled_words};
 use super::text_names::{line_starts, offset};
 
 pub(super) static QMARK: LazyLock<Regex> = LazyLock::new(|| {
@@ -122,6 +122,11 @@ impl VisitorMut for Prepare<'_> {
         ControlFlow::Continue(())
     }
 
+    fn post_visit_table_factor(&mut self, factor: &mut TableFactor) -> ControlFlow<()> {
+        aliased_join(factor);
+        ControlFlow::Continue(())
+    }
+
     fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
         self.depth += 1;
         if self.depth > MAX_DEPTH || unsupported(expr, self.dialect) {
@@ -148,6 +153,45 @@ impl VisitorMut for Prepare<'_> {
         }
         ControlFlow::Continue(())
     }
+}
+
+static SELECT_STAR: LazyLock<Select> = LazyLock::new(|| {
+    #[expect(clippy::expect_used, reason = "the template is written in the source")]
+    Parser::new(&sqlparser::dialect::GenericDialect {})
+        .try_with_sql("SELECT *")
+        .and_then(|mut parser| parser.parse_select())
+        .expect("a valid template")
+});
+
+fn aliased_join(factor: &mut TableFactor) {
+    let TableFactor::NestedJoin {
+        table_with_joins,
+        alias: alias @ Some(_),
+    } = factor
+    else {
+        return;
+    };
+    let select = Select {
+        from: vec![(**table_with_joins).clone()],
+        ..SELECT_STAR.clone()
+    };
+    *factor = TableFactor::Derived {
+        lateral: false,
+        subquery: Box::new(Query {
+            with: None,
+            body: Box::new(SetExpr::Select(Box::new(select))),
+            order_by: None,
+            limit_clause: None,
+            fetch: None,
+            locks: vec![],
+            for_clause: None,
+            settings: None,
+            format_clause: None,
+            pipe_operators: vec![],
+        }),
+        alias: alias.take(),
+        sample: None,
+    };
 }
 
 fn spells_integers(sql: &str) -> bool {
@@ -250,7 +294,7 @@ pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>
         return parse(sql, dialect).or_else(|| parse(&sqlite_type_names(sql)?, dialect));
     }
     if dialect != SqlDialect::MySql {
-        return parse(sql, dialect);
+        return parse(sql, dialect).or_else(|| parse(&respelled_words(sql, dialect)?, dialect));
     }
     let sql = MYSQL_TYPE_FIXES
         .iter()

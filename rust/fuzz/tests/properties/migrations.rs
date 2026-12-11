@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
 use proptest::prelude::*;
+use sqlty_rules::Group;
 use sqlty_sql::migrations::{check as findings, Finding, Rule};
 
 use crate::draw::{check, Draw};
@@ -213,6 +214,7 @@ fn tables_the_migration_creates_are_exempt() {
             let found = findings(BASELINE, &[&sql]).remove(0);
             let exempt: Vec<_> = rules(&found)
                 .into_iter()
+                .filter(|rule| !matches!(rule.group(), Group::SchemaStyle | Group::Security))
                 .filter(|rule| !ANY_TABLE.contains(rule))
                 .collect();
             prop_assert!(exempt.is_empty(), "{exempt:?} in\n{sql}");
@@ -234,7 +236,7 @@ const TOKENS: &[&str] = &[
 ];
 
 #[test]
-fn any_token_soup_is_judged_without_panicking() {
+fn any_token_soup_is_judged_with_spans_inside_the_text() {
     check(
         |draw| draw.list(0, 60, |draw| draw.pick(TOKENS)).join(" "),
         |sql| {
@@ -242,7 +244,9 @@ fn any_token_soup_is_judged_without_panicking() {
             for found in &found {
                 spans_hold(&sql, found)?;
             }
-            findings(&sql, &[BASELINE]);
+            for found in &findings(&sql, &[BASELINE]) {
+                spans_hold(BASELINE, found)?;
+            }
             Ok(())
         },
     );

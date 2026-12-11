@@ -46,6 +46,9 @@ const CASES: &[Case] = &[
     ("postgres", "DELETE FROM states WHERE id = $1 OR status = $1 OR id = $2", &["[rejected-query] PostgreSQL cannot match parameter 1 types INT and TEXT"]),
     ("postgres", "DELETE FROM states WHERE id = :x OR status = :x", &["[rejected-query] PostgreSQL cannot match parameter `x` types INT and TEXT"]),
     ("postgres", "DELETE FROM states WHERE id = $1 OR level = $1", &[]),
+    ("postgres", "INSERT INTO states (id, status) VALUES ($1, coalesce($1, ''))", &["[rejected-query] PostgreSQL cannot match parameter 1 types INT and TEXT"]),
+    ("postgres", "INSERT INTO states (id, status) VALUES ($1, upper($1))", &["[rejected-query] PostgreSQL cannot match parameter 1 types INT and TEXT"]),
+    ("postgres", "INSERT INTO states (id, status) SELECT $1, 'open' FROM orders WHERE id = $1 AND $1 = '5'", &[]),
     ("postgres", "DELETE FROM states WHERE status = $1 AND id > $3", &["[rejected-query] PostgreSQL rejects a query that skips parameter $2"]),
     ("postgres", "SELECT $2::int, $6::int, $2::int", &["[rejected-query] PostgreSQL rejects a query that skips parameters $1, $3-$5"]),
     ("duckdb", "SELECT ?1::int, ?3::int", &["[rejected-query] DuckDB rejects a query that skips parameter $2"]),
@@ -243,6 +246,8 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT o.id FROM orders o, customers o", &["[duplicate-alias] table name `o` is specified more than once"]),
     ("postgres", "UPDATE orders SET note = 'x' RETURNING old.note, new.note", &["[missing-where] `UPDATE` without `WHERE` changes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
     ("postgres", "DELETE FROM orders USING customers", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
+    ("postgres", "DELETE FROM orders WHERE id = $1 OR 1 = 1", &["[missing-where] `WHERE id = $1 OR 1 = 1` always holds, so `DELETE` removes every row of `orders`: fix the `WHERE`, or write `WHERE true` to mean it"]),
+    ("postgres", "DELETE FROM orders WHERE $1 = $1", &[]),
     ("mysql", "DELETE o FROM orders AS o JOIN customers AS c ON c.id = o.customer_id", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
     ("mysql", "DELETE orders FROM orders JOIN customers AS c ON c.id = orders.customer_id", &["[missing-where] `DELETE` without `WHERE` removes every row of `orders`: add a `WHERE`, or `WHERE true` to mean it"]),
     ("mysql", "DELETE FROM orders ORDER BY id LIMIT 10", &[]),
@@ -258,7 +263,7 @@ const CASES: &[Case] = &[
     ("clickhouse", "INSERT INTO FUNCTION remote('h', 'db.t') VALUES (1)", &[]),
     ("postgres", "UPDATE (SELECT 1) SET x = 1", &[]),
     ("postgres", "SELECT * FROM pg_class c", &[]),
-    ("postgres", "SELECT * FROM (orders o JOIN customers c ON c.id = o.customer_id) AS j", &["[unsupported-syntax] `*` reads aliased join, which sqlty does not read the columns of"]),
+    ("postgres", "SELECT * FROM (orders o JOIN customers c ON c.id = o.customer_id) AS j", &[]),
     ("postgres", "SELECT * FROM generate_series(1, 2) CROSS JOIN unnest(ARRAY[1]) CROSS JOIN xmltable('/a' PASSING '<a/>' COLUMNS x INT)", &[]),
     ("postgres", "SELECT * FROM LATERAL (SELECT * FROM nowhere) AS x", &["[unknown-table] table `nowhere` is not defined in the schema"]),
     ("mysql", "SELECT * FROM JSON_TABLE('[]', '$[*]' COLUMNS (n FOR ORDINALITY, NESTED PATH '$.a' COLUMNS (x INT PATH '$'))) AS j", &[]),
@@ -459,6 +464,20 @@ const SCHEMAS: &[Case] = &[
     ("sqlite", "CREATE VIRTUAL TABLE t USING fts5(title, body)", &["title: None ()", "body: None ()"]),
     ("sqlite", "CREATE VIRTUAL TABLE t USING nope(a)", &["*: None (None)", "skipped table t"]),
     ("sqlite", "CREATE VIRTUAL TABLE t USING rtree(id, x0, x1)", &["id: int (INT)", "x0: float (FLOAT)", "x1: float (FLOAT)"]),
+    ("postgres", "CREATE TABLE IF NOT EXISTS t (a INT PRIMARY KEY, b INT, c INT, CONSTRAINT nn NOT NULL b, NOT NULL c NO INHERIT, NOT NULL a)", &["a: int (INT)", "b: int (INT)", "c: int (INT)"]),
+    ("postgres", "CREATE TABLE t (a INT, b INT, NOT NULL a NOT VALID)", &["a: int (INT)", "b: int | None (INT)"]),
+    ("postgres", "CREATE TABLE t (a INT, b INT); ALTER TABLE t ADD CONSTRAINT na NOT NULL a NOT VALID, ADD NOT NULL b", &["a: int | None (INT)", "b: int (INT)"]),
+    ("postgres", "CREATE TABLE t (a INT, b INT); ALTER TABLE t ADD CONSTRAINT na NOT NULL a NOT VALID; ALTER TABLE t VALIDATE CONSTRAINT na", &["a: int (INT)", "b: int | None (INT)"]),
+    ("postgres", "CREATE TABLE t (a INT, b INT, c INT); ALTER TABLE t ADD COLUMN d INT, ADD NOT NULL a, ADD NOT NULL b; ALTER TABLE t DROP CONSTRAINT t_a_not_null, ALTER COLUMN b DROP NOT NULL; ALTER TABLE t DROP CONSTRAINT t_b_not_null", &["a: int | None (INT)", "b: int | None (INT)", "c: int | None (INT)", "d: int | None (INT)"]),
+    ("postgres", "CREATE TABLE t (a INT, b INT, c INT); ALTER TABLE t ADD CONSTRAINT na NOT NULL a NOT VALID, ADD CONSTRAINT nb NOT NULL b NOT VALID, ADD CONSTRAINT nc NOT NULL c NOT VALID; ALTER TABLE t ALTER COLUMN a SET NOT NULL, RENAME COLUMN b TO bb, DROP COLUMN c; ALTER TABLE t VALIDATE CONSTRAINT nb, DROP CONSTRAINT na", &["a: int | None (INT)", "bb: int (INT)"]),
+    ("postgres", "ALTER TABLE t ADD CONSTRAINT nn NOT NULL a; ALTER TABLE t ADD NOT NULL missing; CREATE TABLE t (a INT, b INT NOT NULL); ALTER TABLE t ADD CONSTRAINT nb NOT NULL b; ALTER TABLE t DROP CONSTRAINT nb", &["a: int (INT)", "b: int (INT)"]),
+    ("postgres", "CREATE TABLE p (a INT, b INT, c INT); CREATE TABLE t (d INT) INHERITS (p); ALTER TABLE p ADD NOT NULL a, ADD NOT NULL b NO INHERIT; ALTER TABLE IF EXISTS ONLY p ADD NOT NULL c", &["a: int (INT)", "b: int | None (INT)", "c: int | None (INT)", "d: int | None (INT)"]),
+    ("postgres", "CREATE TABLE t (a INT, b INT); ALTER TABLE t ADD NOT NULL a, ALTER COLUMN a DROP NOT NULL; ALTER TABLE IF EXISTS ONLY t ADD NOT NULL b, DROP CONSTRAINT t_b_not_null, ADD COLUMN c INT", &["a: int | None (INT)", "b: int | None (INT)", "c: int | None (INT)"]),
+    ("postgres", "CREATE TABLE t (a INT); CREATE TABLE IF NOT EXISTS t (a INT, NOT NULL a)", &["a: int | None (INT)"]),
+    ("postgres", "CREATE TABLE p (a INT, b INT, c INT, NOT NULL b NO INHERIT); ALTER TABLE p ADD CONSTRAINT na NOT NULL a, ADD CONSTRAINT nc NOT NULL c NOT VALID; CREATE TABLE t (x INT) INHERITS (p); ALTER TABLE p DROP CONSTRAINT na", &["a: int | None (INT)", "b: int | None (INT)", "c: int | None (INT)", "x: int | None (INT)"]),
+    ("postgres", "CREATE TABLE t (a INT NOT NULL, b INT CONSTRAINT bn NOT NULL, c INT, \"D\" INT, CONSTRAINT \"Cn\" NOT NULL c, NOT NULL \"D\"); ALTER TABLE t ADD COLUMN e INT CONSTRAINT en NOT NULL; ALTER TABLE t DROP CONSTRAINT t_a_not_null, DROP CONSTRAINT bn, DROP CONSTRAINT other_not_null, DROP CONSTRAINT en", &["a: int | None (INT)", "b: int | None (INT)", "c: int (INT)", "D: int (INT)", "e: int | None (INT)"]),
+    ("postgres", "CREATE TABLE t (a INT, c INT, \"D\" INT, CONSTRAINT \"Cn\" NOT NULL c); ALTER TABLE t ADD CONSTRAINT na NOT NULL a; ALTER TABLE t RENAME CONSTRAINT na TO nb; ALTER TABLE t DROP CONSTRAINT nb, DROP CONSTRAINT \"Cn\"", &["a: int | None (INT)", "c: int | None (INT)", "D: int | None (INT)"]),
+    ("postgres", "CREATE DOMAIN d AS INT; ALTER DOMAIN d SET NOT NULL; CREATE TABLE t (a d)", &["a: int | None (INT)"]),
     ("postgres", "CREATE TABLE p (id INT); CREATE TABLE t (LIKE p INCLUDING ALL, extra TEXT CHECK (length(extra) > 0) NOT VALID)", &["*: None (None)", "skipped table t"]),
     ("postgres", "CREATE TABLE t (id INT, owner INT REFERENCES users ON DELETE SET NULL (owner))", &["id: int | None (INT)", "owner: int | None (INT)"]),
     ("postgres", "CREATE TABLE t (id INT, at DATE) PARTITION BY RANGE (at) WITH (fillfactor = 70) TABLESPACE fast", &["id: int | None (INT)", "at: datetime.date | None (DATE)"]),
@@ -895,4 +914,111 @@ fn security(dialect: &str, sql: &str) -> Vec<String> {
 #[test]
 fn each_query_reports_what_reaches_past_the_database() {
     check(SECURITY, security);
+}
+
+const VIEWS: &str = "
+CREATE TABLE src (id INT, n INT);
+CREATE VIEW agg AS SELECT id, count(*) AS n FROM src GROUP BY id;
+CREATE VIEW expr AS SELECT id, n + 1 AS plus FROM src;
+CREATE MATERIALIZED VIEW mat AS SELECT id FROM src;
+CREATE VIEW ok AS SELECT id, n FROM src;
+CREATE VIEW star AS SELECT *, n * 2 AS \"Twice\", (SELECT max(n) FROM src) AS top FROM src;
+CREATE VIEW onv AS SELECT id FROM ok;
+CREATE VIEW onmat AS SELECT id FROM mat;
+CREATE VIEW paren AS (SELECT id FROM src);
+CREATE VIEW paren_limit AS (SELECT id FROM src) LIMIT 1;
+CREATE VIEW tab AS TABLE src;
+CREATE VIEW ptab AS (TABLE src);
+CREATE VIEW grouped AS SELECT 1 AS one FROM src GROUP BY ();
+CREATE VIEW ranked AS SELECT id, row_number() OVER () AS r FROM src;
+CREATE TABLE ct AS SELECT id FROM src;
+CREATE VIEW unioned AS SELECT id FROM src UNION SELECT id FROM src;
+CREATE VIEW nested AS SELECT (id), (n) + 1 AS more FROM src;
+CREATE TRIGGER late INSTEAD OF DELETE ON main.later FOR EACH ROW EXECUTE FUNCTION f();
+CREATE VIEW later AS SELECT id FROM src;
+CREATE TRIGGER early INSTEAD OF DELETE ON trig FOR EACH ROW EXECUTE FUNCTION f();
+CREATE VIEW trig AS SELECT id, count(*) AS n FROM src GROUP BY id;
+CREATE TRIGGER t INSTEAD OF INSERT OR UPDATE ON trig FOR EACH ROW EXECUTE FUNCTION f();
+CREATE OR REPLACE TRIGGER t INSTEAD OF INSERT OR UPDATE ON trig FOR EACH ROW EXECUTE FUNCTION f();
+CREATE TRIGGER IF NOT EXISTS gone INSTEAD OF UPDATE ON trig FOR EACH ROW EXECUTE FUNCTION f();
+CREATE TRIGGER other INSTEAD OF UPDATE ON public.ruled FOR EACH ROW EXECUTE FUNCTION f();
+CREATE VIEW ruled AS SELECT id, count(*) AS n FROM src GROUP BY id;
+CREATE RULE r AS ON DELETE TO ruled DO INSTEAD NOTHING;
+CREATE RULE c AS ON INSERT TO ruled WHERE new.id > 1 DO INSTEAD NOTHING;
+CREATE RULE a AS ON UPDATE TO ruled DO ALSO NOTHING;
+CREATE TRIGGER after_insert AFTER INSERT ON ruled FOR EACH ROW EXECUTE FUNCTION f();
+CREATE VIEW dropped AS SELECT id, count(*) AS n FROM src GROUP BY id;
+CREATE TRIGGER t2 INSTEAD OF INSERT ON dropped FOR EACH ROW EXECUTE FUNCTION f();
+CREATE RULE r2 AS ON DELETE TO dropped DO INSTEAD NOTHING;
+DROP TRIGGER t2 ON dropped;
+DROP RULE r2 ON dropped;
+DROP TRIGGER gone;
+CREATE VIEW again AS SELECT id, count(*) AS n FROM src GROUP BY id;
+CREATE TRIGGER t3 INSTEAD OF INSERT ON again FOR EACH ROW EXECUTE FUNCTION f();
+DROP VIEW again;
+CREATE VIEW again AS SELECT id, count(*) AS n FROM src GROUP BY id;
+";
+
+#[rustfmt::skip]
+const VIEW_WRITES: &[Case] = &[
+    ("postgres", "INSERT INTO agg (id) VALUES (1)", &["[rejected-query] PostgreSQL cannot insert into view `agg`: it is not automatically updatable and has no `INSTEAD OF INSERT` trigger"]),
+    ("postgres", "UPDATE expr SET plus = 2, id = 1", &["[rejected-query] PostgreSQL cannot update column `plus` of view `expr`: it is an expression, not a column of `src`"]),
+    ("postgres", "UPDATE expr SET (id, plus) = (1, 2)", &["[rejected-query] PostgreSQL cannot update column `plus` of view `expr`: it is an expression, not a column of `src`"]),
+    ("postgres", "DELETE FROM mat", &["[rejected-query] PostgreSQL cannot change materialized view `mat`"]),
+    ("postgres", "UPDATE star SET \"Twice\" = 1", &["[rejected-query] PostgreSQL cannot update column `Twice` of view `star`: it is an expression, not a column of `src`"]),
+    ("postgres", "UPDATE star SET top = 1", &["[rejected-query] PostgreSQL cannot update column `top` of view `star`: it is an expression, not a column of `src`"]),
+    ("postgres", "INSERT INTO onmat VALUES (1)", &["[rejected-query] PostgreSQL cannot insert into view `onmat`: it is not automatically updatable and has no `INSTEAD OF INSERT` trigger"]),
+    ("postgres", "DELETE FROM paren_limit", &["[rejected-query] PostgreSQL cannot delete from view `paren_limit`: it is not automatically updatable and has no `INSTEAD OF DELETE` trigger"]),
+    ("postgres", "DELETE FROM grouped", &["[rejected-query] PostgreSQL cannot delete from view `grouped`: it is not automatically updatable and has no `INSTEAD OF DELETE` trigger"]),
+    ("postgres", "DELETE FROM ranked", &["[rejected-query] PostgreSQL cannot delete from view `ranked`: it is not automatically updatable and has no `INSTEAD OF DELETE` trigger"]),
+    ("postgres", "UPDATE agg SET id = 1 FROM src WHERE agg.id = src.id", &["[rejected-query] PostgreSQL cannot update view `agg`: it is not automatically updatable and has no `INSTEAD OF UPDATE` trigger"]),
+    ("postgres", "DELETE FROM agg USING src WHERE agg.id = src.id", &["[rejected-query] PostgreSQL cannot delete from view `agg`: it is not automatically updatable and has no `INSTEAD OF DELETE` trigger"]),
+    ("postgres", "MERGE INTO agg USING src ON agg.id = src.id WHEN MATCHED THEN UPDATE SET id = 1 WHEN NOT MATCHED THEN INSERT (id) VALUES (1)", &["[rejected-query] PostgreSQL cannot update view `agg`: it is not automatically updatable and has no `INSTEAD OF UPDATE` trigger", "[rejected-query] PostgreSQL cannot insert into view `agg`: it is not automatically updatable and has no `INSTEAD OF INSERT` trigger"]),
+    ("postgres", "MERGE INTO expr USING src ON expr.id = src.id WHEN MATCHED THEN UPDATE SET plus = 1", &["[rejected-query] PostgreSQL cannot update column `plus` of view `expr`: it is an expression, not a column of `src`"]),
+    ("postgres", "MERGE INTO ruled USING src ON ruled.id = src.id WHEN MATCHED THEN DELETE", &["[rejected-query] PostgreSQL cannot delete from view `ruled`: it is not automatically updatable and has no `INSTEAD OF DELETE` trigger"]),
+    ("postgres", "MERGE INTO ok USING src ON ok.id = src.id WHEN MATCHED THEN DO NOTHING", &[]),
+    ("postgres", "INSERT INTO trig (id) VALUES (1)", &[]),
+    ("postgres", "UPDATE trig SET id = 1", &[]),
+    ("postgres", "DELETE FROM trig", &[]),
+    ("postgres", "DELETE FROM ruled", &[]),
+    ("postgres", "UPDATE ruled SET id = 1", &[]),
+    ("postgres", "INSERT INTO ruled (id) VALUES (1)", &["[rejected-query] PostgreSQL cannot insert into view `ruled`: it is not automatically updatable and has no `INSTEAD OF INSERT` trigger"]),
+    ("postgres", "INSERT INTO dropped (id) VALUES (1)", &["[rejected-query] PostgreSQL cannot insert into view `dropped`: it is not automatically updatable and has no `INSTEAD OF INSERT` trigger"]),
+    ("postgres", "DELETE FROM dropped", &["[rejected-query] PostgreSQL cannot delete from view `dropped`: it is not automatically updatable and has no `INSTEAD OF DELETE` trigger"]),
+    ("postgres", "INSERT INTO again (id) VALUES (1)", &["[rejected-query] PostgreSQL cannot insert into view `again`: it is not automatically updatable and has no `INSTEAD OF INSERT` trigger"]),
+    ("postgres", "INSERT INTO ok VALUES (1, 2)", &[]),
+    ("postgres", "INSERT INTO onv VALUES (1)", &[]),
+    ("postgres", "INSERT INTO paren VALUES (1)", &[]),
+    ("postgres", "INSERT INTO tab VALUES (1, 2)", &[]),
+    ("postgres", "INSERT INTO ptab VALUES (1, 2)", &[]),
+    ("postgres", "INSERT INTO ct VALUES (1)", &[]),
+    ("postgres", "INSERT INTO src VALUES (1, 2)", &[]),
+    ("postgres", "UPDATE agg AS a SET id = 1 FROM agg AS b JOIN src ON true", &["[rejected-query] PostgreSQL cannot update view `agg`: it is not automatically updatable and has no `INSTEAD OF UPDATE` trigger"]),
+    ("postgres", "DELETE FROM (SELECT 1) AS s", &[]),
+    ("postgres", "SELECT id FROM agg", &[]),
+    ("postgres", "DELETE FROM unioned", &["[rejected-query] PostgreSQL cannot delete from view `unioned`: it is not automatically updatable and has no `INSTEAD OF DELETE` trigger"]),
+    ("postgres", "UPDATE nested SET id = 1", &[]),
+    ("postgres", "UPDATE nested SET more = 1", &["[rejected-query] PostgreSQL cannot update column `more` of view `nested`: it is an expression, not a column of `src`"]),
+    ("postgres", "INSERT INTO FUNCTION f() VALUES (1)", &[]),
+    ("sqlite", "DELETE FROM later", &[]),
+    ("sqlite", "DELETE FROM ok", &["[rejected-query] SQLite cannot delete from view `ok`: it has no `INSTEAD OF DELETE` trigger"]),
+    ("sqlite", "UPDATE onv SET id = 1", &["[rejected-query] SQLite cannot update view `onv`: it has no `INSTEAD OF UPDATE` trigger"]),
+    ("sqlite", "INSERT INTO trig (id) VALUES (1)", &[]),
+    ("sqlite", "DELETE FROM a, b USING a JOIN b", &[]),
+    ("mysql", "DELETE FROM ok", &[]),
+];
+
+fn view_writes(dialect: &str, sql: &str) -> Vec<String> {
+    let schema = analyzer::load_schema_with_skipped(VIEWS, dialect).0;
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, dialect, Some(&schema));
+    found
+        .into_iter()
+        .filter(|d| d.rule == Rule::RejectedQuery)
+        .map(|d| format!("[{}] {}", d.rule.name(), d.message))
+        .collect()
+}
+
+#[test]
+fn each_write_to_a_view_is_judged_as_the_database_does() {
+    check(VIEW_WRITES, view_writes);
 }

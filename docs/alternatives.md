@@ -26,6 +26,9 @@ for each SQLTy release.
 | [ioj/sqlty](vs-ioj-sqlty.md) | Go | Generates pgx code; unrelated to SQLTy despite the name |
 | [pggen](vs-pggen.md) | Go | Generates pgx code from `.sql` files and a live database |
 | [scany and sqlx](vs-scany-sqlx.md) | Go | Scan rows into structs at runtime |
+| [SafeQL](vs-safeql.md) | TypeScript | An ESLint rule that asks a live PostgreSQL |
+| [PgTyped](vs-pgtyped.md) | TypeScript | Generates query types by preparing each query on PostgreSQL |
+| [sqlx-ts](vs-sqlx-ts.md) | TypeScript | A CLI that checks `sql` tags against a live database |
 | [Other languages](vs-other-languages.md) | Java, Kotlin, Scala, Haskell, Rust, Gleam | jOOQ, SQLDelight, doobie, postgresql-typed, Cornucopia, Squirrel |
 
 ## ORMs and query builders
@@ -36,6 +39,8 @@ for each SQLTy release.
 | [Django ORM](vs-django.md) | Checks the raw SQL you run through `connection.cursor()` |
 | [bob](vs-bob.md) | Go: checks raw SQL constants instead of a generated ORM |
 | [go-jet](vs-go-jet.md) | Go: checks raw SQL constants instead of a query builder |
+| [Kysely](vs-kysely.md) | TypeScript: checks raw SQL templates instead of a query builder |
+| [Prisma TypedSQL](vs-prisma-typedsql.md) | TypeScript: checks raw SQL templates beside the ORM, with no database |
 
 ## SQL linters and libraries
 

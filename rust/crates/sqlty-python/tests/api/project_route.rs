@@ -87,3 +87,10 @@ fn queries_name_files_directories_and_globs() {
     assert!(!named("/p/q.sql", &[]));
     assert!(!named("/x/q.sql", &["*"]));
 }
+
+#[test]
+fn a_project_has_overrides_only_where_it_lists_them() {
+    let table: Table = toml::from_str("[[overrides]]\ninclude = ['tests']\n").unwrap();
+    assert!(Router::new(&table, Path::new("/p")).overrides());
+    assert!(!Router::new(&Table::new(), Path::new("/p")).overrides());
+}

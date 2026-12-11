@@ -70,7 +70,7 @@ function checked(options) {
 
 function fits(value, schema, at) {
   const name = at || "the options of sqlty/check-sql";
-  const type = Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
+  const type = (value === null && "null") || (Array.isArray(value) && "array") || typeof value;
   if (schema.anyOf) {
     const branch = schema.anyOf.find((each) => each.type === type);
     if (!branch) throw new Error(`${name} is ${schema.anyOf.map((each) => each.type).join(" or ")}`);

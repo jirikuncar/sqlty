@@ -26,6 +26,11 @@ pub trait ArgTypes {
     /// values of a `str` enum member or of a variable typed with the enum class.
     fn arg_texts(&self, expr: &Expr, stack: &[Scope]) -> Vec<String>;
 
+    /// The class `module.Class` the dotted `name` another checked module binds stands for,
+    /// through its aliases and `NewType`s: `psycopg.Connection` for `db.Conn` after
+    /// `Conn = NewType("Conn", psycopg.Connection)` in `db`.
+    fn project_class(&self, name: &str) -> Option<String>;
+
     /// What a check compares with the placeholder `key`: the type and literal text of `expr`.
     fn param(&self, key: Key, expr: &Expr, stack: &[Scope]) -> Param {
         let items = match expr {

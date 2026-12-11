@@ -1,6 +1,64 @@
-# SQLite query parameters
+# Corpus: query parameters
 
-`?`, `?NNN` and `:name` placeholders, as sqlite3 takes them.
+A parameter takes the type of the column or operand it meets, whatever its spelling (`%s`, `?`, `?NNN`,
+`:name`), and is nullable when assigned to a nullable column. PostgreSQL's are in
+[postgres/params.md](../postgres/params.md).
+
+## MySQL
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(50) NOT NULL, age INT);
+```
+
+### Parameter styles
+
+```sql
+SELECT id FROM users WHERE name = %s AND age > %(min)s
+-- params: 1: str (VARCHAR(50))
+-- params: min: int (INT)
+
+-- Question marks
+INSERT INTO users (id, name, age) VALUES (?, ?, ?)
+-- params: 1: int (INT) NOT NULL
+-- params: 2: str (VARCHAR(50)) NOT NULL
+-- params: 3: int (INT) NULL
+
+-- INSERT ... SET
+INSERT INTO users SET id = %s, name = %s, age = %s
+-- params: 1: int (INT) NOT NULL
+-- params: 2: str (VARCHAR(50)) NOT NULL
+-- params: 3: int (INT) NULL
+
+-- SQLAlchemy's `text()`, and sqlc's `sqlc.arg(name)` and `@name` in query files
+SELECT id FROM users WHERE name = :name AND age > :min
+-- params: name: str (VARCHAR(50))
+-- params: min: int (INT)
+
+-- A backslash escape in a string keeps the `?` inside it text.
+SELECT 'it\'s ?', id FROM users WHERE name = ?
+-- params: 1: str (VARCHAR(50))
+```
+
+### A parameter that has no column to take its type from
+
+```sql
+SELECT id FROM users WHERE nope = %s
+-- params: 1: None (None)
+
+SELECT id FROM users WHERE ? = ?
+-- params: 1: None (None)
+-- params: 2: None (None)
+```
+
+## SQLite
 
 ```toml
 [tool.sqlty]
@@ -18,7 +76,7 @@ CREATE TABLE users (
 );
 ```
 
-## Placeholders by kind
+### Placeholders by kind
 
 ```sql
 SELECT id FROM users WHERE name = ? AND age > ?

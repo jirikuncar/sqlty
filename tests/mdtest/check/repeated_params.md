@@ -101,6 +101,40 @@ queries = ["queries.sql"]
 DELETE FROM person WHERE id = :x OR first_name = :x;
 ```
 
+## Uses PostgreSQL deduces after a stored value
+
+A parameter stored as it is in an `INSERT` or a `SET` keeps no type until PostgreSQL
+stores it, after typing its other uses but those of `FROM`, `JOIN` and an `UPDATE`'s
+`WHERE`, and the stored column must then have the type those uses deduced. An argument of
+`coalesce` with only string literals beside it is `text`: `inconsistent types deduced for
+parameter $1`.
+
+```python
+# error: [rejected-query] "PostgreSQL cannot match parameter 1 types INT and TEXT"
+a = "--sql\nINSERT INTO person (id, first_name) VALUES ($1, coalesce($1, ''))"
+# error: [rejected-query] "PostgreSQL cannot match parameter 1 types INT and TEXT"
+b = "--sql\nINSERT INTO person (id) SELECT $1 WHERE coalesce($1, '') = ''"
+# error: [rejected-query] "PostgreSQL cannot match parameter 1 types INT and TEXT"
+c = "--sql\nUPDATE person SET age = $1, first_name = coalesce($1, '') WHERE true"
+# error: [rejected-query] "PostgreSQL cannot match parameter 1 types TEXT and INT"
+d = "--sql\nINSERT INTO person (id, first_name) SELECT 1, $1 FROM person WHERE id = $1"
+# error: [rejected-query] "PostgreSQL cannot match parameter 1 types INT and TEXT"
+e = "--sql\nINSERT INTO person (id, first_name) VALUES ($1, upper($1))"
+```
+
+A function argument of the stored type's category, a string literal after another use has
+typed the parameter, and a `WHERE` or `JOIN` that types the parameter before PostgreSQL
+stores it are accepted:
+
+```python
+# error:
+a = "--sql\nINSERT INTO person (id, first_name) VALUES ($1, coalesce($1, 0)::text)"
+b = "--sql\nDELETE FROM person WHERE id = $1 OR coalesce($1, 0) = 0"
+c = "--sql\nINSERT INTO person (id) SELECT $1 FROM person WHERE age = $1 AND $1 = '5'"
+d = "--sql\nUPDATE person SET first_name = $1 WHERE id = $1"
+e = "--sql\nINSERT INTO person (id, first_name) SELECT 1, $1 FROM person AS p JOIN person AS q ON q.id = p.age AND q.age = $1"
+```
+
 ### SQLite compares any values
 
 ```toml

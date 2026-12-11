@@ -35,6 +35,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "docs/favicon.ico",
             "docs/robots.txt",
             "skills/**",
+            "spec/**",
             "examples/**",
             "scripts/**",
             "benchmarks/**",
@@ -49,6 +50,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             ".cursor-plugin/**",
             ".github/workflows/pypi.yml",
             "npm/sqlty/package.json",
+            "homebrew/**",
         ],
         ["sqlty-ext"],
     ),
@@ -116,6 +118,10 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
         ["sqlty-wasm", "sqlty-lsp"],
     ),
     "go": (["go/**", "Makefile", "scripts/check_go_fixes.sh"], ["sqlty-ffi"]),
+    "fuzz": (
+        ["rust/fuzz/**"],
+        ["sqlty-wasm", "sqlty-project", "sqlty-python", "sqlty-rules", "sqlty-sql"],
+    ),
     "site": (
         [
             "docs/**",
@@ -137,6 +143,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "scripts/offline.py",
             "scripts/playground_links.py",
             "scripts/structured_data.py",
+            "scripts/indexnow.py",
             "scripts/check_playground.py",
             ".github/workflows/docs.yml",
             ".github/workflows/docs-preview-cleanup.yml",
@@ -175,7 +182,6 @@ IGNORED = [
     ".github/**",
     "npm/**",
     "overrides/**",
-    "rust/fuzz/**",
     "zensical.toml",
     "wrangler.jsonc",
     "context7.json",

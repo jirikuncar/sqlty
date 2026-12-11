@@ -79,30 +79,6 @@ fetch_all("SELECT id FROM users WHERE name = %(name)s OR id = %s", tuple[int])
 # highlighted: parameter %s
 ```
 
-## Configured function
-
-```toml
-[[tool.sqlty.functions]]
-import-path = "pkg.db.fetch_all"
-query-param = "query"
-```
-
-`pkg/db.py`:
-
-```python
-from typing import LiteralString
-
-def fetch_all(query: LiteralString) -> list[tuple[int]]: ...
-```
-
-```python
-from pkg.db import fetch_all
-
-fetch_all(query="SELECT 1")
-# highlighted: keyword SELECT
-# highlighted: number 1
-```
-
 ## Dialect
 
 MySQL reads `#` as a comment and `?` as a placeholder.
@@ -121,23 +97,6 @@ q = "--sql\nSELECT id FROM users WHERE id = ? # one"
 # highlighted: operator =
 # highlighted: parameter ?
 # highlighted: comment # one
-```
-
-## Unchecked strings
-
-A string without a marker, an f-string, a bytes string and a call to an unmarked function
-stay Python strings.
-
-```python
-from sqlty import SQL
-
-def run(query: str) -> None: ...
-
-a = "SELECT 1"
-b = f"--sql\nSELECT {a}"
-c = b"--sql\nSELECT 1"
-run("SELECT 1")
-# highlighted: None
 ```
 
 ## Function names

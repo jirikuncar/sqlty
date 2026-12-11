@@ -54,6 +54,7 @@ use sqlty_sql::analyzer::{
 use sqlty_sql::json::{JsonShape, JsonValue};
 pub use typescript::TypeScript;
 
+pub mod declared;
 mod go;
 mod kind;
 mod template;
@@ -85,6 +86,7 @@ enum SourceOp {
     Definition,
     Tokens,
     Diagnostics,
+    Suppress,
 }
 
 #[derive(Deserialize)]
@@ -136,8 +138,14 @@ struct Request {
     at: Option<usize>,
     #[serde(default)]
     ranges: Vec<(usize, usize)>,
+    #[serde(default)]
+    comments: Vec<(usize, String)>,
+    #[serde(default)]
+    found: Vec<(usize, String)>,
     #[serde(flatten)]
     asked: Asked,
+    #[serde(flatten)]
+    declared: declared::Declared,
 }
 
 /// What a host asks of `query` besides the analysis of its SQL.
@@ -221,14 +229,19 @@ fn postgres() -> String {
 ///   `type` (the type a field reading it is declared as) and the `fields` of a composite
 ///   type; each parameter `types` (the types its driver binds) and `placeholder` (how
 ///   messages name it); and the answer `database`, the name of the dialect's database.
-///   With `template` (a tagged template: `quasis`, `expressions` with the `members` their
-///   values may be, `type_arguments`, `tag` and the ESLint `target`), the SQL is composed from
-///   it, what its driver sends is judged, and the answer has `sql`, its row `type` and
-///   `problems` in source offsets, as the ESLint plugin reports them.
+///   With `template` (a tagged template: `quasis` and `expressions` with the `members` their
+///   values may be, or `variants` of them when fragments are spliced in, `type_arguments`,
+///   `tag`, the ESLint `target` and `enforce`), the SQL of each variant is composed, what its
+///   driver sends is judged, and the answer has the first variant's `sql`, the row `type` the
+///   variants agree on and their `problems` in source offsets, each with `fix` edits that
+///   carry a `title` and `autofix` when the first edit is applied without asking.
 /// - `compose`: the `sql` of `template`, the offset into it of the source offset `at`, and the
 ///   source range of each of `ranges` in it, for editor features in a tagged template.
 /// - `severities`: the severity of each rule by name, as `config` sets them, for a host that
 ///   checks a language itself and reports the engine's rules.
+/// - `suppress`: what the `// sqlty: ignore` `comments` of a Go file, each `[line, text]`,
+///   leave of the `found` findings of such a host, each `[line, rule]`, as [`suppress`]
+///   answers it.
 /// - `breaking`: `diagnostics` the source gets against `schema` but not against `before`,
 ///   as `sqlty breaking` reports what a schema change breaks.
 /// - `config`: the sqlty table of `source`, the text of the file at `path`, validated as
@@ -490,7 +503,14 @@ pub fn run(request: &str) -> String {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style, None) })
         }
         SourceOp::Query => match &request.template {
-            None => query(sql, dialect, options.schema, &rules, &request.asked),
+            None => {
+                let mut answer = query(sql, dialect, options.schema, &rules, &request.asked);
+                let schema = options
+                    .schema
+                    .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
+                declared::judge(&mut answer, &request.declared, schema);
+                answer
+            }
             Some(template) => {
                 let asked = &request.asked;
                 let driver = match asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) {
@@ -515,6 +535,7 @@ pub fn run(request: &str) -> String {
             .iter()
             .map(|&rule| (rule.name(), rules.severity(rule).as_str()))
             .collect::<HashMap<_, _>>() }),
+        SourceOp::Suppress => suppress(&request.comments, &request.found, &rules),
         SourceOp::Breaking => {
             let against = check(&options, &schema);
             options.schema = before.as_deref();
@@ -525,6 +546,29 @@ pub fn run(request: &str) -> String {
         }
     };
     answer.to_string()
+}
+
+fn borrowed(all: &[(usize, String)]) -> Vec<(usize, &str)> {
+    all.iter()
+        .map(|(line, text)| (*line, text.as_str()))
+        .collect()
+}
+
+/// The `suppress` answer: of `found`, each `(line, rule name)`, the indexes of those the
+/// `comments` of a Go file (each `(line, text)`) leave `kept`, and an `unused` entry, with the
+/// index of its `comment`, for each comment or rule of one that suppresses nothing.
+pub fn suppress(
+    comments: &[(usize, String)],
+    found: &[(usize, String)],
+    rules: &RuleConfig,
+) -> Value {
+    let (kept, unused) =
+        sqlty_python::suppress::apply_go(&borrowed(comments), &borrowed(found), rules);
+    let unused: Vec<Value> = unused
+        .iter()
+        .map(|found| json!({ "comment": found.span.start, "message": found.message }))
+        .collect();
+    json!({ "kept": kept, "unused": unused })
 }
 
 struct Settings {
@@ -568,7 +612,7 @@ fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
         version: text("version").and_then(|spec| spec.parse().ok()),
         import_style: text("import-style"),
         param_types: table.get("param-types") != Some(&Value::Bool(false)),
-        variants: (table.get("preview") == Some(&Value::Bool(true))).then(|| {
+        variants: (table.get("preview") != Some(&Value::Bool(false))).then(|| {
             let most = table.get("max-query-variants").and_then(Value::as_u64);
             most.map_or(MAX_QUERY_VARIANTS, |most| {
                 usize::try_from(most).unwrap_or(usize::MAX)
@@ -713,8 +757,9 @@ fn reported(diagnostics: &[Diagnostic], utf16: impl Fn(usize) -> usize) -> Vec<V
 fn described(line: usize, sql: &str, dialect: &str, options: &Options<'_>) -> Value {
     let (routed, schema) = route(sql, dialect, options.schema);
     let parsed = parse(sql, routed);
-    let columns = parsed.columns(schema);
-    let params = parsed.params(sql, schema).unwrap_or_default();
+    let analysis = parsed.analyze_with_params(sql, schema);
+    let columns = analysis.columns;
+    let params = analysis.params.unwrap_or_default();
     let explained = explain_select(sql, dialect, options.schema).unwrap_or_default();
     let rule = |rule: Option<RuleRef>| {
         rule.map(
@@ -836,8 +881,9 @@ pub fn query(
         );
         return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>(), "dialect": named});
     }
-    let (columns, mut found) = parsed.analyze_with_diagnostics(schema);
-    let params = parsed.params(sql, schema).unwrap_or_default();
+    let analysis = parsed.analyze_with_params(sql, schema);
+    let (columns, mut found) = (analysis.columns, analysis.diagnostics);
+    let params = analysis.params.unwrap_or_default();
     found.extend(param_conflicts(&params));
     found.extend(parsed.version_gaps(analyzer::database_name(sql), full));
     let mut diagnostics: Vec<Value> = found

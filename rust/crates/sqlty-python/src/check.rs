@@ -1135,9 +1135,18 @@ impl<'a> Module<'a, '_> {
     }
 
     fn unread(&mut self) -> Vec<Unread> {
+        let helpers: HashSet<Option<Span>> =
+            self.found.iter().map(|call| call.query_span).collect();
+        let drivers = self.driver_calls.iter().filter(|call| {
+            self.run.has_schema
+                && !helpers.contains(&call.query_span)
+                && !call.query.as_deref().is_some_and(is_marked)
+        });
         let calls: Vec<Unread> = self
             .calls()
-            .filter_map(|(call, _)| Some((call.query.clone()?, call.line, call.query_span)))
+            .map(|(call, _)| call)
+            .chain(drivers)
+            .filter_map(|call| Some((call.query.clone()?, call.line, call.query_span)))
             .collect();
         calls
             .into_iter()
@@ -1570,12 +1579,13 @@ fn driver_calls_in<'a, 't>(
     source: &'a Source,
     facts: &ModuleFacts<'a>,
     types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
+    project: bool,
 ) -> (Vec<Call<'a>>, Vec<TupleRow>, Vec<NoRows>) {
     let text = &*source.text;
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
     let mut tuple_rows = Vec::new();
     let mut no_rows = Vec::new();
-    if drivers::may_hold(text) {
+    if drivers::may_hold(text) || project && drivers::calls_methods(text) {
         let sets_rows = sets_rows(text);
         for call in drivers::find_in(text, source.body(), &source.imports, facts.scan(), types()) {
             if let Some(class) = call.row_class.filter(|_| !sets_rows) {
@@ -1760,7 +1770,8 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         run.variants,
         &types,
     );
-    let (driver_calls, tuple_rows, no_rows) = driver_calls_in(source, &facts, &types);
+    let (driver_calls, tuple_rows, no_rows) =
+        driver_calls_in(source, &facts, &types, run.helpers.is_some());
     drop_params_read_by_drivers(&mut found, &driver_calls);
     let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
     let (branched, found) = split_variants(found);
@@ -1889,7 +1900,7 @@ mod tests {
     }
 
     #[test]
-    fn a_driver_call_alone_is_neither_analyzed_nor_parsed_as_written() {
+    fn each_driver_query_is_parsed_and_analyzed_once() {
         let text = concat!(
             "import psycopg\n",
             "conn = psycopg.connect('')\n",
@@ -1898,7 +1909,7 @@ mod tests {
             "cur.execute('SELECT $1::int AS x', (2,))\n",
             "cur.execute('SELECT %s::int AS y', (3,))\n",
         );
-        assert_eq!(counted(text), (0, 0));
+        assert_eq!(counted(text), (2, 2));
     }
 
     fn walks(text: &str) -> usize {

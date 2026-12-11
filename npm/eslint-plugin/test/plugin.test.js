@@ -122,7 +122,7 @@ test("the driver follows the dialect, and one of another dialect is a configurat
     const [result] = await eslint.lintText("sql`SELECT big, active, born FROM person`;", { filePath: path.join(dir, "q.ts") });
     return result.messages.map(({ message }) => message);
   };
-  assert.deepEqual(await lint({ dialect: "mysql" }), ["Query is missing its row type: { big: number; active: number; born: Date }"]);
-  assert.deepEqual(await lint({ dialect: "sqlite", driver: "better-sqlite3" }), ["Query is missing its row type: { big: number; active: number; born: string }"]);
+  assert.deepEqual(await lint({ dialect: "mysql" }), ["Query is missing its row type: { big: number; active: number; born: Date } [stale-rewrite]"]);
+  assert.deepEqual(await lint({ dialect: "sqlite", driver: "better-sqlite3" }), ["Query is missing its row type: { big: number; active: number; born: string } [stale-rewrite]"]);
   await assert.rejects(lint({ dialect: "mysql", driver: "postgres" }), /sqlty: driver "postgres" does not fit dialect "mysql"; use "mysql2"/);
 });

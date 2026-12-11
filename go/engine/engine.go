@@ -10,8 +10,9 @@ package engine
 typedef struct Project Project;
 typedef struct Answer Answer;
 Project *sqlty_open(const char *root, size_t len);
-Answer *sqlty_query(const Project *project, const char *path, size_t path_len, const char *sql, size_t sql_len);
+Answer *sqlty_query(const Project *project, const char *path, size_t path_len, const char *sql, size_t sql_len, const char *declared, size_t declared_len);
 Answer *sqlty_severities(const Project *project, const char *path, size_t path_len);
+Answer *sqlty_suppress(const Project *project, const char *path, size_t path_len, const char *request, size_t request_len);
 const char *sqlty_answer_bytes(const Answer *answer, size_t *len);
 void sqlty_answer_free(Answer *answer);
 void sqlty_close(Project *project);
@@ -48,13 +49,17 @@ func (p *Project) Close() {
 	C.sqlty_close(p.handle)
 }
 
-// Query types sql, a query of the file at path, with the settings of that file.
-func (p *Project) Query(path, sql string) (*Query, error) {
+// Query types sql, a query of the file at path, with the settings of that file, and judges
+// what it is declared with.
+func (p *Project) Query(path, sql string, declared Declared) (*Query, error) {
+	judged, _ := json.Marshal(declared)
 	f, fn := bytes(path)
 	s, sn := bytes(sql)
-	answer := C.sqlty_query(p.handle, f, fn, s, sn)
+	d, dn := bytes(string(judged))
+	answer := C.sqlty_query(p.handle, f, fn, s, sn, d, dn)
 	runtime.KeepAlive(path)
 	runtime.KeepAlive(sql)
+	runtime.KeepAlive(judged)
 	runtime.KeepAlive(p)
 	var q Query
 	if err := decode(answer, &q); err != nil {
@@ -78,6 +83,35 @@ func (p *Project) Severities(path string) (severities map[string]string, warning
 	}
 	err = decode(answer, &s)
 	return s.Severities, s.Warnings, err
+}
+
+// Functions are the [[functions]] of the settings of the file at path: the Go functions and
+// methods that take a query, as Severities reads them.
+func (p *Project) Functions(path string) []Function {
+	f, fn := bytes(path)
+	answer := C.sqlty_severities(p.handle, f, fn)
+	runtime.KeepAlive(path)
+	runtime.KeepAlive(p)
+	var s struct {
+		Functions []Function `json:"functions"`
+		failure
+	}
+	_ = decode(answer, &s)
+	return s.Functions
+}
+
+// Suppress is what the sqlty: ignore comments of the file at path suppress of found, with
+// the settings of that file.
+func (p *Project) Suppress(path string, comments []Comment, found []Found) (*Suppressed, error) {
+	request, _ := json.Marshal(suppressRequest{comments, found})
+	f, fn := bytes(path)
+	r, rn := bytes(string(request))
+	answer := C.sqlty_suppress(p.handle, f, fn, r, rn)
+	runtime.KeepAlive(path)
+	runtime.KeepAlive(request)
+	runtime.KeepAlive(p)
+	var s Suppressed
+	return &s, decode(answer, &s)
 }
 
 func decode(answer *C.Answer, v interface{ err() error }) error {

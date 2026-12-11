@@ -90,3 +90,93 @@ fn a_replaced_module_is_read_from_its_new_source() {
     ));
     assert_eq!(replaced.version(), index.version());
 }
+
+#[test]
+fn a_module_is_read_as_its_name_and_version() {
+    let module = Module::new(Arc::from("x = 1\n"), "app.a", (3, 13));
+    assert_eq!((module.name(), module.version()), ("app.a", (3, 13)));
+}
+
+fn cyclic() -> Arc<HelperIndex> {
+    let mut builder = Builder::new((3, 14));
+    for (name, other) in [("a", "b"), ("b", "a")] {
+        let text =
+            format!("from {other} import x, C, R\nfrom {name} import S\nclass S(R):\n    pass\n");
+        builder.add_found(
+            name,
+            Arc::new(Module::new(Arc::from(text), name, (3, 14))),
+            &Dict::new(),
+        );
+    }
+    builder.build()
+}
+
+#[test]
+fn names_two_modules_import_from_each_other_resolve_to_nothing() {
+    let index = cyclic();
+    assert!(index.get("a", "x").is_none() && index.get("a", "C.m").is_none());
+    let types = index.types();
+    let source = Source::new("from a import x, R\nfrom nope import y\n", (3, 14))
+        .unwrap()
+        .named(Some("m"));
+    assert!(types.type_of(&source, "x").is_none());
+    assert!(types.type_of(&source, "y").is_none());
+    assert!(types.type_alias(&source, "x").is_none());
+    assert!(types.row_type(&source, "R").is_none());
+    assert!(types.row_type(&source, "S").is_none());
+    let mut forked = index.fork();
+    let roots = Roots {
+        paths: &[],
+        read: &|_| None,
+    };
+    forked.register("a.x", "query", None, roots, None);
+    assert_eq!(
+        forked
+            .build()
+            .get("a", "x")
+            .map(|helper| helper.query.as_str()),
+        Some("query")
+    );
+}
+
+#[test]
+fn a_registered_helper_is_read_from_the_first_root_holding_its_module() {
+    let read = |path: &Path| match path.to_str()? {
+        "/two/pkg/mod/__init__.py" => Some("\u{feff}def run(query, row):\n    pass\n".to_string()),
+        "/two/bad/__init__.py" => Some("def (".to_string()),
+        _ => None,
+    };
+    let paths = [PathBuf::from("/one"), PathBuf::from("/two")];
+    let mut builder = Builder::new((3, 14));
+    for import_path in ["pkg.mod.run", "pkg.mod.run", "bad.run"] {
+        builder.register(
+            import_path,
+            "query",
+            Some("row"),
+            Roots {
+                paths: &paths,
+                read: &read,
+            },
+            None,
+        );
+    }
+    let index = builder.build();
+    let helper = index.get("pkg.mod", "run").unwrap();
+    assert_eq!(helper.positional, ["query", "row"]);
+}
+
+#[test]
+fn a_build_on_a_worker_thread_finds_the_helpers_a_module_imports_under_another_name() {
+    let helpers = Source::new("from typing import Annotated\nimport sqlty\ndef run(query: Annotated[str, sqlty.SQL]):\n    pass\n", (3, 14)).unwrap().named(Some("h"));
+    let mut builder = Builder::new((3, 14));
+    let found = helpers_of(&helpers);
+    builder.add_found("h", Arc::new(Module::parsed(Arc::new(helpers))), &found);
+    let user = Module::new(Arc::from("from h import run as go\n"), "u", (3, 14));
+    builder.add_found("u", Arc::new(user), &Dict::new());
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    let index = pool.install(|| builder.build());
+    assert!(index.names().contains("go"));
+}
