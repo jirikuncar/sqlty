@@ -37,7 +37,8 @@ TypeScript server's. Decorations overlay both. The decision goes in adr/0018.
   replacing today's Python semantic token provider (engine.ts) that hides Pylance's tokens.
   An older server without the capability: grammars only, as `HIGHLIGHTING_VERSION` gates
   today.
-- Strings the grammars color keep the theme's colors; the decorations skip them.
+- Marked strings are decorated too (one palette, names colored); the grammars color them
+  until the first check.
 - Neovim, Helix, Emacs, Pygments, playground: unchanged.
 
 ## Tests
@@ -45,7 +46,7 @@ TypeScript server's. Decorations overlay both. The decision goes in adr/0018.
 - `rust/crates/sqlty-lsp/tests/highlighting.rs`: `sqlty/tokens` answers a Python buffer
   under `highlighting.languages = ["sql"]` (the standard request still answers null); a
   helper call, a driver call, an unmarked `SQL[...]` and a t-string get tokens, a
-  keyword-led plain string and a marked string none; the version is the buffer's.
+  marked string too, a keyword-led plain string none; the version is the buffer's.
 - `editors/vscode/src/test/unit/highlighting.test.ts`: tokens to decorations per type;
   stale version dropped; off setting and empty answer clear them; old server untouched.
 - `editors/vscode/src/test/restricted`: Restricted Mode paints decorations, registers no
@@ -76,6 +77,5 @@ Decoration colors approximate the theme's; the color appears one check after the
 
 ## Open questions
 
-1. Strings the grammars already color keep the theme's TextMate colors (no palette change
-   for marked strings), so a file can mix theme colors and sqlty's palette. Alternative:
-   decorate marked strings too, for one palette and name colors (tables, columns).
+1. Colors: the theme's semantic token colors resolved for decorations, sqlty becoming the
+   semantic token provider, or a contributed palette (asked 2026-12-11).

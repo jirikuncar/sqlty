@@ -45,16 +45,17 @@ Verified by: editors/vscode/src/test/extension.test.ts, editors/vscode/src/test/
 
 r[editor.vscode.highlighting]
 The VS Code extension MUST color the SQL of every query string the engine reads in a
-Python, TypeScript or JavaScript buffer and the grammars (`r[editor.vscode.grammars]`) do
-not: a string literal passed directly to `SQL[...]`, an annotated or `[[functions]]` helper
-or a driver call (`r[hosts.python.marker.helpers]`, `r[hosts.python.marker.drivers]`),
-plain or t-string, and the templates of `sqlty.typescript.targets`. It colors by token
+Python, TypeScript or JavaScript buffer, marked (`r[hosts.python.marker]`) or a string
+literal passed directly to `SQL[...]`, an annotated or `[[functions]]` helper or a driver
+call (`r[hosts.python.marker.helpers]`, `r[hosts.python.marker.drivers]`), plain or
+t-string, and the templates of `sqlty.typescript.targets`; until the first check the
+grammars (`r[editor.vscode.grammars]`) color marked strings. It colors by token
 type of `r[editor.lsp.legend]`, in a contributed color per type the user can change,
 after each check of the buffer's current version, through `sqlty server` on the desktop
 and through the bundled engine in Restricted Mode and on VS Code web (Python only there). It
 MUST NOT register a semantic token provider for these languages, so the language server's
-tokens stay, and MUST NOT paint an answer computed for an older version. Every other string
-MUST keep its language's colors, also when it starts with a SQL keyword
+tokens stay, and MUST NOT paint an answer computed for an older version. A string neither
+read nor marked MUST keep its language's colors, also when it starts with a SQL keyword
 (`plain = "SELECT id FROM users"`). `sqlty.highlighting.enable` turns it off; a server
 without `sqlty/tokens` leaves the grammars alone.
 Status: planned (plans/2026-12-11-engine-string-highlighting.md)
