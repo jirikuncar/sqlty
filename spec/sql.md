@@ -36,6 +36,13 @@ With `version` set, syntax and functions the oldest allowed server lacks MUST be
 as `unsupported-syntax`; without it every version is assumed.
 Verified by: tests/mdtest/check/database_versions.md
 
+r[sql.dialect.postgres-releases]
+The PostgreSQL dialect MUST parse and type the query syntax, built-in functions and types
+of every release up to PostgreSQL 19, such as `ON CONFLICT DO SELECT`, `error_on_null`,
+`random(date, date)`, `oid8` and `regdatabase`. The function catalog MUST come from the
+newest release's documentation and name the release that added each function after 14.
+Verified by: tests/mdtest/postgres/postgresql_19.md, tests/mdtest/check/database_versions.md
+
 ## Schemas
 
 r[sql.schema.text]
@@ -143,6 +150,11 @@ literals, outer-join sides, aggregates over empty input, and narrowing by `WHERE
 `CASE` and `COALESCE` follow the database's semantics.
 Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/soundness.md, tests/mdtest/nullability/narrowing.md
 
+r[sql.nullability.unenforced]
+A PostgreSQL `CHECK` constraint that is `NOT ENFORCED`, declared so or turned off with
+`ALTER CONSTRAINT ... NOT ENFORCED`, MUST NOT prove a column set nor give it a value set.
+Verified by: tests/mdtest/nullability/check_constraints.md
+
 r[sql.nullability.identity]
 Nullability facts MUST be keyed by the resolved identity of a column, never its text, and
 facts about expressions MUST be dropped when entering a nested `SELECT`.
@@ -157,7 +169,7 @@ Verified by: tests/mdtest/postgres/json_typing.md
 r[sql.values.literals]
 Enum labels, `CHECK (c IN (...))` lists and `CASE` results MUST give a column a value
 set, except where the database does not enforce it (MySQL `CHECK` before 8.0.16, columns
-with a collation).
+with a collation, a PostgreSQL `CHECK` that is `NOT ENFORCED`).
 Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgres/check_literals.md, tests/mdtest/type_inference/sqlite_check_literals.md
 
 r[sql.values.json-shape]
