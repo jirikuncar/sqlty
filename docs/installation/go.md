@@ -37,7 +37,7 @@ above each Go file. See [Configuration](../reference/configuration.md).
 
 ## 3. Install sqlty-vet
 
-From the next release, on macOS and Linux with glibc 2.35 or newer:
+On macOS and Linux with glibc 2.35 or newer:
 
 ```bash
 brew install jirikuncar/sqlty/sqlty-vet
@@ -47,7 +47,7 @@ A release runs on Go 1.26 up to the newest Go of its day. `go vet` rejects every
 of a newer Go than built the tool, so after a Go release, take the next sqlty release or
 build it from a checkout.
 
-Until then, build it from a checkout, which needs Go and a
+Elsewhere, build it from a checkout, which needs Go and a
 [Rust toolchain](https://rustup.rs/):
 
 ```bash
@@ -65,7 +65,7 @@ go vet -vettool=$(which sqlty-vet) ./...
 Each finding names its rule, such as `[unknown-column]` or `[nullable-mismatch]`, and
 fails `go vet`. [Go (go vet and golangci-lint)](../recipes/go.md) lists the rules, the
 golangci-lint plugin and the `jirikuncar/sqlty/go` GitHub Action, which installs
-`sqlty-vet` and runs it on the pull request from the next release on.
+`sqlty-vet` and runs it on the pull request.
 
 ## Common questions
 
