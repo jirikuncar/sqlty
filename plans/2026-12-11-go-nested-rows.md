@@ -152,4 +152,8 @@ field, linear in its size. Measured with `make bench-ab` (per-query CPU, x1 and 
 1. Variant A, B or C?
 2. Report a Go field no JSON key fills, and `null` into a non-pointer field (B: yes, as
    `nullable-mismatch` and unmatched row fields are reported), or follow `encoding/json`
-   and stay silent?
+   and stay silent? Other tools: SafeQL infers `json_build_object` members as
+   `T | null` unions (ts-safeql/safeql `generate.jsonb-build-object.test.ts`,
+   `json_agg(tbl)` in `generate.aggregates.test.ts`), so TypeScript rejects a non-null or
+   missing property; sqlty's Python `json-shape-mismatch` reports both. sqlc and pggen
+   give JSON as `json.RawMessage`/`[]byte` and check no shape.
