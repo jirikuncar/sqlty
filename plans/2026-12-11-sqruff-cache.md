@@ -35,7 +35,7 @@ thread; rayon workers of `sqlty check` each keep their own, bounded the same way
 |------|----------------|-----|-------|
 | ty (ruff `aa76787`, `ruff_db/src/parsed.rs:36`) | parsed module | file revision (salsa) | 200 entries, sieve eviction |
 | rust-analyzer (`271bcc0`, `base-db/src/lib.rs:69`) | syntax trees | file text (salsa) | 128 entries, LRU; `lru.capacity` setting |
-| ruff CLI (`crates/ruff/src/cache.rs:73`, `:248`) | lint results per file, on disk | mtime, permissions, settings hash | entries unseen for 30 days dropped |
+| ruff CLI (`aa76787`, `crates/ruff/src/cache.rs:73`, `:248`) | lint results per file, on disk | mtime, permissions, settings hash | entries unseen for 30 days dropped |
 | ESLint `--cache` (`6577127`, `lib/cli-engine/lint-result-cache.js`) | lint results per file, on disk | metadata or content hash, config hash | none |
 | sqruff LSP (`1ede0a2`, `crates/lsp/src/lib.rs:325`) | nothing | - | lints the whole document on each change |
 
