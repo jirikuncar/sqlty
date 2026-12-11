@@ -32,6 +32,14 @@ users	table	public
 $ sqlty complete q.py:6:34
 active_users	view	public	
 
+$ sqlty complete results.py:1:61
+ident	result	id AS ident	INT
+id	column	orders	INT
+user_id	column	orders	INT
+
+$ sqlty complete q.py:1:36 q.py
+orders	table	public	
+
 ```
 
 ## Columns count characters
@@ -121,5 +129,9 @@ sqlty: error: C:/app.py: no such file
 $ sqlty complete .:1:1
 ? 2
 sqlty: error: .: no such file
+
+$ sqlty complete schema.sql:1:1
+? 2
+sqlty: error: schema.sql: not a Python file sqlty reads
 
 ```

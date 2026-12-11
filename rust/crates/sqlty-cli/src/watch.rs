@@ -2,7 +2,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::RecursiveMode::Recursive;
+use notify::{EventHandler, RecommendedWatcher, Watcher};
 
 const QUIET: Duration = Duration::from_millis(10);
 const LONGEST: Duration = Duration::from_secs(3);
@@ -19,26 +20,26 @@ impl Changes {
     /// Watch `roots`, each recursively; `Err` when the platform cannot.
     pub fn new(roots: &[PathBuf], interrupted: Box<dyn FnMut() -> bool>) -> Result<Self, String> {
         let (send, events) = channel();
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if let Ok(event) = event {
-                    if !event.kind.is_access() {
-                        let _ = send.send(event.paths);
-                    }
-                }
-            })
-            .map_err(|error| error.to_string())?;
-        for root in roots.iter().filter(|root| root.exists()) {
-            watcher
-                .watch(root, RecursiveMode::Recursive)
-                .map_err(|error| format!("{}: {error}", root.display()))?;
-        }
+        let changed = move |event: notify::Result<notify::Event>| {
+            if let Some(event) = event.ok().filter(|event| !event.kind.is_access()) {
+                let _ = send.send(event.paths);
+            }
+        };
+        let watcher = watching(roots, changed).map_err(|error| error.to_string())?;
         Ok(Self {
             _watcher: watcher,
             events,
             interrupted,
         })
     }
+}
+
+fn watching(roots: &[PathBuf], changed: impl EventHandler) -> notify::Result<RecommendedWatcher> {
+    let mut watcher = notify::recommended_watcher(changed)?;
+    for root in roots.iter().filter(|root| root.exists()) {
+        watcher.watch(root, Recursive)?;
+    }
+    Ok(watcher)
 }
 
 impl Iterator for Changes {
