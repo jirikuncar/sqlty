@@ -142,6 +142,29 @@ rows = db.execute(conn, users).fetchall()
 # rewritten-file: rows = db.execute(conn, users).fetchall()
 ```
 
+### Run by `sqlty.drivers.sqlalchemy`
+
+```python
+from sqlty.drivers.sqlalchemy import execute
+
+users = "--sql\nSELECT id, name FROM users"
+rows = execute(conn, users)
+# rewritten-file: import typing
+# rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlty.drivers.sqlalchemy import execute
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: # sqlty: generated
+# rewritten-file: class UsersRow(typing.NamedTuple):
+# rewritten-file:     id: int
+# rewritten-file:     name: str
+# rewritten-file:
+# rewritten-file:
+# rewritten-file:
+# rewritten-file: users = SQL[UsersRow]("--sql\nSELECT id, name FROM users")
+# rewritten-file: rows = execute(conn, users)
+```
+
 ## `check` accepts the class it wrote
 
 ```python

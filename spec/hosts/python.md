@@ -189,11 +189,19 @@ Verified by: tests/mdtest/codec/basic_codec.md, tests/test_magic_integration.py:
 ## Runtime helpers
 
 r[hosts.python.drivers.helpers]
-`sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` MUST run a
-`SQL[R, P]` query and return rows of type `R`, building named rows with `row_form`. A union
-`R` whose members are all tuples, or all `TypedDict`s and `dict`s, MUST be built as those
-are; a union of other classes MUST raise `TypeError`.
-Verified by: tests/test_psycopg.py, tests/test_asyncpg.py, tests/test_rustmy.py
+`sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg`, `sqlty.drivers.rustmy` and
+`sqlty.drivers.sqlalchemy` MUST run a `SQL[R, P]` query and return rows of type `R`, building
+named rows with `row_form`. A union `R` whose members are all tuples, or all `TypedDict`s and
+`dict`s, MUST be built as those are; a union of other classes MUST raise `TypeError`.
+Verified by: tests/test_psycopg.py, tests/test_asyncpg.py, tests/test_rustmy.py, tests/test_sqlalchemy.py
+
+r[hosts.python.drivers.sqlalchemy]
+`sqlty.drivers.sqlalchemy` MUST run a query through `text()` on a SQLAlchemy `Connection` or
+`Session`, with a mapping for its `:name` parameters: `execute` returns `list[R]` and `scalar`
+the single column of the first row, raising `LookupError` when there is none. mypy, Pyright
+and ty MUST see `list[R]` and the column type, and `sqlty check` MUST check the parameters of
+these calls as it does for `execute(text(query), params)`.
+Verified by: tests/test_sqlalchemy.py, tests/typechecks/sql_sqlalchemy.py, tests/mdtest/check/driver_params.md
 
 ## Public API
 

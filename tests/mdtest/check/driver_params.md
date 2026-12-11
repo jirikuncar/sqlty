@@ -650,6 +650,33 @@ async def find_async(session: AsyncSession) -> None:
     await session.execute(text("SELECT id FROM users WHERE id = :id"), {"idd": 1})
 ```
 
+### `sqlty.drivers.sqlalchemy`
+
+`execute(conn, query, params)` and `scalar(conn, query, params)` check the mapping against
+the query's `:name` parameters like `execute(text(query), params)`, by position or as
+`params=`.
+
+```python
+from sqlalchemy import Connection
+from sqlalchemy.orm import Session
+from sqlty import SQL
+from sqlty.drivers.sqlalchemy import execute, scalar
+
+by_id = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users WHERE id = :id")
+
+
+def find(conn: Connection, session: Session) -> None:
+    execute(conn, by_id, {"id": 1})
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    execute(session, by_id, {"idd": 1})
+    # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
+    execute(conn, by_id, params={"id": b"1"})
+    # error: [param-type-mismatch] "parameter 'id' expects int, got str"
+    scalar(conn, SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = :id"), {"id": "1"})
+    execute(conn, by_id.bind({"id": 1}))
+```
+
 ### A dialect that does not read `:name`
 
 ```toml
