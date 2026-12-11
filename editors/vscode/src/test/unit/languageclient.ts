@@ -6,6 +6,8 @@ export const server = {
   fails: false,
 };
 
+export const CodeActionRequest = { type: "textDocument/codeAction" };
+
 export class LanguageClient {
   initializeResult?: { capabilities: Record<string, unknown> };
   constructor(
