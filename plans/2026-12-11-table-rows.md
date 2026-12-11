@@ -39,8 +39,9 @@ CLI only: the playground, VS Code, ESLint and Go do not run migration rules.
 ## Budget
 
 One hash lookup per backfill statement, after the existing checks; no SQL analysis change.
-Measured with an interleaved A/B of `sqlty breaking` on a generated migration of many
-backfills, with and without hints, at 1x and 4x size.
+Measured (release CLI, median of 7 interleaved runs, `breaking --against` a snapshot, one
+`UPDATE` per table): 2,000 backfills main 129 ms, branch 127 ms (133 ms with 2,000 hints);
+8,000 backfills main 440 ms, branch 444 ms (449 ms hinted). Linear: 4x input, 3.4x time.
 
 ## Out of scope
 

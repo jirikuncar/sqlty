@@ -57,10 +57,11 @@ r[config.table-rows]
 value, or two keys that name the same table, is a configuration error. A key is read as a
 SQL table name, as a migration statement writes it: unquoted parts fold to lower case,
 quoted parts keep theirs, and a `public.` schema is dropped; another schema names only
-statements qualified with it. A hint applies to the name a statement uses. `extend` and
-`-c` merge it key by key, like `deprecated-columns`; it applies to the migrations of every
-database and is not a `[databases.NAME]` key.
-Verified by: tests/mdtest/check/migrations/backfills.md, rust/crates/sqlty-config/tests/config.rs
+statements qualified with it; a key of anything but one to three non-empty name parts,
+comments included, is a configuration error. A hint applies to the name a statement uses.
+`extend` merges it table by table, the extending file's hint winning; it applies to the
+migrations of every database and is not a `[databases.NAME]` key.
+Verified by: tests/mdtest/check/migrations/backfills.md, rust/crates/sqlty-config/tests/config.rs, rust/crates/sqlty-python/tests/api/project.rs::extend_merges_tables_and_rebases_paths
 
 r[config.databases]
 `[databases.NAME]` MUST give a set of files its own `dialect`, `schema`, `version` and

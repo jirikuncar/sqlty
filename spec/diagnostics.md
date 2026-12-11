@@ -128,5 +128,6 @@ Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrat
 r[diagnostics.migrations.small-tables]
 `unbatched-backfill` and `locked-backfill` MUST NOT report a table that `table-rows` gives
 fewer than 10,000 rows. A table without a hint, and every other rule on a hinted table,
-MUST be judged as without the key.
-Verified by: tests/mdtest/check/migrations/backfills.md
+MUST be judged as without the key. When several configurations check the same migrations,
+a table MUST be small only if each of them hints it so, whatever the order of the paths.
+Verified by: tests/mdtest/check/migrations/backfills.md, rust/crates/sqlty-cli/tests/native.rs::a_table_is_small_only_when_every_package_sharing_the_migrations_says_so
