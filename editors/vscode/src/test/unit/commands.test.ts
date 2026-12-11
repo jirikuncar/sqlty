@@ -33,6 +33,7 @@ function host(overrides: Partial<Host> = {}): Host {
     unsupported: () => undefined,
     describe: () => ["Server: test"],
     rules: async () => undefined,
+    sourceActions: async () => [],
     ...overrides,
   };
 }
@@ -56,12 +57,6 @@ function found(rule: string, line = 0): Diagnostic {
   return diagnostic;
 }
 
-function canceled(): Error {
-  const error = new Error("Canceled");
-  error.name = "Canceled";
-  return error;
-}
-
 beforeEach(() => {
   calls.length = 0;
   window.activeTextEditor = undefined;
@@ -74,17 +69,26 @@ test("a source action applies the edit the server offers", async () => {
   assert.deepEqual(calls.at(-1), ["showErrorMessage", "no source.fixAll.sqlty"]);
   registered.dispose();
 
-  const disposable = registerCommands(host());
-  await commands.executeCommand("sqlty.format");
-  editor("x");
   const edit = { changes: 1 };
   const offered = [
     { kind: { value: "source.format.sqlty" } },
     { kind: undefined, edit },
     { kind: { value: "source.format.sqlty" }, edit },
   ];
-  const provider = commands.registerCommand("vscode.executeCodeActionProvider", () => offered);
+  const asked: unknown[] = [];
+  const disposable = registerCommands(
+    host({
+      sourceActions: async (document, kind) => {
+        asked.push([document.getText(), kind]);
+        return offered as never;
+      },
+    }),
+  );
   await commands.executeCommand("sqlty.format");
+  assert.deepEqual(asked, []);
+  editor("x");
+  await commands.executeCommand("sqlty.format");
+  assert.deepEqual(asked, [["x", "source.format.sqlty"]]);
   assert.deepEqual(calls.at(-1), ["workspace.applyEdit", edit]);
   offered.pop();
   await commands.executeCommand("sqlty.format");
@@ -92,30 +96,6 @@ test("a source action applies the edit the server offers", async () => {
     "showInformationMessage",
     "sqlty: source.format.sqlty changes nothing in this file.",
   ]);
-  provider.dispose();
-  disposable.dispose();
-});
-
-test("a source action asks again when its request is cancelled, up to three times", async () => {
-  const disposable = registerCommands(host());
-  editor("x");
-  const edit = { changes: 1 };
-  const answers: unknown[] = [canceled(), [{ kind: { value: "source.rewrite.sqlty" }, edit }]];
-  const provider = commands.registerCommand("vscode.executeCodeActionProvider", () => {
-    const answer = answers.shift();
-    if (answer instanceof Error) {
-      throw answer;
-    }
-    return answer;
-  });
-  await commands.executeCommand("sqlty.rewrite");
-  assert.deepEqual(calls.at(-1), ["workspace.applyEdit", edit]);
-  answers.push(new Error("broken"));
-  await assert.rejects(commands.executeCommand("sqlty.rewrite"), /broken/);
-  answers.push(canceled(), canceled(), canceled(), "unasked");
-  await assert.rejects(commands.executeCommand("sqlty.rewrite"), /Canceled/);
-  assert.deepEqual(answers, ["unasked"]);
-  provider.dispose();
   disposable.dispose();
 });
 

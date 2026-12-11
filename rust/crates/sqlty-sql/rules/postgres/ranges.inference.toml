@@ -134,3 +134,12 @@ type = "TSTZMULTIRANGE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges (Each range type also has a multirange constructor with the same name as the multirange type)"
 reasoning = "The constructor gives a `tstzmultirange` from zero or more ranges; it is strict, and a NULL member is an error."
+
+[[function]]
+id = "postgres.range.minus-multi"
+functions = ["RANGE_MINUS_MULTI", "MULTIRANGE_MINUS_MULTI"]
+dialects = ["postgres"]
+type = "@argument-type(0)"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.21 Range/Multirange Functions and Operators, Table 9.61 Range Functions, Table 9.62 Multirange Functions"
+reasoning = "Each row of the set is a range or multirange of the first argument's type."

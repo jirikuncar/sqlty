@@ -12,7 +12,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::selects_into;
+use super::ast::{is_do_select, selects_into};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::sources::{relation_name, relations, table_scope, Scope, Source, Table};
@@ -283,11 +283,11 @@ impl Analyzer<'_> {
                 triggers.insert
                     || triggers.update
                         && matches!(
-                            insert.on,
+                            &insert.on,
                             Some(OnInsert::OnConflict(OnConflict {
-                                action: OnConflictAction::DoUpdate(_),
+                                action: OnConflictAction::DoUpdate(update),
                                 ..
-                            }))
+                            })) if !is_do_select(update)
                         )
             }
             Statement::Update(_) => triggers.update,

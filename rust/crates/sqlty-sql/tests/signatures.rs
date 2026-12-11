@@ -71,7 +71,7 @@ fn every_overload_documents_its_page() {
         .url();
     assert_eq!(
         url,
-        "https://www.postgresql.org/docs/17/functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
+        "https://www.postgresql.org/docs/19/functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
     );
 }
 

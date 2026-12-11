@@ -123,6 +123,7 @@ impl Loader {
             }
             OpKind::AlterTable(alter) => !self.alter_table(alter, &path),
             OpKind::NotNull(table, not_null) => !self.add_not_null(table, not_null, &path),
+            OpKind::Unenforce(table, name) => !self.unenforce(table, name, &path),
             OpKind::AlterType(alter) => !self.alter_type(alter, &path),
             OpKind::AlterComposite(alter) => !self.alter_composite(alter, &path),
             OpKind::Drop(stmt) => {

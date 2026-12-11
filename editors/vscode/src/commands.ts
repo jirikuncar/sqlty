@@ -20,6 +20,7 @@ export type Host = {
   unsupported: (kind: string) => string | undefined;
   describe: () => string[];
   rules: () => Promise<Rule[] | undefined>;
+  sourceActions: (document: vscode.TextDocument, kind: string) => Promise<vscode.CodeAction[]>;
 };
 
 export function registerCommands(host: Host): vscode.Disposable {
@@ -44,34 +45,13 @@ async function sourceAction(host: Host, kind: string): Promise<void> {
   if (document === undefined) {
     return;
   }
-  const actions = await wholeFileActions(document, kind);
+  const actions = await host.sourceActions(document, kind);
   const action = actions.find((found) => found.kind?.value === kind && found.edit !== undefined);
   if (action?.edit === undefined) {
     void vscode.window.showInformationMessage(`sqlty: ${kind} changes nothing in this file.`);
     return;
   }
   await vscode.workspace.applyEdit(action.edit);
-}
-
-async function wholeFileActions(
-  document: vscode.TextDocument,
-  kind: string,
-  attempts = 3,
-): Promise<vscode.CodeAction[]> {
-  const whole = new vscode.Range(0, 0, document.lineCount, 0);
-  try {
-    return await vscode.commands.executeCommand<vscode.CodeAction[]>(
-      "vscode.executeCodeActionProvider",
-      document.uri,
-      whole,
-      kind,
-    );
-  } catch (error) {
-    if (attempts > 1 && error instanceof Error && error.name === "Canceled") {
-      return wholeFileActions(document, kind, attempts - 1);
-    }
-    throw error;
-  }
 }
 
 async function debugInformation(host: Host): Promise<void> {

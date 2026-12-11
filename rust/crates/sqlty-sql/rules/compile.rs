@@ -26,7 +26,7 @@ const EXTENSIONS_DIR: &str = "rules/postgres/extensions/";
 
 const DOCUMENTED: [&str; 5] = ["postgres", "mysql", "sqlite", "duckdb", "clickhouse"];
 
-const SQL_TYPES: [&str; 100] = [
+const SQL_TYPES: [&str; 102] = [
     "UDECIMAL",
     "UTINYINT",
     "USMALLINT",
@@ -111,9 +111,11 @@ const SQL_TYPES: [&str; 100] = [
     "PG_SNAPSHOT",
     "TXID_SNAPSHOT",
     "XID8",
+    "OID8",
     "REGCONFIG",
     "REGCLASS",
     "REGCOLLATION",
+    "REGDATABASE",
     "REGNAMESPACE",
     "REGOPER",
     "REGOPERATOR",
