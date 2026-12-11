@@ -16,6 +16,7 @@ else:
     from typing_extensions import TypeForm
 
 from sqlty import SQL, Bound, row_form
+from sqlty.drivers._forms import uniform
 
 __all__ = ["Executor", "execute", "fetch", "fetchrow", "fetchval", "row_builder"]
 
@@ -48,6 +49,7 @@ def row_builder[T](form: TypeForm[T]) -> Callable[[Record], T]:
         >>> row_builder(tuple[int, str])({"id": 1, "name": "a"})
         (1, 'a')
     """
+    form = cast(TypeForm[T], uniform(form))
     origin = get_origin(form) or form
     if origin is tuple:
         return lambda record: cast(T, tuple(record.values()))
