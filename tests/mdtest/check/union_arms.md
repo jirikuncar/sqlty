@@ -193,3 +193,229 @@ no_rows = SQL[tuple[int] | tuple[str]]("--sql\nSELECT kind FROM payments WHERE c
 # error: [unchecked-row-type] "row type tuple[int] | tuple[str] is a union, which sqlty cannot check against the query"
 cte = SQL[tuple[int] | tuple[str]]("--sql\nWITH p AS (SELECT kind FROM payments) SELECT kind FROM p")
 ```
+
+## Class members
+
+A union of `TypedDict`, `NamedTuple`, dataclass or Pydantic row types, inline or through
+an alias, is checked the same way: every arm must fit some member. A member fits an arm
+when its fields match the arm's columns, so the `Literal` discriminator picks the member.
+An arm no member fits reports the mismatches of the one member whose literals match it,
+or `literal-mismatch` naming the arm otherwise.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE payments (
+    id SERIAL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    card_last4 TEXT,
+    iban TEXT,
+    CHECK ((kind = 'card' AND card_last4 IS NOT NULL AND iban IS NULL)
+        OR (kind = 'iban' AND iban IS NOT NULL AND card_last4 IS NULL))
+);
+CREATE TABLE notes (note TEXT);
+```
+
+```python
+from dataclasses import dataclass
+from typing import Literal, NamedTuple, TypedDict, Union
+from sqlty import SQL
+
+
+class Card(TypedDict):
+    kind: Literal["card"]
+    card_last4: str
+    iban: None
+
+
+class Iban(TypedDict):
+    kind: Literal["iban"]
+    card_last4: None
+    iban: str
+
+
+class WrongIban(TypedDict):
+    kind: Literal["iban"]
+    card_last4: str
+    iban: str
+
+
+class CardRow(NamedTuple):
+    kind: Literal["card"]
+    card_last4: str
+    iban: None
+
+
+@dataclass
+class IbanRow:
+    kind: Literal["iban"]
+    card_last4: None
+    iban: str
+
+
+type Payment = Card | Iban
+
+typed = SQL[Card | Iban]("--sql\nSELECT kind, card_last4, iban FROM payments")
+spelled = SQL[Union[Card, Iban]]("--sql\nSELECT kind, card_last4, iban FROM payments")
+aliased = SQL[Payment]("--sql\nSELECT kind, card_last4, iban FROM payments")
+mixed = SQL[CardRow | IbanRow]("--sql\nSELECT kind, card_last4, iban FROM payments")
+
+# error: [nullable-mismatch] "WrongIban.card_last4 is str but query column 'card_last4' can be NULL"
+wrong = SQL[Card | WrongIban]("--sql\nSELECT kind, card_last4, iban FROM payments")
+
+# error: [literal-mismatch] "SQL[Card | Card] has no member for the row type tuple[typing.Literal['iban'], None, str]"
+missing = SQL[Card | Card]("--sql\nSELECT kind, card_last4, iban FROM payments")
+
+cards = SQL[Card | Card]("--sql\nSELECT kind, card_last4, iban FROM payments WHERE card_last4 IS NOT NULL")
+```
+
+A string without the `--sql` marker is not a query, so its union is not checked, as for a
+single row type.
+
+```python
+from typing import Literal, TypedDict
+from sqlty import SQL
+
+
+class Card(TypedDict):
+    kind: Literal["card"]
+    card_last4: str
+    iban: None
+
+
+class Iban(TypedDict):
+    kind: Literal["iban"]
+    card_last4: None
+    iban: str
+
+
+query = "SELECT 1"
+
+# error:
+unmarked = SQL[Card | Iban]("SELECT kind, card_last4, iban FROM payments")
+# error:
+named = SQL[Card | Iban](query)
+```
+
+A union with a member sqlty cannot resolve, or over a query without arms, stays unchecked.
+
+```python
+from typing import TypedDict
+from sqlty import SQL
+from elsewhere import Unknown
+
+
+class Note(TypedDict):
+    note: str | None
+
+
+# error: [unchecked-row-type] "row type Note | Unknown is a union, which sqlty cannot check against the query"
+unknown = SQL[Note | Unknown]("--sql\nSELECT note FROM notes")
+# error: [unchecked-row-type] "row type Note | Note is a union, which sqlty cannot check against the query"
+plain = SQL[Note | Note]("--sql\nSELECT note FROM notes")
+```
+
+## Class members with `literal-mismatch` off
+
+A member's `Literal` values pick the arm it covers even when `literal-mismatch` is off.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+
+[tool.sqlty.rules]
+literal-mismatch = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE payments (
+    id SERIAL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    card_last4 TEXT,
+    iban TEXT,
+    CHECK ((kind = 'card' AND card_last4 IS NOT NULL AND iban IS NULL)
+        OR (kind = 'iban' AND iban IS NOT NULL AND card_last4 IS NULL))
+);
+```
+
+```python
+from typing import Literal, TypedDict
+from sqlty import SQL
+
+
+class Card(TypedDict):
+    kind: Literal["card"]
+    card_last4: str
+    iban: None
+
+
+class WrongIban(TypedDict):
+    kind: Literal["iban"]
+    card_last4: str
+    iban: str
+
+
+# error: [nullable-mismatch] "WrongIban.card_last4 is str but query column 'card_last4' can be NULL"
+wrong = SQL[Card | WrongIban]("--sql\nSELECT kind, card_last4, iban FROM payments")
+```
+
+## Class members sharing an arm's mismatch
+
+An arm's mismatches are reported once, however many tag values share them, and a composite
+field is compared with its type.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TYPE address AS (street TEXT, city TEXT);
+CREATE TABLE notes (
+    kind TEXT NOT NULL,
+    note TEXT,
+    home address,
+    CHECK ((kind IN ('a', 'b') AND note IS NULL AND home IS NOT NULL)
+        OR (kind = 'c' AND note IS NOT NULL AND home IS NULL))
+);
+```
+
+```python
+import typing
+from typing import Literal, NamedTuple, TypedDict, Union
+from sqlty import SQL
+
+
+class Address(NamedTuple):
+    street: str | None
+    city: str | None
+
+
+class AB(TypedDict):
+    kind: Literal["a", "b"]
+    note: str
+    home: Address
+
+
+class C(TypedDict):
+    kind: Literal["c"]
+    note: str
+    home: None
+
+
+# error: [nullable-mismatch] "AB.note is str but query column 'note' can be NULL"
+shared = SQL[AB | C]("--sql\nSELECT kind, note, home FROM notes")
+# error: [unchecked-row-type] "row type Union[AB, tuple[str]] is a union, which sqlty cannot check against the query"
+mixed = SQL[Union[AB, tuple[str]]]("--sql\nSELECT kind, note, home FROM notes")
+# error: [unchecked-row-type] "row type typing.Union[AB, tuple[str]] is a union, which sqlty cannot check against the query"
+qualified = SQL[typing.Union[AB, tuple[str]]]("--sql\nSELECT kind, note, home FROM notes")
+```

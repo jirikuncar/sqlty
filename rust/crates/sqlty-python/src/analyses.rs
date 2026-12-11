@@ -177,6 +177,11 @@ impl<'a> Analyses<'a> {
         self.of(query).parsed.rows(self.routed(query).1)
     }
 
+    pub(crate) fn arms(&self, query: &str) -> Option<Vec<Vec<Column>>> {
+        let (_, schema) = self.routed(query);
+        self.of(query).parsed.arm_columns(schema)
+    }
+
     fn routed(&self, query: &str) -> (&'a str, Option<&'a SchemaData>) {
         route(query, self.options.dialect.name(), self.options.schema)
     }
