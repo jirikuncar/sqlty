@@ -1836,7 +1836,7 @@ impl Model {
                         (false, None) => Some("REPACK"),
                         (false, Some(_)) => None,
                     },
-                    ..Judged::strong_unless(!rewrites)
+                    ..Judged::strong_unless(table.is_some_and(|t| self.created.contains(&t)))
                 }
             }
             ["vacuum", ..] => {

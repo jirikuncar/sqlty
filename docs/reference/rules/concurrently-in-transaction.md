@@ -38,6 +38,7 @@ COMMIT;
 
 ```sql migration
 BEGIN;
+SET LOCAL lock_timeout = '2s';
 -- error: [concurrently-in-transaction] "PostgreSQL refuses `REPACK (CONCURRENTLY)` inside a transaction block: run it in a migration without one"
 REPACK (CONCURRENTLY) users;
 COMMIT;

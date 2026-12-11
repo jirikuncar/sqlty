@@ -307,8 +307,9 @@ REINDEX INDEX teams_pkey;
 ## REPACK
 
 PostgreSQL 19's `REPACK` rewrites the table under an ACCESS EXCLUSIVE lock like `VACUUM FULL`
-and `CLUSTER`; `REPACK (CONCURRENTLY)` does not, but runs only outside a transaction block,
-as does `REPACK` of every table.
+and `CLUSTER`; `REPACK (CONCURRENTLY)` takes that lock only to swap the files at the end, so
+it still needs a lock timeout, and runs only outside a transaction block, as does `REPACK` of
+every table.
 
 ```sql migration
 SET lock_timeout = '1s';
@@ -326,6 +327,11 @@ REPACK (CONCURRENTLY) users;
 -- error: [table-rewrite] "rebuild it online with `REPACK (CONCURRENTLY)`"
 REPACK;
 COMMIT;
+```
+
+```sql migration
+-- error: [missing-lock-timeout]
+REPACK (CONCURRENTLY) users;
 ```
 
 ## Reindexing a table the migration creates
