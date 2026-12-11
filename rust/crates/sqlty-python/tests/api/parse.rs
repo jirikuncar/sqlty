@@ -96,7 +96,7 @@ fn an_expression_is_read_as_ast_reads_it_in_eval_mode() {
     for source in [&format!("0x{}", "f".repeat(4301)), "a"] {
         assert!(expression(source).is_some(), "{source:.60}");
     }
-    assert!(module("f()\nx = 1\n").is_some());
+    assert!(module("f()\nx = 1\n", (3, 14)).is_some());
 }
 
 #[test]
