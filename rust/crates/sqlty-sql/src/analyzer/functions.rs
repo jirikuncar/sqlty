@@ -420,7 +420,7 @@ fn valueless(expr: &Expr) -> bool {
     }
 }
 
-pub(super) fn is_aggregate_call(expr: &Expr) -> bool {
+pub(crate) fn is_aggregate_call(expr: &Expr) -> bool {
     let Expr::Function(func) = expr else {
         return false;
     };

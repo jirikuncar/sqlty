@@ -1,0 +1,67 @@
+package plain
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/georgysavva/scany/v2/pgxscan"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jmoiron/sqlx"
+
+	"github.com/jirikuncar/sqlty/go"
+)
+
+var ByID = sqlty.SQL[sqlty.NoRows, func(id int64)]("DELETE FROM users WHERE id = $1")
+
+const byEmail = "SELECT oops FROM users WHERE email = $1"
+
+const marked = "--sql\nSELECT id FROM postz"
+
+type User struct {
+	ID    int64
+	Email string
+}
+
+func DatabaseSQL(ctx context.Context, db *sql.DB, tx *sql.Tx, email string) {
+	_, _ = db.Query("SELECT oops FROM users")                           // want "\\[unknown-column\\]"
+	_ = db.QueryRowContext(ctx, "SELECT id FROM userz")                 // want "\\[unknown-table\\]"
+	_, _ = tx.Exec("INSERT INTO posts (user_id, title) VALUES ($1)", 1) // want "\\[insert-value-count\\]"
+	_, _ = db.Query("SELECT id FROM users WHERE id = $1")               // want "\\[param-count-mismatch\\] query takes 1 parameters, 0 given"
+	_, _ = db.Query(byEmail, email)                                     // want "\\[unknown-column\\]"
+	_, _ = db.Exec("DELETE FROM " + "userz WHERE id = 1")               // want "\\[unknown-table\\]"
+	_, _ = db.Query(marked)                                             // want "\\[unknown-table\\]"
+	_, _ = db.Query("SELECT id FROM users WHERE email = $1", email)
+	_, _ = db.Exec("UPDATE users SET name = $1 WHERE id = $2", sql.Named("name", "ada"))
+	args := []any{1, 2}
+	_, _ = db.Query("SELECT id FROM users WHERE id = $1", args...)
+	_, _ = db.Query("SELECT id FROM users WHERE " + email)      // want "\\[dynamic-query\\] query is not a constant string, so it is not checked"
+	_, _ = db.Query(fmt.Sprintf("SELECT %s FROM users", email)) // want "\\[dynamic-query\\]"
+	_, _ = db.Query(string(ByID), 1)
+	byID := ByID
+	_, _ = db.Query(string(byID), 1)
+	_, _ = db.Prepare("SELECT oops FROM users") // want "\\[unknown-column\\]"
+	_, _ = db.Exec("\xff")                      // want "\\[internal-error\\] .*invalid utf-8"
+}
+
+func Pgx(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool, q string) {
+	_, _ = conn.Exec(ctx, q)                                       // want "\\[dynamic-query\\]"
+	_, _ = conn.Exec(ctx, "DELETE FROM users WHERE id = $1", 1, 2) // want "query takes 1 parameters, 2 given"
+	_ = pool.QueryRow(ctx, "SELECT id FROM users WHERE id = $1", pgx.QueryExecModeSimpleProtocol, 1)
+	var b pgx.Batch
+	b.Queue("SELECT oops FROM users") // want "\\[unknown-column\\]"
+	_, _ = conn.Exec(ctx, "INSERT INTO users (email) VALUES (@email)", pgx.NamedArgs{"email": "ada"})
+	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.StrictNamedArgs{"email": "ada"})
+}
+
+func Sqlx(ctx context.Context, db *sqlx.DB, pool *pgxpool.Pool, q string) {
+	var u User
+	_ = pgxscan.Get(ctx, pool, &u, q) // want "\\[dynamic-query\\]"
+	_ = db.Get(&u, "SELECT id, email FROM users WHERE id = $1", 1)
+	_ = db.SelectContext(ctx, &u, "SELECT id FROM users WHERE id = $1")               // want "query takes 1 parameters, 0 given"
+	_, _ = db.NamedExec("INSERT INTO users (email, valu) VALUES (:email, :value)", u) // want "\\[unknown-column\\]"
+	_, _ = db.NamedExec("DELETE FROM users WHERE id = $1", u)                         // want "sqlx's Named functions bind :name placeholders, but the query numbers its parameters"
+	_, _ = db.Exec("DELETE FROM users WHERE id = :id", 1)                             // want "the query has :name placeholders, which only sqlx's Named functions bind"
+	_ = pgxscan.Get(ctx, pool, &u, "SELECT id, email FROM userz")                     // want "\\[unknown-table\\]"
+}

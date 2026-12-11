@@ -48,43 +48,45 @@ class Parser(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = dict(attrs)
         href = attr.get("href") or ""
-        if tag == "link" and attr.get("rel") == "canonical":
-            self.page.canonical = href
-        elif tag == "meta" and attr.get("name") == "description":
-            self.page.description = attr.get("content") or ""
-        elif tag == "meta" and attr.get("name") == "keywords":
-            self.page.keywords = attr.get("content") or ""
-        elif tag == "meta" and attr.get("property") == "og:site_name":
-            self.page.name = attr.get("content") or ""
-        elif tag == "a" and "/edit/main/docs/" in href:
-            self.page.source = "docs/" + href.split("/edit/main/docs/", 1)[1]
-        elif tag == "a" and attr.get("class") == "headerlink":
-            self.permalink = True
-        elif tag == "title":
-            self.head = True
-        elif tag == "article":
-            self.article = True
-        elif self.article and tag == "h1":
-            self.title = True
-        elif self.article and tag in ("h2", "h3"):
-            self.heading = True
-            anchor = attr.get("id") or ""
-            if tag == "h2":
-                self.parent = anchor
-            section = {"id": anchor, "tag": tag, "parent": self.parent, "name": "", "text": ""}
-            self.page.sections.append(section)
+        match tag, attr:
+            case "link", {"rel": "canonical"}:
+                self.page.canonical = href
+            case "meta", {"name": "description"}:
+                self.page.description = attr.get("content") or ""
+            case "meta", {"name": "keywords"}:
+                self.page.keywords = attr.get("content") or ""
+            case "meta", {"property": "og:site_name"}:
+                self.page.name = attr.get("content") or ""
+            case "a", _ if "/edit/main/docs/" in href:
+                self.page.source = "docs/" + href.split("/edit/main/docs/", 1)[1]
+            case "a", {"class": "headerlink"}:
+                self.permalink = True
+            case "title", _:
+                self.head = True
+            case "article", _:
+                self.article = True
+            case "h1", _ if self.article:
+                self.title = True
+            case "h2" | "h3", _ if self.article:
+                self.heading = True
+                anchor = attr.get("id") or ""
+                if tag == "h2":
+                    self.parent = anchor
+                section = {"id": anchor, "tag": tag, "parent": self.parent, "name": "", "text": ""}
+                self.page.sections.append(section)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "title":
-            self.head = False
-        elif tag == "article":
-            self.article = False
-        elif tag == "h1":
-            self.title = False
-        elif tag in ("h2", "h3"):
-            self.heading = False
-        elif tag == "a":
-            self.permalink = False
+        match tag:
+            case "title":
+                self.head = False
+            case "article":
+                self.article = False
+            case "h1":
+                self.title = False
+            case "h2" | "h3":
+                self.heading = False
+            case "a":
+                self.permalink = False
 
     def handle_data(self, data: str) -> None:
         if self.head:

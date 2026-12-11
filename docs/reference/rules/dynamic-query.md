@@ -84,6 +84,17 @@ def where() -> LiteralString: ...
 rows = fetch_all("--sql\nSELECT id FROM users WHERE " + where(), int)
 ```
 
+In Go, `sqlty-vet` reports a query that is not a constant string where it is converted
+to `sqlty.SQL`, or passed to a `database/sql`, pgx, sqlx or scany call; `string(q)` of a
+`sqlty.SQL` value is checked as `q`:
+
+```go
+sqlty.SQL[sqlty.NoRows, sqlty.NoParams](q)             // dynamic-query
+db.Query(fmt.Sprintf("SELECT %s FROM users", column))  // dynamic-query
+db.Query("SELECT id FROM users WHERE " + where)        // dynamic-query
+db.Query(string(users.GetUser), id)                    // checked, not reported
+```
+
 ## Why is this bad?
 
 sqlty reads queries from the source text, so it never sees these: the row type is not
