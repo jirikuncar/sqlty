@@ -4,17 +4,21 @@
 //! reads them; [`sqlty_query`] answers the `query` op of the wasm engine for one query of
 //! one file, as JSON. Every string crosses as a pointer and a length of UTF-8.
 
+use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value};
-use sqlty_project::{Checker, Disk, Workspace};
+use sqlty_project::{Checker, Disk, FileSettings, Workspace};
 use sqlty_python::rules::Rule;
 use sqlty_sql::analyzer::TypeOverrides;
 
-/// The configuration and schemas under a directory.
-pub struct Project(Mutex<Result<Workspace, String>>);
+/// The configuration and schemas under a directory, and the answer to each query respelled
+/// with pgx's named placeholders, which a typed query and each of its calls ask again.
+pub struct Project(Mutex<Result<Workspace, String>>, Mutex<Answered>);
+
+type Answered = HashMap<(*const FileSettings, String), (Arc<FileSettings>, Value)>;
 
 /// A JSON answer, owned by the engine until [`sqlty_answer_free`].
 pub struct Answer(Vec<u8>);
@@ -50,7 +54,7 @@ pub unsafe extern "C" fn sqlty_open(root: *const u8, len: usize) -> *mut Project
     let workspace = unsafe { text(root, len) }.and_then(|root| {
         guarded(|| Workspace::root(Path::new(root), Arc::new(Disk), (3, 14), Vec::new()))
     });
-    Box::into_raw(Box::new(Project(Mutex::new(workspace))))
+    Box::into_raw(Box::new(Project(Mutex::new(workspace), Mutex::default())))
 }
 
 /// The columns, parameters and diagnostics of `sql`, a query of the file `path`, read with
@@ -86,31 +90,38 @@ pub unsafe extern "C" fn sqlty_query(
             Ok((path, text(sql, sql_len)?, declared))
         })
     };
-    answer(
-        unsafe { &*project },
-        request,
-        |workspace, (path, sql, declared)| {
-            let settings = workspace.settings(Path::new(path))?;
-            let rules = Checker::of(&settings, None).rules;
-            let asked = sqlty_wasm::Asked {
-                language: Some(sqlty_wasm::Language::Go),
-                overrides: Some(TypeOverrides::new(&settings.types, settings.dialect)?),
-                ..sqlty_wasm::Asked::default()
-            };
-            let schema = settings.schema.as_deref();
-            let mut answer =
-                sqlty_wasm::declared::ask(&declared, sql, settings.dialect, schema, |sql| {
-                    sqlty_wasm::query(sql, settings.dialect, schema, &rules, &asked)
-                });
-            answer["warnings"] = json!(workspace.warnings());
-            let schema = settings
-                .schema
-                .as_ref()
-                .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
-            sqlty_wasm::declared::judge(&mut answer, &declared, schema);
-            Ok(answer)
-        },
-    )
+    let project = unsafe { &*project };
+    answer(project, request, |workspace, (path, sql, declared)| {
+        let settings = workspace.settings(Path::new(path))?;
+        let rules = Checker::of(&settings, None).rules;
+        let asked = sqlty_wasm::Asked {
+            language: Some(sqlty_wasm::Language::Go),
+            overrides: Some(TypeOverrides::new(&settings.types, settings.dialect)?),
+            ..sqlty_wasm::Asked::default()
+        };
+        let schema = settings.schema.as_deref();
+        let mut answer =
+            sqlty_wasm::declared::ask(&declared, sql, settings.dialect, schema, |asked_sql| {
+                let query =
+                    || sqlty_wasm::query(asked_sql, settings.dialect, schema, &rules, &asked);
+                if asked_sql == sql {
+                    return query();
+                }
+                let mut answered = project.1.lock().unwrap_or_else(PoisonError::into_inner);
+                answered
+                    .entry((Arc::as_ptr(&settings), asked_sql.to_string()))
+                    .or_insert_with(|| (Arc::clone(&settings), query()))
+                    .1
+                    .clone()
+            });
+        answer["warnings"] = json!(workspace.warnings());
+        let schema = settings
+            .schema
+            .as_ref()
+            .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
+        sqlty_wasm::declared::judge(&mut answer, &declared, schema);
+        Ok(answer)
+    })
 }
 
 /// `{"severities": ..., "functions": ..., "warnings": ...}`: the severity of each rule by name

@@ -14,7 +14,9 @@ fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("sqlty-ffi-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("creates the project");
     for (path, text) in files {
-        std::fs::write(root.join(path), text).expect("writes the file");
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().expect("a directory")).expect("creates it");
+        std::fs::write(path, text).expect("writes the file");
     }
     root
 }
@@ -349,5 +351,37 @@ fn go_comments_suppress_with_the_settings_of_their_file() {
     for bad in [&b"[]"[..], b"{\"found\": 1}", &[0xff]] {
         assert!(suppress(project, &file, bad)["error"].is_string());
     }
+    unsafe { sqlty_close(project) };
+}
+
+#[test]
+fn a_query_read_with_pgx_names_is_answered_again_under_the_same_settings_only() {
+    let (root, project) = open_project(
+        "pgx",
+        &[
+            ("sqlty.toml", "schema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id BIGINT PRIMARY KEY);"),
+            ("other/sqlty.toml", "schema = \"schema.sql\"\n"),
+            (
+                "other/schema.sql",
+                "CREATE TABLE users (id TEXT PRIMARY KEY);",
+            ),
+        ],
+    );
+    let (file, other) = (path(&root, "q.go"), path(&root, "other/q.go"));
+    let sql = b"SELECT id FROM users WHERE id = @id";
+    let typed = br#"{"signature": {"name": "func(id int64)", "params": [{"name": "id", "type": "int64", "base": "int64"}]}}"#;
+    let call = br#"{"signature": {"name": "func(id int64)", "params": [{"name": "id", "type": "int64", "base": "int64"}]}, "call": {"bound": {"by": "pgx", "of": "pgx.NamedArgs", "names": ["di"]}}}"#;
+    let first = declared(project, &file, sql, typed);
+    assert_eq!(first["params"][0]["placeholder"], "@id");
+    assert_eq!(declared(project, &file, sql, typed), first);
+    assert_eq!(
+        declared(project, &file, sql, call)["judged"][0]["message"],
+        "`@id` has no value in pgx.NamedArgs (pgx binds NULL)"
+    );
+    assert_eq!(
+        declared(project, &other, sql, typed)["params"][0]["sql_type"],
+        "TEXT"
+    );
     unsafe { sqlty_close(project) };
 }
