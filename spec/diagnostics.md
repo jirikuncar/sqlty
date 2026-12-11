@@ -127,16 +127,26 @@ Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrat
 
 r[diagnostics.migrations.default-volatility]
 When a migration adds a column with a `DEFAULT` to a table that has rows, each function the
-default calls MUST be classified as PostgreSQL resolves it: a built-in first (unqualified or
-`pg_catalog.`), then a function the schema or an earlier migration creates (the last
-`CREATE [OR REPLACE] FUNCTION` of that name wins). A built-in is volatile when `pg_proc.dat`
-of the newest PostgreSQL release marks every overload VOLATILE, and stable when it marks none;
-the `uuid-ossp` and `pgcrypto` generators are volatile; SQL value functions such as
-`CURRENT_TIMESTAMP` and `CURRENT_USER` are stable; a created function is volatile unless
-declared `IMMUTABLE` or `STABLE`, except a `LANGUAGE sql` one, which PostgreSQL may inline and
-judge by its body, so it is unclassified. `table-rewrite` MUST report a default that calls a volatile
-function. Otherwise `possibly-volatile-default` (`warn`) MUST report a default that calls a
-function it cannot classify, naming it: neither built-in nor created, or a built-in whose
-overloads differ. A default whose functions are all immutable or stable, `ALTER COLUMN ... SET
-DEFAULT`, and a column added to a table created earlier in the migrations MUST NOT be reported.
+default calls MUST be classified as volatile, non-volatile (immutable or stable) or
+unclassified, resolved as PostgreSQL resolves it. SQL syntax that is not a `pg_proc` function
+(`COALESCE`, `NULLIF`, `GREATEST`, `LEAST`, `CURRENT_DATE`, `CURRENT_TIME`,
+`CURRENT_TIMESTAMP`, `LOCALTIME`, `LOCALTIMESTAMP`, with or without a precision,
+`CURRENT_USER`, `SESSION_USER`, `CURRENT_ROLE`, `USER`, `CURRENT_CATALOG`, `CURRENT_SCHEMA`)
+is non-volatile. A built-in (unqualified or `pg_catalog.`) is volatile when `pg_proc.dat` of
+the newest PostgreSQL release marks every overload that takes the call's number of arguments
+VOLATILE, non-volatile when it marks none of them. A function of `uuid-ossp` or `pgcrypto`, in
+any schema, has the volatility its extension declares. A function an earlier statement of the
+baseline or the migrations creates, its name resolved through `search_path` as for the catalog
+(`r[sql.schema.statements]`), has the volatility of the last `CREATE [OR REPLACE] FUNCTION` of
+that name: volatile unless declared `IMMUTABLE` or `STABLE`, except that an SQL-language one
+(`LANGUAGE sql`, or a `RETURN` or `BEGIN ATOMIC` body) not declared so is unclassified, because
+PostgreSQL may inline it and judge its body. Any other function is unclassified.
 Verified by: tests/mdtest/check/migrations/default_volatility.md
+
+r[diagnostics.migrations.default-volatility.report]
+`table-rewrite` MUST report a new column's default that calls a volatile function
+(`r[diagnostics.migrations.default-volatility]`). Otherwise `unknown-default-volatility` MUST
+report one that calls an unclassified function, naming the first in source order. A default
+whose functions are all non-volatile, `ALTER COLUMN ... SET DEFAULT`, and a column added to a
+table created earlier in the migrations MUST NOT be reported.
+Verified by: tests/mdtest/check/migrations/default_volatility.md, docs/reference/rules/unknown-default-volatility.md, docs/reference/rules/table-rewrite.md

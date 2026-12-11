@@ -1,0 +1,68 @@
+---
+order: 464
+group: "migration"
+severity: "warn"
+fixable: false
+summary: "Migration adds a column whose default may rewrite the table"
+origin: "Migration"
+---
+
+# unknown-default-volatility
+
+Default severity: **warn**
+
+## What it does
+
+Reports a new `ADD COLUMN` on a table that has rows whose default calls a function sqlty cannot
+classify as volatile or not: one that is neither a PostgreSQL built-in, nor a `uuid-ossp` or
+`pgcrypto` function, nor created in the schema or the migrations, or an SQL-language function
+not declared `IMMUTABLE` or `STABLE`. A default that calls a volatile function is
+[`table-rewrite`](table-rewrite.md) instead.
+
+`against.sql`:
+
+```sql
+CREATE TABLE users (id BIGINT PRIMARY KEY);
+CREATE FUNCTION fixed_code() RETURNS TEXT LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN 'x'; END $$;
+```
+
+```sql migration
+SET lock_timeout = '2s';
+-- error: [unknown-default-volatility] "adding `code` may rewrite `users` under an ACCESS EXCLUSIVE lock: its default calls make_code(), which sqlty cannot classify"
+ALTER TABLE users ADD COLUMN code TEXT DEFAULT make_code();
+```
+
+```sql migration
+SET lock_timeout = '2s';
+-- error:
+ALTER TABLE users ADD COLUMN code TEXT DEFAULT fixed_code();
+ALTER TABLE users ADD COLUMN created_at TIMESTAMPTZ DEFAULT now();
+```
+
+## Why is this bad?
+
+PostgreSQL stores a non-volatile default once, but computes a volatile one for every existing
+row, rewriting the table under `ACCESS EXCLUSIVE`: no query of the table runs until it is done.
+A function created without a volatility is `VOLATILE`.
+
+## How to fix
+
+Create the function in the schema files with the volatility it has (`IMMUTABLE` or `STABLE`),
+so sqlty can tell. Otherwise add the column without the default, backfill it in batches, then
+set the default.
+
+## Configuration
+
+A warning by default: the function may well be stable. Turn it off when the schema files do not
+create the functions defaults call, as with functions a platform provides:
+
+```toml
+[tool.sqlty.rules]
+unknown-default-volatility = "ignore"
+```
+
+Judged by [`sqlty breaking`](../../guide/breaking-changes.md#migrations-that-lock-tables)
+in the `postgres` dialect, on the statements of the
+[schema](../../guide/schema-inference.md) files that the `--against` baseline does
+not have. `-- sqlty: ignore[unknown-default-volatility]` on the first line of a statement, or
+alone on its line above the statement, drops it.
