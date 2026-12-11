@@ -9,7 +9,7 @@ today; `docs/vs-sqruff.md` names the gap twice.
 0.7 (Zed 0.205 and newer), outside the `rust/` workspace, as sqruff keeps `editors/zed` in
 its repository.
 
-- `extension.toml`: id `sqlty-lsp` (question 1), one language server `sqlty` for `Python`,
+- `extension.toml`: id `sqlty` (question 1), one language server `sqlty` for `Python`,
   `SQL`, `TypeScript`, `TSX` and `JavaScript`, `opt_in_languages` for the last three
   (question 3), and `language_ids = { TSX = "typescriptreact" }` (Zed's default is the
   lowercased name, `tsx`, which `sqlty server` drops). Its own version, starting at 0.1.0
@@ -95,8 +95,10 @@ id = "sqlty-lsp"
 name = "SQLTy"
 ```
 
-Recommended: (b), the written prerequisite. With (a), `r[editor.zed.registry]` drops "an
-id that names a language-server-only extension" and the registry review may ask for (b).
+Recommended: (a). The registry's server extensions named after a tool keep the bare name:
+`ty`, `pyrefly`, `sqruff`, `biome`, `oxc`, `typos`, `harper` (extensions.toml, 2026-12-11).
+The 73 `-lsp` ids are mostly servers named after a feature (`crates-lsp`, `import-cost-lsp`).
+Risk: a registry reviewer may still ask for (b), a rename before the listing.
 
 ### 2. When `sqlty` is not on the worktree's `PATH`
 
@@ -107,7 +109,7 @@ environment or direnv or mise activates it.
 
 ```text
 open app.py -> status "Downloading" (first time only)
--> <Zed data dir>/extensions/work/sqlty-lsp/node_modules/@sqlty/cli-darwin-arm64/bin/sqlty server
+-> <Zed data dir>/extensions/work/sqlty/node_modules/@sqlty/cli-darwin-arm64/bin/sqlty server
 ```
 
 Works with no setup. The version is npm's newest, which may differ from the project's
@@ -127,7 +129,7 @@ environment, or set lsp.sqlty.binary.path.
 The server always matches what CI runs, at the cost of a setup step for every user; the
 extension has no npm code and no platform table (about 40 lines fewer).
 
-Recommended: (a), as ty, ruff and sqruff download their server. With (b), the npm clause
+Recommended: (a), as the ty and sqruff extensions download their server. With (b), the npm clause
 of `r[editor.zed]` becomes "else report how to install sqlty".
 
 ### 3. TypeScript and JavaScript buffers

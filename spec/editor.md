@@ -48,8 +48,8 @@ Status: planned (plans/2026-12-11-zed-extension.md)
 
 r[editor.zed.registry]
 `editors/zed` MUST meet the publishing prerequisites of Zed's extension registry, so it
-can be listed with `path = "editors/zed"`: an id that names a language-server-only
-extension, an MIT license file in that directory, and no bundled server.
+can be listed with `path = "editors/zed"`: a kebab-case id without `zed` or `extension`,
+an MIT license file in that directory, and no bundled server.
 Status: planned (plans/2026-12-11-zed-extension.md)
 
 r[editor.playground]
