@@ -109,9 +109,9 @@ impl<'a, 's> SourceTypes<'a, 's> {
     }
 
     fn bound_once(&self, scope: Scope, name: &str) -> bool {
-        match self.scan.scopes[scope] {
-            Node::Module => self.source.is_some_and(|source| !source.rebound(name)),
-            Node::Function(function) if !function.parameters.includes(name) => {
+        match self.scan.node(scope) {
+            None => self.source.is_some_and(|source| !source.rebound(name)),
+            Some(Node::Function(function)) if !function.parameters.includes(name) => {
                 let mut bound = self.bound.borrow_mut();
                 let counts = bound
                     .entry(scope)
@@ -347,7 +347,7 @@ impl ArgTypes for SourceTypes<'_, '_> {
         };
         for pair in stack.windows(2).rev() {
             let (Node::Class(class), Node::Function(method)) =
-                (self.scan.scopes[pair[0]], self.scan.scopes[pair[1]])
+                (self.scan.local(pair[0]), self.scan.local(pair[1]))
             else {
                 continue;
             };

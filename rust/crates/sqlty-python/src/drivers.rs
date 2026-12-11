@@ -535,9 +535,9 @@ impl<'a> Finder<'a, '_> {
     fn of(&mut self, scope: Scope) -> &HashMap<&'a str, Vec<Binding<'a>>> {
         if !self.bindings.contains_key(&scope) {
             let mut binder = Binder::default();
-            match self.scan.scopes[scope] {
-                Node::Module | Node::Class(_) => binder.visit_body(self.body),
-                Node::Function(function) => {
+            match self.scan.node(scope) {
+                None | Some(Node::Class(_)) => binder.visit_body(self.body),
+                Some(Node::Function(function)) => {
                     let parameters = &function.parameters;
                     let all = parameters
                         .posonlyargs

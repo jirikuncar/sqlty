@@ -236,13 +236,12 @@ fn declared_params<'a>(
             call.shadowed = scan.stack(scope).iter().any(|&scope| {
                 bound
                     .entry(scope)
-                    .or_insert_with(|| match scan.scopes[scope] {
+                    .or_insert_with(|| match scan.local(scope) {
                         Node::Function(node) => bound_names(&node.body)
                             .into_keys()
                             .chain(node.parameters.iter().map(|param| param.name().as_str()))
                             .collect(),
                         Node::Class(node) => bound_names(&node.body).into_keys().collect(),
-                        Node::Module => HashSet::new(),
                     })
                     .contains(name.id.as_str())
             });

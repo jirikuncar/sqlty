@@ -1,4 +1,3 @@
 # Lines of a crate its own tests never run; a crate not listed must run every line.
 # Lower a floor whenever its tests cover more, until the line can go.
-sqlty-python 1
 sqlty-cli 301
