@@ -8,10 +8,17 @@ r[editor.lsp.features]
 `sqlty server` MUST offer, in Python strings and `.sql` files: diagnostics as you type,
 code actions for fixes, fix-all, rewrite, strip and format (`source.format.sqlty`),
 completion (with resolve), hover, signature help, go to definition and semantic tokens
-(for the languages `highlighting.languages` lists, `.sql` only from VS Code). A
-`sqlty/tokens` request MUST answer the same tokens for any buffer it reads, whatever that
-list says, so an editor can paint them without registering a token provider.
+(for the languages `highlighting.languages` lists, `.sql` only from VS Code).
 Verified by: rust/crates/sqlty-lsp/tests/server.rs, rust/crates/sqlty-lsp/tests/completion.rs, rust/crates/sqlty-lsp/tests/definition.rs, rust/crates/sqlty-lsp/tests/highlighting.rs, tests/test_lsp.py
+
+r[editor.lsp.tokens]
+A `sqlty/tokens` request (the parameters and answer of `textDocument/semanticTokens/full`)
+MUST answer, while `highlighting.enable` is on, the tokens of every query string
+`r[editor.vscode.highlighting]` names in any buffer the server reads, whatever
+`highlighting.languages` lists, so an editor can paint them without registering a token
+provider. The answer MUST name the document version it was computed for, and the server
+MUST advertise the request in its `experimental` capabilities.
+Status: planned (plans/2026-12-11-engine-string-highlighting.md)
 
 r[editor.lsp.stale]
 A check result for an older version of a document MUST be dropped; completion and hover
@@ -37,14 +44,19 @@ with the bundled engine until the workspace is trusted.
 Verified by: editors/vscode/src/test/extension.test.ts, editors/vscode/src/test/restricted
 
 r[editor.vscode.highlighting]
-On the desktop, the VS Code extension MUST color the SQL of every string `sqlty server`
-reads as a query in a Python, TypeScript or JavaScript buffer (`r[hosts.python.marker]`,
-`.helpers`, `.drivers`, `SQL[...]` wrappers, the templates of `sqlty.typescript.targets`),
-marker or not, by the engine's token kinds (`r[editor.lsp.legend]`), and keep it colored
-as the buffer changes. It MUST do so without replacing the semantic tokens of the buffer's
-language server, in colors the user can change per token kind, and only with
-`sqlty.highlighting.enable`. A string the server does not read MUST keep its language's
-colors, also when it starts with a SQL keyword (`plain = "SELECT id FROM users"`).
+The VS Code extension MUST color the SQL of every query string the engine reads in a
+Python, TypeScript or JavaScript buffer and the grammars (`r[editor.vscode.grammars]`) do
+not: a string literal passed directly to `SQL[...]`, an annotated or `[[functions]]` helper
+or a driver call (`r[hosts.python.marker.helpers]`, `r[hosts.python.marker.drivers]`),
+plain or t-string, and the templates of `sqlty.typescript.targets`. It colors by token
+type of `r[editor.lsp.legend]`, in a contributed color per type the user can change,
+after each check of the buffer's current version, through `sqlty server` on the desktop
+and through the bundled engine in Restricted Mode and on VS Code web (Python only there). It
+MUST NOT register a semantic token provider for these languages, so the language server's
+tokens stay, and MUST NOT paint an answer computed for an older version. Every other string
+MUST keep its language's colors, also when it starts with a SQL keyword
+(`plain = "SELECT id FROM users"`). `sqlty.highlighting.enable` turns it off; a server
+without `sqlty/tokens` leaves the grammars alone.
 Status: planned (plans/2026-12-11-engine-string-highlighting.md)
 
 r[editor.vscode.grammars]
@@ -52,10 +64,11 @@ The VS Code extension's grammars MUST color as SQL, with no server, a Python str
 (single or triple-quoted, f- or t-string; not raw or bytes), a TypeScript or JavaScript
 template literal, a Rust string or raw string with up to three `#` (not byte or C strings)
 and a Go string or raw string whose source text starts, after spaces or tabs, with `--sql`,
-or with `-- sql` followed by a line end or a `\n` or `\r` escape; in a triple-quoted Python
-string also on its first line that is not blank. A later literal of an implicit
-concatenation is colored only when it starts that way itself. `r[hosts.python.marker]`
-decides what is checked: the grammars also color `--sql SELECT 1`, a comment.
+or with `-- sql` followed by spaces or tabs, an optional `-- ...` comment, and a line end or
+a `\n` or `\r` escape; in a triple-quoted Python string also on its first line that is not
+blank. A later literal of an implicit concatenation is colored only when it starts that
+way itself. `r[hosts.python.marker]` decides what is checked: the grammars also color
+`--sql SELECT 1`, a comment.
 Status: planned (plans/2026-12-11-engine-string-highlighting.md)
 
 r[editor.playground]
