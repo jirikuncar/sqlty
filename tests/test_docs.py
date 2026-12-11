@@ -161,6 +161,13 @@ def test_home_same_as_links_are_published_channels() -> None:
     assert [url for url in same_as if url not in published] == []
 
 
+def test_robots_txt_has_only_fields_google_understands() -> None:
+    lines = (ROOT / "docs" / "robots.txt").read_text().splitlines()
+    fields = {line.split(":", 1)[0].lower() for line in lines if line and not line.startswith("#")}
+
+    assert fields <= {"user-agent", "allow", "disallow", "sitemap"}
+
+
 def test_structured_data_dates_are_utc(monkeypatch: pytest.MonkeyPatch) -> None:
     script = _script("structured_data")
     log = "\0" + "2026-11-23T09:42:28+01:00\n\ndocs/faq.md\n"
