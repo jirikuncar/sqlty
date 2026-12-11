@@ -154,6 +154,22 @@ fn test_import_in_compound_statement_line_is_not_top_level() {
 }
 
 #[test]
+fn imports_joined_to_a_future_line_strip_away() {
+    for future in [
+        "from __future__ import annotations",
+        "from __future__ import annotations; from __future__ import division",
+    ] {
+        let source = format!("{future}; q = \"--sql\\nSELECT 1::INTEGER\"\r\n");
+        let rewritten = rewrite_pg(&source);
+        assert!(
+            rewritten.starts_with(&format!("{future}; from sqlty import SQL; q = SQL[")),
+            "{rewritten}"
+        );
+        assert_eq!(strip_source(&rewritten, None), source);
+    }
+}
+
+#[test]
 fn test_crlf_inserted_lines() {
     for (source, expected) in [
         (
@@ -572,4 +588,30 @@ fn strings_join_into_one_query_until_their_logical_line_ends() {
         rewrite_pg(&source),
         format!("from sqlty import SQL\nx = ({wrapped}\n{wrapped}\n")
     );
+}
+
+#[test]
+fn imports_already_there_are_kept_and_a_removed_import_takes_its_blank_line() {
+    assert_eq!(
+        rewrite_pg("from sqlty import SQL\nq = \"--sql\\nSELECT 1::INTEGER\"\n"),
+        "from sqlty import SQL\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")\n"
+    );
+    assert_eq!(
+        strip_source(
+            "import os\n\nfrom sqlty import SQL\n\nq = SQL[tuple[int]](\"--sql\\nSELECT 1\")\n",
+            None
+        ),
+        "import os\n\nq = \"--sql\\nSELECT 1\"\n"
+    );
+    assert_eq!(
+        strip_source("from datetime import date as d\nfrom datetime import time as datetime_time\nfrom sqlty import SQL\nq = SQL[tuple[d]](\"--sql\\nSELECT 1\")\n", None),
+        "from datetime import date as d\nq = \"--sql\\nSELECT 1\"\n"
+    );
+}
+
+#[test]
+fn a_string_open_at_the_end_of_the_file_is_left_alone() {
+    for source in [r#"q = "--sql\nSELECT 1 \"#, "q = '''--sql\nSELECT 1\n"] {
+        assert_eq!(rewrite_pg(source), source);
+    }
 }

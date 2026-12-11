@@ -240,21 +240,20 @@ fn trimmed_end(bytes: &[u8], end: usize) -> usize {
 
 pub(crate) fn cook(raw: &str, mut piece: impl FnMut(&str, Range<usize>)) {
     let mut at = 0;
-    while let Some(found) = raw[at..].find('\\') {
-        let escape = at + found;
+    while let Some((escape, next)) = raw[at..]
+        .find('\\')
+        .and_then(|found| Some((at + found, raw[at + found + 1..].chars().next()?)))
+    {
         piece(&raw[at..escape], at..escape);
-        let (value, end) = escaped(raw, escape);
+        let (value, end) = escaped(raw, escape, next);
         piece(&value, escape..end);
         at = end;
     }
     piece(&raw[at..], at..raw.len());
 }
 
-fn escaped(raw: &str, at: usize) -> (String, usize) {
+fn escaped(raw: &str, at: usize, next: char) -> (String, usize) {
     let rest = &raw[at + 1..];
-    let Some(next) = rest.chars().next() else {
-        return (String::new(), raw.len());
-    };
     let simple = match next {
         'n' => Some("\n"),
         't' => Some("\t"),

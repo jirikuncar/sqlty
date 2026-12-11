@@ -33,7 +33,7 @@ pub fn is_marked(query: &str) -> bool {
 }
 
 /// A call that runs a query: a helper call, a driver call or a `--sql` t-string.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Call<'a> {
     pub line: usize,
     /// The query's text; `None` when it is neither a literal nor built from literals the

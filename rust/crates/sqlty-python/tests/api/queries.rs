@@ -137,3 +137,40 @@ fn pgtyped_expansions_map_back_to_their_placeholder() {
         Some(analyzer::Definition::Query(declared..declared + 1))
     );
 }
+
+#[test]
+fn a_header_on_the_line_of_its_query_and_names_beside_an_expansion() {
+    let schema_sql = "CREATE TABLE t (id INT, name TEXT)";
+    let (schema, _) = analyzer::load_schema_with_skipped(schema_sql, "postgres");
+    let options = Options::new("postgres", Some(&schema), None, false).unwrap();
+    let source = "/* @name E @param p -> (a, b) */ SELECT nope, 'x', 1::int FROM t WHERE (id, name) = :p AND name = 'a'";
+    let [query] = split(source, Format::Pgtyped, "q").try_into().unwrap();
+    assert_eq!(
+        query.sql,
+        " SELECT nope, 'x', 1::int FROM t WHERE (id, name) = (:p_a, :p_b) AND name = 'a'"
+    );
+    let found = check_queries(
+        source,
+        Format::Pgtyped,
+        "q",
+        &options,
+        &only(&[Rule::UnknownColumn]),
+    );
+    let nope = source.find("nope").unwrap();
+    assert_eq!(found[0].span, nope..nope + 4);
+    let definition = |at| {
+        definition(
+            source,
+            Format::Pgtyped,
+            at,
+            "postgres",
+            Some(&schema),
+            Some(schema_sql),
+        )
+    };
+    assert_eq!(definition(source.find(":p").unwrap() + 1), None);
+    assert_eq!(
+        definition(source.find("FROM t").unwrap() + 5),
+        Some(analyzer::Definition::Schema(13..14))
+    );
+}
