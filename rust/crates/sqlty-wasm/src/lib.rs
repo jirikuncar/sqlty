@@ -519,14 +519,16 @@ pub fn run(request: &str) -> String {
                         .and_then(Result::ok)
                         .map_or_else(|| typescript::Driver::of(dialect), |types| types.driver()),
                 };
-                template.check(dialect, driver, &rules, |sql, values| {
+                let ask = |sql: &str, values| {
                     let asked = Asked {
                         typescript: asked.typescript.clone(),
                         values,
                         language: asked.language,
                     };
                     query(sql, dialect, options.schema, &rules, &asked)
-                })
+                };
+                let arms = |sql: &str| arm_types(sql, dialect, options.schema, asked);
+                template.check(dialect, driver, &rules, ask, arms)
             }
         },
         SourceOp::Severities => json!({ "severities": Rule::ALL
@@ -965,6 +967,36 @@ pub fn query(
         answer["database"] = json!(go::database(known, named));
     }
     answer
+}
+
+fn arm_types(
+    sql: &str,
+    dialect: &str,
+    schema: Option<&SchemaData>,
+    asked: &Asked,
+) -> Vec<Vec<String>> {
+    let Some(Ok(types)) = asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) else {
+        return Vec::new();
+    };
+    let (routed, schema) = route(sql, dialect, schema);
+    let arms = parse(sql, routed).arm_columns(schema).unwrap_or_default();
+    arms.iter()
+        .map(|columns| {
+            columns
+                .iter()
+                .map(|column| match column.python_type.as_deref() {
+                    Some("None") => "null".to_string(),
+                    python => {
+                        let sql_type = column
+                            .sql_type
+                            .as_deref()
+                            .or_else(|| constant_sql_type(python?));
+                        types.column(column, sql_type)
+                    }
+                })
+                .collect()
+        })
+        .collect()
 }
 
 fn go_column(

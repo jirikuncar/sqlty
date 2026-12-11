@@ -848,7 +848,7 @@ fn body_selects(query: &Query, into: &mut Vec<*const Select>) -> bool {
     query.limit_clause.is_none() && query.fetch.is_none() && set(&query.body, into)
 }
 
-fn has_window(expr: &Expr) -> bool {
+pub(super) fn has_window(expr: &Expr) -> bool {
     let mut found = false;
     let _ = visit_expressions(expr, |expr| {
         found |= matches!(expr, Expr::Function(func) if func.over.is_some());
