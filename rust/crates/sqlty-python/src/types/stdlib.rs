@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ops::Not;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use super::stdlib_table::{CLASSES, MODULES};
+use super::stdlib_table::{CLASSES, VERSIONS};
 use super::ty::{builtins, Class};
 
 /// A Python version, `(major, minor)`.
@@ -29,7 +29,7 @@ pub fn stdlib_class(qualname: &str, version: Version) -> Option<Arc<Class>> {
         .ok()?;
     let (key, code) = CLASSES[index];
     let (module, name) = qualname.rsplit_once('.')?;
-    if !available(module, version) {
+    if !available(qualname, version) {
         return None;
     }
     if let Some(found) = BUILT
@@ -61,16 +61,16 @@ pub fn stdlib_class(qualname: &str, version: Version) -> Option<Arc<Class>> {
     ))
 }
 
-fn available(module: &str, version: Version) -> bool {
-    module
+fn available(qualname: &str, version: Version) -> bool {
+    qualname
         .match_indices('.')
-        .map(|(end, _)| &module[..end])
-        .chain([module])
+        .map(|(end, _)| &qualname[..end])
+        .chain([qualname])
         .all(|prefix| {
-            MODULES
+            VERSIONS
                 .binary_search_by_key(&prefix, |(name, _, _)| name)
                 .is_ok_and(|index| {
-                    let (_, low, high) = MODULES[index];
+                    let (_, low, high) = VERSIONS[index];
                     low > version || high.is_some_and(|high| version > high)
                 })
                 .not()
