@@ -62,4 +62,4 @@ No. [SQLTy vs SQLx](vs-sqlx.md) compares SQLTy with SQLx itself.
 
 - [sqlx-ts](https://github.com/JasonShin/sqlx-ts) 0.49.0, the latest release (2026-12-10), on
   PostgreSQL 16 (2026-11-29)
-- The same 12 queries through `@sqlty/eslint-plugin` built from main (2026-12-10)
+- The same 12 queries through `@sqlty/eslint-plugin` built from main (2026-12-10), rechecked with 0.11.0 (2026-12-11)

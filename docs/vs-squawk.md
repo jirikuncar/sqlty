@@ -20,7 +20,7 @@ migration runs.
 
 ## Quick comparison
 
-| | Squawk 2.74 | SQLTy 0.11 |
+| | Squawk 2.75 | SQLTy 0.11 |
 |-|-------------|-----------|
 | Reads | The SQL files or stdin you pass | New statements in the `schema` files, against a git revision or snapshot |
 | Knows the existing schema | No: only tables created in the same transaction | Yes: every table and column of the baseline |
@@ -31,7 +31,7 @@ migration runs.
 | Suppression | `-- squawk-ignore rule` | `-- sqlty: ignore[rule]` on or above the statement |
 | PostgreSQL version | `--pg-version` | [`version`](reference/configuration.md#version) gates query syntax and functions; the migration rules don't read it |
 | Python code | Not read | Queries checked against both schemas |
-| MigrationPilot benchmark, 33 hazards (strict) | 20 (Squawk 2.62), with 1 false positive in 17 safe cases | 28 (33 with query-aware `breaking`), no false positives |
+| MigrationPilot benchmark, 33 hazards (strict) | 20, with 2 false positives in 17 safe cases | 28 (33 with query-aware `breaking`), no false positives |
 
 ## Where SQLTy is stronger
 
@@ -73,5 +73,5 @@ No. It replays the migrations at the baseline revision and at your working tree.
 ## Sources
 
 - [Squawk rules](https://squawkhq.com/docs/rules), [CLI and `.squawk.toml`](https://squawkhq.com/docs/cli)
-  and [Alembic usage](https://squawkhq.com/docs/web-frameworks), Squawk 2.74.0
-- [MigrationPilot](https://github.com/mickelsamuel/migrationpilot) `bench/corpus` at 157bcc5: 56 labelled files. SQLTy was measured on the rule branches released in 0.9.0 (2026-11-20); Squawk 2.62.0's score comes from the benchmark's own table.
+  and [Alembic usage](https://squawkhq.com/docs/web-frameworks), Squawk 2.75.0
+- [MigrationPilot](https://github.com/mickelsamuel/migrationpilot) `bench/corpus` at 157bcc5: 56 labelled files. Both re-run on 2026-12-11: SQLTy 0.11.0 through `sqlty breaking`, Squawk 2.75.0 through the benchmark's own runner (`run.mjs --tools=squawk --latest`).

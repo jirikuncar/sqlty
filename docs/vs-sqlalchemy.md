@@ -69,5 +69,5 @@ as the schema; see the [Alembic recipe](recipes/alembic.md).
 
 ## Sources
 
-- SQLAlchemy 2.1.9; `scripts/compat/reports/sqlalchemy.md` in the SQLTy repository: 133 match, 36 differ, 12 SQLTy gaps, 54 not comparable
+- SQLAlchemy 2.1.10 (2026-12-11); `scripts/compat/reports/sqlalchemy.md` in the SQLTy repository: 133 match, 36 differ, 12 SQLTy gaps, 54 not comparable
 - [Execute raw SQL: SQLAlchemy `text()`](guide/execute-raw-sql.md), [Alembic recipe](recipes/alembic.md)

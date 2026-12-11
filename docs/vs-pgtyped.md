@@ -75,4 +75,4 @@ it.
 
 - [PgTyped](https://github.com/adelsz/pgtyped): `@pgtyped/cli` 2.4.3, the latest release
   (2026-12-10), on PostgreSQL 16 (2026-11-29)
-- The same 12 queries through `@sqlty/eslint-plugin` built from main with node-postgres (2026-12-10)
+- The same 12 queries through `@sqlty/eslint-plugin` built from main with node-postgres (2026-12-10), rechecked with 0.11.0 (2026-12-11)

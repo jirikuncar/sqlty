@@ -20,14 +20,14 @@ SQLFluff's rules.
 
 ## Quick comparison
 
-| | SQLFluff 4.5 | SQLTy 0.11 |
+| | SQLFluff 4.6 | SQLTy 0.11 |
 |---|---|---|
 | Checks | Style: aliasing, layout, capitalization, some structure | Types, nullability, parameters, names, migrations |
 | Knows your schema | No | Yes |
 | Where SQL lives | `.sql` files, dbt models | Python strings, `.sql` query files |
 | Templating | Jinja, dbt, placeholders | Not needed for Python strings |
 | Mistakes found in 12 queries (5 planted) | 0, plus 43 style findings | All 5 (1 needs an opt-in rule) |
-| 1,008 queries in 84 files, 4 processes | 3.6 s | 0.05 s |
+| 1,008 queries in 84 files, 4 processes | 4.8 s | 0.06 s |
 | Files over 20,000 bytes | Skipped by default | Checked |
 
 ## Where SQLTy is stronger
@@ -56,5 +56,5 @@ Yes, inside Python strings: `sqlty format` formats them with sqruff's layout rul
 
 ## Sources
 
-- [SQLFluff](https://github.com/sqlfluff/sqlfluff) 4.5.0 (PyPI), `--dialect postgres`
-- One schema and 12 queries with 5 planted mistakes, PostgreSQL 16, 4 cores, sqlty 0.9.0 (2026-11-29)
+- [SQLFluff](https://github.com/sqlfluff/sqlfluff) 4.6.0 (PyPI), `--dialect postgres`
+- One schema and 12 queries with 5 planted mistakes, PostgreSQL 16, 4 cores, sqlty 0.11.0 (2026-12-11)

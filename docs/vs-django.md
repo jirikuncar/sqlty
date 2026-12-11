@@ -57,5 +57,5 @@ Not directly. It needs SQL DDL, such as a `pg_dump --schema-only` or the output 
 
 ## Sources
 
-- Django 6.1.3 (2026-12-01); `scripts/compat/reports/django.md` in the SQLTy repository: 81 match, 19 differ, 2 SQLTy gaps
+- Django 6.1.4 (2026-12-11); `scripts/compat/reports/django.md` in the SQLTy repository: 81 match, 19 differ, 2 SQLTy gaps
 - [Execute raw SQL: Django](guide/execute-raw-sql.md)

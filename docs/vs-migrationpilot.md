@@ -30,7 +30,7 @@ same tables. This page runs SQLTy on MigrationPilot's own benchmark.
 | Python code | Not read | Queries checked against the old and new schema |
 
 The numbers come from the benchmark corpus at 157bcc5, with MigrationPilot 1.6.1's score from
-the benchmark's own table. SQLTy 0.10.0 ran on the same files.
+the benchmark's own table. SQLTy 0.11.0 ran on the same files (2026-12-11).
 
 ## Where SQLTy is stronger
 

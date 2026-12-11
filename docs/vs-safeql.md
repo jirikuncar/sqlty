@@ -75,4 +75,4 @@ name order.
 
 - [SafeQL](https://github.com/ts-safeql/safeql) docs and `@ts-safeql/eslint-plugin` 5.4.5, the
   latest release (2026-12-10), with postgres.js on PostgreSQL 16 (2026-11-26)
-- The same 22 queries through `@sqlty/eslint-plugin` 0.10.0 and main (2026-12-10)
+- The same 22 queries through `@sqlty/eslint-plugin` 0.10.0 and main (2026-12-10), rechecked with 0.11.0 (2026-12-11)
