@@ -3,8 +3,9 @@
 <!-- mdtest:xfail planned: r[sql.schema.django] -->
 
 A `schema` entry that names `.py` files reads them as Django migrations, without importing
-them: the tables are those `manage.py migrate` creates. The expected columns below are
-those of `pg_dump --schema-only` after `migrate` on PostgreSQL 16 with Django 6.1.4.
+them: the tables are those `manage.py migrate` creates. The expected columns of the first
+section are those of `pg_dump --schema-only` after `migrate` on PostgreSQL 16 with Django
+6.1.4, except those sqlty leaves unknown.
 
 ## Two apps
 
@@ -278,7 +279,6 @@ know, and a relation to a model no listed migration creates, such as
 `settings.AUTH_USER_MODEL`, are columns of unknown type.
 
 ```python
-from decimal import Decimal
 from sqlty import SQL
 
 # error: [unknown-column] "column `name` does not exist in `shop_customer`"
@@ -289,7 +289,20 @@ b = SQL[tuple[int]]("--sql\nSELECT id FROM shop_tag")
 c = SQL[tuple[int]]("--sql\nSELECT base_ptr_id FROM shop_child")
 # error: [unknown-column] "column `dur` does not exist in `nodes`"
 d = SQL[tuple[int]]("--sql\nSELECT dur FROM nodes")
-e = SQL[tuple[Decimal | None, int, int]]("--sql\nSELECT o.tip, n.owner_id, e.user_id FROM shop_order o, nodes n, employees e")
+```
+
+```sql
+SELECT id, tip FROM shop_order
+-- columns: id: int (BIGINT)
+-- columns: tip: None (None)
+
+SELECT id, owner_id FROM nodes
+-- columns: id: int (BIGINT)
+-- columns: owner_id: None (None)
+
+SELECT id, user_id FROM employees
+-- columns: id: int (INT)
+-- columns: user_id: None (None)
 ```
 
 ## Squashed migrations
@@ -354,6 +367,143 @@ SELECT * FROM shop_item
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
 -- columns: price: int | None (INT)
+```
+
+## A model moved between apps
+
+`SeparateDatabaseAndState` changes the models by its `state_operations` and the database only
+by the `RunSQL` of its `database_operations`, so a model moved to another app keeps its table.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = [
+    "inventory/migrations/0001_initial.py",
+    "inventory/migrations/0002_move_item.py",
+    "store/migrations/0001_initial.py",
+    "store/migrations/0002_item_price.py",
+]
+```
+
+`inventory/migrations/0001_initial.py`:
+
+```py
+from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+    initial = True
+    operations = [
+        migrations.CreateModel(name="Item", fields=[("id", models.BigAutoField(primary_key=True)), ("name", models.TextField())]),
+    ]
+```
+
+`store/migrations/0001_initial.py`:
+
+```py
+from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+    initial = True
+    dependencies = [("inventory", "0001_initial")]
+    operations = [
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.CreateModel(
+                    name="Item",
+                    fields=[("id", models.BigAutoField(primary_key=True)), ("name", models.TextField())],
+                    options={"db_table": "inventory_item"},
+                ),
+            ],
+        ),
+    ]
+```
+
+`inventory/migrations/0002_move_item.py`:
+
+```py
+from django.db import migrations
+
+
+class Migration(migrations.Migration):
+    dependencies = [("inventory", "0001_initial"), ("store", "0001_initial")]
+    operations = [
+        migrations.SeparateDatabaseAndState(state_operations=[migrations.DeleteModel(name="Item")]),
+    ]
+```
+
+`store/migrations/0002_item_price.py`:
+
+```py
+from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+    dependencies = [("store", "0001_initial")]
+    operations = [
+        migrations.AddField(model_name="item", name="price", field=models.IntegerField(null=True)),
+    ]
+```
+
+```sql
+SELECT * FROM inventory_item
+-- columns: id: int (BIGINT)
+-- columns: name: str (TEXT)
+-- columns: price: int | None (INT)
+```
+
+```python
+from sqlty import SQL
+
+# error: [unknown-table] "store_item"
+a = SQL[tuple[int]]("--sql\nSELECT id FROM store_item")
+```
+
+## Ordering and long names
+
+`order_with_respect_to` adds an `_order` column, and a many-to-many table name longer than
+PostgreSQL's 63 characters is shortened with a hash as Django's `truncate_name` does.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = ["shop/migrations/0001_initial.py"]
+```
+
+`shop/migrations/0001_initial.py`:
+
+```py
+import django.db.models.deletion
+from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+    initial = True
+    operations = [
+        migrations.CreateModel(name="Item", fields=[("id", models.BigAutoField(primary_key=True))]),
+        migrations.CreateModel(
+            name="AVeryVeryVeryLongModelNameThatKeepsGoing",
+            fields=[
+                ("id", models.BigAutoField(primary_key=True)),
+                ("item", models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to="shop.item")),
+                ("relatedthingswithalongname", models.ManyToManyField(related_name="+", to="shop.item")),
+            ],
+            options={"order_with_respect_to": "item"},
+        ),
+    ]
+```
+
+```sql
+SELECT id, item_id, _order FROM shop_averyveryverylongmodelnamethatkeepsgoing
+-- columns: id: int (BIGINT)
+-- columns: item_id: int (BIGINT)
+-- columns: _order: int (INT)
+
+SELECT * FROM shop_averyveryverylongmodelnamethatkeepsgoing_relatedthingsdbc1
+-- columns: id: int (BIGINT)
+-- columns: averyveryverylongmodelnamethatkeepsgoing_id: int (BIGINT)
+-- columns: item_id: int (BIGINT)
 ```
 
 ## A Python file that is not a migration

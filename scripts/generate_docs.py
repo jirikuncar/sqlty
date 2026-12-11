@@ -83,7 +83,7 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "string or list of strings",
         "none",
         "`rewrite`, `check`",
-        "Schema `.sql` files, directories or globs, relative to the configuration file",
+        "Schema `.sql` files, Django migration `.py` files, directories or globs, relative to the configuration file",
     ),
     "queries": KeyDoc(
         "string or list of strings",

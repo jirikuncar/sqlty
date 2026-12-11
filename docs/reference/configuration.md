@@ -104,7 +104,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
 | [`python`](#python) | path | discovered | `rewrite`, `check` | Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file |
 | [`python-version`](#python-version) | `"3.12"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
-| [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
+| [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, Django migration `.py` files, directories or globs, relative to the configuration file |
 | [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file |
 | [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
 | [`rules`](#rules) | table of rule = severity or options | per-rule defaults | `check` | Severity per lint rule: `"error"`, `"warn"` or `"ignore"`, or a table with `severity` and the rule's options |
@@ -260,7 +260,8 @@ python-version = "3.12"
 
 A `.sql` file with `CREATE TABLE` statements, or a list of them, relative to
 the directory of the configuration file. Each entry is a file, a directory (every
-`*.sql` below it) or a glob (`tables/*.sql`, `**/*.sql`). The files are joined
+`*.sql` below it) or a glob (`tables/*.sql`, `**/*.sql`). A `.py` file named by path
+or by a glob ending in `.py` (`*/migrations/0*.py`) is read as a Django migration. The files are joined
 in the order of the list; directory and glob matches are sorted by path, and a
 file named twice is read once. CLI: `--schema`, repeatable (relative to the
 current directory). See [Schema inference](../guide/schema-inference.md).

@@ -1,8 +1,9 @@
 # Django migrations as schema
 
-Requirements: `r[sql.schema.text]` (changed), `r[sql.schema.django]`,
-`r[sql.schema.django.selection]`, `r[sql.schema.django.not-judged]` (new). Acceptance:
-`tests/mdtest/postgres/schema/django_migrations.md` (xfail until done).
+Requirements: `r[sql.schema.text]`, `r[core.inputs]`, `r[diagnostics.migrations]` (changed),
+`r[sql.schema.django]`, `.names`, `.types`, `.order`, `.warnings`, `.selection`,
+`.not-judged` (new). Acceptance: `tests/mdtest/schema/django_migrations.md` (xfail until
+done).
 
 Django has no database-free DDL export: `sqlmigrate`, and `MigrationLoader(None)` with
 `schema_editor(collect_sql=True)`, connect to PostgreSQL to render DDL (Django 6.1.4,
@@ -12,29 +13,40 @@ psycopg 3). Prisma needs no code: `schema = "prisma/migrations"` already works, 
 ## Design
 
 - A pass in `sqlty-python` reads every schema `.py` file with the ruff parser it already
-  has, takes the `Migration` class, and turns its operations into DDL for the dialect:
-  one walk per file, then one ordering pass over all files (`dependencies`, then file name,
-  `replaces` dropping what it stands for). Model state (table, columns, primary key type)
-  lives in one map, so a relation resolves in O(1).
-- Field types come from a table generated from Django's backends
-  (`scripts/generate_django_types.py`, like `generate_stdlib_types.py`): `data_types` and
-  `rel_db_type` per field class for `postgresql`, `mysql`, `sqlite3`. The script records the
-  Django version.
-- The DDL joins the `.sql` text before `load_schema`, so the catalog, linear loading,
-  diagnostics and every rule stay as they are. Statements it produces carry no source
-  positions; schema warnings point at the `.py` file.
+  has and takes the literal `operations` of its `Migration` class: one walk per file, then one
+  ordering pass over all files (`dependencies`, ties by path, `replaces` dropping what it
+  stands for).
+- The operations change one model map (app, model -> table, fields). After the last
+  migration it emits one `CREATE TABLE` per model and per many-to-many table, then the
+  `RunSQL` text in migration order. One state machine: renames, retypes and primary key
+  changes resolve in the map, and relation types are looked up once at the end, in O(1).
+- Field types: the `data_types` and `rel_db_type` of Django 6.1.4's `postgresql`, `mysql`
+  and `sqlite3` backends, copied into a Rust table that cites the version; the oracle test
+  catches drift. No generator script, no Django dev dependency.
+- The DDL is joined after the `.sql` text before `load_schema`, so the catalog, linear
+  loading, diagnostics and rules stay as they are. Warnings point at the `.py` file.
 - Selection: `schema_files` keeps a directory entry `.sql`-only; a path or a `.py` glob
-  returns `.py` files, which the reader takes instead of the SQL loader. Same rule as the
-  `.py` entries planned for the `migrations` key (#2094 follow-up 3); the dispatch by
-  extension is one place for both keys.
+  returns `.py` files. Same rule as the `.py` entries planned for the `migrations` key
+  (#2094 follow-up 3).
 
 ## Hosts (`r[hosts.parity]`)
 
+The engine reads a `.py` schema file wherever it receives schema files with their names, so
+hosts pass names, not logic.
+
 | Host | Change |
 |------|--------|
-| CLI, `sqlty server`, `sqlty.core`, `sqlty-vet` | none beyond `sqlty-project` reading settings |
-| ESLint plugin | joins schema text in JS; `.py` files go through one new engine call, no logic in JS |
-| Playground, VS Code web | schema is SQL text typed by the user: out of scope |
+| CLI, `sqlty server`, `sqlty.core`, `sqlty-vet` | none: `sqlty-project` reads the files |
+| VS Code web | already sends `schemaFiles` (name, offset); the engine splits by them |
+| VS Code desktop | the file watcher also watches the `.py` files `schema` names |
+| ESLint plugin | sends its file names like VS Code web (a few lines, no logic) |
+| Playground | schema is SQL typed in the page: unchanged |
+
+## Stages
+
+1. PostgreSQL with the model, field, rename and `RunSQL` operations; CLI and server.
+2. SQLite and MySQL, squashed migrations, `SeparateDatabaseAndState`, long names, warnings.
+3. VS Code and ESLint, docs recipes (Django, Prisma), oracle test.
 
 ## Budget
 
@@ -45,7 +57,9 @@ migrations (2,000 files), CPU and RSS of `sqlty check` against the same schema a
 
 ## Tests
 
-- The mdtest above (PostgreSQL, SQLite, MySQL; squash; not-a-migration).
+- The mdtest above (PostgreSQL, SQLite, MySQL; squash; moved model; long names).
+- `rust/crates/sqlty-project/tests/workspace.rs`: one warning each for a `.py` file without
+  `Migration`, a non-literal `operations`, an unknown operation (`r[sql.schema.django.warnings]`).
 - `rust/crates/sqlty-project/tests/disk.rs`: directory entries skip `.py`
   (`r[sql.schema.django.selection]`).
 - `tests/mdtest/check/` breaking section: a Django `AlterField` between two revisions is
@@ -60,8 +74,9 @@ migrations (2,000 files), CPU and RSS of `sqlty check` against the same schema a
 - Reading `models.py` or `schema.prisma`.
 - Migration rules on Django operations (`RunSQL` text is #2094 follow-up 3).
 - Django's contrib apps: their migrations are read only when the user lists them.
-- Oracle and DuckDB dialects; `DEFAULT_AUTO_FIELD` from settings (the generated
-  `id` of a many-to-many table is `bigint`, Django's project default since 3.2).
+- Oracle and DuckDB dialects; `DEFAULT_AUTO_FIELD` from settings (a many-to-many table's
+  `id` is a `BigAutoField`, the global default since Django 6.0 and the project template's
+  since 3.2).
 
 ## Risks
 

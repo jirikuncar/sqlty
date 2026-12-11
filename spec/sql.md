@@ -54,30 +54,59 @@ Verified by: tests/mdtest/postgres/schema/order_independence.md, tests/test_sche
 
 r[sql.schema.django]
 A `.py` file in the schema MUST be read as a Django migration, from source and without
-importing it (`r[core.no-exec]`), in the PostgreSQL, MySQL and SQLite dialects. Its
-`Migration.operations` MUST change the catalog as `manage.py migrate` does with Django's
-backend for the dialect: `CreateModel`, `DeleteModel`, `RenameModel`, `AlterModelTable`,
-`AddField`, `RemoveField`, `AlterField`, `RenameField`, the SQL of `RunSQL` read as schema,
-and the `database_operations` of `SeparateDatabaseAndState`; other operations change nothing.
-A table is `db_table` or `<app>_<model>`, the app being the directory that holds
-`migrations/`; a column is `db_column` or the field name, `<name>_id` for a relation typed
-as the target's primary key, NOT NULL unless `null=True`, and a `ManyToManyField` without
-`through` adds its table. Migrations apply in `dependencies` order, then by file name, and
-one that `replaces` others stands for them. A field class Django's backend does not type,
-and a relation to a model no read migration creates (`settings.AUTH_USER_MODEL`), MUST give
-a column of unknown type (`r[core.inputs.unknown]`). A `.py` file without a `Migration`
-class adds nothing.
-Verified by: tests/mdtest/postgres/schema/django_migrations.md
+importing it (`r[core.no-exec]`), in the PostgreSQL, MySQL and SQLite dialects. The literal
+`operations` list of its `Migration` class MUST change the models as `manage.py migrate`
+does: `CreateModel`, `DeleteModel`, `RenameModel`, `AlterModelTable`, `AddField`,
+`RemoveField`, `AlterField`, `RenameField` and `AlterOrderWithRespectTo` (an `_order`
+integer column); `SeparateDatabaseAndState` by its `state_operations`. The SQL of `RunSQL`,
+also inside `database_operations`, MUST be read as schema. Index, constraint, option and
+manager operations and `RunPython` change nothing, and a field without a column (a
+`ManyToManyField`, a `CompositePrimaryKey`) adds none to its table. The schema MUST hold
+one table per model as it stands after the last migration.
+Verified by: tests/mdtest/schema/django_migrations.md
+
+r[sql.schema.django.names]
+A model's table MUST be its `db_table`, else `<app>_<model>` lowercased, the app being the
+directory that holds `migrations/`. A column MUST be its `db_column`, else the field name,
+with `_id` for a `ForeignKey` or `OneToOneField`. A `ManyToManyField` without `through`
+MUST add the table `<table>_<field>` (or its `db_table`) with `id`, `<model>_id` and
+`<target>_id`, `from_<model>_id` and `to_<model>_id` when the target is the model itself;
+it MUST follow `RenameModel` and `AlterModelTable` of either side as Django does. A name
+longer than the dialect allows MUST be shortened as Django's `truncate_name` does.
+Verified by: tests/mdtest/schema/django_migrations.md
+
+r[sql.schema.django.types]
+A column MUST take the type Django's backend for the dialect gives its field class
+(`max_length`, `max_digits` and `decimal_places` included), NOT NULL unless `null=True`.
+A relation column MUST take the related type (`rel_db_type`) of the field `to_field` names,
+else of the target's primary key, as the target stands after the last migration. The `id` of
+a many-to-many table MUST be a `BigAutoField`, Django's `DEFAULT_AUTO_FIELD` default. A field
+class the backend does not type, and a relation to a model no read migration creates (such as
+`settings.AUTH_USER_MODEL`), MUST give a column of unknown type (`r[core.inputs.unknown]`).
+Verified by: tests/mdtest/schema/django_migrations.md
+
+r[sql.schema.django.order]
+Migrations MUST apply in the order their `dependencies` give, ties broken by path; a
+dependency on a migration not read is ignored. A migration that `replaces` others MUST stand
+for them when both are read. The schema they stand for MUST be read after the `.sql` files.
+Verified by: tests/mdtest/schema/django_migrations.md
+
+r[sql.schema.django.warnings]
+A `.py` schema file without a `Migration` class, an `operations` that is not a literal list,
+and an operation sqlty does not know MUST each be a workspace warning (`r[config.warnings]`)
+naming the file; the rest of the file MUST still be read.
+Status: planned (plans/2026-12-11-django-migrations.md)
 
 r[sql.schema.django.selection]
 A `.py` file MUST be read only when a `schema` entry names it by path or by a glob ending in
-`.py`; a directory entry MUST keep reading only its `.sql` files.
+`.py`; a directory entry MUST keep reading only its `.sql` files. Every host that reads the
+schema MUST read the same files the same way (`r[hosts.parity]`).
 Status: planned (plans/2026-12-11-django-migrations.md)
 
 r[sql.schema.django.not-judged]
-The statements a Django migration stands for MUST NOT be judged by the migration rules
-(`r[diagnostics.migrations]`); a schema change between two revisions of the migrations MUST
-still be reported by `sqlty breaking`.
+The schema a Django migration stands for MUST NOT be judged by the migration rules
+(`r[diagnostics.migrations]`); a change of it between two revisions MUST still be reported
+by `sqlty breaking`.
 Status: planned (plans/2026-12-11-django-migrations.md)
 
 r[sql.schema.statements]
