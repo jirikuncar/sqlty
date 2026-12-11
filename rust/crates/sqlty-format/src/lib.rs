@@ -148,19 +148,16 @@ fn lint_with(linting: &Linting, source: &str, style: &ImportStyle, origin: &str)
             .remembered
             .borrow_mut()
             .keep(&query.text, Rc::clone(&linted));
-        for violation in linted.iter() {
-            let span = query
-                .source_offset(violation.span.start)
-                .zip(query.source_offset(violation.span.end));
-            if let Some((start, end)) = span {
-                found.push(Finding {
-                    code: violation.code,
-                    message: format!("{} ({origin})", violation.message),
-                    span: start..end,
-                    query_start: literals[0].start,
-                });
-            }
-        }
+        found.extend(linted.iter().filter_map(|violation| {
+            let start = query.source_offset(violation.span.start);
+            let end = query.source_offset(violation.span.end);
+            start.zip(end).map(|(start, end)| Finding {
+                code: violation.code,
+                message: format!("{} ({origin})", violation.message),
+                span: start..end,
+                query_start: literals[0].start,
+            })
+        }));
     }
     found
 }
