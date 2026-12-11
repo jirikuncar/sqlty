@@ -90,6 +90,12 @@ type scope struct {
 	prepared map[*types.Var]types.Type
 	queries  map[types.Object]string
 	remapped func() bool
+	helpers  func() helpers
+}
+
+type helpers struct {
+	params    map[string]string
+	forwarded map[types.Object]bool
 }
 
 type decl struct {
@@ -103,6 +109,7 @@ func run(outer *analysis.Pass) (any, error) {
 	pass.Report = func(d analysis.Diagnostic) { found = append(found, d) }
 	s := &scope{pass: &pass, scans: map[*types.Var]map[bool]bool{}, fixed: map[token.Pos]*types.Var{}, prepared: map[*types.Var]types.Type{}, queries: map[types.Object]string{}}
 	s.remapped = sync.OnceValue(func() bool { return remaps(&pass) })
+	s.helpers = sync.OnceValue(func() helpers { return configuredHelpers(&pass) })
 	s.collectPrepared()
 	inspect(s)
 	for _, d := range suppress(&pass, found) {
@@ -721,8 +728,10 @@ func prepares(pass *analysis.Pass, call *ast.CallExpr) bool {
 
 func checkCall(s *scope, call *ast.CallExpr) {
 	pass := s.pass
-	if fn, ok := callee(pass, call).(*types.Func); ok && fn.Pkg() != nil && takesQuery(fn) && checkPlain(pass, call, fn) {
-		return
+	if fn, ok := callee(pass, call).(*types.Func); ok && fn.Pkg() != nil {
+		if i, ok := plainQuery(s, call, fn); ok && checkPlain(s, call, fn, i) {
+			return
+		}
 	}
 	if call.Ellipsis.IsValid() {
 		return
@@ -780,14 +789,70 @@ func checkCall(s *scope, call *ast.CallExpr) {
 	}
 }
 
-func checkPlain(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) bool {
-	sig := fn.Signature()
-	i := slices.IndexFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool {
-		return types.Identical(v.Type(), types.Typ[types.String])
-	})
-	if i < 0 || i >= len(call.Args) {
-		return false
+func plainQuery(s *scope, call *ast.CallExpr, fn *types.Func) (int, bool) {
+	params := slices.Collect(s.pass.TypesInfo.TypeOf(call.Fun).(*types.Signature).Params().Variables())
+	i := -1
+	if takesQuery(fn) {
+		i = slices.IndexFunc(params, func(v *types.Var) bool { return types.Identical(v.Type(), types.Typ[types.String]) })
+	} else if h := s.helpers(); len(h.params) > 0 {
+		if name, ok := h.params[goPath(fn.Origin())]; ok {
+			i = slices.IndexFunc(params, func(v *types.Var) bool { return v.Name() == name && isString(v.Type()) })
+		}
 	}
+	return i, i >= 0 && i < len(call.Args)
+}
+
+func configuredHelpers(pass *analysis.Pass) helpers {
+	h := helpers{params: map[string]string{}, forwarded: map[types.Object]bool{}}
+	file := pass.Fset.Position(pass.Files[0].Pos()).Filename
+	for _, f := range projectFor(filepath.Dir(file)).Functions(file) {
+		h.params[f.ImportPath] = f.QueryParam
+	}
+	if len(h.params) == 0 {
+		return h
+	}
+	for _, f := range pass.Files {
+		for _, d := range f.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			obj := pass.TypesInfo.Defs[fn.Name].(*types.Func)
+			name, ok := h.params[goPath(obj)]
+			for v := range obj.Signature().Params().Variables() {
+				if ok && v.Name() == name {
+					h.forwarded[v] = true
+				}
+			}
+		}
+	}
+	return h
+}
+
+func goPath(fn *types.Func) string {
+	recv := fn.Signature().Recv()
+	if recv == nil {
+		return fn.Pkg().Path() + "." + fn.Name()
+	}
+	t := recv.Type()
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return ""
+	}
+	return fn.Pkg().Path() + "." + named.Obj().Name() + "." + fn.Name()
+}
+
+func isString(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsString != 0
+}
+
+func checkPlain(s *scope, call *ast.CallExpr, fn *types.Func, i int) bool {
+	pass := s.pass
+	sig := pass.TypesInfo.TypeOf(call.Fun).(*types.Signature)
 	if _, typed := queryParams(pass, call.Args[i]); typed {
 		return false
 	}
@@ -795,13 +860,15 @@ func checkPlain(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) bool {
 	tv := pass.TypesInfo.Types[lit]
 	args := call.Args[i+1:]
 	if tv.Value == nil {
-		report(pass, lit.Pos(), "dynamic-query", "query is not a constant string, so it is not checked")
+		if !s.helpers().forwarded[object(pass, ast.Unparen(lit))] {
+			report(pass, lit.Pos(), "dynamic-query", "query is not a constant string, so it is not checked")
+		}
 		return true
 	}
 	if slices.ContainsFunc(args, func(a ast.Expr) bool { return rewrites(pass.TypesInfo.TypeOf(a)) }) {
 		return true
 	}
-	plain := &engine.Call{Named: strings.HasPrefix(fn.Name(), "Named")}
+	plain := &engine.Call{Named: takesQuery(fn) && strings.HasPrefix(fn.Name(), "Named")}
 	if sig.Variadic() && i == sig.Params().Len()-2 && !call.Ellipsis.IsValid() && !slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
 		plain.Args = new(len(args))
 	}

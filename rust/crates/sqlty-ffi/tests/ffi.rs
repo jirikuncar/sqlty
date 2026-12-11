@@ -84,7 +84,7 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         &[
             (
                 "sqlty.toml",
-                "schema = \"schema.sql\"\n\n[rules]\nunknown-column = \"warn\"\n",
+                "schema = \"schema.sql\"\n\n[[functions]]\nimport-path = \"example.com/app/db.Store.Run\"\nquery-param = \"query\"\n\n[databases.other]\nschema = \"schema.sql\"\n\n[[databases.other.functions]]\nimport-path = \"example.com/app/db.Other\"\nquery-param = \"query\"\n\n[rules]\nunknown-column = \"warn\"\n",
             ),
             (
                 "schema.sql",
@@ -96,6 +96,10 @@ fn a_query_is_read_with_the_settings_of_its_file() {
     let answer = severities(project, &file);
     assert_eq!(answer["severities"]["unknown-column"], "warn");
     assert_eq!(answer["severities"]["redundant-optional"], "ignore");
+    assert_eq!(
+        answer["functions"],
+        json!([{"import_path": "example.com/app/db.Store.Run", "query_param": "query"}])
+    );
     assert_eq!(
         query(project, &file, b"SELECT id, name FROM users WHERE id = $1"),
         json!({

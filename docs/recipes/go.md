@@ -118,6 +118,23 @@ db.Query("SELECT id FROM users WHERE id = $1")          // param-count-mismatch:
 db.NamedExec("INSERT INTO users (email, valu) VALUES (:email, :value)", u) // unknown-column
 ```
 
+A helper that takes the query as a plain `string` is checked once `[[functions]]` names it
+by its package path, with a method's type:
+
+`sqlty.toml`:
+
+```toml
+[[functions]]
+import-path = "example.com/app/db.Store.Run"
+query-param = "query"
+```
+
+```go
+func (s *Store) Run(query string, args ...any) { s.db.Exec(query, args...) }
+
+s.Run("DELETE FROM fooo WHERE id = $1", 1) // unknown-table
+```
+
 The Go compiler checks what it can: `user` is a `User`, and a `sqlty.SQL` cannot be passed
 where pgx takes a plain `string`. The analyzer checks the rest against the schema.
 
