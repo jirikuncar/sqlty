@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use sqlty_python::project::Files;
@@ -259,6 +260,15 @@ impl Host for Native {
 
     fn flush(&mut self) {
         let _ = std::io::stdout().flush();
+    }
+
+    fn watch(&mut self, roots: &[PathBuf]) -> Result<crate::Changes, String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let _ = ctrlc::set_handler(move || stopped.store(true, Ordering::Relaxed));
+        let interrupted = Box::new(move || stop.load(Ordering::Relaxed));
+        crate::FileChanges::new(roots, interrupted)
+            .map(|changes| Box::new(changes) as crate::Changes)
     }
 
     fn err(&mut self, text: &str) {
