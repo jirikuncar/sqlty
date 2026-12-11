@@ -1071,9 +1071,7 @@ impl Workspace {
                 ));
                 lines.push(format!("    {}", rule.reasoning));
                 lines.push(format!("    Reference: {}", rule.reference));
-                if let Some(docs) = rule.docs() {
-                    lines.push(format!("    Documentation: {docs}"));
-                }
+                lines.extend(rule.docs().map(|docs| format!("    Documentation: {docs}")));
             }
         }
         Ok(lines)
