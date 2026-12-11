@@ -124,3 +124,21 @@ r[diagnostics.migrations]
 The Migration, Schema style and Security rules MUST judge only the statements a migration
 adds compared with the baseline schema, and `breaking --fix` MUST apply only their fixes.
 Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+
+r[diagnostics.migrations.fixes]
+A Migration rule MUST offer a fix exactly where the safe statement follows from the reported
+one and the schema alone, and the fixed migration MUST NOT gain a finding:
+`missing-concurrently` adds `CONCURRENTLY` to `CREATE INDEX` and to a `DROP INDEX` of one
+index without `CASCADE`; `concurrent-index-if-not-exists`, and `missing-concurrently` on
+`CREATE INDEX IF NOT EXISTS`, drop the `IF NOT EXISTS` and put
+`DROP INDEX CONCURRENTLY IF EXISTS` of the index, qualified as its table is, on a line of
+its own before the statement; `constraint-scan` adds `NOT VALID` to a named `FOREIGN KEY` or
+`CHECK` constraint of `ALTER TABLE` and puts `ALTER TABLE ... VALIDATE CONSTRAINT` of it on a
+line of its own after the statement; `missing-lock-timeout` replaces a `lock_timeout` above
+`max` with `max`, and otherwise puts `SET lock_timeout` of `max`, or `'2s'` without one, on a
+line of its own before the reported statement; `truncate-cascade` replaces `CASCADE` with
+the tables it empties, named in the order the foreign keys reach them. The
+`CONCURRENTLY` and `constraint-scan` fixes MUST NOT be offered for a statement between
+`BEGIN` and `COMMIT`. Every other Migration rule offers none, and its page says why under
+"How to fix".
+Verified by: tests/mdtest/check/migrations/fixes.md

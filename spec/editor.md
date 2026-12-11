@@ -26,6 +26,13 @@ In the editor the forward breaking check MUST run with every check, and the back
 when the workspace loads and when a saved schema or configuration changes.
 Verified by: tests/test_lsp.py
 
+r[editor.lsp.migrations]
+With a baseline set, the editor MUST report the findings of the Migration, Schema style and
+Security rules on the schema files as `sqlty breaking` does (`r[diagnostics.migrations]`),
+when the backward check runs, and offer each fix of `r[diagnostics.migrations.fixes]` as a
+code action while the buffer holds the text that was checked.
+Status: planned (plans/2026-12-11-migration-lock-fixes.md)
+
 ## Editors and the playground
 
 r[editor.vscode]
