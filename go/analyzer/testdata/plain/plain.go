@@ -3,12 +3,17 @@ package plain
 import (
 	"context"
 	"database/sql"
+	"fmt"
 
 	"github.com/georgysavva/scany/v2/pgxscan"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jmoiron/sqlx"
+
+	"github.com/jirikuncar/sqlty/go"
 )
+
+var ByID = sqlty.SQL[sqlty.NoRows, func(id int64)]("DELETE FROM users WHERE id = $1")
 
 const byEmail = "SELECT oops FROM users WHERE email = $1"
 
@@ -31,7 +36,11 @@ func DatabaseSQL(ctx context.Context, db *sql.DB, tx *sql.Tx, email string) {
 	_, _ = db.Exec("UPDATE users SET name = $1 WHERE id = $2", sql.Named("name", "ada"))
 	args := []any{1, 2}
 	_, _ = db.Query("SELECT id FROM users WHERE id = $1", args...)
-	_, _ = db.Query("SELECT id FROM users WHERE " + email)
+	_, _ = db.Query("SELECT id FROM users WHERE " + email)      // want "\\[dynamic-query\\] query is not a constant string, so it is not checked"
+	_, _ = db.Query(fmt.Sprintf("SELECT %s FROM users", email)) // want "\\[dynamic-query\\]"
+	_, _ = db.Query(string(ByID), 1)
+	byID := ByID
+	_, _ = db.Query(string(byID), 1)
 	_, _ = db.Prepare("SELECT oops FROM users") // want "\\[unknown-column\\]"
 	_, _ = db.Exec("\xff")                      // want "\\[internal-error\\] .*invalid utf-8"
 }
