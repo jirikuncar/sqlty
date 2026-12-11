@@ -1,4 +1,4 @@
-# django 6.1.3 vs sqlty
+# django 6.1.4 vs sqlty
 
 | Dialect | Kind | Match | Mismatch | sqlty gap | Not comparable |
 |---------|------|-------|----------|-----------|----------------|
