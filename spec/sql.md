@@ -38,8 +38,8 @@ release adds to an older name, such as `random(date, date)` in PostgreSQL 19, is
 Verified by: tests/mdtest/check/database_versions.md
 
 r[sql.dialect.postgres-releases]
-The PostgreSQL dialect MUST parse and type the query syntax, built-in functions and types
-of every release up to PostgreSQL 19, such as `ON CONFLICT DO SELECT`, `error_on_null`,
+The PostgreSQL dialect MUST parse and type `ON CONFLICT DO SELECT` and the built-in
+functions and types of every release up to PostgreSQL 19, such as `error_on_null`,
 `random(date, date)`, `oid8` and `regdatabase`. The function catalog MUST come from the
 newest release's documentation and name the release that added each function after 14.
 Verified by: tests/mdtest/postgres/postgresql_19.md, tests/mdtest/check/database_versions.md
