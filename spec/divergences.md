@@ -23,6 +23,11 @@ judges both for a plain constant query (`r[hosts.go.drivers]`), so the messages 
 the call binds its placeholders with the declaration and judge both in the engine, from
 the parsed query.
 
+The same holds for arguments: `checkArgs` judges `SQL[R, P]` arguments against `P` and
+`checkNamed` judges `:name` against struct fields and map keys in Go, writing their messages
+there; Go's assignability is type information the analyzer keeps, but the counts and
+messages belong to the engine ([plan](../plans/2026-12-11-go-prepared-in-mappers.md)).
+
 ## D10. Standard-library classes resolve at every version
 
 Spec: names resolve against the configured version's standard library

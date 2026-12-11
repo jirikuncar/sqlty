@@ -24,46 +24,62 @@ Verified by: go/analyzer/testdata/plain/plain.go, rust/crates/sqlty-wasm/tests/d
 r[hosts.go.drivers.dynamic]
 A query that is not a constant string, passed to a call `r[hosts.go.drivers]` names or
 converted to `sqlty.SQL`, MUST be reported at the query as `dynamic-query`, under that
-rule's severity; `string(q)` of a `sqlty.SQL` value is not reported.
+rule's severity, except where `r[hosts.go.functions]` or `r[hosts.go.in]` says otherwise; `string(q)` of a `sqlty.SQL` value is not reported.
 Verified by: go/analyzer/testdata/plain/plain.go, go/analyzer/testdata/dynamic/dynamic.go
 
 r[hosts.go.prepared]
 A statement prepared from a query and held in a local variable MUST be checked as the
-query is: `database/sql` `Prepare` and sqlx `Preparex` (on a `DB`, `Tx` or `Conn`, and
-their `Context` forms) give a statement whose `Exec`, `Query`, `QueryRow`, `Queryx`,
-`QueryRowx`, `MustExec`, `Get` and `Select` (and `Context` forms) are checked as the driver
-calls of the same name taking that query (`r[hosts.go.drivers]`, `SQL[R, P]` arguments and
-destinations); sqlx `PrepareNamed` gives a statement whose one argument is checked against
-the `:name` placeholders as `NamedExec`'s is, and whose `Get` and `Select` destinations as
-sqlx's are. The prepare call's query is checked once, at the prepare call, also for
-`dynamic-query`. sqlx's `Tx.Stmtx` and `Tx.NamedStmt` of such a statement give the same
-statement. A statement stored elsewhere (a field, a map, a package variable) or assigned
-from two prepare calls is not checked.
+query is. `database/sql` `Prepare` and `PrepareContext` (on a `DB`, `Tx` or `Conn`) and
+sqlx `Preparex`, `PreparexContext` (methods and package functions) give a statement whose
+`Exec`, `Query`, `QueryRow`, `Queryx`, `QueryRowx`, `MustExec`, `Get` and `Select` (and
+their `Context` forms) are checked as the driver calls of the same name given that query
+(`r[hosts.go.drivers]`; `SQL[R, P]` arguments and destinations). sqlx `PrepareNamed` and
+`PrepareNamedContext` give a statement whose `arg` is checked as `NamedExec`'s is, except
+that a slice is reported (`param-type-mismatch`), and whose `Get` and `Select` destinations
+are checked as sqlx's. The prepare call's query is checked once, at the prepare call, also
+for `dynamic-query`. `Tx.Stmt`, `Tx.Stmtx`, `Tx.NamedStmt` (and `Context` forms) of such a
+statement give the same statement. A statement stored elsewhere (a field, a map, a package
+variable), whose address is taken, or assigned from anything but prepare calls of one query
+(or of `SQL[R, P]` values with identical `P`) is not checked. The analyzer passes the engine
+the statement's query, each argument's type and whether Go assigns it to its parameter of
+`P`, and the fields a `:name` can bind; the engine writes the diagnostics.
 Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
 
 r[hosts.go.in]
 The query of `sqlx.In(query, args...)` MUST be checked as a driver call's query
-(`r[hosts.go.drivers]`), with `?` placeholders in every dialect: each argument binds one
-`?`, and a slice argument other than `[]byte` binds a `?` that MUST be an item of an `IN (...)`
-list, else `param-count-mismatch`. The query `sqlx.In` returns, held in a local
-variable, passed or not through `Rebind` (`sqlx.Rebind` or the method of a `DB`, `Tx` or
-`Conn`), and given to a driver call with the arguments `sqlx.In` returns (`args...`) MUST
-NOT be `dynamic-query`; that call's destination MUST be checked against the columns of the
-query given to `sqlx.In`, and its arguments are not checked again.
+(`r[hosts.go.drivers]`), with `?` placeholders in every dialect. Each argument binds one
+`?`; an argument whose static type is a slice or a pointer to one binds a list, unless the
+type is exactly `[]byte` or implements `driver.Valuer`, and its `?` MUST be an item of a
+parenthesized list or of `ARRAY[...]`: a `?` that is a whole operand (`id = ?`) is
+`param-count-mismatch`. An argument of interface type, or a call that spreads `args...`, is
+not counted. A `SQL[R, P]` given to `sqlx.In` is checked for its SQL and row only, not
+against `P`. The query `sqlx.In` returns, held in a local variable assigned only from that
+call or from `Rebind` of itself (`sqlx.Rebind` or the method of a `DB`, `Tx` or `Conn`), and
+given, directly or through `Rebind`, to a driver call with the arguments `sqlx.In` returns
+(`args...`) MUST NOT be `dynamic-query`; that call's destination MUST be checked against
+the columns of the query given to `sqlx.In`, and its arguments are not checked again.
+`Rebind` of anything else stays `dynamic-query`.
 Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
 
 r[hosts.go.mappers]
-Destinations of sqlx and scany calls MUST be matched to columns by the names the package
-configures: a `db` tag, else the field name mapped by the library's default
-(`r[hosts.go.drivers]`) or by a mapper the package sets, `sqlx.NameMapper = f`,
-`x.MapperFunc(f)`, `x.Mapper = reflectx.NewMapperFunc(tag, f)` or `reflectx.NewMapper(tag)`
-for sqlx, and an `API` built with `dbscan.WithFieldNameMapper(f)` or
-`dbscan.WithStructTagKey(tag)` for scany, whose `Get` and `Select` are then checked as
-scany's. `f` MUST be one of `strings.ToLower`, `strings.ToUpper` or
-`dbscan.SnakeCaseMapper`; with any other function, two different mappers for one library in
-a package, or sqlx's `Unsafe` or scany's `WithAllowUnknownColumns`, destinations of that
-library in the package MUST NOT be checked. The engine maps field names; the analyzer
-passes it the field names, tags and the mapper. A mapper set in another package is not seen.
+Destinations of sqlx and scany calls, and the `:name` fields of sqlx's `Named` calls and
+`PrepareNamed` statements, MUST be matched to columns by the names the package configures:
+the tag key (`db` by default), else the field name as the library maps it, sqlx with
+`strings.ToLower`, scany with `dbscan.SnakeCaseMapper` and `.` between nested names. A
+package sets sqlx's with `sqlx.NameMapper = f`, `x.MapperFunc(f)`,
+`x.Mapper = reflectx.NewMapperFunc(tag, f)` or `x.Mapper = reflectx.NewMapper(tag)` (field
+names kept as written), and scany's by building an `API`
+(`pgxscan.NewAPI`/`sqlscan.NewAPI` of a `pgxscan.NewDBScanAPI`, `sqlscan.NewDBScanAPI` or
+`dbscan.NewAPI` result) with `dbscan.WithFieldNameMapper(f)` or
+`dbscan.WithStructTagKey(tag)`, held in a local or package variable assigned once, whose
+`Get` and `Select` are then checked as scany's. `f` MUST be one of `strings.ToLower`,
+`strings.ToUpper` or `dbscan.SnakeCaseMapper`, and `tag` a constant. With any other
+function, option (`reflectx.NewMapperTagFunc`, `dbscan.WithColumnSeparator`,
+`dbscan.WithAllowUnknownColumns(true)`) or argument, two different mappers for one library
+in a package, or sqlx's `Unsafe`, that library's destinations and fields in the package
+MUST NOT be checked. The engine maps field names as Go's `strings` functions do; the
+analyzer passes it the field names, tags and the mapper. A mapper set in another package is
+not seen.
 Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
 
 r[hosts.go.functions]
