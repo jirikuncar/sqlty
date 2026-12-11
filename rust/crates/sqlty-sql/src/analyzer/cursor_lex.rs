@@ -89,53 +89,55 @@ pub(super) fn tokens(text: &str) -> Result<Vec<Tok>, usize> {
     while let Some((start, c)) = chars.next() {
         let rest = &text[start..];
         let skip_to = |end: Option<usize>| end.map(|end| start + end);
-        let end = if c.is_whitespace() {
-            continue;
-        } else if rest.starts_with("--") {
-            skip_to(rest.find('\n').map(|n| n + 1))
-        } else if rest.starts_with("/*") {
-            skip_to(rest.find("*/").map(|n| n + 2))
-        } else if c == '\'' {
-            let end = skip_to(string_end(&rest[1..]).map(|n| n + 1)).ok_or(start)?;
-            tokens.push(Tok {
-                text: text[start..end].to_string(),
-                word: false,
-                span: start..end,
-                depth,
-            });
-            Some(end)
-        } else if c == '"' || c == '`' {
-            let end = rest[1..].find(c).map_or(text.len(), |n| start + n + 2);
-            tokens.push(Tok {
-                text: text[start..end].to_string(),
-                word: true,
-                span: start..end,
-                depth,
-            });
-            Some(end)
-        } else if is_word(c) {
-            let end = rest.find(|c| !is_word(c)).map_or(text.len(), |n| start + n);
-            tokens.push(Tok {
-                text: text[start..end].to_string(),
-                word: true,
-                span: start..end,
-                depth,
-            });
-            Some(end)
-        } else {
-            if c == ')' {
-                depth = depth.saturating_sub(1);
+        let end = match c {
+            _ if c.is_whitespace() => continue,
+            '-' if rest.starts_with("--") => skip_to(rest.find('\n').map(|n| n + 1)),
+            '/' if rest.starts_with("/*") => skip_to(rest.find("*/").map(|n| n + 2)),
+            '\'' => {
+                let end = skip_to(string_end(&rest[1..]).map(|n| n + 1)).ok_or(start)?;
+                tokens.push(Tok {
+                    text: text[start..end].to_string(),
+                    word: false,
+                    span: start..end,
+                    depth,
+                });
+                Some(end)
             }
-            tokens.push(Tok {
-                text: c.to_string(),
-                word: false,
-                span: start..start + c.len_utf8(),
-                depth,
-            });
-            if c == '(' {
-                depth += 1;
+            '"' | '`' => {
+                let end = rest[1..].find(c).map_or(text.len(), |n| start + n + 2);
+                tokens.push(Tok {
+                    text: text[start..end].to_string(),
+                    word: true,
+                    span: start..end,
+                    depth,
+                });
+                Some(end)
             }
-            Some(start + c.len_utf8())
+            _ if is_word(c) => {
+                let end = rest.find(|c| !is_word(c)).map_or(text.len(), |n| start + n);
+                tokens.push(Tok {
+                    text: text[start..end].to_string(),
+                    word: true,
+                    span: start..end,
+                    depth,
+                });
+                Some(end)
+            }
+            _ => {
+                if c == ')' {
+                    depth = depth.saturating_sub(1);
+                }
+                tokens.push(Tok {
+                    text: c.to_string(),
+                    word: false,
+                    span: start..start + c.len_utf8(),
+                    depth,
+                });
+                if c == '(' {
+                    depth += 1;
+                }
+                Some(start + c.len_utf8())
+            }
         };
         let end = end.ok_or(start)?;
         while chars.peek().is_some_and(|&(at, _)| at < end) {

@@ -28,17 +28,16 @@ pub(crate) fn tokens(
         .completion
         .as_ref()
         .and_then(|(_, context)| context.schema.as_deref());
-    let found = if document.python() {
-        let Ok(style) = ImportStyle::parse(style.as_deref()) else {
-            return SemanticTokens::default();
-        };
-        Queries::new(text, &style, &starts).highlights_within(&dialect, schema, within)
-    } else if !document.sql() {
-        Queries::tagged(text, tags, &dialect).highlights_within(&dialect, schema, within)
-    } else if document.completion.is_some() {
-        statements(text, &dialect, schema, within)
-    } else {
-        return SemanticTokens::default();
+    let found = match document.language.as_str() {
+        "python" => {
+            let Ok(style) = ImportStyle::parse(style.as_deref()) else {
+                return SemanticTokens::default();
+            };
+            Queries::new(text, &style, &starts).highlights_within(&dialect, schema, within)
+        }
+        "sql" if document.completion.is_some() => statements(text, &dialect, schema, within),
+        "sql" => return SemanticTokens::default(),
+        _ => Queries::tagged(text, tags, &dialect).highlights_within(&dialect, schema, within),
     };
     crate::editor::tokens(found, &index)
 }

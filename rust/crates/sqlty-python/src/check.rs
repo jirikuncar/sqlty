@@ -776,37 +776,39 @@ impl<'a> Module<'a, '_> {
                         ),
                     ));
                 }
-            } else if let Some(problems) = self.composite_arg(arg, param, postgres) {
+                continue;
+            }
+            if let Some(problems) = self.composite_arg(arg, param, postgres) {
                 found.extend(
                     problems
                         .into_iter()
                         .map(|problem| (Rule::ParamTypeMismatch, format!("{label}: {problem}"))),
                 );
-            } else if arg.kind.as_deref() == Some("None") || (typed && !param.cast) {
-                let mut expected = param.python_type.as_deref();
-                if expected.is_none()
-                    && asyncpg
-                    && param.untyped_sql_type.as_deref() == Some("INTERVAL")
-                {
-                    expected = Some("datetime.timedelta");
-                }
-                if let Some(problem) = mismatch(
-                    expected,
-                    nullable(param.nullability),
-                    arg.kind.as_deref(),
-                    postgres,
-                    asyncpg,
-                ) {
-                    found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
-                } else if let Some(problem) = arg
-                    .texts
-                    .iter()
-                    .filter(|_| postgres && !param.cast && arg.kind.as_deref() == Some("str"))
-                    .find_map(|text| rejected_text(param, text))
-                {
-                    found.push((Rule::ParamTypeMismatch, format!("{label} {problem}")));
-                }
+                continue;
             }
+            if arg.kind.as_deref() != Some("None") && (!typed || param.cast) {
+                continue;
+            }
+            let interval = asyncpg && param.untyped_sql_type.as_deref() == Some("INTERVAL");
+            let expected =
+                (param.python_type.as_deref()).or_else(|| interval.then_some("datetime.timedelta"));
+            let kind = arg.kind.as_deref();
+            let problem = mismatch(
+                expected,
+                nullable(param.nullability),
+                kind,
+                postgres,
+                asyncpg,
+            )
+            .or_else(|| {
+                arg.texts
+                    .iter()
+                    .filter(|_| postgres && !param.cast && kind == Some("str"))
+                    .find_map(|text| rejected_text(param, text))
+            });
+            found.extend(
+                problem.map(|problem| (Rule::ParamTypeMismatch, format!("{label} {problem}"))),
+            );
         }
         if asyncpg {
             for param in &params {

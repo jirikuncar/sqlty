@@ -1166,12 +1166,11 @@ fn split_top(text: &str, sep: char) -> Vec<&str> {
     let mut escaped = false;
     for (at, ch) in text.char_indices() {
         if let Some(open) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == open {
-                quote = None;
+            match (escaped, ch) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, close) if close == open => quote = None,
+                _ => {}
             }
             continue;
         }
