@@ -16,6 +16,9 @@ CREATE FUNCTION next_code() RETURNS TEXT LANGUAGE plpgsql AS $$ BEGIN RETURN 'x'
 CREATE FUNCTION inlined_code() RETURNS TEXT LANGUAGE sql AS $$ SELECT 'x' $$;
 CREATE FUNCTION returned_code() RETURNS TEXT RETURN 'x';
 CREATE FUNCTION atomic_code() RETURNS TEXT BEGIN ATOMIC SELECT 'x'; END;
+CREATE FUNCTION quoted_code() RETURNS TEXT AS 'SELECT 1' LANGUAGE 'sql';
+CREATE FUNCTION app.encrypt(t TEXT) RETURNS BYTEA LANGUAGE plpgsql AS $$ BEGIN RETURN 'x'; END $$;
+CREATE FUNCTION app.fixed_code() RETURNS TEXT LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN 'x'; END $$;
 ```
 
 ## A function sqlty does not know
@@ -95,6 +98,9 @@ ALTER TABLE users ADD COLUMN xid BIGINT DEFAULT txid_current();
 ALTER TABLE users ADD COLUMN fixed TEXT DEFAULT fixed_code();
 ALTER TABLE users ADD COLUMN today TEXT DEFAULT today_code();
 ALTER TABLE users ADD COLUMN also_today TEXT DEFAULT public.today_code();
+ALTER TABLE users ADD COLUMN app_fixed TEXT DEFAULT app.fixed_code();
+ALTER TABLE users ADD COLUMN doc JSON DEFAULT json_array(1, 2);
+ALTER TABLE users ADD COLUMN tree XML DEFAULT xmlconcat('<a/>', '<b/>');
 ```
 
 ## A created function without a volatility is volatile
@@ -103,6 +109,14 @@ ALTER TABLE users ADD COLUMN also_today TEXT DEFAULT public.today_code();
 SET lock_timeout = '1s';
 -- error: [table-rewrite] "its default calls next_code(), which is volatile"
 ALTER TABLE users ADD COLUMN next TEXT DEFAULT next_code();
+```
+
+A created function wins over an extension function of the same name:
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [table-rewrite] "its default calls app.encrypt(), which is volatile"
+ALTER TABLE users ADD COLUMN secret BYTEA DEFAULT app.encrypt('x');
 ```
 
 PostgreSQL may inline an SQL-language function and judge its body instead, so one not declared
@@ -116,6 +130,8 @@ ALTER TABLE users ADD COLUMN inlined TEXT DEFAULT inlined_code();
 ALTER TABLE users ADD COLUMN returned TEXT DEFAULT returned_code();
 -- error: [unknown-default-volatility] "its default calls atomic_code(), which sqlty cannot classify"
 ALTER TABLE users ADD COLUMN atomic TEXT DEFAULT atomic_code();
+-- error: [unknown-default-volatility] "its default calls quoted_code(), which sqlty cannot classify"
+ALTER TABLE users ADD COLUMN quoted TEXT DEFAULT quoted_code();
 ```
 
 ## A function an earlier statement creates

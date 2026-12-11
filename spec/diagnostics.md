@@ -128,19 +128,23 @@ Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrat
 r[diagnostics.migrations.default-volatility]
 When a migration adds a column with a `DEFAULT` to a table that has rows, each function the
 default calls MUST be classified as volatile, non-volatile (immutable or stable) or
-unclassified, resolved as PostgreSQL resolves it. SQL syntax that is not a `pg_proc` function
-(`COALESCE`, `NULLIF`, `GREATEST`, `LEAST`, `CURRENT_DATE`, `CURRENT_TIME`,
-`CURRENT_TIMESTAMP`, `LOCALTIME`, `LOCALTIMESTAMP`, with or without a precision,
-`CURRENT_USER`, `SESSION_USER`, `CURRENT_ROLE`, `USER`, `CURRENT_CATALOG`, `CURRENT_SCHEMA`)
-is non-volatile. A built-in (unqualified or `pg_catalog.`) is volatile when `pg_proc.dat` of
+unclassified, by the first of these that names it, in the order PostgreSQL resolves names. SQL
+syntax that is not a `pg_proc` function (`COALESCE`, `NULLIF`, `GREATEST`, `LEAST`,
+`CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_TIMESTAMP`, `LOCALTIME`, `LOCALTIMESTAMP`, with or
+without a precision, `CURRENT_USER`, `SESSION_USER`, `CURRENT_ROLE`, `USER`,
+`CURRENT_CATALOG`, `CURRENT_SCHEMA`, the SQL/JSON constructors and queries `JSON_ARRAY`,
+`JSON_SCALAR`, `JSON_SERIALIZE`, `JSON_EXISTS`, `JSON_QUERY`, `JSON_VALUE`, and the SQL/XML
+`XMLCONCAT`, `XMLELEMENT`, `XMLFOREST`, `XMLPARSE`, `XMLPI`, `XMLROOT`, `XMLSERIALIZE`) is
+non-volatile. A built-in (unqualified or `pg_catalog.`) is volatile when `pg_proc.dat` of
 the newest PostgreSQL release marks every overload that takes the call's number of arguments
-VOLATILE, non-volatile when it marks none of them. A function of `uuid-ossp` or `pgcrypto`, in
-any schema, has the volatility its extension declares. A function an earlier statement of the
-baseline or the migrations creates, its name resolved through `search_path` as for the catalog
-(`r[sql.schema.statements]`), has the volatility of the last `CREATE [OR REPLACE] FUNCTION` of
-that name: volatile unless declared `IMMUTABLE` or `STABLE`, except that an SQL-language one
-(`LANGUAGE sql`, or a `RETURN` or `BEGIN ATOMIC` body) not declared so is unclassified, because
-PostgreSQL may inline it and judge its body. Any other function is unclassified.
+VOLATILE, non-volatile when it marks none of them. A function an earlier statement of the
+baseline or the migrations creates, its name compared as the migration rules compare table
+names (`public.` dropped, `search_path` not followed), has the volatility of the last
+`CREATE [OR REPLACE] FUNCTION` of that name: volatile unless declared `IMMUTABLE` or `STABLE`,
+except that an SQL-language one (`LANGUAGE sql` or `'sql'`, or a `RETURN` or `BEGIN ATOMIC`
+body) not declared so is unclassified, because PostgreSQL may inline it and judge its body. A
+function of `uuid-ossp` or `pgcrypto`, in any schema, has the volatility its extension declares.
+Any other function is unclassified.
 Verified by: tests/mdtest/check/migrations/default_volatility.md
 
 r[diagnostics.migrations.default-volatility.report]
