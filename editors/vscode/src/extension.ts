@@ -1,13 +1,14 @@
 import { PythonExtension } from "@vscode/python-extension";
 import * as vscode from "vscode";
 import {
+  CodeActionRequest,
   LanguageClient,
   type LanguageClientOptions,
   type ServerOptions,
 } from "vscode-languageclient/node";
 
 import { registerCommands } from "./commands";
-import { loadEngine, startEngine } from "./engine";
+import { loadEngine, type Started, startEngine } from "./engine";
 import {
   completionNotice,
   findServer,
@@ -31,7 +32,7 @@ type Root = {
 };
 
 let roots: Root[] = [];
-let engine: vscode.Disposable | undefined;
+let engine: Started | undefined;
 let extension: vscode.Uri;
 let output: vscode.LogOutputChannel | undefined;
 let wasm: Promise<Engine> | undefined;
@@ -60,6 +61,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const { running } = active();
         return running && vscode.workspace.isTrusted ? rules(cli(running)) : undefined;
       },
+      sourceActions,
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("sqlty")) {
@@ -249,6 +251,23 @@ function unsupported(kind: string): string | undefined {
     return undefined;
   }
   return `sqlty: ${kind} needs sqlty ${SOURCE_ACTIONS_VERSION} or newer, found ${running.version}. Upgrade it: \`uv add --dev 'sqlty>=${SOURCE_ACTIONS_VERSION}'\` or \`pip install -U sqlty\`.`;
+}
+
+async function sourceActions(
+  document: vscode.TextDocument,
+  kind: string,
+): Promise<vscode.CodeAction[]> {
+  if (engine !== undefined) {
+    return engine.sourceActions(document, kind);
+  }
+  const client = active().client!;
+  const actions = await client.sendRequest(CodeActionRequest.type, {
+    textDocument: client.code2ProtocolConverter.asTextDocumentIdentifier(document),
+    range: client.code2ProtocolConverter.asRange(new vscode.Range(0, 0, document.lineCount, 0)),
+    context: { diagnostics: [], only: [kind] },
+  });
+  const converted = await client.protocol2CodeConverter.asCodeActionResult(actions ?? []);
+  return converted.filter((found) => found instanceof vscode.CodeAction);
 }
 
 function describe(): string[] {
