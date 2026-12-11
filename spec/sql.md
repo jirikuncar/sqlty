@@ -179,6 +179,15 @@ to any view without an `INSTEAD OF` trigger for it. A PostgreSQL view of a view 
 materialized, and a write sqlty cannot attribute to one view, MUST NOT be reported.
 Verified by: tests/mdtest/postgres/view_writes.md, tests/mdtest/sqlite/view_writes.md
 
+r[sql.writes.always-true]
+An `UPDATE` or `DELETE` whose `WHERE` holds for every row by its literals alone (an
+equality of two equal literals that are not null, such as `1 = 1` or `'a' = 'a'`, or an
+`OR` with `true` or such a branch) MUST be reported as `missing-where`, like one with no
+`WHERE`. A bare `WHERE true` means every row and MUST NOT be reported, nor a
+condition whose truth depends on a column or a parameter. The judgment is the one
+`constant-check` makes of a `CHECK`, except that a `WHERE` drops a row when it is null.
+Verified by: tests/mdtest/check/missing_where.md
+
 ## Limits
 
 r[sql.limits]
