@@ -16,7 +16,7 @@ use sqlty_sql::json::JsonShape;
 
 use crate::analyses::Analyses;
 use crate::checker::{
-    unchecked_form, unchecked_message, without_none, wrapped_queries, Diagnostic,
+    class_members, unchecked_form, unchecked_message, without_none, wrapped_queries, Diagnostic,
 };
 pub use crate::diagnostic::{FieldKey, Found, Reported};
 use crate::options::Options;
@@ -96,6 +96,7 @@ pub(crate) struct Check<'a> {
     pub(crate) user_queries: Vec<RowQuery>,
     dicts: Vec<RowQuery>,
     tuples: Vec<RowQuery>,
+    unions: Vec<(RowQuery, Vec<String>)>,
     found: Found,
     pub(crate) analyses: Analyses<'a>,
     module_defs: OnceCell<Dict<Arc<TypeInfo>>>,
@@ -301,6 +302,7 @@ impl<'a> Check<'a> {
             user_queries: Vec::new(),
             dicts: Vec::new(),
             tuples: Vec::new(),
+            unions: Vec::new(),
             found: Found::default(),
             analyses,
             module_defs: OnceCell::new(),
@@ -309,7 +311,25 @@ impl<'a> Check<'a> {
         let (tuples, queries): (Vec<RowQuery>, Vec<RowQuery>) = queries
             .into_iter()
             .partition(|query| query.1.starts_with("tuple["));
-        let queries: Vec<RowQuery> = queries.into_iter().chain(named).collect();
+        let aliases = source.type_aliases();
+        let mut plain = Vec::new();
+        for query in queries {
+            let written = alias_target(&query.1, &aliases, source)
+                .map_or_else(|| query.1.clone(), |target| unparse(target, &source.text));
+            match class_members(&written) {
+                Some(members) => {
+                    let members = members.into_iter().map(str::to_string).collect();
+                    ctx.unions.push((query, members));
+                }
+                None => plain.push(query),
+            }
+        }
+        let members: Vec<String> = ctx
+            .unions
+            .iter()
+            .flat_map(|(_, members)| members.clone())
+            .collect();
+        let queries: Vec<RowQuery> = plain.into_iter().chain(named).collect();
         let classes: Vec<String> = tuples
             .iter()
             .flat_map(|query| tuple_classes(&query.1))
@@ -321,7 +341,8 @@ impl<'a> Check<'a> {
                 .iter()
                 .map(|query| query.1.as_str())
                 .chain(params.iter().map(String::as_str))
-                .chain(classes.iter().map(String::as_str));
+                .chain(classes.iter().map(String::as_str))
+                .chain(members.iter().map(String::as_str));
             for name in names {
                 if !ctx.type_defs.contains(name) {
                     if let Some(imported) = index.row_type(source, name) {
@@ -355,7 +376,6 @@ impl<'a> Check<'a> {
             ctx.type_defs.insert(name, Arc::new(info));
         }
 
-        let aliases = source.type_aliases();
         let mut resolved: Vec<RowQuery> = Vec::new();
         for (line, name, query, span) in queries {
             match alias_target(&name, &aliases, source) {
@@ -409,6 +429,92 @@ impl<'a> Check<'a> {
         }
         for query in std::mem::take(&mut self.tuples) {
             self.tuple_items(&query);
+        }
+        for (query, members) in std::mem::take(&mut self.unions) {
+            self.union_arms(&query, &members);
+        }
+    }
+
+    fn union_arms(&mut self, (line, written, query, span): &RowQuery, members: &[String]) {
+        let arms = query.as_deref().and_then(|query| self.analyses.arms(query));
+        let infos: Option<Vec<(&str, Arc<TypeInfo>)>> = members
+            .iter()
+            .map(|member| Some((member.as_str(), self.type_defs.get(member).cloned()?)))
+            .collect();
+        let (Some(arms), Some(infos)) = (arms, infos) else {
+            let message = unchecked_message(written, "a union");
+            self.report(Rule::UncheckedRowType, message, *line, Some(*span));
+            return;
+        };
+        let hint = |rule: &Rule| matches!(rule, Rule::RedundantOptional | Rule::RedundantLiteral);
+        let mut found: Vec<Finding> = Vec::new();
+        for arm in arms {
+            let shown = analyzer::row_type(&arm).unwrap_or_default();
+            let columns: Vec<RowColumn> = arm.into_iter().map(RowColumn::from).collect();
+            let fits: Vec<(&Arc<TypeInfo>, Vec<Finding>)> = infos
+                .iter()
+                .map(|(name, info)| {
+                    let defs = self
+                        .imported_defs
+                        .get(*name)
+                        .map_or(&self.type_defs, |defs| defs);
+                    let structural = Structural {
+                        rules: self.settings.rules,
+                        defs,
+                        composite: &|sql_type: &str| self.composite(sql_type),
+                        takes: None,
+                    };
+                    let errors = structural
+                        .diagnostics(name, info, &columns, "query")
+                        .into_iter()
+                        .filter(|(rule, _)| !hint(rule))
+                        .collect();
+                    (info, errors)
+                })
+                .collect();
+            if let Some((info, _)) = fits.iter().find(|(_, errors)| errors.is_empty()) {
+                let info = Arc::clone(info);
+                self.need_nullable(&info, &columns);
+                continue;
+            }
+            let tagged: Vec<Vec<Finding>> = fits
+                .into_iter()
+                .map(|(_, errors)| errors)
+                .filter(|errors| {
+                    !errors.iter().any(|(rule, _)| {
+                        matches!(rule, Rule::LiteralMismatch | Rule::ColumnCountMismatch)
+                    })
+                })
+                .collect();
+            let arm_found = match <[_; 1]>::try_from(tagged) {
+                Ok([errors]) => errors,
+                Err(_) => vec![(
+                    Rule::LiteralMismatch,
+                    format!("{written} has no member for the row type {shown}"),
+                )],
+            };
+            for finding in arm_found {
+                if !found.contains(&finding) {
+                    found.push(finding);
+                }
+            }
+        }
+        for (rule, message) in found {
+            self.report(rule, message, *line, Some(*span));
+        }
+    }
+
+    fn need_nullable(&mut self, info: &TypeInfo, columns: &[RowColumn]) {
+        for (index, column) in columns.iter().enumerate() {
+            let field = if info.kind == Kind::NamedTuple {
+                info.fields.get(index).map(|(field, _)| field.as_str())
+            } else {
+                info.field_for(&column.name)
+            };
+            if let Some(field) = field.filter(|_| column.nullable != Some(false)) {
+                let key = (info.module.clone(), info.name.clone(), field.to_string());
+                self.found.needed.insert(key);
+            }
         }
     }
 

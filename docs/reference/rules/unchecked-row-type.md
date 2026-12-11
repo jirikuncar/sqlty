@@ -39,9 +39,10 @@ payments = SQL[Card | Iban]("--sql\nSELECT kind, card_last4, iban FROM payments"
 cards = SQL[Annotated[Card, "card"]]("--sql\nSELECT kind, card_last4 FROM payments")
 ```
 
-A union of tuples is checked when the query is a plain `SELECT` from one table whose
+A union of tuples, or of `TypedDict`, `NamedTuple`, dataclass and Pydantic row types
+(inline or through an alias), is checked when the query is a plain `SELECT` from one table whose
 `CHECK` splits its rows into arms, such as one per `kind`: each arm's row type must fit
-some member, or [`narrow-type`](narrow-type.md) names the arm and `check --fix` writes the union of the arms. Arms the `WHERE`
+some member, or [`narrow-type`](narrow-type.md) names the arm. For tuples, `check --fix` writes the union of the arms. Arms the `WHERE`
 rules out need no member. `SELECT *`, `DISTINCT`, a join, an aggregate, a window
 function, a CTE, a `WHERE` that limits a column to some values, or more than 8 row
 types (one per tag value of an arm) keep the union unchecked.
