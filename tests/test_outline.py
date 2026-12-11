@@ -89,7 +89,7 @@ ROW = "\nfrom typing import TypedDict\nclass Row(TypedDict):\n    a: int\n"
 def test_cases(text: str) -> None:
     assert type_definitions(text, "m", NEWEST) == []
 
-    [found] = type_definitions(text + ROW, "m", VERSION) or []
+    [found] = type_definitions(text + ROW, "m", NEWEST) or []
     assert found.startswith("name: Row Row\nkind: TypedDict\nfields: a=int\n")
 
 
