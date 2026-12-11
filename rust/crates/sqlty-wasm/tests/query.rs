@@ -20,10 +20,10 @@ fn query_types_bare_sql_and_its_parameters() {
         json!({
             "returns_rows": true,
             "columns": [
-                {"name": "id", "sql_type": "INT", "python_type": "int", "nullable": false, "json": null},
-                {"name": "email", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null},
+                {"name": "id", "sql_type": "INT", "nullable": false, "json": null, "type": "int"},
+                {"name": "email", "sql_type": "TEXT", "nullable": true, "json": null, "type": "str"},
             ],
-            "params": [{"index": 1, "name": null, "sql_type": "TEXT", "nullable": null}],
+            "params": [{"index": 1, "name": null, "sql_type": "TEXT", "nullable": null, "type": "str"}],
             "diagnostics": [],
             "dialect": "postgres",
         })
@@ -89,10 +89,7 @@ fn query_answers_the_labels_of_an_enum_column_as_its_python_type() {
     let schema = "CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood NOT NULL);";
     let answer = ask(&json!({"op": "query", "sql": "SELECT m FROM t", "schema": schema}));
     assert_eq!(answer["columns"][0]["sql_type"], "MOOD");
-    assert_eq!(
-        answer["columns"][0]["python_type"],
-        "typing.Literal['sad', 'ok']"
-    );
+    assert_eq!(answer["columns"][0]["type"], "typing.Literal['sad', 'ok']");
 }
 
 #[test]
@@ -176,7 +173,7 @@ fn query_reuses_a_schema_by_its_key_with_typescript_column_types() {
     first["schema"] = json!(SCHEMA);
     ask(&first);
     for _ in 0..10 {
-        assert_eq!(ask(&request)["columns"][0]["typescript"], "string");
+        assert_eq!(ask(&request)["columns"][0]["type"], "string");
     }
 }
 
@@ -316,7 +313,7 @@ fn query_answers_typescript_types_by_driver() {
     for (expression, pg, postgres) in cases {
         let typed = |driver: &str| {
             let request = json!({"op": "query", "sql": format!("SELECT {expression} FROM t"), "schema": schema, "typescript": {"driver": driver}});
-            ask(&request)["columns"][0]["typescript"].clone()
+            ask(&request)["columns"][0]["type"].clone()
         };
         assert_eq!(
             [typed("pg"), typed("postgres")],
@@ -375,7 +372,7 @@ fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
             .as_array()
             .expect("columns")
             .iter()
-            .map(|column| column["typescript"].clone())
+            .map(|column| column["type"].clone())
             .collect();
         assert_eq!(found, expected, "{dialect}");
     }
@@ -412,7 +409,7 @@ fn query_answers_json_the_query_builds_as_its_typescript_type() {
         let columns = answer["columns"].as_array().expect("columns").clone();
         columns
             .into_iter()
-            .map(|column| column["typescript"].clone())
+            .map(|column| column["type"].clone())
             .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -426,7 +423,7 @@ fn query_answers_json_the_query_builds_as_its_typescript_type() {
     );
     assert_eq!(typed(json!({"JSON": "Doc"}))[0], json!("Doc"));
     let request = json!({"op": "query", "sql": "SELECT ARRAY[email] AS a FROM users", "schema": SCHEMA, "typescript": {"types": {"TEXT": "Email"}}});
-    assert_eq!(ask(&request)["columns"][0]["typescript"], "Email[]");
+    assert_eq!(ask(&request)["columns"][0]["type"], "Email[]");
 }
 
 #[test]
@@ -442,7 +439,7 @@ fn query_answers_enum_labels_inside_json_as_typescript_literals() {
         .as_array()
         .expect("columns")
         .iter()
-        .map(|column| column["typescript"].clone())
+        .map(|column| column["type"].clone())
         .collect();
     assert_eq!(
         typed,
@@ -486,7 +483,7 @@ fn query_answers_the_typescript_type_set_for_a_column_wherever_it_is_read() {
             .as_array()
             .expect("columns")
             .iter()
-            .map(|column| &column["typescript"])
+            .map(|column| &column["type"])
             .collect();
         assert_eq!(
             typed,
@@ -494,12 +491,10 @@ fn query_answers_the_typescript_type_set_for_a_column_wherever_it_is_read() {
             "{sql}"
         );
     }
-    let request = json!({"op": "query", "sql": "SELECT address FROM person", "schema": schema, "typescript": {"types": types}});
-    assert_eq!(ask(&request)["columns"][0]["python_type"], Value::Null);
     let request = json!({"op": "query", "sql": "SELECT 1 FROM person WHERE id = $1 AND profile = $2", "schema": schema, "typescript": {"types": types}});
     let params = &ask(&request)["params"];
     assert_eq!(
-        [&params[0]["typescript"], &params[1]["typescript"]],
+        [&params[0]["type"], &params[1]["type"]],
         ["bigint", "unknown"]
     );
 }
@@ -619,17 +614,17 @@ fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
     };
     let python = answer(json!({}));
     assert_eq!(python["diagnostics"], json!([]));
-    assert_eq!(python["columns"][0]["python_type"], "tuple[str | None]");
+    assert_eq!(python["columns"][0]["type"], "tuple[str | None]");
     let typescript = answer(json!({"typescript": {}}));
     assert_eq!(typescript["diagnostics"], json!([]));
-    assert_eq!(typescript["columns"][0]["typescript"], "string | null");
+    assert_eq!(typescript["columns"][0]["type"], "string | null");
     let arrays = "CREATE SCHEMA geo; CREATE TYPE geo.address AS (city TEXT); \
         CREATE TABLE t (p geo.address[]);";
     for (driver, typed) in [("pg", "string | null"), ("postgres", "string[] | null")] {
         let request = json!({"op": "query", "sql": "SELECT p FROM t", "schema": arrays, "typescript": {"driver": driver}});
         let answer = ask(&request);
         assert_eq!(answer["diagnostics"], json!([]), "{driver}");
-        assert_eq!(answer["columns"][0]["typescript"], typed, "{driver}");
+        assert_eq!(answer["columns"][0]["type"], typed, "{driver}");
     }
     let plain = "CREATE TYPE address AS (city TEXT); CREATE TABLE t (p address[]);";
     let go =
@@ -637,7 +632,7 @@ fn a_composite_is_a_tuple_in_python_text_in_typescript_and_has_no_go_type() {
     assert_eq!(go["diagnostics"], json!([]));
     assert_eq!(
         go["columns"][0]["fields"],
-        json!([{"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "types": ["string", "[]byte"], "type": "*string"}])
+        json!([{"name": "city", "sql_type": "TEXT", "nullable": true, "types": ["string", "[]byte"], "type": "*string"}])
     );
 }
 
@@ -661,9 +656,9 @@ fn a_composite_column_lists_its_fields_for_go() {
     assert_eq!(
         who[1]["fields"],
         json!([
-            {"name": "city", "sql_type": "TEXT", "python_type": "str", "nullable": true, "types": ["string", "[]byte"], "type": "*string"},
-            {"name": "code", "sql_type": "INT", "python_type": "int", "nullable": true, "types": ["int32", "int64", "int"], "type": "*int32"},
-            {"name": "line", "sql_type": "TEXT", "python_type": "str", "nullable": false, "types": ["string", "[]byte"], "type": "string"},
+            {"name": "city", "sql_type": "TEXT", "nullable": true, "types": ["string", "[]byte"], "type": "*string"},
+            {"name": "code", "sql_type": "INT", "nullable": true, "types": ["int32", "int64", "int"], "type": "*int32"},
+            {"name": "line", "sql_type": "TEXT", "nullable": false, "types": ["string", "[]byte"], "type": "string"},
         ])
     );
     assert_eq!(answer("python")["columns"][1].get("fields"), None);
@@ -870,7 +865,7 @@ fn typescript_types_follow_the_kind_of_each_sql_type() {
                 format!(
                     "{}: {}",
                     column["sql_type"].as_str().unwrap(),
-                    column["typescript"].as_str().unwrap()
+                    column["type"].as_str().unwrap()
                 )
             })
             .collect()
@@ -930,4 +925,40 @@ fn typescript_types_follow_the_kind_of_each_sql_type() {
         ),
         ["INT: number", "JSON: string", "VARBINARY: Buffer", "JSONB: Buffer", "PHOTOBLOB: Buffer"]
     );
+}
+
+#[test]
+fn a_go_column_or_parameter_answers_the_types_entry_it_is_configured_by() {
+    let config = "[types]\nuuid = \"github.com/google/uuid.UUID\"\nBOOLEAN = \"int\"\n\
+        \"users.id\" = \"example.com/app.UserID\"\n\"users.n\" = \"int\"";
+    let schema =
+        "CREATE TABLE users (id BIGINT PRIMARY KEY, token UUID NOT NULL, n INT NOT NULL, m INT);";
+    let sql = "SELECT id, token, m FROM users WHERE token = $1 AND $2";
+    let answer = |language: &str| {
+        ask(
+            &json!({"op": "query", "sql": sql, "schema": schema, "config": config, "language": language}),
+        )
+    };
+    let go = answer("go");
+    let configured = |kind: &str| -> Vec<Value> {
+        go[kind]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|item| item["configured"].clone())
+            .collect()
+    };
+    assert_eq!(
+        configured("columns"),
+        [
+            json!("example.com/app.UserID"),
+            json!("github.com/google/uuid.UUID"),
+            Value::Null
+        ]
+    );
+    assert_eq!(
+        configured("params"),
+        [json!("github.com/google/uuid.UUID"), json!("int")]
+    );
+    assert_eq!(answer("python")["columns"][0].get("configured"), None);
 }

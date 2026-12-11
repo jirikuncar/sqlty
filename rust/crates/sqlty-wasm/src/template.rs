@@ -416,7 +416,7 @@ impl Template {
         };
         let types: Vec<String> = columns
             .iter()
-            .map(|c| c["typescript"].as_str().unwrap_or("unknown").to_string())
+            .map(|c| c["type"].as_str().unwrap_or("unknown").to_string())
             .collect();
         let typed = unique.then(|| wrap(object_type(&keys, &types), false));
         if target.skip_type_annotations {
@@ -533,7 +533,7 @@ impl Template {
             .collect();
         let mut found = Vec::new();
         for ((name, field), column) in names.iter().zip(fields).zip(columns) {
-            let expected = column["typescript"].as_str().unwrap_or("unknown");
+            let expected = column["type"].as_str().unwrap_or("unknown");
             let Some(wrote) = by_key.get(field.as_str()) else {
                 found.push((
                     Rule::ColumnNameMismatch,
