@@ -10,6 +10,8 @@ left = ["BOOLEAN", "@text", "@binary"]
 right = ["@numeric", "BOOLEAN", "@text", "@binary"]
 type = "@promote"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (Mathematical operators (+, -, *, /, %, <<, >>, &, and |) interpret both operands as if they were numbers. STRING or BLOB operands automatically convert into REAL or INTEGER values)"
+versions.sqlite = ">=0"
+docs.sqlite = "datatype3.html#operators"
 reasoning = "SQLite computes with a string or blob converted to an integer or a real, typed as a real since either fits a Python float, and a boolean as the integer it is stored as."
 
 [[rule]]
@@ -20,6 +22,8 @@ left = ["@numeric"]
 right = ["BOOLEAN", "@text", "@binary"]
 type = "@promote"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (Mathematical operators (+, -, *, /, %, <<, >>, &, and |) interpret both operands as if they were numbers. STRING or BLOB operands automatically convert into REAL or INTEGER values)"
+versions.sqlite = ">=0"
+docs.sqlite = "datatype3.html#operators"
 reasoning = "A number with a string, blob or boolean converted to a number has the wider of their types."
 
 [[rule]]
@@ -31,6 +35,8 @@ right = ["@numeric", "BOOLEAN", "@text", "@binary"]
 type = "@promote"
 nullability = "nonzero-divisor"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (Mathematical operators (+, -, *, /, %, <<, >>, &, and |) interpret both operands as if they were numbers. STRING or BLOB operands automatically convert into REAL or INTEGER values); SQL Language Expressions, 2 Operators (the result of any binary operator is either a numeric value or NULL)"
+versions.sqlite = ">=0"
+docs.sqlite = "datatype3.html#operators"
 reasoning = "Division of the operands converted to numbers has their wider type, and is NULL for a zero divisor."
 
 [[rule]]
@@ -42,6 +48,8 @@ right = ["BOOLEAN", "@text", "@binary"]
 type = "@promote"
 nullability = "nonzero-divisor"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (Mathematical operators (+, -, *, /, %, <<, >>, &, and |) interpret both operands as if they were numbers. STRING or BLOB operands automatically convert into REAL or INTEGER values); SQL Language Expressions, 2 Operators (the result of any binary operator is either a numeric value or NULL)"
+versions.sqlite = ">=0"
+docs.sqlite = "datatype3.html#operators"
 reasoning = "Division by a string, blob or boolean converted to a number has the wider type, and is NULL for a zero divisor."
 
 [[rule]]
@@ -51,4 +59,6 @@ dialects = ["sqlite"]
 right = ["@text", "@binary"]
 type = "DOUBLE"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (STRING or BLOB operands automatically convert into REAL or INTEGER values)"
+versions.sqlite = ">=0"
+docs.sqlite = "datatype3.html#operators"
 reasoning = "Negating a string or blob negates the integer or real it converts to, typed as a real."

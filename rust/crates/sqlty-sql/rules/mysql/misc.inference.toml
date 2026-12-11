@@ -7,6 +7,8 @@ dialects = ["mysql"]
 type = "@same(0)"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_any-value"
 reasoning = "The result is one of the first argument's values, so it keeps its type and values."
 
 [[function]]
@@ -16,6 +18,8 @@ dialects = ["mysql"]
 type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_sleep"
 reasoning = "The manual describes each of these as returning an integer."
 
 [[function]]
@@ -25,6 +29,8 @@ dialects = ["mysql"]
 type = "BIGINT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_inet-aton"
 reasoning = "The manual describes each of these as returning an integer. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -34,6 +40,8 @@ dialects = ["mysql"]
 type = "INT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_is-uuid"
 reasoning = "The manual describes each of these as returning an integer."
 
 [[function]]
@@ -43,6 +51,8 @@ dialects = ["mysql"]
 type = "INT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_grouping"
 reasoning = "The manual describes each of these as returning an integer. It never returns NULL, even for NULL arguments."
 
 [[function]]
@@ -52,6 +62,8 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_bin-to-uuid"
 reasoning = "The manual describes each of these as returning a string."
 
 [[function]]
@@ -61,6 +73,8 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_uuid"
 reasoning = "The manual describes each of these as returning a string. It never returns NULL, even for NULL arguments."
 
 [[function]]
@@ -70,6 +84,8 @@ dialects = ["mysql"]
 type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_inet-ntoa"
 reasoning = "The manual describes each of these as returning a string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -79,6 +95,8 @@ dialects = ["mysql"]
 type = "UBIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_uuid-short"
 reasoning = "The manual describes the function as returning an unsigned integer."
 
 [[function]]
@@ -88,6 +106,8 @@ dialects = ["mysql"]
 type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_uuid-to-bin"
 reasoning = "The manual describes each of these as returning a binary string."
 
 [[function]]
@@ -97,6 +117,8 @@ dialects = ["mysql"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
+versions.mysql = ">=0"
+docs.mysql = "miscellaneous-functions.html#function_inet6-aton"
 reasoning = "The manual describes each of these as returning a binary string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
 [[function]]
@@ -106,4 +128,6 @@ dialects = ["mysql"]
 type = "INT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.4.2 Comparison Functions and Operators (INTERVAL(N,N1,N2,N3,...) Returns 0 if N ≤ N1, 1 if N ≤ N2 and so on, or -1 if N is NULL)"
+versions.mysql = ">=0"
+docs.mysql = "comparison-operators.html#function_interval"
 reasoning = "The function returns the index of the interval `N` falls in, and -1 rather than NULL for a NULL `N`."

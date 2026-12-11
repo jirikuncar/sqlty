@@ -49,6 +49,7 @@ pub fn explain_select(
     let columns = analyzer.statement_columns(&stmt, None).ok()??;
     let items = result_items(&stmt);
     let explained = explained.borrow();
+    let oldest = analyzer.schema.server().oldest;
     let rules = items.and_then(|items| explained.get(&(items.as_ptr() as usize)));
     Some(
         columns
@@ -60,8 +61,8 @@ pub fn explain_select(
                     .unwrap_or_default();
                 ColumnRules {
                     name: column.name,
-                    type_rule: type_rule.map(|rule| rule.for_dialect(dialect)),
-                    nullability_rule: nullability_rule.map(|rule| rule.for_dialect(dialect)),
+                    type_rule: type_rule.map(|rule| rule.for_server(dialect, oldest)),
+                    nullability_rule: nullability_rule.map(|rule| rule.for_server(dialect, oldest)),
                 }
             })
             .collect(),

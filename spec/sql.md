@@ -120,6 +120,26 @@ documentation of the targeted version and give its reasoning; overlapping rules 
 same operands are a build error; every rule is asserted by an mdtest.
 Verified by: tests/mdtest/type_inference/rule_coverage.md, tests/mdtest/type_inference/inference_rules.md, rust/crates/sqlty-sql/tests/inference_compiler.rs
 
+r[sql.types.rule-versions]
+Every inference rule MUST state, for each database it cites in `reference`, the server
+versions it holds for (a specifier such as `">=14"`) and the page of that database's
+documentation it follows (such as `functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER`);
+the build fails without them.
+Verified by: rust/crates/sqlty-sql/tests/inference_compiler.rs
+
+r[sql.types.rule-version-filter]
+With `version` set, a rule whose versions do not admit the oldest allowed version MUST NOT
+type an expression: the next rule for the operands does, or the expression stays untyped.
+Without `version` every rule applies.
+Verified by: tests/mdtest/type_inference/rule_versions.md
+
+r[sql.docs-version]
+A link to vendor documentation (`check --explain`, `-- docs:` assertions, function hover
+and signature help) MUST name the documentation of the oldest allowed version, raised to
+the lowest version the rule or function holds for and lowered to the newest one the vendor
+publishes; without `version`, the newest.
+Verified by: tests/mdtest/type_inference/rule_versions.md, tests/mdtest/hover/hover.md, rust/crates/sqlty-cli/tests/cli/check.md, rust/crates/sqlty-sql/tests/signatures.rs::signature_help_links_the_oldest_allowed_version
+
 r[sql.types.functions]
 A built-in function MUST be typed by its dialect's rules and catalog
 (`rust/crates/sqlty-sql/functions/<dialect>.txt`, generated from vendor documentation); a

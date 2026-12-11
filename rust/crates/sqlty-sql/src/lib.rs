@@ -39,6 +39,7 @@ pub use analyzer::{SqlDialect as Dialect, UnknownDialect};
 pub(crate) mod catalog;
 pub(crate) mod ddl;
 pub mod diagnostics;
+pub(crate) mod docs;
 pub(crate) mod editor;
 pub(crate) mod finding;
 pub mod highlight;

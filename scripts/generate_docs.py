@@ -59,7 +59,7 @@ KEY_DOCS: dict[str, KeyDoc] = {
         'version specifier, such as `">=16"`',
         "any version",
         "`check`",
-        "Server versions the database runs on: syntax and functions the oldest lacks are reported",
+        "Server versions the database runs on: syntax and functions the oldest lacks are reported, and rules and documentation links follow the oldest",
     ),
     "driver": KeyDoc(
         '`"psycopg"`, `"asyncpg"`',

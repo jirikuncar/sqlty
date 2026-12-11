@@ -9,6 +9,8 @@ left = ["HSTORE"]
 right = ["ARRAY"]
 type = "ARRAY<TEXT>"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore -> text[] → text[])"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Looking up an array of keys gives a `text[]` of their values."
 
 [[rule]]
@@ -20,6 +22,8 @@ type = "TEXT"
 nullability = "nullable"
 right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore -> text → text)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Looking up a key gives its value, NULL when the key is missing or its value is NULL."
 
 [[rule]]
@@ -32,6 +36,8 @@ type = "HSTORE"
 left-parameter = "HSTORE"
 right-parameter = "HSTORE"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore || hstore → hstore)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Concatenating two hstores gives an hstore."
 
 [[rule]]
@@ -41,6 +47,8 @@ dialects = ["postgres"]
 left = ["HSTORE"]
 type = "HSTORE"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore - text, hstore - text[], hstore - hstore → hstore)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Deleting keys or pairs from an hstore gives the hstore that remains."
 
 [[rule]]
@@ -51,6 +59,8 @@ left = ["HSTORE"]
 type = "BOOLEAN"
 right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore ? text → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Testing for a key gives a boolean."
 
 [[rule]]
@@ -61,6 +71,8 @@ left = ["HSTORE"]
 type = "BOOLEAN"
 right-parameter = "ARRAY<TEXT>"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore ?& text[], hstore ?| text[] → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Testing for all or any of an array of keys gives a boolean."
 
 [[rule]]
@@ -71,6 +83,8 @@ left = ["HSTORE"]
 type = "BOOLEAN"
 right-parameter = "HSTORE"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore @> hstore, hstore <@ hstore → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Containment of one hstore in another gives a boolean."
 
 [[function]]
@@ -81,6 +95,8 @@ extension = "hstore"
 type = "ARRAY<TEXT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (akeys, avals, hstore_to_array → text[])"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Each returns keys, values or pairs as a `text[]`, NULL only for a NULL argument."
 
 [[function]]
@@ -91,6 +107,8 @@ extension = "hstore"
 type = "ARRAY<ARRAY<TEXT>>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (hstore_to_matrix ( hstore ) → text[])"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "The pairs come back as a two-dimensional `text[]`, a list of `[key, value]` lists."
 
 [[function]]
@@ -101,6 +119,8 @@ extension = "hstore"
 type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (skeys ( hstore ) → setof text)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Each row is one key, and a key is never NULL."
 
 [[function]]
@@ -111,6 +131,8 @@ extension = "hstore"
 type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (svals ( hstore ) → setof text); hstore Operators (hstore -> text, which fetchval implements)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "A value can be NULL, and `fetchval` is NULL for a missing key too."
 
 [[function]]
@@ -121,6 +143,8 @@ extension = "hstore"
 type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (exist, defined ( hstore, text ) → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Each tests for keys, values or containment, and is NULL only for a NULL argument."
 
 [[function]]
@@ -131,6 +155,8 @@ extension = "hstore"
 type = "HSTORE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (delete, slice → hstore)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Deleting from, slicing or concatenating hstores gives an hstore, NULL only for a NULL argument."
 
 [[function]]
@@ -141,6 +167,8 @@ extension = "hstore"
 type = "HSTORE"
 nullability = "leading(1)"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (hstore ( text, text ), hstore ( text[], text[] ) → hstore)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "A NULL value makes a pair with a NULL value; only NULL keys make the result NULL."
 
 [[function]]
@@ -151,6 +179,8 @@ extension = "hstore"
 type = "JSON"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (hstore_to_json ( hstore ) → json)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "The hstore converted to a json object."
 
 [[function]]
@@ -161,4 +191,6 @@ extension = "hstore"
 type = "JSONB"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (hstore_to_jsonb ( hstore ) → jsonb)"
+versions.postgres = ">=0"
+docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "The hstore converted to a jsonb object."

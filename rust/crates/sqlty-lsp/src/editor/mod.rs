@@ -197,7 +197,7 @@ pub fn signature_help(found: &analyzer::SignatureHelp) -> SignatureHelp {
             label: signature.label.to_string(),
             documentation: Some(Documentation::MarkupContent(MarkupContent {
                 kind: MarkupKind::Markdown,
-                value: format!("[Documentation]({})", signature.url()),
+                value: format!("[Documentation]({})", found.url(signature)),
             })),
             parameters: Some(
                 signature

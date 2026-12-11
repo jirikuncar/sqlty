@@ -523,9 +523,11 @@ pub fn check_queries(
                 }
                 parse(&text, dialect).result_stars()
             };
-            if let Some((rule, message)) =
-                star_finding(stars, &body[statement.clone()], schema.is_some())
-            {
+            if let Some((rule, message)) = star_finding(
+                stars,
+                &body[statement.clone()],
+                schema.is_some_and(|s| !s.absent()),
+            ) {
                 report(rule, message, at.clone(), Vec::new());
             }
             for slice in &query.slices {

@@ -19,7 +19,9 @@ pub fn database_name(sql: &str) -> Option<&str> {
 
 /// The dialect and schema `sql` is read against: those of the database its first line
 /// names, else `dialect` and `schema`. A schema loaded without
-/// [`Databases`](super::Databases) is kept.
+/// [`Databases`](super::Databases) is kept, and so is the empty one of a database without
+/// a schema, which [`Catalog::absent`](super::SchemaData::absent) tells and which carries
+/// its `version`.
 pub fn route<'s>(
     sql: &str,
     dialect: &'s str,
@@ -45,7 +47,7 @@ pub fn route_named<'s>(
         .and_then(|name| databases.others.iter().find(|(other, ..)| other == name));
     match other {
         Some((_, dialect, schema)) => (dialect, schema.as_deref()),
-        None => (dialect, (!databases.absent).then_some(schema)),
+        None => (dialect, Some(schema)),
     }
 }
 
