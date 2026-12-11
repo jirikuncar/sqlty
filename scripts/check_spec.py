@@ -34,6 +34,19 @@ class Requirement:
     planned: bool = False
     unknown: list[str] = field(default_factory=list)
 
+    def read(self, line: str) -> None:
+        match line.partition(":"):
+            case ("Verified by", _, items) if items.startswith(" "):
+                self.verified += [item.strip() for item in items.split(",")]
+            case ("Status", _, _) if divergent := DIVERGENT.match(line):
+                self.divergences += divergent[1].split(", ")
+            case ("Status", _, _) if PLANNED.match(line):
+                self.planned = True
+            case ("Status", _, _):
+                self.unknown.append(line)
+            case _:
+                self.text += line + "\n"
+
 
 def requirements(path: Path, name: str) -> tuple[list[Requirement], list[str]]:
     found: list[Requirement] = []
@@ -47,25 +60,17 @@ def requirements(path: Path, name: str) -> tuple[list[Requirement], list[str]]:
             continue
         if fenced:
             continue
-        if match := IDENTIFIER.match(line):
-            current = Requirement(match[1], name, number)
-            found.append(current)
-        elif line.startswith("r["):
-            malformed.append(f"{name}:{number}: not a requirement identifier: {line!r}")
-        elif not line.strip():
+        if line.startswith("r["):
+            if match := IDENTIFIER.match(line):
+                current = Requirement(match[1], name, number)
+                found.append(current)
+            else:
+                malformed.append(f"{name}:{number}: not a requirement identifier: {line!r}")
+            continue
+        if not line.strip():
             current = None
         elif current is not None:
-            if line.startswith("Verified by: "):
-                items = line.removeprefix("Verified by: ").split(",")
-                current.verified += [item.strip() for item in items]
-            elif match := DIVERGENT.match(line):
-                current.divergences += match[1].split(", ")
-            elif PLANNED.match(line):
-                current.planned = True
-            elif line.startswith("Status:"):
-                current.unknown.append(line)
-            else:
-                current.text += line + "\n"
+            current.read(line)
     return found, malformed
 
 
@@ -74,20 +79,25 @@ def verification_problems(requirement: Requirement, root: Path) -> list[str]:
     if not requirement.verified and not requirement.planned and not requirement.divergences:
         return [f"{where} has neither `Verified by:` nor a status"]
     problems = [f"{where} has an unknown status: {line}" for line in requirement.unknown]
-    for item in requirement.verified:
-        path, _, test = item.partition("::")
-        target = (root / path).resolve()
-        if not path or not target.is_relative_to(root.resolve()):
-            problems.append(f"{where} cites {item!r}, which is not a path in the repository")
-        elif not target.exists():
-            problems.append(f"{where} cites {path}, which does not exist")
-        elif test and not target.is_file():
-            problems.append(f"{where} cites test {test} in {path}, which is not a file")
-        elif test and not re.search(
-            TEST_DEFINITION.format(name=re.escape(test)), target.read_text(encoding="utf-8")
-        ):
-            problems.append(f"{where} cites test {test}, which {path} does not define")
-    return problems
+    cited = (citation_problem(item, root) for item in requirement.verified)
+    return problems + [f"{where} cites {problem}" for problem in cited if problem]
+
+
+def citation_problem(item: str, root: Path) -> str | None:
+    path, _, test = item.partition("::")
+    target = (root / path).resolve()
+    if not path or not target.is_relative_to(root.resolve()):
+        return f"{item!r}, which is not a path in the repository"
+    if not target.exists():
+        return f"{path}, which does not exist"
+    if not test:
+        return None
+    if not target.is_file():
+        return f"test {test} in {path}, which is not a file"
+    definition = TEST_DEFINITION.format(name=re.escape(test))
+    if not re.search(definition, target.read_text(encoding="utf-8")):
+        return f"test {test}, which {path} does not define"
+    return None
 
 
 def front_matter_groups(root: Path) -> set[str]:

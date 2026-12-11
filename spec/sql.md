@@ -18,7 +18,7 @@ Support comes in tiers. PostgreSQL 17, MySQL 8.4 and SQLite 3 are specified by t
 suite: types, nullability, names and rejected SQL. DuckDB has a specified type mapping and
 function catalog. Every other dialect is best effort: it is parsed and typed, its names
 are not checked, and `check` prints a note when a schema is configured.
-Verified by: tests/mdtest/check/name_diagnostics.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
 
 r[sql.dialect.generic]
 `generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks
@@ -64,7 +64,7 @@ Verified by: rust/crates/sqlty-sql/src/catalog/mod.rs::statements_on_one_table_d
 r[sql.schema.absent]
 Without a schema, a query MUST still be typed from casts and literals; names and `*` are
 unknown, and the rules that need a schema are not judged.
-Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/name_diagnostics.md
+Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/names/schema_less_and_dialects.md
 
 ## Placeholders
 
@@ -85,6 +85,16 @@ Each parameter MUST get the type its context gives it (column compared, assigned
 inserted into, function argument, cast), following what the configured driver sends
 ([adr/0012](../adr/0012-python-types-follow-the-drivers.md)).
 Verified by: tests/mdtest/check/param_types.md, tests/mdtest/rewrite/param_types.md
+
+r[sql.placeholders.consistent]
+In PostgreSQL, a parameter whose uses deduce types PostgreSQL cannot reconcile MUST be
+reported as `rejected-query`, naming the parameter and both types: a comparison with
+another type category after the first use, and a function argument or comparison that
+deduces another type category for a parameter only stored so far, which PostgreSQL types
+last (`INSERT INTO foo (id, value) VALUES ($1, coalesce($1, ''))`). A use of the same
+category, a later cast, and a value stored after a `FROM`, `JOIN` or an `UPDATE`'s
+`WHERE` typed it MUST stay accepted.
+Verified by: tests/mdtest/check/repeated_params.md
 
 ## Result types
 
@@ -155,6 +165,29 @@ r[sql.values.json-shape]
 MUST give a column a JSON shape; JSON of unknown shape stays unknown.
 Verified by: tests/mdtest/postgres/json_shapes.md, tests/mdtest/mysql/json_shapes.md, tests/mdtest/check/json_shapes.md
 
+## Writes
+
+r[sql.writes.read-only]
+An `INSERT`, `UPDATE`, `DELETE` or `MERGE` into a view the database cannot write MUST be
+reported as `rejected-query`, naming the view and, for a column, the column. PostgreSQL
+rejects writes to a materialized view, to a view that is not automatically updatable
+(a `FROM` other than one table or view, `DISTINCT`, `GROUP BY`, `HAVING`, `LIMIT`, a set
+operation, an aggregate or window call, a top-level `WITH`) and to a view column that is an
+expression, unless an `INSTEAD OF` trigger or an unconditional `DO INSTEAD` rule handles the
+statement (only a trigger for `MERGE`, judged as PostgreSQL 17 does); SQLite rejects a write
+to any view without an `INSTEAD OF` trigger for it. A PostgreSQL view of a view that is not
+materialized, and a write sqlty cannot attribute to one view, MUST NOT be reported.
+Verified by: tests/mdtest/postgres/view_writes.md, tests/mdtest/sqlite/view_writes.md
+
+r[sql.writes.always-true]
+An `UPDATE` or `DELETE` whose `WHERE` holds for every row by its literals alone (an
+equality of two equal literals that are not null, such as `1 = 1` or `'a' = 'a'`, or an
+`OR` with `true` or such a branch) MUST be reported as `missing-where`, like one with no
+`WHERE`. A bare `WHERE true` means every row and MUST NOT be reported, nor a
+condition whose truth depends on a column or a parameter. The judgment is the one
+`constant-check` makes of a `CHECK`, except that a `WHERE` drops a row when it is null.
+Verified by: tests/mdtest/check/missing_where.md
+
 ## Limits
 
 r[sql.limits]
@@ -166,7 +199,7 @@ Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_ana
 r[sql.analyze-once]
 A query MUST be parsed once and analyzed once per check, its analysis shared by every
 rule, its subqueries memoized ([adr/0005](../adr/0005-analyze-each-query-once.md)).
-Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_nested_subqueries
+Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_the_parts_of_a_query
 
 ## Editor answers
 

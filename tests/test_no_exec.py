@@ -11,7 +11,9 @@ import textwrap
 
 import pytest
 
+from sqlty.core import check_source
 from tests import _no_exec
+from tests._core_views import main
 
 
 def test_no_new_call_executes_code() -> None:
@@ -55,3 +57,45 @@ def test_guard_catches(body: str, what: str, tmp_path, monkeypatch) -> None:
     _sqlty_function(body)()
     found, _no_exec._violations[:] = list(_no_exec._violations), []
     assert any(v.startswith("sqlty.core:f ran " + what) for v in found), found
+
+
+def test_checking_never_executes_the_code_it_reads(tmp_path, monkeypatch, capsys) -> None:
+    markers = {name: tmp_path / f"{name}.marker" for name in ("ids", "pkg", "helper", "api")}
+
+    def writes(name: str) -> str:
+        return f"import pathlib\npathlib.Path({str(markers[name])!r}).write_text('ran')\n"
+
+    newtype = "from typing import NewType\nUserId = NewType('UserId', int)\n"
+    unresolved = (
+        "from typing import TypedDict\nfrom {} import UserId\nfrom sqlty import SQL\n\n"
+        'class User(TypedDict):\n    id: UserId\n\nq = SQL[User]("--sql\\nSELECT id::TEXT FROM users")\n'
+    )
+    files = {
+        "pyproject.toml": '[tool.sqlty]\nschema = "schema.sql"\n\n[[tool.sqlty.functions]]\n'
+        'import-path = "pkg.h.fetch_all"\nquery-param = "query"\nreturn-type-param = "form"\n',
+        "schema.sql": "CREATE TABLE users (id INTEGER NOT NULL);\n",
+        "pkg/__init__.py": writes("pkg"),
+        "pkg/h.py": writes("helper") + "raise RuntimeError\ndef fetch_all(query, form): ...\n",
+        "ids.py": writes("ids") + newtype,
+        "api_ids.py": writes("api") + newtype,
+        "app.py": unresolved.format("ids")
+        + "from pkg.h import fetch_all\n"
+        + 'fetch_all("SELECT nope FROM users", int)\n',
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    for module in ("ids", "pkg", "pkg.h", "api_ids"):
+        monkeypatch.delitem(sys.modules, module, raising=False)
+
+    with pytest.raises(SystemExit):
+        main(["check", "."])
+    out = capsys.readouterr().out
+
+    assert "User.id is UserId but query column 'id' infers str" in out
+    assert "app.py:10: [unknown-column] column `nope` does not exist in `users`" in out
+    assert check_source(unresolved.format("api_ids")) == []
+    assert [name for name, marker in markers.items() if marker.exists()] == []
+    assert not {"ids", "pkg", "pkg.h", "api_ids"} & sys.modules.keys()

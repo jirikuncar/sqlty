@@ -63,14 +63,15 @@ def python_sites(path: str, source: str) -> set[tuple[str, str]]:
         names: list[str] = []
         while node in parents:
             node = parents[node]
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                names = [node.name]
-            elif isinstance(node, ast.ClassDef):
-                names = [node.name, *names]
-            elif isinstance(node, ast.AnnAssign | ast.TypeAlias) and not names:
-                names = [ast.unparse(node.target if isinstance(node, ast.AnnAssign) else node.name)]
-            elif isinstance(node, ast.Assign) and not names:
-                names = [ast.unparse(node.targets[0])]
+            match node:
+                case ast.FunctionDef() | ast.AsyncFunctionDef():
+                    names = [node.name]
+                case ast.ClassDef():
+                    names = [node.name, *names]
+                case ast.AnnAssign(target=target) | ast.TypeAlias(name=target) if not names:
+                    names = [ast.unparse(target)]
+                case ast.Assign(targets=[target, *_]) if not names:
+                    names = [ast.unparse(target)]
         found.add((path, ".".join(names) or "<module>"))
     return found
 

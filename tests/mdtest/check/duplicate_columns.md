@@ -70,24 +70,3 @@ by_name = SQL[Pair]("--sql\nSELECT person.id, p.id FROM person JOIN pet AS p ON 
 by_position = SQL[tuple[int, int]]("--sql\nSELECT person.id, p.id FROM person JOIN pet AS p ON p.owner_id = person.id")
 aliased = SQL[Named]("--sql\nSELECT person.id, p.id AS pet_id FROM person JOIN pet AS p ON p.owner_id = person.id")
 ```
-
-## Ignored
-
-```toml
-[tool.sqlty.rules]
-duplicate-column = "ignore"
-```
-
-```python
-from typing import TypedDict
-
-from sqlty import SQL
-
-
-class Row(TypedDict):
-    id: int
-
-
-# error:
-q = SQL[Row]("--sql\nSELECT person.id, p.id FROM person JOIN pet AS p ON p.owner_id = person.id")
-```

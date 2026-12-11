@@ -722,9 +722,6 @@ impl<'a> Finder<'a, '_> {
             first => first,
         };
         let func = wrapped.as_call_expr()?.func.as_subscript_expr()?;
-        if !matches!(dotted(&func.value).as_deref(), Some("SQL" | "sqlty.SQL")) {
-            return None;
-        }
         let row = match func.slice.as_ref() {
             Expr::Tuple(tuple) => tuple.elts.first()?,
             row => row,
@@ -736,10 +733,8 @@ impl<'a> Finder<'a, '_> {
             let found = self
                 .alias(alias.id.as_str(), chain)
                 .or_else(|| self.bound(alias.id.as_str(), chain));
-            match found {
-                Some(value @ (Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_)))
-                    if seen.insert(alias.id.as_str()) =>
-                {
+            match found.filter(|_| seen.insert(alias.id.as_str())) {
+                Some(value @ (Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_))) => {
                     target = value;
                 }
                 _ => break,

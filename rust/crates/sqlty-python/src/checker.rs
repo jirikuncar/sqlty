@@ -1168,12 +1168,6 @@ fn collect_literals(
     for part in split_top(ty, '|') {
         if part == "None" {
             *optional = true;
-        } else if let Some(inner) = part
-            .strip_prefix("Optional[")
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            *optional = true;
-            collect_literals(inner, values, optional, found)?;
         } else {
             let inner = part
                 .strip_suffix(']')?
@@ -1340,12 +1334,11 @@ fn admits_tuple(annotated: &str, inferred: &str) -> bool {
         let values = split_top(values, ',');
         if values.iter().all(|v| v.starts_with(['\'', '"'])) {
             Some("str")
-        } else if values.iter().all(|v| matches!(*v, "True" | "False")) {
-            Some("bool")
-        } else if values.iter().all(|v| v.parse::<i64>().is_ok()) {
-            Some("int")
         } else {
-            None
+            values
+                .iter()
+                .all(|v| v.parse::<i64>().is_ok())
+                .then_some("int")
         }
     }
     fn admits(annotated: &str, inferred: &str) -> bool {

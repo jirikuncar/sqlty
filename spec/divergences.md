@@ -9,7 +9,6 @@ that cite it.
 |----|--------------|------|-------------|
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
 | D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
-| D8 | `diagnostics.suppression` | stale record | ADR fix |
 | D9 | `hosts.python.source.cpython` | code | parse at the configured version, unsupported syntax unparsed |
 | D10 | `hosts.python.source.version` | code | version ranges for standard-library classes |
 
@@ -21,7 +20,8 @@ Spec: placeholders and diagnostics live in the engine (`r[hosts.minimal]`,
 placeholder diagnostics itself: `placeholders` reports a numbered query passed to sqlx's
 `Named` functions and a `:name` query passed to the others (`param-count-mismatch`), and
 `checkCall` reports `::` in a query a `Named` function binds (`param-type-mismatch`),
-matching the raw text, so `'::'` in a string literal or comment also fires. Close: send how
+matching the raw text, so `'::'` in a string literal or comment also fires. The engine already
+judges both for a plain constant query (`r[hosts.go.drivers]`), so the messages live twice. Close: send how
 the call binds its placeholders with the declaration and judge both in the engine, from
 the parsed query.
 
@@ -35,13 +35,6 @@ columns answer `type`; the Consequences of
 [adr/0024](../adr/0024-host-code-stays-minimal.md) expect answers to grow per-language
 fields (`typescript`, `go`). Close: answer each host's type as `type`, drop `python_type`,
 and amend ADR 0024.
-
-## D8. Line counting in the suppression record
-
-Spec: lines are counted as `ast` counts them, a lone `\r` included
-(`r[diagnostics.suppression]`). The code does (`rust/crates/sqlty-python/src/lines.rs`),
-but [adr/0009](../adr/0009-python-source-matches-cpython.md) still says suppressions count
-lines at `\n` only. Close: reword the ADR bullet.
 
 ## D9. Every Python version's syntax is read at any `python-version`
 

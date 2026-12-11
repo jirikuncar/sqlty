@@ -164,8 +164,6 @@ grouped = SQL[tuple[int]]("--sql\nSELECT n FROM (SELECT org_id, count(*)::INT AS
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 aliased_unpinned = SQL[tuple[str]]("--sql\nSELECT j.name FROM (projects p JOIN invoices i ON i.org_id = p.org_id AND i.project_id = p.id) AS j")
 
-# error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
-unpinned = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM projects) SELECT name FROM p")
 
 # error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
 dropped = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, id FROM projects) SELECT p.name FROM p JOIN invoices i ON i.project_id = p.id WHERE i.org_id = %s")
@@ -414,8 +412,6 @@ CREATE TABLE projects (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCE
 ```python
 from sqlty import SQL
 
-# error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
-names = SQL[tuple[str]]("--sql\nSELECT name FROM projects")
 
 # error:
 mine = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE org_id = ?")

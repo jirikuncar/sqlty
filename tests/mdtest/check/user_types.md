@@ -71,6 +71,111 @@ tab = SQL[Row]("--sql\tSELECT 1::INTEGER AS id")
 glued = SQL[Row]("--sqlSELECT 1::INTEGER AS id")
 ```
 
+### Each kind of row class
+
+TypedDict, NamedTuple, dataclass and pydantic rows with matching fields give no diagnostics.
+A field of `int | None` matches an `int` column. A row type the source does not define cannot
+be validated, so it is not reported. The field count and the field types are each checked.
+`datetime.datetime`, `date` and `UUID` fields match their columns, imported as a module
+attribute or by name.
+
+```python
+import datetime
+import uuid
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import NamedTuple, TypedDict
+from uuid import UUID
+
+from pydantic import BaseModel
+from sqlty import SQL
+
+class OkDict(TypedDict):
+    id: int
+    name: str
+
+ok_dict = SQL[OkDict]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+
+class OkTuple(NamedTuple):
+    id: int
+    name: str
+
+ok_tuple = SQL[OkTuple]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+
+@dataclass
+class Item:
+    id: int
+    name: str
+    price: Decimal
+
+ok_item = SQL[Item]("--sql\nSELECT id::INTEGER, name::TEXT, price::NUMERIC FROM products")
+
+class Account(BaseModel):
+    id: int
+    name: str
+
+ok_account = SQL[Account]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+
+class Nullable(TypedDict):
+    id: int | None
+    name: str
+
+ok_nullable = SQL[Nullable]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+
+ok_external = SQL[SomeExternalType]("--sql\nSELECT id::INTEGER FROM t")
+
+class Event(TypedDict):
+    id: int
+    created_at: datetime.datetime
+
+ok_event = SQL[Event]("--sql\nSELECT id::INTEGER, created_at::TIMESTAMP FROM events")
+
+class Token(TypedDict):
+    token_id: uuid.UUID
+
+ok_token = SQL[Token]("--sql\nSELECT token_id::UUID FROM tokens")
+
+class Record(TypedDict):
+    event_date: date
+
+ok_record = SQL[Record]("--sql\nSELECT event_date::DATE FROM records")
+
+class Named(TypedDict):
+    token_id: UUID
+
+ok_named = SQL[Named]("--sql\nSELECT token_id::UUID FROM tokens")
+
+class User(TypedDict):
+    id: int
+    name: str
+    email: str
+
+# error: [column-count-mismatch] "User has 3 fields but query returns 2 columns"
+q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+
+@dataclass
+class Product:
+    id: int
+
+# error: [column-count-mismatch] "Product has 1 fields but query returns 2 columns"
+product = SQL[Product]("--sql\nSELECT id::INTEGER, name::TEXT FROM products")
+
+class Row(NamedTuple):
+    id: int
+    name: int
+
+# error: [column-type-mismatch] "Row.name is int but query column 'name' infers str"
+row = SQL[Row]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+
+class UserModel(BaseModel):
+    id: int
+    name: int
+
+# error: [column-type-mismatch] "UserModel.name is int but query column 'name' infers str"
+model = SQL[UserModel]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
+```
+
 ## Schema-based inference
 
 Without casts, column types come from the schema.
