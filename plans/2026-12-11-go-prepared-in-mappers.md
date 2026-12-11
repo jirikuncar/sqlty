@@ -4,7 +4,8 @@ Requirements: `r[hosts.go.prepared]`, `r[hosts.go.in]`, `r[hosts.go.mappers]`; c
 `r[hosts.go.drivers.dynamic]`; D3 extended. Builds on `r[hosts.go.drivers]`,
 `r[hosts.go.helpers]`, `r[hosts.minimal]`, `r[hosts.answers]`.
 
-The spec text is options 1a, 2a and 3a below; the other options change it as each says.
+Jiri chose 1a, 2a and 3a (2026-12-11) and asked to check a `sqlty:"..."` field tag:
+decision 4, spec text 4a (`r[hosts.go.field-tag]`).
 
 ## Today (main 67845c1)
 
@@ -174,6 +175,58 @@ the argument part of D3 for pgxq calls, helpers and statements alike.
 
 Smallest change; Go grows by the new call sites (about 80 lines) and D3 stays as is.
 
+## Decision 4: a `sqlty:"..."` field tag (`r[hosts.go.field-tag]`)
+
+Like `json:"..."` names a JSON key, `sqlty:"..."` names the column a field matches. No
+runtime library reads it (pgx `RowToStructByName` reads only `db`; sqlx and scany read the
+tag key their mapper sets), so it only tells `sqlty-vet` what the mapper does.
+
+```go
+db.MapperFunc(myMapper)                 // sqlty-vet cannot read myMapper
+type Account struct {
+	UserID int64  `sqlty:"user_id"`
+	Email  string `sqlty:"email"`
+	Cache  []byte `sqlty:"-"`
+}
+_ = db.Get(&a, `SELECT user_id, email, name FROM accounts WHERE user_id = $1`, 1)
+```
+
+### 4a. Check-only tag, verified where the runtime name is known (recommended, in the spec)
+
+```text
+myMapper in the package, every field tagged  -> [column-name-mismatch] column `name` has no field in p.Account (checked by sqlty tags)
+myMapper, one field untagged                 -> destination not checked (as 2a)
+no mapper in the package (main sets one)     -> sqlty names win: UserID matched as `user_id`
+UserID int64 `db:"id" sqlty:"user_id"`        -> [column-name-mismatch] sqlty tag names `user_id`, but sqlx reads `id` from the db tag
+db.MapperFunc(strings.ToUpper) + sqlty:"user_id" -> [column-name-mismatch] sqlty tag names `user_id`, but sqlx maps UserID to `USERID`
+```
+
+### 4b. Check-only tag that always wins
+
+Same tag, never compared with the library's name: simplest, but a stale `sqlty` tag hides
+the runtime error it was meant to prevent (`db:"id" sqlty:"user_id"` passes the check and
+fails at run time).
+
+### 4c. No tag of our own: use `sqlty` as the library's tag key
+
+```go
+db.Mapper = reflectx.NewMapperFunc("sqlty", strings.ToLower)     // sqlx
+api, _ := pgxscan.NewAPI(must(pgxscan.NewDBScanAPI(dbscan.WithStructTagKey("sqlty"))))  // scany
+```
+
+Already covered by 2a (a constant tag key is read); the tag then drives the runtime too, so
+the two cannot drift. Does not help a custom mapper function or pgx, which reads only `db`.
+
+### Other tools
+
+[tagliatelle](https://pkg.go.dev/github.com/ldez/tagliatelle) (golangci-lint) checks struct
+tag names against a naming case per tag key (`json: camel`, `db: snake`) and per package.
+[Valk Guard](https://dev.to/eitamring/how-does-a-linter-know-your-column-doesnt-exist-7ff)
+matches Go models to columns by `db` tags only. Runtime mappers use their own tag key, such as
+[sqlstruct](https://pkg.go.dev/github.com/kisielk/sqlstruct)'s `sql:"name"`. No checker found
+reads a tag of its own that runtime code ignores, which is why 4a verifies it wherever the
+runtime name is known.
+
 ## Hosts
 
 Only `sqlty-vet` changes: Python, TypeScript and the playground have no sqlx or scany. The
@@ -212,6 +265,7 @@ scany `API` values passed between packages, gorm and gorp (gap 16).
 
 ## Open questions
 
-1. `sqlx.In`: 1a (recommended), 1b or 1c?
-2. Mappers: 2a (recommended), 2b or 2c?
-3. Argument checks: 3a (recommended) or 3b?
+1. `sqlx.In`: 1a (chosen).
+2. Mappers: 2a (chosen).
+3. Argument checks: 3a (chosen).
+4. `sqlty` field tag: 4a (recommended), 4b or 4c?

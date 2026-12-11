@@ -83,6 +83,18 @@ analyzer passes it the field names, tags and the mapper. A mapper set in another
 not seen.
 Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
 
+r[hosts.go.field-tag]
+A `sqlty:"name"` struct tag MUST name the column a field matches for `sqlty-vet` alone; no
+runtime library reads it. A `sqlty` name that differs from the name the library is known to
+use MUST be reported as `column-name-mismatch` at the tag, naming both: the field's tag of
+the library's tag key, or the name a mapper the package sets gives it
+(`r[hosts.go.mappers]`). Otherwise the `sqlty` name wins, so a field named by a mapper
+`sqlty-vet` cannot read, or one set in another package, is checked by it. With a mapper
+in the package that `sqlty-vet` cannot read, a destination whose every exported field carries a `sqlty` tag MUST
+be checked by those names, `sqlty:"-"` leaving a field out; one with an untagged field stays
+unchecked.
+Status: planned ([plan](../../plans/2026-12-11-go-prepared-in-mappers.md))
+
 r[hosts.go.functions]
 A `[[functions]]` entry whose `import-path` names a Go function or method by its package
 path (`example.com/app/db.run`, `example.com/app/db.Store.Run`) MUST make the string
