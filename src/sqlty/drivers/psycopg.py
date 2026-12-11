@@ -22,6 +22,7 @@ from psycopg.abc import Params
 from psycopg.rows import BaseRowFactory, class_row, dict_row, namedtuple_row, tuple_row
 
 from sqlty import SQL, Bound, SQLTemplate, row_form
+from sqlty.drivers._forms import uniform
 
 __all__ = ["execute", "row_factory", "scalar"]
 
@@ -38,6 +39,7 @@ def row_factory[T](form: TypeForm[T]) -> BaseRowFactory[T]:
         >>> row_factory(tuple[int, str]) is tuple_row
         True
     """
+    form = cast(TypeForm[T], uniform(form))
     origin = get_origin(form) or form
     if origin is tuple:
         return cast(BaseRowFactory[T], tuple_row)
