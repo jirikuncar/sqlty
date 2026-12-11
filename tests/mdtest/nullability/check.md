@@ -966,6 +966,8 @@ def generic[Tried](tried: Tried) -> None:
 python-version = "3.14"
 ```
 
+T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row).
+
 The arguments of a driver call and the fields of a t-string are read the same way,
 constants imported from checked modules included.
 
