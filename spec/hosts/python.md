@@ -105,27 +105,31 @@ file) MUST be checked like queries in source.
 Verified by: tests/mdtest/queries/named_queries.md
 
 r[hosts.python.queries-files.protocol]
-A `Protocol` class given to `typing.cast` around `aiosql.from_path(path, driver)`, with
-`path` a string literal naming a `queries` file (resolved against the configuration file's
-directory) and `driver` one of `sqlite3`, `aiosqlite`, `psycopg`, `apsycopg` or `duckdb`,
-MUST be checked against that file: one method per named query, called by its aiosql name,
-taking `self`, `conn` and the query's parameters as keyword-only arguments. A missing or
-extra method, a parameter whose name is not the query's, and a return type of the wrong
-shape (`r[hosts.python.queries-files.protocol-returns]`) MUST be `stale-query-protocol`;
-parameter types MUST be checked as `P` is (`params-type-mismatch`) and the row type as `R`
-is (`r[hosts.python.sql.row-check]`). Any other `cast` or loader call MUST NOT be checked.
-Hosts without query files (the playground) MUST NOT report it.
+A `Protocol` given to `typing.cast` around a call that resolves to `aiosql.from_path` with
+exactly two arguments, both string literals, the first naming a `queries` file (resolved
+against the configuration file's directory) and the second one of `sqlite3`, `aiosqlite`,
+`psycopg` or `apsycopg`, MUST be checked against that file. Each named query MUST have a
+method of its aiosql name taking `self`, `conn` and, as keyword-only arguments, the query's
+parameters; a `*!` query takes one positional argument instead
+(`r[hosts.python.queries-files.protocol-returns]
+A method MUST be `async def` for `aiosqlite` and `apsycopg`, except a plain select, and
+return what the table below gives, with `R` the row type, `T` the type of a single column
+and `Iterator` and `AsyncIterator` from `collections.abc`. `conn` is `sqlite3.Connection`,
+`aiosqlite.Connection`, `psycopg.Connection[psycopg.rows.TupleRow]` or
+`psycopg.AsyncConnection[psycopg.rows.TupleRow]`. The positional argument of a `*!` method
+is `collections.abc.Iterable[<Name>Params]`, the generated `TypedDict` of its parameters
+(`r[hosts.python.sql.params]`).
 Verified by: tests/mdtest/queries/query_protocols.md
 
-r[hosts.python.queries-files.protocol-returns]
-The return type of a method MUST follow the query's aiosql suffix, with `R` its row type and
-`T` the type of its single column: none `Iterator[R]` (`AsyncIterator[R]` for `aiosqlite`
-and `apsycopg`), `^` `R | None`, `$` `T | None`, `!` and `*!` `int`, `#` `str`, and `<!`
-`int | None` for `sqlite3` and `aiosqlite` (the last row id), else `T | None` for one column
-or `R | None`. Methods of the async drivers except plain selects are `async def`. A query
-with a `record_class` header, or with positional parameters, MUST NOT be checked beyond
-its method's presence.
-Verified by: tests/mdtest/queries/query_protocols.md
+| Suffix | `sqlite3` | `psycopg` | `aiosqlite` | `apsycopg` |
+|--------|-----------|-----------|-------------|------------|
+| none | `Iterator[R]` | `Iterator[R]` | `AsyncIterator[R]` | `AsyncIterator[R]` |
+| `^` | `R \| None` | `R \| None` | `R \| None` | `R \| None` |
+| `$` | `T \| None` | `T \| None` | `T \| None` | `T \| None` |
+| `!` | `int` | `int` | `int` | `int` |
+| `*!` | `int` | `int` | `None` | `None` |
+| `<!` | `int \| None` | `T \| None` (one column), else `R \| None` | `int \| None` | `R \| None` |
+| `#` | `str` | `str \| None` | `str` | `str \| None` |
 
 ## `SQL[R, P]`
 
@@ -195,19 +199,17 @@ r[hosts.python.rewrite.idempotent]
 Verified by: tests/test_core_invariants.py::test_rewrite_and_strip_are_idempotent, tests/test_core_invariants.py::test_fix_leaves_nothing_stale, tests/mdtest/rewrite/idempotency.md
 
 r[hosts.python.rewrite.generated]
-With `row-style` other than `tuple` or `json-types = "typing.TypedDict"`, generated classes
-MUST be written above the first query that uses them, under a `# sqlty: generated`
-comment, and kept in step on later runs.
-Verified by: tests/mdtest/rewrite/row_style.md, tests/mdtest/rewrite/json_typeddicts.md
-
-r[hosts.python.rewrite.queries-protocol]
-`rewrite` and `check --fix` MUST wrap an `aiosql.from_path` call that
+With `row-style` other than `tuple`, `json-types = "typing.TypedDict"`, or a query-file
+`Protocol` (`r[hosts.python.rewrite.queries-protocol]
+`rewrite` and `check --fix` MUST wrap a `from_path` call that
 `r[hosts.python.queries-files.protocol]` would check, and that no `cast` wraps, in
-`typing.cast(<Stem>Queries, ...)`, `<Stem>` the file name in PascalCase, and write that
-`Protocol` as a generated class (`r[hosts.python.rewrite.generated]`). A fix of
-`stale-query-protocol` MUST add missing methods and rewrite the parameters and return
-shape of the generated class, keeping hand-written row types that fit; it MUST NOT remove a
-method from a hand-written class. `strip` MUST remove the `cast` and the generated class.
+`typing.cast(<Stem>Queries, ...)`, `<Stem>` the file name in PascalCase (with `2`, `3`, ...
+appended when the module already binds the name to another class), and write that
+`Protocol` as a generated class with the `Params` classes its `*!` methods need. Rows are
+`tuple[...]` whatever `row-style` says. Calls of one file in one module share one class.
+A fix of `stale-query-protocol` MUST make a generated class what `rewrite` would write, and
+only add missing methods to a hand-written one. `strip` MUST remove the generated class and
+the `cast` around it, and leave a `cast` to a hand-written class.
 Verified by: tests/mdtest/queries/query_protocols.md
 
 ## Magic codec

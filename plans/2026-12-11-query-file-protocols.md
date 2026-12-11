@@ -59,15 +59,29 @@ params comparisons, on queries `check` already analyzes. Files without `aiosql` 
 project plus a variant with N query files and N protocols doubled 1x to 32x
 (instructions, CPU, RSS).
 
+## Rule
+
+`stale-query-protocol`: a new page in `docs/reference/rules/` (group `rewrite`, error,
+fixable), added with the code.
+
 ## Out of scope
 
 PugSQL (`pugsql.module(dir)`, dict rows), `from_path` of a directory (nested `Queries`),
-aiosql's `_cursor` variants, `record_class` row types, positional parameters,
-`asyncpg`/`pg8000`/MySQL adapters (rows are not tuples, or untested), sqlc and PgTyped
-(their own generators type them).
+`from_str`, extra `from_path` arguments (`kwargs_only`, `record_classes`, `kwargs`),
+`record_class` and `:obj.attr` queries beyond the method's presence, the `duckdb`, `asyncpg`,
+`pg8000` and MySQL adapters, sqlc and PgTyped (their own generators type them).
+
+## Risks
+
+- Rows follow the driver's default row factory. A `row_factory` set on the connection, or
+  `kwargs={"cursor_as_dict": True}`, changes them where sqlty cannot see; the second is a
+  `from_path` argument, so that call is not checked.
+- aiosql's adapter return values are not part of a typed API; a cell of the returns table
+  can change in a release. The table is verified against aiosql 16.2 in a test that runs
+  aiosql (test dependency group), so a bump that breaks it fails CI.
 
 ## Open questions
 
-1. Is the `cast` + `Protocol` design right, or a generated stub file?
+1. Is the `cast` + `Protocol` design right, or a generated module or `SQL.file` (see the
+   worked examples in project file `query-file-types/options.md`)?
 2. Include PugSQL in the first cut?
-3. `conn` typed as the driver's connection class, or `object`?
