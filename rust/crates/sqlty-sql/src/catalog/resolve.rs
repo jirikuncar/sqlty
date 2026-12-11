@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use sqlparser::ast::{visit_expressions, ArrayElemTypeDef, DataType, EnumMember, Expr, Ident};
 
 use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
-use crate::ddl::RowEvents;
+use crate::ddl::{RowEvents, ViewEvents};
 use crate::values::{self, Value};
 
 use super::columns::{narrowed, Checks, RawColumn};
@@ -14,6 +14,7 @@ use super::names::{lookup_key, type_key};
 use super::state::{
     primary_key, u32_range, Loader, RawFunction, RawReturn, RawTable, Rel, TypeDef,
 };
+use super::view_writes::ViewWrites;
 use super::{
     Catalog, CatalogData, Comments, Extensions, Function, FunctionReturn, Index, IndexMethod,
     NameIndex, Relation, SchemaColumn, Source, TableRelation, TypeOverrides, UserType,
@@ -64,6 +65,29 @@ impl Loader {
             found.insert(Arc::clone(shared), source);
         }
         found
+    }
+
+    pub(super) fn view_writes(&self) -> FxHashMap<String, ViewWrites> {
+        let views = self.views.iter().map(|(key, kind)| {
+            let (mut triggers, mut rules) = (ViewEvents::default(), ViewEvents::default());
+            for entry in self.instead.get(key).into_iter().flatten() {
+                let events = if entry.rule {
+                    &mut rules
+                } else {
+                    &mut triggers
+                };
+                events.insert |= entry.events.insert;
+                events.update |= entry.events.update;
+                events.delete |= entry.events.delete;
+            }
+            let writes = ViewWrites {
+                kind: kind.clone(),
+                triggers,
+                rules,
+            };
+            (key.clone(), writes)
+        });
+        views.collect()
     }
 
     pub(super) fn snapshot(&mut self) -> &Catalog {
@@ -151,6 +175,7 @@ impl Loader {
             index: NameIndex::default(),
             tenants: OnceLock::new(),
             sources: FxHashMap::default(),
+            view_writes: FxHashMap::default(),
         };
         Catalog {
             data: Arc::new(data),

@@ -196,6 +196,7 @@ impl Reading {
         skipped.append(&mut loader.skipped);
         let mut catalog = loader.build();
         catalog.sources = loader.sources(&catalog);
+        catalog.view_writes = loader.view_writes();
         if catalog.search_path.is_empty() {
             catalog.search_path.push("public".to_string());
         }
@@ -279,6 +280,12 @@ fn read_statement(
         Some("policy") if postgres => read_policy(stmt, dialect, push, skipped),
         _ if commented && stmt.target("comment").is_some() => read_comment(stmt, dialect, push),
         Some("index") => read_index(stmt, dialect, push),
+        _ if let Some(instead) = stmt
+            .instead_of()
+            .filter(|instead| postgres || (dialect == SqlDialect::Sqlite && !instead.rule)) =>
+        {
+            push(OpKind::InsteadOf(instead));
+        }
         _ if let Some(trigger) = stmt.before_row_trigger().filter(|_| triggered) => {
             push(OpKind::RowTrigger(trigger));
         }
@@ -692,6 +699,10 @@ pub(super) fn read_alter_or_drop(
                 let table = parts(&drop.table_name, dialect);
                 push(OpKind::Policy(table, Box::new(Change::Drop(drop.name))));
             }
+            Some(Statement::DropRule(drop)) => push(OpKind::DropTrigger(
+                vec![fold(&drop.name, dialect)],
+                Some(parts(&drop.table_name, dialect)),
+            )),
             Some(Statement::DropTrigger(drop)) => push(OpKind::DropTrigger(
                 parts(&drop.trigger_name, dialect),
                 drop.table_name.map(|table| parts(&table, dialect)),

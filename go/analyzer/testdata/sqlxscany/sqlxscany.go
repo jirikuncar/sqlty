@@ -104,8 +104,8 @@ func Sqlx(ctx context.Context, db *sqlx.DB, tx *sqlx.Tx) {
 	_ = db.Get(&wrapped, string(GetUser), 1)
 	_, _ = db.NamedExec(string(Mixed), Renamed{}) // want "sqlx's Named functions bind :name placeholders, but the query numbers its parameters"
 	var names []*string
-	_ = db.Select(&names, string(Names)) // want "column `name` can be NULL, but string is string"
-	_ = db.Get(&u, sqlx.Rebind(sqlx.DOLLAR, "SELECT 1"))
+	_ = db.Select(&names, string(Names))                                                                        // want "column `name` can be NULL, but string is string"
+	_ = db.Get(&u, sqlx.Rebind(sqlx.DOLLAR, "SELECT 1"))                                                        // want "\\[dynamic-query\\] query is not a constant string"
 	_ = db.Get(&short, string(sqlty.SQL[Short, sqlty.NoParams](`SELECT email FROM users`)))                     // want "column `email` has no field in sqlxscany\\.Short$" "Short\\.ID matches no column" "column `email` has no field in sqlxscany\\.Short, as sqlx"
 	_, _ = db.NamedExec(string(sqlty.SQL[sqlty.NoRows, func()](`DELETE FROM users WHERE id = :id`)), Renamed{}) // want "query takes 1 parameters, but P func\\(\\) has 0"
 }
