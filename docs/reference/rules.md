@@ -111,6 +111,7 @@ stale-type = "error"
 | [`domain-check`](rules/domain-check.md) | Schema style | ignore | no | Migration creates a domain with a CHECK constraint |
 | [`reg-type-column`](rules/reg-type-column.md) | Schema style | ignore | no | Migration declares a column of an OID alias type `pg_upgrade` refuses |
 | [`drop-schema-or-database`](rules/drop-schema-or-database.md) | Schema style | ignore | no | Migration drops a schema or a database |
+| [`unknown-default-volatility`](rules/unknown-default-volatility.md) | Migration | warn | no | Migration adds a column whose default may rewrite the table |
 | [`broad-grant`](rules/broad-grant.md) | Security | ignore | no | Migration grants to PUBLIC or grants ALL privileges |
 | [`privileged-role`](rules/privileged-role.md) | Security | ignore | no | Migration gives a role SUPERUSER, BYPASSRLS, CREATEROLE or REPLICATION |
 | [`role-password`](rules/role-password.md) | Security | ignore | no | Migration sets a role password in a schema file |

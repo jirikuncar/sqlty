@@ -143,6 +143,43 @@ fn locks_of_each_statement() {
 }
 
 #[test]
+fn a_default_is_judged_by_the_volatility_of_its_functions() {
+    use Rule::*;
+    let baseline = format!(
+        "{USERS}\nCREATE FUNCTION pl() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$;\n\
+        CREATE OR REPLACE FUNCTION app.fixed(a int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS 'x';\n\
+        CREATE FUNCTION inlined() RETURNS int LANGUAGE sql AS 'SELECT 1';\n\
+        CREATE FUNCTION ret() RETURNS int RETURN stable_name;\n\
+        CREATE FUNCTION atomic() RETURNS int BEGIN ATOMIC SELECT 1; END;\n\
+        CREATE TABLE not_a_function (id int);"
+    );
+    for (default, expected) in [
+        ("now()", &[][..]),
+        ("CURRENT_TIMESTAMP", &[]),
+        ("pg_catalog.coalesce(NULL, 1)", &[]),
+        ("random()", &[TableRewrite]),
+        ("pg_catalog.random()", &[TableRewrite]),
+        ("ts_rewrite('a'::tsquery, 'SELECT 1')", &[TableRewrite]),
+        ("ts_rewrite('a'::tsquery, 'a'::tsquery, 'b'::tsquery)", &[]),
+        ("ext.uuid_generate_v4()", &[TableRewrite]),
+        ("ext.digest('x', 'sha256')", &[]),
+        ("pl()", &[TableRewrite]),
+        ("app.fixed(1)", &[]),
+        ("public.inlined()", &[UnknownDefaultVolatility]),
+        ("ret()", &[UnknownDefaultVolatility]),
+        ("atomic()", &[UnknownDefaultVolatility]),
+        ("made_up()", &[UnknownDefaultVolatility]),
+        ("a.b.c()", &[UnknownDefaultVolatility]),
+        ("made_up() + random()", &[TableRewrite]),
+    ] {
+        let migration = format!(
+            "SET lock_timeout = '2s';\nALTER TABLE users ADD COLUMN x int DEFAULT {default}"
+        );
+        assert_eq!(rules(&baseline, &migration), expected, "{default}");
+    }
+}
+
+#[test]
 fn messages_name_the_table_and_the_safe_way() {
     let found = check(
         USERS,

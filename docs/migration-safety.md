@@ -60,6 +60,7 @@ as long as it runs:
 |------|---------|
 | [`missing-concurrently`](reference/rules/missing-concurrently.md) | an index built or dropped without `CONCURRENTLY` |
 | [`table-rewrite`](reference/rules/table-rewrite.md) | a statement that rewrites the table: a volatile default, a type change that is not binary coercible, `VACUUM FULL` |
+| [`unknown-default-volatility`](reference/rules/unknown-default-volatility.md) | a new column's default that calls a function sqlty cannot tell is not volatile |
 | [`constraint-scan`](reference/rules/constraint-scan.md) | a constraint, `SET NOT NULL` or a new partition that checks every row while it blocks writes |
 | [`missing-lock-timeout`](reference/rules/missing-lock-timeout.md) | a lock that blocks writes taken before `SET lock_timeout` |
 | [`multi-table-lock`](reference/rules/multi-table-lock.md) | a transaction that locks several tables against writes |

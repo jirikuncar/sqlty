@@ -14,8 +14,10 @@ Default severity: **warn**
 ## What it does
 
 Reports a new statement that rewrites a table that already has rows:
-`ADD COLUMN` with a volatile default (`gen_random_uuid()`, `random()`,
-`clock_timestamp()`, `nextval()`...), a `serial` type, an identity column or a
+`ADD COLUMN` with a default that calls a volatile function (a PostgreSQL built-in such as
+`gen_random_uuid()`, `random()` or `clock_timestamp()`, a `uuid-ossp` or `pgcrypto` generator,
+or a function the schema creates without `IMMUTABLE` or `STABLE`; one sqlty cannot classify is
+[`unknown-default-volatility`](unknown-default-volatility.md)), a `serial` type, an identity column or a
 stored generated column; `ALTER COLUMN ... TYPE` to a type that needs a rewrite,
 or with a `USING` expression that computes a new value;
 `SET LOGGED`, `SET UNLOGGED` and `SET TABLESPACE`; `VACUUM FULL`, `CLUSTER` and

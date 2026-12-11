@@ -148,6 +148,11 @@ fn significant(piece: &Piece) -> bool {
 
 pub(crate) struct Statement<'a>(Vec<Piece<'a>>);
 
+pub(crate) struct CreatedFunction {
+    pub name: Vec<String>,
+    pub words: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RowTrigger {
     pub name: Vec<String>,
@@ -647,6 +652,54 @@ impl Statement<'_> {
             events,
             rule,
         })
+    }
+
+    pub(crate) fn created_function(&self) -> Option<CreatedFunction> {
+        let mut head = self.0.iter().filter(|p| significant(p));
+        if !head.next().is_some_and(|p| is_word(p, "create"))
+            || !head
+                .next()
+                .is_some_and(|p| is_word(p, "function") || is_word(p, "or"))
+        {
+            return None;
+        }
+        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        let mut at = match pieces.as_slice() {
+            [create, or, replace, function, ..]
+                if is_word(create, "create")
+                    && is_word(or, "or")
+                    && is_word(replace, "replace")
+                    && is_word(function, "function") =>
+            {
+                4
+            }
+            [create, function, ..]
+                if is_word(create, "create") && is_word(function, "function") =>
+            {
+                2
+            }
+            _ => return None,
+        };
+        let (name, used) = name_parts(&pieces[at..]);
+        at += used;
+        let mut depth = 0usize;
+        let mut words = Vec::new();
+        for piece in &pieces[at..] {
+            match piece.1 {
+                "(" => depth += 1,
+                ")" => depth = depth.saturating_sub(1),
+                _ if depth == 0 && piece.0 == Kind::Word => {
+                    let word = piece.1.to_ascii_lowercase();
+                    let body = matches!(word.as_str(), "return" | "begin");
+                    words.push(word);
+                    if body {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(CreatedFunction { name, words })
     }
 
     pub(crate) fn without_inherited_star(&self) -> Option<String> {
