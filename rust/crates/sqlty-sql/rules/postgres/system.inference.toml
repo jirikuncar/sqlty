@@ -351,3 +351,30 @@ type = "XID8"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.27 System Information Functions and Operators, Table 9.82 Transaction ID and Snapshot Information Functions"
 reasoning = "The documentation gives each of these a `xid8` result."
+
+[[function]]
+id = "postgres.system.tid-block"
+function = "TID_BLOCK"
+dialects = ["postgres"]
+type = "BIGINT"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.14 TID Functions, Table 9.45 TID Functions"
+reasoning = "The documentation gives the function a `bigint` result."
+
+[[function]]
+id = "postgres.system.tid-offset"
+function = "TID_OFFSET"
+dialects = ["postgres"]
+type = "INT"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.14 TID Functions, Table 9.45 TID Functions"
+reasoning = "The documentation gives the function an `integer` result."
+
+[[function]]
+id = "postgres.system.regdatabase-nullable"
+function = "TO_REGDATABASE"
+dialects = ["postgres"]
+type = "REGDATABASE"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, 9.28 System Information Functions and Operators, Table 9.77 System Catalog Information Functions"
+reasoning = "The documentation gives the function a `regdatabase` result. It is NULL for a database that does not exist."

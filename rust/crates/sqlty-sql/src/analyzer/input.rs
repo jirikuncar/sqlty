@@ -156,8 +156,16 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
     let word = |i: usize, name: &str| {
         tokens.get(i).is_some_and(|t| t.kind == Kind::Word) && text(i).eq_ignore_ascii_case(name)
     };
+    let mut skipped = 0;
     for i in 0..tokens.len() {
+        if i < skipped {
+            continue;
+        }
         iso_type(sql, tokens, i, edits);
+        if dialect == SqlDialect::Postgres && word(i, "DO") && word(i + 1, "SELECT") {
+            skipped = do_select(sql, tokens, i + 1, edits);
+            continue;
+        }
         if dialect == SqlDialect::Postgres && word(i, "FOR") {
             row_lock(sql, tokens, i, edits);
         }
@@ -178,6 +186,33 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
             edits.push((tokens[i].start, tokens[i].end, "SELECT * FROM".to_string()));
         }
     }
+}
+
+pub(super) const DO_SELECT: &str = "sqlty do select";
+
+fn do_select(sql: &str, tokens: &[Token], select: usize, edits: &mut Vec<Edit>) -> usize {
+    let lock = [
+        &["FOR", "UPDATE"][..],
+        &["FOR", "NO", "KEY", "UPDATE"],
+        &["FOR", "SHARE"],
+        &["FOR", "KEY", "SHARE"],
+    ]
+    .into_iter()
+    .find(|words| {
+        words.iter().enumerate().all(|(k, name)| {
+            tokens.get(select + 1 + k).is_some_and(|t| {
+                t.kind == Kind::Word && sql[t.start..t.end].eq_ignore_ascii_case(name)
+            })
+        })
+    })
+    .map_or(0, <[&str]>::len);
+    let last = select + lock;
+    edits.push((
+        tokens[select].start,
+        tokens[last].end,
+        format!("UPDATE SET \"{DO_SELECT}\" = DEFAULT"),
+    ));
+    last + 1
 }
 
 fn iso_type(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {

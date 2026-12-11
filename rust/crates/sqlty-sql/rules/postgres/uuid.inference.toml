@@ -26,3 +26,12 @@ type = "UUID"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.14 UUID Functions"
 reasoning = "The documentation gives the function an `uuid` result. It never returns NULL, even for NULL arguments."
+
+[[function]]
+id = "postgres.uuid.versioned"
+functions = ["UUIDV4", "UUIDV7"]
+dialects = ["postgres"]
+type = "UUID"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.15 UUID Functions, Table 9.46 UUID Generation Functions"
+reasoning = "The documentation gives both a `uuid` result; `uuidv7(shift)` is NULL only for a NULL shift."

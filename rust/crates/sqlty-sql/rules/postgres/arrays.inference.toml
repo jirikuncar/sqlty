@@ -118,3 +118,12 @@ type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 reasoning = "The documentation gives each of these a `text` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
+
+[[function]]
+id = "postgres.array.reordered"
+functions = ["ARRAY_SORT", "ARRAY_REVERSE"]
+dialects = ["postgres"]
+type = "@argument-type(0)"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, 9.20 Array Functions and Operators, Table 9.58 Array Functions"
+reasoning = "The result is the input array with its elements reordered, so it has the input array type."
