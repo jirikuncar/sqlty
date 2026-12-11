@@ -1,25 +1,28 @@
 # Name the lock in migration diagnostics
 
 Requirement: `r[diagnostics.migrations.locks]` ([spec/diagnostics.md](../spec/diagnostics.md)),
-verified by `tests/mdtest/check/migrations/lock_modes.md`.
+verified by `tests/mdtest/check/migrations/lock_modes.md` and the six rule pages. The delta is
+written as variant A below; B or C would replace it.
 
 ## Today (main 67845c1)
 
 Six lock rules write their own text. Some name the mode (`under an ACCESS EXCLUSIVE lock`),
-others only say `blocks writes`, and two are wrong by the PostgreSQL 17 documentation:
+others only `blocks writes`:
 
-- `ADD CONSTRAINT ... CHECK` says `while it blocks writes`; it takes ACCESS EXCLUSIVE, which
-  blocks reads too. Only `ADD FOREIGN KEY` takes SHARE ROW EXCLUSIVE, on both tables
-  ([ALTER TABLE](https://www.postgresql.org/docs/17/sql-altertable.html)).
-- `REINDEX` says `reads that use the index`; the planner locks every index of a table it
-  plans for, so it blocks "virtually any queries"
+- Misleading: `ADD CONSTRAINT ... CHECK` says `while it blocks writes`; it takes ACCESS
+  EXCLUSIVE, which blocks reads too. Only `ADD FOREIGN KEY` takes SHARE ROW EXCLUSIVE, on
+  both tables ([ALTER TABLE](https://www.postgresql.org/docs/17/sql-altertable.html)).
+- Incomplete: `REINDEX` says `reads that use the index`; the planner locks every index of a
+  table it plans for, so it blocks "virtually any queries"
   ([REINDEX](https://www.postgresql.org/docs/17/sql-reindex.html)).
-- `missing-lock-timeout` says `takes a lock that blocks writes` for every statement.
+- Vague: `missing-lock-timeout` says `takes a lock that blocks writes` for every statement;
+  multi-table-lock and locked-backfill name tables, not locks.
 
 ## Example
 
+`migrations/0042.sql`, against a schema with `users` and `teams`:
+
 ```sql
--- migrations/0042.sql, against a schema that has users and teams
 SET lock_timeout = '1s';
 CREATE INDEX users_team ON users (team_id);
 ALTER TABLE users ADD CONSTRAINT users_email_set CHECK (email <> '');
@@ -36,71 +39,94 @@ Today:
 
 ## Variants
 
-### A. In the message (proposed)
+### A. The message starts with the locks (the delta)
 
-The message carries the clause; every host (CLI, server, playground, VS Code, `sqlty.core`)
-shows it with no flag.
+Every host (CLI, `sqlty server`, playground, VS Code, `sqlty.core`) shows it with no flag.
 
 ```text
 0042.sql:2: [missing-concurrently] SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY`
-0042.sql:3: [constraint-scan] ACCESS EXCLUSIVE lock on `users` blocks reads and writes while the constraint checks every row: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it
-0042.sql:4: [constraint-scan] SHARE ROW EXCLUSIVE lock on `users` and `teams` blocks writes while the constraint checks every row: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it
+0042.sql:3: [constraint-scan] ACCESS EXCLUSIVE lock on `users` blocks reads and writes while the constraint checks every row of `users`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it
+0042.sql:4: [constraint-scan] SHARE ROW EXCLUSIVE lock on `users` and `teams` blocks writes while the constraint checks every row of `users`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it
 ```
 
-Without `SET lock_timeout`:
+Mixed modes, `REINDEX`, a held lock and a missing timeout:
 
 ```text
-0042.sql:1: [missing-lock-timeout] SHARE lock on `users` blocks writes, and without `SET lock_timeout` the queries it blocks wait behind it while it waits for the lock
+ALTER TABLE users ADD CONSTRAINT users_team FOREIGN KEY (team_id) REFERENCES teams (id), ALTER COLUMN email SET NOT NULL;
+[constraint-scan] ACCESS EXCLUSIVE lock on `users` blocks reads and writes, SHARE ROW EXCLUSIVE lock on `teams` blocks writes while the constraint checks every row of `users`: ...
+
+REINDEX INDEX users_email;
+[missing-concurrently] ACCESS EXCLUSIVE lock on `users_email` blocks reads and writes of `users` until it finishes: reindex `CONCURRENTLY`
+
+BEGIN; ALTER TABLE users ADD COLUMN bio TEXT; CREATE INDEX teams_name ON teams (name);
+[multi-table-lock] ACCESS EXCLUSIVE lock on `users` blocks reads and writes, SHARE lock on `teams` blocks writes until `COMMIT`: queries of any of them now wait for all of them; change one table per transaction
+
+LOCK TABLE users IN EXCLUSIVE MODE;   -- no SET lock_timeout
+[missing-lock-timeout] EXCLUSIVE lock on `users` blocks writes and `SELECT ... FOR UPDATE/SHARE`, and without `SET lock_timeout` first, the queries it blocks wait behind it while it waits for the lock
 ```
 
-### B. A note under the diagnostic
+### B. A note under the unchanged message
 
-Messages stay; the lock is a related location (`note:` in concise output, `related` in JSON,
-related information in editors).
+The lock is a related location: `note:` in concise output, `related` in JSON and SARIF,
+related information in editors. Messages keep today's text, so line 3 still says `blocks
+writes` above a note that says reads too, unless that message is fixed as well.
 
 ```text
 0042.sql:3: [constraint-scan] adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it
   0042.sql:3 note: ACCESS EXCLUSIVE lock on `users` blocks reads and writes
 ```
 
-The old text still says `blocks writes` next to a note saying reads too, unless the message
-is fixed as well.
-
 ### C. `breaking --explain` only
 
-Default output unchanged; a new `breaking --explain` prints the lock, its conflicts and a
-documentation link, like `check --explain` does for types. CLI only: editors and the
+Default output unchanged. `breaking` has no `--explain` today (`r[diagnostics.explain]` is
+`check` only), so this adds a flag and its own requirement. CLI only: editors and the
 playground never show it.
 
 ```text
 0042.sql:3: [constraint-scan] adding the constraint checks every row of `users` while it blocks writes: ...
-  lock: ACCESS EXCLUSIVE on `users` conflicts with every mode: SELECT, INSERT, UPDATE, DELETE wait
+  lock: ACCESS EXCLUSIVE on `users`, conflicts with every mode: SELECT, INSERT, UPDATE, DELETE wait
   https://www.postgresql.org/docs/17/explicit-locking.html#LOCKING-TABLES
 ```
 
+## EXCLUSIVE wording
+
+EXCLUSIVE (`REFRESH MATERIALIZED VIEW CONCURRENTLY`, `LOCK TABLE ... IN EXCLUSIVE MODE`)
+conflicts with ROW SHARE, which `SELECT ... FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE`
+and `FOR KEY SHARE` take; PostgreSQL: "only reads from the table can proceed in parallel".
+
+| Wording | Message |
+|---------|---------|
+| Delta | EXCLUSIVE lock on `users` blocks writes and `SELECT ... FOR UPDATE/SHARE` |
+| Alternative | EXCLUSIVE lock on `users` blocks everything but plain reads |
+
+WHAT is a summary for application queries: SHARE and SHARE ROW EXCLUSIVE both read `writes`,
+though they also conflict with VACUUM, ANALYZE and index builds, and SHARE ROW EXCLUSIVE
+with itself and SHARE.
+
 ## Hosts
 
-A changes only message text built in `sqlty-sql` (`migrations.rs`); every host passes it
+Only message text built in `sqlty-sql` (`migrations.rs`) changes; every host passes it
 through (`r[hosts.parity]`). No Go or TypeScript change.
 
 ## Budget
 
-One table lookup per reported statement; nothing on statements that report nothing.
-Measure `bench-ci` migration metrics and the migration-extremes inputs A/B against main
-(`make bench-ab`); expected within noise, linear.
+One table lookup per reported statement, and the transaction's held locks gain a mode. Measure
+the bench-ci migration metrics and the migration-extremes inputs A/B against main
+(`make bench-ab`); expected within noise and linear.
+
+## Changes beyond the delta
+
+About 40 message substrings in `tests/mdtest/check/migrations/*.md` and `docs/` (outside the
+rule pages) assert today's text and change with the code. `sqlty-baseline.json` entries key on
+rule and span, not message, so existing baselines keep matching.
 
 ## Out of scope
 
 - A lock for every statement (MigrationPilot's per-statement table); only diagnostics name one.
-- Lock modes by PostgreSQL version (`version` setting, #1848).
-
-## Risks
-
-- Message changes break exact substrings in other mdtests and the rule pages; they are updated
-  in the same change.
-- Baselines (`.sqlty-baseline`) key on rule and line, not message, so they keep matching.
+- Locks by PostgreSQL version (`version` setting, #1848).
+- SHARE locks `DETACH PARTITION` takes on tables that reference the partitioned table.
 
 ## Open questions
 
 1. Variant A, B or C?
-2. For EXCLUSIVE, `writes and SELECT ... FOR UPDATE` or the PostgreSQL term `writes and row locks`?
+2. EXCLUSIVE: `writes and SELECT ... FOR UPDATE/SHARE` or `everything but plain reads`?

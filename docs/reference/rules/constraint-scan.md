@@ -33,9 +33,9 @@ CREATE TABLE users (id BIGINT PRIMARY KEY, team_id BIGINT, bio TEXT);
 
 ```sql migration
 SET lock_timeout = '2s';
--- error: [constraint-scan] "adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+-- error: [constraint-scan] "SHARE ROW EXCLUSIVE lock on `users` and `teams` blocks writes while the constraint checks every row of `users`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
 ALTER TABLE users ADD CONSTRAINT users_team FOREIGN KEY (team_id) REFERENCES teams (id);
--- error: [constraint-scan] "`SET NOT NULL` scans `users` for NULLs under an ACCESS EXCLUSIVE lock"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while `SET NOT NULL` scans it for NULLs"
 ALTER TABLE users ALTER COLUMN bio SET NOT NULL;
 ```
 
@@ -60,7 +60,7 @@ through the whole validation:
 SET lock_timeout = '2s';
 BEGIN;
 ALTER TABLE users ADD CONSTRAINT users_team FOREIGN KEY (team_id) REFERENCES teams (id) NOT VALID;
--- error: [constraint-scan] "validating `users_team` in the transaction that locked `users` holds that lock through the scan: `COMMIT` before `VALIDATE CONSTRAINT`"
+-- error: [constraint-scan] "SHARE ROW EXCLUSIVE lock on `users` and `teams` blocks writes until `COMMIT`, through the scan that validates `users_team`: `COMMIT` before `VALIDATE CONSTRAINT`"
 ALTER TABLE users VALIDATE CONSTRAINT users_team;
 COMMIT;
 ```

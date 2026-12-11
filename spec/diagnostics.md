@@ -127,15 +127,23 @@ Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrat
 
 r[diagnostics.migrations.locks]
 A diagnostic of `missing-concurrently`, `table-rewrite`, `constraint-scan`,
-`missing-lock-timeout`, `multi-table-lock` or `locked-backfill` MUST name each lock it is
-about as "MODE lock on `relation` blocks WHAT": the strictest PostgreSQL table-level lock
-mode the statement takes on that relation (`ALTER TABLE` takes the strictest of its
-subcommands), and what that mode blocks by PostgreSQL's conflict table: `reads and writes`
-(ACCESS EXCLUSIVE), ``writes and `SELECT ... FOR UPDATE` `` (EXCLUSIVE), `writes` (SHARE ROW
-EXCLUSIVE, SHARE). Relations that take the same mode are joined with `and` (a foreign key
-locks both tables). `DROP INDEX` names the index's table; `REINDEX` names the index, whose
-ACCESS EXCLUSIVE lock blocks the planner on every query of its table. A rule about a lock an
-earlier statement of the transaction took (`multi-table-lock`, `locked-backfill`,
-`constraint-scan` of a validation) names that lock. The modes and what each blocks MUST come
-from one table in the engine, so every host reports the same words (`r[hosts.parity]`).
-Verified by: tests/mdtest/check/migrations/lock_modes.md
+`missing-lock-timeout`, `multi-table-lock` or `locked-backfill` MUST start with the locks it
+is about, each as "MODE lock on `relation` blocks WHAT", then say what the statement does
+under them and the fix. MODE is the strictest PostgreSQL lock the statement takes on that
+relation (`ALTER TABLE` takes the strictest of its subcommands). WHAT summarizes which
+queries of the table the mode conflicts with: `reads and writes` (ACCESS EXCLUSIVE),
+``writes and `SELECT ... FOR UPDATE/SHARE` `` (EXCLUSIVE), `writes` (SHARE ROW EXCLUSIVE,
+SHARE). Only locks that block writes are named, so SHARE UPDATE EXCLUSIVE (the parent of
+`ATTACH PARTITION`, `VALIDATE CONSTRAINT`) never is. The relations are the ones the
+statement names, a foreign key's referenced table, the partition and default partition an
+attach or a new partition scans, and the table of a dropped index. Relations under the same
+mode are joined with `and` in the order they are named or locked; modes are separated by
+`, `, strictest first. `REINDEX INDEX` names the index with WHAT `reads and writes of
+`table`` (the planner locks every index of a table it plans for), `REINDEX TABLE` names
+`the indexes of `table``, and a statement over the whole database (`VACUUM FULL`, `REPACK`
+without a table) names `every table`. A rule about locks the transaction already holds
+(`multi-table-lock`, `locked-backfill`, `constraint-scan` of a validation) names the
+strictest lock held on each table it is about, `multi-table-lock` the new table's too. The
+modes and their WHAT MUST come from one table in the engine, so every host reports the same
+words (`r[hosts.parity]`).
+Verified by: tests/mdtest/check/migrations/lock_modes.md, docs/reference/rules/missing-concurrently.md, docs/reference/rules/table-rewrite.md, docs/reference/rules/constraint-scan.md, docs/reference/rules/missing-lock-timeout.md, docs/reference/rules/multi-table-lock.md, docs/reference/rules/locked-backfill.md

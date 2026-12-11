@@ -29,11 +29,11 @@ CREATE INDEX users_bio ON users (bio);
 
 ```sql migration
 SET lock_timeout = '2s';
--- error: [missing-concurrently] "`CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY`"
+-- error: [missing-concurrently] "SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY`"
 CREATE INDEX users_email ON users (email);
--- error: [missing-concurrently] "`DROP INDEX` waits for an ACCESS EXCLUSIVE lock on its table"
+-- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and while `DROP INDEX` waits for it, every query of `users` waits behind it"
 DROP INDEX users_bio;
--- error: [missing-concurrently] "the constraint builds its index under an ACCESS EXCLUSIVE lock on `users`"
+-- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while the constraint builds its index"
 ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);
 ```
 
