@@ -117,6 +117,7 @@ def row_factory[T](form: TypeForm[T]) -> BaseRowFactory[T]: ...
 | `tuple[...]` | `tuple_row` |
 | `TypedDict`, `dict[...]` | `dict_row` |
 | any other class (dataclass, `NamedTuple`, Pydantic model) | `class_row(form)` |
+| a union of only `tuple[...]`, or of only `TypedDict` and `dict[...]` | `tuple_row`, `dict_row` |
 
 Raises `TypeError` for anything else.
 
@@ -176,6 +177,7 @@ Returns the status asyncpg returns, such as `"DELETE 1"`.
 | `TypedDict`, `dict[...]` | `dict(record)` |
 | `Protocol` | a named tuple with every column as an attribute |
 | any other class (dataclass, Pydantic model) | `form(**record)` |
+| a union of only `tuple[...]`, or of only `TypedDict` and `dict[...]` | its values in order, `dict(record)` |
 
 Raises `TypeError` for anything else.
 
