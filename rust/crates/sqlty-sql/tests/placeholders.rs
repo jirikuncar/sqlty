@@ -106,6 +106,10 @@ fn stray_percent_is_text() {
 #[test]
 fn pgx_names() {
     use sqlty_sql::placeholders::pgx_names;
+    assert_eq!(
+        pgx_names("/* a /* @b */ @c */ @d /* @e").text,
+        "/* a /* @b */ @c */ $1 /* @e"
+    );
     let found = pgx_names("x = @id AND y = @Id OR z = @id::int AND w = @_a1");
     assert_eq!(found.text, "x = $1 AND y = $2 OR z = $1::int AND w = $3");
     assert_eq!(

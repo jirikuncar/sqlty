@@ -59,17 +59,22 @@ func pgxNamed(pass *analysis.Pass, arg ast.Expr) (string, []namedArg, bool) {
 	if ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == pgxPath && strings.HasSuffix(n.Obj().Name(), "NamedArgs") {
 		return "pgx." + n.Obj().Name(), mapArgs(pass, arg), true
 	}
-	return types.TypeString(t, (*types.Package).Name), nil, rewrites(pass.Pkg, t)
+	return types.TypeString(t, (*types.Package).Name), nil, rewrites(t)
 }
 
-func rewrites(pkg *types.Package, t types.Type) bool {
-	for _, imported := range pkg.Imports() {
-		if imported.Path() == pgxPath {
-			rewriter := imported.Scope().Lookup("QueryRewriter").Type().Underlying().(*types.Interface)
-			return types.Implements(t, rewriter)
-		}
+func rewrites(t types.Type) bool {
+	method, _, _ := types.LookupFieldOrMethod(t, false, nil, "RewriteQuery")
+	fn, ok := method.(*types.Func)
+	if !ok || fn.Signature().Params().Len() != 4 {
+		return false
 	}
-	return false
+	conn, ok := fn.Signature().Params().At(1).Type().(*types.Pointer)
+	return ok && isPgx(conn.Elem(), "Conn")
+}
+
+func isPgx(t types.Type, name string) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == pgxPath && n.Obj().Name() == name
 }
 
 func mapArgs(pass *analysis.Pass, arg ast.Expr) []namedArg {
@@ -103,7 +108,11 @@ func structArgs(t types.Type) []namedArg {
 		f := st.Field(i)
 		tag, tagged := reflect.StructTag(st.Tag(i)).Lookup("db")
 		tag, _, _ = strings.Cut(tag, ",")
-		_, nested := f.Type().Underlying().(*types.Struct)
+		embedded := f.Type()
+		if ptr, ok := embedded.Underlying().(*types.Pointer); ok {
+			embedded = ptr.Elem()
+		}
+		_, nested := embedded.Underlying().(*types.Struct)
 		if !f.Exported() || f.Embedded() && nested || tag == "-" {
 			continue
 		}
@@ -145,14 +154,13 @@ func checkTyped(s *scope, call *ast.CallExpr, query ast.Expr, args []ast.Expr) {
 	pass := s.pass
 	p, _ := queryParams(pass, query)
 	bound, named := boundArgs(pass, args)
-	if bound == nil {
+	var q *engine.Query
+	if sql, ok := s.sqlOf(query); ok && (bound != nil || strings.Contains(sql, "@")) {
+		q = s.query(query, sql, engine.Declared{Signature: describeSignature(p), Call: &engine.Call{Bound: bound}})
+	}
+	if bound == nil && (q == nil || len(q.Judged) == 0) {
 		checkArgs(pass, call, p, args)
 	}
-	sql, ok := s.sqlOf(query)
-	if !ok || bound == nil && !strings.Contains(sql, "@") {
-		return
-	}
-	q := s.query(query, sql, engine.Declared{Signature: describeSignature(p), Call: &engine.Call{Bound: bound}})
 	if q == nil {
 		return
 	}

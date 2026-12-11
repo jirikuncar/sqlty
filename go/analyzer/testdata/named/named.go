@@ -36,6 +36,29 @@ type Mistyped struct {
 	Email int    `db:"email"`
 }
 
+type Base struct{ ID int64 }
+
+type WithPtr struct {
+	*Base
+	Email string `db:"email"`
+}
+
+type Rewriter struct{}
+
+func (Rewriter) RewriteQuery(ctx context.Context, conn *pgx.Conn, sql string, args []any) (string, []any, error) {
+	return sql, args, nil
+}
+
+type Unrelated struct{}
+
+func (Unrelated) RewriteQuery(sql string) string { return sql }
+
+type Lookalike struct{}
+
+func (Lookalike) RewriteQuery(ctx context.Context, conn pgx.Conn, sql string, args []any) (string, []any, error) {
+	return sql, args, nil
+}
+
 type Renamed struct {
 	Name  string `db:"name"`
 	Email string `db:"email"`
@@ -66,6 +89,10 @@ func Pgx(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool, email string) 
 	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE to_tsvector(email) @@ to_tsquery(@q) AND id > 0", pgx.NamedArgs{"q": email})
 	_, _ = conn.Exec(ctx, "UPDATE users SET name = @Name WHERE email = @Note", pgx.StrictStructArgs(Contact{})) // want "`@Note` has no value in pgx\\.StrictStructArgs: pgx fails" "`email` of pgx\\.StrictStructArgs is not a placeholder of the query: pgx fails"
 	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE id = @id", pgx.StructArgs(Contact{}))                     // want "`@id` has no value in pgx\\.StructArgs \\(pgx binds NULL\\)"
+	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.StrictStructArgs(WithPtr{}))
+	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", Rewriter{})
+	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = $1", Unrelated{})
+	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = $1", Lookalike{})
 	var u struct{ ID int64 }
 	_ = pgxscan.Get(ctx, pool, &u, "SELECT id FROM users WHERE email = @email", pgx.NamedArgs{"email": email})
 	_ = pgxscan.Get(ctx, pool, &u, "SELECT id FROM userz WHERE email = @email", pgx.NamedArgs{"email": email}) // want "\\[unknown-table\\]"
@@ -83,6 +110,7 @@ func Typed(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool, db *sql.DB, 
 	_, _ = conn.Exec(ctx, string(Rename), pgx.NamedArgs{"name": "Ada", "email": 1}) // want "\\[param-type-mismatch\\] `email` is int, but func\\(name string, email string\\) expects string"
 	_, _ = conn.Exec(ctx, string(Rename), pgx.NamedArgs{"name": "Ada"})             // want "`@email` has no value in pgx\\.NamedArgs"
 	_, _ = conn.Exec(ctx, string(Rename), "Ada", "ada@example.com")                 // want "the query has @name placeholders, which only pgx's NamedArgs bind"
+	_, _ = conn.Exec(ctx, string(Rename), "Ada")                                    // want "the query has @name placeholders, which only pgx's NamedArgs bind"
 	_, _ = conn.Exec(ctx, string(Search), "ada")
 	_, _ = conn.Exec(ctx, string(Broken), pgx.NamedArgs{"a": "x"})
 	_, _ = conn.Exec(ctx, string(Rename), pgx.StructArgs(1))

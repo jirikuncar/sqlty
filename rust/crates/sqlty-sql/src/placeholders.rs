@@ -236,7 +236,9 @@ fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, To
             b'"' => Some(quoted_end(bytes, i, styles.backslash_escapes)),
             b'`' => Some(quoted_end(bytes, i, false)),
             b'-' if bytes.get(i + 1) == Some(&b'-') => Some(line_end(bytes, i)),
-            b'/' if bytes.get(i + 1) == Some(&b'*') => Some(block_comment_end(bytes, i)),
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                Some(block_comment_end(bytes, i, styles.pgx_names))
+            }
             b'$' if styles.pgx_names => dollar_quote_end(sql, i),
             _ => None,
         };
@@ -357,9 +359,16 @@ fn line_end(bytes: &[u8], start: usize) -> usize {
         .map_or(bytes.len(), |n| start + n)
 }
 
-fn block_comment_end(bytes: &[u8], start: usize) -> usize {
-    bytes[start + 2..]
-        .windows(2)
-        .position(|w| w == b"*/")
-        .map_or(bytes.len(), |n| start + 2 + n + 2)
+fn block_comment_end(bytes: &[u8], start: usize, nested: bool) -> usize {
+    let mut depth = 0;
+    let mut i = start;
+    while i + 1 < bytes.len() {
+        match &bytes[i..i + 2] {
+            b"/*" if depth == 0 || nested => (depth, i) = (depth + 1, i + 2),
+            b"*/" if depth == 1 => return i + 2,
+            b"*/" => (depth, i) = (depth - 1, i + 2),
+            _ => i += 1,
+        }
+    }
+    bytes.len()
 }

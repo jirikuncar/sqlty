@@ -16,7 +16,7 @@ use sqlty_sql::analyzer::TypeOverrides;
 
 /// The configuration and schemas under a directory, and the answer to each query respelled
 /// with pgx's named placeholders, which a typed query and each of its calls ask again.
-pub struct Project(Mutex<Result<Workspace, String>>, Mutex<Answered>);
+pub struct Project(Mutex<(Result<Workspace, String>, Answered)>);
 
 type Answered = HashMap<(*const FileSettings, String), (Arc<FileSettings>, Value)>;
 
@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sqlty_open(root: *const u8, len: usize) -> *mut Project
     let workspace = unsafe { text(root, len) }.and_then(|root| {
         guarded(|| Workspace::root(Path::new(root), Arc::new(Disk), (3, 14), Vec::new()))
     });
-    Box::into_raw(Box::new(Project(Mutex::new(workspace), Mutex::default())))
+    Box::into_raw(Box::new(Project(Mutex::new((workspace, Answered::new())))))
 }
 
 /// The columns, parameters and diagnostics of `sql`, a query of the file `path`, read with
@@ -90,38 +90,40 @@ pub unsafe extern "C" fn sqlty_query(
             Ok((path, text(sql, sql_len)?, declared))
         })
     };
-    let project = unsafe { &*project };
-    answer(project, request, |workspace, (path, sql, declared)| {
-        let settings = workspace.settings(Path::new(path))?;
-        let rules = Checker::of(&settings, None).rules;
-        let asked = sqlty_wasm::Asked {
-            language: Some(sqlty_wasm::Language::Go),
-            overrides: Some(TypeOverrides::new(&settings.types, settings.dialect)?),
-            ..sqlty_wasm::Asked::default()
-        };
-        let schema = settings.schema.as_deref();
-        let mut answer =
-            sqlty_wasm::declared::ask(&declared, sql, settings.dialect, schema, |asked_sql| {
-                let query =
-                    || sqlty_wasm::query(asked_sql, settings.dialect, schema, &rules, &asked);
-                if asked_sql == sql {
-                    return query();
-                }
-                let mut answered = project.1.lock().unwrap_or_else(PoisonError::into_inner);
-                answered
-                    .entry((Arc::as_ptr(&settings), asked_sql.to_string()))
-                    .or_insert_with(|| (Arc::clone(&settings), query()))
-                    .1
-                    .clone()
-            });
-        answer["warnings"] = json!(workspace.warnings());
-        let schema = settings
-            .schema
-            .as_ref()
-            .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
-        sqlty_wasm::declared::judge(&mut answer, &declared, schema);
-        Ok(answer)
-    })
+    answer(
+        unsafe { &*project },
+        request,
+        |workspace, answered, (path, sql, declared)| {
+            let settings = workspace.settings(Path::new(path))?;
+            let rules = Checker::of(&settings, None).rules;
+            let asked = sqlty_wasm::Asked {
+                language: Some(sqlty_wasm::Language::Go),
+                overrides: Some(TypeOverrides::new(&settings.types, settings.dialect)?),
+                ..sqlty_wasm::Asked::default()
+            };
+            let schema = settings.schema.as_deref();
+            let mut answer =
+                sqlty_wasm::declared::ask(&declared, sql, settings.dialect, schema, |asked_sql| {
+                    let query =
+                        || sqlty_wasm::query(asked_sql, settings.dialect, schema, &rules, &asked);
+                    if asked_sql == sql {
+                        return query();
+                    }
+                    answered
+                        .entry((Arc::as_ptr(&settings), asked_sql.to_string()))
+                        .or_insert_with(|| (Arc::clone(&settings), query()))
+                        .1
+                        .clone()
+                });
+            answer["warnings"] = json!(workspace.warnings());
+            let schema = settings
+                .schema
+                .as_ref()
+                .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
+            sqlty_wasm::declared::judge(&mut answer, &declared, schema);
+            Ok(answer)
+        },
+    )
 }
 
 /// `{"severities": ..., "functions": ..., "warnings": ...}`: the severity of each rule by name
@@ -141,7 +143,7 @@ pub unsafe extern "C" fn sqlty_severities(
     path_len: usize,
 ) -> *mut Answer {
     let path = unsafe { text(path, path_len) };
-    answer(unsafe { &*project }, path, |workspace, path| {
+    answer(unsafe { &*project }, path, |workspace, _, path| {
         let settings = workspace.settings(Path::new(path))?;
         let rules = Checker::of(&settings, None).rules;
         let named = Rule::ALL.iter().map(|&rule| {
@@ -194,7 +196,7 @@ pub unsafe extern "C" fn sqlty_suppress(
     answer(
         unsafe { &*project },
         request,
-        |workspace, (path, comments, found)| {
+        |workspace, _, (path, comments, found)| {
             let settings = workspace.settings(Path::new(path))?;
             let rules = Checker::of(&settings, None).rules;
             Ok(sqlty_wasm::suppress(&comments, &found, &rules))
@@ -205,12 +207,13 @@ pub unsafe extern "C" fn sqlty_suppress(
 fn answer<T>(
     project: &Project,
     request: Result<T, String>,
-    run: impl FnOnce(&mut Workspace, T) -> Result<Value, String>,
+    run: impl FnOnce(&mut Workspace, &mut Answered, T) -> Result<Value, String>,
 ) -> *mut Answer {
     let answer = request.and_then(|request| {
-        let mut workspace = project.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut opened = project.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (workspace, answered) = &mut *opened;
         let workspace = workspace.as_mut().map_err(|error| error.clone())?;
-        guarded(|| run(workspace, request))
+        guarded(|| run(workspace, answered, request))
     });
     let answer = answer.unwrap_or_else(|error| json!({ "error": error }));
     Box::into_raw(Box::new(Answer(answer.to_string().into_bytes())))
