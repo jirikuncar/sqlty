@@ -74,7 +74,7 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file",
     ),
     "python-version": KeyDoc(
-        '`"3.10"` to `"3.15"`',
+        '`"3.12"` to `"3.15"`',
         "lower bound of `requires-python`, else the environment's",
         "`rewrite`, `check`",
         "Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15",

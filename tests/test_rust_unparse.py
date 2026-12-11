@@ -7,6 +7,7 @@ import warnings
 import pytest
 
 from sqlty._core import unparse_expression
+from tests._tstrings import unreadable
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -55,7 +56,7 @@ def expected_unparse(source: str) -> str | None:
         warnings.simplefilter("ignore")
         try:
             return ast.unparse(ast.parse(source, mode="eval").body)
-        except SyntaxError, ValueError:
+        except (SyntaxError, ValueError):
             return None
 
 
@@ -144,6 +145,6 @@ SPELLINGS = [
 ]
 
 
-@pytest.mark.parametrize("source", SPELLINGS)
+@pytest.mark.parametrize("source", [s for s in SPELLINGS if not unreadable(s)])
 def test_spellings(source: str) -> None:
     assert unparse_expression(source) == expected_unparse(source)

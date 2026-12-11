@@ -1,6 +1,9 @@
 import ast
 import re
+import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).parent.parent
 LIMITS = ROOT / "scripts" / "internal-tests.txt"
@@ -58,12 +61,14 @@ def limits() -> dict[str, int]:
     return {name: int(n) for name, n in (line.split() for line in lines if line and line[0] != "#")}
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="test modules use t-strings")
 def test_no_new_tests_past_the_public_api() -> None:
     allowed = limits()
     over = {name: n for name, n in counts().items() if n > allowed.get(name, 0)}
     assert not over, f"tests past the public API, over {LIMITS.name}: {over}; move them to tests/"
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="test modules use t-strings")
 def test_limits_are_current() -> None:
     current = {name: n for name, n in counts().items() if n}
     assert limits() == current, f"set {LIMITS.name} to the current counts"

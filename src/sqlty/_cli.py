@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> None:
     except BrokenPipeError:
         _discard_stdout()
         code = 1
-    except KeyboardInterrupt, SystemExit:
+    except (KeyboardInterrupt, SystemExit):
         raise
     except BaseException as exc:
         import traceback

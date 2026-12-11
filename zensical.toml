@@ -166,9 +166,9 @@ code it checks.
 and Go queries typed as `sqlty.SQL[R, P]`, checked by `go vet` or golangci-lint (preview, \
 built from a checkout). \
 Not read: dbt or Jinja templates, and SQL assembled from arbitrary runtime strings.
-- **Python version:** the `sqlty` package (`SQL[T]`, the psycopg helpers) needs Python 3.14+. \
+- **Python version:** the `sqlty` package (`SQL[T]`, the psycopg helpers) needs Python 3.12+. \
 The native executable (`brew install jirikuncar/sqlty/sqlty`, `npx @sqlty/cli`) needs no \
-Python and runs `sqlty check` on code for any Python 3 version and on `.sql` files; \
+Python and runs `sqlty check` on code for Python 3.12 to 3.15 and on `.sql` files; \
 writing `SQL[T]` annotations into code needs the package.
 - **Linting:** over 80 rules for database apps, overview at `linting/`: totals a join inflates \
 (`fanout-aggregate`, `chasm-join`), writes without a `WHERE` (`missing-where`), `NULL` or \

@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 WORKER = os.environ.get("PYTEST_XDIST_WORKER")
+
+collect_ignore = (
+    [] if sys.version_info >= (3, 14) else ["test_psycopg_templates.py", "test_template_strings.py"]
+)
 
 
 def _worker_database(dsn: str, *, create: bool) -> str:

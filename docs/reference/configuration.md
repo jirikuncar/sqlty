@@ -103,7 +103,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`version`](#version) | version specifier, such as `">=16"` | any version | `check` | Server versions the database runs on: syntax and functions the oldest lacks are reported |
 | [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
 | [`python`](#python) | path | discovered | `rewrite`, `check` | Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file |
-| [`python-version`](#python-version) | `"3.10"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
+| [`python-version`](#python-version) | `"3.12"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
 | [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file |
 | [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
@@ -237,7 +237,7 @@ only. `sqlty check --show-settings` prints the interpreter and what chose it.
 
 ## `python-version`
 
-The Python version sqlty reads your sources as, one of `"3.10"` to `"3.15"`. It decides
+The Python version sqlty reads your sources as, one of `"3.12"` to `"3.15"`. It decides
 which standard-library modules exist (`annotationlib` from 3.14) and whether generated
 parameter `TypedDict`s are closed (3.15). CLI: `--python-version`, which overrides this
 key. Without either, sqlty takes the lower bound of `requires-python` in the nearest

@@ -51,7 +51,7 @@ def rows() -> Iterator[Row]:
             continue
         try:
             column = cls(name="c", soClass=so_class, creationOrder=0, **KWARGS.get(name, {}))
-        except TypeError, AttributeError, AssertionError:
+        except (TypeError, AttributeError, AssertionError):
             continue
         for dialect, method in (
             ("postgres", "_postgresType"),
