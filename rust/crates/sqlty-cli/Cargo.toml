@@ -17,6 +17,7 @@ workspace = true
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
+ctrlc = "3.5.4"
 mimalloc.workspace = true
 rayon = "1.12"
 regex.workspace = true

@@ -64,10 +64,7 @@ pub trait Host {
     fn flush(&mut self) {}
     /// The batches of paths changed under `roots`, for `check --watch`; the iterator ends
     /// on Ctrl+C.
-    fn watch(&mut self, roots: &[PathBuf]) -> Result<Changes, String> {
-        crate::watch::Changes::new(roots, Box::new(|| false))
-            .map(|changes| Box::new(changes) as Changes)
-    }
+    fn watch(&mut self, roots: &[PathBuf]) -> Result<Changes, String>;
 }
 
 pub(crate) fn warn_all(host: &mut dyn Host, workspace: &Workspace) {

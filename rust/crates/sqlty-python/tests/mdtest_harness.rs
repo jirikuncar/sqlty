@@ -124,7 +124,10 @@ SELECT '[1,2)'::INT4RANGE
 ```
 "#;
 
-const RUNNER: python::Python = python::Python { sqruff: None };
+const RUNNER: python::Python = python::Python {
+    sqruff: None,
+    version: None,
+};
 
 fn write(name: &str, text: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
