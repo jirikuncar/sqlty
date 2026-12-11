@@ -1,9 +1,17 @@
 package noschema
 
-import "github.com/jirikuncar/sqlty/go"
+import (
+	"database/sql"
+
+	"github.com/jirikuncar/sqlty/go"
+)
 
 type Row struct {
 	Email string
 }
 
 var Get = sqlty.SQL[Row, sqlty.NoParams]("SELECT email FROM users") // want "sqlty: .*missing\\.sql"
+
+func Plain(db *sql.DB) {
+	_, _ = db.Query("SELECT oops FROM userz WHERE id = $1")
+}

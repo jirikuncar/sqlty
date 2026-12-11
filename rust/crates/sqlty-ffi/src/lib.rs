@@ -132,7 +132,11 @@ pub unsafe extern "C" fn sqlty_query(
                     .and_then(|sql| overrides.for_type(sql));
                 param["configured"] = json!(found);
             }
-            sqlty_wasm::declared::judge(&mut answer, &declared);
+            let schema = settings
+                .schema
+                .as_ref()
+                .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
+            sqlty_wasm::declared::judge(&mut answer, &declared, schema);
             Ok(answer)
         },
     )

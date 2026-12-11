@@ -11,6 +11,15 @@ against the schema of the nearest configuration above each Go file, report each 
 on one line naming its rule, and offer the engine's fixes as suggested fixes.
 Verified by: go/analyzer/analyzer_test.go, go/golangci/plugin_test.go
 
+r[hosts.go.drivers]
+A string literal, named constant or constant concatenation passed as the query of a
+`database/sql`, pgx v5, sqlx or scany call that `sqlty-vet` checks for `SQL[R, P]` MUST,
+when a schema is set, be checked with the SQL rules, and its placeholders compared with the
+call's arguments (`param-count-mismatch`): sqlx's `Named` functions bind `:name`, the others
+numbered placeholders. Without a schema it MUST produce nothing. The engine counts and
+judges; the analyzer passes it the constant and the number of arguments.
+Verified by: go/analyzer/testdata/plain/plain.go, rust/crates/sqlty-wasm/tests/declared.rs
+
 r[hosts.go.helpers]
 A call of a function or method whose last parameters are a `sqlty.SQL[R, P]` and a
 variadic `...any` MUST have its variadic arguments checked against `P`, as `pgxq` calls are

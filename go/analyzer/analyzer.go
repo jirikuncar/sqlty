@@ -719,6 +719,9 @@ func prepares(pass *analysis.Pass, call *ast.CallExpr) bool {
 
 func checkCall(s *scope, call *ast.CallExpr) {
 	pass := s.pass
+	if fn, ok := callee(pass, call).(*types.Func); ok && fn.Pkg() != nil && takesQuery(fn) && checkPlain(pass, call, fn) {
+		return
+	}
 	if call.Ellipsis.IsValid() {
 		return
 	}
@@ -773,6 +776,42 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		reportJudged(pass, call.Args[i-1].Pos(), q.Judged)
 		return
 	}
+}
+
+func checkPlain(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) bool {
+	sig := fn.Signature()
+	i := slices.IndexFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool {
+		return types.Identical(v.Type(), types.Typ[types.String])
+	})
+	if i < 0 || i >= len(call.Args) {
+		return false
+	}
+	if _, typed := queryParams(pass, call.Args[i]); typed {
+		return false
+	}
+	lit := call.Args[i]
+	tv := pass.TypesInfo.Types[lit]
+	if tv.Value == nil {
+		return true
+	}
+	plain := &engine.Call{Named: strings.HasPrefix(fn.Name(), "Named")}
+	args := call.Args[i+1:]
+	if sig.Variadic() && i == sig.Params().Len()-2 && !call.Ellipsis.IsValid() && !slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
+		plain.Args = new(len(args))
+	}
+	sql := constant.StringVal(tv.Value)
+	q, err := ask(pass, lit.Pos(), sql, engine.Declared{Call: plain})
+	if err != nil {
+		if severities(pass, lit.Pos()) != nil {
+			report(pass, lit.Pos(), "internal-error", "%v", err)
+		}
+		return true
+	}
+	for _, d := range q.Diagnostics {
+		reportFixed(pass, position(pass.Fset, lit, d.Start), d.Rule, sqlFixes(lit, sql, d.Fix), d.Message)
+	}
+	reportJudged(pass, call.Pos(), q.Judged)
+	return true
 }
 
 func helperQuery(pass *analysis.Pass, call *ast.CallExpr) (int, bool) {
