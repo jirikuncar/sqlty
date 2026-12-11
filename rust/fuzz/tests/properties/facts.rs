@@ -87,7 +87,7 @@ def same(text, rust):
 "#;
 
 fn same(text: &str) -> Result<(), TestCaseError> {
-    let rust = sqlty_python::module::facts(text).map(|found| {
+    let rust = sqlty_python::module::facts(text, python::version()).map(|found| {
         let imports: Vec<_> = found
             .imports
             .into_iter()
