@@ -226,11 +226,21 @@ import aiosql
 
 
 # sqlty: generated
+class AddManyParams(typing.TypedDict):
+    name: str
+
+
+# sqlty: generated
 class UsersQueries(typing.Protocol):
     # error: [narrow-type]
     def get_user(self, conn: sqlite3.Connection, *, id: int) -> tuple[int, int, str | None] | None: ...
     # error: [stale-query-protocol] "`sql/users.sql` has no query `list_all`"
     def list_all(self, conn: sqlite3.Connection) -> collections.abc.Iterator[tuple[str]]: ...
+    def count_users(self, conn: sqlite3.Connection) -> int | None: ...
+    def rename(self, conn: sqlite3.Connection, *, name: str, id: int) -> int: ...
+    def add_user(self, conn: sqlite3.Connection, *, name: str) -> int | None: ...
+    def add_many(self, conn: sqlite3.Connection, params: collections.abc.Iterable[AddManyParams], /) -> int: ...
+    def reset(self, conn: sqlite3.Connection) -> str: ...
 
 
 # error: [stale-query-protocol] "`UsersQueries` has no method for query `list_names` of `sql/users.sql`"
@@ -340,15 +350,45 @@ queries = typing.cast(UsersQueries, aiosql.from_path("sql/users.sql", "sqlite3")
 # fixed:
 # fixed:
 # fixed: queries = typing.cast(UsersQueries, aiosql.from_path("sql/users.sql", "sqlite3"))
+```
+
+`strip` of the fixed file keeps the hand-written class and the generated `TypedDict` it
+names.
+
+```python
+import collections.abc
+import sqlite3
+import typing
+
+import aiosql
+
+
+# sqlty: generated
+class AddManyParams(typing.TypedDict):
+    name: str
+
+
+class UsersQueries(typing.Protocol):
+    def count_users(self, conn: sqlite3.Connection) -> int | None: ...
+    def add_many(self, conn: sqlite3.Connection, params: collections.abc.Iterable[AddManyParams], /) -> int: ...
+
+
+queries = typing.cast(UsersQueries, aiosql.from_path("sql/users.sql", "sqlite3"))
+# stripped: import collections.abc
 # stripped: import sqlite3
 # stripped: import typing
 # stripped:
 # stripped: import aiosql
 # stripped:
 # stripped:
+# stripped: # sqlty: generated
+# stripped: class AddManyParams(typing.TypedDict):
+# stripped:     name: str
+# stripped:
+# stripped:
 # stripped: class UsersQueries(typing.Protocol):
 # stripped:     def count_users(self, conn: sqlite3.Connection) -> int | None: ...
-# stripped:     def extra(self) -> None: ...
+# stripped:     def add_many(self, conn: sqlite3.Connection, params: collections.abc.Iterable[AddManyParams], /) -> int: ...
 # stripped:
 # stripped:
 # stripped: queries = typing.cast(UsersQueries, aiosql.from_path("sql/users.sql", "sqlite3"))

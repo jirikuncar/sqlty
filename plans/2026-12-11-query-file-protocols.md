@@ -8,8 +8,8 @@ of issue 945 (dropped for want of a plan).
 
 ## Problem
 
-aiosql 16 requires each header to list its parameters (`get-user(id)^`) unless
-`mandatory_parameters=False`. On main 67845c1, `aiosql.from_path("sql/users.sql", "sqlite3").get_user_by_email(conn,
+aiosql 16 requires a header to list its parameters (`get-user(id)^`), except for `#`, `*!`
+and `<!`, unless `mandatory_parameters=False`. On main 67845c1, `aiosql.from_path("sql/users.sql", "sqlite3").get_user_by_email(conn,
 emial=...)` is `Any` to mypy 2.4.1 and `Unknown` to ty 1.4.0: a misspelled argument, a
 wrong row use or a missing query all pass. `sqlty check -v` already infers each query's
 parameters and row type but prints them only.
@@ -82,6 +82,6 @@ PugSQL (`pugsql.module(dir)`, dict rows), `from_path` of a directory (nested `Qu
 
 ## Open questions
 
-1. Is the `cast` + `Protocol` design right, or a generated module or `SQL.file` (see the
-   worked examples in project file `query-file-types/options.md`)?
+1. Is the `cast` + `Protocol` design right, or a generated module or `SQL.file` (worked
+   examples are in the maintainer's notes, outside the repository)?
 2. Include PugSQL in the first cut?

@@ -109,16 +109,28 @@ A `Protocol` given to `typing.cast` around a call that resolves to `aiosql.from_
 exactly two arguments, both string literals, the first naming a `queries` file (resolved
 against the configuration file's directory) and the second one of `sqlite3`, `aiosqlite`,
 `psycopg` or `apsycopg`, MUST be checked against that file. Each named query MUST have a
-method of its aiosql name taking `self`, `conn` and, as keyword-only arguments, the query's
-parameters; a `*!` query takes one positional argument instead
-(`r[hosts.python.queries-files.protocol-returns]
-A method MUST be `async def` for `aiosqlite` and `apsycopg`, except a plain select, and
-return what the table below gives, with `R` the row type, `T` the type of a single column
-and `Iterator` and `AsyncIterator` from `collections.abc`. `conn` is `sqlite3.Connection`,
-`aiosqlite.Connection`, `psycopg.Connection[psycopg.rows.TupleRow]` or
-`psycopg.AsyncConnection[psycopg.rows.TupleRow]`. The positional argument of a `*!` method
-is `collections.abc.Iterable[<Name>Params]`, the generated `TypedDict` of its parameters
-(`r[hosts.python.sql.params]`).
+method of its aiosql name taking `self`, `conn` and, as keyword-only arguments, the
+parameters its SQL names; a `*!` method takes one positional argument instead. A missing
+method, a method that is neither a query nor the `_cursor` variant aiosql adds for a
+select, a parameter name that is not one of the query's, and a return type other than the
+one the returns table gives MUST each be one `stale-query-protocol` diagnostic (an error,
+fixable). Parameter types MUST be checked as `P` is (`params-type-mismatch`). Rows are the
+driver's default tuples: a `tuple[...]` row MUST be checked as a `SQL[tuple[...]]` wrapper
+is (`stale-type`, `narrow-type`), and any other row type MUST be `tuple-rows`. A query with
+a `record_class` header or `:obj.attr` parameters, and a `_cursor` method, MUST NOT be
+checked beyond the method's presence. Any other `cast`, and a `from_path` call with other
+arguments, MUST NOT be checked. The playground and ESLint have no query files and MUST NOT
+report it, a difference from `r[hosts.parity]`.
+Verified by: tests/mdtest/queries/query_protocols.md
+
+r[hosts.python.queries-files.protocol-returns]
+A method of a checked protocol MUST be `async def` for `aiosqlite` and `apsycopg`, except a
+plain select, and return what the table below gives, with `R` the row type, `T` the type of
+a single column and `Iterator` and `AsyncIterator` from `collections.abc`. `conn` is
+`sqlite3.Connection`, `aiosqlite.Connection`, `psycopg.Connection[psycopg.rows.TupleRow]`
+or `psycopg.AsyncConnection[psycopg.rows.TupleRow]`. The positional argument of a `*!`
+method is `collections.abc.Iterable[<Name>Params]`, the generated `TypedDict` of its
+parameters.
 Verified by: tests/mdtest/queries/query_protocols.md
 
 | Suffix | `sqlite3` | `psycopg` | `aiosqlite` | `apsycopg` |
@@ -200,16 +212,22 @@ Verified by: tests/test_core_invariants.py::test_rewrite_and_strip_are_idempoten
 
 r[hosts.python.rewrite.generated]
 With `row-style` other than `tuple`, `json-types = "typing.TypedDict"`, or a query-file
-`Protocol` (`r[hosts.python.rewrite.queries-protocol]
+protocol to write, generated classes
+MUST be written above the first query that uses them, under a `# sqlty: generated`
+comment, and kept in step on later runs.
+Verified by: tests/mdtest/rewrite/row_style.md, tests/mdtest/rewrite/json_typeddicts.md
+
+r[hosts.python.rewrite.queries-protocol]
 `rewrite` and `check --fix` MUST wrap a `from_path` call that
 `r[hosts.python.queries-files.protocol]` would check, and that no `cast` wraps, in
 `typing.cast(<Stem>Queries, ...)`, `<Stem>` the file name in PascalCase (with `2`, `3`, ...
 appended when the module already binds the name to another class), and write that
 `Protocol` as a generated class with the `Params` classes its `*!` methods need. Rows are
 `tuple[...]` whatever `row-style` says. Calls of one file in one module share one class.
-A fix of `stale-query-protocol` MUST make a generated class what `rewrite` would write, and
-only add missing methods to a hand-written one. `strip` MUST remove the generated class and
-the `cast` around it, and leave a `cast` to a hand-written class.
+A fix of `stale-query-protocol` MUST make a generated protocol what `rewrite` would write,
+and only add missing methods to a hand-written one. `strip` MUST remove a generated
+protocol and the `cast` around it, and keep a hand-written protocol, its `cast` and the
+generated classes it names.
 Verified by: tests/mdtest/queries/query_protocols.md
 
 ## Magic codec
