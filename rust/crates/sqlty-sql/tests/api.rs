@@ -82,6 +82,30 @@ fn type_overrides_name_their_modules() {
 }
 
 #[test]
+fn a_type_is_configured_by_the_entry_it_comes_from() {
+    let types = [
+        ("UUID".to_string(), "app.Id".to_string()),
+        ("t.a".to_string(), "app.Money".to_string()),
+        ("t.b".to_string(), "int".to_string()),
+    ];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
+    let configured = |sql_type: Option<&str>, python: Option<&'static str>| {
+        overrides.configured(sql_type, python).map(str::to_string)
+    };
+    assert_eq!(
+        configured(Some("UUID"), Some("app.Id")).as_deref(),
+        Some("app.Id")
+    );
+    assert_eq!(configured(Some("UUID"), Some("uuid.UUID")), None);
+    assert_eq!(
+        configured(Some("INT"), Some("app.Money")).as_deref(),
+        Some("app.Money")
+    );
+    assert_eq!(configured(Some("INT"), Some("int")), None);
+    assert_eq!(configured(None, None), None);
+}
+
+#[test]
 fn python_types_are_those_columns_take() {
     let types = analyzer::python_types();
     for python in [

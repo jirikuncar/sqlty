@@ -8,7 +8,6 @@ that cite it.
 | Id | Requirements | Kind | Closes with |
 |----|--------------|------|-------------|
 | D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
-| D5 | `hosts.answers.language-neutral` | record and code | one `type` field per answer, ADR amendment |
 | D9 | `hosts.python.source.cpython` | code | parse at the configured version, unsupported syntax unparsed |
 | D10 | `hosts.python.source.version` | code | version ranges for standard-library classes |
 
@@ -24,17 +23,6 @@ matching the raw text, so `'::'` in a string literal or comment also fires. The 
 judges both for a plain constant query (`r[hosts.go.drivers]`), so the messages live twice. Close: send how
 the call binds its placeholders with the declaration and judge both in the engine, from
 the parsed query.
-
-## D5. Per-language fields in engine answers
-
-Spec: answers hold language-neutral kinds, never a field per host language
-(`r[hosts.answers.language-neutral]`). The `query` answer of `sqlty-wasm` sets
-`typescript` on each column and parameter for TypeScript and `python_type` on every
-column (`rust/crates/sqlty-wasm/src/lib.rs`, published in `npm/wasm/index.d.ts`), while Go
-columns answer `type`; the Consequences of
-[adr/0024](../adr/0024-host-code-stays-minimal.md) expect answers to grow per-language
-fields (`typescript`, `go`). Close: answer each host's type as `type`, drop `python_type`,
-and amend ADR 0024.
 
 ## D9. Every Python version's syntax is read at any `python-version`
 

@@ -491,8 +491,6 @@ async function start(root, signal) {
     const queries = found.queries.map((query) => ({
       ...query,
       row_type: query.type,
-      columns: query.columns.map((column) => ({ ...column, type: column.typescript })),
-      params: query.params.map((param) => ({ ...param, type: param.typescript })),
     }));
     return { ...found, queries, fixed: fixed(source, found.diagnostics) };
   }

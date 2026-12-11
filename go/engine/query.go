@@ -5,15 +5,13 @@ import (
 	"unicode/utf8"
 )
 
-// Column is a result column of a query; PythonType is the Python type sqlty writes for it, such as the Literal of an enum's labels.
-// Configured is the type the types table of the configuration gives it, such as
+// Column is a result column of a query. Configured is the type the types table of the configuration gives it, such as
 // github.com/google/uuid.UUID. Types are the Go types its driver scans it into, best first,
 // and Type the type a field scanning it is declared as, "" when sqlty knows none. Fields are the fields of a
 // composite type, or of the element of an array of one, in declaration order.
 type Column struct {
 	Name       string   `json:"name"`
 	SQLType    *string  `json:"sql_type"`
-	PythonType *string  `json:"python_type"`
 	Nullable   *bool    `json:"nullable"`
 	Configured *string  `json:"configured"`
 	Types      []string `json:"types"`
