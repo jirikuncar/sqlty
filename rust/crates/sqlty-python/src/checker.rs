@@ -1167,12 +1167,6 @@ fn collect_literals(
     for part in split_top(ty, '|') {
         if part == "None" {
             *optional = true;
-        } else if let Some(inner) = part
-            .strip_prefix("Optional[")
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            *optional = true;
-            collect_literals(inner, values, optional, found)?;
         } else {
             let inner = part
                 .strip_suffix(']')?
@@ -1329,8 +1323,6 @@ fn list_item(text: &str) -> Option<&str> {
     text.strip_prefix("list[")?.strip_suffix(']')
 }
 
-type Class = (&'static str, fn(&str) -> bool);
-
 fn admits_tuple(annotated: &str, inferred: &str) -> bool {
     fn literal_class(member: &str) -> Option<&'static str> {
         let values = member
@@ -1339,15 +1331,14 @@ fn admits_tuple(annotated: &str, inferred: &str) -> bool {
             .strip_prefix("Literal[")?
             .strip_suffix(']')?;
         let values = split_top(values, ',');
-        let classes: [Class; 3] = [
-            ("str", |v| v.starts_with(['\'', '"'])),
-            ("bool", |v| matches!(v, "True" | "False")),
-            ("int", |v| v.parse::<i64>().is_ok()),
-        ];
-        classes
-            .into_iter()
-            .find(|(_, is)| values.iter().all(|v| is(v)))
-            .map(|(class, _)| class)
+        if values.iter().all(|v| v.starts_with(['\'', '"'])) {
+            Some("str")
+        } else {
+            values
+                .iter()
+                .all(|v| v.parse::<i64>().is_ok())
+                .then_some("int")
+        }
     }
     fn admits(annotated: &str, inferred: &str) -> bool {
         let members = union_members(annotated);

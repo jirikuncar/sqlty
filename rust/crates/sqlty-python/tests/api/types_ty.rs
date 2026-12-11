@@ -41,3 +41,51 @@ fn a_long_newtype_chain_drops_on_a_small_stack() {
         .map(std::thread::JoinHandle::join);
     assert!(matches!(dropped, Ok(Ok(()))));
 }
+
+#[test]
+fn each_inferred_column_type_has_its_class() {
+    let names = [
+        "int",
+        "str",
+        "float",
+        "bool",
+        "bytes",
+        "list",
+        "dict",
+        "datetime.date",
+        "datetime.datetime",
+        "datetime.time",
+        "datetime.timedelta",
+        "uuid.UUID",
+        "decimal.Decimal",
+        "typing.Any",
+        "None",
+        "ipaddress.IPv4Address",
+        "ipaddress.IPv6Address",
+        "ipaddress.IPv4Interface",
+        "ipaddress.IPv6Interface",
+        "ipaddress.IPv4Network",
+        "ipaddress.IPv6Network",
+    ];
+    let builtins = builtins();
+    assert!(names.iter().all(|name| builtins.column(name).is_some()));
+    assert!(builtins.column("set").is_none());
+}
+
+#[test]
+fn equal_types_and_the_promotions_a_subtype_takes() {
+    let class = |name: &str| Ty::Class(Arc::clone(builtins().column(name).unwrap()));
+    let (int, float, str) = (class("int"), class("float"), class("str"));
+    assert!(Ty::Never.same(&Ty::Never));
+    let union = Ty::Union(vec![int.clone(), str.clone()]);
+    assert!(union.same(&Ty::Union(vec![str.clone(), int.clone()])));
+    assert!(!union.same(&Ty::Union(vec![int.clone(), float.clone()])));
+    assert_eq!(
+        is_subtype(Some(&int), Some(&float), Promotions::Numeric),
+        Some(true)
+    );
+    assert_eq!(
+        is_subtype(Some(&str), Some(&float), Promotions::Numeric),
+        Some(false)
+    );
+}

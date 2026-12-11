@@ -40,9 +40,7 @@ assert utf_8_codec is not None, "UTF-8 codec not found"
 class IncrementalDecoder(codecs.BufferedIncrementalDecoder):
     """The ``sqlty`` codec's incremental decoder: transforms the module once all of it is read."""
 
-    def _buffer_decode(
-        self, input: Buffer, errors: str, final: bool
-    ) -> tuple[str, int]:  # pragma: no cover
+    def _buffer_decode(self, input: Buffer, errors: str, final: bool) -> tuple[str, int]:
         if final:
             return decode(input, errors)
         else:

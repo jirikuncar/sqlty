@@ -227,6 +227,36 @@ class Derived(Remote):
 # rows:   label: str
 ```
 
+Two modules that import a name from each other give a base of that name no fields.
+
+`a.py`:
+
+```python
+from dataclasses import dataclass
+from b import Base
+
+@dataclass
+class Other(Base):
+    count: int
+```
+
+`b.py`:
+
+```python
+from a import Base
+```
+
+```python
+from dataclasses import dataclass
+from a import Base
+
+@dataclass
+class Derived(Base):
+    label: str
+# rows: Derived dataclass
+# rows:   label: str
+```
+
 ## Typing generics
 
 `typing`'s aliases of the builtin generics are the builtins, whatever the import;

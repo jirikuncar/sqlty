@@ -20,19 +20,23 @@ pub(crate) fn insert_imports(source: &str, imports: &[String]) -> String {
 
 pub(crate) fn import_edit(source: &str, imports: &[String]) -> Edit {
     let at = header_end(source);
+    if at > 0 && !source[..at].ends_with('\n') {
+        return Edit::new(
+            at..at,
+            imports
+                .iter()
+                .map(|import| format!("; {import}"))
+                .collect::<String>(),
+        );
+    }
     let eol = line_ending(source, at);
-    let sep = if at > 0 && !source[..at].ends_with('\n') {
-        eol
-    } else {
-        ""
-    };
     let blank = source[at..]
         .split_inclusive('\n')
         .take_while(|line| line.trim().is_empty() && line.ends_with('\n'))
         .map(str::len)
         .sum::<usize>();
     if at == 0 || blank == 0 {
-        return Edit::new(at..at, format!("{sep}{}{eol}", imports.join(eol)));
+        return Edit::new(at..at, format!("{}{eol}", imports.join(eol)));
     }
     let next = source[at + blank..].trim_start();
     let gap = if next.is_empty() || next.starts_with("import ") || next.starts_with("from ") {
@@ -126,6 +130,15 @@ fn header(source: &str) -> (usize, Option<usize>) {
         let last = source[..line_end].trim_end_matches(['\n', '\r']);
         let last_start = last.rfind('\n').map_or(0, |i| i + 1);
         let code = last[last_start..].split('#').next().unwrap_or_default();
+        let statement = code.match_indices(';').map(|(at, _)| at).find(|&at| {
+            let next = code[at + 1..].trim_start();
+            !next.is_empty() && !next.starts_with("from __future__ import")
+        });
+        if let Some(semicolon) = statement {
+            end = last_start + semicolon;
+            stmt = Some(end);
+            break;
+        }
         stmt = Some(last_start + code.trim_end().len());
         pos = line_end;
         end = line_end;

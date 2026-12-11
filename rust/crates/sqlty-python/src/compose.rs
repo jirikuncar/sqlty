@@ -34,15 +34,8 @@ pub struct Declared<'a> {
     pub source: &'a Source,
 }
 
-impl std::fmt::Debug for Declared<'_> {
-    #[cfg_attr(coverage_nightly, coverage(off))]
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Declared({:?})", self.query)
-    }
-}
-
 /// A value an expression takes.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum Value<'a> {
     None,
     Bool(bool),
