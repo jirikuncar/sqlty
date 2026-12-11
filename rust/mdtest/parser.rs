@@ -217,6 +217,15 @@ pub fn parse(path: &Path, text: &str) -> Vec<Section> {
             i = end + 1;
             continue;
         }
+        if let Some(directive) = DIRECTIVE.captures(line.trim()) {
+            let value = directive.get(2).map_or("", |value| value.as_str());
+            let section = &mut sections[*stack.last().unwrap()];
+            section
+                .directives
+                .insert(directive[1].to_string(), value.to_string());
+            i += 1;
+            continue;
+        }
         if let Some(heading) = HEADING.captures(line) {
             let level = heading[1].len();
             while sections[*stack.last().unwrap()].level >= level && stack.len() > 1 {
@@ -225,17 +234,9 @@ pub fn parse(path: &Path, text: &str) -> Vec<Section> {
             let child = sections[*stack.last().unwrap()].child(&heading[2], level, i + 1);
             sections.push(child);
             stack.push(sections.len() - 1);
-            label = None;
-        } else if let Some(directive) = DIRECTIVE.captures(line.trim()) {
-            let value = directive.get(2).map_or("", |value| value.as_str());
-            let section = &mut sections[*stack.last().unwrap()];
-            section
-                .directives
-                .insert(directive[1].to_string(), value.to_string());
-        } else if let Some(found) = LABEL.captures(line) {
-            label = Some(found[1].to_string());
-        } else if !line.trim().is_empty() {
-            label = None;
+        }
+        if !line.trim().is_empty() {
+            label = LABEL.captures(line).map(|found| found[1].to_string());
         }
         i += 1;
     }
@@ -262,20 +263,21 @@ fn add_block(
     start: usize,
     tags: (bool, bool),
 ) {
-    if let Some(label) = label {
-        if let Some(module) = label.strip_suffix(".py") {
-            add_python(section, body, start, Some(module.replace('/', ".")));
+    match (label, lang) {
+        (Some(label), _) => {
+            if let Some(module) = label.strip_suffix(".py") {
+                add_python(section, body, start, Some(module.replace('/', ".")));
+            }
+            section.files.insert(label, body.join("\n"));
         }
-        section.files.insert(label, body.join("\n"));
-    } else if lang == "toml" {
-        let config: toml::Table = body.join("\n").parse().unwrap();
-        merge(&mut section.config, config);
-    } else if lang == "python" || lang == "py" {
-        add_python(section, body, start, None);
-    } else if lang == "sql" {
-        add_sql(section, body, start, tags);
-    } else if lang == "ts" {
-        add_ts(section, body, start);
+        (None, "toml") => {
+            let config: toml::Table = body.join("\n").parse().unwrap();
+            merge(&mut section.config, config);
+        }
+        (None, "python" | "py") => add_python(section, body, start, None),
+        (None, "sql") => add_sql(section, body, start, tags),
+        (None, "ts") => add_ts(section, body, start),
+        _ => {}
     }
 }
 

@@ -354,17 +354,21 @@ impl<'a> Respell<'a> {
 
     fn xml_root(&self, i: usize, edits: &mut Vec<Edit>) {
         for j in arguments(self.tokens, i + 1) {
-            if self.word(j, "VERSION") {
-                self.replace(j, j, "", edits);
-            } else if self.word(j, "NO")
-                && self.word(j + 1, "VALUE")
-                && self.word(j.wrapping_sub(1), "VERSION")
-            {
-                self.replace(j, j + 1, "NULL", edits);
-            } else if self.tokens[j].kind == Kind::Comma && self.word(j + 1, "STANDALONE") {
-                let end = closing(self.tokens, i + 1)
-                    .map_or(self.sql.len(), |close| self.tokens[close].start);
-                edits.push((self.tokens[j].start, end, String::new()));
+            match self.tokens[j].kind {
+                Kind::Word if self.word(j, "VERSION") => self.replace(j, j, "", edits),
+                Kind::Word
+                    if self.word(j, "NO")
+                        && self.word(j + 1, "VALUE")
+                        && self.word(j.wrapping_sub(1), "VERSION") =>
+                {
+                    self.replace(j, j + 1, "NULL", edits);
+                }
+                Kind::Comma if self.word(j + 1, "STANDALONE") => {
+                    let end = closing(self.tokens, i + 1)
+                        .map_or(self.sql.len(), |close| self.tokens[close].start);
+                    edits.push((self.tokens[j].start, end, String::new()));
+                }
+                _ => {}
             }
         }
     }
@@ -589,6 +593,8 @@ fn update_tables(sql: &str, tokens: &[Token], update: usize) -> Vec<(usize, usiz
     Vec::new()
 }
 
+const XMLTABLE_OPTIONS: [&str; 4] = ["PATH", "DEFAULT", "NOT", "NULL"];
+
 fn xmltable_options(sql: &str, tokens: &[Token], open: usize) -> Vec<(usize, usize, String)> {
     let word = |j: usize, name: &str| {
         let token = &tokens[j];
@@ -610,15 +616,17 @@ fn xmltable_options(sql: &str, tokens: &[Token], open: usize) -> Vec<(usize, usi
         rest = comma.map_or(&[][..], |k| &rest[k + 1..]);
         let mut options: Vec<(u8, usize)> = Vec::new();
         for (k, &j) in column.iter().enumerate() {
+            let Some(rank) = XMLTABLE_OPTIONS.iter().position(|name| word(j, name)) else {
+                continue;
+            };
             let after = |name: &str| k > 0 && word(column[k - 1], name);
-            if word(j, "PATH") {
-                options.push((0, tokens[j].start));
-            } else if word(j, "DEFAULT") {
-                options.push((1, tokens[j].start));
-            } else if word(j, "NOT") && column.get(k + 1).is_some_and(|&n| word(n, "NULL")) {
-                options.push((2, tokens[j].start));
-            } else if word(j, "NULL") && !(after("PATH") || after("DEFAULT") || after("NOT")) {
-                options.push((3, tokens[j].start));
+            let applies = match XMLTABLE_OPTIONS[rank] {
+                "NOT" => column.get(k + 1).is_some_and(|&n| word(n, "NULL")),
+                "NULL" => !(after("PATH") || after("DEFAULT") || after("NOT")),
+                _ => true,
+            };
+            if applies {
+                options.push((rank as u8, tokens[j].start));
             }
         }
         if options.is_sorted_by_key(|&(rank, _)| rank) && options.iter().all(|o| o.0 < 3) {
