@@ -117,6 +117,14 @@ fn a_column_without_from_completes_from_every_relation() {
         !pg("SELECT |").iter().any(|c| c.contains(":Column:")),
         "nothing typed"
     );
+    assert_eq!(
+        pg("SELECT | FROM users, (SELECT 1 AS x)")[..3],
+        [
+            "users.id:Column:users",
+            "users.name:Column:users",
+            "x:Column:"
+        ]
+    );
 }
 
 #[test]
@@ -190,6 +198,11 @@ fn from_ranks_the_relations_that_have_the_selected_columns() {
     assert_eq!(
         pg("SELECT EXTRACT(year FROM created_at) FROM |")[0],
         "events:Table:public"
+    );
+    assert_eq!(
+        pg("UPDATE zoo SET n = 1 FROM |")[0],
+        "accounts:Table:public",
+        "no SELECT list: by name"
     );
     let functions = complete("SELECT id FROM generate_s|", &catalog, "postgres");
     assert!(
