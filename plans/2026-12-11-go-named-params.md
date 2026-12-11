@@ -125,8 +125,8 @@ conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.NamedArgs{"email
 | A. Every Go PostgreSQL query | 2 params; `"email": 1` is `param-type-mismatch` | `@to_tsquery` read as a placeholder: false `param-count-mismatch` | false `param-count-mismatch` | checked |
 | B. Only queries of calls given a rewriter | `query takes 0 parameters, but P has 2` (as today): typed pgx named queries cannot be written | operator, fine | operator, fine | checked |
 | C. B, plus `SQL[R, P]` whose `P` has parameters and the query no `$N` (recommended, in the delta) | 2 params; `"email": 1` is `param-type-mismatch` | has `$1`, so operator, fine | operator, fine | checked |
-
 | D. sqlc's rule: in every Go PostgreSQL query, `@` as a prefix on a bare name (parsed, not lexed) | 2 params, typed | `@@` is a binary operator, fine | read as a parameter, as sqlc does | checked, with pgx's lexer |
 
 C misreads only a `SQL[R, P]` that declares parameters, uses none as `$N` and applies `@`
-to a bare column, which today is already a `param-count-mismatch`.
+to a bare column, which today is already a `param-count-mismatch`. D matches sqlc and needs no `P`
+heuristic, at the cost of reading `SELECT @delta` (absolute value) as a parameter.
