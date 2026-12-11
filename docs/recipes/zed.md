@@ -9,6 +9,8 @@ with the fix of `sqlty check --fix` as a quick fix, completion of table, column 
 function names, hover, signature help, go to definition and SQL highlighting in the
 strings `sqlty check` checks. It runs next to Zed's Python servers.
 
+![Zed: adding email to a --sql query flags its row type and the quick fix adds str; making email nullable in schema.sql flags the query again and the fix adds | None; typing u. completes the columns of users](../assets/zed-demo.gif)
+
 ## Install
 
 Until it is listed in Zed's extension registry, install it as a dev extension: clone
