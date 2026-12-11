@@ -66,6 +66,14 @@ files = '\.(py|pyi|rs|go|js|mjs|ts|sh)$|^scripts/comment-baseline\.txt$'
 priority = 7
 
 [[repos.hooks]]
+id = "check-conditionals"
+name = "no nested conditionals or if/else chains over 2 conditions"
+entry = "uv run python scripts/check_conditionals.py"
+language = "system"
+files = '\.(py|pyi|rs|go|js|mjs|ts)$'
+priority = 10
+
+[[repos.hooks]]
 id = "check-spec"
 name = "spec requirements are tested and cover the surfaces (spec/)"
 entry = "uv run python scripts/check_spec.py"
