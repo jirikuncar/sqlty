@@ -2,7 +2,7 @@ use sqlty_python::drivers::*;
 use sqlty_python::module::facts;
 
 fn calls(source: &str) -> Vec<DriverCall> {
-    facts(source).unwrap().driver_calls
+    facts(source, (3, 14)).unwrap().driver_calls
 }
 
 #[test]

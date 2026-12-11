@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -56,6 +57,7 @@ def _shape(test: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     return ast.dump(ast.Module([*test.decorator_list, test.args, *body], []))  # type: ignore[list-item]
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="test modules use t-strings")
 def test_no_python_test_repeats_another() -> None:
     tests: defaultdict[str, list[str]] = defaultdict(list)
     for path in sorted(TESTS.rglob("test_*.py")):

@@ -717,47 +717,55 @@ fn header_errors(
     own_type: Option<&Ty>,
     parents: &[Arc<TypeInfo>],
 ) -> Vec<String> {
+    let Some(own) = own else {
+        return Vec::new();
+    };
     let reopen = is_const_false(node.keyword("closed"));
-    let mut errors = Vec::new();
-    for p in parents {
-        let Some(own) = own.filter(|_| p.keyed()) else {
-            continue;
+    parents
+        .iter()
+        .filter(|p| p.keyed())
+        .filter_map(|p| openness_conflict(own, own_type, p, reopen))
+        .map(|conflict| format!("{name} cannot set {conflict}"))
+        .collect()
+}
+
+fn openness_conflict(
+    own: &Openness<'_>,
+    own_type: Option<&Ty>,
+    p: &TypeInfo,
+    reopen: bool,
+) -> Option<String> {
+    let base = format!("base {}", p.owner);
+    if reopen {
+        let what = if p.closed {
+            "is closed"
+        } else {
+            "has extra_items"
         };
-        let base = format!("base {}", p.owner);
-        if reopen {
-            let what = if p.closed {
-                "is closed"
-            } else {
-                "has extra_items"
-            };
-            errors.push(format!("{name} cannot set closed=False: {base} {what}"));
-        } else if p.closed && !own.closed {
-            errors.push(format!(
-                "{name} cannot set {}: {base} is closed",
-                own.spelling
-            ));
-        } else if p.extra_items.is_some() && !p.extra_items_readonly {
-            if own.closed
-                || own.readonly
-                || consistent(own_type, p.extra_items_type.as_ref()) == Some(false)
-            {
-                errors.push(format!(
-                    "{name} cannot set {}: {base} has mutable extra_items {}",
-                    own.spelling,
-                    extra_repr(p)
-                ));
-            }
-        } else if p.extra_items_readonly
-            && is_subtype(own_type, p.extra_items_type.as_ref(), Promotions::Numeric) == Some(false)
-        {
-            errors.push(format!(
-                "{name} cannot set {}: {base} has read-only extra_items {}",
-                own.spelling,
-                extra_repr(p)
-            ));
-        }
+        return Some(format!("closed=False: {base} {what}"));
     }
-    errors
+    let spelling = &own.spelling;
+    if p.closed && !own.closed {
+        return Some(format!("{spelling}: {base} is closed"));
+    }
+    let extra = p.extra_items_type.as_ref();
+    if p.extra_items.is_some() && !p.extra_items_readonly {
+        let narrowed = own.closed || own.readonly || consistent(own_type, extra) == Some(false);
+        return narrowed.then(|| {
+            format!(
+                "{spelling}: {base} has mutable extra_items {}",
+                extra_repr(p)
+            )
+        });
+    }
+    let widened =
+        p.extra_items_readonly && is_subtype(own_type, extra, Promotions::Numeric) == Some(false);
+    widened.then(|| {
+        format!(
+            "{spelling}: {base} has read-only extra_items {}",
+            extra_repr(p)
+        )
+    })
 }
 
 fn key_errors(info: &TypeInfo, parents: &[Arc<TypeInfo>]) -> Vec<String> {

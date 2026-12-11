@@ -3,7 +3,7 @@ name = "sqlty"
 dynamic = ["version"]
 description = "Type checker and linter for raw SQL in Python: row types, query rules and migration checks from your schema, no ORM or database needed"
 readme = "python/README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Jiri Kuncar", email = "jiri.kuncar@gmail.com" }]
@@ -32,6 +32,8 @@ classifiers = [
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
     "Programming Language :: Rust",
@@ -107,6 +109,15 @@ dev = [
     "pytest-xdist>=3.8.0",
     "types-pygments>=2.19",
 ]
+# The parsers of the comment and conditional gates; their abi3 wheels do not load on free-threaded Python.
+tree-sitter = [
+    "tree-sitter>=0.27.0",
+    "tree-sitter-go>=0.25.0",
+    "tree-sitter-javascript>=0.25.0",
+    "tree-sitter-python>=0.25.0",
+    "tree-sitter-rust>=0.24.2",
+    "tree-sitter-typescript>=0.23.2",
+]
 # Only the DuckDB type tests need it, and it has no wheel for every Python.
 duckdb = [
     "duckdb>=1.4.0",
@@ -151,7 +162,7 @@ source = ["src/"]
 fail_under = 100
 # mypy alone reads `MYPY`. One Python never runs another's imports; CI combines every
 # version and sets COVERAGE_VERSION_EXCLUDE empty to count them.
-exclude_also = ["if MYPY:", "${COVERAGE_VERSION_EXCLUDE-from typing_extensions import}"]
+exclude_also = ["if MYPY:", "${COVERAGE_VERSION_EXCLUDE-from typing_extensions import|if sys.version_info < }"]
 show_missing = true
 skip_covered = true
 
@@ -176,14 +187,15 @@ module = "asyncpg.*"
 ignore_missing_imports = true
 
 [tool.ty.environment]
-# Python version will be inferred from requires-python
+python-version = "3.15"
 root = ["./src", "./examples"]
 
 [tool.ty.src]
 include = ["src", "examples"]
 
 [tool.ruff]
-target-version = "py314"
+target-version = "py312"
+per-file-target-version = { "tests/test_psycopg_templates.py" = "py314", "tests/test_template_strings.py" = "py314" }
 line-length = 100
 # Markdown code blocks are test data (mdtest, README) and must not be reformatted.
 extend-exclude = ["tests/typechecks", "*.md", "rust/crates/sqlty-cli/tests/cli"]

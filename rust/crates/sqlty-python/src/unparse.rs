@@ -646,8 +646,8 @@ pub(crate) fn constants(expr: &Expr, source: &str) -> Vec<String> {
     out
 }
 
-/// Whether field text is read as the tokenizer of CPython 3.15.0b4 and 3.14.6 did (later
-/// releases changed it): the extension sets it from the interpreter it runs in, so that
+/// Whether field text is read as the tokenizer of CPython 3.12, 3.14.6 and 3.15.0b4 did
+/// (3.13 and later releases differ): the extension sets it from the interpreter it runs in, so that
 /// both engines spell a field alike.
 pub static LEGACY_FIELD_TEXT: AtomicBool = AtomicBool::new(false);
 
@@ -755,25 +755,28 @@ fn without_comments(text: &str, legacy: bool) -> String {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if c == '\\' && !legacy {
-            out.push(c);
-            i += 1;
-            out.extend(chars.get(i));
-        } else if c == '"' || c == '\'' {
-            if !in_string {
-                in_string = true;
-                quote = c;
-            } else if c == quote {
-                in_string = false;
-            }
-            out.push(c);
-        } else if c == '#' && !in_string {
-            while i < chars.len() && chars[i] != '\n' {
+        match c {
+            '\\' if !legacy => {
+                out.push(c);
                 i += 1;
+                out.extend(chars.get(i));
             }
-            out.extend(chars.get(i));
-        } else {
-            out.push(c);
+            '"' | '\'' => {
+                if !in_string {
+                    in_string = true;
+                    quote = c;
+                } else if c == quote {
+                    in_string = false;
+                }
+                out.push(c);
+            }
+            '#' if !in_string => {
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+                out.extend(chars.get(i));
+            }
+            _ => out.push(c),
         }
         i += 1;
     }

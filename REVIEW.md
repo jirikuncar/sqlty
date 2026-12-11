@@ -66,7 +66,7 @@ Also Important: code the change adds or grows that makes the next change harder 
   settings it reads). Differences on purpose are listed in the plan, not silent.
 - **CPython parity.** `unparse` and anything that rebuilds Python text matches
   `ast.unparse`/the interpreter, including `LEGACY_FIELD_TEXT` for t-/f-string
-  field text across 3.14 and 3.15. Test against the interpreter, not a hand-written
+  field text across 3.12 to 3.15. Test against the interpreter, not a hand-written
   expectation.
 - **Order and determinism.** Output must not depend on set/hash order, which
   module was checked first, thread count or test order (pytest-randomly, xdist).
@@ -120,6 +120,10 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new
   variants.
+- **Flat branches.** Three or more conditions on one level (an `if`/`else if` chain or a
+  `match` of only `_` guards), or a conditional that is the whole condition or branch of
+  another, become a `match` on the value, a lookup table or early returns
+  (`scripts/check_conditionals.py`, the threshold of go-critic's `ifElseChain`).
 - **No comments.** A decision the code cannot show goes in `adr/`, a workaround in an
   issue; public docs say what problem the item solves and are never stale
   (`scripts/check_comments.py`).

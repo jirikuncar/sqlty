@@ -28,7 +28,7 @@ use super::names::{object_name, table_key};
 use super::sources::{relations, Scope, Source};
 
 use super::facts::Facts;
-use super::registry::lookup;
+use super::registry::{lookup, FunctionInfo};
 use super::sql_type::array_element;
 use super::type_algebra::{
     is_text, is_unknown_literal, numeric_rank, operand_type, strip, unmatched,
@@ -1177,58 +1177,70 @@ impl<'a> Analyzer<'a> {
         let function = name;
         let name = object_name(name).to_uppercase();
         let info = lookup(&name);
-        if name == "GENERATE_SERIES" {
-            if let [Some(start), Some(stop), step @ ..] = args.as_slice() {
-                self.hint_pair(start, stop, false, scope, out);
-                self.hint_pair(stop, start, false, scope, out);
-                if let [Some(step)] = step {
-                    let temporal = [start, stop].into_iter().any(|bound| {
-                        self.expr(bound, scope).is_ok_and(|typed| {
-                            matches!(
-                                operand_type(&typed),
-                                Some("TIMESTAMP" | "TIMESTAMPTZ" | "DATE")
-                            )
-                        })
-                    });
-                    match self.param_index(step) {
-                        Some(index) if temporal => {
-                            out.add(index, self.param_typed("INTERVAL"), Nullability::Unknown);
+        match (name.as_str(), info) {
+            ("GENERATE_SERIES", _) => {
+                if let [Some(start), Some(stop), step @ ..] = args.as_slice() {
+                    self.hint_pair(start, stop, false, scope, out);
+                    self.hint_pair(stop, start, false, scope, out);
+                    if let [Some(step)] = step {
+                        let temporal = [start, stop].into_iter().any(|bound| {
+                            self.expr(bound, scope).is_ok_and(|typed| {
+                                matches!(
+                                    operand_type(&typed),
+                                    Some("TIMESTAMP" | "TIMESTAMPTZ" | "DATE")
+                                )
+                            })
+                        });
+                        match self.param_index(step) {
+                            Some(index) if temporal => {
+                                out.add(index, self.param_typed("INTERVAL"), Nullability::Unknown);
+                            }
+                            _ => self.hint_pair(step, start, false, scope, out),
                         }
-                        _ => self.hint_pair(step, start, false, scope, out),
                     }
                 }
             }
-        } else if info.is_some_and(|info| info.same_type) {
-            for placeholder in args.iter().flatten() {
-                for other in args.iter().flatten() {
-                    self.hint_pair(placeholder, other, false, scope, out);
+            (_, Some(info)) if info.same_type => {
+                for placeholder in args.iter().flatten() {
+                    for other in args.iter().flatten() {
+                        self.hint_pair(placeholder, other, false, scope, out);
+                    }
                 }
-            }
-            if matches!(name.as_str(), "COALESCE" | "IFNULL") {
-                for arg in args.iter().rev().skip(1).flatten() {
-                    if let Some(index) = self.param_index(arg) {
-                        out.add(index, Typed::default(), Nullability::Nullable);
+                if matches!(name.as_str(), "COALESCE" | "IFNULL") {
+                    for arg in args.iter().rev().skip(1).flatten() {
+                        if let Some(index) = self.param_index(arg) {
+                            out.add(index, Typed::default(), Nullability::Nullable);
+                        }
                     }
                 }
             }
-        } else if let Some(types) = info.and_then(|info| info.signature) {
-            for (arg, sql_type) in args.iter().zip(types) {
-                if let (Some(index), false) = (
-                    arg.and_then(|arg| self.param_index(arg)),
-                    sql_type.is_empty(),
-                ) {
-                    out.add_argument(index, self.param_typed(sql_type));
+            (
+                _,
+                Some(FunctionInfo {
+                    signature: Some(types),
+                    ..
+                }),
+            ) => {
+                for (arg, sql_type) in args.iter().zip(*types) {
+                    if let (Some(index), false) = (
+                        arg.and_then(|arg| self.param_index(arg)),
+                        sql_type.is_empty(),
+                    ) {
+                        out.add_argument(index, self.param_typed(sql_type));
+                    }
                 }
             }
-        } else if let Some(types) = self
-            .schema
-            .function_args(&table_key(function, self.dialect), args.len())
-        {
-            for (arg, typed) in args.iter().zip(types) {
-                if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
-                    let typed: Typed = typed.clone().into();
-                    if is_typed(&typed) {
-                        out.add_argument(index, typed);
+            _ => {
+                let key = table_key(function, self.dialect);
+                let Some(types) = self.schema.function_args(&key, args.len()) else {
+                    return;
+                };
+                for (arg, typed) in args.iter().zip(types) {
+                    if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
+                        let typed: Typed = typed.clone().into();
+                        if is_typed(&typed) {
+                            out.add_argument(index, typed);
+                        }
                     }
                 }
             }

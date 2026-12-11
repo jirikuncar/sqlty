@@ -307,8 +307,8 @@ impl Judge<'_> {
                 fix,
             );
         }
-        if let Some(configured) = column["configured"].as_str() {
-            if !fits_override(field, configured) {
+        match (column["configured"].as_str(), column["fields"].as_array()) {
+            (Some(configured), _) if !fits_override(field, configured) => {
                 let short = configured
                     .rsplit_once('/')
                     .map_or(configured, |(_, short)| short);
@@ -318,23 +318,25 @@ impl Judge<'_> {
                     None,
                 );
             }
-        } else if let Some(fields) = column["fields"].as_array() {
-            self.composite(column, fields, name, field);
-        } else if let Some(types) = column["types"]
-            .as_array()
-            .filter(|_| !accepts(field, column))
-        {
-            let types: Vec<&str> = types.iter().filter_map(Value::as_str).collect();
-            self.report(
-                "column-type-mismatch",
-                &format!(
-                    "column `{column_name}` is {} in {}, but {name} is {base}: use {} in Go",
-                    text(column, "sql_type"),
-                    self.database,
-                    types.join(" or ")
-                ),
-                None,
-            );
+            (None, Some(fields)) => self.composite(column, fields, name, field),
+            (None, None)
+                if let Some(types) = column["types"]
+                    .as_array()
+                    .filter(|_| !accepts(field, column)) =>
+            {
+                let types: Vec<&str> = types.iter().filter_map(Value::as_str).collect();
+                self.report(
+                    "column-type-mismatch",
+                    &format!(
+                        "column `{column_name}` is {} in {}, but {name} is {base}: use {} in Go",
+                        text(column, "sql_type"),
+                        self.database,
+                        types.join(" or ")
+                    ),
+                    None,
+                );
+            }
+            _ => {}
         }
     }
 
@@ -379,26 +381,29 @@ impl Judge<'_> {
         let named = params.iter().any(|p| p["name"].is_string());
         let numbered = params.iter().any(|p| !p["name"].is_string());
         if call.named && numbered {
-            self.report("param-count-mismatch", "sqlx's Named functions bind :name placeholders, but the query numbers its parameters", None);
-        } else if !call.named && named && !sqlite {
-            self.report(
+            return self.report("param-count-mismatch", "sqlx's Named functions bind :name placeholders, but the query numbers its parameters", None);
+        }
+        if !call.named && named && !sqlite {
+            return self.report(
                 "param-count-mismatch",
                 "the query has :name placeholders, which only sqlx's Named functions bind",
                 None,
             );
-        } else if let Some(args) = call.args.filter(|_| !call.named && !named) {
-            let count = params
-                .iter()
-                .filter_map(|p| p["index"].as_u64())
-                .max()
-                .unwrap_or_default();
-            if usize::try_from(count).ok() != Some(args) {
-                self.report(
-                    "param-count-mismatch",
-                    &format!("query takes {count} parameters, {args} given"),
-                    None,
-                );
-            }
+        }
+        let Some(args) = call.args.filter(|_| !call.named && !named) else {
+            return;
+        };
+        let count = params
+            .iter()
+            .filter_map(|p| p["index"].as_u64())
+            .max()
+            .unwrap_or_default();
+        if usize::try_from(count).ok() != Some(args) {
+            self.report(
+                "param-count-mismatch",
+                &format!("query takes {count} parameters, {args} given"),
+                None,
+            );
         }
     }
 

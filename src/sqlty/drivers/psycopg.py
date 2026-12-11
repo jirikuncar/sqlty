@@ -7,11 +7,14 @@ from typing import (
     LiteralString,
     cast,
     get_origin,
-    is_protocol,
     is_typeddict,
     overload,
 )
 
+if sys.version_info >= (3, 13):
+    from typing import is_protocol
+else:
+    from typing_extensions import is_protocol
 if sys.version_info >= (3, 15):
     from typing import TypeForm
 else:

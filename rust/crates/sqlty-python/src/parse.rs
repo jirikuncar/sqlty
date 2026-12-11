@@ -11,7 +11,9 @@
 //! - 150 nested f- or t-strings, or a format spec nested three deep in one
 //!   f- or t-string;
 //! - an expression or statement nested more than [`MAX_DEPTH`] deep, an `elif` counting as
-//!   one level as in `ast`: CPython gives up somewhere between 1,000 and 10,000 levels.
+//!   one level as in `ast`: CPython gives up somewhere between 1,000 and 10,000 levels;
+//! - syntax the Python version lacks, such as a t-string before 3.14 (ruff's
+//!   unsupported-syntax errors).
 //!
 //! The parser recurses once per nesting level and needs up to about 1 KiB of stack per
 //! byte of a deeply nested source, so it runs on a stack of `STACK_PER_BYTE` per byte;
@@ -22,8 +24,10 @@ use ruff_python_ast::visitor::{walk_expr, walk_interpolated_string_element, walk
 use ruff_python_ast::{
     Expr, ExprStringLiteral, InterpolatedStringElement, ModExpression, ModModule, Stmt,
 };
-use ruff_python_parser::{parse_expression, parse_module, Parsed};
+use ruff_python_parser::{parse_expression, parse_unchecked, Mode, ParseOptions, Parsed};
 use ruff_text_size::Ranged;
+
+use crate::types::stdlib::Version;
 
 const STACK_PER_BYTE: usize = if cfg!(debug_assertions) {
     16 << 10
@@ -51,11 +55,13 @@ const FUTURES: [&str; 9] = [
     "annotations",
 ];
 
-/// The module `source`, when `ast.parse` reads it the same.
-pub fn module(source: &str) -> Option<Parsed<ModModule>> {
+/// The module `source`, when `ast.parse` of Python `version` reads it the same.
+pub fn module(source: &str, version: Version) -> Option<Parsed<ModModule>> {
     guarded(source, |text| {
-        let parsed = parse_module(text).ok()?;
-        if !within_limits(&parsed)
+        let options = ParseOptions::from(Mode::Module).with_target_version(version.into());
+        let parsed = parse_unchecked(text, options).try_into_module()?;
+        if !parsed.has_no_syntax_errors()
+            || !within_limits(&parsed)
             || has_huge_int(&parsed, text)
             || !known_futures(&parsed.syntax().body)
         {

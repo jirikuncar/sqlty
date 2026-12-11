@@ -24,10 +24,24 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import tree_sitter_go
+import tree_sitter_javascript
+import tree_sitter_rust
+import tree_sitter_typescript
+from tree_sitter import Language, Parser
+
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "scripts" / "comment-baseline.txt"
 
 SUFFIXES = {".py", ".pyi", ".rs", ".go", ".js", ".mjs", ".ts", ".sh"}
+JAVASCRIPT = Language(tree_sitter_javascript.language())
+GRAMMARS = {
+    ".rs": Language(tree_sitter_rust.language()),
+    ".go": Language(tree_sitter_go.language()),
+    ".js": JAVASCRIPT,
+    ".mjs": JAVASCRIPT,
+    ".ts": Language(tree_sitter_typescript.language_typescript()),
+}
 SKIPPED = re.compile(
     r"^(rust/crates/sqlty-cli/tests/cli/|tests/typechecks/|tests/fixtures/|go/analyzer/(testdata|_badconfig)/"
     r"|rust/crates/sqlty-python/src/types/stdlib_table\.rs$|rust/crates/sqlty-sql/src/analyzer/pg_record_functions\.rs$"
@@ -37,11 +51,6 @@ SKIPPED = re.compile(
 HASH_DIRECTIVE = re.compile(
     r"^#(!|\s*-\*-|\s*(type|pyright|mypy|ty|ruff|isort|pragma|sqlty):|\s*noqa\b"
     r"|\s*fmt: *(off|on|skip)\b|\s*shellcheck |\s*(-\*- )?coding[:=])"
-)
-RAW_STRING = re.compile(r'b?r(#*)"')
-CHAR = re.compile(r"'(\\(u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'")
-BEFORE_REGEX = re.compile(
-    r"(?:^|[(,=:\[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|do|else|in|of|void|yield))\s*$"
 )
 SLASH_DIRECTIVE = re.compile(
     r"^(//go:|//\s*\+build|//nolint|//export\b|//line\b|// Code generated|//\s*SAFETY:"
@@ -217,7 +226,8 @@ def _shell(source: str) -> list[Comment]:
         for col, char in enumerate(line):
             if quote:
                 quote = None if char == quote else quote
-            elif char in "'\"":
+                continue
+            if char in "'\"":
                 quote = char
             elif char == "#" and (col == 0 or line[col - 1] in " \t;"):
                 found.append(Comment(row, 1, not line[:col].strip(), line[col:]))
@@ -226,112 +236,20 @@ def _shell(source: str) -> list[Comment]:
 
 
 def _c_like(source: str, suffix: str) -> list[Comment]:
-    found: list[Comment] = []
-    n = len(source)
-    i = 0
-    row = 1
-    templates: list[int] = []
-
-    def own_line(start: int) -> bool:
-        return not source[source.rfind("\n", 0, start) + 1 : start].strip()
-
-    while i < n:
-        char = source[i]
-        if char == "\n":
-            row += 1
-            i += 1
-        elif source.startswith("//", i):
-            end = source.find("\n", i)
-            end = n if end == -1 else end
-            found.append(Comment(row, 1, own_line(i), source[i:end]))
-            i = end
-        elif source.startswith("/*", i):
-            depth, j = 1, i + 2
-            while j < n and depth:
-                if suffix == ".rs" and source.startswith("/*", j):
-                    depth, j = depth + 1, j + 2
-                elif source.startswith("*/", j):
-                    depth, j = depth - 1, j + 2
-                else:
-                    j += 1
-            text = source[i:j]
-            found.append(Comment(row, text.count("\n") + 1, own_line(i), text))
-            row += text.count("\n")
-            i = j
-        elif suffix == ".rs" and (raw := RAW_STRING.match(source, i)) and _word_start(source, i):
-            close = '"' + raw.group(1)
-            j = source.find(close, raw.end())
-            j = n if j == -1 else j + len(close)
-            row += source.count("\n", i, j)
-            i = j
-        elif char == '"' or (char == "'" and suffix != ".rs") or (char == "`" and suffix != ".rs"):
-            i, row = _skip_string(source, i, row, templates, suffix)
-        elif char == "'" and suffix == ".rs":
-            lit = CHAR.match(source, i)
-            i = lit.end() if lit else i + 1
-        elif char == "}" and templates and templates[-1] == 0:
-            templates.pop()
-            i, row = _skip_string(source, i, row, templates, suffix, template=True)
-        elif char == "/" and suffix in {".js", ".mjs", ".ts"} and _regex_allowed(source, i):
-            i = _skip_regex(source, i)
-        else:
-            if templates and char == "{":
-                templates[-1] += 1
-            elif templates and char == "}":
-                templates[-1] -= 1
-            i += 1
-    return found
-
-
-def _word_start(source: str, i: int) -> bool:
-    return i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")
-
-
-def _skip_string(
-    source: str, i: int, row: int, templates: list[int], suffix: str, template: bool = False
-) -> tuple[int, int]:
-    quote = "`" if template else source[i]
-    j = i + 1
-    while j < len(source):
-        char = source[j]
-        if char == "\\":
-            row += source[j + 1 : j + 2] == "\n"
-            j += 2
+    data = source.encode()
+    found = []
+    stack = [Parser(GRAMMARS[suffix]).parse(data).root_node]
+    while stack:
+        node = stack.pop()
+        if "comment" not in node.type:
+            stack.extend(node.children)
             continue
-        if char == "\n":
-            row += 1
-            if quote != "`" and suffix != ".rs" and quote != '"':
-                return j, row
-        if char == quote:
-            return j + 1, row
-        if quote == "`" and suffix != ".go" and source.startswith("${", j):
-            templates.append(0)
-            return j + 2, row
-        j += 1
-    return j, row
-
-
-def _regex_allowed(source: str, i: int) -> bool:
-    if source.startswith("//", i) or source.startswith("/*", i):
-        return False
-    return bool(BEFORE_REGEX.search(source, max(0, i - 16), i))
-
-
-def _skip_regex(source: str, i: int) -> int:
-    j, in_class = i + 1, False
-    while j < len(source) and source[j] != "\n":
-        char = source[j]
-        if char == "\\":
-            j += 2
-            continue
-        if char == "[":
-            in_class = True
-        elif char == "]":
-            in_class = False
-        elif char == "/" and not in_class:
-            return j + 1
-        j += 1
-    return i + 1
+        text = data[node.start_byte : node.end_byte].decode().rstrip("\n")
+        before = data[data.rfind(b"\n", 0, node.start_byte) + 1 : node.start_byte]
+        found.append(
+            Comment(node.start_point.row + 1, text.count("\n") + 1, not before.strip(), text)
+        )
+    return sorted(found)
 
 
 def _go_docs(found: list[Comment], source: str, rel: str) -> list[Comment]:

@@ -32,6 +32,9 @@ Minimum code that solves the problem. Nothing speculative.
 - A new `if` for a special case may stand for a missing variant, type or pass. Fix the
   cause where it arises rather than adding a flag, a boolean parameter or a caller check.
 - Public functions take at most five parameters; group the rest (as `Settings` does).
+- No conditional (`if`/`else` or ternary) that is the whole condition or branch of another,
+  and no `if`/`else if` chain, or `match` of only `_` guards, of more than two conditions: use
+  a `match` on the value, a lookup table or early returns (`scripts/check_conditionals.py`).
 
 ### 3. Surgical changes
 
