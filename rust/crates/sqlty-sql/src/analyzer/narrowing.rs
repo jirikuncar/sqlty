@@ -3,7 +3,7 @@ use std::ops::ControlFlow;
 
 use sqlparser::ast::{
     visit_expressions_mut, BinaryOperator, Expr, Ident, Join, JoinConstraint, JoinOperator, Query,
-    Select, SetExpr, TableFactor, TableWithJoins, UnaryOperator,
+    Select, SelectItem, SetExpr, TableFactor, TableWithJoins, UnaryOperator,
 };
 
 use super::context::Analyzer;
@@ -16,13 +16,15 @@ use super::json::is_null_literal;
 use super::nullability::rows_pass_where;
 use super::registry::{lookup, Behavior};
 use super::sources::Scope;
+use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
-use crate::column::Nullability;
+use crate::column::{Column, Nullability};
 use crate::diagnostics::Rule;
 use crate::values::Value;
 use rustc_hash::FxHashSet;
 
 const MAX_CASES: usize = 32;
+const MAX_ARMS: usize = 8;
 
 pub(super) fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learned> {
     if let ([_], [_]) = (left.as_slice(), right.as_slice()) {
@@ -36,6 +38,21 @@ pub(super) fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learn
         }
     }
     possible(cases)
+}
+
+fn per_value(arm: Learned, split: Vec<ColumnValues>) -> Vec<Learned> {
+    split
+        .into_iter()
+        .fold(vec![arm], |cases, (reference, column, values)| {
+            let single = values
+                .into_iter()
+                .map(|value| Learned {
+                    values: restricted([(reference.clone(), column.clone(), vec![value])]),
+                    ..Learned::default()
+                })
+                .collect();
+            both(cases, single)
+        })
 }
 
 pub(super) fn either(mut left: Vec<Learned>, right: Vec<Learned>) -> Vec<Learned> {
@@ -120,6 +137,108 @@ impl<'a> Analyzer<'a> {
         }
         let proven = facts.with(merge(cases.clone()));
         facts.with_cases(self.checked(cases, scope, &proven))
+    }
+
+    pub(super) fn select_arms(&self, select: &Select) -> Option<Vec<Vec<Column>>> {
+        let projected: Option<Vec<&Expr>> = select
+            .projection
+            .iter()
+            .map(|item| match item {
+                SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+                    (!has_window(expr)).then_some(expr)
+                }
+                _ => None,
+            })
+            .collect();
+        let plain = select.from.len() == 1
+            && select.from[0].joins.is_empty()
+            && select.distinct.is_none()
+            && rows_pass_where(select, self.dialect)
+            && matches!(&select.group_by, sqlparser::ast::GroupByExpr::Expressions(by, _) if by.is_empty());
+        let projected = projected.filter(|_| plain)?;
+        let (mut analyzer, scope) = self.scope_of(&select.from).ok()?;
+        if scope
+            .iter()
+            .filter_map(|source| source.table.named())
+            .all(|table| self.schema.checks(table).is_empty())
+        {
+            return None;
+        }
+        let base = analyzer.select_facts(select, &scope);
+        if base.limits_values() || !base.cases.is_empty() {
+            return None;
+        }
+        let mut arms = vec![Learned::default()];
+        for check in self.checks_in(&scope, &base) {
+            arms = both(arms, self.learn_cases(&check, true, &scope));
+        }
+        if arms.len() < 2 || !arms.iter().all(Learned::limits_values) {
+            return None;
+        }
+        let names: Vec<_> = projected
+            .iter()
+            .filter_map(|expr| match expr {
+                Expr::Identifier(ident) => Some(folded(ident, self.dialect)),
+                Expr::CompoundIdentifier(idents) => {
+                    idents.last().map(|ident| folded(ident, self.dialect))
+                }
+                _ => None,
+            })
+            .collect();
+        let split = |arm: &Learned| -> Vec<ColumnValues> {
+            arm.values
+                .iter()
+                .flat_map(|(reference, columns)| {
+                    columns
+                        .iter()
+                        .map(move |(column, values)| (reference, column, values))
+                })
+                .filter(|(_, column, values)| {
+                    values.len() > 1 && names.iter().any(|name| name == *column)
+                })
+                .map(|(reference, column, values)| {
+                    (reference.clone(), column.clone(), values.clone())
+                })
+                .collect()
+        };
+        let count: usize = arms
+            .iter()
+            .map(|arm| {
+                split(arm)
+                    .iter()
+                    .map(|(_, _, values)| values.len())
+                    .product::<usize>()
+            })
+            .sum();
+        if count > MAX_ARMS {
+            return None;
+        }
+        let keyword = select.select_token.0.span.start;
+        let arms: Vec<Facts> = arms
+            .into_iter()
+            .flat_map(|arm| {
+                let columns = split(&arm);
+                per_value(arm, columns)
+            })
+            .map(|arm| base.with(arm))
+            .filter(|arm| !arm.contradicts())
+            .collect();
+        if arms.is_empty() {
+            return None;
+        }
+        arms.into_iter()
+            .map(|arm| {
+                analyzer.facts = arm;
+                analyzer
+                    .projection(
+                        &select.projection,
+                        &scope,
+                        Some(&select.from),
+                        Some(keyword),
+                    )
+                    .ok()
+            })
+            .collect()
     }
 
     pub(super) fn checked(
