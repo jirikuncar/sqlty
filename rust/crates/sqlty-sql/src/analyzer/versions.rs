@@ -7,6 +7,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
+use super::ast::is_do_select;
 use super::dml::row_versions;
 use super::names::table_key;
 use super::SqlDialect;
@@ -264,7 +265,7 @@ impl Visitor for Gates<'_> {
                 }),
             ) = &insert.on
             {
-                if update.assignments.is_empty() {
+                if is_do_select(update) {
                     self.postgres("`ON CONFLICT DO SELECT`", 19, on.span());
                 }
             }
