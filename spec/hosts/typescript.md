@@ -55,7 +55,8 @@ and MySQL geometry `Uint8Array`, dates, times and timestamps `Date`, booleans `b
 composite, extension type) or an array of one `string`, any other array an array of its
 element's type. A type the adapter cannot read (on PostgreSQL `INTERVAL`, ranges, geometric
 types, `MACADDR`, `TSVECTOR`, an array of one of them, `TIMETZ[]` and multidimensional arrays)
-MUST be `never`, not widened by `| null`. Interpolated values MUST be judged as for `pg` on
+MUST be reported as `unknown-type` and typed `unknown`, as Prisma types its `Unsupported`
+fields. Interpolated values MUST be judged as for `pg` on
 `postgres` and as for `mysql2` on `mysql`, and an interpolation typed as Prisma's `Sql`
 (`Prisma.sql`, `Prisma.join`, `Prisma.raw`, `Prisma.empty`) MUST leave the template unchecked.
 With `prisma` on another dialect the configuration MUST be the error `driver "prisma" does

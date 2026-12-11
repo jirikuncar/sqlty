@@ -38,7 +38,7 @@ adr/0024.
 ## Tests
 
 - `rust/crates/sqlty-wasm/tests/template.rs`: one column per kind under prisma on
-  postgres and mysql, arrays, `never` (not `| null`) for unreadable types, user-defined
+  postgres and mysql, arrays, `unknown-type` and `unknown` for unreadable types, user-defined
   types `string`, default `{type}[]`, prisma on sqlite is the configuration error, judging
   as pg/mysql2, Prisma `Sql` interpolation unchecks; slonik writes no row type, value tokens
   render casts (`SELECT ${sql.uuid(x)} AS id` types `id` as uuid), fragment tokens uncheck.
@@ -68,7 +68,12 @@ op A/B against main.
 Judging or writing Slonik zod schemas; Prisma on SQLite and SQL Server; `$queryRawUnsafe`
 and `sequelize.query` string calls; `$queryRawTyped` `.sql` files.
 
-## Open questions
+## Decided by precedent
 
-1. Should a column Prisma cannot read be a reported problem (new rule page) rather than
-   `never`?
+- A column Prisma cannot read: sqlty's `unknown-type` rule already reports a type a host
+  cannot name (its page says the ESLint plugin names TypeScript types); Prisma types its own
+  `Unsupported` fields `any`. So `unknown-type` plus `unknown`, no new rule.
+- Default `transform` `{type}[]` for prisma: Prisma's SafeQL guide configures
+  `{ tag: "prisma.+($queryRaw|$executeRaw)", transform: "{type}[]" }`.
+- Slonik SQL-only with `sql.type()`/`sql.typeAlias()`/`sql.unsafe` targets: SafeQL's manual
+  Slonik setup uses the same tags with `skipTypeAnnotations: true`.
