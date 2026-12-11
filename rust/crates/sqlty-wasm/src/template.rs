@@ -416,7 +416,7 @@ impl Template {
         };
         let types: Vec<String> = columns
             .iter()
-            .map(|c| c["typescript"].as_str().unwrap_or("unknown").to_string())
+            .map(|c| c["type"].as_str().unwrap_or("unknown").to_string())
             .collect();
         let typed = unique.then(|| wrap(object_type(&keys, &types), false));
         if target.skip_type_annotations {
@@ -533,7 +533,7 @@ impl Template {
             .collect();
         let mut found = Vec::new();
         for ((name, field), column) in names.iter().zip(fields).zip(columns) {
-            let expected = column["typescript"].as_str().unwrap_or("unknown");
+            let expected = column["type"].as_str().unwrap_or("unknown");
             let Some(wrote) = by_key.get(field.as_str()) else {
                 found.push((
                     Rule::ColumnNameMismatch,
@@ -542,17 +542,16 @@ impl Template {
                 continue;
             };
             let (want, have) = (union(expected), union(wrote));
-            if want.types != have.types {
-                found.push((
+            match (want.types == have.types, want.null, have.null) {
+                (false, _, _) => found.push((
                     Rule::ColumnTypeMismatch,
                     format!(
                         "column `{name}` is {expected}, but `{field}` in the row type is {wrote}"
                     ),
-                ));
-            } else if want.null && !have.null {
-                found.push((Rule::NullableMismatch, format!("column `{name}` can be NULL, but `{field}` in the row type is {wrote}: use {expected}")));
-            } else if !want.null && (have.null || have.undefined) {
-                found.push((Rule::RedundantOptional, format!("column `{name}` is never NULL: `{field}` in the row type can be {expected}")));
+                )),
+                (true, true, false) => found.push((Rule::NullableMismatch, format!("column `{name}` can be NULL, but `{field}` in the row type is {wrote}: use {expected}"))),
+                (true, false, null) if null || have.undefined => found.push((Rule::RedundantOptional, format!("column `{name}` is never NULL: `{field}` in the row type can be {expected}"))),
+                _ => {}
             }
         }
         let fields: std::collections::HashSet<&str> = fields.iter().map(String::as_str).collect();

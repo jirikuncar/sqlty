@@ -4,8 +4,8 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use sqlparser::ast::{
     Assignment, AssignmentTarget, BinaryOperator, DataType, Expr, Function, FunctionArguments,
-    ObjectName, OnInsert, Query, Select, SetExpr, Statement, TableFactor, Value, ValueWithSpan,
-    Values, Visit, VisitMut, Visitor, VisitorMut,
+    ObjectName, ObjectNamePart, OnConflict, OnConflictAction, OnInsert, Query, Select, SetExpr,
+    Statement, TableFactor, Value, ValueWithSpan, Values, Visit, VisitMut, Visitor, VisitorMut,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::Parser;
@@ -13,7 +13,7 @@ use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::ast::selects_into;
 use super::dialect::SqlDialect;
-use super::input::{iso_types, parser_input, respelled_words};
+use super::input::{iso_types, parser_input, respelled_words, DO_SELECT};
 use super::text_names::{line_starts, offset};
 
 pub(super) static QMARK: LazyLock<Regex> = LazyLock::new(|| {
@@ -108,6 +108,21 @@ struct Prepare<'a> {
 impl VisitorMut for Prepare<'_> {
     type Break = ();
 
+    fn pre_visit_statement(&mut self, stmt: &mut Statement) -> ControlFlow<()> {
+        if let Statement::Insert(insert) = stmt {
+            if let Some(OnInsert::OnConflict(OnConflict {
+                action: OnConflictAction::DoUpdate(update),
+                ..
+            })) = &mut insert.on
+            {
+                update
+                    .assignments
+                    .retain(|assignment| !selects_on_conflict(assignment));
+            }
+        }
+        ControlFlow::Continue(())
+    }
+
     fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
         self.chained += set_operations(&query.body);
         if self.chained > MAX_DEPTH {
@@ -162,6 +177,12 @@ static SELECT_STAR: LazyLock<Select> = LazyLock::new(|| {
         .and_then(|mut parser| parser.parse_select())
         .expect("a valid template")
 });
+
+fn selects_on_conflict(assignment: &Assignment) -> bool {
+    matches!(&assignment.target, AssignmentTarget::ColumnName(name)
+        if matches!(name.0.as_slice(), [ObjectNamePart::Identifier(ident)]
+            if ident.quote_style == Some('"') && ident.value == DO_SELECT))
+}
 
 fn aliased_join(factor: &mut TableFactor) {
     let TableFactor::NestedJoin {

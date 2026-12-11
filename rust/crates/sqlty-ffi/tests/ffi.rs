@@ -105,8 +105,8 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         json!({
             "returns_rows": true,
             "columns": [
-                {"name": "id", "sql_type": "BIGINT", "python_type": "int", "nullable": false, "json": null, "configured": null, "types": ["int64", "int"], "type": "int64"},
-                {"name": "name", "sql_type": "TEXT", "python_type": "str", "nullable": true, "json": null, "configured": null, "types": ["string", "[]byte"], "type": "*string"},
+                {"name": "id", "sql_type": "BIGINT", "nullable": false, "json": null, "configured": null, "types": ["int64", "int"], "type": "int64"},
+                {"name": "name", "sql_type": "TEXT", "nullable": true, "json": null, "configured": null, "types": ["string", "[]byte"], "type": "*string"},
             ],
             "params": [{"index": 1, "name": null, "sql_type": "BIGINT", "nullable": null, "configured": null, "types": ["int64", "int"], "placeholder": "$1"}],
             "diagnostics": [],

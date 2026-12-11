@@ -117,8 +117,13 @@ Verified by: tests/test_typecheckers.py, docs/reference/python-api.md
 
 r[hosts.python.sql.row-forms]
 `R` MUST be one of: `tuple[...]`, a `NamedTuple`, a `TypedDict`, a dataclass, a Pydantic
-model, a `Protocol`, or an alias of one; anything else is `unchecked-row-type`.
-Verified by: tests/mdtest/types/row_types.md, tests/mdtest/types/pydantic_models.md, tests/mdtest/check/aliases_and_generics.md, tests/mdtest/check/match_by_name.md
+model, a `Protocol`, or an alias of one; anything else is `unchecked-row-type`. A union of
+tuples, or of named row types, MUST be checked when the query is a plain one-table `SELECT`
+whose table `CHECK` splits rows into arms: every arm's row type MUST fit some member. An arm
+no tuple member fits is `narrow-type`; an arm no named member fits MUST report the
+mismatches of the one member whose `Literal` values match it, else `literal-mismatch`; any
+other union is `unchecked-row-type`.
+Verified by: tests/mdtest/types/row_types.md, tests/mdtest/types/pydantic_models.md, tests/mdtest/check/aliases_and_generics.md, tests/mdtest/check/match_by_name.md, tests/mdtest/check/union_arms.md
 
 r[hosts.python.sql.row-check]
 A row type MUST be checked against the query's columns: count, order or names, types,
@@ -186,7 +191,9 @@ Verified by: tests/mdtest/codec/basic_codec.md, tests/test_magic_integration.py:
 
 r[hosts.python.drivers.helpers]
 `sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` MUST run a
-`SQL[R, P]` query and return rows of type `R`, building named rows with `row_form`.
+`SQL[R, P]` query and return rows of type `R`, building named rows with `row_form`. A union
+`R` whose members are all tuples, or all `TypedDict`s and `dict`s, MUST be built as those
+are; a union of other classes MUST raise `TypeError`.
 Verified by: tests/test_psycopg.py, tests/test_asyncpg.py, tests/test_rustmy.py
 
 ## Public API

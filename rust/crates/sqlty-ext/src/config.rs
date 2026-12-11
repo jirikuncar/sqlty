@@ -112,22 +112,26 @@ fn to_py<'py>(py: Python<'py>, value: &Value) -> PyResult<Bound<'py, PyAny>> {
 }
 
 fn to_toml(value: &Bound<'_, PyAny>) -> PyResult<Value> {
-    Ok(if let Ok(dict) = value.cast::<PyDict>() {
-        Value::Table(to_table(dict)?)
-    } else if let Ok(flag) = value.cast::<PyBool>() {
-        Value::Boolean(flag.is_true())
-    } else if value.is_instance_of::<PyInt>() {
-        Value::Integer(value.extract()?)
-    } else if let Ok(number) = value.cast::<PyFloat>() {
-        Value::Float(number.value())
-    } else if let Ok(text) = value.cast::<PyString>() {
-        Value::String(text.to_str()?.to_string())
-    } else if value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>() {
+    if let Ok(dict) = value.cast::<PyDict>() {
+        return Ok(Value::Table(to_table(dict)?));
+    }
+    if let Ok(flag) = value.cast::<PyBool>() {
+        return Ok(Value::Boolean(flag.is_true()));
+    }
+    if value.is_instance_of::<PyInt>() {
+        return Ok(Value::Integer(value.extract()?));
+    }
+    if let Ok(number) = value.cast::<PyFloat>() {
+        return Ok(Value::Float(number.value()));
+    }
+    if let Ok(text) = value.cast::<PyString>() {
+        return Ok(Value::String(text.to_str()?.to_string()));
+    }
+    if value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>() {
         let items = value.try_iter()?.map(|item| to_toml(&item?));
-        Value::Array(items.collect::<PyResult<_>>()?)
-    } else {
-        Value::String(value.str()?.to_string())
-    })
+        return Ok(Value::Array(items.collect::<PyResult<_>>()?));
+    }
+    Ok(Value::String(value.str()?.to_string()))
 }
 
 fn to_table(dict: &Bound<'_, PyDict>) -> PyResult<Table> {

@@ -59,11 +59,19 @@ priority = 10
 [[repos.hooks]]
 id = "check-comments"
 name = "comments only go down (scripts/comment-baseline.txt)"
-entry = "uv run python scripts/check_comments.py"
+entry = "uv run --group tree-sitter python scripts/check_comments.py"
 language = "system"
 pass_filenames = false
 files = '\.(py|pyi|rs|go|js|mjs|ts|sh)$|^scripts/comment-baseline\.txt$'
 priority = 7
+
+[[repos.hooks]]
+id = "check-conditionals"
+name = "no nested conditionals or if/else chains over 2 conditions"
+entry = "uv run --group tree-sitter python scripts/check_conditionals.py"
+language = "system"
+files = '\.(py|pyi|rs|go|js|mjs|ts)$'
+priority = 10
 
 [[repos.hooks]]
 id = "check-spec"

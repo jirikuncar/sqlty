@@ -156,7 +156,7 @@ q = "--sql\nSELECT name FROM users WHERE upper(co<CURSOR>alesce(email, '')) = 'A
 # hover: coalesce(value: anyelement, ...) -> anyelement
 # hover: ```
 # hover:
-# hover: [Documentation](https://www.postgresql.org/docs/17/functions-conditional.html#FUNCTIONS-COALESCE-NVL-IFNULL)
+# hover: [Documentation](https://www.postgresql.org/docs/19/functions-conditional.html#FUNCTIONS-COALESCE-NVL-IFNULL)
 ```
 
 ```python
@@ -166,7 +166,7 @@ q = "--sql\nSELECT name FROM users WHERE lt<CURSOR>rim(name, 'x') = ''"
 # hover: ltrim(bytes: bytea, bytesremoved: bytea) -> bytea
 # hover: ```
 # hover:
-# hover: [Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-SQL)
+# hover: [Documentation](https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-SQL)
 ```
 
 A whole select item shows its result column, with the function below it.
@@ -189,7 +189,7 @@ q = "--sql\nSELECT LEN<CURSOR>GTH(name) AS n FROM users"
 # hover: length(tsvector) -> integer
 # hover: ```
 # hover:
-# hover: [Documentation](https://www.postgresql.org/docs/17/functions-string.html#FUNCTIONS-STRING-OTHER)
+# hover: [Documentation](https://www.postgresql.org/docs/19/functions-string.html#FUNCTIONS-STRING-OTHER)
 ```
 
 A function the schema defines says so.

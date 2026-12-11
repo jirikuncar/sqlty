@@ -13,8 +13,8 @@ Default severity: **ignore**
 
 ## What it does
 
-Reports a new column of an OID alias type other than `regclass`, `regrole` and
-`regtype`: `regproc`, `regprocedure`, `regoper`, `regoperator`, `regconfig`,
+Reports a new column of an OID alias type other than `regclass`, `regdatabase`, `regrole`
+and `regtype`: `regproc`, `regprocedure`, `regoper`, `regoperator`, `regconfig`,
 `regdictionary`, `regnamespace` and `regcollation`, arrays included.
 
 ```toml
@@ -43,7 +43,7 @@ reg-type-column = "warn"
 
 ```sql migration
 -- error:
-CREATE TABLE hooks (id BIGINT PRIMARY KEY, handler TEXT NOT NULL);
+CREATE TABLE hooks (id BIGINT PRIMARY KEY, handler TEXT NOT NULL, db REGDATABASE);
 ```
 
 ## Configuration

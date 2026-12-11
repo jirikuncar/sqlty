@@ -3,9 +3,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
-    visit_expressions, AlterIndexOperation, AlterTable, ColumnOption, ColumnOptionDef,
-    CommentObject, CreateTable, Expr, Ident, IndexColumn, IndexType, Statement,
-    UserDefinedTypeRepresentation,
+    visit_expressions, AlterIndexOperation, AlterTable, AlterTableOperation, CheckConstraint,
+    ColumnDef, ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Expr, Ident, IndexColumn,
+    IndexType, Statement, TableConstraint, UserDefinedTypeRepresentation,
 };
 use sqlparser::parser::Parser;
 
@@ -233,6 +233,12 @@ fn read_statement(
         if let Some(schemas) = stmt.search_path() {
             return Some(schemas);
         }
+        if let Some((table, names)) = stmt.unenforced_constraints() {
+            for name in names {
+                push(OpKind::Unenforce(table.clone(), name));
+            }
+            return None;
+        }
         if let Some(not_null) = stmt.not_null_constraints() {
             for part in not_null.parts {
                 match part {
@@ -263,41 +269,36 @@ fn read_statement(
             Some(create) => push(OpKind::Table(Box::new(create), Vec::new())),
             None => skipped.push(("table", name)),
         }
-    } else if stmt.is_create_table() {
+        return None;
+    }
+    if stmt.is_create_table() {
         read_create_table(stmt, dialect, push, skipped);
-    } else if stmt.creates("domain") {
-        read_domain(stmt, dialect, push);
-    } else if stmt.creates("type") {
-        read_type(stmt, dialect, push, skipped);
-    } else if stmt.creates("view") {
-        read_view(stmt, dialect, push, skipped);
-    } else if postgres && stmt.creates("function") {
-        read_function(stmt, dialect, push);
-    } else if postgres && stmt.creates("extension") {
-        read_extension(stmt, dialect, push);
-    } else if postgres && stmt.creates("policy") {
-        read_policy(stmt, dialect, push, skipped);
-    } else if (postgres || dialect == SqlDialect::Other("duckdb"))
-        && stmt.target("comment").is_some()
-    {
-        read_comment(stmt, dialect, push);
-    } else if stmt.creates("index") {
-        read_index(stmt, dialect, push);
-    } else if let Some(instead) = stmt
-        .instead_of()
-        .filter(|instead| postgres || (dialect == SqlDialect::Sqlite && !instead.rule))
-    {
-        push(OpKind::InsteadOf(instead));
-    } else if let Some(trigger) = stmt
-        .before_row_trigger()
-        .filter(|_| matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql))
-    {
-        push(OpKind::RowTrigger(trigger));
-    } else if matches!(
-        dialect,
-        SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
-    ) {
-        read_alter_or_drop(stmt, dialect, push, skipped);
+        return None;
+    }
+    let commented = postgres || dialect == SqlDialect::Other("duckdb");
+    let triggered = matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql);
+    match stmt.created().map(str::to_ascii_lowercase).as_deref() {
+        Some("domain") => read_domain(stmt, dialect, push),
+        Some("type") => read_type(stmt, dialect, push, skipped),
+        Some("view") => read_view(stmt, dialect, push, skipped),
+        Some("function") if postgres => read_function(stmt, dialect, push),
+        Some("extension") if postgres => read_extension(stmt, dialect, push),
+        Some("policy") if postgres => read_policy(stmt, dialect, push, skipped),
+        _ if commented && stmt.target("comment").is_some() => read_comment(stmt, dialect, push),
+        Some("index") => read_index(stmt, dialect, push),
+        _ if let Some(instead) = stmt
+            .instead_of()
+            .filter(|instead| postgres || (dialect == SqlDialect::Sqlite && !instead.rule)) =>
+        {
+            push(OpKind::InsteadOf(instead));
+        }
+        _ if let Some(trigger) = stmt.before_row_trigger().filter(|_| triggered) => {
+            push(OpKind::RowTrigger(trigger));
+        }
+        _ if triggered || dialect == SqlDialect::Sqlite => {
+            read_alter_or_drop(stmt, dialect, push, skipped);
+        }
+        _ => {}
     }
     None
 }
@@ -355,7 +356,7 @@ fn read_create_table(
                 || create.like.is_some()
                 || !likes.is_empty() =>
         {
-            push(OpKind::Table(Box::new(create), likes));
+            push(OpKind::Table(Box::new(enforced_checks(create)), likes));
         }
         Some(_) => {}
         None => skipped.push(("table", stmt.table_name())),
@@ -634,8 +635,21 @@ pub(super) fn read_alter_or_drop(
     }
     if let Some((kind, name, action)) = stmt.target_and_action("alter") {
         match (kind.as_str(), parsed()) {
-            ("table", Some(Statement::AlterTable(alter))) => {
-                push(OpKind::AlterTable(Box::new(alter)));
+            ("table", Some(Statement::AlterTable(mut alter))) => {
+                alter.operations.retain(|op| {
+                    !matches!(op, AlterTableOperation::AddConstraint {
+                        constraint: TableConstraint::Check(check),
+                        ..
+                    } if unenforced(check))
+                });
+                for op in &mut alter.operations {
+                    if let AlterTableOperation::AddColumn { column_def, .. } = op {
+                        enforced_column(column_def);
+                    }
+                }
+                if !alter.operations.is_empty() {
+                    push(OpKind::AlterTable(Box::new(alter)));
+                }
             }
             ("table", _)
                 if dialect == SqlDialect::MySql
@@ -917,4 +931,22 @@ fn mysql_string(quoted: &str) -> Option<String> {
         }
     }
     Some(text)
+}
+
+fn unenforced(check: &CheckConstraint) -> bool {
+    check.enforced == Some(false)
+}
+
+fn enforced_checks(mut create: CreateTable) -> CreateTable {
+    create.constraints.retain(
+        |constraint| !matches!(constraint, TableConstraint::Check(check) if unenforced(check)),
+    );
+    create.columns.iter_mut().for_each(enforced_column);
+    create
+}
+
+fn enforced_column(column: &mut ColumnDef) {
+    column.options.retain(
+        |option| !matches!(&option.option, ColumnOption::Check(check) if unenforced(check)),
+    );
 }

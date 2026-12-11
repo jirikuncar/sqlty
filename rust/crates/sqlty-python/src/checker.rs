@@ -551,8 +551,7 @@ impl Checker<'_> {
         if members.len() < 2 || !members.iter().all(|member| member.starts_with("tuple[")) {
             return false;
         }
-        let (_, schema) = route(query, self.options.dialect.name(), self.options.schema);
-        let Some(arms) = self.analysis(query).parsed.arm_columns(schema) else {
+        let Some(arms) = self.analyses.arms(query) else {
             return false;
         };
         let Some(arms) = arms
@@ -692,6 +691,9 @@ impl Checker<'_> {
             return;
         }
         if let Some(form) = unchecked_form(annotated).filter(|_| !call.is_any(&self.any_calls)) {
+            if class_members(annotated).is_some() {
+                return;
+            }
             if self.union_of_arms(annotated, query, call.annotation.clone(), at) {
                 return;
             }
@@ -1122,6 +1124,22 @@ pub(crate) fn unchecked_form(row_type: &str) -> Option<&'static str> {
     }
 }
 
+pub(crate) fn class_members(row_type: &str) -> Option<Vec<&str>> {
+    let members = union_members(row_type);
+    let named = |member: &&str| {
+        *member != "None"
+            && member.split('.').all(|part| {
+                part.chars().next().is_some_and(char::is_alphabetic)
+                    && part.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+            })
+            && member
+                .rsplit('.')
+                .next()
+                .is_some_and(|last| last.starts_with(char::is_uppercase))
+    };
+    (members.len() > 1 && members.iter().all(named)).then_some(members)
+}
+
 pub(crate) fn unchecked_message(written: &str, form: &str) -> String {
     format!("row type {written} is {form}, which sqlty cannot check against the query")
 }
@@ -1166,12 +1184,11 @@ fn split_top(text: &str, sep: char) -> Vec<&str> {
     let mut escaped = false;
     for (at, ch) in text.char_indices() {
         if let Some(open) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == open {
-                quote = None;
+            match (escaped, ch) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, close) if close == open => quote = None,
+                _ => {}
             }
             continue;
         }

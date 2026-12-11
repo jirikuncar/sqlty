@@ -218,6 +218,19 @@ fn the_oldest_version_is_the_highest_lower_bound() {
 }
 
 #[test]
+fn on_conflict_do_select_needs_postgres_19() {
+    let sql = "INSERT INTO t (id) VALUES (1) ON CONFLICT (id) DO SELECT RETURNING id";
+    let found = |spec: &str| gaps(sql, "postgres", None, Some(&*versioned(spec, &[])));
+    assert_eq!(
+        found(">=18"),
+        ["`ON CONFLICT DO SELECT` needs PostgreSQL 19; this database allows >=18"]
+    );
+    assert!(found(">=19").is_empty());
+    let update = "INSERT INTO t (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET id = 2";
+    assert!(gaps(update, "postgres", None, Some(&*versioned(">=18", &[]))).is_empty());
+}
+
+#[test]
 fn returning_old_and_new_need_postgres_18() {
     let schema = versioned(">=17", &[]);
     let schema = Some(&*schema);

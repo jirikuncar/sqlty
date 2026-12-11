@@ -201,7 +201,7 @@ fn read(source: &str) -> (Option<BTreeSet<String>>, Option<String>) {
     let stack: Vec<_> = scan
         .stack(scope)
         .iter()
-        .map(|scope| scan.scopes[*scope])
+        .map(|scope| scan.local(*scope))
         .collect();
     match Variants::new(&source).of(
         &stack,

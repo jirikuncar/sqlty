@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from sqlty import SQL
-from sqlty.drivers.asyncpg import execute, fetch, fetchrow
+from sqlty.drivers.asyncpg import execute, fetch, fetchrow, row_builder
 from tests._rows import UserDC, UserNT, UserTD
 
 QUERY = "--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id > $1"
@@ -59,6 +59,19 @@ def test_bound_params_must_be_positional(params: Any) -> None:
     query = SQL[UserTD](QUERY)
     with pytest.raises(TypeError, match="positional parameters"):
         asyncio.run(fetch(Executor(ROWS), query.bind(params)))
+
+
+@pytest.mark.parametrize(
+    ("form", "expected"),
+    [(tuple[int, str] | tuple[str], (1, "ada")), (UserTD | dict[str, Any], ROWS[0])],
+)
+def test_row_builder_union(form: Any, expected: Any) -> None:
+    assert row_builder(form)(ROWS[0]) == expected
+
+
+def test_row_builder_class_union() -> None:
+    with pytest.raises(TypeError, match="no asyncpg row builder"):
+        row_builder(UserDC | UserNT)
 
 
 def test_fetchrow() -> None:

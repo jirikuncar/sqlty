@@ -40,6 +40,7 @@ runs only it). Each runs when the files it depends on change:
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
 | `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
+| `scripts/check_conditionals.py` (no nested conditionals, no `if`/`else if` chain over two conditions) | Python, Rust, Go, JavaScript and TypeScript files |
 | `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations) | always |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
@@ -154,9 +155,8 @@ release build.
 
 A package's coverage counts its own tests only: a crate's Rust tests, or for the Python
 package pytest and the extension crate's Rust tests. Each must run every line of its
-package, except the crates in `scripts/coverage-floors.txt`, whose tests may not miss
-more lines than their floor there. `make test-coverage PACKAGES=sqlty-lsp` runs the gate
-of one package. The Go module's tests must run every statement of `go/`: `make go-test`.
+package. `make test-coverage PACKAGES=sqlty-lsp` runs the gate of one package. The Go
+module's tests must run every statement of `go/`: `make go-test`.
 
 A release publishes the wheels and binaries `main` built from the same inputs (the
 `Release` workflow finds them by a hash of those inputs), and builds them only when
