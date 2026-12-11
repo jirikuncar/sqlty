@@ -56,6 +56,9 @@ export async function startEngine(
     document: vscode.TextDocument,
     kinds: string[],
   ): Promise<vscode.CodeAction[]> => {
+    if (vscode.languages.match(SELECTOR, document) === 0) {
+      return [];
+    }
     const analyzed = kinds.some((kind) => kind !== FORMAT)
       ? await ask(document, (source) => engine({ ...source, op: "analyze" }))
       : undefined;

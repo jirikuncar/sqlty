@@ -223,6 +223,8 @@ test("whole-file actions offer only the kinds asked for that change the file", a
     rewrite.map((action) => action.title),
     ["sqlty: rewrite"],
   );
+  const markdown = document(wrap.uri.fsPath, wrap.getText(), "markdown");
+  assert.deepEqual(await disposable.sourceActions(markdown as never, "source.rewrite.sqlty"), []);
   const broken = document(join(mkdtempSync(join(tmpdir(), "sqlty-engine-")), "c.py"), "x = 1");
   writeFileSync(join(broken.uri.fsPath, "..", "sqlty.toml"), "schema = [");
   assert.deepEqual(

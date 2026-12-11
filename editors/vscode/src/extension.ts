@@ -1,7 +1,7 @@
 import { PythonExtension } from "@vscode/python-extension";
 import * as vscode from "vscode";
 import {
-  type CodeAction,
+  CodeActionRequest,
   LanguageClient,
   type LanguageClientOptions,
   type ServerOptions,
@@ -261,14 +261,13 @@ async function sourceActions(
     return engine.sourceActions(document, kind);
   }
   const client = active().client!;
-  const actions = await client.sendRequest<CodeAction[] | null>("textDocument/codeAction", {
+  const actions = await client.sendRequest(CodeActionRequest.type, {
     textDocument: client.code2ProtocolConverter.asTextDocumentIdentifier(document),
     range: client.code2ProtocolConverter.asRange(new vscode.Range(0, 0, document.lineCount, 0)),
     context: { diagnostics: [], only: [kind] },
   });
-  return (await client.protocol2CodeConverter.asCodeActionResult(
-    actions ?? [],
-  )) as vscode.CodeAction[];
+  const converted = await client.protocol2CodeConverter.asCodeActionResult(actions ?? []);
+  return converted.filter((found) => found instanceof vscode.CodeAction);
 }
 
 function describe(): string[] {
