@@ -4,7 +4,10 @@ export const server = {
   capabilities: {} as Record<string, unknown>,
   starting: Promise.resolve(),
   fails: false,
+  actions: null as unknown[] | null,
 };
+
+export const CodeActionRequest = { type: "textDocument/codeAction" };
 
 export class LanguageClient {
   initializeResult?: { capabilities: Record<string, unknown> };
@@ -25,6 +28,17 @@ export class LanguageClient {
     }
     this.initializeResult = { capabilities: structuredClone(server.capabilities) };
     this.state = "running";
+  }
+  readonly code2ProtocolConverter = {
+    asTextDocumentIdentifier: (document: { uri: { toString(): string } }) => ({
+      uri: document.uri.toString(),
+    }),
+    asRange: (range: unknown) => range,
+  };
+  readonly protocol2CodeConverter = { asCodeActionResult: async (items: unknown[]) => items };
+  async sendRequest(type: string, params: unknown): Promise<unknown[] | null> {
+    calls.push(["client.sendRequest", type, params]);
+    return server.actions;
   }
   async dispose(): Promise<void> {
     calls.push(["client.dispose"]);

@@ -3,14 +3,17 @@ import { load } from "@sqlty/wasm/engine";
 import { type CodeAction, type LspDiagnostic, vscode as adapter } from "@sqlty/wasm/lsp";
 import * as vscode from "vscode";
 
+import type { Host } from "./commands";
 import { type Engine, type Project, project } from "./web/config";
 
 const SELECTOR: vscode.DocumentSelector = { language: "python" };
 
+export type Started = vscode.Disposable & Pick<Host, "sourceActions">;
+
 export async function startEngine(
   extension: vscode.Uri,
   output: vscode.LogOutputChannel,
-): Promise<vscode.Disposable> {
+): Promise<Started> {
   const diagnostics = vscode.languages.createDiagnosticCollection("sqlty");
   const fixes = new WeakMap<vscode.Diagnostic, CodeAction | null>();
   const engine = await loadEngine(extension);
@@ -47,6 +50,35 @@ export async function startEngine(
       return undefined;
     }
     return answer;
+  };
+
+  const wholeFile = async (
+    document: vscode.TextDocument,
+    kinds: string[],
+  ): Promise<vscode.CodeAction[]> => {
+    if (vscode.languages.match(SELECTOR, document) === 0) {
+      return [];
+    }
+    const analyzed = kinds.some((kind) => kind !== FORMAT)
+      ? await ask(document, (source) => engine({ ...source, op: "analyze" }))
+      : undefined;
+    const formatted = kinds.includes(FORMAT)
+      ? await ask(document, (source) => engine({ ...source, op: "format" }))
+      : undefined;
+    const answers = { ...analyzed, ...formatted };
+    const text = document.getText();
+    return kinds.flatMap((kind) => {
+      const [title, key] = WHOLE_FILE[kind];
+      const done = answers[key];
+      if (typeof done !== "string" || done === text) {
+        return [];
+      }
+      const action = new vscode.CodeAction(title, vscode.CodeActionKind.Empty.append(kind));
+      action.edit = new vscode.WorkspaceEdit();
+      const whole = new vscode.Range(document.positionAt(0), document.positionAt(text.length));
+      action.edit.replace(document.uri, whole, done);
+      return [action];
+    });
   };
 
   const check = async (document: vscode.TextDocument) => {
@@ -114,40 +146,11 @@ export async function startEngine(
     vscode.languages.registerCodeActionsProvider(
       SELECTOR,
       {
-        async provideCodeActions(document, _range, context) {
-          const only = context.only;
-          if (only === undefined) {
-            return [];
-          }
+        provideCodeActions(document, _range, { only }) {
           const kinds = Object.keys(WHOLE_FILE).filter((kind) =>
-            only.contains(vscode.CodeActionKind.Empty.append(kind)),
+            only?.contains(vscode.CodeActionKind.Empty.append(kind)),
           );
-          if (kinds.length === 0) {
-            return [];
-          }
-          const analyzed = kinds.some((kind) => kind !== FORMAT)
-            ? await ask(document, (source) => engine({ ...source, op: "analyze" }))
-            : undefined;
-          const formatted = kinds.includes(FORMAT)
-            ? await ask(document, (source) => engine({ ...source, op: "format" }))
-            : undefined;
-          const answers = { ...analyzed, ...formatted };
-          const text = document.getText();
-          return kinds.flatMap((kind) => {
-            const [title, key] = WHOLE_FILE[kind];
-            const done = answers[key];
-            if (typeof done !== "string" || done === text) {
-              return [];
-            }
-            const action = new vscode.CodeAction(title, vscode.CodeActionKind.Empty.append(kind));
-            action.edit = new vscode.WorkspaceEdit();
-            const whole = new vscode.Range(
-              document.positionAt(0),
-              document.positionAt(text.length),
-            );
-            action.edit.replace(document.uri, whole, done);
-            return [action];
-          });
+          return wholeFile(document, kinds);
         },
       },
       {
@@ -198,7 +201,9 @@ export async function startEngine(
     ),
   ];
   checkAll();
-  return vscode.Disposable.from(...subscriptions);
+  return Object.assign(vscode.Disposable.from(...subscriptions), {
+    sourceActions: (document: vscode.TextDocument, kind: string) => wholeFile(document, [kind]),
+  });
 }
 
 const FORMAT = "source.format.sqlty";
