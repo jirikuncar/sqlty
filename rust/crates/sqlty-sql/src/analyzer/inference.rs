@@ -41,13 +41,6 @@ pub struct RuleRef {
 }
 
 impl RuleRef {
-    /// The rule with only the documentation of `dialect` as its reference, when the rule
-    /// cites it; with every citation otherwise.
-    #[must_use]
-    pub fn for_dialect(self, dialect: SqlDialect) -> Self {
-        self.for_server(dialect, 0)
-    }
-
     pub(crate) fn for_server(self, dialect: SqlDialect, oldest: u32) -> Self {
         Self {
             reference: self

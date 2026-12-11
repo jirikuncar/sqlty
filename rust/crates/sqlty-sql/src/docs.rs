@@ -142,6 +142,10 @@ mod tests {
             ),
             "https://postgis.net/docs/manual-3.5/ST_X.html"
         );
+        assert_eq!(
+            link(SqlDialect::ClickHouse, "p", 0, release(&[25])),
+            "https://clickhouse.com/docs/sql-reference/functions/p"
+        );
         assert_eq!(link(SqlDialect::Other("generic"), "p.html", 0, 0), "p.html");
     }
 }
