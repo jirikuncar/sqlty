@@ -124,3 +124,19 @@ r[diagnostics.migrations]
 The Migration, Schema style and Security rules MUST judge only the statements a migration
 adds compared with the baseline schema, and `breaking --fix` MUST apply only their fixes.
 Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+
+r[diagnostics.migrations.transaction]
+With `migrations-in-transaction = true` (default `false`), each migration file MUST be judged
+as one transaction from its first statement to its end, as if it began with `BEGIN` and
+ended with `COMMIT`, unless the file opts out the way its tool reads: a first line
+`-- no-transaction` (sqlx), a line `-- +goose NO TRANSACTION` (goose), or `transaction:false`
+on its `-- migrate:up` line (dbmate). Every rule that follows `BEGIN` and `COMMIT` judges
+that transaction the same way; a `COMMIT` in the file ends it and a `BEGIN` inside it starts
+none. Advice that would `COMMIT` inside it MUST say to move the statement to the next
+migration, and `concurrently-in-transaction` MUST name the setting.
+Verified by: tests/mdtest/check/migrations/transactions.md
+
+r[diagnostics.migrations.concurrently-advice]
+`missing-concurrently` on a statement inside a transaction, the file's own or its tool's,
+MUST add that `CONCURRENTLY` needs a migration without a transaction.
+Verified by: tests/mdtest/check/migrations/transactions.md

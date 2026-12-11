@@ -47,7 +47,7 @@ The configuration keys are `dialect`, `version`, `driver`, `python`, `python-ver
 `schema`, `queries`, `query-format`, `rules`, `overrides`, `import-style`, `untyped`,
 `json-types`, `param-types`, `row-style`, `preview`, `max-query-variants`,
 `coerce-row-types`, `functions`, `types`, `deprecated-columns`, `tenancy`,
-`format-command`, `extend`, `databases`, `baseline`, `exclude`, `extend-exclude` and
+`format-command`, `migrations-in-transaction`, `extend`, `databases`, `baseline`, `exclude`, `extend-exclude` and
 `respect-gitignore`. A new key MUST be added here, to `KEY_DOCS` in
 `scripts/generate_docs.py`, and to every host that reads settings.
 Verified by: tests/test_docs.py, tests/test_spec.py::test_the_specification_is_consistent
