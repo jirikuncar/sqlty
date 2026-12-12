@@ -151,7 +151,7 @@ export async function answer({ complete, engine, schema, dialect, config, questi
       {
         role: "user",
         content:
-          `SQLTy found these problems:\n${checked.problems.map((found) => `- ${found}`).join("\n")}\n` +
+          `sqlty found these problems:\n${checked.problems.map((found) => `- ${found}`).join("\n")}\n` +
           (hints.length ? `The columns of the tables it uses:\n${hints.join("\n")}\n` : "") +
           "Fix the query.",
       },
