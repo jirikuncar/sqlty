@@ -39,12 +39,26 @@ Only a name an import binds to sqlty's `SQL` reads its argument without a marker
 
 ```python
 import sqlty as sy
+import sqlty.magic
 from other import SQL
 
 # error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
 a = sy.SQL[tuple[str]]("SELECT id FROM users")
 b = SQL[tuple[str]]("SELECT id FROM users")
 c = foo.SQL[tuple[str]]("SELECT id FROM users")
+# error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
+d = sqlty.SQL[tuple[str]]("SELECT id FROM users")
+```
+
+Another `SQL[...]` is not rewritten either.
+
+```python
+from other import SQL
+
+q = SQL[tuple[int]]("SELECT id FROM users WHERE id = $1")
+# rewritten: from other import SQL
+# rewritten:
+# rewritten: q = SQL[tuple[int]]("SELECT id FROM users WHERE id = $1")
 ```
 
 ## Fixed

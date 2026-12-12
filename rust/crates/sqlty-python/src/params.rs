@@ -23,7 +23,7 @@ use crate::header::insert_imports;
 use crate::import_lines::Spelling;
 use crate::options::Options;
 use crate::scan::Scan;
-use crate::sql_marker::decode_escapes;
+use crate::sql_marker::{after_marker, decode_escapes};
 use crate::tokens::{Kind, Token};
 
 const MARKER: &str = "# sqlty: generated";
@@ -87,7 +87,10 @@ pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String 
         if !call.exact || call.template || source[call.annotation.end..].starts_with(',') {
             continue;
         }
-        let Some(content) = call.content(source) else {
+        let Some(content) = call
+            .content(source)
+            .filter(|text| after_marker(&decode_escapes(&call.query(text.clone()))).is_some())
+        else {
             continue;
         };
         let Some(params) = analyze_params(

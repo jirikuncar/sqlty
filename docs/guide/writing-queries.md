@@ -64,6 +64,9 @@ from sqlty import SQL
 query = SQL[tuple[str]]("SELECT id::INTEGER FROM users")
 ```
 
+This holds where the file imports `SQL` from sqlty at module level (`import sqlty as sy`
+makes it `sy.SQL`). An `SQL` from another module, a re-export too, still needs the marker.
+
 ## Multi-line queries
 
 In a triple-quoted string, start the query on the line after `--sql`:

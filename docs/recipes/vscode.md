@@ -310,7 +310,7 @@ SELECT name FROM users
 ```
 
 Once the file is checked, every string `sqlty check` reads is colored, marker or not: the
-argument of `SQL[T](...)`, and the query of an annotated helper, a `[[tool.sqlty.functions]]`
+argument of sqlty's `SQL[T](...)`, and the query of an annotated helper, a `[[tool.sqlty.functions]]`
 function or a driver call such as `conn.execute(...)`. A string sqlty does not read keeps the colors of Python, even when it
 starts with `SELECT`:
 

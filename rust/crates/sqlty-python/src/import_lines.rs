@@ -12,7 +12,9 @@ pub(crate) fn sql_names(imports: &[Import]) -> Vec<String> {
         .filter_map(|(from, name, binding)| match from.as_deref() {
             Some("sqlty") if name == "SQL" => Some(binding.clone()),
             Some("sqlty") if name == "*" => Some("SQL".to_string()),
-            None if name == "sqlty" => Some(format!("{binding}.SQL")),
+            None if name == "sqlty" || (name.starts_with("sqlty.") && binding == "sqlty") => {
+                Some(format!("{binding}.SQL"))
+            }
             _ => None,
         })
         .collect()
