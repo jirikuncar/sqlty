@@ -21,17 +21,20 @@ and arm64, and macOS on x64 and arm64.
 Status: planned (plans/2026-12-12-go-vet-service.md)
 
 r[hosts.go.service]
-`sqlty-vet` MUST reach the engine by starting the `sqlty` executable found on `PATH` as
-`sqlty service`, at most once per process and only when a question needs the engine,
-and asking it every question of the run over that one process.
+`sqlty-vet` MUST reach the engine by starting `sqlty service VERSION`, VERSION being its own
+version (as `scripts/bump_version.py` writes it, no leading `v`), with the `sqlty` that
+`PATH` names, at most once per process, and ask it every question of the run over that one
+process, each request naming the directory of the nearest `go.mod` above its file as its
+root. It MUST NOT run a `sqlty` found through a relative `PATH` entry.
 Status: planned (plans/2026-12-12-go-vet-service.md)
 
 r[hosts.go.service.version]
-`sqlty-vet` MUST refuse an engine whose version differs from its own, and a missing one,
-with one diagnostic per package that names both versions and how to install the matching
-`sqlty`, for example: `sqlty-vet 0.12.0 needs the sqlty executable 0.12.0 on PATH, found
-0.11.0 (npm i -g @sqlty/cli@0.12.0, brew install jirikuncar/sqlty/sqlty, uv tool install
-sqlty==0.12.0)`. Go never parses SQL or judges a finding when the engine is missing.
+When `sqlty` is missing, or `sqlty service` exits before answering, `sqlty-vet` MUST fail
+each package it checks with one error and no findings, naming its own version, the version
+`sqlty version` prints (or that none is on `PATH`) and how to install the matching one, for
+example: `sqlty-vet 0.12.0 needs the sqlty executable 0.12.0 on PATH, found 0.11.0 (npm i -g
+@sqlty/cli@0.12.0, brew install jirikuncar/sqlty/sqlty, uv tool install sqlty==0.12.0)`. Go
+MUST NOT parse SQL or judge a finding itself in that case.
 Status: planned (plans/2026-12-12-go-vet-service.md)
 
 r[hosts.go.drivers]

@@ -13,7 +13,7 @@ then is implemented.
 | [perf.md](perf.md) | Performance objectives and how they are measured |
 | [cli.md](cli.md) | The `sqlty` command line and the shipped agent skills |
 | [editor.md](editor.md) | Language server, VS Code and the playground |
-| [hosts/README.md](hosts/README.md) | Division of work between engine and hosts, parity, WebAssembly and the C ABI |
+| [hosts/README.md](hosts/README.md) | Division of work between engine and hosts, parity, WebAssembly and the service |
 | [hosts/python.md](hosts/python.md) | Python: queries in source, `SQL[R, P]`, row types, helpers, rewrite, strip, codec, public API |
 | [hosts/go.md](hosts/go.md) | Go: `sqlty-vet` |
 | [hosts/typescript.md](hosts/typescript.md) | TypeScript and JavaScript: the ESLint plugin |

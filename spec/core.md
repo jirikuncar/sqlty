@@ -66,7 +66,8 @@ Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_ana
 r[core.panics]
 The engine MUST NOT panic on any input. A panic that happens anyway MUST surface as an
 `internal-error` diagnostic for the file in `check`, as a crash report with a prefilled
-issue link in the CLI, and as `internal-error` with a restarted engine in WebAssembly hosts.
+issue link in the CLI, as `internal-error` with a restarted engine in WebAssembly hosts,
+and as an error answer of `sqlty service` that keeps serving (`r[hosts.service]`).
 Verified by: rust/crates/sqlty-wasm/tests/failures.rs, rust/crates/sqlty-cli/tests/host.rs::a_panic_prints_a_bug_report_link_and_a_healthy_run_does_not, tests/playground.test.mjs
 
 r[core.threat-model]
