@@ -1,11 +1,11 @@
 ---
 name: review
-description: Review a sqlty branch or pull request for correctness and best practices, applying REVIEW.md. Use for self-review before asking a human, or when asked to review a branch, diff or PR.
+description: Review a SQLTy branch or pull request for correctness and best practices, applying REVIEW.md. Use for self-review before asking a human, or when asked to review a branch, diff or PR.
 metadata:
   internal: "true"
 ---
 
-# Review a sqlty branch
+# Review a SQLTy branch
 
 Review is the final check, not where standards get applied: the gates in
 [AGENTS.md "Standards come first"](../../../AGENTS.md#standards-come-first) ran while the

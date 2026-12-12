@@ -1,6 +1,6 @@
-# sqlty specification
+# SQLTy specification
 
-What sqlty does and must keep doing, in testable requirements. Every issue, feature and
+What SQLTy does and must keep doing, in testable requirements. Every issue, feature and
 bug fix changes this specification first, is checked against it for conflicts, and only
 then is implemented.
 
@@ -45,9 +45,9 @@ against the linked page.
   substantive change is a pull request that updates the spec and, where relevant, the
   conformance suite, decided by the Typing Council.
 
-What sqlty takes: Rust Reference identifiers, OpenSpec's keywords and deltas, Tessl's
+What SQLTy takes: Rust Reference identifiers, OpenSpec's keywords and deltas, Tessl's
 mandatory test links, Spec Kit's read-only consistency analysis, and the typing spec's rule
-that spec and conformance tests change in the same pull request. sqlty's conformance suite
+that spec and conformance tests change in the same pull request. SQLTy's conformance suite
 already exists: the mdtests in `tests/mdtest/` and the examples in `docs/`.
 
 ## Conventions
@@ -87,7 +87,7 @@ requirement that lists them (`diagnostics.rules.groups`, `config.keys`,
 whose cited requirements all have tests and none is planned or divergent: `ship` deletes
 them once the branch passes those tests.
 
-## Changing sqlty
+## Changing SQLTy
 
 Every issue, feature or bug fix follows these steps ([`spec` skill](../.claude/skills/spec/SKILL.md)):
 

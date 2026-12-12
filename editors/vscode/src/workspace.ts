@@ -72,7 +72,7 @@ export async function checkWorkspace(
   await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
-      title: "sqlty: checking the workspace",
+      title: "SQLTy: checking the workspace",
       cancellable: true,
     },
     async (_, token) => {
@@ -107,7 +107,7 @@ export async function checkWorkspace(
         } catch {
           output.error(`sqlty check in ${cwd} exited with ${code}:\n${stderr}`);
           void vscode.window.showErrorMessage(
-            `sqlty: checking ${folder.name} failed; see the logs.`,
+            `SQLTy: checking ${folder.name} failed; see the logs.`,
           );
           continue;
         }
@@ -128,8 +128,8 @@ export async function checkWorkspace(
       }
       void vscode.window.showInformationMessage(
         problems === 0
-          ? "sqlty: no problems outside the open files."
-          : `sqlty: ${problems} problem(s) in ${files} file(s) outside the open files; see Problems.`,
+          ? "SQLTy: no problems outside the open files."
+          : `SQLTy: ${problems} problem(s) in ${files} file(s) outside the open files; see Problems.`,
       );
     },
   );
@@ -180,13 +180,13 @@ export async function breakingAgainst(): Promise<void> {
     })),
   ];
   const picked = await vscode.window.showQuickPick(items, {
-    title: "sqlty: Check Breaking Changes Against",
+    title: "SQLTy: Check Breaking Changes Against",
     placeHolder: current ? `Now: ${current}` : "A baseline, as sqlty breaking --against",
   });
   let against = picked?.value;
   if (picked?.action === "type") {
     against = await vscode.window.showInputBox({
-      title: "sqlty: Check Breaking Changes Against",
+      title: "SQLTy: Check Breaking Changes Against",
       prompt: "A git revision: a branch, tag, SHA or HEAD~1",
       value: current,
     });

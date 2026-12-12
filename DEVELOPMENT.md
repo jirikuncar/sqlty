@@ -17,7 +17,7 @@ uv run maturin develop  # rebuild sqlty._core after changing rust/
 uv run prek install     # run the hooks on every commit, cargo test on every push
 ```
 
-sqlty's engine is the Rust extension `sqlty._core`; nothing works without it.
+SQLTy's engine is the Rust extension `sqlty._core`; nothing works without it.
 
 ### Hooks
 
@@ -188,7 +188,7 @@ Windows, builds from the repository's directories instead.
 ### Tests against the databases
 
 The queries of the Markdown tests also run on real databases, and the result columns
-must match sqlty's:
+must match SQLTy's:
 
 | Test | Database | Compares |
 |------|----------|----------|
@@ -218,7 +218,7 @@ database rejects is skipped, with the reason.
 - `foreign_keys`: `foreign-key-mismatch` in every query shape against a model of
   the rule page.
 - `variants`: generated functions run by a model for every input against the
-  query variants sqlty reads.
+  query variants SQLTy reads.
 - `suppress`: `-- sqlty: ignore` comments in random `.sql` lines (blank lines,
   comment runs, strings, `\r`, `\r\n`) against a model of which line each covers
   and which diagnostics and `unused-ignore` it leaves.
@@ -251,7 +251,7 @@ database rejects is skipped, with the reason.
 - `json_types`, `type_forms`: generated `TypedDict`s are written once, and Python types
   of nested SQL types are well formed.
 - `rustmy`: with `SQLTY_MYSQL_DSN`, random MySQL schemas, rows and queries; each value
-  rustmy fetches has the Python type sqlty infers for its column.
+  rustmy fetches has the Python type SQLTy infers for its column.
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.venv/bin/python \
@@ -414,7 +414,7 @@ directly when you need the transformation without registering the codec.
 The site at <https://sqlty.kuncar.dev/> is built from `docs/` with
 [Zensical](https://zensical.org/) (configured in `zensical.toml`). Zensical is
 not a project dependency; the Make targets run a pinned version with `uv run --with`, in the
-project environment, so sqlty's Pygments lexer (`sqlty.lexer`) colors the SQL of the Python
+project environment, so SQLTy's Pygments lexer (`sqlty.lexer`) colors the SQL of the Python
 examples as the playground does. Build the extension first (`maturin develop`).
 The version is pinned only in the `Makefile` (`ZENSICAL`); CI runs `make docs`.
 

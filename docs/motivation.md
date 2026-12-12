@@ -1,6 +1,6 @@
 ---
 title: "Why SQLTy? Typed raw SQL vs ORMs, sqlc and SQLx"
-description: "Why raw SQL in Python is untyped, how sqlty types it without a database or ORM, and how it compares with aiosql, PugSQL, sqlc and asyncpg_typed."
+description: "Why raw SQL in Python is untyped, how SQLTy types it without a database or ORM, and how it compares with aiosql, PugSQL, sqlc and asyncpg_typed."
 ---
 
 # Why SQLTy?
@@ -18,9 +18,9 @@ row[2].isoformat()  # is column 2 a datetime? Only the SQL knows.
 When a column is renamed, retyped or reordered, every query and every
 consumer has to be found by hand. Mistakes surface at runtime.
 
-## What sqlty does
+## What SQLTy does
 
-sqlty reads the SQL, infers the row type from casts or a schema, and puts it
+SQLTy reads the SQL, infers the row type from casts or a schema, and puts it
 next to the query as `SQL[T]`, a `str` subclass:
 
 ```python
@@ -34,13 +34,13 @@ validates your own row types against the columns.
 
 ## When to use something else
 
-sqlty fits raw SQL written as string literals, with casts or a schema dump
+SQLTy fits raw SQL written as string literals, with casts or a schema dump
 in the repository; [Use cases](use-cases.md) lists the typical situations.
 Use something else for:
 
 - **An ORM** (SQLAlchemy, Django): use its typing support.
-- **Dynamic SQL** built at runtime: sqlty only reads string literals.
-- **Runtime validation**: sqlty is static analysis. Use Pydantic to validate
+- **Dynamic SQL** built at runtime: SQLTy only reads string literals.
+- **Runtime validation**: SQLTy is static analysis. Use Pydantic to validate
   rows as they arrive.
 
 ## How it compares
@@ -50,7 +50,7 @@ Use something else for:
 | ORM types | Tied to the ORM and its query API |
 | Runtime validation (Pydantic) | Catches mismatches only when the code runs |
 | Hand-written annotations | Drift from the SQL silently |
-| sqlty | Needs casts or a schema; queries must be literals |
+| SQLTy | Needs casts or a schema; queries must be literals |
 
 [Comparisons](alternatives.md) has one page per tool: pros, cons, when to use each, and
 what SQLTy is missing.
@@ -58,7 +58,7 @@ what SQLTy is missing.
 ## Prior art
 
 Typed raw SQL is not new. Most tools get column types from a live database;
-sqlty works offline, from casts or `CREATE TABLE` statements, and keeps
+SQLTy works offline, from casts or `CREATE TABLE` statements, and keeps
 queries inline as string literals.
 
 | Project | Language | Approach | Live database |
@@ -81,7 +81,7 @@ queries inline as string literals.
 Query builders such as [Kysely](https://github.com/kysely-org/kysely),
 [jOOQ](https://github.com/jOOQ/jOOQ) and SQLAlchemy type results through a
 DSL instead of SQL strings. [psycopg](https://www.psycopg.org/psycopg3/docs/advanced/typing.html)
-types rows by row factory, which sqlty's [psycopg helpers](guide/psycopg.md)
+types rows by row factory, which SQLTy's [psycopg helpers](guide/psycopg.md)
 build on. Linters such as [SQLFluff](https://github.com/sqlfluff/sqlfluff)
 and [Squawk](https://github.com/sbdchd/squawk) check style and migrations,
 not result types; `sqlty breaking` lints

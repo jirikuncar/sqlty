@@ -15,7 +15,7 @@ Don't assume. Don't hide confusion. Surface tradeoffs.
 - State your assumptions. If uncertain, ask.
 - If a request reads more than one way, present the readings; don't pick silently.
 - If a simpler approach exists, say so. Push back when warranted.
-- Spec first: [`spec/`](spec/README.md) says what sqlty does. An issue, feature or bug fix
+- Spec first: [`spec/`](spec/README.md) says what SQLTy does. An issue, feature or bug fix
   names the requirements it touches, edits `spec/` first (the delta with its mdtests,
   committed alone), runs `scripts/check_spec.py`, resolves any contradiction in the spec,
   and waits for approval of the delta before code ([`spec` skill](.claude/skills/spec/SKILL.md)),

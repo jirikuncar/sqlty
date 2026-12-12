@@ -7,7 +7,7 @@ description: "Check Alembic migrations for blocking locks, table rewrites and fa
 
 Alembic writes the SQL of its migrations without a database in
 [offline mode](https://alembic.sqlalchemy.org/en/latest/offline.html). Commit
-that SQL as the schema, and sqlty types your queries against it and lints each
+that SQL as the schema, and SQLTy types your queries against it and lints each
 new migration for [locks that stop a table](../migration-safety.md).
 
 ## Write the schema

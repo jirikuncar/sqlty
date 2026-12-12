@@ -1,5 +1,5 @@
 ---
-description: How sqlty checks a SQL query built from strings bound in if/else branches once per path, which constructions it follows, and how it reports each variant.
+description: How SQLTy checks a SQL query built from strings bound in if/else branches once per path, which constructions it follows, and how it reports each variant.
 ---
 
 # Query variants
@@ -139,4 +139,5 @@ checked on some of them.
 max-query-variants = 128
 ```
 
-`sqlty check --statistics` counts each variant as a query.
+`sqlty check --statistics` counts a query once, by its worst variant, and
+its variants on a line of their own.

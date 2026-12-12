@@ -103,7 +103,7 @@ migration widens an annotation to `T | None` before the schema relaxes the colum
 redundant-optional = "warn"
 ```
 
-Only columns sqlty knows cannot be NULL are judged: a schema column with `NOT NULL` /
+Only columns SQLTy knows cannot be NULL are judged: a schema column with `NOT NULL` /
 `PRIMARY KEY`, a `COUNT`, a literal. A column of unknown nullability (a cast with no
 schema, an unknown function) is never reported. `Any` and `object` fields are not
 optional annotations and are not reported.

@@ -366,6 +366,7 @@ conn.execute("SELECT id FROM users WHERE id = %s", (1,))
 ## Unrecognised receivers and unknown arguments are skipped
 
 A rebound name, a row from a variable and parameters passed as `**kwargs` are skipped too.
+A query bound twice is read as a helper's is: the binding the call sees.
 
 ```python
 import psycopg
@@ -384,6 +385,7 @@ alias = conn
 alias.execute("DELETE FROM users WHERE id = %s", (b"1",))
 QUERY = "DELETE FROM users WHERE id = %s"
 QUERY = "DELETE FROM users WHERE name = %s"
+# error: [param-type-mismatch] "parameter 1 expects str, got bytes"
 conn.execute(QUERY, (b"1",))
 rows = [(1, b"a")]
 cur = conn.cursor()

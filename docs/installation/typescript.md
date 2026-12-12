@@ -1,11 +1,11 @@
 ---
-title: Install sqlty for TypeScript and JavaScript
-description: Add the sqlty ESLint plugin to a TypeScript or JavaScript project, point it at your schema, and check SQL templates in the editor and CI.
+title: Install SQLTy for TypeScript and JavaScript
+description: Add the SQLTy ESLint plugin to a TypeScript or JavaScript project, point it at your schema, and check SQL templates in the editor and CI.
 ---
 
-# Install sqlty for TypeScript and JavaScript
+# Install SQLTy for TypeScript and JavaScript
 
-sqlty checks the `sql` tagged templates of postgres.js, node-postgres, mysql2 and
+SQLTy checks the `sql` tagged templates of postgres.js, node-postgres, mysql2 and
 better-sqlite3 through ESLint,
 against the `CREATE TABLE` statements of your `.sql` files. It needs no database.
 

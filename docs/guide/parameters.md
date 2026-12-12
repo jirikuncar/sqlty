@@ -1,12 +1,12 @@
 ---
 title: "Type-checked SQL query parameters"
-description: How sqlty types query placeholders like %s, $1, ? and :name from where they sit in the SQL, and checks the arguments each call passes against them.
+description: How SQLTy types query placeholders like %s, $1, ? and :name from where they sit in the SQL, and checks the arguments each call passes against them.
 ---
 
 # Query parameters
 
 A placeholder (`%s`, `%(name)s`, `$1`, `?`, `:name`) has no type of its own.
-sqlty gives it one from where it sits in the query, and `sqlty check` compares
+SQLTy gives it one from where it sits in the query, and `sqlty check` compares
 the arguments a call passes against it.
 
 `schema.sql`:
@@ -151,14 +151,19 @@ row) on asyncpg ones. The receiver must be evident in the file: bound to
 awaited), or annotated with a driver class, directly or through an alias, a `type`
 statement or a `NewType` the file binds once, or an alias or `NewType` it imports from
 another checked module, with or without a row type (`Connection[Row]`). The `execute` and `scalar` helpers of `sqlty.drivers.psycopg` are checked the same way, with no receiver to see.
-The query is a literal, `SQL[T]("...")` of one, or a name assigned once to one.
-With a schema, the query is also checked against it like a marked one, with no `--sql`
-marker: unknown tables and columns, `insert-missing-column` and the other SQL rules, and
-`sqlty breaking` compares it across revisions. `rewrite` leaves it as written.
+The query is read as a helper's is: a literal, `SQL[T]("...")` of one, a name bound to
+one, a `psycopg.sql` composition, a concatenation, or a [query built in
+branches](query-variants.md). With a schema, the query is also checked against it like a
+marked one, with no `--sql` marker: unknown tables and columns, `insert-missing-column` and
+the other SQL rules, and `sqlty breaking` compares it across revisions. A query it cannot
+read is [`dynamic-query`](../reference/rules/dynamic-query.md) or
+[`unchecked-query`](../reference/rules/unchecked-query.md), unless it is the query
+parameter of the helper the call is in. `rewrite` leaves it as written.
 A Django cursor of `connection` or `connections[...]` is checked like a psycopg one, and so is
 `Model.objects.raw(query, params)`.
-SQLAlchemy's `execute(text(query), {...})` on a receiver named by a variable is checked when
-the dict is a literal and the dialect reads `:name` (`postgres`, `sqlite`, `mysql`).
+SQLAlchemy's `execute(text(query))` on a receiver named by a variable is checked too; its
+parameters when they are a dict literal and the dialect reads `:name` (`postgres`, `sqlite`,
+`mysql`).
 A call with no parameters is a `param-count-mismatch` when the query has
 placeholders, and a single value passed as the parameters,
 `execute(query, user_id)`, is a `param-type-mismatch`: the driver wants a

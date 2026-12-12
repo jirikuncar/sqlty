@@ -1,6 +1,6 @@
 ---
 name: delete-comment
-description: Delete sqlty code comments, doc comments and docstrings - classify each as tautology, stale, excuse or decision record, delete it, file an issue per excuse, move decisions into adr/, lower scripts/comment-baseline.txt.
+description: Delete SQLTy code comments, doc comments and docstrings - classify each as tautology, stale, excuse or decision record, delete it, file an issue per excuse, move decisions into adr/, lower scripts/comment-baseline.txt.
 metadata:
   internal: "true"
 ---
@@ -20,7 +20,7 @@ uv run python scripts/check_comments.py --list   # path:line: first line, every 
 
 Counted: `#`, `//`, `/* */`, and doc comments and docstrings outside the public docs.
 Not counted: tool directives (`# type:`, `# noqa`, `// SAFETY:`, `//go:`, `// eslint-`),
-and the public docs of what sqlty ships: the `sqlty` Python API, `pub` Rust items,
+and the public docs of what SQLTy ships: the `sqlty` Python API, `pub` Rust items,
 `--help` text, npm type declarations, exported Go names.
 
 ## 2. Classify

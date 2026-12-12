@@ -15,7 +15,7 @@ query's row type into your source as `SQL[T]`, and `check` keeps it correct. Try
 browser, with nothing to install, in the [playground](playground.md).
 
 !!! warning "Beta"
-    sqlty is in beta. APIs and configuration may change before 1.0.
+    SQLTy is in beta. APIs and configuration may change before 1.0.
 
 ## From a raw query to a typed one
 
@@ -62,7 +62,7 @@ string itself is never modified. For a file of plain `--sql` strings,
   `CREATE TABLE` statements for PostgreSQL, SQLite and MySQL.
 - **[Magic codec](guide/magic-codec.md).** Files declaring `# coding: sqlty`
   are rewritten when imported, without a rewrite step.
-- **[Untyped queries](guide/untyped.md).** Mark queries sqlty cannot type as
+- **[Untyped queries](guide/untyped.md).** Mark queries SQLTy cannot type as
   `SQL[UNTYPED]`, which type checkers refuse to treat as a concrete row.
 - **[SQL linting](linting.md).** Over 80 rules for database apps: totals a join
   inflates, writes without a `WHERE`, unscoped tenant queries, schema drift and
@@ -81,15 +81,15 @@ string itself is never modified. For a file of plain `--sql` strings,
 | [psycopg helpers](guide/psycopg.md) | psycopg 3 code that wants typed rows at runtime |
 
 They combine: a schema plus row types plus the psycopg helpers is the most
-complete setup. [Use cases](use-cases.md) describes the situations sqlty is
+complete setup. [Use cases](use-cases.md) describes the situations SQLTy is
 built for.
 
 ## Next steps
 
 1. Try it in the [playground](playground.md).
-2. [Install sqlty](installation/index.md).
+2. [Install SQLTy](installation/index.md).
 3. Follow the [Quickstart](quickstart.md).
-4. Adding sqlty to an existing project? Read [Migration](recipes/migration.md)
+4. Adding SQLTy to an existing project? Read [Migration](recipes/migration.md)
    and [CI and pre-commit](recipes/ci.md).
 5. See the diagnostics as you type with the [VS Code extension](recipes/vscode.md).
 
