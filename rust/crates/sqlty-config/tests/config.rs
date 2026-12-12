@@ -257,7 +257,7 @@ fn reports_unknown_keys_rules_and_severities() {
         ),
         (
             "driver = \"psycopg2\"",
-            "driver must be one of: asyncpg, psycopg",
+            "driver must be one of: asyncpg, psycopg, pymysql, sqlite3",
             "driver = \"psycopg\"",
         ),
         (

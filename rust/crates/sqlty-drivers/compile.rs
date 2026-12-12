@@ -213,6 +213,8 @@ struct Values {
     #[serde(default)]
     classes: toml::Table,
     otherwise: Option<String>,
+    #[serde(default)]
+    baseline: bool,
     reference: String,
     docs: String,
     versions: String,
@@ -300,6 +302,9 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     }
     for values in &file.values {
         check_values(values, language == "go")?;
+        if values.baseline && !head.default {
+            return Err(format!("{}: baseline needs a default driver", values.id));
+        }
     }
     if let Some(sends) = file.sends.iter().find(|sends| sends.strict.is_empty()) {
         return Err(format!("{}: strict is empty", sends.id));
@@ -603,12 +608,13 @@ fn generate(drivers: &[Parsed]) -> String {
                 .collect();
             let _ = writeln!(
                 out,
-                "            Values {{ id: {:?}, reads: &{}, arrays: &{}, binds: &{}, classes: &{classes:?}, otherwise: {:?} }},",
+                "            Values {{ id: {:?}, reads: &{}, arrays: &{}, binds: &{}, classes: &{classes:?}, otherwise: {:?}, baseline: {} }},",
                 values.id,
                 slices(&table(&values.reads)),
                 slices(&table(&values.arrays)),
                 slices(&table(&values.binds)),
                 values.otherwise,
+                values.baseline,
             );
         }
         out.push_str("        ],\n        sends: &[\n");

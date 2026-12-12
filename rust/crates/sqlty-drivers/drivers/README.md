@@ -66,6 +66,7 @@ JSONB = "str"
 | | `reads` | SQL type, as the analyzer spells it, or a kind of type (`int32`, `uint8`, `float64`, `decimal`, `text`, `bytes`, `json`, `date`, `time`, `timestamp`, ...) to the host type the driver loads it as, in place of the reference driver's; Go lists the types it scans into, the best first. A name wins over its kind |
 | | `arrays` | TypeScript: the type of an array's element, where it differs from `reads` |
 | | `binds` | Go: types a parameter also binds from |
+| | `baseline` | How the dialect's reference (`default`) driver loads values where they differ from the dialect's own mapping, which every project of the dialect gets; other entries are what a `driver` setting adds |
 | | `classes`, `otherwise` | TypeScript: the type by the storage class's Python type (`int`, `str`), for a driver that loads by what is stored, and the type when nothing matches |
 | `[[sends]]` | `id` | `<driver id>.<name>` |
 | | `strict` | Host types the driver encodes a parameter as, refusing text for them; a name also covers its generics (`list` covers `list[int]`) |

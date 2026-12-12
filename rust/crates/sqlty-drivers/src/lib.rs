@@ -190,6 +190,9 @@ pub struct Values {
     pub classes: &'static [(&'static str, &'static str)],
     /// The host type of a value none of the tables names.
     pub otherwise: Option<&'static str>,
+    /// Whether these are how the reference driver of its dialects loads values, which the
+    /// dialect gets without a `driver` setting, rather than what a `driver` setting adds.
+    pub baseline: bool,
 }
 
 /// Host types a driver sends typed, with one source.
@@ -232,7 +235,7 @@ pub fn find(language: Language, name: &str) -> Option<&'static Driver> {
 /// ```
 /// use sqlty_drivers::{valued, Language};
 /// let names: Vec<_> = valued(Language::Python).map(|d| d.name).collect();
-/// assert_eq!(names, ["asyncpg", "psycopg"]);
+/// assert_eq!(names, ["asyncpg", "psycopg", "pymysql", "sqlite3"]);
 /// ```
 pub fn valued(language: Language) -> impl Iterator<Item = &'static Driver> {
     DRIVERS
@@ -255,6 +258,25 @@ pub fn by_dialect(language: Language, dialect: &str) -> Option<&'static Driver> 
         Some(found.find(|driver| driver.default).unwrap_or(first))
     };
     serving(dialect).or_else(|| serving("postgres"))
+}
+
+/// The host type the reference driver of `dialect` loads the SQL type `sql` as, where it
+/// differs from the dialect's own mapping.
+///
+/// ```
+/// use sqlty_drivers::{baseline, Language};
+/// assert_eq!(baseline(Language::Python, "sqlite", "DATE"), Some("str"));
+/// assert_eq!(baseline(Language::Python, "duckdb", "DATE"), None);
+/// ```
+pub fn baseline(language: Language, dialect: &str, sql: &str) -> Option<&'static str> {
+    valued(language)
+        .find(|driver| driver.default && driver.serves(dialect))?
+        .values
+        .iter()
+        .filter(|values| values.baseline)
+        .flat_map(|values| values.reads)
+        .find(|(known, _)| *known == sql)
+        .and_then(|(_, host)| host.first().copied())
 }
 
 /// The driver of `language` and its call entry that declare the qualified function `name`.
@@ -301,14 +323,18 @@ impl Driver {
             || call.is_some_and(|call| call.behaviours.contains(&behaviour))
     }
 
-    /// The SQL types it loads as its own host types, in definition order.
+    /// The SQL types it loads as its own host types, in definition order, besides the
+    /// baseline of its dialects.
     pub fn reads(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
-        self.values.iter().flat_map(|values| {
-            values
-                .reads
-                .iter()
-                .filter_map(|(sql, host)| Some((*sql, *host.first()?)))
-        })
+        self.values
+            .iter()
+            .filter(|values| !values.baseline)
+            .flat_map(|values| {
+                values
+                    .reads
+                    .iter()
+                    .filter_map(|(sql, host)| Some((*sql, *host.first()?)))
+            })
     }
 
     /// The host types the SQL type `sql`, of kind `kind`, loads as: by its name, else its kind.

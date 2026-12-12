@@ -3,6 +3,7 @@ id = "python.sqlite3"
 language = "python"
 package = "sqlite3"
 dialects = ["sqlite"]
+default = true
 behaviours = ["text-is-sequence"]
 via = ["cursor"]
 rows = "tuples"
@@ -38,3 +39,22 @@ reference = "Python 3.14 documentation, sqlite3, Cursor.executemany(sql, paramet
 docs = "https://docs.python.org/3/library/sqlite3.html#sqlite3.Cursor.executemany"
 versions = ">=3.12"
 reasoning = "executemany runs the query once for each sequence or dict of its positional iterable."
+
+[[values]]
+id = "python.sqlite3.storage-classes"
+baseline = true
+reference = "Python 3.14 documentation, sqlite3: SQLite and Python types; detect_types defaults to 0 and the default converters are deprecated since 3.12"
+docs = "https://docs.python.org/3/library/sqlite3.html#sqlite-and-python-types"
+versions = ">=3.12"
+reasoning = "Without type detection the module returns the stored value: dates and times as their ISO text, booleans as 0 or 1, and a UUID as its text."
+
+[values.reads]
+DATE = "str"
+TIME = "str"
+TIMETZ = "str"
+TIMESTAMP = "str"
+TIMESTAMPTZ = "str"
+DATETIME = "str"
+BOOLEAN = "int"
+BOOL = "int"
+UUID = "str"

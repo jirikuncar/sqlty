@@ -79,13 +79,13 @@ def test_every_inference_rule_is_asserted() -> None:
 DRIVERS = ROOT / "rust" / "crates" / "sqlty-drivers" / "drivers"
 
 
-def _value_asserted(texts: list[str], name: str, reads: dict[str, str]) -> bool:
+def _value_asserted(texts: list[str], configured: str, reads: dict[str, str]) -> bool:
     return any(
         re.search(
             rf"^-- columns: [^:]+: {re.escape(host)}( \| None)? \({sql}[()]", text, re.MULTILINE
         )
         for text in texts
-        if f'driver = "{name}"' in text
+        if configured in text
         for sql, host in reads.items()
     )
 
@@ -120,7 +120,13 @@ def test_every_driver_entry_is_asserted() -> None:
             if not (
                 f'"{values["id"]}"' in engine_tests
                 if definition["driver"]["language"] in {"go", "typescript"}
-                else _value_asserted(texts, name, values["reads"])
+                else _value_asserted(
+                    texts,
+                    f'dialect = "{definition["driver"]["dialects"][0]}"'
+                    if values.get("baseline")
+                    else f'driver = "{name}"',
+                    values["reads"],
+                )
             )
         ]
         unasserted += [

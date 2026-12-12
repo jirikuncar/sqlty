@@ -40,7 +40,7 @@ fn a_definition_compiles_into_a_table() {
         format!("{HEAD}{VALUES}"),
     )])
     .expect("compiles");
-    assert!(code.contains(r#"Values { id: "python.demo.json", reads: &[("JSON", &["str"])], arrays: &[], binds: &[], classes: &[], otherwise: None }"#));
+    assert!(code.contains(r#"Values { id: "python.demo.json", reads: &[("JSON", &["str"])], arrays: &[], binds: &[], classes: &[], otherwise: None, baseline: false }"#));
     assert!(code.contains(r#"title: "demo","#));
 }
 
@@ -83,6 +83,11 @@ fn a_dialect_has_one_default_driver() {
         ])
         .expect_err("two defaults"),
         "python.other: a second default for python postgres"
+    );
+    let text = format!("{HEAD}{VALUES}baseline = true\n");
+    assert_eq!(
+        error("drivers/python/demo.driver.toml", &text),
+        "drivers/python/demo.driver.toml: python.demo.json: baseline needs a default driver"
     );
     let bare = HEAD.replace("dialects", "default = true\ndialects");
     assert_eq!(

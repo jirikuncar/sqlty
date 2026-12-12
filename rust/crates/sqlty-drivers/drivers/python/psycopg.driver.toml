@@ -88,3 +88,20 @@ TSRANGE = "psycopg.types.range.Range[datetime.datetime]"
 TSMULTIRANGE = "psycopg.types.multirange.Multirange[datetime.datetime]"
 TSTZRANGE = "psycopg.types.range.Range[datetime.datetime]"
 TSTZMULTIRANGE = "psycopg.types.multirange.Multirange[datetime.datetime]"
+
+[[values]]
+id = "python.psycopg.unloaded"
+baseline = true
+reference = "psycopg 3.2 documentation, Data adaptation configuration: a type without a registered loader is returned as str"
+docs = "https://www.psycopg.org/psycopg3/docs/advanced/adapt.html"
+versions = ">=3.1"
+reasoning = "psycopg registers no loader for the geometric types, so it returns their text."
+
+[values.reads]
+POINT = "str"
+LINE = "str"
+LSEG = "str"
+BOX = "str"
+PATH = "str"
+POLYGON = "str"
+CIRCLE = "str"

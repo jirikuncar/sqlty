@@ -2122,6 +2122,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "sqlparser",
+ "sqlty-drivers",
  "sqlty-rules",
  "stacker",
  "thiserror",
