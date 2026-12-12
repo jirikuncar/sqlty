@@ -1,10 +1,10 @@
 ---
-description: How to use the sqlty Zed extension to see SQL diagnostics in Python as you type, with quick fixes, completion, hover and SQL highlighting.
+description: How to use the SQLTy Zed extension to see SQL diagnostics in Python as you type, with quick fixes, completion, hover and SQL highlighting.
 ---
 
 # Zed
 
-The sqlty extension runs `sqlty server` in Zed: what `sqlty check` reports, as you type,
+The SQLTy extension runs `sqlty server` in Zed: what `sqlty check` reports, as you type,
 with the fix of `sqlty check --fix` as a quick fix, completion of table, column and
 function names, hover, signature help, go to definition and SQL highlighting in the
 strings `sqlty check` checks. It runs next to Zed's Python servers.
@@ -26,7 +26,7 @@ from the command palette and pick the `editors/zed` directory. Zed builds it wit
 | 2 | `sqlty` on the project's `PATH` |
 | 3 | The newest `@sqlty/cli` executable from npm, downloaded once into the extension's directory |
 
-A uv project keeps sqlty in `.venv/bin`, which is on `PATH` only when Zed starts from the
+A uv project keeps SQLTy in `.venv/bin`, which is on `PATH` only when Zed starts from the
 activated environment. To run the version the project pins, so the editor reports what CI
 reports:
 
@@ -58,7 +58,7 @@ reports:
 ## `.sql` files
 
 Zed reads `.sql` files with the [SQL extension](https://zed.dev/extensions/sql). Install it,
-and sqlty checks the files of named queries that the [`queries`](../guide/sql-files.md) key
+and SQLTy checks the files of named queries that the [`queries`](../guide/sql-files.md) key
 names.
 
 ## TypeScript and JavaScript

@@ -1,4 +1,4 @@
-# sqlty for Zed
+# SQLTy for Zed
 
 Type-check the SQL in your Python code as you type: the diagnostics of `sqlty check`, each
 on the span it is about, with a quick fix where `sqlty check --fix` has one, completion of
