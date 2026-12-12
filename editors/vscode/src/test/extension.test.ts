@@ -194,6 +194,13 @@ suite("sqlty", () => {
     const extension = vscode.extensions.getExtension("jirikuncar.sqlty");
     assert.equal(extension?.packageJSON.capabilities.untrustedWorkspaces.supported, "limited");
   });
+
+  test("turns off rust-analyzer's string tokens, which paint over the marker grammar", () => {
+    const extension = vscode.extensions.getExtension("jirikuncar.sqlty");
+    assert.deepEqual(extension?.packageJSON.contributes.configurationDefaults, {
+      "rust-analyzer.semanticHighlighting.strings.enable": false,
+    });
+  });
 });
 
 async function assertColumns(document: vscode.TextDocument): Promise<void> {

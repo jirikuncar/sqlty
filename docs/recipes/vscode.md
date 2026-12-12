@@ -357,9 +357,11 @@ like a Python query's. The bundled engine of Restricted Mode and VS Code for the
 Python only.
 
 !!! note "Semantic tokens override the grammar"
-    A language server that colors strings paints over the SQL. For Rust, set
-    `"rust-analyzer.semanticHighlighting.strings.enable": false`. gopls sends no semantic
-    tokens unless `ui.semanticTokens` is on.
+    A language server that colors strings paints over the SQL. The extension sets
+    `"rust-analyzer.semanticHighlighting.strings.enable"` to `false` by default, the setting
+    rust-analyzer offers so that grammars color string contents; set it to `true` to give
+    rust-analyzer the strings back. gopls sends no semantic tokens unless `ui.semanticTokens`
+    is on.
 
 In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (sqlty 0.9.1 or
 newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,

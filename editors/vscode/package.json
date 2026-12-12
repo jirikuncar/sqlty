@@ -71,6 +71,9 @@
     }
   },
   "contributes": {
+    "configurationDefaults": {
+      "rust-analyzer.semanticHighlighting.strings.enable": false
+    },
     "configuration": {
       "title": "sqlty",
       "properties": {
