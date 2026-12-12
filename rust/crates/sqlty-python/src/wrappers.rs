@@ -147,6 +147,8 @@ pub(crate) struct Call {
     pub exact: bool,
     /// Whether it is a `SQLTemplate[T](t"...")` call.
     pub template: bool,
+    /// Whether the name is bound to sqlty's `SQL` by an import of the file.
+    pub sqlty: bool,
     /// The argument's string literals.
     pub strings: Vec<Range<usize>>,
     /// Whether the argument is plain string literals only (t-strings of value fields for a
@@ -162,6 +164,13 @@ pub(crate) struct Call {
 impl Call {
     pub(crate) fn content(&self, source: &str) -> Option<String> {
         self.plain.then(|| content(source, &self.strings))
+    }
+
+    pub(crate) fn query(&self, content: String) -> String {
+        match self.sqlty {
+            true => crate::sql_marker::wrapped(content),
+            false => content,
+        }
     }
 
     pub(crate) fn is_any(&self, any_calls: &[usize]) -> bool {
@@ -307,6 +316,7 @@ pub(crate) fn wrapper_calls(
             open: tokens[open].span.start,
             exact: name == wrapper || name == template,
             template: is_template,
+            sqlty: !is_template && aliases.iter().any(|a| a == name),
             strings,
             plain,
             comma,

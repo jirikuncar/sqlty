@@ -350,7 +350,7 @@ impl Checker<'_> {
             self.unchecked_argument(call, &At::at_line(line, call.span.clone()));
             return;
         };
-        let sql_content = wrapped(content.clone());
+        let sql_content = call.query(content.clone());
         let Some(query) = marked_query(&sql_content) else {
             return;
         };
@@ -953,14 +953,17 @@ pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
     scan.calls
         .iter()
         .map(|call| {
-            let query = call.content(source).map(wrapped).and_then(|content| {
-                let decoded = decode_escapes(&content);
-                let rest = after_marker(&decoded)?;
-                Some(match strip_line_break(rest) {
-                    Some(_) => format!("--sql{rest}"),
-                    None => rest.trim().to_string(),
-                })
-            });
+            let query = call
+                .content(source)
+                .map(|text| call.query(text))
+                .and_then(|content| {
+                    let decoded = decode_escapes(&content);
+                    let rest = after_marker(&decoded)?;
+                    Some(match strip_line_break(rest) {
+                        Some(_) => format!("--sql{rest}"),
+                        None => rest.trim().to_string(),
+                    })
+                });
             (
                 scan.lines.line(call.span.start),
                 {

@@ -160,7 +160,12 @@ impl<'s> Scan<'s> {
         let calls = self
             .calls
             .iter()
-            .filter(|call| !call.template && call.content(&self.text).is_some())
+            .filter(|call| {
+                !call.template
+                    && call
+                        .content(&self.text)
+                        .is_some_and(|text| marked(&call.query(text)))
+            })
             .map(|call| (self.lines.line(call.span.start), call.strings.clone(), true));
         groups.chain(calls).collect()
     }

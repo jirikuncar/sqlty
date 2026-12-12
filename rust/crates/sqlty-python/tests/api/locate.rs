@@ -161,11 +161,15 @@ fn highlights_each_checked_string() {
             ("FROM".into(), Keyword),
         ]
     );
-    for unchecked in [r#"q = "SELECT 1""#, r#"q = f"--sql\nSELECT {x}""#] {
+    for unchecked in [
+        r#"q = "SELECT 1""#,
+        r#"q = f"--sql\nSELECT {x}""#,
+        r#"q = SQL[int]("SELECT 1")"#,
+    ] {
         assert_eq!(colored(unchecked, &[]), [], "{unchecked}");
     }
     assert_eq!(
-        colored(r#"q = SQL[int]("SELECT 1")"#, &[]),
+        colored("from sqlty import SQL\nq = SQL[int](\"SELECT 1\")", &[]),
         [("SELECT".into(), Keyword), ("1".into(), Number)]
     );
 }

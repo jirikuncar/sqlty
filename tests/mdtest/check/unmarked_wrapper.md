@@ -33,6 +33,20 @@ c = SQL[tuple[int]](
 )
 ```
 
+## Follows the sqlty import
+
+Only a name an import binds to sqlty's `SQL` reads its argument without a marker.
+
+```python
+import sqlty as sy
+from other import SQL
+
+# error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
+a = sy.SQL[tuple[str]]("SELECT id FROM users")
+b = SQL[tuple[str]]("SELECT id FROM users")
+c = foo.SQL[tuple[str]]("SELECT id FROM users")
+```
+
 ## Fixed
 
 `SELECT *` is expanded in place, without adding a marker.
