@@ -20,7 +20,7 @@ Requirements: new `r[sql.dialect.mariadb]` (+ `.returning`, `.sequences`, `.type
   - CockroachDB: `UPSERT INTO t (cols)` to `INSERT INTO t (cols)` plus `ON CONFLICT (pk) DO
     UPDATE SET c = EXCLUDED.c` per listed column; `AS OF SYSTEM TIME <expr>` removed after
     recording whether it was top level.
-  - Both scan only when the query holds the keyword (`VALUE`, `UPSERT`, `SYSTEM`).
+  - Each is one pass over the query's tokens.
 - Schema: MariaDB `CREATE SEQUENCE` into the catalog (the PostgreSQL loader already has
   sequences); CockroachDB `rowid` column on tables without a primary key, `INT`/`SERIAL`
   widths.
@@ -91,8 +91,13 @@ both dialects, no `crdb` alias, and `mysql` + `RETURNING` is `rejected-query`.
   `nullif`, `grouping`, `row`, ...).
 - MariaDB rules come from types probed on MariaDB 12.3.4; `PERCENTILE_CONT`/`DISC` stay
   with the code that types them for MySQL.
+- `COLUMN_GET(c, n AS T)` is read as `CAST(COLUMN_GET(c, n) AS T)`; a `CAST` column's
+  `--explain` names the rule of its operand's nullability.
+- Messages name the database: `SqlDialect::database()` gives `MariaDB`, `CockroachDB`.
 
 ## Left
 
 - `DROP SEQUENCE` and `ALTER SEQUENCE` in MariaDB schemas are not read.
 - MariaDB `ST_` functions follow MySQL's strict rules while some aliases return `NULL`.
+- No CI job runs MariaDB or CockroachDB, so `tests/test_cockroachdb_rules.py` (catalog and
+  rules current) runs only locally with `SQLTY_COCKROACHDB_DSN`.

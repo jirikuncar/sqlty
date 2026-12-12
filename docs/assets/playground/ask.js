@@ -21,7 +21,13 @@ export const MODELS = [
 
 export const modelUrl = (model) => `https://huggingface.co/${model.repo}/resolve/main/${model.file}`;
 
-const DIALECTS = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite" };
+const DIALECTS = {
+  postgres: "PostgreSQL",
+  mysql: "MySQL",
+  sqlite: "SQLite",
+  mariadb: "MariaDB",
+  cockroachdb: "CockroachDB",
+};
 const UNWRAPPED = "stale-rewrite";
 
 export const HERE = "# <the new query goes here>";

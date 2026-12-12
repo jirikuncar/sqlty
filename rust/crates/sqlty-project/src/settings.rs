@@ -638,10 +638,18 @@ fn settings(
         (None, None, None) => (None, "environment"),
     };
     let version = explicit.unwrap_or(config::supported_python(environment));
+    let flagged = dialect_flag.and_then(|name| name.parse::<sqlty_sql::Dialect>().ok());
+    if let (Some(dialect @ (sqlty_sql::Dialect::MARIADB | sqlty_sql::Dialect::COCKROACHDB)), true) =
+        (flagged, table.contains_key("version"))
+    {
+        return Err(format!(
+            "{}: version is not supported with --dialect {}: its function catalog names no release",
+            origin("version"),
+            dialect.name()
+        ));
+    }
     Ok(FileSettings {
-        dialect: dialect_flag
-            .and_then(|name| name.parse::<sqlty_sql::Dialect>().ok())
-            .map_or_else(|| settings_dialect(table), sqlty_sql::Dialect::name),
+        dialect: flagged.map_or_else(|| settings_dialect(table), sqlty_sql::Dialect::name),
         schema: None,
         schema_sql: None,
         schema_files: Vec::new(),

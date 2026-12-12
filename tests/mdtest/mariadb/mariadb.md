@@ -19,6 +19,7 @@ CREATE TABLE users (
 );
 CREATE SEQUENCE ids;
 CREATE SEQUENCE big AS BIGINT UNSIGNED;
+CREATE SEQUENCE `odd name`;
 ```
 
 ```toml
@@ -59,19 +60,21 @@ a = SQL("-- sql\nUPDATE users SET name = %s WHERE id = %s RETURNING id")
 NULL before the session's first `NEXTVAL`, and `SETVAL` when it does not move the sequence.
 
 ```sql
-SELECT NEXT VALUE FOR ids AS a, NEXTVAL(ids) AS b, PREVIOUS VALUE FOR ids AS c, LASTVAL(ids) AS d, SETVAL(ids, 100) AS e, NEXT VALUE FOR big AS f
+SELECT NEXT VALUE FOR ids AS a, NEXTVAL(ids) AS b, PREVIOUS VALUE FOR ids AS c, LASTVAL(ids) AS d, SETVAL(ids, 100) AS e, NEXT VALUE FOR big AS f, NEXT VALUE FOR `odd name` AS g
 -- columns: a: int (BIGINT)
 -- columns: b: int (BIGINT)
 -- columns: c: int | None (BIGINT)
 -- columns: d: int | None (BIGINT)
 -- columns: e: int | None (BIGINT)
 -- columns: f: int (UBIGINT)
+-- columns: g: int (BIGINT)
 -- rules: a: mariadb.sequences.nextval / mariadb.sequences.nextval
 -- rules: b: mariadb.sequences.nextval / mariadb.sequences.nextval
 -- rules: c: mariadb.sequences.lastval / mariadb.sequences.lastval
 -- rules: d: mariadb.sequences.lastval / mariadb.sequences.lastval
 -- rules: e: mariadb.sequences.lastval / mariadb.sequences.lastval
 -- rules: f: mariadb.sequences.nextval / mariadb.sequences.nextval
+-- rules: g: mariadb.sequences.nextval / mariadb.sequences.nextval
 ```
 
 ```python

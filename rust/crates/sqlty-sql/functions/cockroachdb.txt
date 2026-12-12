@@ -433,10 +433,10 @@ cluster_logical_timestamp() -> decimal	functions-and-operators#system-info-funct
 coalesce(value: anyelement, ...) -> anyelement	scalar-expressions#coalesce-and-ifnull-expressions
 col_description(table_oid: oid, column_number: int) -> string	functions-and-operators#compatibility-functions
 compress(data: bytes, codec: string) -> bytes	functions-and-operators#string-and-byte-functions
-concat(any...) -> string	functions-and-operators#string-and-byte-functions
+concat([any, ...]) -> string	functions-and-operators#string-and-byte-functions
 concat_agg(arg1: string) -> string	functions-and-operators#aggregate-functions
 concat_agg(arg1: bytes) -> bytes	functions-and-operators#aggregate-functions
-concat_ws(string, any...) -> string	functions-and-operators#string-and-byte-functions
+concat_ws(string[, any, ...]) -> string	functions-and-operators#string-and-byte-functions
 convert_from(str: bytes, enc: string) -> string	functions-and-operators#string-and-byte-functions
 convert_to(str: string, enc: string) -> bytes	functions-and-operators#string-and-byte-functions
 corr(arg1: float, arg2: float) -> float	functions-and-operators#aggregate-functions
@@ -474,10 +474,10 @@ covar_samp(arg1: int, arg2: float) -> float	functions-and-operators#aggregate-fu
 covar_samp(arg1: int, arg2: decimal) -> float	functions-and-operators#aggregate-functions
 covar_samp(arg1: decimal, arg2: float) -> float	functions-and-operators#aggregate-functions
 covar_samp(arg1: decimal, arg2: int) -> float	functions-and-operators#aggregate-functions
-crc32c(string...) -> int	functions-and-operators#int-functions
-crc32c(bytes...) -> int	functions-and-operators#int-functions
-crc32ieee(string...) -> int	functions-and-operators#int-functions
-crc32ieee(bytes...) -> int	functions-and-operators#int-functions
+crc32c([string, ...]) -> int	functions-and-operators#int-functions
+crc32c([bytes, ...]) -> int	functions-and-operators#int-functions
+crc32ieee([string, ...]) -> int	functions-and-operators#int-functions
+crc32ieee([bytes, ...]) -> int	functions-and-operators#int-functions
 crypt(password: string, salt: string) -> string	functions-and-operators#cryptographic-functions
 cume_dist() -> float	functions-and-operators#window-functions
 current_database() -> string	functions-and-operators#system-info-functions
@@ -597,16 +597,16 @@ float8send(float: float) -> bytes	functions-and-operators#compatibility-function
 floor(val: float) -> float	functions-and-operators#float-functions
 floor(val: decimal) -> decimal	functions-and-operators#float-functions
 floor(val: int) -> float	functions-and-operators#float-functions
-fnv32(string...) -> int	functions-and-operators#int-functions
-fnv32(bytes...) -> int	functions-and-operators#int-functions
-fnv32a(string...) -> int	functions-and-operators#int-functions
-fnv32a(bytes...) -> int	functions-and-operators#int-functions
-fnv64(string...) -> int	functions-and-operators#int-functions
-fnv64(bytes...) -> int	functions-and-operators#int-functions
-fnv64a(string...) -> int	functions-and-operators#int-functions
-fnv64a(bytes...) -> int	functions-and-operators#int-functions
+fnv32([string, ...]) -> int	functions-and-operators#int-functions
+fnv32([bytes, ...]) -> int	functions-and-operators#int-functions
+fnv32a([string, ...]) -> int	functions-and-operators#int-functions
+fnv32a([bytes, ...]) -> int	functions-and-operators#int-functions
+fnv64([string, ...]) -> int	functions-and-operators#int-functions
+fnv64([bytes, ...]) -> int	functions-and-operators#int-functions
+fnv64a([string, ...]) -> int	functions-and-operators#int-functions
+fnv64a([bytes, ...]) -> int	functions-and-operators#int-functions
 follower_read_timestamp() -> timestamptz	functions-and-operators#date-and-time-functions
-format(string, any...) -> string	functions-and-operators#string-and-byte-functions
+format(string[, any, ...]) -> string	functions-and-operators#string-and-byte-functions
 format_type(type_oid: oid, typemod: int) -> string	functions-and-operators#compatibility-functions
 from_ip(val: bytes) -> string	functions-and-operators#string-and-byte-functions
 from_uuid(val: bytes) -> string	functions-and-operators#string-and-byte-functions
@@ -640,7 +640,7 @@ get_bit(bit_string: varbit, index: int) -> int	functions-and-operators#string-an
 get_bit(byte_string: bytes, index: int) -> int	functions-and-operators#string-and-byte-functions
 get_byte(byte_string: bytes, index: int) -> int	functions-and-operators#string-and-byte-functions
 getdatabaseencoding() -> string	functions-and-operators#compatibility-functions
-greatest(anyelement...) -> anyelement	functions-and-operators#comparison-functions
+greatest([anyelement, ...]) -> anyelement	functions-and-operators#comparison-functions
 grouping(expression: anyelement, ...) -> int	functions-and-operators#special-syntax-forms
 has_any_column_privilege(table: string, privilege: string) -> bool	functions-and-operators#compatibility-functions
 has_any_column_privilege(table: oid, privilege: string) -> bool	functions-and-operators#compatibility-functions
@@ -771,12 +771,12 @@ json_array(value: anyelement, ...) -> jsonb	functions-and-operators#special-synt
 json_array_elements(input: jsonb) -> jsonb	functions-and-operators#jsonb-functions
 json_array_elements_text(input: jsonb) -> string	functions-and-operators#jsonb-functions
 json_array_length(json: jsonb) -> int	functions-and-operators#jsonb-functions
-json_build_array(any...) -> jsonb	functions-and-operators#jsonb-functions
-json_build_object(any...) -> jsonb	functions-and-operators#jsonb-functions
+json_build_array([any, ...]) -> jsonb	functions-and-operators#jsonb-functions
+json_build_object([any, ...]) -> jsonb	functions-and-operators#jsonb-functions
 json_each(input: jsonb) -> tuple{string AS key, jsonb AS value}	functions-and-operators#jsonb-functions
 json_each_text(input: jsonb) -> tuple{string AS key, string AS value}	functions-and-operators#jsonb-functions
-json_extract_path(jsonb, string...) -> jsonb	functions-and-operators#jsonb-functions
-json_extract_path_text(jsonb, string...) -> string	functions-and-operators#jsonb-functions
+json_extract_path(jsonb[, string, ...]) -> jsonb	functions-and-operators#jsonb-functions
+json_extract_path_text(jsonb[, string, ...]) -> string	functions-and-operators#jsonb-functions
 json_object(texts: string[]) -> jsonb	functions-and-operators#jsonb-functions
 json_object(keys: string[], values: string[]) -> jsonb	functions-and-operators#jsonb-functions
 json_object_agg(arg1: string, arg2: anyelement) -> jsonb	functions-and-operators#aggregate-functions
@@ -796,13 +796,13 @@ jsonb_array_elements(input: jsonb) -> jsonb	functions-and-operators#jsonb-functi
 jsonb_array_elements_text(input: jsonb) -> string	functions-and-operators#jsonb-functions
 jsonb_array_length(json: jsonb) -> int	functions-and-operators#jsonb-functions
 jsonb_array_to_string_array(input: jsonb) -> string[]	functions-and-operators#array-functions
-jsonb_build_array(any...) -> jsonb	functions-and-operators#jsonb-functions
-jsonb_build_object(any...) -> jsonb	functions-and-operators#jsonb-functions
+jsonb_build_array([any, ...]) -> jsonb	functions-and-operators#jsonb-functions
+jsonb_build_object([any, ...]) -> jsonb	functions-and-operators#jsonb-functions
 jsonb_each(input: jsonb) -> tuple{string AS key, jsonb AS value}	functions-and-operators#jsonb-functions
 jsonb_each_text(input: jsonb) -> tuple{string AS key, string AS value}	functions-and-operators#jsonb-functions
 jsonb_exists_any(json: jsonb, array: string[]) -> bool	functions-and-operators#jsonb-functions
-jsonb_extract_path(jsonb, string...) -> jsonb	functions-and-operators#jsonb-functions
-jsonb_extract_path_text(jsonb, string...) -> string	functions-and-operators#jsonb-functions
+jsonb_extract_path(jsonb[, string, ...]) -> jsonb	functions-and-operators#jsonb-functions
+jsonb_extract_path_text(jsonb[, string, ...]) -> string	functions-and-operators#jsonb-functions
 jsonb_in(input: anyelement) -> jsonb	functions-and-operators#compatibility-functions
 jsonb_insert(target: jsonb, path: string[], new_val: jsonb) -> jsonb	functions-and-operators#jsonb-functions
 jsonb_insert(target: jsonb, path: string[], new_val: jsonb, insert_after: bool) -> jsonb	functions-and-operators#jsonb-functions
@@ -936,7 +936,7 @@ last_value(val: jsonb) -> jsonb	functions-and-operators#window-functions
 last_value(val: varbit) -> varbit	functions-and-operators#window-functions
 last_value(val: ltree) -> ltree	functions-and-operators#window-functions
 lastval() -> int	functions-and-operators#sequence-functions
-lca(ltree, ltree, ltree...) -> ltree	functions-and-operators#ltree-functions
+lca(ltree, ltree[, ltree, ...]) -> ltree	functions-and-operators#ltree-functions
 lca(ltree[]: ltree[]) -> ltree	functions-and-operators#ltree-functions
 lcm(a: int, b: int) -> int	functions-and-operators#int-functions
 lcm(a: decimal, b: decimal) -> decimal	functions-and-operators#int-functions
@@ -1009,7 +1009,7 @@ lead(val: timetz, n: int, default: timetz) -> timetz	functions-and-operators#win
 lead(val: jsonb, n: int, default: jsonb) -> jsonb	functions-and-operators#window-functions
 lead(val: varbit, n: int, default: varbit) -> varbit	functions-and-operators#window-functions
 lead(val: ltree, n: int, default: ltree) -> ltree	functions-and-operators#window-functions
-least(anyelement...) -> anyelement	functions-and-operators#comparison-functions
+least([anyelement, ...]) -> anyelement	functions-and-operators#comparison-functions
 left(input: bytes, return_set: int) -> bytes	functions-and-operators#string-and-byte-functions
 left(input: string, return_set: int) -> string	functions-and-operators#string-and-byte-functions
 length(val: string) -> int	functions-and-operators#string-and-byte-functions
@@ -1082,8 +1082,8 @@ max(arg1: timetz) -> anyelement	functions-and-operators#aggregate-functions
 max(arg1: jsonb) -> anyelement	functions-and-operators#aggregate-functions
 max(arg1: varbit) -> anyelement	functions-and-operators#aggregate-functions
 max(arg1: ltree) -> anyelement	functions-and-operators#aggregate-functions
-md5(string...) -> string	functions-and-operators#string-and-byte-functions
-md5(bytes...) -> string	functions-and-operators#string-and-byte-functions
+md5([string, ...]) -> string	functions-and-operators#string-and-byte-functions
+md5([bytes, ...]) -> string	functions-and-operators#string-and-byte-functions
 metaphone(source: string, max_output_length: int) -> string	functions-and-operators#fuzzy-string-matching-functions
 min(arg1: collatedstring{*}) -> anyelement	functions-and-operators#aggregate-functions
 min(arg1: anyenum) -> anyelement	functions-and-operators#aggregate-functions
@@ -1153,8 +1153,8 @@ nth_value(val: varbit, n: int) -> varbit	functions-and-operators#window-function
 nth_value(val: ltree, n: int) -> ltree	functions-and-operators#window-functions
 ntile(n: int) -> int	functions-and-operators#window-functions
 nullif(value1: anyelement, value2: anyelement) -> anyelement	scalar-expressions#nullif-expressions
-num_nonnulls(any...) -> int	functions-and-operators#comparison-functions
-num_nulls(any...) -> int	functions-and-operators#comparison-functions
+num_nonnulls([any, ...]) -> int	functions-and-operators#comparison-functions
+num_nulls([any, ...]) -> int	functions-and-operators#comparison-functions
 numeric_in(input: anyelement) -> decimal	functions-and-operators#compatibility-functions
 numeric_out(decimal: decimal) -> bytes	functions-and-operators#compatibility-functions
 numeric_recv(input: anyelement) -> decimal	functions-and-operators#compatibility-functions
@@ -1218,7 +1218,7 @@ pg_blocking_pids() -> int[]	functions-and-operators#compatibility-functions
 pg_client_encoding() -> string	functions-and-operators#compatibility-functions
 pg_collation_for(str: anyelement) -> string	functions-and-operators#compatibility-functions
 pg_column_is_updatable(reloid: oid, attnum: int2, include_triggers: bool) -> bool	functions-and-operators#compatibility-functions
-pg_column_size(any...) -> int	functions-and-operators#compatibility-functions
+pg_column_size([any, ...]) -> int	functions-and-operators#compatibility-functions
 pg_database_size(database_oid: oid) -> int	functions-and-operators#compatibility-functions
 pg_database_size(database_name: string) -> int	functions-and-operators#compatibility-functions
 pg_encoding_max_length(encoding: int) -> int	functions-and-operators#compatibility-functions
@@ -1470,16 +1470,16 @@ setval(sequence_name: string, value: int) -> int	functions-and-operators#sequenc
 setval(sequence_name: regclass, value: int) -> int	functions-and-operators#sequence-functions
 setval(sequence_name: string, value: int, is_called: bool) -> int	functions-and-operators#sequence-functions
 setval(sequence_name: regclass, value: int, is_called: bool) -> int	functions-and-operators#sequence-functions
-sha1(string...) -> string	functions-and-operators#string-and-byte-functions
-sha1(bytes...) -> string	functions-and-operators#string-and-byte-functions
-sha224(string...) -> string	functions-and-operators#string-and-byte-functions
-sha224(bytes...) -> string	functions-and-operators#string-and-byte-functions
-sha256(string...) -> string	functions-and-operators#string-and-byte-functions
-sha256(bytes...) -> string	functions-and-operators#string-and-byte-functions
-sha384(string...) -> string	functions-and-operators#string-and-byte-functions
-sha384(bytes...) -> string	functions-and-operators#string-and-byte-functions
-sha512(string...) -> string	functions-and-operators#string-and-byte-functions
-sha512(bytes...) -> string	functions-and-operators#string-and-byte-functions
+sha1([string, ...]) -> string	functions-and-operators#string-and-byte-functions
+sha1([bytes, ...]) -> string	functions-and-operators#string-and-byte-functions
+sha224([string, ...]) -> string	functions-and-operators#string-and-byte-functions
+sha224([bytes, ...]) -> string	functions-and-operators#string-and-byte-functions
+sha256([string, ...]) -> string	functions-and-operators#string-and-byte-functions
+sha256([bytes, ...]) -> string	functions-and-operators#string-and-byte-functions
+sha384([string, ...]) -> string	functions-and-operators#string-and-byte-functions
+sha384([bytes, ...]) -> string	functions-and-operators#string-and-byte-functions
+sha512([string, ...]) -> string	functions-and-operators#string-and-byte-functions
+sha512([bytes, ...]) -> string	functions-and-operators#string-and-byte-functions
 shobj_description(object_oid: oid, catalog_name: string) -> string	functions-and-operators#compatibility-functions
 show_trgm(input: string) -> string[]	functions-and-operators#trigrams-functions
 sign(val: float) -> float	functions-and-operators#float-functions
@@ -2068,7 +2068,7 @@ unknownout(unknown: unknown) -> bytes	functions-and-operators#compatibility-func
 unknownrecv(input: anyelement) -> unknown	functions-and-operators#compatibility-functions
 unknownsend(unknown: unknown) -> bytes	functions-and-operators#compatibility-functions
 unnest(input: anyelement[]) -> anyelement	functions-and-operators#set-returning-functions
-unnest(anyelement[], anyelement[], anyelement[]...) -> tuple	functions-and-operators#set-returning-functions
+unnest(anyelement[], anyelement[][, anyelement[], ...]) -> tuple	functions-and-operators#set-returning-functions
 unordered_unique_rowid() -> int	functions-and-operators#id-generation-functions
 upper(val: string) -> string	functions-and-operators#string-and-byte-functions
 uuid_generate_v1() -> uuid	functions-and-operators#id-generation-functions

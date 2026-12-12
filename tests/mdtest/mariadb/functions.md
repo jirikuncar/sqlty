@@ -108,7 +108,13 @@ SELECT JSON_DETAILED(doc) AS a, JSON_EQUALS(doc, doc) AS b, COLUMN_CREATE(1, s) 
 -- rules: c: mariadb.json.dynamic-blob / mariadb.json.dynamic-blob
 -- rules: d: mariadb.json.dynamic-int / mariadb.json.dynamic-int
 -- rules: e: mariadb.json.dynamic-text / mariadb.json.dynamic-text
--- rules: f: mariadb.json.dynamic-get / mariadb.json.dynamic-get
+-- rules: f: - / mariadb.json.dynamic-get
+```
+
+```python
+from sqlty import SQL
+
+a = SQL("-- sql\nSELECT COLUMN_GET(dyn, 'x' AS INT) AS a, COLUMN_DELETE(dyn, 1) AS b FROM g")
 ```
 
 ## Vectors and replication

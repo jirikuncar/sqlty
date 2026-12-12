@@ -150,8 +150,7 @@ pub(super) fn gaps(
     schema: Option<&Catalog>,
 ) -> Vec<(Rule, String, Span)> {
     let engine = match dialect {
-        SqlDialect::Postgres(_) => "PostgreSQL",
-        SqlDialect::Sqlite => "SQLite",
+        SqlDialect::Postgres(_) | SqlDialect::Sqlite => dialect.database(),
         _ => return Vec::new(),
     };
     let mut gates = Gates {

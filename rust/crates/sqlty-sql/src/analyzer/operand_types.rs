@@ -143,7 +143,7 @@ impl Analyzer<'_> {
             return;
         };
         if !has_operator(op, lc, rc) {
-            let message = format!("PostgreSQL has no operator {l} {op} {r}");
+            let message = format!("{} has no operator {l} {op} {r}", self.dialect.database());
             self.diag.record(Rule::RejectedQuery, message);
         }
     }
@@ -257,7 +257,7 @@ impl Analyzer<'_> {
         };
         let not_text = |name: &str| category(name).is_some_and(|c| c != Category::String);
         if not_text(&l) || not_text(&r) {
-            let message = format!("PostgreSQL has no operator {l} {op} {r}");
+            let message = format!("{} has no operator {l} {op} {r}", self.dialect.database());
             self.diag.record(Rule::RejectedQuery, message);
         }
     }
@@ -293,7 +293,10 @@ impl Analyzer<'_> {
             let name = type_name(&typed)
                 .filter(|name| category(name).is_some_and(|category| category != Category::Number));
             if let Some(name) = name {
-                let message = format!("PostgreSQL takes a bigint for {clause}, not {name}");
+                let message = format!(
+                    "{} takes a bigint for {clause}, not {name}",
+                    self.dialect.database()
+                );
                 self.diag.record(Rule::RejectedQuery, message);
             }
         }

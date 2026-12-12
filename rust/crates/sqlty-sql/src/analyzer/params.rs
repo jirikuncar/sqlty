@@ -331,15 +331,19 @@ pub(super) fn styles(dialect: SqlDialect) -> Styles {
     }
 }
 
-pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
-    params.iter().filter_map(|param| {
+pub(super) fn conflicts(
+    params: &[Param],
+    dialect: SqlDialect,
+) -> impl Iterator<Item = String> + '_ {
+    params.iter().filter_map(move |param| {
         let (a, b) = param.conflict.as_ref()?;
         let label = match &param.name {
             Some(name) => format!("`{name}`"),
             None => param.index.to_string(),
         };
         Some(format!(
-            "PostgreSQL cannot match parameter {label} types {a} and {b}"
+            "{} cannot match parameter {label} types {a} and {b}",
+            dialect.database()
         ))
     })
 }
@@ -354,8 +358,7 @@ pub(super) fn skipped(
         Statement::Query(_) | Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_)
     );
     let database = match dialect {
-        SqlDialect::Postgres(_) => "PostgreSQL",
-        SqlDialect::Other("duckdb") => "DuckDB",
+        SqlDialect::Postgres(_) | SqlDialect::Other("duckdb") => dialect.database(),
         _ => return None,
     };
     if !parameterized {

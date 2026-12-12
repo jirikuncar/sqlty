@@ -106,7 +106,7 @@ impl<'a> Analyses<'a> {
             (columns, diagnostics, param_nulls, None)
         };
         if let (true, Some(Some(params))) = (repeats, &params) {
-            diagnostics.extend(param_conflicts(params));
+            diagnostics.extend(param_conflicts(params, parsed.dialect()));
         }
         diagnostics.extend(parsed.version_gaps(database_name(query), self.options.schema));
         let analysis = Rc::new(Analysis {

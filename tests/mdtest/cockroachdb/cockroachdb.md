@@ -15,7 +15,7 @@ CREATE TABLE users (
     created TIMESTAMPTZ NOT NULL DEFAULT now(),
     tags STRING[]
 );
-CREATE TABLE events (n SERIAL, body STRING NOT NULL);
+CREATE TABLE events (n SERIAL, s SMALLSERIAL, body STRING NOT NULL);
 ```
 
 ```toml
@@ -29,7 +29,7 @@ stale-rewrite = "ignore"
 
 ## Types
 
-`INT` and `SERIAL` are eight bytes, `STRING` is `TEXT`, an integer literal is `BIGINT` and
+`INT` and every `SERIAL` are eight bytes, `STRING` is `TEXT`, an integer literal is `BIGINT` and
 dividing two integers gives a `DECIMAL`.
 
 ```sql
@@ -51,12 +51,14 @@ SELECT id, name, nick, tags, 1 AS one, id / 2 AS half FROM users
 A table without a primary key has a hidden `rowid`, which `*` leaves out.
 
 ```sql
-SELECT rowid, n FROM events
+SELECT rowid, n, s FROM events
 -- columns: rowid: int (BIGINT)
 -- columns: n: int (BIGINT)
+-- columns: s: int (BIGINT)
 
 SELECT * FROM events
 -- columns: n: int (BIGINT)
+-- columns: s: int (BIGINT)
 -- columns: body: str (TEXT)
 ```
 
@@ -72,6 +74,11 @@ UPSERT INTO users (id, name) VALUES ($1, $2) RETURNING id, created, score
 -- columns: score: int | None (BIGINT)
 -- params: 1: int (BIGINT) NOT NULL
 -- params: 2: str (TEXT) NOT NULL
+
+WITH x AS (UPSERT INTO users (id, name) VALUES ($1, $2) RETURNING id) SELECT id FROM x
+-- columns: id: int (BIGINT)
+-- params: 1: int (BIGINT) NOT NULL
+-- params: 2: str (TEXT) NOT NULL
 ```
 
 ## `AS OF SYSTEM TIME`
@@ -84,6 +91,12 @@ SELECT id, name FROM users AS OF SYSTEM TIME '-10s' WHERE id = $1
 -- columns: name: str (TEXT)
 
 SELECT u.id FROM users AS u AS OF SYSTEM TIME follower_read_timestamp()
+-- columns: id: int (BIGINT)
+
+SELECT id FROM users AS OF SYSTEM TIME '-10s'::INTERVAL WHERE id IN (SELECT 1 UNION SELECT 2)
+-- columns: id: int (BIGINT)
+
+SELECT id FROM users AS OF SYSTEM TIME INTERVAL '-10s' ORDER BY id
 -- columns: id: int (BIGINT)
 ```
 
@@ -120,6 +133,7 @@ from sqlty import SQL
 a = SQL("--sql\nSELECT regexp_count(name, 'a') AS x FROM users")
 # error: [unknown-function] "function `date_bin` is not known to sqlty, so its result is untyped"
 b = SQL("--sql\nSELECT date_bin('1 hour', created, now()) AS x FROM users")
+c = SQL("--sql\nSELECT concat(name, 'a', 'b') AS a, greatest(1, 2, 3) AS b, num_nulls() AS c, json_build_object('a', 1, 'b', id) AS d FROM users")
 ```
 
 ## PostgreSQL syntax CockroachDB rejects
@@ -133,6 +147,8 @@ a = SQL("--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THE
 b = SQL("--sql\nSELECT jt.x FROM JSON_TABLE('[]'::jsonb, '$[*]' COLUMNS (x INT PATH '$.x')) AS jt")
 # error: [rejected-query] "CockroachDB has no `TABLESAMPLE`"
 c = SQL("--sql\nSELECT id FROM users TABLESAMPLE SYSTEM (10)")
+# error: [rejected-query] "CockroachDB cannot match CASE types BIGINT and TEXT"
+d = SQL("--sql\nSELECT CASE WHEN id > 1 THEN id ELSE name END AS x FROM users")
 ```
 
 ## Names

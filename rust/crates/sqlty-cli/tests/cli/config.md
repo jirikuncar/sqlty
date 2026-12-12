@@ -87,6 +87,10 @@ $ sqlty check -c 'dialect = "cockroachdb"' -c 'version = ">=26"' q.py
 ? 2
 sqlty: error: --config: [tool.sqlty] version is not supported with dialect cockroachdb: its function catalog names no release
 
+$ sqlty check --dialect mariadb -c 'version = ">=8.0"' q.py
+? 2
+sqlty: error: --config: version is not supported with --dialect mariadb: its function catalog names no release
+
 $ sqlty check bad
 ? 2
 sqlty: error: [CWD]/bad/sqlty.toml: unknown key 'shema' in [tool.sqlty] (did you mean 'schema'?); expected one of: dialect, version, driver, python, python-version, schema, queries, query-format, rules, overrides, import-style, untyped, json-types, param-types, row-style, preview, max-query-variants, coerce-row-types, functions, types, deprecated-columns, tenancy, format-command, extend, databases, baseline, exclude, extend-exclude, respect-gitignore

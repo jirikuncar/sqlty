@@ -100,7 +100,8 @@ impl Analyzer<'_> {
             .map(|arg| arg.sql().unwrap_or("unknown"))
             .collect();
         let message = format!(
-            "no PostgreSQL `{}` takes ({})",
+            "no {} `{}` takes ({})",
+            self.dialect.database(),
             counted[0].name,
             written.join(", ")
         );

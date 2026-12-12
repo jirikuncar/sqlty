@@ -36,8 +36,7 @@ const NOTHING: Allows = Allows {
 impl Analyzer<'_> {
     pub(super) fn check_misplaced_calls(&self, select: &Select, scope: &Scope) {
         let database = match self.dialect {
-            SqlDialect::Postgres(_) => "PostgreSQL",
-            SqlDialect::Sqlite => "SQLite",
+            SqlDialect::Postgres(_) | SqlDialect::Sqlite => self.dialect.database(),
             _ => return,
         };
         let check = |expr: &Expr, place: &str, allows: Allows| {
@@ -96,8 +95,7 @@ impl Analyzer<'_> {
             .cloned()
             .collect();
         let database = match self.dialect {
-            SqlDialect::Postgres(_) => "PostgreSQL",
-            SqlDialect::Sqlite => "SQLite",
+            SqlDialect::Postgres(_) | SqlDialect::Sqlite => self.dialect.database(),
             _ => return,
         };
         let mut used = Windows::default();

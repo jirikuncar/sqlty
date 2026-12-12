@@ -739,10 +739,10 @@ impl<'a> Analyzer<'a> {
 
     fn warn_empty_star(&self, from: Option<&[TableWithJoins]>) {
         let database = match self.dialect {
-            SqlDialect::Postgres(_) => "PostgreSQL",
-            SqlDialect::MySql(_) => "MySQL",
-            SqlDialect::Sqlite => "SQLite",
-            SqlDialect::Other("duckdb") => "DuckDB",
+            SqlDialect::Postgres(_)
+            | SqlDialect::MySql(_)
+            | SqlDialect::Sqlite
+            | SqlDialect::Other("duckdb") => self.dialect.database(),
             _ => return,
         };
         if from.is_some_and(<[_]>::is_empty) {

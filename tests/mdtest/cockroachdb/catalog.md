@@ -224,7 +224,7 @@ SELECT count_rows() AS r
 ```
 
 ```sql
-SELECT crc32ieee(NULL) AS r
+SELECT crc32ieee(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.crc32ieee / cockroachdb.catalog.crc32ieee
 ```
 
@@ -399,22 +399,22 @@ SELECT float8send(NULL) AS r
 ```
 
 ```sql
-SELECT fnv32(NULL) AS r
+SELECT fnv32(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.fnv32 / cockroachdb.catalog.fnv32
 ```
 
 ```sql
-SELECT fnv32a(NULL) AS r
+SELECT fnv32a(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.fnv32a / cockroachdb.catalog.fnv32a
 ```
 
 ```sql
-SELECT fnv64(NULL) AS r
+SELECT fnv64(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.fnv64 / cockroachdb.catalog.fnv64
 ```
 
 ```sql
-SELECT fnv64a(NULL) AS r
+SELECT fnv64a(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.fnv64a / cockroachdb.catalog.fnv64a
 ```
 
@@ -684,17 +684,17 @@ SELECT json_array_length(NULL) AS r
 ```
 
 ```sql
-SELECT json_build_array(NULL) AS r
+SELECT json_build_array(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.json-build-array / cockroachdb.catalog.json-build-array
 ```
 
 ```sql
-SELECT json_build_object(NULL) AS r
+SELECT json_build_object(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.json-build-object / cockroachdb.catalog.json-build-object
 ```
 
 ```sql
-SELECT json_extract_path(NULL, NULL) AS r
+SELECT json_extract_path(NULL, NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.json-extract-path / cockroachdb.catalog.json-extract-path
 ```
 
@@ -854,12 +854,12 @@ SELECT not_similar_to_escape(NULL, NULL, NULL) AS r
 ```
 
 ```sql
-SELECT num_nonnulls(NULL) AS r
+SELECT num_nonnulls(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.num-nonnulls / cockroachdb.catalog.num-nonnulls
 ```
 
 ```sql
-SELECT num_nulls(NULL) AS r
+SELECT num_nulls(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.num-nulls / cockroachdb.catalog.num-nulls
 ```
 
@@ -974,7 +974,7 @@ SELECT pg_column_is_updatable(NULL, NULL, NULL) AS r
 ```
 
 ```sql
-SELECT pg_column_size(NULL) AS r
+SELECT pg_column_size(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.pg-column-size / cockroachdb.catalog.pg-column-size
 ```
 
@@ -1209,27 +1209,27 @@ SELECT row_to_json(NULL) AS r
 ```
 
 ```sql
-SELECT sha1(NULL) AS r
+SELECT sha1(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.sha1 / cockroachdb.catalog.sha1
 ```
 
 ```sql
-SELECT sha224(NULL) AS r
+SELECT sha224(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.sha224 / cockroachdb.catalog.sha224
 ```
 
 ```sql
-SELECT sha256(NULL) AS r
+SELECT sha256(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.sha256 / cockroachdb.catalog.sha256
 ```
 
 ```sql
-SELECT sha384(NULL) AS r
+SELECT sha384(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.sha384 / cockroachdb.catalog.sha384
 ```
 
 ```sql
-SELECT sha512(NULL) AS r
+SELECT sha512(NULL, NULL) AS r
 -- rules: r: cockroachdb.catalog.sha512 / cockroachdb.catalog.sha512
 ```
 

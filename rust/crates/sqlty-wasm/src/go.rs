@@ -132,9 +132,9 @@ pub(crate) fn placeholder(dialect: Option<SqlDialect>, index: usize) -> String {
 
 pub(crate) fn database(dialect: Option<SqlDialect>, named: &str) -> &str {
     match dialect {
-        Some(SqlDialect::Postgres(_)) => "PostgreSQL",
-        Some(SqlDialect::MySql(_)) => "MySQL",
-        Some(SqlDialect::Sqlite) => "SQLite",
+        Some(dialect @ (SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite)) => {
+            dialect.database()
+        }
         _ => named,
     }
 }

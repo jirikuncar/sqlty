@@ -45,8 +45,8 @@ column_add(dyncol_blob, column_name, value[, column_name, value, ...])	sql-funct
 column_check(dyncol_blob)	sql-functions/special-functions/dynamic-columns-functions/column_check
 column_create(column_nr, value[, column_nr, value, ...])	sql-functions/special-functions/dynamic-columns-functions/column_create
 column_create(column_name, value[, column_name, value, ...])	sql-functions/special-functions/dynamic-columns-functions/column_create
-column_delete(dyncol_blob, column_nr, column_nr, ...)	sql-functions/special-functions/dynamic-columns-functions/column_delete
-column_delete(dyncol_blob, column_name, column_name, ...)	sql-functions/special-functions/dynamic-columns-functions/column_delete
+column_delete(dyncol_blob, column_nr, ...)	sql-functions/special-functions/dynamic-columns-functions/column_delete
+column_delete(dyncol_blob, column_name, ...)	sql-functions/special-functions/dynamic-columns-functions/column_delete
 column_exists(dyncol_blob, column_nr)	sql-functions/special-functions/dynamic-columns-functions/column_exists
 column_exists(dyncol_blob, column_name)	sql-functions/special-functions/dynamic-columns-functions/column_exists
 column_get(dyncol_blob, column_nr as type)	sql-functions/special-functions/dynamic-columns-functions/column_get

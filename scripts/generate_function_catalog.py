@@ -587,6 +587,7 @@ MARIADB_SOURCE = "https://raw.githubusercontent.com/mariadb-corporation/mariadb-
 MARIADB_SYNTAX_BLOCK = re.compile(r"^## Syntax\s*\n(?:(?!^## ).)*?```[^\n]*\n(.*?)```", re.S | re.M)
 MARIADB_SPACED_CALL = re.compile(r"\b([A-Z_][A-Z0-9_]*) +\(")
 MARIADB_PAGES = re.compile(r"/reference/(?!data-types/|plugins/)")
+MARIADB_REPEATED = re.compile(r"(\w+), \1, \.\.\.$")
 
 
 def mariadb_page(path: str) -> str:
@@ -633,6 +634,8 @@ def mariadb_catalog(dsn: str) -> tuple[str, list[str]]:
             for syntax in found[1].splitlines():
                 for name, arguments in mysql_calls(MARIADB_SPACED_CALL.sub(r"\1(", syntax)):
                     parameters = mysql_parameters(arguments)
+                    if parameters is not None:
+                        parameters = MARIADB_REPEATED.sub(r"\1, ...", parameters)
                     if (
                         parameters is not None
                         and parameters.count("[") == parameters.count("]")
@@ -681,6 +684,9 @@ def cockroachdb_catalog(dsn: str) -> tuple[str, list[str]]:
     for name, signature, category in rows:
         section = COCKROACHDB_KINDS.get(kinds.get(name, ""), category)
         anchor = re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")
+        signature = re.sub(r"(\(|, )([^,(]+)\.\.\.\)", r"[\1\2, ...])", signature).replace(
+            "[(", "(["
+        )
         lines.append(f"{name}{signature}\tfunctions-and-operators#{anchor}-functions")
     lines += [f"{form}\t{page}" for form, page in COCKROACHDB_FORMS.items()]
     return f"crdb_internal.builtin_functions of CockroachDB {version}", lines

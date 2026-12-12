@@ -128,6 +128,20 @@ impl SqlDialect {
         }
     }
 
+    /// The database as messages name it: `CockroachDB` for `cockroachdb`.
+    pub fn database(self) -> &'static str {
+        match self {
+            Self::POSTGRES => "PostgreSQL",
+            Self::MYSQL => "MySQL",
+            Self::MARIADB => "MariaDB",
+            Self::COCKROACHDB => "CockroachDB",
+            Self::Sqlite => "SQLite",
+            Self::ClickHouse => "ClickHouse",
+            Self::Other("duckdb") => "DuckDB",
+            Self::Other(name) => name,
+        }
+    }
+
     pub(crate) fn from_name(name: &str) -> Self {
         match name.to_ascii_lowercase().as_str() {
             "postgres" | "postgresql" => Self::POSTGRES,

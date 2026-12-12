@@ -121,19 +121,22 @@ impl Analyzer<'_> {
         let keyword = write.keyword();
         match (&view.kind, self.dialect) {
             (ViewKind::Materialized, _) => Some(format!(
-                "PostgreSQL cannot change materialized view `{name}`"
+                "{} cannot change materialized view `{name}`",
+                self.dialect.database()
             )),
             _ if handled => None,
             (_, SqlDialect::Sqlite) => Some(format!(
                 "SQLite cannot {verb} view `{name}`: it has no `INSTEAD OF {keyword}` trigger"
             )),
             (ViewKind::ReadOnly, _) => Some(format!(
-                "PostgreSQL cannot {verb} view `{name}`: it is not automatically updatable and has no `INSTEAD OF {keyword}` trigger"
+                "{} cannot {verb} view `{name}`: it is not automatically updatable and has no `INSTEAD OF {keyword}` trigger",
+                self.dialect.database()
             )),
             (ViewKind::Updatable { base, expressions }, _) => {
                 let column = columns.iter().find(|column| expressions.contains(column))?;
                 Some(format!(
-                    "PostgreSQL cannot {verb} column `{column}` of view `{name}`: it is an expression, not a column of `{base}`"
+                    "{} cannot {verb} column `{column}` of view `{name}`: it is an expression, not a column of `{base}`",
+                    self.dialect.database()
                 ))
             }
             (ViewKind::Unknown, _) => None,

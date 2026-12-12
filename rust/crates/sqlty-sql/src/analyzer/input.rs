@@ -219,7 +219,11 @@ fn sequence_value(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) 
         "PREVIOUS" => "LASTVAL(",
         _ => return,
     };
-    let named = |j: usize| tokens.get(j).is_some_and(|t| t.kind == Kind::Word);
+    let named = |j: usize| {
+        tokens
+            .get(j)
+            .is_some_and(|t| t.kind == Kind::Word || sql[t.start..].starts_with(['`', '"']))
+    };
     let dot = |j: usize| tokens.get(j).is_some_and(|t| &sql[t.start..t.end] == ".");
     let mut last = i + 3;
     if !named(last) {
@@ -237,13 +241,9 @@ fn column_get(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
         tokens[j].kind == Kind::Word
             && sql[tokens[j].start..tokens[j].end].eq_ignore_ascii_case("AS")
     });
-    if let (Some(at), Some(close)) = (typed, closing(tokens, i + 1)) {
-        edits.push((
-            tokens[at].start,
-            tokens[at].end,
-            ", CAST(NULL AS".to_string(),
-        ));
-        edits.push((tokens[close].start, tokens[close].start, ")".to_string()));
+    if let Some(at) = typed {
+        edits.push((tokens[i].start, tokens[i].start, "CAST(".to_string()));
+        edits.push((tokens[at].start, tokens[at].start, ") ".to_string()));
     }
 }
 
@@ -253,12 +253,19 @@ fn cockroachdb(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) -> Option<&'s
             .get(i)
             .is_some_and(|t| t.kind == Kind::Word && sql[t.start..t.end].eq_ignore_ascii_case(name))
     };
-    let combined = (0..tokens.len()).any(|i| {
-        ["UNION", "INTERSECT", "EXCEPT"]
-            .iter()
-            .any(|op| word(i, op))
-    });
     let mut depth = 0usize;
+    let combined = tokens.iter().enumerate().any(|(i, token)| {
+        match token.kind {
+            Kind::Open => depth += 1,
+            Kind::Close => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0
+            && ["UNION", "INTERSECT", "EXCEPT"]
+                .iter()
+                .any(|op| word(i, op))
+    });
+    depth = 0;
     let mut rejected = None;
     for (i, token) in tokens.iter().enumerate() {
         match token.kind {
@@ -270,14 +277,11 @@ fn cockroachdb(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) -> Option<&'s
             upsert(sql, tokens, i, edits);
         }
         if word(i, "AS") && word(i + 1, "OF") && word(i + 2, "SYSTEM") && word(i + 3, "TIME") {
-            let called = tokens.get(i + 5).is_some_and(|t| t.kind == Kind::Open);
-            let last = match called {
-                true => closing(tokens, i + 5),
-                false => Some(i + 4),
-            };
-            let end = last
-                .and_then(|last| tokens.get(last))
-                .map_or(sql.len(), |t| t.end);
+            let last = until(sql, tokens, i + 4, |j| {
+                tokens[j].kind == Kind::Comma
+                    || AFTER_SYSTEM_TIME.iter().any(|keyword| word(j, keyword))
+            });
+            let end = tokens.get(last).map_or(sql.len(), |t| t.start);
             edits.push((token.start, end, String::new()));
             if depth > 0 || combined {
                 rejected =
@@ -286,6 +290,45 @@ fn cockroachdb(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) -> Option<&'s
         }
     }
     rejected
+}
+
+const AFTER_SYSTEM_TIME: [&str; 20] = [
+    "WHERE",
+    "GROUP",
+    "HAVING",
+    "WINDOW",
+    "ORDER",
+    "LIMIT",
+    "OFFSET",
+    "FETCH",
+    "FOR",
+    "UNION",
+    "INTERSECT",
+    "EXCEPT",
+    "JOIN",
+    "INNER",
+    "LEFT",
+    "RIGHT",
+    "FULL",
+    "CROSS",
+    "NATURAL",
+    "RETURNING",
+];
+
+fn until(sql: &str, tokens: &[Token], from: usize, stop: impl Fn(usize) -> bool) -> usize {
+    let mut depth = 0usize;
+    (from..tokens.len())
+        .find(|&j| {
+            let at_top = depth == 0;
+            match tokens[j].kind {
+                Kind::Open => depth += 1,
+                Kind::Close if at_top => return true,
+                Kind::Close => depth -= 1,
+                _ => {}
+            }
+            at_top && (&sql[tokens[j].start..tokens[j].end] == ";" || stop(j))
+        })
+        .unwrap_or(tokens.len())
 }
 
 fn upsert(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
@@ -310,26 +353,19 @@ fn upsert(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
         .filter(|&j| tokens[j].kind == Kind::Word)
         .map(text)
         .collect();
-    let mut depth = 0usize;
-    let returning = (close + 1..tokens.len()).find(|&j| {
-        match tokens[j].kind {
-            Kind::Open => depth += 1,
-            Kind::Close => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-        depth == 0 && text(j).eq_ignore_ascii_case("RETURNING")
+    let end = until(sql, tokens, close + 1, |j| {
+        text(j).eq_ignore_ascii_case("RETURNING")
     });
-    let end = tokens
-        .iter()
-        .rev()
-        .find(|t| &sql[t.start..t.end] != ";")
-        .map_or(sql.len(), |t| t.end);
-    let at = returning.map_or(end, |j| tokens[j].start);
+    let returning = text(end).eq_ignore_ascii_case("RETURNING");
+    let at = match returning {
+        true => tokens[end].start,
+        false => tokens[end - 1].end,
+    };
     let set: Vec<String> = columns
         .iter()
         .map(|c| format!("{c} = excluded.{c}"))
         .collect();
-    let space = if returning.is_some() { " " } else { "" };
+    let space = if returning { " " } else { "" };
     edits.push((
         at,
         at,

@@ -34,7 +34,10 @@ impl Analyzer<'_> {
                 let _at = self.diag.at(key.span());
                 self.diag.record(
                     Rule::RejectedQuery,
-                    "PostgreSQL rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions",
+                    format!(
+                        "{} rejects `DISTINCT ON` expressions that are not the leading `ORDER BY` expressions",
+                        self.dialect.database()
+                    ),
                 );
                 return;
             }

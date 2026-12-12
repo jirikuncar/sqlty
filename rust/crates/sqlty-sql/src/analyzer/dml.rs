@@ -792,7 +792,8 @@ impl Analyzer<'_> {
                 self.diag.record_related(
                     Rule::RejectedQuery,
                     format!(
-                        "PostgreSQL rejects column `{}` set more than once",
+                        "{} rejects column `{}` set more than once",
+                        self.dialect.database(),
                         ident.value
                     ),
                     None,

@@ -160,10 +160,10 @@ pub fn analyze_select(
     analyze_with_diagnostics(sql, dialect, schema).0
 }
 
-/// `rejected-query` for each of `params` that PostgreSQL types twice without a common type,
+/// `rejected-query` for each of `params` that the database types twice without a common type,
 /// what [`Parsed::param_conflicts`] reports from [`Parsed::params`].
-pub fn param_conflicts(params: &[Param]) -> Vec<NameDiagnostic> {
-    let found = conflicts(params).map(|message| NameDiagnostic {
+pub fn param_conflicts(params: &[Param], dialect: SqlDialect) -> Vec<NameDiagnostic> {
+    let found = conflicts(params, dialect).map(|message| NameDiagnostic {
         rule: Rule::RejectedQuery,
         message,
         span: None,
@@ -698,7 +698,12 @@ impl Parsed {
         if !self.repeats_param(sql) {
             return Vec::new();
         }
-        param_conflicts(&self.params(sql, schema).unwrap_or_default())
+        param_conflicts(&self.params(sql, schema).unwrap_or_default(), self.dialect)
+    }
+
+    /// The dialect the query was parsed in.
+    pub fn dialect(&self) -> SqlDialect {
+        self.dialect
     }
 
     /// Whether a PostgreSQL query `sql`, the text given to [`parse`], uses a placeholder

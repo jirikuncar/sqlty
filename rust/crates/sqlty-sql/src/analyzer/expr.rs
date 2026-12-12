@@ -561,7 +561,10 @@ impl<'a> Analyzer<'a> {
         else {
             return false;
         };
-        let message = format!("PostgreSQL cannot match {what} types {a} and {b}");
+        let message = format!(
+            "{} cannot match {what} types {a} and {b}",
+            self.dialect.database()
+        );
         self.diag.record(Rule::RejectedQuery, message);
         true
     }
