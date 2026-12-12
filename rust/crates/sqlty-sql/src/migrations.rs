@@ -1820,11 +1820,11 @@ impl Model {
                     let referenced = key(&fk.foreign_table);
                     report(
                         Rule::ConstraintScan,
-                        scan_message(&locks.about(&[table, &referenced]), written),
+                        scan_message(&locks.about(&[table, &referenced]), table),
                     );
                 }
                 TableConstraint::Check(_) if !not_valid => {
-                    report(Rule::ConstraintScan, scan_message(&locked(), written));
+                    report(Rule::ConstraintScan, scan_message(&locked(), table));
                 }
                 TableConstraint::Unique(_) | TableConstraint::PrimaryKey(_) => {
                     report(Rule::MissingConcurrently, unique_message(&locked()));
@@ -2402,9 +2402,9 @@ fn unique_message(locked: &str) -> String {
     )
 }
 
-fn scan_message(locked: &str, written: &ObjectName) -> String {
+fn scan_message(locked: &str, table: &str) -> String {
     format!(
-        "{locked} while the constraint checks every row of `{written}`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+        "{locked} while the constraint checks every row of `{table}`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
     )
 }
 

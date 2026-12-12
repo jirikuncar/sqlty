@@ -136,6 +136,16 @@ CREATE TABLE logs_01 (id BIGINT, at DATE);
 ALTER TABLE logs ATTACH PARTITION logs_01 FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
 ```
 
+## Table names
+
+Every part of the message names the table the same way, as PostgreSQL resolves it.
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while the constraint checks every row of `users`"
+ALTER TABLE public.Users ADD CONSTRAINT users_email_set CHECK (email <> '');
+```
+
 ## Several modes in one statement
 
 `ALTER TABLE` takes the strictest lock any of its subcommands needs on its table; the referenced table keeps the foreign key's.
