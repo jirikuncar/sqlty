@@ -33,6 +33,19 @@ c = SQL[tuple[int]](
 )
 ```
 
+## Fixed
+
+`SELECT *` is expanded in place, without adding a marker.
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[int, str | None]]("SELECT * FROM users")
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: q = SQL[tuple[int, str | None]]("SELECT id::INT, name::TEXT FROM users")
+```
+
 ## Rewritten
 
 The parameter types are added as for a marked string; a plain string stays as written.
@@ -98,4 +111,19 @@ from sqlty import SQL
 
 # error:
 fetch(SQL[tuple[int]]("SELECT n FROM events"))
+```
+
+## Passed to a driver call
+
+The call checks the query, and the declared row type is still checked against it.
+
+```python
+import psycopg
+from sqlty import SQL
+
+def f(cur: psycopg.Cursor) -> None:
+    # error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
+    cur.execute(SQL[tuple[str]]("SELECT id FROM users"))
+    # error: [unknown-column] "column `nope` does not exist in `users`"
+    cur.execute(SQL[tuple[int]]("SELECT nope FROM users"))
 ```

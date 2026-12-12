@@ -44,7 +44,7 @@ in Python against your schema files, as you type.
 ## Where Inline SQL is stronger
 
 - **Ten languages.** SQLTy highlights `--sql` strings in Python, TypeScript, JavaScript, Go and Rust.
-- **Highlighting any string that starts with a SQL keyword.** SQLTy colors an unmarked string only when it passes it to a query helper or a driver call.
+- **Highlighting any string that starts with a SQL keyword.** SQLTy colors an unmarked string only inside `SQL[T](...)` or when it is passed to a query helper or a driver call.
 
 ## Which should you choose?
 
@@ -56,7 +56,7 @@ They can be installed side by side: Inline SQL for the other languages, SQLTy fo
 
 ## What SQLTy is missing
 
-- Highlighting unmarked strings that no helper or driver call runs.
+- Highlighting unmarked strings outside `SQL[T](...)` that no helper or driver call runs.
 
 ## Common questions
 

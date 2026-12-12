@@ -346,10 +346,11 @@ impl Checker<'_> {
     fn wrapped_call(&mut self, call: &Call) {
         let scan = self.scan;
         let line = scan.lines.line(call.span.start);
-        let Some(sql_content) = call.content(scan.source()).map(wrapped) else {
+        let Some(content) = call.content(scan.source()) else {
             self.unchecked_argument(call, &At::at_line(line, call.span.clone()));
             return;
         };
+        let sql_content = wrapped(content.clone());
         let Some(query) = marked_query(&sql_content) else {
             return;
         };
@@ -357,7 +358,7 @@ impl Checker<'_> {
         let at = At::at_line(line, strings[0].start..strings[strings.len() - 1].end);
         self.marker_and_syntax(&sql_content, &at, &strings[0], false);
         self.name_diagnostics(&query, &at, strings);
-        self.select_star(call, &sql_content, &query, &at);
+        self.select_star(call, &content, &query, &at);
         let annotation = &scan.source()[call.annotation.clone()];
         let start = call.annotation.start + annotation.len() - annotation.trim_start().len();
         let end = call.annotation.start + annotation.trim_end().len();
@@ -796,7 +797,7 @@ fn expanded_literal(
 
 static SQL_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
     sqlty_sql::regex(
-        r"(?s)^(\s*(?:--sql|-- sql)(?:[ \t]+sqlty:[ \t]*db=[\w-]+)?(?:\\r\\n|\\n|\r?\n))(.*)",
+        r"(?s)^((?:\s*(?:--sql|-- sql)(?:[ \t]+sqlty:[ \t]*db=[\w-]+)?(?:\\r\\n|\\n|\r?\n))?)(.*)",
     )
 });
 

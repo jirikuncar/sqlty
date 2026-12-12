@@ -28,7 +28,7 @@ use crate::options::{may_wrap, ImportStyle};
 use crate::rows::{
     alias_target, row_queries, row_shape, value_diagnostics, Check, RowQuery, RowShape, Settings,
 };
-use crate::rules::{Rule, RuleConfig, SQL_RULES};
+use crate::rules::{Group, Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::scopes::{class_of, dotted, is_scalar, Key, Node, Param, Scope};
 use crate::source_types::Project;
@@ -1825,9 +1825,10 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     if !base.is_empty() {
         let passed = wrappers_passed(scanned(), found.iter().chain(&driver_calls));
         base.retain(|diagnostic| {
-            !passed
-                .iter()
-                .any(|span| span.contains(&diagnostic.span.start))
+            matches!(diagnostic.rule.group(), Group::RowType | Group::Rewrite)
+                || !passed
+                    .iter()
+                    .any(|span| span.contains(&diagnostic.span.start))
         });
     }
     let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();

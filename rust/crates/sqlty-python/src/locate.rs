@@ -35,9 +35,10 @@ const MARKER: &str = "--sql";
 pub enum Route {
     /// A `--sql` or `-- sql` marked string.
     Marker,
-    /// The argument of a `{wrapper}[T](...)` call.
+    /// The marked argument of a `{wrapper}[T](...)` call.
     Wrapper,
-    /// The query argument of a helper or a `[[tool.sqlty.functions]]` function.
+    /// A query read without a marker: an unmarked `{wrapper}[T](...)` argument, or the query
+    /// argument of a helper or a `[[tool.sqlty.functions]]` function.
     Helper,
     /// A TypeScript or JavaScript tagged template, its interpolations as parameters.
     Template,
