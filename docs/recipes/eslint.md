@@ -213,8 +213,9 @@ by its name.
   else, or more combinations, is skipped. The playground still skips any query that
   interpolates a fragment.
 - A value right after `IN` is reported as `rejected-query` with type information: the
-  driver sends `IN $1`, which PostgreSQL does not parse. Write `IN ${sql(ids)}` with
-  postgres.js and `= ANY(${ids})` with node-postgres.
+  driver sends it as one parameter, which PostgreSQL does not parse there. Write
+  `IN ${sql(ids)}` with postgres.js, and `= ANY(${ids})` or `<> ALL(${ids})` with
+  node-postgres.
 - An interpolated value is checked only with type information. Date, time and interval text
   is reported only when it holds no value at all, and postgres.js values of a `boolean`
   parameter are not checked: postgres.js 3.4 sends any of them as `true` or `false`.

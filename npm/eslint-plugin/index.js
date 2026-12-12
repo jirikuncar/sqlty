@@ -125,19 +125,21 @@ function expandType(node, sourceCode, text, kept, seen = new Set()) {
 }
 
 /**
- * The values `node` may hold, or each element of `elements` when given, each as the engine judges
- * what the driver sends, by its TypeScript type; `[]` without type information. A `const` bound to
- * a literal is that literal. A member of no value the plugin knows, such as `string`, `any` or an
- * object, is left out.
+ * The values `node` may hold, each as the engine judges what the driver sends, by its TypeScript type;
+ * `[]` without type information. A `const` bound to a literal is that literal.
  */
-function membersOf(node, sourceCode, elements) {
+function membersOf(node, sourceCode) {
   const services = sourceCode.parserServices;
   if (!services?.program) return [];
   const checker = services.program.getTypeChecker();
   const bound = node.type === "Identifier" && constant(node, sourceCode);
   const init = bound && bound.node.id === bound.name ? bound.node.init : undefined;
   const literal = init && (init.type === "Literal" || (init.type === "UnaryExpression" && init.operator === "-" && init.argument.type === "Literal"));
-  const types = elements ?? [checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(literal ? init : node))];
+  return valuesOf([checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(literal ? init : node))], checker);
+}
+
+/** The values of `types`. A member of no value the plugin knows, such as `string`, `any` or an object, is left out. */
+function valuesOf(types, checker) {
   return types.flatMap((type) => (type.isUnion() ? type.types : [type])).flatMap((member) => {
     if (member.isStringLiteral()) return member.value.isWellFormed() ? [{ string: member.value }] : [];
     if (member.isNumberLiteral()) return [{ number: String(member.value) }];
@@ -149,22 +151,26 @@ function membersOf(node, sourceCode, elements) {
   });
 }
 
-/** The element types of the array or tuple `node` holds; `undefined` for another value or without type information. */
-function elementsOf(node, sourceCode) {
+/** The checker and the type of `node`; `undefined` without type information. */
+function typeOf(node, sourceCode) {
   const services = sourceCode.parserServices;
   if (!services?.program) return undefined;
   const checker = services.program.getTypeChecker();
-  const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(node));
-  return checker.isArrayType(type) || checker.isTupleType(type) ? checker.getTypeArguments(type) : undefined;
+  return { checker, type: checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(node)) };
+}
+
+/** The values of the elements of the array or tuple `node` holds; `undefined` for another value or without type information. */
+function elementsOf(node, sourceCode) {
+  const found = typeOf(node, sourceCode);
+  if (!found) return undefined;
+  const { checker, type } = found;
+  return checker.isArrayType(type) || checker.isTupleType(type) ? valuesOf(checker.getTypeArguments(type), checker) : undefined;
 }
 
 /** Whether type information says what `node` holds: not `any`, `unknown` or a type parameter. */
 function known(node, sourceCode) {
-  const services = sourceCode.parserServices;
-  if (!services?.program) return false;
-  const checker = services.program.getTypeChecker();
-  const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(node));
-  return !type.isTypeParameter() && !["any", "unknown"].includes(checker.typeToString(type));
+  const found = typeOf(node, sourceCode);
+  return !!found && !found.type.isTypeParameter() && !["any", "unknown"].includes(found.checker.typeToString(found.type));
 }
 
 /** The one `const` declaration of the variable `name` refers to, if it is one. */
@@ -303,7 +309,7 @@ const checkSql = {
           continue;
         }
         const elements = listed(token);
-        expressions.push({ start: token.range[0], end: token.range[1], members: judging ? membersOf(token, sourceCode, elements) : [], list: !!elements, typed: known(token, sourceCode) });
+        expressions.push({ start: token.range[0], end: token.range[1], members: judging ? (elements ?? membersOf(token, sourceCode)) : [], list: elements !== undefined, typed: known(token, sourceCode) });
         quasis.push({ pieces: [] });
       }
       return { quasis, expressions };

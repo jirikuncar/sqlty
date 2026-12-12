@@ -76,8 +76,9 @@ sql`SELECT id FROM users WHERE id IN ${ids}`;
 ```
 
 ```text
-with postgres.js:   the driver sends this as `IN $1`, which PostgreSQL does not parse: use `IN ${sql(...)}` [rejected-query]
-with node-postgres: the driver sends this as `IN $1`, which PostgreSQL does not parse: use `= ANY(${...})` [rejected-query]
+with postgres.js:   the driver sends this as one parameter, which PostgreSQL does not parse after `IN`: use `IN ${sql(...)}` [rejected-query]
+with node-postgres: the driver sends this as one parameter, which PostgreSQL does not parse after `IN`: use `= ANY(${...})` [rejected-query]
+NOT IN, node-postgres: ... after `NOT IN`: use `<> ALL(${...})` [rejected-query]
 ```
 
 Only with type information (`.ts` files with a TypeScript program) and a value whose type is
@@ -110,10 +111,20 @@ above through ESLint with type information.
 
 ## Budget
 
-One backward scan over the cooked text per interpolation, over the whitespace before it to
-one word: linear, no extra parse. Measured with the `qb-*` harness (`sqlty_wasm::run` per
-template, interleaved A/B vs main) on a template with 1 and 16 interpolations; expected
-within noise.
+One backward scan per interpolation over its trailing whitespace and at most four word
+units (twice for `NOT IN`): linear, no extra parse. `sqlty_wasm::run` per template, release,
+median of 6 interleaved runs, main 39428dd vs the branch:
+
+| Template | main | branch |
+|----------|------|--------|
+| `IN (${x})` | 145.6 us | 146.6 us |
+| `IN ${x}`, typed | 120.1 us | 118.8 us |
+| `IN ${sql(ids)}` | skipped by the host | 140.9 us (same SQL as `IN (${x})`) |
+| 16 interpolations | 402.8 us | 382.1 us |
+| 64 interpolations | 1152.3 us | 1171.8 us |
+| 256 interpolations | 3954.8 us | 4080.2 us |
+
+Within noise; 64 to 256 grows 3.5x. `analyze_query` is unchanged.
 
 ## Out of scope
 

@@ -32,8 +32,9 @@ write: in PostgreSQL a materialized view, a view that is not automatically updat
 view column that is an expression, with no `INSTEAD OF` trigger or `DO INSTEAD` rule for
 the statement; in SQLite any view without an `INSTEAD OF` trigger.
 In a TypeScript template checked by the ESLint plugin with node-postgres or postgres.js, it
-reports a value right after `IN`, which the driver sends as `IN $1` and PostgreSQL does not
-parse: use `IN ${sql(ids)}` with postgres.js, `= ANY(${ids})` with node-postgres.
+reports a value right after `IN`, which the driver sends as one parameter that PostgreSQL does
+not parse there: use `IN ${sql(ids)}` with postgres.js, `= ANY(${ids})` (`<> ALL(${ids})`
+for `NOT IN`) with node-postgres.
 
 ```toml
 [tool.sqlty]

@@ -683,23 +683,37 @@ fn a_list_helper_elsewhere_or_with_another_driver_leaves_the_query_unchecked() {
 
 #[test]
 fn a_typed_value_after_in_is_rejected_with_the_form_that_works() {
-    let typed = json!([{"typed": true}, {}]);
-    let sql = ["SELECT id FROM users WHERE id IN ", " OR name In ", ""];
+    let typed = json!([{"typed": true}, {"typed": true}, {}]);
+    let sql = [
+        "SELECT id FROM users WHERE id IN ",
+        " OR name not\n In ",
+        " OR id IN ",
+        "",
+    ];
     let problems = |driver: &str| -> Vec<Value> {
         listed(driver, &sql, &typed)["problems"]
             .as_array()
             .expect("problems")
             .iter()
-            .map(|p| json!([p["rule"], p["message"], p["start"], p["end"]]))
+            .map(|p| json!([p["rule"], p["message"], p["start"]]))
             .collect()
+    };
+    let says = |keyword: &str, form: &str, start: usize| {
+        json!(["rejected-query", format!("the driver sends this as one parameter, which PostgreSQL does not parse after `{keyword}`: use {form}"), start])
     };
     assert_eq!(
         problems("postgres"),
-        [json!(["rejected-query", "the driver sends this as `IN $1`, which PostgreSQL does not parse: use `IN ${sql(...)}`", 90, 95])]
+        [
+            says("IN", "`IN ${sql(...)}`", 90),
+            says("NOT IN", "`NOT IN ${sql(...)}`", 190)
+        ]
     );
     assert_eq!(
         problems("pg"),
-        [json!(["rejected-query", "the driver sends this as `IN $1`, which PostgreSQL does not parse: use `= ANY(${...})`", 90, 95])]
+        [
+            says("IN", "`= ANY(${...})`", 90),
+            says("NOT IN", "`<> ALL(${...})`", 190)
+        ]
     );
     let quiet = listed("postgres", &sql, &typed);
     assert!(quiet.get("type").is_none());

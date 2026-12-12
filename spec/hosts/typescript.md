@@ -24,7 +24,7 @@ body of a `const` arrow function or a branch of `?:`, MUST be spliced in as SQL,
 query checked once per combination whose `?:` tests agree. A template only ever spliced
 into others MUST NOT be checked alone. More than 16 combinations, or an interpolation typed
 as a postgres.js `PendingQuery`, `Helper` or `Fragment` whose template is not found, MUST
-leave the query unchecked.
+leave the query unchecked, except the list helper of `r[hosts.typescript.list-helper]`.
 Verified by: npm/eslint-plugin/test/check-sql.test.js
 
 r[hosts.typescript.list-helper]
@@ -41,9 +41,9 @@ r[hosts.typescript.in-value]
 With node-postgres or postgres.js and type information, a value right after `IN` or
 `NOT IN` with only whitespace between (`` IN ${ids} ``) whose TypeScript type is known and
 is no postgres.js `PendingQuery`, `Helper` or `Fragment` MUST be reported as
-`rejected-query` at the interpolation: the driver sends it as `IN $1`, which PostgreSQL does
-not parse. The message MUST name the form that works: the list helper for postgres.js,
-`= ANY(...)` for node-postgres. Without type information, or for a value of unknown type,
+`rejected-query` at the interpolation: the driver sends it as one parameter, which
+PostgreSQL does not parse there. The message MUST name the form that works: the list helper
+for postgres.js, `= ANY(...)` after `IN` and `<> ALL(...)` after `NOT IN` for node-postgres. Without type information, or for a value of unknown type,
 nothing MUST be reported. `IN :name` and `IN $n` elsewhere stay list parameters, typed like
 `= ANY(...)`, because those hosts cannot tell whether their driver expands lists; the
 ESLint plugin knows its driver does not.

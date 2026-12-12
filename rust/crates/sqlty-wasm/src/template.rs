@@ -114,7 +114,7 @@ struct Segment {
 pub(crate) struct Composed {
     pub(crate) sql: String,
     segments: Vec<Segment>,
-    after_in: Vec<bool>,
+    before: Vec<Before>,
 }
 
 pub(crate) fn cook(raw: &[u16]) -> (Vec<u16>, Vec<usize>) {
@@ -220,9 +220,9 @@ impl Variant {
                     "mysql" => "?".to_string(),
                     _ => format!("${}", i + 1),
                 };
-                let listed = after_in(&sql);
-                after.push(listed);
-                let placeholder = match expression.list && listed {
+                let found = before(&sql);
+                after.push(found);
+                let placeholder = match expression.list && found != Before::Other {
                     true => format!("({placeholder})"),
                     false => placeholder,
                 };
@@ -240,32 +240,52 @@ impl Variant {
         Composed {
             sql: String::from_utf16_lossy(&sql),
             segments,
-            after_in: after,
+            before: after,
         }
     }
 
     fn checkable(&self, composed: &Composed, driver: Driver) -> bool {
         self.expressions
             .iter()
-            .zip(&composed.after_in)
-            .all(|(expression, listed)| !expression.list || *listed && driver == Driver::Postgres)
+            .zip(&composed.before)
+            .all(|(expression, found)| {
+                !expression.list || *found != Before::Other && driver == Driver::Postgres
+            })
     }
 }
 
-fn after_in(sql: &[u16]) -> bool {
-    let word = |unit: &u16| {
-        char::from_u32(u32::from(*unit))
-            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$')
-    };
-    let blank = |unit: &u16| char::from_u32(u32::from(*unit)).is_some_and(char::is_whitespace);
-    let end = sql.len() - sql.iter().rev().take_while(|unit| blank(unit)).count();
-    let start = end
-        - sql[..end]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Before {
+    Other,
+    In,
+    NotIn,
+}
+
+fn before(sql: &[u16]) -> Before {
+    let (rest, word) = last_word(sql);
+    match word.as_str() {
+        "IN" if last_word(rest).1 == "NOT" => Before::NotIn,
+        "IN" => Before::In,
+        _ => Before::Other,
+    }
+}
+
+fn last_word(sql: &[u16]) -> (&[u16], String) {
+    let unit = |unit: &u16| char::from_u32(u32::from(*unit));
+    let end = sql.len()
+        - sql
             .iter()
             .rev()
-            .take_while(|unit| word(unit))
+            .take_while(|u| unit(u).is_some_and(char::is_whitespace))
             .count();
-    end - start == 2 && String::from_utf16_lossy(&sql[start..end]).eq_ignore_ascii_case("in")
+    let length = sql[..end]
+        .iter()
+        .rev()
+        .take_while(|u| unit(u).is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$'))
+        .take(4)
+        .count();
+    let word = String::from_utf16_lossy(&sql[end - length..end]).to_ascii_uppercase();
+    (&sql[..end - length], word)
 }
 
 impl Template {
@@ -274,7 +294,7 @@ impl Template {
             || Composed {
                 sql: String::new(),
                 segments: Vec::new(),
-                after_in: Vec::new(),
+                before: Vec::new(),
             },
             |variant| variant.compose(dialect),
         )
@@ -423,19 +443,21 @@ impl Template {
         driver: Driver,
         rules: &RuleConfig,
     ) -> Vec<Value> {
-        let form = match driver {
-            Driver::Postgres => "`IN ${sql(...)}`",
-            Driver::Pg => "`= ANY(${...})`",
-            _ => return Vec::new(),
+        let form = |found| match (driver, found) {
+            (Driver::Postgres, Before::In) => Some(("IN", "`IN ${sql(...)}`")),
+            (Driver::Postgres, _) => Some(("NOT IN", "`NOT IN ${sql(...)}`")),
+            (Driver::Pg, Before::In) => Some(("IN", "`= ANY(${...})`")),
+            (Driver::Pg, _) => Some(("NOT IN", "`<> ALL(${...})`")),
+            _ => None,
         };
         variant
             .expressions
             .iter()
-            .zip(&composed.after_in)
-            .enumerate()
-            .filter(|(_, (expression, listed))| **listed && expression.typed && !expression.list)
-            .filter_map(|(i, (expression, _))| {
-                let message = format!("the driver sends this as `IN ${}`, which PostgreSQL does not parse: use {form}", i + 1);
+            .zip(&composed.before)
+            .filter(|(expression, found)| **found != Before::Other && expression.typed && !expression.list)
+            .filter_map(|(expression, found)| {
+                let (keyword, form) = form(*found)?;
+                let message = format!("the driver sends this as one parameter, which PostgreSQL does not parse after `{keyword}`: use {form}");
                 self.annotation(rules, Rule::RejectedQuery, &message, (expression.start, expression.end), &json!([]))
             })
             .collect()

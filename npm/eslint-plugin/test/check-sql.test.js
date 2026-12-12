@@ -449,17 +449,20 @@ sql\`SELECT nope FROM users WHERE id NOT IN \${sql(["1"] as const)}\`;`,
       ],
     },
     ...[
-      ["postgres", "`IN ${sql(...)}`"],
-      ["pg", "`= ANY(${...})`"],
-    ].map(([driver, form]) => ({
+      ["postgres", "`IN ${sql(...)}`", "`NOT IN ${sql(...)}`"],
+      ["pg", "`= ANY(${...})`", "`<> ALL(${...})`"],
+    ].map(([driver, form, negated]) => ({
       name: `${driver}: a value after IN is rejected, one of unknown type is not`,
       filename: file,
       options: options({ driver, targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
       code: `declare const sql: any; declare const ids: string[]; declare const anything: unknown;
-sql\`SELECT id FROM users WHERE id IN \${ids} OR id IN \${anything}\`;
+sql\`SELECT id FROM users WHERE id IN \${ids} OR id IN \${anything} OR id NOT IN \${ids}\`;
 const among = <T,>(list: T) => sql\`SELECT id FROM users WHERE id IN \${list}\`;
 sql\`SELECT nope FROM users \${sql("users")}\`;`,
-      errors: [{ message: `the driver sends this as \`IN $1\`, which PostgreSQL does not parse: use ${form} [rejected-query]` }],
+      errors: [
+        { message: `the driver sends this as one parameter, which PostgreSQL does not parse after \`IN\`: use ${form} [rejected-query]` },
+        { message: `the driver sends this as one parameter, which PostgreSQL does not parse after \`NOT IN\`: use ${negated} [rejected-query]` },
+      ],
     })),
     ...["mysql", "SQLite"].map((dialect) => ({
       name: `${dialect}: only null is judged`,
