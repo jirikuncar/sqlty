@@ -79,8 +79,10 @@ Verified by: tests/test_no_exec.py::test_no_new_call_executes_code
 r[core.platform.python]
 The Python package MUST install, import and be tested on every CPython from 3.12 to 3.15
 ([adr/0025](../adr/0025-python-3-12-and-newer.md)),
-the latest free-threaded build included, with no pure-Python fallback for the engine, and
-checked sources MAY target any of them
+the latest free-threaded build included, and checked sources MAY target any of them
 ([`python-version`](../docs/reference/configuration.md#python-version)). What only a newer
-Python offers is a row of the `r[hosts.python.versions]` table.
-Verified by: tests/test_packaging.py::test_supported_pythons_agree, tests/test_threads.py::test_free_threaded_build_runs_threads_in_parallel
+Python offers is a row of the `r[hosts.python.versions]` table. The engine reaches Python
+only as the native executable (`r[hosts.python.package.cli]`), so no part of the Python
+package depends on the interpreter's version or ABI.
+Verified by: tests/test_packaging.py::test_supported_pythons_agree
+Status: planned (plans/2026-12-12-pure-python-package.md)

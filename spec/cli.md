@@ -5,10 +5,18 @@ The commands and options are normative as generated into
 `sqlty-cli`; the requirements below say what the command line guarantees.
 
 r[cli.one]
-One CLI, `sqlty-cli`, MUST implement every command; the Python package's `sqlty` and the
-native executable (npm, Homebrew, GitHub Releases) MUST run the same code and print the
-same output for the same input.
+One CLI, `sqlty-cli`, MUST implement every command, and every distribution (PyPI, npm,
+Homebrew, GitHub Releases) MUST ship the same native executable built from it, so each
+prints the same output for the same input.
 Verified by: rust/crates/sqlty-cli/tests/native.rs, tests/test_cli.py
+
+r[cli.stdin]
+`rewrite -` MUST read one source from standard input and write it, rewritten, to standard
+output, changing no file. `--stdin-filename PATH` names the file it stands for: that path
+selects the language, the project configuration and its overrides. On any error the
+command MUST exit 2 and write nothing to standard output.
+Verified by: rust/crates/sqlty-cli/tests/cli.rs
+Status: planned (plans/2026-12-12-pure-python-package.md)
 
 r[cli.commands]
 The commands are `rewrite`, `strip`, `format`, `check`, `complete`, `breaking`, `rule`,

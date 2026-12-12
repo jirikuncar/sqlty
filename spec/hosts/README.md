@@ -39,7 +39,7 @@ Verified by: rust/crates/sqlty-wasm/tests/query.rs, rust/crates/sqlty-wasm/tests
 ## Parity
 
 r[hosts.parity]
-For the same source, settings and schema, the CLI, `sqlty server`, `sqlty.core`, the
+For the same source, settings and schema, the CLI, `sqlty server`, the
 WebAssembly engine (playground, VS Code web, ESLint) and `sqlty-vet` MUST report the same
 rules, severities, messages, fixes and types. A deliberate difference MUST be named in a
 requirement. A row type that does not fit its query MUST be reported under the same rule

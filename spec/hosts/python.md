@@ -181,10 +181,13 @@ Verified by: tests/mdtest/rewrite/row_style.md, tests/mdtest/rewrite/json_typedd
 
 r[hosts.python.codec]
 A file declaring `# coding: sqlty` MUST be decoded as `rewrite` would write it, with
-imports joined onto existing lines so line numbers do not change. Files without the
-declaration MUST be unaffected, and on any error the source MUST be returned unchanged.
+imports joined onto existing lines so line numbers do not change, by running
+`sqlty rewrite - --stdin-filename <file> -c param-types=false` (`r[cli.stdin]`). Files
+without the declaration MUST be unaffected and MUST NOT start the executable; on any error,
+or when the executable is missing, the source MUST be returned unchanged.
 `SQLTY_NO_MAGIC` disables registration.
 Verified by: tests/mdtest/codec/basic_codec.md, tests/test_magic_integration.py::test_decode_keeps_source_on_bad_import_style, tests/test_packaging.py::test_magic_pth_startup
+Status: planned (plans/2026-12-12-pure-python-package.md)
 
 ## Runtime helpers
 
@@ -199,8 +202,29 @@ Verified by: tests/test_psycopg.py, tests/test_asyncpg.py, tests/test_rustmy.py
 
 r[hosts.python.api]
 `sqlty` exports `SQL`, `SQLTemplate`, `Bound`, `NoParams`, `UNTYPED`, `JSON` and
-`row_form`; `sqlty.core`
-exports the functions in its `__all__`, each documented in
-[python-api.md](../../docs/reference/python-api.md) with a runnable example. A public name
-MUST NOT change without a release note.
+`row_form`, each documented in [python-api.md](../../docs/reference/python-api.md) with a
+runnable example; with `sqlty.drivers.*` and `sqlty.magic` it is the whole Python API.
+Analysis is the CLI's: there is no in-process engine API (`sqlty.core` is removed). A
+public name MUST NOT change without a release note.
 Verified by: tests/test_docs.py, tests/test_public_api_tests.py
+Status: planned (plans/2026-12-12-pure-python-package.md)
+
+## Packages
+
+r[hosts.python.package.pure]
+The `sqlty` distribution MUST be one `py3-none-any` wheel with no compiled code. `import
+sqlty`, `sqlty.drivers.*` and running a query MUST work with `sqlty-cli` absent
+(`pip install --no-deps sqlty`).
+Verified by: tests/test_packaging.py
+Status: planned (plans/2026-12-12-pure-python-package.md)
+
+r[hosts.python.package.cli]
+`sqlty` MUST require `sqlty-cli` of the same version. `sqlty-cli` MUST ship the native
+executable as package data of `sqlty_cli` in one `py3-none-<platform>` wheel per release
+target, and MUST NOT install a script. The `sqlty` console script of the `sqlty`
+distribution MUST run that executable (replacing its process where the OS allows), passing the running
+interpreter as `--python`, so `pip install sqlty`, `uvx sqlty` and `uv tool install sqlty`
+each give a `sqlty` command without a warning. Without `sqlty-cli` the script MUST exit 2
+naming the missing package.
+Verified by: tests/test_packaging.py
+Status: planned (plans/2026-12-12-pure-python-package.md)
