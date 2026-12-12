@@ -13,6 +13,7 @@ IDENTIFIER = re.compile(r"^r\[([a-z0-9][a-z0-9.-]*)\]$")
 CITED = re.compile(r"`r\[([a-z0-9][a-z0-9.-]*)\]`")
 DIVERGENCE = re.compile(r"^## (D\d+)\.", re.MULTILINE)
 DIVERGENT = re.compile(r"^Status: divergent \((D\d+(?:, D\d+)*)\)$")
+FUTURE = "plans/2026-02-13-future.md"
 PLANNED = re.compile(r"^Status: planned \(.+\)$")
 TEST_DEFINITION = r"(?:\bdef|\bfn|\bfunc)\s+{name}\b|\btest\(\s*[\"'`]{name}"
 COVERAGE = {
@@ -154,6 +155,19 @@ def coverage_problems(found: dict[str, Requirement], root: Path) -> list[str]:
     return problems
 
 
+def shipped_plans(found: dict[str, Requirement], root: Path) -> list[str]:
+    plans = sorted(set((root / "plans").glob("2*.md")) - {root / FUTURE})
+    cites = {plan: set(CITED.findall(plan.read_text(encoding="utf-8"))) for plan in plans}
+    return [
+        f"{plan.relative_to(root).as_posix()}: every requirement it cites is verified; delete the"
+        f" shipped plan and move what is left to {FUTURE} or an issue"
+        for plan, names in cites.items()
+        if names
+        and names <= found.keys()
+        and not any(found[name].planned or found[name].divergences for name in names)
+    ]
+
+
 def problems(root: Path = ROOT, spec: Path = SPEC) -> list[str]:
     files = sorted(spec.rglob("*.md"))
     found: list[Requirement] = []
@@ -180,7 +194,7 @@ def problems(root: Path = ROOT, spec: Path = SPEC) -> list[str]:
         f"{name} is listed but no requirement cites it" for name in sorted(listed - referenced)
     ]
     by_identifier = {requirement.identifier: requirement for requirement in found}
-    return issues + coverage_problems(by_identifier, root)
+    return issues + coverage_problems(by_identifier, root) + shipped_plans(by_identifier, root)
 
 
 def main() -> int:

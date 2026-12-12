@@ -53,3 +53,29 @@ def test_problems_are_reported(tmp_path: Path, old: str, new: str, problem: str)
     path = edited[0]
     path.write_text(path.read_text(encoding="utf-8").replace(old, new, 1), encoding="utf-8")
     assert any(problem in found for found in _check_spec().problems(ROOT, spec))
+
+
+# fmt: off
+@pytest.mark.parametrize(("cites", "shipped"), [
+    ("`r[core.no-exec]` and `r[cli.commands]`", True),
+    ("`r[core.no-exec]` and `r[core.inputs]`", False),
+    ("`r[core.no-exec]` and `r[core.engine]`", False),
+    ("`r[core.no-exec]` and `r[core.gone]`", False),
+    ("no requirement", False),
+])
+# fmt: on
+def test_a_plan_whose_requirements_all_hold_is_shipped(
+    tmp_path: Path, cites: str, shipped: bool
+) -> None:
+    check = _check_spec()
+    (tmp_path / "plans").mkdir()
+    (tmp_path / "plans" / "2026-12-12-x.md").write_text(f"# X\n\nSpecifies {cites}.\n")
+    (tmp_path / check.FUTURE).write_text("# Future\n\n`r[core.no-exec]`\n")
+    found = {
+        requirement.identifier: requirement
+        for path in sorted((ROOT / "spec").rglob("*.md"))
+        for requirement in check.requirements(path, path.name)[0]
+    }
+    assert [p.split(":")[0] for p in check.shipped_plans(found, tmp_path)] == (
+        ["plans/2026-12-12-x.md"] if shipped else []
+    )
