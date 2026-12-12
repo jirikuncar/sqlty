@@ -40,6 +40,7 @@ runs only it). Each runs when the files it depends on change:
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
 | `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
+| `scripts/check_escapes.py` (lint, type and coverage escapes; lowers `scripts/escape-baseline.txt` in place) | Same files, outside `scripts/` |
 | `scripts/check_conditionals.py` (no nested conditionals, no `if`/`else if` chain over two conditions) | Python, Rust, Go, JavaScript and TypeScript files |
 | `scripts/check_duplicates.py` (`jscpd`, `.jscpd.json`: no block of 25 tokens or more outside `scripts/` that repeats code the merge base with `origin/main` has) | Python, Rust, Go, JavaScript and TypeScript files |
 | `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations; `--shipped` lists plans whose requirements all hold, for `ship` to delete) | always |

@@ -10,6 +10,7 @@ from pathlib import Path
 import check_comments
 import check_conditionals
 import check_duplicates
+import check_escapes
 import check_spec
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,6 +62,14 @@ def comments(rel: str) -> Iterator[str]:
         yield f"{rel}: {len(found)} comments, {allowed} allowed (lines {lines}): delete the new ones (AGENTS.md Repository)"
 
 
+def escapes(rel: str) -> Iterator[str]:
+    if Path(rel).suffix not in check_comments.SUFFIXES or rel.startswith("scripts/"):
+        return
+    allowed = check_comments.parse_baseline(check_escapes.BASELINE.read_text())
+    found = {rel: len(check_escapes.escapes(ROOT / rel))}
+    yield from check_escapes.judge(found, {rel: allowed.get(rel, 0)})
+
+
 def spec(rel: str) -> Iterator[str]:
     if rel.startswith("spec/"):
         yield from check_spec.problems()
@@ -76,7 +85,14 @@ def duplicates(rel: str) -> Iterator[str]:
     yield from found.splitlines() if found else ()
 
 
-CHECKS: list[Callable[[str], Iterator[str]]] = [formatted, conditionals, comments, spec, duplicates]
+CHECKS: list[Callable[[str], Iterator[str]]] = [
+    formatted,
+    conditionals,
+    comments,
+    escapes,
+    spec,
+    duplicates,
+]
 
 
 def problems(rel: str) -> list[str]:

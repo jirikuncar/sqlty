@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 agent_check = importlib.import_module("agent_check")
 check_clippy = importlib.import_module("check_clippy")
 check_duplicates = importlib.import_module("check_duplicates")
+check_escapes = importlib.import_module("check_escapes")
 
 
 def message(path: str, line: int, lint: str | None, level: str = "warning") -> str:
@@ -117,3 +118,32 @@ def test_an_edit_reports_when_jscpd_did_not_run(tmp_path: Path, monkeypatch: pyt
     (tmp_path / "npx").write_text("#!/bin/sh\necho offline >&2\nexit 1\n")
     (tmp_path / "npx").chmod(0o755)
     assert [p.split(": ")[0] for p in agent_check.duplicates("a.rs")] == ["jscpd did not run"]
+
+
+@pytest.mark.parametrize(
+    ("line", "escape"),
+    [
+        ("x = f()  # noqa: E501", True),
+        ("x: int = y  # type: ignore[assignment]", True),
+        ("#[allow(clippy::too_many_arguments)]", True),
+        ("#![cfg_attr(coverage_nightly, coverage(off))]", True),
+        ("// @ts-expect-error", True),
+        ("x = 1  # the type: is int", False),
+        ("#[derive(Debug)]", False),
+    ],
+)
+def test_an_edit_that_adds_an_escape_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str, escape: bool
+) -> None:
+    edited = tmp_path / "src" / "probe.py"
+    edited.parent.mkdir()
+    edited.write_text(f"{line}\n")
+    monkeypatch.setattr(agent_check, "ROOT", tmp_path)
+    found = list(agent_check.escapes("src/probe.py"))
+    assert found == (["src/probe.py: 1 escapes, 0 allowed: fix the cause (AGENTS.md Standards come first)"] if escape else [])
+
+
+def test_escapes_may_only_fall() -> None:
+    assert check_escapes.judge({"a.rs": 2, "b.rs": 1}, {"a.rs": 2}) == [
+        "b.rs: 1 escapes, 0 allowed: fix the cause (AGENTS.md Standards come first)"
+    ]

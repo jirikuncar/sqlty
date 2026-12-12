@@ -66,6 +66,15 @@ files = '\.(py|pyi|rs|go|js|mjs|ts|sh)$|^scripts/comment-baseline\.txt$'
 priority = 7
 
 [[repos.hooks]]
+id = "check-escapes"
+name = "lint, type and coverage escapes only go down (scripts/escape-baseline.txt)"
+entry = "uv run --group tree-sitter python scripts/check_escapes.py"
+language = "system"
+pass_filenames = false
+files = '\.(py|pyi|rs|go|js|mjs|ts|sh)$|^scripts/escape-baseline\.txt$'
+priority = 7
+
+[[repos.hooks]]
 id = "check-conditionals"
 name = "no nested conditionals or if/else chains over 2 conditions"
 entry = "uv run --group tree-sitter python scripts/check_conditionals.py"
