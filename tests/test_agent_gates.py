@@ -17,6 +17,7 @@ check_clippy = importlib.import_module("check_clippy")
 check_duplicates = importlib.import_module("check_duplicates")
 check_escapes = importlib.import_module("check_escapes")
 agent_stop = importlib.import_module("agent_stop")
+check_spec_first = importlib.import_module("check_spec_first")
 
 
 def message(path: str, line: int, lint: str | None, level: str = "warning") -> str:
@@ -191,3 +192,32 @@ def test_prek_reports_only_what_failed(monkeypatch: pytest.MonkeyPatch, code: in
     done = subprocess.CompletedProcess([], code, stdout=out, stderr="")
     monkeypatch.setattr(agent_stop.subprocess, "run", lambda *args, **kwargs: done)
     assert agent_stop.prek(["a.py"]) == found
+
+
+@pytest.mark.parametrize(
+    ("history", "found"),
+    [
+        ([("spec", ["spec/sql.md", "tests/mdtest/a.md"]), ("code", ["src/sqlty/a.py"])], False),
+        ([("fix\n\nSpec: none (matches r[sql.styles])", ["rust/crates/sqlty-sql/src/a.rs"])], False),
+        ([("docs", ["docs/a.md"]), ("tests", ["go/analyzer/a_test.go"])], False),
+        ([("code", ["src/sqlty/a.py"]), ("spec", ["spec/sql.md"])], True),
+        ([("both", ["spec/sql.md", "rust/crates/sqlty-sql/src/a.rs"])], True),
+        ([("plan", ["plans/x.md"]), ("code", ["go/engine/a.go"])], True),
+    ],
+)
+def test_code_comes_after_its_spec_delta(history: list[tuple[str, list[str]]], found: bool) -> None:
+    assert (check_spec_first.problem(history) is not None) == found
+
+
+def test_spec_first_reads_the_commits_of_the_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check_spec_first, "ROOT", tmp_path)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(tmp_path)]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 1\n")
+    subprocess.run([*git, "add", "src/a.py"], check=True)
+    subprocess.run([*git, "commit", "-qm", "code"], check=True)
+    assert check_spec_first.commits("HEAD~1") == [("code\n\n", ["src/a.py"])]
+    assert check_spec_first.main(["HEAD~1"]) == 1
+    assert check_spec_first.main(["HEAD"]) == 0

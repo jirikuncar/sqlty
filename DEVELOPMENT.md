@@ -50,6 +50,10 @@ runs only it). Each runs when the files it depends on change:
 | `zizmor` | `.github/workflows/` |
 | file checks (whitespace, line endings, YAML/TOML/JSON syntax, ...) | any file |
 
+On a pull request, CI also runs `scripts/check_spec_first.py`: code under `src/`, a crate's `src/`, `go/` or
+a package's `src/` comes after a commit that touches only `spec/`, `plans/` and `tests/mdtest/`, unless a
+commit carries a `Spec: none (<reason>)` trailer.
+
 Claude Code runs the per-file part sooner: after each edit, `.claude/settings.json` runs
 `scripts/agent_check.py` on the edited file (ruff, `rustfmt` or `gofmt`, `rumdl`, conditionals,
 the comment and escape counts, `check_spec.py` for `spec/`, new copies) and hands what fails

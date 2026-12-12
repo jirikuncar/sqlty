@@ -81,7 +81,7 @@ hook (`scripts/agent_stop.py`) runs all commit hooks before a turn ends.
 | No index or slice that can panic on input: `.get()`, `split_at_checked`; no `unreachable!`; no silent truncating cast | clippy `indexing_slicing`, `string_slice`, `unreachable`, `cast_possible_truncation` |
 | No comments | edit hook, `check-comments` |
 | Fix the cause, not the warning: no new `# noqa`, `# type: ignore`, `#[allow]`, `coverage(off)`, `@ts-` escape, skip, `xfail` or `#[ignore]` | edit hook, `check-escapes` (not `scripts/`) |
-| Spec delta before code; a shipped plan is deleted | `check-spec`; `check_spec.py --shipped` in `ship` |
+| Spec delta before code; a shipped plan is deleted | `check-spec`; `check_spec_first.py` (a spec-only commit before code, or a `Spec: none (<reason>)` trailer) in CI and `ship`; `check_spec.py --shipped` in `ship` |
 | Each check has a case it reports and one it accepts; every new line runs in a test written with it | `make test-coverage PACKAGES=<changed>` before review |
 | A rule page's `order` sits in its group's block | `test_rule_docs` |
 | An optional key of a JSON answer is left out, not `null` | review |
