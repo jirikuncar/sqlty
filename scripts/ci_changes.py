@@ -53,6 +53,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             ".github/workflows/pypi.yml",
             "npm/sqlty/package.json",
             "homebrew/**",
+            "editors/zed/extension.toml",
         ],
         ["sqlty-ext"],
     ),
@@ -120,6 +121,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
         ["sqlty-wasm", "sqlty-lsp"],
     ),
     "go": (["go/**", "Makefile", "scripts/check_go_fixes.sh"], ["sqlty-ffi"]),
+    "zed": (["editors/zed/**"], []),
     "fuzz": (
         ["rust/fuzz/**"],
         ["sqlty-wasm", "sqlty-project", "sqlty-python", "sqlty-rules", "sqlty-sql"],
