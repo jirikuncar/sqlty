@@ -8,7 +8,7 @@ description: Introduce SQLTy into an existing Python project with raw SQL querie
 SQLTy only acts on strings that start with `--sql`, so you can adopt it one
 module, or one query, at a time. Unconverted code keeps working.
 
-Run `sqlty version`: this skill may be newer or older than the installed sqlty.
+Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
 When it and `sqlty --help` disagree, trust the command.
 
 ## 1. Install and configure

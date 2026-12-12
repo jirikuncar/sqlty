@@ -168,7 +168,7 @@ Exit code: see [Exit codes](#exit-codes); 1 with `--check` or `--diff` when file
 ## `sqlty strip`
 
 Remove `SQL[...](...)` wrappers around `--sql` strings, including
-hand-written row types such as `SQL[User]`, and the SQLTy import line. When the
+hand-written row types such as `SQL[User]`, and the `sqlty` import line. When the
 strings can't stand alone (a comment outside them, or line breaks that only the
 call's parentheses allow), the parentheses stay: `SQL[T]("..."  # c\n)` becomes
 `("..."  # c\n)`. A wrapper whose argument is not only string literals

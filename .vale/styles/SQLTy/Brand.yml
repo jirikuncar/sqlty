@@ -5,5 +5,5 @@ ignorecase: false
 scope: [text, heading, title]
 nonword: true
 tokens:
-  - '(?<![-./@\w])(?!SQLTy\b|sqlty\b)(?i:sqlty)(?![-./@\w])'
-  - '(?<![-./@\w])(?!(?<=^)sqlty$)sqlty(?![-./@\w])(?! (?:breaking|check|complete|format|rewrite|rule|server|skill|strip|version)\b)(?!: (?:ignore|generated)\b)'
+  - '(?<![-./@\w])(?!SQLTy\b|sqlty\b)(?i:sqlty)(?![-/@\w]|\.\w)'
+  - '(?<![-./@\w])(?!(?<=^)sqlty$)sqlty(?![-/@\w]|\.\w)(?! (?:breaking|check|complete|format|rewrite|rule|server|skill|strip|version)\b)(?!: (?:ignore|generated)\b)'

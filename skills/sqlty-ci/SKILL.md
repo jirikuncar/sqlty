@@ -15,7 +15,7 @@ request. Each command exits 1 on what it guards:
 | `sqlty breaking --against REF` | the schema change breaks the queries of either revision |
 | `sqlty strip --check .` | a file has `SQL[T]` wrappers, when you commit plain strings |
 
-Run `sqlty version`: this skill may be newer or older than the installed sqlty.
+Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
 When it and `sqlty --help` disagree, trust the command.
 
 ## GitHub Actions

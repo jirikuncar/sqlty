@@ -138,7 +138,7 @@ test("settings, folders and the interpreter restart the server", async () => {
   server.capabilities = {};
   await activate(context as never);
   const missing =
-    "SQLTy: no SQLTy found. Install SQLTy in the selected interpreter, or set sqlty.path.";
+    "SQLTy: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.";
   const [, , info] = await run("sqlty.checkWorkspace", "sqlty.fixAll", "sqlty.debugInformation");
   assert.deepEqual(
     calls.filter(([name]) => name === "showErrorMessage").map(([, text]) => text),
@@ -215,7 +215,7 @@ test("each outermost folder gets a server with its own settings", async () => {
   assert.equal(await found("/elsewhere/q.py"), "0.5.0");
   window.activeTextEditor = { document: document("/missing/q.py", "") };
   assert.deepEqual(await run("sqlty.fixAll"), [
-    "SQLTy: no SQLTy found. Install SQLTy in the selected interpreter, or set sqlty.path.",
+    "SQLTy: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.",
   ]);
   window.activeTextEditor = undefined;
   assert.deepEqual(await run("sqlty.checkWorkspace"), [
@@ -290,7 +290,7 @@ test("a source action asks the server of the file, not every code action provide
     "SQLTy: source.rewrite.sqlty changes nothing in this file.",
   ]);
   const rewrite = new CodeAction(
-    "SQLTy: rewrite",
+    "sqlty: rewrite",
     CodeActionKind.Empty.append("source.rewrite.sqlty"),
   );
   rewrite.edit = {} as never;

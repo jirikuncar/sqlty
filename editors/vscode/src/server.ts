@@ -64,7 +64,7 @@ export async function findServer(
     };
   }
   return {
-    error: "SQLTy: no SQLTy found. Install SQLTy in the selected interpreter, or set sqlty.path.",
+    error: "SQLTy: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.",
   };
 }
 

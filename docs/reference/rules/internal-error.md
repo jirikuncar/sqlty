@@ -18,7 +18,7 @@ the project is still checked.
 
 ## Why is this bad?
 
-Nothing in the file was checked, and the crash is a bug in sqlty.
+Nothing in the file was checked, and the crash is a bug in SQLTy.
 
 ## Example
 

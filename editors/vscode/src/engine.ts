@@ -218,10 +218,10 @@ type Source = {
 };
 
 const WHOLE_FILE: Record<string, [string, "fixed" | "formatted" | "rewritten" | "stripped"]> = {
-  "source.fixAll.sqlty": ["SQLTy: fix all", "fixed"],
-  [FORMAT]: ["SQLTy: format", "formatted"],
-  "source.rewrite.sqlty": ["SQLTy: rewrite", "rewritten"],
-  "source.strip.sqlty": ["SQLTy: strip", "stripped"],
+  "source.fixAll.sqlty": ["sqlty: fix all", "fixed"],
+  [FORMAT]: ["sqlty: format", "formatted"],
+  "source.rewrite.sqlty": ["sqlty: rewrite", "rewritten"],
+  "source.strip.sqlty": ["sqlty: strip", "stripped"],
 };
 
 export async function loadEngine(extension: vscode.Uri): Promise<Engine> {

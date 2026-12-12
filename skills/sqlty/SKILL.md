@@ -1,6 +1,6 @@
 ---
 name: sqlty
-description: Write, type and check raw SQL in Python with sqlty. Use when adding or editing a query in a project that uses SQLTy (strings starting with --sql, SQL[T] or SQLTemplate[T] wrappers, a [tool.sqlty] section), when generating Python row types for a query, when typing raw SQL in Go as sqlty.SQL[R, P], or when checking that queries still fit a schema migration before deploying. Routes to sqlty-rewrite, sqlty-check, sqlty-breaking, sqlty-ci and sqlty-adopt for each task.
+description: Write, type and check raw SQL in Python with SQLTy. Use when adding or editing a query in a project that uses SQLTy (strings starting with --sql, SQL[T] or SQLTemplate[T] wrappers, a [tool.sqlty] section), when generating Python row types for a query, when typing raw SQL in Go as sqlty.SQL[R, P], or when checking that queries still fit a schema migration before deploying. Routes to sqlty-rewrite, sqlty-check, sqlty-breaking, sqlty-ci and sqlty-adopt for each task.
 ---
 
 # SQLTy
@@ -9,7 +9,7 @@ SQLTy infers the Python row type of each SQL query from the query and the
 project's schema, writes it as `SQL[T]`, and checks it. `SQL[T]` is a `str`
 subclass: it works wherever a string query works.
 
-Run `sqlty version`: this skill may be newer or older than the installed sqlty.
+Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
 When it and `sqlty --help` or `sqlty rule NAME` disagree, trust the command.
 
 Read `[tool.sqlty]` in `pyproject.toml` first. `dialect` (default `postgres`)

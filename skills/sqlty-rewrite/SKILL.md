@@ -1,6 +1,6 @@
 ---
 name: sqlty-rewrite
-description: Wrap --sql query strings as SQL[T] with sqlty rewrite, update or remove the wrappers, and keep them in sync after editing a query. Use when writing a new SQL query in Python, editing the SQL inside an SQL[T] wrapper, committing or removing wrappers (sqlty rewrite, sqlty strip, --check, --diff), choosing an import-style, wrapping untyped queries as SQL[UNTYPED], or using the SQLTy magic codec (a "coding SQLTy" source encoding) instead of committed wrappers.
+description: Wrap --sql query strings as SQL[T] with sqlty rewrite, update or remove the wrappers, and keep them in sync after editing a query. Use when writing a new SQL query in Python, editing the SQL inside an SQL[T] wrapper, committing or removing wrappers (sqlty rewrite, sqlty strip, --check, --diff), choosing an import-style, wrapping untyped queries as SQL[UNTYPED], or using the SQLTy magic codec (a source encoding) instead of committed wrappers.
 ---
 
 # sqlty rewrite
@@ -9,7 +9,7 @@ description: Wrap --sql query strings as SQL[T] with sqlty rewrite, update or re
 the inferred row type, and adds the import. `sqlty strip` removes the wrappers.
 Neither changes the string itself.
 
-Run `sqlty version`: this skill may be newer or older than the installed sqlty.
+Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
 When it and `sqlty --help` disagree, trust the command.
 
 ## Write a new query

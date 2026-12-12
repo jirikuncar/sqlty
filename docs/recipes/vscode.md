@@ -47,7 +47,7 @@ uv add --dev sqlty
 ```
 
 !!! info "The editor and CI run the same SQLTy"
-    The extension bundles no sqlty. It runs the version your project pins, with your
+    The extension bundles no SQLTy. It runs the version your project pins, with your
     `[tool.sqlty]` settings, so it reports what `sqlty check` reports in CI.
 
 ## How the server is found

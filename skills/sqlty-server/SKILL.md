@@ -11,7 +11,7 @@ query it is about, with the fix of `sqlty check --fix` as a quick fix. In a quer
 string it completes table, column and function names, and hover shows a column's type, a table's
 columns or a result column's inference rule.
 
-Run `sqlty version`: this skill may be newer or older than the installed sqlty.
+Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
 When it and `sqlty server --help` disagree, trust the command.
 
 ```toml
@@ -41,7 +41,7 @@ Open VSX in Cursor, VSCodium and other builds of VS Code:
 code --install-extension jirikuncar.sqlty
 ```
 
-The extension bundles no sqlty. It runs the one your project pins, so add it to the
+The extension bundles no SQLTy. It runs the one your project pins, so add it to the
 project's environment (`uv add --dev sqlty`) and the editor reports what CI reports.
 
 | Setting | Meaning |

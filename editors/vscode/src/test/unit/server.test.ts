@@ -62,7 +62,7 @@ test("a sqlty too old is named, one that is not sqlty is skipped", async () => {
       /needs SQLTy 0\.3\.0 or newer, found 0\.2\.9 \(.*sqlty, from sqlty\.path\)/,
     );
     assert.deepEqual(await findServer(settings, undefined), {
-      error: "SQLTy: no SQLTy found. Install SQLTy in the selected interpreter, or set sqlty.path.",
+      error: "SQLTy: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.",
     });
   } finally {
     process.env.PATH = path;

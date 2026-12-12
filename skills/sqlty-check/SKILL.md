@@ -1,6 +1,6 @@
 ---
 name: sqlty-check
-description: Run sqlty check and act on its diagnostics, name the row type of a query, and check query parameters, including the typed parameters of SQL[R, P]. Use when sqlty check reports a diagnostic such as [unknown-column] or [narrow-type], when replacing SQL[tuple[...]] with a TypedDict, dataclass, NamedTuple or pydantic model, when a column may be NULL, when a call passes the wrong parameters, when a join inflates a SUM, AVG or COUNT ([fanout-aggregate], [chasm-join]) or compares a foreign key with a column it does not reference or keys of different tables ([foreign-key-mismatch], [entity-mismatch]), when suppressing a diagnostic with a SQLTy ignore comment, or when changing a rule's severity in [tool.sqlty.rules].
+description: Run sqlty check and act on its diagnostics, name the row type of a query, and check query parameters, including the typed parameters of SQL[R, P]. Use when sqlty check reports a diagnostic such as [unknown-column] or [narrow-type], when replacing SQL[tuple[...]] with a TypedDict, dataclass, NamedTuple or pydantic model, when a column may be NULL, when a call passes the wrong parameters, when a join inflates a SUM, AVG or COUNT ([fanout-aggregate], [chasm-join]) or compares a foreign key with a column it does not reference or keys of different tables ([foreign-key-mismatch], [entity-mismatch]), when suppressing a diagnostic with an ignore comment, or when changing a rule's severity in [tool.sqlty.rules].
 ---
 
 # sqlty check
@@ -9,7 +9,7 @@ description: Run sqlty check and act on its diagnostics, name the row type of a 
 schema, and prints one `file:line: [rule] message` per problem. It exits 1 when
 a rule with severity `error` fires; warnings alone exit 0.
 
-Run `sqlty version`: this skill may be newer or older than the installed sqlty.
+Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
 When it and `sqlty --help` or `sqlty rule NAME` disagree, trust the command.
 
 ## Read a diagnostic

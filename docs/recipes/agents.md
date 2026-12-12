@@ -79,7 +79,7 @@ and add it to `.claude/settings.json`:
 It checks against the commit where the branch left `origin`'s default branch, or
 `HEAD`. It runs `sqlty` from the project's own `.venv`, or the one on `PATH`, needs
 Python 3.11 or newer and `git`, and does nothing without them or outside a
-project that configures sqlty.
+project that configures SQLTy.
 
 ## Codex
 

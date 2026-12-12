@@ -214,14 +214,14 @@ test("whole-file actions offer only the kinds asked for that change the file", a
   assert.deepEqual(await titles(), []);
   assert.deepEqual(await titles(CodeActionKind.QuickFix), []);
   assert.deepEqual(await titles(CodeActionKind.Empty.append("source")), [
-    "SQLTy: fix all",
-    "SQLTy: rewrite",
+    "sqlty: fix all",
+    "sqlty: rewrite",
   ]);
   assert.deepEqual(await titles(CodeActionKind.Empty.append("source.format.sqlty")), []);
   const rewrite = await disposable.sourceActions(wrap as never, "source.rewrite.sqlty");
   assert.deepEqual(
     rewrite.map((action) => action.title),
-    ["SQLTy: rewrite"],
+    ["sqlty: rewrite"],
   );
   const markdown = document(wrap.uri.fsPath, wrap.getText(), "markdown");
   assert.deepEqual(await disposable.sourceActions(markdown as never, "source.rewrite.sqlty"), []);

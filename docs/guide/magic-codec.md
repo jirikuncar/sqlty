@@ -55,7 +55,7 @@ must be registered first. Installing SQLTy (`pip install sqlty`,
 file to site-packages. Python runs its one line in every interpreter that
 uses that environment: it registers a lookup that answers only the `sqlty`
 encoding and imports `sqlty.magic` the first time a file declares it, so
-startup does not import sqlty.
+startup does not import SQLTy.
 
 Editable installs (`uv sync` or `pip install -e .` inside a SQLTy checkout,
 `maturin develop`) do not add the `.pth` file. There, or wherever the hook is

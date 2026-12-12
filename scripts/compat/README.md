@@ -12,7 +12,7 @@ scripts/compat/run.sh sqlalchemy
 writes `reports/sqlalchemy.json` (every row) and `reports/sqlalchemy.md` (counts and
 the rows that differ). With no argument, `run.sh` runs every source. Each source is a
 dependency group of `pyproject.toml` here, pinned, and runs through
-`uv run --with-requirements`, so none is a dependency of sqlty.
+`uv run --with-requirements`, so none is a dependency of SQLTy.
 
 Dependabot bumps the pins weekly. Its pull request runs the `Compatibility` workflow,
 which reruns every source against PostgreSQL 17 and MySQL 8.4 and shows how the reports
@@ -58,7 +58,7 @@ literals, which sqlglot reads as `DOUBLE` and PostgreSQL as `numeric`, and `SELE
 `engine_functions.py` is not a harness source either: each engine lists its own built-in
 functions (`duckdb_functions()`, `pragma_function_list`, MySQL's help tables, ClickHouse's
 `system.functions`), and the calls it builds from them, or the examples the engine gives,
-run on the engine and through sqlty. A column's Python type is what SQLTy gives a column
+run on the engine and through SQLTy. A column's Python type is what SQLTy gives a column
 declared with the type the engine describes; an `int` is a `float`, as in PEP 484.
 
 `pg_nullability.py` is not a harness source: it runs the PostgreSQL queries of the Markdown tests
