@@ -71,11 +71,6 @@ def test_a_plan_whose_requirements_all_hold_is_shipped(
     (tmp_path / "plans").mkdir()
     (tmp_path / "plans" / "2026-12-12-x.md").write_text(f"# X\n\nSpecifies {cites}.\n")
     (tmp_path / check.FUTURE).write_text("# Future\n\n`r[core.no-exec]`\n")
-    found = {
-        requirement.identifier: requirement
-        for path in sorted((ROOT / "spec").rglob("*.md"))
-        for requirement in check.requirements(path, path.name)[0]
-    }
-    assert [p.split(":")[0] for p in check.shipped_plans(found, tmp_path)] == (
+    assert [p.split(":")[0] for p in check.shipped_plans(check.defined(), tmp_path)] == (
         ["plans/2026-12-12-x.md"] if shipped else []
     )

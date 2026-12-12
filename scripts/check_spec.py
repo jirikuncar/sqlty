@@ -194,15 +194,23 @@ def problems(root: Path = ROOT, spec: Path = SPEC) -> list[str]:
         f"{name} is listed but no requirement cites it" for name in sorted(listed - referenced)
     ]
     by_identifier = {requirement.identifier: requirement for requirement in found}
-    return issues + coverage_problems(by_identifier, root) + shipped_plans(by_identifier, root)
+    return issues + coverage_problems(by_identifier, root)
 
 
-def main() -> int:
-    found = problems()
+def defined(spec: Path = SPEC) -> dict[str, Requirement]:
+    return {
+        requirement.identifier: requirement
+        for path in sorted(spec.rglob("*.md"))
+        for requirement in requirements(path, path.relative_to(spec).as_posix())[0]
+    }
+
+
+def main(argv: list[str]) -> int:
+    found = shipped_plans(defined(), ROOT) if argv == ["--shipped"] else problems()
     for problem in found:
         print(problem, file=sys.stderr)
     return 1 if found else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

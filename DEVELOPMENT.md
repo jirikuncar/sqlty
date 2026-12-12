@@ -42,7 +42,7 @@ runs only it). Each runs when the files it depends on change:
 | `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
 | `scripts/check_conditionals.py` (no nested conditionals, no `if`/`else if` chain over two conditions) | Python, Rust, Go, JavaScript and TypeScript files |
 | `scripts/check_duplicates.py` (`jscpd`, `.jscpd.json`: no block of 25 tokens or more that repeats code the merge base with `origin/main` has) | Python, Rust, Go, JavaScript and TypeScript files |
-| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations; a plan whose requirements all hold is shipped and deleted) | always |
+| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations; `--shipped` lists plans whose requirements all hold, for `ship` to delete) | always |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |
@@ -50,7 +50,7 @@ runs only it). Each runs when the files it depends on change:
 
 Claude Code runs the per-file part sooner: after each edit, `.claude/settings.json` runs
 `scripts/agent_check.py` on the edited file (ruff or `rustfmt`, `rumdl`, conditionals, the
-comment count, `check_spec.py` for `spec/` and `plans/`, new copies) and hands what fails
+comment count, `check_spec.py` for `spec/`, new copies) and hands what fails
 back to the agent, so a problem is fixed where it is written. Other agents run
 `uv run prek run --files <path>` after each file.
 

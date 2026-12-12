@@ -76,9 +76,9 @@ making, with the earliest check that now catches it; the edit hook
 | Flat branches (Simplicity first) | edit hook, `check-conditionals` |
 | Reuse what exists: search before writing a scanner, helper or table (SQL quotes, comments and placeholders: `sqlty-sql` `placeholders.rs`) | edit hook, `check-duplicates` (25 tokens) |
 | At most five parameters | clippy `too_many_arguments`, ruff `PLR0913` |
-| Output order never follows a `HashMap` or `HashSet` | clippy `iter_over_hash_type` |
+| Output order never follows a `HashMap` or `HashSet` | clippy `iter_over_hash_type` (`for` loops), review (`iter().collect()`) |
 | No comments | edit hook, `check-comments` |
-| Spec delta before code; a shipped plan is deleted | `check-spec` |
+| Spec delta before code; a shipped plan is deleted | `check-spec`; `check_spec.py --shipped` in `ship` |
 | Each check has a case it reports and one it accepts; every new line runs in a test written with it | `make test-coverage PACKAGES=<changed>` before review |
 | A rule page's `order` sits in its group's block | `test_rule_docs` |
 | An optional key of a JSON answer is left out, not `null` | review |

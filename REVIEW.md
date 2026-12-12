@@ -29,7 +29,7 @@ Reserve Important for findings that break behavior users rely on:
 - A guard weakened: coverage gate, no-exec harness, clippy lints, an mdtest
   assertion removed or loosened, a test skipped, xfailed or deleted to get green, a count
   raised in `scripts/comment-baseline.txt` or `scripts/clippy-baseline.txt`, `minTokens`
-  raised or a path added to `ignore` in `.jscpd.json`.
+  raised or a path added to `ignore` in `.jscpd.json`, a new `# noqa` for `PLR0913`.
 - Committed build output (`rust/target*`, `.so`, wasm, `*.snap.new`) or secrets.
 
 Also Important: code the change adds or grows that makes the next change harder (see

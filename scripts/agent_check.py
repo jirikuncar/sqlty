@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
@@ -51,12 +52,12 @@ def comments(rel: str) -> Iterator[str]:
 
 
 def spec(rel: str) -> Iterator[str]:
-    if rel.startswith(("spec/", "plans/")):
+    if rel.startswith("spec/"):
         yield from check_spec.problems()
 
 
 def duplicates(rel: str) -> Iterator[str]:
-    if Path(rel).suffix in CODE:
+    if Path(rel).suffix in CODE and shutil.which("npx"):
         found = check_duplicates.main([rel])
         yield from found.splitlines() if found else ()
 
