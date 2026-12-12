@@ -1,12 +1,12 @@
 ---
-description: Type-check, fix and rewrite SQL queries in Python in your browser, with sqlty compiled to WebAssembly.
+description: Type-check, fix and rewrite SQL queries in Python in your browser, with SQLTy compiled to WebAssembly.
 hide:
   - toc
 ---
 
 # Playground
 
-Edit the Python source or the schema below: sqlty checks, types and highlights the
+Edit the Python source or the schema below: SQLTy checks, types and highlights the
 queries as you type. It runs in your browser. The engine is compiled to
 [WebAssembly](https://webassembly.org/), and no code leaves the page.
 
@@ -245,7 +245,7 @@ The file tabs above the editor switch between the files `sqlty check` reads:
 | `before.sql` | The schema before a change to `schema.sql`, empty until you paste one | [`sqlty breaking --against`](guide/breaking-changes.md) |
 | `sqlty.toml` | The `dialect`, `driver`, `import-style`, `param-types`, `preview`, `max-query-variants`, `rules`, `types`, `deprecated-columns` and `tenancy` of [`[tool.sqlty]`](reference/configuration.md); its `dialect` wins over the select (`eslint.config.js` in the TypeScript example: the literal options of `sqlty/check-sql`, read without running the file; the Go example reads its `rules`) | `sqlty.toml` or `pyproject.toml` |
 
-The console below the editor shows what sqlty makes of them:
+The console below the editor shows what SQLTy makes of them:
 
 | Tab | What it shows | From the command line |
 |---|---|---|
@@ -281,9 +281,9 @@ A single fix is a quick fix on its diagnostic: click the light bulb, or press
 
 Press **F1** or **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS; Firefox keeps it for a private
 window) in the editor, or right-click it, for the same commands as the
-[VS Code extension](recipes/vscode.md#commands): **sqlty: Fix All in File**, **sqlty: Wrap
-Queries in SQL[T]**, **sqlty: Strip SQL[T] Wrappers**, **sqlty: Format Queries in File**,
-**sqlty: Copy Share Link** and **sqlty: Explain Rule**, which opens the page of the rule
+[VS Code extension](recipes/vscode.md#commands): **SQLTy: Fix All in File**, **SQLTy: Wrap
+Queries in SQL[T]**, **SQLTy: Strip SQL[T] Wrappers**, **SQLTy: Format Queries in File**,
+**SQLTy: Copy Share Link** and **SQLTy: Explain Rule**, which opens the page of the rule
 under the cursor.
 
 ## Offline
@@ -297,7 +297,7 @@ be reachable; a file opened or dropped on the page does not.
 
 ## Run a release
 
-The playground runs the latest build of sqlty, that of the `main` branch. **Version** runs
+The playground runs the latest build of SQLTy, that of the `main` branch. **Version** runs
 a released one instead: it loads the [`@sqlty/wasm`](recipes/embedding.md) package of that
 release from the npm registry, checks it against the checksum the registry lists, and
 keeps your session. The link then names the release, as `?version=0.8.0`, so a bug report

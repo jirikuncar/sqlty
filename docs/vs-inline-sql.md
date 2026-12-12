@@ -67,4 +67,4 @@ Yes. They run side by side: Inline SQL for the other languages, SQLTy for Python
 ## Sources
 
 - [barklan/inline_sql_syntax](https://github.com/barklan/inline_sql_syntax) at 22148f4 (last commit 2022-10-17), Inline SQL 2.16.0, sql-lint 0.0.19
-- Database mode run against a local PostgreSQL 16, sqlty 0.9.0 (2026-11-28); `missing-where` rechecked with sqlty 0.10.0 (2026-12-01)
+- Database mode run against a local PostgreSQL 16, SQLTy 0.9.0 (2026-11-28); `missing-where` rechecked with SQLTy 0.10.0 (2026-12-01)

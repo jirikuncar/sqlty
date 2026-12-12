@@ -72,7 +72,7 @@
   },
   "contributes": {
     "configuration": {
-      "title": "sqlty",
+      "title": "SQLTy",
       "properties": {
         "sqlty.path": {
           "type": "array",
@@ -118,13 +118,13 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "markdownDescription": "Complete table, column and function names in the query strings `sqlty check` checks. Needs sqlty 0.4.0 or newer; off, the server does no completion work."
+          "markdownDescription": "Complete table, column and function names in the query strings `sqlty check` checks. Needs SQLTy 0.4.0 or newer; off, the server does no completion work."
         },
         "sqlty.highlighting.enable": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "markdownDescription": "Color the statements of `.sql` files by what their names are in the schema. Needs sqlty 0.9.1 or newer; Python, TypeScript and JavaScript files keep the colors of their language server."
+          "markdownDescription": "Color the statements of `.sql` files by what their names are in the schema. Needs SQLTy 0.9.1 or newer; Python, TypeScript and JavaScript files keep the colors of their language server."
         },
         "sqlty.typescript.targets": {
           "type": "array",
@@ -163,57 +163,57 @@
       {
         "command": "sqlty.fixAll",
         "title": "Fix All in File",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.format",
         "title": "Format Queries in File",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.rewrite",
         "title": "Wrap Queries in SQL[T]",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.strip",
         "title": "Strip SQL[T] Wrappers",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.checkWorkspace",
         "title": "Check Workspace",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.breakingAgainst",
         "title": "Check Breaking Changes Against...",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.explainRule",
         "title": "Explain Rule...",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.openInPlayground",
         "title": "Open in Playground",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.restart",
         "title": "Restart Server",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.showLogs",
         "title": "Show Logs",
-        "category": "sqlty"
+        "category": "SQLTy"
       },
       {
         "command": "sqlty.debugInformation",
         "title": "Show Debug Information",
-        "category": "sqlty"
+        "category": "SQLTy"
       }
     ],
     "grammars": [

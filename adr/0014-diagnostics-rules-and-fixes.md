@@ -8,7 +8,7 @@ A diagnostic that is wrong or a fix that is a guess costs more trust than a miss
 
 ## Decisions
 
-- SQL the database rejects is an error and SQL sqlty cannot type is a warning. `unproven-join` is off by default, because a schema without keys would report every join, and `entity-mismatch` is opt-in. [tests/test_name_rules.py:5](https://github.com/jirikuncar/sqlty/blob/92f4106/tests/test_name_rules.py#L5)
+- SQL the database rejects is an error and SQL SQLTy cannot type is a warning. `unproven-join` is off by default, because a schema without keys would report every join, and `entity-mismatch` is opt-in. [tests/test_name_rules.py:5](https://github.com/jirikuncar/sqlty/blob/92f4106/tests/test_name_rules.py#L5)
 - A misspelled-name suggestion returns nothing on a tie, including the same name in two tables, so a guess is never offered as a fix. [rust/crates/sqlty-sql/src/analyzer/suggest.rs:3](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/suggest.rs#L3)
 - When the row type of a query cannot be inferred, the rewriter leaves the string unwrapped instead of writing `SQL[Any]`, because an `Any` row type gives no checking. Only with the untyped option do such row-returning queries become `SQL[UNTYPED]`. [rust/crates/sqlty-python/src/rewriter.rs:368](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-python/src/rewriter.rs#L368)
 - Each fix carries the imports its new names need, although the fixer adds them once for all fixes, so that one fix applied alone (an editor quick fix) leaves code that runs. [rust/crates/sqlty-python/src/checker.rs:177](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-python/src/checker.rs#L177)

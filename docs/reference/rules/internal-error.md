@@ -3,7 +3,7 @@ order: 480
 group: "internal"
 severity: "error"
 fixable: false
-summary: "sqlty crashed checking the file"
+summary: "SQLTy crashed checking the file"
 origin: "Python"
 ---
 
@@ -13,7 +13,7 @@ Default severity: **error**
 
 ## What it does
 
-Reports a file sqlty crashed on, in place of its other diagnostics. The rest of
+Reports a file SQLTy crashed on, in place of its other diagnostics. The rest of
 the project is still checked.
 
 ## Why is this bad?

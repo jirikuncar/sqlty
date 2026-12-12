@@ -1,0 +1,9 @@
+extends: existence
+message: "Write the product name as 'SQLTy', or put the package, import or file name in backticks."
+level: error
+ignorecase: false
+scope: [text, heading, title]
+nonword: true
+tokens:
+  - '(?<![-./@\w])(?!SQLTy\b|sqlty\b)(?i:sqlty)(?![-./@\w])'
+  - '(?<![-./@\w])(?!(?<=^)sqlty$)sqlty(?![-./@\w])(?! (?:breaking|check|complete|format|rewrite|rule|server|skill|strip|version)\b)(?!: (?:ignore|generated)\b)'

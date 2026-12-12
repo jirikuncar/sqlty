@@ -1,11 +1,11 @@
 ---
 name: sqlty
-description: Write, type and check raw SQL in Python with sqlty. Use when adding or editing a query in a project that uses sqlty (strings starting with --sql, SQL[T] or SQLTemplate[T] wrappers, a [tool.sqlty] section), when generating Python row types for a query, when typing raw SQL in Go as sqlty.SQL[R, P], or when checking that queries still fit a schema migration before deploying. Routes to sqlty-rewrite, sqlty-check, sqlty-breaking, sqlty-ci and sqlty-adopt for each task.
+description: Write, type and check raw SQL in Python with sqlty. Use when adding or editing a query in a project that uses SQLTy (strings starting with --sql, SQL[T] or SQLTemplate[T] wrappers, a [tool.sqlty] section), when generating Python row types for a query, when typing raw SQL in Go as sqlty.SQL[R, P], or when checking that queries still fit a schema migration before deploying. Routes to sqlty-rewrite, sqlty-check, sqlty-breaking, sqlty-ci and sqlty-adopt for each task.
 ---
 
-# sqlty
+# SQLTy
 
-sqlty infers the Python row type of each SQL query from the query and the
+SQLTy infers the Python row type of each SQL query from the query and the
 project's schema, writes it as `SQL[T]`, and checks it. `SQL[T]` is a `str`
 subclass: it works wherever a string query works.
 
@@ -23,14 +23,14 @@ and `schema` (SQL files with `CREATE TABLE`, or migrations) decide every type.
 | Read a diagnostic, name a row type, check parameters | `sqlty-check` |
 | Change a table, write a migration, plan a rename | `sqlty-breaking` |
 | Set up or repair pre-commit or CI | `sqlty-ci` |
-| Run sqlty in VS Code or another editor | `sqlty-server` |
-| Introduce sqlty into a project that doesn't use it | `sqlty-adopt` |
+| Run SQLTy in VS Code or another editor | `sqlty-server` |
+| Introduce SQLTy into a project that doesn't use it | `sqlty-adopt` |
 
 `sqlty skill NAME` prints a skill that isn't installed.
 
 ## The `--sql` marker
 
-sqlty reads only strings whose first line is `--sql`, followed by a newline.
+SQLTy reads only strings whose first line is `--sql`, followed by a newline.
 With a space, the whole query is a SQL comment and nothing is checked:
 
 ```python
@@ -57,7 +57,7 @@ sqlty check app/               # report what doesn't fit
 ```
 
 Never hand-write a guessed `T`: let `rewrite` infer it, then name it (see
-`sqlty-check`). A query `rewrite` leaves alone has a column sqlty cannot type.
+`sqlty-check`). A query `rewrite` leaves alone has a column SQLTy cannot type.
 
 ## Pitfalls
 

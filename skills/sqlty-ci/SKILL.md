@@ -1,11 +1,11 @@
 ---
 name: sqlty-ci
-description: Set up or repair sqlty in pre-commit and CI. Use when adding the sqlty-rewrite or sqlty-check pre-commit hooks, writing a GitHub Actions job that runs sqlty rewrite --check, sqlty check and sqlty breaking, a CI run fails on a sqlty step, a hook fails to install (Python 3.14, Rust toolchain), promoting stale-type or other rules to errors, or keeping committed sources free of SQL[T] wrappers.
+description: Set up or repair SQLTy in pre-commit and CI. Use when adding the sqlty-rewrite or sqlty-check pre-commit hooks, writing a GitHub Actions job that runs sqlty rewrite --check, sqlty check and sqlty breaking, a CI run fails on a SQLTy step, a hook fails to install (Python 3.14, Rust toolchain), promoting stale-type or other rules to errors, or keeping committed sources free of SQL[T] wrappers.
 ---
 
-# sqlty in CI
+# SQLTy in CI
 
-Run sqlty where it blocks bad queries: before a commit and on every pull
+Run SQLTy where it blocks bad queries: before a commit and on every pull
 request. Each command exits 1 on what it guards:
 
 | Command | Fails when |
@@ -42,7 +42,7 @@ jobs:
   can't find the base branch and exits 2.
 - `--output-format github` prints each diagnostic as an annotation on its line
   of the pull request's diff.
-- sqlty must be a dependency of the project for `uv sync` to install it.
+- SQLTy must be a dependency of the project for `uv sync` to install it.
 
 ## Pre-commit
 
@@ -60,7 +60,7 @@ repos:
 
 | Failure | Fix |
 |---------|-----|
-| the hook environment can't install sqlty | keep `default_language_version` at Python 3.14 or newer |
+| the hook environment can't install SQLTy | keep `default_language_version` at Python 3.14 or newer |
 | the install compiles Rust, or `cargo` is missing | install a Rust toolchain, or use the local hooks below |
 | `sqlty-rewrite` fails the commit | it rewrote files: review and stage them |
 | a schema change passes but breaks queries | update `rev`: older hooks run only on Python files, newer ones check the whole project when its schema or config changes |

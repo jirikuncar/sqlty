@@ -90,7 +90,7 @@ CREATE TABLE users (id INTEGER, name TEXT);
 
 ```python
 from typing import TypedDict
-from sqlty import SQL
+from SQLTy import SQL
 
 class User(TypedDict):
     id: str

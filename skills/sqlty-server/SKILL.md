@@ -1,6 +1,6 @@
 ---
 name: sqlty-server
-description: Run sqlty in an editor with sqlty server, the language server, and the VS Code extension. Use when setting up sqlty in VS Code, Cursor, VSCodium, Neovim, Vim, Helix, Emacs or another LSP client, highlighting SQL in query strings, fixing a query on save with source.fixAll.sqlty, formatting query strings with source.format.sqlty, showing sqlty breaking findings while editing, or when the editor reports nothing or different diagnostics than sqlty check.
+description: Run SQLTy in an editor with sqlty server, the language server, and the VS Code extension. Use when setting up SQLTy in VS Code, Cursor, VSCodium, Neovim, Vim, Helix, Emacs or another LSP client, highlighting SQL in query strings, fixing a query on save with source.fixAll.sqlty, formatting query strings with source.format.sqlty, showing sqlty breaking findings while editing, or when the editor reports nothing or different diagnostics than sqlty check.
 ---
 
 # sqlty server
@@ -34,7 +34,7 @@ q = SQL[tuple[int, str]]("--sql\nSELECT id, nmae FROM users")
 
 ## VS Code
 
-Install **sqlty** (`jirikuncar.sqlty`) from the Visual Studio Marketplace, or from
+Install **SQLTy** (`jirikuncar.sqlty`) from the Visual Studio Marketplace, or from
 Open VSX in Cursor, VSCodium and other builds of VS Code:
 
 ```bash
@@ -50,7 +50,7 @@ project's environment (`uv add --dev sqlty`) and the editor reports what CI repo
 | `sqlty.interpreter` | The interpreter whose `sqlty` runs; empty is the one the Python extension selects |
 | `sqlty.breaking.against` | A baseline for `sqlty breaking`: a git revision, a `--save` snapshot or schema files |
 | `sqlty.breaking.direction` | `both` (default), `forward` or `backward` |
-| `sqlty.trace.server` | `off` (default), `messages` or `verbose`: log the protocol in the **sqlty** output channel |
+| `sqlty.trace.server` | `off` (default), `messages` or `verbose`: log the protocol in the **SQLTy** output channel |
 
 Fix a file on every save with `source.fixAll.sqlty`, which is `sqlty check --fix`, and lay
 out its query strings with `source.format.sqlty`, which is `sqlty format`:
@@ -87,9 +87,9 @@ keeps it off there and highlights strings marked `--sql` with a grammar instead.
 
 For nvim-lint, Vim (vim-lsp, ALE, coc.nvim, `:make`), Helix and Emacs (Eglot, lsp-mode), see
 [Neovim, Vim, Helix and Emacs](https://sqlty.kuncar.dev/recipes/editors/).
-Eglot runs one server per major mode: run sqlty next to ty or ruff through
-`rass python -- sqlty server`, with sqlty's highlighting off, or use lsp-mode with
-sqlty as an add-on.
+Eglot runs one server per major mode: run SQLTy next to ty or ruff through
+`rass python -- sqlty server`, with SQLTy's highlighting off, or use lsp-mode with
+SQLTy as an add-on.
 
 ## Breaking changes while editing
 
@@ -97,13 +97,13 @@ With a baseline, the editor also shows what `sqlty breaking` reports. A finding'
 source is `sqlty breaking (forward)` or `sqlty breaking (backward)`, and it has no
 quick fix: the fix belongs to the migration or the code, depending on which ships
 first (see `sqlty-breaking`). The server resolves `main` when the project loads:
-when it moves, save a schema or run **sqlty: Restart Server**.
+when it moves, save a schema or run **SQLTy: Restart Server**.
 
 ## Nothing is reported
 
 - Run `sqlty check <file>` in a terminal. When it reports the problem and the
   editor doesn't, the editor runs another `sqlty`: check `sqlty.path` and
-  `sqlty.interpreter`, then run **sqlty: Restart Server**.
+  `sqlty.interpreter`, then run **SQLTy: Restart Server**.
 - Saving `pyproject.toml` or a `.sql` file reloads the settings and schema
   without a restart.
 - The extension does not run in Restricted Mode: trust the folder.

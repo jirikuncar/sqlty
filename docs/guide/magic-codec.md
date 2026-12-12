@@ -1,5 +1,5 @@
 ---
-description: How to run Python scripts, notebooks and prototypes with --sql queries typed at import time by the sqlty magic codec, without a sqlty rewrite step.
+description: How to run Python scripts, notebooks and prototypes with --sql queries typed at import time by the SQLTy magic codec, without a sqlty rewrite step.
 ---
 
 # Magic codec
@@ -49,7 +49,7 @@ purge = "--sql\nDELETE FROM sessions WHERE expired"
 ## Registering the codec
 
 Python looks up the `sqlty` encoding when it compiles the file, so the codec
-must be registered first. Installing sqlty (`pip install sqlty`,
+must be registered first. Installing SQLTy (`pip install sqlty`,
 `uv add sqlty`, or building it from the sdist) adds a
 [`sqlty_magic.pth`](https://github.com/jirikuncar/sqlty/blob/main/src/sqlty_magic.pth)
 file to site-packages. Python runs its one line in every interpreter that
@@ -57,7 +57,7 @@ uses that environment: it registers a lookup that answers only the `sqlty`
 encoding and imports `sqlty.magic` the first time a file declares it, so
 startup does not import sqlty.
 
-Editable installs (`uv sync` or `pip install -e .` inside a sqlty checkout,
+Editable installs (`uv sync` or `pip install -e .` inside a SQLTy checkout,
 `maturin develop`) do not add the `.pth` file. There, or wherever the hook is
 disabled, import `sqlty.magic` before the first module that uses the codec:
 

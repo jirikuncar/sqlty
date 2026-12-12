@@ -1,17 +1,17 @@
 ---
-description: How to run sqlty in pre-commit and CI, such as GitHub Actions, so a pull request with a query that no longer matches the schema fails the build.
+description: How to run SQLTy in pre-commit and CI, such as GitHub Actions, so a pull request with a query that no longer matches the schema fails the build.
 ---
 
 # CI and pre-commit
 
-Run sqlty where it blocks bad queries: before a commit and on every pull
+Run SQLTy where it blocks bad queries: before a commit and on every pull
 request. `sqlty rewrite --check` and `sqlty strip --check` exit 1 when files
 would change; `sqlty check` exits 1 when a rule with severity `error` fires.
 Any CI system can use them.
 
 ## Pre-commit
 
-The sqlty repository publishes two hooks. Both receive the staged Python, SQL
+The SQLTy repository publishes two hooks. Both receive the staged Python, SQL
 and TOML files as arguments:
 
 | Hook id | Runs |
@@ -33,11 +33,11 @@ repos:
 
 `pre-commit autoupdate` moves `rev` to the latest release. pre-commit
 builds the hook environment with the Python it runs on unless told otherwise,
-and sqlty needs 3.14 or newer: keep `default_language_version`, or set
-`language_version` on each hook. pre-commit installs sqlty from source into that environment, which
+and SQLTy needs 3.14 or newer: keep `default_language_version`, or set
+`language_version` on each hook. pre-commit installs SQLTy from source into that environment, which
 compiles the Rust extension, so the first run needs a Rust toolchain
 (`cargo`) and takes a few minutes. With `rustup`, the build uses the Rust version
-pinned in sqlty's `rust-toolchain.toml` and installs it if missing. Pass options with `args`, for example
+pinned in SQLTy's `rust-toolchain.toml` and installs it if missing. Pass options with `args`, for example
 `args: [--dialect, sqlite]`.
 
 `sqlty-check` fails the commit only for rules with severity `error`. Drift that
@@ -49,7 +49,7 @@ promote it (see [below](#fail-on-drift-and-mismatches)).
 !!! note "A schema change checks the whole project"
     A changed schema or config file can break queries in files you didn't touch.
     When one of the files is the `schema` of a project, or the `sqlty.toml`,
-    `pyproject.toml` or `Cargo.toml` that configures it, sqlty runs on every
+    `pyproject.toml` or `Cargo.toml` that configures it, SQLTy runs on every
     Python file of that project, as `sqlty check .` would. Other `.sql` and
     `.toml` files are ignored.
 
@@ -77,10 +77,10 @@ repos:
 
 `sqlty rewrite` edits files in place, which makes pre-commit fail the commit
 and leave the rewritten files for you to stage. Use `uv run sqlty ...` as the
-entry if sqlty lives in a uv-managed environment.
+entry if SQLTy lives in a uv-managed environment.
 
 Each file uses the nearest `sqlty.toml` above it, or `pyproject.toml` or `Cargo.toml`
-with a sqlty table, so one command covers several projects with their own settings. In a
+with a SQLTy table, so one command covers several projects with their own settings. In a
 monorepo, a package `pyproject.toml` without `[tool.sqlty]` is skipped and its
 files use the root config; one with its own table replaces the root config
 entirely (tables are not merged).
@@ -127,9 +127,9 @@ database in the same pull request as the migration
 (`pg_dump --schema-only`, `sqlite3 app.db .schema`,
 `mysqldump --no-data`).
 
-## Adopt sqlty with a baseline
+## Adopt SQLTy with a baseline
 
-To turn on sqlty, or promote a rule to `error`, on a codebase that already has
+To turn on SQLTy, or promote a rule to `error`, on a codebase that already has
 diagnostics, record them in a baseline file and fail only on new ones:
 
 ```toml

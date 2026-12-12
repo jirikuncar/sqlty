@@ -19,7 +19,7 @@ Verified by: tests/mdtest/check/unparsed_query.md
 
 r[hosts.python.source.encoding]
 Source MUST be read as UTF-8. A file that is not UTF-8 is reported (exit 2) and skipped; a
-file sqlty changes keeps its byte order mark and the line ending of its first line.
+file SQLTy changes keeps its byte order mark and the line ending of its first line.
 Verified by: rust/crates/sqlty-cli/tests/cli.rs, tests/test_core_invariants.py::test_crlf_outputs
 
 r[hosts.python.source.version]
@@ -31,7 +31,7 @@ r[hosts.python.versions]
 Every requirement of this host MUST hold at each `python-version` from 3.12 to 3.15
 ([adr/0025](../../adr/0025-python-3-12-and-newer.md)), except
 where the table below names the version a feature arrives in: from that version on the
-requirement holds, below it sqlty MUST do what the table says. A new exception is a row
+requirement holds, below it SQLTy MUST do what the table says. A new exception is a row
 here and an mdtest at the versions on each side.
 Verified by: tests/mdtest/check/python_versions.md, tests/mdtest/types/resolution.md, tests/mdtest/types/typeddict_openness.md, .github/workflows/tests.yml
 
@@ -110,7 +110,7 @@ r[hosts.python.sql.generic]
 `SQL[R, P]` MUST carry the row type `R` (covariant) and the parameter type `P`
 (contravariant, default `Any`); `NoParams` is the `P` of a query without parameters;
 `Bound` is a query bound to its arguments; `SQLTemplate[R]` does for t-strings what `SQL`
-does for strings; `UNTYPED` marks a row type sqlty cannot infer; `sqlty.JSON` marks JSON of
+does for strings; `UNTYPED` marks a row type SQLTy cannot infer; `sqlty.JSON` marks JSON of
 unknown shape.
 Verified by: tests/test_typecheckers.py, docs/reference/python-api.md
 

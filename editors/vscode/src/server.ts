@@ -60,11 +60,11 @@ export async function findServer(
   if (tooOld.length > 0) {
     const found = tooOld.join(", ");
     return {
-      error: `sqlty: the extension needs sqlty ${MINIMUM_VERSION} or newer, found ${found}. Upgrade it: \`uv add --dev 'sqlty>=${MINIMUM_VERSION}'\` or \`pip install -U sqlty\`.`,
+      error: `SQLTy: the extension needs SQLTy ${MINIMUM_VERSION} or newer, found ${found}. Upgrade it: \`uv add --dev 'sqlty>=${MINIMUM_VERSION}'\` or \`pip install -U sqlty\`.`,
     };
   }
   return {
-    error: "sqlty: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.",
+    error: "SQLTy: no SQLTy found. Install SQLTy in the selected interpreter, or set sqlty.path.",
   };
 }
 
@@ -105,7 +105,7 @@ export function completionNotice(
   if (!settings.completion.enable || advertised) {
     return undefined;
   }
-  return `sqlty: completion needs sqlty ${COMPLETION_VERSION} or newer, found ${version}. Upgrade it: \`uv add --dev 'sqlty>=${COMPLETION_VERSION}'\` or \`pip install -U sqlty\`, or set sqlty.completion.enable to false.`;
+  return `SQLTy: completion needs SQLTy ${COMPLETION_VERSION} or newer, found ${version}. Upgrade it: \`uv add --dev 'sqlty>=${COMPLETION_VERSION}'\` or \`pip install -U sqlty\`, or set sqlty.completion.enable to false.`;
 }
 
 export function highlighting(settings: Settings, version: string) {

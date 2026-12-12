@@ -1,6 +1,6 @@
 ---
 name: sqlty-rewrite
-description: Wrap --sql query strings as SQL[T] with sqlty rewrite, update or remove the wrappers, and keep them in sync after editing a query. Use when writing a new SQL query in Python, editing the SQL inside an SQL[T] wrapper, committing or removing wrappers (sqlty rewrite, sqlty strip, --check, --diff), choosing an import-style, wrapping untyped queries as SQL[UNTYPED], or using the sqlty magic codec (a "coding sqlty" source encoding) instead of committed wrappers.
+description: Wrap --sql query strings as SQL[T] with sqlty rewrite, update or remove the wrappers, and keep them in sync after editing a query. Use when writing a new SQL query in Python, editing the SQL inside an SQL[T] wrapper, committing or removing wrappers (sqlty rewrite, sqlty strip, --check, --diff), choosing an import-style, wrapping untyped queries as SQL[UNTYPED], or using the SQLTy magic codec (a "coding SQLTy" source encoding) instead of committed wrappers.
 ---
 
 # sqlty rewrite
@@ -31,7 +31,7 @@ q = "--sql\nSELECT id::INTEGER, name::TEXT FROM users WHERE id = %s"
 |--------|-----|
 | `INSERT`, `UPDATE`, `DELETE` without `RETURNING`; DDL | returns no rows |
 | SQL the parser rejects | no type to infer; `sqlty check` reports it |
-| a column sqlty can't type | an unknown table or function, `SELECT *` without a schema |
+| a column SQLTy can't type | an unknown table or function, `SELECT *` without a schema |
 | f-strings, `+`, `%` | not a literal; pass values as parameters |
 
 Make the column typeable: cast it (`x::INTEGER`, `CAST(x AS INTEGER)`) or add the

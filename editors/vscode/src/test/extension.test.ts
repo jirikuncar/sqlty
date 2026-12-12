@@ -187,7 +187,8 @@ suite("sqlty", () => {
       contributed.filter(({ command }) => !registered.has(command)),
       [],
     );
-    assert.deepEqual(new Set(contributed.map(({ category }) => category)), new Set(["sqlty"]));
+    assert.deepEqual(new Set(contributed.map(({ category }) => category)), new Set(["SQLTy"]));
+    assert.equal(extension?.packageJSON.contributes.configuration.title, "SQLTy");
   });
 
   test("declares limited support for Restricted Mode", () => {
@@ -246,7 +247,7 @@ suite("findServer", () => {
       assert.ok("error" in found, JSON.stringify(found));
       assert.equal(
         found.error,
-        `sqlty: the extension needs sqlty ${MINIMUM_VERSION} or newer, found 0.2.2 (${old}, from sqlty.path). ` +
+        `SQLTy: the extension needs SQLTy ${MINIMUM_VERSION} or newer, found 0.2.2 (${old}, from sqlty.path). ` +
           `Upgrade it: \`uv add --dev 'sqlty>=${MINIMUM_VERSION}'\` or \`pip install -U sqlty\`.`,
       );
     } finally {

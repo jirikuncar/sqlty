@@ -1,10 +1,10 @@
 ---
-description: Which libraries, tools, specifications and projects sqlty builds on, with their licenses, from sqlparser-rs and PyO3 to sqruff.
+description: Which libraries, tools, specifications and projects SQLTy builds on, with their licenses, from sqlparser-rs and PyO3 to sqruff.
 ---
 
 # Credits
 
-sqlty builds on other people's work: the libraries it ships with, the tools that
+SQLTy builds on other people's work: the libraries it ships with, the tools that
 build and test it, the specifications it follows, and the projects it was
 compared with. This page lists them with their licenses. Projects that solve
 the same problem in other ways are in
@@ -24,10 +24,10 @@ agent in a `Co-authored-by` trailer. See
 [AI-assisted contributions](https://github.com/jirikuncar/sqlty/blob/main/CONTRIBUTING.md#ai-assisted-contributions).
 Dependabot keeps the dependencies current.
 
-## What sqlty is built from
+## What SQLTy is built from
 
 The wheel bundles a compiled Rust extension. The crates it is built from, and
-the Python packages sqlty depends on at runtime:
+the Python packages SQLTy depends on at runtime:
 
 | Project | Used for | License |
 |---------|----------|---------|
@@ -51,7 +51,7 @@ the Python packages sqlty depends on at runtime:
 | [maturin](https://www.maturin.rs) | Building the wheels | MIT or Apache-2.0 |
 | [uv](https://docs.astral.sh/uv/) | Environments and dependency locking | MIT or Apache-2.0 |
 | [Ruff](https://github.com/astral-sh/ruff) | Linting and formatting | MIT |
-| [mypy](https://github.com/python/mypy), [ty](https://github.com/astral-sh/ty), [Pyright](https://github.com/microsoft/pyright) | Type checking sqlty, and checking `SQL[T]` with each | MIT |
+| [mypy](https://github.com/python/mypy), [ty](https://github.com/astral-sh/ty), [Pyright](https://github.com/microsoft/pyright) | Type checking SQLTy, and checking `SQL[T]` with each | MIT |
 | [prek](https://prek.j178.dev) | Git hooks | MIT |
 | [pytest](https://github.com/pytest-dev/pytest), [pytest-cov](https://github.com/pytest-dev/pytest-cov), [pytest-randomly](https://github.com/pytest-dev/pytest-randomly) | The test suite | MIT |
 | [inline-snapshot](https://github.com/15r10nk/inline-snapshot) | Python snapshot tests | MIT |
@@ -70,13 +70,13 @@ the Python packages sqlty depends on at runtime:
   [ty's mdtest](https://github.com/astral-sh/ruff/blob/main/crates/ty_test/README.md)
   (MIT).
 - PEPs:
-  - [249](https://peps.python.org/pep-0249/): the DB-API, whose paramstyles sqlty reads.
+  - [249](https://peps.python.org/pep-0249/): the DB-API, whose paramstyles SQLTy reads.
   - [675](https://peps.python.org/pep-0675/): `LiteralString`.
   - [661](https://peps.python.org/pep-0661/): sentinel values, which `UNTYPED` is.
   - [718](https://peps.python.org/pep-0718/): subscriptable functions, an alternative to `SQL[T](...)`.
   - [728](https://peps.python.org/pep-0728/): closed and `extra_items` `TypedDict`s, which row type checks follow.
   - [747](https://peps.python.org/pep-0747/): `TypeForm`, for the psycopg helpers' row types.
-  - [750](https://peps.python.org/pep-0750/): template strings, which sqlty reads as queries.
+  - [750](https://peps.python.org/pep-0750/): template strings, which SQLTy reads as queries.
 - `:name` placeholders are read with the rule of
   [SQLAlchemy](https://www.sqlalchemy.org)'s `text()` (MIT).
 - The code of conduct is the
@@ -120,4 +120,4 @@ install each one in a separate environment.
 | [peewee](https://github.com/coleifer/peewee) | Field types | MIT |
 | [Pony ORM](https://github.com/ponyorm/pony) | Attribute types | Apache-2.0 |
 | [SQLObject](https://github.com/sqlobject/sqlobject) | Column types | LGPL |
-| [Synapse](https://github.com/element-hq/synapse) | Running sqlty on a large project's schema and queries | AGPL-3.0 |
+| [Synapse](https://github.com/element-hq/synapse) | Running SQLTy on a large project's schema and queries | AGPL-3.0 |

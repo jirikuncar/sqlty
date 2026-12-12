@@ -12,7 +12,7 @@ paths:
 # Writing tests
 
 Tests go through the public API of the package they test: a Rust crate's from its
-`tests/` against its `pub` items, sqlty's from `sqlty`, `sqlty.core`, the CLI or
+`tests/` against its `pub` items, SQLTy's from `sqlty`, `sqlty.core`, the CLI or
 `sqlty._core` (sqlty-ext's API), never a private `sqlty._*` module. Keep a test in `src/`
 only for what no public call can observe, such as an allocation or a catalog-entry count.
 `scripts/internal-tests.txt` counts what does not yet, per package (`#[test]`s in `src/`,
@@ -23,7 +23,7 @@ Tests run in parallel and in random order. A test must not depend on another
 having run, nor on the working directory or global state another changes.
 A test that measures wall time is marked `timing`.
 
-A test that needs a package sqlty does not depend on imports it at the top, and
+A test that needs a package SQLTy does not depend on imports it at the top, and
 the package goes in a dependency group (`[dependency-groups]` in `pyproject.toml`),
 which `uv sync --all-groups` and CI install. Don't use `pytest.importorskip`: a
 missing package would skip the test silently. Skip only on what CI does not provide everywhere: a server

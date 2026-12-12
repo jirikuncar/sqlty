@@ -1,11 +1,11 @@
 ---
 name: sqlty-adopt
-description: Introduce sqlty into an existing Python project with raw SQL queries, one module at a time. Use when a project doesn't use sqlty yet and you are asked to add it, type its SQL queries, configure [tool.sqlty] (dialect, schema from a database dump or migrations), choose which queries to convert first, mark the ones sqlty can't type yet, or add the first CI gate.
+description: Introduce SQLTy into an existing Python project with raw SQL queries, one module at a time. Use when a project doesn't use SQLTy yet and you are asked to add it, type its SQL queries, configure [tool.sqlty] (dialect, schema from a database dump or migrations), choose which queries to convert first, mark the ones SQLTy can't type yet, or add the first CI gate.
 ---
 
-# Adopt sqlty
+# Adopt SQLTy
 
-sqlty only acts on strings that start with `--sql`, so you can adopt it one
+SQLTy only acts on strings that start with `--sql`, so you can adopt it one
 module, or one query, at a time. Unconverted code keeps working.
 
 Run `sqlty version`: this skill may be newer or older than the installed sqlty.
@@ -64,7 +64,7 @@ sqlty check app/users.py
 
 Skip queries built with f-strings, `+` or `%`: convert them to parameters
 (`%s`, `$1`, `?`) first, in a separate change. A `--sql` string that is still
-unwrapped after `rewrite` has a column sqlty can't type: cast it, or add its
+unwrapped after `rewrite` has a column SQLTy can't type: cast it, or add its
 table to the schema.
 
 `sqlty check` lists the `--sql` strings left unwrapped as `stale-rewrite`, so
