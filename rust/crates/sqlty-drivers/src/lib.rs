@@ -65,6 +65,13 @@ pub enum Behaviour {
     DialectBound,
     /// A lone value that is not a sequence or mapping binds to one `%s`.
     LoneValue,
+    /// It binds `:name` placeholders from the fields of a struct or the keys of a map, and
+    /// reads `::` as an escaped `:`.
+    NamedParams,
+    /// It returns a statement that runs the query later.
+    Prepares,
+    /// It runs the query of the statement it is called on.
+    RunsPrepared,
     /// `None` for parameters sends the query without formatting it.
     NoneIsNoParams,
     /// A `str` or `bytes` passed as parameters is a sequence of them, not one value.
@@ -161,6 +168,14 @@ pub struct Sends {
     pub id: &'static str,
     /// Host types a parameter is encoded as, so a text value is refused for them.
     pub strict: &'static [&'static str],
+}
+
+/// The definitions of the Go drivers as the analyzer reads them: JSON with a `drivers` list,
+/// each with its `name`, `calls` (`id`, `packages`, `methods`, `functions`, `type`, `dest`,
+/// `dest_names`, `behaviours`) and the qualified type patterns `options`, `rewriters`,
+/// `mappers`, `nullable` and `null_wrappers` (`pkg.Name`, `pkg.Prefix*`, `pkg.*`).
+pub fn go_json() -> &'static str {
+    GO_JSON
 }
 
 /// Every driver definition.

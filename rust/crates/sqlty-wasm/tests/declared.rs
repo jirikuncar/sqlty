@@ -8,7 +8,7 @@ use sqlty_wasm::declared::{judge, Declared};
 fn judged(answer: &Value, declared: &Value) -> (Vec<String>, Value) {
     let mut answer = answer.clone();
     let declared: Declared = serde_json::from_value(declared.clone()).expect("declared");
-    judge(&mut answer, &declared, true);
+    judge(&mut answer, &declared, true, "");
     let found = answer["judged"]
         .as_array()
         .into_iter()
@@ -309,7 +309,7 @@ fn plain_calls_count_their_arguments() {
     );
     let mut unchecked = numbered;
     let declared: Declared = serde_json::from_value(call(json!(1), false)).expect("declared");
-    judge(&mut unchecked, &declared, false);
+    judge(&mut unchecked, &declared, false, "");
     assert_eq!(
         (&unchecked["diagnostics"], unchecked.get("judged")),
         (&json!([]), None)
@@ -382,4 +382,57 @@ fn a_tagged_field_matches_its_exact_name_and_accepted_types_pass() {
     let signature =
         json!({"signature": {"name": "func(id string)", "params": [go("id", &["string"])]}});
     assert_eq!(messages(&params, &signature), Vec::<String>::new());
+}
+
+#[test]
+fn typed_calls_judge_how_they_bind_before_the_row() {
+    let answer = |params: Value| json!({"returns_rows": false, "columns": [], "params": params, "diagnostics": [], "dialect": "postgres"});
+    let bound = |answer: &Value, named: bool, sql: &str| {
+        let mut answer = answer.clone();
+        let call = json!({"call": {"named": named, "typed": true, "driver": "sqlx"}, "row": {"name": "sqlty.NoRows", "none": true}});
+        let declared: Declared = serde_json::from_value(call).expect("declared");
+        judge(&mut answer, &declared, false, sql);
+        let messages: Vec<String> = answer["bound"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|found| found["message"].as_str().map(String::from))
+            .collect();
+        (
+            messages,
+            answer["unbound"] == true,
+            answer["judged"].is_array(),
+        )
+    };
+    let named = answer(json!([{"index": 1, "name": "id"}]));
+    let numbered = answer(json!([{"index": 1}]));
+    assert_eq!(
+        bound(&numbered, true, "SELECT $1"),
+        (vec!["sqlx's Named functions bind :name placeholders, but the query numbers its parameters".to_string()], true, false)
+    );
+    assert_eq!(
+        bound(&named, true, "SELECT :id::int"),
+        (vec!["sqlx reads :: as an escaped `:`, so the query's :: casts reach the database as `:`: use CAST(x AS type)".to_string()], false, true)
+    );
+    assert_eq!(
+        bound(&named, true, "SELECT ':: ' || :id"),
+        (Vec::new(), false, true)
+    );
+    assert_eq!(
+        bound(&named, false, "SELECT :id"),
+        (
+            vec![
+                "the query has :name placeholders, which only sqlx's Named functions bind"
+                    .to_string()
+            ],
+            true,
+            false
+        )
+    );
+    assert_eq!(
+        bound(&numbered, false, "SELECT $1"),
+        (Vec::new(), false, true)
+    );
+    let unread = json!({"returns_rows": true, "columns": null, "params": [{"index": 1, "name": "id"}], "diagnostics": [], "dialect": "postgres"});
+    assert_eq!(bound(&unread, true, "SELECT :id::int").0.len(), 1);
 }

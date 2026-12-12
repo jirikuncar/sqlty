@@ -1,6 +1,6 @@
 //! The compiled driver table, through the public lookups.
 
-use sqlty_drivers::{all, find, Behaviour, Language, Placeholders};
+use sqlty_drivers::{all, find, function, go_json, Behaviour, Language, Placeholders};
 
 #[test]
 fn each_driver_is_found_by_its_language_and_name() {
@@ -52,4 +52,23 @@ fn a_behaviour_is_the_driver_s_or_the_call_s() {
     assert!(rustmy.does(Behaviour::LoneValue, None));
     assert!(!rustmy.does(Behaviour::TypeForm, None));
     assert!(rustmy.does(Behaviour::TypeForm, Some(scalar)));
+}
+
+#[test]
+fn a_helper_function_is_found_with_its_driver() {
+    let (driver, call) =
+        function(Language::Python, "sqlty.drivers.asyncpg.fetch").expect("fetch is defined");
+    assert_eq!(
+        (driver.name, call.query, call.builds_rows),
+        ("asyncpg", 1, true)
+    );
+    assert!(function(Language::Go, "sqlty.drivers.asyncpg.fetch").is_none());
+}
+
+#[test]
+fn go_definitions_are_json_for_the_analyzer() {
+    let json = go_json();
+    assert!(json.starts_with(r#"{"drivers":["#));
+    assert!(json.contains(r#""name":"sqlx""#));
+    assert!(!json.contains("psycopg"));
 }

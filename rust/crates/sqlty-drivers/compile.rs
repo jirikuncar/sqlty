@@ -35,10 +35,13 @@ const PLACEHOLDERS: [(&str, &str); 3] = [
     ("percent-or-native", "PercentOrNative"),
 ];
 
-const BEHAVIOURS: [(&str, &str); 6] = [
+const BEHAVIOURS: [(&str, &str); 9] = [
     ("dialect-bound", "DialectBound"),
     ("lone-value", "LoneValue"),
+    ("named-params", "NamedParams"),
     ("none-is-no-params", "NoneIsNoParams"),
+    ("prepares", "Prepares"),
+    ("runs-prepared", "RunsPrepared"),
     ("text-is-sequence", "TextIsSequence"),
     ("type-form", "TypeForm"),
     ("untyped-parameters", "UntypedParameters"),
@@ -81,6 +84,16 @@ struct Head {
     via: Vec<String>,
     rows: Option<String>,
     typed_rows: Option<String>,
+    #[serde(default)]
+    options: Vec<String>,
+    #[serde(default)]
+    rewriters: Vec<String>,
+    #[serde(default)]
+    mappers: Vec<String>,
+    #[serde(default)]
+    nullable: Vec<String>,
+    #[serde(default)]
+    null_wrappers: Vec<String>,
     reference: String,
     docs: String,
     versions: String,
@@ -111,6 +124,12 @@ struct Call {
     methods: Vec<String>,
     #[serde(default)]
     functions: Vec<String>,
+    #[serde(default)]
+    packages: Vec<String>,
+    #[serde(rename = "type")]
+    type_name: Option<String>,
+    dest: Option<String>,
+    dest_names: Option<String>,
     #[serde(default = "receiver")]
     on: String,
     #[serde(default)]
@@ -296,6 +315,20 @@ fn check_call(call: &Call) -> Result<(), String> {
         return Err(format!("{id}: on must be receiver, any or .<attribute>"));
     }
     variant_of(&PARAMS, &call.params, &format!("{id}: params"))?;
+    if let Some(dest) = call
+        .dest
+        .as_deref()
+        .filter(|d| !matches!(*d, "one" | "slice"))
+    {
+        return Err(format!("{id}: dest {dest:?} is not one or slice"));
+    }
+    if let Some(names) = call
+        .dest_names
+        .as_deref()
+        .filter(|n| !matches!(*n, "lower" | "snake"))
+    {
+        return Err(format!("{id}: dest-names {names:?} is not lower or snake"));
+    }
     for behaviour in &call.behaviours {
         variant_of(&BEHAVIOURS, behaviour, &format!("{id}: behaviours"))?;
     }
@@ -390,8 +423,51 @@ fn entry_ids(file: &File) -> impl Iterator<Item = &str> {
         .chain(file.sends.iter().map(|s| s.id.as_str()))
 }
 
+fn host_json(drivers: &[Parsed], language: &str) -> String {
+    let found: Vec<serde_json::Value> = drivers
+        .iter()
+        .filter(|driver| driver.file.driver.language == language)
+        .map(|driver| {
+            let head = &driver.file.driver;
+            let calls: Vec<serde_json::Value> = driver
+                .file
+                .calls
+                .iter()
+                .map(|call| {
+                    let packages = if call.packages.is_empty() {
+                        vec![head.package.clone()]
+                    } else {
+                        call.packages.clone()
+                    };
+                    serde_json::json!({
+                        "id": call.id,
+                        "packages": packages,
+                        "methods": call.methods,
+                        "functions": call.functions,
+                        "type": call.type_name.clone().unwrap_or_default(),
+                        "dest": call.dest.clone().unwrap_or_default(),
+                        "dest_names": call.dest_names.clone().unwrap_or_default(),
+                        "behaviours": call.behaviours,
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "name": driver.name,
+                "calls": calls,
+                "options": head.options,
+                "rewriters": head.rewriters,
+                "mappers": head.mappers,
+                "nullable": head.nullable,
+                "null_wrappers": head.null_wrappers,
+            })
+        })
+        .collect();
+    serde_json::json!({ "drivers": found }).to_string()
+}
+
 fn generate(drivers: &[Parsed]) -> String {
-    let mut out = String::from("static DRIVERS: &[Driver] = &[\n");
+    let mut out = format!("static GO_JSON: &str = {:?};\n", host_json(drivers, "go"));
+    out.push_str("static DRIVERS: &[Driver] = &[\n");
     for driver in drivers {
         let head = &driver.file.driver;
         let _ = writeln!(

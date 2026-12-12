@@ -2016,6 +2016,7 @@ name = "sqlty-drivers"
 version = "0.10.0"
 dependencies = [
  "serde",
+ "serde_json",
  "toml",
 ]
 
@@ -2024,6 +2025,7 @@ name = "sqlty-ffi"
 version = "0.10.0"
 dependencies = [
  "serde_json",
+ "sqlty-drivers",
  "sqlty-project",
  "sqlty-python",
  "sqlty-sql",
@@ -2132,6 +2134,7 @@ dependencies = [
  "lsp-types",
  "serde",
  "serde_json",
+ "sqlty-drivers",
  "sqlty-format",
  "sqlty-lsp",
  "sqlty-python",

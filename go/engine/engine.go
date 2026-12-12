@@ -13,6 +13,7 @@ Project *sqlty_open(const char *root, size_t len);
 Answer *sqlty_query(const Project *project, const char *path, size_t path_len, const char *sql, size_t sql_len, const char *declared, size_t declared_len);
 Answer *sqlty_severities(const Project *project, const char *path, size_t path_len);
 Answer *sqlty_suppress(const Project *project, const char *path, size_t path_len, const char *request, size_t request_len);
+Answer *sqlty_drivers(void);
 const char *sqlty_answer_bytes(const Answer *answer, size_t *len);
 void sqlty_answer_free(Answer *answer);
 void sqlty_close(Project *project);
@@ -23,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"sync"
 	"unsafe"
 )
 
@@ -113,6 +115,14 @@ func (p *Project) Suppress(path string, comments []Comment, found []Found) (*Sup
 	var s Suppressed
 	return &s, decode(answer, &s)
 }
+
+// LoadDrivers is the engine's Go driver definitions, read once per process: static data of
+// the engine, so the answer cannot fail.
+var LoadDrivers = sync.OnceValue(func() *Drivers {
+	var d Drivers
+	_ = decode(C.sqlty_drivers(), &d)
+	return &d
+})
 
 func decode(answer *C.Answer, v interface{ err() error }) error {
 	defer C.sqlty_answer_free(answer)

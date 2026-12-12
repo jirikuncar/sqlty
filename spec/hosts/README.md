@@ -21,14 +21,12 @@ users write against, editor and runtime glue, and calls to the engine. SQL and t
 mapping, placeholders, offsets between a query and its source, severities and diagnostics
 MUST live in the engine.
 Verified by: tests/hosts.test.mjs
-Status: divergent (D3)
 
 r[hosts.answers]
 A host MUST send the engine what its language found (template texts and value types,
 struct fields, the source) and report the engine's answer as it is: source offsets, types
 in the host's language, messages. It MUST NOT post-process answers with rules of its own.
 Verified by: tests/hosts.test.mjs
-Status: divergent (D3)
 
 r[hosts.answers.language-neutral]
 The engine's answers MUST NOT hold fields named per host language; a host's types are
@@ -112,7 +110,7 @@ Verified by: rust/crates/sqlty-wasm/tests/config.rs, rust/crates/sqlty-ffi/tests
 
 r[hosts.wasm.protocol]
 `sqlty-wasm` MUST take one JSON request and return one JSON answer. Operations:
-`config`, `project`, `schema`, `legend`, `compose`, and per source `analyze`, `complete`,
+`config`, `project`, `schema`, `legend`, `compose`, `drivers`, and per source `analyze`, `complete`,
 `hover`, `signature`, `format`, `breaking`, `query`, `severities`, `suppress`, `definition`,
 `tokens`, `diagnostics`. An invalid request MUST answer an error object, never trap.
 Verified by: rust/crates/sqlty-wasm/tests/analyze.rs, rust/crates/sqlty-wasm/tests/failures.rs, tests/wasm.test.mjs

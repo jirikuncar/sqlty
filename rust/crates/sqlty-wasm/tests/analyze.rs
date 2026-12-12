@@ -594,3 +594,22 @@ fn diagnostics_become_those_of_the_language_server_with_their_quick_fixes() {
     let answer = ask(&json!({"op": "diagnostics", "uri": "not a uri"}));
     assert_eq!(answer, json!({"error": "not a URI: not a uri"}));
 }
+
+#[test]
+fn drivers_answers_the_go_definitions() {
+    let answer = ask(&json!({"op": "drivers"}));
+    let sqlx = answer["drivers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|driver| driver["name"] == "sqlx")
+        .unwrap();
+    let named = sqlx["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|call| call["id"] == "go.sqlx.named")
+        .unwrap();
+    assert_eq!(named["behaviours"], json!(["named-params"]));
+    assert_eq!(named["packages"], json!(["github.com/jmoiron/sqlx"]));
+}

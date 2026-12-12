@@ -41,6 +41,8 @@ JSONB = "str"
 | | `behaviours` | What it does that a table cannot say (below) |
 | | `via` | Methods of a receiver that return another one (`cursor`, `acquire`) |
 | | `rows`, `typed-rows` | What its own calls return rows as, and what runs a query into typed rows instead, in messages |
+| | `options`, `rewriters`, `mappers` | Go: qualified type patterns (`pkg.Name`, `pkg.Prefix*`, `pkg.*`) of arguments that configure the query rather than bind a parameter, that rewrite its placeholders, and names whose use changes how it names struct fields |
+| | `nullable`, `null-wrappers` | Go: qualified type patterns that hold NULL themselves, or in a struct whose first field holds the value |
 | `[[receivers]]` | `classes` | Qualified classes of its connections and cursors; calling one makes one |
 | | `constructors` | Qualified functions that return one |
 | | `objects` | Qualified module-level ones, or mappings of them (`django.db.connections`) |
@@ -54,6 +56,9 @@ JSONB = "str"
 | | `reads` | The name it reads rows by, when the call itself reads them |
 | | `wraps` | Qualified functions the query must be wrapped in |
 | | `chained-reads` | `false` when rows read from its result are not checked |
+| | `packages` | Go: the import paths its methods are in, the driver's `package` by default |
+| | `type` | Go: methods of this named type only |
+| | `dest`, `dest-names` | Go: it scans into the argument before the query, `one` row or a `slice`, naming struct fields `lower` or `snake` |
 | | `behaviours` | As the driver's, for this call only |
 | `[[values]]` | `id` | `<driver id>.<name>` |
 | | `reads` | SQL type, as the analyzer spells it, to the host type the driver loads it as, in place of the reference driver's |
@@ -63,7 +68,9 @@ JSONB = "str"
 Behaviours: `dialect-bound` (parameters checked only in its `dialects`), `lone-value` (a value
 that is not a sequence or mapping binds one `%s`), `none-is-no-params` (`None` sends the query
 unformatted), `text-is-sequence` (a `str` or `bytes` is a sequence of parameters),
-`type-form` (an optional type form between the query and its parameters),
+`type-form` (an optional type form between the query and its parameters), `named-params`
+(`:name` bound from a struct or map, `::` read as an escaped `:`), `prepares` (returns a
+statement that runs the query later), `runs-prepared` (runs the query of its statement),
 `untyped-parameters` (parameters are sent untyped, so PostgreSQL infers their type).
 
 Every table carries its provenance: `reference` (the documentation or source and the

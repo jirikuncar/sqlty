@@ -1,0 +1,22 @@
+[driver]
+id = "go.pgx"
+language = "go"
+package = "github.com/jackc/pgx/v5"
+dialects = ["postgres"]
+options = ["github.com/jackc/pgx/v5.*"]
+rewriters = ["github.com/jackc/pgx/v5.NamedArgs", "github.com/jackc/pgx/v5.StrictNamedArgs"]
+nullable = ["github.com/jackc/pgx/v5/pgtype.*"]
+reference = "pgx v5.13 documentation, package pgx"
+docs = "https://pkg.go.dev/github.com/jackc/pgx/v5"
+versions = ">=5.6"
+reasoning = "pgx takes its own types among the arguments as query options, rewrites @name placeholders from NamedArgs, and its pgtype values hold NULL."
+
+[[calls]]
+id = "go.pgx.query"
+packages = ["github.com/jackc/pgx/v5", "github.com/jackc/pgx/v5/pgxpool"]
+methods = ["Query", "QueryRow", "Exec", "Queue"]
+params = "variadic"
+reference = "pgx v5.13, Conn.Query(ctx, sql string, args ...any), pgxpool.Pool.Query and Batch.Queue"
+docs = "https://pkg.go.dev/github.com/jackc/pgx/v5#Conn.Query"
+versions = ">=5.6"
+reasoning = "Each argument after the query is one parameter, unless one is a query option."

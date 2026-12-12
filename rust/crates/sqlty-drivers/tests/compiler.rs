@@ -161,6 +161,40 @@ fn calls_and_behaviours_are_checked() {
         ),
         format!("{path}: python.demo.run: rows and builds-rows exclude each other")
     );
+    assert_eq!(
+        error(path, &run.replace("params =", "dest = \"many\"\nparams =")),
+        format!("{path}: python.demo.run: dest \"many\" is not one or slice")
+    );
+    assert_eq!(
+        error(
+            path,
+            &run.replace("params =", "dest-names = \"camel\"\nparams =")
+        ),
+        format!("{path}: python.demo.run: dest-names \"camel\" is not lower or snake")
+    );
+    assert_eq!(
+        error(
+            path,
+            &run.replace(
+                "methods = [\"run\"]",
+                "functions = [\"demo.run\"]\non = \"any\""
+            )
+        ),
+        format!("{path}: python.demo.run: on applies to methods only")
+    );
+    let receiver = "\n[[receivers]]\nid = \"python.demo.conn\"\nreference = \"r\"\ndocs = \"https://example.com\"\nversions = \"1\"\nreasoning = \"r\"\n";
+    assert_eq!(
+        error(path, &format!("{HEAD}{receiver}")),
+        format!("{path}: python.demo.conn: declares no classes, constructors or objects")
+    );
+    let head = HEAD.replace(
+        "dialects",
+        "placeholders = { maria = \"percent\" }\ndialects",
+    );
+    assert_eq!(
+        error(path, &head),
+        format!("{path}: [driver] placeholders: unknown dialect \"maria\"")
+    );
     let head = HEAD.replace("dialects", "behaviours = [\"fast\"]\ndialects");
     assert!(error(path, &head).starts_with(&format!(
         "{path}: [driver] behaviours: \"fast\" is not one of"
