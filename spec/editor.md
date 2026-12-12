@@ -71,7 +71,9 @@ or with `-- sql` followed by spaces or tabs, an optional `-- ...` comment, and a
 a `\n` or `\r` escape; in a triple-quoted Python string also on its first line that is not
 blank. A later literal of an implicit concatenation is colored only when it starts that
 way itself. `r[hosts.python.marker]` decides what is checked: the grammars also color
-`--sql SELECT 1`, a comment.
+`--sql SELECT 1`, a comment. The extension MUST default
+`rust-analyzer.semanticHighlighting.strings.enable` to `false`, since rust-analyzer's string
+tokens paint over the grammar in VS Code.
 Verified by: editors/vscode/src/test/extension.test.ts
 
 r[editor.playground]
