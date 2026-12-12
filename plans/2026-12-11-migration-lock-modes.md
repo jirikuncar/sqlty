@@ -137,7 +137,7 @@ rule and span, not message, so existing baselines keep matching.
 - Locks by PostgreSQL version (`version` setting, #1848).
 - SHARE locks `DETACH PARTITION` takes on tables that reference the partitioned table.
 
-## Open questions
+## Decisions
 
-1. Variant A, B or C?
-2. EXCLUSIVE: `writes and SELECT ... FOR UPDATE/SHARE` or `everything but plain reads`?
+1. Variant A (message starts with the lock), chosen 2026-12-12.
+2. EXCLUSIVE blocks `writes and SELECT ... FOR UPDATE/SHARE`.

@@ -140,10 +140,15 @@ attach or a new partition scans, and the table of a dropped index. Relations und
 mode are joined with `and` in the order they are named or locked; modes are separated by
 `, `, strictest first. `REINDEX INDEX` names the index with WHAT `reads and writes of
 `table`` (the planner locks every index of a table it plans for), `REINDEX TABLE` names
-`the indexes of `table``, and a statement over the whole database (`VACUUM FULL`, `REPACK`
-without a table) names `every table`. A rule about locks the transaction already holds
-(`multi-table-lock`, `locked-backfill`, `constraint-scan` of a validation) names the
-strictest lock held on each table it is about, `multi-table-lock` the new table's too. The
+`the indexes of `table``, `REINDEX SCHEMA` and `REINDEX SYSTEM` name `the indexes of every
+table in `schema`` (`pg_catalog` for `SYSTEM`), `REINDEX DATABASE` names `the indexes of every
+table`, and a statement over the whole database (`VACUUM FULL`, `CLUSTER`, `REPACK` without a
+table) names `every table`. `REPACK (CONCURRENTLY)` takes ACCESS EXCLUSIVE to swap the files at
+its end, so it names that. `missing-lock-timeout` reports only a statement that takes a lock
+named here. A rule about locks the transaction already holds (`multi-table-lock`,
+`locked-backfill`, `constraint-scan` of a validation) names the strictest lock held on each
+relation of the tables it is about, an index lock as `REINDEX INDEX` names it, and
+`multi-table-lock` the new table's too. The
 modes and their WHAT MUST come from one table in the engine, so every host reports the same
 words (`r[hosts.parity]`).
 Verified by: tests/mdtest/check/migrations/lock_modes.md, docs/reference/rules/missing-concurrently.md, docs/reference/rules/table-rewrite.md, docs/reference/rules/constraint-scan.md, docs/reference/rules/missing-lock-timeout.md, docs/reference/rules/multi-table-lock.md, docs/reference/rules/locked-backfill.md
