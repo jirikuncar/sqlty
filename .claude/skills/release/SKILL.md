@@ -1,6 +1,6 @@
 ---
 name: release
-description: Prepare the next SQLTy release - pick the version, bump every place with scripts/bump_version.py, draft hand-written release notes from merged PRs, open the bump PR on request.
+description: Prepares the next SQLTy release - picks the version, bumps every place with scripts/bump_version.py, drafts hand-written release notes from merged PRs, and opens the bump PR on request.
 metadata:
   internal: "true"
 ---

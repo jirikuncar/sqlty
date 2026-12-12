@@ -44,6 +44,7 @@ PACKAGES: dict[str, tuple[list[str], list[str]]] = {
             "pyproject.toml",
             "uv.lock",
             "prek.toml",
+            ".jscpd.json",
             ".pre-commit-hooks.yaml",
             ".claude-plugin/**",
             ".codex-plugin/**",
