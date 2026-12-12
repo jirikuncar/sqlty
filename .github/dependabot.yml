@@ -24,7 +24,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: cargo
-    directory: /rust
+    directories: [/rust, /editors/zed]
     schedule:
       interval: weekly
     cooldown:
