@@ -1,6 +1,6 @@
 ---
 name: build
-description: Implement an approved sqlty spec delta or a fix to the repository's standards from the first line - read the rules that apply, write the tests first, reuse what exists, keep the gates green while writing, then hand over to ship.
+description: Implement an approved SQLTy spec delta or a fix to the repository's standards from the first line - read the rules that apply, write the tests first, reuse what exists, keep the gates green while writing, then hand over to ship.
 metadata:
   internal: "true"
 ---
