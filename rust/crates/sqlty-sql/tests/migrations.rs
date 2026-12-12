@@ -168,6 +168,22 @@ fn messages_name_the_table_and_the_safe_way() {
 }
 
 #[test]
+fn locks_name_their_mode_and_relation() {
+    for (migration, expected) in [
+        ("LOCK TABLE users IN EXCLUSIVE MODE;", "EXCLUSIVE lock on `users` blocks writes and `SELECT ... FOR UPDATE/SHARE`, and without"),
+        ("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE;", "SHARE ROW EXCLUSIVE lock on `users` blocks writes, and without"),
+        ("LOCK TABLE users IN SHARE MODE;", "SHARE lock on `users` blocks writes, and without"),
+        ("SET lock_timeout = '2s';\nDROP INDEX IF EXISTS nope;", "ACCESS EXCLUSIVE lock on the table of `nope` blocks reads and writes, and while"),
+        ("SET lock_timeout = '2s';\nREINDEX SCHEMA public;", "ACCESS EXCLUSIVE lock on the indexes of every table in `public` blocks"),
+        ("SET lock_timeout = '2s';\nREINDEX SYSTEM;", "ACCESS EXCLUSIVE lock on the indexes of every table in `pg_catalog` blocks"),
+        ("SET lock_timeout = '2s';\nREINDEX DATABASE app;", "ACCESS EXCLUSIVE lock on the indexes of every table blocks"),
+    ] {
+        let found = check(USERS, &[migration]).remove(0);
+        assert!(found.iter().any(|f| f.message.starts_with(expected)), "{migration}: {found:?}");
+    }
+}
+
+#[test]
 fn statements_of_the_baseline_are_not_judged() {
     let baseline = format!("BEGIN;\n{USERS}\nCREATE INDEX users_bio ON users (bio);\nCOMMIT;");
     let layout = "CREATE  INDEX users_bio\n  ON users (bio); -- moved\nCREATE INDEX users_bio ON users (bio);";

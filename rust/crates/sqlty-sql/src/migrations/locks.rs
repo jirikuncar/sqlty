@@ -147,10 +147,8 @@ fn describe<'a>(locks: impl IntoIterator<Item = &'a Lock>) -> String {
     let mut locks: Vec<&Lock> = locks.into_iter().collect();
     locks.sort_by_key(|lock| Reverse(lock.mode));
     let mut text = String::new();
-    for group in locks.chunk_by(|a, b| a.mode == b.mode && a.on.owner() == b.on.owner()) {
-        let Some((first, rest)) = group.split_first() else {
-            continue;
-        };
+    let groups = locks.chunk_by(|a, b| a.mode == b.mode && a.on.owner() == b.on.owner());
+    for (first, rest) in groups.filter_map(<[_]>::split_first) {
         let (mode, blocks) = first.mode.words();
         let separator = if text.is_empty() { "" } else { ", " };
         let _ = write!(text, "{separator}{mode} lock on {}", first.on);
