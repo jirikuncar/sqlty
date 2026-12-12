@@ -23,15 +23,30 @@ pub(crate) fn statistics(modules: &[std::collections::HashMap<&'static str, usiz
         .iter()
         .map(|(rule, n)| format!("{rule}: {n}"))
         .collect();
+    let outcomes = ["typed", "partially typed", "without rows", "unparsed"].map(count);
+    let skipped_count: usize = skipped.iter().map(|(_, n)| n).sum();
     let mut line = format!(
-        "Queries: {} typed, {} partially typed, {} unparsed, {} skipped",
-        count("typed"),
-        count("partially typed"),
-        count("unparsed"),
-        skipped.iter().map(|(_, n)| n).sum::<usize>()
+        "Queries: {} ({} typed, {} partially typed, {} without rows, {} unparsed, {} skipped)",
+        outcomes.iter().sum::<usize>() + skipped_count,
+        outcomes[0],
+        outcomes[1],
+        outcomes[2],
+        outcomes[3],
+        skipped_count
     );
     if !detail.is_empty() {
         line.push_str(&format!(" ({})", detail.join(", ")));
+    }
+    let variants = count("variants");
+    if variants > 0 {
+        line.push_str(&format!(
+            "\nVariants: {variants} in {} queries ({} typed, {} partially typed, {} without rows, {} unparsed)",
+            count("variant queries"),
+            count("variant typed"),
+            count("variant partially typed"),
+            count("variant without rows"),
+            count("variant unparsed")
+        ));
     }
     line
 }

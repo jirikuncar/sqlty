@@ -16,6 +16,7 @@ use ruff_python_ast::{
 use ruff_text_size::{Ranged, TextRange};
 
 use crate::compose::{self, Declared, Resolver, Run, Stop, Value};
+use crate::index::HelperIndex;
 use crate::scopes::{dotted, Node as Scope};
 use crate::types::info::Dict;
 use crate::types::symbols::Source;
@@ -34,7 +35,7 @@ pub struct Variant<'a> {
     /// Set when the query is that of one `SQL[R, P]("...")`.
     pub declared: Option<Declared<'a>>,
     /// The lines of the bindings that tell it from the other variants.
-    pub lines: Vec<usize>,
+    pub lines: Vec<Line<'a>>,
 }
 
 /// What [`Variants::of`] finds.
@@ -67,12 +68,22 @@ impl From<Stop> for Halt<'_> {
 }
 
 type Walked<'a, T> = Result<T, Halt<'a>>;
-type Lines = BTreeSet<usize>;
+type Lines<'a> = BTreeSet<Line<'a>>;
+
+/// The line of a binding that selects a variant, in the module of the call or, `module`
+/// named, in another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Line<'a> {
+    /// The other module the line is in.
+    pub module: Option<&'a str>,
+    /// The 1-based line.
+    pub line: usize,
+}
 
 #[derive(Clone)]
 struct Bound<'a> {
     value: Option<Value<'a>>,
-    lines: Lines,
+    lines: Lines<'a>,
 }
 
 type Conds = Dict<(bool, Rc<HashSet<String>>)>;
@@ -787,7 +798,7 @@ fn literal_members(annotation: Option<&Expr>, source: &str) -> Option<Vec<String
     }
 }
 
-type Taken<'a> = (Value<'a>, Lines, Path<'a>);
+type Taken<'a> = (Value<'a>, Lines<'a>, Path<'a>);
 
 #[derive(Clone, Copy)]
 enum Operand<'a, 'n> {
@@ -806,6 +817,14 @@ struct Walk<'a, 'r> {
 }
 
 impl<'a, 'r> Walk<'a, 'r> {
+    fn line(&self, source: &'a Source, offset: usize) -> Line<'a> {
+        let other = !std::ptr::eq(source, self.variants.source);
+        Line {
+            module: other.then_some(source.module.as_deref()).flatten(),
+            line: source.lines.line(offset),
+        }
+    }
+
     fn module(&mut self, source: &'a Source) -> Rc<Module<'a>> {
         let key = std::ptr::from_ref(source);
         if let Some(found) = self.variants.modules.borrow().get(&key) {
@@ -912,7 +931,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         body: Body<'a>,
         mut paths: Vec<Path<'a>>,
         target: Option<TextRange>,
-        mut returns: Option<&mut Vec<(Value<'a>, Lines)>>,
+        mut returns: Option<&mut Vec<(Value<'a>, Lines<'a>)>>,
         branch: bool,
     ) -> Walked<'a, Vec<Path<'a>>> {
         let Body::Stmts(stmts) = body else {
@@ -987,7 +1006,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         frame: &Frame<'a>,
         node: Node<'a>,
         paths: Vec<Path<'a>>,
-        returns: Option<&mut Vec<(Value<'a>, Lines)>>,
+        returns: Option<&mut Vec<(Value<'a>, Lines<'a>)>>,
         branch: bool,
     ) -> Walked<'a, Vec<Path<'a>>> {
         let paths = self.statement(frame, node, paths, returns, branch)?;
@@ -1004,7 +1023,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         node: Node<'a>,
         paths: &[Path<'a>],
         target: TextRange,
-        returns: Option<&mut Vec<(Value<'a>, Lines)>>,
+        returns: Option<&mut Vec<(Value<'a>, Lines<'a>)>>,
     ) -> Halt<'a> {
         let all = || paths.to_vec();
         let mut branch = false;
@@ -1063,7 +1082,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         frame: &Frame<'a>,
         node: Node<'a>,
         paths: Vec<Path<'a>>,
-        mut returns: Option<&mut Vec<(Value<'a>, Lines)>>,
+        mut returns: Option<&mut Vec<(Value<'a>, Lines<'a>)>>,
         branch: bool,
     ) -> Walked<'a, Vec<Path<'a>>> {
         let forget = |walk: &mut Self, paths: Vec<Path<'a>>| {
@@ -1105,7 +1124,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             }
             Stmt::Return(node) => {
                 if let Some(returns) = returns {
-                    let line = frame.source.lines.line(node.start().to_usize());
+                    let line = self.line(frame.source, node.start().to_usize());
                     for path in &paths {
                         let value = node.value.as_deref().ok_or(Halt::Dynamic)?;
                         for (found, mut lines, _) in
@@ -1185,7 +1204,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         if tracked.is_empty() {
             return Ok(paths.iter().map(|path| path.forget(&names)).collect());
         }
-        let line = frame.source.lines.line(stmt.start().to_usize());
+        let line = self.line(frame.source, stmt.start().to_usize());
         let augmented = stmt.is_aug_assign_stmt();
         let mut found = Vec::new();
         for path in paths {
@@ -1332,7 +1351,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             Expr::If(node) => {
                 let mut found = Vec::new();
                 for (branch, outcome) in [(&node.body, true), (&node.orelse, false)] {
-                    let line = frame.source.lines.line(branch.start().to_usize());
+                    let line = self.line(frame.source, branch.start().to_usize());
                     let entry = std::slice::from_ref(path);
                     for taken in self.assume(entry, &node.test, outcome, frame.source) {
                         for (value, mut lines, end) in
@@ -1434,7 +1453,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             };
             let members = literal_members(param.annotation.as_deref(), &frame.source.text)
                 .ok_or(Halt::Dynamic)?;
-            let line = Lines::from([frame.source.lines.line(param.name().start().to_usize())]);
+            let line = Lines::from([self.line(frame.source, param.name().start().to_usize())]);
             return Ok(members
                 .into_iter()
                 .map(|member| {
@@ -1479,6 +1498,32 @@ impl<'a, 'r> Walk<'a, 'r> {
         self.values(Operand::Expr(value), path, &constants)
     }
 
+    fn callee(
+        &self,
+        func: &'a Expr,
+        frame: &Frame<'a>,
+    ) -> Option<(&'a Source, &'a StmtFunctionDef)> {
+        let head = match func {
+            Expr::Name(name) => name.id.as_str(),
+            Expr::Attribute(_) => base(func)?,
+            _ => return None,
+        };
+        let names = &frame.names;
+        if names.local.contains(head)
+            || names.params.get(head).is_some()
+            || names.outer.contains(head)
+            || names.shadowed.contains(head)
+        {
+            return None;
+        }
+        if let Expr::Name(name) = func {
+            if let Some(function) = frame.source.function(name.id.as_str()) {
+                return Some((frame.source, function));
+            }
+        }
+        self.variants.function(frame.source, &dotted(func)?)
+    }
+
     fn call(
         &mut self,
         whole: &'a Expr,
@@ -1486,23 +1531,8 @@ impl<'a, 'r> Walk<'a, 'r> {
         path: &Path<'a>,
         frame: &Frame<'a>,
     ) -> Walked<'a, Vec<Taken<'a>>> {
-        if let Expr::Name(func) = node.func.as_ref() {
-            let name = func.id.as_str();
-            let hidden = frame.names.local.contains(name)
-                || frame.names.params.get(name).is_some()
-                || frame.names.outer.contains(name)
-                || frame.names.shadowed.contains(name);
-            if !hidden {
-                let mut defined = frame.source.body().iter().filter_map(|stmt| match stmt {
-                    Stmt::FunctionDef(function) if function.name.as_str() == name => Some(function),
-                    _ => None,
-                });
-                if let (Some(function), None) = (defined.next(), defined.next()) {
-                    if function.decorator_list.is_empty() {
-                        return self.returns(function, node, path, frame);
-                    }
-                }
-            }
+        if let Some(callee) = self.callee(&node.func, frame) {
+            return self.returns(callee, node, path, frame);
         }
         if !frame.source.text.contains("psycopg") {
             return Err(Halt::Dynamic);
@@ -1627,8 +1657,8 @@ impl<'a, 'r> Walk<'a, 'r> {
             } else {
                 &conditional.orelse
             };
-            read.borrow_mut()
-                .insert(frame.source.lines.line(arm.start().to_usize()));
+            let line = walk.borrow().line(frame.source, arm.start().to_usize());
+            read.borrow_mut().insert(line);
             Ok(outcome)
         };
         let mut run = Run::new(&module.scan, resolve, Some(&lookup));
@@ -1657,7 +1687,7 @@ impl<'a, 'r> Walk<'a, 'r> {
 
     fn returns(
         &mut self,
-        function: &'a StmtFunctionDef,
+        (source, function): (&'a Source, &'a StmtFunctionDef),
         node: &'a ExprCall,
         path: &Path<'a>,
         frame: &Frame<'a>,
@@ -1672,7 +1702,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             .filter_map(|(found, _)| found.value.as_deref())
             .collect();
         let callee = Frame::new(
-            frame.source,
+            source,
             Follow::Function(function),
             &roots,
             &[],
@@ -1707,16 +1737,16 @@ impl<'a, 'r> Walk<'a, 'r> {
             .filter(|name| callee.relevant.contains(*name))
             .collect();
         read.sort_unstable();
-        let mut entries: Vec<(Path<'a>, Lines, Path<'a>)> =
+        let mut entries: Vec<(Path<'a>, Lines<'a>, Path<'a>)> =
             vec![(Path::default(), Lines::new(), path.clone())];
-        let constants = Rc::clone(&self.module(frame.source).frame);
+        let constants = Rc::clone(&self.module(source).frame);
         for name in read {
             let annotation = callee
                 .names
                 .params
                 .get(name)
                 .and_then(|param| param.annotation.as_deref());
-            let literal = literal_members(annotation, &frame.source.text).is_some();
+            let literal = literal_members(annotation, &source.text).is_some();
             if !passed.contains_key(name) && !defaults.contains_key(name) {
                 if literal {
                     continue;
@@ -1878,6 +1908,7 @@ fn strings(pattern: &Pattern, source: &str) -> Option<HashSet<String>> {
 /// statement's bound names and each module read, built once.
 pub struct Variants<'a> {
     source: &'a Source,
+    project: Option<(&'a HelperIndex, Option<String>)>,
     names: RefCell<HashMap<ScopeKey, Rc<ScopeNames<'a>>>>,
     bound: RefCell<HashMap<NodeKey, Rc<HashSet<String>>>>,
     indexes: RefCell<HashMap<NodeKey, Rc<Index>>>,
@@ -1890,12 +1921,26 @@ impl<'a> Variants<'a> {
     pub fn new(source: &'a Source) -> Self {
         Variants {
             source,
+            project: None,
             names: RefCell::default(),
             bound: RefCell::default(),
             indexes: RefCell::default(),
             modules: RefCell::default(),
             reached: RefCell::default(),
         }
+    }
+
+    /// Calls of functions imported from the modules of `helpers` followed too, `module`
+    /// being the name of the module of the calls.
+    #[must_use]
+    pub fn following(mut self, helpers: Option<&'a HelperIndex>, module: Option<&str>) -> Self {
+        self.project = helpers.map(|helpers| (helpers, module.map(str::to_string)));
+        self
+    }
+
+    fn function(&self, from: &Source, dotted: &str) -> Option<(&'a Source, &'a StmtFunctionDef)> {
+        let (helpers, module) = self.project.as_ref()?;
+        helpers.function(from, dotted, module.as_deref())
     }
 
     fn bound(&self, node: Node<'a>) -> Rc<HashSet<String>> {
@@ -2003,7 +2048,7 @@ fn query_variants<'a>(
     let Some(frame) = Frame::new(source, scope, &[query], outer, variants) else {
         return unchecked(&walk, None);
     };
-    let mut found: Vec<(String, Option<Declared<'a>>, Lines)> = Vec::new();
+    let mut found: Vec<(String, Option<Declared<'a>>, Lines<'a>)> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let walked: Walked<'a, ()> = (|| {
         let body = Body::Stmts(frame.body);
@@ -2045,7 +2090,7 @@ fn query_variants<'a>(
         );
         return unchecked(&walk, Some(reason));
     }
-    let shared: Lines = found
+    let shared: Lines<'_> = found
         .iter()
         .map(|(_, _, lines)| lines.clone())
         .reduce(|shared, lines| shared.intersection(&lines).copied().collect())
@@ -2054,7 +2099,7 @@ fn query_variants<'a>(
         found
             .into_iter()
             .map(|(query, declared, lines)| {
-                let own: Vec<usize> = lines.difference(&shared).copied().collect();
+                let own: Vec<Line<'_>> = lines.difference(&shared).copied().collect();
                 Variant {
                     query,
                     declared,
