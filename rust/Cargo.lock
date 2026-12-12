@@ -2012,6 +2012,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqlty-drivers"
+version = "0.10.0"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "sqlty-ffi"
 version = "0.10.0"
 dependencies = [
@@ -2080,6 +2088,7 @@ dependencies = [
  "ruff_text_size",
  "ruff_unicode_names2",
  "sqlty-config",
+ "sqlty-drivers",
  "sqlty-rules",
  "sqlty-sql",
  "stacker",

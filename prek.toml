@@ -74,6 +74,15 @@ files = '\.(py|pyi|rs|go|js|mjs|ts)$'
 priority = 10
 
 [[repos.hooks]]
+id = "check-driver-names"
+name = "driver facts live in their definitions (rust/crates/sqlty-drivers/drivers)"
+entry = "uv run python scripts/check_driver_names.py"
+language = "system"
+pass_filenames = false
+files = '\.(rs|go|js)$|^rust/crates/sqlty-drivers/drivers/'
+priority = 10
+
+[[repos.hooks]]
 id = "check-spec"
 name = "spec requirements are tested and cover the surfaces (spec/)"
 entry = "uv run python scripts/check_spec.py"

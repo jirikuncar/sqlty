@@ -30,6 +30,7 @@ ruff_python_parser = "=0.0.23"
 ruff_unicode_names2 = "=0.0.23"
 ruff_text_size = "=0.0.23"
 sqlty-rules = { path = "crates/sqlty-rules", version = "0.10.0" }
+sqlty-drivers = { path = "crates/sqlty-drivers", version = "0.10.0" }
 sqlty-config = { path = "crates/sqlty-config", version = "0.10.0" }
 sqlty-sql = { path = "crates/sqlty-sql", version = "0.10.0" }
 sqlty-python = { path = "crates/sqlty-python", version = "0.10.0" }

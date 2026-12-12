@@ -24,7 +24,7 @@ JSON_VERSION = re.compile(rf'"version": "{VERSION}"')
 PRE_COMMIT_REV = re.compile(rf"rev: v{VERSION}\n")
 PLACES: list[tuple[str, re.Pattern[str], int]] = [
     ("rust/Cargo.toml", re.compile(rf'\[workspace\.package\]\nversion = "{VERSION}"'), 1),
-    ("rust/Cargo.toml", re.compile(rf'path = "crates/sqlty-[\w-]+", version = "{VERSION}"'), 8),
+    ("rust/Cargo.toml", re.compile(rf'path = "crates/sqlty-[\w-]+", version = "{VERSION}"'), 9),
     (
         "rust/fuzz/Cargo.toml",
         re.compile(rf'path = "\.\./crates/sqlty-[\w-]+", version = "{VERSION}"'),

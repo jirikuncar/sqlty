@@ -1,0 +1,68 @@
+[driver]
+id = "python.asyncpg"
+language = "python"
+package = "asyncpg"
+dialects = ["postgres"]
+reference = "asyncpg documentation, asyncpg Usage, Type Conversion"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg decodes and encodes values with its own codecs, which differ from psycopg's for json, bit strings, geometry and ranges."
+
+[[values]]
+id = "python.asyncpg.ranges"
+reference = "asyncpg documentation, Type Conversion: anyrange as asyncpg.Range, anymultirange as list[asyncpg.Range] (since 0.25.0)"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg loads a range as asyncpg.Range and a multirange as a list of them."
+
+[values.reads]
+INT4RANGE = "asyncpg.Range[int]"
+INT4MULTIRANGE = "list[asyncpg.Range[int]]"
+INT8RANGE = "asyncpg.Range[int]"
+INT8MULTIRANGE = "list[asyncpg.Range[int]]"
+NUMRANGE = "asyncpg.Range[decimal.Decimal]"
+NUMMULTIRANGE = "list[asyncpg.Range[decimal.Decimal]]"
+DATERANGE = "asyncpg.Range[datetime.date]"
+DATEMULTIRANGE = "list[asyncpg.Range[datetime.date]]"
+TSRANGE = "asyncpg.Range[datetime.datetime]"
+TSMULTIRANGE = "list[asyncpg.Range[datetime.datetime]]"
+TSTZRANGE = "asyncpg.Range[datetime.datetime]"
+TSTZMULTIRANGE = "list[asyncpg.Range[datetime.datetime]]"
+
+[[values]]
+id = "python.asyncpg.text-json"
+reference = "asyncpg documentation, Type Conversion: json, jsonb as str"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg returns json and jsonb as their text unless the connection sets a codec."
+
+[values.reads]
+JSON = "str"
+JSONB = "str"
+
+[[values]]
+id = "python.asyncpg.own-classes"
+reference = "asyncpg documentation, Type Conversion: bit, varbit as asyncpg.BitString; point, line, lseg, box, path, polygon, circle as asyncpg classes; oid8 as int"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg loads bit strings and geometric types as its own classes and oid8 as int."
+
+[values.reads]
+BIT = "asyncpg.BitString"
+VARBIT = "asyncpg.BitString"
+POINT = "asyncpg.Point"
+LINE = "asyncpg.Line"
+LSEG = "asyncpg.LineSegment"
+BOX = "asyncpg.Box"
+PATH = "asyncpg.Path"
+POLYGON = "asyncpg.Polygon"
+CIRCLE = "asyncpg.Circle"
+OID8 = "int"
+
+[[sends]]
+id = "python.asyncpg.binary-params"
+strict = ["int", "float", "bool", "bytes", "datetime.date", "datetime.datetime", "datetime.time", "datetime.timedelta", "list"]
+reference = "asyncpg documentation, Type Conversion: asyncpg encodes each argument with the codec of the type the server inferred"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg encodes parameters in binary by their PostgreSQL type, so it raises DataError for a str where a number, bool, bytes, date, time, interval or array is expected."

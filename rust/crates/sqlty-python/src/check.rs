@@ -327,16 +327,6 @@ fn is_any(expr: &Expr, source: &Source) -> bool {
 }
 
 const NUMBERS: [&str; 4] = ["int", "float", "bool", "decimal.Decimal"];
-const ASYNCPG_NOT_TEXT: [&str; 8] = [
-    "int",
-    "float",
-    "bool",
-    "bytes",
-    "datetime.date",
-    "datetime.datetime",
-    "datetime.time",
-    "datetime.timedelta",
-];
 
 fn accepts(expected: &str) -> Option<&'static [&'static str]> {
     Some(match expected {
@@ -359,23 +349,22 @@ pub fn mismatch(
     nullable: Option<bool>,
     actual: Option<&str>,
     postgres: bool,
-    asyncpg: bool,
+    driver: Option<&sqlty_drivers::Driver>,
 ) -> Option<String> {
     let actual = actual?;
     if actual == "None" {
         return (nullable == Some(false)).then(|| "is not nullable, got None".to_string());
     }
     let expected = expected?;
-    if actual == "str"
-        && !(asyncpg && (ASYNCPG_NOT_TEXT.contains(&expected) || expected.starts_with("list[")))
-    {
+    let binary = driver.is_some_and(|driver| !driver.sends.is_empty());
+    if actual == "str" && !driver.is_some_and(|driver| driver.refuses_text_for(expected)) {
         return None;
     }
     let problem = || Some(format!("expects {expected}, got {actual}"));
     if let Some(item) = expected.strip_prefix("list[") {
         if let Some(inner) = actual.strip_prefix("list[") {
             let (item, inner) = (item.strip_suffix(']')?, inner.strip_suffix(']')?);
-            return mismatch(Some(item), None, Some(inner), postgres, asyncpg)
+            return mismatch(Some(item), None, Some(inner), postgres, driver)
                 .and_then(|_| problem());
         }
         return if actual == "list" { None } else { problem() };
@@ -383,7 +372,7 @@ pub fn mismatch(
     let accepted = accepts(expected)?;
     let dropped = match (postgres, expected) {
         (true, "bool") => Some("int"),
-        (true, _) if !asyncpg => Some("bool"),
+        (true, _) if !binary => Some("bool"),
         _ => None,
     };
     if accepted.contains(&actual) && dropped != Some(actual) {
@@ -403,7 +392,7 @@ fn field_takes(expected: &str, declared: &Ty, postgres: bool) -> bool {
             module => format!("{module}.{}", class.name),
         };
         !is_scalar(&actual)
-            || mismatch(Some(expected), None, Some(&actual), postgres, false).is_none()
+            || mismatch(Some(expected), None, Some(&actual), postgres, None).is_none()
     })
 }
 
@@ -764,6 +753,9 @@ impl<'a> Module<'a, '_> {
         let typed = dialect != "sqlite";
         let postgres = dialect == "postgres" || dialect == "postgresql";
         let asyncpg = call.driver == Some("asyncpg");
+        let driver = call
+            .driver
+            .and_then(|name| sqlty_drivers::find(sqlty_drivers::Language::Python, name));
         for arg in &args {
             let Some(param) = find(&arg.key) else {
                 continue;
@@ -810,7 +802,7 @@ impl<'a> Module<'a, '_> {
                 nullable(param.nullability),
                 kind,
                 postgres,
-                asyncpg,
+                driver,
             )
             .or_else(|| {
                 arg.texts
@@ -873,7 +865,7 @@ impl<'a> Module<'a, '_> {
                             None,
                             item.as_deref(),
                             postgres,
-                            false,
+                            None,
                         )?;
                         Some(format!(
                             "composite {} field '{}' {problem}",
@@ -1117,7 +1109,7 @@ impl<'a> Module<'a, '_> {
                     nullable(param.nullability),
                     actual.as_deref(),
                     postgres,
-                    false,
+                    None,
                 ) {
                     let expected = problem.split(", got ").next().unwrap_or(&problem);
                     let spelled = unparse(annotation, annotation_text);

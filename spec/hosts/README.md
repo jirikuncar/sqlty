@@ -58,7 +58,7 @@ Each driver, call and value entry MUST carry a `reference` to the driver's docum
 source at the version the tests target, its `docs` link, the `versions` it holds for and a
 one-sentence `reasoning`; the build MUST fail when one is missing, as for the inference
 rules (`rust/crates/sqlty-sql/rules/README.md`).
-Status: planned (plans/2026-12-12-driver-files.md)
+Verified by: rust/crates/sqlty-drivers/tests/compiler.rs
 
 r[hosts.drivers.behaviours]
 What a driver does that a table cannot say (asyncpg sending parameters untyped, the

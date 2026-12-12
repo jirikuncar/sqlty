@@ -1,0 +1,30 @@
+[driver]
+id = "python.psycopg"
+language = "python"
+package = "psycopg"
+dialects = ["postgres"]
+reference = "psycopg 3.2 documentation, Adapting basic Python types"
+docs = "https://www.psycopg.org/psycopg3/docs/basic/adapt.html"
+versions = ">=3.1"
+reasoning = "psycopg 3 is the reference PostgreSQL driver: SQLTy types its default loaders unless a project configures another."
+
+[[values]]
+id = "python.psycopg.ranges"
+reference = "psycopg 3.2 documentation, Adapting other PostgreSQL types, Range adaptation and Multirange adaptation"
+docs = "https://www.psycopg.org/psycopg3/docs/basic/pgtypes.html#range-adaptation"
+versions = ">=3.1"
+reasoning = "psycopg loads a range as Range and a multirange as Multirange of the element's Python type."
+
+[values.reads]
+INT4RANGE = "psycopg.types.range.Range[int]"
+INT4MULTIRANGE = "psycopg.types.multirange.Multirange[int]"
+INT8RANGE = "psycopg.types.range.Range[int]"
+INT8MULTIRANGE = "psycopg.types.multirange.Multirange[int]"
+NUMRANGE = "psycopg.types.range.Range[decimal.Decimal]"
+NUMMULTIRANGE = "psycopg.types.multirange.Multirange[decimal.Decimal]"
+DATERANGE = "psycopg.types.range.Range[datetime.date]"
+DATEMULTIRANGE = "psycopg.types.multirange.Multirange[datetime.date]"
+TSRANGE = "psycopg.types.range.Range[datetime.datetime]"
+TSMULTIRANGE = "psycopg.types.multirange.Multirange[datetime.datetime]"
+TSTZRANGE = "psycopg.types.range.Range[datetime.datetime]"
+TSTZMULTIRANGE = "psycopg.types.multirange.Multirange[datetime.datetime]"
