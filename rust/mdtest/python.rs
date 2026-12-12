@@ -684,6 +684,7 @@ fn lower_bound(requires: &str) -> Option<(u8, u8)> {
         .captures_iter(requires)
         .map(|found| (found[1].parse().unwrap(), found[2].parse().unwrap()))
         .min()
+        .map(config::supported_python)
 }
 
 fn row_lines(name: &str, info: &TypeInfo) -> Vec<String> {

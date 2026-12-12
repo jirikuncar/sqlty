@@ -166,7 +166,7 @@ Verified by: tests/mdtest/postgres/views.md, tests/mdtest/postgres/cte.md, tests
 ## Nullability
 
 r[sql.nullability.sound]
-A column MUST be typed nullable unless sqlty proves it is not: `NOT NULL` columns,
+A column MUST be typed nullable unless SQLTy proves it is not: `NOT NULL` columns,
 literals, outer-join sides, aggregates over empty input, and narrowing by `WHERE`, `ON`,
 `CASE` and `COALESCE` follow the database's semantics.
 Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/soundness.md, tests/mdtest/nullability/narrowing.md
@@ -210,7 +210,7 @@ operation, an aggregate or window call, a top-level `WITH`) and to a view column
 expression, unless an `INSTEAD OF` trigger or an unconditional `DO INSTEAD` rule handles the
 statement (only a trigger for `MERGE`, judged as PostgreSQL 17 does); SQLite rejects a write
 to any view without an `INSTEAD OF` trigger for it. A PostgreSQL view of a view that is not
-materialized, and a write sqlty cannot attribute to one view, MUST NOT be reported.
+materialized, and a write SQLTy cannot attribute to one view, MUST NOT be reported.
 Verified by: tests/mdtest/postgres/view_writes.md, tests/mdtest/sqlite/view_writes.md
 
 r[sql.writes.always-true]

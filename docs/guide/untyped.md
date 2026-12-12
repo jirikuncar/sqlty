@@ -1,12 +1,12 @@
 ---
-description: What sqlty does when it cannot infer a query's row type, how the UNTYPED sentinel marks such queries, and how the untyped-query rule reports them.
+description: What SQLTy does when it cannot infer a query's row type, how the UNTYPED sentinel marks such queries, and how the untyped-query rule reports them.
 ---
 
 # Untyped queries
 
-Some queries return rows whose type sqlty cannot infer: columns of tables without a schema,
+Some queries return rows whose type SQLTy cannot infer: columns of tables without a schema,
 an expression it has no rule for (a function the schema doesn't declare), and
-`SELECT` statements sqlty cannot parse. One untyped column leaves the whole row untyped. By
+`SELECT` statements SQLTy cannot parse. One untyped column leaves the whole row untyped. By
 default `sqlty rewrite` leaves them as plain strings, so nothing marks them as untyped:
 
 ```python

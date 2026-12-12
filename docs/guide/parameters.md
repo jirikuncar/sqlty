@@ -1,12 +1,12 @@
 ---
 title: "Type-checked SQL query parameters"
-description: How sqlty types query placeholders like %s, $1, ? and :name from where they sit in the SQL, and checks the arguments each call passes against them.
+description: How SQLTy types query placeholders like %s, $1, ? and :name from where they sit in the SQL, and checks the arguments each call passes against them.
 ---
 
 # Query parameters
 
 A placeholder (`%s`, `%(name)s`, `$1`, `?`, `:name`) has no type of its own.
-sqlty gives it one from where it sits in the query, and `sqlty check` compares
+SQLTy gives it one from where it sits in the query, and `sqlty check` compares
 the arguments a call passes against it.
 
 `schema.sql`:

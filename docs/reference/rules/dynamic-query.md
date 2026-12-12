@@ -23,7 +23,7 @@ every path that builds it ([query variants](../../guide/query-variants.md)); a q
 with more variants than `max-query-variants` is reported here, with their count.
 
 Off by default: passing a helper a query held in a variable or built by a call is
-common and not wrong, and sqlty cannot read every such query, so the rule would report
+common and not wrong, and SQLTy cannot read every such query, so the rule would report
 working code. Turn it on to list the helper calls `check` skips; with
 `preview = false` that includes the queries built in branches:
 
@@ -98,9 +98,9 @@ db.Query(string(users.GetUser), id)                    // checked, not reported
 
 ## Why is this bad?
 
-sqlty reads queries from the source text, so it never sees these: the row type is not
+SQLTy reads queries from the source text, so it never sees these: the row type is not
 compared with the query and the parameters are not checked. Nothing reports them by
-default, so you cannot tell which calls sqlty skipped. `sqlty check --statistics`
+default, so you cannot tell which calls SQLTy skipped. `sqlty check --statistics`
 counts them under `dynamic-query`.
 
 ## Fix

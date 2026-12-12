@@ -28,7 +28,7 @@ One built from names bound in branches is checked along every path instead
 
 ## Why is this bad?
 
-sqlty reads queries from the source text, so it neither rewrites nor checks
+SQLTy reads queries from the source text, so it neither rewrites nor checks
 these: the row type is never inferred or compared.
 
 ## Example

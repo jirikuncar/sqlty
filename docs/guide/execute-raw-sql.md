@@ -10,7 +10,7 @@ parameters, and rows back. The driver can't tell your type checker what those
 rows hold, so they arrive as `Any` or `tuple[Any, ...]`, and a typo in a column
 name shows up only when the query runs.
 
-sqlty reads the query and your schema, and gives each query a row type. This page
+SQLTy reads the query and your schema, and gives each query a row type. This page
 shows how to perform raw SQL queries with each common driver so that the rows are
 typed and the SQL checked against the schema, without a database.
 
@@ -50,7 +50,7 @@ See [Writing queries](writing-queries.md) for the marker and
 ## Pass values as parameters
 
 Never build a query with an f-string, `%` or `+`. A value merged into the SQL
-text can change what the query does (SQL injection), and sqlty skips f-strings
+text can change what the query does (SQL injection), and SQLTy skips f-strings
 because their SQL isn't known until run time. Every driver takes the values
 separately, in its own placeholder style:
 
@@ -73,7 +73,7 @@ checks the SQL and the row type.
 ## sqlite3
 
 [`Connection.execute`](https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.execute)
-creates a cursor and runs the query on it. sqlty checks the parameters of the call:
+creates a cursor and runs the query on it. SQLTy checks the parameters of the call:
 
 ```toml
 [tool.sqlty]
@@ -223,7 +223,7 @@ async def rename(pool: aio.Pool, user_id: int, name: str) -> None:
 
 [`text()`](https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.text)
 runs a raw SQL string through SQLAlchemy, with `:name` placeholders and a dict
-of values. sqlty reads `:name` with the `postgres`, `sqlite` and `mysql` dialects:
+of values. SQLTy reads `:name` with the `postgres`, `sqlite` and `mysql` dialects:
 
 ```python
 from typing import NamedTuple

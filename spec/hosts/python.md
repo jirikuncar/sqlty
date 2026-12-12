@@ -19,35 +19,35 @@ Verified by: tests/mdtest/check/unparsed_query.md
 
 r[hosts.python.source.encoding]
 Source MUST be read as UTF-8. A file that is not UTF-8 is reported (exit 2) and skipped; a
-file sqlty changes keeps its byte order mark and the line ending of its first line.
+file SQLTy changes keeps its byte order mark and the line ending of its first line.
 Verified by: rust/crates/sqlty-cli/tests/cli.rs, tests/test_core_invariants.py::test_crlf_outputs
 
 r[hosts.python.source.version]
 Sources MUST be read as the configured Python version (3.12 to 3.15): its standard
 library, and closed `TypedDict`s from 3.15 on.
-Verified by: tests/mdtest/check/typeddict_qualifiers.md, tests/mdtest/types/typeddict_openness.md
-Status: divergent (D10)
+Verified by: tests/mdtest/check/typeddict_qualifiers.md, tests/mdtest/types/typeddict_openness.md, tests/mdtest/types/resolution.md
 
 r[hosts.python.versions]
 Every requirement of this host MUST hold at each `python-version` from 3.12 to 3.15
 ([adr/0025](../../adr/0025-python-3-12-and-newer.md)), except
 where the table below names the version a feature arrives in: from that version on the
-requirement holds, below it sqlty MUST do what the table says. A new exception is a row
+requirement holds, below it SQLTy MUST do what the table says. A new exception is a row
 here and an mdtest at the versions on each side.
-Status: planned ([plan](../../plans/2026-12-09-python-versions.md))
+Verified by: tests/mdtest/check/python_versions.md, tests/mdtest/types/resolution.md, tests/mdtest/types/typeddict_openness.md, .github/workflows/tests.yml
 
 | Feature | From | Below it |
 |---------|------|----------|
-| Syntax: type parameter defaults 3.13, t-strings and `except A, B:` without brackets 3.14, `lazy import` 3.15 | the version named | the module is unparsed (`r[hosts.python.source.unparsed]`), as CPython rejects it |
+| Syntax: type parameter defaults 3.13, t-strings and `except A, B:` without brackets 3.14, `lazy import`, unpacking in comprehensions and `case +1:` 3.15 | the version named | the module is unparsed (`r[hosts.python.source.unparsed]`), as CPython rejects it |
 | A standard-library module or class (typeshed `VERSIONS` and `sys.version_info` guards) | its first version, up to its removal | the name is unresolved |
-| `SQLTemplate` and `string.templatelib` at runtime; `SQLTemplate[T]` for t-strings | 3.14 | `sqlty` imports without them; t-strings do not parse (first row) |
+| `string.templatelib`, so a `SQLTemplate[T]` of a t-string | 3.14 | `sqlty` and `SQLTemplate` import, but no template exists to wrap; t-strings do not parse (first row) |
 | Closed parameter `TypedDict`s (PEP 728), with an explicit `python-version` or `requires-python` | 3.15 | open |
 
 r[hosts.python.versions.suite]
 The Python mdtests MUST run at every version from 3.12 to 3.15, read as the environment's
 version (not an explicit one). A section that sets `python-version` or `requires-python`
 is read at that version, or its lower bound, alone. A section whose result depends on the
-version MUST set it and name the row of the table above it tests.
+version MUST set it and name the row of the table above it tests, in the section or in
+its file's introduction.
 Verified by: rust/crates/sqlty-python/tests/mdtest.rs::mdtest, tests/mdtest/types/resolution.md
 
 ## Finding queries
@@ -121,7 +121,7 @@ r[hosts.python.sql.generic]
 `SQL[R, P]` MUST carry the row type `R` (covariant) and the parameter type `P`
 (contravariant, default `Any`); `NoParams` is the `P` of a query without parameters;
 `Bound` is a query bound to its arguments; `SQLTemplate[R]` does for t-strings what `SQL`
-does for strings; `UNTYPED` marks a row type sqlty cannot infer; `sqlty.JSON` marks JSON of
+does for strings; `UNTYPED` marks a row type SQLTy cannot infer; `sqlty.JSON` marks JSON of
 unknown shape.
 Verified by: tests/test_typecheckers.py, docs/reference/python-api.md
 

@@ -96,11 +96,6 @@ a, b = SQL[tuple[int]]("--sql\nSELECT 1::INTEGER"), SQL[tuple[int]]("--sql\nSELE
 
 ## Other arguments are reported, not edited
 
-```toml
-[tool.sqlty]
-python-version = "3.14"
-```
-
 A wrapper whose argument is not only string literals is neither checked nor
 edited; `unchecked-query` reports it.
 
@@ -149,6 +144,8 @@ y = SQL[Any](f"--sql\nSELECT {column} FROM users")
 [tool.sqlty]
 python-version = "3.14"
 ```
+
+T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row).
 
 ```python
 from typing import Any

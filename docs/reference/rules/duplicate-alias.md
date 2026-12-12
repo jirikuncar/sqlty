@@ -47,7 +47,7 @@ related information, `sqlty check` as a note under it.
 
 PostgreSQL rejects the query with `table name "p" specified more than once`,
 MySQL with `Not unique table/alias: 'p'`. The columns of the query can't be
-told apart, so sqlty doesn't report them as unknown either.
+told apart, so SQLTy doesn't report them as unknown either.
 
 ## How to fix
 

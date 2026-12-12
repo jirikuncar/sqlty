@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-The sqlty engine compiled to WebAssembly: type-check, complete and fix the SQL in
+The SQLTy engine compiled to WebAssembly: type-check, complete and fix the SQL in
 Python source from a browser, an editor or Node.js. The
 [playground](https://sqlty.kuncar.dev/playground/) and the VS Code extension for the
 web run it.
