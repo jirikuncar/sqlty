@@ -1,0 +1,101 @@
+# The argument of `SQL[...]` needs no marker
+
+`SQL[...]` names its argument a query, so its string literals are read without `--sql`:
+checked, rewritten, highlighted and completed like a marked string.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER NOT NULL, name TEXT);
+```
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+## Checked
+
+The error is placed on the name, in a literal of an implicit concatenation too.
+
+```python
+from sqlty import SQL
+
+# error[33:37]: [unknown-column] "column `nope` does not exist in `users`"
+a = SQL[tuple[int]]("SELECT id, nope FROM users")
+# error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
+b = SQL[tuple[str]]("SELECT id FROM users")
+# error[+2.23:+2.27]: [unknown-column] "column `nope` does not exist in `users`"
+c = SQL[tuple[int]](
+    "SELECT id "
+    "FROM users WHERE nope = 1"
+)
+```
+
+## Rewritten
+
+The parameter types are added as for a marked string; a plain string stays as written.
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[int]]("SELECT id FROM users WHERE id = $1")
+plain = "SELECT id FROM users"
+# rewritten: q = SQL[tuple[int], tuple[int | None]]("SELECT id FROM users WHERE id = $1")
+# rewritten: plain = "SELECT id FROM users"
+```
+
+## Highlighted
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[int]]("SELECT id FROM users")
+# highlighted: keyword SELECT
+# highlighted: property id
+# highlighted: keyword FROM
+# highlighted: class users
+```
+
+## Completed
+
+```python
+from sqlty import SQL
+
+q = SQL[tuple[int]]("SELECT id FROM users WHERE na<CURSOR>")
+# completions: name column users
+```
+
+## Passed to a call
+
+A call that runs the query reads it, against its own database.
+
+```toml
+[tool.sqlty.databases.analytics]
+schema = "analytics.sql"
+
+[[tool.sqlty.databases.analytics.functions]]
+import-path = "pkg.warehouse.fetch"
+query-param = "query"
+```
+
+`analytics.sql`:
+
+```sql
+CREATE TABLE events (n INTEGER NOT NULL);
+```
+
+`pkg/warehouse.py`:
+
+```python
+def fetch(query: str) -> list[tuple[int]]: ...
+```
+
+```python
+from pkg.warehouse import fetch
+from sqlty import SQL
+
+# error:
+fetch(SQL[tuple[int]]("SELECT n FROM events"))
+```

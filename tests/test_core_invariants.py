@@ -6,6 +6,7 @@ import collections
 import dataclasses
 import io
 import re
+import sys
 import time
 import tokenize
 import tomllib
@@ -15,7 +16,7 @@ from typing import Any
 import pytest
 
 import sqlty.core as core
-from sqlty._core import query_sites
+from sqlty._core import query_sites, query_starts
 from sqlty.core import Diagnostic, ParsedSource, helper_sites
 from tests._core_views import NAME_RULES
 from tests._mdtest.parser import parse
@@ -204,6 +205,32 @@ def _tail(query: str) -> str:
 _MARKER_LINE = re.compile(r"^.*--\s*sql\b.*\n", re.IGNORECASE | re.MULTILINE)
 
 
+def _string_groups(source: str, tokens: list[tokenize.TokenInfo]) -> dict[int, str]:
+    line_starts = [0]
+    for line in source.splitlines(keepends=True):
+        line_starts.append(line_starts[-1] + len(line.encode()))
+    lines = source.splitlines(keepends=True)
+    groups: dict[int, str] = {}
+    first: int | None = None
+    for token in tokens:
+        if token.type in (tokenize.NL, tokenize.COMMENT):
+            continue
+        if token.type != tokenize.STRING:
+            first = None
+            continue
+        value = ast.literal_eval(token.string)
+        if not isinstance(value, str):
+            first = None
+            continue
+        row, col = token.start
+        at = line_starts[row - 1] + len(lines[row - 1][:col].encode())
+        if first is None:
+            first, groups[at] = at, value
+        else:
+            groups[first] += value
+    return groups
+
+
 @pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_completion_finds_what_check_reads(source: str, options: core.Settings) -> None:
     parsed = ParsedSource(source)
@@ -219,11 +246,17 @@ def test_completion_finds_what_check_reads(source: str, options: core.Settings) 
         )
         if kind == "query" and line not in templates
     )
+    helpers = helper_sites(parsed, None)
     expected.update(
-        _tail(query)
-        for _, queries, _, start in helper_sites(parsed, None)
-        if start is not None
-        for query in queries
+        _tail(query) for _, queries, _, start in helpers if start is not None for query in queries
+    )
+    literals = _string_groups(source, tokens)
+    read_by_helpers = {start for *_, start in helpers}
+    unmarked = {at: text for at, text in literals.items() if _tail(text) == text}
+    expected.update(
+        unmarked[start]
+        for start in query_starts(source, version=sys.version_info[:2])
+        if start not in read_by_helpers and start in unmarked
     )
     found: list[str] = []
     joined = False

@@ -600,7 +600,14 @@ fn a_wrapper_call_is_reported_on_the_line_it_starts() {
         "s = SQL[tuple[str]](\"plain\")\n",
     );
     let lines: Vec<(usize, Rule)> = check_pg(source).iter().map(|d| (d.line, d.rule)).collect();
-    assert_eq!(lines, [(1, Rule::NarrowType), (3, Rule::NarrowType)]);
+    assert_eq!(
+        lines,
+        [
+            (1, Rule::NarrowType),
+            (3, Rule::NarrowType),
+            (6, Rule::UnparsedQuery)
+        ]
+    );
 }
 
 #[test]

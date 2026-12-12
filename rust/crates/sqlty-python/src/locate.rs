@@ -25,7 +25,8 @@ use sqlty_sql::highlight::{highlight, Highlight};
 
 use crate::options::ImportStyle;
 use crate::scan::Scan;
-use crate::sql_marker::{after_marker, escapes, extract_string_content};
+use crate::sql_marker::{after_marker, decode_escapes, escapes, extract_string_content};
+use crate::wrappers::content;
 
 const MARKER: &str = "--sql";
 
@@ -75,10 +76,11 @@ impl<'s> Queries<'s> {
             .marked_strings()
             .into_iter()
             .map(|(_, strings, wrapper)| {
-                let route = if wrapper {
-                    Route::Wrapper
-                } else {
-                    Route::Marker
+                let marked = after_marker(&decode_escapes(&content(source, &strings))).is_some();
+                let route = match (wrapper, marked) {
+                    (false, _) => Route::Marker,
+                    (true, true) => Route::Wrapper,
+                    (true, false) => Route::Helper,
                 };
                 (strings, route)
             })

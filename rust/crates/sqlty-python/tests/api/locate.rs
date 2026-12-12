@@ -161,13 +161,13 @@ fn highlights_each_checked_string() {
             ("FROM".into(), Keyword),
         ]
     );
-    for unchecked in [
-        r#"q = "SELECT 1""#,
-        r#"q = f"--sql\nSELECT {x}""#,
-        r#"q = SQL[int]("SELECT 1")"#,
-    ] {
+    for unchecked in [r#"q = "SELECT 1""#, r#"q = f"--sql\nSELECT {x}""#] {
         assert_eq!(colored(unchecked, &[]), [], "{unchecked}");
     }
+    assert_eq!(
+        colored(r#"q = SQL[int]("SELECT 1")"#, &[]),
+        [("SELECT".into(), Keyword), ("1".into(), Number)]
+    );
 }
 
 #[test]
@@ -200,12 +200,13 @@ fn rarer_sites_and_offsets() {
         ),
         []
     );
-    for unchecked in [
-        "from sqlty import SQL\nq = SQL[int](\"SELECT 1\")",
-        "from sqlty import SQL\nq = SQL[int](f\"--sql\\nSELECT {x}\")",
-    ] {
-        assert_eq!(colored(unchecked, &[]), [], "{unchecked}");
-    }
+    assert_eq!(
+        colored(
+            "from sqlty import SQL\nq = SQL[int](f\"--sql\\nSELECT {x}\")",
+            &[]
+        ),
+        []
+    );
     let source = r#"q = "--sql\nSELECT '\u2014\t' FROM t""#;
     let queries = Queries::new(source, &ImportStyle::parse(None).unwrap(), &[]);
     let escape = source.find(r"\t").unwrap();

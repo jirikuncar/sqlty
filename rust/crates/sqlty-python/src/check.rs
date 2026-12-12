@@ -32,6 +32,7 @@ use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::scopes::{class_of, dotted, is_scalar, Key, Node, Param, Scope};
 use crate::source_types::Project;
+use crate::sql_marker::{after_marker, decode_escapes};
 use crate::types::compat::{column_literal_values, extra_literals};
 use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
@@ -1443,6 +1444,27 @@ pub fn query_starts(
     starts
 }
 
+fn wrappers_passed<'c, 'a: 'c>(
+    scan: &Scan<'_>,
+    calls: impl Iterator<Item = &'c Call<'a>>,
+) -> Vec<Range<usize>> {
+    let text = scan.source();
+    let starts: HashSet<usize> = calls
+        .filter(|call| !call.literal)
+        .filter_map(|call| call.query_span.map(|span| span.0))
+        .collect();
+    scan.calls
+        .iter()
+        .filter(|wrapper| starts.contains(&wrapper.span.start))
+        .filter(|wrapper| {
+            wrapper
+                .content(text)
+                .is_some_and(|content| after_marker(&decode_escapes(&content)).is_none())
+        })
+        .map(|wrapper| wrapper.span.clone())
+        .collect()
+}
+
 /// [`diagnostics`] of `parsed`, else [`unparsed`] of `text`; a panic becomes one
 /// `internal-error` in their place, so one module cannot stop a whole check.
 pub fn module(text: &str, parsed: Option<&Arc<Source>>, run: &Run<'_>) -> Found {
@@ -1800,6 +1822,14 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     let (driver_calls, tuple_rows, no_rows) =
         driver_calls_in(source, &facts, &types, run.helpers.is_some());
     drop_params_read_by_drivers(&mut found, &driver_calls);
+    if !base.is_empty() {
+        let passed = wrappers_passed(scanned(), found.iter().chain(&driver_calls));
+        base.retain(|diagnostic| {
+            !passed
+                .iter()
+                .any(|span| span.contains(&diagnostic.span.start))
+        });
+    }
     let typed: HashSet<usize> = found.iter().flat_map(Call::typed_lines).collect();
     let (branched, found) = split_variants(found);
     base.retain(|diagnostic| {

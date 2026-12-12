@@ -52,6 +52,18 @@ query = "-- sql\nSELECT CAST(id AS SIGNED) FROM users"
 # rewritten: query = SQL[tuple[int]]("-- sql\nSELECT CAST(id AS SIGNED) FROM users")
 ```
 
+## Inside `SQL[T](...)`
+
+`SQL[T]` already says its argument is a query, so a string you wrap yourself needs no
+marker. sqlty checks it like a marked one:
+
+```python
+from sqlty import SQL
+
+# error: [narrow-type] "SQL[tuple[str]] should be SQL[tuple[int]]"
+query = SQL[tuple[str]]("SELECT id::INTEGER FROM users")
+```
+
 ## Multi-line queries
 
 In a triple-quoted string, start the query on the line after `--sql`:

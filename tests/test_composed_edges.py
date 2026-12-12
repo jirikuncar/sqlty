@@ -29,7 +29,7 @@ def found(body: str) -> list[tuple[int, str, str]]:
 
 def test_format_without_fields_keeps_the_declared_params():
     body = """\
-BY_ID = SQL[int, tuple[int]]("SELECT id FROM t WHERE id = %s")
+BY_ID = SQL[tuple[int], tuple[int]]("SELECT id FROM t WHERE id = %s")
 def f():
     run(BY_ID.format(), int, ("x",))
 """
@@ -50,7 +50,7 @@ def f(other):
 def test_placeholder_format_must_be_a_plain_str():
     body = """\
 def f():
-    fmt = SQL[int]("s")
+    fmt = SQL[tuple[int]]("SELECT id FROM t")
     run(sql.SQL("SELECT id FROM t WHERE id = {}").format(sql.Placeholder("x", fmt)), int)
 """
     assert [rule for _, rule, _ in found(body)] == ["unchecked-query"]

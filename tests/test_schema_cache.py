@@ -34,12 +34,11 @@ def test_source_with_a_query_uses_the_schema() -> None:
     assert "SQL[tuple[int]]" in core.rewrite_source(source, core.Settings(schema_sql=_schema(0)))
 
 
-def test_sources_skipped_for_lack_of_sql_have_no_schema_diagnostics() -> None:
+def test_an_unmarked_aliased_wrapper_uses_the_schema() -> None:
     style = {"import_style": "from sqlty import SQL as Q"}
     source = 'q = Q[tuple[str]]("SELECT c0 FROM t")\n'
-    assert core.check_source(source, core.Settings(schema_sql=_schema(0), **style)) == (
-        core.check_source(source, core.Settings(**style))
-    )
+    found = core.check_source(source, core.Settings(schema_sql=_schema(0), **style))
+    assert [d["rule"] for d in found] == ["narrow-type"]
 
 
 def test_a_loaded_schema_stands_in_for_its_text() -> None:

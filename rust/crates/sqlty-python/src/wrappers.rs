@@ -124,8 +124,11 @@ pub(crate) fn query_offset(
         joined.push_str(inner);
     }
     let decoded = crate::sql_marker::decode_escapes(&joined);
-    let after = crate::sql_marker::after_marker(&decoded)?;
-    let at = offset.checked_sub("--sql".len())? + decoded.len() - after.len();
+    let (marker, after) = match crate::sql_marker::after_marker(&decoded) {
+        Some(after) => ("--sql".len(), after),
+        None => ("--sql\n".len(), &*decoded),
+    };
+    let at = offset.checked_sub(marker)? + decoded.len() - after.len();
     let at = crate::sql_marker::escaped_offset(&joined, at, end);
     let &(written, start) = starts
         .iter()

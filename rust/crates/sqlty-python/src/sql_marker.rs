@@ -52,6 +52,13 @@ pub(crate) fn marked_query(sql_content: &str) -> Option<String> {
     Some(format!("--sql{}", after_marker(&decoded)?))
 }
 
+pub(crate) fn wrapped(sql_content: String) -> String {
+    match after_marker(&decode_escapes(&sql_content)) {
+        Some(_) => sql_content,
+        None => format!("--sql\n{sql_content}"),
+    }
+}
+
 pub(crate) fn decode_escapes(text: &str) -> Cow<'_, str> {
     if !text.contains('\\') {
         return Cow::Borrowed(text);

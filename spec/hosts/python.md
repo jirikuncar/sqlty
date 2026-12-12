@@ -64,7 +64,7 @@ The plain string literals passed as the argument of `SQL[...]` (`SQL[tuple[int]]
 id FROM users")`, implicitly concatenated too) MUST be read as a query without a marker:
 checked, rewritten and highlighted like a marked string. A marker there stays a comment of
 the query. `SQLTemplate[...]` t-strings still need the marker.
-Status: planned (plans/2026-12-11-engine-string-highlighting.md)
+Verified by: tests/mdtest/check/unmarked_wrapper.md, docs/guide/writing-queries.md
 
 r[hosts.python.marker.no-marker]
 A file with no marker, no `SQL[...]` wrapper, no configured helper call and no driver call

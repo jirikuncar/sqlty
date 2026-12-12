@@ -23,7 +23,7 @@ use crate::rules::{Group, Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::sql_marker::{
     after_marker, decode_escapes, ends_marker_line, extract_string_content, marked_query,
-    strip_line_break,
+    strip_line_break, wrapped,
 };
 use crate::wrappers::{content, query_offset, Call};
 use sqlty_sql::analyzer::{expand_star, parse, route, unknown_database, SchemaData};
@@ -346,7 +346,7 @@ impl Checker<'_> {
     fn wrapped_call(&mut self, call: &Call) {
         let scan = self.scan;
         let line = scan.lines.line(call.span.start);
-        let Some(sql_content) = call.content(scan.source()) else {
+        let Some(sql_content) = call.content(scan.source()).map(wrapped) else {
             self.unchecked_argument(call, &At::at_line(line, call.span.clone()));
             return;
         };
@@ -909,8 +909,13 @@ pub fn query_sites(
     sites.extend(
         scan.marked_strings()
             .into_iter()
-            .filter_map(|(line, strings, _)| {
-                marked_query(&content(source, &strings)).map(|sql| (line, SiteKind::Query, sql))
+            .filter_map(|(line, strings, wrapper)| {
+                let text = content(source, &strings);
+                let text = match wrapper {
+                    true => wrapped(text),
+                    false => text,
+                };
+                marked_query(&text).map(|sql| (line, SiteKind::Query, sql))
             }),
     );
     for call in &scan.calls {
@@ -947,7 +952,7 @@ pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
     scan.calls
         .iter()
         .map(|call| {
-            let query = call.content(source).and_then(|content| {
+            let query = call.content(source).map(wrapped).and_then(|content| {
                 let decoded = decode_escapes(&content);
                 let rest = after_marker(&decoded)?;
                 Some(match strip_line_break(rest) {
