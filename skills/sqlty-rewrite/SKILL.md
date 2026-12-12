@@ -9,7 +9,7 @@ description: Wrap --sql query strings as SQL[T] with sqlty rewrite, update or re
 the inferred row type, and adds the import. `sqlty strip` removes the wrappers.
 Neither changes the string itself.
 
-Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
+Run `sqlty version`: this skill may be newer or older than the installed `sqlty`.
 When it and `sqlty --help` disagree, trust the command.
 
 ## Write a new query

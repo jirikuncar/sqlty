@@ -15,7 +15,7 @@ request. Each command exits 1 on what it guards:
 | `sqlty breaking --against REF` | the schema change breaks the queries of either revision |
 | `sqlty strip --check .` | a file has `SQL[T]` wrappers, when you commit plain strings |
 
-Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
+Run `sqlty version`: this skill may be newer or older than the installed `sqlty`.
 When it and `sqlty --help` disagree, trust the command.
 
 ## GitHub Actions
@@ -42,7 +42,7 @@ jobs:
   can't find the base branch and exits 2.
 - `--output-format github` prints each diagnostic as an annotation on its line
   of the pull request's diff.
-- SQLTy must be a dependency of the project for `uv sync` to install it.
+- `sqlty` must be a dependency of the project for `uv sync` to install it.
 
 ## Pre-commit
 
@@ -60,7 +60,7 @@ repos:
 
 | Failure | Fix |
 |---------|-----|
-| the hook environment can't install SQLTy | keep `default_language_version` at Python 3.14 or newer |
+| the hook environment can't install `sqlty` | keep `default_language_version` at Python 3.14 or newer |
 | the install compiles Rust, or `cargo` is missing | install a Rust toolchain, or use the local hooks below |
 | `sqlty-rewrite` fails the commit | it rewrote files: review and stage them |
 | a schema change passes but breaks queries | update `rev`: older hooks run only on Python files, newer ones check the whole project when its schema or config changes |

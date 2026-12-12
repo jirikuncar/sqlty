@@ -59,7 +59,7 @@ test("a sqlty too old is named, one that is not sqlty is skipped", async () => {
     assert.ok("error" in found);
     assert.match(
       found.error,
-      /needs SQLTy 0\.3\.0 or newer, found 0\.2\.9 \(.*sqlty, from sqlty\.path\)/,
+      /needs sqlty 0\.3\.0 or newer, found 0\.2\.9 \(.*sqlty, from sqlty\.path\)/,
     );
     assert.deepEqual(await findServer(settings, undefined), {
       error: "SQLTy: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.",
@@ -81,7 +81,7 @@ test("versions compare by release, a pre-release as its release", () => {
 test("completion is noticed only when it is on and not advertised", () => {
   assert.equal(
     completionNotice(settings, false, "0.3.0"),
-    "SQLTy: completion needs SQLTy 0.4.0 or newer, found 0.3.0. " +
+    "SQLTy: completion needs sqlty 0.4.0 or newer, found 0.3.0. " +
       "Upgrade it: `uv add --dev 'sqlty>=0.4.0'` or `pip install -U sqlty`, " +
       "or set sqlty.completion.enable to false.",
   );

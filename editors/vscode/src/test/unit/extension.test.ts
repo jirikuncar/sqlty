@@ -101,7 +101,7 @@ test("Restricted Mode checks with the engine until the workspace is trusted", as
     ["client.start", found, "server"],
   );
   assert.deepEqual(await run("sqlty.fixAll", "sqlty.format", "sqlty.checkWorkspace"), [
-    "SQLTy: source.format.sqlty needs SQLTy 0.6.0 or newer, found 0.5.0. Upgrade it: `uv add --dev 'sqlty>=0.6.0'` or `pip install -U sqlty`.",
+    "SQLTy: source.format.sqlty needs sqlty 0.6.0 or newer, found 0.5.0. Upgrade it: `uv add --dev 'sqlty>=0.6.0'` or `pip install -U sqlty`.",
     "SQLTy: no problems outside the open files.",
   ]);
   const [info] = await run("sqlty.debugInformation");
@@ -157,9 +157,9 @@ test("settings, folders and the interpreter restart the server", async () => {
   ]);
   assert.match(
     String(calls.find(([name]) => name === "output.warn")?.[1]),
-    /completion needs SQLTy 0\.4\.0/,
+    /completion needs sqlty 0\.4\.0/,
   );
-  assert.match(String((await run("sqlty.fixAll"))[0]), /source\.fixAll\.sqlty needs SQLTy 0\.6\.0/);
+  assert.match(String((await run("sqlty.fixAll"))[0]), /source\.fixAll\.sqlty needs sqlty 0\.6\.0/);
   assert.match(
     String((await run("sqlty.debugInformation"))[0]),
     /\nCode actions: \nWorkspace folders: /,

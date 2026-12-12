@@ -250,7 +250,7 @@ function unsupported(kind: string): string | undefined {
   if (kinds.includes(kind)) {
     return undefined;
   }
-  return `SQLTy: ${kind} needs SQLTy ${SOURCE_ACTIONS_VERSION} or newer, found ${running.version}. Upgrade it: \`uv add --dev 'sqlty>=${SOURCE_ACTIONS_VERSION}'\` or \`pip install -U sqlty\`.`;
+  return `SQLTy: ${kind} needs sqlty ${SOURCE_ACTIONS_VERSION} or newer, found ${running.version}. Upgrade it: \`uv add --dev 'sqlty>=${SOURCE_ACTIONS_VERSION}'\` or \`pip install -U sqlty\`.`;
 }
 
 async function sourceActions(

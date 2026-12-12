@@ -27,7 +27,7 @@ Dependabot keeps the dependencies current.
 ## What SQLTy is built from
 
 The wheel bundles a compiled Rust extension. The crates it is built from, and
-the Python packages SQLTy depends on at runtime:
+the Python packages `sqlty` depends on at runtime:
 
 | Project | Used for | License |
 |---------|----------|---------|

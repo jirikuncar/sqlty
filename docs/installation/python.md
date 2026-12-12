@@ -93,7 +93,7 @@ and `sqlty skill --install`.
 
 ## Common questions
 
-### Should SQLTy be a dev dependency?
+### Should `sqlty` be a dev dependency?
 
 Not when your code imports `SQL` from `sqlty`: that import runs in production. When the
 code keeps plain `--sql` strings and you only run the command, a dev dependency is enough:

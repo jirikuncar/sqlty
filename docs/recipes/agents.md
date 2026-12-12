@@ -123,7 +123,7 @@ Pass `-a claude-code`, `-a codex`, `-a cursor` and so on to choose the agents.
 
 The `sqlty` package on PyPI and npm ships its skills at `.agents/skills/`, where
 [library-skills](https://library-skills.io/use/) finds them. Run it in your project
-after installing SQLTy:
+after installing `sqlty`:
 
 ```bash
 uvx library-skills --claude   # npx library-skills in a Node.js project
@@ -136,7 +136,7 @@ no longer match the installed packages: run it in pre-commit after a lock file c
 ## `sqlty skill --install`
 
 The installed `sqlty` writes the skills of its own version into the directory
-your agent reads skills from. Run it again after you upgrade SQLTy:
+your agent reads skills from. Run it again after you upgrade `sqlty`:
 
 ```bash
 sqlty skill --install .claude/skills

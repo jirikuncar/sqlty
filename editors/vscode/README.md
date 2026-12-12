@@ -36,7 +36,7 @@ Highlighting in TypeScript, JavaScript, Rust and Go; checks in Python. The same 
 TypeScript and JavaScript template literals, and Rust and Go strings and raw strings.
 
 In a `.sql` file that [`queries`](https://sqlty.kuncar.dev/guide/sql-files/) names, the server
-(SQLTy 0.9.1 or newer) colors tables, views, schemas, aliases, CTEs and columns by what they
+(`sqlty` 0.9.1 or newer) colors tables, views, schemas, aliases, CTEs and columns by what they
 resolve to in the schema. `sqlty.highlighting.enable` turns it off.
 
 ## Coming from another SQL highlighter
@@ -57,12 +57,12 @@ colors each string.
 | `sqlty.interpreter` | `[]` | The interpreter whose `sqlty` runs; empty is the one selected in the Python extension |
 | `sqlty.breaking.against` | empty | A baseline for `sqlty breaking`: a git revision, a `--save` snapshot or schema files |
 | `sqlty.breaking.direction` | `both` | `both`, `forward` or `backward`, as `sqlty breaking --direction` |
-| `sqlty.completion.enable` | `true` | Complete table, column and function names in query strings; needs SQLTy 0.4.0 or newer |
-| `sqlty.highlighting.enable` | `true` | Color `.sql` query files by the schema; needs SQLTy 0.9.1 or newer |
+| `sqlty.completion.enable` | `true` | Complete table, column and function names in query strings; needs `sqlty` 0.4.0 or newer |
+| `sqlty.highlighting.enable` | `true` | Color `.sql` query files by the schema; needs `sqlty` 0.9.1 or newer |
 | `sqlty.trace.server` | `off` | Log the protocol messages in the output channel |
 
 `sqlty` is looked up in `sqlty.path`, then in the interpreter's environment, then on `PATH`.
-The extension needs SQLTy 0.3.0 or newer: an older `sqlty` is skipped, and when every one found
+The extension needs `sqlty` 0.3.0 or newer: an older `sqlty` is skipped, and when every one found
 is older, an error names each with its version. The output channel logs the version that runs.
 
 ## Breaking changes

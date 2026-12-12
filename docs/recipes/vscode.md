@@ -128,7 +128,7 @@ Open the Command Palette (Ctrl+Shift+P, or Cmd+Shift+P on macOS) and type `sqlty
 The server checks the files open in the editor. **Check Workspace** runs `sqlty check`
 once for the rest; a file you open is the server's again.
 
-!!! note "Wrap and strip need SQLTy 0.6.0"
+!!! note "Wrap and strip need `sqlty` 0.6.0"
     An older `sqlty server` has no `source.rewrite.sqlty` or `source.strip.sqlty`
     action, and the command says so.
 
@@ -222,7 +222,7 @@ run("SELECT <CURSOR> FROM users")
     follow: a language server cannot remove the suggestions of another.
 
 Turn it off with `"sqlty.completion.enable": false`; the server then does no completion
-work. It needs SQLTy 0.4.0 or newer, and with an older one the output channel says so.
+work. It needs `sqlty` 0.4.0 or newer, and with an older one the output channel says so.
 
 ## Hover
 
@@ -348,7 +348,7 @@ Code shows one source of semantic tokens per file; the marker above colors a tem
     `"rust-analyzer.semanticHighlighting.strings.enable": false`. gopls sends no semantic
     tokens unless `ui.semanticTokens` is on.
 
-In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (SQLTy 0.9.1 or
+In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (`sqlty` 0.9.1 or
 newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,
 CTEs and columns; `sqlty.highlighting.enable` turns it off. Python files keep Pylance's
 semantic tokens, since VS Code shows one provider per file.
@@ -423,9 +423,9 @@ to try it: install the recommended **SQLTy** extension when VS Code offers it, t
 `queries.py` of another example. Each example has its own `pyproject.toml`, so each is
 checked against its own schema.
 
-!!! note "Needs SQLTy 0.6.0"
+!!! note "Needs `sqlty` 0.6.0"
     vscode.dev and github.dev install the extension from the Marketplace. The engine
-    ships with SQLTy 0.6.0; earlier releases of the web extension highlight only.
+    ships with `sqlty` 0.6.0; earlier releases of the web extension highlight only.
 
 The configuration is found as `sqlty check` finds it: the closest `sqlty.toml`,
 `pyproject.toml` with `[tool.sqlty]` or `Cargo.toml` with a SQLTy table above each file,

@@ -10,7 +10,7 @@ for Python files and gets what `sqlty check` reports as you type, the fix of
 keywords, hover, signature help for built-in functions, go to definition, and SQL
 highlighting in the strings `sqlty check` checks.
 
-Add SQLTy to the project's environment (`uv add --dev sqlty`) and start the editor from
+Add `sqlty` to the project's environment (`uv add --dev sqlty`) and start the editor from
 it, or point the client at `.venv/bin/sqlty`, so the editor runs the version CI runs.
 
 ## Neovim
@@ -335,7 +335,7 @@ the `lsp-face-semhl-keyword`, ... faces; next to ty, ty's tokens win.
 
 ## Pygments
 
-Installing SQLTy registers a [Pygments](https://pygments.org) lexer named `sqlty`: Python,
+Installing `sqlty` registers a [Pygments](https://pygments.org) lexer named `sqlty`: Python,
 with the SQL of the strings `sqlty check` reads colored as the server colors it. Point the
 `python` blocks of an MkDocs or Zensical site at it in `pymdownx.highlight`:
 

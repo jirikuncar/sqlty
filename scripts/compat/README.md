@@ -12,7 +12,7 @@ scripts/compat/run.sh sqlalchemy
 writes `reports/sqlalchemy.json` (every row) and `reports/sqlalchemy.md` (counts and
 the rows that differ). With no argument, `run.sh` runs every source. Each source is a
 dependency group of `pyproject.toml` here, pinned, and runs through
-`uv run --with-requirements`, so none is a dependency of SQLTy.
+`uv run --with-requirements`, so none is a dependency of `sqlty`.
 
 Dependabot bumps the pins weekly. Its pull request runs the `Compatibility` workflow,
 which reruns every source against PostgreSQL 17 and MySQL 8.4 and shows how the reports

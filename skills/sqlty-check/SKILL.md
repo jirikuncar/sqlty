@@ -9,7 +9,7 @@ description: Run sqlty check and act on its diagnostics, name the row type of a 
 schema, and prints one `file:line: [rule] message` per problem. It exits 1 when
 a rule with severity `error` fires; warnings alone exit 0.
 
-Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
+Run `sqlty version`: this skill may be newer or older than the installed `sqlty`.
 When it and `sqlty --help` or `sqlty rule NAME` disagree, trust the command.
 
 ## Read a diagnostic

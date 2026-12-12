@@ -11,7 +11,7 @@ query it is about, with the fix of `sqlty check --fix` as a quick fix. In a quer
 string it completes table, column and function names, and hover shows a column's type, a table's
 columns or a result column's inference rule.
 
-Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
+Run `sqlty version`: this skill may be newer or older than the installed `sqlty`.
 When it and `sqlty server --help` disagree, trust the command.
 
 ```toml

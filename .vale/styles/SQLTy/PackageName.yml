@@ -1,0 +1,9 @@
+extends: existence
+message: "Write the package or module name as `sqlty`, not the product name."
+level: error
+ignorecase: false
+vocab: false
+scope: [text, heading, title]
+tokens:
+  - '\b(?:import|imports|install|installs|installing|installed|depends on|dependency of|upgrade|uninstall) SQLTy\b'
+  - '\bSQLTy (?:package|module|wheel)\b'

@@ -17,7 +17,7 @@ sqlty breaking --against origin/main
 | backward | the queries of `--against` on the schema of `--head` | migrate first: old code, new schema |
 | forward | the queries of `--head` on the schema of `--against` | deploy first: new code, old schema |
 
-Run `sqlty version`: this skill may be newer or older than the installed SQLTy.
+Run `sqlty version`: this skill may be newer or older than the installed `sqlty`.
 When it and `sqlty breaking --help` disagree, trust the command.
 
 `--head` defaults to the working tree, uncommitted changes included. Each
