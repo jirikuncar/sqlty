@@ -361,7 +361,7 @@ def releases(browser: Browser, url: str, coverage: Coverage) -> None:
 
     page.goto(url + "?version=9.9.9")
     page.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
-    assert "sqlty 9.9.9 did not load" in page.inner_text("[data-link-status]")
+    assert "SQLTy 9.9.9 did not load" in page.inner_text("[data-link-status]")
     assert "version" not in page.url
     assert page.input_value("[data-version]") == ""
     assert not errors, errors
