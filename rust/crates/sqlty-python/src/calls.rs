@@ -363,6 +363,7 @@ pub struct Reader<'a, 'h> {
     module: Option<&'h str>,
     variants: Option<usize>,
     psycopg: Option<compose::Scan<'a>>,
+    names_psycopg: bool,
     shared: Variants<'a>,
 }
 
@@ -381,6 +382,7 @@ impl<'a, 'h> Reader<'a, 'h> {
             module,
             variants,
             psycopg: None,
+            names_psycopg: source.text.contains("psycopg"),
             shared: Variants::new(source).following(helpers, module),
         }
     }
@@ -409,7 +411,7 @@ impl<'a, 'h> Reader<'a, 'h> {
             dynamic: true,
             ..Built::default()
         };
-        let rendered = if text.contains("psycopg") {
+        let rendered = if self.names_psycopg {
             let scan = self
                 .psycopg
                 .get_or_insert_with(|| compose::Scan::new(source));
