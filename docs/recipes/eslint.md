@@ -208,9 +208,13 @@ by its name.
 - With mysql2 and better-sqlite3, an interpolated value is checked only for `null`.
 - A `sql` fragment is spliced into the query that interpolates it when the file shows its SQL:
   directly, through a `const`, a `const` arrow function or a branch of `?:`, up to 16
-  combinations. A query that interpolates a `sql(...)` helper, a fragment held anywhere else,
-  or more combinations, is skipped. The playground still skips any query that interpolates a
-  fragment.
+  combinations. With postgres.js, `IN ${sql(ids)}` is checked as a list of the array's
+  elements. A query that interpolates any other `sql(...)` helper, a fragment held anywhere
+  else, or more combinations, is skipped. The playground still skips any query that
+  interpolates a fragment.
+- A value right after `IN` is reported as `rejected-query` with type information: the
+  driver sends `IN $1`, which PostgreSQL does not parse. Write `IN ${sql(ids)}` with
+  postgres.js and `= ANY(${ids})` with node-postgres.
 - An interpolated value is checked only with type information. Date, time and interval text
   is reported only when it holds no value at all, and postgres.js values of a `boolean`
   parameter are not checked: postgres.js 3.4 sends any of them as `true` or `false`.

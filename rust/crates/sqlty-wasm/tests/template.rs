@@ -618,3 +618,101 @@ fn a_table_split_by_check_arms_is_a_union_of_row_types() {
         "{ kind: 'visa' | 'amex'; card: string; iban: null }"
     );
 }
+
+fn listed(driver: &str, sql: &[&str], expressions: &Value) -> Value {
+    let quasis: Vec<Value> = sql
+        .iter()
+        .enumerate()
+        .map(|(i, raw)| json!({"raw": raw, "start": 100 * i}))
+        .collect();
+    let expressions: Vec<Value> = expressions
+        .as_array()
+        .expect("array")
+        .iter()
+        .enumerate()
+        .map(|(i, flags)| {
+            let mut expression = json!({"start": 100 * i + 90, "end": 100 * i + 95});
+            for (key, value) in flags.as_object().expect("object") {
+                expression[key] = value.clone();
+            }
+            expression
+        })
+        .collect();
+    check(
+        "",
+        &json!({"quasis": quasis, "expressions": expressions}),
+        &json!({"typescript": {"driver": driver}}),
+    )
+}
+
+#[test]
+fn a_list_helper_after_in_is_a_list_of_its_elements() {
+    let list = json!([{"list": true, "members": [{"string": "1"}, {"string": "x"}]}]);
+    let found = listed(
+        "postgres",
+        &["SELECT id FROM users WHERE id in\n", ""],
+        &list,
+    );
+    assert_eq!(found["sql"], "SELECT id FROM users WHERE id in\n($1)");
+    assert_eq!(
+        found["problems"][0]["message"],
+        "parameter 1 is 'x', which is not valid input for integer"
+    );
+    let negated = listed(
+        "postgres",
+        &["SELECT id FROM users WHERE id NOT IN ", ""],
+        &json!([{"list": true}]),
+    );
+    assert_eq!(negated["sql"], "SELECT id FROM users WHERE id NOT IN ($1)");
+    assert_eq!(negated["type"], "{ id: number }");
+    assert_eq!(negated["problems"][0]["rule"], "stale-rewrite");
+}
+
+#[test]
+fn a_list_helper_elsewhere_or_with_another_driver_leaves_the_query_unchecked() {
+    let unchecked = json!({"problems": []});
+    let list = json!([{"list": true}]);
+    for (driver, sql) in [
+        ("postgres", ["INSERT INTO users ", ""]),
+        ("postgres", ["SELECT nope FROM users WHERE login ", ""]),
+        ("pg", ["SELECT nope FROM users WHERE id IN ", ""]),
+    ] {
+        assert_eq!(listed(driver, &sql, &list), unchecked, "{driver} {sql:?}");
+    }
+}
+
+#[test]
+fn a_typed_value_after_in_is_rejected_with_the_form_that_works() {
+    let typed = json!([{"typed": true}, {}]);
+    let sql = ["SELECT id FROM users WHERE id IN ", " OR name In ", ""];
+    let problems = |driver: &str| -> Vec<Value> {
+        listed(driver, &sql, &typed)["problems"]
+            .as_array()
+            .expect("problems")
+            .iter()
+            .map(|p| json!([p["rule"], p["message"], p["start"], p["end"]]))
+            .collect()
+    };
+    assert_eq!(
+        problems("postgres"),
+        [json!(["rejected-query", "the driver sends this as `IN $1`, which PostgreSQL does not parse: use `IN ${sql(...)}`", 90, 95])]
+    );
+    assert_eq!(
+        problems("pg"),
+        [json!(["rejected-query", "the driver sends this as `IN $1`, which PostgreSQL does not parse: use `= ANY(${...})`", 90, 95])]
+    );
+    let quiet = listed("postgres", &sql, &typed);
+    assert!(quiet.get("type").is_none());
+    let ignored = check(
+        "",
+        &json!({"quasis": [{"raw": "SELECT id FROM users WHERE id IN ", "start": 0}, {"raw": "", "start": 100}], "expressions": [{"start": 90, "end": 95, "typed": true}]}),
+        &json!({"typescript": {"driver": "postgres"}, "config": "[rules]\n\"rejected-query\" = \"ignore\"\n"}),
+    );
+    assert_eq!(ignored["problems"][0]["rule"], "stale-rewrite");
+    let sqlite = check(
+        "",
+        &json!({"quasis": [{"raw": "SELECT id FROM users WHERE id IN ", "start": 0}, {"raw": "", "start": 100}], "expressions": [{"start": 90, "end": 95, "typed": true}]}),
+        &json!({"dialect": "sqlite", "typescript": {"driver": "better-sqlite3"}}),
+    );
+    assert_eq!(sqlite["problems"][0]["rule"], "stale-rewrite");
+}

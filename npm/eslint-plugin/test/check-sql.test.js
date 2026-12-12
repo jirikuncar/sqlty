@@ -99,6 +99,11 @@ export const same = (id) => sql\`SELECT id FROM users \${id ? sql\`WHERE id > \$
 const build = (n) => (n > 0 ? build(n - 1) : sql\`SELECT 1\`);`,
     },
     {
+      name: "without type information a list helper skips the query and a value after IN is not judged",
+      options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: "sql`SELECT nope FROM users WHERE id IN ${sql(ids)}`; sql`SELECT id FROM users WHERE id IN ${ids}`",
+    },
+    {
       name: "a fragment whose SQL is not known skips the query",
       options: options(),
       code: "declare const where: any; sql`SELECT * FROM ${sql(table)} ${sql`WHERE nope = 1`}`; sql`SELECT nope FROM users ${a ? sql(b) : sql``}`",
@@ -431,6 +436,31 @@ sql\`INSERT INTO pets (id, kind) VALUES (\${gone}, \${new Date()})\`;`,
         { message: "parameter 2 is '2024-01-02T03:04:05.000+00:00', not one of 'cat', 'dog', 'hamster' [param-type-mismatch]" },
       ],
     },
+    {
+      name: "a list helper after IN is a list of its elements, the query checked",
+      filename: file,
+      options: options(),
+      code: `declare const sql: any; declare const ids: ("1" | "x")[];
+sql<{ id: string }>\`SELECT id FROM users WHERE id IN \${sql(ids)}\`;
+sql\`SELECT nope FROM users WHERE id NOT IN \${sql(["1"] as const)}\`;`,
+      errors: [
+        { message: "parameter 1 is 'x', which is not valid input for bigint [param-type-mismatch]" },
+        { message: "column `nope` does not exist in `users` [unknown-column]" },
+      ],
+    },
+    ...[
+      ["postgres", "`IN ${sql(...)}`"],
+      ["pg", "`= ANY(${...})`"],
+    ].map(([driver, form]) => ({
+      name: `${driver}: a value after IN is rejected, one of unknown type is not`,
+      filename: file,
+      options: options({ driver, targets: [{ tag: "sql", skipTypeAnnotations: true }] }),
+      code: `declare const sql: any; declare const ids: string[]; declare const anything: unknown;
+sql\`SELECT id FROM users WHERE id IN \${ids} OR id IN \${anything}\`;
+const among = <T,>(list: T) => sql\`SELECT id FROM users WHERE id IN \${list}\`;
+sql\`SELECT nope FROM users \${sql("users")}\`;`,
+      errors: [{ message: `the driver sends this as \`IN $1\`, which PostgreSQL does not parse: use ${form} [rejected-query]` }],
+    })),
     ...["mysql", "SQLite"].map((dialect) => ({
       name: `${dialect}: only null is judged`,
       filename: file,

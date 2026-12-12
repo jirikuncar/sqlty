@@ -125,19 +125,20 @@ function expandType(node, sourceCode, text, kept, seen = new Set()) {
 }
 
 /**
- * The values `node` may hold, each as the engine judges what the driver sends, by its TypeScript type;
- * `[]` without type information. A `const` bound to a literal is that literal. A member of no
- * value the plugin knows, such as `string`, `any` or an object, is left out.
+ * The values `node` may hold, or each element of `elements` when given, each as the engine judges
+ * what the driver sends, by its TypeScript type; `[]` without type information. A `const` bound to
+ * a literal is that literal. A member of no value the plugin knows, such as `string`, `any` or an
+ * object, is left out.
  */
-function membersOf(node, sourceCode) {
+function membersOf(node, sourceCode, elements) {
   const services = sourceCode.parserServices;
   if (!services?.program) return [];
   const checker = services.program.getTypeChecker();
   const bound = node.type === "Identifier" && constant(node, sourceCode);
   const init = bound && bound.node.id === bound.name ? bound.node.init : undefined;
   const literal = init && (init.type === "Literal" || (init.type === "UnaryExpression" && init.operator === "-" && init.argument.type === "Literal"));
-  const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(literal ? init : node));
-  return (type.isUnion() ? type.types : [type]).flatMap((member) => {
+  const types = elements ?? [checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(literal ? init : node))];
+  return types.flatMap((type) => (type.isUnion() ? type.types : [type])).flatMap((member) => {
     if (member.isStringLiteral()) return member.value.isWellFormed() ? [{ string: member.value }] : [];
     if (member.isNumberLiteral()) return [{ number: String(member.value) }];
     if (typeof member.value?.base10Value === "string") return [{ bigint: `${member.value.negative ? "-" : ""}${member.value.base10Value}` }];
@@ -146,6 +147,24 @@ function membersOf(node, sourceCode) {
     if (name === "null" || name === "undefined") return [{ [name]: true }];
     return name === "Date" ? [{ date: true }] : [];
   });
+}
+
+/** The element types of the array or tuple `node` holds; `undefined` for another value or without type information. */
+function elementsOf(node, sourceCode) {
+  const services = sourceCode.parserServices;
+  if (!services?.program) return undefined;
+  const checker = services.program.getTypeChecker();
+  const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(node));
+  return checker.isArrayType(type) || checker.isTupleType(type) ? checker.getTypeArguments(type) : undefined;
+}
+
+/** Whether type information says what `node` holds: not `any`, `unknown` or a type parameter. */
+function known(node, sourceCode) {
+  const services = sourceCode.parserServices;
+  if (!services?.program) return false;
+  const checker = services.program.getTypeChecker();
+  const type = checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(node));
+  return !type.isTypeParameter() && !["any", "unknown"].includes(checker.typeToString(type));
 }
 
 /** The one `const` declaration of the variable `name` refers to, if it is one. */
@@ -209,6 +228,7 @@ const checkSql = {
       return name && targets.find((target) => target.matches(name));
     };
     const isTemplate = (node) => node?.type === "TaggedTemplateExpression" && targeted(node.tag);
+    const listed = (node) => (node.type === "CallExpression" && targeted(node.callee) && node.arguments.length === 1 ? elementsOf(node.arguments[0], sourceCode) : undefined);
 
     /**
      * The fragments `node` may be, each `{ tokens, choices }`: `{ text: true, raw, start }`
@@ -232,7 +252,7 @@ const checkSql = {
         if (init) return spliceable(alternatives(init, depth + 1));
       }
       if (node.type === "CallExpression") {
-        if (targeted(node.callee)) return null;
+        if (targeted(node.callee)) return listed(node) && value;
         const init = node.callee.type === "Identifier" ? constInit(node.callee, sourceCode) : undefined;
         if (init?.type === "ArrowFunctionExpression" && init.body.type !== "BlockStatement") return spliceable(alternatives(init.body, depth + 1));
       }
@@ -282,7 +302,8 @@ const checkSql = {
           quasis.at(-1).pieces.push(token);
           continue;
         }
-        expressions.push({ start: token.range[0], end: token.range[1], members: judging ? membersOf(token, sourceCode) : [] });
+        const elements = listed(token);
+        expressions.push({ start: token.range[0], end: token.range[1], members: judging ? membersOf(token, sourceCode, elements) : [], list: !!elements, typed: known(token, sourceCode) });
         quasis.push({ pieces: [] });
       }
       return { quasis, expressions };

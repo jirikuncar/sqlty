@@ -36,7 +36,6 @@ type, and each element value the TypeScript type allows MUST be judged as an int
 value. Any other call of the target tag (another argument, another place, another driver)
 MUST leave the query unchecked.
 Verified by: rust/crates/sqlty-wasm/tests/template.rs, npm/eslint-plugin/test/check-sql.test.js
-Status: planned (plans/2026-12-11-typescript-list-helper.md)
 
 r[hosts.typescript.in-value]
 With node-postgres or postgres.js and type information, a value right after `IN` or
@@ -49,7 +48,6 @@ nothing MUST be reported. `IN :name` and `IN $n` elsewhere stay list parameters,
 `= ANY(...)`, because those hosts cannot tell whether their driver expands lists; the
 ESLint plugin knows its driver does not.
 Verified by: rust/crates/sqlty-wasm/tests/template.rs, npm/eslint-plugin/test/check-sql.test.js
-Status: planned (plans/2026-12-11-typescript-list-helper.md)
 
 r[hosts.typescript.types]
 Each column's TypeScript type MUST be what the configured driver returns
