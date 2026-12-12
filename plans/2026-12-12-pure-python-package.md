@@ -25,7 +25,7 @@ pip install --no-deps sqlty        # runtime only, about 100 KB
 | 3 | `sqlty` shim script: `os.execv` on POSIX, `subprocess` + exit code on Windows, `--python sys.executable`; exit 2 naming `sqlty-cli` when missing | `tests/test_packaging.py`: `pip`, `uvx`, `uv tool install` each run `sqlty version`; `--no-deps` install imports `sqlty` and the drivers |
 | 4 | Magic codec through stage 1 | `tests/mdtest/codec/basic_codec.md` unchanged; files without the declaration start no process |
 | 5 | Port the engine tests that use `sqlty.core`, `_core` or `_cli` in-process (about 506 functions) to cargo tests, trycmd or `sqlty` subprocess runs; the no-exec harness count must not drop | harness count, coverage gates |
-| 6 | Delete `sqlty.core`, `_core.pyi`, `_helpers.py`, `_source.py`, `_lint.py`, `rust/crates/sqlty-ext`, `src/sqlty/lexer.py` and the pygments entry point; docs `python-api.md` loses the `sqlty.core` section | `tests/test_docs.py`, `test_public_api_tests.py` |
+| 6 | Delete `sqlty.core`, `_core.pyi`, `_helpers.py`, `_source.py`, `_lint.py`, `rust/crates/sqlty-ext`, the pygments entry point and `src/sqlty/lexer.py` (moved to a docs-only lexer, open question 1); docs `python-api.md` loses the `sqlty.core` section | `tests/test_docs.py`, `test_public_api_tests.py` |
 | 7 | CI: Python jobs install the Linux `sqlty-cli` wheel built once per run; release builds `sqlty-cli` wheels from the 6 binaries it already builds for npm and Homebrew, plus one pure `sqlty` wheel and sdist | `tests.yml` and `pypi.yml` runs green; release dry run on a branch with Jiri's ok |
 | 8 | Docs: installation, magic-codec guide (one process per codec file), release notes (`sqlty.core` removed) | docs build |
 
@@ -61,8 +61,10 @@ Homebrew, so `r[cli.one]` holds by construction.
 
 ## Open questions
 
-1. Docs highlighting (`zensical.toml` `extend_pygments_lang`) needs SQL highlights without
-   `_core`. Options: (a) a docs-only lexer that runs `sqlty` once per page through a new
-   hidden command; (b) `@sqlty/wasm` from Node in the docs build; (c) plain Python
-   highlighting. Recommended: (a).
+1. Docs highlighting (`zensical.toml` `extend_pygments_lang`): decided 2026-12-12, a
+   docs-only pygments lexer in the repo (no PyPI package) asks the binary. It starts one
+   `sqlty server` for the build and requests the semantic tokens of each code block
+   (`r[editor.lsp.tokens]`, branch `feat/highlight-checked-strings`); until that lands, a
+   hidden `sqlty highlight -` command reading stdin. Either way one engine answers, as the
+   editor and playground do.
 2. Is the `sqlty-cli` pin exact (`==`), as polars pins `polars-runtime-32`? Recommended: yes.
