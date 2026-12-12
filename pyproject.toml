@@ -195,7 +195,7 @@ include = ["src", "examples"]
 
 [tool.ruff]
 target-version = "py312"
-per-file-target-version = { "tests/test_psycopg_templates.py" = "py314", "tests/test_template_strings.py" = "py314" }
+per-file-target-version = { "editors/vscode/fixture/highlight.py" = "py314", "tests/test_psycopg_templates.py" = "py314", "tests/test_template_strings.py" = "py314" }
 line-length = 100
 # Markdown code blocks are test data (mdtest, README) and must not be reformatted.
 extend-exclude = ["tests/typechecks", "*.md", "rust/crates/sqlty-cli/tests/cli"]
