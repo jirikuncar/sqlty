@@ -1337,7 +1337,14 @@ fn helper_sites_of_generated_modules_do_not_panic() {
     check(case, |text| {
         if let Some(source) = Source::new(text.as_str(), VERSION) {
             let source = source.named(Some("app.use"));
-            sqlty_python::check::sites(&source, Some(&SITES_INDEX), Some("app.use"), None);
+            sqlty_python::check::sites(
+                &source,
+                sqlty_python::check::Reading {
+                    helpers: Some(&SITES_INDEX),
+                    module: Some("app.use"),
+                    variants: None,
+                },
+            );
         }
         Ok(())
     });
