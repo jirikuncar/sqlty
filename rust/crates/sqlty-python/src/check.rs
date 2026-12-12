@@ -1401,7 +1401,7 @@ pub fn sites(
         types.get_or_init(|| facts.arg_types(helpers.map(|helpers| Project { helpers, module })))
     };
     let calls = helper_calls_in(&facts, helpers, module, variants, &types);
-    sites_of(source, &facts, calls)
+    sites_of(&facts, calls)
 }
 
 /// [`sites`], and the driver calls whose queries no helper call passes, as
@@ -1432,10 +1432,10 @@ pub fn query_calls(
             .chain(found.built)
             .filter(|call| seen.insert(call.query_span)),
     );
-    sites_of(source, &facts, calls)
+    sites_of(&facts, calls)
 }
 
-fn sites_of(source: &Source, facts: &ModuleFacts, calls: Vec<Call>) -> Vec<Site> {
+fn sites_of(facts: &ModuleFacts, calls: Vec<Call>) -> Vec<Site> {
     let mut read: Option<HashSet<String>> = None;
     let mut by_marker = |query: &str| {
         is_marked(query) && read.get_or_insert_with(|| facts.literals()).contains(query)
@@ -1451,9 +1451,7 @@ fn sites_of(source: &Source, facts: &ModuleFacts, calls: Vec<Call>) -> Vec<Site>
             };
             Site {
                 typed: (!lines.is_empty()).then(|| (*lines.start(), *lines.end())),
-                unchecked: (call.query.is_none()
-                    && !call.row.is_some_and(|row| is_any(row, source)))
-                .then_some(if call.dynamic {
+                unchecked: call.query.is_none().then_some(if call.dynamic {
                     Rule::DynamicQuery
                 } else {
                     Rule::UncheckedQuery

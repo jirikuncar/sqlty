@@ -105,17 +105,19 @@ def test_own_helpers_beside_indexed_ones():
 
 def test_statistics_count_helper_queries(project, capsys):
     (project / "use.py").write_text(
+        "from typing import Any\n"
         "from pkg.db import fetch_all\n"
         'fetch_all("SELECT id FROM users", int)\n'
         'fetch_all("SELECT nope(", int)\n'
         'fetch_all("DELETE FROM users", int)\n'
         "fetch_all(QUERY, int)\n"
+        "fetch_all(QUERY, Any)\n"
         'q = f"--sql\\nSELECT {1}"\n'
     )
     main(["check", "--statistics", "."])
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "Queries: 5 (1 typed, 0 partially typed, 1 without rows, 1 unparsed, 2 skipped)"
-        " (fstring-skipped: 1, dynamic-query: 1)"
+        "Queries: 6 (1 typed, 0 partially typed, 1 without rows, 1 unparsed, 3 skipped)"
+        " (fstring-skipped: 1, dynamic-query: 2)"
     )
     (project / "pyproject.toml").write_text("[tool.sqlty]\n")
     main(["check", "--statistics", "."])

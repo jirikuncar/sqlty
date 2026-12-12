@@ -33,7 +33,7 @@ fn sites_of(text: &str, variants: Option<usize>) -> Vec<String> {
 fn helper_calls_read_their_queries_through_the_index() {
     let cases: [(&str, Option<usize>, &[&str]); 5] = [
         ("from typing import Annotated\nimport sqlty\nclass Repo:\n    def run(self, query: Annotated[str, sqlty.SQL]):\n        pass\n    @property\n    def go(self):\n        self.run(\"SELECT 1\")\n    @staticmethod\n    def s(self):\n        self.run(\"SELECT 2\")\n", None, &["None None [\"SELECT 1\"]"]),
-        ("from typing import Annotated, Any\nfrom h import fetch\ndef f(q):\n    fetch(q, \"Any\")\n    fetch(q, \"(\")\n    fetch(q, Annotated[Any, 1])\n    fetch(q, Annotated[Any])\n", None, &["Some((4, 4)) None []", "Some((5, 5)) Some(\"dynamic-query\") []", "Some((6, 6)) None []", "Some((7, 7)) Some(\"dynamic-query\") []"]),
+        ("from typing import Annotated, Any\nfrom h import fetch\ndef f(q):\n    fetch(q, \"Any\")\n    fetch(q, \"(\")\n    fetch(q, Annotated[Any, 1])\n    fetch(q, Annotated[Any])\n", None, &["Some((4, 4)) Some(\"dynamic-query\") []", "Some((5, 5)) Some(\"dynamic-query\") []", "Some((6, 6)) Some(\"dynamic-query\") []", "Some((7, 7)) Some(\"dynamic-query\") []"]),
         ("from h import run\n", None, &[]),
         ("import h\nfrom h import run\ndef f(flag, *args):\n    run(*args)\n    h.run(\"SELECT 1\")\n    h.Db.go(\"SELECT 2\")\n    q = \"SELECT 3\" if flag else \"SELECT 4\"\n    run(q)\n", Some(8), &["None None [\"SELECT 1\"]", "None None [\"SELECT 2\"]", "None None [\"SELECT 3\", \"SELECT 4\"]"]),
         ("from h import run\ndef f():\n    q = \"SELECT 1\"\n    run(q)\n", None, &["None Some(\"dynamic-query\") []"]),

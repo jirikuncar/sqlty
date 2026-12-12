@@ -276,7 +276,8 @@ column). Unparsed queries are those the parser rejects, whether or not
 f-, t- and raw strings, and other `--sql` strings that are not plain literals,
 counted by the rule that reports them, as are driver calls reported by
 [`dynamic-query`](rules/dynamic-query.md) or
-[`unchecked-query`](rules/unchecked-query.md). Statements that return no rows,
+[`unchecked-query`](rules/unchecked-query.md), and calls that opt out of
+them with an `Any` row type. Statements that return no rows,
 such as `INSERT` without `RETURNING`, count as without rows.
 
 A query with [variants](../guide/query-variants.md) counts once, by its worst
