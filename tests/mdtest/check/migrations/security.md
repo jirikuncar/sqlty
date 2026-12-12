@@ -40,11 +40,11 @@ ALTER USER app WITH PASSWORD 'x';
 CREATE FUNCTION f() RETURNS int LANGUAGE sql SECURITY INVOKER AS $$ SELECT 1 $$;
 CREATE FUNCTION g() RETURNS int LANGUAGE sql SECURITY DEFINER SET SEARCH_PATH TO pg_catalog AS $$ SELECT 1 $$;
 -- error: [constant-check] "`CHECK (1 = 1)` is true or null for every row, so it rejects nothing: drop the part that always holds"
--- error: [constraint-scan] "adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while the constraint checks every row of `users`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
 ALTER TABLE users ADD CONSTRAINT always CHECK (1 = 1);
--- error: [constraint-scan] "adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while the constraint checks every row of `users`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
 ALTER TABLE users ADD CONSTRAINT nonempty CHECK (email = email);
--- error: [constraint-scan] "adding the constraint checks every row of `users` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while the constraint checks every row of `users`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
 ALTER TABLE users ADD CONSTRAINT email_set CHECK ((email <> '') OR (id < 0));
 ```
 

@@ -51,7 +51,7 @@ With the `postgres` dialect, each schema statement the baseline doesn't have is
 judged too, as a migration that runs on tables with rows:
 
 ```text
-migrations/0042_index.sql:2: [missing-concurrently] `CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
+migrations/0042_index.sql:2: [missing-concurrently] SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
 ```
 
 | Rule | Fix |

@@ -31,7 +31,7 @@ CREATE INDEX users_bio ON users (bio);
 SET lock_timeout = '2s';
 -- error: [missing-concurrently] "SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY`"
 CREATE INDEX users_email ON users (email);
--- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and while `DROP INDEX` waits for it, every query of `users` waits behind it"
+-- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and while `DROP INDEX` waits for it, every query of the table waits behind it"
 DROP INDEX users_bio;
 -- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while the constraint builds its index"
 ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);

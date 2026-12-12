@@ -12,7 +12,7 @@ CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT, team_id BIGINT);
 
 ```sql migration
 SET lock_timeout = '1s';
--- error: [constraint-scan] "`ATTACH PARTITION` scans `events_09` for rows outside its bounds"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `events_09` blocks reads and writes while `ATTACH PARTITION` scans it for rows outside its bounds"
 ALTER TABLE events ATTACH PARTITION events_09 FOR VALUES FROM ('2026-09-01') TO ('2026-10-01');
 ALTER TABLE events_10 ADD CONSTRAINT events_10_at CHECK (at IS NOT NULL) NOT VALID;
 ALTER TABLE events_10 VALIDATE CONSTRAINT events_10_at;
@@ -25,9 +25,9 @@ ALTER TABLE events ATTACH PARTITION events_10 FOR VALUES FROM ('2026-10-01') TO 
 
 ```sql migration
 SET lock_timeout = '1s';
--- error: [constraint-scan] "`ATTACH PARTITION` scans `events_rest`"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `events_rest` blocks reads and writes while `ATTACH PARTITION` scans it"
 ALTER TABLE events ATTACH PARTITION events_rest DEFAULT;
--- error: [constraint-scan] "a new partition of `events` scans its default partition `events_rest`"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `events_rest` blocks reads and writes while a new partition of `events` scans it"
 CREATE TABLE events_10 PARTITION OF events FOR VALUES FROM ('2026-10-01') TO ('2026-11-01');
 ```
 
@@ -37,7 +37,7 @@ CREATE TABLE events_10 PARTITION OF events FOR VALUES FROM ('2026-10-01') TO ('2
 SET lock_timeout = '1s';
 ALTER TABLE events_11 ADD CONSTRAINT events_11_at CHECK (at IS NOT NULL) NOT VALID;
 ALTER TABLE events_11 VALIDATE CONSTRAINT events_11_at;
--- error: [constraint-scan] "`ATTACH PARTITION` scans `events_11`"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `events_11` blocks reads and writes while `ATTACH PARTITION` scans it"
 ALTER TABLE events ATTACH PARTITION events_11 FOR VALUES FROM ('2026-11-01') TO ('2026-12-01');
 ```
 
@@ -46,9 +46,9 @@ ALTER TABLE events ATTACH PARTITION events_11 FOR VALUES FROM ('2026-11-01') TO 
 ```sql migration
 BEGIN;
 SET LOCAL lock_timeout = '1s';
--- error: [constraint-scan] "`ATTACH PARTITION` scans `events_09`"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `events_09` blocks reads and writes while `ATTACH PARTITION` scans it"
 ALTER TABLE events ATTACH PARTITION events_09 FOR VALUES FROM ('2026-09-01') TO ('2026-10-01');
--- error: [locked-backfill] "locks `events_09` against writes"
+-- error: [locked-backfill] "ACCESS EXCLUSIVE lock on `events_09` blocks reads and writes until `COMMIT`, through the whole backfill"
 UPDATE events_09 SET at = at WHERE at BETWEEN '2026-09-01' AND '2026-09-02';
 COMMIT;
 ```
@@ -77,7 +77,7 @@ The `ADD CONSTRAINT` lock is held until `COMMIT`, through the scan.
 SET lock_timeout = '1s';
 BEGIN;
 ALTER TABLE users ADD CONSTRAINT users_email CHECK (email <> '') NOT VALID;
--- error: [constraint-scan] "validating `users_email` in the transaction that locked `users`"
+-- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes until `COMMIT`, through the scan that validates `users_email`"
 ALTER TABLE users VALIDATE CONSTRAINT users_email;
 COMMIT;
 ```

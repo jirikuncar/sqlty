@@ -528,8 +528,8 @@ def test_new_migration_statements_are_judged(cli: Cli, migrations: Path) -> None
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert lines(result) == [
-        "migrations/0002_index.sql:2: [missing-concurrently] `CREATE INDEX` blocks writes to"
-        " `users` until the index is built: create it `CONCURRENTLY` (migration: a statement"
+        "migrations/0002_index.sql:2: [missing-concurrently] SHARE lock on"
+        " `users` blocks writes until the index is built: create it `CONCURRENTLY` (migration: a statement"
         " the working tree runs that HEAD does not have)",
         "Found 1 breaking change(s)",
     ]

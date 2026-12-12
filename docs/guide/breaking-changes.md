@@ -261,9 +261,9 @@ CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT NOT NULL);
 ```
 
 ```sql migration
--- error: [missing-lock-timeout] "takes a lock that blocks writes without `SET lock_timeout` first"
+-- error: [missing-lock-timeout] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and without `SET lock_timeout` first"
 ALTER TABLE users ADD COLUMN token UUID DEFAULT gen_random_uuid(); -- sqlty: ignore[table-rewrite]
--- error: [missing-concurrently] "`CREATE INDEX` blocks writes to `users` until the index is built"
+-- error: [missing-concurrently] "SHARE lock on `users` blocks writes until the index is built"
 CREATE INDEX users_email ON users (email);
 ```
 
@@ -278,7 +278,7 @@ ALTER TABLE users ADD COLUMN token UUID DEFAULT gen_random_uuid(); -- sqlty: ign
 The findings name the migration and the baseline:
 
 ```text
-migrations/0042_index.sql:2: [missing-concurrently] `CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
+migrations/0042_index.sql:2: [missing-concurrently] SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
 ```
 
 The schema files are the migrations themselves, or the SQL a migration tool
