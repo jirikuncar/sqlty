@@ -375,7 +375,10 @@ fn schema_sources_are_each_configuration_once_with_the_overrides_of_their_files(
 fn a_driver_query_counts_once_by_its_worst_variant() {
     const MODULE: &str = "import sqlite3\n\ndef run(conn: sqlite3.Connection, kind: int, other):\n    if kind == 1:\n        q = 'DELETE FROM users'\n    elif kind == 2:\n        q = 'SELECT id FROM users'\n    else:\n        q = 'SELECT nope FROM users'\n    conn.execute(q)\n    conn.execute('SELECT id FROM users' if kind else 'SELEC')\n    conn.execute(other)\n    conn.execute('--sql\\nSELECT id FROM users')\n";
     let mut workspace = opened(&[
-        ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"app.sql\"\n"),
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"app.sql\"\n",
+        ),
         ("/repo/app.sql", "CREATE TABLE users (id INT NOT NULL);"),
         ("/repo/q.py", MODULE),
     ]);
