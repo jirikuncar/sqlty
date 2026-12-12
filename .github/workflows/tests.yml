@@ -870,6 +870,13 @@ jobs:
           RANGE: ${{ steps.needs.outputs.range }}
         run: uv run prek run $RANGE --show-diff-on-failure
 
+      - name: Check that the spec delta comes before the code
+        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+        env:
+          BASE: origin/${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: uv run python scripts/check_spec_first.py "$BASE" "$HEAD_SHA"
+
       # The styles judge every page, not only the changed ones.
       - parallel:
           - name: Run Vale on every page
