@@ -8,6 +8,7 @@
     "javascript"
   ],
   "ignore": [
+    "scripts/**",
     "**/tests/**",
     "**/testdata/**",
     "**/target/**",

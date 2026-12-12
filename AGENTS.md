@@ -74,8 +74,8 @@ making, with the earliest check that now catches it; the edit hook
 | Standard | Caught by |
 |----------|-----------|
 | Flat branches (Simplicity first) | edit hook, `check-conditionals` |
-| Reuse what exists: search before writing a scanner, helper or table (SQL quotes, comments and placeholders: `sqlty-sql` `placeholders.rs`) | edit hook, `check-duplicates` (25 tokens) |
-| At most five parameters | clippy `too_many_arguments`, ruff `PLR0913` |
+| Reuse what exists: search before writing a scanner, helper or table (SQL quotes, comments and placeholders: `sqlty-sql` `placeholders.rs`) | edit hook, `check-duplicates` (25 tokens, not `scripts/`) |
+| At most five parameters | clippy `too_many_arguments`, ruff `PLR0913` (not `tests/`, `scripts/`) |
 | Output order never follows a `HashMap` or `HashSet` | clippy `iter_over_hash_type` (`for` loops), review (`iter().collect()`) |
 | No comments | edit hook, `check-comments` |
 | Spec delta before code; a shipped plan is deleted | `check-spec`; `check_spec.py --shipped` in `ship` |

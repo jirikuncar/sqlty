@@ -215,7 +215,7 @@ select = [
 ignore = [
     "E501",   # line too long (handled by formatter)
 ]
-per-file-ignores = { "tests/**" = ["PLR0913"] }
+per-file-ignores = { "tests/**" = ["PLR0913"], "scripts/**" = ["PLR0913"] }
 
 [tool.ruff.lint.pylint]
 max-args = 5
