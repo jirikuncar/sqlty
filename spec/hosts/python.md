@@ -63,7 +63,10 @@ r[hosts.python.marker.wrapper]
 The plain string literals passed as the argument of `SQL[...]` (`SQL[tuple[int]]("SELECT
 id FROM users")`, implicitly concatenated too) MUST be read as a query without a marker:
 checked, rewritten and highlighted like a marked string. A marker there stays a comment of
-the query. `SQLTemplate[...]` t-strings still need the marker.
+the query. `SQL` is the name an import of the file binds to sqlty's `SQL`: `SQL` after
+`from sqlty import SQL`, `Q` after `from sqlty import SQL as Q`, `sy.SQL` after
+`import sqlty as sy`. Another `SQL[...]` (`from other import SQL`, `foo.SQL`) still needs
+the marker, as do `SQLTemplate[...]` t-strings.
 Verified by: tests/mdtest/check/unmarked_wrapper.md, docs/guide/writing-queries.md
 
 r[hosts.python.marker.no-marker]
