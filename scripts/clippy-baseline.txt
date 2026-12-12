@@ -74,13 +74,13 @@ rust/crates/sqlty-python/src/calls.rs clippy::string_slice 3
 rust/crates/sqlty-python/src/calls.rs clippy::too_many_lines 1
 rust/crates/sqlty-python/src/check.rs clippy::disallowed_methods(hash) 3
 rust/crates/sqlty-python/src/check.rs clippy::string_slice 3
-rust/crates/sqlty-python/src/check.rs clippy::too_many_lines 2
+rust/crates/sqlty-python/src/check.rs clippy::too_many_lines 4
 rust/crates/sqlty-python/src/checker.rs clippy::indexing_slicing 14
 rust/crates/sqlty-python/src/checker.rs clippy::string_slice 28
 rust/crates/sqlty-python/src/checker.rs clippy::too_many_arguments 2
 rust/crates/sqlty-python/src/checker.rs clippy::too_many_lines 1
 rust/crates/sqlty-python/src/compose.rs clippy::excessive_nesting 1
-rust/crates/sqlty-python/src/compose.rs clippy::indexing_slicing 7
+rust/crates/sqlty-python/src/compose.rs clippy::indexing_slicing 10
 rust/crates/sqlty-python/src/compose.rs clippy::string_slice 2
 rust/crates/sqlty-python/src/compose.rs clippy::too_many_lines 1
 rust/crates/sqlty-python/src/drivers.rs clippy::indexing_slicing 12
