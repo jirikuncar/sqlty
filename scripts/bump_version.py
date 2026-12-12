@@ -33,7 +33,7 @@ PLACES: list[tuple[str, re.Pattern[str], int]] = [
     (
         "rust/Cargo.lock",
         re.compile(rf'name = "sqlty[\w-]*"\nversion = "{VERSION}"\n(?!source)'),
-        12,
+        13,
     ),
     (".claude-plugin/plugin.json", JSON_VERSION, 1),
     (".claude-plugin/marketplace.json", JSON_VERSION, 2),
