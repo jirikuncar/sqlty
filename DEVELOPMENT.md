@@ -36,16 +36,31 @@ runs only it). Each runs when the files it depends on change:
 | mypy and ty on `src/` | `src/`, `pyproject.toml` |
 | `sqlty rewrite` (in place), `sqlty check`, mypy and ty on `examples/` (except `magic_codec/`) | `examples/`, `src/sqlty/`, `rust/crates/` |
 | `cargo fmt --check` | Rust files |
-| `cargo clippy -D warnings`, `cargo test` (on push) | `rust/` |
+| `gofmt -w` | Go files |
+| `scripts/check_clippy.py` (`cargo clippy`: any warning fails; `too_many_arguments` over five, hash iteration, panicking indexing and slicing, truncating casts, nesting over six and functions over 100 lines per file only fall in `scripts/clippy-baseline.txt`), `cargo test` (on push) | `rust/` |
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
 | `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
+| `scripts/check_escapes.py` (lint, type and coverage escapes and skipped tests; lowers `scripts/escape-baseline.txt` in place) | Same files, outside `scripts/` |
 | `scripts/check_conditionals.py` (no nested conditionals, no `if`/`else if` chain over two conditions) | Python, Rust, Go, JavaScript and TypeScript files |
-| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations) | always |
+| `scripts/check_duplicates.py` (`jscpd`, `.jscpd.json`: no block of `minTokens` or more outside `scripts/` that repeats code the merge base with `origin/main` has) | Python, Rust, Go, JavaScript and TypeScript files |
+| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations; `--shipped` lists plans whose requirements all hold, for `ship` to delete) | always |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |
 | file checks (whitespace, line endings, YAML/TOML/JSON syntax, ...) | any file |
+
+On a pull request, CI also runs `scripts/check_spec_first.py`: code under `src/`, a crate's `src/`, `go/` or
+a package's `src/` comes after a commit that touches only `spec/`, `plans/`, `tests/mdtest/` and the CLI snapshots, unless a
+commit carries a `Spec: none (<reason>)` trailer.
+
+Claude Code runs the per-file part sooner: after each edit, `.claude/settings.json` runs
+`scripts/agent_check.py` on the edited file (ruff, `rustfmt` or `gofmt`, `rumdl`, conditionals,
+the comment and escape counts, `check_spec.py` for `spec/`, new copies) and hands what fails
+back to the agent, so a problem is fixed where it is written. Before the agent finishes a turn,
+`scripts/agent_stop.py` runs every commit hook on the changed and untracked files, `clippy`
+included, and hands what fails back once before the turn may end. Other agents run
+`uv run prek run --files <path>` after each file.
 
 Hooks that edit files run one at a time; the read-only checks run in
 parallel. CI's Lint job runs the commit hooks on the files a pull request changes,

@@ -7,6 +7,11 @@ metadata:
 
 # Review a SQLTy branch
 
+Review is the final check, not where standards get applied: the gates in
+[AGENTS.md "Standards come first"](../../../AGENTS.md#standards-come-first) ran while the
+code was written. Run `uv run prek run --from-ref "$base" --to-ref HEAD` first and report a
+failing gate as Important without repeating what it says.
+
 Review as someone who did not write the change. Take the branch name, not the
 author's summary of it: an agent handed a conclusion tends to confirm it.
 
@@ -74,5 +79,7 @@ Important | Nit | Unverified  path:line  one-sentence defect
   Fix:    the smallest change, reusing existing code where possible
 ```
 
-Severity and limits follow REVIEW.md. Say in one line what you checked and found
+Severity and limits follow REVIEW.md. For each finding add `Gate:` with the check that
+could have caught it earlier (a lint, hook, test, `check_spec.py` rule or a row of
+AGENTS.md "Standards come first"), or `none`. Say in one line what you checked and found
 fine, so the author knows what the review covered.

@@ -211,7 +211,7 @@ def _query(rng: random.Random, tables: int, n: int, idx: int) -> tuple[str, str]
     return cls, f"{var} = SQL[{ty}]({literal})\n"
 
 
-def generate(
+def generate(  # noqa: PLR0913
     root: str | Path,
     *,
     files: int = 10_000,

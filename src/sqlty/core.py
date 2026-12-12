@@ -39,7 +39,7 @@ from sqlty._lint import Diagnostic
 from sqlty._source import ParsedSource
 
 
-def load_schema(
+def load_schema(  # noqa: PLR0913
     schema_sql: str | None,
     *,
     dialect: str = "postgres",
