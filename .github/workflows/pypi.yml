@@ -176,7 +176,7 @@ jobs:
             uv venv -q --python "$req" "venv-$v"
             py="venv-$v/bin/python"; [ -x "$py" ] || py="venv-$v/Scripts/python.exe"
             uv pip install -q --python "$py" "$wheel"
-            "$py" -c "import sys, sqlty, sqlty._core; assert sys._is_gil_enabled() != '$v'.endswith('t'); print(sqlty.__version__, sqlty.UNTYPED)"
+            "$py" -c "import sys, sqlty, sqlty._core; assert getattr(sys, '_is_gil_enabled', lambda: True)() != '$v'.endswith('t'); print(sqlty.__version__, sqlty.UNTYPED)"
           done
 
       # A musl wheel that links can still fail to dlopen (mimalloc with initial-exec TLS).
@@ -190,7 +190,7 @@ jobs:
               case $py in cp315-*) tag=cp315-abi3.abi3t ;; *) tag=$py ;; esac
               /opt/python/$py/bin/python -m venv /tmp/$py
               /tmp/$py/bin/pip install -q /dist/sqlty-*-$tag-*.whl
-              /tmp/$py/bin/python -c "import sys, sqlty, sqlty._core; assert sys._is_gil_enabled() != \"$py\".endswith(\"t\"); print(sqlty.__version__, sqlty.UNTYPED)"
+              /tmp/$py/bin/python -c "import sys, sqlty, sqlty._core; assert getattr(sys, \"_is_gil_enabled\", lambda: True)() != \"$py\".endswith(\"t\"); print(sqlty.__version__, sqlty.UNTYPED)"
             done'
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
