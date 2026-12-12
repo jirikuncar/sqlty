@@ -36,7 +36,7 @@ stale-type = "error"
 | [`select-star-no-schema`](rules/select-star-no-schema.md) | Query | error | no | SELECT * with no schema to expand it |
 | [`mysql-sql-marker`](rules/mysql-sql-marker.md) | Query | warn | yes | --sql marker with the MySQL dialect, which MySQL rejects; run sqlty check --fix |
 | [`inline-sql-comment`](rules/inline-sql-comment.md) | Query | warn | yes | "--sql SELECT ..." is a SQL comment; use "--sql\nSELECT ..." or run sqlty check --fix |
-| [`unparsed-query`](rules/unparsed-query.md) | Query | warn | no | Query that does not parse, so sqlty cannot check it |
+| [`unparsed-query`](rules/unparsed-query.md) | Query | warn | no | Query that does not parse, so SQLTy cannot check it |
 | [`sqruff`](rules/sqruff.md) | Query | ignore | no | Finding of sqruff's lint rules in a query |
 | [`unknown-database`](rules/unknown-database.md) | Query | error | no | Query marker names a database the project does not configure |
 | [`unindexed-or-join`](rules/unindexed-or-join.md) | Query | ignore | no | OR in a join condition that no index serves, a nested loop over both tables |
@@ -50,7 +50,7 @@ stale-type = "error"
 | [`deprecated-column`](rules/deprecated-column.md) | Names | warn | no | Query reads a column scheduled for removal |
 | [`ambiguous-column`](rules/ambiguous-column.md) | Names | error | no | Unqualified column that more than one table of the query has |
 | [`duplicate-alias`](rules/duplicate-alias.md) | Names | error | no | Two tables of a FROM clause read by the same name |
-| [`unknown-function`](rules/unknown-function.md) | Names | warn | yes | Function whose result sqlty cannot type |
+| [`unknown-function`](rules/unknown-function.md) | Names | warn | yes | Function whose result SQLTy cannot type |
 | [`argument-count-mismatch`](rules/argument-count-mismatch.md) | Names | error | no | Call of a built-in function with arguments none of its overloads takes |
 | [`unknown-type`](rules/unknown-type.md) | Names | warn | no | Cast or column type without a Python type |
 | [`unsupported-syntax`](rules/unsupported-syntax.md) | Names | warn | no | Construct that parses but is not typed |
@@ -78,7 +78,7 @@ stale-type = "error"
 | [`narrow-type`](rules/narrow-type.md) | Rewrite | error | yes | SQL[tuple[...]] doesn't admit every row the query returns |
 | [`optional-row`](rules/optional-row.md) | Rewrite | error | yes | SQL[X \| None]: a row is never None |
 | [`row-type-without-rows`](rules/row-type-without-rows.md) | Rewrite | error | yes | Row type or row read on a statement that returns no rows |
-| [`unchecked-row-type`](rules/unchecked-row-type.md) | Rewrite | error | no | Row type sqlty cannot check, such as a union |
+| [`unchecked-row-type`](rules/unchecked-row-type.md) | Rewrite | error | no | Row type SQLTy cannot check, such as a union |
 | [`fstring-skipped`](rules/fstring-skipped.md) | Rewrite | warn | no | f-string with --sql cannot be rewritten |
 | [`tstring-skipped`](rules/tstring-skipped.md) | Rewrite | warn | no | t-string with --sql and a field that changes the SQL |
 | [`unchecked-query`](rules/unchecked-query.md) | Rewrite | warn | no | --sql query that is not plain string literals |
@@ -122,7 +122,7 @@ stale-type = "error"
 | [`permissive-policy`](rules/permissive-policy.md) | Security | ignore | no | Row-level security policy lets every row through |
 | [`user-editable-policy`](rules/user-editable-policy.md) | Security | ignore | no | Row-level security policy trusts `user_metadata` from the JWT |
 | [`unused-ignore`](rules/unused-ignore.md) | Suppression | warn | no | # sqlty: ignore comment that suppresses nothing |
-| [`internal-error`](rules/internal-error.md) | Internal | error | no | sqlty crashed checking the file |
+| [`internal-error`](rules/internal-error.md) | Internal | error | no | SQLTy crashed checking the file |
 <!-- /generated:rules -->
 
 `nullable-mismatch` and `redundant-optional` check nullability; see
@@ -161,8 +161,8 @@ q = SQL[User]("--sql\nSELECT id::INTEGER FROM users")  # sqlty: ignore[column-ty
 Enable [`unused-ignore`](rules/unused-ignore.md) to report comments that suppress
 nothing, so accepted cases do not outlive their reason.
 
-To adopt sqlty on an existing codebase, `sqlty check --add-ignore` writes the comment for
-every diagnostic it reports, merged into a line's `# sqlty: ignore[...]` (and `-- sqlty:
+To adopt SQLTy on an existing codebase, `sqlty check --add-ignore` writes the comment for
+every diagnostic it reports, merged into a line's `# sqlty: ignore[...]` (and `-- SQLTy:
 ignore[...]` in `.sql` files), so the next `sqlty check` passes and only new problems
 show up. A line that ends inside a string, such as the first line of a triple-quoted
 query, or with a `\` continuation, a line inside a SQL string or comment, and a line whose
@@ -186,7 +186,7 @@ To leave the sources alone, record the diagnostics in a
   what a grouped query selects. `fanout-aggregate`, `chasm-join` and
   `unproven-join` check what joins do to aggregates, and `entity-mismatch` what
   they compare; `rejected-query` reports the rest of what the database rejects.
-  The rules for SQL the database rejects are errors; those for valid SQL sqlty
+  The rules for SQL the database rejects are errors; those for valid SQL SQLTy
   cannot type are warnings. All but `unsupported-syntax`, `duplicate-alias` and
   `rejected-query` are only judged when a [schema](../guide/schema-inference.md)
   is configured, because without one every table, column, function and type is

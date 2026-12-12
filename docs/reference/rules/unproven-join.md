@@ -14,7 +14,7 @@ Default severity: **ignore**
 ## What it does
 
 Reports a join in an aggregating query whose conditions match no primary or
-unique key on either side, so sqlty cannot tell whether it repeats rows.
+unique key on either side, so SQLTy cannot tell whether it repeats rows.
 
 ```toml
 [tool.sqlty]

@@ -1,10 +1,10 @@
 ---
-description: "How sqlty's Rust engine works: type inference, SELECT * expansion, rewrite and checks in one PyO3 extension that parses SQL with sqlparser-rs."
+description: "How SQLTy's Rust engine works: type inference, SELECT * expansion, rewrite and checks in one PyO3 extension that parses SQL with sqlparser-rs."
 ---
 
 # Engine
 
-sqlty's core operations (type inference, `SELECT *` expansion, rewrite,
+SQLTy's core operations (type inference, `SELECT *` expansion, rewrite,
 strip, check and fix) run in one engine written in Rust: the `sqlty._core`
 extension, built with [PyO3](https://pyo3.rs) and
 [maturin](https://www.maturin.rs), parsing SQL with
@@ -42,10 +42,10 @@ PostgreSQL gives `CASE`, `COALESCE`, `GREATEST`/`LEAST`, `VALUES`, `ARRAY[...]`
 and `UNION`/`INTERSECT`/`EXCEPT` one type for all their inputs, and picks an
 operator by its operand types, by the rules of
 [UNION, CASE and related constructs](https://www.postgresql.org/docs/17/typeconv-union-case.html)
-and [operators](https://www.postgresql.org/docs/17/typeconv-oper.html). sqlty
+and [operators](https://www.postgresql.org/docs/17/typeconv-oper.html). SQLTy
 follows them, and `tests/fixtures/pg_common_types.toml` checks it: each query
 there has the type PostgreSQL 17 describes for its column, and
-`tests/test_pg_common_types.py` compares sqlty's type with it, with no server
+`tests/test_pg_common_types.py` compares SQLTy's type with it, with no server
 needed.
 
 To add a query, put it in the fixture with any type, then fill in the types
@@ -65,7 +65,7 @@ that [`rejected-query`](rules/rejected-query.md) reports none it accepts.
 `scripts/refresh_pg_operators.py` regenerates it the same way.
 
 !!! note "Unknown, never a guess"
-    A column sqlty can't resolve statically stays untyped. These stay untyped
+    A column SQLTy can't resolve statically stays untyped. These stay untyped
     today: the SQL type of a bare `NULL` (`text` in PostgreSQL; its row type is
     `None`), arithmetic on an untyped string literal (`'1' + 1` is `integer`), a
     date minus a string literal, and the `|/` operator.

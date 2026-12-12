@@ -52,4 +52,4 @@ headers as they are.
 
 ## Sources
 
-- aiosql 16.2, PugSQL 0.3.7 (PyPI), rerun on one schema with a misspelled column, sqlty 0.10.0 (2026-12-01)
+- aiosql 16.2, PugSQL 0.3.7 (PyPI), rerun on one schema with a misspelled column, SQLTy 0.10.0 (2026-12-01)

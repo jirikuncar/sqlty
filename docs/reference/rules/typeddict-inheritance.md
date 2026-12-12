@@ -20,7 +20,7 @@ forbids. Reported on the subclass's `class` line.
 
 ## Why is this bad?
 
-Type checkers reject such a class, and the row type sqlty validates no longer
+Type checkers reject such a class, and the row type SQLTy validates no longer
 means what its base promises.
 
 ## Example

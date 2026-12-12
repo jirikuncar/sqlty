@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Finish a sqlty branch - merge latest main, run affected tests, fuzz, remeasure against the check budget, self-review with a separate agent, push. Opens a PR only when called with `pr`.
+description: Finish a SQLTy branch - merge latest main, run affected tests, fuzz, remeasure against the check budget, self-review with a separate agent, push. Opens a PR only when called with `pr`.
 metadata:
   internal: "true"
 ---

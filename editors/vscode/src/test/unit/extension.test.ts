@@ -81,9 +81,9 @@ test("Restricted Mode checks with the engine until the workspace is trusted", as
   workspace.isTrusted = false;
   await activate(context as never);
   assert.deepEqual(await run("sqlty.checkWorkspace", "sqlty.fixAll", "sqlty.debugInformation"), [
-    "sqlty: sqlty server is not running; see the logs.",
+    "SQLTy: sqlty server is not running; see the logs.",
     "sqlty extension: unknown\nFake Code: 1.0.0 (desktop)\nWorkspace trusted: false\nChecks with: the bundled engine (Restricted Mode)",
-    "sqlty: debug information copied to the clipboard.",
+    "SQLTy: debug information copied to the clipboard.",
   ]);
 
   const found = sqlty("0.5.0");
@@ -101,8 +101,8 @@ test("Restricted Mode checks with the engine until the workspace is trusted", as
     ["client.start", found, "server"],
   );
   assert.deepEqual(await run("sqlty.fixAll", "sqlty.format", "sqlty.checkWorkspace"), [
-    "sqlty: source.format.sqlty needs sqlty 0.6.0 or newer, found 0.5.0. Upgrade it: `uv add --dev 'sqlty>=0.6.0'` or `pip install -U sqlty`.",
-    "sqlty: no problems outside the open files.",
+    "SQLTy: source.format.sqlty needs sqlty 0.6.0 or newer, found 0.5.0. Upgrade it: `uv add --dev 'sqlty>=0.6.0'` or `pip install -U sqlty`.",
+    "SQLTy: no problems outside the open files.",
   ]);
   const [info] = await run("sqlty.debugInformation");
   assert.equal(
@@ -138,7 +138,7 @@ test("settings, folders and the interpreter restart the server", async () => {
   server.capabilities = {};
   await activate(context as never);
   const missing =
-    "sqlty: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.";
+    "SQLTy: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.";
   const [, , info] = await run("sqlty.checkWorkspace", "sqlty.fixAll", "sqlty.debugInformation");
   assert.deepEqual(
     calls.filter(([name]) => name === "showErrorMessage").map(([, text]) => text),
@@ -215,11 +215,11 @@ test("each outermost folder gets a server with its own settings", async () => {
   assert.equal(await found("/elsewhere/q.py"), "0.5.0");
   window.activeTextEditor = { document: document("/missing/q.py", "") };
   assert.deepEqual(await run("sqlty.fixAll"), [
-    "sqlty: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.",
+    "SQLTy: no sqlty found. Install sqlty in the selected interpreter, or set sqlty.path.",
   ]);
   window.activeTextEditor = undefined;
   assert.deepEqual(await run("sqlty.checkWorkspace"), [
-    "sqlty: no problems outside the open files.",
+    "SQLTy: no problems outside the open files.",
   ]);
 });
 
@@ -287,7 +287,7 @@ test("a source action asks the server of the file, not every code action provide
   const opened = document("/w/q.py", "q = 1\n");
   window.activeTextEditor = { document: opened };
   assert.deepEqual(await run("sqlty.rewrite"), [
-    "sqlty: source.rewrite.sqlty changes nothing in this file.",
+    "SQLTy: source.rewrite.sqlty changes nothing in this file.",
   ]);
   const rewrite = new CodeAction(
     "sqlty: rewrite",

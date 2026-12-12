@@ -1,6 +1,6 @@
 # Hosts
 
-A host is a language or runtime that sqlty checks queries in or runs inside. The engine
+A host is a language or runtime that SQLTy checks queries in or runs inside. The engine
 holds every analysis; a host only reads its own language's syntax and types, offers the
 typing surface its users write against, and calls the engine once per question
 ([adr/0024](../../adr/0024-host-code-stays-minimal.md)).
