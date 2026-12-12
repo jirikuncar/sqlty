@@ -48,6 +48,7 @@ jobs:
       vscode: ${{ steps.changes.outputs.vscode }}
       playground: ${{ steps.changes.outputs.playground }}
       go: ${{ steps.changes.outputs.go }}
+      zed: ${{ steps.changes.outputs.zed }}
       fuzz: ${{ steps.changes.outputs.fuzz }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,7 +80,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, rust, rust-package, test, python-coverage, docs, free-threaded, wasm, go, fidelity, fuzz, bench, package, vscode, lint]
+    needs: [changes, rust, rust-package, test, python-coverage, docs, free-threaded, wasm, go, zed, fidelity, fuzz, bench, package, vscode, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -497,6 +498,29 @@ jobs:
 
       - name: Run golangci-lint with the plugin on the example, then apply the fixes with each tool
         run: make go-lint go-fix
+
+  zed:
+    name: Zed extension
+    needs: changes
+    if: needs.changes.outputs.zed == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/zed
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+        with:
+          targets: wasm32-wasip2
+
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release --target wasm32-wasip2
 
   # The queries of the mdtests on PostgreSQL and MySQL, each compared with sqlty's columns.
   fidelity:

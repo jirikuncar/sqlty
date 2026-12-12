@@ -50,6 +50,8 @@ def hit(*changed: str) -> set[str]:
     (["skills/sqlty/SKILL.md"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site", *MDTEST}),
     (["npm/wasm/engine.js"], {"playground", "vscode", "site"}),
     (["editors/vscode/src/extension.ts"], {"vscode"}),
+    (["editors/zed/src/lib.rs"], {"zed"}),
+    (["editors/zed/extension.toml"], {"zed", "python"}),
     (["src/sqlty/__init__.py"], {"python", "docs", *ENGINE, "vscode", "site"}),
     (["Makefile"], {"python", "bench", "playground", "site", "go"}),
     (["tests/test_cli.py"], {"python"}),
@@ -65,13 +67,13 @@ def hit(*changed: str) -> set[str]:
     (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "sqlty-ffi", "vscode", "playground", "site", "go", "fuzz"}),
     (["rust/fuzz/tests/properties/unparse.rs"], {"fuzz"}),
     (["rust/crates/sqlty-cli/src/lib.rs"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site"}),
-    (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "compat"}),
+    (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "compat", "zed"}),
     (["rust/Cargo.lock"], EVERYTHING),
     (["rust/Cargo.toml"], EVERYTHING),
     (["uv.lock"], {"python", "docs", *ENGINE, "site"}),
     (["somewhere/new.txt"], EVERYTHING),
-    (["editors/vscode/syntaxes/sqlty.tmLanguage.json"], EVERYTHING - {"sqlty-rules", "compat"}),
-    (["docs/reference/rules/narrow-type.md"], EVERYTHING - {"compat"}),
+    (["editors/vscode/syntaxes/sqlty.tmLanguage.json"], EVERYTHING - {"sqlty-rules", "compat", "zed"}),
+    (["docs/reference/rules/narrow-type.md"], EVERYTHING - {"compat", "zed"}),
 ])
 # fmt: on
 def test_a_change_runs_its_packages_and_their_dependents(
