@@ -7,14 +7,18 @@ fn a_module_without_markers_has_no_helpers() {
     assert!(index_functions(&source).is_empty());
 }
 
-fn sites_of(text: &str, variants: Option<usize>) -> Vec<String> {
+fn helper_index() -> Arc<sqlty_python::index::HelperIndex> {
     use sqlty_python::index::{helpers_of, Builder, Module};
     let helpers = "from typing import Annotated\nimport sqlty\ndef run(query: Annotated[str, sqlty.SQL]):\n    pass\ndef fetch[T](query: Annotated[str, sqlty.SQL], row: type[T]) -> list[T]:\n    pass\nclass Db:\n    @classmethod\n    def go(cls, query: Annotated[str, sqlty.SQL]):\n        pass\n";
     let helpers = Source::new(helpers, (3, 14)).unwrap().named(Some("h"));
     let found = helpers_of(&helpers);
     let mut builder = Builder::new((3, 14));
     builder.add_found("h", Arc::new(Module::parsed(Arc::new(helpers))), &found);
-    let index = builder.build();
+    builder.build()
+}
+
+fn sites_of(text: &str, variants: Option<usize>) -> Vec<String> {
+    let index = helper_index();
     let source = Source::new(text, (3, 14)).unwrap().named(Some("u"));
     sqlty_python::check::sites(&source, Some(&index), Some("u"), variants)
         .into_iter()
@@ -52,4 +56,64 @@ fn a_helper_query_the_module_also_writes_in_an_f_string_is_left_to_its_marker() 
     );
     let written = format!("{call}y = \"\" f\"--sql\\nSELECT 1{{a:{{w}}}}\"\n");
     assert_eq!(sites_of(&written, Some(8)), ["None None []"]);
+}
+
+const OPTED_OUT: &str = "import sqlite3\nfrom typing import Annotated, Any\nfrom h import fetch\nclass Repo:\n    def m(self, conn: sqlite3.Connection, q):\n        conn.execute(q)\n        conn.execute(*q)\n        User.objects.raw(*q)\n        conn.execute('SELECT 1' if q else 'SELECT 2')\n        fetch('SELECT 3', int)\ndef f(q):\n    fetch(q, \"Any\")\n    fetch(q, \"(\")\n    fetch(q, Annotated[Any, 1])\n    fetch(q, Annotated[Any])\n";
+
+#[test]
+fn query_calls_add_driver_calls_to_helper_calls() {
+    let index = helper_index();
+    let source = Source::new(OPTED_OUT, (3, 14)).unwrap().named(Some("u"));
+    let sites: Vec<String> =
+        sqlty_python::check::query_calls(&source, Some(&index), Some("u"), Some(8))
+            .into_iter()
+            .map(|site| format!("{:?} {:?}", site.unchecked.map(Rule::name), site.queries))
+            .collect();
+    assert_eq!(
+        sites,
+        [
+            "None [\"SELECT 3\"]",
+            "Some(\"dynamic-query\") []",
+            "Some(\"dynamic-query\") []",
+            "Some(\"dynamic-query\") []",
+            "Some(\"dynamic-query\") []",
+            "Some(\"dynamic-query\") []",
+            "None [\"SELECT 1\", \"SELECT 2\"]",
+        ]
+    );
+}
+
+#[test]
+fn a_helper_call_with_an_any_row_is_not_reported() {
+    use sqlty_python::check::{module, Run};
+    use sqlty_python::rows::Settings;
+    let index = helper_index();
+    let options = Options::new("postgres", None, None, false).unwrap();
+    let rules = RuleConfig::from_overrides(Some(
+        [("dynamic-query".to_string(), "warn".to_string())].into(),
+    ))
+    .unwrap();
+    let coerce = HashSet::new();
+    let settings = Settings {
+        options: &options,
+        rules: &rules,
+        index: None,
+        module: Some("u"),
+        coerce: &coerce,
+    };
+    let run = Run {
+        settings: &settings,
+        has_schema: false,
+        lint: &|_| Vec::new(),
+        helpers: Some(&index),
+        variants: Some(8),
+    };
+    let source = Arc::new(Source::new(OPTED_OUT, (3, 14)).unwrap().named(Some("u")));
+    let lines: Vec<usize> = module(OPTED_OUT, Some(&source), &run)
+        .diagnostics
+        .iter()
+        .filter(|reported| reported.diagnostic.rule == Rule::DynamicQuery)
+        .map(|reported| reported.diagnostic.line)
+        .collect();
+    assert_eq!(lines, [6, 13, 15]);
 }

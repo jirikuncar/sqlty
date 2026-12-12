@@ -132,10 +132,8 @@ impl Source {
                 });
             defined.collect()
         });
-        let function = self
-            .body()
-            .get(*functions.get(name)?)?
-            .as_function_def_stmt()?;
+        let at = *functions.get(name)?;
+        let function = self.body().get(at).and_then(Stmt::as_function_def_stmt)?;
         (function.decorator_list.is_empty() && !self.rebound(name)).then_some(function)
     }
 
