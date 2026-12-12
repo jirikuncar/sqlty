@@ -1,10 +1,10 @@
 ---
-description: How sqlty reads column types and nullability from CREATE TABLE statements in a schema dump or migrations snapshot, so queries need no casts.
+description: How SQLTy reads column types and nullability from CREATE TABLE statements in a schema dump or migrations snapshot, so queries need no casts.
 ---
 
 # Schema inference
 
-With a schema file, sqlty reads column types from `CREATE TABLE` statements,
+With a schema file, SQLTy reads column types from `CREATE TABLE` statements,
 so queries need no casts. Point it at a schema dump, a migrations snapshot or
 a hand-written file.
 
@@ -61,7 +61,7 @@ whenever the table does. Without a schema, `SELECT *` is an error
 
 ## Nullability
 
-A column that can be NULL infers `T | None`. sqlty only reports what the schema or the
+A column that can be NULL infers `T | None`. SQLTy only reports what the schema or the
 query proves: a column of unknown nullability (a cast with no schema, an unknown
 function) stays `T`.
 
@@ -239,7 +239,7 @@ with a value shorter than `n` (PostgreSQL pads it, but their parameters are chec
 (`COLLATE NOCASE`, any `COLLATE` but `BINARY`, `C` and `POSIX`) and `citext`, and a
 `CHECK ... NOT VALID`. In PostgreSQL, `ALTER TABLE ... DROP CONSTRAINT` forgets the values
 of the `CHECK` it names, found by the name PostgreSQL gives it, and keeps the others. When
-sqlty cannot tell the name (another dialect, a table that inherits or copies its columns, a
+SQLTy cannot tell the name (another dialect, a table that inherits or copies its columns, a
 column changed by an `ALTER TABLE`, a `CHECK ... NOT VALID` added), the table's columns lose
 their values. The text and integer columns of the views declared so far lose theirs on any
 `DROP CONSTRAINT`; a MySQL
@@ -444,7 +444,7 @@ system relation (`CREATE TABLE pg_class (...)`) is reached as `public.pg_class`;
 a bare `pg_class` is the system one. Other `pg_*` names, such as `pg_orders`,
 are ordinary tables in every dialect.
 
-sqlty does not guess where it cannot follow. A table changed by a statement it
+SQLTy does not guess where it cannot follow. A table changed by a statement it
 cannot read (for instance `ALTER TABLE ... SET SCHEMA`), or built from a table
 the schema never defines (`LIKE`, `INHERITS`, `PARTITION OF`), has an unknown
 shape: its columns get no type, and `SELECT *` over it is left alone.
@@ -574,7 +574,7 @@ stats = "--sql\nSELECT COUNT(*) AS n, MAX(score), CAST(id AS TEXT) FROM notes"
 SQLite accepts any type name, `UNSIGNED BIG INT` or `VARYING CHARACTER(255)`
 included, and derives the column's
 [type affinity](https://www.sqlite.org/datatype3.html#determination_of_column_affinity)
-from it. sqlty does the same for a name it has no mapping for: one containing
+from it. SQLTy does the same for a name it has no mapping for: one containing
 `INT` is `int`; `CHAR`, `CLOB` or `TEXT` is `str`; `BLOB` is `bytes`; `REAL`,
 `FLOA` or `DOUB` is `float`; any other is `NUMERIC` (`float`). A column with no
 type, or `ANY`, can hold any value and is not typed.

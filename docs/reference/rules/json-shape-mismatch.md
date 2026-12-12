@@ -17,7 +17,7 @@ Reports a field of a user-defined row type (or an item of a helper's `tuple[...]
 type) that cannot hold the JSON its query column builds. The column must be built in the
 query, with `jsonb_build_object()`, `jsonb_agg()`, `to_jsonb()` and the like (PostgreSQL) or
 `JSON_OBJECT()`, `JSON_ARRAY()`, `JSON_ARRAYAGG()` and `JSON_OBJECTAGG()` (MySQL),
-so that sqlty knows its shape; the annotation is followed through nested `TypedDict`s,
+so that SQLTy knows its shape; the annotation is followed through nested `TypedDict`s,
 `list[...]` and `dict[str, ...]`. A scalar of the wrong type, a member that can be `null`
 while the annotation is not optional, a required key the query may omit or never builds,
 and a key the `TypedDict` does not declare are all reported, each with its path. A nested
@@ -114,8 +114,8 @@ FROM orders o""")
 ```
 
 A column of unknown shape (JSON read from a table, `||`, `jsonb_set()`), and a field
-annotated `Any`, `object`, or with a class sqlty cannot see into, are never reported. The
-JSON shapes guide lists the shapes sqlty infers.
+annotated `Any`, `object`, or with a class SQLTy cannot see into, are never reported. The
+JSON shapes guide lists the shapes SQLTy infers.
 
 ## Configuration
 

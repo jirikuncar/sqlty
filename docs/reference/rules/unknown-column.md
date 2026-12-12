@@ -46,7 +46,7 @@ names it, and `sqlty check --fix` or the editor's quick fix ("Fix unknown-column
 writes it. Close means at most one edit (a typed, missing, changed or swapped character)
 per three characters of the longer name, or one name inside the other when the shorter
 has four characters or more: `surname` holds `name`. Case is ignored. A qualified name
-(`u.surname`) only looks in its own table. A tie suggests nothing: sqlty never guesses
+(`u.surname`) only looks in its own table. A tie suggests nothing: SQLTy never guesses
 which column you meant.
 
 `schema.sql`:

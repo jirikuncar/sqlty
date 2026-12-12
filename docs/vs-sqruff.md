@@ -76,4 +76,4 @@ rules for SQL inside Python, but sqruff remains the tool for `.sql` style in dbt
 ## Sources
 
 - [sqruff](https://github.com/quarylabs/sqruff) main e431978 (v0.44.0), PyPI sqruff 0.44.0
-- Benchmarks: one schema, N copies of a join/group-by query, median of 3 runs on 4 cores, sqlty 0.9.0 (2026-11-28)
+- Benchmarks: one schema, N copies of a join/group-by query, median of 3 runs on 4 cores, SQLTy 0.9.0 (2026-11-28)

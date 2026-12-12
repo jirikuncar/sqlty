@@ -12,7 +12,7 @@
 Your SQL already knows its types. SQLTy tells your code.
 
 A type checker and linter for raw SQL in Python, TypeScript and Go, like SQLx
-without a database. sqlty reads row and parameter types from your SQL and schema,
+without a database. SQLTy reads row and parameter types from your SQL and schema,
 and lints each query for the mistakes the database accepts: joins that inflate totals, writes without a
 `WHERE`, tenant queries without the tenant filter, migrations that lock tables.
 It checks on every commit, so a migration that changes a column is caught in
@@ -24,7 +24,7 @@ review, not in production.
 <p align="center">
   <img src="https://raw.githubusercontent.com/jirikuncar/sqlty/main/docs/assets/demo.gif" alt="A terminal session: sqlty rewrite adds the row type to a query, a migration makes email nullable, sqlty check --fix updates the type and mypy reports the line that would crash" width="720">
   <br>
-  <em>A migration makes <code>email</code> nullable. sqlty and mypy find the code that would crash.</em>
+  <em>A migration makes <code>email</code> nullable. SQLTy and mypy find the code that would crash.</em>
   (<a href="https://github.com/jirikuncar/sqlty/blob/main/docs/assets/demo.tape">view source</a>)
 </p>
 
@@ -68,16 +68,16 @@ Each catches the same mistakes, from one schema:
   ([Migration safety](https://sqlty.kuncar.dev/migration-safety/)).
 
 Every problem is one `file:line: [rule] message` line and a non-zero exit code, which
-CI and coding agents can act on; the [sqlty skills](https://sqlty.kuncar.dev/recipes/agents/)
+CI and coding agents can act on; the [SQLTy skills](https://sqlty.kuncar.dev/recipes/agents/)
 teach agents the conventions. In Claude Code,
 `/plugin install sqlty --marketplace jirikuncar/sqlty` installs them.
 
 ## Why SQLTy
 
 - **No database at check time.** SQLx, PgTyped and SafeQL ask a running database for
-  types; sqlty reads your schema files, so the check runs in CI, pre-commit and an
+  types; SQLTy reads your schema files, so the check runs in CI, pre-commit and an
   agent's sandbox.
-- **SQL stays inline.** sqlc generates code from separate `.sql` files; sqlty checks
+- **SQL stays inline.** sqlc generates code from separate `.sql` files; SQLTy checks
   the query where it is written.
 - **Plain SQL, no ORM.** Nothing to learn beyond the SQL you already write.
 

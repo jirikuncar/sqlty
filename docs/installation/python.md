@@ -1,9 +1,9 @@
 ---
-title: Install sqlty for Python
-description: Add sqlty to a Python project with uv, pip or Poetry, point it at your schema, run the first check, and wire it into your editor, pre-commit and CI.
+title: Install SQLTy for Python
+description: Add SQLTy to a Python project with uv, pip or Poetry, point it at your schema, run the first check, and wire it into your editor, pre-commit and CI.
 ---
 
-# Install sqlty for Python
+# Install SQLTy for Python
 
 From an empty project to typed queries checked in CI. Each step links to its full page.
 
@@ -38,7 +38,7 @@ schema = "schema.sql"   # CREATE TABLE statements, a pg_dump, or a migrations di
 dialect = "postgres"    # or "mysql", "sqlite", ...
 ```
 
-Without a schema, sqlty reads types from casts in the query. See
+Without a schema, SQLTy reads types from casts in the query. See
 [Schema inference](../guide/schema-inference.md) and
 [Configuration](../reference/configuration.md).
 
@@ -94,18 +94,18 @@ and `sqlty skill --install`.
 
 ## Common questions
 
-### Should sqlty be a dev dependency?
+### Should `sqlty` be a dev dependency?
 
 Not when your code imports `SQL` from `sqlty`: that import runs in production. When the
 code keeps plain `--sql` strings and you only run the command, a dev dependency is enough:
 `uv add --dev sqlty`.
 
-### Does sqlty work with mypy, pyright and ty?
+### Does SQLTy work with mypy, pyright and ty?
 
 Yes. `SQL[T]` is a `str` subclass with a row type, so each type checker sees what a query
 returns, and `sqlty check` keeps `T` in line with the SQL.
 
-### Which drivers does sqlty type?
+### Which drivers does SQLTy type?
 
 Types follow psycopg 3 for PostgreSQL, PyMySQL for MySQL and `sqlite3` for SQLite, with
 `driver = "asyncpg"` for asyncpg. The raw SQL of SQLAlchemy and Django is typed too. See

@@ -5,7 +5,7 @@ description: Type-check the SQL of TypeScript and JavaScript tagged templates ag
 # TypeScript and JavaScript (ESLint)
 
 [`@sqlty/eslint-plugin`](https://www.npmjs.com/package/@sqlty/eslint-plugin) runs the
-sqlty engine on the `sql` tagged templates of TypeScript and JavaScript, as ESLint
+SQLTy engine on the `sql` tagged templates of TypeScript and JavaScript, as ESLint
 lints them. It reads your schema from `.sql` files, so it needs no database: not in
 CI, not in a pre-commit hook, not in the editor. Try it in the
 [playground](../playground.md), under the "TypeScript (ESLint plugin)" example.
@@ -104,7 +104,7 @@ export const user = (id: number) => sql<User[]>`SELECT id, name, email FROM user
 
 A table whose `CHECK` splits its rows into arms, such as one per `kind`, gives a plain
 one-table `SELECT` a union of row types, one per arm, so `row.kind === "iban"` narrows the
-other columns. Each arm must be a member, written as sqlty writes it; the single object
+other columns. Each arm must be a member, written as SQLTy writes it; the single object
 type with every value still passes:
 
 ```ts
@@ -143,7 +143,7 @@ type information nothing is. Set `param-type-mismatch` in `rules` to change the 
 |--------|-|
 | `schema` | a `.sql` file, or a list of them, with the `CREATE TABLE` statements, relative to the working directory |
 | `migrationsDir` | a directory whose `.sql` files, in name order, make the schema |
-| `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect sqlty knows, such as `duckdb`, gets the PostgreSQL row types |
+| `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect SQLTy knows, such as `duckdb`, gets the PostgreSQL row types |
 | `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/)) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3)) for `sqlite`; the dialect's by default, and one of another dialect is a configuration error |
 | `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
 | `overrides.types` | the TypeScript type of a SQL type or a `table.column`, such as `{ "BIGINT": "bigint", "person.address": "Address" }` |
@@ -153,7 +153,7 @@ type information nothing is. Set `param-type-mismatch` in `rules` to change the 
 The options follow [SafeQL](https://safeql.dev/api/)'s, which asks a running
 PostgreSQL to type the same templates.
 
-A repository that also checks Python configures sqlty once: the plugin reads the
+A repository that also checks Python configures SQLTy once: the plugin reads the
 `sqlty.toml` or `pyproject.toml` that `sqlty check` finds for each file, its `schema`,
 `dialect` and `rules` included. The ESLint options win: `schema` or `migrationsDir`
 replaces the configured schema, and `rules` the severities it names.

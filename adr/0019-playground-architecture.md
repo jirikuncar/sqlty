@@ -4,7 +4,7 @@ Status: Accepted (recorded 2026-11-30 from code comments)
 
 ## Context
 
-The playground runs sqlty compiled to WebAssembly in the browser, inside the docs site. A Rust panic poisons the instance. The main thread cannot instantiate a large module synchronously. Its logic must also run in Node for tests and evals, and most visitors use a small part of it.
+The playground runs SQLTy compiled to WebAssembly in the browser, inside the docs site. A Rust panic poisons the instance. The main thread cannot instantiate a large module synchronously. Its logic must also run in Node for tests and evals, and most visitors use a small part of it.
 
 ## Decisions
 
@@ -15,7 +15,7 @@ The playground runs sqlty compiled to WebAssembly in the browser, inside the doc
 - Monaco's TypeScript language service is disabled at start and only enabled by `speak()` once `queries.ts` is shown, so Python sessions never pay for it. [docs/assets/playground/playground.js:107](https://github.com/jirikuncar/sqlty/blob/92f4106/docs/assets/playground/playground.js#L107)
 - The list of releases is fetched from npm only when the version select is first opened, because most sessions never ask for one. [docs/assets/playground/playground.js:847](https://github.com/jirikuncar/sqlty/blob/92f4106/docs/assets/playground/playground.js#L847)
 - Share links are capped at 8000 characters, because most browsers and chat apps keep links up to that length. Larger sessions are not put in the URL. [docs/assets/playground/share.js:4](https://github.com/jirikuncar/sqlty/blob/92f4106/docs/assets/playground/share.js#L4)
-- The playground's Command Palette and context menu name sqlty commands exactly as the VS Code extension does. [docs/assets/playground/playground.js:814](https://github.com/jirikuncar/sqlty/blob/92f4106/docs/assets/playground/playground.js#L814)
+- The playground's Command Palette and context menu name SQLTy commands exactly as the VS Code extension does. [docs/assets/playground/playground.js:814](https://github.com/jirikuncar/sqlty/blob/92f4106/docs/assets/playground/playground.js#L814)
 
 ## Consequences
 

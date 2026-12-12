@@ -167,11 +167,11 @@ uv run pytest benchmarks/ --codspeed -p no:randomly --no-cov -k check_source  # 
 `corpus.py` clones the repositories it pins (shallow, at one commit), writes a
 `sqlty.toml` for each and runs `sqlty check`:
 
-- `django`: no queries, so it measures what sqlty costs on a large codebase that
+- `django`: no queries, so it measures what SQLTy costs on a large codebase that
   does not use it.
 - `goalert`: sqlc query files over its migration-built schema.
 - `liberapay`: raw SQL through postgres.py's `db.one`/`db.all`, called on an
-  attribute sqlty cannot type, so no query is found yet.
+  attribute SQLTy cannot type, so no query is found yet.
 
 The `Real repositories` workflow runs it weekly and on pull requests that change it,
 and shows the table in the job summary. Diagnostic counts that differ from

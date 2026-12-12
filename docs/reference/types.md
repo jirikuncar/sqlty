@@ -1,5 +1,5 @@
 ---
-description: Which Python type each SQL type maps to in sqlty for PostgreSQL, MySQL, SQLite and DuckDB, matching what psycopg, PyMySQL, sqlite3 and DuckDB return.
+description: Which Python type each SQL type maps to in SQLTy for PostgreSQL, MySQL, SQLite and DuckDB, matching what psycopg, PyMySQL, sqlite3 and DuckDB return.
 ---
 
 # Type mapping
@@ -44,11 +44,11 @@ These look like bugs but follow the drivers:
 | `JSON`, `JSONB` | `typing.Any` | Any JSON value can be stored. psycopg returns it parsed, PyMySQL and `sqlite3` as text; `Any` admits both, so code that decodes it keeps its [`json-shape-mismatch`](rules/json-shape-mismatch.md) checks |
 | SQLite `UUID` | `str` | SQLite has no UUID storage class: `sqlite3` returns the stored text |
 | SQLite `ARRAY`, `T[]`, `T ARRAY`, `ARRAY_T` | `str` | SQLite has no array type: ORMs store a list as JSON text, which `sqlite3` returns. [`ARRAY = "list"`](configuration.md#types) types the decoded list |
-| SQLite `NUMERIC` affinity (`NUMERIC`, `DECIMAL`, unknown names) | `float` | `sqlite3` returns an integral value as `int`, which a type checker accepts for `float`; precision beyond a double is lost on storage, not by sqlty |
+| SQLite `NUMERIC` affinity (`NUMERIC`, `DECIMAL`, unknown names) | `float` | `sqlite3` returns an integral value as `int`, which a type checker accepts for `float`; precision beyond a double is lost on storage, not by SQLTy |
 | MySQL `SET` | `str` | PyMySQL returns the members as one comma-separated string |
 | MySQL `BOOL`, `BOOLEAN` | `bool` | Kept to tell a flag from a number: PyMySQL returns the `TINYINT(1)` it is stored as, an `int`; `TINYINT(1)` itself is `int` |
 | MySQL `REAL` | `float` (`DOUBLE`) | `REAL` is `DOUBLE` unless the `REAL_AS_FLOAT` SQL mode is on |
-| Type names of other dialects in `postgres` (`BLOB`, `DATETIME`, `TINYINT`) | their PostgreSQL counterparts | The default dialect reads any project's names; sqlty does not check that PostgreSQL has the type, PostgreSQL rejects the query |
+| Type names of other dialects in `postgres` (`BLOB`, `DATETIME`, `TINYINT`) | their PostgreSQL counterparts | The default dialect reads any project's names; SQLTy does not check that PostgreSQL has the type, PostgreSQL rejects the query |
 | MySQL spatial types (`GEOMETRY`, `POINT`, ...) | `bytes` | PyMySQL returns MySQL's internal binary format |
 | `INET` | `ipaddress.IPv4Address \| ipaddress.IPv6Address \| ipaddress.IPv4Interface \| ipaddress.IPv6Interface` | psycopg loads an address with a prefix (`1.2.3.4/24`) as an interface |
 | `MONEY`, `XML`, `reg*`, `xid`, `tsvector` | `str` | psycopg loads them as text |

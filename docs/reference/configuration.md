@@ -1,10 +1,10 @@
 ---
-description: "Reference for every sqlty configuration key in sqlty.toml, pyproject.toml or Cargo.toml: schema, dialect, queries, rules and file selection."
+description: "Reference for every SQLTy configuration key in sqlty.toml, pyproject.toml or Cargo.toml: schema, dialect, queries, rules and file selection."
 ---
 
 # Configuration
 
-sqlty reads `sqlty.toml`, `[tool.sqlty]` from `pyproject.toml`, or `[package.metadata.sqlty]`
+SQLTy reads `sqlty.toml`, `[tool.sqlty]` from `pyproject.toml`, or `[package.metadata.sqlty]`
 or `[workspace.metadata.sqlty]` from `Cargo.toml`. The CLI uses, for each file, the nearest
 of them above it, unless
 [`--config-file` or `--isolated`](cli.md#configuration-flags) picks one file or none; the magic codec
@@ -94,7 +94,7 @@ schema = "db/schema.sql"
 ```
 
 A directory with more than one file reads the first of `sqlty.toml`,
-`pyproject.toml` and `Cargo.toml` that holds a sqlty table, and no other.
+`pyproject.toml` and `Cargo.toml` that holds a SQLTy table, and no other.
 
 <!-- generated:config-keys -->
 | Key | Type | Default | Used by | Summary |
@@ -207,7 +207,7 @@ loads them, and its other codecs too:
 | `int4range`, ... | `asyncpg.Range[int]`, ... |
 | `int4multirange`, ... | `list[asyncpg.Range[int]]`, ... |
 
-asyncpg also loads `"char"` as `bytes`, which sqlty cannot tell from `char(n)`: annotate it.
+asyncpg also loads `"char"` as `bytes`, which SQLTy cannot tell from `char(n)`: annotate it.
 
 The entries sit under [`types`](#types), which can replace any of them. Without
 `driver`, every type the mapping names is from the standard library, so a project
@@ -216,7 +216,7 @@ ignore it.
 
 ## `python`
 
-The Python environment sqlty reads: the modules of
+The Python environment SQLTy reads: the modules of
 [`functions`](#functions) are found in its `site-packages`, and its interpreter gives
 the [Python version](#python-version) unless one is set. It is an interpreter
 (`".venv/bin/python3"`), a virtual environment (`".venv"`) or a `sys.prefix` directory
@@ -234,7 +234,7 @@ python = "services/api/.venv"
 ```
 
 A path that is not an environment is an error, and so are paths whose configurations
-name different environments: check them separately or pass `--python`. sqlty runs the
+name different environments: check them separately or pass `--python`. SQLTy runs the
 interpreter `--python` names when it needs its version, never one this key names, since
 the key may come from the code being checked; it reads the version from `pyvenv.cfg` or
 the `site-packages` path instead. `sqlty breaking` and `sqlty server` take `--python`
@@ -242,10 +242,10 @@ only. `sqlty check --show-settings` prints the interpreter and what chose it.
 
 ## `python-version`
 
-The Python version sqlty reads your sources as, one of `"3.12"` to `"3.15"`. It decides
+The Python version SQLTy reads your sources as, one of `"3.12"` to `"3.15"`. It decides
 which standard-library modules exist (`annotationlib` from 3.14) and whether generated
 parameter `TypedDict`s are closed (3.15). CLI: `--python-version`, which overrides this
-key. Without either, sqlty takes the lower bound of `requires-python` in the nearest
+key. Without either, SQLTy takes the lower bound of `requires-python` in the nearest
 `pyproject.toml` that has one, then the version of the Python environment, so a project
 is checked for the oldest Python it supports:
 
@@ -506,7 +506,7 @@ query-param = "query"
 
 ## `types`
 
-The Python type a converter above the driver gives a SQL type or a column. sqlty
+The Python type a converter above the driver gives a SQL type or a column. SQLTy
 types the value the [reference driver](types.md) returns; when your code reads
 values through something that converts them (an ORM, `sqlite3` with
 `detect_types`), say what it returns:
@@ -604,7 +604,7 @@ format-command = ["ruff", "format", "--quiet"]
 
 Files that are not changed are never formatted, and `--check` and `--diff`
 write nothing, so they run no formatter. A formatter that fails is reported as
-a warning and the file keeps sqlty's changes. `rewrite` stays idempotent with a
+a warning and the file keeps SQLTy's changes. `rewrite` stays idempotent with a
 formatter: a wrapper the formatter split over several lines is recognized as
 already written.
 
@@ -801,7 +801,7 @@ baseline = "sqlty-baseline.json"
 
 `sqlty check` reports only the diagnostics the file does not hold, and
 `sqlty check --update-baseline` writes it; `--baseline PATH` overrides it. See
-[Adopt sqlty with a baseline](../recipes/ci.md#adopt-sqlty-with-a-baseline). The editor
+[Adopt SQLTy with a baseline](../recipes/ci.md#adopt-sqlty-with-a-baseline). The editor
 shows every diagnostic.
 
 ## `exclude` and `extend-exclude`

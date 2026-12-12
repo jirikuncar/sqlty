@@ -1,13 +1,13 @@
 ---
-description: "Why a query column has no type: the seven sqlty rules that report misspelled columns, unknown tables and functions, and valid SQL sqlty cannot type."
+description: "Why a query column has no type: the seven SQLTy rules that report misspelled columns, unknown tables and functions, and valid SQL SQLTy cannot type."
 ---
 
 # Name diagnostics
 
-A query that reads a misspelled column, an unknown table or a function sqlty
+A query that reads a misspelled column, an unknown table or a function SQLTy
 does not know gets no type for that column, so its row type can't be checked.
 Seven rules explain why a column is untyped. The four that report SQL the
-database rejects are errors by default; the three that report valid SQL sqlty
+database rejects are errors by default; the three that report valid SQL SQLTy
 can't type are warnings.
 
 | Rule | Default | Reports |
@@ -16,7 +16,7 @@ can't type are warnings.
 | [`unknown-column`](../reference/rules/unknown-column.md) | error | A column the table does not have |
 | [`ambiguous-column`](../reference/rules/ambiguous-column.md) | error | An unqualified column in more than one table |
 | [`argument-count-mismatch`](../reference/rules/argument-count-mismatch.md) | error | A call of a built-in function with arguments none of its overloads takes |
-| [`unknown-function`](../reference/rules/unknown-function.md) | warn | A function sqlty cannot type |
+| [`unknown-function`](../reference/rules/unknown-function.md) | warn | A function SQLTy cannot type |
 | [`unknown-type`](../reference/rules/unknown-type.md) | warn | A cast or column type without a Python type |
 | [`unsupported-syntax`](../reference/rules/unsupported-syntax.md) | warn | A construct that parses but is not typed |
 
@@ -74,7 +74,7 @@ The rules resolve the names a query defines, so these are not false positives:
 
 - CTE names, aliases (`FROM users u`, `AS t(a, b)`) and the columns of CTEs and
   subqueries in `FROM`.
-- Columns of table functions sqlty does not read (an extension's or a user's
+- Columns of table functions SQLTy does not read (an extension's or a user's
   function without a schema definition). A column taken from one is reported as
   `unsupported-syntax` instead of guessed. The built-in ones, such as
   `generate_series`, `unnest` and `json_each`, have known columns and are checked.
@@ -127,7 +127,7 @@ reported.
 ## Dialects that check names
 
 Tables, columns and ambiguity are checked in the `postgres`, `mysql` and `sqlite`
-dialects only, whose rules for case and quoting sqlty models. In any other dialect
+dialects only, whose rules for case and quoting SQLTy models. In any other dialect
 a misspelled column is not reported:
 
 ```toml
