@@ -185,12 +185,12 @@ def test_an_edit_that_adds_an_escape_is_reported(
     monkeypatch.setattr(agent_check, "ROOT", tmp_path)
     assert list(agent_check.escapes("examples/probe.py")) == []
     found = list(agent_check.escapes("src/probe.py"))
-    assert found == (["src/probe.py: 1 escapes, 0 allowed: fix the cause (AGENTS.md Standards come first)"] if escape else [])
+    assert found == (["src/probe.py: 1 escapes, 0 allowed: fix the cause (AGENTS.md Code)"] if escape else [])
 
 
 def test_escapes_may_only_fall() -> None:
     assert check_escapes.judge({"a.rs": 2, "b.rs": 1}, {"a.rs": 2}) == [
-        "b.rs: 1 escapes, 0 allowed: fix the cause (AGENTS.md Standards come first)"
+        "b.rs: 1 escapes, 0 allowed: fix the cause (AGENTS.md Code)"
     ]
 
 

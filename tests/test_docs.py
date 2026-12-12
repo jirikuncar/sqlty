@@ -66,6 +66,25 @@ def test_agent_instructions_fit_the_recommended_size(path: Path) -> None:
     assert len(path.read_text().splitlines()) < 200
 
 
+def test_agent_instructions_fit_what_codex_reads() -> None:
+    assert len((ROOT / "AGENTS.md").read_bytes()) <= 32 * 1024
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(
+        [*(ROOT / ".claude" / "skills").glob("*/SKILL.md"), *(ROOT / "skills").glob("*/SKILL.md")]
+    ),
+    ids=lambda p: p.parent.name,
+)
+def test_skills_fit_the_recommended_size(path: Path) -> None:
+    text = path.read_text()
+    description = re.search(r"^description: (.+)$", text, re.M)
+    assert description is not None
+    assert len(description[1]) <= 1024
+    assert len(text.splitlines()) < 500
+
+
 def test_generated_reference_is_current() -> None:
     stale = [p.name for p in _script("generate_docs").generate(check=True)]
     assert not stale, f"run `make generate-docs`: {stale} out of date"

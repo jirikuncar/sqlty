@@ -41,7 +41,7 @@ def main_baseline() -> dict[str, int] | None:
 
 def judge(found: dict[str, int], baseline: dict[str, int]) -> list[str]:
     return [
-        f"{rel}: {count} escapes, {baseline.get(rel, 0)} allowed: fix the cause (AGENTS.md Standards come first)"
+        f"{rel}: {count} escapes, {baseline.get(rel, 0)} allowed: fix the cause (AGENTS.md Code)"
         for rel, count in found.items()
         if count > baseline.get(rel, 0)
     ]

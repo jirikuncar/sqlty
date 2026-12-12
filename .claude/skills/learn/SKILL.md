@@ -1,18 +1,22 @@
 ---
 name: learn
-description: After a SQLTy PR merges (or a correction in review), turn the maintainer's review comments and corrections into durable rules - REVIEW.md items, AGENTS.md conventions, regression tests or gates - so the same miss does not repeat.
+description: Turns a SQLTy maintainer's review comments and corrections into gates, tests or rules so the same miss does not repeat. Use after a PR merges or after a correction in review.
 metadata:
   internal: "true"
 ---
 
-# Learn from a merged PR
+# Learn
 
-Argument: a PR number, or `since <date>` for every PR merged since then.
+Argument: a PR number, or `since <date>`.
 
-1. Collect the human signal: review comments and threads (`gh api repos/jirikuncar/sqlty/pulls/N/comments`, `.../reviews`), commits pushed after the first review, and corrections the maintainer gave while the work ran. Skip bot and agent comments.
-2. For each, ask what would have caught it while the code was written: the edit hook (`scripts/agent_check.py`), a lint (clippy, ruff, a ratchet in `scripts/check_clippy.py`), a prek hook, a `check_spec.py` rule, a test, `bench-ci`, coverage, a row of AGENTS.md "Standards come first", or a step in [`build`](../build/SKILL.md); a REVIEW.md item only when no machine can judge it.
-3. Prefer the strongest form that fits: a test or gate over a written rule, a written rule over nothing. Skip one-offs and taste; never duplicate an existing rule, sharpen it instead.
-4. Write the changes on `agents/learn-<pr>`: tests fail without the fix they guard; rules are one line with the PR as an example.
+1. Collect the maintainer's review comments (`gh api repos/jirikuncar/sqlty/pulls/N/comments`,
+   `.../reviews`), commits pushed after the first review, and corrections given during the
+   work. Skip bot and agent comments.
+2. For each, find the earliest check that could catch its class: the edit hook, a lint or
+   ratchet, a prek hook, a `check_spec.py` rule, a test, `bench-ci`, coverage. Write a line
+   only when no machine can judge it, where [`make-rule`](../make-rule/SKILL.md) step 3 says.
+3. Skip one-offs and taste. Sharpen an existing rule rather than adding a second.
+4. Commit on `agents/learn-<pr>`: each new test fails without its fix; each rule is one line.
 5. Push; open a PR only when asked.
 
-Report: table of comment, lesson, where it now lives (path:line or test name), and comments skipped with a reason.
+Report: comment, lesson, where it now lives (path:line or test), and skipped comments with a reason.
