@@ -76,7 +76,8 @@ making, with the earliest check that now catches it; the edit hook
 | Flat branches (Simplicity first) | edit hook, `check-conditionals` |
 | Reuse what exists: search before writing a scanner, helper or table (SQL quotes, comments and placeholders: `sqlty-sql` `placeholders.rs`) | edit hook, `check-duplicates` (25 tokens, not `scripts/`) |
 | At most five parameters | clippy `too_many_arguments`, ruff `PLR0913` (not `tests/`, `scripts/`) |
-| Output order never follows a `HashMap` or `HashSet` | clippy `iter_over_hash_type` (`for` loops), review (`iter().collect()`) |
+| Output order never follows a `HashMap` or `HashSet` | clippy `iter_over_hash_type`, `disallowed-methods` (`iter`, `keys`, `values`, `drain`) |
+| No index or slice that can panic on input: `.get()`, `split_at_checked`; no `unreachable!`; no silent truncating cast | clippy `indexing_slicing`, `string_slice`, `unreachable`, `cast_possible_truncation` |
 | No comments | edit hook, `check-comments` |
 | Fix the cause, not the warning: no new `# noqa`, `# type: ignore`, `#[allow]`, `coverage(off)` or `@ts-` escape | edit hook, `check-escapes` (not `scripts/`) |
 | Spec delta before code; a shipped plan is deleted | `check-spec`; `check_spec.py --shipped` in `ship` |

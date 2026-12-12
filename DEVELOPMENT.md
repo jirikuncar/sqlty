@@ -36,7 +36,7 @@ runs only it). Each runs when the files it depends on change:
 | mypy and ty on `src/` | `src/`, `pyproject.toml` |
 | `sqlty rewrite` (in place), `sqlty check`, mypy and ty on `examples/` (except `magic_codec/`) | `examples/`, `src/sqlty/`, `rust/crates/` |
 | `cargo fmt --check` | Rust files |
-| `scripts/check_clippy.py` (`cargo clippy`: any warning fails; `too_many_arguments` over five and `iter_over_hash_type` per file only fall in `scripts/clippy-baseline.txt`), `cargo test` (on push) | `rust/` |
+| `scripts/check_clippy.py` (`cargo clippy`: any warning fails; `too_many_arguments` over five, hash iteration, panicking indexing and slicing, and truncating casts per file only fall in `scripts/clippy-baseline.txt`), `cargo test` (on push) | `rust/` |
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
 | `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |

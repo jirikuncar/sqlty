@@ -9,7 +9,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "scripts" / "clippy-baseline.txt"
-RATCHETED = {"clippy::too_many_arguments", "clippy::iter_over_hash_type"}
+RATCHETED = {
+    "clippy::too_many_arguments",
+    "clippy::iter_over_hash_type",
+    "clippy::disallowed_methods",
+    "clippy::indexing_slicing",
+    "clippy::string_slice",
+    "clippy::cast_possible_truncation",
+}
 CLIPPY = ["cargo", "clippy", "--workspace", "--manifest-path", "rust/Cargo.toml", "--all-targets"]
 
 
