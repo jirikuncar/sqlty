@@ -210,11 +210,15 @@ select = [
     "B",   # flake8-bugbear
     "C4",  # flake8-comprehensions
     "SIM", # flake8-simplify
+    "PLR0913", # more than five parameters (AGENTS.md Simplicity first)
 ]
 ignore = [
     "E501",   # line too long (handled by formatter)
-    "SIM102", # nested if statements (can be more readable)
 ]
+per-file-ignores = { "tests/**" = ["PLR0913"] }
+
+[tool.ruff.lint.pylint]
+max-args = 5
 
 [tool.ruff.format]
 quote-style = "double"

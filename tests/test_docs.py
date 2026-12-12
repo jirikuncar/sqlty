@@ -12,6 +12,7 @@ import base64
 import doctest
 import importlib
 import importlib.util
+import itertools
 import json
 import pkgutil
 import re
@@ -401,6 +402,7 @@ def test_pygments_lexer_colors_sql_in_query_strings() -> None:
 def test_rule_docs() -> None:
     assert {p.stem for p in RULE_DOCS.glob("*.md")} == set(RULES)
     orders: list[int] = []
+    groups: dict[int, str] = {}
     for rule in RULES.values():
         text = (RULE_DOCS / f"{rule.name}.md").read_text()
         _, front, page = text.split("---\n", 2)
@@ -412,6 +414,7 @@ def test_rule_docs() -> None:
             rule.description,
         )
         orders.append(meta["order"])
+        groups[meta["order"]] = meta["group"]
         assert page.splitlines()[:4] == [
             "",
             f"# {rule.name}",
@@ -419,6 +422,8 @@ def test_rule_docs() -> None:
             f"Default severity: **{rule.default_severity}**",
         ]
     assert orders == sorted(set(orders))
+    blocks = [group for group, _ in itertools.groupby(groups[order] for order in sorted(groups))]
+    assert blocks == list(dict.fromkeys(blocks)), "a rule's order puts it outside its group's block"
 
 
 def test_a_rule_that_ships_off_says_why() -> None:

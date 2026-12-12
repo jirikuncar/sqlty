@@ -74,6 +74,15 @@ files = '\.(py|pyi|rs|go|js|mjs|ts)$'
 priority = 10
 
 [[repos.hooks]]
+id = "check-duplicates"
+name = "no new copies of 25 tokens or more (jscpd against the merge base)"
+entry = "uv run python scripts/check_duplicates.py"
+language = "system"
+pass_filenames = false
+files = '\.(py|pyi|rs|go|js|mjs|ts)$|^\.jscpd\.json$'
+priority = 10
+
+[[repos.hooks]]
 id = "check-spec"
 name = "spec requirements are tested and cover the surfaces (spec/)"
 entry = "uv run python scripts/check_spec.py"
@@ -139,11 +148,11 @@ priority = 10
 
 [[repos.hooks]]
 id = "cargo-clippy"
-name = "cargo clippy"
-entry = "cargo clippy --workspace --manifest-path rust/Cargo.toml --all-targets -q -- -D warnings"
+name = "cargo clippy (warnings fail; too_many_arguments and iter_over_hash_type only go down)"
+entry = "uv run python scripts/check_clippy.py"
 language = "system"
 pass_filenames = false
-files = '^rust/'
+files = '^(rust/|scripts/clippy-baseline\.txt$)'
 priority = 10
 
 [[repos.hooks]]

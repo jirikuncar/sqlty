@@ -67,6 +67,7 @@ panic_in_result_fn = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
 unnested_or_patterns = "warn"
+iter_over_hash_type = "warn"
 
 [workspace.lints.rust]
 missing_docs = "warn"
