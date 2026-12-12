@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -12,25 +13,30 @@ BASELINE = ROOT / "scripts" / "clippy-baseline.txt"
 RATCHETED = {
     "clippy::too_many_arguments",
     "clippy::iter_over_hash_type",
-    "clippy::disallowed_methods",
+    "clippy::disallowed_methods(hash)",
     "clippy::indexing_slicing",
     "clippy::string_slice",
     "clippy::cast_possible_truncation",
     "clippy::excessive_nesting",
     "clippy::too_many_lines",
 }
+HASH = re.compile(r"use of a disallowed method `std::collections::Hash(Map|Set)::")
 CLIPPY = ["cargo", "clippy", "--workspace", "--manifest-path", "rust/Cargo.toml", "--all-targets"]
 
 
-def diagnostics(lines: Iterable[str]) -> dict[tuple[str, int, str], dict[str, object]]:
+def diagnostics(
+    lines: Iterable[str],
+) -> dict[tuple[str, tuple[int, int], str], dict[str, object]]:
     found = {}
     for line in lines:
         record = json.loads(line) if line.startswith("{") else {}
         message = record.get("message") if record.get("reason") == "compiler-message" else None
         spans = [span for span in (message or {}).get("spans", []) if span["is_primary"]]
         if message and message["level"] in {"warning", "error"} and spans:
-            lint = (message.get("code") or {}).get("code") or message["level"]
-            found[(f"rust/{spans[0]['file_name']}", spans[0]["line_start"], lint)] = message
+            code = (message.get("code") or {}).get("code") or message["level"]
+            lint = "clippy::disallowed_methods(hash)" if HASH.match(message["message"]) else code
+            site = (spans[0]["line_start"], spans[0]["column_start"])
+            found[(f"rust/{spans[0]['file_name']}", site, lint)] = message
     return found
 
 
@@ -46,7 +52,8 @@ def main_baseline() -> Counter[tuple[str, str]] | None:
 
 
 def judge(
-    found: dict[tuple[str, int, str], dict[str, object]], baseline: Counter[tuple[str, str]]
+    found: dict[tuple[str, tuple[int, int], str], dict[str, object]],
+    baseline: Counter[tuple[str, str]],
 ) -> tuple[list[str], Counter[tuple[str, str]]]:
     counts = Counter((path, lint) for path, _, lint in found if lint in RATCHETED)
     problems = [

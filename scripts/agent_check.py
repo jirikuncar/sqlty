@@ -67,6 +67,8 @@ def comments(rel: str) -> Iterator[str]:
 def escapes(rel: str) -> Iterator[str]:
     if Path(rel).suffix not in check_comments.SUFFIXES or rel.startswith("scripts/"):
         return
+    if check_comments.SKIPPED.match(rel):
+        return
     allowed = check_comments.parse_baseline(check_escapes.BASELINE.read_text())
     found = {rel: len(check_escapes.escapes(ROOT / rel))}
     yield from check_escapes.judge(found, {rel: allowed.get(rel, 0)})

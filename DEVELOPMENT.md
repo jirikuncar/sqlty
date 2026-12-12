@@ -51,7 +51,7 @@ runs only it). Each runs when the files it depends on change:
 | file checks (whitespace, line endings, YAML/TOML/JSON syntax, ...) | any file |
 
 On a pull request, CI also runs `scripts/check_spec_first.py`: code under `src/`, a crate's `src/`, `go/` or
-a package's `src/` comes after a commit that touches only `spec/`, `plans/` and `tests/mdtest/`, unless a
+a package's `src/` comes after a commit that touches only `spec/`, `plans/`, `tests/mdtest/` and the CLI snapshots, unless a
 commit carries a `Spec: none (<reason>)` trailer.
 
 Claude Code runs the per-file part sooner: after each edit, `.claude/settings.json` runs
@@ -59,7 +59,7 @@ Claude Code runs the per-file part sooner: after each edit, `.claude/settings.js
 the comment and escape counts, `check_spec.py` for `spec/`, new copies) and hands what fails
 back to the agent, so a problem is fixed where it is written. Before the agent finishes a turn,
 `scripts/agent_stop.py` runs every commit hook on the changed and untracked files, `clippy`
-included, and keeps the agent working while one fails. Other agents run
+included, and hands what fails back once before the turn may end. Other agents run
 `uv run prek run --files <path>` after each file.
 
 Hooks that edit files run one at a time; the read-only checks run in

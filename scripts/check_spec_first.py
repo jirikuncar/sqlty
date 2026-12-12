@@ -23,8 +23,8 @@ def git(*args: str) -> str:
     ).stdout
 
 
-def commits(base: str) -> list[tuple[str, list[str]]]:
-    shas = git("rev-list", "--reverse", "--first-parent", "--no-merges", f"{base}..HEAD").split()
+def commits(base: str, head: str = "HEAD") -> list[tuple[str, list[str]]]:
+    shas = git("rev-list", "--reverse", "--first-parent", "--no-merges", f"{base}..{head}").split()
     return [
         (
             git("log", "-1", "--format=%B", sha),
@@ -51,7 +51,7 @@ def problem(history: list[tuple[str, list[str]]]) -> str | None:
 
 
 def main(argv: list[str]) -> int:
-    found = problem(commits(argv[0] if argv else "origin/main"))
+    found = problem(commits(*argv) if argv else commits("origin/main"))
     print(found or "", file=sys.stderr, end="\n" if found else "")
     return 1 if found else 0
 

@@ -20,9 +20,12 @@ agent_stop = importlib.import_module("agent_stop")
 check_spec_first = importlib.import_module("check_spec_first")
 
 
-def message(path: str, line: int, lint: str | None, level: str = "warning") -> str:
-    span = {"file_name": path, "line_start": line, "is_primary": True}
+def message(
+    path: str, line: int, lint: str | None, level: str = "warning", text: str = "", column: int = 1
+) -> str:
+    span = {"file_name": path, "line_start": line, "column_start": column, "is_primary": True}
     found = {
+        "message": text,
         "level": level,
         "code": lint and {"code": lint},
         "spans": [span],
@@ -43,10 +46,34 @@ LINES = [
 
 def test_clippy_reads_each_site_once() -> None:
     assert sorted(check_clippy.diagnostics(LINES)) == [
-        ("rust/crates/a/src/lib.rs", 3, "clippy::too_many_arguments"),
-        ("rust/crates/a/src/lib.rs", 5, "error"),
-        ("rust/crates/a/src/lib.rs", 9, "clippy::too_many_arguments"),
+        ("rust/crates/a/src/lib.rs", (3, 1), "clippy::too_many_arguments"),
+        ("rust/crates/a/src/lib.rs", (5, 1), "error"),
+        ("rust/crates/a/src/lib.rs", (9, 1), "clippy::too_many_arguments"),
     ]
+
+
+def test_clippy_ratchets_hash_iteration_but_never_io() -> None:
+    lint = "clippy::disallowed_methods"
+    hashed = "use of a disallowed method `std::collections::HashMap::keys`"
+    lines = [
+        message("crates/a/src/lib.rs", 3, lint, text=hashed),
+        message(
+            "crates/a/src/lib.rs",
+            3,
+            lint,
+            text="use of a disallowed method `std::fs::read`",
+            column=20,
+        ),
+    ]
+    baseline = check_clippy.parse_baseline(
+        "rust/crates/a/src/lib.rs clippy::disallowed_methods(hash) 2\n"
+    )
+    problems, counts = check_clippy.judge(check_clippy.diagnostics(lines), baseline)
+    assert problems == ["crates/a/src/lib.rs:3 clippy::disallowed_methods\n"]
+    assert (
+        check_clippy.render(counts)
+        == "rust/crates/a/src/lib.rs clippy::disallowed_methods(hash) 1\n"
+    )
 
 
 # fmt: off
@@ -145,7 +172,10 @@ def test_an_edit_that_adds_an_escape_is_reported(
     edited = tmp_path / "src" / "probe.py"
     edited.parent.mkdir()
     edited.write_text(f"{line}\n")
+    (tmp_path / "examples").mkdir()
+    (tmp_path / "examples" / "probe.py").write_text(f"{line}\n")
     monkeypatch.setattr(agent_check, "ROOT", tmp_path)
+    assert list(agent_check.escapes("examples/probe.py")) == []
     found = list(agent_check.escapes("src/probe.py"))
     assert found == (["src/probe.py: 1 escapes, 0 allowed: fix the cause (AGENTS.md Standards come first)"] if escape else [])
 
@@ -221,3 +251,17 @@ def test_spec_first_reads_the_commits_of_the_branch(tmp_path: Path, monkeypatch:
     assert check_spec_first.commits("HEAD~1") == [("code\n\n", ["src/a.py"])]
     assert check_spec_first.main(["HEAD~1"]) == 1
     assert check_spec_first.main(["HEAD"]) == 0
+    subprocess.run([*git, "checkout", "-q", "-b", "merged", "HEAD~1"], check=True)
+    subprocess.run([*git, "merge", "-q", "--no-ff", "main", "-m", "merge"], check=True)
+    assert check_spec_first.main(["HEAD~1", "main"]) == 1
+
+
+def test_escapes_are_lowered_and_never_above_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check_escapes, "BASELINE", tmp_path / "escape-baseline.txt")
+    monkeypatch.setattr(check_escapes, "counts", lambda: {"a.py": 1, "b.py": 2})
+    monkeypatch.setattr(check_escapes, "main_baseline", lambda: {"a.py": 3, "b.py": 1})
+    check_escapes.BASELINE.write_text("a.py 3\nb.py 2\n")
+    assert check_escapes.main([]) == 1
+    assert check_escapes.BASELINE.read_text() == "a.py 1\nb.py 1\n"
+    assert check_escapes.main(["--init"]) == 0
+    assert check_escapes.BASELINE.read_text() == "a.py 1\nb.py 2\n"
