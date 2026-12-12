@@ -13,6 +13,7 @@ use std::sync::{Arc, LazyLock};
 use regex::Regex;
 use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
+use sqlty_drivers::Placeholders;
 use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::placeholders::percent_placeholders_in;
 
@@ -270,12 +271,16 @@ fn sets_rows(text: &str) -> bool {
 }
 
 fn tuple_rows_message(class: &str, driver: &str) -> String {
-    let (rows, helper) = match driver {
-        "asyncpg" => ("`asyncpg.Record`s", "`sqlty.drivers.asyncpg.fetch`"),
-        "psycopg" => ("tuples", "`sqlty.drivers.psycopg.execute`"),
-        _ => ("tuples", "a `row_factory`"),
-    };
+    let defined = python_driver(driver);
+    let rows = defined.and_then(|d| d.rows).unwrap_or("tuples");
+    let helper = defined
+        .and_then(|d| d.typed_rows)
+        .unwrap_or("a `row_factory`");
     format!("{driver} returns {rows} here, not `{class}` rows: run the query with {helper}")
+}
+
+fn python_driver(name: &str) -> Option<&'static sqlty_drivers::Driver> {
+    sqlty_drivers::find(sqlty_drivers::Language::Python, name)
 }
 
 fn reported(
@@ -602,7 +607,9 @@ impl<'a> Module<'a, '_> {
             }
             singles.sort_by_key(|(line, single, driver, _)| (*line, *single, *driver));
             for (line, single, driver, span) in singles {
-                let message = if driver == "rustmy" {
+                let lone = python_driver(driver)
+                    .is_some_and(|d| d.does(sqlty_drivers::Behaviour::LoneValue, None));
+                let message = if lone {
                     format!("parameters are a single {single}, which rustmy binds only to `%s`: pass a mapping")
                 } else {
                     format!("parameters are a single {single}, which {driver} rejects: pass a sequence, `(value,)`")
@@ -638,11 +645,11 @@ impl<'a> Module<'a, '_> {
         let Some(params) = self.params(query) else {
             return Vec::new();
         };
-        if call.driver == Some("sqlalchemy")
-            && !["postgres", "postgresql", "sqlite", "mysql"]
-                .iter()
-                .any(|reads| self.dialect().eq_ignore_ascii_case(reads))
-        {
+        let driver = call.driver.and_then(python_driver);
+        if driver.is_some_and(|driver| {
+            driver.does(sqlty_drivers::Behaviour::DialectBound, None)
+                && !driver.serves(self.dialect())
+        }) {
             return Vec::new();
         }
         let named = !params.is_empty() && params.iter().all(|p| p.name.is_some());
@@ -666,16 +673,19 @@ impl<'a> Module<'a, '_> {
                 .map(|(_, p)| *p)
         };
         let by_name = !args.is_empty() && args.iter().all(|arg| matches!(arg.key, Key::Name(_)));
-        let percent = call
-            .driver
-            .filter(|driver| matches!(*driver, "psycopg" | "rustmy" | "django"));
+        let placeholders = driver.map(|driver| driver.placeholders(self.dialect()));
+        let percent = call.driver.filter(|_| {
+            matches!(
+                placeholders,
+                Some(Placeholders::Percent | Placeholders::PercentOrNative)
+            )
+        });
         if let (Some(driver), false, false) = (percent, named, positional) {
             let message =
                 format!("query mixes `%s` and `%(name)s` placeholders, which {driver} rejects");
             return vec![(Rule::ParamTypeMismatch, message)];
         }
-        let foreign = percent
-            .filter(|driver| *driver != "django" || !self.dialect().eq_ignore_ascii_case("sqlite"));
+        let foreign = percent.filter(|_| placeholders == Some(Placeholders::Percent));
         if let Some(driver) = foreign.filter(|_| {
             let found =
                 percent_placeholders_in(query, self.dialect().eq_ignore_ascii_case("mysql"));
@@ -752,10 +762,8 @@ impl<'a> Module<'a, '_> {
         let dialect = self.dialect().to_lowercase();
         let typed = dialect != "sqlite";
         let postgres = dialect == "postgres" || dialect == "postgresql";
-        let asyncpg = call.driver == Some("asyncpg");
-        let driver = call
-            .driver
-            .and_then(|name| sqlty_drivers::find(sqlty_drivers::Language::Python, name));
+        let untyped = driver
+            .is_some_and(|driver| driver.does(sqlty_drivers::Behaviour::UntypedParameters, None));
         for arg in &args {
             let Some(param) = find(&arg.key) else {
                 continue;
@@ -793,7 +801,7 @@ impl<'a> Module<'a, '_> {
             if arg.kind.as_deref() != Some("None") && (!typed || param.cast) {
                 continue;
             }
-            let interval = asyncpg && param.untyped_sql_type.as_deref() == Some("INTERVAL");
+            let interval = untyped && param.untyped_sql_type.as_deref() == Some("INTERVAL");
             let expected =
                 (param.python_type.as_deref()).or_else(|| interval.then_some("datetime.timedelta"));
             let kind = arg.kind.as_deref();
@@ -814,7 +822,7 @@ impl<'a> Module<'a, '_> {
                 problem.map(|problem| (Rule::ParamTypeMismatch, format!("{label} {problem}"))),
             );
         }
-        if asyncpg {
+        if let Some(name) = call.driver.filter(|_| untyped) {
             for param in &params {
                 if let (Some(untyped), Some(sql_type)) = (
                     param.untyped_sql_type.as_deref().filter(|t| !t.is_empty()),
@@ -825,7 +833,7 @@ impl<'a> Module<'a, '_> {
                     found.push((
                         Rule::ParamTypeMismatch,
                         format!(
-                            "parameter {number} is an `{untyped}` to PostgreSQL, as asyncpg sends it \
+                            "parameter {number} is an `{untyped}` to PostgreSQL, as {name} sends it \
                              untyped, so it cannot stand for a `{sql_type}`: \
                              cast it, `${number}::{sql_type}`"
                         ),

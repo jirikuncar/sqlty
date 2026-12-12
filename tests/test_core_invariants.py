@@ -101,6 +101,11 @@ def _send_asserted(texts: list[str], package: str, strict: list[str]) -> bool:
 
 def test_every_driver_entry_is_asserted() -> None:
     texts = [md.read_text() for md in [*MARKDOWN, ROOT / "python" / "README.md"]]
+    matched = {
+        entry
+        for text in texts
+        for entry in re.findall(r"^# drivers: \d+ (\S+)$", text, re.MULTILINE)
+    }
     unasserted = []
     for path in sorted(DRIVERS.rglob("*.driver.toml")):
         definition = tomllib.loads(path.read_text())
@@ -115,6 +120,9 @@ def test_every_driver_entry_is_asserted() -> None:
             sends["id"]
             for sends in definition.get("sends", [])
             if not _send_asserted(texts, package, sends["strict"])
+        ]
+        unasserted += [
+            call["id"] for call in definition.get("calls", []) if call["id"] not in matched
         ]
     assert unasserted == []
 

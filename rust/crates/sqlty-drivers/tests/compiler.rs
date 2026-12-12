@@ -107,3 +107,69 @@ fn ids_dialects_and_keys_are_checked() {
         format!("{path}: python.demo.json: reads.JSON is not a string")
     );
 }
+
+const CALL: &str = r#"
+[[calls]]
+id = "python.demo.run"
+methods = ["run"]
+params = "argument"
+reference = "demo 1.0 documentation, run"
+docs = "https://example.com/demo#run"
+versions = ">=1.0"
+reasoning = "Run takes one sequence of parameters."
+"#;
+
+#[test]
+fn a_call_compiles_with_its_shape() {
+    let code = compile(&[(
+        "drivers/python/demo.driver.toml".into(),
+        format!("{HEAD}{CALL}"),
+    )])
+    .expect("compiles");
+    assert!(code.contains(
+        r#"methods: &["run"], functions: &[], on: On::Receiver, query: 0, params: Params::Argument"#
+    ));
+}
+
+#[test]
+fn calls_and_behaviours_are_checked() {
+    let path = "drivers/python/demo.driver.toml";
+    let run = format!("{HEAD}{CALL}");
+    assert_eq!(
+        error(path, &run.replace("argument", "tuple")),
+        format!("{path}: python.demo.run: params: \"tuple\" is not one of argument, mapping, rows, variadic, variadic-rows")
+    );
+    assert_eq!(
+        error(path, &run.replace("methods = [\"run\"]", "")),
+        format!("{path}: python.demo.run: declares either methods or functions")
+    );
+    assert_eq!(
+        error(
+            path,
+            &run.replace("methods = [\"run\"]", "functions = [\"run\"]")
+        ),
+        format!("{path}: python.demo.run: function \"run\" is not a qualified name")
+    );
+    assert_eq!(
+        error(path, &run.replace("params =", "on = \"objects\"\nparams =")),
+        format!("{path}: python.demo.run: on must be receiver, any or .<attribute>")
+    );
+    assert_eq!(
+        error(
+            path,
+            &run.replace("params =", "rows = true\nbuilds-rows = true\nparams =")
+        ),
+        format!("{path}: python.demo.run: rows and builds-rows exclude each other")
+    );
+    let head = HEAD.replace("dialects", "behaviours = [\"fast\"]\ndialects");
+    assert!(error(path, &head).starts_with(&format!(
+        "{path}: [driver] behaviours: \"fast\" is not one of"
+    )));
+    let head = HEAD.replace(
+        "dialects",
+        "placeholders = { mysql = \"dollar\" }\ndialects",
+    );
+    assert!(error(path, &head).starts_with(&format!(
+        "{path}: [driver] placeholders: \"dollar\" is not one of"
+    )));
+}

@@ -37,10 +37,34 @@ JSONB = "str"
 | | `language` | `python`, `go` or `typescript`, the directory it is in |
 | | `package` | The package users import |
 | | `dialects` | The dialects it connects to, as `dialect` names them |
+| | `placeholders` | Dialect (or `default`) to `native`, `percent` (`%s`, `%(name)s`) or `percent-or-native`; `native` when absent |
+| | `behaviours` | What it does that a table cannot say (below) |
+| | `via` | Methods of a receiver that return another one (`cursor`, `acquire`) |
+| | `rows`, `typed-rows` | What its own calls return rows as, and what runs a query into typed rows instead, in messages |
+| `[[receivers]]` | `classes` | Qualified classes of its connections and cursors; calling one makes one |
+| | `constructors` | Qualified functions that return one |
+| | `objects` | Qualified module-level ones, or mappings of them (`django.db.connections`) |
+| `[[calls]]` | `methods` or `functions` | Method names, or qualified function names, that run a query |
+| | `on` | What the methods are called on: `receiver` (default), `any` name when `wraps` decides, or `.<attribute>` of any value |
+| | `query` | The position of the query argument, 0 by default |
+| | `params` | `argument` (one sequence or mapping), `mapping` (one dict literal or none), `rows` (one per execution), `variadic` (each argument one parameter), `variadic-rows` |
+| | `keywords` | The keywords the parameters may be passed by |
+| | `rows` | It returns rows the driver builds, not the query's row type |
+| | `builds-rows` | It builds each row as the query's row type |
+| | `reads` | The name it reads rows by, when the call itself reads them |
+| | `wraps` | Qualified functions the query must be wrapped in |
+| | `chained-reads` | `false` when rows read from its result are not checked |
+| | `behaviours` | As the driver's, for this call only |
 | `[[values]]` | `id` | `<driver id>.<name>` |
 | | `reads` | SQL type, as the analyzer spells it, to the host type the driver loads it as, in place of the reference driver's |
 | `[[sends]]` | `id` | `<driver id>.<name>` |
 | | `strict` | Host types the driver encodes a parameter as, refusing text for them; a name also covers its generics (`list` covers `list[int]`) |
+
+Behaviours: `dialect-bound` (parameters checked only in its `dialects`), `lone-value` (a value
+that is not a sequence or mapping binds one `%s`), `none-is-no-params` (`None` sends the query
+unformatted), `text-is-sequence` (a `str` or `bytes` is a sequence of parameters),
+`type-form` (an optional type form between the query and its parameters),
+`untyped-parameters` (parameters are sent untyped, so PostgreSQL infers their type).
 
 Every table carries its provenance: `reference` (the documentation or source and the
 version it describes), `docs` (an `https://` link), `versions` (the driver versions it holds
@@ -51,6 +75,7 @@ key, language or dialect, an id outside its driver, or an id used twice.
 
 - `tests/test_core_invariants.py::test_every_driver_entry_is_asserted`: each `[[values]]`
   entry has an mdtest that configures the driver and asserts one of its columns
-  (`-- columns:`), each `[[sends]]` entry one whose `param-type-mismatch` names a strict type.
+  (`-- columns:`), each `[[sends]]` entry one whose `param-type-mismatch` names a strict type,
+  and each `[[calls]]` entry a `# drivers:` assertion naming it.
 - `scripts/check_driver_names.py` (prek `check-driver-names`): no engine or host source
   outside tests spells a qualified name a definition declares (`asyncpg.BitString`).

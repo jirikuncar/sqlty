@@ -29,10 +29,37 @@ const DIALECTS: [&str; 17] = [
     "teradata",
 ];
 
+const PLACEHOLDERS: [(&str, &str); 3] = [
+    ("native", "Native"),
+    ("percent", "Percent"),
+    ("percent-or-native", "PercentOrNative"),
+];
+
+const BEHAVIOURS: [(&str, &str); 6] = [
+    ("dialect-bound", "DialectBound"),
+    ("lone-value", "LoneValue"),
+    ("none-is-no-params", "NoneIsNoParams"),
+    ("text-is-sequence", "TextIsSequence"),
+    ("type-form", "TypeForm"),
+    ("untyped-parameters", "UntypedParameters"),
+];
+
+const PARAMS: [(&str, &str); 5] = [
+    ("argument", "Argument"),
+    ("mapping", "Mapping"),
+    ("rows", "Rows"),
+    ("variadic", "Variadic"),
+    ("variadic-rows", "VariadicRows"),
+];
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     driver: Head,
+    #[serde(default)]
+    receivers: Vec<Receiver>,
+    #[serde(default)]
+    calls: Vec<Call>,
     #[serde(default)]
     values: Vec<Values>,
     #[serde(default)]
@@ -40,16 +67,80 @@ struct File {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Head {
     id: String,
     language: String,
     package: String,
     dialects: Vec<String>,
+    #[serde(default)]
+    placeholders: toml::Table,
+    #[serde(default)]
+    behaviours: Vec<String>,
+    #[serde(default)]
+    via: Vec<String>,
+    rows: Option<String>,
+    typed_rows: Option<String>,
     reference: String,
     docs: String,
     versions: String,
     reasoning: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Receiver {
+    id: String,
+    #[serde(default)]
+    classes: Vec<String>,
+    #[serde(default)]
+    constructors: Vec<String>,
+    #[serde(default)]
+    objects: Vec<String>,
+    reference: String,
+    docs: String,
+    versions: String,
+    reasoning: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct Call {
+    id: String,
+    #[serde(default)]
+    methods: Vec<String>,
+    #[serde(default)]
+    functions: Vec<String>,
+    #[serde(default = "receiver")]
+    on: String,
+    #[serde(default)]
+    query: usize,
+    params: String,
+    #[serde(default)]
+    keywords: Vec<String>,
+    #[serde(default)]
+    rows: bool,
+    #[serde(default)]
+    builds_rows: bool,
+    reads: Option<String>,
+    #[serde(default)]
+    wraps: Vec<String>,
+    #[serde(default = "yes")]
+    chained_reads: bool,
+    #[serde(default)]
+    behaviours: Vec<String>,
+    reference: String,
+    docs: String,
+    versions: String,
+    reasoning: String,
+}
+
+fn receiver() -> String {
+    "receiver".into()
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -152,11 +243,78 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     if let Some(sends) = file.sends.iter().find(|sends| sends.strict.is_empty()) {
         return Err(format!("{}: strict is empty", sends.id));
     }
+    for (dialect, style) in &head.placeholders {
+        if dialect != "default" && !DIALECTS.contains(&dialect.as_str()) {
+            return Err(format!(
+                "[driver] placeholders: unknown dialect {dialect:?}"
+            ));
+        }
+        let style = style.as_str().unwrap_or_default();
+        variant_of(&PLACEHOLDERS, style, "[driver] placeholders")?;
+    }
+    for behaviour in &head.behaviours {
+        variant_of(&BEHAVIOURS, behaviour, "[driver] behaviours")?;
+    }
+    for receiver in &file.receivers {
+        if receiver.classes.is_empty()
+            && receiver.constructors.is_empty()
+            && receiver.objects.is_empty()
+        {
+            return Err(format!(
+                "{}: declares no classes, constructors or objects",
+                receiver.id
+            ));
+        }
+    }
+    for call in &file.calls {
+        check_call(call)?;
+    }
     Ok(Parsed {
         name: name.to_string(),
         variant,
         file,
     })
+}
+
+fn check_call(call: &Call) -> Result<(), String> {
+    let id = &call.id;
+    if call.methods.is_empty() == call.functions.is_empty() {
+        return Err(format!("{id}: declares either methods or functions"));
+    }
+    if let Some(function) = call.functions.iter().find(|f| !f.contains('.')) {
+        return Err(format!(
+            "{id}: function {function:?} is not a qualified name"
+        ));
+    }
+    if call.builds_rows && call.rows {
+        return Err(format!("{id}: rows and builds-rows exclude each other"));
+    }
+    if !call.functions.is_empty() && call.on != "receiver" {
+        return Err(format!("{id}: on applies to methods only"));
+    }
+    if !matches!(call.on.as_str(), "receiver" | "any") && !call.on.starts_with('.') {
+        return Err(format!("{id}: on must be receiver, any or .<attribute>"));
+    }
+    variant_of(&PARAMS, &call.params, &format!("{id}: params"))?;
+    for behaviour in &call.behaviours {
+        variant_of(&BEHAVIOURS, behaviour, &format!("{id}: behaviours"))?;
+    }
+    Ok(())
+}
+
+fn variant_of(
+    known: &[(&str, &'static str)],
+    name: &str,
+    at: &str,
+) -> Result<&'static str, String> {
+    known
+        .iter()
+        .find(|(spelled, _)| *spelled == name)
+        .map(|(_, variant)| *variant)
+        .ok_or_else(|| {
+            let names: Vec<&str> = known.iter().map(|(spelled, _)| *spelled).collect();
+            format!("{at}: {name:?} is not one of {}", names.join(", "))
+        })
 }
 
 fn provenances(file: &File) -> Vec<Provenance<'_>> {
@@ -168,6 +326,20 @@ fn provenances(file: &File) -> Vec<Provenance<'_>> {
         versions: &head.versions,
         reasoning: &head.reasoning,
     }];
+    found.extend(file.receivers.iter().map(|r| Provenance {
+        id: &r.id,
+        reference: &r.reference,
+        docs: &r.docs,
+        versions: &r.versions,
+        reasoning: &r.reasoning,
+    }));
+    found.extend(file.calls.iter().map(|c| Provenance {
+        id: &c.id,
+        reference: &c.reference,
+        docs: &c.docs,
+        versions: &c.versions,
+        reasoning: &c.reasoning,
+    }));
     found.extend(file.values.iter().map(|v| Provenance {
         id: &v.id,
         reference: &v.reference,
@@ -212,6 +384,8 @@ fn check(entry: &Provenance<'_>, driver: &str) -> Result<(), String> {
 
 fn entry_ids(file: &File) -> impl Iterator<Item = &str> {
     std::iter::once(file.driver.id.as_str())
+        .chain(file.receivers.iter().map(|r| r.id.as_str()))
+        .chain(file.calls.iter().map(|c| c.id.as_str()))
         .chain(file.values.iter().map(|v| v.id.as_str()))
         .chain(file.sends.iter().map(|s| s.id.as_str()))
 }
@@ -225,6 +399,9 @@ fn generate(drivers: &[Parsed]) -> String {
             "    Driver {{\n        id: {:?},\n        name: {:?},\n        language: Language::{},\n        package: {:?},\n        dialects: &{:?},",
             head.id, driver.name, driver.variant, head.package, head.dialects
         );
+        head_tables(&mut out, head);
+        receivers(&mut out, &driver.file.receivers);
+        calls(&mut out, &driver.file.calls);
         out.push_str("        values: &[\n");
         for values in &driver.file.values {
             let reads: Vec<(&str, &str)> = values
@@ -250,4 +427,73 @@ fn generate(drivers: &[Parsed]) -> String {
     }
     out.push_str("];\n");
     out
+}
+
+fn variants(known: &[(&str, &'static str)], names: &[String], kind: &str) -> String {
+    let spelled: Vec<String> = names
+        .iter()
+        .filter_map(|name| variant_of(known, name, "").ok())
+        .map(|variant| format!("{kind}::{variant}"))
+        .collect();
+    format!("&[{}]", spelled.join(", "))
+}
+
+fn head_tables(out: &mut String, head: &Head) {
+    let placeholders: Vec<String> = head
+        .placeholders
+        .iter()
+        .filter_map(|(dialect, style)| {
+            let variant = variant_of(&PLACEHOLDERS, style.as_str()?, "").ok()?;
+            Some(format!("({dialect:?}, Placeholders::{variant})"))
+        })
+        .collect();
+    let _ = writeln!(
+        out,
+        "        placeholders: &[{}],\n        behaviours: {},\n        via: &{:?},\n        rows: {:?},\n        typed_rows: {:?},",
+        placeholders.join(", "),
+        variants(&BEHAVIOURS, &head.behaviours, "Behaviour"),
+        head.via,
+        head.rows,
+        head.typed_rows,
+    );
+}
+
+fn receivers(out: &mut String, receivers: &[Receiver]) {
+    out.push_str("        receivers: &[\n");
+    for receiver in receivers {
+        let _ = writeln!(
+            out,
+            "            Receiver {{ id: {:?}, classes: &{:?}, constructors: &{:?}, objects: &{:?} }},",
+            receiver.id, receiver.classes, receiver.constructors, receiver.objects
+        );
+    }
+    out.push_str("        ],\n");
+}
+
+fn calls(out: &mut String, calls: &[Call]) {
+    out.push_str("        calls: &[\n");
+    for call in calls {
+        let on = match call.on.as_str() {
+            "receiver" => "On::Receiver".to_string(),
+            "any" => "On::Any".to_string(),
+            attribute => format!("On::Attribute({:?})", &attribute[1..]),
+        };
+        let params = variant_of(&PARAMS, &call.params, "").unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "            Call {{ id: {:?}, methods: &{:?}, functions: &{:?}, on: {on}, query: {}, params: Params::{params}, keywords: &{:?}, rows: {}, builds_rows: {}, reads: {:?}, wraps: &{:?}, chained_reads: {}, behaviours: {} }},",
+            call.id,
+            call.methods,
+            call.functions,
+            call.query,
+            call.keywords,
+            call.rows,
+            call.builds_rows,
+            call.reads,
+            call.wraps,
+            call.chained_reads,
+            variants(&BEHAVIOURS, &call.behaviours, "Behaviour"),
+        );
+    }
+    out.push_str("        ],\n");
 }

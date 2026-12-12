@@ -30,6 +30,12 @@ def names() -> set[str]:
             host for values in definition.get("values", []) for host in values["reads"].values()
         ]
         hosts += [host for sends in definition.get("sends", []) for host in sends["strict"]]
+        for receiver in definition.get("receivers", []):
+            hosts += receiver.get("classes", []) + receiver.get("constructors", [])
+            hosts += receiver.get("objects", [])
+        for call in definition.get("calls", []):
+            hosts += call.get("wraps", [])
+            found.update(call.get("functions", []))
         if "/" in package:
             found.add(package)
         found.update(
@@ -51,6 +57,8 @@ def spelled(found: set[str], root: Path = ROOT) -> Iterator[str]:
             if EXEMPT.search(relative) or "/target/" in relative or "node_modules" in relative:
                 continue
             for number, line in enumerate(path.read_text().splitlines(), 1):
+                if line.lstrip().startswith("//"):
+                    continue
                 for match in pattern.finditer(line):
                     yield f"{relative}:{number}: {match.group(1)} belongs in its driver definition"
 

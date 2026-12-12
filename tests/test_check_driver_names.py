@@ -17,13 +17,15 @@ spec.loader.exec_module(check_driver_names)
 
 def test_names_are_the_qualified_ones_under_a_drivers_package() -> None:
     found = check_driver_names.names()
-    assert {"asyncpg.BitString", "psycopg.types.range.Range"} <= found
+    assert {"asyncpg.BitString", "psycopg.types.range.Range", "psycopg.Connection"} <= found
+    assert {"django.db.connection", "sqlalchemy.text", "sqlty.drivers.psycopg.execute"} <= found
     assert not {"asyncpg", "psycopg", "datetime.date", "int", "str"} & found
 
 
 def test_a_quoted_name_outside_tests_and_definitions_is_reported(tmp_path: Path) -> None:
     files = {
         "rust/crates/a/src/lib.rs": 'const P: &str = "asyncpg.Point";\nlet x = asyncpg.Point;\n',
+        "rust/crates/a/src/doc.rs": '/// `"asyncpg.Point"` for a point.\n',
         "rust/crates/a/tests/t.rs": 'const P: &str = "asyncpg.Point";\n',
         "rust/crates/sqlty-drivers/src/lib.rs": 'const P: &str = "asyncpg.Point";\n',
         "go/analyzer/a.go": 'const p = "asyncpg.PointX"\n',
