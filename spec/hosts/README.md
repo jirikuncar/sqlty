@@ -10,7 +10,7 @@ typing surface its users write against, and calls the engine once per question
 | Python package, CLI, `sqlty server` | Python source, `.sql` files | the crates directly (`sqlty-ext`, `sqlty-cli`, `sqlty-lsp`) |
 | Docs playground, VS Code web, `@sqlty/wasm` | Python, TypeScript, Go in the browser | `sqlty-wasm` (JSON in, JSON out) |
 | ESLint plugin | TypeScript and JavaScript tagged templates | `sqlty-wasm` |
-| Go module, `sqlty-vet` | Go source and types (`go/types`) | `sqlty-ffi` (C ABI, cgo) |
+| Go module, `sqlty-vet` | Go source and types (`go/types`) | `sqlty service` (JSON lines over a pipe) |
 
 ## Division of work
 
@@ -68,9 +68,14 @@ A trap MUST be reported as `internal-error`, and the host MUST answer the failed
 from a fresh instance ([adr/0019](../../adr/0019-playground-architecture.md)).
 Verified by: tests/playground.test.mjs
 
-## C ABI
+## Service
 
-r[hosts.ffi]
-`sqlty-ffi` MUST expose settings as `check` reads them and the `query` operation, for hosts
-that link a static library.
-Verified by: rust/crates/sqlty-ffi/tests/ffi.rs
+r[hosts.service]
+`sqlty service VERSION` MUST answer one JSON request per line on standard input with one
+JSON answer per line on standard output, in order, for as long as standard input stays
+open: `open` (the configuration and schemas under a directory, read as `check` reads them),
+and per file `query`, `severities` and `suppress`, answered as `sqlty-wasm` answers those
+operations with that file's settings. When VERSION is not the executable's own version, it
+MUST print one line naming both and exit 2 before reading a request. An invalid request
+MUST answer an error object and keep serving.
+Status: planned (plans/2026-12-12-go-vet-service.md)

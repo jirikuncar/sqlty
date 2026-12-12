@@ -11,6 +11,29 @@ against the schema of the nearest configuration above each Go file, report each 
 on one line naming its rule, and offer the engine's fixes as suggested fixes.
 Verified by: go/analyzer/analyzer_test.go, go/golangci/plugin_test.go
 
+r[hosts.go.install]
+`sqlty-vet` and the golangci-lint plugin MUST be pure Go and build with `CGO_ENABLED=0`
+from a module version, with no checkout: `go install
+github.com/jirikuncar/sqlty/go/cmd/sqlty-vet@vX.Y.Z`, and a `.custom-gcl.yml` plugin entry
+with `version: vX.Y.Z` and no `path`. Each release MUST ship `sqlty-vet` for every platform
+the `sqlty` executable ships for: Linux (static, glibc and Alpine alike) and Windows on x64
+and arm64, and macOS on x64 and arm64.
+Status: planned (plans/2026-12-12-go-vet-service.md)
+
+r[hosts.go.service]
+`sqlty-vet` MUST reach the engine by starting the `sqlty` executable found on `PATH` as
+`sqlty service`, at most once per process and only when a question needs the engine,
+and asking it every question of the run over that one process.
+Status: planned (plans/2026-12-12-go-vet-service.md)
+
+r[hosts.go.service.version]
+`sqlty-vet` MUST refuse an engine whose version differs from its own, and a missing one,
+with one diagnostic per package that names both versions and how to install the matching
+`sqlty`, for example: `sqlty-vet 0.12.0 needs the sqlty executable 0.12.0 on PATH, found
+0.11.0 (npm i -g @sqlty/cli@0.12.0, brew install jirikuncar/sqlty/sqlty, uv tool install
+sqlty==0.12.0)`. Go never parses SQL or judges a finding when the engine is missing.
+Status: planned (plans/2026-12-12-go-vet-service.md)
+
 r[hosts.go.drivers]
 A string literal, named constant or constant concatenation passed as the query of a
 `database/sql`, pgx v5, sqlx or scany call that `sqlty-vet` checks for `SQL[R, P]` MUST,
