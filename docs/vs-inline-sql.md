@@ -24,7 +24,7 @@ in Python against your schema files, as you type.
 | | Inline SQL 2.16 | SQLTy 0.10 |
 |---|---|---|
 | Host languages | Python, Go, JS/TS, Ruby, Java, C#, Rust, PHP, Lua, Vue/Svelte | Highlighting in Python, JS/TS, Go and Rust; checks in Python, plus `.sql` query files |
-| Highlighting trigger | `--sql`, or a string starting with `SELECT `, `INSERT INTO ` and others | `--sql` on the first line, including f- and t-strings, or a string sqlty checks (a helper or driver call) |
+| Highlighting trigger | `--sql`, or a string starting with `SELECT `, `INSERT INTO ` and others | `--sql` on the first line, including f- and t-strings, or a string SQLTy checks (a helper or driver call) |
 | Offline checks | sql-lint style checks: missing `WHERE`, unmatched parentheses | Unknown tables and columns with suggestions, parameters, row types, nullability, `UPDATE` and `DELETE` without `WHERE` |
 | Schema awareness | Only with a live database (`EXPLAIN`) | Static, from schema files |
 | Diagnostic span | The whole string, always an error | The exact token, with the rule's severity and name |

@@ -63,7 +63,7 @@ r[hosts.python.marker.wrapper]
 The plain string literals passed as the argument of `SQL[...]` (`SQL[tuple[int]]("SELECT
 id FROM users")`, implicitly concatenated too) MUST be read as a query without a marker:
 checked, rewritten and highlighted like a marked string. A marker there stays a comment of
-the query. `SQL` is the name a module-level import of the file binds to sqlty's `SQL`:
+the query. `SQL` is the name a module-level import of the file binds to `sqlty.SQL`:
 `SQL` after `from sqlty import SQL` or `from sqlty import *`, `Q` after
 `from sqlty import SQL as Q`, `sy.SQL` after `import sqlty as sy`, `sqlty.SQL` after
 `import sqlty` or `import sqlty.magic`. Another `SQL[...]` (`from other import SQL`,

@@ -133,7 +133,9 @@ impl Shared {
                         .map(|document| {
                             let mut answer =
                                 serde_json::to_value(tokens(document)).unwrap_or_default();
-                            answer["version"] = document.version.into();
+                            if let Some(fields) = answer.as_object_mut() {
+                                fields.insert("version".into(), document.version.into());
+                            }
                             answer
                         }),
                     _ => document

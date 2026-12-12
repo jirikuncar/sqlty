@@ -55,7 +55,7 @@ query = "-- sql\nSELECT CAST(id AS SIGNED) FROM users"
 ## Inside `SQL[T](...)`
 
 `SQL[T]` already says its argument is a query, so a string you wrap yourself needs no
-marker. sqlty checks it like a marked one:
+marker. SQLTy checks it like a marked one:
 
 ```python
 from sqlty import SQL
@@ -64,7 +64,7 @@ from sqlty import SQL
 query = SQL[tuple[str]]("SELECT id::INTEGER FROM users")
 ```
 
-This holds where the file imports `SQL` from sqlty at module level (`import sqlty as sy`
+This holds where the file imports `SQL` from `sqlty` at module level (`import sqlty as sy`
 makes it `sy.SQL`). An `SQL` from another module, a re-export too, still needs the marker.
 
 ## Multi-line queries
