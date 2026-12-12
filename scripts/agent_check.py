@@ -61,7 +61,7 @@ def comments(rel: str) -> Iterator[str]:
     found = check_comments.comments(ROOT / rel, rel)
     if len(found) > allowed:
         lines = ", ".join(str(c.line) for c in found)
-        yield f"{rel}: {len(found)} comments, {allowed} allowed (lines {lines}): delete the new ones (AGENTS.md Repository)"
+        yield f"{rel}: {len(found)} comments, {allowed} allowed (lines {lines}): delete the new ones (AGENTS.md Code)"
 
 
 def escapes(rel: str) -> Iterator[str]:

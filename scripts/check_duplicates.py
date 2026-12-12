@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 JSCPD = "jscpd@5.4.3"
-HINT = "reuse the existing code or extract what both need (REVIEW.md Less code)"
+HINT = "reuse the existing code or extract what both need (AGENTS.md Code)"
 
 
 def merge_base() -> str:

@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Triage open SQLTy issues - reproduce each on main, fix those that need no maintainer decision, and ask about the rest with researched options in one questionnaire.
+description: Triages open SQLTy issues - reproduces each on main, fixes those that need no maintainer decision, and asks about the rest with researched options in one questionnaire.
 metadata:
   internal: "true"
 ---

@@ -12,11 +12,9 @@ paths:
 
 ## Docstrings
 
-Docstrings belong to the public API only (`sqlty`, `sqlty.core`, `sqlty.drivers.*`,
-`sqlty.magic`, `sqlty.lexer`); private `_*` modules have none (`scripts/check_comments.py`).
-Write docstrings that say **what problem** the function solves and how to use it.
-Include examples that an AI agent or a developer new to the codebase can copy-paste.
-Use the `Example:` doctest convention:
+- Only the public API has docstrings (`sqlty`, `sqlty.core`, `sqlty.drivers.*`,
+  `sqlty.magic`, `sqlty.lexer`); private `_*` modules have none.
+- Say what problem the function solves and how to use it, with an `Example:` doctest:
 
 ```python
 def analyze_select(sql: str, *, dialect: str = "postgres") -> list[ColumnInfo] | None:
@@ -28,10 +26,9 @@ def analyze_select(sql: str, *, dialect: str = "postgres") -> list[ColumnInfo] |
     """
 ```
 
-## CLI `--help` text
+## CLI `--help`
 
-CLI help text should be concise but complete enough for an AI agent to use the
-tool without reading source code. Include the most common usage pattern first:
+- Complete enough to use the tool without reading source; the most common usage first:
 
 ```text
 sqlty rewrite .          # "--sql\n..." → SQL[T]("--sql\n...")
@@ -39,18 +36,14 @@ sqlty check .            # lint for type mismatches
 sqlty strip .            # SQL[T]("--sql\n...") → "--sql\n..."
 ```
 
-## README and docs
+## Pages
 
-- `tests/test_core_invariants.py` checks idempotency and round trips over every
-  mdtest code block: new mdtests extend it automatically.
+- Show the problem first, then the solution, as complete working code.
 - `docs/reference/configuration.md`, `cli.md` and `rules.md` hold tables between
-  `<!-- generated:NAME -->` markers, rendered by `scripts/generate_docs.py` from `KEY_DOCS` in
-  the script itself, the clap commands of `sqlty-cli` and the rule pages. Edit those, then run
-  `make generate-docs`; `test_generated_reference_is_current` fails on drift.
-- `tests/test_docs.py` checks that every rule has a page in `docs/reference/rules/`, that
-  relative links resolve, that `examples/` need no rewrite, and runs the
-  `>>>` examples in `docs/reference/python-api.md`.
-- The comparison pages, `docs/vs-*.md` and their hub `docs/alternatives.md`, state facts
-  about other tools as of the release in their `verified` front matter; each release re-verifies them ([release](../skills/release/SKILL.md)).
-- Focus on **motivated examples** — show the problem first, then the solution.
-- Always show complete working code, not snippets.
+  `<!-- generated:NAME -->` markers. Edit their sources (`KEY_DOCS` in
+  `scripts/generate_docs.py`, the clap commands of `sqlty-cli`, the rule pages), then run
+  `make generate-docs` (`test_generated_reference_is_current`).
+- `tests/test_docs.py` checks rule pages, relative links, `examples/` and the `>>>` examples
+  of `docs/reference/python-api.md`.
+- The `docs/vs-*.md` pages and `docs/alternatives.md` state facts as of their `verified`
+  front matter; [release](../skills/release/SKILL.md) re-verifies them.

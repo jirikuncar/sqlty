@@ -13,7 +13,7 @@ SPEC = re.compile(r"^(spec/|plans/|tests/mdtest/|rust/crates/sqlty-cli/tests/cli
 EXEMPT = re.compile(r"^Spec: none \(.+\)$", re.M)
 HINT = (
     "commit the spec delta (spec/, its mdtests) before the code, or explain in a"
-    " 'Spec: none (<reason>)' trailer why no requirement changes (AGENTS.md Think before coding)"
+    " 'Spec: none (<reason>)' trailer why no requirement changes (AGENTS.md Workflow)"
 )
 
 
