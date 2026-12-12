@@ -97,7 +97,7 @@ app/queries.py:7: [narrow-type] SQL[tuple[str]] should be SQL[tuple[int | None]]
 app/queries.py:9: [stale-rewrite] Source has --sql strings that aren't wrapped in SQL[T]
 app/queries.py:11: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
 Found 2 error(s), 2 warning(s)
-Queries: 3 typed, 1 partially typed, 0 unparsed, 1 skipped (fstring-skipped: 1)
+Queries: 5 (3 typed, 1 partially typed, 0 without rows, 0 unparsed, 1 skipped) (fstring-skipped: 1)
 
 $ sqlty check --exit-zero -q app
 Schema pattern matches no files: none/*.sql

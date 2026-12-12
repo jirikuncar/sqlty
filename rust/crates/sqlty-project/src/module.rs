@@ -211,9 +211,10 @@ pub fn helper_starts(parsed: &Source, module: Option<&str>, checker: &Checker<'_
         .collect()
 }
 
-/// How the queries of `text` fare, as `sqlty check --statistics` counts them: `typed`,
-/// `partially typed`, `unparsed`, and skipped strings by rule. Queries that return no
-/// rows are not counted.
+/// How the queries of `text` fare, as `sqlty check --statistics` counts them: each query
+/// once, as `typed`, `partially typed`, `without rows`, `unparsed` or skipped by rule, a
+/// query with variants as its worst variant; and the variants apart, as `variants`,
+/// `variant queries` and `variant <outcome>`.
 pub fn statistics(
     text: &str,
     parsed: Option<&Source>,
@@ -221,43 +222,85 @@ pub fn statistics(
     checker: &Checker<'_>,
 ) -> HashMap<&'static str, usize> {
     let (dialect, schema) = (checker.dialect, checker.options.schema);
-    let mut counts = HashMap::new();
-    let mut outcomes = Vec::new();
-    let outcome = |query: &str| {
+    let outcome = |query: &str| -> Outcome {
         let (routed, routed_schema) = analyzer::route(query, dialect, schema);
         let parsed = analyzer::parse(query, dialect);
         if parsed.error().is_some() {
-            return Some("unparsed");
+            return Outcome::Unparsed;
         }
         if !parsed.returns_rows() {
-            return None;
+            return Outcome::WithoutRows;
         }
         let columns = if routed == dialect {
             parsed.columns(routed_schema)
         } else {
             analyzer::analyze_select(query, dialect, schema)
         };
-        let typed = columns.is_some_and(|columns| columns.iter().all(|c| c.python_type.is_some()));
-        Some(if typed { "typed" } else { "partially typed" })
+        match columns.is_some_and(|columns| columns.iter().all(|c| c.python_type.is_some())) {
+            true => Outcome::Typed,
+            false => Outcome::Partial,
+        }
     };
+    let mut counts = HashMap::new();
+    let mut count = |name: &'static str| *counts.entry(name).or_insert(0) += 1;
     let style = &checker.options.style;
     let any_calls = parsed.map_or_else(Vec::new, |parsed| check::any_calls(parsed, style));
     for (_, kind, query) in query_sites(text, style, &any_calls) {
-        outcomes.push(match kind {
-            SiteKind::Query => outcome(&query),
-            SiteKind::Skipped(rule) => Some(rule.name()),
-        });
-    }
-    if let Some(parsed) = parsed {
-        for site in check::sites(parsed, checker.helpers, module, checker.variants) {
-            outcomes.push(site.unchecked.map(Rule::name));
-            outcomes.extend(site.queries.iter().map(|query| outcome(query)));
+        match kind {
+            SiteKind::Query => count(outcome(&query).name()),
+            SiteKind::Skipped(rule) => count(rule.name()),
         }
     }
-    for found in outcomes.into_iter().flatten() {
-        *counts.entry(found).or_insert(0) += 1;
+    let sites = parsed.map_or_else(Vec::new, |parsed| {
+        check::query_calls(parsed, checker.helpers, module, checker.variants)
+    });
+    for site in sites {
+        if let Some(rule) = site.unchecked {
+            count(rule.name());
+            continue;
+        }
+        let outcomes: Vec<Outcome> = site.queries.iter().map(|query| outcome(query)).collect();
+        let Some(worst) = outcomes.iter().max() else {
+            continue;
+        };
+        count(worst.name());
+        if outcomes.len() > 1 {
+            count("variant queries");
+            for found in &outcomes {
+                count("variants");
+                count(found.variant());
+            }
+        }
     }
     counts
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Outcome {
+    WithoutRows,
+    Typed,
+    Partial,
+    Unparsed,
+}
+
+impl Outcome {
+    fn name(self) -> &'static str {
+        match self {
+            Outcome::WithoutRows => "without rows",
+            Outcome::Typed => "typed",
+            Outcome::Partial => "partially typed",
+            Outcome::Unparsed => "unparsed",
+        }
+    }
+
+    fn variant(self) -> &'static str {
+        match self {
+            Outcome::WithoutRows => "variant without rows",
+            Outcome::Typed => "variant typed",
+            Outcome::Partial => "variant partially typed",
+            Outcome::Unparsed => "variant unparsed",
+        }
+    }
 }
 
 fn typed(text: &str, changed: String, options: &Options<'_>, settings: &FileSettings) -> String {

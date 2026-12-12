@@ -82,7 +82,7 @@ stale-type = "error"
 | [`fstring-skipped`](rules/fstring-skipped.md) | Rewrite | warn | no | f-string with --sql cannot be rewritten |
 | [`tstring-skipped`](rules/tstring-skipped.md) | Rewrite | warn | no | t-string with --sql and a field that changes the SQL |
 | [`unchecked-query`](rules/unchecked-query.md) | Rewrite | warn | no | --sql query that is not plain string literals |
-| [`dynamic-query`](rules/dynamic-query.md) | Rewrite | ignore | no | Helper query that is not a string literal |
+| [`dynamic-query`](rules/dynamic-query.md) | Rewrite | ignore | no | Helper or driver query that is not a string literal |
 | [`untyped-query`](rules/untyped-query.md) | Rewrite | warn | yes | SQL[UNTYPED] query |
 | [`param-count-mismatch`](rules/param-count-mismatch.md) | Params | error | no | Call passes a different number of parameters than its query has |
 | [`extra-param`](rules/extra-param.md) | Params | warn | no | Call passes a key its query has no placeholder for |

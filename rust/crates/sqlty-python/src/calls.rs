@@ -232,12 +232,7 @@ pub fn helper_calls_in<'a, 't>(
         }),
     };
     let mut scoped: Vec<Option<bool>> = vec![None; scan.count()];
-    let composed = text.contains("psycopg");
-    let mut psycopg: Option<compose::Scan<'a>> = None;
-    let shared = Variants::new(source);
-    let resolve = |from: &Source, dotted: &str| {
-        helpers.and_then(|helpers| helpers.fragment(from, dotted, module))
-    };
+    let mut reader = Reader::new(source, helpers, module, variants);
     let mut calls = Vec::new();
     for &(call, scope) in &scan.calls {
         if !wanted(call) {
@@ -285,57 +280,11 @@ pub fn helper_calls_in<'a, 't>(
         let Some(query) = argument(helper, call, Some(&helper.query)) else {
             continue;
         };
-        let literal = match query {
-            Expr::StringLiteral(literal) => Some(crate::parse::text(literal, text)),
-            _ => None,
-        };
-        if literal.is_none() && forwarded(query, stack, scan, &annotated, &marker) {
+        let is_literal = matches!(query, Expr::StringLiteral(_));
+        if !is_literal && forwarded(query, stack, scan, &annotated, &marker) {
             continue;
         }
-        let is_literal = literal.is_some();
-        let mut built = Built {
-            dynamic: literal.is_none(),
-            query: literal,
-            ..Built::default()
-        };
-        if built.query.is_none() {
-            let rendered = if composed {
-                let scan = psycopg.get_or_insert_with(|| compose::Scan::new(source));
-                compose::render(scan, query, Some(&resolve)).unwrap_or(Rendered::Unchecked)
-            } else {
-                Rendered::None
-            };
-            match rendered {
-                Rendered::Text(text) => (built.query, built.dynamic) = (Some(text), false),
-                Rendered::Unchecked => built.dynamic = false,
-                Rendered::None => {}
-            }
-            let around = || -> Vec<Node<'a>> { stack.iter().map(|s| scan.local(*s)).collect() };
-            if let (Some(limit), None) = (variants, &built.query) {
-                match shared.of(&around(), call.range(), query, limit, Some(&resolve)) {
-                    None => {}
-                    Some(Found::Unchecked { composed, reason }) => {
-                        built.reason = reason;
-                        built.dynamic = built.dynamic && !composed;
-                    }
-                    Some(Found::Variants(found)) => {
-                        built.query = found.first().map(|variant| variant.query.clone());
-                        built.declared = found.first().and_then(|v| v.declared.clone());
-                        built.dynamic = false;
-                        built.variants = found;
-                    }
-                }
-            } else if built.dynamic && matches!(query, Expr::Name(_) | Expr::Attribute(_)) {
-                let found = shared.of(&around(), call.range(), query, 1, Some(&resolve));
-                if let Some(Found::Variants(found)) = found {
-                    if let Some(declared) = found.into_iter().next().and_then(|v| v.declared) {
-                        built.query = Some(declared.query.clone());
-                        built.declared = Some(declared);
-                        built.dynamic = false;
-                    }
-                }
-            }
-        }
+        let mut built = reader.read(scan, query, call, stack);
         if let Some(database) = &helper.database {
             let routed = |query: &mut String| {
                 if !is_marked(query) {
@@ -390,13 +339,117 @@ fn only_imported(text: &str, pattern: &Regex) -> bool {
     })
 }
 
+/// What a query argument runs, as [`Reader::read`] finds it.
 #[derive(Default)]
-struct Built<'a> {
-    query: Option<String>,
-    dynamic: bool,
-    reason: Option<String>,
-    variants: Vec<Variant<'a>>,
-    declared: Option<Declared<'a>>,
+pub struct Built<'a> {
+    /// The query, the first variant's when it has variants; `None` when it is not read.
+    pub query: Option<String>,
+    /// Whether an unread query is not a string literal (`dynamic-query`) rather than a
+    /// composition the model cannot follow (`unchecked-query`).
+    pub dynamic: bool,
+    /// Why a query built in branches is not checked.
+    pub reason: Option<String>,
+    /// Every query it can run when built in branches.
+    pub variants: Vec<Variant<'a>>,
+    /// The `SQL[R, P]("...")` the query is that of.
+    pub declared: Option<Declared<'a>>,
+}
+
+/// Reads the query arguments of one module's calls, sharing its psycopg model and the
+/// scopes of its query variants.
+pub struct Reader<'a, 'h> {
+    source: &'a Source,
+    helpers: Option<&'a HelperIndex>,
+    module: Option<&'h str>,
+    variants: Option<usize>,
+    psycopg: Option<compose::Scan<'a>>,
+    shared: Variants<'a>,
+}
+
+impl<'a, 'h> Reader<'a, 'h> {
+    /// A reader of queries in `source`, following fragments into the modules of `helpers`,
+    /// with up to `variants` query variants (none without).
+    pub fn new(
+        source: &'a Source,
+        helpers: Option<&'a HelperIndex>,
+        module: Option<&'h str>,
+        variants: Option<usize>,
+    ) -> Self {
+        Reader {
+            source,
+            helpers,
+            module,
+            variants,
+            psycopg: None,
+            shared: Variants::new(source).following(helpers, module),
+        }
+    }
+
+    /// What `query`, an argument of `call` inside the scopes `stack` of `scan`, runs.
+    pub fn read(
+        &mut self,
+        scan: &Scan<'a>,
+        query: &'a Expr,
+        call: &'a ExprCall,
+        stack: &[Scope],
+    ) -> Built<'a> {
+        let source = self.source;
+        let text = &*source.text;
+        if let Expr::StringLiteral(literal) = query {
+            return Built {
+                query: Some(crate::parse::text(literal, text)),
+                ..Built::default()
+            };
+        }
+        let (helpers, module) = (self.helpers, self.module);
+        let resolve = |from: &Source, dotted: &str| {
+            helpers.and_then(|helpers| helpers.fragment(from, dotted, module))
+        };
+        let mut built = Built {
+            dynamic: true,
+            ..Built::default()
+        };
+        let rendered = if text.contains("psycopg") {
+            let scan = self
+                .psycopg
+                .get_or_insert_with(|| compose::Scan::new(source));
+            compose::render(scan, query, Some(&resolve)).unwrap_or(Rendered::Unchecked)
+        } else {
+            Rendered::None
+        };
+        match rendered {
+            Rendered::Text(text) => (built.query, built.dynamic) = (Some(text), false),
+            Rendered::Unchecked => built.dynamic = false,
+            Rendered::None => {}
+        }
+        let around = || -> Vec<Node<'a>> { stack.iter().map(|s| scan.local(*s)).collect() };
+        let shared = &self.shared;
+        if let (Some(limit), None) = (self.variants, &built.query) {
+            match shared.of(&around(), call.range(), query, limit, Some(&resolve)) {
+                None => {}
+                Some(Found::Unchecked { composed, reason }) => {
+                    built.reason = reason;
+                    built.dynamic = built.dynamic && !composed;
+                }
+                Some(Found::Variants(found)) => {
+                    built.query = found.first().map(|variant| variant.query.clone());
+                    built.declared = found.first().and_then(|v| v.declared.clone());
+                    built.dynamic = false;
+                    built.variants = found;
+                }
+            }
+        } else if built.dynamic && matches!(query, Expr::Name(_) | Expr::Attribute(_)) {
+            let found = shared.of(&around(), call.range(), query, 1, Some(&resolve));
+            if let Some(Found::Variants(found)) = found {
+                if let Some(declared) = found.into_iter().next().and_then(|v| v.declared) {
+                    built.query = Some(declared.query.clone());
+                    built.declared = Some(declared);
+                    built.dynamic = false;
+                }
+            }
+        }
+        built
+    }
 }
 
 fn forwarded(
@@ -420,6 +473,37 @@ fn forwarded(
         }
     }
     false
+}
+
+pub(crate) fn runs_helper_query(
+    query: &Expr,
+    stack: &[Scope],
+    scan: &Scan<'_>,
+    (annotated, marker): &(HashSet<String>, HashSet<String>),
+    project: Option<(&HelperIndex, Option<&str>)>,
+) -> bool {
+    let Expr::Name(name) = query else {
+        return false;
+    };
+    if forwarded(query, stack, scan, annotated, marker) {
+        return true;
+    }
+    let Some(Node::Function(function)) = stack.last().map(|scope| scan.local(*scope)) else {
+        return false;
+    };
+    let qualified: Vec<&str> = stack
+        .iter()
+        .map(|scope| match scan.local(*scope) {
+            Node::Function(function) => function.name.as_str(),
+            Node::Class(class) => class.name.as_str(),
+        })
+        .collect();
+    let configured = project.and_then(|(helpers, module)| {
+        let package = module?.strip_suffix(".__init__").unwrap_or(module?);
+        helpers.modules.get(package)?.get(&qualified.join("."))
+    });
+    configured.is_some_and(|helper| helper.query == name.id.as_str())
+        && named_parameters(&function.parameters).any(|p| p.name.as_str() == name.id.as_str())
 }
 
 /// Where the query argument is, as `ast` places it: a bare generator spans the parentheses
