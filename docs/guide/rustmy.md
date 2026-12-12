@@ -16,7 +16,7 @@ Install the optional dependency:
 pip install "sqlty[rustmy]"
 ```
 
-sqlty checks the queries with `dialect = "mysql"`, which reads `-- sql` as the
+SQLTy checks the queries with `dialect = "mysql"`, which reads `-- sql` as the
 marker: MySQL takes `--` as a comment only when a space follows it.
 
 ```toml

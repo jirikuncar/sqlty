@@ -15,7 +15,7 @@ Do not open a public issue. Report it privately through
 Include the affected version and channel, a minimal reproduction and the
 impact you expect. [THREAT_MODEL.md](THREAT_MODEL.md) lists what is in scope
 and how severity is rated. Crashes, stalls and slow inputs are bugs, not
-vulnerabilities, unless they show memory corruption: open an issue (sqlty prints a link to a prefilled one).
+vulnerabilities, unless they show memory corruption: open an issue (SQLTy prints a link to a prefilled one).
 
 You can expect an answer within 7 days, and a fix or a plan within 30 days of
 a confirmed report. The advisory is published within 90 days, or as soon as

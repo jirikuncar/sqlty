@@ -1,6 +1,6 @@
 ---
 name: merge-queue
-description: Keep the maintainer's sqlty PRs that already have auto-merge enabled up to date with main, one at a time, until they merge.
+description: Keep the maintainer's SQLTy PRs that already have auto-merge enabled up to date with main, one at a time, until they merge.
 metadata:
   internal: "true"
 ---

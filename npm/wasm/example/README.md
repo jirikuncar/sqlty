@@ -1,4 +1,4 @@
-# sqlty in a browser editor
+# SQLTy in a browser editor
 
 A [CodeMirror](https://codemirror.net) editor that checks the queries of a Python
 module against a schema with [`@sqlty/wasm`](..): diagnostics with quick fixes,

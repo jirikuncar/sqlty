@@ -1,11 +1,11 @@
 ---
 name: review
-description: Review a sqlty branch or pull request for correctness and best practices, applying REVIEW.md. Use for self-review before asking a human, or when asked to review a branch, diff or PR.
+description: Review a SQLTy branch or pull request for correctness and best practices, applying REVIEW.md. Use for self-review before asking a human, or when asked to review a branch, diff or PR.
 metadata:
   internal: "true"
 ---
 
-# Review a sqlty branch
+# Review a SQLTy branch
 
 Review as someone who did not write the change. Take the branch name, not the
 author's summary of it: an agent handed a conclusion tends to confirm it.

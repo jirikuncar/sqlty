@@ -1,6 +1,6 @@
 ---
 name: learn
-description: After a sqlty PR merges (or a correction in review), turn the maintainer's review comments and corrections into durable rules - REVIEW.md items, AGENTS.md conventions, regression tests or gates - so the same miss does not repeat.
+description: After a SQLTy PR merges (or a correction in review), turn the maintainer's review comments and corrections into durable rules - REVIEW.md items, AGENTS.md conventions, regression tests or gates - so the same miss does not repeat.
 metadata:
   internal: "true"
 ---

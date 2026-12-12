@@ -115,7 +115,7 @@ entry = "uv run vale --output=line"
 language = "system"
 # The PyPI wrapper downloads the binary on first run: parallel batches would race on it.
 require_serial = true
-files = '^(docs/|README\.md$|CONTRIBUTING\.md$|DEVELOPMENT\.md$|SECURITY\.md$|THREAT_MODEL\.md$|scripts/compat/README\.md$)'
+exclude = '^(\.vale|plans|scripts/compat/reports|tests)/'
 types = ["markdown"]
 priority = 10
 

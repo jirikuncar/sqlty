@@ -4,7 +4,7 @@ Status: Accepted (recorded 2026-11-30 from code comments)
 
 ## Context
 
-sqlty runs on every keystroke and in CI, so speed is a feature with a budget (AGENTS.md "Check budget"). CI runners are shared and noisy. A budget that flakes is ignored, and one that is too loose hides regressions, so the measurement method is part of the decision.
+SQLTy runs on every keystroke and in CI, so speed is a feature with a budget (AGENTS.md "Check budget"). CI runners are shared and noisy. A budget that flakes is ignored, and one that is too loose hides regressions, so the measurement method is part of the decision.
 
 ## Decisions
 

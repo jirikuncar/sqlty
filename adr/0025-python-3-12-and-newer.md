@@ -14,7 +14,7 @@ written `def fetch[T](...)`.
 
 - The package and `python-version` support CPython 3.12 to 3.15
   ([`r[core.platform.python]`](../spec/core.md), [`r[hosts.python.versions]`](../spec/hosts/python.md)).
-- 3.12 is the floor because the typing sqlty documents and checks is written in it: type
+- 3.12 is the floor because the typing SQLTy documents and checks is written in it: type
   parameter lists and `type` statements (PEP 695) for helpers and row aliases, and f-strings
   that nest quotes (PEP 701). Below 3.12 every such example needs `TypeVar` and
   `TypeAlias` spellings, tested twice.

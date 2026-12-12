@@ -4,7 +4,7 @@ These records hold the decisions the code cannot show: why a limit has its value
 
 | Number | Title | Summary |
 | --- | --- | --- |
-| [0001](0001-checking-never-runs-user-code.md) | Checking never runs user code | sqlty reads source and configuration statically; it never imports, executes or evaluates what it checks. |
+| [0001](0001-checking-never-runs-user-code.md) | Checking never runs user code | SQLTy reads source and configuration statically; it never imports, executes or evaluates what it checks. |
 | [0002](0002-schema-loading-stays-linear.md) | Schema loading stays linear | The schema loader changes tables in place, retries stuck statements in bulk and caps its work, so a short schema cannot take minutes. |
 | [0003](0003-bounded-analysis-of-hostile-input.md) | Bounded analysis of hostile input | Analysis caps columns, parameters and join width at database limits, and every scan stays linear. |
 | [0004](0004-stack-depth-and-segments.md) | Stack depth and stack segments | Deep recursion runs on large thread stacks and grows by `stacker` segments; unbounded chains are walked without recursion. |
@@ -16,7 +16,7 @@ These records hold the decisions the code cannot show: why a limit has its value
 | [0010](0010-dialect-semantics-in-sql-typing.md) | Dialect semantics in SQL typing | Operator precedence, subscripts, `CASE`, star expansion and type categories follow each database's documented behaviour. |
 | [0011](0011-nullability-and-narrowing.md) | Nullability and narrowing | Nullability is keyed by resolved column identity, placeholders prove nothing, and null-write checks run only where they are sound. |
 | [0012](0012-python-types-follow-the-drivers.md) | Python types follow the drivers | A result's Python type is what the default driver returns with default settings; parameter types follow what the driver sends. |
-| [0013](0013-real-databases-and-libraries-as-oracles.md) | Real databases and libraries as oracles | Typing and input checks are verified against live servers, drivers and CPython, not against sqlty's own expectations. |
+| [0013](0013-real-databases-and-libraries-as-oracles.md) | Real databases and libraries as oracles | Typing and input checks are verified against live servers, drivers and CPython, not against SQLTy's own expectations. |
 | [0014](0014-diagnostics-rules-and-fixes.md) | Diagnostics, rules and fixes | Severities, defaults and suggestions avoid false positives and guesses; every fix stands alone. |
 | [0015](0015-performance-budgets-and-measurement.md) | Performance budgets and measurement | Checks are budgeted against a database round trip, measured on CPU time or repeated runs, and scaling is tested by ratio. |
 | [0016](0016-test-harness-design.md) | Test harness design | mdtest, Hypothesis and proptest are set up so that results, coverage and line numbers do not depend on the run. |

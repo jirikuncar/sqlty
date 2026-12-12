@@ -1,6 +1,6 @@
 ---
 name: sqlty-check
-description: Run sqlty check and act on its diagnostics, name the row type of a query, and check query parameters, including the typed parameters of SQL[R, P]. Use when sqlty check reports a diagnostic such as [unknown-column] or [narrow-type], when replacing SQL[tuple[...]] with a TypedDict, dataclass, NamedTuple or pydantic model, when a column may be NULL, when a call passes the wrong parameters, when a join inflates a SUM, AVG or COUNT ([fanout-aggregate], [chasm-join]) or compares a foreign key with a column it does not reference or keys of different tables ([foreign-key-mismatch], [entity-mismatch]), when suppressing a diagnostic with a sqlty ignore comment, or when changing a rule's severity in [tool.sqlty.rules].
+description: Run sqlty check and act on its diagnostics, name the row type of a query, and check query parameters, including the typed parameters of SQL[R, P]. Use when sqlty check reports a diagnostic such as [unknown-column] or [narrow-type], when replacing SQL[tuple[...]] with a TypedDict, dataclass, NamedTuple or pydantic model, when a column may be NULL, when a call passes the wrong parameters, when a join inflates a SUM, AVG or COUNT ([fanout-aggregate], [chasm-join]) or compares a foreign key with a column it does not reference or keys of different tables ([foreign-key-mismatch], [entity-mismatch]), when suppressing a diagnostic with an ignore comment, or when changing a rule's severity in [tool.sqlty.rules].
 ---
 
 # sqlty check
@@ -9,7 +9,7 @@ description: Run sqlty check and act on its diagnostics, name the row type of a 
 schema, and prints one `file:line: [rule] message` per problem. It exits 1 when
 a rule with severity `error` fires; warnings alone exit 0.
 
-Run `sqlty version`: this skill may be newer or older than the installed sqlty.
+Run `sqlty version`: this skill may be newer or older than the installed `sqlty`.
 When it and `sqlty --help` or `sqlty rule NAME` disagree, trust the command.
 
 ## Read a diagnostic
@@ -19,7 +19,7 @@ When it and `sqlty --help` or `sqlty rule NAME` disagree, trust the command.
 2. For a type you didn't expect, run `sqlty check --explain <file>`: under each
    type diagnostic it prints the inference rule behind each column's type and
    nullability, with a link to the vendor documentation.
-3. Fix the query, the row type or the schema. Suppress only what sqlty gets
+3. Fix the query, the row type or the schema. Suppress only what SQLTy gets
    wrong, and say why.
 
 | Command | Use |
@@ -131,7 +131,7 @@ module, so don't add it. A name it can't read is unknown and never reported.
 ## Fix joins that inflate aggregates
 
 `fanout-aggregate` and `chasm-join` (warnings) report a `SUM`, `AVG` or
-`COUNT` over rows a one-to-many join repeats; sqlty reads the primary, unique
+`COUNT` over rows a one-to-many join repeats; SQLTy reads the primary, unique
 and foreign keys of the schema. Don't add `DISTINCT` to silence it: two orders
 with the same total would collapse. Aggregate the many side at its own grain
 first, then join one row per key:
@@ -161,7 +161,7 @@ WITH items AS (SELECT order_id, SUM(amount) AS amount FROM order_items GROUP BY 
 SELECT SUM(o.total), SUM(i.amount) FROM orders o JOIN items i ON i.order_id = o.id""")
 ```
 
-A key the data has but the schema doesn't declare is unknown to sqlty: declare
+A key the data has but the schema doesn't declare is unknown to SQLTy: declare
 it (`UNIQUE`, a unique index) instead of suppressing. `unproven-join` (off by
 default) lists joins no key covers.
 

@@ -132,4 +132,4 @@ def test_query_variables_in_one_function_scale_linearly(
 ) -> None:
     small = _check_function_seconds(tmp_path, 100, preview, query)
     large = _check_function_seconds(tmp_path, 1600, preview, query)
-    assert large < 32 * small + 0.05
+    assert large < 16 * small + 0.05

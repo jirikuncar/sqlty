@@ -51,7 +51,7 @@ traffic) and retry the migration when it times out.
 
 ## Configuration
 
-A warning by default: the migration tool may set `lock_timeout` on its connection, which sqlty can't see. Lower or turn it off:
+A warning by default: the migration tool may set `lock_timeout` on its connection, which SQLTy can't see. Lower or turn it off:
 
 ```toml
 [tool.sqlty.rules]

@@ -1,5 +1,5 @@
 ---
-description: "When sqlty helps: catch schema drift in CI, type raw SQL without an ORM, adopt it one query at a time, type scripts and notebooks, check AI-written SQL."
+description: "When SQLTy helps: catch schema drift in CI, type raw SQL without an ORM, adopt it one query at a time, type scripts and notebooks, check AI-written SQL."
 ---
 
 # Use cases
@@ -19,7 +19,7 @@ Start with [Schema inference](guide/schema-inference.md), then
 ## Raw SQL without an ORM
 
 You write SQL by hand for control or performance, and want typed results
-without a query builder. sqlty keeps the SQL as a string, so it runs as
+without a query builder. SQLTy keeps the SQL as a string, so it runs as
 written, and adds the row type around it. With
 [psycopg](guide/psycopg.md), `execute(conn, SQL[User](...))` returns a
 `Cursor[User]`.
@@ -28,7 +28,7 @@ Start with [Writing queries](guide/writing-queries.md).
 
 ## Incremental adoption
 
-An existing codebase has hundreds of untyped queries. sqlty only touches
+An existing codebase has hundreds of untyped queries. SQLTy only touches
 strings that start with `--sql`, so you can convert one module at a time.
 `sqlty check` lists prefixed strings not yet wrapped, and
 `untyped = "sentinel"` marks the queries that still need casts or a schema.

@@ -1,6 +1,6 @@
 ---
 name: status
-description: Report where sqlty work stands - what is left, which branches are ready for a PR, what merged to main meanwhile, PR CI and review state, and what needs a decision. Read-only.
+description: Report where SQLTy work stands - what is left, which branches are ready for a PR, what merged to main meanwhile, PR CI and review state, and what needs a decision. Read-only.
 metadata:
   internal: "true"
 ---

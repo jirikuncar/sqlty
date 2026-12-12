@@ -43,7 +43,7 @@ let painter: Painter;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   extension = context.extensionUri;
-  output = vscode.window.createOutputChannel("sqlty", { log: true });
+  output = vscode.window.createOutputChannel("SQLTy", { log: true });
   painter = new Painter();
   const workspace = vscode.languages.createDiagnosticCollection("sqlty-workspace");
   context.subscriptions.push(
@@ -160,7 +160,7 @@ async function startIn(root: Root): Promise<void> {
       ),
     },
   };
-  root.client = new LanguageClient("sqlty", "sqlty", serverOptions, clientOptions);
+  root.client = new LanguageClient("sqlty", "SQLTy", serverOptions, clientOptions);
   await root.client.start();
   root.running = server;
   void vscode.commands.executeCommand("setContext", "sqlty.server", true);
@@ -272,7 +272,7 @@ function cli(server: Server): Cli {
 
 function notRunning(): void {
   void vscode.window.showErrorMessage(
-    active().problem ?? "sqlty: sqlty server is not running; see the logs.",
+    active().problem ?? "SQLTy: sqlty server is not running; see the logs.",
   );
 }
 
@@ -282,14 +282,14 @@ function unsupported(kind: string): string | undefined {
   }
   const { client, running, problem } = active();
   if (client === undefined || running === undefined) {
-    return problem ?? "sqlty: sqlty server is not running; see the logs.";
+    return problem ?? "SQLTy: sqlty server is not running; see the logs.";
   }
   const provider = client.initializeResult?.capabilities.codeActionProvider;
   const kinds = typeof provider === "object" ? (provider.codeActionKinds ?? []) : [];
   if (kinds.includes(kind)) {
     return undefined;
   }
-  return `sqlty: ${kind} needs sqlty ${SOURCE_ACTIONS_VERSION} or newer, found ${running.version}. Upgrade it: \`uv add --dev 'sqlty>=${SOURCE_ACTIONS_VERSION}'\` or \`pip install -U sqlty\`.`;
+  return `SQLTy: ${kind} needs sqlty ${SOURCE_ACTIONS_VERSION} or newer, found ${running.version}. Upgrade it: \`uv add --dev 'sqlty>=${SOURCE_ACTIONS_VERSION}'\` or \`pip install -U sqlty\`.`;
 }
 
 async function sourceActions(

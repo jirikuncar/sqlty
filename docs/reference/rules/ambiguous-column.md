@@ -42,7 +42,7 @@ related information, `sqlty check` as notes under it.
 
 ## Why is this bad?
 
-The database rejects the query. sqlty types the column from the first table that has it, so the annotation can look right while the query fails.
+The database rejects the query. SQLTy types the column from the first table that has it, so the annotation can look right while the query fails.
 
 ## How to fix
 

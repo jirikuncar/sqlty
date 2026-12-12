@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Change sqlty's specification before code - find the requirements an issue touches, write the spec delta with its mdtests, check it for conflicts, add a plan in plans/ for bigger work, then wait for the maintainer's approval. ship and fan-out check work against it.
+description: Change SQLTy's specification before code - find the requirements an issue touches, write the spec delta with its mdtests, check it for conflicts, add a plan in plans/ for bigger work, then wait for the maintainer's approval. ship and fan-out check work against it.
 metadata:
   internal: "true"
 ---
