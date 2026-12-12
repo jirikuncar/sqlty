@@ -1390,50 +1390,48 @@ pub struct Site {
 
 /// The helper calls of `source`, by line, leaving out the queries the lexer already reads
 /// by their marker.
-pub fn sites(
-    source: &Source,
-    helpers: Option<&HelperIndex>,
-    module: Option<&str>,
-    variants: Option<usize>,
-) -> Vec<Site> {
+pub fn sites(source: &Source, reading: Reading<'_, '_>) -> Vec<Site> {
+    with_calls(source, reading, |facts, calls, _| sites_of(facts, calls))
+}
+
+/// [`sites`], and the driver calls whose queries no helper call passes, as
+/// `sqlty check --statistics` counts them.
+pub fn query_calls(source: &Source, reading: Reading<'_, '_>) -> Vec<Site> {
+    with_calls(source, reading, |facts, mut calls, types| {
+        let found = driver_calls_in(source, facts, types, reading);
+        let mut seen: HashSet<Option<Span>> = calls.iter().map(|call| call.query_span).collect();
+        calls.extend(
+            found
+                .read
+                .into_iter()
+                .chain(found.built)
+                .filter(|call| seen.insert(call.query_span)),
+        );
+        sites_of(facts, calls)
+    })
+}
+
+fn with_calls<'a, T>(
+    source: &'a Source,
+    reading: Reading<'a, '_>,
+    then: impl for<'t> FnOnce(
+        &ModuleFacts<'a>,
+        Vec<Call<'a>>,
+        &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
+    ) -> T,
+) -> T {
+    let Reading {
+        helpers,
+        module,
+        variants,
+    } = reading;
     let facts = ModuleFacts::new(source);
     let types = std::cell::OnceCell::new();
     let types = || -> &dyn crate::arg_types::ArgTypes {
         types.get_or_init(|| facts.arg_types(helpers.map(|helpers| Project { helpers, module })))
     };
     let calls = helper_calls_in(&facts, helpers, module, variants, &types);
-    sites_of(&facts, calls)
-}
-
-/// [`sites`], and the driver calls whose queries no helper call passes, as
-/// `sqlty check --statistics` counts them.
-pub fn query_calls(
-    source: &Source,
-    helpers: Option<&HelperIndex>,
-    module: Option<&str>,
-    variants: Option<usize>,
-) -> Vec<Site> {
-    let facts = ModuleFacts::new(source);
-    let types = std::cell::OnceCell::new();
-    let types = || -> &dyn crate::arg_types::ArgTypes {
-        types.get_or_init(|| facts.arg_types(helpers.map(|helpers| Project { helpers, module })))
-    };
-    let mut calls = helper_calls_in(&facts, helpers, module, variants, &types);
-    let reading = Reading {
-        helpers,
-        module,
-        variants,
-    };
-    let found = driver_calls_in(source, &facts, &types, reading);
-    let mut seen: HashSet<Option<Span>> = calls.iter().map(|call| call.query_span).collect();
-    calls.extend(
-        found
-            .read
-            .into_iter()
-            .chain(found.built)
-            .filter(|call| seen.insert(call.query_span)),
-    );
-    sites_of(&facts, calls)
+    then(&facts, calls, &types)
 }
 
 fn sites_of(facts: &ModuleFacts, calls: Vec<Call>) -> Vec<Site> {
@@ -1466,39 +1464,19 @@ fn sites_of(facts: &ModuleFacts, calls: Vec<Call>) -> Vec<Site> {
 
 /// The byte offsets of the string literals the helper and driver calls of `source` pass
 /// as their query.
-pub fn query_starts(
-    source: &Source,
-    helpers: Option<&HelperIndex>,
-    module: Option<&str>,
-    variants: Option<usize>,
-) -> Vec<usize> {
-    let facts = ModuleFacts::new(source);
-    let types = std::cell::OnceCell::new();
-    let types = || -> &dyn crate::arg_types::ArgTypes {
-        types.get_or_init(|| facts.arg_types(helpers.map(|helpers| Project { helpers, module })))
-    };
-    let helper_calls = helper_calls_in(&facts, helpers, module, variants, &types);
-    let DriverCalls {
-        read: driver_calls, ..
-    } = driver_calls_in(
-        source,
-        &facts,
-        &types,
-        Reading {
-            helpers,
-            module,
-            variants,
-        },
-    );
-    let mut starts: Vec<usize> = helper_calls
-        .iter()
-        .filter(|call| call.literal)
-        .chain(&driver_calls)
-        .filter_map(|call| call.query_span.map(|span| span.0))
-        .collect();
-    starts.sort_unstable();
-    starts.dedup();
-    starts
+pub fn query_starts(source: &Source, reading: Reading<'_, '_>) -> Vec<usize> {
+    with_calls(source, reading, |facts, calls, types| {
+        let found = driver_calls_in(source, facts, types, reading);
+        let mut starts: Vec<usize> = calls
+            .iter()
+            .filter(|call| call.literal)
+            .chain(&found.read)
+            .filter_map(|call| call.query_span.map(|span| span.0))
+            .collect();
+        starts.sort_unstable();
+        starts.dedup();
+        starts
+    })
 }
 
 fn wrappers_passed<'c, 'a: 'c>(
@@ -1685,11 +1663,13 @@ struct DriverCalls<'a> {
     no_rows: Vec<NoRows>,
 }
 
-#[derive(Clone, Copy)]
-struct Reading<'a, 'm> {
-    helpers: Option<&'a HelperIndex>,
-    module: Option<&'m str>,
-    variants: Option<usize>,
+/// What a module's calls are read with: the project's helpers, the module's dotted name and
+/// the most query variants to follow.
+#[derive(Clone, Copy, Default)]
+pub struct Reading<'a, 'm> {
+    pub helpers: Option<&'a HelperIndex>,
+    pub module: Option<&'m str>,
+    pub variants: Option<usize>,
 }
 
 fn driver_calls_in<'a, 't>(

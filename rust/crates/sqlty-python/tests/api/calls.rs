@@ -1,5 +1,6 @@
 use crate::common::*;
 use sqlty_python::calls::*;
+use sqlty_python::check::Reading;
 
 #[test]
 fn a_module_without_markers_has_no_helpers() {
@@ -20,17 +21,24 @@ fn helper_index() -> Arc<sqlty_python::index::HelperIndex> {
 fn sites_of(text: &str, variants: Option<usize>) -> Vec<String> {
     let index = helper_index();
     let source = Source::new(text, (3, 14)).unwrap().named(Some("u"));
-    sqlty_python::check::sites(&source, Some(&index), Some("u"), variants)
-        .into_iter()
-        .map(|site| {
-            format!(
-                "{:?} {:?} {:?}",
-                site.typed,
-                site.unchecked.map(Rule::name),
-                site.queries
-            )
-        })
-        .collect()
+    sqlty_python::check::sites(
+        &source,
+        Reading {
+            helpers: Some(&index),
+            module: Some("u"),
+            variants,
+        },
+    )
+    .into_iter()
+    .map(|site| {
+        format!(
+            "{:?} {:?} {:?}",
+            site.typed,
+            site.unchecked.map(Rule::name),
+            site.queries
+        )
+    })
+    .collect()
 }
 
 #[test]
@@ -64,11 +72,17 @@ const OPTED_OUT: &str = "import sqlite3\nfrom typing import Annotated, Any\nfrom
 fn query_calls_add_driver_calls_to_helper_calls() {
     let index = helper_index();
     let source = Source::new(OPTED_OUT, (3, 14)).unwrap().named(Some("u"));
-    let sites: Vec<String> =
-        sqlty_python::check::query_calls(&source, Some(&index), Some("u"), Some(8))
-            .into_iter()
-            .map(|site| format!("{:?} {:?}", site.unchecked.map(Rule::name), site.queries))
-            .collect();
+    let sites: Vec<String> = sqlty_python::check::query_calls(
+        &source,
+        Reading {
+            helpers: Some(&index),
+            module: Some("u"),
+            variants: Some(8),
+        },
+    )
+    .into_iter()
+    .map(|site| format!("{:?} {:?}", site.unchecked.map(Rule::name), site.queries))
+    .collect();
     assert_eq!(
         sites,
         [

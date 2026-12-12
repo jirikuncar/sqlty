@@ -42,6 +42,7 @@ static LAZY_COMMIT: extern "C" fn() = {
 mod cli;
 mod config;
 
+use sqlty_python::check::Reading;
 use sqlty_python::checker;
 use sqlty_python::fixer;
 use sqlty_python::json_types::JsonTypes;
@@ -1055,20 +1056,40 @@ type SiteTuple = (
 );
 
 #[pyfunction]
-#[pyo3(signature = (source, *, version, index = None, module = None))]
+#[pyo3(signature = (source, *, version, module = None, index = None))]
 fn query_starts(
     py: Python<'_>,
     source: &str,
     version: (u8, u8),
-    index: Option<PyRef<'_, ModuleIndex>>,
     module: Option<&str>,
+    index: Option<PyRef<'_, ModuleIndex>>,
 ) -> Vec<usize> {
+    on_parsed(py, (source, version, module), index, |parsed, helpers| {
+        sqlty_python::check::query_starts(
+            parsed,
+            Reading {
+                helpers,
+                module,
+                variants: None,
+            },
+        )
+    })
+}
+
+fn on_parsed<T: Default + Send>(
+    py: Python<'_>,
+    (source, version, name): (&str, (u8, u8), Option<&str>),
+    index: Option<PyRef<'_, ModuleIndex>>,
+    read: impl Send
+        + FnOnce(
+            &sqlty_python::types::symbols::Source,
+            Option<&sqlty_python::index::HelperIndex>,
+        ) -> T,
+) -> T {
     let helpers = index.map(|index| Arc::clone(&index.0));
     detach(py, || {
-        parsed_module(source, version, module, helpers.as_deref())
-            .map(|parsed| {
-                sqlty_python::check::query_starts(&parsed, helpers.as_deref(), module, None)
-            })
+        parsed_module(source, version, name, helpers.as_deref())
+            .map(|parsed| read(&parsed, helpers.as_deref()))
             .unwrap_or_default()
     })
 }
@@ -1087,18 +1108,21 @@ fn module_calls(
     module: Option<&str>,
     variants: Option<usize>,
 ) -> Vec<SiteTuple> {
-    let helpers = index.map(|index| Arc::clone(&index.0));
-    detach(py, || {
-        let Some(parsed) = parsed_module(source, version, name, helpers.as_deref()) else {
-            return Vec::new();
-        };
-        sqlty_python::check::sites(&parsed, helpers.as_deref(), module, variants)
-            .into_iter()
-            .map(|site| {
-                let unchecked = site.unchecked.map(Rule::name);
-                (site.typed, site.queries, unchecked, site.start)
-            })
-            .collect()
+    on_parsed(py, (source, version, name), index, |parsed, helpers| {
+        sqlty_python::check::sites(
+            parsed,
+            Reading {
+                helpers,
+                module,
+                variants,
+            },
+        )
+        .into_iter()
+        .map(|site| {
+            let unchecked = site.unchecked.map(Rule::name);
+            (site.typed, site.queries, unchecked, site.start)
+        })
+        .collect()
     })
 }
 

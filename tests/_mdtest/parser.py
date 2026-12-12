@@ -226,9 +226,12 @@ def _label(line: str) -> str | None:
 def _closing_fence(lines: list[str], start: int, indent: str, marker: str) -> int | None:
     for j in range(start, len(lines)):
         stripped = lines[j].strip()
-        if lines[j].startswith(indent) and stripped.startswith(marker[0] * len(marker)):
-            if not stripped.strip(marker[0]):
-                return j
+        if (
+            lines[j].startswith(indent)
+            and stripped.startswith(marker[0] * len(marker))
+            and not stripped.strip(marker[0])
+        ):
+            return j
     return None
 
 

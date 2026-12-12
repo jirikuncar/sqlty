@@ -276,8 +276,8 @@ def query_starts(
     source: str,
     *,
     version: tuple[int, int],
-    index: ModuleIndex | None = None,
     module: str | None = None,
+    index: ModuleIndex | None = None,
 ) -> list[int]: ...
 def add_json_types(
     source: str,

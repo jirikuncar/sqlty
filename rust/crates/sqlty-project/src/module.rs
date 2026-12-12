@@ -32,6 +32,14 @@ pub struct Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
+    fn reading<'m>(&self, module: Option<&'m str>) -> check::Reading<'a, 'm> {
+        check::Reading {
+            helpers: self.helpers,
+            module,
+            variants: self.variants,
+        }
+    }
+
     /// A checker of `schema` in `dialect`, with the helpers of `helpers`; fails on an
     /// unknown dialect or import style.
     #[expect(clippy::too_many_arguments, reason = "each is a setting of the check")]
@@ -206,7 +214,7 @@ pub fn format(text: &str, checker: &Checker<'_>) -> String {
 /// The byte offsets of the string literals the helper and driver calls of `parsed` pass as
 /// their query.
 pub fn helper_starts(parsed: &Source, module: Option<&str>, checker: &Checker<'_>) -> Vec<usize> {
-    check::query_starts(parsed, checker.helpers, module, checker.variants)
+    check::query_starts(parsed, checker.reading(module))
 }
 
 /// How the queries of `text` fare, as `sqlty check --statistics` counts them: each query
@@ -250,7 +258,7 @@ pub fn statistics(
         }
     }
     let sites = parsed.map_or_else(Vec::new, |parsed| {
-        check::query_calls(parsed, checker.helpers, module, checker.variants)
+        check::query_calls(parsed, checker.reading(module))
     });
     for site in sites {
         if let Some(rule) = site.unchecked {

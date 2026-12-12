@@ -118,16 +118,28 @@ impl Shared {
                     });
                 self.send(Response::new_ok(request.id, found));
             }
-            SemanticTokensFullRequest::METHOD => {
+            method @ (SemanticTokensFullRequest::METHOD | TOKENS) => {
                 let Ok(params) = serde_json::from_value::<SemanticTokensParams>(request.params)
                 else {
                     return self.invalid(request.id, "semantic tokens");
                 };
-                let found = self
-                    .documents()
-                    .get(&params.text_document.uri)
-                    .filter(|document| self.highlights(document))
-                    .map(|document| highlight::tokens(document, &self.tags, &self.encoding, None));
+                let documents = self.documents();
+                let document = documents.get(&params.text_document.uri);
+                let tokens =
+                    |document| highlight::tokens(document, &self.tags, &self.encoding, None);
+                let found = match method {
+                    TOKENS => document
+                        .filter(|_| self.highlighting.highlighting)
+                        .map(|document| {
+                            let mut answer =
+                                serde_json::to_value(tokens(document)).unwrap_or_default();
+                            answer["version"] = document.version.into();
+                            answer
+                        }),
+                    _ => document
+                        .filter(|document| self.highlights(document))
+                        .map(|document| serde_json::to_value(tokens(document)).unwrap_or_default()),
+                };
                 self.send(Response::new_ok(request.id, found));
             }
             SemanticTokensRangeRequest::METHOD => {
@@ -142,23 +154,6 @@ impl Shared {
                     .filter(|document| self.highlights(document))
                     .map(|document| {
                         highlight::tokens(document, &self.tags, &self.encoding, Some(params.range))
-                    });
-                self.send(Response::new_ok(request.id, found));
-            }
-            TOKENS => {
-                let Ok(params) = serde_json::from_value::<SemanticTokensParams>(request.params)
-                else {
-                    return self.invalid(request.id, "tokens");
-                };
-                let found = self
-                    .documents()
-                    .get(&params.text_document.uri)
-                    .filter(|_| self.highlighting.highlighting)
-                    .map(|document| {
-                        let tokens = highlight::tokens(document, &self.tags, &self.encoding, None);
-                        let mut answer = serde_json::to_value(tokens).unwrap_or_default();
-                        answer["version"] = document.version.into();
-                        answer
                     });
                 self.send(Response::new_ok(request.id, found));
             }

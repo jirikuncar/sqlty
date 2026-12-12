@@ -48,10 +48,17 @@ pub fn fix_module(
     let (ignores, typed) = match parsed {
         Some(parsed) => (
             suppress::ignores(parsed),
-            crate::check::sites(parsed, helpers, module, None)
-                .into_iter()
-                .filter_map(|site| site.typed)
-                .collect(),
+            crate::check::sites(
+                parsed,
+                crate::check::Reading {
+                    helpers,
+                    module,
+                    variants: None,
+                },
+            )
+            .into_iter()
+            .filter_map(|site| site.typed)
+            .collect(),
         ),
         None => (suppress::unparsed_ignores(source), Vec::new()),
     };

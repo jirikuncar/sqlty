@@ -1,6 +1,6 @@
 ---
 name: repro-issues
-description: Turn reported SQLTy cases (an artifact, report or list) into minimal standalone reproducers on current main, check none exposes private data, and file issues only when asked.
+description: Turns reported SQLTy cases (an artifact, report or list) into minimal standalone reproducers on current main, checks none exposes private data, and files issues only when asked.
 metadata:
   internal: "true"
 ---
