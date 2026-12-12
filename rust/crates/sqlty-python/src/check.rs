@@ -1401,6 +1401,41 @@ pub fn sites(
         types.get_or_init(|| facts.arg_types(helpers.map(|helpers| Project { helpers, module })))
     };
     let calls = helper_calls_in(&facts, helpers, module, variants, &types);
+    sites_of(source, &facts, calls)
+}
+
+/// [`sites`], and the driver calls whose queries no helper call passes, as
+/// `sqlty check --statistics` counts them.
+pub fn query_calls(
+    source: &Source,
+    helpers: Option<&HelperIndex>,
+    module: Option<&str>,
+    variants: Option<usize>,
+) -> Vec<Site> {
+    let facts = ModuleFacts::new(source);
+    let types = std::cell::OnceCell::new();
+    let types = || -> &dyn crate::arg_types::ArgTypes {
+        types.get_or_init(|| facts.arg_types(helpers.map(|helpers| Project { helpers, module })))
+    };
+    let mut calls = helper_calls_in(&facts, helpers, module, variants, &types);
+    let reading = Reading {
+        helpers,
+        module,
+        variants,
+    };
+    let found = driver_calls_in(source, &facts, &types, reading);
+    let mut seen: HashSet<Option<Span>> = calls.iter().map(|call| call.query_span).collect();
+    calls.extend(
+        found
+            .read
+            .into_iter()
+            .chain(found.built)
+            .filter(|call| seen.insert(call.query_span)),
+    );
+    sites_of(source, &facts, calls)
+}
+
+fn sites_of(source: &Source, facts: &ModuleFacts, calls: Vec<Call>) -> Vec<Site> {
     let mut read: Option<HashSet<String>> = None;
     let mut by_marker = |query: &str| {
         is_marked(query) && read.get_or_insert_with(|| facts.literals()).contains(query)
@@ -1593,29 +1628,39 @@ struct DriverCalls<'a> {
     no_rows: Vec<NoRows>,
 }
 
+#[derive(Clone, Copy)]
+struct Reading<'a, 'm> {
+    helpers: Option<&'a HelperIndex>,
+    module: Option<&'m str>,
+    variants: Option<usize>,
+}
+
 fn driver_calls_in<'a, 't>(
     source: &'a Source,
     facts: &ModuleFacts<'a>,
     types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
-    run: &Run<'a>,
+    reading: Reading<'a, '_>,
 ) -> DriverCalls<'a> {
     let text = &*source.text;
     let mut driver_calls: Vec<Call<'_>> = Vec::new();
     let mut built_calls: Vec<Call<'_>> = Vec::new();
     let mut tuple_rows = Vec::new();
     let mut no_rows = Vec::new();
-    let project = run.helpers.is_some();
-    if drivers::may_hold(text) || project && drivers::calls_methods(text) {
+    let Reading {
+        helpers,
+        module,
+        variants,
+    } = reading;
+    if drivers::may_hold(text) || helpers.is_some() && drivers::calls_methods(text) {
         let sets_rows = sets_rows(text);
         let scan = facts.scan();
         let (found, unread) =
             drivers::find_all_in(text, source.body(), &source.imports, scan, types());
-        let module = run.settings.module;
-        let mut reader = Reader::new(source, run.helpers, module, run.variants);
+        let mut reader = Reader::new(source, helpers, module, variants);
         let lines = Lines::new(text);
+        let project = helpers.map(|helpers| (helpers, module));
         for unread in unread {
-            let helpers = run.helpers.map(|helpers| (helpers, module));
-            if runs_helper_query(unread.query, &unread.stack, scan, source, helpers) {
+            if runs_helper_query(unread.query, &unread.stack, scan, source, project) {
                 continue;
             }
             let built = reader.read(scan, unread.query, unread.call, &unread.stack);
@@ -1830,7 +1875,16 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         built,
         tuple_rows,
         no_rows,
-    } = driver_calls_in(source, &facts, &types, run);
+    } = driver_calls_in(
+        source,
+        &facts,
+        &types,
+        Reading {
+            helpers: run.helpers,
+            module: run.settings.module,
+            variants: run.variants,
+        },
+    );
     drop_params_read_by_drivers(&mut found, &driver_calls);
     let by_helpers: HashSet<Option<Span>> = found.iter().map(|call| call.query_span).collect();
     found.extend(

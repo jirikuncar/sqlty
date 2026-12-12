@@ -784,7 +784,7 @@ fn reads_the_paths_of_a_command_line() {
         [
             vec![("fstring-skipped", 1), ("partially typed", 1), ("typed", 2)],
             vec![],
-            vec![("typed", 1), ("unparsed", 1)],
+            vec![("typed", 1), ("unparsed", 1), ("without rows", 1)],
             vec![],
         ]
     );

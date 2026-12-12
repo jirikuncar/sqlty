@@ -18,8 +18,8 @@ app/queries.py:35: [unparsed-query] query does not parse: Expected: an SQL state
 app/queries.py:39: [dynamic-query] query is not a string literal, so it is not checked
 app/queries.py:43: [unchecked-query] psycopg query is not built from literals only, so it is not checked
 app/queries.py:47: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
-Found 7 error(s), 3 warning(s)
-Queries: 11 (1 typed, 3 partially typed, 3 without rows, 1 unparsed, 3 skipped) (fstring-skipped: 1, unchecked-query: 1, dynamic-query: 1)
-Variants: 4 in 2 queries (2 typed, 2 partially typed, 0 without rows, 0 unparsed)
+Found 6 error(s), 4 warning(s)
+Queries: 11 (2 typed, 2 partially typed, 3 without rows, 1 unparsed, 3 skipped) (fstring-skipped: 1, unchecked-query: 1, dynamic-query: 1)
+Variants: 4 in 2 queries (3 typed, 1 partially typed, 0 without rows, 0 unparsed)
 
 ```

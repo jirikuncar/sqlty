@@ -33,7 +33,7 @@ On the reproducer `--statistics` prints 4 queries (variants counted), not 6.
   second scan, so a query `check` reads cannot be missed. One bucket per site; variants
   fold to the worst, and are also counted on a `Variants:` line, as coverage.py reports
   branches apart from statements. A statement without rows gets its own bucket. Output:
-  `Queries: 11 (1 typed, 3 partially typed, 3 without rows, 1 unparsed, 3 skipped) (fstring-skipped: 1, ...)`.
+  `Queries: 11 (2 typed, 2 partially typed, 3 without rows, 1 unparsed, 3 skipped) (fstring-skipped: 1, ...)`.
 
 ## Hosts
 

@@ -114,7 +114,7 @@ def test_statistics_count_helper_queries(project, capsys):
     )
     main(["check", "--statistics", "."])
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "Queries: 1 typed, 0 partially typed, 1 unparsed, 2 skipped"
+        "Queries: 5 (1 typed, 0 partially typed, 1 without rows, 1 unparsed, 2 skipped)"
         " (fstring-skipped: 1, dynamic-query: 1)"
     )
     (project / "pyproject.toml").write_text("[tool.sqlty]\n")
@@ -314,7 +314,10 @@ def test_query_variants_by_default(project, capsys):
 
     out = capsys.readouterr().out
     assert "column-type-mismatch" in out and "(variant: line 7)" in out
-    assert out.splitlines()[-1].startswith("Queries: 2 typed, 0 partially typed")
+    assert out.splitlines()[-2:] == [
+        "Queries: 1 (1 typed, 0 partially typed, 0 without rows, 0 unparsed, 0 skipped)",
+        "Variants: 2 in 1 queries (2 typed, 0 partially typed, 0 without rows, 0 unparsed)",
+    ]
     assert not marker.exists()
 
     (project / "pyproject.toml").write_text(
