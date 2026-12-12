@@ -8,6 +8,7 @@ import { beforeEach, test } from "node:test";
 import type { AnalyzeRequest, Analysis } from "@sqlty/wasm";
 
 import { loadEngine, startEngine } from "../../engine";
+import { Painter } from "../../paint";
 import {
   calls,
   CodeActionKind,
@@ -15,6 +16,7 @@ import {
   DiagnosticSeverity,
   DiagnosticTag,
   document,
+  editor,
   fire,
   languages,
   output,
@@ -22,6 +24,7 @@ import {
   providers,
   Range,
   Uri,
+  window,
   workspace,
 } from "./vscode";
 
@@ -32,7 +35,11 @@ const fixture = (name: string) => {
 
 async function started(...documents: ReturnType<typeof document>[]) {
   workspace.textDocuments = documents;
-  const disposable = await startEngine(Uri.file(resolve(".")) as never, output() as never);
+  const disposable = await startEngine(
+    Uri.file(resolve(".")) as never,
+    output() as never,
+    new Painter(),
+  );
   await setImmediate();
   return { disposable, collection: languages.collections.at(-1)! };
 }
@@ -197,9 +204,24 @@ test("go to definition and highlighting come from the engine", async () => {
     [new Position(0, 13), new Position(0, 18)],
   );
   assert.equal(await definition.provideDefinition(q, new Position(0, 0)), undefined);
-  const [tokens] = providers.tokens;
-  const { data } = await tokens.provideDocumentSemanticTokens(q);
-  assert.deepEqual(Array.from(data.slice(0, 5)), [2, 21, 5, 3, 0]);
+  disposable.dispose();
+});
+
+test("the strings the engine reads are painted in visible editors", async () => {
+  const q = fixture("q.py");
+  const shown = editor(q);
+  window.visibleTextEditors = [shown];
+  const { disposable } = await started(q);
+  await setImmediate();
+  const [first] = [...shown.decorations.values()]
+    .flat()
+    .sort((a, b) => a.start.line - b.start.line || a.start.character - b.start.character);
+  assert.deepEqual([first.start, first.end], [new Position(2, 21), new Position(2, 26)]);
+  shown.decorations.clear();
+  await fire("editors", [shown]);
+  await setImmediate();
+  assert.notEqual(shown.decorations.size, 0);
+  window.visibleTextEditors = [];
   disposable.dispose();
 });
 

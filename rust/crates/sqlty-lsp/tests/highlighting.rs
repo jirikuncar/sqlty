@@ -170,6 +170,22 @@ fn highlighting_can_be_limited_to_sql_files() {
 }
 
 #[test]
+fn sqlty_tokens_answer_whatever_the_languages_and_name_the_version() {
+    let mut client = Client::with(
+        &json!({}),
+        &json!({"highlighting": {"languages": ["sql"]}}),
+        Some(SCHEMA),
+    );
+    let uri = "file:///work/q.py";
+    client.open(uri, "q = \"--sql\\nSELECT 1\"\n");
+    client.notification("textDocument/publishDiagnostics");
+    let answer = client.request("sqlty/tokens", json!({"textDocument": {"uri": uri}}));
+    assert_eq!(answer["version"], 1);
+    assert_eq!(decoded(&answer).len(), 3);
+    client.shutdown();
+}
+
+#[test]
 fn a_typescript_template_is_colored_and_its_interpolations_are_not() {
     let mut client = Client::with(&json!({}), &json!({}), Some(SCHEMA));
     let uri = "file:///work/q.ts";

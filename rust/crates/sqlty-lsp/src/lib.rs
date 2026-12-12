@@ -296,6 +296,9 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
             ..SignatureHelpOptions::default()
         }),
         definition_provider: settings.definition.then_some(OneOf::Left(true)),
+        experimental: settings
+            .highlighting
+            .then(|| serde_json::json!({ "tokens": requests::TOKENS })),
         ..ServerCapabilities::default()
     }
 }

@@ -9,6 +9,7 @@ import {
 
 import { registerCommands } from "./commands";
 import { loadEngine, type Started, startEngine } from "./engine";
+import { type Legend, Painter, type Tokens } from "./paint";
 import {
   completionNotice,
   findServer,
@@ -38,6 +39,7 @@ let output: vscode.LogOutputChannel | undefined;
 let wasm: Promise<Engine> | undefined;
 let queue: Promise<void> = Promise.resolve();
 let pending: Promise<void> | undefined;
+const painter = new Painter();
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   extension = context.extensionUri;
@@ -70,6 +72,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void restart()),
     vscode.workspace.onDidGrantWorkspaceTrust(() => void restart()),
+    painter,
+    vscode.window.onDidChangeActiveColorTheme(() => {
+      painter.dispose();
+      vscode.window.visibleTextEditors.forEach((editor) => void repaint(editor.document.uri));
+    }),
+    vscode.window.onDidChangeVisibleTextEditors((editors) =>
+      editors.forEach((editor) => void repaint(editor.document.uri)),
+    ),
   );
   const python = await pythonExtension();
   if (python !== undefined) {
@@ -101,7 +111,7 @@ function serialized(step: () => Promise<void>): Promise<void> {
 
 async function start(): Promise<void> {
   if (!vscode.workspace.isTrusted) {
-    engine = await startEngine(extension, output!);
+    engine = await startEngine(extension, output!, painter);
     output?.info("Restricted Mode: the bundled engine checks until the workspace is trusted");
     return;
   }
@@ -141,6 +151,12 @@ async function startIn(root: Root): Promise<void> {
       typescript: settings.typescript,
     },
     outputChannel: output,
+    middleware: {
+      handleDiagnostics(uri, diagnostics, next) {
+        next(uri, diagnostics);
+        void repaint(uri);
+      },
+    },
     synchronize: {
       fileEvents: vscode.workspace.createFileSystemWatcher(
         root.folder === undefined ? GLOB : new vscode.RelativePattern(root.folder, GLOB),
@@ -212,6 +228,29 @@ function outermost(): (vscode.WorkspaceFolder | undefined)[] {
     (folder) => !folders.some((other) => other !== folder && contains(other, folder.uri)),
   );
   return outer.length > 0 ? outer : [undefined];
+}
+
+async function repaint(uri: vscode.Uri): Promise<void> {
+  const client = rootOf(uri)?.client;
+  const capabilities = client?.initializeResult?.capabilities;
+  const method = capabilities?.experimental?.tokens;
+  const editors = vscode.window.visibleTextEditors.filter(
+    (editor) =>
+      editor.document.uri.toString() === uri.toString() && editor.document.languageId !== "sql",
+  );
+  const legend = (capabilities?.semanticTokensProvider as { legend: Legend } | undefined)?.legend;
+  if (
+    client === undefined ||
+    typeof method !== "string" ||
+    legend === undefined ||
+    editors.length === 0
+  ) {
+    return;
+  }
+  const tokens = await client.sendRequest<Tokens | null>(method, {
+    textDocument: { uri: client.code2ProtocolConverter.asUri(uri) },
+  });
+  editors.forEach((editor) => void painter.paint(editor, tokens, legend));
 }
 
 function rootOf(uri: vscode.Uri | undefined): Root | undefined {

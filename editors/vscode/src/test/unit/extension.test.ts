@@ -14,6 +14,7 @@ import {
   CodeActionKind,
   commands,
   document,
+  editor,
   extensions,
   fire,
   settings,
@@ -74,7 +75,10 @@ afterEach(async () => {
   server.starting = Promise.resolve();
   server.fails = false;
   server.actions = null;
+  server.capabilities = {};
+  server.clients.length = 0;
   window.activeTextEditor = undefined;
+  window.visibleTextEditors = [];
 });
 
 test("Restricted Mode checks with the engine until the workspace is trusted", async () => {
@@ -307,4 +311,46 @@ test("a source action asks the server of the file, not every code action provide
     only: ["source.rewrite.sqlty"],
   });
   assert.deepEqual(calls.at(-1), ["workspace.applyEdit", rewrite.edit]);
+});
+
+test("the strings the server reads are painted after each check of a visible file", async () => {
+  settings.set("sqlty.path", [sqlty("0.6.0")]);
+  const legend = { tokenTypes: ["keyword"], tokenModifiers: [] };
+  const folder = workspace.workspaceFolders![0].uri.fsPath;
+  const opened = document(join(folder, "q.py"), "q = 1\n");
+  const shown = editor(opened);
+  window.visibleTextEditors = [shown, editor(document(join(folder, "s.sql"), "", "sql"))];
+  server.actions = { version: undefined, data: [0, 4, 1, 0, 0] };
+  const requests = () => calls.filter(([name]) => name === "client.sendRequest");
+  const checked = async () => {
+    const { middleware } = server.clients.at(-1)!.clientOptions as {
+      middleware: { handleDiagnostics(uri: Uri, found: unknown[], next: () => void): void };
+    };
+    calls.length = 0;
+    middleware.handleDiagnostics(opened.uri, [], () => calls.push(["next"]));
+    await setTimeout(5);
+  };
+
+  server.capabilities = { semanticTokensProvider: { legend } };
+  await activate(context as never);
+  await checked();
+  assert.deepEqual([calls, shown.decorations.size], [[["next"]], 0]);
+  await deactivate();
+  context.subscriptions.splice(0).forEach((disposable) => disposable.dispose());
+
+  server.capabilities = {
+    semanticTokensProvider: { legend },
+    experimental: { tokens: "sqlty/tokens" },
+  };
+  await activate(context as never);
+  await checked();
+  assert.deepEqual(requests(), [
+    ["client.sendRequest", "sqlty/tokens", { textDocument: { uri: opened.uri.toString() } }],
+  ]);
+  const [ranges] = [...shown.decorations.values()];
+  assert.deepEqual([ranges[0].start.character, ranges[0].end.character], [4, 5]);
+  await fire("editors", [shown]);
+  await fire("theme");
+  await setTimeout(5);
+  assert.equal(requests().length, 3);
 });

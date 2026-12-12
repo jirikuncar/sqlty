@@ -2,13 +2,16 @@ import * as vscode from "vscode";
 
 import { registerCommands } from "./commands";
 import { loadEngine, startEngine } from "./engine";
+import { Painter } from "./paint";
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const output = vscode.window.createOutputChannel("sqlty", { log: true });
   let wasm: ReturnType<typeof loadEngine> | undefined;
-  const started = await startEngine(context.extensionUri, output);
+  const painter = new Painter();
+  const started = await startEngine(context.extensionUri, output, painter);
   context.subscriptions.push(
     output,
+    painter,
     started,
     registerCommands({
       output,

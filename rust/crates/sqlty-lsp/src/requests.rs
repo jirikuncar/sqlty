@@ -21,6 +21,10 @@ pub const FIX_ALL: &str = "source.fixAll.sqlty";
 /// take the place of the Python formatter.
 pub const FORMAT: &str = "source.format.sqlty";
 
+/// The request for the semantic tokens of any buffer the server reads, with the version they
+/// were computed for, so an editor can paint them without registering a token provider.
+pub const TOKENS: &str = "sqlty/tokens";
+
 /// The code action kind of `sqlty rewrite`.
 pub const REWRITE: &str = "source.rewrite.sqlty";
 
@@ -138,6 +142,23 @@ impl Shared {
                     .filter(|document| self.highlights(document))
                     .map(|document| {
                         highlight::tokens(document, &self.tags, &self.encoding, Some(params.range))
+                    });
+                self.send(Response::new_ok(request.id, found));
+            }
+            TOKENS => {
+                let Ok(params) = serde_json::from_value::<SemanticTokensParams>(request.params)
+                else {
+                    return self.invalid(request.id, "tokens");
+                };
+                let found = self
+                    .documents()
+                    .get(&params.text_document.uri)
+                    .filter(|_| self.highlighting.highlighting)
+                    .map(|document| {
+                        let tokens = highlight::tokens(document, &self.tags, &self.encoding, None);
+                        let mut answer = serde_json::to_value(tokens).unwrap_or_default();
+                        answer["version"] = document.version.into();
+                        answer
                     });
                 self.send(Response::new_ok(request.id, found));
             }

@@ -18,7 +18,7 @@ MUST answer, while `highlighting.enable` is on, the tokens of every query string
 `highlighting.languages` lists, so an editor can paint them without registering a token
 provider. The answer MUST name the document version it was computed for, and the server
 MUST advertise the request in its `experimental` capabilities.
-Status: planned (plans/2026-12-11-engine-string-highlighting.md)
+Verified by: rust/crates/sqlty-lsp/tests/highlighting.rs::sqlty_tokens_answer_whatever_the_languages_and_name_the_version, rust/crates/sqlty-lsp/tests/server.rs::completion_hover_and_highlighting_are_advertised_unless_off
 
 r[editor.lsp.stale]
 A check result for an older version of a document MUST be dropped; completion and hover
@@ -45,20 +45,22 @@ Verified by: editors/vscode/src/test/extension.test.ts, editors/vscode/src/test/
 
 r[editor.vscode.highlighting]
 The VS Code extension MUST color the SQL of every query string the engine reads in a
-Python, TypeScript or JavaScript buffer, marked (`r[hosts.python.marker]`) or a string
-literal passed directly to `SQL[...]`, an annotated or `[[functions]]` helper or a driver
-call (`r[hosts.python.marker.helpers]`, `r[hosts.python.marker.drivers]`), plain or
-t-string, and the templates of `sqlty.typescript.targets`; until the first check the
-grammars (`r[editor.vscode.grammars]`) color marked strings. It colors by token
-type of `r[editor.lsp.legend]`, in a contributed color per type the user can change,
-after each check of the buffer's current version, through `sqlty server` on the desktop
-and through the bundled engine in Restricted Mode and on VS Code web (Python only there). It
-MUST NOT register a semantic token provider for these languages, so the language server's
-tokens stay, and MUST NOT paint an answer computed for an older version. A string neither
-read nor marked MUST keep its language's colors, also when it starts with a SQL keyword
-(`plain = "SELECT id FROM users"`). `sqlty.highlighting.enable` turns it off; a server
-without `sqlty/tokens` leaves the grammars alone.
-Status: planned (plans/2026-12-11-engine-string-highlighting.md)
+Python, TypeScript or JavaScript buffer: marked (`r[hosts.python.marker]`), a string
+literal passed directly to an annotated or `[[functions]]` helper or a driver call
+(`r[hosts.python.marker.helpers]`, `r[hosts.python.marker.drivers]`), and the templates of
+`sqlty.typescript.targets`; until the first check the grammars (`r[editor.vscode.grammars]`)
+color marked strings. It colors each token as the active theme colors its type and
+modifiers of `r[editor.lsp.legend]` (its semantic token colors, else VS Code's default
+TextMate scope for the type, with the user's `editor.semanticTokenColorCustomizations` and
+`editor.tokenColorCustomizations`), after each check of the buffer's current version,
+through `sqlty server` on the desktop and through the bundled engine in Restricted Mode and
+on VS Code web (Python only there). It MUST NOT register a semantic token provider for
+these languages, so the language server's tokens stay, and MUST NOT paint an answer
+computed for an older version. A string neither read nor marked MUST keep its language's
+colors, also when it starts with a SQL keyword (`plain = "SELECT id FROM users"`), and so
+does an unmarked `SQL[...]("...")` outside a call. `sqlty.highlighting.enable` turns it
+off; a server without `sqlty/tokens` leaves the grammars alone.
+Verified by: editors/vscode/src/test/unit/paint.test.ts, editors/vscode/src/test/unit/extension.test.ts, editors/vscode/src/test/unit/engine.test.ts, tests/mdtest/highlighting/highlighting.md
 
 r[editor.vscode.grammars]
 The VS Code extension's grammars MUST color as SQL, with no server, a Python string
@@ -70,7 +72,7 @@ a `\n` or `\r` escape; in a triple-quoted Python string also on its first line t
 blank. A later literal of an implicit concatenation is colored only when it starts that
 way itself. `r[hosts.python.marker]` decides what is checked: the grammars also color
 `--sql SELECT 1`, a comment.
-Status: planned (plans/2026-12-11-engine-string-highlighting.md)
+Verified by: editors/vscode/src/test/extension.test.ts
 
 r[editor.playground]
 The docs playground MUST run the WebAssembly engine in the browser with no server, offer

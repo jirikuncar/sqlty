@@ -4,7 +4,8 @@ export const server = {
   capabilities: {} as Record<string, unknown>,
   starting: Promise.resolve(),
   fails: false,
-  actions: null as unknown[] | null,
+  actions: null as unknown,
+  clients: [] as LanguageClient[],
 };
 
 export const CodeActionRequest = { type: "textDocument/codeAction" };
@@ -16,7 +17,9 @@ export class LanguageClient {
     readonly name: string,
     readonly serverOptions: { command: string; args: string[] },
     readonly clientOptions: unknown,
-  ) {}
+  ) {
+    server.clients.push(this);
+  }
   private state: "initial" | "starting" | "running" | "failed" = "initial";
   async start(): Promise<void> {
     calls.push(["client.start", this.serverOptions.command, ...this.serverOptions.args]);
@@ -34,9 +37,10 @@ export class LanguageClient {
       uri: document.uri.toString(),
     }),
     asRange: (range: unknown) => range,
+    asUri: (uri: { toString(): string }) => uri.toString(),
   };
   readonly protocol2CodeConverter = { asCodeActionResult: async (items: unknown[]) => items };
-  async sendRequest(type: string, params: unknown): Promise<unknown[] | null> {
+  async sendRequest(type: string, params: unknown): Promise<unknown> {
     calls.push(["client.sendRequest", type, params]);
     return server.actions;
   }

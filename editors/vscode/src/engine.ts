@@ -4,6 +4,7 @@ import { type CodeAction, type LspDiagnostic, vscode as adapter } from "@sqlty/w
 import * as vscode from "vscode";
 
 import type { Host } from "./commands";
+import type { Painter, Tokens } from "./paint";
 import { type Engine, type Project, project } from "./web/config";
 
 const SELECTOR: vscode.DocumentSelector = { language: "python" };
@@ -13,6 +14,7 @@ export type Started = vscode.Disposable & Pick<Host, "sourceActions">;
 export async function startEngine(
   extension: vscode.Uri,
   output: vscode.LogOutputChannel,
+  painter: Painter,
 ): Promise<Started> {
   const diagnostics = vscode.languages.createDiagnosticCollection("sqlty");
   const fixes = new WeakMap<vscode.Diagnostic, CodeAction | null>();
@@ -99,6 +101,23 @@ export async function startEngine(
         return created;
       }),
     );
+    if (answer) {
+      await paint(document);
+    }
+  };
+  const paint = async (document: vscode.TextDocument) => {
+    if (vscode.languages.match(SELECTOR, document) === 0) {
+      return;
+    }
+    const tokens = await ask(document, (source) => {
+      const answer = engine({ ...source, op: "tokens" });
+      return "error" in answer
+        ? answer
+        : ({ version: document.version, data: answer.data } as Tokens);
+    });
+    vscode.window.visibleTextEditors
+      .filter((editor) => editor.document === document)
+      .forEach((editor) => void painter.paint(editor, tokens ?? null, legend));
   };
   const checkAll = () => vscode.workspace.textDocuments.forEach((document) => void check(document));
 
@@ -189,15 +208,8 @@ export async function startEngine(
         return answer == null ? undefined : lsp.location(answer);
       },
     }),
-    vscode.languages.registerDocumentSemanticTokensProvider(
-      SELECTOR,
-      {
-        async provideDocumentSemanticTokens(document) {
-          const answer = await ask(document, (source) => engine({ ...source, op: "tokens" }));
-          return answer && new vscode.SemanticTokens(Uint32Array.from(answer.data));
-        },
-      },
-      new vscode.SemanticTokensLegend(legend.tokenTypes, legend.tokenModifiers),
+    vscode.window.onDidChangeVisibleTextEditors((editors) =>
+      editors.forEach((editor) => void paint(editor.document)),
     ),
   ];
   checkAll();

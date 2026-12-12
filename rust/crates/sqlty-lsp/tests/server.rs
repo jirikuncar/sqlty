@@ -788,6 +788,14 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
             assert!(tokens.is_null(), "{tokens}");
         }
         assert_eq!(
+            result["capabilities"]["experimental"]["tokens"],
+            if highlighting {
+                json!("sqlty/tokens")
+            } else {
+                Value::Null
+            }
+        );
+        assert_eq!(
             result["capabilities"]["hoverProvider"],
             if hover { json!(true) } else { Value::Null }
         );

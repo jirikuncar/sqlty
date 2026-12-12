@@ -23,8 +23,8 @@ in Python against your schema files, as you type.
 
 | | Inline SQL 2.16 | SQLTy 0.10 |
 |---|---|---|
-| Host languages | Python, Go, JS/TS, Ruby, Java, C#, Rust, PHP, Lua, Vue/Svelte | Python, plus `.sql` query files |
-| Highlighting trigger | `--sql`, or a string starting with `SELECT `, `INSERT INTO ` and others | `--sql` on the first line, including f- and t-strings |
+| Host languages | Python, Go, JS/TS, Ruby, Java, C#, Rust, PHP, Lua, Vue/Svelte | Highlighting in Python, JS/TS, Go and Rust; checks in Python, plus `.sql` query files |
+| Highlighting trigger | `--sql`, or a string starting with `SELECT `, `INSERT INTO ` and others | `--sql` on the first line, including f- and t-strings, or a string sqlty checks (a helper or driver call) |
 | Offline checks | sql-lint style checks: missing `WHERE`, unmatched parentheses | Unknown tables and columns with suggestions, parameters, row types, nullability, `UPDATE` and `DELETE` without `WHERE` |
 | Schema awareness | Only with a live database (`EXPLAIN`) | Static, from schema files |
 | Diagnostic span | The whole string, always an error | The exact token, with the rule's severity and name |
@@ -43,12 +43,12 @@ in Python against your schema files, as you type.
 
 ## Where Inline SQL is stronger
 
-- **Ten languages.** SQLTy highlights `--sql` strings only in Python for now.
-- **Highlighting without a marker,** for strings that start with a SQL keyword.
+- **Ten languages.** SQLTy highlights `--sql` strings in Python, TypeScript, JavaScript, Go and Rust.
+- **Highlighting any string that starts with a SQL keyword.** SQLTy colors an unmarked string only when it passes it to a query helper or a driver call.
 
 ## Which should you choose?
 
-Choose Inline SQL if you only want SQL colored inside strings in Go, Ruby, Java or PHP.
+Choose Inline SQL if you only want SQL colored inside strings in Ruby, Java, C# or PHP.
 
 Choose SQLTy for Python, when you want those strings checked against your schema.
 
@@ -56,7 +56,7 @@ They can be installed side by side: Inline SQL for the other languages, SQLTy fo
 
 ## What SQLTy is missing
 
-- Highlighting strings without a marker.
+- Highlighting unmarked strings that no helper or driver call runs.
 
 ## Common questions
 

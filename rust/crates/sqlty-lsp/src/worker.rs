@@ -165,9 +165,8 @@ where
         return;
     };
     let settings = &workspaces.settings;
-    let enabled = settings.definition
-        || (language != "sql" && settings.completion)
-        || settings.highlights(&language);
+    let enabled =
+        settings.definition || (language != "sql" && settings.completion) || settings.highlighting;
     let Some(workspace) = workspaces.of(&path, shared) else {
         return;
     };

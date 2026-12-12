@@ -223,17 +223,6 @@ export class SignatureHelp {
   activeParameter = 0;
 }
 
-export class SemanticTokensLegend {
-  constructor(
-    readonly tokenTypes: string[],
-    readonly tokenModifiers: string[],
-  ) {}
-}
-
-export class SemanticTokens {
-  constructor(readonly data: Uint32Array) {}
-}
-
 export function document(path: string, text: string, languageId = "python") {
   const lines = text.split("\n");
   return {
@@ -304,7 +293,6 @@ export const providers: Record<string, any[]> = {
   hover: [],
   signature: [],
   definition: [],
-  tokens: [],
 };
 
 const provide = (kind: string) => (_selector: unknown, provider: unknown) => {
@@ -358,8 +346,22 @@ export const workspace = {
   onDidGrantWorkspaceTrust: event("trust"),
 };
 
+export function editor(document: { uri: Uri; version?: number }) {
+  return {
+    document,
+    decorations: new Map<object, Range[]>(),
+    setDecorations(kind: object, ranges: Range[]) {
+      this.decorations.set(kind, ranges);
+    },
+  };
+}
+
 export const window = {
   activeTextEditor: undefined as unknown,
+  visibleTextEditors: [] as ReturnType<typeof editor>[],
+  onDidChangeVisibleTextEditors: event("editors"),
+  onDidChangeActiveColorTheme: event("theme"),
+  createTextEditorDecorationType: (options: object) => ({ options, dispose: () => undefined }),
   showErrorMessage: async (message: string) => calls.push(["showErrorMessage", message]),
   showInformationMessage: async (message: string) =>
     calls.push(["showInformationMessage", message]),
@@ -411,7 +413,6 @@ export const languages = {
   registerHoverProvider: provide("hover"),
   registerSignatureHelpProvider: provide("signature"),
   registerDefinitionProvider: provide("definition"),
-  registerDocumentSemanticTokensProvider: provide("tokens"),
   getDiagnostics(uri?: Uri): unknown {
     return uri === undefined
       ? this.diagnostics
@@ -427,6 +428,7 @@ export const env = {
 };
 
 export const extensions = {
+  all: [] as { extensionUri: Uri; packageJSON: { contributes?: { themes?: object[] } } }[],
   getExtension: (_id: string): { packageJSON: { version: string } } | undefined => undefined,
 };
 

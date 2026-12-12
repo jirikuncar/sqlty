@@ -309,11 +309,24 @@ SELECT name FROM users
 """
 ```
 
-The extension adds a TextMate grammar to Python, so highlighting needs no server. A
-grammar sees the text of one string only, so a string checked without a marker stays
-a Python string: the query of an annotated helper or a `[[tool.sqlty.functions]]`
-function, and `SQL[T]("SELECT ...")`. A query split across adjacent literals is
-highlighted in its first literal only.
+Once the file is checked, every string `sqlty check` reads is colored, marker or not: the
+query of an annotated helper, a `[[tool.sqlty.functions]]` function or a driver call such as
+`conn.execute(...)`. A string sqlty does not read keeps the colors of Python, even when it
+starts with `SELECT`:
+
+```python
+import sqlite3
+
+conn = sqlite3.connect("app.db")
+conn.execute("SELECT name FROM users WHERE id = ?", (1,))  # SQL, once checked
+plain = "SELECT name FROM users"  # a Python string
+```
+
+The colors are your theme's semantic token colors for each kind of name, as in a `.sql`
+file, and follow `editor.semanticTokenColorCustomizations`. They are painted over the
+string, so Pylance keeps coloring the rest of the file. Until the first check, and with a
+server older than the extension, a TextMate grammar colors marked strings, with no server.
+A query split across adjacent literals is colored by the grammar in its first literal only.
 
 ### TypeScript, JavaScript, Rust and Go
 
@@ -339,9 +352,9 @@ In TypeScript and JavaScript, the server also completes and hovers the SQL of th
 templates that [`@sqlty/eslint-plugin`](eslint.md) checks, `` sql`...` `` by default: set
 `sqlty.typescript.targets` to the plugin's `targets`, and put the schema in a `sqlty.toml`:
 the extension starts in a folder that has one, so a TypeScript project without sqlty never
-looks for a server. ESLint reports their diagnostics. The bundled engine of Restricted Mode
-and VS Code for the Web reads Python only. Their colors stay those of the TypeScript server, since VS
-Code shows one source of semantic tokens per file; the marker above colors a template.
+looks for a server. ESLint reports their diagnostics, and the extension colors their SQL
+like a Python query's. The bundled engine of Restricted Mode and VS Code for the Web reads
+Python only.
 
 !!! note "Semantic tokens override the grammar"
     A language server that colors strings paints over the SQL. For Rust, set
@@ -350,8 +363,7 @@ Code shows one source of semantic tokens per file; the marker above colors a tem
 
 In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (sqlty 0.9.1 or
 newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,
-CTEs and columns; `sqlty.highlighting.enable` turns it off. Python files keep Pylance's
-semantic tokens, since VS Code shows one provider per file.
+CTEs and columns; `sqlty.highlighting.enable` turns this and the coloring of strings off.
 
 !!! tip "Strings marked for another highlighter"
     [python-string-sql](https://marketplace.visualstudio.com/items?itemName=ptweir.python-string-sql),
