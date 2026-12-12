@@ -1227,26 +1227,7 @@ impl Model {
         let mut taken = Vec::new();
         match stmt {
             Statement::AlterTable(alter) => {
-                let altered = key(&alter.name);
-                for op in &alter.operations {
-                    match op {
-                        op if keeps_writes(op) => {}
-                        AlterTableOperation::AttachPartitionOf { partition, .. } => {
-                            taken.push((On::Table(key(partition)), Mode::AccessExclusive));
-                            if let Some(default) = self.defaults.get(&altered) {
-                                taken.push((On::Table(default.clone()), Mode::AccessExclusive));
-                            }
-                        }
-                        AlterTableOperation::DetachPartitionOf { partition, .. } => {
-                            taken.push((On::Table(altered.clone()), Mode::AccessExclusive));
-                            taken.push((On::Table(key(partition)), Mode::AccessExclusive));
-                        }
-                        op => taken.push((On::Table(altered.clone()), op_mode(op))),
-                    }
-                    for referenced in self.dropped_references(&altered, op) {
-                        taken.push((On::Table(referenced), Mode::AccessExclusive));
-                    }
-                }
+                self.alter_locks(&key(&alter.name), &alter.operations, &mut taken);
                 for referenced in referenced_tables(stmt) {
                     taken.push((On::Table(referenced), Mode::ShareRowExclusive));
                 }
@@ -1345,6 +1326,33 @@ impl Model {
         self.without_created(taken)
     }
 
+    fn alter_locks(
+        &self,
+        altered: &str,
+        operations: &[AlterTableOperation],
+        taken: &mut Vec<(On, Mode)>,
+    ) {
+        for op in operations {
+            match op {
+                op if keeps_writes(op) => {}
+                AlterTableOperation::AttachPartitionOf { partition, .. } => {
+                    taken.push((On::Table(key(partition)), Mode::AccessExclusive));
+                    if let Some(default) = self.defaults.get(altered) {
+                        taken.push((On::Table(default.clone()), Mode::AccessExclusive));
+                    }
+                }
+                AlterTableOperation::DetachPartitionOf { partition, .. } => {
+                    taken.push((On::Table(altered.to_string()), Mode::AccessExclusive));
+                    taken.push((On::Table(key(partition)), Mode::AccessExclusive));
+                }
+                op => taken.push((On::Table(altered.to_string()), op_mode(op))),
+            }
+            for referenced in self.dropped_references(altered, op) {
+                taken.push((On::Table(referenced), Mode::AccessExclusive));
+            }
+        }
+    }
+
     fn without_created(&self, taken: Vec<(On, Mode)>) -> Locks {
         let mut locks = Locks::default();
         for (on, mode) in taken {
@@ -1417,10 +1425,7 @@ impl Model {
                     (false, _) => Vec::new(),
                 }
             }
-            ["alter", "table", rest @ ..]
-                if rest.windows(2).any(|pair| pair == ["set", "tablespace"])
-                    && !rest.starts_with(&["all", "in"]) =>
-            {
+            ["alter", "table", rest @ ..] if sets_tablespace(rest) => {
                 named(set_tablespace_table(&original))
             }
             _ => Vec::new(),
@@ -1643,16 +1648,7 @@ impl Model {
             Statement::Vacuum(vacuum) => {
                 let rewrites =
                     vacuum.full && !vacuum.table_name.as_ref().is_some_and(|t| self.is_new(t));
-                if rewrites {
-                    report(
-                        Rule::TableRewrite,
-                        rewrite_command_message(locks, "VACUUM FULL", PG_REPACK),
-                    );
-                }
-                Judged {
-                    refused: Some("VACUUM"),
-                    ..Judged::strong_unless(!rewrites)
-                }
+                vacuum_full_judged(rewrites, false, locks, report)
             }
             Statement::Lock(lock) => Judged::strong_unless(
                 Mode::of(lock.lock_mode.as_ref()).is_none()
@@ -1695,9 +1691,8 @@ impl Model {
                 if self.is_new(&alter.name) {
                     return Judged::default();
                 }
-                let table = key(&alter.name);
                 for op in &alter.operations {
-                    self.judge_op(&table, &alter.name, op, locks, report);
+                    self.judge_op(&alter.name, op, locks, report);
                 }
                 let validates = alter.operations.iter().all(keeps_writes);
                 let concurrently = alter.operations.iter().any(|op| {
@@ -1720,12 +1715,12 @@ impl Model {
 
     fn judge_op(
         &self,
-        table: &str,
         written: &ObjectName,
         op: &AlterTableOperation,
         locks: &Lazy,
         report: &mut impl FnMut(Rule, String),
     ) {
+        let table = &key(written);
         let locked = || locks.about(&[table]);
         match op {
             AlterTableOperation::AddColumn { column_def, .. } => {
@@ -1937,21 +1932,10 @@ impl Model {
                 let (full, tables) = vacuum_full(options, rest);
                 let rewrites = full
                     && !(!tables.is_empty() && tables.iter().all(|t| self.created.contains(t)));
-                if rewrites {
-                    report(
-                        Rule::TableRewrite,
-                        rewrite_command_message(locks, "VACUUM FULL", PG_REPACK),
-                    );
-                }
-                Judged {
-                    refused: Some("VACUUM"),
-                    ..Judged::strong_unless(!rewrites || is_option_on(options, "skip_locked"))
-                }
+                let skips_locked = is_option_on(options, "skip_locked");
+                vacuum_full_judged(rewrites, skips_locked, locks, report)
             }
-            ["alter", "table", rest @ ..]
-                if rest.windows(2).any(|pair| pair == ["set", "tablespace"])
-                    && !rest.starts_with(&["all", "in"]) =>
-            {
+            ["alter", "table", rest @ ..] if sets_tablespace(rest) => {
                 let table = set_tablespace_table(&stmt.tokens());
                 let exempt = table.is_empty() || self.created.contains(&table);
                 if !exempt {
@@ -2409,6 +2393,28 @@ fn scan_message(locked: &str, table: &str) -> String {
 }
 
 const PG_REPACK: &str = "pg_repack or pg_squeeze, outside migrations";
+
+fn sets_tablespace(rest: &[&str]) -> bool {
+    rest.windows(2).any(|pair| pair == ["set", "tablespace"]) && !rest.starts_with(&["all", "in"])
+}
+
+fn vacuum_full_judged(
+    rewrites: bool,
+    skips_locked: bool,
+    locks: &Lazy,
+    report: &mut impl FnMut(Rule, String),
+) -> Judged {
+    if rewrites {
+        report(
+            Rule::TableRewrite,
+            rewrite_command_message(locks, "VACUUM FULL", PG_REPACK),
+        );
+    }
+    Judged {
+        refused: Some("VACUUM"),
+        ..Judged::strong_unless(!rewrites || skips_locked)
+    }
+}
 
 fn rewrite_command_message(locks: &Locks, command: &str, online: &str) -> String {
     format!(

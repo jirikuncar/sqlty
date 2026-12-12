@@ -90,8 +90,8 @@ pub(super) struct Locks {
 
 impl Locks {
     pub(super) fn take(&mut self, on: On, mode: Mode) {
-        match self.at.get(&on) {
-            Some(&at) => self.all[at].mode = self.all[at].mode.max(mode),
+        match self.at.get(&on).and_then(|&at| self.all.get_mut(at)) {
+            Some(held) => held.mode = held.mode.max(mode),
             None => {
                 if let Some(table) = on.table() {
                     self.tables.insert(table.to_string());
@@ -148,14 +148,17 @@ fn describe<'a>(locks: impl IntoIterator<Item = &'a Lock>) -> String {
     locks.sort_by_key(|lock| Reverse(lock.mode));
     let mut text = String::new();
     for group in locks.chunk_by(|a, b| a.mode == b.mode && a.on.owner() == b.on.owner()) {
-        let (mode, blocks) = group[0].mode.words();
+        let Some((first, rest)) = group.split_first() else {
+            continue;
+        };
+        let (mode, blocks) = first.mode.words();
         let separator = if text.is_empty() { "" } else { ", " };
-        let _ = write!(text, "{separator}{mode} lock on {}", group[0].on);
-        for lock in &group[1..] {
+        let _ = write!(text, "{separator}{mode} lock on {}", first.on);
+        for lock in rest {
             let _ = write!(text, " and {}", lock.on);
         }
         let _ = write!(text, " blocks {blocks}");
-        let _ = match group[0].on.owner() {
+        let _ = match first.on.owner() {
             Some(Some(table)) => write!(text, " of `{table}`"),
             Some(None) => write!(text, " of its table"),
             None => Ok(()),
