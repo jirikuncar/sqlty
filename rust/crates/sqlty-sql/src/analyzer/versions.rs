@@ -150,7 +150,7 @@ pub(super) fn gaps(
     schema: Option<&Catalog>,
 ) -> Vec<(Rule, String, Span)> {
     let engine = match dialect {
-        SqlDialect::Postgres => "PostgreSQL",
+        SqlDialect::Postgres(_) => "PostgreSQL",
         SqlDialect::Sqlite => "SQLite",
         _ => return Vec::new(),
     };
@@ -175,7 +175,7 @@ struct Gates<'a> {
 
 impl Gates<'_> {
     fn postgres(&mut self, what: &str, added: u32, span: Span) {
-        if self.dialect == SqlDialect::Postgres {
+        if matches!(self.dialect, SqlDialect::Postgres(_)) {
             self.report(Rule::UnsupportedSyntax, what, &[added], span);
         }
     }
@@ -223,7 +223,7 @@ impl Gates<'_> {
         let builtin = match name.0.as_slice() {
             [only] => fold(only),
             [schema, only]
-                if self.dialect == SqlDialect::Postgres
+                if matches!(self.dialect, SqlDialect::Postgres(_))
                     && fold(schema).as_deref() == Some("pg_catalog") =>
             {
                 fold(only)
@@ -242,7 +242,8 @@ impl Gates<'_> {
             .find(|(removed, _)| *removed == builtin)
             .map(|(_, release)| *release)
             .filter(|release| {
-                self.dialect == SqlDialect::Postgres && self.versions.reaches(&[*release])
+                matches!(self.dialect, SqlDialect::Postgres(_))
+                    && self.versions.reaches(&[*release])
             });
         if !self.versions.lacks(added) && removed.is_none()
             || self

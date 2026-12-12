@@ -36,7 +36,7 @@ const NOTHING: Allows = Allows {
 impl Analyzer<'_> {
     pub(super) fn check_misplaced_calls(&self, select: &Select, scope: &Scope) {
         let database = match self.dialect {
-            SqlDialect::Postgres => "PostgreSQL",
+            SqlDialect::Postgres(_) => "PostgreSQL",
             SqlDialect::Sqlite => "SQLite",
             _ => return,
         };
@@ -96,7 +96,7 @@ impl Analyzer<'_> {
             .cloned()
             .collect();
         let database = match self.dialect {
-            SqlDialect::Postgres => "PostgreSQL",
+            SqlDialect::Postgres(_) => "PostgreSQL",
             SqlDialect::Sqlite => "SQLite",
             _ => return,
         };
@@ -105,7 +105,7 @@ impl Analyzer<'_> {
         let _ = select.selection.visit(&mut used);
         let _ = select.having.visit(&mut used);
         let _ = order_by.iter().try_for_each(|key| key.visit(&mut used));
-        if self.dialect == SqlDialect::Postgres {
+        if matches!(self.dialect, SqlDialect::Postgres(_)) {
             used.found.extend(parents);
         }
         for name in used.found {

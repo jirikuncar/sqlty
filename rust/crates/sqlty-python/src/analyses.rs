@@ -208,8 +208,7 @@ fn bind(
     if non_null.is_empty() {
         return Some(query.to_string());
     }
-    let dialect = dialect.to_lowercase();
-    let marker = if dialect == "postgres" || dialect == "postgresql" {
+    let marker = if matches!(dialect.parse(), Ok(sqlty_sql::Dialect::Postgres(_))) {
         "$0"
     } else {
         "?0"

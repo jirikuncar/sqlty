@@ -142,7 +142,7 @@ fn errors_name_the_rule_and_file() {
         ),
         (
             VALID.replace("reference.postgres", "reference.oracle"),
-            "`reference.oracle`: cite one of postgres, mysql, sqlite",
+            "`reference.oracle`: cite one of postgres, mysql, mariadb, cockroachdb, sqlite",
         ),
         (
             VALID.replace("versions.postgres = \">=14\"\n", ""),
@@ -504,24 +504,24 @@ fn an_extending_dialect_reads_the_first_dialect_with_rules_for_a_name() {
     };
     assert_eq!(
         dialects_of("pg.both"),
-        r#"dialects: &[SqlDialect::Postgres, SqlDialect::Other("generic")],"#
+        r#"dialects: &[SqlDialect::POSTGRES, SqlDialect::Other("generic")],"#
     );
-    assert_eq!(dialects_of("my.both"), "dialects: &[SqlDialect::MySql],");
+    assert_eq!(dialects_of("my.both"), "dialects: &[SqlDialect::MYSQL],");
     assert_eq!(
         dialects_of("my.only"),
-        r#"dialects: &[SqlDialect::MySql, SqlDialect::Other("generic")],"#
+        r#"dialects: &[SqlDialect::MYSQL, SqlDialect::Other("generic")],"#
     );
 }
 
 #[test]
-fn only_a_dialect_without_rules_extends_known_dialects() {
+fn only_a_flavor_or_a_dialect_without_rules_extends_known_dialects() {
     let message = extended(
         "[postgres]\nextends = [\"mysql\"]\nreasoning = \"R.\"\n",
         &[],
     );
     assert!(message
         .unwrap_err()
-        .contains("[postgres] has rules of its own"));
+        .contains("[postgres] is no flavor of another dialect, so it extends none"));
     let message = extended(
         "[generic]\nextends = [\"oracle\"]\nreasoning = \"R.\"\n",
         &[],

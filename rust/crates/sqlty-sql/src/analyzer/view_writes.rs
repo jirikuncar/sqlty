@@ -45,7 +45,7 @@ impl Write {
 
 impl Analyzer<'_> {
     pub(super) fn check_view_writes(&self, stmt: &Statement) {
-        if !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::Sqlite)
+        if !matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::Sqlite)
             || !self.judges_names()
         {
             return;

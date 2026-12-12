@@ -12,7 +12,7 @@ impl Analyzer<'_> {
         let Some(Distinct::On(distinct)) = &select.distinct else {
             return;
         };
-        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) || !self.diag.enabled() {
             return;
         }
         let Some(wanted) = distinct

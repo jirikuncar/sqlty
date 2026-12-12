@@ -264,7 +264,7 @@ impl Loader {
         Loader {
             dialect,
             view_typer,
-            postgres: dialect == SqlDialect::Postgres,
+            postgres: matches!(dialect, SqlDialect::Postgres(_)),
             relations: FxHashMap::default(),
             types: FxHashMap::default(),
             enum_labels: FxHashMap::default(),

@@ -2,13 +2,14 @@ use std::rc::Rc;
 
 use sqlparser::ast::{
     BinaryOperator, DateTimeField, Expr, FunctionArg, FunctionArgExpr, FunctionArgOperator,
-    FunctionArguments, Value,
+    FunctionArguments, ObjectName, Value,
 };
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{function_rules, operand, FunctionRule, Returns};
+use super::inference::{function_rules, operand, FunctionRule, FunctionType, Returns};
+use super::names::table_key;
 use super::registry::lookup;
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
@@ -145,6 +146,9 @@ impl<'a> Analyzer<'a> {
                 },
                 _ => Typed::UNKNOWN,
             }),
+            Returns::Sequence(i) => {
+                Ok(args.get(i).map_or(Typed::UNKNOWN, |arg| self.sequence(arg)))
+            }
             Elem(i) => Ok(self.unnested_typed(arg(i)?.sql())),
             Returns::ArrayOf(i) => {
                 let typed = arg(i)?;
@@ -257,10 +261,12 @@ impl<'a> Analyzer<'a> {
                         binary @ ("VARBINARY" | "BINARY" | "BYTEA" | "BLOB" | "TINYBLOB"
                         | "MEDIUMBLOB" | "LONGBLOB"),
                     ) => sql(binary),
-                    Some(bits @ ("BIT" | "VARBIT")) if self.dialect == SqlDialect::Postgres => {
+                    Some(bits @ ("BIT" | "VARBIT"))
+                        if matches!(self.dialect, SqlDialect::Postgres(_)) =>
+                    {
                         sql(bits)
                     }
-                    Some("BIT") if self.dialect == SqlDialect::MySql => sql("VARBINARY"),
+                    Some("BIT") if matches!(self.dialect, SqlDialect::MySql(_)) => sql("VARBINARY"),
                     _ => sql("TEXT"),
                 }
             }
@@ -288,7 +294,7 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Inferred<Option<(&'static FunctionRule, RuleArguments)>> {
         let rules = function_rules(name);
-        if rules.is_empty() || self.unreleased(name) {
+        if rules.is_empty() || self.unreleased(name) || self.missing(name) {
             return Ok(None);
         }
         let typed = |position: usize| -> Inferred<Option<Typed>> {
@@ -312,6 +318,47 @@ impl<'a> Analyzer<'a> {
             .iter()
             .find(|rule| rule.applies(self.dialect, self.schema.server(), first, second, &all));
         Ok(found.map(|rule| (rule, typed.clone())))
+    }
+
+    pub(super) fn sequence_argument(
+        &self,
+        function: &sqlparser::ast::Function,
+        args: &[FunctionArg],
+    ) -> Option<*const Expr> {
+        if self.dialect != SqlDialect::MARIADB {
+            return None;
+        }
+        let position = function_rules(&self.builtin_name(&function.name))
+            .iter()
+            .find_map(|rule| match rule.result {
+                FunctionType::Returns(Returns::Sequence(position)) => Some(position),
+                _ => None,
+            })?;
+        match args.get(position)? {
+            FunctionArg::Unnamed(FunctionArgExpr::Expr(arg)) => Some(std::ptr::from_ref(arg)),
+            _ => None,
+        }
+    }
+
+    fn sequence(&self, arg: &Expr) -> Typed {
+        let name = match arg {
+            Expr::Identifier(ident) => ObjectName::from(vec![ident.clone()]),
+            Expr::CompoundIdentifier(parts) => ObjectName::from(parts.clone()),
+            _ => return Typed::UNKNOWN,
+        };
+        let key = table_key(&name, self.dialect);
+        let value = self.schema.table(&key).and_then(|columns| {
+            columns
+                .iter()
+                .find(|column| column.name == "next_not_cached_value")
+        });
+        match value {
+            Some(column) => from_sql_type(&column.sql_type, self.dialect),
+            None => {
+                self.unknown_sequence(&key);
+                Typed::UNKNOWN
+            }
+        }
     }
 
     pub(super) fn sum(&self, typed: Typed, arg: Option<&Expr>, scope: &Scope) -> Inferred<Typed> {
@@ -369,8 +416,9 @@ pub(super) fn extract_type(dialect: SqlDialect, field: &DateTimeField) -> Option
         .trim_matches(['\'', '"'])
         .to_ascii_uppercase();
     match dialect {
-        SqlDialect::Postgres | SqlDialect::Other("generic") => Some("DECIMAL"),
-        SqlDialect::MySql => Some("BIGINT"),
+        SqlDialect::COCKROACHDB => Some("DOUBLE"),
+        SqlDialect::Postgres(_) | SqlDialect::Other("generic") => Some("DECIMAL"),
+        SqlDialect::MySql(_) => Some("BIGINT"),
         SqlDialect::Other("duckdb") => Some(date_part_type(&name)),
         SqlDialect::ClickHouse => clickhouse_extract_type(&name),
         _ => None,

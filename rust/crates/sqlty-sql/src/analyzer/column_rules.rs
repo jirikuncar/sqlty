@@ -16,7 +16,7 @@ impl Analyzer<'_> {
         let rule = match expr {
             Expr::Nested(inner) => return self.column_rules(inner, scope),
             Expr::BinaryOp { left, op, right } => {
-                let date_add = self.dialect == SqlDialect::MySql
+                let date_add = matches!(self.dialect, SqlDialect::MySql(_))
                     && matches!(op, BinaryOperator::Plus | BinaryOperator::Minus)
                     && matches!(
                         (self.expr(left, scope), self.expr(right, scope)),

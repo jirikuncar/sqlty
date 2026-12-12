@@ -105,7 +105,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn same_column(&self, name: &str, column: &str) -> bool {
-        if self.dialect == SqlDialect::Postgres {
+        if matches!(self.dialect, SqlDialect::Postgres(_)) {
             name == column
         } else {
             name.to_lowercase() == column

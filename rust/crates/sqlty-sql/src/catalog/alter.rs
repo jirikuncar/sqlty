@@ -571,7 +571,7 @@ pub(super) fn alter_op(
                 column.at = 0..0;
                 column.ident = match new_column_name.quote_style {
                     Some(_) => new_column_name.to_string(),
-                    None if dialect == SqlDialect::Postgres => column.name.clone(),
+                    None if matches!(dialect, SqlDialect::Postgres(_)) => column.name.clone(),
                     None => new_column_name.value.clone(),
                 };
             }
@@ -766,7 +766,7 @@ fn drop_not_null(table: &mut RawTable, key: &str, name: &str) {
 }
 
 pub(super) fn named_not_null(table: &mut RawTable, column: &ColumnDef, dialect: SqlDialect) {
-    if dialect != SqlDialect::Postgres {
+    if !matches!(dialect, SqlDialect::Postgres(_)) {
         return;
     }
     for option in &column.options {

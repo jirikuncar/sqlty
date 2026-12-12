@@ -11,7 +11,7 @@ pub(crate) fn empty(dialect: SqlDialect) -> &'static SchemaData {
         crate::catalog::load_with("", "postgres", Arc::default(), false, view_columns).0
     });
     static OTHER: LazyLock<SchemaData> = LazyLock::new(SchemaData::default);
-    if dialect == SqlDialect::Postgres {
+    if matches!(dialect, SqlDialect::Postgres(_)) {
         &POSTGRES
     } else {
         &OTHER

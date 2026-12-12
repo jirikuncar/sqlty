@@ -110,7 +110,7 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
     };
     let ty = match (&serial, dialect) {
         (_, SqlDialect::Sqlite) | (None, _) => column.data_type.clone(),
-        (Some(_), SqlDialect::MySql) => DataType::BigIntUnsigned(None),
+        (Some(_), SqlDialect::MySql(_)) => DataType::BigIntUnsigned(None),
         (Some(integer), _) => integer.clone(),
     };
     let serial = serial.is_some();
@@ -156,7 +156,7 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
         .iter()
         .filter(|_| !collated)
         .filter_map(|option| match &option.option {
-            ColumnOption::Check(check) if dialect != SqlDialect::MySql => {
+            ColumnOption::Check(check) if !matches!(dialect, SqlDialect::MySql(_)) => {
                 values::check_values(&check.expr, &|ident| fold(ident, dialect) == name)
             }
             _ => None,
@@ -166,7 +166,7 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
         name,
         ident: match column.name.quote_style {
             Some(_) => column.name.to_string(),
-            None if dialect == SqlDialect::Postgres => column.name.value.to_lowercase(),
+            None if matches!(dialect, SqlDialect::Postgres(_)) => column.name.value.to_lowercase(),
             None => column.name.value.clone(),
         },
         ty,
@@ -231,7 +231,7 @@ pub(super) fn check_narrows(columns: &[RawColumn], expr: &Expr, dialect: SqlDial
 }
 
 fn checked(columns: &[RawColumn], expr: &Expr, dialect: SqlDialect) -> Vec<(usize, Vec<Value>)> {
-    if dialect == SqlDialect::MySql {
+    if matches!(dialect, SqlDialect::MySql(_)) {
         return Vec::new();
     }
     let mut named = FxHashSet::default();
@@ -475,7 +475,7 @@ fn in_list(column: &Expr, list: Vec<Expr>, negated: bool) -> Expr {
 pub(super) fn nonnull_groups(expr: &Expr, dialect: SqlDialect) -> Vec<Vec<String>> {
     use sqlparser::ast::BinaryOperator::{And, Eq, Gt, GtEq, Lt, LtEq, Or};
 
-    if dialect == SqlDialect::MySql {
+    if matches!(dialect, SqlDialect::MySql(_)) {
         return Vec::new();
     }
     let column = |expr: &Expr| match expr {

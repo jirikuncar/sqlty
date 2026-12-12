@@ -210,8 +210,8 @@ impl Variant {
                 sql.extend(text);
             }
             if let Some(expression) = self.expressions.get(i) {
-                let placeholder = match dialect {
-                    "mysql" => "?".to_string(),
+                let placeholder = match dialect.parse() {
+                    Ok(sqlty_sql::Dialect::MySql(_)) => "?".to_string(),
                     _ => format!("${}", i + 1),
                 };
                 let placeholder: Vec<u16> = placeholder.encode_utf16().collect();

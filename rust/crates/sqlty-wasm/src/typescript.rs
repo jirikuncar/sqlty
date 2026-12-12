@@ -32,7 +32,7 @@ pub(crate) enum Driver {
 impl Driver {
     pub(crate) fn of(dialect: &str) -> Self {
         match dialect.parse() {
-            Ok(SqlDialect::MySql) => Self::Mysql2,
+            Ok(SqlDialect::MySql(_)) => Self::Mysql2,
             Ok(SqlDialect::Sqlite) => Self::BetterSqlite3,
             _ => Self::Postgres,
         }
@@ -49,9 +49,9 @@ impl Driver {
 
     fn dialect(self) -> SqlDialect {
         match self {
-            Self::Mysql2 => SqlDialect::MySql,
+            Self::Mysql2 => SqlDialect::MYSQL,
             Self::BetterSqlite3 => SqlDialect::Sqlite,
-            Self::Pg | Self::Postgres => SqlDialect::Postgres,
+            Self::Pg | Self::Postgres => SqlDialect::POSTGRES,
         }
     }
 

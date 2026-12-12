@@ -32,7 +32,7 @@ impl Analyzer<'_> {
     ) -> Inferred<Typed> {
         use BinaryOperator::*;
         let interval = matches!(left, Expr::Interval(_)) || matches!(right, Expr::Interval(_));
-        if self.dialect == SqlDialect::MySql && matches!(op, Plus | Minus) && interval {
+        if matches!(self.dialect, SqlDialect::MySql(_)) && matches!(op, Plus | Minus) && interval {
             let (l, r) = (typed(left)?, typed(right)?);
             if let Some(typed) = mysql_date_add(op, (left, &l), (right, &r)) {
                 return Ok(from_sql_type(typed, self.dialect));
@@ -56,7 +56,7 @@ impl Analyzer<'_> {
             None => (Typed::UNKNOWN, Typed::UNKNOWN),
         };
         let rank = |t: &Typed| match self.dialect {
-            SqlDialect::MySql => mysql_numeric_rank(t),
+            SqlDialect::MySql(_) => mysql_numeric_rank(t),
             SqlDialect::Sqlite => sqlite_numeric_rank(t),
             _ => operand_type(t).and_then(numeric_rank),
         };

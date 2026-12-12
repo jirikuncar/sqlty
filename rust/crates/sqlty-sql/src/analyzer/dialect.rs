@@ -13,16 +13,34 @@ use sqlparser::tokenizer::Token;
 /// ([`UnknownDialect`]); [`SqlDialect::name`] is the canonical spelling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SqlDialect {
-    /// PostgreSQL.
-    Postgres,
-    /// MySQL and MariaDB.
-    MySql,
+    /// PostgreSQL, or a database that reads it with differences of its own.
+    Postgres(PostgresFlavor),
+    /// MySQL, or a database that reads it with differences of its own.
+    MySql(MySqlFlavor),
     /// SQLite.
     Sqlite,
     /// ClickHouse.
     ClickHouse,
     /// Another sqlparser dialect, by its name (`generic` when sqlparser has none).
     Other(&'static str),
+}
+
+/// The database a [`SqlDialect::Postgres`] query runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PostgresFlavor {
+    /// PostgreSQL.
+    Postgres,
+    /// CockroachDB.
+    CockroachDb,
+}
+
+/// The database a [`SqlDialect::MySql`] query runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MySqlFlavor {
+    /// MySQL.
+    MySql,
+    /// MariaDB.
+    MariaDb,
 }
 
 pub(super) const OTHER_DIALECTS: [&str; 12] = [
@@ -65,11 +83,22 @@ impl std::str::FromStr for SqlDialect {
 }
 
 impl SqlDialect {
+    /// PostgreSQL.
+    pub const POSTGRES: Self = Self::Postgres(PostgresFlavor::Postgres);
+    /// MySQL.
+    pub const MYSQL: Self = Self::MySql(MySqlFlavor::MySql);
+    /// MariaDB.
+    pub const MARIADB: Self = Self::MySql(MySqlFlavor::MariaDb);
+    /// CockroachDB.
+    pub const COCKROACHDB: Self = Self::Postgres(PostgresFlavor::CockroachDb);
+
     /// Every dialect name [`str::parse`] accepts, besides the aliases `postgresql` and `tsql`.
-    pub const NAMES: [&'static str; 17] = [
+    pub const NAMES: [&'static str; 19] = [
         "postgres",
         "mysql",
         "sqlite",
+        "mariadb",
+        "cockroachdb",
         "clickhouse",
         "generic",
         "ansi",
@@ -89,8 +118,10 @@ impl SqlDialect {
     /// The canonical name, the one [`str::parse`] reads back to this dialect.
     pub fn name(self) -> &'static str {
         match self {
-            Self::Postgres => "postgres",
-            Self::MySql => "mysql",
+            Self::POSTGRES => "postgres",
+            Self::MYSQL => "mysql",
+            Self::MARIADB => "mariadb",
+            Self::COCKROACHDB => "cockroachdb",
             Self::Sqlite => "sqlite",
             Self::ClickHouse => "clickhouse",
             Self::Other(name) => name,
@@ -99,8 +130,10 @@ impl SqlDialect {
 
     pub(crate) fn from_name(name: &str) -> Self {
         match name.to_ascii_lowercase().as_str() {
-            "postgres" | "postgresql" => Self::Postgres,
-            "mysql" => Self::MySql,
+            "postgres" | "postgresql" => Self::POSTGRES,
+            "mysql" => Self::MYSQL,
+            "mariadb" => Self::MARIADB,
+            "cockroachdb" => Self::COCKROACHDB,
             "sqlite" => Self::Sqlite,
             "clickhouse" => Self::ClickHouse,
             "tsql" => Self::Other("mssql"),
@@ -116,13 +149,13 @@ impl SqlDialect {
     /// Whether a schema's tables and columns are checked against the query: the dialect's
     /// name rules (case folding, quoting) are the ones modelled.
     pub fn checks_names(self) -> bool {
-        matches!(self, Self::Postgres | Self::MySql | Self::Sqlite)
+        matches!(self, Self::Postgres(_) | Self::MySql(_) | Self::Sqlite)
     }
 
     pub(crate) fn has_cast_operator(self) -> bool {
         match self {
-            Self::Postgres | Self::ClickHouse => true,
-            Self::MySql | Self::Sqlite => false,
+            Self::Postgres(_) | Self::ClickHouse => true,
+            Self::MySql(_) | Self::Sqlite => false,
             Self::Other(name) => matches!(
                 name,
                 "databricks"
@@ -138,8 +171,8 @@ impl SqlDialect {
 
     pub(crate) fn parser_dialect(self) -> Box<dyn Dialect> {
         match self {
-            Self::Postgres => Box::new(Postgres(PostgreSqlDialect {})),
-            Self::MySql => Box::new(MySql(MySqlDialect {})),
+            Self::Postgres(_) => Box::new(Postgres(PostgreSqlDialect {})),
+            Self::MySql(_) => Box::new(MySql(MySqlDialect {})),
             Self::Sqlite => Box::new(SQLiteDialect {}),
             Self::ClickHouse => Box::new(ClickHouseDialect {}),
             Self::Other(name) => dialect_from_str(name).unwrap_or_else(|| Box::new(GenericDialect)),
@@ -373,7 +406,7 @@ mod tests {
             ("1 << 2 + 1", "(1 << (2 + 1))"),
             ("1 + 2 * 3 - 4", "((1 + (2 * 3)) - 4)"),
         ];
-        let dialect = SqlDialect::MySql.parser_dialect();
+        let dialect = SqlDialect::MYSQL.parser_dialect();
         for (sql, expected) in cases {
             let statements =
                 sqlparser::parser::Parser::parse_sql(&*dialect, &format!("SELECT {sql}")).unwrap();

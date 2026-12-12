@@ -112,7 +112,7 @@ impl Analyzer<'_> {
         op: &BinaryOperator,
         right: (&Expr, &Typed),
     ) {
-        if self.dialect != SqlDialect::Postgres
+        if !matches!(self.dialect, SqlDialect::Postgres(_))
             || !self.diag.enabled()
             || reads_unknown(left.0)
             || reads_unknown(right.0)
@@ -149,7 +149,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn check_input(&self, sql: &str, text: &str) -> bool {
-        if self.dialect != SqlDialect::Postgres {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return false;
         }
         let Some(name) = rejected(sql, text) else {
@@ -161,7 +161,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn check_operator(&self, expr: &Expr, scope: &Scope) {
-        if self.dialect != SqlDialect::Postgres {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return;
         }
         let compared = |left: &Expr, right: &Expr, op: &BinaryOperator| {
@@ -263,7 +263,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn check_limit(&self, query: &Query, scope: &Scope) {
-        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) || !self.diag.enabled() {
             return;
         }
         let counts: Vec<(&str, &Expr)> = match &query.limit_clause {

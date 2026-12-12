@@ -12,7 +12,7 @@ enum Driver {
 impl Driver {
     fn of(dialect: Option<SqlDialect>) -> Self {
         match dialect {
-            Some(SqlDialect::MySql) => Self::MySql,
+            Some(SqlDialect::MySql(_)) => Self::MySql,
             Some(SqlDialect::Sqlite) => Self::Sqlite,
             _ => Self::Pgx,
         }
@@ -125,15 +125,15 @@ pub(crate) fn field(best: &str, nullable: bool) -> String {
 
 pub(crate) fn placeholder(dialect: Option<SqlDialect>, index: usize) -> String {
     match dialect {
-        Some(SqlDialect::MySql | SqlDialect::Sqlite) => index.to_string(),
+        Some(SqlDialect::MySql(_) | SqlDialect::Sqlite) => index.to_string(),
         _ => format!("${index}"),
     }
 }
 
 pub(crate) fn database(dialect: Option<SqlDialect>, named: &str) -> &str {
     match dialect {
-        Some(SqlDialect::Postgres) => "PostgreSQL",
-        Some(SqlDialect::MySql) => "MySQL",
+        Some(SqlDialect::Postgres(_)) => "PostgreSQL",
+        Some(SqlDialect::MySql(_)) => "MySQL",
         Some(SqlDialect::Sqlite) => "SQLite",
         _ => named,
     }

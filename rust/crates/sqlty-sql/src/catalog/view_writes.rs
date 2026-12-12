@@ -95,7 +95,7 @@ pub(super) fn shape<'a>(view: &'a CreateView, columns: &[Column]) -> Shape<'a> {
                 false => columns.get(at).map(|column| column.name.clone()),
                 true => alias
                     .filter(|_| view.columns.is_empty())
-                    .map(|alias| fold(alias, SqlDialect::Postgres)),
+                    .map(|alias| fold(alias, SqlDialect::POSTGRES)),
             }
         });
     Shape::OneSource(base, expressions.collect())

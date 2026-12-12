@@ -22,7 +22,7 @@ use crate::values::Value;
 impl Analyzer<'_> {
     pub(super) fn builtin_name(&self, name: &ObjectName) -> String {
         let idents: Vec<&Ident> = name.0.iter().filter_map(|part| part.as_ident()).collect();
-        if self.dialect != SqlDialect::Postgres {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return match idents.as_slice() {
                 [only] => only.value.to_uppercase(),
                 _ => name.to_string().to_uppercase(),
@@ -53,7 +53,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn display_name(&self, name: &ObjectName) -> String {
-        if self.dialect != SqlDialect::Postgres {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return name.to_string().to_lowercase();
         }
         let parts: Vec<String> = name

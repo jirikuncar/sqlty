@@ -82,7 +82,7 @@ pub fn add_json_types(
     let Some(source) = Source::new(text, version) else {
         return text.to_string();
     };
-    let decodes = json_types == JsonTypes::Json && options.dialect == Dialect::Postgres;
+    let decodes = json_types == JsonTypes::Json && matches!(options.dialect, Dialect::Postgres(_));
     let unknown = match decodes {
         true => json_name(options),
         false => ANY.to_string(),

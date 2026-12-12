@@ -1,0 +1,14 @@
+# CockroachDB arithmetic that differs from PostgreSQL's.
+
+[[rule]]
+id = "cockroachdb.arithmetic.integer-division"
+operator = "Divide"
+dialects = ["cockroachdb"]
+left = ["@integer"]
+right = ["@integer"]
+type = "DECIMAL"
+nullability = "operands"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (int / int → decimal)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#operators"
+reasoning = "CockroachDB divides two integers exactly, into a DECIMAL; `//` is its integer division. Division by zero is an error, not NULL."

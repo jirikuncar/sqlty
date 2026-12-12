@@ -465,7 +465,7 @@ impl Renames {
             return None;
         }
         let key = |name: &str| match dialect {
-            SqlDialect::Postgres => name.to_string(),
+            SqlDialect::Postgres(_) => name.to_string(),
             _ => name.to_lowercase(),
         };
         let mut renames = Renames {

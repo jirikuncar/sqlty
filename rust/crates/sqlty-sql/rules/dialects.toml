@@ -1,6 +1,15 @@
-# Dialects with no rules of their own that read the rules of others. A function or operator
-# takes the rules of the first dialect in `extends` that has any for it, then `common/`.
+# Dialects that read the rules of others. A function takes the dialect's own rules, else
+# those of the first dialect in `extends` that has any for it, then `common/`. An operator
+# takes the dialect's own rules first, then those of that dialect, then `common/`.
 
 [generic]
 extends = ["postgres", "mysql", "sqlite"]
 reasoning = "Generic SQL has no vendor of its own. It reads PostgreSQL's rules, the dialect sqlty follows by default, then MySQL's and SQLite's for functions PostgreSQL does not have, such as `IF`, `RAND` and `IIF`."
+
+[mariadb]
+extends = ["mysql"]
+reasoning = "MariaDB forked from MySQL and keeps its functions and operators; it has rules of its own only where it differs, such as `NVL` and `SYS_GUID`, which MySQL lacks."
+
+[cockroachdb]
+extends = ["postgres"]
+reasoning = "CockroachDB implements PostgreSQL's SQL; its rules come from its own catalog where its result types differ, such as `length` giving INT8, and PostgreSQL's apply otherwise."

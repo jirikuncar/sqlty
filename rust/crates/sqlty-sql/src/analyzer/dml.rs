@@ -62,7 +62,7 @@ pub(super) fn row_versions(
     stmt: &Statement,
     dialect: SqlDialect,
 ) -> Vec<(&'static str, bool, Span)> {
-    let Some(items) = returning(stmt).filter(|_| dialect == SqlDialect::Postgres) else {
+    let Some(items) = returning(stmt).filter(|_| matches!(dialect, SqlDialect::Postgres(_))) else {
         return Vec::new();
     };
     let read: Vec<(&str, Span)> = ["old", "new"]
@@ -488,7 +488,7 @@ impl Analyzer<'_> {
                         && matches!(source.body.as_ref(), SetExpr::Values(_))
                 };
                 let reader = match self.dialect {
-                    SqlDialect::MySql => self.correlated(&scope),
+                    SqlDialect::MySql(_) => self.correlated(&scope),
                     _ => self.clone(),
                 };
                 let source_columns = (insert.source.as_deref())
@@ -544,7 +544,7 @@ impl Analyzer<'_> {
                             self.check_value_count(name, columns.len(), widths.as_deref());
                         }
                     }
-                    if let (Some(OnInsert::OnConflict(on_conflict)), SqlDialect::Postgres) =
+                    if let (Some(OnInsert::OnConflict(on_conflict)), SqlDialect::Postgres(_)) =
                         (&insert.on, self.dialect)
                     {
                         if let OnConflictAction::DoUpdate(update) = &on_conflict.action {
@@ -651,7 +651,7 @@ impl Analyzer<'_> {
         let fits = |width: usize| {
             width == visible.len()
                 || width == 0
-                || (self.dialect == SqlDialect::Postgres && width < visible.len())
+                || (matches!(self.dialect, SqlDialect::Postgres(_)) && width < visible.len())
         };
         match widths.iter().find(|&&width| !fits(width)) {
             Some(&width) => self.record_value_count(table, width, visible.len()),
@@ -742,7 +742,7 @@ impl Analyzer<'_> {
 
     fn check_written_value(&self, table: &ObjectName, column: Option<&str>, value: &Expr) {
         if !self.judges_names()
-            || !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::Sqlite)
+            || !matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::Sqlite)
         {
             return;
         }
@@ -775,7 +775,7 @@ impl Analyzer<'_> {
     }
 
     fn check_repeated_targets(&self, columns: &[ObjectName]) {
-        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) || !self.diag.enabled() {
             return;
         }
         let mut seen = FxHashMap::default();

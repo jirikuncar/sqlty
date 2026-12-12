@@ -54,7 +54,7 @@ struct Branch {
 
 impl Analyzer<'_> {
     pub(super) fn check_indexes(&self, select: &Select, scope: &Scope) {
-        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) || !self.diag.enabled() {
             return;
         }
         let filters = select.selection.as_ref().map(conjuncts).unwrap_or_default();

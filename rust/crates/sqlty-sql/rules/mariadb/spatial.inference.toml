@@ -1,0 +1,111 @@
+# MariaDB spatial functions MySQL 8.4 has only with an ST_ prefix, or not at all.
+
+[[function]]
+id = "mariadb.spatial.geometry-parse"
+functions = ["GEOMCOLLFROMTEXT", "GEOMCOLLFROMWKB", "GEOMETRYCOLLECTIONFROMTEXT", "GEOMETRYCOLLECTIONFROMWKB", "GEOMETRYFROMTEXT", "GEOMETRYFROMWKB", "GEOMFROMTEXT", "GEOMFROMWKB", "LINEFROMTEXT", "LINEFROMWKB", "LINESTRINGFROMTEXT", "LINESTRINGFROMWKB", "MLINEFROMTEXT", "MLINEFROMWKB", "MPOINTFROMTEXT", "MPOINTFROMWKB", "MPOLYFROMTEXT", "MPOLYFROMWKB", "MULTILINESTRINGFROMTEXT", "MULTILINESTRINGFROMWKB", "MULTIPOINTFROMTEXT", "MULTIPOINTFROMWKB", "MULTIPOLYGONFROMTEXT", "MULTIPOLYGONFROMWKB", "POINTFROMTEXT", "POINTFROMWKB", "POLYFROMTEXT", "POLYFROMWKB", "POLYGONFROMTEXT", "POLYGONFROMWKB"]
+dialects = ["mariadb"]
+type = "GEOMETRY"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Geometry constructors"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/wkt/st_geomcollfromtext"
+reasoning = "MariaDB returns NULL for text or WKB it cannot read, as `ST_GeomFromText('x')` shows on 12.3."
+
+[[function]]
+id = "mariadb.spatial.geometry"
+functions = ["ENVELOPE", "BUFFER", "BOUNDARY", "ST_BOUNDARY"]
+dialects = ["mariadb"]
+type = "GEOMETRY"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, Geometry constructors"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/geometry-properties/st_envelope"
+reasoning = "A geometry of the argument; NULL only for a NULL argument."
+
+[[function]]
+id = "mariadb.spatial.geometry-nullable"
+functions = ["CENTROID", "ST_CENTROID", "CONVEXHULL", "EXTERIORRING", "INTERIORRINGN", "POINTN", "STARTPOINT", "ENDPOINT", "GEOMETRYN", "POINTONSURFACE", "ST_POINTONSURFACE"]
+dialects = ["mariadb"]
+type = "GEOMETRY"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Geometry properties"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/polygon-properties/st_centroid"
+reasoning = "A part of the argument, NULL when the geometry has no such part."
+
+[[function]]
+id = "mariadb.spatial.double"
+functions = ["AREA", "ST_AREA", "X", "Y"]
+dialects = ["mariadb"]
+type = "DOUBLE"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, Geometry properties"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/polygon-properties/st_area"
+reasoning = "A coordinate or area of the argument, a DOUBLE as the server reports."
+
+[[function]]
+id = "mariadb.spatial.double-nullable"
+function = "GLENGTH"
+dialects = ["mariadb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, LineString properties"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/linestring-properties/glength"
+reasoning = "The length of a line, NULL for a geometry that is not a line."
+
+[[function]]
+id = "mariadb.spatial.relation"
+functions = ["CONTAINS", "CROSSES", "DISJOINT", "INTERSECTS", "OVERLAPS", "TOUCHES", "WITHIN", "MBREQUAL", "ST_RELATE"]
+dialects = ["mariadb"]
+type = "INT"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Geometry relations"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/geometry-relations/contains"
+reasoning = "1 or 0 for whether the relation holds, NULL when the server cannot decide it."
+
+[[function]]
+id = "mariadb.spatial.int-nullable"
+functions = ["DIMENSION", "ISCLOSED", "ISRING", "ST_ISRING", "NUMGEOMETRIES", "NUMINTERIORRINGS", "NUMPOINTS"]
+dialects = ["mariadb"]
+type = "INT"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Geometry properties"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/geometry-properties/st_dimension"
+reasoning = "An integer property, NULL for a geometry of another kind."
+
+[[function]]
+id = "mariadb.spatial.int"
+functions = ["ISEMPTY", "ISSIMPLE", "SRID"]
+dialects = ["mariadb"]
+type = "INT"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, Geometry properties"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/geometry-properties/st_isempty"
+reasoning = "An integer property of any geometry."
+
+[[function]]
+id = "mariadb.spatial.text"
+functions = ["ASTEXT", "ASWKT", "GEOMETRYTYPE"]
+dialects = ["mariadb"]
+type = "TEXT"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, Geometry properties"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/wkt/st_astext"
+reasoning = "The geometry as text, or its type name."
+
+[[function]]
+id = "mariadb.spatial.varbinary"
+functions = ["ASBINARY", "ASWKB"]
+dialects = ["mariadb"]
+type = "VARBINARY"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, Geometry properties"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-statements/geometry-constructors/wkb/st_asbinary"
+reasoning = "The geometry as WKB."

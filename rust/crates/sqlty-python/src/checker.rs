@@ -122,7 +122,7 @@ pub(crate) fn check_source_with(
         imported: imported_names(scan.imports()),
         analyses,
     };
-    if options.dialect == Dialect::MySql {
+    if matches!(options.dialect, Dialect::MySql(_)) {
         checker.mysql_markers();
     }
     if rules.is_enabled(Rule::StaleRewrite) {
@@ -262,7 +262,7 @@ impl Checker<'_> {
         if scan.sql_names.is_empty() {
             return;
         }
-        let marker = if self.options.dialect == Dialect::MySql {
+        let marker = if matches!(self.options.dialect, Dialect::MySql(_)) {
             "-- sql"
         } else {
             "--sql"

@@ -15,6 +15,7 @@ use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::placeholders::percent_placeholders_in;
+use sqlty_sql::Dialect;
 
 use crate::analyses::Analyses;
 use crate::calls::{helper_calls_in, is_marked, Call};
@@ -637,9 +638,10 @@ impl<'a> Module<'a, '_> {
             return Vec::new();
         };
         if call.driver == Some("sqlalchemy")
-            && !["postgres", "postgresql", "sqlite", "mysql"]
-                .iter()
-                .any(|reads| self.dialect().eq_ignore_ascii_case(reads))
+            && !matches!(
+                self.run.settings.options.dialect,
+                Dialect::Postgres(_) | Dialect::MySql(_) | Dialect::Sqlite
+            )
         {
             return Vec::new();
         }
@@ -675,8 +677,10 @@ impl<'a> Module<'a, '_> {
         let foreign = percent
             .filter(|driver| *driver != "django" || !self.dialect().eq_ignore_ascii_case("sqlite"));
         if let Some(driver) = foreign.filter(|_| {
-            let found =
-                percent_placeholders_in(query, self.dialect().eq_ignore_ascii_case("mysql"));
+            let found = percent_placeholders_in(
+                query,
+                matches!(self.run.settings.options.dialect, Dialect::MySql(_)),
+            );
             let read = if named {
                 dict(found.into_iter().map(|at| (&query[at], ()))).len()
             } else {
@@ -749,7 +753,7 @@ impl<'a> Module<'a, '_> {
         }
         let dialect = self.dialect().to_lowercase();
         let typed = dialect != "sqlite";
-        let postgres = dialect == "postgres" || dialect == "postgresql";
+        let postgres = matches!(self.run.settings.options.dialect, Dialect::Postgres(_));
         let asyncpg = call.driver == Some("asyncpg");
         for arg in &args {
             let Some(param) = find(&arg.key) else {
@@ -1055,7 +1059,7 @@ impl<'a> Module<'a, '_> {
         }
         let dialect = self.dialect().to_lowercase();
         let typed = dialect != "sqlite";
-        let postgres = dialect == "postgres" || dialect == "postgresql";
+        let postgres = matches!(self.run.settings.options.dialect, Dialect::Postgres(_));
         let mut found = Vec::new();
         let resolver = Resolver {
             aliases: &source.aliases,

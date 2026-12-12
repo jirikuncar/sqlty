@@ -5,7 +5,7 @@ use regex::Regex;
 
 use super::dialect::SqlDialect;
 use super::respell::{respell, respell_words};
-use super::tokens::{apply, tokens, Edit, Kind, Token};
+use super::tokens::{apply, arguments, closing, tokens, Edit, Kind, Token};
 
 static SQL_MARKER: LazyLock<Regex> = LazyLock::new(|| crate::regex(r"\A\s*--sql[^\n]*\n?"));
 
@@ -19,6 +19,9 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
     let tokens = tokens(sql, dialect);
     let mut edits = Vec::new();
     fixes(sql, &tokens, dialect, &mut edits);
+    let rejected = (dialect == SqlDialect::COCKROACHDB)
+        .then(|| cockroachdb(sql, &tokens, &mut edits))
+        .flatten();
     placeholders(sql, &tokens, dialect, &mut edits);
     in_lists(sql, &tokens, &mut edits);
     let mut respelling = Vec::new();
@@ -46,6 +49,7 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
         source: apply(sql, edits),
         marker,
         moves,
+        rejected,
     }
 }
 
@@ -60,6 +64,7 @@ pub(super) struct Input<'a> {
     respelled: Option<String>,
     marker: usize,
     moves: Vec<(usize, usize, usize)>,
+    pub(super) rejected: Option<&'static str>,
 }
 
 impl Input<'_> {
@@ -110,6 +115,7 @@ impl Input<'_> {
             respelled: self.respelled,
             marker: self.marker,
             moves: self.moves,
+            rejected: self.rejected,
         }
     }
 }
@@ -168,20 +174,29 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
         }
         iso_type(sql, tokens, i, edits);
         on_conflict |= word(i, "ON") && word(i + 1, "CONFLICT");
-        if dialect == SqlDialect::Postgres && on_conflict && word(i, "DO") && word(i + 1, "SELECT")
+        if matches!(dialect, SqlDialect::Postgres(_))
+            && on_conflict
+            && word(i, "DO")
+            && word(i + 1, "SELECT")
         {
             skipped = do_select(sql, tokens, i + 1, edits);
             continue;
         }
-        if dialect == SqlDialect::Postgres && word(i, "FOR") {
+        if matches!(dialect, SqlDialect::Postgres(_)) && word(i, "FOR") {
             row_lock(sql, tokens, i, edits);
+        }
+        if dialect == SqlDialect::MARIADB && word(i + 1, "VALUE") && word(i + 2, "FOR") {
+            sequence_value(sql, tokens, i, edits);
+        }
+        if dialect == SqlDialect::MARIADB && word(i, "COLUMN_GET") {
+            column_get(sql, tokens, i, edits);
         }
         let set_operator = |j: usize| {
             ["UNION", "INTERSECT", "EXCEPT"]
                 .iter()
                 .any(|op| word(j, op))
         };
-        if matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql)
+        if matches!(dialect, SqlDialect::Postgres(_) | SqlDialect::MySql(_))
             && word(i, "TABLE")
             && is_name(text(i + 1))
             && (i == 0
@@ -193,6 +208,133 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
             edits.push((tokens[i].start, tokens[i].end, "SELECT * FROM".to_string()));
         }
     }
+}
+
+fn sequence_value(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
+    let function = match sql[tokens[i].start..tokens[i].end]
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "NEXT" => "NEXTVAL(",
+        "PREVIOUS" => "LASTVAL(",
+        _ => return,
+    };
+    let named = |j: usize| tokens.get(j).is_some_and(|t| t.kind == Kind::Word);
+    let dot = |j: usize| tokens.get(j).is_some_and(|t| &sql[t.start..t.end] == ".");
+    let mut last = i + 3;
+    if !named(last) {
+        return;
+    }
+    while dot(last + 1) && named(last + 2) {
+        last += 2;
+    }
+    edits.push((tokens[i].start, tokens[i + 2].end, function.to_string()));
+    edits.push((tokens[last].end, tokens[last].end, ")".to_string()));
+}
+
+fn column_get(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
+    let typed = arguments(tokens, i + 1).into_iter().find(|&j| {
+        tokens[j].kind == Kind::Word
+            && sql[tokens[j].start..tokens[j].end].eq_ignore_ascii_case("AS")
+    });
+    if let (Some(at), Some(close)) = (typed, closing(tokens, i + 1)) {
+        edits.push((
+            tokens[at].start,
+            tokens[at].end,
+            ", CAST(NULL AS".to_string(),
+        ));
+        edits.push((tokens[close].start, tokens[close].start, ")".to_string()));
+    }
+}
+
+fn cockroachdb(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) -> Option<&'static str> {
+    let word = |i: usize, name: &str| {
+        tokens
+            .get(i)
+            .is_some_and(|t| t.kind == Kind::Word && sql[t.start..t.end].eq_ignore_ascii_case(name))
+    };
+    let combined = (0..tokens.len()).any(|i| {
+        ["UNION", "INTERSECT", "EXCEPT"]
+            .iter()
+            .any(|op| word(i, op))
+    });
+    let mut depth = 0usize;
+    let mut rejected = None;
+    for (i, token) in tokens.iter().enumerate() {
+        match token.kind {
+            Kind::Open => depth += 1,
+            Kind::Close => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if word(i, "UPSERT") && word(i + 1, "INTO") {
+            upsert(sql, tokens, i, edits);
+        }
+        if word(i, "AS") && word(i + 1, "OF") && word(i + 2, "SYSTEM") && word(i + 3, "TIME") {
+            let called = tokens.get(i + 5).is_some_and(|t| t.kind == Kind::Open);
+            let last = match called {
+                true => closing(tokens, i + 5),
+                false => Some(i + 4),
+            };
+            let end = last
+                .and_then(|last| tokens.get(last))
+                .map_or(sql.len(), |t| t.end);
+            edits.push((token.start, end, String::new()));
+            if depth > 0 || combined {
+                rejected =
+                    Some("CockroachDB takes `AS OF SYSTEM TIME` only on a top-level statement");
+            }
+        }
+    }
+    rejected
+}
+
+fn upsert(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
+    let text = |j: usize| tokens.get(j).map_or("", |t| &sql[t.start..t.end]);
+    edits.push((tokens[i].start, tokens[i].end, "INSERT".to_string()));
+    let mut open = i + 3;
+    while text(open) == "." {
+        open += 2;
+    }
+    if text(open).eq_ignore_ascii_case("AS") {
+        open += 2;
+    }
+    let Some(close) = tokens
+        .get(open)
+        .filter(|t| t.kind == Kind::Open)
+        .and_then(|_| closing(tokens, open))
+    else {
+        return;
+    };
+    let columns: Vec<&str> = arguments(tokens, open)
+        .into_iter()
+        .filter(|&j| tokens[j].kind == Kind::Word)
+        .map(text)
+        .collect();
+    let mut depth = 0usize;
+    let returning = (close + 1..tokens.len()).find(|&j| {
+        match tokens[j].kind {
+            Kind::Open => depth += 1,
+            Kind::Close => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && text(j).eq_ignore_ascii_case("RETURNING")
+    });
+    let end = tokens
+        .iter()
+        .rev()
+        .find(|t| &sql[t.start..t.end] != ";")
+        .map_or(sql.len(), |t| t.end);
+    let at = returning.map_or(end, |j| tokens[j].start);
+    let set: Vec<String> = columns
+        .iter()
+        .map(|c| format!("{c} = excluded.{c}"))
+        .collect();
+    let space = if returning.is_some() { " " } else { "" };
+    edits.push((
+        at,
+        at,
+        format!(" ON CONFLICT DO UPDATE SET {}{space}", set.join(", ")),
+    ));
 }
 
 pub(super) const DO_SELECT: &str = "sqlty do select";
@@ -324,7 +466,7 @@ fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
 }
 
 fn placeholders(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
-    let placeholder = PSYCOPG[usize::from(dialect != SqlDialect::Postgres)];
+    let placeholder = PSYCOPG[usize::from(!matches!(dialect, SqlDialect::Postgres(_)))];
     let bytes = sql.as_bytes();
     let mut quoted = tokens
         .iter()

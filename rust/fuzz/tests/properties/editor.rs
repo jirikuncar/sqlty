@@ -962,7 +962,7 @@ fn signature_help_names_the_innermost_call_and_its_argument() {
             let name = &case.text[call.name.clone()];
             prop_assert_eq!(
                 found.signatures,
-                signatures::signatures(SqlDialect::Postgres, name)
+                signatures::signatures(SqlDialect::Postgres(_), name)
             );
             let signature = &found.signatures[found.active_signature];
             prop_assert_eq!(

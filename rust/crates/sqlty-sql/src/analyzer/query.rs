@@ -57,7 +57,7 @@ impl<'a> Analyzer<'a> {
                         let merged = merge_source(stmt);
                         let joined = joined_tables(stmt)
                             .or(merged.as_deref())
-                            .filter(|_| self.dialect == SqlDialect::Postgres)
+                            .filter(|_| matches!(self.dialect, SqlDialect::Postgres(_)))
                             .and_then(|from| Some((from, self.scope_of(from).ok()?)));
                         let (analyzer, scope) = match joined {
                             Some((from, (mut analyzer, sources))) => {
@@ -266,7 +266,7 @@ impl<'a> Analyzer<'a> {
 
     fn aliases_in_keys<'s>(&self, aliases: &'s [&'s str]) -> &'s [&'s str] {
         match self.dialect {
-            SqlDialect::Sqlite | SqlDialect::MySql => aliases,
+            SqlDialect::Sqlite | SqlDialect::MySql(_) => aliases,
             _ => &[],
         }
     }
@@ -327,10 +327,10 @@ impl<'a> Analyzer<'a> {
             for key in keys {
                 analyzer.check_references_besides(key, &scope, in_keys);
             }
-            if let (Some(having), SqlDialect::Postgres) = (&select.having, self.dialect) {
+            if let (Some(having), SqlDialect::Postgres(_)) = (&select.having, self.dialect) {
                 analyzer.check_references(having, &scope);
             }
-            if self.dialect == SqlDialect::Postgres {
+            if matches!(self.dialect, SqlDialect::Postgres(_)) {
                 for spec in window_definitions(select).filter_map(|(spec, _)| spec) {
                     for expr in spec
                         .partition_by
@@ -375,7 +375,7 @@ impl<'a> Analyzer<'a> {
         if !self.diag.enabled() || columns.iter().any(Column::is_unknown_star) {
             return;
         }
-        let negative = self.dialect != SqlDialect::MySql;
+        let negative = !matches!(self.dialect, SqlDialect::MySql(_));
         for key in keys {
             let Some(n) = position(key, self.dialect) else {
                 continue;
@@ -526,7 +526,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn types_values(&self) -> bool {
         matches!(
             self.dialect,
-            SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
+            SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
         )
     }
 
@@ -556,7 +556,7 @@ impl<'a> Analyzer<'a> {
             }
             columns.push(Column::from_typed(
                 match self.dialect {
-                    SqlDialect::MySql => format!("column_{index}"),
+                    SqlDialect::MySql(_) => format!("column_{index}"),
                     _ => format!("column{}", index + 1),
                 },
                 common_of(types, self.dialect).unwrap_or(Typed::UNKNOWN),
@@ -603,7 +603,7 @@ impl<'a> Analyzer<'a> {
         let source = self.source.clone().filter(|_| {
             items.iter().any(|item| {
                 matches!(item, SelectItem::UnnamedExpr(expr)
-                    if self.dialect == SqlDialect::MySql
+                    if matches!(self.dialect, SqlDialect::MySql(_))
                         || !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)))
             })
         });
@@ -617,7 +617,9 @@ impl<'a> Analyzer<'a> {
         let mut columns = Vec::new();
         let mut rules = self.explain.as_ref().map(|_| Vec::new());
         let mut lockstep_facts;
-        let facts = if self.dialect == SqlDialect::Postgres && self.set_returning_items(items) > 1 {
+        let facts = if matches!(self.dialect, SqlDialect::Postgres(_))
+            && self.set_returning_items(items) > 1
+        {
             lockstep_facts = self.facts.clone();
             lockstep_facts.lockstep = true;
             &lockstep_facts
@@ -737,8 +739,8 @@ impl<'a> Analyzer<'a> {
 
     fn warn_empty_star(&self, from: Option<&[TableWithJoins]>) {
         let database = match self.dialect {
-            SqlDialect::Postgres => "PostgreSQL",
-            SqlDialect::MySql => "MySQL",
+            SqlDialect::Postgres(_) => "PostgreSQL",
+            SqlDialect::MySql(_) => "MySQL",
             SqlDialect::Sqlite => "SQLite",
             SqlDialect::Other("duckdb") => "DuckDB",
             _ => return,

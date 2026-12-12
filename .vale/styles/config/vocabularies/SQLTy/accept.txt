@@ -24,6 +24,7 @@ boolean
 booleans
 Cavalieri
 CLI
+cockroachdb
 config
 Config
 Conroy
@@ -60,6 +61,7 @@ Kysely
 Laxalde
 lookups
 Maksim
+mariadb
 maturin
 mdtest
 mfsqlchecker

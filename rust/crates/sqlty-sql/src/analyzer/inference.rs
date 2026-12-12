@@ -186,6 +186,7 @@ pub(crate) enum Returns {
     Random,
     Range(usize),
     Multirange(usize),
+    Sequence(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,7 +362,7 @@ pub(super) mod tests {
             AtArrow,
             Custom("<<=".to_string()),
         ];
-        let dialects = [SqlDialect::Postgres, SqlDialect::MySql, SqlDialect::Sqlite];
+        let dialects = [SqlDialect::POSTGRES, SqlDialect::MYSQL, SqlDialect::Sqlite];
         COUNTING.with(|counting| counting.set(true));
         let mut matched = 0;
         for op in &operators {
@@ -394,7 +395,7 @@ pub(super) mod tests {
         for name in ["COUNT", "SUM", "AVG", "MIN", "UNKNOWN"] {
             for rule in function_rules(name) {
                 matched += usize::from(rule.applies(
-                    SqlDialect::Postgres,
+                    SqlDialect::POSTGRES,
                     Server {
                         extensions: Extensions(1),
                         oldest: 0,

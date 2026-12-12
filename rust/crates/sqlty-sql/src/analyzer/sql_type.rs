@@ -50,7 +50,7 @@ pub(crate) fn is_unmapped_builtin(dt: &DataType, dialect: SqlDialect) -> bool {
         SqlType::Unmapped(_) => true,
         SqlType::Scalar(name) => {
             let base = name.split('(').next().unwrap_or_default();
-            dialect == SqlDialect::Postgres && UNMAPPED_BUILTINS.contains(&base)
+            matches!(dialect, SqlDialect::Postgres(_)) && UNMAPPED_BUILTINS.contains(&base)
         }
         _ => false,
     }
@@ -576,6 +576,9 @@ static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyL
 
 fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
     let common = match dt {
+        DataType::Integer(None) | DataType::Int(None) if dialect == SqlDialect::COCKROACHDB => {
+            Some("BIGINT")
+        }
         DataType::Integer(None) | DataType::Int(None) | DataType::Int4(None) => Some("INT"),
         DataType::BigInt(None) => Some("BIGINT"),
         DataType::SmallInt(None) => Some("SMALLINT"),
@@ -586,7 +589,7 @@ fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
         DataType::Bytea => Some("VARBINARY"),
         DataType::JSON => Some("JSON"),
         DataType::JSONB => Some("JSONB"),
-        DataType::Real if dialect != SqlDialect::MySql => Some("FLOAT"),
+        DataType::Real if !matches!(dialect, SqlDialect::MySql(_)) => Some("FLOAT"),
         DataType::DoublePrecision => Some("DOUBLE"),
         DataType::Varchar(None) => Some("VARCHAR"),
         DataType::Char(None) => Some("CHAR"),
@@ -628,8 +631,8 @@ fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
         Some(name) => (name, true),
         None => (name.as_str(), false),
     };
-    let mysql = dialect == SqlDialect::MySql;
-    let postgres = dialect == SqlDialect::Postgres;
+    let mysql = matches!(dialect, SqlDialect::MySql(_));
+    let postgres = matches!(dialect, SqlDialect::Postgres(_));
     if postgres && name == "FLOAT" {
         let bits: Option<u32> = args.trim_matches(['(', ')']).parse().ok();
         return if bits.is_some_and(|bits| bits <= 24) {
@@ -744,26 +747,29 @@ fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<String> {
             Some("str".to_string())
         }
         "BOOLEAN" | "BOOL" if dialect == SqlDialect::Sqlite => Some("int".to_string()),
-        "TIME" if dialect == SqlDialect::MySql => Some("datetime.timedelta".to_string()),
-        "BIT" | "VARBIT" if dialect == SqlDialect::MySql => Some("bytes".to_string()),
-        "SET" if dialect == SqlDialect::MySql => Some("str".to_string()),
+        "TIME" if matches!(dialect, SqlDialect::MySql(_)) => Some("datetime.timedelta".to_string()),
+        "BIT" | "VARBIT" if matches!(dialect, SqlDialect::MySql(_)) => Some("bytes".to_string()),
+        "SET" if matches!(dialect, SqlDialect::MySql(_)) => Some("str".to_string()),
         "GEOMETRY" | "POINT" | "LINESTRING" | "POLYGON" | "MULTIPOINT" | "MULTILINESTRING"
         | "MULTIPOLYGON" | "GEOMETRYCOLLECTION"
-            if dialect == SqlDialect::MySql =>
+            if matches!(dialect, SqlDialect::MySql(_)) =>
         {
             Some("bytes".to_string())
         }
         "POINT" | "LINE" | "LSEG" | "BOX" | "PATH" | "POLYGON" | "CIRCLE"
-            if dialect == SqlDialect::Postgres =>
+            if matches!(dialect, SqlDialect::Postgres(_)) =>
         {
             Some("str".to_string())
         }
         "UUID" if dialect == SqlDialect::Sqlite => Some("str".to_string()),
+        "UUID" | "INET4" | "INET6" if dialect == SqlDialect::MARIADB => Some("str".to_string()),
+        "VECTOR" if dialect == SqlDialect::MARIADB => Some("bytes".to_string()),
         "BIT" | "VARBIT" => Some("str".to_string()),
         _ => SQL_TO_PYTHON_TYPE
             .get(base)
             .filter(|_| {
-                dialect == SqlDialect::Postgres || !POSTGRES_EXTENSION_TYPES.contains(&base)
+                matches!(dialect, SqlDialect::Postgres(_))
+                    || !POSTGRES_EXTENSION_TYPES.contains(&base)
             })
             .map(ToString::to_string)
             .or_else(|| (dialect == SqlDialect::Sqlite).then(|| sqlite_affinity(base))?),

@@ -133,7 +133,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 ## `dialect`
 
 SQL dialect for queries and the schema: `"postgres"` (default), `"sqlite"`,
-`"mysql"`, or another [dialect](engine.md#dialects) sqlparser-rs knows. CLI:
+`"mysql"`, `"mariadb"`, `"cockroachdb"`, or another [dialect](engine.md#dialects) sqlparser-rs knows. CLI:
 `--dialect`, which overrides this key. See
 [Dialects](../guide/schema-inference.md#dialects).
 

@@ -544,7 +544,7 @@ impl<'a> Analyzer<'a> {
         constants: &[&Expr],
         scope: &Scope,
     ) -> Option<ColumnValues> {
-        if !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::Sqlite)
+        if !matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::Sqlite)
             || !matches!(column, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
         {
             return None;
@@ -582,7 +582,7 @@ impl<'a> Analyzer<'a> {
         known: &[Value],
         constants: Vec<Value>,
     ) -> Vec<Value> {
-        if self.dialect == SqlDialect::Postgres
+        if matches!(self.dialect, SqlDialect::Postgres(_))
             && sql_type.is_some_and(|sql| super::sql_type::type_base(sql) == "CHAR")
         {
             crate::values::unpadded(known, constants)

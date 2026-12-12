@@ -903,7 +903,7 @@ pub fn query(
             diagnostic(found.rule, found.message, span, found.replacement)
         })
         .collect();
-    let postgres = routed.parse() == Ok(analyzer::SqlDialect::Postgres);
+    let postgres = matches!(routed.parse(), Ok(analyzer::SqlDialect::Postgres(_)));
     for (param, sent) in params.iter().zip(values) {
         if let Some(message) = sent
             .iter()

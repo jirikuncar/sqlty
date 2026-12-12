@@ -848,7 +848,7 @@ fn spelled(name: &str, dialect: SqlDialect) -> String {
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '$');
-    if dialect == SqlDialect::Postgres && !plain {
+    if matches!(dialect, SqlDialect::Postgres(_)) && !plain {
         format!("\"{}\"", name.replace('"', "\"\""))
     } else {
         name.to_string()

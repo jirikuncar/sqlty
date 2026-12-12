@@ -1,0 +1,188 @@
+# MariaDB string, number and date functions MySQL 8.4 lacks.
+
+[[function]]
+id = "mariadb.strings.text"
+functions = ["CHR", "NATURAL_SORT_KEY", "TO_CHAR", "PASSWORD", "OLD_PASSWORD"]
+dialects = ["mariadb"]
+type = "TEXT"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, String functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/string-functions/chr"
+reasoning = "A string the server reports as VARCHAR; NULL only for a NULL argument."
+
+[[function]]
+id = "mariadb.strings.text-nullable"
+functions = ["SFORMAT", "DECODE_HISTOGRAM"]
+dialects = ["mariadb"]
+type = "TEXT"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, String functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/string-functions/sformat"
+reasoning = "NULL when the format cannot take the arguments."
+
+[[function]]
+id = "mariadb.strings.sys-guid"
+function = "SYS_GUID"
+dialects = ["mariadb"]
+type = "TEXT"
+nullability = "non-null"
+reference.mariadb = "MariaDB Server 12.3 documentation, Miscellaneous functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/secondary-functions/miscellaneous-functions/sys_guid"
+reasoning = "A new 32-character hexadecimal identifier."
+
+[[function]]
+id = "mariadb.strings.int"
+function = "LENGTHB"
+dialects = ["mariadb"]
+type = "INT"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, String functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/string-functions/lengthb"
+reasoning = "A byte count."
+
+[[function]]
+id = "mariadb.strings.crc32c"
+function = "CRC32C"
+dialects = ["mariadb"]
+type = "UINT"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, Numeric functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/numeric-functions/crc32c"
+reasoning = "The server reports INT UNSIGNED."
+
+[[function]]
+id = "mariadb.strings.varbinary"
+functions = ["ENCODE", "DECODE"]
+dialects = ["mariadb"]
+type = "VARBINARY"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, Encryption functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/secondary-functions/encryption-hashing-and-compression-functions/encode"
+reasoning = "Encrypted or decrypted bytes."
+
+[[function]]
+id = "mariadb.strings.varbinary-nullable"
+functions = ["DES_ENCRYPT", "DES_DECRYPT", "ENCRYPT"]
+dialects = ["mariadb"]
+type = "VARBINARY"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Encryption functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/secondary-functions/encryption-hashing-and-compression-functions/des_encrypt"
+reasoning = "NULL when the server cannot encrypt or decrypt the value."
+
+[[function]]
+id = "mariadb.strings.double"
+function = "MONTHS_BETWEEN"
+dialects = ["mariadb"]
+type = "DOUBLE"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, Date and time functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/date-time-functions/months_between"
+reasoning = "A fractional month count."
+
+[[function]]
+id = "mariadb.strings.double-nullable"
+function = "TO_NUMBER"
+dialects = ["mariadb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Numeric functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/numeric-functions/to_number"
+reasoning = "NULL for a string that is no number, as `TO_NUMBER('x')` shows on 12.3."
+
+[[function]]
+id = "mariadb.strings.add-months"
+function = "ADD_MONTHS"
+dialects = ["mariadb"]
+type = "@argument-type(0)"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Date and time functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/date-time-functions/add_months"
+reasoning = "The argument's date or datetime type; NULL for a string that is no date."
+
+[[function]]
+id = "mariadb.strings.trunc"
+function = "TRUNC"
+dialects = ["mariadb"]
+type = "DATETIME"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Date and time functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/date-time-functions/trunc"
+reasoning = "The server reports DATETIME; NULL for a format it does not know."
+
+[[function]]
+id = "mariadb.strings.uuid"
+functions = ["UUID_V4", "UUID_V7"]
+dialects = ["mariadb"]
+type = "UUID"
+nullability = "non-null"
+reference.mariadb = "MariaDB Server 12.3 documentation, Miscellaneous functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/secondary-functions/miscellaneous-functions/uuid_v4"
+reasoning = "A new UUID."
+
+[[function]]
+id = "mariadb.strings.rownum"
+function = "ROWNUM"
+dialects = ["mariadb"]
+type = "UBIGINT"
+nullability = "non-null"
+reference.mariadb = "MariaDB Server 12.3 documentation, Pseudo columns"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/secondary-functions/information-functions/rownum"
+reasoning = "The row number, BIGINT UNSIGNED."
+
+[[function]]
+id = "mariadb.strings.nvl"
+function = "NVL"
+dialects = ["mariadb"]
+type = "@first-known"
+nullability = "code"
+reference.mariadb = "MariaDB Server 12.3 documentation, Control flow functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/control-flow-functions/ifnull"
+reasoning = "IFNULL by another name."
+
+[[function]]
+id = "mariadb.strings.nvl2"
+function = "NVL2"
+dialects = ["mariadb"]
+type = "@first-known(1)"
+nullability = "code"
+reference.mariadb = "MariaDB Server 12.3 documentation, Control flow functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/control-flow-functions/nvl2"
+reasoning = "The second argument when the first is not NULL, else the third."
+
+[[function]]
+id = "mariadb.strings.value"
+function = "VALUE"
+dialects = ["mariadb"]
+type = "@argument-type(0)"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Miscellaneous functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/secondary-functions/miscellaneous-functions/values-value"
+reasoning = "The column's value in the row ON DUPLICATE KEY UPDATE would insert, NULL elsewhere."
+
+[[function]]
+id = "mariadb.strings.median"
+function = "MEDIAN"
+dialects = ["mariadb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Window functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/special-functions/window-functions/median"
+reasoning = "MEDIAN is PERCENTILE_CONT(0.5), a DOUBLE."

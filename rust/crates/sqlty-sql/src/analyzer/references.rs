@@ -124,6 +124,8 @@ impl Visitor for References<'_, '_> {
                             FunctionArg::ExprNamed { name, .. } => Some(std::ptr::from_ref(name)),
                             _ => None,
                         }));
+                    self.not_columns
+                        .extend(self.analyzer.sequence_argument(function, &list.args));
                 }
             }
             Expr::CompoundFieldAccess { access_chain, .. } => {

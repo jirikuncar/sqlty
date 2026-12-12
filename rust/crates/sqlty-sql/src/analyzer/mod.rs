@@ -78,6 +78,7 @@ mod text_names;
 mod tokens;
 mod type_algebra;
 mod typed;
+mod vendor_syntax;
 pub(crate) mod versions;
 mod view_writes;
 mod views;

@@ -76,10 +76,23 @@ expected) and on the two mdtests' queries (each under 100 µs).
 - Driver types are hand-checked (PyMySQL 1.1 on MariaDB 12.3.4, psycopg 3 on CockroachDB
   26.4.2) until CI runs both servers in `tests/test_driver_values.py`.
 
-## Open questions
+## Decisions
 
-1. `version` with these dialects: a configuration error (proposed), or accept it as the
-   vendor's release and gate nothing?
-2. Aliases: `postgresql` and `tsql` exist; also accept `crdb` as Scythe does? Proposed: no.
-3. `mysql` + `RETURNING` becomes `rejected-query` (an error), so MariaDB users on
-   `dialect = "mysql"` see new errors that point them to `mariadb`. Proposed: yes.
+Jiri approved the delta as proposed (2026-12-11): `version` is a configuration error with
+both dialects, no `crdb` alias, and `mysql` + `RETURNING` is `rejected-query`.
+
+## As built
+
+- Operator rules now take the dialect's own rules before the extended dialect's, as
+  functions do; only `mariadb` and `cockroachdb` may extend (`rules/compile.rs`).
+- `scripts/generate_cockroachdb_rules.py` writes the CockroachDB rules and their mdtest;
+  `tests/test_cockroachdb_rules.py` checks both are current when `SQLTY_COCKROACHDB_DSN`
+  is set. The catalog adds the forms CockroachDB parses rather than lists (`coalesce`,
+  `nullif`, `grouping`, `row`, ...).
+- MariaDB rules come from types probed on MariaDB 12.3.4; `PERCENTILE_CONT`/`DISC` stay
+  with the code that types them for MySQL.
+
+## Left
+
+- `DROP SEQUENCE` and `ALTER SEQUENCE` in MariaDB schemas are not read.
+- MariaDB `ST_` functions follow MySQL's strict rules while some aliases return `NULL`.

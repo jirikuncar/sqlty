@@ -29,7 +29,7 @@ use super::preprocess::{
 use super::star_expand::statement_stars;
 use super::text_names::Offsets;
 use super::views::{empty, view_columns};
-use super::{Schema, SchemaData, SkippedObject, ANY};
+use super::{vendor_syntax, Schema, SchemaData, SkippedObject, ANY};
 use crate::column::{Column, Nullability};
 
 /// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
@@ -221,7 +221,10 @@ pub fn analyze_query(
 /// assert_eq!(ranges.iter().map(|r| &sql[r.clone()]).collect::<Vec<_>>(), ["SELECT 1", "SELECT 'a;b'"]);
 /// ```
 pub fn statement_ranges(sql: &str, dialect: &str) -> Vec<std::ops::Range<usize>> {
-    crate::ddl::statement_ranges(sql, SqlDialect::from_name(dialect) == SqlDialect::MySql)
+    crate::ddl::statement_ranges(
+        sql,
+        matches!(SqlDialect::from_name(dialect), SqlDialect::MySql(_)),
+    )
 }
 
 /// Why `sql` does not parse in `dialect`, as sqlparser words it; `None` when it parses
@@ -587,7 +590,7 @@ impl Parsed {
                 });
             }
         }
-        if self.dialect == SqlDialect::Postgres && words.guards {
+        if matches!(self.dialect, SqlDialect::Postgres(_)) && words.guards {
             for (rule, message, span) in super::security::findings(stmt) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic {
@@ -602,7 +605,10 @@ impl Parsed {
                 });
             }
         }
-        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect) {
+        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect)
+            .or_else(|| self.input.rejected.map(String::from))
+            .or_else(|| vendor_syntax::rejected(stmt, self.dialect))
+        {
             analyzer.diag.record(Rule::RejectedQuery, message);
         }
         let mut found = analyzer.diag.located();
@@ -698,7 +704,7 @@ impl Parsed {
     /// Whether a PostgreSQL query `sql`, the text given to [`parse`], uses a placeholder
     /// twice: [`Parsed::param_conflicts`] is empty otherwise.
     pub fn repeats_param(&self, sql: &str) -> bool {
-        self.dialect == SqlDialect::Postgres && repeats_param(self, sql)
+        matches!(self.dialect, SqlDialect::Postgres(_)) && repeats_param(self, sql)
     }
 
     /// What the names of the query's statements stand for, as byte ranges of the
@@ -838,7 +844,7 @@ pub fn returns_rows(sql: &str, dialect: &str) -> bool {
 }
 
 pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
-    matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
+    matches!(dialect, SqlDialect::MySql(_) | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
 #[derive(Default)]
@@ -917,7 +923,7 @@ pub(super) fn params_of(
                 Some((stmt, read.placeholders, rewritten.names))
             };
             let (stmt, placeholders, names) = read(rewritten).or_else(|| {
-                (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
+                (matches!(dialect, SqlDialect::Postgres(_)) && sql.contains('?')).then(|| {
                     read(placeholders::rewrite(
                         sql,
                         Styles {
@@ -961,7 +967,7 @@ pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
         .filter(|&(at, _)| sql.as_bytes().get(at + 1) == Some(&b'('));
     twice('$') && repeats_number(parsed)
         || (named.nth(1).is_some() || twice(':'))
-            && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
+            && placeholders::repeats_name(sql, styles(SqlDialect::POSTGRES))
 }
 
 fn repeats_number(parsed: &Parsed) -> bool {

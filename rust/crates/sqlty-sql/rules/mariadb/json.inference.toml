@@ -1,0 +1,67 @@
+# MariaDB JSON functions MySQL 8.4 lacks. MariaDB's JSON is LONGTEXT.
+
+[[function]]
+id = "mariadb.json.text"
+functions = ["JSON_COMPACT", "JSON_DETAILED", "JSON_LOOSE", "JSON_NORMALIZE", "JSON_QUERY", "JSON_ARRAY_INTERSECT", "JSON_OBJECT_FILTER_KEYS", "JSON_OBJECT_TO_ARRAY", "JSON_KEY_VALUE"]
+dialects = ["mariadb"]
+type = "TEXT"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, JSON functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/special-functions/json-functions/json_compact"
+reasoning = "A JSON document as text, NULL for an argument that is not valid JSON or a path that matches nothing."
+
+[[function]]
+id = "mariadb.json.int"
+functions = ["JSON_EQUALS", "JSON_EXISTS"]
+dialects = ["mariadb"]
+type = "INT"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, JSON functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/special-functions/json-functions/json_equals"
+reasoning = "1 or 0, NULL for an argument that is not valid JSON."
+
+[[function]]
+id = "mariadb.json.dynamic-blob"
+functions = ["COLUMN_CREATE", "COLUMN_ADD", "COLUMN_DELETE"]
+dialects = ["mariadb"]
+type = "VARBINARY"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Dynamic columns functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/special-functions/dynamic-columns-functions/column_create"
+reasoning = "A dynamic column blob, NULL when a value cannot be stored."
+
+[[function]]
+id = "mariadb.json.dynamic-int"
+functions = ["COLUMN_CHECK", "COLUMN_EXISTS"]
+dialects = ["mariadb"]
+type = "INT"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Dynamic columns functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/special-functions/dynamic-columns-functions/column_check"
+reasoning = "1 or 0."
+
+[[function]]
+id = "mariadb.json.dynamic-text"
+functions = ["COLUMN_JSON", "COLUMN_LIST"]
+dialects = ["mariadb"]
+type = "TEXT"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Dynamic columns functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/special-functions/dynamic-columns-functions/column_json"
+reasoning = "The dynamic columns as JSON or a name list."
+
+[[function]]
+id = "mariadb.json.dynamic-get"
+function = "COLUMN_GET"
+dialects = ["mariadb"]
+type = "@argument-type(2)"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Dynamic columns functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/special-functions/dynamic-columns-functions/column_get"
+reasoning = "COLUMN_GET(c, n AS type) is read as COLUMN_GET(c, n, CAST(NULL AS type)): the AS type, NULL for a missing column."

@@ -22,6 +22,9 @@ CREATE TABLE events (n SERIAL, body STRING NOT NULL);
 [tool.sqlty]
 dialect = "cockroachdb"
 schema = "schema.sql"
+
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
 ```
 
 ## Types
@@ -37,6 +40,12 @@ SELECT id, name, nick, tags, 1 AS one, id / 2 AS half FROM users
 -- columns: tags: list[str] | None (ARRAY<TEXT>)
 -- columns: one: int (BIGINT)
 -- columns: half: decimal.Decimal (DECIMAL)
+-- rules: id: - / -
+-- rules: name: - / -
+-- rules: nick: - / -
+-- rules: tags: - / -
+-- rules: one: - / -
+-- rules: half: cockroachdb.arithmetic.integer-division / cockroachdb.arithmetic.integer-division
 ```
 
 A table without a primary key has a hidden `rowid`, which `*` leaves out.
@@ -61,8 +70,8 @@ UPSERT INTO users (id, name) VALUES ($1, $2) RETURNING id, created, score
 -- columns: id: int (BIGINT)
 -- columns: created: datetime.datetime (TIMESTAMPTZ)
 -- columns: score: int | None (BIGINT)
--- params: 1: int (BIGINT)
--- params: 2: str (TEXT)
+-- params: 1: int (BIGINT) NOT NULL
+-- params: 2: str (TEXT) NOT NULL
 ```
 
 ## `AS OF SYSTEM TIME`

@@ -21,7 +21,7 @@ pub(crate) enum Kind {
 }
 
 pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Kind> {
-    if dialect == Some(SqlDialect::MySql) && sql_type == "TINYINT(1)" {
+    if matches!(dialect, Some(SqlDialect::MySql(_))) && sql_type == "TINYINT(1)" {
         return Some(Kind::Bool);
     }
     let name = sql_type.split_once('(').map_or(sql_type, |(name, _)| name);
@@ -45,7 +45,7 @@ pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Kind> 
         "DOUBLE" | "DOUBLE_PRECISION" | "UDOUBLE" => Some(Kind::Float { bits: 64 }),
         "DECIMAL" => Some(Kind::Decimal),
         "CHAR" | "VARCHAR" | "TEXT" | "CITEXT" | "NAME" | "ENUM" | "SET" => Some(Kind::Text),
-        "BIT" if dialect == Some(SqlDialect::MySql) => Some(Kind::Bytes),
+        "BIT" if matches!(dialect, Some(SqlDialect::MySql(_))) => Some(Kind::Bytes),
         "BINARY" | "VARBINARY" | "BLOB" => Some(Kind::Bytes),
         "JSONB" if dialect == Some(SqlDialect::Sqlite) => Some(Kind::Bytes),
         "JSON" | "JSONB" => Some(Kind::Json),

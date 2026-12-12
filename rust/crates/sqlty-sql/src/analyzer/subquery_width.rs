@@ -33,7 +33,7 @@ impl Analyzer<'_> {
                 }
             }
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right)
-                if self.dialect != SqlDialect::Postgres =>
+                if !matches!(self.dialect, SqlDialect::Postgres(_)) =>
             {
                 self.check_row_operands(left, right, scope, rows, database);
             }
@@ -57,8 +57,10 @@ impl Analyzer<'_> {
     ) {
         if let Some(query) = subquery(right) {
             self.check_against(query, left, scope, rows, database);
-        } else if let (Some(query), false) = (subquery(left), self.dialect == SqlDialect::Postgres)
-        {
+        } else if let (Some(query), false) = (
+            subquery(left),
+            matches!(self.dialect, SqlDialect::Postgres(_)),
+        ) {
             self.check_against(query, right, scope, rows, database);
         }
     }
@@ -73,7 +75,7 @@ impl Analyzer<'_> {
     ) {
         let wanted = match (row_width(other), subquery(other)) {
             (Some(width), _) => Some(width),
-            (None, Some(other)) if self.dialect != SqlDialect::Postgres => {
+            (None, Some(other)) if !matches!(self.dialect, SqlDialect::Postgres(_)) => {
                 rows.insert(std::ptr::from_ref(other));
                 self.subquery_width(other, scope)
             }
@@ -94,7 +96,7 @@ impl Analyzer<'_> {
     fn compares_rows(&self, op: &BinaryOperator) -> bool {
         use BinaryOperator::*;
         matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq)
-            || matches!((op, self.dialect), (Spaceship, SqlDialect::MySql))
+            || matches!((op, self.dialect), (Spaceship, SqlDialect::MySql(_)))
     }
 
     pub(super) fn check_row_subquery(&self, query: &Query, wanted: usize, scope: &Scope) {
@@ -124,8 +126,8 @@ impl Analyzer<'_> {
 
 fn database(dialect: SqlDialect) -> Option<&'static str> {
     match dialect {
-        SqlDialect::Postgres => Some("PostgreSQL"),
-        SqlDialect::MySql => Some("MySQL"),
+        SqlDialect::Postgres(_) => Some("PostgreSQL"),
+        SqlDialect::MySql(_) => Some("MySQL"),
         SqlDialect::Sqlite => Some("SQLite"),
         _ => None,
     }

@@ -525,7 +525,9 @@ impl<'a> Resolver<'a> {
                 values: None,
             };
         }
-        if let (DataType::Enum(members, _), false) = (dt, dialect == SqlDialect::Postgres) {
+        if let (DataType::Enum(members, _), false) =
+            (dt, matches!(dialect, SqlDialect::Postgres(_)))
+        {
             let labels: Vec<String> = members
                 .iter()
                 .map(|member| match member {

@@ -25,6 +25,9 @@ CREATE SEQUENCE big AS BIGINT UNSIGNED;
 [tool.sqlty]
 dialect = "mariadb"
 schema = "schema.sql"
+
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
 ```
 
 ## `RETURNING`
@@ -62,7 +65,13 @@ SELECT NEXT VALUE FOR ids AS a, NEXTVAL(ids) AS b, PREVIOUS VALUE FOR ids AS c, 
 -- columns: c: int | None (BIGINT)
 -- columns: d: int | None (BIGINT)
 -- columns: e: int | None (BIGINT)
--- columns: f: int (BIGINT UNSIGNED)
+-- columns: f: int (UBIGINT)
+-- rules: a: mariadb.sequences.nextval / mariadb.sequences.nextval
+-- rules: b: mariadb.sequences.nextval / mariadb.sequences.nextval
+-- rules: c: mariadb.sequences.lastval / mariadb.sequences.lastval
+-- rules: d: mariadb.sequences.lastval / mariadb.sequences.lastval
+-- rules: e: mariadb.sequences.lastval / mariadb.sequences.lastval
+-- rules: f: mariadb.sequences.nextval / mariadb.sequences.nextval
 ```
 
 ```python
@@ -136,6 +145,6 @@ from sqlty import SQL
 
 # error: [unknown-column] "column `nope` does not exist in `users`"
 a = SQL("-- sql\nSELECT nope FROM users")
-# error: [mysql-sql-marker] "MySQL reads \"--sql\" as an expression, not a comment; use \"-- sql\""
+# error: [mysql-sql-marker] "MySQL reads "--sql" as an expression, not a comment; use "-- sql""
 b = SQL("--sql\nSELECT id FROM users")
 ```
