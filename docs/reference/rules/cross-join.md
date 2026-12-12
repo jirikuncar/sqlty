@@ -56,6 +56,6 @@ A warning by default: the query is valid SQL. Turn it into an error or off:
 cross-join = "error"
 ```
 
-Needs no schema, but a condition naming a column sqlty can't place in one of the tables, as
+Needs no schema, but a condition naming a column SQLTy can't place in one of the tables, as
 an unqualified one without a schema, or holding a subquery leaves the query unchecked. A
 set-returning function of constants (`generate_series(1, 3)`) is reported: write `CROSS JOIN`.

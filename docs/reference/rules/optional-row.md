@@ -14,7 +14,7 @@ Default severity: **error**
 ## What it does
 
 Flags a row type that admits `None`: `SQL[X | None]`, `SQL[None | X]`,
-`SQL[Optional[X]]` or `SQL[Union[X, None]]`. sqlty checks `X` against the query as
+`SQL[Optional[X]]` or `SQL[Union[X, None]]`. SQLTy checks `X` against the query as
 if the `| None` were not there.
 
 `schema.sql`:

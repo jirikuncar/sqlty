@@ -4,7 +4,7 @@ Status: Accepted (recorded 2026-11-30 from code comments)
 
 ## Context
 
-sqlty proves columns non-null from `WHERE`, joins and constraints to type rows as `T` instead of `T | None`. A wrong proof is worse than none: it hides a `None` the code will meet. Identifier folding, nested scopes, placeholders and collations each make a naive proof wrong.
+SQLTy proves columns non-null from `WHERE`, joins and constraints to type rows as `T` instead of `T | None`. A wrong proof is worse than none: it hides a `None` the code will meet. Identifier folding, nested scopes, placeholders and collations each make a naive proof wrong.
 
 ## Decisions
 
@@ -18,4 +18,4 @@ sqlty proves columns non-null from `WHERE`, joins and constraints to type rows a
 
 ## Consequences
 
-A new narrowing rule keys on resolved identity and says what it proves for each dialect. Where sqlty cannot prove non-null, it types the column nullable. Tests cover the placeholder and nested-SELECT cases for every new rule.
+A new narrowing rule keys on resolved identity and says what it proves for each dialect. Where SQLTy cannot prove non-null, it types the column nullable. Tests cover the placeholder and nested-SELECT cases for every new rule.

@@ -20,7 +20,7 @@ marker (f-, t- and raw strings are not checked).
 
 MySQL and MariaDB read `--` as a comment only when whitespace follows it.
 `--sql` is read as two minus signs and a name, so the server rejects the query
-with a syntax error (1064), although sqlty types it.
+with a syntax error (1064), although SQLTy types it.
 
 ## Example
 
@@ -36,6 +36,6 @@ from sqlty import SQL
 q = SQL[tuple[int]]("--sql\nSELECT CAST(id AS SIGNED) FROM users")
 ```
 
-Use `"-- sql\nSELECT ..."`, a comment in every dialect, which sqlty also
+Use `"-- sql\nSELECT ..."`, a comment in every dialect, which SQLTy also
 reads as the marker. `sqlty check --fix` makes the change in plain string
 literals, wrapped or not.

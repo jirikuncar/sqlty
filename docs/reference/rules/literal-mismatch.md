@@ -15,7 +15,7 @@ Default severity: **error**
 
 Reports a field of a user-defined row type (or an item of a helper's `tuple[...]` row
 type) annotated with a `Literal` that does not cover every value its query column can
-take. sqlty knows the values of a column from an enum, a `CHECK (col IN (...))` or
+take. SQLTy knows the values of a column from an enum, a `CHECK (col IN (...))` or
 `CHECK (col = ANY (ARRAY[...]))` constraint (also through a domain), a `CASE` or
 `COALESCE` over constants, a `UNION` of such columns, and a constant itself.
 
@@ -80,7 +80,7 @@ field typed with a `str` enum the module defines, which Pydantic validates by va
 compared as a `Literal` of its members' values. A `TypedDict`, `NamedTuple` or dataclass
 field keeps the class, as the driver returns a `str` there and a registered psycopg enum
 maps by member name. A column whose values are unknown,
-such as `name::TEXT` or any column without a schema, is never reported either: sqlty
+such as `name::TEXT` or any column without a schema, is never reported either: SQLTy
 only reports what the schema or the query proves. A set larger than 32 values is not
 tracked and the column is plain `str` or `int`.
 

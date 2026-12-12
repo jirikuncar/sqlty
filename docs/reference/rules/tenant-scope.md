@@ -196,4 +196,4 @@ An `INSERT ... SELECT` is judged as the query it runs, and the tenant table itse
 inserted into freely. A recursive CTE is judged by its own body: a pin in the query that
 reads it does not reach it, so pin the key inside the CTE. The `AND` condition of a
 `MERGE` clause does not pin a key. Views are not judged.
-The rule runs for PostgreSQL, MySQL and SQLite, the dialects whose names sqlty checks.
+The rule runs for PostgreSQL, MySQL and SQLite, the dialects whose names SQLTy checks.

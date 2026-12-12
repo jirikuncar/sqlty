@@ -1,6 +1,6 @@
 ---
 name: fan-out
-description: Split a batch of findings or a large sqlty change into parallel work - architect, coder and integrator agents that measure and reject regressions, or one thread or session per finding.
+description: Split a batch of findings or a large SQLTy change into parallel work - architect, coder and integrator agents that measure and reject regressions, or one thread or session per finding.
 metadata:
   internal: "true"
 ---

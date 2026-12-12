@@ -84,4 +84,4 @@ through those helpers.
 ## Sources
 
 - [asyncpg_typed](https://github.com/hunyadi/asyncpg_typed) 0.1.7 (PyPI, 2026-12-01)
-- Run hands-on with sqlty 0.4.0 (2026-11-07); facts rechecked against the SQLTy 0.10.0 docs (2026-12-01)
+- Run hands-on with SQLTy 0.4.0 (2026-11-07); facts rechecked against the SQLTy 0.10.0 docs (2026-12-01)
