@@ -378,13 +378,13 @@ mod tests {
             let statements =
                 sqlparser::parser::Parser::parse_sql(&*dialect, &format!("SELECT {sql}")).unwrap();
             let Statement::Query(query) = &statements[0] else {
-                unreachable!()
+                panic!("{sql}: not a query")
             };
             let SetExpr::Select(select) = &*query.body else {
-                unreachable!()
+                panic!("{sql}: not a select")
             };
             let SelectItem::UnnamedExpr(expr) = &select.projection[0] else {
-                unreachable!()
+                panic!("{sql}: not an expression")
             };
             assert_eq!(grouped(expr), expected, "{sql}");
         }

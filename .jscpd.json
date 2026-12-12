@@ -1,0 +1,25 @@
+{
+  "minTokens": 25,
+  "format": [
+    "rust",
+    "go",
+    "python",
+    "typescript",
+    "javascript"
+  ],
+  "ignore": [
+    "scripts/**",
+    "**/tests/**",
+    "**/testdata/**",
+    "**/target/**",
+    "**/node_modules/**",
+    "**/*_test.go",
+    "**/*.test.mjs",
+    "examples/**",
+    "site/**",
+    "docs/assets/vendor/**",
+    "rust/crates/sqlty-python/src/types/stdlib_table.rs",
+    "rust/crates/sqlty-sql/src/analyzer/pg_record_functions.rs"
+  ],
+  "gitignore": true
+}
