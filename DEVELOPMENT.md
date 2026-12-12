@@ -51,9 +51,11 @@ runs only it). Each runs when the files it depends on change:
 | file checks (whitespace, line endings, YAML/TOML/JSON syntax, ...) | any file |
 
 Claude Code runs the per-file part sooner: after each edit, `.claude/settings.json` runs
-`scripts/agent_check.py` on the edited file (ruff or `rustfmt`, `rumdl`, conditionals, the
-comment count, `check_spec.py` for `spec/`, new copies) and hands what fails
-back to the agent, so a problem is fixed where it is written. Other agents run
+`scripts/agent_check.py` on the edited file (ruff, `rustfmt` or `gofmt`, `rumdl`, conditionals,
+the comment and escape counts, `check_spec.py` for `spec/`, new copies) and hands what fails
+back to the agent, so a problem is fixed where it is written. Before the agent finishes a turn,
+`scripts/agent_stop.py` runs every commit hook on the changed and untracked files, `clippy`
+included, and keeps the agent working while one fails. Other agents run
 `uv run prek run --files <path>` after each file.
 
 Hooks that edit files run one at a time; the read-only checks run in

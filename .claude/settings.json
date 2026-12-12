@@ -12,6 +12,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --quiet --group tree-sitter python scripts/agent_stop.py",
+            "timeout": 600
+          }
+        ]
+      }
     ]
   }
 }

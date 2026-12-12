@@ -69,7 +69,8 @@ Define success criteria. Loop until verified.
 
 Write code that meets these from its first line. Each row is a finding reviews kept
 making, with the earliest check that now catches it; the edit hook
-(`scripts/agent_check.py`, [hooks](DEVELOPMENT.md#hooks)) runs after every edit.
+(`scripts/agent_check.py`, [hooks](DEVELOPMENT.md#hooks)) runs after every edit, and the stop
+hook (`scripts/agent_stop.py`) runs all commit hooks before a turn ends.
 
 | Standard | Caught by |
 |----------|-----------|

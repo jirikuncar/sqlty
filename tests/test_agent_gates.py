@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +16,7 @@ agent_check = importlib.import_module("agent_check")
 check_clippy = importlib.import_module("check_clippy")
 check_duplicates = importlib.import_module("check_duplicates")
 check_escapes = importlib.import_module("check_escapes")
+agent_stop = importlib.import_module("agent_stop")
 
 
 def message(path: str, line: int, lint: str | None, level: str = "warning") -> str:
@@ -151,3 +153,41 @@ def test_escapes_may_only_fall() -> None:
     assert check_escapes.judge({"a.rs": 2, "b.rs": 1}, {"a.rs": 2}) == [
         "b.rs: 1 escapes, 0 allowed: fix the cause (AGENTS.md Standards come first)"
     ]
+
+
+@pytest.mark.parametrize(
+    ("event", "files", "found", "code"),
+    [
+        ({"stop_hook_active": True}, ["a.py"], "ruff failed", 0),
+        ({}, [], "ruff failed", 0),
+        ({}, ["a.py"], None, 0),
+        ({}, ["a.py"], "ruff failed", 2),
+    ],
+)
+def test_the_agent_cannot_finish_while_a_gate_fails(
+    monkeypatch: pytest.MonkeyPatch, event: dict[str, bool], files: list[str], found: str | None, code: int
+) -> None:
+    monkeypatch.setattr(agent_stop, "changed", lambda: files)
+    monkeypatch.setattr(agent_stop, "prek", lambda names: found)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
+    assert agent_stop.main() == code
+
+
+def test_changed_files_include_untracked_ones(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agent_stop, "ROOT", tmp_path)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(tmp_path)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    (tmp_path / "kept.py").write_text("x = 1\n")
+    subprocess.run([*git, "add", "kept.py"], check=True)
+    subprocess.run([*git, "commit", "-qm", "kept"], check=True)
+    (tmp_path / "kept.py").write_text("x = 2\n")
+    (tmp_path / "new.py").write_text("y = 1\n")
+    assert agent_stop.changed() == ["kept.py", "new.py"]
+
+
+@pytest.mark.parametrize(("code", "found"), [(0, None), (1, "ruff....Failed\n- a.py:1: F401")])
+def test_prek_reports_only_what_failed(monkeypatch: pytest.MonkeyPatch, code: int, found: str | None) -> None:
+    out = "ruff....Failed\n- a.py:1: F401\nmypy....Passed\nty....Skipped\n"
+    done = subprocess.CompletedProcess([], code, stdout=out, stderr="")
+    monkeypatch.setattr(agent_stop.subprocess, "run", lambda *args, **kwargs: done)
+    assert agent_stop.prek(["a.py"]) == found
