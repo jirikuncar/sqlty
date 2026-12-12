@@ -52,6 +52,12 @@ def test_clippy_reads_each_site_once() -> None:
     ]
 
 
+def test_clippy_counts_generated_code_under_a_name_every_machine_shares() -> None:
+    built = "/home/runner/work/sqlty/rust/target/debug/build/sqlty-sql-4fb5e0691ac4da33/out/inference_rules.rs"
+    assert check_clippy.source(built) == "generated/sqlty-sql/inference_rules.rs"
+    assert check_clippy.source("crates/a/src/lib.rs") == "rust/crates/a/src/lib.rs"
+
+
 def test_clippy_ratchets_hash_iteration_but_never_io() -> None:
     lint = "clippy::disallowed_methods"
     hashed = "use of a disallowed method `std::collections::HashMap::keys`"

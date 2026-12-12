@@ -21,7 +21,13 @@ RATCHETED = {
     "clippy::too_many_lines",
 }
 HASH = re.compile(r"use of a disallowed method `std::collections::Hash(Map|Set)::")
+BUILT = re.compile(r"/build/([\w-]+?)-[0-9a-f]+/out/(.+)$")
 CLIPPY = ["cargo", "clippy", "--workspace", "--manifest-path", "rust/Cargo.toml", "--all-targets"]
+
+
+def source(name: str) -> str:
+    generated = BUILT.search(name)
+    return f"generated/{generated[1]}/{generated[2]}" if generated else f"rust/{name}"
 
 
 def diagnostics(
@@ -36,7 +42,7 @@ def diagnostics(
             code = (message.get("code") or {}).get("code") or message["level"]
             lint = "clippy::disallowed_methods(hash)" if HASH.match(message["message"]) else code
             site = (spans[0]["line_start"], spans[0]["column_start"])
-            found[(f"rust/{spans[0]['file_name']}", site, lint)] = message
+            found[(source(spans[0]["file_name"]), site, lint)] = message
     return found
 
 

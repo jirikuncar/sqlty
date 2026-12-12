@@ -1,6 +1,6 @@
-rust//home/user/sqlty/rust/target/debug/build/sqlty-rules-828deaa994031a75/out/rules.rs clippy::too_many_lines 7
-rust//home/user/sqlty/rust/target/debug/build/sqlty-sql-4fb5e0691ac4da33/out/inference_rules.rs clippy::indexing_slicing 102
-rust//home/user/sqlty/rust/target/debug/build/sqlty-sql-4fb5e0691ac4da33/out/inference_rules.rs clippy::too_many_lines 1
+generated/sqlty-rules/rules.rs clippy::too_many_lines 7
+generated/sqlty-sql/inference_rules.rs clippy::indexing_slicing 102
+generated/sqlty-sql/inference_rules.rs clippy::too_many_lines 1
 rust/crates/sqlty-bench/src/lib.rs clippy::indexing_slicing 1
 rust/crates/sqlty-cli/src/baseline.rs clippy::indexing_slicing 1
 rust/crates/sqlty-cli/src/baseline.rs clippy::string_slice 1
