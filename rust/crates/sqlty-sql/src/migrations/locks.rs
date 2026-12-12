@@ -2,7 +2,7 @@ use std::cell::LazyCell;
 use std::cmp::Reverse;
 use std::fmt::{self, Write};
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::LockTableMode;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -40,6 +40,7 @@ pub(super) enum On {
     Indexes(String),
     Index(String, Option<String>),
     TableOf(String),
+    IndexesIn(Option<String>),
     Every,
 }
 
@@ -47,14 +48,14 @@ impl On {
     pub(super) fn table(&self) -> Option<&str> {
         match self {
             On::Table(table) | On::Indexes(table) | On::Index(_, Some(table)) => Some(table),
-            On::Index(_, None) | On::TableOf(_) | On::Every => None,
+            On::Index(_, None) | On::TableOf(_) | On::IndexesIn(_) | On::Every => None,
         }
     }
 
     fn owner(&self) -> Option<Option<&str>> {
         match self {
             On::Index(_, owner) => Some(owner.as_deref()),
-            _ => None,
+            On::Table(_) | On::Indexes(_) | On::TableOf(_) | On::IndexesIn(_) | On::Every => None,
         }
     }
 }
@@ -65,6 +66,8 @@ impl fmt::Display for On {
             On::Table(name) | On::Index(name, _) => write!(f, "`{name}`"),
             On::Indexes(table) => write!(f, "the indexes of `{table}`"),
             On::TableOf(index) => write!(f, "the table of `{index}`"),
+            On::IndexesIn(Some(schema)) => write!(f, "the indexes of every table in `{schema}`"),
+            On::IndexesIn(None) => f.write_str("the indexes of every table"),
             On::Every => f.write_str("every table"),
         }
     }
@@ -76,22 +79,13 @@ pub(super) struct Lock {
     pub(super) on: On,
 }
 
-impl Lock {
-    pub(super) fn held(&self) -> Option<(String, Mode)> {
-        let mode = match self.on {
-            On::Table(_) => self.mode,
-            _ => Mode::Share,
-        };
-        Some((self.on.table()?.to_string(), mode))
-    }
-}
-
 pub(super) type Lazy<'a> = LazyCell<Locks, &'a dyn Fn() -> Locks>;
 
 #[derive(Default)]
 pub(super) struct Locks {
     pub(super) all: Vec<Lock>,
     at: FxHashMap<On, usize>,
+    tables: FxHashSet<String>,
 }
 
 impl Locks {
@@ -99,6 +93,9 @@ impl Locks {
         match self.at.get(&on) {
             Some(&at) => self.all[at].mode = self.all[at].mode.max(mode),
             None => {
+                if let Some(table) = on.table() {
+                    self.tables.insert(table.to_string());
+                }
                 self.at.insert(on.clone(), self.all.len());
                 self.all.push(Lock { mode, on });
             }
@@ -106,16 +103,31 @@ impl Locks {
     }
 
     pub(super) fn holds(&self, table: &str) -> bool {
-        self.at.contains_key(&On::Table(table.to_string()))
+        self.tables.contains(table)
     }
 
-    pub(super) fn len(&self) -> usize {
-        self.all.len()
+    pub(super) fn tables(&self) -> usize {
+        self.tables.len()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.all.is_empty()
+    }
+
+    pub(super) fn is_one_table(&self) -> bool {
+        matches!(
+            self.all.as_slice(),
+            [Lock {
+                on: On::Table(_),
+                ..
+            }]
+        )
     }
 
     pub(super) fn clear(&mut self) {
         self.all.clear();
         self.at.clear();
+        self.tables.clear();
     }
 
     pub(super) fn describe(&self) -> String {

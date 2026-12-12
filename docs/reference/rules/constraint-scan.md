@@ -3,7 +3,7 @@ order: 443
 group: "migration"
 severity: "warn"
 fixable: false
-summary: "Migration checks every row of a table while it blocks writes"
+summary: "Migration checks every row of a table while it holds its lock"
 origin: "Migration"
 ---
 

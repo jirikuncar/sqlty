@@ -324,13 +324,13 @@ REPACK users;
 -- error: [concurrently-in-transaction] "PostgreSQL refuses `REPACK (CONCURRENTLY)` inside a transaction block"
 REPACK (CONCURRENTLY) users;
 -- error: [concurrently-in-transaction] "PostgreSQL refuses `REPACK` inside a transaction block"
--- error: [table-rewrite] "rebuild it online with `REPACK (CONCURRENTLY)`"
+-- error: [table-rewrite] "rebuild them online with `REPACK (CONCURRENTLY)`"
 REPACK;
 COMMIT;
 ```
 
 ```sql migration
--- error: [missing-lock-timeout]
+-- error: [missing-lock-timeout] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and without `SET lock_timeout` first"
 REPACK (CONCURRENTLY) users;
 ```
 
@@ -350,7 +350,7 @@ BEGIN;
 SET LOCAL lock_timeout = '1s';
 -- error: [missing-concurrently]
 REINDEX INDEX users_pkey;
--- error: [locked-backfill] "SHARE lock on `users` blocks writes until `COMMIT`, through the whole backfill"
+-- error: [locked-backfill] "ACCESS EXCLUSIVE lock on `users_pkey` blocks reads and writes of `users` until `COMMIT`, through the whole backfill"
 UPDATE users SET email = '' WHERE id BETWEEN 1 AND 9;
 COMMIT;
 ```
@@ -370,7 +370,7 @@ BEGIN;
 SET LOCAL lock_timeout = '1s';
 -- error: [missing-concurrently]
 REINDEX INDEX teams_pkey;
--- error: [locked-backfill] "SHARE lock on `teams` blocks writes until `COMMIT`, through the whole backfill"
+-- error: [locked-backfill] "ACCESS EXCLUSIVE lock on `teams_pkey` blocks reads and writes of `teams` until `COMMIT`, through the whole backfill"
 UPDATE teams SET name = '' WHERE id BETWEEN 1 AND 9;
 COMMIT;
 ```

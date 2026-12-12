@@ -39,7 +39,7 @@ use crate::analyzer::ast::conjuncts;
 use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::fold;
 use crate::ddl::{self, RowEvents, Statement as Raw};
-use locks::{Lazy, Lock, Locks, Mode, On};
+use locks::{Lazy, Locks, Mode, On};
 
 pub use crate::finding::Finding;
 pub use sqlty_rules::Rule;
@@ -308,11 +308,11 @@ impl Model {
                     );
                 }
                 if session.transaction {
-                    let before = session.held.len();
-                    for (table, mode) in locks.all.iter().filter_map(Lock::held) {
-                        session.held.take(On::Table(table), mode);
+                    let before = session.held.tables();
+                    for lock in locks.all.iter().filter(|lock| lock.on.table().is_some()) {
+                        session.held.take(lock.on.clone(), lock.mode);
                     }
-                    if before > 0 && session.held.len() > before && !session.reported_tables {
+                    if before > 0 && session.held.tables() > before && !session.reported_tables {
                         session.reported_tables = true;
                         report(
                             Rule::MultiTableLock,
@@ -1399,14 +1399,13 @@ impl Model {
                         let owner = self.index_tables.get(&name).cloned();
                         exclusive(On::Index(name, owner))
                     }
-                    _ => exclusive(On::Every),
+                    Some("schema") => exclusive(On::IndexesIn(Some(name))),
+                    Some("system") => exclusive(On::IndexesIn(Some("pg_catalog".to_string()))),
+                    _ => exclusive(On::IndexesIn(None)),
                 }
             }
             ["cluster", ..] => named(cluster_table(&original[1..])),
-            ["repack", ..] => match repack(&original[1..]) {
-                (false, table) => named(table.unwrap_or_default()),
-                (true, _) => Vec::new(),
-            },
+            ["repack", ..] => named(repack(&original[1..]).1.unwrap_or_default()),
             ["vacuum", ..] => {
                 let (options, rest) = split_options(&original[1..]);
                 match vacuum_full(options, rest) {
@@ -1973,6 +1972,9 @@ impl Model {
 
 impl Session<'_> {
     fn missing_timeout(&self, locks: &Lazy) -> Option<String> {
+        if locks.is_empty() {
+            return None;
+        }
         let Some(set) = self.local_timeout.as_ref().or(self.lock_timeout.as_ref()) else {
             return Some(format!("{}, and without `SET lock_timeout` first, the queries it blocks wait behind it while it waits for the lock", locks.describe()));
         };
@@ -2406,8 +2408,9 @@ const PG_REPACK: &str = "pg_repack or pg_squeeze, outside migrations";
 
 fn rewrite_command_message(locks: &Locks, command: &str, online: &str) -> String {
     format!(
-        "{} while `{command}` rewrites it: rebuild it online with {online}",
-        locks.describe()
+        "{} while `{command}` rewrites {it}: rebuild {it} online with {online}",
+        locks.describe(),
+        it = if locks.is_one_table() { "it" } else { "them" },
     )
 }
 

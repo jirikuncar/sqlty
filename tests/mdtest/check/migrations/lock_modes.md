@@ -12,6 +12,7 @@ CREATE MATERIALIZED VIEW team_sizes AS SELECT team_id, count(*) AS n FROM users 
 CREATE TABLE events (id BIGINT, at DATE) PARTITION BY RANGE (at);
 CREATE TABLE events_rest PARTITION OF events DEFAULT;
 CREATE TABLE events_09 (id BIGINT, at DATE);
+CREATE TABLE logs (id BIGINT, at DATE) PARTITION BY RANGE (at);
 ```
 
 ## SHARE
@@ -20,6 +21,18 @@ CREATE TABLE events_09 (id BIGINT, at DATE);
 SET lock_timeout = '1s';
 -- error: [missing-concurrently] "SHARE lock on `users` blocks writes until the index is built"
 CREATE INDEX users_team ON users (team_id);
+```
+
+`LOCK TABLE` names the mode it asks for.
+
+```sql migration
+-- error: [missing-lock-timeout] "SHARE lock on `users` blocks writes, and without `SET lock_timeout` first"
+LOCK TABLE users IN SHARE MODE;
+```
+
+```sql migration
+-- error: [missing-lock-timeout] "SHARE ROW EXCLUSIVE lock on `users` blocks writes, and without `SET lock_timeout` first"
+LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE;
 ```
 
 ## SHARE ROW EXCLUSIVE on both tables of a foreign key
@@ -66,6 +79,14 @@ SET lock_timeout = '1s';
 DROP INDEX users_email;
 ```
 
+An index the schema doesn't know names its table by the index.
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on the table of `orders_email` blocks reads and writes, and while `DROP INDEX` waits for it"
+DROP INDEX IF EXISTS orders_email;
+```
+
 ## REINDEX
 
 `REINDEX` locks the table SHARE and the index ACCESS EXCLUSIVE; the planner locks every index of a table it plans a query on, so it blocks reads of the table too.
@@ -76,14 +97,24 @@ SET lock_timeout = '1s';
 REINDEX INDEX users_email;
 -- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on the indexes of `users` blocks reads and writes"
 REINDEX TABLE users;
+-- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on the indexes of every table in `public` blocks reads and writes"
+REINDEX SCHEMA public;
+-- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on the indexes of every table in `pg_catalog` blocks reads and writes"
+REINDEX SYSTEM;
+-- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on the indexes of every table blocks reads and writes"
+REINDEX DATABASE app;
 ```
 
 ## A whole database
 
 ```sql migration
 SET lock_timeout = '1s';
--- error: [table-rewrite] "ACCESS EXCLUSIVE lock on every table blocks reads and writes while `VACUUM FULL` rewrites it"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on every table blocks reads and writes while `VACUUM FULL` rewrites them"
 VACUUM FULL;
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on every table blocks reads and writes while `CLUSTER` rewrites them"
+CLUSTER;
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` and `teams` blocks reads and writes while `VACUUM FULL` rewrites them"
+VACUUM FULL users, teams;
 ```
 
 ## Partitions
@@ -95,6 +126,14 @@ Attaching locks the parent SHARE UPDATE EXCLUSIVE, which blocks no query, so onl
 -- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `events_rest` blocks reads and writes while a new partition of `events` scans it"
 -- error: [missing-lock-timeout] "ACCESS EXCLUSIVE lock on `events_09` and `events_rest` blocks reads and writes, and without `SET lock_timeout` first"
 ALTER TABLE events ATTACH PARTITION events_09 FOR VALUES FROM ('2026-09-01') TO ('2026-10-01');
+```
+
+A statement that takes only SHARE UPDATE EXCLUSIVE on tables that already exist blocks no query, so `missing-lock-timeout` doesn't report it.
+
+```sql migration
+CREATE TABLE logs_01 (id BIGINT, at DATE);
+-- error:
+ALTER TABLE logs ATTACH PARTITION logs_01 FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
 ```
 
 ## Several modes in one statement
@@ -171,6 +210,18 @@ ALTER TABLE users ADD COLUMN bio TEXT;
 -- error: [missing-concurrently]
 -- error: [multi-table-lock] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, SHARE lock on `teams` blocks writes until `COMMIT`"
 CREATE INDEX teams_name ON teams (name);
+COMMIT;
+```
+
+A held index lock keeps blocking reads of its table.
+
+```sql migration
+SET lock_timeout = '1s';
+BEGIN;
+-- error: [missing-concurrently]
+REINDEX INDEX users_email;
+-- error: [multi-table-lock] "ACCESS EXCLUSIVE lock on `users_email` blocks reads and writes of `users`, ACCESS EXCLUSIVE lock on `teams` blocks reads and writes until `COMMIT`"
+ALTER TABLE teams ADD COLUMN x TEXT;
 COMMIT;
 ```
 
