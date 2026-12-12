@@ -1972,17 +1972,21 @@ impl Model {
 
 impl Session<'_> {
     fn missing_timeout(&self, locks: &Lazy) -> Option<String> {
-        if locks.is_empty() {
-            return None;
-        }
-        let Some(set) = self.local_timeout.as_ref().or(self.lock_timeout.as_ref()) else {
-            return Some(format!("{}, and without `SET lock_timeout` first, the queries it blocks wait behind it while it waits for the lock", locks.describe()));
+        let message = match self.local_timeout.as_ref().or(self.lock_timeout.as_ref()) {
+            None => "and without `SET lock_timeout` first".to_string(),
+            Some(set) => {
+                let max = self.max_timeout?;
+                (lock_timeout_ms(set)? > lock_timeout_ms(max)?).then(|| {
+                    format!("and with `lock_timeout` {set}, above the configured maximum of {max}")
+                })?
+            }
         };
-        let max = self.max_timeout?;
-        (lock_timeout_ms(set)? > lock_timeout_ms(max)?).then(|| format!(
-            "{}, and with `lock_timeout` {set}, above the configured maximum of {max}, the queries it blocks wait behind it while it waits for the lock",
-            locks.describe()
-        ))
+        (!locks.is_empty()).then(|| {
+            format!(
+                "{}, {message}, the queries it blocks wait behind it while it waits for the lock",
+                locks.describe()
+            )
+        })
     }
 
     fn track(&mut self, tokens: &[String]) -> bool {
