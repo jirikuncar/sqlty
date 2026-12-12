@@ -636,7 +636,7 @@ struct Frame<'a> {
     source: &'a Source,
     body: &'a [Stmt],
     names: Rc<ScopeNames<'a>>,
-    relevant: HashSet<String>,
+    relevant: Rc<HashSet<String>>,
 }
 
 #[derive(Default)]
@@ -648,7 +648,10 @@ struct ScopeNames<'a> {
     returns_guarded: bool,
     values: HashMap<&'a str, Vec<&'a Expr>>,
     other: HashSet<&'a str>,
+    reads: RefCell<HashMap<Vec<String>, Reads>>,
 }
+
+type Reads = Option<Rc<HashSet<String>>>;
 
 type ScopeKey = (usize, usize, Vec<usize>);
 
@@ -683,23 +686,7 @@ impl<'a> Frame<'a> {
             Follow::Constants => &[],
         };
         let known = variants.names(scope, body, outer);
-        let mut relevant: HashSet<String> = HashSet::new();
-        let mut todo: Vec<String> = roots.iter().flat_map(|root| names(root)).collect();
-        while let Some(name) = todo.pop() {
-            if relevant.contains(&name) {
-                continue;
-            }
-            for value in known.values.get(name.as_str()).into_iter().flatten() {
-                todo.extend(names(value));
-            }
-            relevant.insert(name);
-        }
-        if relevant
-            .iter()
-            .any(|name| known.other.contains(name.as_str()))
-        {
-            return None;
-        }
+        let relevant = known.reads(roots)?;
         Some(Frame {
             source,
             body,
@@ -764,7 +751,34 @@ impl<'a> ScopeNames<'a> {
             returns_guarded: own.returns.iter().any(|(_, guarded)| *guarded),
             values,
             other,
+            reads: RefCell::default(),
         }
+    }
+
+    fn reads(&self, roots: &[&Expr]) -> Reads {
+        let mut key: Vec<String> = roots.iter().flat_map(|root| names(root)).collect();
+        key.sort_unstable();
+        key.dedup();
+        if let Some(found) = self.reads.borrow().get(&key) {
+            return found.clone();
+        }
+        let mut relevant: HashSet<String> = HashSet::new();
+        let mut todo = key.clone();
+        while let Some(name) = todo.pop() {
+            if relevant.contains(&name) {
+                continue;
+            }
+            for value in self.values.get(name.as_str()).into_iter().flatten() {
+                todo.extend(names(value));
+            }
+            relevant.insert(name);
+        }
+        let found = (!relevant
+            .iter()
+            .any(|name| self.other.contains(name.as_str())))
+        .then(|| Rc::new(relevant));
+        self.reads.borrow_mut().insert(key, found.clone());
+        found
     }
 }
 
@@ -848,7 +862,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 source,
                 body: &[],
                 names: Rc::default(),
-                relevant: HashSet::new(),
+                relevant: Rc::default(),
             })),
         });
         self.variants
