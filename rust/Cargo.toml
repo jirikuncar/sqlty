@@ -73,6 +73,7 @@ string_slice = "warn"
 cast_possible_truncation = "warn"
 unreachable = "warn"
 disallowed_methods = "warn"
+excessive_nesting = "warn"
 
 [workspace.lints.rust]
 missing_docs = "warn"

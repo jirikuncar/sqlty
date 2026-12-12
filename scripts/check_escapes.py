@@ -14,6 +14,8 @@ ESCAPE = re.compile(
     r"|#!?\[(allow|expect)\(|coverage\(off\)"
     r"|//\s*nolint\b"
     r"|@ts-(ignore|expect-error|nocheck)\b|\b(eslint|oxlint)-disable|biome-ignore|\b(c8|istanbul|v8) ignore\b"
+    r"|\bpytest\.(mark\.)?(skip|skipif|xfail)\b|\bpytest\.importorskip\b|#\[ignore\b|\bt\.Skip(f|Now)?\("
+    r"|\b(it|test|describe)\.skip\b"
 )
 
 

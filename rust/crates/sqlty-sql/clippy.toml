@@ -3,6 +3,7 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true
 too-many-arguments-threshold = 5
+excessive-nesting-threshold = 6
 
 # The engine reads only what the host hands it: no files, processes or network.
 disallowed-methods = [

@@ -157,11 +157,19 @@ priority = 10
 
 [[repos.hooks]]
 id = "cargo-clippy"
-name = "cargo clippy (warnings fail; too_many_arguments and iter_over_hash_type only go down)"
+name = "cargo clippy (warnings fail; ratcheted lints only go down in scripts/clippy-baseline.txt)"
 entry = "uv run python scripts/check_clippy.py"
 language = "system"
 pass_filenames = false
 files = '^(rust/|scripts/clippy-baseline\.txt$)'
+priority = 10
+
+[[repos.hooks]]
+id = "gofmt"
+name = "gofmt"
+entry = "gofmt -w"
+language = "system"
+types = ["go"]
 priority = 10
 
 [[repos.hooks]]

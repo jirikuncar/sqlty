@@ -73,13 +73,13 @@ making, with the earliest check that now catches it; the edit hook
 
 | Standard | Caught by |
 |----------|-----------|
-| Flat branches (Simplicity first) | edit hook, `check-conditionals` |
+| Flat branches (Simplicity first) | edit hook, `check-conditionals`, clippy `excessive_nesting` (over six), ruff `PLR0912`, `PLR0915` |
 | Reuse what exists: search before writing a scanner, helper or table (SQL quotes, comments and placeholders: `sqlty-sql` `placeholders.rs`) | edit hook, `check-duplicates` (25 tokens, not `scripts/`) |
 | At most five parameters | clippy `too_many_arguments`, ruff `PLR0913` (not `tests/`, `scripts/`) |
 | Output order never follows a `HashMap` or `HashSet` | clippy `iter_over_hash_type`, `disallowed-methods` (`iter`, `keys`, `values`, `drain`) |
 | No index or slice that can panic on input: `.get()`, `split_at_checked`; no `unreachable!`; no silent truncating cast | clippy `indexing_slicing`, `string_slice`, `unreachable`, `cast_possible_truncation` |
 | No comments | edit hook, `check-comments` |
-| Fix the cause, not the warning: no new `# noqa`, `# type: ignore`, `#[allow]`, `coverage(off)` or `@ts-` escape | edit hook, `check-escapes` (not `scripts/`) |
+| Fix the cause, not the warning: no new `# noqa`, `# type: ignore`, `#[allow]`, `coverage(off)`, `@ts-` escape, skip, `xfail` or `#[ignore]` | edit hook, `check-escapes` (not `scripts/`) |
 | Spec delta before code; a shipped plan is deleted | `check-spec`; `check_spec.py --shipped` in `ship` |
 | Each check has a case it reports and one it accepts; every new line runs in a test written with it | `make test-coverage PACKAGES=<changed>` before review |
 | A rule page's `order` sits in its group's block | `test_rule_docs` |
@@ -130,7 +130,7 @@ checked file names, so checking an untrusted pull request is safe. The allowlist
   ([adr/0024](adr/0024-host-code-stays-minimal.md)).
 - No `Any` in Python or `any` in TypeScript that a type checker reads: use `object`/`unknown`,
   a `Protocol`, a type parameter or a named `cast`. A site with no alternative gets a row in
-  [adr/0023](adr/0023-explicit-any.md) (`tests/test_explicit_any.py`).
+  [adr/0023](adr/0023-explicit-any.md) (`tests/test_explicit_any.py`; ruff `ANN401` on every edit).
 - Never force-push, `--force-with-lease` included: resolve a rejected push without
   rewriting remote history.
 - Follow the [AI-assisted contributions](CONTRIBUTING.md#ai-assisted-contributions)

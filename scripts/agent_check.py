@@ -41,6 +41,8 @@ def formatted(rel: str) -> Iterator[str]:
             yield from run(BIN / "ruff", "check", "--quiet", "--output-format", "concise", rel)
         case ".rs":
             yield from rustfmt(rel)
+        case ".go":
+            yield from run("gofmt", "-w", rel)
         case ".md":
             yield from run(BIN / "rumdl", "check", "--quiet", rel)
 

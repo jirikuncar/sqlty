@@ -211,11 +211,14 @@ select = [
     "C4",  # flake8-comprehensions
     "SIM", # flake8-simplify
     "PLR0913", # more than five parameters (AGENTS.md Simplicity first)
+    "PLR0912", # too many branches
+    "PLR0915", # too many statements
+    "ANN401",  # Any in a signature (AGENTS.md Repository)
 ]
 ignore = [
     "E501",   # line too long (handled by formatter)
 ]
-per-file-ignores = { "tests/**" = ["PLR0913"], "scripts/**" = ["PLR0913"] }
+per-file-ignores = { "tests/**" = ["PLR0913", "ANN401"], "scripts/**" = ["PLR0912", "PLR0913", "PLR0915", "ANN401"], "benchmarks/**" = ["PLR0912", "PLR0915", "ANN401"] }
 
 [tool.ruff.lint.pylint]
 max-args = 5

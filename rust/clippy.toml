@@ -3,6 +3,7 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true
 too-many-arguments-threshold = 5
+excessive-nesting-threshold = 6
 
 disallowed-methods = [
     { path = "std::collections::HashMap::iter", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
