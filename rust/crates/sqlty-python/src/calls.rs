@@ -479,14 +479,13 @@ pub(crate) fn runs_helper_query(
     query: &Expr,
     stack: &[Scope],
     scan: &Scan<'_>,
-    source: &Source,
+    (annotated, marker): &(HashSet<String>, HashSet<String>),
     project: Option<(&HelperIndex, Option<&str>)>,
 ) -> bool {
     let Expr::Name(name) = query else {
         return false;
     };
-    let (annotated, marker) = marker_names(source);
-    if forwarded(query, stack, scan, &annotated, &marker) {
+    if forwarded(query, stack, scan, annotated, marker) {
         return true;
     }
     let Some(Node::Function(function)) = stack.last().map(|scope| scan.local(*scope)) else {

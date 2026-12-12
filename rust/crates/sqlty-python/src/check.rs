@@ -1657,8 +1657,9 @@ fn driver_calls_in<'a, 't>(
         let mut reader = Reader::new(source, helpers, module, variants);
         let lines = Lines::new(text);
         let project = helpers.map(|helpers| (helpers, module));
+        let markers = std::cell::LazyCell::new(|| crate::helper_defs::marker_names(source));
         for unread in unread {
-            if runs_helper_query(unread.query, &unread.stack, scan, source, project) {
+            if runs_helper_query(unread.query, &unread.stack, scan, &markers, project) {
                 continue;
             }
             let built = reader.read(scan, unread.query, unread.call, &unread.stack);

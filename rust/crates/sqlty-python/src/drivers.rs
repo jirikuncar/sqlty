@@ -285,7 +285,8 @@ impl<'a> Finder<'a, '_> {
                     .enumerate()
                     .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
                     .collect();
-                self.push(call, first, Ok(query), Some(params), "asyncpg", None, stack);
+                let found = self.driver_call(call, first, Some(params), "asyncpg", None);
+                self.push(found, call, Ok(query), stack);
             }
             return;
         }
@@ -368,15 +369,8 @@ impl<'a> Finder<'a, '_> {
                     .enumerate()
                     .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
                     .collect();
-                self.push(
-                    call,
-                    first,
-                    query.clone(),
-                    Some(params),
-                    driver,
-                    None,
-                    stack,
-                );
+                let found = self.driver_call(call, first, Some(params), driver, None);
+                self.push(found, call, query.clone(), stack);
             }
             return;
         }
@@ -463,22 +457,20 @@ impl<'a> Finder<'a, '_> {
         if many && params.is_none() && single.is_none() {
             return;
         }
-        self.push(call, first, query, params, driver, single, stack);
+        let found = self.driver_call(call, first, params, driver, single);
+        self.push(found, call, query, stack);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn push(
+    fn driver_call(
         &mut self,
-        call: &'a ExprCall,
+        call: &ExprCall,
         first: &Expr,
-        query: Query<'a>,
         params: Option<Vec<Param>>,
         driver: &'static str,
         single: Option<String>,
-        stack: &[Scope],
-    ) {
+    ) -> DriverCall {
         let line = self.line(call.start().to_usize());
-        let mut found = DriverCall {
+        DriverCall {
             line,
             query: String::new(),
             params,
@@ -487,7 +479,16 @@ impl<'a> Finder<'a, '_> {
             query_span: (first.start().to_usize(), first.end().to_usize()),
             row_class: self.row_class.take(),
             reads_rows: self.reads_rows.take(),
-        };
+        }
+    }
+
+    fn push(
+        &mut self,
+        mut found: DriverCall,
+        call: &'a ExprCall,
+        query: Query<'a>,
+        stack: &[Scope],
+    ) {
         match query {
             Ok(query) => {
                 found.query = query;
