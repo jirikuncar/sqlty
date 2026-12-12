@@ -910,13 +910,9 @@ pub fn query_sites(
     sites.extend(
         scan.marked_strings()
             .into_iter()
-            .filter_map(|(line, strings, wrapper)| {
-                let text = content(source, &strings);
-                let text = match wrapper {
-                    true => wrapped(text),
-                    false => text,
-                };
-                marked_query(&text).map(|sql| (line, SiteKind::Query, sql))
+            .filter_map(|(line, strings, _)| {
+                marked_query(&wrapped(content(source, &strings)))
+                    .map(|sql| (line, SiteKind::Query, sql))
             }),
     );
     for call in &scan.calls {
