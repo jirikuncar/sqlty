@@ -58,6 +58,12 @@ helpers; a query MAY name its database in its marker (`--sql sqlty:db=NAME`), an
 no database configures is `unknown-database`.
 Verified by: tests/mdtest/check/named_databases.md
 
+r[config.driver]
+`driver` (and the ESLint `driver` option) MUST accept exactly the names of the driver files
+for the host's language whose dialects include the configured dialect
+(`r[hosts.drivers.files]`), and reject any other value with an error that lists them.
+Status: planned (plans/2026-12-12-driver-files.md)
+
 r[config.types]
 `[types]` MUST map a SQL type or a `table.column` to the Python type a converter above
 the driver produces, in `rewrite` and `check` alike.
