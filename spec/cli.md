@@ -12,8 +12,7 @@ Verified by: rust/crates/sqlty-cli/tests/native.rs, tests/test_cli.py
 
 r[cli.commands]
 The commands are `rewrite`, `strip`, `format`, `check`, `complete`, `breaking`, `rule`,
-`skill`, `server`, `service` and `version`; `service` is for hosts (`r[hosts.service]`) and
-`--help` does not list it. `rewrite`, `strip`, `format`, `check` and `complete` take
+`skill`, `server` and `version`. `rewrite`, `strip`, `format`, `check` and `complete` take
 files or directories (default `.`) and the common options.
 Verified by: rust/crates/sqlty-cli/tests/cli.rs, tests/test_docs.py
 
