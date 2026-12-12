@@ -89,3 +89,31 @@ def test_an_edit_outside_the_repository_is_not_checked(tmp_path: Path, monkeypat
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_input": {"file_path": str(tmp_path / "x.py")}})))
     assert agent_check.main() == 0
     assert agent_check.problems("README.md") == []
+
+
+def test_rust_formatting_rewrites_only_the_edited_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "lib.rs").write_text("mod other;\nfn  f( ) {}\n")
+    (tmp_path / "other.rs").write_text("fn  g( ) {}\n")
+    monkeypatch.setattr(agent_check, "ROOT", tmp_path)
+    assert list(agent_check.formatted("lib.rs")) == []
+    assert (tmp_path / "lib.rs").read_text() == "mod other;\nfn f() {}\n"
+    assert (tmp_path / "other.rs").read_text() == "fn  g( ) {}\n"
+    (tmp_path / "lib.rs").write_text("fn f( {\n")
+    assert [p.split(": ")[0] for p in agent_check.formatted("lib.rs")] == ["lib.rs"]
+
+
+def test_duplicates_fail_without_a_base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check_duplicates, "ROOT", tmp_path)
+    with pytest.raises(SystemExit, match="no merge base"):
+        check_duplicates.merge_base()
+
+
+def test_an_edit_reports_when_jscpd_did_not_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check_duplicates, "ROOT", tmp_path)
+    (tmp_path / "a.rs").write_text("fn f() {}\n")
+    monkeypatch.setattr(agent_check, "ROOT", tmp_path)
+    monkeypatch.setattr(check_duplicates, "merge_base", lambda: "HEAD")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    (tmp_path / "npx").write_text("#!/bin/sh\necho offline >&2\nexit 1\n")
+    (tmp_path / "npx").chmod(0o755)
+    assert [p.split(": ")[0] for p in agent_check.duplicates("a.rs")] == ["jscpd did not run"]

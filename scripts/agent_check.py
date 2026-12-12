@@ -23,13 +23,23 @@ def run(*command: str | Path) -> Iterator[str]:
         yield (done.stdout + done.stderr).strip()
 
 
+def rustfmt(rel: str) -> Iterator[str]:
+    source = (ROOT / rel).read_text()
+    command = ["rustfmt", "--edition", "2021", "--emit", "stdout"]
+    done = subprocess.run(command, input=source, cwd=ROOT, capture_output=True, text=True)
+    if done.returncode:
+        yield f"{rel}: {done.stderr.strip()}"
+    elif done.stdout != source:
+        (ROOT / rel).write_text(done.stdout)
+
+
 def formatted(rel: str) -> Iterator[str]:
     match Path(rel).suffix:
         case ".py" | ".pyi":
             yield from run(BIN / "ruff", "format", "--quiet", rel)
             yield from run(BIN / "ruff", "check", "--quiet", "--output-format", "concise", rel)
         case ".rs":
-            yield from run("rustfmt", "--edition", "2021", rel)
+            yield from rustfmt(rel)
         case ".md":
             yield from run(BIN / "rumdl", "check", "--quiet", rel)
 
@@ -57,9 +67,13 @@ def spec(rel: str) -> Iterator[str]:
 
 
 def duplicates(rel: str) -> Iterator[str]:
-    if Path(rel).suffix in CODE and shutil.which("npx"):
+    if Path(rel).suffix not in CODE or not shutil.which("npx"):
+        return
+    try:
         found = check_duplicates.main([rel])
-        yield from found.splitlines() if found else ()
+    except SystemExit as stopped:
+        found = str(stopped)
+    yield from found.splitlines() if found else ()
 
 
 CHECKS: list[Callable[[str], Iterator[str]]] = [formatted, conditionals, comments, spec, duplicates]

@@ -14,9 +14,10 @@ HINT = "reuse the existing code or extract what both need (REVIEW.md Less code)"
 
 def merge_base() -> str:
     command = ["git", "merge-base", "origin/main", "HEAD"]
-    return (
-        subprocess.run(command, cwd=ROOT, capture_output=True, text=True).stdout.strip() or "HEAD"
-    )
+    found = subprocess.run(command, cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    if not found:
+        raise SystemExit("no merge base with origin/main: git fetch origin main")
+    return found
 
 
 def where(side: dict[str, object]) -> str:
@@ -37,9 +38,11 @@ def scan(base: str) -> list[tuple[str, str, object]]:
     with tempfile.TemporaryDirectory() as out:
         command = ["npx", "--yes", JSCPD, "--config", ".jscpd.json", "--silent"]
         command += ["--reporters", "json", "--output", out, "--baseline-from-ref", base]
-        subprocess.run([*command, "."], cwd=ROOT, capture_output=True, check=False)
-        report = json.loads((Path(out) / "jscpd-report.json").read_text())
-    return new_clones(report)
+        done = subprocess.run([*command, "."], cwd=ROOT, capture_output=True, text=True)
+        report = Path(out) / "jscpd-report.json"
+        if not report.is_file():
+            raise SystemExit(f"jscpd did not run: {done.stderr.strip()[-500:]}")
+        return new_clones(json.loads(report.read_text()))
 
 
 def main(argv: list[str] | None = None) -> str | None:
