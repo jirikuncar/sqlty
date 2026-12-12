@@ -129,6 +129,8 @@ def test_an_edit_outside_the_repository_is_not_checked(tmp_path: Path, monkeypat
 
 
 def test_rust_formatting_rewrites_only_the_edited_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "rust-toolchain.toml").write_text((ROOT / "rust-toolchain.toml").read_text())
+    monkeypatch.delenv("RUSTUP_TOOLCHAIN", raising=False)
     (tmp_path / "lib.rs").write_text("mod other;\nfn  f( ) {}\n")
     (tmp_path / "other.rs").write_text("fn  g( ) {}\n")
     monkeypatch.setattr(agent_check, "ROOT", tmp_path)
