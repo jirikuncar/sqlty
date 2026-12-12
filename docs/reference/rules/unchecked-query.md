@@ -19,7 +19,9 @@ argument that holds anything besides string literals. `SQL[Any](...)`, with
 `typing.Any` under any import name, is not flagged, nor is a psycopg
 composition passed to a helper whose row type is `Any`.
 
-A psycopg composition passed to a helper is flagged too when a part is not a literal.
+A psycopg composition passed to a helper or a driver call is flagged too when a part is
+not a literal. The `Any` of a driver's `Connection[Any]` is its row factory, not a row type,
+so it does not opt out.
 One built from names bound in branches is checked along every path instead
 ([query variants](../../guide/query-variants.md)), unless it has more variants than
 `max-query-variants` or `preview = false`.
