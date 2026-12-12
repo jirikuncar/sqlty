@@ -1,7 +1,9 @@
 # Review instructions
 
 Agents self-review a branch with the [`review` skill](.claude/skills/review/SKILL.md),
-which applies this file.
+which applies this file. Review is the final check: the standards are applied while the
+code is written ([AGENTS.md "Standards come first"](AGENTS.md#standards-come-first)), and
+a finding a machine could have caught also names the gate that would catch its class.
 
 ## What Important means here
 
@@ -26,7 +28,8 @@ Reserve Important for findings that break behavior users rely on:
   saying otherwise.
 - A guard weakened: coverage gate, no-exec harness, clippy lints, an mdtest
   assertion removed or loosened, a test skipped, xfailed or deleted to get green, a count
-  raised in `scripts/comment-baseline.txt`.
+  raised in a `scripts/*-baseline.txt`, `minTokens` raised or a path added to `ignore` in
+  `.jscpd.json`.
 - Committed build output (`rust/target*`, `.so`, wasm, `*.snap.new`) or secrets.
 
 Also Important: code the change adds or grows that makes the next change harder (see
@@ -120,13 +123,8 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new
   variants.
-- **Flat branches.** Three or more conditions on one level (an `if`/`else if` chain or a
-  `match` of only `_` guards), or a conditional that is the whole condition or branch of
-  another, become a `match` on the value, a lookup table or early returns
-  (`scripts/check_conditionals.py`, the threshold of go-critic's `ifElseChain`).
-- **No comments.** A decision the code cannot show goes in `adr/`, a workaround in an
-  issue; public docs say what problem the item solves and are never stale
-  (`scripts/check_comments.py`).
+- **Absent, not null.** A JSON answer (CLI, wasm, FFI, server) leaves out a key it has no
+  value for instead of writing `null`, unless the protocol in `spec/` names the `null`.
 - **No `Any`.** A new `Any`/`any`, or a `cast` that hides a type the code could state, is
   Important unless its row in [adr/0023](adr/0023-explicit-any.md) explains why nothing else
   fits. Read the row, not just the gate: a reason that names a fixable gap is a finding.
@@ -159,7 +157,9 @@ rule, reading the code before and after.
 
 ## Do not report
 
-- Anything CI enforces: ruff, mypy, ty, rustfmt, clippy.
+- Anything a passing gate enforces: ruff, mypy, ty, rustfmt, clippy and its baseline, and
+  the prek checks of duplicates, conditionals, comments, escapes and the spec, and the
+  spec-first check. The rules they enforce are in AGENTS.md "Standards come first".
 - `uv.lock`, `rust/Cargo.lock` and expected values filled in by
   `make update-mdtest` or `--inline-snapshot=update`, unless they contradict the change.
 - `plans/2026-02-13-future.md`.

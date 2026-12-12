@@ -83,7 +83,9 @@ a divergence is referenced but not listed (or listed but unreferenced), a line s
 with `r[` is not a valid identifier, or a lint rule group, configuration key, CLI command
 or WebAssembly operation exists in the code or reference docs without being named in the
 requirement that lists them (`diagnostics.rules.groups`, `config.keys`,
-`cli.commands`, `hosts.wasm.protocol`).
+`cli.commands`, `hosts.wasm.protocol`). With `--shipped` it lists the plans in `plans/`
+whose cited requirements all have tests and none is planned or divergent: `ship` deletes
+them once the branch passes those tests.
 
 ## Changing SQLTy
 
