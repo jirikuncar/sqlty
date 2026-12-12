@@ -69,9 +69,9 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
 # error:
 ```
 
-Fields typed `Any` or `object`, and fields whose annotation sqlty cannot resolve, are
+Fields typed `Any` or `object`, and fields whose annotation SQLTy cannot resolve, are
 not reported. A column whose nullability is unknown, such as `id::INTEGER` with no
-schema, is never reported: sqlty only reports what the schema or the query proves.
+schema, is never reported: SQLTy only reports what the schema or the query proves.
 
 ## Configuration
 

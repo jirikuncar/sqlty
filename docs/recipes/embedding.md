@@ -1,10 +1,10 @@
 ---
-description: Embed the sqlty engine in a browser app, an editor or a Node.js tool with the @sqlty/wasm npm package, compiled to WebAssembly.
+description: Embed the SQLTy engine in a browser app, an editor or a Node.js tool with the @sqlty/wasm npm package, compiled to WebAssembly.
 ---
 
 # Embedding in JavaScript
 
-[`@sqlty/wasm`](https://www.npmjs.com/package/@sqlty/wasm) is the sqlty engine
+[`@sqlty/wasm`](https://www.npmjs.com/package/@sqlty/wasm) is the SQLTy engine
 compiled to WebAssembly, the one the [playground](../playground.md) and
 [VS Code for the Web](vscode.md#vs-code-for-the-web) run. It checks the queries of a
 Python module against a schema in a browser, an editor extension or Node.js 20.16 or
@@ -45,7 +45,7 @@ A request takes the module as `source`, the `CREATE TABLE` statements as `schema
 | `tokens` | | The SQL of the queries as semantic tokens, counted in the `legend` op's answer |
 | `diagnostics` | `diagnostics`, `uri` | The diagnostics `analyze` or `query` reported, with the quick fix of each |
 | `format` | | `formatted`, as `sqlty format` leaves the source |
-| `config` | `path` | The validated sqlty table of the file `path` holding `source` |
+| `config` | `path` | The validated SQLTy table of the file `path` holding `source` |
 | `project` | `path`, `files` | The configuration `sqlty check` finds for the directory `path`, asking for each file it reads |
 
 Offsets count UTF-16 code units, as JavaScript strings and most editors do. The editor
@@ -89,7 +89,7 @@ engine in a Web Worker to keep a page responsive on large modules.
 ## Example: a browser editor
 
 [`npm/wasm/example`](https://github.com/jirikuncar/sqlty/tree/main/npm/wasm/example)
-is a CodeMirror editor that shows sqlty's diagnostics with their quick fixes,
+is a CodeMirror editor that shows SQLTy's diagnostics with their quick fixes,
 completes table, column and function names, and shows the row type of each query, in about 100
 lines of JavaScript.
 

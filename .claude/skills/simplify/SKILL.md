@@ -1,6 +1,6 @@
 ---
 name: simplify
-description: Critical simplification review of sqlty code, docs, CI or setup - find what can be deleted, merged or replaced by a library, ranked by lines saved and risk. Report only.
+description: Critical simplification review of SQLTy code, docs, CI or setup - find what can be deleted, merged or replaced by a library, ranked by lines saved and risk. Report only.
 metadata:
   internal: "true"
 ---

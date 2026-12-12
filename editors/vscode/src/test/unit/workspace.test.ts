@@ -70,13 +70,13 @@ test("the workspace check reports files that are not open", async () => {
   assert.equal(collection.entries.size, 2);
   assert.deepEqual(calls.at(-1), [
     "showInformationMessage",
-    "sqlty: 3 problem(s) in 2 file(s) outside the open files; see Problems.",
+    "SQLTy: 3 problem(s) in 2 file(s) outside the open files; see Problems.",
   ]);
 
   await checkWorkspace(() => cli("[]"), collection, output());
   assert.deepEqual(calls.at(-1), [
     "showInformationMessage",
-    "sqlty: no problems outside the open files.",
+    "SQLTy: no problems outside the open files.",
   ]);
 });
 
@@ -84,7 +84,7 @@ test("a check that fails, does not run or is cancelled says so", async () => {
   workspace.workspaceFolders = [{ uri: Uri.file(folder()), name: "root" }];
   await checkWorkspace(() => cli("Traceback", 2), diagnostics(), output());
   assert.deepEqual(calls.slice(1, 2), [
-    ["showErrorMessage", "sqlty: checking root failed; see the logs."],
+    ["showErrorMessage", "SQLTy: checking root failed; see the logs."],
   ]);
 
   calls.length = 0;
@@ -107,7 +107,7 @@ test("a check that fails, does not run or is cancelled says so", async () => {
   await checkWorkspace(() => cli("[]"), diagnostics(), output());
   assert.deepEqual(calls.at(-1), [
     "showInformationMessage",
-    "sqlty: no problems outside the open files.",
+    "SQLTy: no problems outside the open files.",
   ]);
 });
 

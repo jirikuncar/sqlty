@@ -28,9 +28,9 @@ MARKDOWN = [
 ]
 
 
-def _readable(code: str, kind: str) -> bool:
+def _readable(text: str, kind: str) -> bool:
     try:
-        return kind != "python" or bool(ast.parse(code))
+        return kind != "python" or bool(ast.parse(text))
     except SyntaxError:
         return False
 

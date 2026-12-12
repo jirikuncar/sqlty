@@ -69,4 +69,4 @@ insert-missing-column = "warn"
 
 Needs a [schema](../../guide/schema-inference.md), and is judged in the
 `postgres`, `mysql` and `sqlite` dialects. An `INSERT` without a column list
-from a query whose columns sqlty can't count is not checked.
+from a query whose columns SQLTy can't count is not checked.

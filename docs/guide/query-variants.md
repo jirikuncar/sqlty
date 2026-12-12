@@ -1,5 +1,5 @@
 ---
-description: How sqlty checks a SQL query built from strings bound in if/else branches once per path, which constructions it follows, and how it reports each variant.
+description: How SQLTy checks a SQL query built from strings bound in if/else branches once per path, which constructions it follows, and how it reports each variant.
 ---
 
 # Query variants

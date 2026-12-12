@@ -3,7 +3,7 @@ title: "SQLTy vs ioj/sqlty: two projects with one name"
 description: "jirikuncar/sqlty (SQLTy, a static SQL type checker for Python, with Go in preview) is unrelated to ioj/sqlty, a Go code generator for pgx. How they differ."
 keywords:
   - "ioj/sqlty"
-  - "sqlty Go"
+  - "SQLTy Go"
   - "pgx code generator"
   - "SQLTy name"
 verified: "0.10.0"
