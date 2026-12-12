@@ -18,7 +18,8 @@ Don't assume. Don't hide confusion. Surface tradeoffs.
 - Spec first: [`spec/`](spec/README.md) says what sqlty does. An issue, feature or bug fix
   names the requirements it touches, edits `spec/` first (the delta with its mdtests,
   committed alone), runs `scripts/check_spec.py`, resolves any contradiction in the spec,
-  and waits for approval of the delta before code ([`spec` skill](.claude/skills/spec/SKILL.md)).
+  and waits for approval of the delta before code ([`spec` skill](.claude/skills/spec/SKILL.md)),
+  then implements it with the [`build` skill](.claude/skills/build/SKILL.md).
 - A plan goes in `plans/YYYY-MM-DD-<slug>.md`; delete it once shipped and move what is
   left to `plans/2026-02-13-future.md` or an issue.
 
@@ -62,7 +63,30 @@ Define success criteria. Loop until verified.
 - Done means: the code does what `spec/` says (no new divergence), prek passes, the
   [performance objectives](#check-budget) hold (measured, not assumed), and a separate
   agent has reviewed the branch with the [`review` skill](.claude/skills/review/SKILL.md),
-  given the branch name only.
+  given the branch name only. Review confirms; it is not where standards get applied.
+
+## Standards come first
+
+Write code that meets these from its first line. Each row is a finding reviews kept
+making, with the earliest check that now catches it; the edit hook
+(`scripts/agent_check.py`, [hooks](DEVELOPMENT.md#hooks)) runs after every edit.
+
+| Standard | Caught by |
+|----------|-----------|
+| Flat branches (Simplicity first) | edit hook, `check-conditionals` |
+| Reuse what exists: search before writing a scanner, helper or table (SQL quotes, comments and placeholders: `sqlty-sql` `placeholders.rs`) | edit hook, `check-duplicates` (25 tokens) |
+| At most five parameters | clippy `too_many_arguments`, ruff `PLR0913` |
+| Output order never follows a `HashMap` or `HashSet` | clippy `iter_over_hash_type` |
+| No comments | edit hook, `check-comments` |
+| Spec delta before code; a shipped plan is deleted | `check-spec` |
+| Each check has a case it reports and one it accepts; every new line runs in a test written with it | `make test-coverage PACKAGES=<changed>` before review |
+| A rule page's `order` sits in its group's block | `test_rule_docs` |
+| An optional key of a JSON answer is left out, not `null` | review |
+| Linear cost within the [check budget](#check-budget) | `make bench-ab`, `bench-ci` |
+
+`check_clippy.py` and `check_comments.py` keep per-file baselines that may only fall. When a
+review finds a class no row covers, add the gate or the row ([`learn`](.claude/skills/learn/SKILL.md)),
+not only the fix.
 
 ## Check budget
 

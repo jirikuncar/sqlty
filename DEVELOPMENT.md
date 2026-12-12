@@ -36,16 +36,23 @@ runs only it). Each runs when the files it depends on change:
 | mypy and ty on `src/` | `src/`, `pyproject.toml` |
 | `sqlty rewrite` (in place), `sqlty check`, mypy and ty on `examples/` (except `magic_codec/`) | `examples/`, `src/sqlty/`, `rust/crates/` |
 | `cargo fmt --check` | Rust files |
-| `cargo clippy -D warnings`, `cargo test` (on push) | `rust/` |
+| `scripts/check_clippy.py` (`cargo clippy`: any warning fails; `too_many_arguments` over five and `iter_over_hash_type` per file only fall in `scripts/clippy-baseline.txt`), `cargo test` (on push) | `rust/` |
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
 | `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
 | `scripts/check_conditionals.py` (no nested conditionals, no `if`/`else if` chain over two conditions) | Python, Rust, Go, JavaScript and TypeScript files |
-| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations) | always |
+| `scripts/check_duplicates.py` (`jscpd`, `.jscpd.json`: no block of 25 tokens or more that repeats code the merge base with `origin/main` has) | Python, Rust, Go, JavaScript and TypeScript files |
+| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations; a plan whose requirements all hold is shipped and deleted) | always |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |
 | file checks (whitespace, line endings, YAML/TOML/JSON syntax, ...) | any file |
+
+Claude Code runs the per-file part sooner: after each edit, `.claude/settings.json` runs
+`scripts/agent_check.py` on the edited file (ruff or `rustfmt`, `rumdl`, conditionals, the
+comment count, `check_spec.py` for `spec/` and `plans/`, new copies) and hands what fails
+back to the agent, so a problem is fixed where it is written. Other agents run
+`uv run prek run --files <path>` after each file.
 
 Hooks that edit files run one at a time; the read-only checks run in
 parallel. CI's Lint job runs the commit hooks on the files a pull request changes,

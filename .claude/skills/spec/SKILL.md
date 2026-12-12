@@ -10,6 +10,10 @@ metadata:
 Argument: an issue number or a one-line goal. The specification and its conventions are
 [spec/README.md](../../../spec/README.md).
 
+0. **Standards.** Read [AGENTS.md "Standards come first"](../../../AGENTS.md#standards-come-first)
+   and the REVIEW.md items of the area. The delta states what they ask of this change (which
+   hosts, which hostile inputs, the cost per query), so the reviewers of the delta and the
+   code judge one list.
 1. **Find what it touches.** Read the issue and the code it touches. Search `spec/` for the
    area and for the rules, keys and mdtests involved; list the identifiers. A bug names the
    requirement the code breaks; with none, the spec has a gap and the fix adds one. Use
@@ -32,7 +36,8 @@ Argument: an issue number or a one-line goal. The specification and its conventi
      measured (`make bench-ab`).
    - **Out of scope**, **Risks**, **Open questions** (as a questionnaire).
 5. **Stop for approval.** Commit the delta alone (`spec: ...`), with the plan if any, push,
-   and stop. Implementation starts only after the maintainer approves the delta.
+   and stop. Implementation starts only after the maintainer approves the delta, with the
+   [`build`](../build/SKILL.md) skill.
 6. **When it ships**, the code passes every cited test, divergences it closes are deleted,
    and the plan is deleted (AGENTS.md); what is left moves to `plans/2026-02-13-future.md`
    or an issue.
