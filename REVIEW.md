@@ -123,13 +123,6 @@ Also Important: code the change adds or grows that makes the next change harder 
 - **Structure over strings.** Match on parsed structure or typed data, not on
   formatted text or error messages; exhaustive `match` with no catch-all hiding new
   variants.
-- **Flat branches.** Three or more conditions on one level (an `if`/`else if` chain or a
-  `match` of only `_` guards), or a conditional that is the whole condition or branch of
-  another, become a `match` on the value, a lookup table or early returns
-  (`scripts/check_conditionals.py`, the threshold of go-critic's `ifElseChain`).
-- **No comments.** A decision the code cannot show goes in `adr/`, a workaround in an
-  issue; public docs say what problem the item solves and are never stale
-  (`scripts/check_comments.py`).
 - **Absent, not null.** A JSON answer (CLI, wasm, FFI, server) leaves out a key it has no
   value for instead of writing `null`, unless the protocol in `spec/` names the `null`.
 - **No `Any`.** A new `Any`/`any`, or a `cast` that hides a type the code could state, is
@@ -165,7 +158,8 @@ rule, reading the code before and after.
 ## Do not report
 
 - Anything a passing gate enforces: ruff, mypy, ty, rustfmt, clippy and its baseline, and
-  the prek checks of duplicates, conditionals, comments and the spec.
+  the prek checks of duplicates, conditionals, comments, escapes and the spec, and the
+  spec-first check. The rules they enforce are in AGENTS.md "Standards come first".
 - `uv.lock`, `rust/Cargo.lock` and expected values filled in by
   `make update-mdtest` or `--inline-snapshot=update`, unless they contradict the change.
 - `plans/2026-02-13-future.md`.

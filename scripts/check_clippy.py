@@ -17,6 +17,7 @@ RATCHETED = {
     "clippy::string_slice",
     "clippy::cast_possible_truncation",
     "clippy::excessive_nesting",
+    "clippy::too_many_lines",
 }
 CLIPPY = ["cargo", "clippy", "--workspace", "--manifest-path", "rust/Cargo.toml", "--all-targets"]
 

@@ -19,7 +19,7 @@ Review at the end confirms the work; this skill is where the standards get appli
 2. **Find what exists.** For every scanner, helper, table or type you are about to write,
    search the workspace first (`rg` on the concept, the module that already parses the same
    syntax, the engine behind `sqlty-wasm`/`sqlty-ffi` for host code). Extend it instead of
-   copying it; `check-duplicates` fails on a new copy of 25 tokens or more.
+   copying it; `check-duplicates` fails on a new copy.
 3. **Tests first.** One mdtest or crate test per requirement the delta cites, each check
    with a case it reports and one it accepts, plus the hostile inputs from step 1. Run them
    red.

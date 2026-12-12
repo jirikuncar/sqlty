@@ -42,8 +42,9 @@ Minimum code that solves the problem. Nothing speculative.
 Touch only what you must. Clean up only your own mess.
 
 - Don't improve adjacent code, comments or formatting; match the existing style.
-- Within a function you change, keep one level of abstraction and a name that says what
-  it does. Rename or move it only when your change makes the name or home wrong.
+- Within a function you change, keep one level of abstraction (clippy `too_many_lines` over
+  100, ruff `PLR0915`) and a name that says what it does. Rename or move it only when your
+  change makes the name or home wrong.
 - Remove what your change made unused. Mention unrelated dead code; don't delete it.
 - A bug found on the way gets its own commit with a regression test, before the
   refactor or speedup that exposed it. CI red that the
@@ -56,7 +57,7 @@ Every changed line should trace to the request.
 Define success criteria. Loop until verified.
 
 - A fix starts with a test that reproduces it; a feature with a test that specifies it.
-  Every change gets an [mdtest](.claude/rules/mdtest.md).
+  Every behaviour change gets an [mdtest](.claude/rules/mdtest.md).
 - For multi-step work, state each step with its check.
 - Run `uv run prek run --all-files` before every commit and fix what it reports
   ([hooks](DEVELOPMENT.md#hooks)).
@@ -75,7 +76,7 @@ hook (`scripts/agent_stop.py`) runs all commit hooks before a turn ends.
 | Standard | Caught by |
 |----------|-----------|
 | Flat branches (Simplicity first) | edit hook, `check-conditionals`, clippy `excessive_nesting` (over six), ruff `PLR0912`, `PLR0915` |
-| Reuse what exists: search before writing a scanner, helper or table (SQL quotes, comments and placeholders: `sqlty-sql` `placeholders.rs`) | edit hook, `check-duplicates` (25 tokens, not `scripts/`) |
+| Reuse what exists: search before writing a scanner, helper or table (SQL quotes, comments and placeholders: `sqlty-sql` `placeholders.rs`) | edit hook, `check-duplicates` (not `scripts/`) |
 | At most five parameters | clippy `too_many_arguments`, ruff `PLR0913` (not `tests/`, `scripts/`) |
 | Output order never follows a `HashMap` or `HashSet` | clippy `iter_over_hash_type`, `disallowed-methods` (`iter`, `keys`, `values`, `drain`) |
 | No index or slice that can panic on input: `.get()`, `split_at_checked`; no `unreachable!`; no silent truncating cast | clippy `indexing_slicing`, `string_slice`, `unreachable`, `cast_possible_truncation` |

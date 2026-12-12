@@ -47,7 +47,7 @@ def scan(base: str) -> list[tuple[str, str, object]]:
 
 def main(argv: list[str] | None = None) -> str | None:
     parser = argparse.ArgumentParser(
-        description="Fail on code blocks of 25 tokens or more that repeat code the base already has."
+        description="Fail on code blocks that repeat code the base already has (.jscpd.json minTokens)."
     )
     parser.add_argument(
         "--base", help="git ref to compare with (default: merge base with origin/main)"
