@@ -43,13 +43,14 @@ SQLAlchemy or Django in Python; `database/sql`, pgx, sqlx or scany in Go; node-p
 postgres.js, mysql2 or better-sqlite3 in TypeScript.
 
 r[hosts.drivers.files]
-Every fact SQLTy holds about a driver MUST be declared in that driver's file,
-`rust/crates/sqlty-drivers/drivers/<language>/<driver>.driver.toml`, and nowhere else: the
-package, the classes and functions that run a query, which argument is the query and which
-the parameters, the placeholder styles it binds, the shape it takes parameters in, what its
-calls return and in which row form, the host type it reads and sends for each value kind,
-and the words a message uses for it. The files are compiled into static tables at build
-time, so nothing is read or parsed at run time.
+Each driver's facts MUST be declared as data in one definition per driver, compiled into
+static tables at build time, so no definition is read at run time: the package, the
+receivers and functions that run a query, which argument is the query and which the
+parameters, the placeholder styles it binds per dialect, the shape it takes parameters
+in, what its calls return and in which row form, the host type it reads and sends for a
+SQL type, and the words a message uses for it. The runtime helpers of
+`r[hosts.python.drivers.helpers]` and the project's own `[[functions]]` are not driver
+definitions.
 Status: planned (plans/2026-12-12-driver-files.md)
 
 r[hosts.drivers.reference]
@@ -62,28 +63,31 @@ Status: planned (plans/2026-12-12-driver-files.md)
 r[hosts.drivers.behaviours]
 What a driver does that a table cannot say (asyncpg sending parameters untyped, the
 `psycopg.sql` composition model, sqlx reading `::` as an escaped `:`) MUST be a named
-behaviour that a driver file selects and the engine implements once, so two drivers that
-behave alike share the code. A driver file MUST NOT name engine functions.
+behaviour that a definition selects and the engine implements once, so two drivers that
+behave alike share the code. A definition MUST NOT name engine functions.
 Status: planned (plans/2026-12-12-driver-files.md)
 
 r[hosts.drivers.coverage]
-Each call and value entry of a driver file MUST be asserted by an mdtest or Go test data
-case that names it, and the build of the tests MUST fail for an entry none asserts.
+The engine MUST report which call and value entries a query matched, and each entry MUST be
+asserted by an mdtest, Go test data case or `sqlty-wasm` test that names it, the way
+`-- rules:` asserts inference rules; a test MUST fail for an entry none asserts.
 Status: planned (plans/2026-12-12-driver-files.md)
 
 r[hosts.drivers.single-source]
-No engine module or host outside `rust/crates/sqlty-drivers/drivers/` MUST name a driver's
-package, class, method or host value type; a gate MUST fail when one does. Go and
-TypeScript MUST obtain the compiled tables from the engine once per process and match calls
-and types by them, keeping only the code that reads their language's syntax and types
-(`r[hosts.minimal]`).
+Outside the driver definitions and tests, engine and host code MUST NOT spell a driver's
+package path or qualified class name (`psycopg.Connection`,
+`github.com/jmoiron/sqlx`), and a gate MUST fail when it does; generated standard library
+tables, playground and documentation samples, and the runtime helpers
+(`r[hosts.python.drivers.helpers]`) are exempt. Go and TypeScript MUST NOT hand-write driver
+facts: they match calls and types by the compiled tables, keeping only the code that reads
+their language's syntax and types (`r[hosts.minimal]`).
 Status: planned (plans/2026-12-12-driver-files.md)
 
 r[hosts.drivers.budget]
-Recognising a driver call MUST cost no more than today's hand-written matching
-(`r[perf.python]`, `r[perf.linear]`, `r[perf.regressions]`): a module that names no driver package MUST be skipped by one scan for
-the packages the files declare, and a call MUST be matched in time independent of the number
-of drivers.
+Matching calls by the compiled tables MUST NOT regress check time against the merge base
+under `make bench-ab` (`r[perf.regressions]`), and stays linear (`r[perf.linear]`): a module
+is read for driver calls only when one pass over its text finds a package or method name
+the definitions declare (or `.objects.raw(`), and a call is looked up by its method name.
 Status: planned (plans/2026-12-12-driver-files.md)
 
 ## Parity

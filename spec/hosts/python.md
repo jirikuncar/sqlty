@@ -79,10 +79,9 @@ depth.
 Verified by: tests/mdtest/check/annotated_helpers.md, tests/mdtest/check/helper_methods.md, tests/mdtest/check/helper_call_scopes.md, tests/test_helpers.py
 
 r[hosts.python.marker.drivers]
-Calls of the drivers the Python driver files declare (`r[hosts.drivers.files]`:
-`sqlite3`, psycopg, asyncpg, aiosqlite, rustmy, SQLAlchemy `text()`, Django `raw`/cursor)
-MUST be read with the placeholder style and parameter passing their file declares, so
-their parameters are checked. A receiver annotated with a driver class is one,
+Calls of known drivers (`sqlite3`, psycopg, asyncpg, aiosqlite, rustmy, SQLAlchemy
+`text()`, Django `raw`/cursor) MUST be read with their placeholder style and parameter
+passing, so their parameters are checked. A receiver annotated with a driver class is one,
 also through an alias or `NewType` imported from another checked module. With a schema, the
 query of a driver call MUST be read as the query of a helper call is, without a marker: a
 literal, a name bound to one, a `psycopg.sql` composition, a concatenation or variants
@@ -158,8 +157,8 @@ Verified by: tests/mdtest/check/static_resolution.md, tests/mdtest/check/importe
 
 r[hosts.python.types.drivers]
 The Python type of a column MUST be what the dialect's reference driver returns with
-default settings (psycopg 3, PyMySQL, `sqlite3`, the DuckDB client), as its driver file
-declares (`r[hosts.drivers.files]`), unless `driver` or `[types]` says otherwise ([adr/0012](../../adr/0012-python-types-follow-the-drivers.md),
+default settings (psycopg 3, PyMySQL, `sqlite3`, the DuckDB client), unless `driver` or
+`[types]` says otherwise ([adr/0012](../../adr/0012-python-types-follow-the-drivers.md),
 [types reference](../../docs/reference/types.md)).
 Verified by: tests/test_driver_values.py, tests/test_duckdb_types.py, tests/mdtest/postgres/python_types.md, tests/mdtest/postgres/asyncpg_types.md
 

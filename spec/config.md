@@ -59,9 +59,10 @@ no database configures is `unknown-database`.
 Verified by: tests/mdtest/check/named_databases.md
 
 r[config.driver]
-`driver` (and the ESLint `driver` option) MUST accept exactly the names of the driver files
-for the host's language whose dialects include the configured dialect
-(`r[hosts.drivers.files]`), and reject any other value with an error that lists them.
+`driver` (and the ESLint `driver` option) MUST accept exactly the names of the host
+language's driver definitions that declare value types, and reject any other value with an
+error that lists them; a dialect the driver does not declare ignores it, as today
+(`r[hosts.drivers.files]`).
 Status: planned (plans/2026-12-12-driver-files.md)
 
 r[config.types]

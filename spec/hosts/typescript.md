@@ -19,6 +19,6 @@ fragments give different row types, the row type MUST NOT be judged.
 Verified by: rust/crates/sqlty-wasm/tests/template.rs, npm/eslint-plugin/test/check-sql.test.js
 
 r[hosts.typescript.types]
-Each column's TypeScript type MUST be what the configured driver returns, as its driver
-file declares (`r[hosts.drivers.files]`; pg-types 2.2 for node-postgres, postgres.js 3.4) ([adr/0012](../../adr/0012-python-types-follow-the-drivers.md)).
+Each column's TypeScript type MUST be what the configured driver returns
+(pg-types 2.2 for node-postgres, postgres.js 3.4) ([adr/0012](../../adr/0012-python-types-follow-the-drivers.md)).
 Verified by: tests/typescript.test.mjs

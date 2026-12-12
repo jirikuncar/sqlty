@@ -13,8 +13,7 @@ Verified by: go/analyzer/analyzer_test.go, go/golangci/plugin_test.go
 
 r[hosts.go.drivers]
 A string literal, named constant or constant concatenation passed as the query of a
-call that a Go driver file declares (`r[hosts.drivers.files]`: `database/sql`, pgx v5,
-sqlx, scany) and that `sqlty-vet` checks for `SQL[R, P]` MUST,
+`database/sql`, pgx v5, sqlx or scany call that `sqlty-vet` checks for `SQL[R, P]` MUST,
 when a schema is set, be checked with the SQL rules, and its placeholders compared with the
 call's arguments (`param-count-mismatch`): sqlx's `Named` functions bind `:name`, the others
 numbered placeholders; a query given pgx `NamedArgs` is not checked. Without a schema it

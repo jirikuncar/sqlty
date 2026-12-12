@@ -20,4 +20,8 @@ placeholder diagnostics itself: `placeholders` reports a numbered query passed t
 matching the raw text, so `'::'` in a string literal or comment also fires. The engine already
 judges both for a plain constant query (`r[hosts.go.drivers]`), so the messages live twice. Close: send how
 the call binds its placeholders with the declaration and judge both in the engine, from
-the parsed query.
+the parsed query. The analyzer also decides in Go which calls take a query and how they
+scan and bind (`takesQuery`, `scansInto`, `remaps`, `prepares`, `isOption`, `rewrites`),
+facts `r[hosts.minimal]` puts in the engine; stage 3 of
+[plans/2026-12-12-driver-files.md](../plans/2026-12-12-driver-files.md) moves them into driver
+definitions.
