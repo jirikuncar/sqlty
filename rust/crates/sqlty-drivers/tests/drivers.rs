@@ -1,6 +1,8 @@
 //! The compiled driver table, through the public lookups.
 
-use sqlty_drivers::{all, find, function, go_json, Behaviour, Language, Placeholders};
+use sqlty_drivers::{
+    all, by_dialect, find, function, go_json, valued, Behaviour, Language, Placeholders,
+};
 
 #[test]
 fn each_driver_is_found_by_its_language_and_name() {
@@ -71,4 +73,38 @@ fn go_definitions_are_json_for_the_analyzer() {
     assert!(json.starts_with(r#"{"drivers":["#));
     assert!(json.contains(r#""name":"sqlx""#));
     assert!(!json.contains("psycopg"));
+}
+
+#[test]
+fn values_are_found_by_sql_name_before_kind() {
+    let pg = find(Language::TypeScript, "pg").expect("pg is defined");
+    assert_eq!(pg.read("INT8", Some("int64")), None);
+    assert_eq!(pg.read("INT4", Some("int32")), Some(&["number"][..]));
+    assert_eq!(pg.array("NUMERIC", Some("decimal")), Some(&["number"][..]));
+    assert_eq!(pg.binds("INT4", Some("int32")), None);
+    assert_eq!((pg.class("int"), pg.otherwise()), (None, None));
+    let sqlite = find(Language::Go, "sqlite3").expect("sqlite3 is defined");
+    assert_eq!(
+        sqlite.binds("BOOLEAN", Some("bool")),
+        Some(&["int64", "int"][..])
+    );
+    let better = find(Language::TypeScript, "better-sqlite3").expect("defined");
+    assert_eq!(
+        (better.class("int"), better.otherwise()),
+        (Some("number"), Some("unknown"))
+    );
+}
+
+#[test]
+fn a_dialect_gets_its_default_driver_or_postgres_s() {
+    let name = |language, dialect| by_dialect(language, dialect).map(|d| d.name);
+    assert_eq!(name(Language::TypeScript, "postgres"), Some("postgres"));
+    assert_eq!(name(Language::TypeScript, "sqlite"), Some("better-sqlite3"));
+    assert_eq!(name(Language::Go, "snowflake"), Some("pgx"));
+    assert_eq!(name(Language::Python, "postgres"), Some("psycopg"));
+    assert!(valued(Language::Go).all(|driver| !driver.values.is_empty()));
+    assert_eq!(
+        find(Language::TypeScript, "postgres").map(|d| d.title),
+        Some("postgres.js")
+    );
 }

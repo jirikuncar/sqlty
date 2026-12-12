@@ -3,6 +3,7 @@ id = "go.pgx"
 language = "go"
 package = "github.com/jackc/pgx/v5"
 dialects = ["postgres"]
+default = true
 options = ["github.com/jackc/pgx/v5.*"]
 rewriters = ["github.com/jackc/pgx/v5.NamedArgs", "github.com/jackc/pgx/v5.StrictNamedArgs"]
 nullable = ["github.com/jackc/pgx/v5/pgtype.*"]
@@ -20,3 +21,35 @@ reference = "pgx v5.13, Conn.Query(ctx, sql string, args ...any), pgxpool.Pool.Q
 docs = "https://pkg.go.dev/github.com/jackc/pgx/v5#Conn.Query"
 versions = ">=5.6"
 reasoning = "Each argument after the query is one parameter, unless one is a query option."
+
+[[values]]
+id = "go.pgx.scans"
+reference = "pgx v5.13 documentation, package pgtype: the Go types each PostgreSQL type scans into"
+docs = "https://pkg.go.dev/github.com/jackc/pgx/v5/pgtype"
+versions = ">=5.6"
+reasoning = "pgx scans an integer into its own width or any wider integer, numeric into pgtype.Numeric, float64 or string, and uuid, interval and network types into pgtype or standard library types."
+
+[values.reads]
+int8 = ["int8", "int16", "int32", "int64", "int"]
+int16 = ["int16", "int32", "int64", "int"]
+int24 = ["int32", "int64", "int"]
+int32 = ["int32", "int64", "int"]
+int64 = ["int64", "int"]
+uint8 = ["byte", "uint16", "uint32", "uint64", "uint", "int16", "int32", "int64", "int"]
+uint16 = ["uint16", "uint32", "uint64", "uint", "int32", "int64", "int"]
+uint24 = ["uint32", "uint64", "uint", "int32", "int64", "int"]
+uint32 = ["uint32", "uint64", "uint", "int64", "int"]
+uint64 = ["uint64", "uint"]
+bool = ["bool"]
+float32 = ["float32", "float64"]
+float64 = ["float64"]
+decimal = ["pgtype.Numeric", "float64", "string"]
+text = ["string", "[]byte"]
+bytes = ["[]byte"]
+date = ["time.Time"]
+timestamp = ["time.Time"]
+uuid = ["pgtype.UUID", "uuid.UUID", "[16]byte", "string"]
+interval = ["pgtype.Interval", "time.Duration"]
+network = ["netip.Prefix", "netip.Addr", "net.IPNet", "net.IP"]
+macaddr = ["net.HardwareAddr"]
+oid = ["uint32"]

@@ -35,16 +35,52 @@ const PLACEHOLDERS: [(&str, &str); 3] = [
     ("percent-or-native", "PercentOrNative"),
 ];
 
-const BEHAVIOURS: [(&str, &str); 9] = [
+const BEHAVIOURS: [(&str, &str); 16] = [
+    ("dates-with-offset", "DatesWithOffset"),
     ("dialect-bound", "DialectBound"),
     ("lone-value", "LoneValue"),
     ("named-params", "NamedParams"),
     ("none-is-no-params", "NoneIsNoParams"),
     ("prepares", "Prepares"),
     ("runs-prepared", "RunsPrepared"),
+    ("sends-text", "SendsText"),
+    ("serializes-booleans", "SerializesBooleans"),
+    ("serializes-dates", "SerializesDates"),
+    ("serializes-json", "SerializesJson"),
     ("text-is-sequence", "TextIsSequence"),
     ("type-form", "TypeForm"),
+    ("undefined-is-null", "UndefinedIsNull"),
+    ("unknown-arrays-as-text", "UnknownArraysAsText"),
     ("untyped-parameters", "UntypedParameters"),
+];
+
+const KINDS: [&str; 26] = [
+    "bool",
+    "int8",
+    "int16",
+    "int24",
+    "int32",
+    "int64",
+    "uint8",
+    "uint16",
+    "uint24",
+    "uint32",
+    "uint64",
+    "float32",
+    "float64",
+    "decimal",
+    "text",
+    "bytes",
+    "json",
+    "date",
+    "time",
+    "timestamp",
+    "uuid",
+    "interval",
+    "network",
+    "macaddr",
+    "oid",
+    "geometry",
 ];
 
 const PARAMS: [(&str, &str); 5] = [
@@ -76,6 +112,9 @@ struct Head {
     language: String,
     package: String,
     dialects: Vec<String>,
+    title: Option<String>,
+    #[serde(default)]
+    default: bool,
     #[serde(default)]
     placeholders: toml::Table,
     #[serde(default)]
@@ -167,6 +206,13 @@ fn yes() -> bool {
 struct Values {
     id: String,
     reads: toml::Table,
+    #[serde(default)]
+    arrays: toml::Table,
+    #[serde(default)]
+    binds: toml::Table,
+    #[serde(default)]
+    classes: toml::Table,
+    otherwise: Option<String>,
     reference: String,
     docs: String,
     versions: String,
@@ -212,6 +258,7 @@ pub fn compile(files: &[(String, String)]) -> Result<String, String> {
         }
         parsed.push(driver);
     }
+    check_defaults(&parsed)?;
     Ok(generate(&parsed))
 }
 
@@ -252,12 +299,7 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
         check(&entry, &id)?;
     }
     for values in &file.values {
-        if values.reads.is_empty() {
-            return Err(format!("{}: reads is empty", values.id));
-        }
-        if let Some((sql, _)) = values.reads.iter().find(|(_, host)| !host.is_str()) {
-            return Err(format!("{}: reads.{sql} is not a string", values.id));
-        }
+        check_values(values, language == "go")?;
     }
     if let Some(sends) = file.sends.iter().find(|sends| sends.strict.is_empty()) {
         return Err(format!("{}: strict is empty", sends.id));
@@ -293,6 +335,64 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
         variant,
         file,
     })
+}
+
+fn check_values(values: &Values, lists: bool) -> Result<(), String> {
+    let id = &values.id;
+    if values.reads.is_empty() {
+        return Err(format!("{id}: reads is empty"));
+    }
+    let shape = if lists { "a list of types" } else { "a string" };
+    for (table, entries) in [
+        ("reads", &values.reads),
+        ("arrays", &values.arrays),
+        ("binds", &values.binds),
+    ] {
+        for (key, host) in entries {
+            if !KINDS.contains(&key.as_str()) && key.chars().any(char::is_lowercase) {
+                return Err(format!(
+                    "{id}: {table}.{key} is neither a SQL type name nor one of {}",
+                    KINDS.join(", ")
+                ));
+            }
+            if host_types(host, lists).is_none() {
+                return Err(format!("{id}: {table}.{key} is not {shape}"));
+            }
+        }
+    }
+    if let Some((class, _)) = values.classes.iter().find(|(_, host)| !host.is_str()) {
+        return Err(format!("{id}: classes.{class} is not a string"));
+    }
+    Ok(())
+}
+
+fn host_types(host: &toml::Value, lists: bool) -> Option<Vec<&str>> {
+    match host {
+        toml::Value::String(one) if !lists => Some(vec![one.as_str()]),
+        toml::Value::Array(many) if lists && !many.is_empty() => {
+            many.iter().map(toml::Value::as_str).collect()
+        }
+        _ => None,
+    }
+}
+
+fn check_defaults(drivers: &[Parsed]) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for driver in drivers.iter().filter(|d| d.file.driver.default) {
+        let head = &driver.file.driver;
+        if driver.file.values.is_empty() {
+            return Err(format!("{}: default needs values", head.id));
+        }
+        for dialect in &head.dialects {
+            if !seen.insert((head.language.as_str(), dialect.as_str())) {
+                return Err(format!(
+                    "{}: a second default for {} {dialect}",
+                    head.id, head.language
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_call(call: &Call) -> Result<(), String> {
@@ -472,23 +572,43 @@ fn generate(drivers: &[Parsed]) -> String {
         let head = &driver.file.driver;
         let _ = writeln!(
             out,
-            "    Driver {{\n        id: {:?},\n        name: {:?},\n        language: Language::{},\n        package: {:?},\n        dialects: &{:?},",
-            head.id, driver.name, driver.variant, head.package, head.dialects
+            "    Driver {{\n        id: {:?},\n        name: {:?},\n        title: {:?},\n        language: Language::{},\n        package: {:?},\n        dialects: &{:?},\n        default: {},",
+            head.id,
+            driver.name,
+            head.title.as_deref().unwrap_or(&head.package),
+            driver.variant,
+            head.package,
+            head.dialects,
+            head.default
         );
         head_tables(&mut out, head);
         receivers(&mut out, &driver.file.receivers);
         calls(&mut out, &driver.file.calls);
         out.push_str("        values: &[\n");
         for values in &driver.file.values {
-            let reads: Vec<(&str, &str)> = values
-                .reads
+            let lists = head.language == "go";
+            let table = |entries: &toml::Table| -> Vec<(String, Vec<String>)> {
+                entries
+                    .iter()
+                    .map(|(key, host)| {
+                        let types = host_types(host, lists).unwrap_or_default();
+                        (key.clone(), types.into_iter().map(String::from).collect())
+                    })
+                    .collect()
+            };
+            let classes: Vec<(&str, &str)> = values
+                .classes
                 .iter()
-                .filter_map(|(sql, host)| Some((sql.as_str(), host.as_str()?)))
+                .filter_map(|(class, host)| Some((class.as_str(), host.as_str()?)))
                 .collect();
             let _ = writeln!(
                 out,
-                "            Values {{ id: {:?}, reads: &{reads:?} }},",
-                values.id
+                "            Values {{ id: {:?}, reads: &{}, arrays: &{}, binds: &{}, classes: &{classes:?}, otherwise: {:?} }},",
+                values.id,
+                slices(&table(&values.reads)),
+                slices(&table(&values.arrays)),
+                slices(&table(&values.binds)),
+                values.otherwise,
             );
         }
         out.push_str("        ],\n        sends: &[\n");
@@ -503,6 +623,14 @@ fn generate(drivers: &[Parsed]) -> String {
     }
     out.push_str("];\n");
     out
+}
+
+fn slices(entries: &[(String, Vec<String>)]) -> String {
+    let spelled: Vec<String> = entries
+        .iter()
+        .map(|(key, types)| format!("({key:?}, &{types:?})"))
+        .collect();
+    format!("[{}]", spelled.join(", "))
 }
 
 fn variants(known: &[(&str, &'static str)], names: &[String], kind: &str) -> String {

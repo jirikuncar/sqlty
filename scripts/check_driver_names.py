@@ -27,7 +27,10 @@ def names() -> set[str]:
         definition = tomllib.loads(path.read_text())
         package = definition["driver"]["package"]
         hosts = [
-            host for values in definition.get("values", []) for host in values["reads"].values()
+            host
+            for values in definition.get("values", [])
+            for read in values["reads"].values()
+            for host in ([read] if isinstance(read, str) else read)
         ]
         hosts += [host for sends in definition.get("sends", []) for host in sends["strict"]]
         for receiver in definition.get("receivers", []):

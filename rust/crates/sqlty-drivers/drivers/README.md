@@ -37,6 +37,8 @@ JSONB = "str"
 | | `language` | `python`, `go` or `typescript`, the directory it is in |
 | | `package` | The package users import |
 | | `dialects` | The dialects it connects to, as `dialect` names them |
+| | `default` | The driver whose values its dialects get when none is configured; a dialect no driver serves gets PostgreSQL's |
+| | `title` | What messages call it, its `package` by default |
 | | `placeholders` | Dialect (or `default`) to `native`, `percent` (`%s`, `%(name)s`) or `percent-or-native`; `native` when absent |
 | | `behaviours` | What it does that a table cannot say (below) |
 | | `via` | Methods of a receiver that return another one (`cursor`, `acquire`) |
@@ -61,7 +63,10 @@ JSONB = "str"
 | | `dest`, `dest-names` | Go: it scans into the argument before the query, `one` row or a `slice`, naming struct fields `lower` or `snake` |
 | | `behaviours` | As the driver's, for this call only |
 | `[[values]]` | `id` | `<driver id>.<name>` |
-| | `reads` | SQL type, as the analyzer spells it, to the host type the driver loads it as, in place of the reference driver's |
+| | `reads` | SQL type, as the analyzer spells it, or a kind of type (`int32`, `uint8`, `float64`, `decimal`, `text`, `bytes`, `json`, `date`, `time`, `timestamp`, ...) to the host type the driver loads it as, in place of the reference driver's; Go lists the types it scans into, the best first. A name wins over its kind |
+| | `arrays` | TypeScript: the type of an array's element, where it differs from `reads` |
+| | `binds` | Go: types a parameter also binds from |
+| | `classes`, `otherwise` | TypeScript: the type by the storage class's Python type (`int`, `str`), for a driver that loads by what is stored, and the type when nothing matches |
 | `[[sends]]` | `id` | `<driver id>.<name>` |
 | | `strict` | Host types the driver encodes a parameter as, refusing text for them; a name also covers its generics (`list` covers `list[int]`) |
 
@@ -71,7 +76,11 @@ unformatted), `text-is-sequence` (a `str` or `bytes` is a sequence of parameters
 `type-form` (an optional type form between the query and its parameters), `named-params`
 (`:name` bound from a struct or map, `::` read as an escaped `:`), `prepares` (returns a
 statement that runs the query later), `runs-prepared` (runs the query of its statement),
-`untyped-parameters` (parameters are sent untyped, so PostgreSQL infers their type).
+`untyped-parameters` (parameters are sent untyped, so PostgreSQL infers their type);
+TypeScript: `sends-text` (parameters are checked as the text sent), `undefined-is-null`,
+`serializes-json` (`JSON.stringify`, refusing a `bigint`), `serializes-booleans` (any value),
+`serializes-dates` (a number is milliseconds), `dates-with-offset` (`+00:00`, not `Z`),
+`unknown-arrays-as-text` (an array of an unloaded type is its text).
 
 Every table carries its provenance: `reference` (the documentation or source and the
 version it describes), `docs` (an `https://` link), `versions` (the driver versions it holds
@@ -80,9 +89,11 @@ key, language or dialect, an id outside its driver, or an id used twice.
 
 ## Checks
 
-- `tests/test_core_invariants.py::test_every_driver_entry_is_asserted`: each `[[values]]`
-  entry has an mdtest that configures the driver and asserts one of its columns
-  (`-- columns:`), each `[[sends]]` entry one whose `param-type-mismatch` names a strict type,
-  and each `[[calls]]` entry a `# drivers:` assertion naming it.
+- `tests/test_core_invariants.py::test_every_driver_entry_is_asserted`: each Python
+  `[[values]]` entry has an mdtest that configures the driver and asserts one of its columns
+  (`-- columns:`), each TypeScript and Go one a `sqlty-wasm` test that names its id, each
+  `[[sends]]` entry one whose `param-type-mismatch` names a strict type, and each Python
+  `[[calls]]` entry a `# drivers:` assertion naming it.
+- `go/analyzer` `TestAnalyzer`: its test data runs each Go `[[calls]]` entry.
 - `scripts/check_driver_names.py` (prek `check-driver-names`): no engine or host source
   outside tests spells a qualified name a definition declares (`asyncpg.BitString`).

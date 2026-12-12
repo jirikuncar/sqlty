@@ -125,4 +125,5 @@ test("the driver follows the dialect, and one of another dialect is a configurat
   assert.deepEqual(await lint({ dialect: "mysql" }), ["Query is missing its row type: { big: number; active: number; born: Date } [stale-rewrite]"]);
   assert.deepEqual(await lint({ dialect: "sqlite", driver: "better-sqlite3" }), ["Query is missing its row type: { big: number; active: number; born: string } [stale-rewrite]"]);
   await assert.rejects(lint({ dialect: "mysql", driver: "postgres" }), /sqlty: driver "postgres" does not fit dialect "mysql"; use "mysql2"/);
+  await assert.rejects(lint({ dialect: "postgres", driver: "slonik" }), /sqlty: driver "slonik" is not one of: better-sqlite3, mysql2, pg, postgres/);
 });

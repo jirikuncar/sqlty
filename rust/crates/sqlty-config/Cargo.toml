@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 sqlty-rules.workspace = true
+sqlty-drivers.workspace = true
 sqlty-sql.workspace = true
 thiserror.workspace = true
 toml.workspace = true

@@ -40,7 +40,55 @@ fn a_definition_compiles_into_a_table() {
         format!("{HEAD}{VALUES}"),
     )])
     .expect("compiles");
-    assert!(code.contains(r#"Values { id: "python.demo.json", reads: &[("JSON", "str")] }"#));
+    assert!(code.contains(r#"Values { id: "python.demo.json", reads: &[("JSON", &["str"])], arrays: &[], binds: &[], classes: &[], otherwise: None }"#));
+    assert!(code.contains(r#"title: "demo","#));
+}
+
+#[test]
+fn go_values_are_lists_and_keys_are_names_or_kinds() {
+    let path = "drivers/go/demo.driver.toml";
+    let head = HEAD.replace("python", "go");
+    let values = VALUES.replace("python", "go");
+    let code = compile(&[(
+        path.into(),
+        format!("{head}{values}")
+            .replace(r#"{ JSON = "str" }"#, r#"{ int32 = ["int32", "int64"] }"#)
+            + "binds = { BOOLEAN = [\"int64\"] }\n",
+    )])
+    .expect("compiles");
+    assert!(code.contains(r#"reads: &[("int32", &["int32", "int64"])], arrays: &[], binds: &[("BOOLEAN", &["int64"])]"#));
+    assert_eq!(
+        error(path, &format!("{head}{values}")),
+        format!("{path}: go.demo.json: reads.JSON is not a list of types")
+    );
+    let text = format!("{HEAD}{VALUES}").replace("JSON =", "jsonish =");
+    assert!(error("drivers/python/demo.driver.toml", &text)
+        .contains("python.demo.json: reads.jsonish is neither a SQL type name nor one of bool, "));
+    let text = format!("{HEAD}{VALUES}classes = {{ int = 1 }}\n");
+    assert!(error("drivers/python/demo.driver.toml", &text)
+        .ends_with("python.demo.json: classes.int is not a string"));
+}
+
+#[test]
+fn a_dialect_has_one_default_driver() {
+    let first = format!(
+        "{}{VALUES}",
+        HEAD.replace("dialects", "default = true\ndialects")
+    );
+    let second = first.replace("demo", "other");
+    assert_eq!(
+        compile(&[
+            ("drivers/python/demo.driver.toml".into(), first),
+            ("drivers/python/other.driver.toml".into(), second),
+        ])
+        .expect_err("two defaults"),
+        "python.other: a second default for python postgres"
+    );
+    let bare = HEAD.replace("dialects", "default = true\ndialects");
+    assert_eq!(
+        error("drivers/python/demo.driver.toml", &bare),
+        "python.demo: default needs values"
+    );
 }
 
 #[test]

@@ -524,11 +524,13 @@ pub fn run(request: &str) -> String {
             }
             Some(template) => {
                 let asked = &request.asked;
-                let driver = match asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) {
-                    Some(Err(found)) => return error(found),
-                    found => found
-                        .and_then(Result::ok)
-                        .map_or_else(|| typescript::Driver::of(dialect), |types| types.driver()),
+                let driver = match asked.typescript.as_ref() {
+                    Some(ts) => ts.for_dialect(dialect).map(|types| types.driver()),
+                    None => typescript::driver_of(dialect),
+                };
+                let driver = match driver {
+                    Ok(driver) => driver,
+                    Err(found) => return error(found),
                 };
                 let ask = |sql: &str, values| {
                     let asked = Asked {

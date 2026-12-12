@@ -3,6 +3,7 @@ id = "python.psycopg"
 language = "python"
 package = "psycopg"
 dialects = ["postgres"]
+default = true
 placeholders = { default = "percent" }
 via = ["cursor"]
 rows = "tuples"

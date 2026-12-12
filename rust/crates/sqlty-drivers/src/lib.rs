@@ -21,12 +21,16 @@ pub struct Driver {
     pub id: &'static str,
     /// The name users configure it by: the file name without `.driver.toml`.
     pub name: &'static str,
+    /// What messages call it: its `title`, or its package.
+    pub title: &'static str,
     /// The language its code is written in.
     pub language: Language,
     /// The package users import.
     pub package: &'static str,
     /// The dialects it connects to.
     pub dialects: &'static [&'static str],
+    /// Whether it is the one whose values a dialect it serves gets when none is configured.
+    pub default: bool,
     /// The placeholder style it binds per dialect, `default` for the rest; native when absent.
     pub placeholders: &'static [(&'static str, Placeholders)],
     /// What it does that a table cannot say, implemented once by the engine.
@@ -61,6 +65,8 @@ pub enum Placeholders {
 /// Something a driver or call does that the engine implements once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Behaviour {
+    /// It writes a `Date` parameter with its UTC offset (`+00:00`), not as `Z`.
+    DatesWithOffset,
     /// Its parameters are checked only in the dialects it lists.
     DialectBound,
     /// A lone value that is not a sequence or mapping binds to one `%s`.
@@ -72,12 +78,24 @@ pub enum Behaviour {
     Prepares,
     /// It runs the query of the statement it is called on.
     RunsPrepared,
+    /// It sends parameter values as text, which the engine checks against their SQL type.
+    SendsText,
+    /// It serializes a boolean parameter by its own rules, so any value is accepted.
+    SerializesBooleans,
+    /// It reads a number sent as a date as milliseconds, refusing what `Date` cannot hold.
+    SerializesDates,
+    /// It sends a JSON parameter as `JSON.stringify` writes it, refusing a `bigint`.
+    SerializesJson,
     /// `None` for parameters sends the query without formatting it.
     NoneIsNoParams,
     /// A `str` or `bytes` passed as parameters is a sequence of them, not one value.
     TextIsSequence,
     /// An optional type form comes between the query and its parameters.
     TypeForm,
+    /// It sends `undefined` as `NULL`; others refuse it.
+    UndefinedIsNull,
+    /// It returns an array whose element type it does not load as the array's text.
+    UnknownArraysAsText,
     /// Parameters are sent untyped, so PostgreSQL infers their type from the query.
     UntypedParameters,
 }
@@ -152,13 +170,26 @@ pub struct Call {
     pub behaviours: &'static [Behaviour],
 }
 
+/// Host types keyed by a SQL type name, as the analyzer spells it, or by a kind of type that
+/// groups the names a driver treats alike (`int32`, `text`, `timestamp`).
+pub type Table = &'static [(&'static str, &'static [&'static str])];
+
 /// A group of host types a driver loads SQL types as, with one source.
 #[derive(Debug)]
 pub struct Values {
     /// The entry's id.
     pub id: &'static str,
-    /// SQL type names, as the analyzer spells them, and the host type each loads as.
-    pub reads: &'static [(&'static str, &'static str)],
+    /// The host types each SQL type loads as, the best first; one in Python and TypeScript.
+    pub reads: Table,
+    /// The host type of an array's elements, where it differs from `reads`.
+    pub arrays: Table,
+    /// Host types a parameter of a SQL type also binds from, besides `reads`.
+    pub binds: Table,
+    /// The host type of a value by the Python type of its storage class (`int`, `str`), for a
+    /// driver that loads values by what is stored rather than by the declared type.
+    pub classes: &'static [(&'static str, &'static str)],
+    /// The host type of a value none of the tables names.
+    pub otherwise: Option<&'static str>,
 }
 
 /// Host types a driver sends typed, with one source.
@@ -194,6 +225,36 @@ pub fn find(language: Language, name: &str) -> Option<&'static Driver> {
     DRIVERS
         .iter()
         .find(|driver| driver.language == language && driver.name == name)
+}
+
+/// The drivers of `language` that load values, which a `driver` setting may name.
+///
+/// ```
+/// use sqlty_drivers::{valued, Language};
+/// let names: Vec<_> = valued(Language::Python).map(|d| d.name).collect();
+/// assert_eq!(names, ["asyncpg", "psycopg"]);
+/// ```
+pub fn valued(language: Language) -> impl Iterator<Item = &'static Driver> {
+    DRIVERS
+        .iter()
+        .filter(move |driver| driver.language == language && !driver.values.is_empty())
+}
+
+/// The driver of `language` whose values `dialect` gets by default; a dialect no driver
+/// serves gets PostgreSQL's.
+///
+/// ```
+/// use sqlty_drivers::{by_dialect, Language};
+/// let name = |dialect| by_dialect(Language::TypeScript, dialect).map(|d| d.name);
+/// assert_eq!((name("mysql"), name("duckdb")), (Some("mysql2"), Some("postgres")));
+/// ```
+pub fn by_dialect(language: Language, dialect: &str) -> Option<&'static Driver> {
+    let serving = |dialect: &str| {
+        let mut found = valued(language).filter(move |driver| driver.serves(dialect));
+        let first = found.next()?;
+        Some(found.find(|driver| driver.default).unwrap_or(first))
+    };
+    serving(dialect).or_else(|| serving("postgres"))
 }
 
 /// The driver of `language` and its call entry that declare the qualified function `name`.
@@ -242,9 +303,57 @@ impl Driver {
 
     /// The SQL types it loads as its own host types, in definition order.
     pub fn reads(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        self.values.iter().flat_map(|values| {
+            values
+                .reads
+                .iter()
+                .filter_map(|(sql, host)| Some((*sql, *host.first()?)))
+        })
+    }
+
+    /// The host types the SQL type `sql`, of kind `kind`, loads as: by its name, else its kind.
+    pub fn read(&self, sql: &str, kind: Option<&str>) -> Option<&'static [&'static str]> {
+        self.lookup(|values| values.reads, sql, kind)
+    }
+
+    /// The host type of an element of an array of `sql`, where it differs from [`Self::read`].
+    pub fn array(&self, sql: &str, kind: Option<&str>) -> Option<&'static [&'static str]> {
+        self.lookup(|values| values.arrays, sql, kind)
+    }
+
+    /// Host types a parameter of `sql` also binds from.
+    pub fn binds(&self, sql: &str, kind: Option<&str>) -> Option<&'static [&'static str]> {
+        self.lookup(|values| values.binds, sql, kind)
+    }
+
+    /// The host type of a value stored as the Python type `class`.
+    pub fn class(&self, class: &str) -> Option<&'static str> {
         self.values
             .iter()
-            .flat_map(|values| values.reads.iter().copied())
+            .flat_map(|values| values.classes)
+            .find(|(known, _)| *known == class)
+            .map(|(_, host)| *host)
+    }
+
+    /// The host type of a value no table names.
+    pub fn otherwise(&self) -> Option<&'static str> {
+        self.values.iter().find_map(|values| values.otherwise)
+    }
+
+    fn lookup(
+        &self,
+        table: impl Fn(&Values) -> Table,
+        sql: &str,
+        kind: Option<&str>,
+    ) -> Option<&'static [&'static str]> {
+        let find = |key: &str| {
+            self.values
+                .iter()
+                .flat_map(&table)
+                .find(|(known, _)| *known == key)
+                .map(|(_, host)| *host)
+        };
+        find(sql).or_else(|| find(kind?))
     }
 
     /// Whether it refuses a text value for a parameter of host type `expected`, a strict type

@@ -63,7 +63,7 @@ r[config.driver]
 language's driver definitions that declare value types, and reject any other value with an
 error that lists them; a dialect the driver does not declare ignores it, as today
 (`r[hosts.drivers.files]`).
-Status: planned (plans/2026-12-12-driver-files.md)
+Verified by: rust/crates/sqlty-config/tests/config.rs, rust/crates/sqlty-wasm/tests/query.rs::query_rejects_a_typescript_driver_of_another_dialect
 
 r[config.types]
 `[types]` MUST map a SQL type or a `table.column` to the Python type a converter above
