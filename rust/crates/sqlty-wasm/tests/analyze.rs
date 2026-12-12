@@ -90,6 +90,22 @@ fn tokens_of_a_long_line_count_utf16_units() {
 }
 
 #[test]
+fn tokens_cover_the_query_of_a_driver_call() {
+    let source = "import sqlite3\nconn = sqlite3.connect(\"a\")\nconn.execute(\"SELECT id FROM users\")\nq = \"SELECT 1\"\n";
+    let found = tokens(source, SCHEMA);
+    assert_eq!(
+        found,
+        [
+            (2, 14, 6, "keyword"),
+            (2, 21, 2, "property"),
+            (2, 24, 4, "keyword"),
+            (2, 29, 5, "class")
+        ]
+        .map(|(line, start, length, kind)| (line, start, length, kind.to_string()))
+    );
+}
+
+#[test]
 fn tokens_are_those_of_the_source_when_a_query_is_sent() {
     let source = "q = \"--sql\\nSELECT id FROM users WHERE id = 1\"\n";
     let request = json!({"op": "tokens", "source": source, "schema": SCHEMA, "sql": "SELECT 1"});

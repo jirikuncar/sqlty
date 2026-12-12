@@ -124,6 +124,19 @@ fn checks_the_calls_of_configured_and_project_helpers() {
 }
 
 #[test]
+fn completion_context_starts_the_query_of_a_driver_call() {
+    let mut workspace = project();
+    let path = Path::new("/repo/app/drive.py");
+    let text =
+        "import sqlite3\nconn = sqlite3.connect(\"a\")\nconn.execute(\"SELECT id FROM users\")\n";
+    workspace.check(path, text).expect("checks");
+    assert_eq!(
+        workspace.completion(path).expect("completes").helper_starts,
+        [56]
+    );
+}
+
+#[test]
 fn checks_the_calls_of_a_helper_annotated_in_the_project() {
     let mut workspace = opened(&[
         ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),

@@ -542,12 +542,7 @@ impl<'s> Run<'s> {
             return Ok(locate::Queries::tagged(text, &tags, self.dialect));
         }
         let starts: Vec<usize> = Source::new(text, self.version)
-            .map(|parsed| {
-                check::sites(&parsed, self.helpers.as_deref(), None, None)
-                    .into_iter()
-                    .filter_map(|site| site.start)
-                    .collect()
-            })
+            .map(|parsed| check::query_starts(&parsed, self.helpers.as_deref(), None, None))
             .unwrap_or_default();
         Ok(locate::Queries::new(text, &self.style()?, &starts))
     }

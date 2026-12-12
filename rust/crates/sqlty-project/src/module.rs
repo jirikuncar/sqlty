@@ -203,12 +203,10 @@ pub fn format(text: &str, checker: &Checker<'_>) -> String {
     )
 }
 
-/// The byte offsets of the string literals the helper calls of `parsed` pass as their query.
+/// The byte offsets of the string literals the helper and driver calls of `parsed` pass as
+/// their query.
 pub fn helper_starts(parsed: &Source, module: Option<&str>, checker: &Checker<'_>) -> Vec<usize> {
-    check::sites(parsed, checker.helpers, module, checker.variants)
-        .into_iter()
-        .filter_map(|site| site.start)
-        .collect()
+    check::query_starts(parsed, checker.helpers, module, checker.variants)
 }
 
 /// How the queries of `text` fare, as `sqlty check --statistics` counts them: `typed`,

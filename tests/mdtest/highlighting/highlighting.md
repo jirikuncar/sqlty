@@ -79,6 +79,24 @@ fetch_all("SELECT id FROM users WHERE name = %(name)s OR id = %s", tuple[int])
 # highlighted: parameter %s
 ```
 
+## Driver call
+
+The query a driver call runs is highlighted when the file shows the receiver is a
+connection, with no `--sql` marker. The same string elsewhere is not.
+
+```python
+import sqlite3
+
+conn = sqlite3.connect("app.db")
+conn.execute("SELECT id FROM users WHERE id = ?", (1,))
+# highlighted: keyword SELECT
+# highlighted: keyword FROM
+# highlighted: keyword WHERE
+# highlighted: operator =
+# highlighted: parameter ?
+plain = "SELECT id FROM users"
+```
+
 ## Dialect
 
 MySQL reads `#` as a comment and `?` as a placeholder.

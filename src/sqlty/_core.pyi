@@ -272,6 +272,13 @@ def module_calls(
     module: str | None = None,
     variants: int | None = None,
 ) -> list[tuple[tuple[int, int] | None, list[str], str | None, int | None]]: ...
+def query_starts(
+    source: str,
+    *,
+    version: tuple[int, int],
+    index: ModuleIndex | None = None,
+    module: str | None = None,
+) -> list[int]: ...
 def add_json_types(
     source: str,
     *,

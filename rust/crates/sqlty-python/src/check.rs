@@ -1417,6 +1417,32 @@ pub fn sites(
         .collect()
 }
 
+/// The byte offsets of the string literals the helper and driver calls of `source` pass
+/// as their query.
+pub fn query_starts(
+    source: &Source,
+    helpers: Option<&HelperIndex>,
+    module: Option<&str>,
+    variants: Option<usize>,
+) -> Vec<usize> {
+    let facts = ModuleFacts::new(source);
+    let types = std::cell::OnceCell::new();
+    let types = || -> &dyn crate::arg_types::ArgTypes {
+        types.get_or_init(|| facts.arg_types(helpers.map(|helpers| Project { helpers, module })))
+    };
+    let helper_calls = helper_calls_in(&facts, helpers, module, variants, &types);
+    let (driver_calls, _, _) = driver_calls_in(source, &facts, &types, helpers.is_some());
+    let mut starts: Vec<usize> = helper_calls
+        .iter()
+        .filter(|call| call.literal)
+        .chain(&driver_calls)
+        .filter_map(|call| call.query_span.map(|span| span.0))
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
+    starts
+}
+
 /// [`diagnostics`] of `parsed`, else [`unparsed`] of `text`; a panic becomes one
 /// `internal-error` in their place, so one module cannot stop a whole check.
 pub fn module(text: &str, parsed: Option<&Arc<Source>>, run: &Run<'_>) -> Found {

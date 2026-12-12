@@ -31,6 +31,7 @@ from sqlty._core import highlight_source as _highlight_source
 from sqlty._core import load_schema as _load_schema
 from sqlty._core import module_calls as _module_calls
 from sqlty._core import module_diagnostics as _module_diagnostics
+from sqlty._core import query_starts as _query_starts
 from sqlty._core import rewrite_source as _rewrite_source
 from sqlty._core import schema_skipped_objects as _schema_skipped_objects
 from sqlty._core import strip_source as _strip_source
@@ -608,7 +609,12 @@ def _typed(source: str, original: str, settings: Settings) -> str:
 
 
 def _helper_starts(parsed: ParsedSource, settings: Settings) -> list[int]:
-    return [start for _, _, _, start in helper_sites(parsed, settings.helpers) if start is not None]
+    return _query_starts(
+        parsed.text,
+        version=sys.version_info[:2],
+        index=None if settings.helpers is None else settings.helpers.rust(),
+        module=parsed.module,
+    )
 
 
 type _Site = tuple[tuple[int, int] | None, list[str], str | None, int | None]

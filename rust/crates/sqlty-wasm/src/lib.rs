@@ -412,7 +412,10 @@ pub fn run(request: &str) -> String {
     let Ok(uri) = Uri::from_str(&request.uri) else {
         return error(format!("not a URI: {}", request.uri));
     };
-    let queries = Queries::new(source, &options.style, &[]);
+    let starts = Source::new(source, VERSION)
+        .map(|parsed| check::query_starts(&parsed, None, None, settings.variants))
+        .unwrap_or_default();
+    let queries = Queries::new(source, &options.style, &starts);
     let params = |source: String| match param_types {
         true => add_param_types(&source, &options, false),
         false => source,

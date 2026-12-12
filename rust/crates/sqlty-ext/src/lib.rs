@@ -1058,6 +1058,25 @@ type SiteTuple = (
 /// `(typed lines, queries, unchecked rule, literal start)`; none in a source that does
 /// not parse.
 #[pyfunction]
+#[pyo3(signature = (source, *, version, index = None, module = None))]
+fn query_starts(
+    py: Python<'_>,
+    source: &str,
+    version: (u8, u8),
+    index: Option<PyRef<'_, ModuleIndex>>,
+    module: Option<&str>,
+) -> Vec<usize> {
+    let helpers = index.map(|index| Arc::clone(&index.0));
+    detach(py, || {
+        parsed_module(source, version, module, helpers.as_deref())
+            .map(|parsed| {
+                sqlty_python::check::query_starts(&parsed, helpers.as_deref(), module, None)
+            })
+            .unwrap_or_default()
+    })
+}
+
+#[pyfunction]
 #[pyo3(signature = (source, *, version, index = None, name = None, module = None, variants = None))]
 fn module_calls(
     py: Python<'_>,
@@ -2103,6 +2122,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(add_json_types, m)?)?;
     m.add_function(wrap_pyfunction!(add_row_types, m)?)?;
     m.add_function(wrap_pyfunction!(module_calls, m)?)?;
+    m.add_function(wrap_pyfunction!(query_starts, m)?)?;
     m.add_class::<ModuleIndex>()?;
     m.add_function(wrap_pyfunction!(query_sites, m)?)?;
     m.add_function(wrap_pyfunction!(complete_source, m)?)?;
