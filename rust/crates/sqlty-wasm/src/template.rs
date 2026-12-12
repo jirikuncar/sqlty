@@ -253,11 +253,19 @@ impl Variant {
 }
 
 fn after_in(sql: &[u16]) -> bool {
-    let text = String::from_utf16_lossy(sql);
-    let head = text.trim_end();
-    head.rsplit(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-        .next()
-        .is_some_and(|word| word.eq_ignore_ascii_case("in"))
+    let word = |unit: &u16| {
+        char::from_u32(u32::from(*unit))
+            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$')
+    };
+    let blank = |unit: &u16| char::from_u32(u32::from(*unit)).is_some_and(char::is_whitespace);
+    let end = sql.len() - sql.iter().rev().take_while(|unit| blank(unit)).count();
+    let start = end
+        - sql[..end]
+            .iter()
+            .rev()
+            .take_while(|unit| word(unit))
+            .count();
+    end - start == 2 && String::from_utf16_lossy(&sql[start..end]).eq_ignore_ascii_case("in")
 }
 
 impl Template {
