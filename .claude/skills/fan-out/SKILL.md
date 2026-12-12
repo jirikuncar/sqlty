@@ -1,6 +1,6 @@
 ---
 name: fan-out
-description: Split a batch of findings or a large SQLTy change into parallel work - architect, coder and integrator agents that measure and reject regressions, or one thread or session per finding.
+description: Splits a batch of findings or a large SQLTy change into parallel work - architect, coder and integrator agents that measure and reject regressions, or one thread or session per finding.
 metadata:
   internal: "true"
 ---
@@ -11,14 +11,22 @@ Arguments: `agents` (default) or `threads`.
 
 ## agents
 
-- **Architect** (strongest model): starts from the approved `spec` delta and plan and splits it into small independent tasks with acceptance criteria, files, tests and the expected perf effect. Writes no code.
-- **Coders** (fast model): one task each with the [`build`](../build/SKILL.md) skill, branch `<area>/<task>` in its own worktree, affected tests only, no PRs. A task comes back to its coder when a gate fails, not after the integrator's review.
-- **Integrator**: merges task branches one at a time into `<area>/integration`, runs `make bench-ab` against main after each merge (CPU, wall, RSS, output identical). Rejects a task that regresses beyond noise or breaks the check budget or linear scaling, and returns it to its coder with the numbers.
+- **Architect** (strongest model): splits the approved delta and plan into small
+  independent tasks with acceptance criteria, files, tests and expected perf effect. Writes
+  no code.
+- **Coders** (fast model): one task each with [`build`](../build/SKILL.md), branch
+  `<area>/<task>` in its own worktree, no PRs. A failed gate returns the task to its coder.
+- **Integrator**: merges task branches one at a time into `<area>/integration` and runs
+  `make bench-ab` against main after each. Rejects a task that regresses or breaches
+  `spec/perf.md`, and returns it with the numbers.
 
-Every brief starts with the standards, before the task: AGENTS.md "Standards come first" and the REVIEW.md items of the area, then the check budget, no force push, stage named paths, cargo target dirs under `rust/target/`. Coders in Claude Code get the edit hook (`.claude/settings.json`); others run `uv run prek run --files <path>` after each file.
+Each brief starts with: AGENTS.md, the REVIEW.md sections of the area, no force push, stage
+named paths, cargo target dirs under `rust/target/`.
 
 ## threads
 
-One thread or session per finding, titled by its goal. Brief each with the finding, evidence, files, rules above, and to report back when a branch is ready. Keep a table here: finding, owner, state. Do not do the work here.
+One thread or session per finding, titled by its goal, briefed with the finding, evidence,
+files and the rules above. Track finding, owner and state here; do not do the work here.
 
-End with a table per task (merged, rejected with reason, skipped), the final A/B vs main, branches pushed, and which are ready for a PR.
+Report: per task merged, rejected (why) or skipped; the final A/B against main; branches
+ready for a PR.

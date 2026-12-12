@@ -1,163 +1,118 @@
-# AGENTS.md — Development conventions for AI agents and contributors
+# AGENTS.md
 
-Use `uv` for all Python commands. Setup, test and build commands and the
-architecture live in [DEVELOPMENT.md](DEVELOPMENT.md); review rules in [REVIEW.md](REVIEW.md).
+Instructions for coding agents. Commands and architecture: [DEVELOPMENT.md](DEVELOPMENT.md).
+Review: [REVIEW.md](REVIEW.md). Run Python through `uv`.
 
-## How to work
+## Workflow
 
-Four rules, from [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills).
-They bias toward caution over speed; for trivial tasks, use judgment.
+1. [`spec`](.claude/skills/spec/SKILL.md): edit `spec/` and its mdtests first, committed alone;
+   wait for the maintainer's approval.
+2. [`build`](.claude/skills/build/SKILL.md): implement the approved delta.
+3. [`ship`](.claude/skills/ship/SKILL.md): sync, test, measure, review, push.
 
-### 1. Think before coding
+- A commit that changes code without a spec delta carries `Spec: none (<reason>)`
+  (`check-spec`, `check_spec_first.py`).
+- A fix starts with a test that fails without it; a behavior change gets an
+  [mdtest](.claude/rules/mdtest.md).
+- A plan lives in `plans/YYYY-MM-DD-<slug>.md` until it ships; then delete it and move what
+  is left to `plans/2026-02-13-future.md` or an issue (`check_spec.py --shipped`).
+- If a request reads two ways, state both readings and ask. If a simpler approach exists,
+  say so.
 
-Don't assume. Don't hide confusion. Surface tradeoffs.
+## Code
 
-- State your assumptions. If uncertain, ask.
-- If a request reads more than one way, present the readings; don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- Spec first: [`spec/`](spec/README.md) says what SQLTy does. An issue, feature or bug fix
-  names the requirements it touches, edits `spec/` first (the delta with its mdtests,
-  committed alone), runs `scripts/check_spec.py`, resolves any contradiction in the spec,
-  and waits for approval of the delta before code ([`spec` skill](.claude/skills/spec/SKILL.md)),
-  then implements it with the [`build` skill](.claude/skills/build/SKILL.md).
-- A plan goes in `plans/YYYY-MM-DD-<slug>.md`; delete it once shipped and move what is
-  left to `plans/2026-02-13-future.md` or an issue.
+Each rule names the gate that enforces it. Ratchets (`scripts/*-baseline.txt`) only fall.
 
-### 2. Simplicity first
+- Write the minimum that solves the task: no options, abstractions or error handling
+  that nothing needs.
+- A special-case `if`, flag or `bool` parameter usually stands for a missing variant,
+  type or pass: add that instead.
+- Reuse what exists; SQL quotes, comments and placeholders live in `sqlty-sql`
+  `placeholders.rs` (`check-duplicates`).
+- At most five parameters per function; group the rest as `Settings` does (clippy
+  `too_many_arguments`, ruff `PLR0913`).
+- No conditional nested as the condition or branch of another; no chain of more than two
+  conditions: use `match`, a lookup table or early returns (`check-conditionals`, clippy
+  `excessive_nesting`, ruff `PLR0912`).
+- Touch only what the task needs. Keep a changed function at one level of abstraction
+  and its name true (clippy `too_many_lines`, ruff `PLR0915`).
+- Remove what your change made unused; report other dead code.
+- A bug found on the way gets its own commit and regression test first; CI red the change
+  did not cause gets its own pull request.
+- Output order never follows a hash (clippy `iter_over_hash_type`, `disallowed-methods`).
+- No index, slice, `unreachable!` or truncating cast that input can break (clippy
+  `indexing_slicing`, `string_slice`, `unreachable`, `cast_possible_truncation`).
+- Fix the cause, not the warning: no new `noqa`, `type: ignore`, `#[allow]`,
+  `coverage(off)`, `@ts-`, skip, `xfail` or `#[ignore]` (`check-escapes`).
+- Each check has a case it reports and one it accepts; every new line runs in a test
+  (`make test-coverage PACKAGES=<changed>`).
+- Logic lives in the Rust engine. Go and TypeScript keep only what reads their own syntax
+  and types ([adr/0024](adr/0024-host-code-stays-minimal.md)).
+- No `Any` or `any`: use `object`, `unknown`, a `Protocol`, a type parameter or a named
+  `cast`. An unavoidable site gets a row in [adr/0023](adr/0023-explicit-any.md) (ruff
+  `ANN401`, `test_explicit_any`).
+- No comments. A decision goes in [`adr/`](adr/README.md), a workaround in an issue
+  (`check-comments`).
+- A rule page's `order` sits in its group's block (`test_rule_docs`).
 
-Minimum code that solves the problem. Nothing speculative.
+When a review finds a class no gate covers, add the gate ([`learn`](.claude/skills/learn/SKILL.md)).
 
-- No features, options or configurability beyond what was asked.
-- No abstraction for single-use code; no error handling for states input cannot reach.
-- If 200 lines could be 50, rewrite them.
-- A new `if` for a special case may stand for a missing variant, type or pass. Fix the
-  cause where it arises rather than adding a flag, a boolean parameter or a caller check.
-- Public functions take at most five parameters; group the rest (as `Settings` does).
-- No conditional (`if`/`else` or ternary) that is the whole condition or branch of another,
-  and no `if`/`else if` chain, or `match` of only `_` guards, of more than two conditions: use
-  a `match` on the value, a lookup table or early returns (`scripts/check_conditionals.py`).
+## Hooks
 
-### 3. Surgical changes
-
-Touch only what you must. Clean up only your own mess.
-
-- Don't improve adjacent code, comments or formatting; match the existing style.
-- Within a function you change, keep one level of abstraction (clippy `too_many_lines` over
-  100, ruff `PLR0915`) and a name that says what it does. Rename or move it only when your
-  change makes the name or home wrong.
-- Remove what your change made unused. Mention unrelated dead code; don't delete it.
-- A bug found on the way gets its own commit with a regression test, before the
-  refactor or speedup that exposed it. CI red that the
-  change did not cause is fixed in a separate pull request.
-
-Every changed line should trace to the request.
-
-### 4. Goal-driven execution
-
-Define success criteria. Loop until verified.
-
-- A fix starts with a test that reproduces it; a feature with a test that specifies it.
-  Every behavior change gets an [mdtest](.claude/rules/mdtest.md).
-- For multi-step work, state each step with its check.
-- Run `uv run prek run --all-files` before every commit and fix what it reports
-  ([hooks](DEVELOPMENT.md#hooks)).
-- Done means: the code does what `spec/` says (no new divergence), prek passes, the
-  [performance objectives](#check-budget) hold (measured, not assumed), and a separate
-  agent has reviewed the branch with the [`review` skill](.claude/skills/review/SKILL.md),
-  given the branch name only. Review confirms; it is not where standards get applied.
-
-## Standards come first
-
-Write code that meets these from its first line. Each row is a finding reviews kept
-making, with the earliest check that now catches it; the edit hook
-(`scripts/agent_check.py`, [hooks](DEVELOPMENT.md#hooks)) runs after every edit, and the stop
-hook (`scripts/agent_stop.py`) runs all commit hooks before a turn ends.
-
-| Standard | Caught by |
-|----------|-----------|
-| Flat branches (Simplicity first) | edit hook, `check-conditionals`, clippy `excessive_nesting` (over six), ruff `PLR0912`, `PLR0915` |
-| Reuse what exists: search before writing a scanner, helper or table (SQL quotes, comments and placeholders: `sqlty-sql` `placeholders.rs`) | edit hook, `check-duplicates` (not tests, examples or `scripts/`) |
-| At most five parameters | clippy `too_many_arguments`, ruff `PLR0913` (not `tests/`, `scripts/`) |
-| Output order never follows a `HashMap` or `HashSet` | clippy `iter_over_hash_type`, `disallowed-methods` (`iter`, `keys`, `values`, `drain`) |
-| No index or slice that can panic on input: `.get()`, `split_at_checked`; no `unreachable!`; no silent truncating cast | clippy `indexing_slicing`, `string_slice`, `unreachable`, `cast_possible_truncation` |
-| No comments | edit hook, `check-comments` |
-| Fix the cause, not the warning: no new `# noqa`, `# type: ignore`, `#[allow]`, `coverage(off)`, `@ts-` escape, skip, `xfail` or `#[ignore]` | edit hook, `check-escapes` (not `scripts/`) |
-| Spec delta before code; a shipped plan is deleted | `check-spec`; `check_spec_first.py` (a spec-only commit before code, or a `Spec: none (<reason>)` trailer) in CI and `ship`; `check_spec.py --shipped` in `ship` |
-| Each check has a case it reports and one it accepts; every new line runs in a test written with it | `make test-coverage PACKAGES=<changed>` before review |
-| A rule page's `order` sits in its group's block | `test_rule_docs` |
-| An optional key of a JSON answer is left out, not `null` | review |
-| Linear cost within the [check budget](#check-budget) | `make bench-ab`, `bench-ci` |
-
-`check_clippy.py`, `check_comments.py` and `check_escapes.py` keep per-file baselines that may only fall. When a
-review finds a class no row covers, add the gate or the row ([`learn`](.claude/skills/learn/SKILL.md)),
-not only the fix.
+- Claude Code runs `scripts/agent_check.py` on each edited file and
+  `scripts/agent_stop.py` (prek on changed files) before a turn ends.
+- Other agents run `uv run prek run --files <path>` after each file.
 
 ## Check budget
 
-Performance objectives, blocking in work and review:
+[spec/perf.md](spec/perf.md) blocks work and review: SQL inference under 100 µs per query,
+Python inference faster than `ruff check` per file, cost linear in input size. How to
+measure: [performance](.claude/rules/performance.md).
 
-- SQL type inference (`analyze_select` + `analyze_params`, one parse in `analyze_query`)
-  takes under 100 µs per query, the time a database round trip takes.
-- Python type inference (`check_source` minus its SQL time), averaged per file, is faster
-  than single-threaded `ruff check` on the same files.
-- Performance scales at worst linearly with input size.
+## Done
 
-| Inference | Measured as | Budget | Guarded by |
-|-----------|-------------|--------|------------|
-| SQL, per query | `analyze_query`: one parse typed for columns and parameters, schema loaded | 100 µs | `bench-ci` (fails) |
-| Python, per file | `check_source` minus the SQL of its queries, schema loaded | `ruff check` per file | `bench-ci` `python_us_per_file` mean (fails) |
-
-How to measure, and why 100 µs: [performance](.claude/rules/performance.md).
+- The code does what `spec/` says; no new divergence.
+- `uv run prek run --from-ref origin/main --to-ref HEAD` passes.
+- The check budget holds, measured.
+- A separate agent reviewed the branch with the [`review`](.claude/skills/review/SKILL.md)
+  skill, given only the branch name.
 
 ## Invariants
 
-- `SQL[T]` is a `str` subclass. It works anywhere a string works.
-- `rewrite`/`strip` edit only the `SQL[T]()` wrapper and import lines, never string
-  content; see [sql-marker](.claude/rules/sql-marker.md) for the `--sql\n` marker.
-- [THREAT_MODEL.md](THREAT_MODEL.md) lists the trust boundaries a change must keep.
+- `SQL[T]` is a `str` subclass.
+- `rewrite` and `strip` edit only the `SQL[T]()` wrapper and import lines
+  ([sql-marker](.claude/rules/sql-marker.md)).
+- Keep the trust boundaries of [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## No exec
 
-`check` reads row types from source. It never executes, evaluates or imports what a
-checked file names, so checking an untrusted pull request is safe. The allowlist
-`tests/no_exec_allowlist.txt` is empty: never add a line. The harness: [no-exec](.claude/rules/no-exec.md).
+`check` never executes, evaluates or imports what a checked file names.
+`tests/no_exec_allowlist.txt` stays empty. Guards: [no-exec](.claude/rules/no-exec.md).
 
-## Repository
+## Git
 
-- No code comments. A decision the code cannot show goes in [`adr/`](adr/README.md), a hack in
-  an issue; public docs say what problem the item solves. `scripts/check_comments.py` lets a
-  file's count in `scripts/comment-baseline.txt` only fall ([`delete-comment`](.claude/skills/delete-comment/SKILL.md)).
-- Logic lives in the Rust engine, so every host shares it. Go and TypeScript or JavaScript
-  keep only what needs their language, mostly reading its syntax and types
-  ([adr/0024](adr/0024-host-code-stays-minimal.md)).
-- No `Any` in Python or `any` in TypeScript that a type checker reads: use `object`/`unknown`,
-  a `Protocol`, a type parameter or a named `cast`. A site with no alternative gets a row in
-  [adr/0023](adr/0023-explicit-any.md) (`tests/test_explicit_any.py`; ruff `ANN401` on every edit).
-- Never force-push, `--force-with-lease` included: resolve a rejected push without
-  rewriting remote history.
-- Follow the [AI-assisted contributions](CONTRIBUTING.md#ai-assisted-contributions)
-  policy: a `Co-Authored-By:` trailer naming the agent on every commit, and the agent
-  and its use in the pull request description.
-- `.claude/skills/` is for contributors and not shipped, unlike `skills/`.
-- This file and each `.claude/rules/` file stay under 200 lines, the
-  [recommended size](https://code.claude.com/docs/en/memory#write-effective-instructions)
-  (`test_agent_instructions_fit_the_recommended_size`). A topic only some files need
-  goes in a rule scoped to those `paths`.
+- Never force-push, `--force-with-lease` included.
+- Stage named paths; never `git add -A`.
+- Every commit has a `Co-Authored-By:` trailer naming the agent; a pull request names the
+  agent and what it did ([CONTRIBUTING.md](CONTRIBUTING.md#ai-assisted-contributions)).
+- `.claude/skills/` is internal; `skills/` ships to users.
 
 ## Topic rules
 
-Claude Code loads these when it reads a matching file; other agents read the one that
-fits before editing there.
+Claude Code loads these with matching files; other agents read the one that fits.
 
 | Rule | When |
 |------|------|
 | [writing-tests](.claude/rules/writing-tests.md) | Python and Rust tests |
-| [mdtest](.claude/rules/mdtest.md) | Writing or changing an mdtest |
-| [sql-marker](.claude/rules/sql-marker.md) | Writing SQL strings in tests, docs or examples |
+| [mdtest](.claude/rules/mdtest.md) | mdtests |
+| [sql-marker](.claude/rules/sql-marker.md) | SQL strings in tests, docs or examples |
 | [performance](.claude/rules/performance.md) | Rust check paths, benchmarks |
 | [no-exec](.claude/rules/no-exec.md) | `src/sqlty`, tests, the harness |
-| [inference-rules](.claude/rules/inference-rules.md) | Typing an operator, function or aggregate; the function catalog |
+| [inference-rules](.claude/rules/inference-rules.md) | Typing an operator, function or aggregate |
 | [completion-budget](.claude/rules/completion-budget.md) | Completion, hover, catalog index, language server |
 | [documentation](.claude/rules/documentation.md) | Docstrings, `--help`, README, `docs/` |
-| [type-checkers](.claude/rules/type-checkers.md) | mypy, ty and pyright on `src/sqlty` and examples |
+| [type-checkers](.claude/rules/type-checkers.md) | mypy, ty and pyright |
 | [agent-skills](.claude/rules/agent-skills.md) | The shipped `skills/` |
+
+Agent files stay small: AGENTS.md and each rule under 200 lines, each `SKILL.md` under 500
+lines with a description of at most 1,024 characters (`test_agent_instructions_fit_*`, `test_skills_fit_the_recommended_size`).

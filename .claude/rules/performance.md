@@ -7,7 +7,7 @@ paths:
 
 # Performance
 
-The budgets are in [AGENTS.md](../../AGENTS.md#check-budget).
+The budgets are in [spec/perf.md](../../spec/perf.md).
 
 ## Why 100 µs
 

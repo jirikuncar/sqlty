@@ -12,8 +12,8 @@ all welcome. By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT
 
 ## Development
 
-Setup, tests and architecture: [DEVELOPMENT.md](DEVELOPMENT.md).
-Conventions for both humans and AI agents: [AGENTS.md](AGENTS.md).
+Setup, tests, architecture and the hooks that enforce the code conventions:
+[DEVELOPMENT.md](DEVELOPMENT.md).
 
 ```bash
 uv sync --all-groups
@@ -36,7 +36,7 @@ uv run pytest
    Reference the issue it resolves (`Fixes #123`).
 5. Fill in the pull request template, including the AI disclosure.
 
-Reviewers apply [REVIEW.md](REVIEW.md). CI must pass before merge.
+CI must pass and a maintainer must approve before merge.
 
 ## AI-assisted contributions
 

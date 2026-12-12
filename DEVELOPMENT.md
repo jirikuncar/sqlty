@@ -1,7 +1,6 @@
 # Development Guide
 
-Setup, commands and architecture of SQLTy. Conventions for code, tests and docs
-live in [AGENTS.md](AGENTS.md); review rules in [REVIEW.md](REVIEW.md).
+Setup, commands and architecture of SQLTy. The [hooks](#hooks) enforce the code conventions.
 
 ## Prerequisites
 
@@ -53,14 +52,6 @@ runs only it). Each runs when the files it depends on change:
 On a pull request, CI also runs `scripts/check_spec_first.py`: code under `src/`, a crate's `src/`, `go/` or
 a package's `src/` comes after a commit that touches only `spec/`, `plans/`, `tests/mdtest/` and the CLI snapshots, unless a
 commit carries a `Spec: none (<reason>)` trailer.
-
-Claude Code runs the per-file part sooner: after each edit, `.claude/settings.json` runs
-`scripts/agent_check.py` on the edited file (ruff, `rustfmt` or `gofmt`, `rumdl`, conditionals,
-the comment and escape counts, `check_spec.py` for `spec/`, new copies) and hands what fails
-back to the agent, so a problem is fixed where it is written. Before the agent finishes a turn,
-`scripts/agent_stop.py` runs every commit hook on the changed and untracked files, `clippy`
-included, and hands what fails back once before the turn may end. Other agents run
-`uv run prek run --files <path>` after each file.
 
 Hooks that edit files run one at a time; the read-only checks run in
 parallel. CI's Lint job runs the commit hooks on the files a pull request changes,
@@ -315,7 +306,7 @@ make bench-corpus     # sqlty check on pinned real repositories (benchmarks/corp
 
 - `bench-ci` (`benchmarks/bench_project.py`, with `tests/test_performance.py`)
   measures CLI wall time and RSS on a synthetic project, and SQL and Python inference
-  against their budgets (AGENTS.md "Check budget"); the `Performance budget` CI job
+  against their budgets ([spec/perf.md](spec/perf.md)); the `Performance budget` CI job
   runs it. [benchmarks/README.md](benchmarks/README.md) has the metrics and the budget
   rules.
 - `bench-rust` covers catalog load (50 to 5000 tables with functions), the

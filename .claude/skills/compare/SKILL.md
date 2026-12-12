@@ -1,6 +1,6 @@
 ---
 name: compare
-description: Compare SQLTy with a similar tool or project (named, or found by search) and report gaps, with each claim checked against its source code, docs or a run.
+description: Compares SQLTy with a similar tool or project (named, or found by search) and reports gaps, each claim checked against its source code, docs or a run.
 metadata:
   internal: "true"
 ---

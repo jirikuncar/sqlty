@@ -1,6 +1,6 @@
 ---
 name: delete-comment
-description: Delete SQLTy code comments, doc comments and docstrings - classify each as tautology, stale, excuse or decision record, delete it, file an issue per excuse, move decisions into adr/, lower scripts/comment-baseline.txt.
+description: Deletes SQLTy code comments, doc comments and docstrings - classifies each as tautology, stale, excuse or decision record, files an issue per excuse, moves decisions into adr/, and lowers scripts/comment-baseline.txt.
 metadata:
   internal: "true"
 ---
