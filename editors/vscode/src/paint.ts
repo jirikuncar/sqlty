@@ -103,6 +103,15 @@ async function load(uri: vscode.Uri): Promise<Theme> {
   };
 }
 
+const EMPTY: Theme = { semantic: {}, rules: [] };
+const STYLE = [
+  "editor.semanticTokenColorCustomizations",
+  "editor.tokenColorCustomizations",
+  "sqlty.highlighting.enable",
+];
+
+type Customized<T> = T & Record<string, T | undefined>;
+
 async function activeTheme(): Promise<Theme> {
   const name = vscode.workspace.getConfiguration("workbench").get<string>("colorTheme");
   const contribution = vscode.extensions.all
@@ -119,30 +128,48 @@ async function activeTheme(): Promise<Theme> {
       })),
     )
     .find((theme) => theme.id === name || theme.label === name);
-  const theme = contribution ? await load(contribution.uri) : { semantic: {}, rules: [] };
-  const semantic = vscode.workspace
-    .getConfiguration("editor")
-    .get<{ rules?: Theme["semantic"] }>("semanticTokenColorCustomizations");
-  const textMate = vscode.workspace
-    .getConfiguration("editor")
-    .get<{ textMateRules?: Rule[] }>("tokenColorCustomizations");
+  const theme = contribution ? await load(contribution.uri).catch(() => EMPTY) : EMPTY;
+  const editor = vscode.workspace.getConfiguration("editor");
+  const semantic = editor.get<Customized<{ rules?: Theme["semantic"] }>>(
+    "semanticTokenColorCustomizations",
+  );
+  const textMate = editor.get<Customized<{ textMateRules?: Rule[] }>>("tokenColorCustomizations");
+  const own = `[${name}]`;
   return {
-    semantic: { ...theme.semantic, ...semantic?.rules },
-    rules: [...theme.rules, ...(textMate?.textMateRules ?? [])],
+    semantic: { ...theme.semantic, ...semantic?.rules, ...semantic?.[own]?.rules },
+    rules: [
+      ...theme.rules,
+      ...(textMate?.textMateRules ?? []),
+      ...(textMate?.[own]?.textMateRules ?? []),
+    ],
   };
 }
 
 export class Painter implements vscode.Disposable {
   private theme: Promise<Theme> | undefined;
   private readonly kinds = new Map<string, vscode.TextEditorDecorationType>();
+  private readonly painted = new Map<string, [Tokens | null, Legend]>();
+  private readonly listeners = [
+    vscode.window.onDidChangeActiveColorTheme(() => this.refresh()),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (STYLE.some((section) => event.affectsConfiguration(section))) {
+        this.refresh();
+      }
+    }),
+  ];
 
   async paint(editor: vscode.TextEditor, tokens: Tokens | null, legend: Legend): Promise<void> {
     if (tokens !== null && tokens.version !== editor.document.version) {
       return;
     }
+    const uri = editor.document.uri;
+    this.painted.set(uri.toString(), [tokens, legend]);
+    const enabled = vscode.workspace
+      .getConfiguration("sqlty", uri)
+      .get<boolean>("highlighting.enable", true);
     const theme = await (this.theme ??= activeTheme());
     const ranges = new Map<string, vscode.Range[]>();
-    for (const [range, keys] of decode(tokens?.data ?? [], legend)) {
+    for (const [range, keys] of decode((enabled && tokens?.data) || [], legend)) {
       const style = JSON.stringify(styleOf(theme, keys));
       ranges.set(style, [...(ranges.get(style) ?? []), range]);
     }
@@ -165,9 +192,29 @@ export class Painter implements vscode.Disposable {
     }
   }
 
+  clear(): void {
+    this.reset();
+    this.painted.clear();
+  }
+
   dispose(): void {
+    this.clear();
+    this.listeners.forEach((listener) => listener.dispose());
+  }
+
+  private reset(): void {
     this.kinds.forEach((kind) => kind.dispose());
     this.kinds.clear();
     this.theme = undefined;
+  }
+
+  private refresh(): void {
+    this.reset();
+    for (const editor of vscode.window.visibleTextEditors) {
+      const painted = this.painted.get(editor.document.uri.toString());
+      if (painted !== undefined) {
+        void this.paint(editor, ...painted);
+      }
+    }
   }
 }

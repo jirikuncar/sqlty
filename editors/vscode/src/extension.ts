@@ -39,11 +39,12 @@ let output: vscode.LogOutputChannel | undefined;
 let wasm: Promise<Engine> | undefined;
 let queue: Promise<void> = Promise.resolve();
 let pending: Promise<void> | undefined;
-const painter = new Painter();
+let painter: Painter;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   extension = context.extensionUri;
   output = vscode.window.createOutputChannel("sqlty", { log: true });
+  painter = new Painter();
   const workspace = vscode.languages.createDiagnosticCollection("sqlty-workspace");
   context.subscriptions.push(
     output,
@@ -73,10 +74,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.workspace.onDidChangeWorkspaceFolders(() => void restart()),
     vscode.workspace.onDidGrantWorkspaceTrust(() => void restart()),
     painter,
-    vscode.window.onDidChangeActiveColorTheme(() => {
-      painter.dispose();
-      vscode.window.visibleTextEditors.forEach((editor) => void repaint(editor.document.uri));
-    }),
     vscode.window.onDidChangeVisibleTextEditors((editors) =>
       editors.forEach((editor) => void repaint(editor.document.uri)),
     ),
@@ -178,6 +175,7 @@ async function stop(): Promise<void> {
   void vscode.commands.executeCommand("setContext", "sqlty.server", false);
   engine?.dispose();
   engine = undefined;
+  painter.clear();
   const stopping = roots;
   roots = [];
   for (const { client } of stopping) {
@@ -247,9 +245,11 @@ async function repaint(uri: vscode.Uri): Promise<void> {
   ) {
     return;
   }
-  const tokens = await client.sendRequest<Tokens | null>(method, {
-    textDocument: { uri: client.code2ProtocolConverter.asUri(uri) },
-  });
+  const tokens = await client
+    .sendRequest<Tokens | null>(method, {
+      textDocument: { uri: client.code2ProtocolConverter.asUri(uri) },
+    })
+    .catch(() => null);
   editors.forEach((editor) => void painter.paint(editor, tokens, legend));
 }
 

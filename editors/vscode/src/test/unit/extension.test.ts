@@ -350,7 +350,10 @@ test("the strings the server reads are painted after each check of a visible fil
   const [ranges] = [...shown.decorations.values()];
   assert.deepEqual([ranges[0].start.character, ranges[0].end.character], [4, 5]);
   await fire("editors", [shown]);
-  await fire("theme");
   await setTimeout(5);
-  assert.equal(requests().length, 3);
+  assert.equal(requests().length, 2);
+  await deactivate();
+  assert.ok(
+    [...shown.decorations.keys()].every((kind) => (kind as { disposed: boolean }).disposed),
+  );
 });

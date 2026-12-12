@@ -361,7 +361,13 @@ export const window = {
   visibleTextEditors: [] as ReturnType<typeof editor>[],
   onDidChangeVisibleTextEditors: event("editors"),
   onDidChangeActiveColorTheme: event("theme"),
-  createTextEditorDecorationType: (options: object) => ({ options, dispose: () => undefined }),
+  createTextEditorDecorationType: (options: object) => ({
+    options,
+    disposed: false,
+    dispose() {
+      this.disposed = true;
+    },
+  }),
   showErrorMessage: async (message: string) => calls.push(["showErrorMessage", message]),
   showInformationMessage: async (message: string) =>
     calls.push(["showInformationMessage", message]),

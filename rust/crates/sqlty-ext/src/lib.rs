@@ -1054,9 +1054,6 @@ type SiteTuple = (
     Option<usize>,
 );
 
-/// The helper calls of `source` as `sqlty_python::check::sites` reads them:
-/// `(typed lines, queries, unchecked rule, literal start)`; none in a source that does
-/// not parse.
 #[pyfunction]
 #[pyo3(signature = (source, *, version, index = None, module = None))]
 fn query_starts(
@@ -1076,6 +1073,9 @@ fn query_starts(
     })
 }
 
+/// The helper calls of `source` as `sqlty_python::check::sites` reads them:
+/// `(typed lines, queries, unchecked rule, literal start)`; none in a source that does
+/// not parse.
 #[pyfunction]
 #[pyo3(signature = (source, *, version, index = None, name = None, module = None, variants = None))]
 fn module_calls(

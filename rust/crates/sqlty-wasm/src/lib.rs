@@ -412,10 +412,11 @@ pub fn run(request: &str) -> String {
     let Ok(uri) = Uri::from_str(&request.uri) else {
         return error(format!("not a URI: {}", request.uri));
     };
-    let starts = Source::new(source, VERSION)
-        .map(|parsed| check::query_starts(&parsed, None, None, settings.variants))
-        .unwrap_or_default();
-    let queries = Queries::new(source, &options.style, &starts);
+    let starts = || {
+        Source::new(source, VERSION)
+            .map(|parsed| check::query_starts(&parsed, None, None, settings.variants))
+            .unwrap_or_default()
+    };
     let params = |source: String| match param_types {
         true => add_param_types(&source, &options, false),
         false => source,
@@ -447,7 +448,13 @@ pub fn run(request: &str) -> String {
         SourceOp::Complete => match if bare {
             Some(analyzer::complete(sql, offset, dialect, options.schema, 50))
         } else {
-            locate::complete(&queries, offset, dialect, options.schema, 50)
+            locate::complete(
+                &Queries::new(source, &options.style, &starts()),
+                offset,
+                dialect,
+                options.schema,
+                50,
+            )
         } {
             Some(found) => completed(sqlty_lsp::editor::completion(found, &index, false)),
             None => Value::Null,
@@ -455,13 +462,23 @@ pub fn run(request: &str) -> String {
         SourceOp::Hover => json!(if bare {
             analyzer::hover(sql, offset, dialect, options.schema)
         } else {
-            locate::hover(&queries, offset, dialect, options.schema)
+            locate::hover(
+                &Queries::new(source, &options.style, &starts()),
+                offset,
+                dialect,
+                options.schema,
+            )
         }
         .map(|found| sqlty_lsp::editor::hover(found, &index))),
         SourceOp::Signature => json!(if bare {
             analyzer::signature_help(sql, offset, dialect, options.schema)
         } else {
-            locate::signature_help(&queries, offset, dialect, options.schema)
+            locate::signature_help(
+                &Queries::new(source, &options.style, &starts()),
+                offset,
+                dialect,
+                options.schema,
+            )
         }
         .map(|found| sqlty_lsp::editor::signature_help(&found))),
         SourceOp::Definition => {
@@ -469,7 +486,13 @@ pub fn run(request: &str) -> String {
             let found = if bare {
                 analyzer::definition(sql, offset, dialect, options.schema, schema_sql)
             } else {
-                locate::definition(&queries, offset, dialect, options.schema, schema_sql)
+                locate::definition(
+                    &Queries::new(source, &options.style, &starts()),
+                    offset,
+                    dialect,
+                    options.schema,
+                    schema_sql,
+                )
             };
             let schema_units = sqlty_python::utf16::Utf16::new(&request.schema);
             let files: Vec<_> = request
@@ -487,7 +510,7 @@ pub fn run(request: &str) -> String {
             )))
         }
         SourceOp::Tokens => json!(sqlty_lsp::editor::tokens(
-            queries.highlights(dialect, schema.as_deref()),
+            Queries::new(source, &options.style, &starts()).highlights(dialect, schema.as_deref()),
             &LineIndex::new(source, &PositionEncodingKind::UTF16)
         )),
         SourceOp::Diagnostics => {

@@ -3,9 +3,10 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 
 import { decode, Painter, parse, styleOf } from "../../paint";
-import { editor, extensions, Range, settings, Uri } from "./vscode";
+import { editor, extensions, fire, Range, settings, Uri, window } from "./vscode";
 
 const legend = {
   tokenTypes: ["keyword", "function", "property"],
@@ -122,4 +123,50 @@ test("the painter colors with the active theme and skips stale answers", async (
     textDecoration: undefined,
   });
   plain.dispose();
+});
+
+test("a theme change, a setting or a theme that does not load repaints the last answer", async () => {
+  const root = mkdtempSync(join(tmpdir(), "theme-"));
+  writeFileSync(join(root, "broken.json"), "<plist/>");
+  extensions.all = [
+    {
+      extensionUri: Uri.file(root),
+      packageJSON: { contributes: { themes: [{ id: "Broken", path: "broken.json" }] } },
+    },
+  ];
+  settings.set("workbench.colorTheme", "Broken");
+  settings.set("editor.semanticTokenColorCustomizations", {
+    "[Broken]": { rules: { keyword: "#dddddd" } },
+  });
+  const painter = new Painter();
+  const shown = editor({ uri: Uri.file(join(root, "q.py")), version: 1 });
+  window.visibleTextEditors = [
+    shown,
+    editor({ uri: Uri.file(join(root, "other.py")), version: 1 }),
+  ];
+  const colors = () =>
+    [...shown.decorations]
+      .filter(([kind, ranges]) => !(kind as { disposed: boolean }).disposed && ranges.length > 0)
+      .map(([kind]) => (kind as { options: { color?: string } }).options.color);
+  await painter.paint(shown as never, { version: 1, data: [0, 0, 6, 0, 0] }, legend);
+  assert.deepEqual(colors(), ["#dddddd"]);
+
+  settings.set("editor.semanticTokenColorCustomizations", {
+    "[Broken]": { rules: { keyword: "#eeeeee" } },
+  });
+  await fire("configuration", {
+    affectsConfiguration: (section: string) => section.startsWith("editor.semantic"),
+  });
+  await fire("configuration", { affectsConfiguration: () => false });
+  await setImmediate();
+  assert.deepEqual(colors(), ["#eeeeee"]);
+
+  settings.set("sqlty.highlighting.enable", false);
+  await fire("theme");
+  await setImmediate();
+  assert.deepEqual(colors(), []);
+  painter.dispose();
+  settings.clear();
+  extensions.all = [];
+  window.visibleTextEditors = [];
 });

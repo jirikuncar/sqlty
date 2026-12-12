@@ -186,6 +186,20 @@ fn sqlty_tokens_answer_whatever_the_languages_and_name_the_version() {
 }
 
 #[test]
+fn sqlty_tokens_answer_nothing_while_highlighting_is_off() {
+    let mut client = Client::with(
+        &json!({}),
+        &json!({"highlighting": {"enable": false}}),
+        None,
+    );
+    let uri = "file:///work/q.py";
+    client.open(uri, "q = \"--sql\\nSELECT 1\"\n");
+    let answer = client.request("sqlty/tokens", json!({"textDocument": {"uri": uri}}));
+    assert_eq!(answer, serde_json::Value::Null);
+    client.shutdown();
+}
+
+#[test]
 fn a_typescript_template_is_colored_and_its_interpolations_are_not() {
     let mut client = Client::with(&json!({}), &json!({}), Some(SCHEMA));
     let uri = "file:///work/q.ts";
