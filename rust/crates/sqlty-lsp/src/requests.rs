@@ -25,6 +25,13 @@ pub const FORMAT: &str = "source.format.sqlty";
 /// were computed for, so an editor can paint them without registering a token provider.
 pub const TOKENS: &str = "sqlty/tokens";
 
+#[derive(serde::Serialize)]
+struct Versioned {
+    version: i32,
+    #[serde(flatten)]
+    tokens: lsp_types::SemanticTokens,
+}
+
 /// The code action kind of `sqlty rewrite`.
 pub const REWRITE: &str = "source.rewrite.sqlty";
 
@@ -131,12 +138,11 @@ impl Shared {
                     TOKENS => document
                         .filter(|_| self.highlighting.highlighting)
                         .map(|document| {
-                            let mut answer =
-                                serde_json::to_value(tokens(document)).unwrap_or_default();
-                            if let Some(fields) = answer.as_object_mut() {
-                                fields.insert("version".into(), document.version.into());
-                            }
-                            answer
+                            serde_json::to_value(Versioned {
+                                version: document.version,
+                                tokens: tokens(document),
+                            })
+                            .unwrap_or_default()
                         }),
                     _ => document
                         .filter(|document| self.highlights(document))
