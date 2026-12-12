@@ -43,7 +43,7 @@ runs only it). Each runs when the files it depends on change:
 | `scripts/check_escapes.py` (lint, type and coverage escapes and skipped tests; lowers `scripts/escape-baseline.txt` in place) | Same files, outside `scripts/` |
 | `scripts/check_conditionals.py` (no nested conditionals, no `if`/`else if` chain over two conditions) | Python, Rust, Go, JavaScript and TypeScript files |
 | `scripts/check_duplicates.py` (`jscpd`, `.jscpd.json`: no block of `minTokens` or more outside `scripts/` that repeats code the merge base with `origin/main` has) | Python, Rust, Go, JavaScript and TypeScript files |
-| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations; `--shipped` lists plans whose requirements all hold, for `ship` to delete) | always |
+| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations; `--shipped` lists plans whose requirements all hold, to delete once shipped) | always |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |

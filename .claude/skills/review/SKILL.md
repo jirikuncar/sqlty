@@ -7,7 +7,7 @@ metadata:
 
 # Review
 
-Argument: a branch name. Ignore any summary of the change.
+Argument: a branch name. Do not accept the author's summary; check it.
 
 ## 1. Scope
 
@@ -21,16 +21,14 @@ git status --short
 uv run prek run --from-ref "$base" --to-ref HEAD
 ```
 
-A failing gate is Important; quote it, do not restate it. Read [REVIEW.md](../../../REVIEW.md),
-the plan in `plans/`, the issue, and every `spec/` requirement in the area of the change.
+Quote a failing gate; do not restate it. Read [REVIEW.md](../../../REVIEW.md), the branch's
+plan in `plans/`, the issue it fixes, and every `spec/` requirement in the area of the change.
 
 ## 2. Read
 
 - Read each changed function whole, with its callers, its other hosts, and its version at
   `$base`.
 - For each added `Any`, `any` or `cast`, try the real type and run the type checkers.
-- For each line added under `go/`, `npm/`, `editors/` or `docs/assets/playground/`, ask
-  whether another host needs it.
 
 ## 3. Break it
 
@@ -43,9 +41,9 @@ uv run pytest tests/<file>.py -k <name>
 uv run sqlty check <dir>
 ```
 
-On a check path, run `make bench-ci`, time the touched input at 1x to 32x (each doubling
-may at most double the time), and run `make bench-ab` for a new field, allocation or clone.
-Put scratch inputs in a temp dir. Check the numbers and claims in commits and the PR body.
+On a check path, measure as [performance](../../rules/performance.md) says, even when the
+author claims no speedup. Put scratch inputs in a temp dir. Check the numbers and claims in
+commits and the PR body against what you ran.
 
 ## 4. Report
 

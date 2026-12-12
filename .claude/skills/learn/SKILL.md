@@ -13,8 +13,8 @@ Argument: a PR number, or `since <date>`.
    `.../reviews`), commits pushed after the first review, and corrections given during the
    work. Skip bot and agent comments.
 2. For each, find the earliest check that could catch its class: the edit hook, a lint or
-   ratchet, a prek hook, a `check_spec.py` rule, a test, `bench-ci`, coverage. Use an
-   AGENTS.md or REVIEW.md line only when no machine can judge it.
+   ratchet, a prek hook, a `check_spec.py` rule, a test, `bench-ci`, coverage. Write a line
+   only when no machine can judge it, where [`make-rule`](../make-rule/SKILL.md) step 3 says.
 3. Skip one-offs and taste. Sharpen an existing rule rather than adding a second.
 4. Commit on `agents/learn-<pr>`: each new test fails without its fix; each rule is one line.
 5. Push; open a PR only when asked.

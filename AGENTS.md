@@ -10,8 +10,8 @@ Review: [REVIEW.md](REVIEW.md). Run Python through `uv`.
 2. [`build`](.claude/skills/build/SKILL.md): implement the approved delta.
 3. [`ship`](.claude/skills/ship/SKILL.md): sync, test, measure, review, push.
 
-- A commit that changes code without a spec delta carries `Spec: none (<reason>)`
-  (`check-spec`, `check_spec_first.py`).
+- A branch that changes code starts with a spec-only commit, or has a commit with a
+  `Spec: none (<reason>)` trailer (`check_spec_first.py`).
 - A fix starts with a test that fails without it; a behavior change gets an
   [mdtest](.claude/rules/mdtest.md).
 - A plan lives in `plans/YYYY-MM-DD-<slug>.md` until it ships; then delete it and move what
@@ -21,7 +21,9 @@ Review: [REVIEW.md](REVIEW.md). Run Python through `uv`.
 
 ## Code
 
-Each rule names the gate that enforces it. Ratchets (`scripts/*-baseline.txt`) only fall.
+A rule's gate is in parentheses; a rule without one is judged in review. Ratchets
+(`scripts/*-baseline.txt`) only fall. `scripts/` is exempt from `check-duplicates`,
+`check-escapes` and `PLR0913`; tests and examples from `check-duplicates` and `PLR0913`.
 
 - Write the minimum that solves the task: no options, abstractions or error handling
   that nothing needs.
@@ -31,17 +33,21 @@ Each rule names the gate that enforces it. Ratchets (`scripts/*-baseline.txt`) o
   `placeholders.rs` (`check-duplicates`).
 - At most five parameters per function; group the rest as `Settings` does (clippy
   `too_many_arguments`, ruff `PLR0913`).
-- No conditional nested as the condition or branch of another; no chain of more than two
-  conditions: use `match`, a lookup table or early returns (`check-conditionals`, clippy
+- No conditional (`if` or ternary) that is the whole condition or branch of another; no
+  `if`/`else if` chain, or `match` of only `_` guards, over two conditions: use `match` on
+  the value, a lookup table or early returns (`check-conditionals`, clippy
   `excessive_nesting`, ruff `PLR0912`).
-- Touch only what the task needs. Keep a changed function at one level of abstraction
-  and its name true (clippy `too_many_lines`, ruff `PLR0915`).
+- Touch only what the task needs; match the existing style. Keep a changed function at one
+  level of abstraction (clippy `too_many_lines`, ruff `PLR0915`); rename or move it only
+  when the change makes its name or home wrong.
 - Remove what your change made unused; report other dead code.
 - A bug found on the way gets its own commit and regression test first; CI red the change
   did not cause gets its own pull request.
-- Output order never follows a hash (clippy `iter_over_hash_type`, `disallowed-methods`).
-- No index, slice, `unreachable!` or truncating cast that input can break (clippy
-  `indexing_slicing`, `string_slice`, `unreachable`, `cast_possible_truncation`).
+- Output order never follows `HashMap` or `HashSet` iteration (clippy `iter_over_hash_type`,
+  `disallowed-methods`).
+- No index, slice, `unwrap`, `expect`, `unreachable!` or truncating cast that input can
+  break: use `.get()`, `split_at_checked`, `?` (clippy `indexing_slicing`, `string_slice`,
+  `unwrap_used`, `expect_used`, `unreachable`, `cast_possible_truncation`).
 - Fix the cause, not the warning: no new `noqa`, `type: ignore`, `#[allow]`,
   `coverage(off)`, `@ts-`, skip, `xfail` or `#[ignore]` (`check-escapes`).
 - Each check has a case it reports and one it accepts; every new line runs in a test
@@ -52,8 +58,7 @@ Each rule names the gate that enforces it. Ratchets (`scripts/*-baseline.txt`) o
   `cast`. An unavoidable site gets a row in [adr/0023](adr/0023-explicit-any.md) (ruff
   `ANN401`, `test_explicit_any`).
 - No comments. A decision goes in [`adr/`](adr/README.md), a workaround in an issue
-  (`check-comments`).
-- A rule page's `order` sits in its group's block (`test_rule_docs`).
+  (`check-comments`; [`delete-comment`](.claude/skills/delete-comment/SKILL.md) lowers the count).
 
 When a review finds a class no gate covers, add the gate ([`learn`](.claude/skills/learn/SKILL.md)).
 
@@ -80,8 +85,7 @@ measure: [performance](.claude/rules/performance.md).
 ## Invariants
 
 - `SQL[T]` is a `str` subclass.
-- `rewrite` and `strip` edit only the `SQL[T]()` wrapper and import lines
-  ([sql-marker](.claude/rules/sql-marker.md)).
+- `rewrite` and `strip` edit only wrappers and imports ([sql-marker](.claude/rules/sql-marker.md)).
 - Keep the trust boundaries of [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## No exec
@@ -93,13 +97,14 @@ measure: [performance](.claude/rules/performance.md).
 
 - Never force-push, `--force-with-lease` included.
 - Stage named paths; never `git add -A`.
+- Never rebase a pushed branch; merge `origin/main` into it.
 - Every commit has a `Co-Authored-By:` trailer naming the agent; a pull request names the
   agent and what it did ([CONTRIBUTING.md](CONTRIBUTING.md#ai-assisted-contributions)).
-- `.claude/skills/` is internal; `skills/` ships to users.
 
 ## Topic rules
 
-Claude Code loads these with matching files; other agents read the one that fits.
+Claude Code loads these with matching files; other agents read the one that fits before
+editing there.
 
 | Rule | When |
 |------|------|
@@ -108,11 +113,13 @@ Claude Code loads these with matching files; other agents read the one that fits
 | [sql-marker](.claude/rules/sql-marker.md) | SQL strings in tests, docs or examples |
 | [performance](.claude/rules/performance.md) | Rust check paths, benchmarks |
 | [no-exec](.claude/rules/no-exec.md) | `src/sqlty`, tests, the harness |
-| [inference-rules](.claude/rules/inference-rules.md) | Typing an operator, function or aggregate |
+| [inference-rules](.claude/rules/inference-rules.md) | Typing an operator, function or aggregate; the function catalog |
 | [completion-budget](.claude/rules/completion-budget.md) | Completion, hover, catalog index, language server |
 | [documentation](.claude/rules/documentation.md) | Docstrings, `--help`, README, `docs/` |
 | [type-checkers](.claude/rules/type-checkers.md) | mypy, ty and pyright |
 | [agent-skills](.claude/rules/agent-skills.md) | The shipped `skills/` |
 
-Agent files stay small: AGENTS.md and each rule under 200 lines, each `SKILL.md` under 500
-lines with a description of at most 1,024 characters (`test_agent_instructions_fit_*`, `test_skills_fit_the_recommended_size`).
+- A rule that only some paths need goes in a rule file scoped to them.
+- `.claude/skills/` is internal; `skills/` ships to users.
+- AGENTS.md and each rule stay under 200 lines; each `SKILL.md` under 500 lines with a
+  description of at most 1,024 characters (`test_docs.py`).

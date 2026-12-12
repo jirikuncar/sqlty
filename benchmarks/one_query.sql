@@ -1,4 +1,4 @@
--- The typical queries one check is budgeted on (AGENTS.md "Check budget"), against the
+-- The typical queries one check is budgeted on (spec/perf.md), against the
 -- tables t0000-t0042 of synth.py and sqlty-bench: `one_query_us` of bench_project.py and
 -- the Criterion group `one_query` read this file. Each is a `-- name:` line, then the query.
 

@@ -19,6 +19,9 @@ SQLTy runs on every keystroke and in CI, so speed is a feature with a budget (`s
 - Benchmark corpus repositories are cloned with `GIT_LFS_SKIP_SMUDGE=1`, because Git LFS objects (liberapay's fonts) need credentials and are not code. [benchmarks/corpus.py:68](https://github.com/jirikuncar/sqlty/blob/92f4106/benchmarks/corpus.py#L68)
 - `sqlty.__version__` is resolved lazily in module `__getattr__`, because importing `importlib.metadata` costs about 10 ms at import time. [src/sqlty/__init__.py:15](https://github.com/jirikuncar/sqlty/blob/92f4106/src/sqlty/__init__.py#L15)
 - Language server requests are budgeted by the server's CPU time (all its threads, from Linux `schedstat`), not the round trip, which also counts the client's JSON parsing and thread wake-ups that differ between runners. [benchmarks/bench_project.py:384](https://github.com/jirikuncar/sqlty/blob/ef36406/benchmarks/bench_project.py#L384)
+- Real setups are slower than the 100 µs budget: 126 µs (socket) and 211 µs (TCP) on a loaded laptop ([Cybertec](https://www.cybertec-postgresql.com/en/?p=4197)), 230-400 µs within one cloud zone ([Bailis](https://bailis.org/blog/communication-costs-in-real-world-networks/)). If SQLTy were slower, asking the database (as [sqlx](https://github.com/launchbadge/sqlx) does at compile time) would be the better checker.
+- On shared CI runners a time varies up to 2x with the CPU type, even between two native calls in one run, and a Python calibration loop does not follow it. So the check of one query is budgeted in instructions: 900,000, the 100 µs at the 8.4 to 9.9 instructions per ns `check_source` ran at on runners whose calibration loop takes 20 ms.
+- Python inference parses with ruff's parser and makes one pass over the module, as a lint does, so single-threaded `ruff check` is its bound.
 
 ## Consequences
 

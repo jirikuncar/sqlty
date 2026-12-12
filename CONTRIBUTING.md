@@ -31,10 +31,12 @@ uv run pytest
    Python. A change to how an operator, aggregate or JSON accessor is typed is an
    inference rule: follow
    [`rust/crates/sqlty-sql/rules/README.md`](rust/crates/sqlty-sql/rules/README.md).
-3. Run `uv run prek run --all-files` and `uv run pytest`.
-4. Keep the pull request focused on one change and describe what changed and why.
+3. Commit the change to `spec/` first, on its own; a change with no spec impact carries a
+   `Spec: none (<reason>)` trailer. CI checks the order.
+4. Run `uv run prek run --all-files` and `uv run pytest`.
+5. Keep the pull request focused on one change and describe what changed and why.
    Reference the issue it resolves (`Fixes #123`).
-5. Fill in the pull request template, including the AI disclosure.
+6. Fill in the pull request template, including the AI disclosure.
 
 CI must pass and a maintainer must approve before merge.
 

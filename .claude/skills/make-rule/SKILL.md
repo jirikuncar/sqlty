@@ -13,8 +13,9 @@ Argument: the rule as stated.
 2. Gate it as early as it can run: `scripts/agent_check.py` when fast, else a lint, prek hook,
    test or `bench-ci` budget. If main fails it, ratchet it with a per-file baseline
    (`scripts/clippy-baseline.txt` shows how).
-3. Write it once: in AGENTS.md "Code" with its gate when it shapes how code is written, in
-   REVIEW.md when only a reviewer can judge it.
+3. Write it once: AGENTS.md "Code" with its gate when it shapes all code; a
+   `.claude/rules/` file scoped by `paths` when only some files need it; REVIEW.md when only a
+   reviewer can judge it.
 4. Commit on `agents/<rule>` and push.
 5. Tell the work in progress (threads, sessions, open PRs) in one paragraph.
 
