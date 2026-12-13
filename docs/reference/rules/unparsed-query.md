@@ -3,7 +3,7 @@ order: 150
 group: "query"
 severity: "warn"
 fixable: false
-summary: "Query that does not parse, so sqlty cannot check it"
+summary: "Query that does not parse, so SQLTy cannot check it"
 origin: "Python"
 ---
 
@@ -35,7 +35,7 @@ q = SQL[tuple[str]]("--sql\nSELECT NULL::xml IS DOCUMENT")
 
 ## Why is this bad?
 
-A query sqlty cannot parse gets no row type, so its annotation is not checked
+A query SQLTy cannot parse gets no row type, so its annotation is not checked
 against the columns and a rewrite skips it. Once a query is unparsed, the
 coverage gap is silent unless this rule is on. `sqlty check --statistics`
 counts such queries as `unparsed` either way.
@@ -48,8 +48,8 @@ does not support in your dialect stays unchecked. To accept one case, put
 
 ## Configuration
 
-A warning by default: sqlty's parser may not read SQL your database accepts, so the
-warning lists the queries sqlty cannot check without failing CI. Make it fail, or turn
+A warning by default: SQLTy's parser may not read SQL your database accepts, so the
+warning lists the queries SQLTy cannot check without failing CI. Make it fail, or turn
 it off:
 
 ```toml

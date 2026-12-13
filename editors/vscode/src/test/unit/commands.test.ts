@@ -94,7 +94,7 @@ test("a source action applies the edit the server offers", async () => {
   await commands.executeCommand("sqlty.format");
   assert.deepEqual(calls.at(-1), [
     "showInformationMessage",
-    "sqlty: source.format.sqlty changes nothing in this file.",
+    "SQLTy: source.format.sqlty changes nothing in this file.",
   ]);
   disposable.dispose();
 });
@@ -182,7 +182,7 @@ test("open in playground shares the file and its project as a link", async () =>
     host({ engine: async () => (() => ({ error: "broken config" })) as unknown as Engine }),
   );
   await commands.executeCommand("sqlty.openInPlayground");
-  assert.deepEqual(calls.at(-1), ["showErrorMessage", "sqlty: broken config"]);
+  assert.deepEqual(calls.at(-1), ["showErrorMessage", "SQLTy: broken config"]);
   failing.dispose();
 
   const large = registerCommands(host());

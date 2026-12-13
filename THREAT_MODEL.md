@@ -1,12 +1,12 @@
 # Threat model
 
-What sqlty must protect, where untrusted input enters, and how a finding is
+What SQLTy must protect, where untrusted input enters, and how a finding is
 rated. [SECURITY.md](SECURITY.md) says how to report one and how reports are
 handled.
 
-## What sqlty is
+## What SQLTy is
 
-sqlty reads Python source, SQL query strings and SQL schema files, infers row
+SQLTy reads Python source, SQL query strings and SQL schema files, infers row
 and parameter types, and reports or rewrites them. It never connects to a
 database and never runs the queries or the code it analyzes. The engine is Rust
 (`rust/crates/`) on sqlparser-rs and the ruff Python parser, shipped as:
@@ -22,7 +22,7 @@ database and never runs the queries or the code it analyzes. The engine is Rust
 
 ## Trust boundaries
 
-Trusted: the user running sqlty, its command line, environment and
+Trusted: the user running SQLTy, its command line, environment and
 configuration (`sqlty.toml`, `[tool.sqlty]`). Configuration is trusted as a
 Makefile is: `format-command` runs the command it names by design.
 
@@ -48,11 +48,11 @@ Untrusted:
 | Generated code | `rewriter.rs`, `fixer.rs`, `edit.rs`, `unparse.rs`, `templates.rs`, `types/`, `rows/` in `sqlty-python`; `src/sqlty/_decode.py` | SQL or schema text that makes `rewrite`, `--fix` or the codec emit Python that runs attacker-chosen code, or changes what the module does beyond wrappers and imports |
 | Codec opt-in | `src/sqlty_magic.pth`, `src/sqlty/magic.py` | the codec acting on a file without `# coding: sqlty`, or with `SQLTY_NO_MAGIC` set |
 | Parsers and inference | `sqlty-sql`, `sqlty-format`, `parse.rs`, `scan.rs`, `queries.rs`, `compose.rs`, `variants.rs` | a crash, a stack overflow, super-linear time or unbounded memory from a small input |
-| Files read and written | `sqlty-project`, `config.rs`, `src/sqlty/_config.py` | `rewrite`, `strip`, `format` or `--fix` writing outside the given paths or through a symlink; reading a file sqlty was not configured to read |
+| Files read and written | `sqlty-project`, `config.rs`, `src/sqlty/_config.py` | `rewrite`, `strip`, `format` or `--fix` writing outside the given paths or through a symlink; reading a file SQLTy was not configured to read |
 | `sqlty breaking` | `breaking.rs` | a ref, path or file name becoming a git option or a pathspec other than a literal path |
 | Language server | `sqlty-lsp`, `sqlty-cli/src/server.rs`, `sqlty-ext/src/server.rs` | a document crashing or stalling the server; a URI that reads or writes outside the workspace |
 | Playground | `docs/assets/playground/`, `sqlty-wasm` | script injection from a share link or a deck; a link loading a deck, engine or model from another origin |
-| Claude Code hook (opt-in) | `hooks/` | running anything but `git` and the `sqlty` of the project's own `.venv` or `PATH`, or acting on an edit outside a sqlty project |
+| Claude Code hook (opt-in) | `hooks/` | running anything but `git` and the `sqlty` of the project's own `.venv` or `PATH`, or acting on an edit outside a SQLTy project |
 | Go analyzer | `go/analyzer/`, `go/engine/`, `sqlty-ffi`, `go/action.yml` | a query, struct or schema crashing `go vet` through the C ABI (a panic must come back as `internal-error`), the analyzer running or importing the code it checks, or a finding spanning lines and starting a workflow command in the action |
 | VS Code extension | `editors/vscode/src/` | running a binary or interpreter from the workspace (`sqlty.path`, `sqlty.interpreter`) before the workspace is trusted |
 | Runtime library | `src/sqlty/__init__.py`, `src/sqlty/drivers/` | a parameter value reaching SQL text instead of being bound; `row_factory` constructing anything other than the declared row type |
@@ -74,7 +74,7 @@ and formatting by `MAX_TOKENS`. A panic during `sqlty check` is reported as
 - **High**: writing or deleting files outside the given paths; script
   injection in the playground from a link; the codec transforming a file that
   did not opt in; git option or pathspec injection in `breaking`.
-- **Medium**: reading a file sqlty was not configured to read; memory
+- **Medium**: reading a file SQLTy was not configured to read; memory
   corruption from `unsafe` code or a dependency, even when it only crashes.
 - **Low**: a crash, a stall, super-linear time or unbounded memory from a small
   input. These are bugs, reported as public issues.
@@ -86,7 +86,7 @@ and formatting by `MAX_TOKENS`. A panic during `sqlty check` is reported as
 - Anything that needs hostile configuration: `format-command`, `extend`,
   `sqlty.path` in a trusted workspace.
 - Bugs in sqlparser-rs, ruff, sqruff, psycopg or other dependencies, unless
-  sqlty uses them unsafely. Report those upstream.
+  SQLTy uses them unsafely. Report those upstream.
 - Cost that grows linearly with the input.
 - `tests/`, `benchmarks/`, `scripts/`, `plans/`, `examples/`, `docs/` other
   than the playground, and `rust/crates/sqlty-bench/`.

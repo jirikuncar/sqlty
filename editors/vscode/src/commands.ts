@@ -48,7 +48,7 @@ async function sourceAction(host: Host, kind: string): Promise<void> {
   const actions = await host.sourceActions(document, kind);
   const action = actions.find((found) => found.kind?.value === kind && found.edit !== undefined);
   if (action?.edit === undefined) {
-    void vscode.window.showInformationMessage(`sqlty: ${kind} changes nothing in this file.`);
+    void vscode.window.showInformationMessage(`SQLTy: ${kind} changes nothing in this file.`);
     return;
   }
   await vscode.workspace.applyEdit(action.edit);
@@ -66,7 +66,7 @@ async function debugInformation(host: Host): Promise<void> {
   host.output.info(`Debug information:\n${text}`);
   host.output.show();
   await vscode.env.clipboard.writeText(text);
-  void vscode.window.showInformationMessage("sqlty: debug information copied to the clipboard.");
+  void vscode.window.showInformationMessage("SQLTy: debug information copied to the clipboard.");
 }
 
 async function explainRule(host: Host): Promise<void> {
@@ -99,7 +99,7 @@ async function explainRule(host: Host): Promise<void> {
   items.sort((a, b) => Number(b.picked) - Number(a.picked));
   const all = { label: "All rules", description: "", detail: RULES, picked: false };
   const picked = await vscode.window.showQuickPick([...items, all], {
-    title: "sqlty: Explain Rule",
+    title: "SQLTy: Explain Rule",
     placeHolder: "A rule, to open its page",
     matchOnDetail: true,
   });
@@ -123,13 +123,13 @@ async function openInPlayground(host: Host): Promise<void> {
   const engine = await host.engine();
   const found = await project(engine, document.uri);
   if ("error" in found) {
-    void vscode.window.showErrorMessage(`sqlty: ${found.error}`);
+    void vscode.window.showErrorMessage(`SQLTy: ${found.error}`);
     return;
   }
   const link = `${PLAYGROUND}#${await encode(session(document.getText(), found))}`;
   if (link.length > MAX_LINK) {
     void vscode.window.showErrorMessage(
-      `sqlty: the file and its schema are too large to share as a link (${link.length} characters, at most ${MAX_LINK}).`,
+      `SQLTy: the file and its schema are too large to share as a link (${link.length} characters, at most ${MAX_LINK}).`,
     );
     return;
   }

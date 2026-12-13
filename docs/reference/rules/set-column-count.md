@@ -45,5 +45,5 @@ set-column-count = "warn"
 ```
 
 Needs no schema; a `SELECT *` is counted once a schema expands it. A branch
-whose width sqlty can't tell, such as `SELECT *` over a table it doesn't know,
+whose width SQLTy can't tell, such as `SELECT *` over a table it doesn't know,
 is not checked.

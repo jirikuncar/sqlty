@@ -3,7 +3,7 @@
 ## Purpose
 
 r[core.purpose]
-sqlty MUST infer the result and parameter types of SQL written as strings in host source
+SQLTy MUST infer the result and parameter types of SQL written as strings in host source
 code (Python, Go, TypeScript and JavaScript) and in `.sql` files, from a schema read as
 text, without connecting to a database, and MUST report where the host code's declared
 types, names or calls disagree with the query.
@@ -33,7 +33,7 @@ database.
 Status: planned (a test that varies the clock and the environment; only thread order is tested, by tests/test_threads.py)
 
 r[core.inputs.unknown]
-What sqlty cannot resolve statically MUST be unknown, never guessed: an unknown type
+What SQLTy cannot resolve statically MUST be unknown, never guessed: an unknown type
 admits any declared type, and a field of unknown type is never reported.
 Verified by: tests/mdtest/type_inference/unknown_types.md, tests/mdtest/types/resolution.md
 

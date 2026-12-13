@@ -1,18 +1,18 @@
 ---
-title: Install sqlty with uv, pip, npx or Homebrew
-description: Install sqlty with uv, pip, npx, Homebrew, VS Code or GitHub Actions, for Python, TypeScript and Go, and verify the install.
+title: Install SQLTy with uv, pip, npx or Homebrew
+description: Install SQLTy with uv, pip, npx, Homebrew, VS Code or GitHub Actions, for Python, TypeScript and Go, and verify the install.
 ---
 
 # Installation
 
-sqlty checks raw SQL in Python, TypeScript and Go. Pick your language for a guide from
+SQLTy checks raw SQL in Python, TypeScript and Go. Pick your language for a guide from
 install to the first check in CI:
 
 - [Python](python.md): the `sqlty` package and command
 - [TypeScript and JavaScript](typescript.md): the ESLint plugin
 - [Go](go.md): `sqlty.SQL`, `pgxq` and `sqlty-vet` for `go vet`
 
-To try it first, the [playground](../playground.md) runs sqlty in your browser.
+To try it first, the [playground](../playground.md) runs SQLTy in your browser.
 
 ## Every channel
 
@@ -76,7 +76,7 @@ uv sync --all-groups
 
 ## Supported Python versions
 
-sqlty supports CPython 3.12 to 3.15, for the package and for the code it checks
+SQLTy supports CPython 3.12 to 3.15, for the package and for the code it checks
 ([`python-version`](../reference/configuration.md#python-version)). CI tests each of them,
 as well as the free-threaded 3.14t and 3.15t. Every release ships wheels for 3.12, 3.13
 and 3.14 and, on Linux, 3.14t, plus one stable ABI (`abi3t`) wheel per platform that
@@ -90,7 +90,7 @@ installs on 3.15, 3.15t and later.
 | 3.12 | Supported, the oldest |
 | 3.11 and older | Not supported |
 
-Why 3.12: the typing sqlty reads and documents is written in it, with type parameter
+Why 3.12: the typing SQLTy reads and documents is written in it, with type parameter
 lists and `type` statements for query helpers and row aliases (PEP 695) and f-strings that
 nest quotes (PEP 701). 3.10 reached end of life in October 2026 and 3.11 gets security
 fixes only ([status of Python versions](https://devguide.python.org/versions/)). What only
@@ -136,9 +136,9 @@ Then add `use ~/.config/nushell/sqlty.nu *` to `config.nu`.
 
 ## Common questions
 
-### Do I need a database to install or run sqlty?
+### Do I need a database to install or run SQLTy?
 
-No. sqlty reads column types from your `CREATE TABLE` statements, migrations or casts in
+No. SQLTy reads column types from your `CREATE TABLE` statements, migrations or casts in
 the query, so it installs and runs offline, in an editor, pre-commit or CI.
 
 ### Should I use `uvx`, `npx` or Homebrew?
@@ -159,7 +159,7 @@ the code, read as Python 3.12.
 npm refuses the unscoped name as too close to `sqlite`. `@sqlty/cli` installs the same
 `sqlty` command, and pulls only the build for your platform.
 
-### Does the VS Code extension include sqlty?
+### Does the VS Code extension include SQLTy?
 
 No. It runs the `sqlty` of your project's environment, or the one on `PATH`, so the
 editor reports what `sqlty check` reports in CI. See [VS Code](../recipes/vscode.md).

@@ -2,13 +2,13 @@
 
 ```console
 $ sqlty skill --list
-sqlty           Write, type and check raw SQL in Python with sqlty
-sqlty-adopt     Introduce sqlty into an existing Python project with raw SQL queries, one module at a time
+sqlty           Write, type and check raw SQL in Python with SQLTy
+sqlty-adopt     Introduce SQLTy into an existing Python project with raw SQL queries, one module at a time
 sqlty-breaking  Check that a schema change or migration doesn't break the queries running during a rolling deploy, with sqlty breaking, and plan an expand and contract migration
 sqlty-check     Run sqlty check and act on its diagnostics, name the row type of a query, and check query parameters, including the typed parameters of SQL[R, P]
-sqlty-ci        Set up or repair sqlty in pre-commit and CI
+sqlty-ci        Set up or repair SQLTy in pre-commit and CI
 sqlty-rewrite   Wrap --sql query strings as SQL[T] with sqlty rewrite, update or remove the wrappers, and keep them in sync after editing a query
-sqlty-server    Run sqlty in an editor with sqlty server, the language server, and the VS Code extension
+sqlty-server    Run SQLTy in an editor with sqlty server, the language server, and the VS Code extension
 
 $ sqlty skill sqlty-ci
 ---

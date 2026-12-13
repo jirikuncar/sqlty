@@ -1,9 +1,26 @@
 allow-panic-in-tests = true
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+too-many-arguments-threshold = 5
+excessive-nesting-threshold = 6
 
 # The engine reads only what the host hands it: no files, processes or network.
 disallowed-methods = [
+    { path = "std::collections::HashMap::iter", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashMap::keys", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashMap::values", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashMap::values_mut", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashMap::iter_mut", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashMap::into_keys", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashMap::into_values", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashMap::drain", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashSet::iter", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashSet::drain", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashSet::union", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashSet::intersection", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashSet::difference", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
+    { path = "std::collections::HashSet::symmetric_difference", reason = "output order must not follow a hash: sort, or use a BTreeMap or IndexMap" },
     { path = "std::fs::read", reason = "the engine does no I/O" },
     { path = "std::fs::read_to_string", reason = "the engine does no I/O" },
     { path = "std::fs::read_dir", reason = "the engine does no I/O" },

@@ -1,0 +1,13 @@
+id = "sqlty"
+name = "SQLTy"
+description = "Type checker and linter for raw SQL in Python, .sql files and TypeScript templates, via the `sqlty server` language server."
+version = "0.1.0"
+schema_version = 1
+authors = ["Jiri Kuncar"]
+repository = "https://github.com/jirikuncar/sqlty"
+
+[language_servers.sqlty]
+name = "SQLTy"
+languages = ["Python", "SQL", "TypeScript", "TSX", "JavaScript"]
+opt_in_languages = ["TypeScript", "TSX", "JavaScript"]
+language_ids = { TSX = "typescriptreact" }

@@ -35,7 +35,7 @@ GROUP BY 1
 ORDER BY name""")
 ```
 
-Every query sqlty checks is linted, whatever its string looks like: escape
+Every query SQLTy checks is linted, whatever its string looks like: escape
 sequences are read, and the underline lands on the source they are written in.
 Placeholders (`%s`, `%(name)s`, `?`) are read as names, and a finding on one is
 dropped. A query of over 4,096 words and symbols is not linted: sqruff takes
@@ -67,7 +67,7 @@ lays out queries. Only the Python checks (`sqlty check`, `sqlty server` and the
 playground) run this rule: the ESLint plugin and `sqlty-vet` ignore it. In the editor, a
 query is linted again only when its text changes, so an edit costs one query's lint.
 
-sqlty reads the sqruff configuration (`.sqlfluff`, `.sqruff`, `.sqruff.ini`,
+SQLTy reads the sqruff configuration (`.sqlfluff`, `.sqruff`, `.sqruff.ini`,
 `pyproject.toml` or `sqruff.toml`) in the directory of `sqlty.toml` or `pyproject.toml`,
 and none outside it, so CI and your machine agree. Its `rules`, `exclude_rules` and rule
 options apply; the dialect stays the project's, and layout rules stay with `sqlty format`.

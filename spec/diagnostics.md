@@ -39,9 +39,9 @@ Verified by: tests/mdtest/check/lint_rules.md, tests/mdtest/check/security_queri
 
 r[diagnostics.rules.severity]
 SQL the database rejects, and code that fails at run time, MUST be `error` by default; SQL
-sqlty cannot type MUST be `warn`. A new rule MUST ship on; a rule that ships off (`ignore`)
+SQLTy cannot type MUST be `warn`. A new rule MUST ship on; a rule that ships off (`ignore`)
 MUST say on its page why: the rule or workflow it conflicts with, a house style or
-deployment choice the team makes, or input sqlty cannot see or would misjudge
+deployment choice the team makes, or input SQLTy cannot see or would misjudge
 ([CONTRIBUTING.md](../CONTRIBUTING.md#lint-rule-defaults)).
 Verified by: tests/test_docs.py::test_a_rule_that_ships_off_says_why
 

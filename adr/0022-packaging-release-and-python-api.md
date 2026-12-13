@@ -4,7 +4,7 @@ Status: Accepted (recorded 2026-11-30 from code comments)
 
 ## Context
 
-sqlty ships as wheels, npm packages, a Homebrew formula and a Go binary. Each registry and tool has rules that fail a release silently or loudly. The Python API is read by mypy and pyright, so its declarations follow what they infer, not what is newest.
+SQLTy ships as wheels, npm packages, a Homebrew formula and a Go binary. Each registry and tool has rules that fail a release silently or loudly. The Python API is read by mypy and pyright, so its declarations follow what they infer, not what is newest.
 
 ## Decisions
 

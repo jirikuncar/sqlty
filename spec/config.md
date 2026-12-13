@@ -9,8 +9,8 @@ below say how settings are found and combined.
 r[config.files]
 Settings MUST be read from `sqlty.toml` (top-level keys), `[tool.sqlty]` in
 `pyproject.toml`, or `[package.metadata.sqlty]` / `[workspace.metadata.sqlty]` in
-`Cargo.toml`. A `pyproject.toml` or `Cargo.toml` without a sqlty table MUST be skipped. In
-one directory the first of `sqlty.toml`, `pyproject.toml`, `Cargo.toml` that holds a sqlty
+`Cargo.toml`. A `pyproject.toml` or `Cargo.toml` without a SQLTy table MUST be skipped. In
+one directory the first of `sqlty.toml`, `pyproject.toml`, `Cargo.toml` that holds a SQLTy
 table wins and no other is read.
 Verified by: rust/crates/sqlty-config/tests/config.rs, tests/test_config.py
 

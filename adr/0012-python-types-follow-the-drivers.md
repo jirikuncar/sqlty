@@ -4,11 +4,11 @@ Status: Accepted (recorded 2026-11-30 from code comments)
 
 ## Context
 
-A SQL type has no single Python type: psycopg, asyncpg, PyMySQL, node-postgres and postgres.js load and send values differently, and extensions change it when registered. sqlty types for the default driver with no registration and the server's default modes, because that is what an unconfigured project gets.
+A SQL type has no single Python type: psycopg, asyncpg, PyMySQL, node-postgres and postgres.js load and send values differently, and extensions change it when registered. SQLTy types for the default driver with no registration and the server's default modes, because that is what an unconfigured project gets.
 
 ## Decisions
 
-- pgvector's `vector`, `halfvec` and `sparsevec` map to `str`, because psycopg returns them as text unless `pgvector.psycopg.register_vector` is called. sqlty types for the unregistered default. [rust/crates/sqlty-sql/src/analyzer/sql_type.rs:548](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/sql_type.rs#L548)
+- pgvector's `vector`, `halfvec` and `sparsevec` map to `str`, because psycopg returns them as text unless `pgvector.psycopg.register_vector` is called. SQLTy types for the unregistered default. [rust/crates/sqlty-sql/src/analyzer/sql_type.rs:548](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/sql_type.rs#L548)
 - MySQL `REAL` is typed as `DOUBLE`, assuming the default SQL mode. It would be `FLOAT` only with `REAL_AS_FLOAT` on. [rust/crates/sqlty-sql/src/analyzer/sql_type.rs:682](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/sql_type.rs#L682)
 - MySQL `SET` maps to `str` (PyMySQL returns its comma-separated text) and spatial types to `bytes` (MySQL's internal binary format). JSON stays `typing.Any` because drivers differ: PyMySQL returns text while psycopg parses it. [rust/crates/sqlty-sql/src/analyzer/sql_type.rs:793](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/analyzer/sql_type.rs#L793)
 - The node-postgres type map follows pg-types 2.2 (`lib/textParsers.js`) as used by node-postgres 8: `int8` and `numeric` stay strings, `interval` becomes an object, and only the arrays pg-types registers are parsed; any other array arrives as literal text. [npm/eslint-plugin/types.js:7](https://github.com/jirikuncar/sqlty/blob/92f4106/npm/eslint-plugin/types.js#L7)

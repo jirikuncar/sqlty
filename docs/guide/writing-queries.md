@@ -1,10 +1,10 @@
 ---
-description: How to mark SQL string literals in Python with --sql so sqlty infers their row types, how casts declare column types, and why f-strings are skipped.
+description: How to mark SQL string literals in Python with --sql so SQLTy infers their row types, how casts declare column types, and why f-strings are skipped.
 ---
 
 # Writing queries
 
-sqlty works on string literals that start with `--sql` (or `-- sql`). It infers a row type
+SQLTy works on string literals that start with `--sql` (or `-- sql`). It infers a row type
 for each one and `sqlty rewrite` wraps the string in `SQL[T](...)`.
 
 ## The `--sql` prefix
@@ -18,7 +18,7 @@ query = "--sql\nSELECT id::INTEGER, name::TEXT FROM users"
 ```
 
 `--sql` is a SQL line comment, so the database ignores it. A space instead of
-the newline turns the whole query into that comment: sqlty sees an empty
+the newline turns the whole query into that comment: SQLTy sees an empty
 query and leaves the string alone (`sqlty check` reports
 [`inline-sql-comment`](../reference/rules/inline-sql-comment.md)):
 
@@ -36,7 +36,7 @@ query = '--sql\nSELECT id::INTEGER FROM users'
 
 MySQL and MariaDB read `--` as a comment only before whitespace, so their
 servers reject `--sql`. Use `-- sql` there: it is a comment in every dialect,
-and sqlty reads it as the marker when only blanks or a `--` comment follow it
+and SQLTy reads it as the marker when only blanks or a `--` comment follow it
 on its line (`"-- sql SELECT ..."` is an ordinary comment and left alone). With
 `dialect = "mysql"`, `sqlty check` reports `--sql` in plain string literals as
 [`mysql-sql-marker`](../reference/rules/mysql-sql-marker.md) and `--fix`
@@ -91,7 +91,7 @@ The rewriter never changes the string itself, only the wrapper around it.
 
 ## Casts declare column types
 
-Without a [schema](schema-inference.md), sqlty reads column types from
+Without a [schema](schema-inference.md), SQLTy reads column types from
 PostgreSQL-style `::TYPE` casts or from `CAST(x AS TYPE)`:
 
 ```python
@@ -108,7 +108,7 @@ The rewriter adds `import datetime`, `import uuid`, `import decimal`,
 parentheses, `*`) are not imported again; a missing one gets a line of its own.
 
 Literals, `COUNT(*)` and casts inside expressions are typed too. A column
-without a cast, schema entry or literal type, a column of a type sqlty does not
+without a cast, schema entry or literal type, a column of a type SQLTy does not
 know, and an expression it cannot type, such as arithmetic or `NULL`, make the
 row type unknown: the string is left as it is (`SQL[UNTYPED]` with
 [`untyped = "sentinel"`](untyped.md)) and `sqlty check` skips the column.
@@ -169,7 +169,7 @@ explicitly.
 
 ## f-strings
 
-An f-string is built at runtime, so it cannot be rewritten. sqlty skips every
+An f-string is built at runtime, so it cannot be rewritten. SQLTy skips every
 `--sql` string on a line that holds one:
 
 ```python
@@ -185,7 +185,7 @@ parameters instead of interpolating them, and keep the query a plain literal.
 ## t-strings
 
 A t-string ([PEP 750](https://peps.python.org/pep-0750/), Python 3.14) keeps its
-values apart from its text, so psycopg 3.3 sends them as parameters. sqlty
+values apart from its text, so psycopg 3.3 sends them as parameters. SQLTy
 reads each plain field `{value}` as a placeholder and wraps the template as
 `SQLTemplate[T]`:
 
@@ -216,7 +216,7 @@ query = t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id:b}"
 # rewritten: query = SQLTemplate[tuple[int]](t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id:b}")
 ```
 
-In a module that imports `psycopg` or `sqlty.drivers.psycopg`, sqlty also reads
+In a module that imports `psycopg` or `sqlty.drivers.psycopg`, SQLTy also reads
 the specs that psycopg merges on the client:
 
 | Field | Read as | Why |
@@ -243,8 +243,8 @@ insert = t"--sql\nINSERT INTO {table:i} (name) VALUES ({user_id:l})"
 ```
 
 Any other field, such as a conversion (`{value!r}`), an identifier the result
-columns may depend on, or a snippet sqlty can't find, changes the text of the
-SQL in a way sqlty can't follow. Such a template is left alone and reported as
+columns may depend on, or a snippet SQLTy can't find, changes the text of the
+SQL in a way SQLTy can't follow. Such a template is left alone and reported as
 [`tstring-skipped`](../reference/rules/tstring-skipped.md), which names the
 field.
 
@@ -351,7 +351,7 @@ This works for every file, including ones with row types you wrote by hand.
 
 ### Strip and rewrite
 
-For files whose wrappers are all `SQL[tuple[...]]`, let sqlty regenerate
+For files whose wrappers are all `SQL[tuple[...]]`, let SQLTy regenerate
 them:
 
 ```bash
@@ -367,7 +367,7 @@ line that `strip` removes too: `from sqlty import SQL`,
 `from sqlty import UNTYPED`, or the configured `import-style` line.
 
 !!! warning "`strip` removes hand-written row types"
-    `strip` removes every wrapper, including `SQL[User]`, and the sqlty
+    `strip` removes every wrapper, including `SQL[User]`, and the SQLTy
     import even if you wrote it yourself. The next `rewrite` produces
     `SQL[tuple[...]]`, so `User` is lost. Do not strip files with row types.
 
