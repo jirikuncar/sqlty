@@ -55,6 +55,9 @@ def main() -> None:
             resolving.goto(url)
             url = resolving.url
             resolving.context.close()
+            assert url.startswith("https://"), (
+                f"{url} is not redirected to HTTPS: enable Enforce HTTPS in the Pages settings"
+            )
         page = browser.new_page()
         page.route("https://api.github.com/**", github)
         coverage.watch(page)
