@@ -32,18 +32,19 @@ struct Call {
 #[derive(Deserialize)]
 #[serde(tag = "by", rename_all = "kebab-case")]
 enum Bound {
-    Pgx {
-        of: String,
-        #[serde(default)]
-        strict: bool,
-        #[serde(default)]
-        names: Option<Vec<String>>,
-        #[serde(default)]
-        after: usize,
-    },
-    SqlNamed {
-        names: Vec<String>,
-    },
+    Pgx(Pgx),
+    SqlNamed { names: Vec<String> },
+}
+
+#[derive(Deserialize)]
+struct Pgx {
+    of: String,
+    #[serde(default)]
+    strict: bool,
+    #[serde(default)]
+    names: Option<Vec<String>>,
+    #[serde(default)]
+    after: usize,
 }
 
 #[derive(Deserialize)]
@@ -191,7 +192,10 @@ pub fn ask(
         }
         param["name"] = json!(name);
     }
-    answer["pgx"] = json!({ "numbered": numbered });
+    let pgx = json!({ "numbered": numbered });
+    answer
+        .as_object_mut()
+        .map(|object| object.insert("pgx".to_string(), pgx));
     answer
 }
 
@@ -204,7 +208,7 @@ struct Respelled {
 
 fn written(edits: &[Respelled], at: usize) -> usize {
     let before = edits.partition_point(|edit| edit.new_start <= at);
-    let Some(edit) = before.checked_sub(1).map(|i| &edits[i]) else {
+    let Some(edit) = before.checked_sub(1).and_then(|i| edits.get(i)) else {
         return at;
     };
     if at < edit.new_start + edit.new_len {
@@ -237,7 +241,7 @@ fn numbers(sql: &str, rewritten: &Rewritten) -> bool {
     rewritten
         .numbered
         .iter()
-        .any(|(at, _)| sql.as_bytes()[at.start] == b'$')
+        .any(|(at, _)| sql.as_bytes().get(at.start) == Some(&b'$'))
 }
 
 /// Add to `answer`, a Go `query` answer, the problems of what `declared` says of it as
@@ -533,14 +537,9 @@ impl Judge<'_> {
     fn call(&mut self, call: &Call, params: &[&Value], answer: &Value, typed: bool) {
         let dialect = answer["dialect"].as_str().unwrap_or_default();
         match &call.bound {
-            Some(Bound::Pgx {
-                of,
-                strict,
-                names,
-                after,
-            }) => {
-                let numbered = answer["pgx"]["numbered"] == true;
-                self.pgx(of, *strict, names.as_deref(), *after, numbered, params);
+            Some(Bound::Pgx(pgx)) => {
+                let numbered = answer.pointer("/pgx/numbered") == Some(&Value::Bool(true));
+                self.pgx(pgx, numbered, params);
             }
             Some(Bound::SqlNamed { .. }) | None if answer["pgx"].is_object() => self.report(
                 "param-count-mismatch",
@@ -553,26 +552,24 @@ impl Judge<'_> {
         }
     }
 
-    fn pgx(
-        &mut self,
-        of: &str,
-        strict: bool,
-        names: Option<&[String]>,
-        after: usize,
-        numbered: bool,
-        params: &[&Value],
-    ) {
+    fn pgx(&mut self, pgx: &Pgx, numbered: bool, params: &[&Value]) {
+        let Pgx {
+            of,
+            strict,
+            names,
+            after,
+        } = pgx;
         if numbered {
             self.report("param-count-mismatch", &format!("pgx rewrites only the @name placeholders of a query given {of}, so its numbered placeholders take the named values"), None);
         }
-        if after > 0 {
+        if *after > 0 {
             self.report(
                 "param-count-mismatch",
                 &format!("pgx drops the {after} arguments after {of}"),
                 None,
             );
         }
-        let Some(names) = names else {
+        let Some(names) = names.as_deref() else {
             return;
         };
         let used = placeholder_names(params);
@@ -580,7 +577,11 @@ impl Judge<'_> {
             names.iter().map(String::as_str).collect(),
             used.iter().copied().collect(),
         );
-        let outcome = [" (pgx binds NULL)", ": pgx fails"][usize::from(strict)];
+        let outcome = if *strict {
+            ": pgx fails"
+        } else {
+            " (pgx binds NULL)"
+        };
         for name in used.iter().filter(|used| !given.contains(*used)) {
             self.report(
                 "param-count-mismatch",
@@ -590,7 +591,7 @@ impl Judge<'_> {
         }
         for name in names
             .iter()
-            .filter(|name| strict && !placeholders.contains(name.as_str()))
+            .filter(|name| *strict && !placeholders.contains(name.as_str()))
         {
             self.report(
                 "param-count-mismatch",

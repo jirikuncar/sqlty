@@ -131,49 +131,57 @@ pub fn pgx_names(sql: &str) -> Rewritten {
 }
 
 fn pgx_name(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
-    let first = *sql.as_bytes().get(at + 1)?;
-    if !(first.is_ascii_alphabetic() || first == b'_') {
+    name_after(sql, at).map(|(end, name)| (end, Token::Named(name)))
+}
+
+fn name_after(sql: &str, at: usize) -> Option<(usize, &str)> {
+    let rest = sql.get(at + 1..)?;
+    if !rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
         return None;
     }
-    let len = sql[at + 1..]
+    let len = rest
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
         .count();
-    Some((at + 1 + len, Token::Named(&sql[at + 1..at + 1 + len])))
+    Some((at + 1 + len, rest.get(..len)?))
 }
 
 fn dollar_number(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     if in_identifier(sql.as_bytes(), at) {
         return None;
     }
-    let digits = sql[at + 1..].bytes().take_while(u8::is_ascii_digit).count();
-    let number = sql[at + 1..at + 1 + digits].parse().ok()?;
+    let rest = sql.get(at + 1..)?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let number = rest.get(..digits)?.parse().ok()?;
     Some((at + 1 + digits, Token::Numbered(number)))
 }
 
 fn in_identifier(bytes: &[u8], at: usize) -> bool {
-    at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || matches!(bytes[at - 1], b'_' | b'$'))
+    at.checked_sub(1)
+        .and_then(|before| bytes.get(before))
+        .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$'))
 }
 
 fn dollar_quote_end(sql: &str, at: usize) -> Option<usize> {
-    let bytes = sql.as_bytes();
-    if in_identifier(bytes, at) {
+    if in_identifier(sql.as_bytes(), at) {
         return None;
     }
-    let tag_len = sql[at + 1..]
+    let rest = sql.get(at + 1..)?;
+    let tag_len = rest
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
         .count();
     let tag_end = at + 1 + tag_len;
-    let starts_with_digit = bytes.get(at + 1).is_some_and(u8::is_ascii_digit);
-    if bytes.get(tag_end) != Some(&b'$') || starts_with_digit {
+    if sql.as_bytes().get(tag_end) != Some(&b'$') || rest.starts_with(|c: char| c.is_ascii_digit())
+    {
         return None;
     }
-    let tag = &sql[at..=tag_end];
+    let tag = sql.get(at..=tag_end)?;
+    let body = tag_end + 1;
     Some(
-        sql[tag_end + 1..]
+        sql.get(body..)?
             .find(tag)
-            .map_or(sql.len(), |n| tag_end + 1 + n + tag.len()),
+            .map_or(sql.len(), |n| body + n + tag.len()),
     )
 }
 
@@ -236,9 +244,10 @@ fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, To
             b'"' => Some(quoted_end(bytes, i, styles.backslash_escapes)),
             b'`' => Some(quoted_end(bytes, i, false)),
             b'-' if bytes.get(i + 1) == Some(&b'-') => Some(line_end(bytes, i)),
-            b'/' if bytes.get(i + 1) == Some(&b'*') => {
-                Some(block_comment_end(bytes, i, styles.pgx_names))
+            b'/' if bytes.get(i + 1) == Some(&b'*') && styles.pgx_names => {
+                Some(crate::ddl::block_comment_end(bytes, i))
             }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => Some(block_comment_end(bytes, i)),
             b'$' if styles.pgx_names => dollar_quote_end(sql, i),
             _ => None,
         };
@@ -310,18 +319,11 @@ fn colon_name(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     {
         return None;
     }
-    let first = *bytes.get(at + 1)?;
-    if !(first.is_ascii_alphabetic() || first == b'_') {
+    let (end, name) = name_after(sql, at)?;
+    if bytes.get(end) == Some(&b':') {
         return None;
     }
-    let len = sql[at + 1..]
-        .bytes()
-        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-        .count();
-    if bytes.get(at + 1 + len) == Some(&b':') {
-        return None;
-    }
-    Some((at + 1 + len, Token::Named(&sql[at + 1..at + 1 + len])))
+    Some((end, Token::Named(name)))
 }
 
 fn is_name(name: &str) -> bool {
@@ -359,16 +361,9 @@ fn line_end(bytes: &[u8], start: usize) -> usize {
         .map_or(bytes.len(), |n| start + n)
 }
 
-fn block_comment_end(bytes: &[u8], start: usize, nested: bool) -> usize {
-    let mut depth = 0;
-    let mut i = start;
-    while i + 1 < bytes.len() {
-        match &bytes[i..i + 2] {
-            b"/*" if depth == 0 || nested => (depth, i) = (depth + 1, i + 2),
-            b"*/" if depth == 1 => return i + 2,
-            b"*/" => (depth, i) = (depth - 1, i + 2),
-            _ => i += 1,
-        }
-    }
-    bytes.len()
+fn block_comment_end(bytes: &[u8], start: usize) -> usize {
+    bytes[start + 2..]
+        .windows(2)
+        .position(|w| w == b"*/")
+        .map_or(bytes.len(), |n| start + 2 + n + 2)
 }
