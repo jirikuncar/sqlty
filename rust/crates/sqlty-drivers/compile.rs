@@ -251,6 +251,7 @@ pub(crate) fn compile(files: &[(String, String)]) -> Result<String, String> {
         parsed.push(driver);
     }
     check_defaults(&parsed)?;
+    check_composers(&parsed)?;
     Ok(generate(&parsed))
 }
 
@@ -386,6 +387,19 @@ fn check_defaults(drivers: &[Parsed]) -> Result<(), String> {
                     head.source.id, head.language
                 ));
             }
+        }
+    }
+    Ok(())
+}
+
+fn check_composers(drivers: &[Parsed]) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for head in drivers.iter().map(|d| &d.file.driver) {
+        if head.composes.is_some() && !seen.insert(head.language.as_str()) {
+            return Err(format!(
+                "{}: a second composer for {}",
+                head.source.id, head.language
+            ));
         }
     }
     Ok(())

@@ -97,6 +97,27 @@ fn a_dialect_has_one_default_driver() {
 }
 
 #[test]
+fn a_language_has_one_composer() {
+    let first = HEAD.replace("[driver]\n", "[driver]\ncomposes = \"demo.sql\"\n");
+    let second = first.replace("demo", "other");
+    assert_eq!(
+        compile(&[
+            ("drivers/python/demo.driver.toml".into(), first.clone()),
+            ("drivers/python/other.driver.toml".into(), second),
+        ])
+        .err()
+        .unwrap_or_default(),
+        "python.other: a second composer for python"
+    );
+    let go = first.replace("python", "go");
+    assert!(compile(&[
+        ("drivers/python/demo.driver.toml".into(), first),
+        ("drivers/go/demo.driver.toml".into(), go),
+    ])
+    .is_ok());
+}
+
+#[test]
 fn the_path_names_the_language_and_the_driver() {
     let path = "drivers/python/other.driver.toml";
     assert_eq!(

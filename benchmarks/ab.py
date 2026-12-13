@@ -1,6 +1,6 @@
 """Interleaved A/B of `sqlty check` between a base ref and the working tree.
 
-Builds the native CLI for both (release, shared target dir under rust/target/ab),
+Builds the native CLI for both (release, a target dir per tree under rust/target/ab),
 copies each binary to a fresh file, generates the synthetic project at every
 scale, then alternates base and head runs. Reports median wall, CPU and max RSS,
 microseconds of CPU per query at each scale, and whether the output is identical.

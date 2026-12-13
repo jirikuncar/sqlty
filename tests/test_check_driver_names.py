@@ -26,16 +26,21 @@ def test_names_are_packages_and_the_qualified_ones_under_them() -> None:
 def test_a_quoted_name_outside_tests_and_definitions_is_reported(tmp_path: Path) -> None:
     files = {
         "rust/crates/a/src/lib.rs": 'const P: &str = "asyncpg.Point";\nlet x = asyncpg.Point;\n',
+        "rust/crates/a/src/re.rs": (
+            'let r = r"^import[ \\t]+asyncpg\\b";\nlet s = "my_asyncpg.Pointer asyncpg-x";\n'
+            '#[cfg(test)]\nconst P: &str = "asyncpg.Point";\n'
+        ),
         "rust/crates/a/src/doc.rs": '/// `"asyncpg.Point"` for a point.\n',
         "rust/crates/a/tests/t.rs": 'const P: &str = "asyncpg.Point";\n',
         "rust/crates/sqlty-drivers/src/lib.rs": 'const P: &str = "asyncpg.Point";\n',
-        "go/analyzer/a.go": 'const p = "asyncpg.PointX"\n',
+        "go/analyzer/a.go": 'const p = "asyncpgx.Point"\n',
     }
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text)
-    assert list(check_driver_names.spelled({"asyncpg.Point"}, tmp_path)) == [
-        "rust/crates/a/src/lib.rs:1: asyncpg.Point belongs in its driver definition"
+    assert list(check_driver_names.spelled({"asyncpg.Point", "asyncpg"}, tmp_path)) == [
+        "rust/crates/a/src/lib.rs:1: asyncpg.Point belongs in its driver definition",
+        "rust/crates/a/src/re.rs:1: asyncpg belongs in its driver definition",
     ]
 
 

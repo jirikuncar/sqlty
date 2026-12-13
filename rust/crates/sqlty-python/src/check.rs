@@ -613,7 +613,7 @@ impl<'a> Module<'a, '_> {
                 let lone = python_driver(driver)
                     .is_some_and(|d| d.does(sqlty_drivers::Behaviour::LoneValue, None));
                 let message = if lone {
-                    format!("parameters are a single {single}, which rustmy binds only to `%s`: pass a mapping")
+                    format!("parameters are a single {single}, which {driver} binds only to `%s`: pass a mapping")
                 } else {
                     format!("parameters are a single {single}, which {driver} rejects: pass a sequence, `(value,)`")
                 };
