@@ -334,7 +334,7 @@ rust/crates/sqlty-sql/src/migrations/style.rs clippy::indexing_slicing 2
 rust/crates/sqlty-sql/src/pg_input.rs clippy::indexing_slicing 4
 rust/crates/sqlty-sql/src/pg_input.rs clippy::string_slice 15
 rust/crates/sqlty-sql/src/placeholders.rs clippy::indexing_slicing 12
-rust/crates/sqlty-sql/src/placeholders.rs clippy::string_slice 8
+rust/crates/sqlty-sql/src/placeholders.rs clippy::string_slice 6
 rust/crates/sqlty-sql/src/signatures.rs clippy::indexing_slicing 3
 rust/crates/sqlty-sql/src/values.rs clippy::string_slice 1
 rust/crates/sqlty-sql/tests/../../../mdtest/harness.rs clippy::indexing_slicing 4

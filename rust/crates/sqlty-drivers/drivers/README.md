@@ -45,6 +45,7 @@ JSONB = "str"
 | | `rows`, `typed-rows` | What its own calls return rows as, and what runs a query into typed rows instead, in messages |
 | | `composes` | Python: the module whose classes compose a query from parts (`psycopg.sql`), rendered as the driver renders them, with its template format specs (`:i`, `:l`, `:q`); one driver per language |
 | | `options`, `rewriters`, `mappers` | Go: qualified type patterns (`pkg.Name`, `pkg.Prefix*`, `pkg.*`) of arguments that configure the query rather than bind a parameter, that rewrite its placeholders, and names whose use changes how it names struct fields |
+| | `namers` | Go: qualified functions that name parameters: of a struct's fields (one argument) or a name and a value (two) |
 | | `nullable`, `null-wrappers` | Go: qualified type patterns that hold NULL themselves, or in a struct whose first field holds the value |
 | `[[receivers]]` | `classes` | Qualified classes of its connections and cursors; calling one makes one |
 | | `constructors` | Qualified functions that return one |

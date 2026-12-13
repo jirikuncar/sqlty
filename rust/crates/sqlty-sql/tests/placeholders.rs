@@ -6,6 +6,7 @@ const ALL: Styles = Styles {
     question_marks: true,
     colon_names: true,
     sigil_names: false,
+    pgx_names: false,
     dollar_numbers: true,
     backslash_escapes: false,
 };
@@ -13,6 +14,7 @@ const PLAIN: Styles = Styles {
     question_marks: false,
     colon_names: false,
     sigil_names: false,
+    pgx_names: false,
     dollar_numbers: true,
     backslash_escapes: false,
 };
@@ -99,6 +101,27 @@ fn stray_percent_is_text() {
         text("a % b, %x, %(a b)s, %(", ALL),
         "a % b, %x, %(a b)s, %("
     );
+}
+
+#[test]
+fn pgx_names() {
+    use sqlty_sql::placeholders::pgx_names;
+    assert_eq!(
+        pgx_names("/* a /* @b */ @c */ @d /* @e").text,
+        "/* a /* @b */ @c */ $1 /* @e"
+    );
+    let found = pgx_names("x = @id AND y = @Id OR z = @id::int AND w = @_a1");
+    assert_eq!(found.text, "x = $1 AND y = $2 OR z = $1::int AND w = $3");
+    assert_eq!(
+        found.names,
+        [Some("id".into()), Some("Id".into()), Some("_a1".into())]
+    );
+    assert_eq!(found.numbered[0], (4..7, 1));
+    let skipped = "SELECT '@a', E'\\'@b', \"@c\", $t$@d$t$, -- @e\n/* @f */ x$1, @1, @é";
+    assert_eq!(pgx_names(skipped).text, skipped);
+    assert!(pgx_names(skipped).numbered.is_empty());
+    assert_eq!(pgx_names("$1 + @a").numbered, [(0..2, 1), (5..7, 1)]);
+    assert_eq!(pgx_names("$$ @a").text, "$$ @a");
 }
 
 #[test]

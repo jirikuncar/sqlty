@@ -4,6 +4,7 @@ language = "go"
 package = "database/sql"
 dialects = ["postgres", "mysql", "sqlite", "mssql", "oracle", "clickhouse", "duckdb", "snowflake"]
 options = ["database/sql.NamedArg", "database/sql.Out"]
+namers = ["database/sql.Named"]
 null-wrappers = ["database/sql.Null*"]
 reference = "Go 1.26 standard library, package database/sql"
 docs = "https://pkg.go.dev/database/sql"
