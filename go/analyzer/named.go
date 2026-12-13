@@ -12,8 +12,6 @@ import (
 	"github.com/jirikuncar/sqlty/go/engine"
 )
 
-const pgxPath = "github.com/jackc/pgx/v5"
-
 type namedArg struct {
 	name string
 	typ  types.Type
@@ -49,15 +47,13 @@ func argNames(named []namedArg) []string {
 
 func pgxNamed(pass *analysis.Pass, arg ast.Expr) (string, []namedArg, bool) {
 	if call, ok := ast.Unparen(arg).(*ast.CallExpr); ok && len(call.Args) == 1 {
-		fn, ok := callee(pass, call).(*types.Func)
-		if ok && fn.Pkg() != nil && fn.Pkg().Path() == pgxPath && strings.HasSuffix(fn.Name(), "StructArgs") {
-			return "pgx." + fn.Name(), structArgs(pass.TypesInfo.TypeOf(call.Args[0])), true
+		if fn, ok := namer(pass, call); ok {
+			return fn.Pkg().Name() + "." + fn.Name(), structArgs(pass.TypesInfo.TypeOf(call.Args[0])), true
 		}
 	}
 	t := pass.TypesInfo.TypeOf(arg)
-	n, ok := types.Unalias(t).(*types.Named)
-	if ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == pgxPath && strings.HasSuffix(n.Obj().Name(), "NamedArgs") {
-		return "pgx." + n.Obj().Name(), mapArgs(pass, arg), true
+	if namedIn("rewriters", t) {
+		return types.TypeString(t, (*types.Package).Name), mapArgs(pass, arg), true
 	}
 	return types.TypeString(t, (*types.Package).Name), nil, rewrites(t)
 }
@@ -65,16 +61,35 @@ func pgxNamed(pass *analysis.Pass, arg ast.Expr) (string, []namedArg, bool) {
 func rewrites(t types.Type) bool {
 	method, _, _ := types.LookupFieldOrMethod(t, false, nil, "RewriteQuery")
 	fn, ok := method.(*types.Func)
-	if !ok || fn.Signature().Params().Len() != 4 {
+	if !ok {
 		return false
 	}
-	conn, ok := fn.Signature().Params().At(1).Type().(*types.Pointer)
-	return ok && isPgx(conn.Elem(), "Conn")
+	params := fn.Signature().Params()
+	for i := range params.Len() {
+		conn, ok := params.At(i).Type().(*types.Pointer)
+		if !ok {
+			continue
+		}
+		if n, ok := types.Unalias(conn.Elem()).(*types.Named); ok && n.Obj().Pkg() != nil && implementsIn(t, n.Obj().Pkg()) {
+			return true
+		}
+	}
+	return false
 }
 
-func isPgx(t types.Type, name string) bool {
-	n, ok := types.Unalias(t).(*types.Named)
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == pgxPath && n.Obj().Name() == name
+func implementsIn(t types.Type, pkg *types.Package) bool {
+	for _, name := range pkg.Scope().Names() {
+		iface, ok := pkg.Scope().Lookup(name).Type().Underlying().(*types.Interface)
+		if ok && matches("rewriters", pkg.Path(), name) && types.Implements(t, iface) {
+			return true
+		}
+	}
+	return false
+}
+
+func namer(pass *analysis.Pass, call *ast.CallExpr) (*types.Func, bool) {
+	fn, ok := callee(pass, call).(*types.Func)
+	return fn, ok && fn.Pkg() != nil && matches("namers", fn.Pkg().Path(), fn.Name())
 }
 
 func mapArgs(pass *analysis.Pass, arg ast.Expr) []namedArg {
@@ -136,9 +151,9 @@ func sqlNamed(pass *analysis.Pass, args []ast.Expr) []namedArg {
 		if !ok || len(call.Args) != 2 {
 			return nil
 		}
-		fn, ok := callee(pass, call).(*types.Func)
+		_, ok = namer(pass, call)
 		key := pass.TypesInfo.Types[call.Args[0]].Value
-		if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "database/sql" || fn.Name() != "Named" || key == nil {
+		if !ok || key == nil {
 			return nil
 		}
 		value := call.Args[1]
@@ -166,7 +181,7 @@ func checkTyped(s *scope, call *ast.CallExpr, query ast.Expr, args []ast.Expr) {
 	}
 	reportJudged(pass, call.Pos(), q.Judged)
 	tuple, ok := params(p)
-	for i, at := range q.Bound {
+	for i, at := range q.Binds {
 		if !ok || at == nil || *at > tuple.Len() || named[i].fits(tuple.At(*at-1).Type()) {
 			continue
 		}

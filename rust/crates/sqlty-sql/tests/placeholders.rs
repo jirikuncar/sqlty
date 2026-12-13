@@ -1,6 +1,6 @@
-//! `rewrite`: placeholders respelled `$N` by style.
+//! `rewrite`: placeholders respelled `$N` by style; `has_double_colon` outside quoted text.
 
-use sqlty_sql::placeholders::{rewrite, Styles};
+use sqlty_sql::placeholders::{has_double_colon, rewrite, Styles};
 
 const ALL: Styles = Styles {
     question_marks: true,
@@ -122,4 +122,17 @@ fn pgx_names() {
     assert!(pgx_names(skipped).numbered.is_empty());
     assert_eq!(pgx_names("$1 + @a").numbered, [(0..2, 1), (5..7, 1)]);
     assert_eq!(pgx_names("$$ @a").text, "$$ @a");
+}
+
+#[test]
+fn a_double_colon_counts_only_outside_strings_identifiers_and_comments() {
+    let cases = [
+        ("SELECT :id::int", true),
+        ("SELECT '::', \"a::b\", `c::d` -- ::", false),
+        ("SELECT /* :: */ E'\\'::' ", false),
+        ("SELECT 1 /* :: */ , x::text", true),
+    ];
+    for (sql, found) in cases {
+        assert_eq!(has_double_colon(sql), found, "{sql}");
+    }
 }

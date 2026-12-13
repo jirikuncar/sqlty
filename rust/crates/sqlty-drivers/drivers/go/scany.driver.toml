@@ -1,0 +1,41 @@
+[driver]
+id = "go.scany"
+language = "go"
+package = "github.com/georgysavva/scany/v2"
+dialects = ["postgres", "mysql", "sqlite"]
+reference = "scany v2 documentation, packages pgxscan and sqlscan"
+docs = "https://pkg.go.dev/github.com/georgysavva/scany/v2"
+versions = ">=2.0"
+reasoning = "scany scans rows of pgx or database/sql into structs, matching columns to snake_case field names unless a db tag names them."
+
+[[calls]]
+id = "go.scany.get"
+functions = ["github.com/georgysavva/scany/v2/pgxscan.Get", "github.com/georgysavva/scany/v2/sqlscan.Get"]
+params = "variadic"
+dest = "one"
+dest-names = "snake"
+reference = "scany v2, pgxscan.Get(ctx, db Querier, dst interface{}, query string, args ...interface{})"
+docs = "https://pkg.go.dev/github.com/georgysavva/scany/v2/pgxscan#Get"
+versions = ">=2.0"
+reasoning = "Get scans the first row into the argument before the query."
+
+[[calls]]
+id = "go.scany.select"
+functions = ["github.com/georgysavva/scany/v2/pgxscan.Select", "github.com/georgysavva/scany/v2/sqlscan.Select"]
+params = "variadic"
+dest = "slice"
+dest-names = "snake"
+reference = "scany v2, pgxscan.Select(ctx, db Querier, dst interface{}, query string, args ...interface{})"
+docs = "https://pkg.go.dev/github.com/georgysavva/scany/v2/pgxscan#Select"
+versions = ">=2.0"
+reasoning = "Select scans every row into the slice before the query."
+
+[[calls]]
+id = "go.scany.api"
+packages = ["github.com/georgysavva/scany/v2/pgxscan", "github.com/georgysavva/scany/v2/sqlscan"]
+methods = ["Get", "Select"]
+params = "variadic"
+reference = "scany v2, API.Get and API.Select of a configured API"
+docs = "https://pkg.go.dev/github.com/georgysavva/scany/v2/pgxscan#API.Select"
+versions = ">=2.0"
+reasoning = "A configured API runs the query with the arguments after it; its own options decide how it scans, so the destination is not checked."

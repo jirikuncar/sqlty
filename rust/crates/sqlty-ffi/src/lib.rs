@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sqlty_query(
                 .schema
                 .as_ref()
                 .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
-            sqlty_wasm::declared::judge(&mut answer, &declared, schema);
+            sqlty_wasm::declared::judge(&mut answer, &declared, schema, sql);
             Ok(answer)
         },
     )
@@ -219,12 +219,20 @@ fn answer<T>(
     Box::into_raw(Box::new(Answer(answer.to_string().into_bytes())))
 }
 
+/// The Go driver definitions, as the `drivers` op of the wasm engine answers them.
+#[no_mangle]
+pub extern "C" fn sqlty_drivers() -> *mut Answer {
+    Box::into_raw(Box::new(Answer(
+        sqlty_drivers::go_json().as_bytes().to_vec(),
+    )))
+}
+
 /// The bytes of `answer`, and their number in `len`.
 ///
 /// # Safety
 ///
-/// `answer` comes from [`sqlty_query`], [`sqlty_severities`] or [`sqlty_suppress`] and
-/// `len` points at a `usize`.
+/// `answer` comes from [`sqlty_query`], [`sqlty_severities`], [`sqlty_suppress`] or
+/// [`sqlty_drivers`] and `len` points at a `usize`.
 #[no_mangle]
 pub unsafe extern "C" fn sqlty_answer_bytes(answer: *const Answer, len: *mut usize) -> *const u8 {
     let answer = unsafe { &*answer };
@@ -232,12 +240,12 @@ pub unsafe extern "C" fn sqlty_answer_bytes(answer: *const Answer, len: *mut usi
     answer.0.as_ptr()
 }
 
-/// Free an answer of [`sqlty_query`], [`sqlty_severities`] or [`sqlty_suppress`].
+/// Free an answer of [`sqlty_query`], [`sqlty_severities`], [`sqlty_suppress`] or
+/// [`sqlty_drivers`].
 ///
 /// # Safety
 ///
-/// `answer` comes from [`sqlty_query`], [`sqlty_severities`] or [`sqlty_suppress`] and is
-/// not used after.
+/// `answer` comes from one of them and is not used after.
 #[no_mangle]
 pub unsafe extern "C" fn sqlty_answer_free(answer: *mut Answer) {
     drop(unsafe { Box::from_raw(answer) });

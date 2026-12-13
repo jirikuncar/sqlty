@@ -231,6 +231,31 @@ pub fn percent_placeholders_in(sql: &str, backslash_escapes: bool) -> Vec<std::o
     found
 }
 
+/// Whether `sql` writes a `::` outside its strings, quoted identifiers and comments, which a
+/// driver that binds `:name` itself may read as an escaped `:`.
+///
+/// ```
+/// use sqlty_sql::placeholders::has_double_colon;
+///
+/// assert!(has_double_colon("SELECT :id::int"));
+/// assert!(!has_double_colon("SELECT '::' -- ::"));
+/// ```
+pub fn has_double_colon(sql: &str) -> bool {
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        i = match (byte, bytes.get(i + 1)) {
+            (b'\'', _) => quoted_end(bytes, i, escape_string(bytes, i)),
+            (b'"' | b'`', _) => quoted_end(bytes, i, false),
+            (b'-', Some(b'-')) => line_end(bytes, i),
+            (b'/', Some(b'*')) => block_comment_end(bytes, i),
+            (b':', Some(b':')) => return true,
+            _ => i + 1,
+        };
+    }
+    false
+}
+
 fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, Token<'s>)) {
     let bytes = sql.as_bytes();
     let mut i = 0;

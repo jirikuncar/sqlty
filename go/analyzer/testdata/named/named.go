@@ -59,6 +59,10 @@ func (Lookalike) RewriteQuery(ctx context.Context, conn pgx.Conn, sql string, ar
 	return sql, args, nil
 }
 
+type Mismatched struct{}
+
+func (Mismatched) RewriteQuery(ctx context.Context, conn *pgx.Conn, sql string) string { return sql }
+
 type Renamed struct {
 	Name  string `db:"name"`
 	Email string `db:"email"`
@@ -93,6 +97,7 @@ func Pgx(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool, email string) 
 	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", Rewriter{})
 	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = $1", Unrelated{})
 	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = $1", Lookalike{})
+	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = $1", Mismatched{})
 	var u struct{ ID int64 }
 	_ = pgxscan.Get(ctx, pool, &u, "SELECT id FROM users WHERE email = @email", pgx.NamedArgs{"email": email})
 	_ = pgxscan.Get(ctx, pool, &u, "SELECT id FROM userz WHERE email = @email", pgx.NamedArgs{"email": email}) // want "\\[unknown-table\\]"

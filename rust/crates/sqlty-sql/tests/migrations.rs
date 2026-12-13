@@ -152,7 +152,7 @@ fn messages_name_the_table_and_the_safe_way() {
         found,
         [[Finding {
             rule: Rule::MissingConcurrently,
-            message: "`CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY`".to_string(),
+            message: "SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY`".to_string(),
             span: 25..54,
             fix: Vec::new(),
         }]]
@@ -163,8 +163,24 @@ fn messages_name_the_table_and_the_safe_way() {
     );
     assert_eq!(
         using[0][0].message,
-        "`USING upper(bio)` on `bio` rewrites `users` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
+        "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while `USING upper(bio)` on `bio` rewrites it and its indexes: add a new column, backfill it and switch over"
     );
+}
+
+#[test]
+fn locks_name_their_mode_and_relation() {
+    for (migration, expected) in [
+        ("LOCK TABLE users IN EXCLUSIVE MODE;", "EXCLUSIVE lock on `users` blocks writes and `SELECT ... FOR UPDATE/SHARE`, and without"),
+        ("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE;", "SHARE ROW EXCLUSIVE lock on `users` blocks writes, and without"),
+        ("LOCK TABLE users IN SHARE MODE;", "SHARE lock on `users` blocks writes, and without"),
+        ("SET lock_timeout = '2s';\nDROP INDEX IF EXISTS nope;", "ACCESS EXCLUSIVE lock on the table of `nope` blocks reads and writes, and while"),
+        ("SET lock_timeout = '2s';\nREINDEX SCHEMA public;", "ACCESS EXCLUSIVE lock on the indexes of every table in `public` blocks"),
+        ("SET lock_timeout = '2s';\nREINDEX SYSTEM;", "ACCESS EXCLUSIVE lock on the indexes of every table in `pg_catalog` blocks"),
+        ("SET lock_timeout = '2s';\nREINDEX DATABASE app;", "ACCESS EXCLUSIVE lock on the indexes of every table blocks"),
+    ] {
+        let found = check(USERS, &[migration]).remove(0);
+        assert!(found.iter().any(|f| f.message.starts_with(expected)), "{migration}: {found:?}");
+    }
 }
 
 #[test]
@@ -1248,7 +1264,7 @@ fn lock_timeout_values_read_as_postgres_reads_them() {
     };
     assert_eq!(
         max("'1min'"),
-        ["takes a lock that blocks writes with `lock_timeout` 1min, above the configured maximum of 2s: while it waits for the lock, the queries it blocks wait behind it"]
+        ["ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and with `lock_timeout` 1min, above the configured maximum of 2s, the queries it blocks wait behind it while it waits for the lock"]
     );
     assert_eq!(max("2000"), Vec::<String>::new());
     assert_eq!(max("'soon'"), Vec::<String>::new());
@@ -1262,12 +1278,12 @@ fn lock_timeout_is_asked_once_per_file() {
         check(USERS, &[migration, migration]),
         [[Finding {
             rule: Rule::MissingLockTimeout,
-            message: "takes a lock that blocks writes without `SET lock_timeout` first: while it waits for the lock, the queries it blocks wait behind it".to_string(),
+            message: "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and without `SET lock_timeout` first, the queries it blocks wait behind it while it waits for the lock".to_string(),
             span: 0..34,
             fix: Vec::new(),
         }], [Finding {
             rule: Rule::MissingLockTimeout,
-            message: "takes a lock that blocks writes without `SET lock_timeout` first: while it waits for the lock, the queries it blocks wait behind it".to_string(),
+            message: "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and without `SET lock_timeout` first, the queries it blocks wait behind it while it waits for the lock".to_string(),
             span: 0..34,
             fix: Vec::new(),
         }]]

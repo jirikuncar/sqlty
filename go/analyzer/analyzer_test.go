@@ -2,14 +2,18 @@ package analyzer_test
 
 import (
 	"encoding/gob"
+	"go/ast"
+	"go/types"
 	"io"
 	"path/filepath"
 	"testing"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
+	"golang.org/x/tools/go/types/typeutil"
 
 	"github.com/jirikuncar/sqlty/go/analyzer"
+	"github.com/jirikuncar/sqlty/go/engine"
 )
 
 func withoutFacts() *analysis.Analyzer {
@@ -19,7 +23,27 @@ func withoutFacts() *analysis.Analyzer {
 }
 
 func TestAnalyzer(t *testing.T) {
-	analysistest.Run(t, analysistest.TestData(), withoutFacts(), "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb", "./sqlxscany", "./sqlxscany/remapped", "./sqlxscany/sqlitenamed", "./helpers", "./plain", "./functions", "./named")
+	results := analysistest.Run(t, analysistest.TestData(), withoutFacts(), "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb", "./sqlxscany", "./sqlxscany/remapped", "./sqlxscany/sqlitenamed", "./helpers", "./plain", "./functions", "./named")
+	called := map[string]bool{}
+	for _, result := range results {
+		for _, file := range result.Pass.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if fn, ok := typeutil.Callee(result.Pass.TypesInfo, call).(*types.Func); ok {
+						called[analyzer.DriverCall(fn)] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	for _, driver := range engine.LoadDrivers().Drivers {
+		for _, call := range driver.Calls {
+			if !called[call.ID] {
+				t.Errorf("no test data runs driver call %s", call.ID)
+			}
+		}
+	}
 }
 
 func TestQueriesOfOtherPackages(t *testing.T) {

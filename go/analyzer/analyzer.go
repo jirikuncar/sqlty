@@ -23,13 +23,7 @@ import (
 	"github.com/jirikuncar/sqlty/go/engine"
 )
 
-const (
-	sqltyPath = "github.com/jirikuncar/sqlty/go"
-
-	sqlxPath    = "github.com/jmoiron/sqlx"
-	pgxscanPath = "github.com/georgysavva/scany/v2/pgxscan"
-	sqlscanPath = "github.com/georgysavva/scany/v2/sqlscan"
-)
+const sqltyPath = "github.com/jirikuncar/sqlty/go"
 
 // Analyzer reports sqlty.SQL queries whose row type R or parameters P do not fit the query,
 // and constant queries of driver calls that do not fit the schema or the call's arguments.
@@ -679,42 +673,26 @@ func params(p types.Type) (*types.Tuple, bool) {
 	return sig.Params(), true
 }
 
-func takesQuery(fn *types.Func) bool {
-	switch fn.Pkg().Path() {
-	case pgxPath, pgxPath + "/pgxpool":
-		return slices.Contains([]string{"Query", "QueryRow", "Exec", "Queue"}, fn.Name())
-	case "database/sql":
-		return slices.Contains([]string{"Query", "QueryRow", "Exec", "Prepare"}, strings.TrimSuffix(fn.Name(), "Context"))
-	case sqlxPath:
-		return slices.Contains([]string{"Get", "Select", "Queryx", "QueryRowx", "MustExec", "NamedExec", "NamedQuery"}, strings.TrimSuffix(fn.Name(), "Context"))
-	case pgxscanPath, sqlscanPath:
-		return fn.Name() == "Get" || fn.Name() == "Select"
-	}
-	return false
-}
-
 func isStruct(t types.Type) bool {
 	_, ok := t.Underlying().(*types.Struct)
 	return ok
 }
 
-func (s *scope) scansInto(fn *types.Func) *naming {
-	switch fn.Pkg().Path() {
-	case sqlxPath:
-		if name := strings.TrimSuffix(fn.Name(), "Context"); (name == "Get" || name == "Select") && !s.remapped() {
-			return sqlxNaming
-		}
-	case pgxscanPath, sqlscanPath:
-		if fn.Signature().Recv() == nil {
-			return scany
-		}
+func (s *scope) scansInto(c driverCall) *naming {
+	switch {
+	case c.call == nil || c.call.Dest == "":
+		return nil
+	case c.call.DestNames == "snake":
+		return scany
+	case !s.remapped():
+		return sqlxNaming
 	}
 	return nil
 }
 
 func remaps(pass *analysis.Pass) bool {
 	for _, obj := range pass.TypesInfo.Uses {
-		if obj.Pkg() != nil && obj.Pkg().Path() == sqlxPath && slices.Contains([]string{"Unsafe", "MapperFunc", "NameMapper", "Mapper"}, obj.Name()) {
+		if obj.Pkg() != nil && matches("mappers", obj.Pkg().Path(), obj.Name()) {
 			return true
 		}
 	}
@@ -723,7 +701,7 @@ func remaps(pass *analysis.Pass) bool {
 
 func prepares(pass *analysis.Pass, call *ast.CallExpr) bool {
 	fn, ok := callee(pass, call).(*types.Func)
-	return ok && fn.Pkg() != nil && fn.Pkg().Path() == "database/sql" && strings.HasPrefix(fn.Name(), "Prepare")
+	return ok && callOf(fn).does("prepares")
 }
 
 func checkCall(s *scope, call *ast.CallExpr) {
@@ -741,10 +719,14 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		return
 	}
 	fn, ok := callee(pass, call).(*types.Func)
-	if !ok || fn.Pkg() == nil || !takesQuery(fn) {
+	if !ok {
 		return
 	}
-	if strings.HasPrefix(fn.FullName(), "(*database/sql.Stmt).") {
+	driver := callOf(fn)
+	if driver.call == nil {
+		return
+	}
+	if driver.does("runs-prepared") {
 		recv, _ := object(pass, ast.Unparen(call.Fun).(*ast.SelectorExpr).X).(*types.Var)
 		if p := s.prepared[recv]; p != nil {
 			checkArgs(pass, call, p, call.Args[fn.Signature().Params().Len()-1:])
@@ -759,25 +741,26 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		if prepares(pass, call) {
 			return
 		}
-		named := strings.HasPrefix(fn.Name(), "Named")
+		named := driver.does("named-params")
 		if !named {
 			checkTyped(s, call, arg, call.Args[i+1:])
 		}
-		by := s.scansInto(fn)
+		by := s.scansInto(driver)
 		if !named && by == nil {
 			return
 		}
-		var declared engine.Declared
+		declared := engine.Declared{Signature: describeSignature(p), Call: &engine.Call{Named: named, Typed: true, Driver: driver.driver.Name}}
 		if !named {
 			r, _, _ := SQLArgs(pass.TypesInfo.TypeOf(queryExpr(pass, arg)))
-			declared.Row = describeDest(r, pass.TypesInfo.TypeOf(call.Args[i-1]), by, strings.HasPrefix(fn.Name(), "Select"))
+			declared.Row = describeDest(r, pass.TypesInfo.TypeOf(call.Args[i-1]), by, driver.call.Dest == "slice")
 		}
-		q, sql := s.lookup(arg, declared)
-		if q == nil || !placeholders(pass, call, q, named) {
+		q := s.lookup(arg, declared)
+		if q == nil {
 			return
 		}
-		if named && strings.Contains(sql, "::") {
-			report(pass, call.Pos(), "param-type-mismatch", "sqlx reads :: as an escaped `:`, so the query's :: casts reach the database as `:`: use CAST(x AS type)")
+		reportJudged(pass, call.Pos(), q.Bound)
+		if q.Unbound {
+			return
 		}
 		if named {
 			checkNamed(pass, call.Args[i+1], q, p)
@@ -865,7 +848,7 @@ func checkPlain(s *scope, call *ast.CallExpr, fn *types.Func, i int) bool {
 		return true
 	}
 	bound, _ := boundArgs(pass, args)
-	plain := &engine.Call{Named: takesQuery(fn) && strings.HasPrefix(fn.Name(), "Named"), Bound: bound}
+	plain := &engine.Call{Named: callOf(fn).does("named-params"), Bound: bound}
 	if sig.Variadic() && i == sig.Params().Len()-2 && !call.Ellipsis.IsValid() && !slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
 		plain.Args = new(len(args))
 	}
@@ -894,25 +877,12 @@ func helperQuery(pass *analysis.Pass, call *ast.CallExpr) (int, bool) {
 	return i, len(call.Args) > i && elem != nil && elem.Empty() && isSQL(sig.Params().At(i).Type())
 }
 
-func placeholders(pass *analysis.Pass, call *ast.CallExpr, q *engine.Query, named bool) bool {
-	byName := slices.ContainsFunc(q.Params, func(qp engine.Param) bool { return qp.Name != nil })
-	switch {
-	case named && slices.ContainsFunc(q.Params, func(qp engine.Param) bool { return qp.Name == nil }):
-		report(pass, call.Pos(), "param-count-mismatch", "sqlx's Named functions bind :name placeholders, but the query numbers its parameters")
-	case !named && byName && q.Dialect != "sqlite":
-		report(pass, call.Pos(), "param-count-mismatch", "the query has :name placeholders, which only sqlx's Named functions bind")
-	default:
-		return true
-	}
-	return false
-}
-
-func (s *scope) lookup(arg ast.Expr, declared engine.Declared) (*engine.Query, string) {
+func (s *scope) lookup(arg ast.Expr, declared engine.Declared) *engine.Query {
 	sql, ok := s.sqlOf(arg)
 	if !ok {
-		return nil, ""
+		return nil
 	}
-	return s.query(arg, sql, declared), sql
+	return s.query(arg, sql, declared)
 }
 
 func (s *scope) sqlOf(arg ast.Expr) (string, bool) {
@@ -1088,17 +1058,7 @@ func queryParams(pass *analysis.Pass, arg ast.Expr) (types.Type, bool) {
 }
 
 func isOption(t types.Type) bool {
-	n, ok := types.Unalias(t).(*types.Named)
-	if !ok || n.Obj().Pkg() == nil {
-		return false
-	}
-	switch n.Obj().Pkg().Path() {
-	case pgxPath:
-		return true
-	case "database/sql":
-		return n.Obj().Name() == "NamedArg" || n.Obj().Name() == "Out"
-	}
-	return false
+	return namedIn("options", t)
 }
 
 func fitsArg(pass *analysis.Pass, arg ast.Expr, want types.Type) bool {
