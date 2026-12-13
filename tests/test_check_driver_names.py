@@ -15,26 +15,32 @@ sys.modules["check_driver_names"] = check_driver_names
 spec.loader.exec_module(check_driver_names)
 
 
-def test_names_are_the_qualified_ones_under_a_drivers_package() -> None:
+def test_names_are_packages_and_the_qualified_ones_under_them() -> None:
     found = check_driver_names.names()
     assert {"asyncpg.BitString", "psycopg.types.range.Range", "psycopg.Connection"} <= found
     assert {"django.db.connection", "sqlalchemy.text", "sqlty.drivers.psycopg.execute"} <= found
-    assert not {"asyncpg", "psycopg", "datetime.date", "int", "str"} & found
+    assert {"asyncpg", "psycopg", "mysql2"} <= found
+    assert not {"postgres", "datetime.date", "int", "str"} & found
 
 
 def test_a_quoted_name_outside_tests_and_definitions_is_reported(tmp_path: Path) -> None:
     files = {
         "rust/crates/a/src/lib.rs": 'const P: &str = "asyncpg.Point";\nlet x = asyncpg.Point;\n',
+        "rust/crates/a/src/re.rs": (
+            'let r = r"^import[ \\t]+asyncpg\\b";\nlet s = "my_asyncpg.Pointer asyncpg-x";\n'
+            '#[cfg(test)]\nconst P: &str = "asyncpg.Point";\n'
+        ),
         "rust/crates/a/src/doc.rs": '/// `"asyncpg.Point"` for a point.\n',
         "rust/crates/a/tests/t.rs": 'const P: &str = "asyncpg.Point";\n',
         "rust/crates/sqlty-drivers/src/lib.rs": 'const P: &str = "asyncpg.Point";\n',
-        "go/analyzer/a.go": 'const p = "asyncpg.PointX"\n',
+        "go/analyzer/a.go": 'const p = "asyncpgx.Point"\n',
     }
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text)
-    assert list(check_driver_names.spelled({"asyncpg.Point"}, tmp_path)) == [
-        "rust/crates/a/src/lib.rs:1: asyncpg.Point belongs in its driver definition"
+    assert list(check_driver_names.spelled({"asyncpg.Point", "asyncpg"}, tmp_path)) == [
+        "rust/crates/a/src/lib.rs:1: asyncpg.Point belongs in its driver definition",
+        "rust/crates/a/src/re.rs:1: asyncpg belongs in its driver definition",
     ]
 
 

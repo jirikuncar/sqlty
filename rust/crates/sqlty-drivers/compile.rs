@@ -146,6 +146,7 @@ struct Head {
     via: Vec<String>,
     rows: Option<String>,
     typed_rows: Option<String>,
+    composes: Option<String>,
     #[serde(default)]
     options: Vec<String>,
     #[serde(default)]
@@ -252,6 +253,7 @@ pub(crate) fn compile(files: &[(String, String)]) -> Result<String, String> {
         parsed.push(driver);
     }
     check_defaults(&parsed)?;
+    check_composers(&parsed)?;
     Ok(generate(&parsed))
 }
 
@@ -280,6 +282,16 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     }
     if head.dialects.is_empty() {
         return Err("[driver] dialects is empty".into());
+    }
+    if let Some(module) = head
+        .composes
+        .as_ref()
+        .filter(|module| !module.starts_with(&format!("{}.", head.package)))
+    {
+        return Err(format!(
+            "[driver] composes {module:?} is not a module of {}",
+            head.package
+        ));
     }
     for entry in sources(&file) {
         check(entry, &id)?;
@@ -377,6 +389,19 @@ fn check_defaults(drivers: &[Parsed]) -> Result<(), String> {
                     head.source.id, head.language
                 ));
             }
+        }
+    }
+    Ok(())
+}
+
+fn check_composers(drivers: &[Parsed]) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for head in drivers.iter().map(|d| &d.file.driver) {
+        if head.composes.is_some() && !seen.insert(head.language.as_str()) {
+            return Err(format!(
+                "{}: a second composer for {}",
+                head.source.id, head.language
+            ));
         }
     }
     Ok(())
@@ -602,12 +627,13 @@ fn head_tables(out: &mut String, head: &Entry<Head>) {
         .collect();
     let _ = writeln!(
         out,
-        "        placeholders: &[{}],\n        behaviours: {},\n        via: &{:?},\n        rows: {:?},\n        typed_rows: {:?},",
+        "        placeholders: &[{}],\n        behaviours: {},\n        via: &{:?},\n        rows: {:?},\n        typed_rows: {:?},\n        composes: {:?},",
         placeholders.join(", "),
         variants(&BEHAVIOURS, &head.behaviours, "Behaviour"),
         head.via,
         head.rows,
         head.typed_rows,
+        head.composes,
     );
 }
 
