@@ -46,7 +46,8 @@ static tables at build time, so no definition is read at run time: the package, 
 receivers and functions that run a query, which argument is the query and which the
 parameters, the placeholder styles it binds per dialect, the shape it takes parameters
 in, what its calls return and in which row form, the host type it reads and sends for a
-SQL type, and the words a message uses for it. The runtime helpers of
+SQL type, the module whose classes compose a query from parts, and the words a message
+uses for it. The runtime helpers of
 `r[hosts.python.drivers.helpers]` and the project's own `[[functions]]` are not driver
 definitions.
 Status: planned (plans/2026-02-13-future.md, "Driver definitions")
@@ -63,7 +64,7 @@ What a driver does that a table cannot say (asyncpg sending parameters untyped, 
 `psycopg.sql` composition model, sqlx reading `::` as an escaped `:`) MUST be a named
 behaviour that a definition selects and the engine implements once, so two drivers that
 behave alike share the code. A definition MUST NOT name engine functions.
-Status: planned (plans/2026-02-13-future.md, "Driver definitions")
+Verified by: rust/crates/sqlty-drivers/tests/compiler.rs, rust/crates/sqlty-drivers/tests/drivers.rs
 
 r[hosts.drivers.coverage]
 The engine MUST report which call and value entries a query matched, and each entry MUST be
@@ -79,7 +80,7 @@ tables, playground and documentation samples, and the runtime helpers
 (`r[hosts.python.drivers.helpers]`) are exempt. Go and TypeScript MUST NOT hand-write driver
 facts: they match calls and types by the compiled tables, keeping only the code that reads
 their language's syntax and types (`r[hosts.minimal]`).
-Status: planned (plans/2026-02-13-future.md, "Driver definitions")
+Verified by: tests/test_check_driver_names.py
 
 r[hosts.drivers.budget]
 Matching calls by the compiled tables MUST NOT regress check time against the merge base
