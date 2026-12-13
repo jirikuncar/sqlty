@@ -21,6 +21,7 @@ use crate::analyses::Analyses;
 use crate::calls::{helper_calls_in, is_marked, runs_helper_query, Call, Reader};
 use crate::chars::is_word;
 use crate::checker;
+use crate::compose;
 use crate::diagnostic::{Diagnostic, Found, Reported};
 use crate::facts::ModuleFacts;
 use crate::frozen::Table;
@@ -569,8 +570,10 @@ impl<'a> Module<'a, '_> {
                 ),
                 (None, false) => (
                     Rule::UncheckedQuery,
-                    "psycopg query is not built from literals only, so it is not checked"
-                        .to_string(),
+                    format!(
+                        "{} query is not built from literals only, so it is not checked",
+                        compose::composer().map_or("composed", |driver| driver.title)
+                    ),
                 ),
             };
             reports.push((rule, message, call.line, call.query_span));
@@ -610,7 +613,7 @@ impl<'a> Module<'a, '_> {
                 let lone = python_driver(driver)
                     .is_some_and(|d| d.does(sqlty_drivers::Behaviour::LoneValue, None));
                 let message = if lone {
-                    format!("parameters are a single {single}, which rustmy binds only to `%s`: pass a mapping")
+                    format!("parameters are a single {single}, which {driver} binds only to `%s`: pass a mapping")
                 } else {
                     format!("parameters are a single {single}, which {driver} rejects: pass a sequence, `(value,)`")
                 };
@@ -1728,7 +1731,7 @@ fn driver_calls_in<'a, 't>(
                         .collect(),
                 ),
                 end_line: None,
-                driver: Some("psycopg"),
+                driver: compose::composer().map(|driver| driver.name),
                 single: None,
                 dynamic: false,
                 reason: None,

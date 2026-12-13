@@ -97,6 +97,27 @@ fn a_dialect_has_one_default_driver() {
 }
 
 #[test]
+fn a_language_has_one_composer() {
+    let first = HEAD.replace("[driver]\n", "[driver]\ncomposes = \"demo.sql\"\n");
+    let second = first.replace("demo", "other");
+    assert_eq!(
+        compile(&[
+            ("drivers/python/demo.driver.toml".into(), first.clone()),
+            ("drivers/python/other.driver.toml".into(), second),
+        ])
+        .err()
+        .unwrap_or_default(),
+        "python.other: a second composer for python"
+    );
+    let go = first.replace("python", "go");
+    assert!(compile(&[
+        ("drivers/python/demo.driver.toml".into(), first),
+        ("drivers/go/demo.driver.toml".into(), go),
+    ])
+    .is_ok());
+}
+
+#[test]
 fn the_path_names_the_language_and_the_driver() {
     let path = "drivers/python/other.driver.toml";
     assert_eq!(
@@ -149,6 +170,14 @@ fn ids_dialects_and_keys_are_checked() {
         format!(r#"{path}: id "python.demo.json" is used twice"#)
     );
     assert!(error(path, &format!("{HEAD}extra = 1\n")).contains("unknown field `extra`"));
+    let composes = HEAD.replace("[driver]\n", "[driver]\ncomposes = \"other.sql\"\n");
+    assert_eq!(
+        error(path, &composes),
+        format!(r#"{path}: [driver] composes "other.sql" is not a module of demo"#)
+    );
+    let composes = composes.replace("other.sql", "demo.sql");
+    assert!(compile(&[(path.into(), composes)])
+        .is_ok_and(|code| code.contains(r#"composes: Some("demo.sql")"#)));
     let text = format!("{HEAD}{VALUES}").replace(r#"{ JSON = "str" }"#, "{ JSON = 1 }");
     assert_eq!(
         error(path, &text),

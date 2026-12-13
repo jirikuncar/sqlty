@@ -1548,7 +1548,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         if let Some(callee) = self.callee(&node.func, frame) {
             return self.returns(callee, node, path, frame);
         }
-        if !frame.source.text.contains("psycopg") {
+        if !compose::names_composer(&frame.source.text) {
             return Err(Halt::Dynamic);
         }
         let mut read: Vec<String> = {
