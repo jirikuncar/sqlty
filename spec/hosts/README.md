@@ -84,8 +84,9 @@ Status: planned (plans/2026-12-12-driver-files.md)
 r[hosts.drivers.budget]
 Matching calls by the compiled tables MUST NOT regress check time against the merge base
 under `make bench-ab` (`r[perf.regressions]`), and stays linear (`r[perf.linear]`): a module
-is read for driver calls only when one pass over its text finds a package or method name
-the definitions declare (or `.objects.raw(`), and a call is looked up by its method name.
+is read for driver calls only when a substring search over its text, with searchers built
+once from the definitions, finds a package and a method name they declare (or
+`.objects.raw(`), and a call is looked up by its method name.
 Status: planned (plans/2026-12-12-driver-files.md)
 
 ## Parity

@@ -311,9 +311,10 @@ real-world corpus unless it says otherwise, A/B measured.
 ## Budget
 
 Lookup is a `match` on the method name and then on the receiver class, as today. The Python
-prefilter (`may_hold` up to 12 `contains`, `calls_methods` 4) becomes one `aho-corasick`
-automaton (workspace dependency) over the package and method names, built once in a
-`LazyLock`. Go adds one startup FFI call and JSON decode per process; matching stays in Go.
+prefilter (`may_hold`, `calls_methods`) keeps one search per name, with `memmem::Finder`s
+built once from the tables: on the ci project (callgrind, one thread) it costs 33.9M
+instructions against 41.1M with `str::contains`, while one `aho-corasick` automaton over
+all names cost 62.2M, as it visits every byte where `memmem` skips. Go adds one startup FFI call and JSON decode per process; matching stays in Go.
 Measured with `make bench-ab` (per-query CPU, `python_us_per_file`, x1/x4), `bench-ci`
 for stage 5, and the new `go vet` benchmark; any regression beyond noise rejects the stage
 (`r[hosts.drivers.budget]`).
