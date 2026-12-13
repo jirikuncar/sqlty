@@ -43,6 +43,7 @@ JSONB = "str"
 | | `behaviours` | What it does that a table cannot say (below) |
 | | `via` | Methods of a receiver that return another one (`cursor`, `acquire`) |
 | | `rows`, `typed-rows` | What its own calls return rows as, and what runs a query into typed rows instead, in messages |
+| | `composes` | Python: the module whose classes compose a query from parts (`psycopg.sql`), rendered as the driver renders them, with its template format specs (`:i`, `:l`, `:q`); one driver per language |
 | | `options`, `rewriters`, `mappers` | Go: qualified type patterns (`pkg.Name`, `pkg.Prefix*`, `pkg.*`) of arguments that configure the query rather than bind a parameter, that rewrite its placeholders, and names whose use changes how it names struct fields |
 | | `namers` | Go: qualified functions that name parameters: of a struct's fields (one argument) or a name and a value (two) |
 | | `nullable`, `null-wrappers` | Go: qualified type patterns that hold NULL themselves, or in a struct whose first field holds the value |
@@ -97,5 +98,41 @@ key, language or dialect, an id outside its driver, or an id used twice.
   `[[sends]]` entry one whose `param-type-mismatch` names a strict type, and each Python
   `[[calls]]` entry a `# drivers:` assertion naming it.
 - `go/analyzer` `TestAnalyzer`: its test data runs each Go `[[calls]]` entry.
-- `scripts/check_driver_names.py` (prek `check-driver-names`): no engine or host source
-  outside tests spells a qualified name a definition declares (`asyncpg.BitString`).
+- `scripts/check_driver_names.py` (prek `check-driver-names`): no string in engine or host
+  source outside tests spells a package or qualified name a definition declares
+  (`asyncpg`, `asyncpg.BitString`); dialect names (`postgres`) are exempt.
+
+## Contributing a driver
+
+Driver maintainers add or correct support with a definition and its tests, without engine
+code. Open an issue first only when the driver needs a behaviour the list above lacks.
+
+1. **The file.** Copy the closest definition to
+   `drivers/<language>/<package>.driver.toml`. Declare only where the driver differs from
+   the reference driver of its dialect (`default = true`): the calls that run a query, the
+   placeholders it binds and the types it loads and sends differently.
+2. **Provenance.** Every table cites the documentation or source at the version it
+   describes, with a link, the `versions` it holds for and one sentence of reasoning. A
+   reviewer checks each entry against that link.
+3. **Tests.** `test_every_driver_entry_is_asserted` fails until each entry is
+   asserted:
+
+   | Entry | Python | TypeScript | Go |
+   |-------|--------|------------|----|
+   | `[[calls]]` | a `# drivers: <line> <id>` line in `tests/mdtest/check/driver_entries.md` | | a call in `go/analyzer/testdata` that `TestAnalyzer` runs |
+   | `[[values]]` | an mdtest under `tests/mdtest/<dialect>/` that sets `driver = "<package>"` and asserts a column (`-- columns:`) | a case naming the id in `sqlty-wasm/tests/query.rs` | as TypeScript |
+   | `[[sends]]` | an mdtest whose `param-type-mismatch` names a strict type | | |
+
+   Each check has a case it reports and one it accepts, as everywhere in SQLTy.
+4. **Run.**
+
+   ```bash
+   cargo test --manifest-path rust/Cargo.toml -p sqlty-drivers
+   make test-mdtest
+   uv run pytest tests/test_core_invariants.py tests/test_check_driver_names.py
+   cd go/analyzer && go test ./...   # Go drivers
+   uv run prek run --files rust/crates/sqlty-drivers/drivers/<language>/<package>.driver.toml
+   ```
+
+5. **Pull request.** Name the driver version you tested against; [CONTRIBUTING.md](../../../../CONTRIBUTING.md)
+   covers the rest.

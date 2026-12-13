@@ -41,6 +41,9 @@ pub struct Driver {
     pub rows: Option<&'static str>,
     /// What runs a query into typed rows instead, in messages.
     pub typed_rows: Option<&'static str>,
+    /// The module whose classes compose a query from parts (`psycopg.sql`), rendered as the
+    /// driver renders them, with its template format specs (`:i`, `:l`, `:q`).
+    pub composes: Option<&'static str>,
     /// The classes, constructors and objects that are its connections and cursors.
     pub receivers: &'static [Receiver],
     /// The calls that run a query.
@@ -251,6 +254,18 @@ pub fn valued(language: Language) -> impl Iterator<Item = &'static Driver> {
     DRIVERS
         .iter()
         .filter(move |driver| driver.language == language && !driver.values.is_empty())
+}
+
+/// The driver of `language` that composes queries from parts.
+///
+/// ```
+/// use sqlty_drivers::{composer, Language};
+/// assert_eq!(composer(Language::Python).and_then(|d| d.composes), Some("psycopg.sql"));
+/// ```
+pub fn composer(language: Language) -> Option<&'static Driver> {
+    all()
+        .iter()
+        .find(|driver| driver.language == language && driver.composes.is_some())
 }
 
 /// The driver of `language` whose values `dialect` gets by default; a dialect no driver

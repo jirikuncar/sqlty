@@ -21,6 +21,11 @@ uv run prek install
 uv run pytest
 ```
 
+## Driver support
+
+Maintainers of a database driver add or correct its support with one definition file and
+its tests: [Contributing a driver](rust/crates/sqlty-drivers/drivers/README.md#contributing-a-driver).
+
 ## Pull requests
 
 1. Fork the repository and create a branch from `main`.

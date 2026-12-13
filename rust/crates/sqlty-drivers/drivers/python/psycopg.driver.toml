@@ -8,6 +8,7 @@ placeholders = { default = "percent" }
 via = ["cursor"]
 rows = "tuples"
 typed-rows = "`sqlty.drivers.psycopg.execute`"
+composes = "psycopg.sql"
 reference = "psycopg 3.2 documentation, Adapting basic Python types"
 docs = "https://www.psycopg.org/psycopg3/docs/basic/adapt.html"
 versions = ">=3.1"

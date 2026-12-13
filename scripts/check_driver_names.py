@@ -23,9 +23,13 @@ DOTTED = re.compile(r"[A-Za-z_][\w./-]*")
 
 def names() -> set[str]:
     found: set[str] = set()
+    packages: set[str] = set()
+    dialects: set[str] = set()
     for path in DRIVERS.rglob("*.driver.toml"):
         definition = tomllib.loads(path.read_text())
         package = definition["driver"]["package"]
+        packages.add(package)
+        dialects.update(definition["driver"]["dialects"])
         hosts = [
             host
             for values in definition.get("values", [])
@@ -47,23 +51,33 @@ def names() -> set[str]:
             for name in DOTTED.findall(host)
             if name.startswith(f"{package}.") or name.startswith(f"{package}/")
         )
-    return found
+    return found | (packages - dialects)
+
+
+STRINGS = re.compile(r'"(?:[^"\\]|\\.)*"|`[^`]*`')
 
 
 def spelled(found: set[str], root: Path = ROOT) -> Iterator[str]:
     pattern = re.compile(
-        r"[\"'`](" + "|".join(map(re.escape, sorted(found, key=len, reverse=True))) + r")\b"
+        r"(?<![\w.-])("
+        + "|".join(map(re.escape, sorted(found, key=len, reverse=True)))
+        + r")(?![\w-])"
     )
     for directory, glob in SOURCES:
         for path in sorted((root / directory).rglob(glob)):
             relative = path.relative_to(root).as_posix()
             if EXEMPT.search(relative) or "/target/" in relative or "node_modules" in relative:
                 continue
-            for number, line in enumerate(path.read_text().splitlines(), 1):
+            lines = path.read_text().splitlines()
+            tests = lines.index("#[cfg(test)]") if "#[cfg(test)]" in lines else len(lines)
+            for number, line in enumerate(lines[:tests], 1):
                 if line.lstrip().startswith("//"):
                     continue
-                for match in pattern.finditer(line):
-                    yield f"{relative}:{number}: {match.group(1)} belongs in its driver definition"
+                for string in STRINGS.finditer(line):
+                    for match in pattern.finditer(string.group()):
+                        yield (
+                            f"{relative}:{number}: {match.group(1)} belongs in its driver definition"
+                        )
 
 
 def main() -> int:

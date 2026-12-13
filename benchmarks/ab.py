@@ -1,6 +1,6 @@
 """Interleaved A/B of `sqlty check` between a base ref and the working tree.
 
-Builds the native CLI for both (release, shared target dir under rust/target/ab),
+Builds the native CLI for both (release, a target dir per tree under rust/target/ab),
 copies each binary to a fresh file, generates the synthetic project at every
 scale, then alternates base and head runs. Reports median wall, CPU and max RSS,
 microseconds of CPU per query at each scale, and whether the output is identical.
@@ -38,8 +38,12 @@ def git(*args: str, cwd: Path = ROOT) -> str:
     ).stdout.strip()
 
 
+def target_dir(src: Path) -> Path:
+    return WORK / ("target" if src == ROOT else "target-base")
+
+
 def build(src: Path, label: str) -> Path:
-    env = {**os.environ, "CARGO_TARGET_DIR": str(WORK / "target")}
+    env = {**os.environ, "CARGO_TARGET_DIR": str(target_dir(src))}
     subprocess.run(
         ["cargo", "build", "--release", "--quiet", "-p", "sqlty-cli", "--bin", "sqlty"],
         cwd=src / "rust",
@@ -48,7 +52,7 @@ def build(src: Path, label: str) -> Path:
     )
     out = WORK / "bin" / label
     out.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(WORK / "target" / "release" / "sqlty", out)
+    shutil.copyfile(target_dir(src) / "release" / "sqlty", out)
     out.chmod(0o755)
     return out
 
