@@ -40,7 +40,7 @@ var index = sync.OnceValue(func() *driverIndex {
 				}
 			}
 		}
-		for kind, patterns := range map[string][]string{"options": d.Options, "rewriters": d.Rewriters, "mappers": d.Mappers, "nullable": d.Nullable, "null_wrappers": d.NullWrappers} {
+		for kind, patterns := range map[string][]string{"options": d.Options, "rewriters": d.Rewriters, "namers": d.Namers, "mappers": d.Mappers, "nullable": d.Nullable, "null_wrappers": d.NullWrappers} {
 			index.patterns[kind] = append(index.patterns[kind], patterns...)
 		}
 	}

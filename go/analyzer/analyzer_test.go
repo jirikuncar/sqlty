@@ -23,7 +23,7 @@ func withoutFacts() *analysis.Analyzer {
 }
 
 func TestAnalyzer(t *testing.T) {
-	results := analysistest.Run(t, analysistest.TestData(), withoutFacts(), "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb", "./sqlxscany", "./sqlxscany/remapped", "./sqlxscany/sqlitenamed", "./helpers", "./plain", "./functions")
+	results := analysistest.Run(t, analysistest.TestData(), withoutFacts(), "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb", "./sqlxscany", "./sqlxscany/remapped", "./sqlxscany/sqlitenamed", "./helpers", "./plain", "./functions", "./named")
 	called := map[string]bool{}
 	for _, result := range results {
 		for _, file := range result.Pass.Files {

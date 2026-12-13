@@ -8,12 +8,13 @@ type Drivers struct {
 
 // Driver is one driver's definition: the calls that run a query and the qualified type
 // patterns (pkg.Name, pkg.Prefix*, pkg.*) of its query options, placeholder rewriters,
-// mapping changers, nullable types and NULL wrappers.
+// parameter namers, mapping changers, nullable types and NULL wrappers.
 type Driver struct {
 	Name         string       `json:"name"`
 	Calls        []DriverCall `json:"calls"`
 	Options      []string     `json:"options"`
 	Rewriters    []string     `json:"rewriters"`
+	Namers       []string     `json:"namers"`
 	Mappers      []string     `json:"mappers"`
 	Nullable     []string     `json:"nullable"`
 	NullWrappers []string     `json:"null_wrappers"`
