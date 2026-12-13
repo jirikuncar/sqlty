@@ -80,7 +80,7 @@ tables, playground and documentation samples, and the runtime helpers
 (`r[hosts.python.drivers.helpers]`) are exempt. Go and TypeScript MUST NOT hand-write driver
 facts: they match calls and types by the compiled tables, keeping only the code that reads
 their language's syntax and types (`r[hosts.minimal]`).
-Verified by: tests/test_check_driver_names.py
+Verified by: tests/test_check_driver_names.py, go/analyzer/analyzer_test.go
 
 r[hosts.drivers.budget]
 Matching calls by the compiled tables MUST NOT regress check time against the merge base
