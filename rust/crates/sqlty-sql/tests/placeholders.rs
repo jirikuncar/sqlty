@@ -122,6 +122,7 @@ fn pgx_names() {
     assert!(pgx_names(skipped).numbered.is_empty());
     assert_eq!(pgx_names("$1 + @a").numbered, [(0..2, 1), (5..7, 1)]);
     assert_eq!(pgx_names("$$ @a").text, "$$ @a");
+    assert_eq!(pgx_names("1 -- @a\r, @b").text, "1 -- @a\r, $1");
 }
 
 #[test]

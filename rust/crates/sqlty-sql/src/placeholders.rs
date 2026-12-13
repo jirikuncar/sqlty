@@ -268,6 +268,9 @@ fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, To
             )),
             b'"' => Some(quoted_end(bytes, i, styles.backslash_escapes)),
             b'`' => Some(quoted_end(bytes, i, false)),
+            b'-' if bytes.get(i + 1) == Some(&b'-') && styles.pgx_names => {
+                Some(line_end_at(bytes, i, b"\n\r"))
+            }
             b'-' if bytes.get(i + 1) == Some(&b'-') => Some(line_end(bytes, i)),
             b'/' if bytes.get(i + 1) == Some(&b'*') && styles.pgx_names => {
                 Some(crate::ddl::block_comment_end(bytes, i))
@@ -380,9 +383,13 @@ fn quoted_end(bytes: &[u8], start: usize, backslashes: bool) -> usize {
 }
 
 fn line_end(bytes: &[u8], start: usize) -> usize {
+    line_end_at(bytes, start, b"\n")
+}
+
+fn line_end_at(bytes: &[u8], start: usize, ends: &[u8]) -> usize {
     bytes[start..]
         .iter()
-        .position(|b| *b == b'\n')
+        .position(|b| ends.contains(b))
         .map_or(bytes.len(), |n| start + n)
 }
 

@@ -88,7 +88,8 @@ func Pgx(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool, email string) 
 	_, _ = conn.Exec(ctx, "UPDATE users SET name = @Name WHERE email = @email", pgx.StrictStructArgs(Contact{}))
 	_, _ = conn.Exec(ctx, "UPDATE users SET name = @nme WHERE email = @email", pgx.StructArgs(&Contact{})) // want "`@nme` has no value in pgx\\.StructArgs"
 	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.StrictNamedArgs{"email": email})
-	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.StrictNamedArgs{}) // want "`@email` has no value in pgx\\.StrictNamedArgs: pgx fails"
+	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.StrictNamedArgs{})          // want "`@email` has no value in pgx\\.StrictNamedArgs: pgx fails"
+	_, _ = conn.Exec(ctx, "SELECT id -- @id\r FROM users WHERE email = @email", pgx.StrictNamedArgs{}) // want "`@email` has no value in pgx\\.StrictNamedArgs: pgx fails"
 	_ = pool.QueryRow(ctx, "SELECT id FROM users WHERE email = @email", pgx.QueryExecModeSimpleProtocol, pgx.NamedArgs{"email": email})
 	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE to_tsvector(email) @@ to_tsquery(@q) AND id > 0", pgx.NamedArgs{"q": email})
 	_, _ = conn.Exec(ctx, "UPDATE users SET name = @Name WHERE email = @Note", pgx.StrictStructArgs(Contact{})) // want "`@Note` has no value in pgx\\.StrictStructArgs: pgx fails" "`email` of pgx\\.StrictStructArgs is not a placeholder of the query: pgx fails"
