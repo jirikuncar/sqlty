@@ -217,7 +217,7 @@ pub struct Sends {
 /// The definitions of the Go drivers as the analyzer reads them: JSON with a `drivers` list,
 /// each with its `name`, `calls` (`id`, `packages`, `methods`, `functions`, `type`, `dest`,
 /// `dest_names`, `behaviours`) and the qualified type patterns `options`, `rewriters`,
-/// `mappers`, `nullable` and `null_wrappers` (`pkg.Name`, `pkg.Prefix*`, `pkg.*`).
+/// `namers`, `mappers`, `nullable` and `null_wrappers` (`pkg.Name`, `pkg.Prefix*`, `pkg.*`).
 pub fn go_json() -> &'static str {
     GO_JSON
 }

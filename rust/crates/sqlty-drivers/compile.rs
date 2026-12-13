@@ -151,6 +151,8 @@ struct Head {
     #[serde(default)]
     rewriters: Vec<String>,
     #[serde(default)]
+    namers: Vec<String>,
+    #[serde(default)]
     mappers: Vec<String>,
     #[serde(default)]
     nullable: Vec<String>,
@@ -501,6 +503,7 @@ fn host_json(drivers: &[Parsed], language: &str) -> String {
                 "calls": calls,
                 "options": head.options,
                 "rewriters": head.rewriters,
+                "namers": head.namers,
                 "mappers": head.mappers,
                 "nullable": head.nullable,
                 "null_wrappers": head.null_wrappers,
