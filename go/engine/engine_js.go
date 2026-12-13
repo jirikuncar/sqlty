@@ -5,6 +5,7 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"sync"
 	"syscall/js"
 )
 
@@ -52,6 +53,14 @@ func (*Project) Suppress(_ string, comments []Comment, found []Found) (*Suppress
 	err := ask(map[string]any{"op": "suppress", "comments": comments, "found": found}, &s)
 	return &s, err
 }
+
+// LoadDrivers is the engine's Go driver definitions, read once per process: static data of
+// the engine, so the answer cannot fail.
+var LoadDrivers = sync.OnceValue(func() *Drivers {
+	var d Drivers
+	_ = ask(map[string]any{"op": "drivers"}, &d)
+	return &d
+})
 
 func ask(request map[string]any, v interface{ err() error }) error {
 	answer := js.Global().Get("sqltyGo").Call("engine", request).String()

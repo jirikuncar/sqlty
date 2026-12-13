@@ -36,13 +36,6 @@ use crate::types::stdlib::Version;
 use crate::types::symbols::Source;
 use crate::unparse::unparse;
 
-const ROW_HELPERS: [&str; 5] = [
-    "sqlty.drivers.psycopg.execute",
-    "sqlty.drivers.rustmy.execute",
-    "sqlty.drivers.rustmy.execute_async",
-    "sqlty.drivers.asyncpg.fetch",
-    "sqlty.drivers.asyncpg.fetchrow",
-];
 const ANY: &str = "typing.Any";
 const TUPLE_METHODS: [&str; 2] = ["count", "index"];
 const MODEL_METHODS: [&str; 12] = [
@@ -535,19 +528,17 @@ struct Uses {
 }
 
 impl Uses {
-    fn is_row_helper(&self, call: &ExprCall) -> bool {
-        let Some(name) = dotted(&call.func) else {
-            return false;
-        };
+    fn row_query(&self, call: &ExprCall) -> Option<usize> {
+        let name = dotted(&call.func)?;
         let (head, rest) = name.split_once('.').unwrap_or((&name, ""));
-        let Some(module) = self.imports.get(head) else {
-            return false;
-        };
+        let module = self.imports.get(head)?;
         let qualified = match rest {
             "" => module.clone(),
             rest => format!("{module}.{rest}"),
         };
-        ROW_HELPERS.contains(&qualified.as_str())
+        sqlty_drivers::function(sqlty_drivers::Language::Python, &qualified)
+            .filter(|(_, entry)| entry.builds_rows)
+            .map(|(_, entry)| entry.query)
     }
 
     fn record(&mut self, name: &str, row: bool) {
@@ -559,13 +550,13 @@ impl Uses {
 impl<'a> Visitor<'a> for Uses {
     fn visit_expr(&mut self, expr: &'a Expr) {
         match expr {
-            Expr::Call(call) if self.is_row_helper(call) => {
-                if let Some(Expr::Name(query)) = call.arguments.args.get(1) {
+            Expr::Call(call) if let Some(at) = self.row_query(call) => {
+                if let Some(Expr::Name(query)) = call.arguments.args.get(at) {
                     self.record(query.id.as_str(), true);
                 }
                 self.visit_expr(&call.func);
                 for (i, arg) in call.arguments.args.iter().enumerate() {
-                    if i != 1 || !arg.is_name_expr() {
+                    if i != at || !arg.is_name_expr() {
                         self.visit_expr(arg);
                     }
                 }

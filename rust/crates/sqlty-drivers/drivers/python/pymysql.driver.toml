@@ -1,0 +1,32 @@
+[driver]
+id = "python.pymysql"
+language = "python"
+package = "pymysql"
+dialects = ["mysql"]
+default = true
+reference = "PyMySQL 1.1 source, pymysql/converters.py decoders"
+docs = "https://github.com/PyMySQL/PyMySQL/blob/main/pymysql/converters.py"
+versions = ">=1.0"
+reasoning = "PyMySQL is the reference MySQL driver: SQLTy types its default decoders."
+
+[[values]]
+id = "python.pymysql.decoders"
+baseline = true
+reference = "PyMySQL 1.1 pymysql/converters.py: decoders FIELD_TYPE.TIME convert_timedelta, FIELD_TYPE.BIT through; SET and GEOMETRY have no decoder"
+docs = "https://github.com/PyMySQL/PyMySQL/blob/main/pymysql/converters.py"
+versions = ">=1.0"
+reasoning = "A TIME is a duration, which may exceed a day; BIT and GEOMETRY arrive as bytes and a SET as its comma-separated text."
+
+[values.reads]
+TIME = "datetime.timedelta"
+BIT = "bytes"
+VARBIT = "bytes"
+SET = "str"
+GEOMETRY = "bytes"
+POINT = "bytes"
+LINESTRING = "bytes"
+POLYGON = "bytes"
+MULTIPOINT = "bytes"
+MULTILINESTRING = "bytes"
+MULTIPOLYGON = "bytes"
+GEOMETRYCOLLECTION = "bytes"

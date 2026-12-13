@@ -83,6 +83,15 @@ files = '\.(py|pyi|rs|go|js|mjs|ts)$'
 priority = 10
 
 [[repos.hooks]]
+id = "check-driver-names"
+name = "driver facts live in their definitions (rust/crates/sqlty-drivers/drivers)"
+entry = "uv run python scripts/check_driver_names.py"
+language = "system"
+pass_filenames = false
+files = '\.(rs|go|js)$|^rust/crates/sqlty-drivers/drivers/'
+priority = 10
+
+[[repos.hooks]]
 id = "check-duplicates"
 name = "no new copies of 25 tokens or more (jscpd against the merge base)"
 entry = "uv run python scripts/check_duplicates.py"

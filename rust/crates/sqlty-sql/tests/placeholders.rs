@@ -1,6 +1,6 @@
-//! `rewrite`: placeholders respelled `$N` by style.
+//! `rewrite`: placeholders respelled `$N` by style; `has_double_colon` outside quoted text.
 
-use sqlty_sql::placeholders::{rewrite, Styles};
+use sqlty_sql::placeholders::{has_double_colon, rewrite, Styles};
 
 const ALL: Styles = Styles {
     question_marks: true,
@@ -99,4 +99,17 @@ fn stray_percent_is_text() {
         text("a % b, %x, %(a b)s, %(", ALL),
         "a % b, %x, %(a b)s, %("
     );
+}
+
+#[test]
+fn a_double_colon_counts_only_outside_strings_identifiers_and_comments() {
+    let cases = [
+        ("SELECT :id::int", true),
+        ("SELECT '::', \"a::b\", `c::d` -- ::", false),
+        ("SELECT /* :: */ E'\\'::' ", false),
+        ("SELECT 1 /* :: */ , x::text", true),
+    ];
+    for (sql, found) in cases {
+        assert_eq!(has_double_colon(sql), found, "{sql}");
+    }
 }

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use sqlty_ffi::{
-    guarded, sqlty_answer_bytes, sqlty_answer_free, sqlty_close, sqlty_open, sqlty_query,
-    sqlty_severities, sqlty_suppress, Answer, Project,
+    guarded, sqlty_answer_bytes, sqlty_answer_free, sqlty_close, sqlty_drivers, sqlty_open,
+    sqlty_query, sqlty_severities, sqlty_suppress, Answer, Project,
 };
 
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -350,4 +350,17 @@ fn go_comments_suppress_with_the_settings_of_their_file() {
         assert!(suppress(project, &file, bad)["error"].is_string());
     }
     unsafe { sqlty_close(project) };
+}
+
+#[test]
+fn the_go_driver_definitions_are_answered_without_a_project() {
+    let answer = read(sqlty_drivers());
+    let names: Vec<&str> = answer["drivers"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|driver| driver["name"].as_str())
+        .collect();
+    assert!(names.contains(&"sqlx"));
+    assert!(!names.contains(&"psycopg"));
 }

@@ -68,9 +68,11 @@ def test_a_plan_whose_requirements_all_hold_is_shipped(
     tmp_path: Path, cites: str, shipped: bool
 ) -> None:
     check = _check_spec()
+    found = check.defined()
+    found["core.engine"].divergences = ["D1"]
     (tmp_path / "plans").mkdir()
     (tmp_path / "plans" / "2026-12-12-x.md").write_text(f"# X\n\nSpecifies {cites}.\n")
     (tmp_path / check.FUTURE).write_text("# Future\n\n`r[core.no-exec]`\n")
-    assert [p.split(":")[0] for p in check.shipped_plans(check.defined(), tmp_path)] == (
+    assert [p.split(":")[0] for p in check.shipped_plans(found, tmp_path)] == (
         ["plans/2026-12-12-x.md"] if shipped else []
     )

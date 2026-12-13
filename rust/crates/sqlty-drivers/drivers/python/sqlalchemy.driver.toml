@@ -1,0 +1,23 @@
+[driver]
+id = "python.sqlalchemy"
+language = "python"
+package = "sqlalchemy"
+dialects = ["postgres", "mysql", "sqlite"]
+behaviours = ["dialect-bound"]
+reference = "SQLAlchemy 2.1 documentation, Using Textual SQL"
+docs = "https://docs.sqlalchemy.org/en/21/core/sqlelement.html#sqlalchemy.sql.expression.text"
+versions = ">=2.0"
+reasoning = "text() binds :name parameters from a mapping on every backend; SQLTy reads them in the dialects listed."
+
+[[calls]]
+id = "python.sqlalchemy.execute-text"
+methods = ["execute"]
+on = "any"
+wraps = ["sqlalchemy.text", "sqlalchemy.sql.text", "sqlalchemy.sql.expression.text"]
+params = "mapping"
+keywords = ["parameters", "params"]
+chained-reads = false
+reference = "SQLAlchemy 2.1 source, Connection.execute(statement, parameters=None) and Session.execute(statement, params=None)"
+docs = "https://docs.sqlalchemy.org/en/21/core/connections.html#sqlalchemy.engine.Connection.execute"
+versions = ">=2.0"
+reasoning = "A connection or session runs a text() statement with one mapping; SQLTy does not check rows read from its Result."

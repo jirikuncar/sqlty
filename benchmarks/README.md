@@ -1,12 +1,13 @@
 # Benchmarks
 
-The scripts other than `ab.py` (which builds its own native binaries) need the release extension:
+The scripts other than `ab.py` and `go_vet.py` (which build their own native binaries) need the release extension:
 `uv run maturin develop --release --manifest-path rust/crates/sqlty-ext/Cargo.toml`.
 
 | Script | What it measures | Make target |
 |--------|------------------|-------------|
 | `bench_project.py` | A generated large project: CLI wall time and peak RSS, and the language server's latency (`lsp.py`) | `make bench-project`, `make bench-ci`, `make bench-baseline` |
 | `ab.py` | `sqlty check` of a base ref vs the working tree, interleaved: CPU, wall, RSS, output identity, CPU per query across scales | `make bench-ab` |
+| `go_vet.py` | `go vet -vettool=sqlty-vet` of a base ref vs the working tree over 1 to 32 copies of `go/analyzer/testdata` packages: CPU, wall, output identity | `make bench-go-vet` |
 | `corpus.py` | `sqlty check` on pinned real repositories: wall time, peak RSS, diagnostics per rule | `make bench-corpus` |
 | `test_benchmarks.py` | Each query kind, the schema load, `rewrite_source`, `check_source`, and completion at 50, 540 and 5000 tables, through CodSpeed | `make bench-codspeed` |
 

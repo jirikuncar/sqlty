@@ -5,7 +5,7 @@ export const OPTIONS = {
     migrationsDir: { type: "string" },
     dialect: { type: "string" },
     version: { type: "string" },
-    driver: { enum: ["pg", "postgres", "mysql2", "better-sqlite3"] },
+    driver: { type: "string" },
     rules: { type: "object", additionalProperties: { enum: ["error", "warn", "ignore"] } },
     enforceType: { enum: ["fix", "suggest"] },
     overrides: {

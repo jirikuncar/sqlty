@@ -1,0 +1,100 @@
+[driver]
+id = "python.rustmy"
+language = "python"
+package = "rustmy"
+dialects = ["mysql"]
+placeholders = { default = "percent" }
+behaviours = ["lone-value", "none-is-no-params"]
+via = ["cursor", "acquire"]
+reference = "rustmy 1.5.1 source, rustmy/cursors.py and rustmy/__init__.py paramstyle"
+docs = "https://github.com/M4RC0Sx/rustmy"
+versions = ">=1.5"
+reasoning = "rustmy is a PyMySQL-style MySQL driver: paramstyle format, a lone value binds one %s, and args=None sends the query as is."
+
+[[receivers]]
+id = "python.rustmy.connections"
+classes = [
+    "rustmy.Connection",
+    "rustmy.Cursor",
+    "rustmy.Pool",
+    "rustmy.connections.Connection",
+    "rustmy.cursors.Cursor",
+    "rustmy.cursors.DictCursor",
+    "rustmy.cursors.SSCursor",
+    "rustmy.cursors.SSDictCursor",
+    "rustmy.cursors.PreparedCursor",
+    "rustmy.cursors.PreparedDictCursor",
+    "rustmy.pool.Pool",
+    "rustmy.aio.Connection",
+    "rustmy.aio.Cursor",
+    "rustmy.aio.DictCursor",
+    "rustmy.aio.SSCursor",
+    "rustmy.aio.SSDictCursor",
+    "rustmy.aio.PreparedCursor",
+    "rustmy.aio.PreparedDictCursor",
+    "rustmy.aio.Pool",
+    "rustmy.aio.connections.Connection",
+    "rustmy.aio.cursors.Cursor",
+    "rustmy.aio.cursors.DictCursor",
+    "rustmy.aio.cursors.SSCursor",
+    "rustmy.aio.cursors.SSDictCursor",
+    "rustmy.aio.cursors.PreparedCursor",
+    "rustmy.aio.cursors.PreparedDictCursor",
+    "rustmy.aio.pool.Pool",
+]
+constructors = [
+    "rustmy.connect",
+    "rustmy.aio.connect",
+    "rustmy.aio.connections.connect",
+    "rustmy.aio.create_pool",
+    "rustmy.aio.pool.create_pool",
+]
+reference = "rustmy 1.5.1 source, rustmy/__init__.py (connect = Connection), rustmy/aio/__init__.py exports"
+docs = "https://github.com/M4RC0Sx/rustmy"
+versions = ">=1.5"
+reasoning = "Connections, cursors and pools of the blocking and asyncio APIs; a pool's acquire() and a connection's cursor() return receivers."
+
+[[calls]]
+id = "python.rustmy.execute"
+methods = ["execute"]
+params = "argument"
+keywords = ["args"]
+reference = "rustmy 1.5.1 source, Cursor.execute(query, args=None)"
+docs = "https://github.com/M4RC0Sx/rustmy"
+versions = ">=1.5"
+reasoning = "execute binds a sequence, a mapping or a lone value."
+
+[[calls]]
+id = "python.rustmy.executemany"
+methods = ["executemany"]
+params = "rows"
+keywords = ["seq_of_args"]
+reference = "rustmy 1.5.1 source, Cursor.executemany(query, seq_of_args)"
+docs = "https://github.com/M4RC0Sx/rustmy"
+versions = ">=1.5"
+reasoning = "executemany runs the query once for each item of seq_of_args."
+
+[[calls]]
+id = "python.rustmy.helper-execute"
+functions = ["sqlty.drivers.rustmy.execute", "sqlty.drivers.rustmy.execute_async"]
+query = 1
+params = "argument"
+keywords = ["params"]
+builds-rows = true
+reference = "sqlty source, src/sqlty/drivers/rustmy.py execute(conn, query, params=None)"
+docs = "https://sqlty.kuncar.dev/guide/rustmy/"
+versions = ">=0.9"
+reasoning = "The helpers run the query on a rustmy cursor, binding params as Cursor.execute does."
+
+[[calls]]
+id = "python.rustmy.helper-scalar"
+functions = ["sqlty.drivers.rustmy.scalar", "sqlty.drivers.rustmy.scalar_async"]
+query = 1
+params = "argument"
+keywords = ["params"]
+reads = "scalar"
+behaviours = ["type-form"]
+reference = "sqlty source, src/sqlty/drivers/rustmy.py scalar(conn, query, [form], params=None)"
+docs = "https://sqlty.kuncar.dev/guide/rustmy/"
+versions = ">=0.9"
+reasoning = "The helpers read the first column of the first row, after an optional type form."

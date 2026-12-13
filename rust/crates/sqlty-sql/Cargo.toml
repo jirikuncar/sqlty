@@ -20,6 +20,7 @@ recursive.workspace = true
 stacker = "0.1"
 regex.workspace = true
 rustc-hash.workspace = true
+sqlty-drivers.workspace = true
 sqlty-rules.workspace = true
 thiserror.workspace = true
 

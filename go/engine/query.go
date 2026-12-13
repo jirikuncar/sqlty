@@ -69,8 +69,10 @@ type Function struct {
 // schema, and compares its placeholders with Args, the number of arguments after it (nil
 // when unknown), or with sqlx's :name binding when Named.
 type Call struct {
-	Args  *int `json:"args,omitempty"`
-	Named bool `json:"named"`
+	Args   *int   `json:"args,omitempty"`
+	Named  bool   `json:"named"`
+	Typed  bool   `json:"typed,omitempty"`
+	Driver string `json:"driver,omitempty"`
 }
 
 // Row is a row type: sqlty.NoRows, one Value, or struct Fields matched to columns by name.
@@ -140,6 +142,8 @@ type Scanned struct {
 // Dialect is the canonical name of the dialect it is read in, such as mysql, and Database
 // the name of its database, such as MySQL.
 // Warnings are what the configuration and schemas could not read, each once per project.
+// For a Typed Call, Bound is what is wrong with how it binds the placeholders, and Unbound
+// says it cannot bind them, so the row is not judged.
 type Query struct {
 	ReturnsRows bool         `json:"returns_rows"`
 	Columns     []Column     `json:"columns"`
@@ -149,6 +153,8 @@ type Query struct {
 	Database    string       `json:"database"`
 	Warnings    []string     `json:"warnings"`
 	Judged      []Judged     `json:"judged"`
+	Bound       []Judged     `json:"bound"`
+	Unbound     bool         `json:"unbound"`
 	Scanned     []Scanned    `json:"scanned"`
 	failure
 }

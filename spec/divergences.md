@@ -5,19 +5,4 @@ names the requirements it affects, what the specification says, what is true tod
 how it closes. A change that closes one deletes its entry and the `Status: divergent` lines
 that cite it.
 
-| Id | Requirements | Kind | Closes with |
-|----|--------------|------|-------------|
-| D3 | `core.engine`, `hosts.minimal`, `hosts.answers` | code | an engine judgment of how a call binds placeholders |
-
-## D3. Go judges how sqlx binds placeholders
-
-Spec: placeholders and diagnostics live in the engine (`r[hosts.minimal]`,
-`r[core.engine]`). The engine judges the row types and parameters `sqlty-vet` declares
-(`rust/crates/sqlty-wasm/src/declared.rs`), but `go/analyzer/analyzer.go` still writes two
-placeholder diagnostics itself: `placeholders` reports a numbered query passed to sqlx's
-`Named` functions and a `:name` query passed to the others (`param-count-mismatch`), and
-`checkCall` reports `::` in a query a `Named` function binds (`param-type-mismatch`),
-matching the raw text, so `'::'` in a string literal or comment also fires. The engine already
-judges both for a plain constant query (`r[hosts.go.drivers]`), so the messages live twice. Close: send how
-the call binds its placeholders with the declaration and judge both in the engine, from
-the parsed query.
+None is open.

@@ -1,0 +1,38 @@
+[driver]
+id = "go.mysql"
+language = "go"
+package = "github.com/go-sql-driver/mysql"
+dialects = ["mysql"]
+reference = "go-sql-driver/mysql 1.9 README, DSN parameters parseTime and tinyInt1IsBool"
+docs = "https://github.com/go-sql-driver/mysql"
+versions = ">=1.8"
+reasoning = "The MySQL driver of database/sql: it returns DATE and DATETIME as text unless parseTime=true makes them time.Time, and TINYINT(1) as a boolean."
+
+[[values]]
+id = "go.mysql.scans"
+reference = "go-sql-driver/mysql 1.9 README: DATE and DATETIME are []byte by default, time.Time with parseTime=true; signed TINYINT(1) scans as bool"
+docs = "https://github.com/go-sql-driver/mysql#parsetime"
+versions = ">=1.8"
+reasoning = "database/sql converts the driver's integers, floats and text into any Go type that holds them, so a column scans into its width or wider, and text types into string or []byte."
+
+[values.reads]
+int8 = ["int8", "int16", "int32", "int64", "int"]
+int16 = ["int16", "int32", "int64", "int"]
+int24 = ["int32", "int64", "int"]
+int32 = ["int32", "int64", "int"]
+int64 = ["int64", "int"]
+uint8 = ["byte", "uint16", "uint32", "uint64", "uint", "int16", "int32", "int64", "int"]
+uint16 = ["uint16", "uint32", "uint64", "uint", "int32", "int64", "int"]
+uint24 = ["uint32", "uint64", "uint", "int32", "int64", "int"]
+uint32 = ["uint32", "uint64", "uint", "int64", "int"]
+uint64 = ["uint64", "uint"]
+bool = ["bool", "int8", "int16", "int32", "int64", "int"]
+float32 = ["float32", "float64"]
+float64 = ["float64"]
+decimal = ["string", "[]byte", "float64"]
+text = ["string", "[]byte"]
+time = ["string", "[]byte"]
+bytes = ["[]byte", "string"]
+json = ["[]byte", "string"]
+date = ["time.Time", "string", "[]byte"]
+timestamp = ["time.Time", "string", "[]byte"]

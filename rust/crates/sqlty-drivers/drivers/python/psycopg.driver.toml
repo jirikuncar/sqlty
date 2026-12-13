@@ -1,0 +1,107 @@
+[driver]
+id = "python.psycopg"
+language = "python"
+package = "psycopg"
+dialects = ["postgres"]
+default = true
+placeholders = { default = "percent" }
+via = ["cursor"]
+rows = "tuples"
+typed-rows = "`sqlty.drivers.psycopg.execute`"
+reference = "psycopg 3.2 documentation, Adapting basic Python types"
+docs = "https://www.psycopg.org/psycopg3/docs/basic/adapt.html"
+versions = ">=3.1"
+reasoning = "psycopg 3 is the reference PostgreSQL driver: SQLTy types its default loaders unless a project configures another."
+
+[[receivers]]
+id = "python.psycopg.connections"
+classes = ["psycopg.Connection", "psycopg.AsyncConnection", "psycopg.Cursor", "psycopg.AsyncCursor"]
+constructors = ["psycopg.connect", "psycopg.Connection.connect", "psycopg.AsyncConnection.connect"]
+reference = "psycopg 3.3 documentation, Connection classes and Cursor classes"
+docs = "https://www.psycopg.org/psycopg3/docs/api/connections.html"
+versions = ">=3.1"
+reasoning = "psycopg.connect is Connection.connect, and a connection's cursor() returns a Cursor; both run queries."
+
+[[calls]]
+id = "python.psycopg.execute"
+methods = ["execute"]
+params = "argument"
+keywords = ["params"]
+rows = true
+reference = "psycopg 3.3 source, Cursor.execute(query, params=None, *, prepare=None, binary=None)"
+docs = "https://www.psycopg.org/psycopg3/docs/api/cursors.html#psycopg.Cursor.execute"
+versions = ">=3.1"
+reasoning = "execute binds one sequence or mapping and returns rows built by the cursor's row factory."
+
+[[calls]]
+id = "python.psycopg.executemany"
+methods = ["executemany"]
+params = "rows"
+keywords = ["params_seq"]
+reference = "psycopg 3.3 source, Cursor.executemany(query, params_seq, *, returning=False)"
+docs = "https://www.psycopg.org/psycopg3/docs/api/cursors.html#psycopg.Cursor.executemany"
+versions = ">=3.1"
+reasoning = "executemany runs the query once for each sequence or mapping in params_seq."
+
+[[calls]]
+id = "python.psycopg.helper-execute"
+functions = ["sqlty.drivers.psycopg.execute"]
+query = 1
+params = "argument"
+keywords = ["params"]
+builds-rows = true
+reference = "sqlty source, src/sqlty/drivers/psycopg.py execute(conn, query, params=None)"
+docs = "https://sqlty.kuncar.dev/guide/psycopg/"
+versions = ">=0.5"
+reasoning = "The helper runs the query on the connection with psycopg, binding params as cursor.execute does."
+
+[[calls]]
+id = "python.psycopg.helper-scalar"
+functions = ["sqlty.drivers.psycopg.scalar"]
+query = 1
+params = "argument"
+keywords = ["params"]
+reads = "scalar"
+behaviours = ["type-form"]
+reference = "sqlty source, src/sqlty/drivers/psycopg.py scalar(conn, query, [form], params=None)"
+docs = "https://sqlty.kuncar.dev/guide/psycopg/"
+versions = ">=0.5"
+reasoning = "The helper reads the first column of the first row, after an optional type form."
+
+[[values]]
+id = "python.psycopg.ranges"
+reference = "psycopg 3.2 documentation, Adapting other PostgreSQL types, Range adaptation and Multirange adaptation"
+docs = "https://www.psycopg.org/psycopg3/docs/basic/pgtypes.html#range-adaptation"
+versions = ">=3.1"
+reasoning = "psycopg loads a range as Range and a multirange as Multirange of the element's Python type."
+
+[values.reads]
+INT4RANGE = "psycopg.types.range.Range[int]"
+INT4MULTIRANGE = "psycopg.types.multirange.Multirange[int]"
+INT8RANGE = "psycopg.types.range.Range[int]"
+INT8MULTIRANGE = "psycopg.types.multirange.Multirange[int]"
+NUMRANGE = "psycopg.types.range.Range[decimal.Decimal]"
+NUMMULTIRANGE = "psycopg.types.multirange.Multirange[decimal.Decimal]"
+DATERANGE = "psycopg.types.range.Range[datetime.date]"
+DATEMULTIRANGE = "psycopg.types.multirange.Multirange[datetime.date]"
+TSRANGE = "psycopg.types.range.Range[datetime.datetime]"
+TSMULTIRANGE = "psycopg.types.multirange.Multirange[datetime.datetime]"
+TSTZRANGE = "psycopg.types.range.Range[datetime.datetime]"
+TSTZMULTIRANGE = "psycopg.types.multirange.Multirange[datetime.datetime]"
+
+[[values]]
+id = "python.psycopg.unloaded"
+baseline = true
+reference = "psycopg 3.2 documentation, Data adaptation configuration: a type without a registered loader is returned as str"
+docs = "https://www.psycopg.org/psycopg3/docs/advanced/adapt.html"
+versions = ">=3.1"
+reasoning = "psycopg registers no loader for the geometric types, so it returns their text."
+
+[values.reads]
+POINT = "str"
+LINE = "str"
+LSEG = "str"
+BOX = "str"
+PATH = "str"
+POLYGON = "str"
+CIRCLE = "str"

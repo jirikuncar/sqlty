@@ -53,11 +53,16 @@ def build(src: Path, label: str) -> Path:
     return out
 
 
-def base_binary(ref: str) -> tuple[Path, str]:
+def base_tree(ref: str) -> tuple[Path, str]:
     sha = git("rev-parse", "--short", ref)
     tree = WORK / f"src-{sha}"
     if not tree.exists():
         git("worktree", "add", "--detach", str(tree), sha)
+    return tree, sha
+
+
+def base_binary(ref: str) -> tuple[Path, str]:
+    tree, sha = base_tree(ref)
     return build(tree, f"base-{sha}"), sha
 
 
@@ -158,8 +163,12 @@ def main() -> int:
                 f"head per-query CPU grows {u1 / u0:.2f}x from x{s0} to x{s1}: worse than linear"
             )
 
-    for f in failures:
-        print(f"FAIL {f}", file=sys.stderr)
+    return report(failures)
+
+
+def report(failures: list[str]) -> int:
+    for failure in failures:
+        print(f"FAIL {failure}", file=sys.stderr)
     return 1 if failures else 0
 
 
