@@ -38,8 +38,12 @@ def git(*args: str, cwd: Path = ROOT) -> str:
     ).stdout.strip()
 
 
+def target_dir(src: Path) -> Path:
+    return WORK / ("target" if src == ROOT else "target-base")
+
+
 def build(src: Path, label: str) -> Path:
-    env = {**os.environ, "CARGO_TARGET_DIR": str(WORK / "target")}
+    env = {**os.environ, "CARGO_TARGET_DIR": str(target_dir(src))}
     subprocess.run(
         ["cargo", "build", "--release", "--quiet", "-p", "sqlty-cli", "--bin", "sqlty"],
         cwd=src / "rust",
@@ -48,7 +52,7 @@ def build(src: Path, label: str) -> Path:
     )
     out = WORK / "bin" / label
     out.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(WORK / "target" / "release" / "sqlty", out)
+    shutil.copyfile(target_dir(src) / "release" / "sqlty", out)
     out.chmod(0o755)
     return out
 

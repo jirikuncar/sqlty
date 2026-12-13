@@ -11,7 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from ab import ROOT, WORK, base_tree, report
+from ab import ROOT, WORK, base_tree, report, target_dir
 
 TESTDATA = ROOT / "go" / "analyzer" / "testdata"
 PACKAGES = ("plain", "databasesql", "sqlxscany", "helpers")
@@ -25,7 +25,7 @@ vet's cache never answers; both sides compile the same packages.
 
 
 def build(tree: Path, label: str) -> Path:
-    cargo = {**ENV, "CARGO_TARGET_DIR": str(WORK / "target")}
+    cargo = {**ENV, "CARGO_TARGET_DIR": str(target_dir(tree))}
     subprocess.run(
         ["cargo", "build", "--release", "--quiet", "-p", "sqlty-ffi"],
         cwd=tree / "rust",
@@ -34,7 +34,7 @@ def build(tree: Path, label: str) -> Path:
     )
     lib = tree / "rust" / "target" / "release" / "libsqlty_ffi.a"
     lib.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(WORK / "target" / "release" / "libsqlty_ffi.a", lib)
+    shutil.copyfile(target_dir(tree) / "release" / "libsqlty_ffi.a", lib)
     out = WORK / "bin" / f"vet-{label}"
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
