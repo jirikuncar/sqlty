@@ -49,7 +49,7 @@ Python, TypeScript or JavaScript buffer: marked (`r[hosts.python.marker]`), the 
 of `SQL[...]` (`r[hosts.python.marker.wrapper]`), a string literal passed directly to an
 annotated or `[[functions]]` helper or a driver call (`r[hosts.python.marker.helpers]`,
 `r[hosts.python.marker.drivers]`), and the templates of
-`sqlty.typescript.targets`; until the first check the grammars (`r[editor.vscode.grammars]`)
+`sqlty.typescript.targets` that `r[hosts.typescript.tags]` reads; until the first check the grammars (`r[editor.vscode.grammars]`)
 color marked strings. It colors each token as the active theme colors its type and
 modifiers of `r[editor.lsp.legend]` (its semantic token colors, else VS Code's default
 TextMate scope for the type, with the user's `editor.semanticTokenColorCustomizations` and

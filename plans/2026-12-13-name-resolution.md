@@ -20,29 +20,38 @@ Audit: project files `import-resolution/audit.md`.
 
 ## Design
 
-**Python.** One `Bindings` table per module, built in `ModuleFacts` from the parsed AST
-(one walk, linear in statements): per scope (module, each function), name to its list of
-bindings (`Import { module, name }`, `Other`). Class bodies are their own scope and do not
-enclose methods. A name resolves to `sqlty.SQL` when every binding in its innermost binding
-scope does. Imports from checked modules resolve through the project index's per-module
-exports (`imports_of(entries, module)`, an `Arc` per module, already cached by content);
-the index gains the module-level `Bindings` so a re-export follows the same rule,
-memoized per `(module, name)` with a cycle guard. All four readers above ask the table; the
-token reader (`import_lines::imports_of`) stays only for rewrite spelling. The lexer-only
-paths (`Scan` without a parse) use the same table from the parse that `query_starts`
-already does.
+**Python.** Extend what exists rather than add a third walk: `scopes.rs` already records
+module, function and class scopes in pre-order, and `imports.rs::Imports` every import at
+any depth. One pass over the parsed module fills, per block, name to its bindings:
+`Sqlty(object)`, `Driver(object)`, `Helper` (a `def` with an `SQL[...]`-annotated
+parameter, or a `[[functions]]` entry), `Import { module, name, level }`, `Other`.
+Lookup follows `r[hosts.python.names]`; an `Import` from a checked module is resolved
+through the project index (`HelperIndex::module`, its exports already cached per module by
+content), memoized per `(module, name)` with a cycle guard. The unmarked wrapper
+(`Scan`/`wrapper_calls`), `helper_defs::marker_names` and `drivers::literal` ask it.
+`import_lines::imports_of` stays for rewrite spelling and for modules that do not parse.
+Row types (`row_types::imports`) stay under `r[hosts.python.types.static]`.
 
-**TypeScript.** The ESLint rule reads syntax only (`r[hosts.minimal]`): for each tagged
-template it sends the engine the tag's binding as the scope manager gives it:
-`{ import: "postgres", member: "default" }`, `{ const: { calls: <binding> } }`,
-`{ local: "function" | "class" | "object" }` or `unresolved`. The engine maps a package to a
-driver (the `sqlty-drivers` TypeScript tables of the drivers stack, else a table in
-`sqlty-wasm`) and decides read or not, so `tagged.rs` (server, `@sqlty/wasm`) shares the
-decision: it scans `import` declarations and `const x = pkg(...)` of the buffer with the
-same tokenizer it uses for tags.
+**TypeScript: which resolver (question 1).**
 
-**Go.** No code change; add `go/analyzer/testdata/names` (aliased import `sq`, dot import,
-type alias `type Query = sqlty.SQL`, a local `SQL` type) so the behavior is pinned.
+- A. One resolver in Rust over a real parse (`oxc_parser` + `oxc_semantic` 0.157, MIT): the
+  ESLint rule sends the source and the tag positions, the engine resolves and decides, and
+  `sqlty server` / `@sqlty/wasm` call the same code. Scoping lives in one place
+  (adr/0024). Cost: a new dependency and wasm size (to measure), a second parse of the file
+  in ESLint.
+- B. ESLint resolves with its scope manager and sends the engine the binding it found
+  (`{ import: "postgres" }`, `{ local: "function" }`, `unresolved`); the engine maps
+  packages to drivers. `tagged.rs` (server, wasm) has no scopes, so it resolves only
+  module-level imports and declarations: a parameter shadowing a module-level `sql` is read
+  by ESLint with `driver` and by the server as postgres.js, which `r[hosts.typescript.tags]`
+  forbids unless the requirement narrows to module level.
+
+The package-to-driver table lives in the crate `tagged.rs` lives in (`sqlty-python`), or in
+`sqlty-drivers` once the drivers stack merges.
+
+**Go.** No code change; add `go/analyzer/testdata/names`: an aliased import `sq`, a dot
+import, `type Q[R, P any] = sqlty.SQL[R, P]` (read) and `type D[R, P any] sqlty.SQL[R, P]`
+(not read), a local type named `SQL` (not read).
 
 ## Tests (written with the code; the delta cites none yet)
 
@@ -116,7 +125,10 @@ the type checker.
 
 ## Questions
 
-1. A tag the file cannot resolve (a parameter, an import from a project module): read with
-   `driver` (as the delta says), or not read?
-2. TypeScript driver packages: `postgres`, `pg`, `mysql2`, `better-sqlite3` now; add
-   `slonik` and `@prisma/client` with the raw-query-tags work?
+1. TypeScript resolver: A (one Rust resolver over a real parse, recommended) or B (ESLint
+   scopes, module-level only in the engine)?
+2. A tag whose driver belongs to another dialect than the configured one (`mysql2` in a
+   postgres project): reported as a configuration error at the tag, or checked with
+   `driver`?
+3. TypeScript driver packages: add `slonik` and `@prisma/client` with the raw-query-tags
+   work?

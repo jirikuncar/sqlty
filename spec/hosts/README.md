@@ -41,11 +41,13 @@ Verified by: rust/crates/sqlty-wasm/tests/query.rs, rust/crates/sqlty-wasm/tests
 r[hosts.names]
 A name a host reads as SQLTy's or as a driver's (the `SQL` wrapper and annotation, a query
 helper, a driver class, function or tagged-template tag) MUST be resolved as the host
-language resolves it: the binding visible where the name is used, following import aliases
-and re-exports through the checked files. A name whose binding is something else is not
-read, however it is spelled. Every reader of a host MUST use that one resolution, computed
-once per file and reused while the file is unchanged, at a cost linear in the file's
-bindings (`r[perf.linear]`).
+language resolves it: the binding visible where the name is used, following import aliases,
+attribute access through a module and re-exports through the checked files. A name whose
+binding is something else is not read, however it is spelled; a call a requirement
+recognises by itself (SQLAlchemy `text()`, Django `raw`) needs no name. Every reader of a
+host MUST use that one resolution. It is computed once per `(module, name)` and reused
+until the file or a module it resolves through changes, at a cost linear in the bindings
+of the files it reads (`r[perf.linear]`).
 Status: planned (plans/2026-12-13-name-resolution.md)
 
 ## Parity
