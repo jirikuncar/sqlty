@@ -193,7 +193,8 @@ Verified by: tests/mdtest/rewrite/row_style.md, tests/mdtest/rewrite/json_typedd
 r[hosts.python.codec]
 A file declaring `# coding: sqlty` MUST be decoded as `rewrite` would write it, with
 imports joined onto existing lines so line numbers do not change, by running
-`sqlty rewrite - --stdin-filename <file> -c param-types=false` (`r[cli.stdin]`). Files
+`sqlty rewrite - --stdin-filename <file> --keep-lines -c 'param-types = false'`
+(`r[cli.stdin]`; `--keep-lines` is hidden and joins the imports onto existing lines). Files
 without the declaration MUST be unaffected and MUST NOT start the executable; on any error,
 or when the executable is missing, the source MUST be returned unchanged.
 `SQLTY_NO_MAGIC` disables registration.

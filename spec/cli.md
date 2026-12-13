@@ -12,9 +12,12 @@ Verified by: rust/crates/sqlty-cli/tests/native.rs, tests/test_cli.py
 
 r[cli.stdin]
 `rewrite -` MUST read one source from standard input and write it, rewritten, to standard
-output, changing no file. `--stdin-filename PATH` names the file it stands for: that path
-selects the language, the project configuration and its overrides. On any error the
-command MUST exit 2 and write nothing to standard output.
+output, changing no file. `--stdin-filename PATH` names the file it stands for (default
+`stdin.py` in the current directory): that path selects the project configuration, its
+schema and overrides, and an excluded path is written back unchanged. The output keeps the
+input's byte order mark and line ending (`r[hosts.python.source.encoding]`). On any error,
+input that is not UTF-8 included, the command MUST exit 2 and write nothing to standard
+output.
 Verified by: rust/crates/sqlty-cli/tests/cli.rs
 Status: planned (plans/2026-12-12-pure-python-package.md)
 
