@@ -1,7 +1,8 @@
 //! The compiled driver table, through the public lookups.
 
 use sqlty_drivers::{
-    all, by_dialect, find, function, go_json, valued, Behaviour, Language, On, Placeholders,
+    all, baseline, by_dialect, find, function, go_json, valued, Behaviour, Language, On,
+    Placeholders,
 };
 
 #[test]
@@ -107,6 +108,13 @@ fn a_dialect_gets_its_default_driver_or_postgres_s() {
         find(Language::TypeScript, "postgres").map(|d| d.title),
         Some("postgres.js")
     );
+}
+
+#[test]
+fn a_reference_driver_overrides_only_the_types_it_loads_differently() {
+    assert_eq!(baseline(Language::Python, "sqlite", "DATE"), Some("str"));
+    assert_eq!(baseline(Language::Python, "sqlite", "INTEGER"), None);
+    assert_eq!(baseline(Language::Python, "duckdb", "DATE"), None);
 }
 
 #[test]
