@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
+use memchr::memmem;
 use ruff_python_ast::visitor::{
     walk_comprehension, walk_except_handler, walk_expr, walk_stmt, Visitor,
 };
@@ -20,10 +21,10 @@ use sqlty_drivers::{Behaviour, Call, Driver, Language, On, Params};
 use sqlty_sql::placeholders::percent_placeholders;
 
 struct Tables {
-    packages: Vec<&'static str>,
-    stems: Vec<&'static str>,
-    dotted_stems: Vec<String>,
-    attribute_calls: Vec<String>,
+    packages: Vec<memmem::Finder<'static>>,
+    stems: Vec<memmem::Finder<'static>>,
+    dotted_stems: Vec<memmem::Finder<'static>>,
+    attribute_calls: Vec<memmem::Finder<'static>>,
     methods: HashSet<&'static str>,
     helper_modules: Vec<String>,
     functions: HashMap<&'static str, Entry>,
@@ -73,18 +74,15 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
     helper_modules.sort_unstable();
     helper_modules.dedup();
     Tables {
-        packages: drivers().map(|driver| driver.package).collect(),
-        dotted_stems: stems.iter().map(|stem| format!(".{stem}")).collect(),
-        stems,
-        attribute_calls: attributes
-            .iter()
-            .flat_map(|(_, call)| {
-                let name = call.on.attribute().unwrap_or_default();
-                call.methods
-                    .iter()
-                    .map(move |method| format!(".{name}.{method}("))
-            })
-            .collect(),
+        packages: finders(drivers().map(|driver| driver.package)),
+        dotted_stems: finders(stems.iter().map(|stem| format!(".{stem}"))),
+        stems: finders(stems),
+        attribute_calls: finders(attributes.iter().flat_map(|(_, call)| {
+            let name = call.on.attribute().unwrap_or_default();
+            call.methods
+                .iter()
+                .map(move |method| format!(".{name}.{method}("))
+        })),
         methods: entries()
             .filter(|(_, call)| matches!(call.on, On::Receiver | On::Any))
             .flat_map(|(_, call)| call.methods.iter().copied())
@@ -156,12 +154,9 @@ fn class_driver(name: &str) -> Option<&'static Driver> {
 /// Whether `text` can hold a driver call at all, checked before parsing.
 pub fn may_hold(text: &str) -> bool {
     let tables = &*TABLES;
-    tables.packages.iter().any(|package| text.contains(package))
-        && tables.stems.iter().any(|stem| text.contains(stem))
-        || tables
-            .attribute_calls
-            .iter()
-            .any(|call| text.contains(call.as_str()))
+    let found =
+        |finders: &[memmem::Finder<'_>]| finders.iter().any(|f| f.find(text.as_bytes()).is_some());
+    found(&tables.packages) && found(&tables.stems) || found(&tables.attribute_calls)
 }
 
 /// Whether `text` calls a driver method on some receiver, which a module may type with a
@@ -170,7 +165,14 @@ pub fn calls_methods(text: &str) -> bool {
     TABLES
         .dotted_stems
         .iter()
-        .any(|method| text.contains(method.as_str()))
+        .any(|method| method.find(text.as_bytes()).is_some())
+}
+
+fn finders(patterns: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<memmem::Finder<'static>> {
+    patterns
+        .into_iter()
+        .map(|pattern| memmem::Finder::new(pattern.as_ref()).into_owned())
+        .collect()
 }
 
 fn attribute_call(attr: &ruff_python_ast::ExprAttribute) -> Option<Entry> {
