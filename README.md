@@ -36,7 +36,7 @@ dump or SQL migrations in the repository.
 | SQL it reads | Python string literals, queries built in `if`/`else` branches ([preview](https://sqlty.kuncar.dev/guide/query-variants/)), [`.sql` files](https://sqlty.kuncar.dev/guide/sql-files/) (aiosql, PugSQL, sqlc), [TypeScript and JavaScript templates](https://sqlty.kuncar.dev/recipes/eslint/), [Go `sqlty.SQL[R, P]`](https://sqlty.kuncar.dev/recipes/go/) (preview), [migrations](https://sqlty.kuncar.dev/migration-safety/) |
 | Python | `sqlty check` on code for Python 3.12 to 3.15, also with the native executable; `SQL[T]` needs the `sqlty` package, Python 3.12+ |
 | Lint | [over 80 rules for database apps](https://sqlty.kuncar.dev/linting/), from `select-star` and `unknown-column` to join fan-out and migration locks; sqruff's style rules through the `sqruff` rule |
-| Editors | [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) (also on [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty) for Cursor and VSCodium): diagnostics, quick fixes, completion, hover and SQL syntax highlighting in `--sql` strings; the same language server for Neovim, Vim, Helix and Emacs |
+| Editors | [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) (also on [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty) for Cursor and VSCodium): diagnostics, quick fixes, completion, hover and SQL syntax highlighting in `--sql` strings; the same language server in a [Zed extension](https://sqlty.kuncar.dev/recipes/zed/) and for Neovim, Vim, Helix and Emacs |
 | Not read | dbt or Jinja templates, SQL assembled from arbitrary runtime strings |
 
 > **Beta.** APIs and configuration may change before 1.0. Feedback welcome in
@@ -89,8 +89,8 @@ The [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jiri
 [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty)) shows `sqlty check` as you type, with quick
 fixes, completion of tables and columns, and hover. It highlights strings marked `--sql`
 as SQL, with no server needed, and colors the names in `.sql` query files by what they
-are in the schema. Neovim, Vim, Helix and Emacs use the same `sqlty server`
-([Editors](https://sqlty.kuncar.dev/recipes/editors/)).
+are in the schema. [Zed](https://sqlty.kuncar.dev/recipes/zed/), Neovim, Vim, Helix and Emacs use the
+same `sqlty server` ([Editors](https://sqlty.kuncar.dev/recipes/editors/)).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/jirikuncar/sqlty/main/docs/assets/vscode-demo.gif" alt="VS Code: adding email to a --sql query, saving formats it and fixes its row type; making email nullable in schema.sql flags the query, and the quick fix adds | None; typing u. completes the columns of users" width="720">

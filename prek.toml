@@ -66,11 +66,29 @@ files = '\.(py|pyi|rs|go|js|mjs|ts|sh)$|^scripts/comment-baseline\.txt$'
 priority = 7
 
 [[repos.hooks]]
+id = "check-escapes"
+name = "lint, type and coverage escapes only go down (scripts/escape-baseline.txt)"
+entry = "uv run --group tree-sitter python scripts/check_escapes.py"
+language = "system"
+pass_filenames = false
+files = '\.(py|pyi|rs|go|js|mjs|ts|sh)$|^scripts/escape-baseline\.txt$'
+priority = 7
+
+[[repos.hooks]]
 id = "check-conditionals"
 name = "no nested conditionals or if/else chains over 2 conditions"
 entry = "uv run --group tree-sitter python scripts/check_conditionals.py"
 language = "system"
 files = '\.(py|pyi|rs|go|js|mjs|ts)$'
+priority = 10
+
+[[repos.hooks]]
+id = "check-duplicates"
+name = "no new copies of 25 tokens or more (jscpd against the merge base)"
+entry = "uv run python scripts/check_duplicates.py"
+language = "system"
+pass_filenames = false
+files = '\.(py|pyi|rs|go|js|mjs|ts)$|^\.jscpd\.json$'
 priority = 10
 
 [[repos.hooks]]
@@ -139,11 +157,19 @@ priority = 10
 
 [[repos.hooks]]
 id = "cargo-clippy"
-name = "cargo clippy"
-entry = "cargo clippy --workspace --manifest-path rust/Cargo.toml --all-targets -q -- -D warnings"
+name = "cargo clippy (warnings fail; ratcheted lints only go down in scripts/clippy-baseline.txt)"
+entry = "uv run python scripts/check_clippy.py"
 language = "system"
 pass_filenames = false
-files = '^rust/'
+files = '^(rust/|scripts/clippy-baseline\.txt$)'
+priority = 10
+
+[[repos.hooks]]
+id = "gofmt"
+name = "gofmt"
+entry = "gofmt -w"
+language = "system"
+types = ["go"]
 priority = 10
 
 [[repos.hooks]]

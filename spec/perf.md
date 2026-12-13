@@ -1,7 +1,6 @@
 # Performance
 
-These objectives are blocking in work and review (AGENTS.md "Check budget"). How to
-measure: [.claude/rules/performance.md](../.claude/rules/performance.md),
+These objectives block work and review. How to measure:
 [benchmarks/README.md](../benchmarks/README.md),
 [adr/0015](../adr/0015-performance-budgets-and-measurement.md).
 
