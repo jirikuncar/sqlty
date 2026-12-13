@@ -1,6 +1,6 @@
 # Editors
 
-The language server, the VS Code extension and the docs playground.
+The language server, the VS Code and Zed extensions and the docs playground.
 
 ## Language server
 
@@ -33,6 +33,23 @@ The VS Code extension MUST run `sqlty server` on the desktop and the WebAssembly
 VS Code web, refuse a server older than `MINIMUM_VERSION`, and in Restricted Mode check
 with the bundled engine until the workspace is trusted.
 Verified by: editors/vscode/src/test/extension.test.ts, editors/vscode/src/test/restricted
+
+r[editor.zed]
+The Zed extension MUST declare the language server `sqlty` for Python and SQL (the
+`SQL` language of Zed's `sql` extension) and, opted in by the user's `language_servers`,
+for TypeScript, TSX and JavaScript, under the language identifiers `sqlty server` reads
+(`python`, `sql`, `typescript`, `typescriptreact`, `javascript`). It MUST run
+`sqlty server` from `lsp.sqlty.binary.path` (a relative path resolved against the
+worktree root), else `sqlty` on the worktree's `PATH`, else the native executable of the
+newest `@sqlty/cli-<os>-<arch>` npm package, installed in its work directory and kept in
+use when the registry cannot be reached or an update fails.
+Verified by: tests/test_zed.py, editors/zed/tests/command.rs
+
+r[editor.zed.registry]
+`editors/zed` MUST meet the publishing prerequisites of Zed's extension registry, so it
+can be listed with `path = "editors/zed"`: a kebab-case id without `zed` or `extension`,
+an MIT license file in that directory, and no bundled server.
+Verified by: tests/test_zed.py::test_the_extension_meets_the_registry_prerequisites
 
 r[editor.playground]
 The docs playground MUST run the WebAssembly engine in the browser with no server, offer
