@@ -8,3 +8,7 @@ func DriverCall(fn *types.Func) string {
 	}
 	return ""
 }
+
+func StructArgNames(t types.Type) []string {
+	return argNames(structArgs(t))
+}
