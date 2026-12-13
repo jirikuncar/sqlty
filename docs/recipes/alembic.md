@@ -72,14 +72,14 @@ INSERT INTO alembic_version (version_num) VALUES ('0001') RETURNING alembic_vers
 ALTER TABLE users ADD COLUMN plan TEXT DEFAULT 'free' NOT NULL;
 UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';
 -- Running upgrade 0002 -> 0003
--- error: [missing-concurrently] "`CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY`"
+-- error: [missing-concurrently] "SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY`"
 CREATE INDEX users_plan ON users (plan);
 UPDATE alembic_version SET version_num='0003' WHERE alembic_version.version_num = '0002';
 COMMIT;
 ```
 
 ```text
-db/schema.sql:11: [missing-concurrently] `CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
+db/schema.sql:11: [missing-concurrently] SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
 ```
 
 Build the index in an `autocommit_block()`, outside the migration's transaction:

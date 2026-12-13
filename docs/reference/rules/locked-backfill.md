@@ -27,7 +27,7 @@ CREATE TABLE orders (id BIGINT PRIMARY KEY, country_code TEXT);
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 ALTER TABLE orders ADD COLUMN region TEXT;
--- error: [locked-backfill] "an earlier statement of this transaction locks `orders` against writes, so they wait for the whole backfill: `COMMIT` the schema change first"
+-- error: [locked-backfill] "ACCESS EXCLUSIVE lock on `orders` blocks reads and writes until `COMMIT`, through the whole backfill: `COMMIT` the schema change first"
 UPDATE orders SET region = 'eu' WHERE id IN (SELECT id FROM orders WHERE region IS NULL LIMIT 5000);
 COMMIT;
 ```
