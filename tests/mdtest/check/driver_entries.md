@@ -139,3 +139,16 @@ def run(session: Session) -> None:
     session.execute(text("SELECT :id"), params={"id": 1})
 # drivers: 6 python.sqlalchemy.execute-text
 ```
+
+## A method another driver declares
+
+A receiver's method is a call only when its own driver declares it: `fetchval` is asyncpg's.
+
+```python
+import sqlite3
+
+conn = sqlite3.connect("")
+conn.fetchval("SELECT 1")
+conn.execute("SELECT ?", (1,))
+# drivers: 5 python.sqlite3.execute
+```

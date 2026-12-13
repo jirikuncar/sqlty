@@ -124,6 +124,16 @@ pub enum On {
     Attribute(&'static str),
 }
 
+impl On {
+    /// The attribute the methods are called on, for [`On::Attribute`].
+    pub fn attribute(self) -> Option<&'static str> {
+        match self {
+            Self::Attribute(name) => Some(name),
+            Self::Receiver | Self::Any => None,
+        }
+    }
+}
+
 /// How a call takes its parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Params {

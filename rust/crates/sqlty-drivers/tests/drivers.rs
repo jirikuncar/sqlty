@@ -1,7 +1,7 @@
 //! The compiled driver table, through the public lookups.
 
 use sqlty_drivers::{
-    all, by_dialect, find, function, go_json, valued, Behaviour, Language, Placeholders,
+    all, by_dialect, find, function, go_json, valued, Behaviour, Language, On, Placeholders,
 };
 
 #[test]
@@ -106,5 +106,14 @@ fn a_dialect_gets_its_default_driver_or_postgres_s() {
     assert_eq!(
         find(Language::TypeScript, "postgres").map(|d| d.title),
         Some("postgres.js")
+    );
+}
+
+#[test]
+fn only_an_attribute_call_names_its_attribute() {
+    assert_eq!(On::Attribute("objects").attribute(), Some("objects"));
+    assert_eq!(
+        (On::Receiver.attribute(), On::Any.attribute()),
+        (None, None)
     );
 }

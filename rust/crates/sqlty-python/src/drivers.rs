@@ -79,13 +79,10 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
         attribute_calls: attributes
             .iter()
             .flat_map(|(_, call)| {
-                let On::Attribute(name) = call.on else {
-                    return Vec::new();
-                };
+                let name = call.on.attribute().unwrap_or_default();
                 call.methods
                     .iter()
-                    .map(|method| format!(".{name}.{method}("))
-                    .collect()
+                    .map(move |method| format!(".{name}.{method}("))
             })
             .collect(),
         methods: entries()
