@@ -13,13 +13,14 @@
 //! [`CLUSTER`](https://www.postgresql.org/docs/17/sql-cluster.html),
 //! [`VACUUM`](https://www.postgresql.org/docs/17/sql-vacuum.html),
 //! [`REFRESH MATERIALIZED VIEW`](https://www.postgresql.org/docs/17/sql-refreshmaterializedview.html)
-//! and [explicit locking](https://www.postgresql.org/docs/17/explicit-locking.html): `CREATE
-//! INDEX` locks the table SHARE, `REINDEX` locks it SHARE and the index ACCESS EXCLUSIVE, and the
-//! others lock the table ACCESS EXCLUSIVE. All of them block writes.
+//! and [explicit locking](https://www.postgresql.org/docs/17/explicit-locking.html). Every lock
+//! a statement takes that blocks writes is named with its mode and what that mode blocks.
 
+mod locks;
 mod security;
 mod style;
 
+use std::cell::LazyCell;
 use std::ops::ControlFlow;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -29,7 +30,7 @@ use sqlparser::ast::{
     BinaryOperator, CascadeOption, CharacterLength, CheckConstraint, ColumnDef, ColumnOption,
     CopySource, CreateTable, DataType, Delete, DetachPartitionMode, ExactNumberInfo, Expr,
     ForValues, ForeignKeyConstraint, FromTable, GeneratedExpressionMode, Ident, InTarget, Insert,
-    LockTableMode, Merge, ObjectName, ObjectType, OnConflict, OnConflictAction, OnInsert, Query,
+    Merge, ObjectName, ObjectType, OnConflict, OnConflictAction, OnInsert, Query,
     ReferentialAction, RenameTableNameKind, ReplicaIdentity, SetExpr, Statement, TableConstraint,
     TableFactor, TableObject,
 };
@@ -38,6 +39,7 @@ use crate::analyzer::ast::conjuncts;
 use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::fold;
 use crate::ddl::{self, RowEvents, Statement as Raw};
+use locks::{Lazy, Locks, Mode, On};
 
 pub use crate::finding::Finding;
 pub use sqlty_rules::Rule;
@@ -189,8 +191,7 @@ struct Session<'a> {
     reported_timeout: bool,
     added_values: FxHashMap<String, Vec<(usize, ObjectName)>>,
     added: usize,
-    locked: Vec<String>,
-    locking: FxHashSet<String>,
+    held: Locks,
     reported_tables: bool,
     reported_backfill: bool,
     dropped_keys: Vec<(String, Finding)>,
@@ -247,9 +248,14 @@ impl Model {
                 if let Some(message) = parsed.as_ref().and_then(|parsed| self.unwritten(parsed)) {
                     report(Rule::BackfillWithoutWriter, message);
                 }
+                let take = || match &parsed {
+                    Some(parsed) => self.locks(parsed),
+                    None => self.locks_tokens(&stmt, &tokens),
+                };
+                let locks: Lazy = LazyCell::new(&take);
                 let judged = match &parsed {
-                    Some(parsed) => self.judge(parsed, &mut report),
-                    None => self.judge_tokens(&stmt, &tokens, &mut report),
+                    Some(parsed) => self.judge(parsed, &locks, &mut report),
+                    None => self.judge_tokens(&stmt, &tokens, &locks, &mut report),
                 };
                 let used = stmt
                     .tokens()
@@ -278,7 +284,7 @@ impl Model {
                     );
                 }
                 if judged.strong_lock && !session.reported_timeout {
-                    if let Some(message) = session.missing_timeout() {
+                    if let Some(message) = session.missing_timeout(&locks) {
                         session.reported_timeout = true;
                         report(Rule::MissingLockTimeout, message);
                     }
@@ -286,37 +292,35 @@ impl Model {
                 if let Some((table, constraint)) = parsed
                     .as_ref()
                     .and_then(validated)
-                    .filter(|(table, _)| session.locking.contains(table))
+                    .filter(|(table, _)| session.held.holds(table))
                 {
+                    let referenced = self.referenced_by(&table, &constraint);
+                    let about: Vec<&str> = [Some(table.as_str()), referenced]
+                        .into_iter()
+                        .flatten()
+                        .collect();
                     report(
                         Rule::ConstraintScan,
                         format!(
-                            "validating `{constraint}` in the transaction that locked `{table}` holds that lock through the scan: `COMMIT` before `VALIDATE CONSTRAINT`"
+                            "{} until `COMMIT`, through the scan that validates `{constraint}`: `COMMIT` before `VALIDATE CONSTRAINT`",
+                            session.held.about(&about)
                         ),
                     );
                 }
                 if session.transaction {
-                    let held = session.locked.len();
-                    let locked = match &parsed {
-                        Some(parsed) => self.write_locked(parsed),
-                        None => self.write_locked_tokens(&stmt, &tokens),
-                    };
-                    for table in locked {
-                        if session.locking.insert(table.clone()) {
-                            session.locked.push(table);
-                        }
+                    let before = session.held.tables();
+                    for lock in locks.all.iter().filter(|lock| lock.on.table().is_some()) {
+                        session.held.take(lock.on.clone(), lock.mode);
                     }
-                    if let (held @ [_, ..], [last, ..]) = session.locked.split_at(held) {
-                        if !session.reported_tables {
-                            session.reported_tables = true;
-                            report(
-                                Rule::MultiTableLock,
-                                format!(
-                                    "locks `{last}` while this transaction still holds `{}`: queries of any of them now wait for all of them, until `COMMIT`; change one table per transaction",
-                                    held.join("`, `")
-                                ),
-                            );
-                        }
+                    if before > 0 && session.held.tables() > before && !session.reported_tables {
+                        session.reported_tables = true;
+                        report(
+                            Rule::MultiTableLock,
+                            format!(
+                                "{} until `COMMIT`: queries of any of them now wait for all of them; change one table per transaction",
+                                session.held.describe()
+                            ),
+                        );
                     }
                 }
                 if let Some(table) = parsed
@@ -345,12 +349,13 @@ impl Model {
                             ),
                         );
                     }
-                    if session.locking.contains(&table) && !session.reported_backfill {
+                    if session.held.holds(&table) && !session.reported_backfill {
                         session.reported_backfill = true;
                         report(
                             Rule::LockedBackfill,
                             format!(
-                                "an earlier statement of this transaction locks `{table}` against writes, so they wait for the whole backfill: `COMMIT` the schema change first"
+                                "{} until `COMMIT`, through the whole backfill: `COMMIT` the schema change first",
+                                session.held.about(&[&table])
                             ),
                         );
                     }
@@ -1218,31 +1223,26 @@ impl Model {
         })
     }
 
-    fn write_locked(&self, stmt: &Statement) -> Vec<String> {
-        let mut tables = match stmt {
+    fn locks(&self, stmt: &Statement) -> Locks {
+        let mut taken = Vec::new();
+        match stmt {
             Statement::AlterTable(alter) => {
-                let table = key(&alter.name);
-                let mut tables = Vec::new();
-                for op in &alter.operations {
-                    match op {
-                        op if keeps_writes(op) => {}
-                        AlterTableOperation::AttachPartitionOf { partition, .. } => {
-                            tables.push(key(partition));
-                            tables.extend(self.defaults.get(&table).cloned());
-                        }
-                        _ => tables.push(table.clone()),
-                    }
-                    tables.extend(self.dropped_references(&table, op));
+                self.alter_locks(&key(&alter.name), &alter.operations, &mut taken);
+                for referenced in referenced_tables(stmt) {
+                    taken.push((On::Table(referenced), Mode::ShareRowExclusive));
                 }
-                tables.extend(referenced_tables(stmt));
-                tables
             }
             Statement::CreateTable(create) => {
-                let mut tables = referenced_tables(stmt);
-                if let Some(parent) = &create.partition_of {
-                    tables.extend(self.defaults.get(&key(parent)).cloned());
+                for referenced in referenced_tables(stmt) {
+                    taken.push((On::Table(referenced), Mode::ShareRowExclusive));
                 }
-                tables
+                let default = create
+                    .partition_of
+                    .as_ref()
+                    .and_then(|parent| self.defaults.get(&key(parent)));
+                if let Some(default) = default {
+                    taken.push((On::Table(default.clone()), Mode::AccessExclusive));
+                }
             }
             Statement::Truncate(truncate) => {
                 let mut tables: Vec<String> = truncate
@@ -1263,10 +1263,16 @@ impl Model {
                         at += 1;
                     }
                 }
-                tables
+                for truncated in tables {
+                    taken.push((On::Table(truncated), Mode::AccessExclusive));
+                }
             }
-            Statement::Lock(lock) if blocks_writes(lock.lock_mode.as_ref()) => {
-                lock.tables.iter().map(|target| key(&target.name)).collect()
+            Statement::Lock(lock) => {
+                for target in &lock.tables {
+                    if let Some(mode) = Mode::of(lock.lock_mode.as_ref()) {
+                        taken.push((On::Table(key(&target.name)), mode));
+                    }
+                }
             }
             Statement::Drop {
                 object_type: ObjectType::Table,
@@ -1286,27 +1292,81 @@ impl Model {
                     .filter_map(|table| self.referrers.get(table))
                     .flatten()
                     .cloned();
-                let mut tables: Vec<String> = referenced.chain(referrers).collect();
-                tables.extend(dropped);
-                tables
+                let tables: Vec<String> =
+                    referenced.chain(referrers).chain(dropped.clone()).collect();
+                for dropped in tables {
+                    taken.push((On::Table(dropped), Mode::AccessExclusive));
+                }
             }
-            Statement::CreateIndex(index) if !index.concurrently => vec![key(&index.table_name)],
+            Statement::CreateIndex(index) if !index.concurrently => {
+                taken.push((On::Table(key(&index.table_name)), Mode::Share));
+            }
             Statement::Drop {
                 object_type: ObjectType::Index,
                 names,
                 ..
-            } => names
-                .iter()
-                .filter_map(|name| self.index_tables.get(&key(name)).cloned())
-                .collect(),
-            Statement::RefreshMaterializedView(refresh) if !refresh.concurrently => {
-                vec![key(&refresh.name)]
+            } => {
+                for index in names.iter().map(key) {
+                    let on = match self.index_tables.get(&index) {
+                        Some(owner) => On::Table(owner.clone()),
+                        None => On::TableOf(index),
+                    };
+                    taken.push((on, Mode::AccessExclusive));
+                }
             }
-            Statement::Vacuum(vacuum) if vacuum.full => vacuum.table_name.iter().map(key).collect(),
-            _ => Vec::new(),
-        };
-        tables.retain(|table| !self.created.contains(table));
-        tables
+            Statement::RefreshMaterializedView(refresh) if !refresh.concurrently => {
+                taken.push((On::Table(key(&refresh.name)), Mode::AccessExclusive));
+            }
+            Statement::Vacuum(vacuum) if vacuum.full => match &vacuum.table_name {
+                Some(name) => taken.push((On::Table(key(name)), Mode::AccessExclusive)),
+                None => taken.push((On::Every, Mode::AccessExclusive)),
+            },
+            _ => {}
+        }
+        self.without_created(taken)
+    }
+
+    fn alter_locks(
+        &self,
+        altered: &str,
+        operations: &[AlterTableOperation],
+        taken: &mut Vec<(On, Mode)>,
+    ) {
+        for op in operations {
+            match op {
+                op if keeps_writes(op) => {}
+                AlterTableOperation::AttachPartitionOf { partition, .. } => {
+                    taken.push((On::Table(key(partition)), Mode::AccessExclusive));
+                    if let Some(default) = self.defaults.get(altered) {
+                        taken.push((On::Table(default.clone()), Mode::AccessExclusive));
+                    }
+                }
+                AlterTableOperation::DetachPartitionOf { partition, .. } => {
+                    taken.push((On::Table(altered.to_string()), Mode::AccessExclusive));
+                    taken.push((On::Table(key(partition)), Mode::AccessExclusive));
+                }
+                op => taken.push((On::Table(altered.to_string()), op_mode(op))),
+            }
+            for referenced in self.dropped_references(altered, op) {
+                taken.push((On::Table(referenced), Mode::AccessExclusive));
+            }
+        }
+    }
+
+    fn without_created(&self, taken: Vec<(On, Mode)>) -> Locks {
+        let mut locks = Locks::default();
+        for (on, mode) in taken {
+            if !on.table().is_some_and(|table| self.created.contains(table)) {
+                locks.take(on, mode);
+            }
+        }
+        locks
+    }
+
+    fn referenced_by(&self, table: &str, constraint: &str) -> Option<&str> {
+        let fks = self.foreign_keys.get(table)?;
+        let fk = fks.iter().find(|fk| fk.name == constraint)?;
+        Some(&fk.referenced)
     }
 
     fn dropped_references(&self, table: &str, op: &AlterTableOperation) -> Vec<String> {
@@ -1323,13 +1383,18 @@ impl Model {
             .collect()
     }
 
-    fn write_locked_tokens(&self, stmt: &Raw, tokens: &[String]) -> Vec<String> {
+    fn locks_tokens(&self, stmt: &Raw, tokens: &[String]) -> Locks {
         let original = stmt.tokens();
         let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
-        let mut tables = match words.as_slice() {
+        let exclusive = |on: On| vec![(on, Mode::AccessExclusive)];
+        let named = |name: String| match name.is_empty() {
+            true => exclusive(On::Every),
+            false => exclusive(On::Table(name)),
+        };
+        let taken = match words.as_slice() {
             ["create", "index" | "unique", ..] => create_index(&original)
                 .filter(|index| !index.concurrently)
-                .map(|index| index.table)
+                .map(|index| (On::Table(index.table), Mode::Share))
                 .into_iter()
                 .collect(),
             ["reindex", ..] => {
@@ -1337,33 +1402,35 @@ impl Model {
                 let name = token_name(rest.get(1..).unwrap_or_default(), &["concurrently"], &[]);
                 match rest.first().map(|kind| kind.to_lowercase()).as_deref() {
                     _ if reindexes_concurrently(options, rest) => Vec::new(),
-                    Some("table") => vec![name],
-                    Some("index") => self.index_tables.get(&name).cloned().into_iter().collect(),
-                    _ => Vec::new(),
+                    Some("table") => exclusive(On::Indexes(name)),
+                    Some("index") => {
+                        let owner = self.index_tables.get(&name).cloned();
+                        exclusive(On::Index(name, owner))
+                    }
+                    Some("schema") => exclusive(On::IndexesIn(Some(name))),
+                    Some("system") => exclusive(On::IndexesIn(Some("pg_catalog".to_string()))),
+                    _ => exclusive(On::IndexesIn(None)),
                 }
             }
-            ["cluster", ..] => vec![cluster_table(&original[1..])],
-            ["repack", ..] => match repack(&original[1..]) {
-                (false, Some(table)) => vec![table],
-                _ => Vec::new(),
-            },
+            ["cluster", ..] => named(cluster_table(&original[1..])),
+            ["repack", ..] => named(repack(&original[1..]).1.unwrap_or_default()),
             ["vacuum", ..] => {
                 let (options, rest) = split_options(&original[1..]);
                 match vacuum_full(options, rest) {
-                    (true, tables) => tables,
+                    (true, tables) if tables.is_empty() => exclusive(On::Every),
+                    (true, tables) => tables
+                        .into_iter()
+                        .map(|table| (On::Table(table), Mode::AccessExclusive))
+                        .collect(),
                     (false, _) => Vec::new(),
                 }
             }
-            ["alter", "table", rest @ ..]
-                if rest.windows(2).any(|pair| pair == ["set", "tablespace"])
-                    && !rest.starts_with(&["all", "in"]) =>
-            {
-                vec![set_tablespace_table(&original)]
+            ["alter", "table", rest @ ..] if sets_tablespace(rest) => {
+                named(set_tablespace_table(&original))
             }
             _ => Vec::new(),
         };
-        tables.retain(|table| !table.is_empty() && !self.created.contains(table));
-        tables
+        self.without_created(taken)
     }
 
     fn require_key(&mut self, table: &str, constraint: &TableConstraint) {
@@ -1420,7 +1487,7 @@ impl Model {
             })
     }
 
-    fn default_scan(&self, parent: &str, report: &mut impl FnMut(Rule, String)) {
+    fn default_scan(&self, parent: &str, locks: &Lazy, report: &mut impl FnMut(Rule, String)) {
         let Some(default) = self.defaults.get(parent) else {
             return;
         };
@@ -1428,7 +1495,8 @@ impl Model {
             report(
                 Rule::ConstraintScan,
                 format!(
-                    "a new partition of `{parent}` scans its default partition `{default}` for rows that belong to the new one, under an ACCESS EXCLUSIVE lock on it: move those rows out and add a validated `CHECK` to `{default}` that excludes the new bounds first"
+                    "{} while a new partition of `{parent}` scans it for rows that belong to the new one: move those rows out and add a validated `CHECK` to `{default}` that excludes the new bounds first",
+                    locks.about(&[default])
                 ),
             );
         }
@@ -1489,6 +1557,7 @@ impl Model {
         &self,
         index: &NewIndex,
         written: &str,
+        locks: &Lazy,
         report: &mut impl FnMut(Rule, String),
     ) -> Judged {
         let new = self.created.contains(&index.table);
@@ -1505,7 +1574,8 @@ impl Model {
             report(
                 Rule::MissingConcurrently,
                 format!(
-                    "`CREATE INDEX` blocks writes to `{written}` until the index is built: create it `CONCURRENTLY`"
+                    "{} until the index is built: create it `CONCURRENTLY`",
+                    locks.describe()
                 ),
             );
         }
@@ -1519,7 +1589,12 @@ impl Model {
         self.created.contains(&key(name))
     }
 
-    fn judge(&self, stmt: &Statement, report: &mut impl FnMut(Rule, String)) -> Judged {
+    fn judge(
+        &self,
+        stmt: &Statement,
+        locks: &Lazy,
+        report: &mut impl FnMut(Rule, String),
+    ) -> Judged {
         match stmt {
             Statement::CreateIndex(index) => self.judge_index(
                 &NewIndex {
@@ -1529,6 +1604,7 @@ impl Model {
                     if_not_exists: index.if_not_exists,
                 },
                 &index.table_name.to_string(),
+                locks,
                 report,
             ),
             Statement::Drop {
@@ -1538,7 +1614,13 @@ impl Model {
             } => {
                 let created = names.iter().all(|name| self.is_new(name));
                 if !created {
-                    report(Rule::MissingConcurrently, drop_index_message());
+                    report(
+                        Rule::MissingConcurrently,
+                        format!(
+                            "{}, and while `DROP INDEX` waits for it, every query of the table waits behind it: drop it `CONCURRENTLY`",
+                            locks.describe()
+                        ),
+                    );
                 }
                 Judged::strong_unless(created)
             }
@@ -1553,8 +1635,8 @@ impl Model {
                     report(
                         Rule::MissingConcurrently,
                         format!(
-                            "`REFRESH MATERIALIZED VIEW` blocks reads of `{}` until it finishes: refresh it `CONCURRENTLY`, which needs a unique index on the view",
-                            refresh.name
+                            "{} until it finishes: refresh it `CONCURRENTLY`, which needs a unique index on the view",
+                            locks.describe()
                         ),
                     );
                 }
@@ -1566,25 +1648,16 @@ impl Model {
             Statement::Vacuum(vacuum) => {
                 let rewrites =
                     vacuum.full && !vacuum.table_name.as_ref().is_some_and(|t| self.is_new(t));
-                if rewrites {
-                    report(
-                        Rule::TableRewrite,
-                        rewrite_command_message("VACUUM FULL", PG_REPACK),
-                    );
-                }
-                Judged {
-                    refused: Some("VACUUM"),
-                    ..Judged::strong_unless(!rewrites)
-                }
+                vacuum_full_judged(rewrites, false, locks, report)
             }
             Statement::Lock(lock) => Judged::strong_unless(
-                !blocks_writes(lock.lock_mode.as_ref())
+                Mode::of(lock.lock_mode.as_ref()).is_none()
                     || lock.tables.iter().all(|target| self.is_new(&target.name)),
             ),
             Statement::CreateTable(create) => {
                 if let (Some(parent), Some(bounds)) = (&create.partition_of, &create.for_values) {
                     if *bounds != ForValues::Default {
-                        self.default_scan(&key(parent), report);
+                        self.default_scan(&key(parent), locks, report);
                     }
                 }
                 Judged::default()
@@ -1618,9 +1691,8 @@ impl Model {
                 if self.is_new(&alter.name) {
                     return Judged::default();
                 }
-                let table = key(&alter.name);
                 for op in &alter.operations {
-                    self.judge_op(&table, &alter.name, op, report);
+                    self.judge_op(&alter.name, op, locks, report);
                 }
                 let validates = alter.operations.iter().all(keeps_writes);
                 let concurrently = alter.operations.iter().any(|op| {
@@ -1643,14 +1715,16 @@ impl Model {
 
     fn judge_op(
         &self,
-        table: &str,
         written: &ObjectName,
         op: &AlterTableOperation,
+        locks: &Lazy,
         report: &mut impl FnMut(Rule, String),
     ) {
+        let table = &key(written);
+        let locked = || locks.about(&[table]);
         match op {
             AlterTableOperation::AddColumn { column_def, .. } => {
-                add_column(written, column_def, report);
+                add_column(written, column_def, locked, report);
             }
             AlterTableOperation::AlterColumn {
                 column_name,
@@ -1666,7 +1740,8 @@ impl Model {
                     report(
                         Rule::ConstraintScan,
                         format!(
-                            "`SET NOT NULL` scans `{written}` for NULLs under an ACCESS EXCLUSIVE lock: add `CHECK ({column_name} IS NOT NULL) NOT VALID` and `VALIDATE` it first"
+                            "{} while `SET NOT NULL` scans it for NULLs: add `CHECK ({column_name} IS NOT NULL) NOT VALID` and `VALIDATE` it first",
+                            locked()
                         ),
                     );
                 }
@@ -1698,7 +1773,8 @@ impl Model {
                     report(
                         Rule::TableRewrite,
                         format!(
-                            "{change} rewrites `{written}` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
+                            "{} while {change} rewrites it and its indexes: add a new column, backfill it and switch over",
+                            locked()
                         ),
                     );
                 }
@@ -1711,20 +1787,22 @@ impl Model {
                     report(
                         Rule::ConstraintScan,
                         format!(
-                            "`ATTACH PARTITION` scans `{partition}` for rows outside its bounds under an ACCESS EXCLUSIVE lock on it: `SET NOT NULL` on the partition key, add a `CHECK` that matches the bounds `NOT VALID` and `VALIDATE` it, then attach"
+                            "{} while `ATTACH PARTITION` scans it for rows outside its bounds: `SET NOT NULL` on the partition key, add a `CHECK` that matches the bounds `NOT VALID` and `VALIDATE` it, then attach",
+                            locks.about(&[&key(partition)])
                         ),
                     );
                 }
                 if *for_values != ForValues::Default {
-                    self.default_scan(table, report);
+                    self.default_scan(table, locks, report);
                 }
             }
-            AlterTableOperation::DetachPartitionOf { mode, .. } => {
+            AlterTableOperation::DetachPartitionOf { partition, mode } => {
                 if *mode != Some(DetachPartitionMode::Concurrently) {
                     report(
                         Rule::MissingConcurrently,
                         format!(
-                            "`DETACH PARTITION` takes an ACCESS EXCLUSIVE lock on `{written}`: detach it `CONCURRENTLY`"
+                            "{} until `DETACH PARTITION` finishes: detach it `CONCURRENTLY`",
+                            locks.about(&[table, &key(partition)])
                         ),
                     );
                 }
@@ -1733,22 +1811,25 @@ impl Model {
                 constraint,
                 not_valid,
             } => match constraint {
-                TableConstraint::ForeignKey(_) | TableConstraint::Check(_) if !not_valid => {
+                TableConstraint::ForeignKey(fk) if !not_valid => {
+                    let referenced = key(&fk.foreign_table);
                     report(
                         Rule::ConstraintScan,
-                        format!(
-                            "adding the constraint checks every row of `{written}` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
-                        ),
+                        scan_message(&locks.about(&[table, &referenced]), table),
                     );
                 }
+                TableConstraint::Check(_) if !not_valid => {
+                    report(Rule::ConstraintScan, scan_message(&locked(), table));
+                }
                 TableConstraint::Unique(_) | TableConstraint::PrimaryKey(_) => {
-                    report(Rule::MissingConcurrently, unique_message(written));
+                    report(Rule::MissingConcurrently, unique_message(&locked()));
                 }
                 TableConstraint::Exclude(_) => {
                     report(
                         Rule::ConstraintScan,
                         format!(
-                            "the exclusion constraint builds its index over every row of `{written}` under an ACCESS EXCLUSIVE lock, and PostgreSQL has no `NOT VALID` or `CONCURRENTLY` for it: add it while the table is small"
+                            "{} while the exclusion constraint builds its index over every row, and PostgreSQL has no `NOT VALID` or `CONCURRENTLY` for it: add it while the table is small",
+                            locked()
                         ),
                     );
                 }
@@ -1758,7 +1839,8 @@ impl Model {
                 report(
                     Rule::TableRewrite,
                     format!(
-                        "`{op}` rewrites `{written}` under an ACCESS EXCLUSIVE lock: create the table that way, or copy the rows into a new one"
+                        "{} while `{op}` rewrites it: create the table that way, or copy the rows into a new one",
+                        locked()
                     ),
                 );
             }
@@ -1781,6 +1863,7 @@ impl Model {
         &self,
         stmt: &Raw,
         tokens: &[String],
+        locks: &Lazy,
         report: &mut impl FnMut(Rule, String),
     ) -> Judged {
         let concurrently = stmt.has_word("concurrently");
@@ -1788,7 +1871,7 @@ impl Model {
         match words.as_slice() {
             ["drop", "index", ..] if concurrently => Judged::concurrently(true),
             ["create", "index" | "unique", ..] => match create_index(&stmt.tokens()) {
-                Some(index) => self.judge_index(&index, &index.table, report),
+                Some(index) => self.judge_index(&index, &index.table, locks, report),
                 None => Judged::default(),
             },
             ["reindex", ..] => {
@@ -1799,7 +1882,10 @@ impl Model {
                 if waits {
                     report(
                         Rule::MissingConcurrently,
-                        "`REINDEX` blocks writes to the table, and reads that use the index, until it finishes: reindex `CONCURRENTLY`".to_string(),
+                        format!(
+                            "{} until it finishes: reindex `CONCURRENTLY`",
+                            locks.describe()
+                        ),
                     );
                 }
                 Judged {
@@ -1812,7 +1898,7 @@ impl Model {
                 if rewrites {
                     report(
                         Rule::TableRewrite,
-                        rewrite_command_message("CLUSTER", PG_REPACK),
+                        rewrite_command_message(locks, "CLUSTER", PG_REPACK),
                     );
                 }
                 Judged::strong_unless(!rewrites)
@@ -1825,6 +1911,7 @@ impl Model {
                     report(
                         Rule::TableRewrite,
                         rewrite_command_message(
+                            locks,
                             "REPACK",
                             "`REPACK (CONCURRENTLY)`, outside a transaction block",
                         ),
@@ -1845,28 +1932,18 @@ impl Model {
                 let (full, tables) = vacuum_full(options, rest);
                 let rewrites = full
                     && !(!tables.is_empty() && tables.iter().all(|t| self.created.contains(t)));
-                if rewrites {
-                    report(
-                        Rule::TableRewrite,
-                        rewrite_command_message("VACUUM FULL", PG_REPACK),
-                    );
-                }
-                Judged {
-                    refused: Some("VACUUM"),
-                    ..Judged::strong_unless(!rewrites || is_option_on(options, "skip_locked"))
-                }
+                let skips_locked = is_option_on(options, "skip_locked");
+                vacuum_full_judged(rewrites, skips_locked, locks, report)
             }
-            ["alter", "table", rest @ ..]
-                if rest.windows(2).any(|pair| pair == ["set", "tablespace"])
-                    && !rest.starts_with(&["all", "in"]) =>
-            {
+            ["alter", "table", rest @ ..] if sets_tablespace(rest) => {
                 let table = set_tablespace_table(&stmt.tokens());
                 let exempt = table.is_empty() || self.created.contains(&table);
                 if !exempt {
                     report(
                         Rule::TableRewrite,
                         format!(
-                            "`SET TABLESPACE` copies `{table}` under an ACCESS EXCLUSIVE lock, blocking reads and writes until it finishes: move it online with pg_repack, outside migrations"
+                            "{} while `SET TABLESPACE` copies it: move it online with pg_repack, outside migrations",
+                            locks.describe()
                         ),
                     );
                 }
@@ -1878,14 +1955,22 @@ impl Model {
 }
 
 impl Session<'_> {
-    fn missing_timeout(&self) -> Option<String> {
-        let Some(set) = self.local_timeout.as_ref().or(self.lock_timeout.as_ref()) else {
-            return Some("takes a lock that blocks writes without `SET lock_timeout` first: while it waits for the lock, the queries it blocks wait behind it".to_string());
+    fn missing_timeout(&self, locks: &Lazy) -> Option<String> {
+        let message = match self.local_timeout.as_ref().or(self.lock_timeout.as_ref()) {
+            None => "and without `SET lock_timeout` first".to_string(),
+            Some(set) => {
+                let max = self.max_timeout?;
+                (lock_timeout_ms(set)? > lock_timeout_ms(max)?).then(|| {
+                    format!("and with `lock_timeout` {set}, above the configured maximum of {max}")
+                })?
+            }
         };
-        let max = self.max_timeout?;
-        (lock_timeout_ms(set)? > lock_timeout_ms(max)?).then(|| format!(
-            "takes a lock that blocks writes with `lock_timeout` {set}, above the configured maximum of {max}: while it waits for the lock, the queries it blocks wait behind it"
-        ))
+        (!locks.is_empty()).then(|| {
+            format!(
+                "{}, {message}, the queries it blocks wait behind it while it waits for the lock",
+                locks.describe()
+            )
+        })
     }
 
     fn track(&mut self, tokens: &[String]) -> bool {
@@ -1896,8 +1981,7 @@ impl Session<'_> {
             ["commit" | "end" | "rollback" | "abort", ..] => {
                 (self.transaction, self.local_timeout) = (false, None);
                 self.added_values.clear();
-                self.locked.clear();
-                self.locking.clear();
+                self.held.clear();
                 (self.reported_tables, self.reported_backfill) = (false, false);
             }
             ["reset", "lock_timeout" | "all"] => {
@@ -1935,7 +2019,12 @@ impl Judged {
     }
 }
 
-fn add_column(table: &ObjectName, column: &ColumnDef, report: &mut impl FnMut(Rule, String)) {
+fn add_column(
+    table: &ObjectName,
+    column: &ColumnDef,
+    locked: impl Fn() -> String,
+    report: &mut impl FnMut(Rule, String),
+) {
     let ty = column.data_type.to_string().to_lowercase();
     let mut default = None;
     let (mut not_null, mut generated) = (false, false);
@@ -1948,7 +2037,7 @@ fn add_column(table: &ObjectName, column: &ColumnDef, report: &mut impl FnMut(Ru
             ColumnOption::Default(expr) => default = Some(expr),
             ColumnOption::PrimaryKey(_) | ColumnOption::Unique(_) => {
                 not_null |= matches!(option.option, ColumnOption::PrimaryKey(_));
-                report(Rule::MissingConcurrently, unique_message(table));
+                report(Rule::MissingConcurrently, unique_message(&locked()));
             }
             ColumnOption::Generated {
                 generation_expr,
@@ -1977,7 +2066,8 @@ fn add_column(table: &ObjectName, column: &ColumnDef, report: &mut impl FnMut(Ru
         report(
             Rule::TableRewrite,
             format!(
-                "adding `{}` rewrites `{table}` under an ACCESS EXCLUSIVE lock: {why}; add it without the default, backfill in batches, then set the default",
+                "{} while adding `{}` rewrites it: {why}; add it without the default, backfill in batches, then set the default",
+                locked(),
                 column.name
             ),
         );
@@ -2290,21 +2380,47 @@ fn rerun_insert(stmt: &Statement) -> Option<String> {
     reads_target.is_continue().then_some(table)
 }
 
-fn unique_message(table: &ObjectName) -> String {
+fn unique_message(locked: &str) -> String {
     format!(
-        "the constraint builds its index under an ACCESS EXCLUSIVE lock on `{table}`: `CREATE UNIQUE INDEX CONCURRENTLY`, then add the constraint `USING INDEX`"
+        "{locked} while the constraint builds its index: `CREATE UNIQUE INDEX CONCURRENTLY`, then add the constraint `USING INDEX`"
     )
 }
 
-fn drop_index_message() -> String {
-    "`DROP INDEX` waits for an ACCESS EXCLUSIVE lock on its table, and every query of the table waits behind it: drop it `CONCURRENTLY`".to_string()
+fn scan_message(locked: &str, table: &str) -> String {
+    format!(
+        "{locked} while the constraint checks every row of `{table}`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+    )
 }
 
 const PG_REPACK: &str = "pg_repack or pg_squeeze, outside migrations";
 
-fn rewrite_command_message(command: &str, online: &str) -> String {
+fn sets_tablespace(rest: &[&str]) -> bool {
+    rest.windows(2).any(|pair| pair == ["set", "tablespace"]) && !rest.starts_with(&["all", "in"])
+}
+
+fn vacuum_full_judged(
+    rewrites: bool,
+    skips_locked: bool,
+    locks: &Lazy,
+    report: &mut impl FnMut(Rule, String),
+) -> Judged {
+    if rewrites {
+        report(
+            Rule::TableRewrite,
+            rewrite_command_message(locks, "VACUUM FULL", PG_REPACK),
+        );
+    }
+    Judged {
+        refused: Some("VACUUM"),
+        ..Judged::strong_unless(!rewrites || skips_locked)
+    }
+}
+
+fn rewrite_command_message(locks: &Locks, command: &str, online: &str) -> String {
     format!(
-        "`{command}` rewrites the table under an ACCESS EXCLUSIVE lock, blocking reads and writes until it finishes: rebuild it online with {online}"
+        "{} while `{command}` rewrites {it}: rebuild {it} online with {online}",
+        locks.describe(),
+        it = if locks.is_one_table() { "it" } else { "them" },
     )
 }
 
@@ -2348,16 +2464,18 @@ fn column_name(expr: &Expr) -> String {
     }
 }
 
-fn blocks_writes(mode: Option<&LockTableMode>) -> bool {
-    !matches!(
-        mode,
-        Some(
-            LockTableMode::AccessShare
-                | LockTableMode::RowShare
-                | LockTableMode::RowExclusive
-                | LockTableMode::ShareUpdateExclusive
-        )
-    )
+fn op_mode(op: &AlterTableOperation) -> Mode {
+    match op {
+        AlterTableOperation::AddConstraint {
+            constraint: TableConstraint::ForeignKey(_),
+            ..
+        }
+        | AlterTableOperation::DisableTrigger { .. }
+        | AlterTableOperation::EnableTrigger { .. }
+        | AlterTableOperation::EnableAlwaysTrigger { .. }
+        | AlterTableOperation::EnableReplicaTrigger { .. } => Mode::ShareRowExclusive,
+        _ => Mode::AccessExclusive,
+    }
 }
 
 struct Backfill {
