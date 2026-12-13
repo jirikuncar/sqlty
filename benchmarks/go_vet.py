@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import os
 import shutil
 import statistics
@@ -126,6 +127,11 @@ def main() -> int:
         print(f"output  {'identical' if same else 'DIFFERS'}")
         if not same:
             failures.append(f"x{copies}: output differs from base")
+            base, head = (min(outputs[n]).decode().splitlines() for n in ("base", "head"))
+            sys.stderr.writelines(
+                f"{line}\n"
+                for line in difflib.unified_diff(base, head, "base", "head", n=0, lineterm="")
+            )
     for failure in failures:
         print(f"FAIL {failure}", file=sys.stderr)
     return 1 if failures else 0
