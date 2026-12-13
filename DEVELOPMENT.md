@@ -273,6 +273,19 @@ A crash leaves its input in `artifacts/run/`; `cargo +nightly fuzz fmt -O -a run
 <file>` prints it. The `Fuzz the engine` workflow runs it every night and
 uploads the input when it fails.
 
+The Go module has native fuzz targets (`func Fuzz...` in `go/**/*_test.go`). `FuzzQuery`
+passes random query text and driver calls through the engine's C ABI and fails on an error
+or an `internal-error`. `make go-test` runs each target's seeds and the inputs kept in
+`testdata/fuzz/`; the `Fuzz` workflow fuzzes each target every night and uploads what it
+finds:
+
+```bash
+make go-lib
+cd go && go test -run '^$' -fuzz '^FuzzQuery$' -fuzztime 60s ./engine
+```
+
+A found input stays in `testdata/fuzz/FuzzQuery/` as a regression test next to the fix.
+
 ## Type checking
 
 ```bash
