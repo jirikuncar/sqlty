@@ -355,15 +355,15 @@ pub struct Built<'a> {
     pub declared: Option<Declared<'a>>,
 }
 
-/// Reads the query arguments of one module's calls, sharing its psycopg model and the
+/// Reads the query arguments of one module's calls, sharing its composition model and the
 /// scopes of its query variants.
 pub struct Reader<'a, 'h> {
     source: &'a Source,
     helpers: Option<&'a HelperIndex>,
     module: Option<&'h str>,
     variants: Option<usize>,
-    psycopg: Option<compose::Scan<'a>>,
-    names_psycopg: bool,
+    composed: Option<compose::Scan<'a>>,
+    names_composer: bool,
     shared: Variants<'a>,
 }
 
@@ -381,8 +381,8 @@ impl<'a, 'h> Reader<'a, 'h> {
             helpers,
             module,
             variants,
-            psycopg: None,
-            names_psycopg: source.text.contains("psycopg"),
+            composed: None,
+            names_composer: compose::names_composer(&source.text),
             shared: Variants::new(source).following(helpers, module),
         }
     }
@@ -411,9 +411,9 @@ impl<'a, 'h> Reader<'a, 'h> {
             dynamic: true,
             ..Built::default()
         };
-        let rendered = if self.names_psycopg {
+        let rendered = if self.names_composer {
             let scan = self
-                .psycopg
+                .composed
                 .get_or_insert_with(|| compose::Scan::new(source));
             compose::render(scan, query, Some(&resolve)).unwrap_or(Rendered::Unchecked)
         } else {

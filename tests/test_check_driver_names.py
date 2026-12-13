@@ -15,11 +15,12 @@ sys.modules["check_driver_names"] = check_driver_names
 spec.loader.exec_module(check_driver_names)
 
 
-def test_names_are_the_qualified_ones_under_a_drivers_package() -> None:
+def test_names_are_packages_and_the_qualified_ones_under_them() -> None:
     found = check_driver_names.names()
     assert {"asyncpg.BitString", "psycopg.types.range.Range", "psycopg.Connection"} <= found
     assert {"django.db.connection", "sqlalchemy.text", "sqlty.drivers.psycopg.execute"} <= found
-    assert not {"asyncpg", "psycopg", "datetime.date", "int", "str"} & found
+    assert {"asyncpg", "psycopg", "mysql2"} <= found
+    assert not {"postgres", "datetime.date", "int", "str"} & found
 
 
 def test_a_quoted_name_outside_tests_and_definitions_is_reported(tmp_path: Path) -> None:

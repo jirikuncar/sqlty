@@ -23,9 +23,13 @@ DOTTED = re.compile(r"[A-Za-z_][\w./-]*")
 
 def names() -> set[str]:
     found: set[str] = set()
+    packages: set[str] = set()
+    dialects: set[str] = set()
     for path in DRIVERS.rglob("*.driver.toml"):
         definition = tomllib.loads(path.read_text())
         package = definition["driver"]["package"]
+        packages.add(package)
+        dialects.update(definition["driver"]["dialects"])
         hosts = [
             host
             for values in definition.get("values", [])
@@ -47,7 +51,7 @@ def names() -> set[str]:
             for name in DOTTED.findall(host)
             if name.startswith(f"{package}.") or name.startswith(f"{package}/")
         )
-    return found
+    return found | (packages - dialects)
 
 
 def spelled(found: set[str], root: Path = ROOT) -> Iterator[str]:

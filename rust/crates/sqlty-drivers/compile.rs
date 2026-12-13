@@ -146,6 +146,7 @@ struct Head {
     via: Vec<String>,
     rows: Option<String>,
     typed_rows: Option<String>,
+    composes: Option<String>,
     #[serde(default)]
     options: Vec<String>,
     #[serde(default)]
@@ -278,6 +279,16 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     }
     if head.dialects.is_empty() {
         return Err("[driver] dialects is empty".into());
+    }
+    if let Some(module) = head
+        .composes
+        .as_ref()
+        .filter(|module| !module.starts_with(&format!("{}.", head.package)))
+    {
+        return Err(format!(
+            "[driver] composes {module:?} is not a module of {}",
+            head.package
+        ));
     }
     for entry in sources(&file) {
         check(entry, &id)?;
@@ -599,12 +610,13 @@ fn head_tables(out: &mut String, head: &Entry<Head>) {
         .collect();
     let _ = writeln!(
         out,
-        "        placeholders: &[{}],\n        behaviours: {},\n        via: &{:?},\n        rows: {:?},\n        typed_rows: {:?},",
+        "        placeholders: &[{}],\n        behaviours: {},\n        via: &{:?},\n        rows: {:?},\n        typed_rows: {:?},\n        composes: {:?},",
         placeholders.join(", "),
         variants(&BEHAVIOURS, &head.behaviours, "Behaviour"),
         head.via,
         head.rows,
         head.typed_rows,
+        head.composes,
     );
 }
 

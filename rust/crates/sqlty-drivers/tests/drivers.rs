@@ -1,7 +1,7 @@
 //! The compiled driver table, through the public lookups.
 
 use sqlty_drivers::{
-    all, baseline, by_dialect, find, function, go_json, valued, Behaviour, Language, On,
+    all, baseline, by_dialect, composer, find, function, go_json, valued, Behaviour, Language, On,
     Placeholders,
 };
 
@@ -115,6 +115,15 @@ fn a_reference_driver_overrides_only_the_types_it_loads_differently() {
     assert_eq!(baseline(Language::Python, "sqlite", "DATE"), Some("str"));
     assert_eq!(baseline(Language::Python, "sqlite", "INTEGER"), None);
     assert_eq!(baseline(Language::Python, "duckdb", "DATE"), None);
+}
+
+#[test]
+fn one_driver_composes_python_queries() {
+    assert_eq!(
+        composer(Language::Python).map(|d| (d.package, d.composes)),
+        Some(("psycopg", Some("psycopg.sql")))
+    );
+    assert!(composer(Language::Go).is_none());
 }
 
 #[test]

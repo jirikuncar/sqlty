@@ -149,6 +149,14 @@ fn ids_dialects_and_keys_are_checked() {
         format!(r#"{path}: id "python.demo.json" is used twice"#)
     );
     assert!(error(path, &format!("{HEAD}extra = 1\n")).contains("unknown field `extra`"));
+    let composes = HEAD.replace("[driver]\n", "[driver]\ncomposes = \"other.sql\"\n");
+    assert_eq!(
+        error(path, &composes),
+        format!(r#"{path}: [driver] composes "other.sql" is not a module of demo"#)
+    );
+    let composes = composes.replace("other.sql", "demo.sql");
+    assert!(compile(&[(path.into(), composes)])
+        .is_ok_and(|code| code.contains(r#"composes: Some("demo.sql")"#)));
     let text = format!("{HEAD}{VALUES}").replace(r#"{ JSON = "str" }"#, "{ JSON = 1 }");
     assert_eq!(
         error(path, &text),
