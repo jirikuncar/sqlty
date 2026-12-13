@@ -81,6 +81,7 @@ func Sqlx(ctx context.Context, db *sqlx.DB, tx *sqlx.Tx) {
 	key := "id"
 	_, _ = db.NamedExec(string(Rename), map[string]any{key: 1, "name": nil})
 	_, _ = db.NamedExec(string(Rename), 1)
+	_, _ = db.NamedExec(string(Quoted), map[string]any{"id": 1})
 	args := map[string]any{}
 	_, _ = db.NamedExec(string(Rename), args)
 	_, _ = db.NamedExec(string(Count), Renamed{})
@@ -131,6 +132,8 @@ func Scany(ctx context.Context, pool *pgxpool.Pool, db *sql.DB) {
 	_ = pgxscan.Get(ctx, pool, &at, string(Now)) // want "column `now` has no field in time\\.Time, as scany names fields"
 	_ = sqlscan.Select(ctx, db, &shorts, string(Everything))
 }
+
+var Quoted = sqlty.SQL[sqlty.NoRows, func(id int64)](`UPDATE users SET name = 'a::b' WHERE id = :id -- ::`)
 
 var Spent = sqlty.SQL[sqlty.NoRows, func(name *string, id int64)](`UPDATE users SET name = :name WHERE id = :id AND email <> 'a'::text`)
 

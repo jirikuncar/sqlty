@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlty_sql::placeholders::has_double_colon;
 
 /// What a Go host declares for a query: its row type and the parameters of `P`.
 #[derive(Default, Deserialize)]
@@ -20,6 +21,10 @@ struct Call {
     args: Option<usize>,
     #[serde(default)]
     named: bool,
+    #[serde(default)]
+    typed: bool,
+    #[serde(default)]
+    driver: String,
 }
 
 #[derive(Deserialize)]
@@ -86,8 +91,8 @@ struct Signature {
     params: Option<Vec<Field>>,
 }
 
-struct Judge<'a> {
-    database: &'a str,
+struct Judge {
+    database: String,
     found: Vec<Value>,
     scanned: Vec<Value>,
 }
@@ -96,9 +101,12 @@ struct Judge<'a> {
 /// `judged`, each with its `fix` edits in the host's offsets, and, per struct field matched to
 /// a column, `scanned`: its `field` index and whether the column is `nullable`. A `call` passes
 /// a plain string query: without a `schema` it is not checked, and with one its placeholders
-/// are judged against the call's arguments.
-pub fn judge(answer: &mut Value, declared: &Declared, schema: bool) {
-    if declared.call.is_some() && !schema {
+/// are judged against the call's arguments. A `typed` call passes a `sqlty.SQL` query: the
+/// problems of how it binds the placeholders of `sql` are `bound`, and when it cannot bind
+/// them at all the answer is `unbound` and the row is not judged.
+pub fn judge(answer: &mut Value, declared: &Declared, schema: bool, sql: &str) {
+    let typed = declared.call.as_ref().filter(|call| call.typed);
+    if declared.call.is_some() && typed.is_none() && !schema {
         answer["diagnostics"] = json!([]);
         return;
     }
@@ -106,13 +114,38 @@ pub fn judge(answer: &mut Value, declared: &Declared, schema: bool) {
         return;
     }
     let mut judge = Judge {
-        database: answer["database"].as_str().unwrap_or_default(),
+        database: answer["database"].as_str().unwrap_or_default().to_string(),
         found: Vec::new(),
         scanned: Vec::new(),
     };
+    let rejected = answer["diagnostics"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|d| d["rule"] == "rejected-query");
+    let params: Vec<&Value> = answer["params"].as_array().into_iter().flatten().collect();
+    let sqlite = answer["dialect"] == "sqlite";
+    let mut bound = None;
+    if let Some(call) = typed {
+        let binds = rejected || judge.binds(call, &params, sqlite);
+        if binds && call.named && has_double_colon(sql) {
+            let driver = &call.driver;
+            judge.report("param-type-mismatch", &format!("{driver} reads :: as an escaped `:`, so the query's :: casts reach the database as `:`: use CAST(x AS type)"), None);
+        }
+        let found = std::mem::take(&mut judge.found);
+        if !binds {
+            answer["bound"] = Value::Array(found);
+            answer["unbound"] = json!(true);
+            return;
+        }
+        bound = Some(found);
+    }
     let columns: Vec<&Value> = answer["columns"].as_array().into_iter().flatten().collect();
     let rows = answer["returns_rows"] == true;
     if rows && answer["columns"].is_null() {
+        if let Some(bound) = bound {
+            answer["bound"] = Value::Array(bound);
+        }
         return;
     }
     if let Some(row) = &declared.row {
@@ -122,25 +155,25 @@ pub fn judge(answer: &mut Value, declared: &Declared, schema: bool) {
             None => judge.row(row, rows, &columns),
         }
     }
-    let rejected = answer["diagnostics"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|d| d["rule"] == "rejected-query");
-    let params: Vec<&Value> = answer["params"].as_array().into_iter().flatten().collect();
     if let Some(signature) = declared.signature.as_ref().filter(|_| !rejected) {
         judge.params(signature, &params);
     }
-    if let Some(call) = declared.call.as_ref().filter(|_| !rejected) {
-        let sqlite = answer["dialect"] == "sqlite";
+    if let Some(call) = declared
+        .call
+        .as_ref()
+        .filter(|_| !rejected && typed.is_none())
+    {
         judge.call(call, &params, sqlite);
     }
     let (found, scanned) = (judge.found, judge.scanned);
     answer["judged"] = json!(found);
     answer["scanned"] = json!(scanned);
+    if let Some(bound) = bound {
+        answer["bound"] = Value::Array(bound);
+    }
 }
 
-impl Judge<'_> {
+impl Judge {
     fn report(&mut self, rule: &str, message: &str, fix: Option<Value>) {
         self.found.push(json!({"rule": rule, "message": message, "fix": fix.map_or_else(Vec::new, |fix| vec![fix])}));
     }
@@ -377,19 +410,29 @@ impl Judge<'_> {
         }
     }
 
-    fn call(&mut self, call: &Call, params: &[&Value], sqlite: bool) {
+    fn binds(&mut self, call: &Call, params: &[&Value], sqlite: bool) -> bool {
         let named = params.iter().any(|p| p["name"].is_string());
         let numbered = params.iter().any(|p| !p["name"].is_string());
         if call.named && numbered {
-            return self.report("param-count-mismatch", "sqlx's Named functions bind :name placeholders, but the query numbers its parameters", None);
+            self.report("param-count-mismatch", "sqlx's Named functions bind :name placeholders, but the query numbers its parameters", None);
+            return false;
         }
         if !call.named && named && !sqlite {
-            return self.report(
+            self.report(
                 "param-count-mismatch",
                 "the query has :name placeholders, which only sqlx's Named functions bind",
                 None,
             );
+            return false;
         }
+        true
+    }
+
+    fn call(&mut self, call: &Call, params: &[&Value], sqlite: bool) {
+        if !self.binds(call, params, sqlite) {
+            return;
+        }
+        let named = params.iter().any(|p| p["name"].is_string());
         let Some(args) = call.args.filter(|_| !call.named && !named) else {
             return;
         };

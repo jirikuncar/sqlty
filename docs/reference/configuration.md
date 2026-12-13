@@ -101,7 +101,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 |-----|------|---------|---------|---------|
 | [`dialect`](#dialect) | `"postgres"`, `"sqlite"`, `"mysql"`, ... | `"postgres"` | `rewrite`, `check` | SQL dialect of queries and schema |
 | [`version`](#version) | version specifier, such as `">=16"` | any version | `check` | Server versions the database runs on: syntax and functions the oldest lacks are reported, and rules and documentation links follow the oldest |
-| [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
+| [`driver`](#driver) | `"asyncpg"`, `"psycopg"`, `"pymysql"`, `"sqlite3"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
 | [`python`](#python) | path | discovered | `rewrite`, `check` | Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file |
 | [`python-version`](#python-version) | `"3.12"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |

@@ -1,0 +1,64 @@
+[driver]
+id = "python.aiosqlite"
+language = "python"
+package = "aiosqlite"
+dialects = ["sqlite"]
+behaviours = ["text-is-sequence"]
+via = ["cursor"]
+rows = "tuples"
+reference = "aiosqlite 0.22 source, aiosqlite/core.py and aiosqlite/cursor.py"
+docs = "https://aiosqlite.omnilib.dev/en/stable/api.html"
+versions = ">=0.17"
+reasoning = "aiosqlite runs sqlite3 on a thread, binding parameters as sqlite3 does."
+
+[[receivers]]
+id = "python.aiosqlite.connections"
+classes = ["aiosqlite.Connection", "aiosqlite.Cursor"]
+constructors = ["aiosqlite.connect"]
+reference = "aiosqlite 0.22 source, connect() returns Connection, Connection.cursor() returns Cursor"
+docs = "https://aiosqlite.omnilib.dev/en/stable/api.html#aiosqlite.connect"
+versions = ">=0.17"
+reasoning = "A connection and its cursors run queries."
+
+[[calls]]
+id = "python.aiosqlite.execute"
+methods = ["execute"]
+params = "argument"
+keywords = ["parameters"]
+rows = true
+reference = "aiosqlite 0.22 source, Connection.execute(sql, parameters=None) and Cursor.execute"
+docs = "https://aiosqlite.omnilib.dev/en/stable/api.html#aiosqlite.Connection.execute"
+versions = ">=0.17"
+reasoning = "execute binds one sequence or dict and returns a cursor over sqlite3 rows."
+
+[[calls]]
+id = "python.aiosqlite.execute-fetchall"
+methods = ["execute_fetchall"]
+params = "argument"
+keywords = ["parameters"]
+rows = true
+reads = "execute_fetchall"
+reference = "aiosqlite 0.22 source, Connection.execute_fetchall(sql, parameters=None)"
+docs = "https://aiosqlite.omnilib.dev/en/stable/api.html#aiosqlite.Connection.execute_fetchall"
+versions = ">=0.17"
+reasoning = "execute_fetchall runs the query and returns all its rows."
+
+[[calls]]
+id = "python.aiosqlite.execute-insert"
+methods = ["execute_insert"]
+params = "argument"
+keywords = ["parameters"]
+reference = "aiosqlite 0.22 source, Connection.execute_insert(sql, parameters=None)"
+docs = "https://aiosqlite.omnilib.dev/en/stable/api.html#aiosqlite.Connection.execute_insert"
+versions = ">=0.17"
+reasoning = "execute_insert runs the query and returns the last inserted row id."
+
+[[calls]]
+id = "python.aiosqlite.executemany"
+methods = ["executemany"]
+params = "rows"
+keywords = ["parameters"]
+reference = "aiosqlite 0.22 source, Connection.executemany(sql, parameters) and Cursor.executemany"
+docs = "https://aiosqlite.omnilib.dev/en/stable/api.html#aiosqlite.Connection.executemany"
+versions = ">=0.17"
+reasoning = "executemany runs the query once for each sequence or dict of parameters."

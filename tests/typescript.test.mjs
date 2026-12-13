@@ -186,6 +186,7 @@ export default [{
   assert.deepEqual(eslintOptions('"sqlty/check-sql": "off"'), { options: null });
   assert.deepEqual(eslintOptions('"sqlty/check-sql": 1'), { options: {} });
   assert.deepEqual(eslintOptions('"sqlty/check-sql": ["warn", // pg\n{ driver: "pg" }]'), { options: { driver: "pg" } });
+  assert.deepEqual(eslintOptions('"sqlty/check-sql": ["warn", { driver: "constructor" }]'), { options: { driver: "constructor" } });
   const errors = [
     ["rules: {}", "eslint.config.js does not configure sqlty/check-sql"],
     ['"sqlty/check-sql": ["error", { driver: pg }]', "only literal values are read, not pg at offset 41"],
@@ -196,8 +197,6 @@ export default [{
     ['"sqlty/check-sql": ["error", { a: 1 /* no end', "expected , at offset 45"],
     ['"sqlty/check-sql": ', "only literal values are read, not the end at offset 19"],
     ['"sqlty/check-sql": ["error", "sql"]', "the options of sqlty/check-sql is an object"],
-    ['"sqlty/check-sql": ["error", { driver: "p" }]', "driver is one of pg, postgres, mysql2, better-sqlite3"],
-    ['"sqlty/check-sql": ["error", { driver: "constructor" }]', "driver is one of pg, postgres, mysql2, better-sqlite3"],
     ['"sqlty/check-sql": ["error", { targets: "sql" }]', "targets is an array"],
     ['"sqlty/check-sql": ["error", { targets: [{ tag: 1 }] }]', "targets[0].tag is a string"],
     ['"sqlty/check-sql": ["error", { targets: [{ tag: "sql", transform: 1 }] }]', "targets[0].transform is a string"],

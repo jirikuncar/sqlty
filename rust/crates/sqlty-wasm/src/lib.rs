@@ -68,6 +68,7 @@ enum Op {
     Schema,
     Legend,
     Compose,
+    Drivers,
     #[serde(untagged)]
     Source(SourceOp),
 }
@@ -280,6 +281,7 @@ fn postgres() -> String {
 ///   UTF-16 offsets into the source, as `Diagnostic`s of `uri`, and the quick fix of each
 ///   (`null` for none) as `actions`.
 /// - `legend`: the `SemanticTokensLegend` of `tokens`.
+/// - `drivers`: the Go driver definitions, as `sqlty_drivers::go_json` spells them.
 ///
 /// A request that `crashed` gets the `internal-error` of `sqlty check` in place of a check.
 ///
@@ -307,6 +309,7 @@ pub fn run(request: &str) -> String {
         Op::Schema => return schema(&request).to_string(),
         Op::Legend => return json!(sqlty_lsp::editor::legend()).to_string(),
         Op::Compose => return composed(&request).to_string(),
+        Op::Drivers => return sqlty_drivers::go_json().to_string(),
     };
     let settings = match &request.settings {
         Some(table) => Ok(resolved(table)),
@@ -516,16 +519,18 @@ pub fn run(request: &str) -> String {
                 let schema = options
                     .schema
                     .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
-                declared::judge(&mut answer, &request.declared, schema);
+                declared::judge(&mut answer, &request.declared, schema, sql);
                 answer
             }
             Some(template) => {
                 let asked = &request.asked;
-                let driver = match asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) {
-                    Some(Err(found)) => return error(found),
-                    found => found
-                        .and_then(Result::ok)
-                        .map_or_else(|| typescript::Driver::of(dialect), |types| types.driver()),
+                let driver = match asked.typescript.as_ref() {
+                    Some(ts) => ts.for_dialect(dialect).map(|types| types.driver()),
+                    None => typescript::driver_of(dialect),
+                };
+                let driver = match driver {
+                    Ok(driver) => driver,
+                    Err(found) => return error(found),
                 };
                 let ask = |sql: &str, values| {
                     let asked = Asked {

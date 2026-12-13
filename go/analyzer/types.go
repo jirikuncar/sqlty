@@ -3,7 +3,6 @@ package analyzer
 import (
 	"fmt"
 	"go/types"
-	"strings"
 )
 
 func canonical(t types.Type) string {
@@ -28,17 +27,11 @@ func nullable(t types.Type) (types.Type, bool) {
 	if p, ok := t.(*types.Pointer); ok {
 		return p.Elem(), true
 	}
-	n, ok := types.Unalias(t).(*types.Named)
-	if !ok || n.Obj().Pkg() == nil {
-		return t, false
-	}
-	switch n.Obj().Pkg().Path() {
-	case "github.com/jackc/pgx/v5/pgtype":
+	if namedIn("nullable", t) {
 		return t, true
-	case "database/sql":
-		if st, ok := n.Underlying().(*types.Struct); ok && strings.HasPrefix(n.Obj().Name(), "Null") && st.NumFields() > 0 {
-			return st.Field(0).Type(), true
-		}
+	}
+	if st, ok := t.Underlying().(*types.Struct); ok && namedIn("null_wrappers", t) && st.NumFields() > 0 {
+		return st.Field(0).Type(), true
 	}
 	return t, false
 }

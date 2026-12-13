@@ -1,0 +1,56 @@
+[driver]
+id = "go.sqlx"
+language = "go"
+package = "github.com/jmoiron/sqlx"
+dialects = ["postgres", "mysql", "sqlite"]
+mappers = [
+    "github.com/jmoiron/sqlx.Unsafe",
+    "github.com/jmoiron/sqlx.MapperFunc",
+    "github.com/jmoiron/sqlx.NameMapper",
+    "github.com/jmoiron/sqlx.Mapper",
+]
+reference = "sqlx v1.4 documentation, package sqlx"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx"
+versions = ">=1.3"
+reasoning = "sqlx extends database/sql: Get and Select scan into structs by the lower-cased field name or db tag, Named functions bind :name, and a package can change the mapping."
+
+[[calls]]
+id = "go.sqlx.query"
+methods = ["Queryx", "QueryxContext", "QueryRowx", "QueryRowxContext", "MustExec", "MustExecContext"]
+params = "variadic"
+reference = "sqlx v1.4, DB.QueryxContext(ctx, query string, args ...any)"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#DB.QueryxContext"
+versions = ">=1.3"
+reasoning = "Each argument after the query is one parameter."
+
+[[calls]]
+id = "go.sqlx.get"
+methods = ["Get", "GetContext"]
+params = "variadic"
+dest = "one"
+dest-names = "lower"
+reference = "sqlx v1.4, Get(q Queryer, dest interface{}, query string, args ...interface{}) and DB.Get"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#Get"
+versions = ">=1.3"
+reasoning = "Get scans the first row into the argument before the query, matching columns to strings.ToLower of field names unless a db tag names them."
+
+[[calls]]
+id = "go.sqlx.select"
+methods = ["Select", "SelectContext"]
+params = "variadic"
+dest = "slice"
+dest-names = "lower"
+reference = "sqlx v1.4, Select(q Queryer, dest interface{}, query string, args ...interface{}) and DB.Select"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#Select"
+versions = ">=1.3"
+reasoning = "Select scans every row into the slice before the query, naming columns as Get does."
+
+[[calls]]
+id = "go.sqlx.named"
+methods = ["NamedExec", "NamedExecContext", "NamedQuery", "NamedQueryContext"]
+params = "variadic"
+behaviours = ["named-params"]
+reference = "sqlx v1.4, DB.NamedExec(query string, arg interface{})"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#DB.NamedExec"
+versions = ">=1.3"
+reasoning = "Named functions bind :name placeholders from one struct or map, and read :: as an escaped colon."

@@ -58,6 +58,13 @@ helpers; a query MAY name its database in its marker (`--sql sqlty:db=NAME`), an
 no database configures is `unknown-database`.
 Verified by: tests/mdtest/check/named_databases.md
 
+r[config.driver]
+`driver` (and the ESLint `driver` option) MUST accept exactly the names of the host
+language's driver definitions that declare value types, and reject any other value with an
+error that lists them; a dialect the driver does not declare ignores it, as today
+(`r[hosts.drivers.files]`).
+Verified by: rust/crates/sqlty-config/tests/config.rs, rust/crates/sqlty-wasm/tests/query.rs::query_rejects_a_typescript_driver_of_another_dialect
+
 r[config.types]
 `[types]` MUST map a SQL type or a `table.column` to the Python type a converter above
 the driver produces, in `rewrite` and `check` alike.

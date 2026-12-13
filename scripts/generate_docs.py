@@ -7,7 +7,7 @@ Only the text between ``<!-- generated:NAME -->`` and ``<!-- /generated:NAME -->
 is owned by this script; everything else in the pages is hand-written. The
 sources are ``KEY_DOCS`` / ``FUNCTION_KEY_DOCS`` below, ``DEFAULT_EXCLUDE`` in
 ``sqlty._core``, the clap commands of ``sqlty-cli`` (``sqlty._core.cli_reference``) and
-the rule pages' front matter (``sqlty._core.rules``).
+the rule pages' front matter (``sqlty._core.rules``) and the Python driver definitions.
 ``tests/test_docs.py`` runs the ``--check`` comparison.
 """
 
@@ -48,6 +48,16 @@ class KeyDoc(NamedTuple):
     required: bool = False
 
 
+def _python_drivers() -> str:
+    definitions = ROOT / "rust/crates/sqlty-drivers/drivers/python"
+    names = sorted(
+        path.name.removesuffix(".driver.toml")
+        for path in definitions.glob("*.driver.toml")
+        if "[[values]]" in path.read_text()
+    )
+    return ", ".join(f'`"{name}"`' for name in names)
+
+
 KEY_DOCS: dict[str, KeyDoc] = {
     "dialect": KeyDoc(
         '`"postgres"`, `"sqlite"`, `"mysql"`, ...',
@@ -62,7 +72,7 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "Server versions the database runs on: syntax and functions the oldest lacks are reported, and rules and documentation links follow the oldest",
     ),
     "driver": KeyDoc(
-        '`"psycopg"`, `"asyncpg"`',
+        _python_drivers(),
         "none",
         "`rewrite`, `check`",
         "Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types",

@@ -67,13 +67,13 @@ def hit(*changed: str) -> set[str]:
     (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "sqlty-ffi", "vscode", "playground", "site", "go", "fuzz"}),
     (["rust/fuzz/tests/properties/unparse.rs"], {"fuzz"}),
     (["rust/crates/sqlty-cli/src/lib.rs"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site"}),
-    (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "compat", "zed"}),
+    (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "sqlty-drivers", "compat", "zed"}),
     (["rust/Cargo.lock"], EVERYTHING),
     (["rust/Cargo.toml"], EVERYTHING),
     (["uv.lock"], {"python", "docs", *ENGINE, "site"}),
     (["somewhere/new.txt"], EVERYTHING),
-    (["editors/vscode/syntaxes/sqlty.tmLanguage.json"], EVERYTHING - {"sqlty-rules", "compat", "zed"}),
-    (["docs/reference/rules/narrow-type.md"], EVERYTHING - {"compat", "zed"}),
+    (["editors/vscode/syntaxes/sqlty.tmLanguage.json"], EVERYTHING - {"sqlty-rules", "sqlty-drivers", "compat", "zed"}),
+    (["docs/reference/rules/narrow-type.md"], EVERYTHING - {"sqlty-drivers", "compat", "zed"}),
 ])
 # fmt: on
 def test_a_change_runs_its_packages_and_their_dependents(
