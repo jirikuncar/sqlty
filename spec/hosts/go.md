@@ -5,6 +5,13 @@ r[hosts.go.surface]
 MUST run it with pgx v5; neither links the engine nor needs cgo.
 Verified by: go/pgxq/pgxq_test.go
 
+r[hosts.go.names]
+`sqlty-vet` MUST resolve names through `go/types`, as the compiler does: `sqlty.SQL` is the
+generic type of package path `github.com/jirikuncar/sqlty/go` under any import name, a dot
+import or a type alias of it, and a driver function or method, or a `[[functions]]` entry,
+is matched by package path, never by the name written in the file.
+Status: planned (plans/2026-12-13-name-resolution.md)
+
 r[hosts.go.vet]
 `sqlty-vet`, under `go vet` and as a golangci-lint plugin, MUST check every `SQL[R, P]`
 against the schema of the nearest configuration above each Go file, report each finding

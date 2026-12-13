@@ -63,13 +63,31 @@ r[hosts.python.marker.wrapper]
 The plain string literals passed as the argument of `SQL[...]` (`SQL[tuple[int]]("SELECT
 id FROM users")`, implicitly concatenated too) MUST be read as a query without a marker:
 checked, rewritten and highlighted like a marked string. A marker there stays a comment of
-the query. `SQL` is the name a module-level import of the file binds to `sqlty.SQL`:
-`SQL` after `from sqlty import SQL` or `from sqlty import *`, `Q` after
+the query. `SQL` is a name that resolves to `sqlty.SQL` (`r[hosts.python.names]`): `SQL`
+after `from sqlty import SQL` or `from sqlty import *`, `Q` after
 `from sqlty import SQL as Q`, `sy.SQL` after `import sqlty as sy`, `sqlty.SQL` after
-`import sqlty` or `import sqlty.magic`. Another `SQL[...]` (`from other import SQL`,
-`foo.SQL`, a re-export) still needs the marker and is not rewritten, as do
-`SQLTemplate[...]` t-strings.
+`import sqlty` or `import sqlty.magic`, and `SQL` re-exported by a checked module. Another
+`SQL[...]` (`from other import SQL`, `foo.SQL`) still needs the marker and is not rewritten,
+as do `SQLTemplate[...]` t-strings.
 Verified by: tests/mdtest/check/unmarked_wrapper.md, docs/guide/writing-queries.md
+
+r[hosts.python.names]
+A Python name MUST resolve to SQLTy's (`sqlty.SQL`, `sqlty.SQLTemplate`, an annotated or
+`[[functions]]` helper) or a driver's (a class or function of `r[hosts.python.marker.drivers]`)
+by Python's scoping ([execution model](https://docs.python.org/3/reference/executionmodel.html#naming-and-binding)):
+the bindings of the innermost function scope that binds the name, else the module's;
+a class body does not enclose its methods. Every construct that binds counts: `import`
+(`import a.b` binds `a`), `from m import *` (the names `m` exports: its `__all__`, else
+those without a leading underscore), assignment, `def`, `class`, a parameter, `for`,
+`with ... as`, `except ... as`, `del`. An import under `try`, `if` or
+`if TYPE_CHECKING:` binds like any other. The name is SQLTy's when every binding of it
+in that scope binds SQLTy's, as type checkers type a name by the union of its bindings
+([pyright](https://github.com/microsoft/pyright/blob/main/docs/type-inference.md)): after
+`from sqlty import SQL` and `from other import SQL` it is not, nor after
+`except ImportError: SQL = str`. An import from a checked module (relative too) resolves
+through that module's own module-level bindings, transitively; an import from a module
+that is not checked resolves to nothing but `sqlty` and the drivers.
+Status: planned (plans/2026-12-13-name-resolution.md)
 
 r[hosts.python.marker.no-marker]
 A file with no marker, no `SQL[...]` wrapper, no configured helper call and no driver call

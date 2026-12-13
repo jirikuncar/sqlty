@@ -36,6 +36,18 @@ derived from language-neutral kinds the engine answers (SQL type, nullability, v
 shape).
 Verified by: rust/crates/sqlty-wasm/tests/query.rs, rust/crates/sqlty-wasm/tests/template.rs
 
+## Names
+
+r[hosts.names]
+A name a host reads as SQLTy's or as a driver's (the `SQL` wrapper and annotation, a query
+helper, a driver class, function or tagged-template tag) MUST be resolved as the host
+language resolves it: the binding visible where the name is used, following import aliases
+and re-exports through the checked files. A name whose binding is something else is not
+read, however it is spelled. Every reader of a host MUST use that one resolution, computed
+once per file and reused while the file is unchanged, at a cost linear in the file's
+bindings (`r[perf.linear]`).
+Status: planned (plans/2026-12-13-name-resolution.md)
+
 ## Parity
 
 r[hosts.parity]
