@@ -12,6 +12,7 @@ import base64
 import doctest
 import importlib
 import importlib.util
+import itertools
 import json
 import pkgutil
 import re
@@ -63,6 +64,25 @@ def test_rules_table() -> None:
 )
 def test_agent_instructions_fit_the_recommended_size(path: Path) -> None:
     assert len(path.read_text().splitlines()) < 200
+
+
+def test_agent_instructions_fit_what_codex_reads() -> None:
+    assert len((ROOT / "AGENTS.md").read_bytes()) <= 32 * 1024
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(
+        [*(ROOT / ".claude" / "skills").glob("*/SKILL.md"), *(ROOT / "skills").glob("*/SKILL.md")]
+    ),
+    ids=lambda p: p.parent.name,
+)
+def test_skills_fit_the_recommended_size(path: Path) -> None:
+    text = path.read_text()
+    description = re.search(r"^description: (.+)$", text, re.M)
+    assert description is not None
+    assert len(description[1]) <= 1024
+    assert len(text.splitlines()) < 500
 
 
 def test_generated_reference_is_current() -> None:
@@ -401,6 +421,7 @@ def test_pygments_lexer_colors_sql_in_query_strings() -> None:
 def test_rule_docs() -> None:
     assert {p.stem for p in RULE_DOCS.glob("*.md")} == set(RULES)
     orders: list[int] = []
+    groups: dict[int, str] = {}
     for rule in RULES.values():
         text = (RULE_DOCS / f"{rule.name}.md").read_text()
         _, front, page = text.split("---\n", 2)
@@ -412,6 +433,7 @@ def test_rule_docs() -> None:
             rule.description,
         )
         orders.append(meta["order"])
+        groups[meta["order"]] = meta["group"]
         assert page.splitlines()[:4] == [
             "",
             f"# {rule.name}",
@@ -419,6 +441,8 @@ def test_rule_docs() -> None:
             f"Default severity: **{rule.default_severity}**",
         ]
     assert orders == sorted(set(orders))
+    blocks = [group for group, _ in itertools.groupby(groups[order] for order in sorted(groups))]
+    assert blocks == list(dict.fromkeys(blocks)), "a rule's order puts it outside its group's block"
 
 
 def test_a_rule_that_ships_off_says_why() -> None:
