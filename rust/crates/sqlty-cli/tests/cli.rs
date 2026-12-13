@@ -51,3 +51,26 @@ fn reference_names_each_command_and_how_its_options_are_written() {
     let (_, help) = &complete.options[0];
     assert!(help.starts_with("The cursor: a Python file"), "{help}");
 }
+
+#[test]
+fn rewrite_of_standard_input_that_is_not_utf8_exits_2_and_prints_nothing() {
+    use std::io::Write;
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sqlty"))
+        .args(["rewrite", "-", "--isolated"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("sqlty starts");
+    child
+        .stdin
+        .take()
+        .expect("piped stdin")
+        .write_all(b"q = \"\xff\"\n")
+        .expect("stdin takes the bytes");
+    let output = child.wait_with_output().expect("sqlty exits");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("standard input"), "{stderr}");
+}

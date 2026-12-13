@@ -1,0 +1,6 @@
+bin.name = "sqlty"
+args = ["rewrite", "-", "--stdin-filename", "app/new.py", "--exclude", "app", "--force-exclude"]
+stdin = """
+q = "--sql\\nSELECT id, name FROM users"
+"""
+fs.base = "rewrite-stdin.in"

@@ -161,6 +161,7 @@ sqlty rewrite [OPTIONS] [PATHS]...
 | `--check` | Do not modify files; print what would change and exit 1 if any file would |
 | `--diff` | Print a unified diff instead of modifying files; exit 1 if any file would change |
 | `--untyped {skip,sentinel}` | Row-returning queries of unknown row type: leave unwrapped (skip, default) or wrap as `SQL[UNTYPED](...)` (sentinel). Config: untyped in [tool.sqlty] |
+| `--stdin-filename PATH` | With the path `-`, the file standard input stands for: its project's configuration and schema apply (default: stdin.py in the current directory) |
 <!-- /generated:cli-options-rewrite -->
 
 Exit code: see [Exit codes](#exit-codes); 1 with `--check` or `--diff` when files would change.

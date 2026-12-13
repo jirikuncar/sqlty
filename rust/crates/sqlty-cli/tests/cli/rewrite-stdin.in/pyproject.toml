@@ -1,0 +1,5 @@
+[project]
+name = "app"
+
+[tool.sqlty]
+schema = "schema.sql"

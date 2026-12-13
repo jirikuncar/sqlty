@@ -14,8 +14,8 @@ mod workspace;
 pub use files::{Disk, Shared};
 pub use flags::{parse_overrides, repr, Configs, Flags};
 pub use module::{
-    breaking, breaking_queries, check_module, check_queries, formatted, rewritten, skipped_strings,
-    stripped, Checker,
+    breaking, breaking_queries, check_module, check_queries, formatted, rewritten,
+    rewritten_keeping_lines, skipped_strings, stripped, Checker,
 };
 pub use pool::par_map;
 pub use settings::{load_schema, FileSettings, Function, SchemaKey, Schemas};

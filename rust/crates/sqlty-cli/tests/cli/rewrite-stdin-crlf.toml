@@ -1,0 +1,4 @@
+bin.name = "sqlty"
+args = ["rewrite", "-"]
+stdin = "﻿import os\r\nq = \"--sql\\nSELECT 1::INTEGER\"\r\n"
+fs.base = "rewrite-stdin.in"

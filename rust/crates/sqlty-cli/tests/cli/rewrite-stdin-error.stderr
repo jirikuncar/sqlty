@@ -1,0 +1,1 @@
+sqlty: error: --config: Unsupported import-style: 'bogus'; use 'from sqlty import SQL [as Q]' or 'import sqlty [as sy]'

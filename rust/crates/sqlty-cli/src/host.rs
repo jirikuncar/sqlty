@@ -23,6 +23,13 @@ pub trait Host {
     fn out(&mut self, text: &str);
     /// Write to standard error.
     fn err(&mut self, text: &str);
+    /// All of standard input, for `rewrite -`.
+    fn stdin(&mut self) -> Result<String, String> {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+            .map(|_| text)
+            .map_err(|error| format!("standard input: {error}"))
+    }
     /// Report a warning: to Python's `logging` in the package, to standard error otherwise.
     fn warn(&mut self, message: &str);
     /// Report an error: to Python's `logging` in the package, to standard error otherwise.

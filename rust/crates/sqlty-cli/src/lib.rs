@@ -14,6 +14,7 @@ pub mod native;
 mod open;
 mod output;
 pub mod server;
+mod stdin;
 mod watch;
 
 pub use host::{Changes, Host, EXIT_ERROR, EXIT_FOUND, EXIT_INTERRUPTED};
@@ -38,7 +39,7 @@ use crate::args::{Change, CheckArgs, Common, OutputFormat};
 use crate::baseline::Baseline;
 use crate::color::Palette;
 use crate::host::{report_unreadable, warn_all, DOCS_URL};
-use crate::open::{open_workspace, pure};
+use crate::open::{open_workspace, pure, Opening};
 use crate::output::{
     github_annotation, gitlab_report, json_diagnostic, pretty, sarif_log, statistics, unified_diff,
     JsonDiagnostic, Lines,
@@ -72,6 +73,12 @@ enum Command {
         /// as `SQL[UNTYPED](...)` (sentinel). Config: untyped in [tool.sqlty]
         #[arg(long, value_parser = ["skip", "sentinel"])]
         untyped: Option<String>,
+        /// With the path `-`, the file standard input stands for: its project's configuration
+        /// and schema apply (default: stdin.py in the current directory)
+        #[arg(long, value_name = "PATH")]
+        stdin_filename: Option<PathBuf>,
+        #[arg(long, hide = true)]
+        keep_lines: bool,
     },
     /// Strip SQL[T]("--sql\n...") wrappers back to plain strings
     Strip {
@@ -376,8 +383,27 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
         }) => skill(host, &name, install.as_deref(), list),
         Some(Command::Rewrite {
             common,
+            untyped,
+            stdin_filename,
+            keep_lines,
+            ..
+        }) if stdin::named(&common) => stdin::rewrite(
+            host,
+            common,
+            Opening {
+                severities,
+                untyped,
+                parse: false,
+                files: None,
+            },
+            stdin_filename.as_deref(),
+            keep_lines,
+        ),
+        Some(Command::Rewrite {
+            common,
             change,
             untyped,
+            ..
         }) => transform(
             host,
             &common,
@@ -614,7 +640,16 @@ fn transform(
     kind: Transform,
 ) -> Result<i32, String> {
     let (verb, done, participle) = kind.words();
-    let mut workspace = open_workspace(host, common, severities, untyped, false)?;
+    let mut workspace = open_workspace(
+        host,
+        common,
+        Opening {
+            severities,
+            untyped,
+            parse: false,
+            files: None,
+        },
+    )?;
     report_unreadable(host, &workspace);
     let files = workspace.files().to_vec();
     if files.is_empty() && workspace.unreadable().is_empty() {
@@ -649,14 +684,7 @@ fn transform(
     let mut changed = 0;
     for ((path, (original, settings)), result) in files.iter().zip(&work).zip(results) {
         let (result, warnings) = result;
-        for diag in warnings {
-            let (rule, message) = (diag.rule.name(), &diag.message);
-            host.err(&format!(
-                "{}:{}: [{rule}] {message}\n",
-                path.display(),
-                diag.line
-            ));
-        }
+        report_skipped(host, path, &warnings);
         if result == *original {
             continue;
         }
@@ -693,24 +721,39 @@ fn transform(
     Ok(if unreadable { EXIT_ERROR } else { 0 })
 }
 
+pub(crate) fn report_skipped(host: &mut dyn Host, path: &Path, skipped: &[Diagnostic]) {
+    for diag in skipped {
+        let (rule, message) = (diag.rule.name(), &diag.message);
+        host.err(&format!(
+            "{}:{}: [{rule}] {message}\n",
+            path.display(),
+            diag.line
+        ));
+    }
+}
+
 fn write_source(host: &mut dyn Host, path: &Path, text: &str) -> Result<(), String> {
     let absolute = host.cwd().join(path);
     let raw = match host.files().read(&absolute) {
         Read::Text(raw) => raw,
         Read::Missing | Read::Unread => Vec::new(),
     };
+    host.write(&absolute, encoded(&raw, text).as_bytes())
+}
+
+pub(crate) fn encoded(raw: &[u8], text: &str) -> String {
     let bom = raw.starts_with(b"\xef\xbb\xbf");
     let first = raw.split(|byte| *byte == b'\n').next().unwrap_or(&[]);
     let crlf = raw.contains(&b'\n') && first.ends_with(b"\r");
-    let mut data = Vec::with_capacity(text.len() + 3);
+    let mut data = String::with_capacity(text.len() + 3);
     if bom {
-        data.extend_from_slice(b"\xef\xbb\xbf");
+        data.push('\u{feff}');
     }
     match crlf {
-        true => data.extend_from_slice(text.replace('\n', "\r\n").as_bytes()),
-        false => data.extend_from_slice(text.as_bytes()),
+        true => data.push_str(&text.replace('\n', "\r\n")),
+        false => data.push_str(text),
     }
-    host.write(&absolute, &data)
+    data
 }
 
 fn format_command(host: &mut dyn Host, path: &Path, command: &[String]) -> bool {
@@ -755,7 +798,7 @@ fn add_ignores(
     args: &CheckArgs,
     severities: Vec<(String, String)>,
 ) -> Result<(), String> {
-    let mut workspace = open_workspace(host, common, severities, None, true)?;
+    let mut workspace = open_workspace(host, common, Opening::parsed(severities))?;
     let files = workspace.files().to_vec();
     let query_files = workspace.query_files()?;
     let mut reports = module_reports(&mut workspace, &files)?;
@@ -1020,7 +1063,7 @@ fn check(
     if args.add_ignore {
         add_ignores(host, common, args, severities.clone())?;
     }
-    let mut workspace = open_workspace(host, common, severities, None, true)?;
+    let mut workspace = open_workspace(host, common, Opening::parsed(severities))?;
     if !args.watch {
         return check_workspace(host, common, args, workspace);
     }

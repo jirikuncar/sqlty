@@ -1,0 +1,7 @@
+bin.name = "sqlty"
+args = ["rewrite", "-", "-c", "import-style = \"bogus\""]
+stdin = """
+q = "--sql\\nSELECT 1::INTEGER"
+"""
+fs.base = "rewrite-stdin.in"
+status.code = 2

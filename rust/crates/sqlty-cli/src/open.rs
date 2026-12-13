@@ -28,15 +28,31 @@ pub(crate) fn enter_project(host: &mut dyn Host, project: Option<&Path>) -> Resu
     Ok(())
 }
 
+pub(crate) struct Opening {
+    pub severities: Vec<(String, String)>,
+    pub untyped: Option<String>,
+    pub parse: bool,
+    pub files: Option<Shared>,
+}
+
+impl Opening {
+    pub fn parsed(severities: Vec<(String, String)>) -> Self {
+        Self {
+            severities,
+            untyped: None,
+            parse: true,
+            files: None,
+        }
+    }
+}
+
 pub(crate) fn open_workspace(
     host: &mut dyn Host,
     common: &Common,
-    severities: Vec<(String, String)>,
-    untyped: Option<String>,
-    parse: bool,
+    opening: Opening,
 ) -> Result<Workspace, String> {
     enter_project(host, common.project.as_deref())?;
-    let files = Shared(host.files());
+    let files = opening.files.unwrap_or_else(|| Shared(host.files()));
     let cwd = host.cwd();
     let config_file = match &common.config_file {
         Some(file) => Some(file.clone()),
@@ -51,7 +67,7 @@ pub(crate) fn open_workspace(
         config_file.as_deref(),
         common.isolated,
         &common.config,
-        severities,
+        opening.severities,
         &files,
     )?;
     let inline = flags.take_discovery();
@@ -65,7 +81,7 @@ pub(crate) fn open_workspace(
         flags.schema = Some(toml::Value::Array(entries));
     }
     flags.dialect.clone_from(&common.dialect);
-    flags.untyped = untyped;
+    flags.untyped = opening.untyped;
     flags.python_version = common
         .python_version
         .as_deref()
@@ -128,7 +144,7 @@ pub(crate) fn open_workspace(
         discovery,
         extra_roots: host.extra_roots(),
         force_exclude: common.force_exclude,
-        parse,
+        parse: opening.parse,
     };
     let workspace = Workspace::open(&paths, files, options);
     if let Ok(workspace) = &workspace {

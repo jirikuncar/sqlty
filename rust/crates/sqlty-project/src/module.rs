@@ -382,6 +382,14 @@ pub fn rewritten(text: &str, settings: &FileSettings) -> String {
     rewrite(text, &Checker::of(settings, None), settings)
 }
 
+/// `text` as `sqlty rewrite --keep-lines` writes it: the imports join existing lines, so
+/// no line number moves.
+pub fn rewritten_keeping_lines(text: &str, settings: &FileSettings) -> String {
+    let checker = Checker::of(settings, None);
+    let rewritten = rewriter::rewrite_source_with(text, &checker.options, true);
+    typed(text, rewritten, &checker.options, settings)
+}
+
 /// `text` as `sqlty strip` writes it with `settings`.
 pub fn stripped(text: &str, settings: &FileSettings) -> String {
     strip(text, &Checker::of(settings, None))

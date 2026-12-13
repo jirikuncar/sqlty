@@ -9,7 +9,7 @@ use sqlty_sql::analyzer::CandidateKind;
 
 use crate::args::Common;
 use crate::host::Host;
-use crate::open::open_workspace;
+use crate::open::{open_workspace, Opening};
 use crate::output::Lines;
 
 const LIMIT: usize = 200;
@@ -69,7 +69,7 @@ pub fn run(
             .push(default.unwrap_or(Path::new(".")).to_path_buf());
     }
     common.paths.insert(0, path.clone());
-    let mut workspace = open_workspace(host, &common, severities, None, true)?;
+    let mut workspace = open_workspace(host, &common, Opening::parsed(severities))?;
     let canonical = files.canonical(&absolute);
     let path = workspace
         .files()
