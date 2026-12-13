@@ -8,6 +8,7 @@
 //! query unchecked.
 
 use foldhash::{HashMap, HashMapExt, HashSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use ruff_python_ast::visitor::{self, Visitor};
@@ -568,20 +569,25 @@ struct Function {
     start: usize,
     end: usize,
     params: HashSet<String>,
+    parent: Option<usize>,
 }
+
+type Stores<'a> = BTreeMap<usize, Option<&'a Expr>>;
 
 /// What one walk of a module collects to evaluate its `psycopg.sql` compositions: the
 /// `psycopg` names it imports, the names it assigns and the parameters of its functions.
 pub struct Scan<'a> {
     source: &'a Source,
     functions: Vec<Function>,
-    stores: HashMap<&'a str, Vec<(usize, Option<&'a Expr>)>>,
+    stores: HashMap<(&'a str, Option<usize>), Stores<'a>>,
+    stored: HashSet<&'a str>,
     table: HashMap<String, String>,
 }
 
 struct Collect<'a, 'b> {
     scan: &'b mut Scan<'a>,
     text: &'a str,
+    open: Vec<usize>,
 }
 
 fn parameter_names(parameters: &Parameters) -> HashSet<String> {
@@ -608,11 +614,11 @@ impl<'a> Visitor<'a> for Collect<'a, '_> {
                     }
                     start = before.len();
                 }
-                self.scan.functions.push(Function {
-                    start,
-                    end: node.end().to_usize(),
-                    params: parameter_names(&node.parameters),
-                });
+                let end = node.end().to_usize();
+                self.enter(start, end, parameter_names(&node.parameters));
+                visitor::walk_stmt(self, stmt);
+                self.open.pop();
+                return;
             }
             Stmt::Assign(node) => {
                 if let [Expr::Name(target)] = node.targets.as_slice() {
@@ -632,15 +638,17 @@ impl<'a> Visitor<'a> for Collect<'a, '_> {
     fn visit_expr(&mut self, expr: &'a Expr) {
         match expr {
             Expr::Name(name) if name.ctx == ExprContext::Store => self.store(name, None),
-            Expr::Lambda(node) => self.scan.functions.push(Function {
-                start: node.start().to_usize(),
-                end: node.end().to_usize(),
-                params: node
+            Expr::Lambda(node) => {
+                let params = node
                     .parameters
                     .as_deref()
                     .map(parameter_names)
-                    .unwrap_or_default(),
-            }),
+                    .unwrap_or_default();
+                self.enter(node.start().to_usize(), node.end().to_usize(), params);
+                visitor::walk_expr(self, expr);
+                self.open.pop();
+                return;
+            }
             Expr::Call(call) => {
                 if let Expr::Attribute(func) = call.func.as_ref() {
                     if MUTATORS.contains(&func.attr.as_str()) {
@@ -662,13 +670,26 @@ impl<'a> Visitor<'a> for Collect<'a, '_> {
 }
 
 impl<'a> Collect<'a, '_> {
+    fn enter(&mut self, start: usize, end: usize, params: HashSet<String>) {
+        self.open.push(self.scan.functions.len());
+        self.scan.functions.push(Function {
+            start,
+            end,
+            params,
+            parent: self.open.iter().rev().nth(1).copied(),
+        });
+    }
+
     fn store(&mut self, name: &'a ExprName, value: Option<&'a Expr>) {
-        let at = name.start().to_usize();
-        let known = self.scan.stores.entry(name.id.as_str()).or_default();
-        match known.iter_mut().find(|(place, _)| *place == at) {
-            Some(found) => found.1 = found.1.or(value),
-            None => known.push((at, value)),
-        }
+        let key = (name.id.as_str(), self.open.last().copied());
+        self.scan.stored.insert(name.id.as_str());
+        self.scan
+            .stores
+            .entry(key)
+            .or_default()
+            .entry(name.start().to_usize())
+            .and_modify(|found| *found = found.or(value))
+            .or_insert(value);
     }
 }
 
@@ -701,12 +722,14 @@ impl<'a> Scan<'a> {
             source,
             functions: Vec::new(),
             stores: HashMap::new(),
+            stored: HashSet::default(),
             table,
         };
         if source.text.contains("psycopg") {
             let mut collect = Collect {
                 scan: &mut scan,
                 text: &source.text,
+                open: Vec::new(),
             };
             collect.visit_body(source.body());
         }
@@ -714,57 +737,43 @@ impl<'a> Scan<'a> {
     }
 
     fn binding(&self, name: &ExprName) -> Option<&'a Expr> {
-        let at = name.start().to_usize();
-        let mut enclosing: Vec<&Function> = self
-            .functions
-            .iter()
-            .filter(|function| function.start <= at && at < function.end)
-            .collect();
-        enclosing.sort_by_key(|function| std::cmp::Reverse(function.start));
-        let stores = self.stores.get(name.id.as_str());
-        for scope in enclosing.iter().map(|scope| Some(*scope)).chain([None]) {
-            if scope.is_some_and(|scope| scope.params.contains(name.id.as_str())) {
+        let id = name.id.as_str();
+        let scopes = self.enclosing(name.start().to_usize()).map(Some);
+        for scope in scopes.chain([None]) {
+            if scope.is_some_and(|scope| self.functions[scope].params.contains(id)) {
                 return None;
             }
-            let found: Vec<&(usize, Option<&'a Expr>)> = stores
-                .into_iter()
-                .flatten()
-                .filter(|(place, _)| {
-                    let owner = self.owner(*place);
-                    match (owner, scope) {
-                        (Some(owner), Some(scope)) => std::ptr::eq(owner, scope),
-                        (None, None) => true,
-                        _ => false,
-                    }
-                })
-                .collect();
-            match found.as_slice() {
-                [] => {}
-                [only] => return only.1,
-                _ => return None,
+            if let Some(found) = self.stores.get(&(id, scope)) {
+                let mut values = found.values();
+                return match (values.next(), values.next()) {
+                    (Some(only), None) => *only,
+                    _ => None,
+                };
             }
         }
         None
     }
 
-    fn owner(&self, at: usize) -> Option<&Function> {
-        let mut best: Option<&Function> = None;
-        for function in &self.functions {
-            if function.start <= at
-                && at < function.end
-                && best.is_none_or(|best| best.start <= function.start)
-            {
-                best = Some(function);
+    fn enclosing(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
+        let last = self
+            .functions
+            .partition_point(|function| function.start <= at);
+        let mut next = last.checked_sub(1);
+        std::iter::from_fn(move || {
+            while let Some(index) = next {
+                let function = &self.functions[index];
+                next = function.parent;
+                if at < function.end {
+                    return Some(index);
+                }
             }
-        }
-        best
+            None
+        })
     }
 
     fn is_parameter(&self, name: &ExprName) -> bool {
-        let at = name.start().to_usize();
-        self.functions.iter().any(|function| {
-            function.start <= at && at < function.end && function.params.contains(name.id.as_str())
-        })
+        self.enclosing(name.start().to_usize())
+            .any(|index| self.functions[index].params.contains(name.id.as_str()))
     }
 
     fn symbol(&self, func: &Expr) -> Option<&'static str> {
@@ -825,7 +834,7 @@ impl<'a, 'r> Run<'a, 'r> {
         let resolve = self.resolve.ok_or(Stop::Dynamic)?;
         let dotted = dotted(node).ok_or(Stop::Dynamic)?;
         if let Expr::Name(name) = node {
-            if self.scan.stores.contains_key(name.id.as_str()) || self.scan.is_parameter(name) {
+            if self.scan.stored.contains(name.id.as_str()) || self.scan.is_parameter(name) {
                 return Err(Stop::Dynamic);
             }
         }

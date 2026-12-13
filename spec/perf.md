@@ -1,7 +1,6 @@
 # Performance
 
-These objectives are blocking in work and review (AGENTS.md "Check budget"). How to
-measure: [.claude/rules/performance.md](../.claude/rules/performance.md),
+These objectives block work and review. How to measure:
 [benchmarks/README.md](../benchmarks/README.md),
 [adr/0015](../adr/0015-performance-budgets-and-measurement.md).
 
@@ -25,7 +24,7 @@ input well under 64x the time; 1000 against 8000 files under 12x.
 Verified by: tests/test_performance.py::test_wrapped_and_unwrapped_queries_scale_linearly, tests/test_performance.py::test_many_schema_or_query_files_scale_linearly, tests/test_performance.py::test_nested_expressions_scale_linearly, rust/crates/sqlty-sql/tests/scaling.rs
 
 r[perf.sqruff]
-With the `sqruff` rule on, sqlty MUST remember sqruff's findings for the query texts it
+With the `sqruff` rule on, SQLTy MUST remember sqruff's findings for the query texts it
 linted most recently, per sqruff configuration and dialect, and MUST NOT lint a remembered
 text again: an edit to one query of a file in the server lints that query alone. Findings
 MUST equal a fresh lint's, at the query's current position. A thread MUST remember at most

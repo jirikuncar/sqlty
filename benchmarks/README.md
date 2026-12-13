@@ -87,7 +87,7 @@ uv run python benchmarks/bench_project.py --size ci --exe path/to/sqlty  # a nat
 
 The `bench` job in `.github/workflows/tests.yml` builds the release extension
 and runs `make bench-ci` (about 20 s). It fails when inference is over its budget
-(AGENTS.md "Check budget"): SQL when any query kind's `analyze_query` (one parse
+([spec/perf.md](../spec/perf.md)): SQL when any query kind's `analyze_query` (one parse
 typed for columns and parameters) is slower than a database round trip (100 µs,
 scaled by the calibration loop over its 20 ms), Python when the `python_us_per_file` mean is over
 `ruff_mean`. It also fails when a metric is over its budget in `baseline.json`:
@@ -167,11 +167,11 @@ uv run pytest benchmarks/ --codspeed -p no:randomly --no-cov -k check_source  # 
 `corpus.py` clones the repositories it pins (shallow, at one commit), writes a
 `sqlty.toml` for each and runs `sqlty check`:
 
-- `django`: no queries, so it measures what sqlty costs on a large codebase that
+- `django`: no queries, so it measures what SQLTy costs on a large codebase that
   does not use it.
 - `goalert`: sqlc query files over its migration-built schema.
 - `liberapay`: raw SQL through postgres.py's `db.one`/`db.all`, called on an
-  attribute sqlty cannot type, so no query is found yet.
+  attribute SQLTy cannot type, so no query is found yet.
 
 The `Real repositories` workflow runs it weekly and on pull requests that change it,
 and shows the table in the job summary. Diagnostic counts that differ from

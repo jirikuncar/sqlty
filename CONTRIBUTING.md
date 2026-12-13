@@ -12,8 +12,8 @@ all welcome. By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT
 
 ## Development
 
-Setup, tests and architecture: [DEVELOPMENT.md](DEVELOPMENT.md).
-Conventions for both humans and AI agents: [AGENTS.md](AGENTS.md).
+Setup, tests, architecture and the hooks that enforce the code conventions:
+[DEVELOPMENT.md](DEVELOPMENT.md).
 
 ```bash
 uv sync --all-groups
@@ -31,12 +31,14 @@ uv run pytest
    Python. A change to how an operator, aggregate or JSON accessor is typed is an
    inference rule: follow
    [`rust/crates/sqlty-sql/rules/README.md`](rust/crates/sqlty-sql/rules/README.md).
-3. Run `uv run prek run --all-files` and `uv run pytest`.
-4. Keep the pull request focused on one change and describe what changed and why.
+3. Commit the change to `spec/` first, on its own; a change with no spec impact carries a
+   `Spec: none (<reason>)` trailer. CI checks the order.
+4. Run `uv run prek run --all-files` and `uv run pytest`.
+5. Keep the pull request focused on one change and describe what changed and why.
    Reference the issue it resolves (`Fixes #123`).
-5. Fill in the pull request template, including the AI disclosure.
+6. Fill in the pull request template, including the AI disclosure.
 
-Reviewers apply [REVIEW.md](REVIEW.md). CI must pass before merge.
+CI must pass and a maintainer must approve before merge.
 
 ## AI-assisted contributions
 
@@ -59,12 +61,12 @@ A new rule ships on, so its check runs for everyone:
 
 - `error` when it reports SQL or code that fails at runtime, such as a column the
   table does not have;
-- `warn` otherwise, including a rule that reports SQL sqlty can't type: the user learns
-  why a query is unchecked, and CI does not fail on sqlty's gaps.
+- `warn` otherwise, including a rule that reports SQL SQLTy can't type: the user learns
+  why a query is unchecked, and CI does not fail on SQLTy's gaps.
 
 It ships off only for a reason its rule page gives in an "Off by default" line: it
 conflicts with an existing rule or a documented workflow, it enforces a house style or
-deployment choice each team makes, or it reports input sqlty cannot see or would
+deployment choice each team makes, or it reports input SQLTy cannot see or would
 misjudge. `redundant-optional` is off because it rejects the widened annotations of an
 expand and contract migration; `redundant-literal` because one shared `Literal` alias
 serves many queries; `prefer-text` is a house style; `unproven-join` would report every

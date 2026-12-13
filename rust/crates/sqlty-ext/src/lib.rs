@@ -1856,7 +1856,10 @@ fn call_variants(
                     Some(Found::Variants(variants)) => {
                         let variants = variants
                             .into_iter()
-                            .map(|v| (v.query, v.lines, v.declared.is_some()))
+                            .map(|v| {
+                                let lines = v.lines.iter().map(|line| line.line).collect();
+                                (v.query, lines, v.declared.is_some())
+                            })
                             .collect();
                         (at, true, Some(variants), false, None)
                     }

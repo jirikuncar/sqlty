@@ -372,6 +372,38 @@ fn schema_sources_are_each_configuration_once_with_the_overrides_of_their_files(
 }
 
 #[test]
+fn a_driver_query_counts_once_by_its_worst_variant() {
+    const MODULE: &str = "import sqlite3\n\ndef run(conn: sqlite3.Connection, kind: int, other):\n    if kind == 1:\n        q = 'DELETE FROM users'\n    elif kind == 2:\n        q = 'SELECT id FROM users'\n    else:\n        q = 'SELECT nope FROM users'\n    conn.execute(q)\n    conn.execute('SELECT id FROM users' if kind else 'SELEC')\n    conn.execute(other)\n    conn.execute('--sql\\nSELECT id FROM users')\n";
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"app.sql\"\n",
+        ),
+        ("/repo/app.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        ("/repo/q.py", MODULE),
+    ]);
+    let counts: BTreeMap<_, _> = workspace.statistics_all().expect("counts")[0]
+        .clone()
+        .into_iter()
+        .collect();
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            ("dynamic-query", 1),
+            ("partially typed", 1),
+            ("typed", 1),
+            ("unparsed", 1),
+            ("variant partially typed", 1),
+            ("variant queries", 2),
+            ("variant typed", 2),
+            ("variant unparsed", 1),
+            ("variant without rows", 1),
+            ("variants", 5),
+        ])
+    );
+}
+
+#[test]
 fn queries_of_another_dialect_are_counted_and_typed() {
     const CONFIG: &str = "[project]\nrequires-python = \">=3.15\"\n\n[tool.sqlty]\nschema = \"app.sql\"\n\n[tool.sqlty.databases.lite]\ndialect = \"sqlite\"\nschema = \"lite.sql\"\n\n[tool.sqlty.databases.copy]\ninclude = [\"copy/**\"]\n";
     let mut workspace = opened(&[
@@ -784,7 +816,7 @@ fn reads_the_paths_of_a_command_line() {
         [
             vec![("fstring-skipped", 1), ("partially typed", 1), ("typed", 2)],
             vec![],
-            vec![("typed", 1), ("unparsed", 1)],
+            vec![("typed", 1), ("unparsed", 1), ("without rows", 1)],
             vec![],
         ]
     );

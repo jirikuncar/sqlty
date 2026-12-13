@@ -119,7 +119,7 @@ enum Command {
     },
     /// Print an Agent Skill for coding agents, or install them all
     Skill {
-        /// Skill to print (default: sqlty)
+        /// Skill to print (default: `sqlty`)
         #[arg(default_value = "sqlty")]
         name: String,
         /// Write every skill to DIR/NAME/ instead of printing one
@@ -142,7 +142,7 @@ enum Command {
     GenerateShellCompletion { shell: CompletionShell },
     /// Print version and exit
     Version {
-        /// text: sqlty VERSION; json: the version, the commit it is built from and the target
+        /// text: `sqlty VERSION`; json: the version, the commit it is built from and the target
         #[arg(long, value_enum, default_value_t = VersionFormat::Text)]
         output_format: VersionFormat,
     },

@@ -57,4 +57,4 @@ Yes, inside Python strings: `sqlty format` formats them with sqruff's layout rul
 ## Sources
 
 - [SQLFluff](https://github.com/sqlfluff/sqlfluff) 4.5.0 (PyPI), `--dialect postgres`
-- One schema and 12 queries with 5 planted mistakes, PostgreSQL 16, 4 cores, sqlty 0.9.0 (2026-11-29)
+- One schema and 12 queries with 5 planted mistakes, PostgreSQL 16, 4 cores, SQLTy 0.9.0 (2026-11-29)

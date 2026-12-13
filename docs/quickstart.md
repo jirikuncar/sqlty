@@ -6,7 +6,7 @@ description: "How to go from plain SQL strings in Python to typed, checked queri
 # Quickstart
 
 This page takes one file from plain SQL strings to typed, checked queries.
-Install sqlty first ([Installation](installation/index.md)), or follow along in the
+Install SQLTy first ([Installation](installation/index.md)), or follow along in the
 [playground](playground.md): its **Rewrite** button is `sqlty rewrite`.
 
 ## 1. Mark queries with `--sql`
@@ -110,5 +110,5 @@ also shows how to fail a build on unwrapped or stale queries.
 - Runnable version of this page:
   [`examples/01_quick_start/`](https://github.com/jirikuncar/sqlty/tree/main/examples/01_quick_start).
 - [psycopg](guide/psycopg.md): typed rows from `SQL[T]` at runtime.
-- [Use cases](use-cases.md): where sqlty fits.
+- [Use cases](use-cases.md): where SQLTy fits.
 - [Example projects](index.md#example-projects): all runnable examples.

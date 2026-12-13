@@ -8,7 +8,7 @@ A large project keeps every module's tables and the whole catalog alive for the 
 
 ## Decisions
 
-- On Linux sqlty uses mimalloc as the global allocator: `sqlty check` on all cores runs about 1.15 times faster than on glibc malloc and 7 to 10 times faster than on musl's, at the same peak memory. [rust/crates/sqlty-ext/src/lib.rs:26](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-ext/src/lib.rs#L26)
+- On Linux SQLTy uses mimalloc as the global allocator: `sqlty check` on all cores runs about 1.15 times faster than on glibc malloc and 7 to 10 times faster than on musl's, at the same peak memory. [rust/crates/sqlty-ext/src/lib.rs:26](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-ext/src/lib.rs#L26)
 - The native `sqlty` executable uses mimalloc on every target: on the 8,000-file benchmark project on 4 cores, `check`, `rewrite`, `strip`, `format` and `complete` run 22 to 30% faster and the language server answers 10 to 28% faster than on glibc malloc, for 10 to 25% more peak memory. [rust/crates/sqlty-cli/src/main.rs:3](https://github.com/jirikuncar/sqlty/blob/main/rust/crates/sqlty-cli/src/main.rs#L3)
 - mimalloc commits arena memory as pages are touched, because committing whole arenas up front on Linux raised peak memory by 50 to 90% for no speed gain. [rust/crates/sqlty-ext/src/lib.rs:32](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-ext/src/lib.rs#L32)
 - Rarely used column attributes sit behind one pointer, because the loader holds several copies of each column and most columns have none. [rust/crates/sqlty-sql/src/catalog/columns.rs:34](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/catalog/columns.rs#L34)

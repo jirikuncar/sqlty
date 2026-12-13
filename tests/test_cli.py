@@ -349,7 +349,8 @@ def test_check_statistics_counts_queries(tmp_path, monkeypatch, capsys) -> None:
 
     main(["check", "--statistics", "."])
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "Queries: 1 typed, 1 partially typed, 1 unparsed, 2 skipped (fstring-skipped: 1, dynamic-query: 1)"
+        "Queries: 6 (1 typed, 1 partially typed, 1 without rows, 1 unparsed, 2 skipped)"
+        " (fstring-skipped: 1, dynamic-query: 1)"
     )
 
     main(["check", "--statistics", "-q", "."])

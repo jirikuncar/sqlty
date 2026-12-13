@@ -4,7 +4,7 @@ Status: Accepted (recorded 2026-11-30 from code comments)
 
 ## Context
 
-sqlty reads and edits Python in Rust for speed, but the reference is CPython: `ast.parse`, `repr` and the tokenizer. A difference in reading moves a query or a line; a difference in printing breaks a signature. Edits must leave line numbers and every string intact.
+SQLTy reads and edits Python in Rust for speed, but the reference is CPython: `ast.parse`, `repr` and the tokenizer. A difference in reading moves a query or a line; a difference in printing breaks a signature. Edits must leave line numbers and every string intact.
 
 ## Decisions
 

@@ -2,7 +2,7 @@
 
 Type-checks the SQL of tagged templates in TypeScript against your schema, with no database:
 unknown tables and columns where they are written, and the row type of each query written
-or fixed as its type argument. The [sqlty](https://sqlty.kuncar.dev/) engine runs in
+or fixed as its type argument. The [SQLTy](https://sqlty.kuncar.dev/) engine runs in
 WebAssembly ([`@sqlty/wasm`](../wasm)).
 
 Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
@@ -40,7 +40,7 @@ export default [
 |--------|-|
 | `schema` | a `.sql` file, or a list of them, with the `CREATE TABLE` statements, relative to the working directory |
 | `migrationsDir` | a directory whose `.sql` files, in name order, make the schema |
-| `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect sqlty knows, such as `duckdb`, gets the PostgreSQL row types |
+| `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect SQLTy knows, such as `duckdb`, gets the PostgreSQL row types |
 | `version` | the server versions the database runs on, such as `">=16"`, as `version` in `sqlty.toml`: syntax and functions the oldest lacks are reported |
 | `driver` | what JavaScript type each SQL type arrives as: `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/), default) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3), default) for `sqlite`; one of another dialect is a configuration error |
 | `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
@@ -64,7 +64,7 @@ other columns:
 sql<{ kind: 'card'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }>`SELECT kind, card, iban FROM payments`
 ```
 
-Each arm must be a member, written as sqlty writes it (members in any order, one per
+Each arm must be a member, written as SQLTy writes it (members in any order, one per
 value or with the values joined), and the single object type with every value still passes.
 
 Interpolations are parameters (`$1`, `$2`, ...). A `sql` fragment interpolated into a query
