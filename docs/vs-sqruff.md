@@ -47,7 +47,7 @@ it knows your tables, so it can check column names, types, nullability and param
 - **Style.** Capitalization, aliasing, layout and dozens of conventions with fixes.
 - **Dialects and templating:** dbt and Jinja projects, warehouse dialects SQLTy only parses
   on a best-effort basis.
-- **A Zed extension** and a web extension for VS Code. SQLTy has no Zed extension yet.
+- **A web extension for VS Code.**
 
 ## Which should you choose?
 
@@ -65,7 +65,6 @@ and `[tool.sqlty.rules] sqruff = "warn"` reports sqruff's other core rules in Py
 - Quick fixes for `sqruff` findings: sqruff has fixes for 55 rules, but SQLTy only reports them.
 - Incremental `sqruff` linting in the editor: with the rule on, every edit re-lints every
   query in the file (203 ms on 100 queries, instead of 28 ms).
-- A Zed extension.
 
 ## Common questions
 
