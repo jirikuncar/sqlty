@@ -78,7 +78,8 @@ Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/names/s
 
 r[sql.placeholders.styles]
 `%s`, `%b`, `%t`, `%(name)s`, `%%`, `$1`, `?` and `:name` MUST be read as placeholders in
-the PostgreSQL, MySQL and SQLite dialects. A PostgreSQL query that uses both a JSONB `?`
+the PostgreSQL, MySQL and SQLite dialects, and `@name` and `$name` in SQLite; Go reads
+pgx's `@name` in PostgreSQL where `r[hosts.go.placeholders.pgx]` says. A PostgreSQL query that uses both a JSONB `?`
 operator and a `?` placeholder MUST stay uninferred rather than guess which is which. `%` forms are replaced before parsing, as psycopg does.
 Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md
 
