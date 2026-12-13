@@ -9,26 +9,6 @@ const LANGUAGES: [(&str, &str); 3] = [
     ("typescript", "TypeScript"),
 ];
 
-const DIALECTS: [&str; 17] = [
-    "postgres",
-    "mysql",
-    "sqlite",
-    "clickhouse",
-    "generic",
-    "ansi",
-    "bigquery",
-    "databricks",
-    "duckdb",
-    "hive",
-    "mssql",
-    "oracle",
-    "redshift",
-    "snowflake",
-    "spark",
-    "sparksql",
-    "teradata",
-];
-
 const PLACEHOLDERS: [(&str, &str); 3] = [
     ("native", "Native"),
     ("percent", "Percent"),
@@ -94,21 +74,64 @@ const PARAMS: [(&str, &str); 5] = [
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    driver: Head,
+    driver: Entry<Head>,
     #[serde(default)]
-    receivers: Vec<Receiver>,
+    receivers: Vec<Entry<Receiver>>,
     #[serde(default)]
-    calls: Vec<Call>,
+    calls: Vec<Entry<Call>>,
     #[serde(default)]
-    values: Vec<Values>,
+    values: Vec<Entry<Values>>,
     #[serde(default)]
-    sends: Vec<Sends>,
+    sends: Vec<Entry<Sends>>,
+}
+
+struct Source {
+    id: String,
+    reference: String,
+    docs: String,
+    versions: String,
+    reasoning: String,
+}
+
+struct Entry<T> {
+    source: Source,
+    body: T,
+}
+
+impl<T> std::ops::Deref for Entry<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.body
+    }
+}
+
+impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for Entry<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut table = toml::Table::deserialize(deserializer)?;
+        let mut take = |key: &str| match table.remove(key) {
+            Some(toml::Value::String(text)) => Ok(text),
+            Some(_) => Err(D::Error::custom(format!("{key} must be a string"))),
+            None => Err(D::Error::custom(format!("missing field `{key}`"))),
+        };
+        let source = Source {
+            id: take("id")?,
+            reference: take("reference")?,
+            docs: take("docs")?,
+            versions: take("versions")?,
+            reasoning: take("reasoning")?,
+        };
+        let body = toml::Value::Table(table)
+            .try_into()
+            .map_err(D::Error::custom)?;
+        Ok(Self { source, body })
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Head {
-    id: String,
     language: String,
     package: String,
     dialects: Vec<String>,
@@ -133,32 +156,22 @@ struct Head {
     nullable: Vec<String>,
     #[serde(default)]
     null_wrappers: Vec<String>,
-    reference: String,
-    docs: String,
-    versions: String,
-    reasoning: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Receiver {
-    id: String,
     #[serde(default)]
     classes: Vec<String>,
     #[serde(default)]
     constructors: Vec<String>,
     #[serde(default)]
     objects: Vec<String>,
-    reference: String,
-    docs: String,
-    versions: String,
-    reasoning: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Call {
-    id: String,
     #[serde(default)]
     methods: Vec<String>,
     #[serde(default)]
@@ -187,10 +200,6 @@ struct Call {
     chained_reads: bool,
     #[serde(default)]
     behaviours: Vec<String>,
-    reference: String,
-    docs: String,
-    versions: String,
-    reasoning: String,
 }
 
 fn receiver() -> String {
@@ -204,7 +213,6 @@ fn yes() -> bool {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Values {
-    id: String,
     reads: toml::Table,
     #[serde(default)]
     arrays: toml::Table,
@@ -215,29 +223,12 @@ struct Values {
     otherwise: Option<String>,
     #[serde(default)]
     baseline: bool,
-    reference: String,
-    docs: String,
-    versions: String,
-    reasoning: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Sends {
-    id: String,
     strict: Vec<String>,
-    reference: String,
-    docs: String,
-    versions: String,
-    reasoning: String,
-}
-
-struct Provenance<'a> {
-    id: &'a str,
-    reference: &'a str,
-    docs: &'a str,
-    versions: &'a str,
-    reasoning: &'a str,
 }
 
 struct Parsed {
@@ -246,14 +237,12 @@ struct Parsed {
     file: File,
 }
 
-/// Rust source of the driver table of `files`, each a path such as
-/// `drivers/python/psycopg.driver.toml` and its text.
-pub fn compile(files: &[(String, String)]) -> Result<String, String> {
+pub(crate) fn compile(files: &[(String, String)]) -> Result<String, String> {
     let mut parsed = Vec::with_capacity(files.len());
     let mut ids = BTreeSet::new();
     for (path, text) in files {
         let driver = parse(path, text).map_err(|e| format!("{path}: {e}"))?;
-        for id in entry_ids(&driver.file) {
+        for id in sources(&driver.file).map(|source| source.id.as_str()) {
             if !ids.insert(id.to_string()) {
                 return Err(format!("{path}: id {id:?} is used twice"));
             }
@@ -278,7 +267,7 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     let file: File = toml::from_str(text).map_err(|e| e.message().to_string())?;
     let head = &file.driver;
     let id = format!("{language}.{name}");
-    if head.id != id {
+    if head.source.id != id {
         return Err(format!("[driver] id must be {id:?}"));
     }
     if head.language != language {
@@ -287,34 +276,25 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     if head.package.is_empty() {
         return Err("[driver] package is empty".into());
     }
-    if let Some(dialect) = head
-        .dialects
-        .iter()
-        .find(|d| !DIALECTS.contains(&d.as_str()))
-    {
-        return Err(format!("[driver] unknown dialect {dialect:?}"));
-    }
     if head.dialects.is_empty() {
         return Err("[driver] dialects is empty".into());
     }
-    for entry in provenances(&file) {
-        check(&entry, &id)?;
+    for entry in sources(&file) {
+        check(entry, &id)?;
     }
     for values in &file.values {
         check_values(values, language == "go")?;
         if values.baseline && !head.default {
-            return Err(format!("{}: baseline needs a default driver", values.id));
+            return Err(format!(
+                "{}: baseline needs a default driver",
+                values.source.id
+            ));
         }
     }
     if let Some(sends) = file.sends.iter().find(|sends| sends.strict.is_empty()) {
-        return Err(format!("{}: strict is empty", sends.id));
+        return Err(format!("{}: strict is empty", sends.source.id));
     }
-    for (dialect, style) in &head.placeholders {
-        if dialect != "default" && !DIALECTS.contains(&dialect.as_str()) {
-            return Err(format!(
-                "[driver] placeholders: unknown dialect {dialect:?}"
-            ));
-        }
+    for style in head.placeholders.values() {
         let style = style.as_str().unwrap_or_default();
         variant_of(&PLACEHOLDERS, style, "[driver] placeholders")?;
     }
@@ -328,7 +308,7 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
         {
             return Err(format!(
                 "{}: declares no classes, constructors or objects",
-                receiver.id
+                receiver.source.id
             ));
         }
     }
@@ -342,8 +322,8 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     })
 }
 
-fn check_values(values: &Values, lists: bool) -> Result<(), String> {
-    let id = &values.id;
+fn check_values(values: &Entry<Values>, lists: bool) -> Result<(), String> {
+    let id = &values.source.id;
     if values.reads.is_empty() {
         return Err(format!("{id}: reads is empty"));
     }
@@ -386,13 +366,13 @@ fn check_defaults(drivers: &[Parsed]) -> Result<(), String> {
     for driver in drivers.iter().filter(|d| d.file.driver.default) {
         let head = &driver.file.driver;
         if driver.file.values.is_empty() {
-            return Err(format!("{}: default needs values", head.id));
+            return Err(format!("{}: default needs values", head.source.id));
         }
         for dialect in &head.dialects {
             if !seen.insert((head.language.as_str(), dialect.as_str())) {
                 return Err(format!(
                     "{}: a second default for {} {dialect}",
-                    head.id, head.language
+                    head.source.id, head.language
                 ));
             }
         }
@@ -400,8 +380,8 @@ fn check_defaults(drivers: &[Parsed]) -> Result<(), String> {
     Ok(())
 }
 
-fn check_call(call: &Call) -> Result<(), String> {
-    let id = &call.id;
+fn check_call(call: &Entry<Call>) -> Result<(), String> {
+    let id = &call.source.id;
     if call.methods.is_empty() == call.functions.is_empty() {
         return Err(format!("{id}: declares either methods or functions"));
     }
@@ -455,48 +435,16 @@ fn variant_of(
         })
 }
 
-fn provenances(file: &File) -> Vec<Provenance<'_>> {
-    let head = &file.driver;
-    let mut found = vec![Provenance {
-        id: &head.id,
-        reference: &head.reference,
-        docs: &head.docs,
-        versions: &head.versions,
-        reasoning: &head.reasoning,
-    }];
-    found.extend(file.receivers.iter().map(|r| Provenance {
-        id: &r.id,
-        reference: &r.reference,
-        docs: &r.docs,
-        versions: &r.versions,
-        reasoning: &r.reasoning,
-    }));
-    found.extend(file.calls.iter().map(|c| Provenance {
-        id: &c.id,
-        reference: &c.reference,
-        docs: &c.docs,
-        versions: &c.versions,
-        reasoning: &c.reasoning,
-    }));
-    found.extend(file.values.iter().map(|v| Provenance {
-        id: &v.id,
-        reference: &v.reference,
-        docs: &v.docs,
-        versions: &v.versions,
-        reasoning: &v.reasoning,
-    }));
-    found.extend(file.sends.iter().map(|s| Provenance {
-        id: &s.id,
-        reference: &s.reference,
-        docs: &s.docs,
-        versions: &s.versions,
-        reasoning: &s.reasoning,
-    }));
-    found
+fn sources(file: &File) -> impl Iterator<Item = &Source> {
+    std::iter::once(&file.driver.source)
+        .chain(file.receivers.iter().map(|r| &r.source))
+        .chain(file.calls.iter().map(|c| &c.source))
+        .chain(file.values.iter().map(|v| &v.source))
+        .chain(file.sends.iter().map(|s| &s.source))
 }
 
-fn check(entry: &Provenance<'_>, driver: &str) -> Result<(), String> {
-    let id = entry.id;
+fn check(entry: &Source, driver: &str) -> Result<(), String> {
+    let id = entry.id.as_str();
     if id != driver
         && !id
             .strip_prefix(driver)
@@ -505,9 +453,9 @@ fn check(entry: &Provenance<'_>, driver: &str) -> Result<(), String> {
         return Err(format!("{id}: an entry id must start with {driver:?}"));
     }
     let empty = [
-        ("reference", entry.reference),
-        ("versions", entry.versions),
-        ("reasoning", entry.reasoning),
+        ("reference", entry.reference.as_str()),
+        ("versions", entry.versions.as_str()),
+        ("reasoning", entry.reasoning.as_str()),
     ]
     .into_iter()
     .find(|(_, value)| value.trim().is_empty());
@@ -518,14 +466,6 @@ fn check(entry: &Provenance<'_>, driver: &str) -> Result<(), String> {
         return Err(format!("{id}: docs must be an https:// link"));
     }
     Ok(())
-}
-
-fn entry_ids(file: &File) -> impl Iterator<Item = &str> {
-    std::iter::once(file.driver.id.as_str())
-        .chain(file.receivers.iter().map(|r| r.id.as_str()))
-        .chain(file.calls.iter().map(|c| c.id.as_str()))
-        .chain(file.values.iter().map(|v| v.id.as_str()))
-        .chain(file.sends.iter().map(|s| s.id.as_str()))
 }
 
 fn host_json(drivers: &[Parsed], language: &str) -> String {
@@ -545,7 +485,7 @@ fn host_json(drivers: &[Parsed], language: &str) -> String {
                         call.packages.clone()
                     };
                     serde_json::json!({
-                        "id": call.id,
+                        "id": call.source.id,
                         "packages": packages,
                         "methods": call.methods,
                         "functions": call.functions,
@@ -578,7 +518,7 @@ fn generate(drivers: &[Parsed]) -> String {
         let _ = writeln!(
             out,
             "    Driver {{\n        id: {:?},\n        name: {:?},\n        title: {:?},\n        language: Language::{},\n        package: {:?},\n        dialects: &{:?},\n        default: {},",
-            head.id,
+            head.source.id,
             driver.name,
             head.title.as_deref().unwrap_or(&head.package),
             driver.variant,
@@ -609,7 +549,7 @@ fn generate(drivers: &[Parsed]) -> String {
             let _ = writeln!(
                 out,
                 "            Values {{ id: {:?}, reads: &{}, arrays: &{}, binds: &{}, classes: &{classes:?}, otherwise: {:?}, baseline: {} }},",
-                values.id,
+                values.source.id,
                 slices(&table(&values.reads)),
                 slices(&table(&values.arrays)),
                 slices(&table(&values.binds)),
@@ -622,7 +562,7 @@ fn generate(drivers: &[Parsed]) -> String {
             let _ = writeln!(
                 out,
                 "            Sends {{ id: {:?}, strict: &{:?} }},",
-                sends.id, sends.strict
+                sends.source.id, sends.strict
             );
         }
         out.push_str("        ],\n    },\n");
@@ -648,7 +588,7 @@ fn variants(known: &[(&str, &'static str)], names: &[String], kind: &str) -> Str
     format!("&[{}]", spelled.join(", "))
 }
 
-fn head_tables(out: &mut String, head: &Head) {
+fn head_tables(out: &mut String, head: &Entry<Head>) {
     let placeholders: Vec<String> = head
         .placeholders
         .iter()
@@ -668,31 +608,31 @@ fn head_tables(out: &mut String, head: &Head) {
     );
 }
 
-fn receivers(out: &mut String, receivers: &[Receiver]) {
+fn receivers(out: &mut String, receivers: &[Entry<Receiver>]) {
     out.push_str("        receivers: &[\n");
     for receiver in receivers {
         let _ = writeln!(
             out,
             "            Receiver {{ id: {:?}, classes: &{:?}, constructors: &{:?}, objects: &{:?} }},",
-            receiver.id, receiver.classes, receiver.constructors, receiver.objects
+            receiver.source.id, receiver.classes, receiver.constructors, receiver.objects
         );
     }
     out.push_str("        ],\n");
 }
 
-fn calls(out: &mut String, calls: &[Call]) {
+fn calls(out: &mut String, calls: &[Entry<Call>]) {
     out.push_str("        calls: &[\n");
     for call in calls {
         let on = match call.on.as_str() {
             "receiver" => "On::Receiver".to_string(),
             "any" => "On::Any".to_string(),
-            attribute => format!("On::Attribute({:?})", &attribute[1..]),
+            attribute => format!("On::Attribute({:?})", attribute.trim_start_matches('.')),
         };
         let params = variant_of(&PARAMS, &call.params, "").unwrap_or_default();
         let _ = writeln!(
             out,
             "            Call {{ id: {:?}, methods: &{:?}, functions: &{:?}, on: {on}, query: {}, params: Params::{params}, keywords: &{:?}, rows: {}, builds_rows: {}, reads: {:?}, wraps: &{:?}, chained_reads: {}, behaviours: {} }},",
-            call.id,
+            call.source.id,
             call.methods,
             call.functions,
             call.query,

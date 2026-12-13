@@ -161,8 +161,8 @@ pub fn percent_placeholders_in(sql: &str, backslash_escapes: bool) -> Vec<std::o
 pub fn has_double_colon(sql: &str) -> bool {
     let bytes = sql.as_bytes();
     let mut i = 0;
-    while i < bytes.len() {
-        i = match (bytes[i], bytes.get(i + 1)) {
+    while let Some(&byte) = bytes.get(i) {
+        i = match (byte, bytes.get(i + 1)) {
             (b'\'', _) => quoted_end(bytes, i, escape_string(bytes, i)),
             (b'"' | b'`', _) => quoted_end(bytes, i, false),
             (b'-', Some(b'-')) => line_end(bytes, i),

@@ -11,8 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-WORK = ROOT / "rust" / "target" / "ab"
+from ab import ROOT, WORK, base_tree, report
+
 TESTDATA = ROOT / "go" / "analyzer" / "testdata"
 PACKAGES = ("plain", "databasesql", "sqlxscany", "helpers")
 ENV = {**os.environ, "GOTOOLCHAIN": "auto", "GOFLAGS": "-mod=mod"}
@@ -22,12 +22,6 @@ vet's cache never answers; both sides compile the same packages.
 
     uv run python benchmarks/go_vet.py --base origin/main --scale 1,8,32
 """
-
-
-def git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
-    ).stdout.strip()
 
 
 def build(tree: Path, label: str) -> Path:
@@ -47,14 +41,6 @@ def build(tree: Path, label: str) -> Path:
         ["go", "build", "-o", str(out), "./cmd/sqlty-vet"], cwd=tree / "go", env=ENV, check=True
     )
     return out
-
-
-def base_tree(ref: str) -> tuple[Path, str]:
-    sha = git("rev-parse", "--short", ref)
-    tree = WORK / f"src-{sha}"
-    if not tree.exists():
-        git("worktree", "add", "--detach", str(tree), sha)
-    return tree, sha
 
 
 def project(root: Path, copies: int) -> list[Path]:
@@ -132,9 +118,7 @@ def main() -> int:
                 f"{line}\n"
                 for line in difflib.unified_diff(base, head, "base", "head", n=0, lineterm="")
             )
-    for failure in failures:
-        print(f"FAIL {failure}", file=sys.stderr)
-    return 1 if failures else 0
+    return report(failures)
 
 
 if __name__ == "__main__":

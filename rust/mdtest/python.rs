@@ -409,11 +409,7 @@ impl<'s> Run<'s> {
                             .collect::<Vec<_>>()
                     })
                     .collect();
-                if lines.is_empty() {
-                    "None".to_string()
-                } else {
-                    lines.join("\n")
-                }
+                lines_or_none(&lines)
             }
             "rows" => self.rows(text),
             "drivers" => {
@@ -424,11 +420,7 @@ impl<'s> Run<'s> {
                     .iter()
                     .map(|call| format!("{} {}", call.line, call.entry))
                     .collect();
-                if lines.is_empty() {
-                    "None".to_string()
-                } else {
-                    lines.join("\n")
-                }
+                lines_or_none(&lines)
             }
             _ => return Err(format!("not a Python assertion: {kind}")),
         })
@@ -444,11 +436,7 @@ impl<'s> Run<'s> {
             .iter()
             .flat_map(|(name, info)| row_lines(name, info))
             .collect();
-        if lines.is_empty() {
-            "None".to_string()
-        } else {
-            lines.join("\n")
-        }
+        lines_or_none(&lines)
     }
 
     fn rewrite(&self, text: &str) -> Result<String, String> {
@@ -930,4 +918,12 @@ fn signature_lines(help: &analyzer::SignatureHelp) -> String {
         })
         .collect();
     lines.join("\n")
+}
+
+fn lines_or_none(lines: &[String]) -> String {
+    if lines.is_empty() {
+        "None".to_string()
+    } else {
+        lines.join("\n")
+    }
 }

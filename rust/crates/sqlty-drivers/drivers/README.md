@@ -3,7 +3,7 @@
 What SQLTy knows about a database driver is declared here, one file per driver, instead of
 in the code of the engine and the hosts. `build.rs` compiles the files into static tables
 (`$OUT_DIR/drivers.rs`), so nothing is read or parsed at run time
-([spec](../../../../spec/hosts/README.md#drivers), [plan](../../../../plans/2026-12-12-driver-files.md)).
+([spec](../../../../spec/hosts/README.md#drivers)).
 
 ```toml
 # drivers/python/asyncpg.driver.toml

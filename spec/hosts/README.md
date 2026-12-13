@@ -49,7 +49,7 @@ in, what its calls return and in which row form, the host type it reads and send
 SQL type, and the words a message uses for it. The runtime helpers of
 `r[hosts.python.drivers.helpers]` and the project's own `[[functions]]` are not driver
 definitions.
-Status: planned (plans/2026-12-12-driver-files.md)
+Status: planned (plans/2026-02-13-future.md, "Driver definitions")
 
 r[hosts.drivers.reference]
 Each driver, call and value entry MUST carry a `reference` to the driver's documentation or
@@ -63,13 +63,13 @@ What a driver does that a table cannot say (asyncpg sending parameters untyped, 
 `psycopg.sql` composition model, sqlx reading `::` as an escaped `:`) MUST be a named
 behaviour that a definition selects and the engine implements once, so two drivers that
 behave alike share the code. A definition MUST NOT name engine functions.
-Status: planned (plans/2026-12-12-driver-files.md)
+Status: planned (plans/2026-02-13-future.md, "Driver definitions")
 
 r[hosts.drivers.coverage]
 The engine MUST report which call and value entries a query matched, and each entry MUST be
 asserted by an mdtest, Go test data case or `sqlty-wasm` test that names it, the way
 `-- rules:` asserts inference rules; a test MUST fail for an entry none asserts.
-Status: planned (plans/2026-12-12-driver-files.md)
+Status: planned (plans/2026-02-13-future.md, "Driver definitions")
 
 r[hosts.drivers.single-source]
 Outside the driver definitions and tests, engine and host code MUST NOT spell a driver's
@@ -79,7 +79,7 @@ tables, playground and documentation samples, and the runtime helpers
 (`r[hosts.python.drivers.helpers]`) are exempt. Go and TypeScript MUST NOT hand-write driver
 facts: they match calls and types by the compiled tables, keeping only the code that reads
 their language's syntax and types (`r[hosts.minimal]`).
-Status: planned (plans/2026-12-12-driver-files.md)
+Status: planned (plans/2026-02-13-future.md, "Driver definitions")
 
 r[hosts.drivers.budget]
 Matching calls by the compiled tables MUST NOT regress check time against the merge base
@@ -87,7 +87,7 @@ under `make bench-ab` (`r[perf.regressions]`), and stays linear (`r[perf.linear]
 is read for driver calls only when a substring search over its text, with searchers built
 once from the definitions, finds a package and a method name they declare (or
 `.objects.raw(`), and a call is looked up by its method name.
-Status: planned (plans/2026-12-12-driver-files.md)
+Status: planned (plans/2026-02-13-future.md, "Driver definitions")
 
 ## Parity
 
