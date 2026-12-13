@@ -1,3 +1,0 @@
-from sqlty import SQL
-import os
-q = SQL[tuple[int]]("--sql/nSELECT 1::INTEGER")

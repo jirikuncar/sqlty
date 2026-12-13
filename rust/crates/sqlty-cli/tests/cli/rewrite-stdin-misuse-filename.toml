@@ -1,0 +1,5 @@
+bin.name = "sqlty"
+args = ["rewrite", "app", "--stdin-filename", "x.py"]
+stdin = ""
+fs.base = "rewrite-stdin.in"
+status.code = 2

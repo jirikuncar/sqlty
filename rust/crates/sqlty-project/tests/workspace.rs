@@ -876,6 +876,12 @@ fn writes_a_module_as_the_commands_do() {
     let rewritten = sqlty_project::rewritten(text, &settings);
     assert!(rewritten.contains("q = SQL[tuple[int]]("), "{rewritten}");
     assert_eq!(sqlty_project::stripped(&rewritten, &settings), text);
+    let in_place = sqlty_project::rewritten_keeping_lines(text, &settings);
+    assert_eq!(in_place.lines().count(), text.lines().count(), "{in_place}");
+    assert!(
+        in_place.starts_with("from sqlty import SQL; q = SQL[tuple[int]]("),
+        "{in_place}"
+    );
     let formatted = sqlty_project::formatted(
         "q = \"\"\"--sql\nselect 1 from t where b=%s\"\"\"\n",
         &settings,

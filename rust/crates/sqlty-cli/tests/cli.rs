@@ -52,25 +52,36 @@ fn reference_names_each_command_and_how_its_options_are_written() {
     assert!(help.starts_with("The cursor: a Python file"), "{help}");
 }
 
-#[test]
-fn rewrite_of_standard_input_that_is_not_utf8_exits_2_and_prints_nothing() {
+fn rewrite_stdin(input: &[u8]) -> std::io::Result<std::process::Output> {
     use std::io::Write;
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sqlty"))
         .args(["rewrite", "-", "--isolated"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("sqlty starts");
+        .spawn()?;
     child
         .stdin
         .take()
-        .expect("piped stdin")
-        .write_all(b"q = \"\xff\"\n")
-        .expect("stdin takes the bytes");
-    let output = child.wait_with_output().expect("sqlty exits");
+        .ok_or(std::io::ErrorKind::BrokenPipe)?
+        .write_all(input)?;
+    child.wait_with_output()
+}
+
+#[test]
+fn rewrite_of_standard_input_that_is_not_utf8_exits_2_and_prints_nothing() {
+    let output = rewrite_stdin(b"q = \"\xff\"\n").expect("sqlty runs");
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("standard input"), "{stderr}");
+}
+
+#[test]
+fn rewrite_of_standard_input_keeps_its_byte_order_mark_and_line_ending() {
+    let output = rewrite_stdin(b"\xef\xbb\xbfimport os\r\nq = \"--sql\\nSELECT 1::INTEGER\"\r\n")
+        .expect("sqlty runs");
+    assert_eq!(output.status.code(), Some(0));
+    let expected = b"\xef\xbb\xbffrom sqlty import SQL\r\nimport os\r\nq = SQL[tuple[int]](\"--sql\\nSELECT 1::INTEGER\")\r\n";
+    assert_eq!(output.stdout, expected.to_vec());
 }

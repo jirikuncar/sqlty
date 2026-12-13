@@ -73,12 +73,8 @@ enum Command {
         /// as `SQL[UNTYPED](...)` (sentinel). Config: untyped in [tool.sqlty]
         #[arg(long, value_parser = ["skip", "sentinel"])]
         untyped: Option<String>,
-        /// With the path `-`, the file standard input stands for: its project's configuration
-        /// and schema apply (default: stdin.py in the current directory)
-        #[arg(long, value_name = "PATH")]
-        stdin_filename: Option<PathBuf>,
-        #[arg(long, hide = true)]
-        keep_lines: bool,
+        #[command(flatten)]
+        stdin: stdin::Stdin,
     },
     /// Strip SQL[T]("--sql\n...") wrappers back to plain strings
     Strip {
@@ -383,35 +379,30 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
         }) => skill(host, &name, install.as_deref(), list),
         Some(Command::Rewrite {
             common,
+            change,
             untyped,
-            stdin_filename,
-            keep_lines,
-            ..
-        }) if stdin::named(&common) => stdin::rewrite(
+            stdin,
+        }) if stdin::named(&common) => stdin.rewrite(
             host,
             common,
-            Opening {
-                severities,
-                untyped,
-                parse: false,
-                files: None,
-            },
-            stdin_filename.as_deref(),
-            keep_lines,
+            &change,
+            Opening::unparsed(severities, untyped),
         ),
         Some(Command::Rewrite {
             common,
             change,
             untyped,
-            ..
-        }) => transform(
-            host,
-            &common,
-            &change,
-            severities,
-            untyped,
-            Transform::Rewrite,
-        ),
+            stdin,
+        }) => stdin.unused().and_then(|()| {
+            transform(
+                host,
+                &common,
+                &change,
+                severities,
+                untyped,
+                Transform::Rewrite,
+            )
+        }),
         Some(Command::Strip { common, change }) => {
             transform(host, &common, &change, severities, None, Transform::Strip)
         }
@@ -640,16 +631,7 @@ fn transform(
     kind: Transform,
 ) -> Result<i32, String> {
     let (verb, done, participle) = kind.words();
-    let mut workspace = open_workspace(
-        host,
-        common,
-        Opening {
-            severities,
-            untyped,
-            parse: false,
-            files: None,
-        },
-    )?;
+    let mut workspace = open_workspace(host, common, Opening::unparsed(severities, untyped))?;
     report_unreadable(host, &workspace);
     let files = workspace.files().to_vec();
     if files.is_empty() && workspace.unreadable().is_empty() {

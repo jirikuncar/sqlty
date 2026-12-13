@@ -44,6 +44,15 @@ impl Opening {
             files: None,
         }
     }
+
+    pub fn unparsed(severities: Vec<(String, String)>, untyped: Option<String>) -> Self {
+        Self {
+            severities,
+            untyped,
+            parse: false,
+            files: None,
+        }
+    }
 }
 
 pub(crate) fn open_workspace(

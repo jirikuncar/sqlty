@@ -1,5 +1,5 @@
 bin.name = "sqlty"
-args = ["rewrite", "-", "--stdin-filename", "app/new.py", "--keep-lines", "-c", "param-types = false"]
+args = ["rewrite", "-", "--stdin-filename", "app/new.py", "--keep-lines", "--quiet", "-c", "param-types = false"]
 stdin = """
 import os
 

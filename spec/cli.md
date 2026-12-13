@@ -17,9 +17,9 @@ output, changing no file. `--stdin-filename PATH` names the file it stands for (
 schema and overrides, and an excluded path is written back unchanged. The output keeps the
 input's byte order mark and line ending (`r[hosts.python.source.encoding]`). On any error,
 input that is not UTF-8 included, the command MUST exit 2 and write nothing to standard
-output.
-Verified by: rust/crates/sqlty-cli/tests/cli.rs
-Status: planned (plans/2026-12-12-pure-python-package.md)
+output. `--check` and `--diff` with `-`, and `--stdin-filename` or `--keep-lines` without
+it, MUST exit 2.
+Verified by: rust/crates/sqlty-cli/tests/cli.rs, rust/crates/sqlty-cli/tests/cli/rewrite-stdin.toml, rust/crates/sqlty-cli/tests/cli/rewrite-stdin-excluded.toml, rust/crates/sqlty-cli/tests/cli/rewrite-stdin-misuse-check.toml
 
 r[cli.commands]
 The commands are `rewrite`, `strip`, `format`, `check`, `complete`, `breaking`, `rule`,

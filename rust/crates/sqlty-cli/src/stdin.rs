@@ -1,28 +1,64 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use clap::Args;
 use sqlty_project::Shared;
 use sqlty_python::project::{Files, Listing, Read};
 
-use crate::args::Common;
+use crate::args::{Change, Common};
 use crate::host::Host;
 use crate::open::{open_workspace, pure, Opening};
 
-/// Whether the one path named is `-`: the source comes from standard input.
 pub(crate) fn named(common: &Common) -> bool {
     matches!(&common.paths[..], [path] if path == Path::new("-"))
 }
 
-/// `rewrite -`: rewrite standard input as the file `filename` of its project and print it.
-pub(crate) fn rewrite(
+#[derive(Args)]
+pub(crate) struct Stdin {
+    /// With the path `-`, the file standard input stands for: its project's configuration
+    /// and schema apply (default: stdin.py in the current directory)
+    #[arg(long, value_name = "PATH")]
+    stdin_filename: Option<PathBuf>,
+    #[arg(long, hide = true)]
+    keep_lines: bool,
+}
+
+impl Stdin {
+    pub(crate) fn unused(&self) -> Result<(), String> {
+        match (&self.stdin_filename, self.keep_lines) {
+            (Some(_), _) => Err("--stdin-filename needs the path -".to_string()),
+            (None, true) => Err("--keep-lines needs the path -".to_string()),
+            (None, false) => Ok(()),
+        }
+    }
+
+    pub(crate) fn rewrite(
+        &self,
+        host: &mut dyn Host,
+        common: Common,
+        change: &Change,
+        opening: Opening,
+    ) -> Result<i32, String> {
+        match change.check || change.diff {
+            true => Err("--check and --diff take files, not -".to_string()),
+            false => rewrite(host, common, opening, self),
+        }
+    }
+}
+
+fn rewrite(
     host: &mut dyn Host,
     mut common: Common,
     opening: Opening,
-    filename: Option<&Path>,
-    keep_lines: bool,
+    stdin: &Stdin,
 ) -> Result<i32, String> {
     let text = host.stdin()?;
-    let path = pure(filename.unwrap_or(Path::new("stdin.py")));
+    let path = pure(
+        stdin
+            .stdin_filename
+            .as_deref()
+            .unwrap_or(Path::new("stdin.py")),
+    );
     let overlay = Overlay {
         files: host.files(),
         path: host.cwd().join(&path),
@@ -46,7 +82,7 @@ pub(crate) fn rewrite(
             &sqlty_project::skipped_strings(&source, &settings),
         );
     }
-    let rewritten = match keep_lines {
+    let rewritten = match stdin.keep_lines {
         true => sqlty_project::rewritten_keeping_lines(&source, &settings),
         false => sqlty_project::rewritten(&source, &settings),
     };
