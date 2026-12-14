@@ -210,6 +210,25 @@ fn a_missing_root_and_an_unreadable_gitignore_are_nothing() {
 }
 
 #[test]
+fn schema_numbers_sort_by_value() {
+    let tree = Tree::new(&[
+        ("/n/m/V10__c.sql", Some("")),
+        ("/n/m/V2__b.sql", Some("")),
+        ("/n/m/V01__a.sql", Some("")),
+    ]);
+    let names = |entry: &str| {
+        let (found, _) = schema_files(&[entry.to_string()], Path::new("/n"), &tree).unwrap();
+        found
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    let expected = ["V01__a.sql", "V2__b.sql", "V10__c.sql"];
+    assert_eq!(names("m"), expected);
+    assert_eq!(names("m/*.sql"), expected);
+}
+
+#[test]
 fn schema_entries_name_files_directories_and_globs() {
     let tree = Tree::new(&[
         ("/p/db/b.sql", Some("")),
