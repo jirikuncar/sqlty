@@ -21,6 +21,7 @@ COVERAGE = {
     "config.keys": "configuration key",
     "cli.commands": "CLI command",
     "hosts.wasm.protocol": "WebAssembly operation",
+    "hosts.service": "service operation",
 }
 
 
@@ -131,12 +132,24 @@ def wasm_ops(root: Path) -> set[str]:
     return ops
 
 
+def service_ops(root: Path) -> set[str]:
+    text = (root / "rust" / "crates" / "sqlty-cli" / "src" / "service.rs").read_text(
+        encoding="utf-8"
+    )
+    body = re.search(r"enum Request \{(.*?)\n\}", text, re.DOTALL)
+    return {
+        variant.lower()
+        for variant in re.findall(r"^    ([A-Z]\w*)\b", body[1] if body else "", re.M)
+    }
+
+
 def coverage_problems(found: dict[str, Requirement], root: Path) -> list[str]:
     expected = {
         "diagnostics.rules.groups": front_matter_groups(root),
         "config.keys": config_keys(root),
         "cli.commands": cli_commands(root),
         "hosts.wasm.protocol": wasm_ops(root),
+        "hosts.service": service_ops(root),
     }
     problems = []
     for identifier, names in expected.items():

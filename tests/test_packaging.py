@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tomllib
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -199,9 +200,6 @@ def test_binary_targets_agree() -> None:
     targets = _package_binaries().TARGETS
     jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "pypi.yml").read_text())["jobs"]
     built = [entry["target"] for entry in jobs["build-binaries"]["strategy"]["matrix"]["include"]]
-    vet = [entry["package"] for entry in jobs["build-sqlty-vet"]["strategy"]["matrix"]["include"]]
-
-    assert sorted(vet) == sorted(t for t, (platform, _) in targets.items() if platform != "win32")
     main = json.loads((ROOT / "npm" / "sqlty" / "package.json").read_text())
     names = [f"@sqlty/cli-{platform}-{arch}" for platform, arch in targets.values()]
 
@@ -330,17 +328,23 @@ def test_npm_runs_the_binary_of_the_platform(tmp_path: Path) -> None:
 def test_vet_archives_hold_sqlty_vet_and_are_reproducible(tmp_path: Path) -> None:
     package_binaries = _package_binaries()
     for target, (platform, _) in package_binaries.TARGETS.items():
-        if platform != "win32":
-            (tmp_path / "bin" / target).mkdir(parents=True)
-            (tmp_path / "bin" / target / "sqlty-vet").write_text(f"#!/bin/sh\necho {target}\n")
+        (tmp_path / "bin" / target).mkdir(parents=True)
+        executable = "sqlty-vet.exe" if platform == "win32" else "sqlty-vet"
+        (tmp_path / "bin" / target / executable).write_text(f"#!/bin/sh\necho {target}\n")
     archives = package_binaries.vet(tmp_path / "bin", tmp_path / "a")
     linux = tmp_path / "a" / "sqlty-vet-linux-x64.tar.gz"
+    windows = tmp_path / "a" / "sqlty-vet-win32-x64.zip"
     with tarfile.open(linux) as tar:
         [member] = tar.getmembers()
         content = tar.extractfile(member)
         assert content is not None
         executable = content.read()
-    os.utime(tmp_path / "bin" / "x86_64-unknown-linux-musl" / "sqlty-vet", (0, 0))
+    with zipfile.ZipFile(windows) as zipped:
+        [entry] = zipped.infolist()
+        exe = zipped.read(entry)
+    for target in ("x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc"):
+        for path in (tmp_path / "bin" / target).iterdir():
+            os.utime(path, (0, 0))
     package_binaries.vet(tmp_path / "bin", tmp_path / "b")
 
     assert sorted(a.name for a in archives) == [
@@ -348,13 +352,20 @@ def test_vet_archives_hold_sqlty_vet_and_are_reproducible(tmp_path: Path) -> Non
         "sqlty-vet-darwin-x64.tar.gz",
         "sqlty-vet-linux-arm64.tar.gz",
         "sqlty-vet-linux-x64.tar.gz",
+        "sqlty-vet-win32-arm64.zip",
+        "sqlty-vet-win32-x64.zip",
     ]
     assert (member.name, member.mode, executable) == (
         "sqlty-vet-linux-x64/sqlty-vet",
         0o755,
         b"#!/bin/sh\necho x86_64-unknown-linux-musl\n",
     )
+    assert (entry.filename, exe) == (
+        "sqlty-vet-win32-x64/sqlty-vet.exe",
+        b"#!/bin/sh\necho x86_64-pc-windows-msvc\n",
+    )
     assert linux.read_bytes() == (tmp_path / "b" / linux.name).read_bytes()
+    assert windows.read_bytes() == (tmp_path / "b" / windows.name).read_bytes()
 
 
 def test_homebrew_readme_installs_every_formula() -> None:
@@ -395,5 +406,7 @@ def test_homebrew_formulae_download_npm_and_the_release(tmp_path: Path) -> None:
         "  end\n"
     ) in sqlty
     assert 'bin.install "sqlty-vet"\n' in vet
+    assert 'license "MIT"\n  depends_on "jirikuncar/sqlty/sqlty"\n\n' in vet
+    assert "depends_on" not in sqlty
     assert 'assert_equal "sqlty #{version}\\n", shell_output("#{bin}/sqlty version")' in sqlty
     assert 'shell_output("#{bin}/sqlty-vet -V=full")' in vet

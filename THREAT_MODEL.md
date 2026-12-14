@@ -17,8 +17,8 @@ database and never runs the queries or the code it analyzes. The engine is Rust
 - the native `sqlty` executable on npm and Homebrew (`sqlty-cli`);
 - the language server (`sqlty server`, `sqlty-lsp`);
 - WebAssembly in `@sqlty/wasm`, the docs playground and the VS Code extension;
-- the Go module (`go/`, preview): the analyzer under `go vet` and golangci-lint, linking
-  the engine through the C ABI of `sqlty-ffi`, and the `pgxq` runtime helpers.
+- the Go module (`go/`, preview): the analyzer under `go vet` and golangci-lint, asking
+  the `sqlty` executable on `PATH` (`sqlty service`), and the `pgxq` runtime helpers.
 
 ## Trust boundaries
 
@@ -53,7 +53,7 @@ Untrusted:
 | Language server | `sqlty-lsp`, `sqlty-cli/src/server.rs`, `sqlty-ext/src/server.rs` | a document crashing or stalling the server; a URI that reads or writes outside the workspace |
 | Playground | `docs/assets/playground/`, `sqlty-wasm` | script injection from a share link or a deck; a link loading a deck, engine or model from another origin |
 | Claude Code hook (opt-in) | `hooks/` | running anything but `git` and the `sqlty` of the project's own `.venv` or `PATH`, or acting on an edit outside a SQLTy project |
-| Go analyzer | `go/analyzer/`, `go/engine/`, `sqlty-ffi`, `go/action.yml` | a query, struct or schema crashing `go vet` through the C ABI (a panic must come back as `internal-error`), the analyzer running or importing the code it checks, or a finding spanning lines and starting a workflow command in the action |
+| Go analyzer | `go/analyzer/`, `go/engine/`, `sqlty-cli` `service.rs`, `go/action.yml` | a query, struct or schema crashing `sqlty service` (a panic must come back as `internal-error`), the analyzer running a `sqlty` other than the one on `PATH` (a relative `PATH` entry is refused) or of another version, or running or importing the code it checks, the action installing a `sqlty` or `sqlty-vet` whose digest its registry does not record, or a finding spanning lines and starting a workflow command in the action |
 | VS Code extension | `editors/vscode/src/` | running a binary or interpreter from the workspace (`sqlty.path`, `sqlty.interpreter`) before the workspace is trusted |
 | Runtime library | `src/sqlty/__init__.py`, `src/sqlty/drivers/` | a parameter value reaching SQL text instead of being bound; `row_factory` constructing anything other than the declared row type |
 | Releases | `.github/workflows/pypi.yml`, `vscode.yml` | a pull request or workflow input that reaches publishing credentials, or a published artifact not built from the tagged commit |

@@ -368,11 +368,10 @@ rust/
     ├── sqlty-python/    # Python source: ruff parser, rewriter, checker, fixer, row types
     ├── sqlty-format/    # sqlty format: query strings laid out by sqruff
     ├── sqlty-project/   # A project read from disk: settings, helpers, checks
-    ├── sqlty-cli/       # Every sqlty command; main.rs is the standalone sqlty executable
+    ├── sqlty-cli/       # Every sqlty command; main.rs is the standalone sqlty executable; service.rs answers sqlty-vet
     ├── sqlty-lsp/       # The language server of sqlty server; editor/ answers for sqlty-wasm too
     ├── sqlty-wasm/      # JSON in, JSON out: @sqlty/wasm (npm/wasm) and the docs playground (make wasm)
     ├── sqlty-ext/       # PyO3 module sqlty._core; cli.rs runs sqlty-cli
-    ├── sqlty-ffi/       # C ABI the Go module links: settings as check reads them, the query op
     └── sqlty-bench/     # Criterion benchmarks (make bench-rust)
 editors/vscode/          # VS Code client of sqlty server; see its README
 go/                      # Go module (preview): sqlty.SQL[R, P], pgxq, the go vet analyzer

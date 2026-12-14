@@ -15,7 +15,7 @@ Argument: the approved delta (branch or requirement identifiers) or an issue.
    and the expected cost per query.
 2. **Reuse.** Before writing a scanner, helper, table or type, search for one (`rg` on the
    concept, the module that parses the same syntax, the engine behind `sqlty-wasm` and
-   `sqlty-ffi`). Extend it.
+   `sqlty service`). Extend it.
 3. **Tests first.** One mdtest or crate test per cited requirement, with a reported and an
    accepted case and the inputs from step 1. Run them red.
 4. **Code.** Fix what the edit hook reports before the next edit. Start from the shapes the

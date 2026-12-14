@@ -85,8 +85,9 @@ user, err := pgxq.One(ctx, conn, GetUser, "ada@example.com") // user is User
 
 A NULL-able column needs a pointer, `sql.Null*` or `pgtype` field; `sqlty.NoRows` is the `R`
 of a statement without rows and `sqlty.NoParams` the `P` of a query without parameters.
-`brew install jirikuncar/sqlty/sqlty-vet` installs it (Linux and macOS), or `make go-vet`
-builds it from a checkout; run `go vet -vettool=$(which sqlty-vet) ./...`. See
+It asks the `sqlty` executable of its own version:
+`brew install jirikuncar/sqlty/sqlty jirikuncar/sqlty/sqlty-vet` installs both, or `make go-vet`
+builds both from a checkout; run `go vet -vettool=$(which sqlty-vet) ./...`. See
 [Go](https://sqlty.kuncar.dev/recipes/go/).
 
 ## Reference

@@ -41,7 +41,7 @@ Everything else is a Nit. A finding you could not reproduce is Unverified.
 - **Panics.** The CLI reports a panic as a crash; only `check::module` turns one into
   `internal-error`; in `sqlty server` it ends the server or stops checking; wasm32 traps.
 - **Parity.** A behavior change reaches every host that runs it: `sqlty-cli`,
-  `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `sqlty-ffi` and `go/`, `editors/vscode`,
+  `sqlty-project`, `sqlty-lsp`, `sqlty-wasm`, `sqlty service` and `go/`, `editors/vscode`,
   `npm/` (ESLint), the playground settings. A deliberate difference is listed in the plan.
 - **CPython.** Rebuilt Python text matches `ast.unparse` and the interpreter, including
   `LEGACY_FIELD_TEXT` across 3.12 to 3.15. Test against the interpreter.

@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VERSION = r"(?P<version>\d+\.\d+\.\d+[\w.+-]*)"
 JSON_VERSION = re.compile(rf'"version": "{VERSION}"')
 PRE_COMMIT_REV = re.compile(rf"rev: v{VERSION}\n")
+GO_DOCS = re.compile(rf"(?:@v?|==|sqlty-vet |executable |    version: v){VERSION}\b")
 PLACES: list[tuple[str, re.Pattern[str], int]] = [
     ("rust/Cargo.toml", re.compile(rf'\[workspace\.package\]\nversion = "{VERSION}"'), 1),
     ("rust/Cargo.toml", re.compile(rf'path = "crates/sqlty-[\w-]+", version = "{VERSION}"'), 9),
@@ -33,15 +34,17 @@ PLACES: list[tuple[str, re.Pattern[str], int]] = [
     (
         "rust/Cargo.lock",
         re.compile(rf'name = "sqlty[\w-]*"\nversion = "{VERSION}"\n(?!source)'),
-        13,
+        12,
     ),
     (".claude-plugin/plugin.json", JSON_VERSION, 1),
     (".claude-plugin/marketplace.json", JSON_VERSION, 2),
     (".codex-plugin/plugin.json", JSON_VERSION, 1),
     (".cursor-plugin/plugin.json", JSON_VERSION, 1),
     ("docs/recipes/ci.md", PRE_COMMIT_REV, 1),
-    ("docs/recipes/go.md", re.compile(rf"uses: jirikuncar/sqlty/go@v{VERSION}\n"), 2),
+    ("docs/installation/go.md", GO_DOCS, 3),
+    ("docs/recipes/go.md", GO_DOCS, 10),
     ("go/action.yml", re.compile(rf"default: {VERSION} # scripts/bump_version.py\n"), 1),
+    ("go/engine/engine.go", re.compile(rf'const Version = "{VERSION}"\n'), 1),
     ("skills/sqlty-ci/SKILL.md", PRE_COMMIT_REV, 1),
     ("npm/sqlty/package.json", re.compile(rf'"(?:version|@sqlty/cli-[\w-]+)": "{VERSION}"'), 7),
     ("npm/wasm/package.json", JSON_VERSION, 1),

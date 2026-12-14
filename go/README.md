@@ -17,19 +17,19 @@ user, err := pgxq.One(ctx, conn, GetUser, "ada@example.com") // user is User
 | `.../go/analyzer` | The `go/analysis` analyzer |
 | `.../go/cmd/sqlty-vet` | The analyzer for `go vet -vettool` |
 | `.../go/golangci` | The analyzer as a golangci-lint module plugin |
-| `.../go/engine` | The SQLTy engine, linked from `rust/target/release/libsqlty_ffi.a` |
+| `.../go/engine` | Asks the `sqlty` executable on `PATH` (`sqlty service`) |
 
-`sqlty` and `pgxq` need no engine. The analyzer links it as a static library: `sqlty-vet`
-comes prebuilt (`brew install jirikuncar/sqlty/sqlty-vet`, macOS and Linux with glibc 2.35
-or newer), and from a checkout of this repository:
+Everything is plain Go. The analyzer asks the `sqlty` executable of its own version:
+`brew install jirikuncar/sqlty/sqlty jirikuncar/sqlty/sqlty-vet` installs both, and from a checkout of this
+repository:
 
 ```console
-make go-vet       # build the engine and rust/target/go/sqlty-vet, go vet the example
+make go-vet       # build sqlty and rust/target/go/sqlty-vet, go vet the example
 make go-test      # the analyzer's tests
 ```
 
-In GitHub Actions, `uses: jirikuncar/sqlty/go@vX.Y.Z` installs `sqlty-vet` and runs it
-under `go vet`.
+In GitHub Actions, `uses: jirikuncar/sqlty/go@vX.Y.Z` installs `sqlty-vet` and `sqlty`
+and runs `go vet`.
 
 Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
 [Go](https://sqlty.kuncar.dev/installation/go/) (preview).

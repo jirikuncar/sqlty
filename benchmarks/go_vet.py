@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import ctypes
 import difflib
 import os
+import resource
 import shutil
 import statistics
 import subprocess
@@ -11,36 +14,35 @@ import tempfile
 import time
 from pathlib import Path
 
-from ab import ROOT, WORK, base_tree, report, target_dir
+import ab
+from ab import ROOT, WORK, base_tree, report
 
 TESTDATA = ROOT / "go" / "analyzer" / "testdata"
 PACKAGES = ("plain", "databasesql", "sqlxscany", "helpers")
+PR_SET_CHILD_SUBREAPER = 36
 ENV = {**os.environ, "GOTOOLCHAIN": "auto", "GOFLAGS": "-mod=mod"}
 DESCRIPTION = """Interleaved A/B of `go vet -vettool=sqlty-vet` between a base ref and the working
 tree, over copies of go/analyzer/testdata packages. Each run edits every copied file, so go
-vet's cache never answers; both sides compile the same packages.
+vet's cache never answers; both sides compile the same packages. CPU counts the `sqlty
+service` processes too: this process adopts them.
 
     uv run python benchmarks/go_vet.py --base origin/main --scale 1,8,32
 """
 
 
-def build(tree: Path, label: str) -> Path:
-    cargo = {**ENV, "CARGO_TARGET_DIR": str(target_dir(tree))}
+def build(tree: Path, label: str) -> tuple[Path, dict[str, str]]:
+    sqlty = WORK / "bin" / f"vet-{label}" / "sqlty"
+    sqlty.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ab.build(tree, label), sqlty)
+    sqlty.chmod(0o755)
+    vet = sqlty.parent / "sqlty-vet"
     subprocess.run(
-        ["cargo", "build", "--release", "--quiet", "-p", "sqlty-ffi"],
-        cwd=tree / "rust",
-        env=cargo,
+        ["go", "build", "-o", str(vet), "./cmd/sqlty-vet"],
+        cwd=tree / "go",
+        env={**ENV, "CGO_ENABLED": "0"},
         check=True,
     )
-    lib = tree / "rust" / "target" / "release" / "libsqlty_ffi.a"
-    lib.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(target_dir(tree) / "release" / "libsqlty_ffi.a", lib)
-    out = WORK / "bin" / f"vet-{label}"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["go", "build", "-o", str(out), "./cmd/sqlty-vet"], cwd=tree / "go", env=ENV, check=True
-    )
-    return out
+    return vet, {**ENV, "PATH": f"{sqlty.parent}{os.pathsep}{ENV['PATH']}"}
 
 
 def project(root: Path, copies: int) -> list[Path]:
@@ -58,22 +60,32 @@ def project(root: Path, copies: int) -> list[Path]:
     return files
 
 
-def run(vet: Path, root: Path, files: list[Path], salt: int) -> tuple[float, float, bytes]:
+def run(
+    vet: tuple[Path, dict[str, str]], root: Path, files: list[Path], salt: int
+) -> tuple[float, float, bytes]:
     for path in files:
         with path.open("a") as out:
             out.write(f"\n// {salt}\n")
+    before = cpu()
     started = time.perf_counter()
-    proc = subprocess.Popen(
-        ["go", "vet", f"-vettool={vet}", "./..."],
+    proc = subprocess.run(
+        ["go", "vet", f"-vettool={vet[0]}", "./..."],
         cwd=root,
-        env=ENV,
+        env=vet[1],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
+        check=False,
     )
-    err = proc.stderr.read() if proc.stderr else b""
-    _, _, usage = os.wait4(proc.pid, 0)
     wall = time.perf_counter() - started
-    return wall, usage.ru_utime + usage.ru_stime, b"\n".join(sorted(err.splitlines()))
+    with contextlib.suppress(ChildProcessError):
+        while True:
+            os.wait()
+    return wall, cpu() - before, b"\n".join(sorted(proc.stderr.splitlines()))
+
+
+def cpu() -> float:
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
 
 
 def main() -> int:
@@ -85,6 +97,7 @@ def main() -> int:
     ap.add_argument("--repeats", type=int, default=5)
     ap.add_argument("--tolerance", type=float, default=0.10, help="allowed CPU regression")
     args = ap.parse_args()
+    ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1)
 
     tree, sha = base_tree(args.base)
     vets = {"base": build(tree, f"base-{sha}"), "head": build(ROOT, "head")}

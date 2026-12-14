@@ -18,7 +18,7 @@ github.com/jirikuncar/sqlty/go/cmd/sqlty-vet@vX.Y.Z`, and a `.custom-gcl.yml` pl
 with `version: vX.Y.Z` and no `path`. Each release MUST ship `sqlty-vet` for every platform
 the `sqlty` executable ships for: Linux (static, glibc and Alpine alike) and Windows on x64
 and arm64, and macOS on x64 and arm64.
-Status: planned (plans/2026-12-12-go-vet-service.md)
+Verified by: go/cmd/sqlty-vet/main_test.go::TestBuildsWithoutCgoForEveryPlatform, tests/test_packaging.py::test_vet_archives_hold_sqlty_vet_and_are_reproducible
 
 r[hosts.go.service]
 `sqlty-vet` MUST reach the engine by starting `sqlty service VERSION`, VERSION being its own
@@ -26,7 +26,7 @@ version (as `scripts/bump_version.py` writes it, no leading `v`), with the `sqlt
 `PATH` names, at most once per process, and ask it every question of the run over that one
 process, each request naming the directory of the nearest `go.mod` above its file as its
 root. It MUST NOT run a `sqlty` found through a relative `PATH` entry.
-Status: planned (plans/2026-12-12-go-vet-service.md)
+Verified by: go/engine/engine_test.go::TestNoSqltyOnPathOrOnlyInARelativeEntryIsNone, go/engine/engine_test.go::TestQueryTypesColumnsAndParams
 
 r[hosts.go.service.version]
 When `sqlty` is missing, or `sqlty service` exits before answering, `sqlty-vet` MUST fail
@@ -35,7 +35,7 @@ each package it checks with one error and no findings, naming its own version, t
 example: `sqlty-vet 0.12.0 needs the sqlty executable 0.12.0 on PATH, found 0.11.0 (npm i -g
 @sqlty/cli@0.12.0, brew install jirikuncar/sqlty/sqlty, uv tool install sqlty==0.12.0)`. Go
 MUST NOT parse SQL or judge a finding itself in that case.
-Status: planned (plans/2026-12-12-go-vet-service.md)
+Verified by: go/engine/engine_test.go::TestASqltyOfAnotherVersionIsRefusedWithHowToInstallThisOne, go/cmd/sqlty-vet/main_test.go::TestWithoutSqltyEveryPackageFailsWithHowToInstallIt
 
 r[hosts.go.drivers]
 A string literal, named constant or constant concatenation passed as the query of a

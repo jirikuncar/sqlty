@@ -5,10 +5,8 @@ description: Type raw SQL in Go as a generic SQL[R, P] string and check each que
 # Go (go vet and golangci-lint)
 
 !!! warning "Preview"
-    `go get github.com/jirikuncar/sqlty/go` gives `sqlty.SQL` and `pgxq`, which need no
-    engine. The analyzer links the engine: `sqlty-vet` comes prebuilt for macOS and
-    Linux with glibc 2.35 or newer (not Alpine), and the golangci-lint plugin builds
-    from a checkout.
+    `go get github.com/jirikuncar/sqlty/go` gives `sqlty.SQL` and `pgxq`. The analyzer
+    asks the `sqlty` executable of its own release, which checks the SQL.
 
 A query in Go is a string, and the struct you scan it into is a guess. pgx reports a
 wrong guess when the query runs, here on the row of a user without posts:
@@ -324,9 +322,25 @@ entry of its SQL type.
 
 ## Run it in go vet
 
-`brew install jirikuncar/sqlty/sqlty-vet` installs `sqlty-vet` on its own, without
-`sqlty`. From a checkout of the repository, `make go-vet` builds it into
-`rust/target/go/`. Then run it on your module:
+`sqlty-vet` is plain Go. It starts the `sqlty` executable of its own version from `PATH`
+and asks it about each query. `brew install jirikuncar/sqlty/sqlty jirikuncar/sqlty/sqlty-vet`
+installs both. Or
+pin it in `go.mod` and install `sqlty` of the same version (`npm i -g @sqlty/cli@0.10.0` or
+`uv tool install sqlty==0.10.0`):
+
+```bash
+go get -tool github.com/jirikuncar/sqlty/go/cmd/sqlty-vet@v0.10.0
+go vet -vettool=$(go tool -n sqlty-vet) ./...
+```
+
+Without that `sqlty`, each package fails with how to install it:
+
+```console
+$ go vet -vettool=$(which sqlty-vet) ./...
+sqlty-vet 0.10.0 needs the sqlty executable 0.10.0 on PATH, found none (npm i -g @sqlty/cli@0.10.0, brew install jirikuncar/sqlty/sqlty, uv tool install sqlty==0.10.0)
+```
+
+Then run it on your module:
 
 ```console
 $ go vet -vettool=$(which sqlty-vet) ./...
@@ -371,8 +385,8 @@ $ go vet -vettool=$(which sqlty-vet) -fix -diff ./...
 `golangci-lint run --fix` and the playground's "Fix All in File" apply the same fixes.
 
 In GitHub Actions, the action in the repository's `go` directory downloads the `sqlty-vet`
-of its release (the GitHub Release `go/vX.Y.Z`), checks it against the digest GitHub
-records for the asset, and runs it under `go vet`. Each finding fails the job and stays in
+of its release (the GitHub Release `go/vX.Y.Z`) and the `sqlty` it asks (from npm), checks
+each against the digest its registry records, and runs `go vet`. Each finding fails the job and stays in
 the log; GitHub annotates the first ones on their lines:
 
 ```yaml
@@ -387,7 +401,7 @@ the log; GitHub annotates the first ones on their lines:
 
 The release follows the action's commit, so pinning the action to a commit SHA pins
 `sqlty-vet` too; `version` picks another. With `install-only: true` it only installs
-`sqlty-vet` and puts it on `PATH`, for a `go vet` of your own, such as one per module:
+both and puts them on `PATH`, for a `go vet` of your own, such as one per module:
 
 ```yaml
 - uses: jirikuncar/sqlty/go@v0.10.0
@@ -399,7 +413,7 @@ The release follows the action's commit, so pinning the action to a commit SHA p
     VETTOOL: ${{ steps.sqlty.outputs.path }}
 ```
 
-It runs on Linux and macOS runners.
+It runs on Linux, macOS and Windows runners.
 
 Each finding is reported at the query, or at the call for its arguments. `[rules]`
 sets the severity of every rule: `ignore` turns one off, and any other severity fails
@@ -430,8 +444,8 @@ var Purge = sqlty.SQL[sqlty.NoRows, sqlty.NoParams](`DELETE FROM legacy_users`) 
 ## Run it in golangci-lint
 
 The analyzer is a golangci-lint [module plugin](https://golangci-lint.run/docs/plugins/module-plugins/).
-`golangci-lint custom` builds a golangci-lint with it, from `.custom-gcl.yml`, with `path`
-at the `go` directory of a checkout whose engine `make go-lib` built:
+`golangci-lint custom` builds a golangci-lint with it from `.custom-gcl.yml`. It asks
+`sqlty` as `sqlty-vet` does, so install the `sqlty` of the same version:
 
 ```yaml
 version: v2.12.2
@@ -439,7 +453,7 @@ name: golangci-sqlty
 plugins:
   - module: github.com/jirikuncar/sqlty/go
     import: github.com/jirikuncar/sqlty/go/golangci
-    path: /path/to/sqlty/go
+    version: v0.10.0
 ```
 
 and `.golangci.yml` enables it:
@@ -472,7 +486,7 @@ cannot load an analyzer of its own, so the findings come on save, not as you typ
 above and a program that runs them. From a checkout:
 
 ```console
-$ make go-vet          # build the engine and sqlty-vet, then go vet the example
+$ make go-vet          # build sqlty and sqlty-vet, then go vet the example
 $ make go-example      # the same, then build go/example/app
 $ make go-lint         # golangci-lint with the plugin on the example
 $ make go-test         # the analyzer's own tests

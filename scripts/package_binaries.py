@@ -5,7 +5,7 @@
     python scripts/package_binaries.py homebrew 0.7.1 dist/tarballs dist/Formula [sqlty sqlty-vet]
 
 ``dist/bin/<target>/`` holds the executable built for each Rust target, with ``sqlty-vet``
-(the go vet tool) beside it on Linux and macOS. ``sqlty`` ships in the ``@sqlty/cli-*``
+(the go vet tool, which asks ``sqlty``) beside it. ``sqlty`` ships in the ``@sqlty/cli-*``
 npm packages and ``sqlty-vet`` in archives on a GitHub Release of its own, on the Go
 module's tag ``go/vX.Y.Z``. ``dist/tarballs/`` holds the
 ``npm pack`` tarballs of the platform packages and the ``sqlty-vet`` archives: the
@@ -21,6 +21,7 @@ import json
 import shutil
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,7 +44,7 @@ class {cls} < Formula
   homepage "https://sqlty.kuncar.dev/"
   version "{version}"
   license "MIT"
-
+{depends}
   on_macos do
     on_arm do
 {aarch64-apple-darwin}
@@ -75,6 +76,7 @@ FORMULAE = {
     "sqlty": (
         "Type checker and linter for raw SQL in Python",
         "sqlty-cli-{system}-{version}.tgz",
+        "",
         REGISTRY + "/@sqlty/cli-{system}/-/cli-{system}-{version}.tgz",
         '    bin.install "bin/sqlty"\n'
         '    generate_completions_from_executable(bin/"sqlty", "generate-shell-completion")',
@@ -83,6 +85,7 @@ FORMULAE = {
     "sqlty-vet": (
         "Check raw SQL in Go code against a database schema under go vet",
         "sqlty-vet-{system}.tar.gz",
+        '  depends_on "jirikuncar/sqlty/sqlty"\n',
         RELEASES + "/go/v{version}/sqlty-vet-{system}.tar.gz",
         '    bin.install "sqlty-vet"',
         'assert_match "sqlty-vet version", shell_output("#{bin}/sqlty-vet -V=full")',
@@ -132,9 +135,10 @@ def vet(binaries: Path, out: Path) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     written = []
     for target, (platform, arch) in TARGETS.items():
-        if platform == "win32":
-            continue
         name = f"sqlty-vet-{platform}-{arch}"
+        if platform == "win32":
+            written.append(_zip(binaries / target / "sqlty-vet.exe", out / f"{name}.zip", name))
+            continue
         executable = binaries / target / "sqlty-vet"
         info = tarfile.TarInfo(f"{name}/sqlty-vet")
         info.size, info.mode = executable.stat().st_size, 0o755
@@ -150,10 +154,18 @@ def vet(binaries: Path, out: Path) -> list[Path]:
     return written
 
 
+def _zip(executable: Path, archive: Path, name: str) -> Path:
+    info = zipfile.ZipInfo(f"{name}/{executable.name}")
+    info.external_attr, info.compress_type = 0o755 << 16, zipfile.ZIP_DEFLATED
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr(info, executable.read_bytes())
+    return archive
+
+
 def homebrew(version: str, tarballs: Path, wanted: list[str]) -> dict[str, str]:
     formulae = {}
     for formula in wanted:
-        desc, file, url, install, test = FORMULAE[formula]
+        desc, file, depends, url, install, test = FORMULAE[formula]
         stanzas = {}
         for target, (platform, arch) in TARGETS.items():
             if platform == "win32":
@@ -165,6 +177,7 @@ def homebrew(version: str, tarballs: Path, wanted: list[str]) -> dict[str, str]:
             cls=formula.title().replace("-", ""),
             desc=desc,
             version=version,
+            depends=depends,
             install=install,
             test=test,
             **stanzas,

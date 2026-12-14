@@ -134,9 +134,10 @@ as `check` reads them (opened once per root). `query` (`sql`, `declared`) answer
 `warnings`, what the configuration and schemas could not read; `severities` answers every
 rule's severity by name, the file's `[[functions]]` (`import_path`, `query_param`) and
 `warnings`; `suppress` (`comments`, `found`) answers what the file's `sqlty: ignore`
-comments suppress (`r[hosts.go.suppression]`). An invalid request MUST answer
+comments suppress (`r[hosts.go.suppression]`); `drivers`, which names no `root` or `path`,
+answers as the `sqlty-wasm` `drivers` op. An invalid request MUST answer
 `{"error": ...}` and keep serving, and a panic while answering MUST answer an error carrying
 the crash report link (`r[core.panics]`) and keep serving. When VERSION is not the
 executable's own version it MUST print `sqlty VERSION needed, this is sqlty OWN` to
 standard error and exit 2 before reading a request.
-Status: planned (plans/2026-12-12-go-vet-service.md)
+Verified by: rust/crates/sqlty-cli/tests/service.rs, rust/crates/sqlty-cli/tests/native.rs::service_answers_requests_of_its_own_version_only
