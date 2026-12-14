@@ -107,7 +107,7 @@ parameter `query-param` names a query: its calls are checked as the calls
 method expression too, and the helper's own query parameter it passes on is not
 `dynamic-query`. Entries of `[databases.NAME]` and the playground's `sqlty.toml` register
 no Go function.
-Verified by: go/analyzer/testdata/functions/functions.go, rust/crates/sqlty-ffi/tests/ffi.rs
+Verified by: go/analyzer/testdata/functions/functions.go, rust/crates/sqlty-cli/tests/service.rs
 
 r[hosts.go.helpers]
 A call of a function or method whose last parameters are a `sqlty.SQL[R, P]` and a

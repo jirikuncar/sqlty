@@ -3,6 +3,7 @@ package engine_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jirikuncar/sqlty/go/engine"
@@ -19,9 +20,7 @@ func open(t testing.TB) *engine.Project {
 			t.Fatal(err)
 		}
 	}
-	p := engine.Open(root)
-	t.Cleanup(p.Close)
-	return p
+	return engine.Open(root)
 }
 
 func TestQueryTypesColumnsAndParams(t *testing.T) {
@@ -78,6 +77,33 @@ func BenchmarkQuery(b *testing.B) {
 	for b.Loop() {
 		if _, err := p.Query("q.go", "SELECT id, email FROM users WHERE id = $1", engine.Declared{}); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func fakeSqlty(t *testing.T, script string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sqlty"), []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestASqltyOfAnotherVersionIsRefusedWithHowToInstallThisOne(t *testing.T) {
+	t.Setenv("PATH", fakeSqlty(t, "[ \"$1\" = version ] && echo 'sqlty 0.0.1'\nexit 2\n"))
+	want := "sqlty-vet " + engine.Version + " needs the sqlty executable " + engine.Version + " on PATH, found 0.0.1 (npm i -g @sqlty/cli@" + engine.Version + ", brew install jirikuncar/sqlty/sqlty, uv tool install sqlty==" + engine.Version + ")"
+	if err := engine.Launch(); err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
+func TestNoSqltyOnPathOrOnlyInARelativeEntryIsNone(t *testing.T) {
+	for _, path := range []string{t.TempDir(), "."} {
+		t.Chdir(fakeSqlty(t, "exit 0\n"))
+		t.Setenv("PATH", path)
+		if err := engine.Launch(); err == nil || !strings.Contains(err.Error(), ", found none (") {
+			t.Fatalf("PATH=%s: %v", path, err)
 		}
 	}
 }

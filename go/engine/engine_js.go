@@ -16,21 +16,11 @@ type Project struct{}
 // Open is the project of the page; root is not read.
 func Open(string) *Project { return &Project{} }
 
-// Close does nothing: the page owns the engine.
-func (*Project) Close() {}
+// Ready is nil: the page has started the engine.
+func Ready() error { return nil }
 
-// Query types sql with the page's settings, and judges what it is declared with.
-func (*Project) Query(_, sql string, declared Declared) (*Query, error) {
-	var q Query
-	request := map[string]any{}
-	judged, _ := json.Marshal(declared)
-	_ = json.Unmarshal(judged, &request)
-	request["op"], request["sql"], request["language"] = "query", sql, "go"
-	if err := ask(request, &q); err != nil {
-		return nil, err
-	}
-	q.inBytes(sql)
-	return &q, nil
+func (*Project) ask(_ string, request map[string]any, v interface{ err() error }) error {
+	return ask(request, v)
 }
 
 // Severities are those of every rule in the page's settings, by name.

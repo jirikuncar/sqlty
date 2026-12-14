@@ -106,7 +106,7 @@ Verified by: tests/hosts.test.mjs, tests/test_threads.py::test_check_modules_rep
 r[hosts.parity.settings]
 Every host MUST read settings with the same resolution and validation
 ([config.md](../config.md)).
-Verified by: rust/crates/sqlty-wasm/tests/config.rs, rust/crates/sqlty-ffi/tests/ffi.rs
+Verified by: rust/crates/sqlty-wasm/tests/config.rs, rust/crates/sqlty-cli/tests/service.rs
 
 ## WebAssembly
 

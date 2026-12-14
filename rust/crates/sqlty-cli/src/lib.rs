@@ -14,6 +14,7 @@ pub mod native;
 mod open;
 mod output;
 pub mod server;
+pub mod service;
 mod watch;
 
 pub use host::{Changes, Host, EXIT_ERROR, EXIT_FOUND, EXIT_INTERRUPTED};
@@ -140,6 +141,9 @@ enum Command {
     /// Print a completion script for SHELL: source it in the shell's startup file
     #[command(hide = true)]
     GenerateShellCompletion { shell: CompletionShell },
+    /// Answer sqlty-vet's JSON requests on stdin and stdout, when VERSION is this sqlty's
+    #[command(hide = true)]
+    Service { version: String },
     /// Print version and exit
     Version {
         /// text: `sqlty VERSION`; json: the version, the commit it is built from and the target
@@ -367,6 +371,7 @@ fn dispatch(args: &[OsString], host: &mut dyn Host) -> i32 {
             Ok(0)
         }
         Some(Command::GenerateShellCompletion { shell }) => Ok(completion(host, shell)),
+        Some(Command::Service { version }) => Ok(service(host, &version)),
         Some(Command::Version { output_format }) => version(host, output_format),
         Some(Command::Rule { name }) => Ok(rule(host, name.as_deref())),
         Some(Command::Skill {
@@ -489,6 +494,16 @@ fn version(host: &mut dyn Host, format: VersionFormat) -> Result<i32, String> {
         }))),
     }
     Ok(0)
+}
+
+fn service(host: &mut dyn Host, version: &str) -> i32 {
+    let own = host.version();
+    if version != own {
+        host.err(&format!("sqlty {version} needed, this is sqlty {own}\n"));
+        return EXIT_ERROR;
+    }
+    let served = service::serve(&mut std::io::stdin().lock(), &mut std::io::stdout().lock());
+    served.map_or(EXIT_ERROR, |()| 0)
 }
 
 fn rule(host: &mut dyn Host, name: Option<&str>) -> i32 {

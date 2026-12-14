@@ -1525,3 +1525,27 @@ fn watch_checks_each_change_until_interrupted() {
     assert_eq!(code, Some(sqlty_cli::EXIT_INTERRUPTED));
     std::fs::remove_dir_all(&root).expect("removes");
 }
+
+#[test]
+fn service_answers_requests_of_its_own_version_only() {
+    use std::io::Write;
+    let root = project("service", &[]);
+    let (code, out, err) = sqlty(&root, &["service", "0.0.1"], &[]);
+    let own = env!("CARGO_PKG_VERSION");
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert_eq!(err, format!("sqlty 0.0.1 needed, this is sqlty {own}\n"));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sqlty"))
+        .args(["service", own])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("runs");
+    let mut stdin = child.stdin.take().expect("a pipe");
+    writeln!(stdin, "{{\"op\": \"drivers\"}}").expect("writes");
+    drop(stdin);
+    let output = child.wait_with_output().expect("exits");
+    assert_eq!(output.status.code(), Some(0));
+    assert!(String::from_utf8(output.stdout)
+        .expect("UTF-8")
+        .contains("\"sqlx\""));
+}

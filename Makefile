@@ -153,8 +153,10 @@ GO_VET := $(CURDIR)/rust/target/go/sqlty-vet
 GO_COVER := $(CURDIR)/rust/target/go/cover.out
 
 .PHONY: go-lib
-go-lib:  ## The engine as a static library for the Go module (rust/target/release/libsqlty_ffi.a)
-	cargo build --manifest-path rust/Cargo.toml --release -p sqlty-ffi
+go-lib:  ## The sqlty executable that sqlty-vet asks, first on PATH for the Go targets
+	cargo build --manifest-path rust/Cargo.toml --release -p sqlty-cli
+
+go-test go-vet go-example go-lint go-fix: export PATH := $(CURDIR)/rust/target/release:$(PATH)
 
 .PHONY: go-test
 go-test: go-lib  ## The Go module's tests; fails on any statement they leave unrun

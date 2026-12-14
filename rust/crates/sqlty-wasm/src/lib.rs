@@ -139,10 +139,8 @@ struct Request {
     at: Option<usize>,
     #[serde(default)]
     ranges: Vec<(usize, usize)>,
-    #[serde(default)]
-    comments: Vec<(usize, String)>,
-    #[serde(default)]
-    found: Vec<(usize, String)>,
+    #[serde(flatten)]
+    ignored: Ignored,
     #[serde(flatten)]
     asked: Asked,
     #[serde(flatten)]
@@ -552,7 +550,7 @@ pub fn run(request: &str) -> String {
             .iter()
             .map(|&rule| (rule.name(), rules.severity(rule).as_str()))
             .collect::<HashMap<_, _>>() }),
-        SourceOp::Suppress => suppress(&request.comments, &request.found, &rules),
+        SourceOp::Suppress => suppress(&request.ignored, &rules),
         SourceOp::Breaking => {
             let against = check(&options, &schema);
             options.schema = before.as_deref();
@@ -571,16 +569,27 @@ fn borrowed(all: &[(usize, String)]) -> Vec<(usize, &str)> {
         .collect()
 }
 
-/// The `suppress` answer: of `found`, each `(line, rule name)`, the indexes of those the
-/// `comments` of a Go file (each `(line, text)`) leave `kept`, and an `unused` entry, with the
-/// index of its `comment`, for each comment or rule of one that suppresses nothing.
-pub fn suppress(
-    comments: &[(usize, String)],
-    found: &[(usize, String)],
-    rules: &RuleConfig,
-) -> Value {
-    let (kept, unused) =
-        sqlty_python::suppress::apply_go(&borrowed(comments), &borrowed(found), rules);
+/// What a `suppress` request asks about: the `// sqlty: ignore` comments of a Go file and
+/// the findings of its host.
+#[derive(Default, Deserialize)]
+pub struct Ignored {
+    /// Each `(line, text)`.
+    #[serde(default)]
+    pub comments: Vec<(usize, String)>,
+    /// Each `(line, rule name)`.
+    #[serde(default)]
+    pub found: Vec<(usize, String)>,
+}
+
+/// The `suppress` answer: of the `found` findings, the indexes of those the comments leave
+/// `kept`, and an `unused` entry, with the index of its `comment`, for each comment or rule
+/// of one that suppresses nothing.
+pub fn suppress(ignored: &Ignored, rules: &RuleConfig) -> Value {
+    let (kept, unused) = sqlty_python::suppress::apply_go(
+        &borrowed(&ignored.comments),
+        &borrowed(&ignored.found),
+        rules,
+    );
     let unused: Vec<Value> = unused
         .iter()
         .map(|found| json!({ "comment": found.span.start, "message": found.message }))

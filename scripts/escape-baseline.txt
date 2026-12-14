@@ -14,7 +14,6 @@ rust/crates/sqlty-config/tests/config.rs 1
 rust/crates/sqlty-config/tests/dependencies.rs 1
 rust/crates/sqlty-ext/src/config.rs 1
 rust/crates/sqlty-ext/src/lib.rs 16
-rust/crates/sqlty-ffi/tests/ffi.rs 1
 rust/crates/sqlty-format/src/lib.rs 3
 rust/crates/sqlty-format/tests/api.rs 1
 rust/crates/sqlty-format/tests/mdtest.rs 2

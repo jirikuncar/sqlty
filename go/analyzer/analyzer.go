@@ -98,6 +98,9 @@ type decl struct {
 }
 
 func run(outer *analysis.Pass) (any, error) {
+	if err := engine.Ready(); err != nil {
+		return nil, err
+	}
 	var found []analysis.Diagnostic
 	pass := *outer
 	pass.Report = func(d analysis.Diagnostic) { found = append(found, d) }

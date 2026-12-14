@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"unicode/utf8"
 )
@@ -211,4 +212,19 @@ func utf16Len(r rune) int {
 		return 2
 	}
 	return 1
+}
+
+// Query types sql, a query of the file at path, with the settings of that file, and judges
+// what it is declared with.
+func (p *Project) Query(path, sql string, declared Declared) (*Query, error) {
+	request := map[string]any{}
+	judged, _ := json.Marshal(declared)
+	_ = json.Unmarshal(judged, &request)
+	request["op"], request["sql"], request["language"] = "query", sql, "go"
+	var q Query
+	if err := p.ask(path, request, &q); err != nil {
+		return nil, err
+	}
+	q.inBytes(sql)
+	return &q, nil
 }

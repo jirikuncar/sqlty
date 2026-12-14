@@ -1,82 +1,70 @@
-//! The C ABI as the Go module calls it: a project on disk, one query of one file.
-
-#![expect(clippy::expect_used, reason = "a bad answer fails the test")]
+//! `sqlty service` as `sqlty-vet` asks it: a project on disk, one request per line.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use sqlty_ffi::{
-    guarded, sqlty_answer_bytes, sqlty_answer_free, sqlty_close, sqlty_drivers, sqlty_open,
-    sqlty_query, sqlty_severities, sqlty_suppress, Answer, Project,
-};
+use sqlty_cli::service::{guarded, serve};
+
+struct Project(String);
 
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("sqlty-ffi-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&root).expect("creates the project");
+    let root = std::env::temp_dir().join(format!("sqlty-service-{name}-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&root).is_ok());
     for (path, text) in files {
         let path = root.join(path);
-        std::fs::create_dir_all(path.parent().expect("a directory")).expect("creates it");
-        std::fs::write(path, text).expect("writes the file");
+        assert!(std::fs::create_dir_all(path.parent().unwrap_or(&root)).is_ok());
+        assert!(std::fs::write(path, text).is_ok());
     }
     root
 }
 
-fn open_project(name: &str, files: &[(&str, &str)]) -> (PathBuf, *mut Project) {
+fn open_project(name: &str, files: &[(&str, &str)]) -> (PathBuf, Project) {
     let root = project(name, files);
-    let project = open(root.to_str().expect("UTF-8").as_bytes());
+    let project = Project(root.display().to_string());
     (root, project)
 }
 
-fn open(root: &[u8]) -> *mut Project {
-    unsafe { sqlty_open(root.as_ptr(), root.len()) }
+fn ask(request: &Value) -> Value {
+    answers(&format!("{request}\n")).pop().unwrap_or_default()
 }
 
-fn query(project: *mut Project, path: &[u8], sql: &[u8]) -> Value {
-    declared(project, path, sql, b"")
+fn answers(input: &str) -> Vec<Value> {
+    let mut output = Vec::new();
+    assert!(serve(&mut input.as_bytes(), &mut output).is_ok());
+    let text = String::from_utf8_lossy(&output);
+    text.lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect()
 }
 
-fn declared(project: *mut Project, path: &[u8], sql: &[u8], declared: &[u8]) -> Value {
-    read(unsafe {
-        sqlty_query(
-            project,
-            path.as_ptr(),
-            path.len(),
-            sql.as_ptr(),
-            sql.len(),
-            declared.as_ptr(),
-            declared.len(),
-        )
-    })
+fn query(project: &Project, path: &str, sql: &str) -> Value {
+    ask(&json!({"op": "query", "root": project.0, "path": path, "sql": sql}))
 }
 
-fn severities(project: *mut Project, path: &[u8]) -> Value {
-    read(unsafe { sqlty_severities(project, path.as_ptr(), path.len()) })
+fn declared(project: &Project, path: &str, sql: &str, declared: &Value) -> Value {
+    request(project, path, &json!({"op": "query", "sql": sql}), declared)
 }
 
-fn suppress(project: *mut Project, path: &[u8], request: &[u8]) -> Value {
-    read(unsafe {
-        sqlty_suppress(
-            project,
-            path.as_ptr(),
-            path.len(),
-            request.as_ptr(),
-            request.len(),
-        )
-    })
+fn request(project: &Project, path: &str, fields: &Value, extra: &Value) -> Value {
+    let mut fields = fields.as_object().cloned().unwrap_or_default();
+    fields.extend(extra.as_object().cloned().unwrap_or_default());
+    fields.extend([
+        ("root".to_string(), json!(project.0)),
+        ("path".to_string(), json!(path)),
+    ]);
+    ask(&Value::Object(fields))
 }
 
-fn read(answer: *mut Answer) -> Value {
-    unsafe {
-        let mut len = 0;
-        let bytes = std::slice::from_raw_parts(sqlty_answer_bytes(answer, &mut len), len);
-        let value = serde_json::from_slice(bytes).expect("JSON");
-        sqlty_answer_free(answer);
-        value
-    }
+fn severities(project: &Project, path: &str) -> Value {
+    ask(&json!({"op": "severities", "root": project.0, "path": path}))
 }
 
-fn path(root: &Path, file: &str) -> Vec<u8> {
-    root.join(file).to_str().expect("UTF-8").as_bytes().to_vec()
+fn suppress(project: &Project, path: &str, ignored: &Value) -> Value {
+    request(project, path, &json!({"op": "suppress"}), ignored)
+}
+
+fn path(root: &Path, file: &str) -> String {
+    root.join(file).display().to_string()
 }
 
 #[test]
@@ -95,7 +83,7 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         ],
     );
     let file = path(&root, "users.go");
-    let answer = severities(project, &file);
+    let answer = severities(&project, &file);
     assert_eq!(answer["severities"]["unknown-column"], "warn");
     assert_eq!(answer["severities"]["redundant-optional"], "ignore");
     assert_eq!(
@@ -103,7 +91,7 @@ fn a_query_is_read_with_the_settings_of_its_file() {
         json!([{"import_path": "example.com/app/db.Store.Run", "query_param": "query"}])
     );
     assert_eq!(
-        query(project, &file, b"SELECT id, name FROM users WHERE id = $1"),
+        query(&project, &file, "SELECT id, name FROM users WHERE id = $1"),
         json!({
             "returns_rows": true,
             "columns": [
@@ -117,72 +105,57 @@ fn a_query_is_read_with_the_settings_of_its_file() {
             "warnings": [],
         })
     );
-    let answer = query(project, &file, b"SELECT nme FROM users");
+    let answer = query(&project, &file, "SELECT nme FROM users");
     assert_eq!(answer["diagnostics"][0]["rule"], "unknown-column");
     assert_eq!(answer["diagnostics"][0]["severity"], "warn");
-    unsafe { sqlty_close(project) };
 }
 
-type Ask = fn(*mut Project, &[u8]) -> Value;
-
 #[test]
-fn a_schema_that_does_not_exist_is_a_warning_once() {
-    let entries: [(&str, Ask); 2] = [
-        ("query", |project, file| query(project, file, b"SELECT 1")),
-        ("severities", severities),
-    ];
-    for (name, first_ask) in entries {
-        let (root, project) = open_project(name, &[("sqlty.toml", "schema = \"missing.sql\"\n")]);
+fn a_schema_that_does_not_exist_is_a_warning_once_per_root() {
+    for op in ["query", "severities"] {
+        let (root, project) = open_project(op, &[("sqlty.toml", "schema = \"missing.sql\"\n")]);
         let file = path(&root, "q.go");
-        let first = first_ask(project, &file);
-        assert!(
-            first["warnings"][0]
-                .as_str()
-                .expect("a warning")
-                .contains("missing.sql"),
-            "{first}"
-        );
-        assert_eq!(query(project, &file, b"SELECT 1")["warnings"], json!([]));
-        unsafe { sqlty_close(project) };
+        let first = json!({"op": op, "root": project.0, "path": file, "sql": "SELECT 1"});
+        let again = json!({"op": "query", "root": project.0, "path": file, "sql": "SELECT 1"});
+        let found = answers(&format!("{first}\n{again}\n"));
+        let warning = found[0]["warnings"][0].as_str().unwrap_or_default();
+        assert!(warning.contains("missing.sql"), "{warning}");
+        assert_eq!(found[1]["warnings"], json!([]));
     }
 }
 
 #[test]
-fn text_that_is_not_utf8_is_an_error() {
-    let (_, project) = open_project("utf8", &[]);
-    let answer = query(project, &[0xff], b"SELECT 1");
-    assert!(answer["error"]
+fn a_bad_request_is_an_error_and_the_service_keeps_serving() {
+    let (root, project) = open_project("bad", &[]);
+    let good = json!({"op": "severities", "root": project.0, "path": path(&root, "q.go")});
+    let found = answers(&format!("{{\n{{\"op\": \"nope\"}}\n{good}\n"));
+    assert!(found[0]["error"].is_string());
+    assert!(found[1]["error"]
         .as_str()
-        .expect("an error")
-        .contains("invalid utf-8"));
-    unsafe { sqlty_close(project) };
+        .unwrap_or_default()
+        .contains("nope"));
+    assert!(found[2]["severities"].is_object());
 }
 
 #[test]
 fn a_project_that_does_not_open_answers_its_error() {
-    let project = open(&[0xff]);
+    let project = Project("\0".into());
     for answer in [
-        query(project, b"", b""),
-        severities(project, b""),
-        suppress(project, b"", b"{}"),
+        query(&project, "q.go", "SELECT 1"),
+        severities(&project, "q.go"),
+        suppress(&project, "q.go", &json!({})),
     ] {
-        assert!(answer["error"]
-            .as_str()
-            .expect("an error")
-            .contains("invalid utf-8"));
+        assert!(answer["error"].is_string(), "{answer}");
     }
-    unsafe { sqlty_close(project) };
 }
 
 #[test]
 fn a_panic_is_an_error_with_a_bug_report_link_and_a_return_is_not() {
-    assert_eq!(guarded(|| Ok(7)), Ok(7));
-    assert_eq!(
-        guarded::<()>(|| Err("plain".into())),
-        Err("plain".to_string())
-    );
-    let found: Result<(), String> = guarded(|| std::panic::panic_any("boom".to_string()));
-    let found = found.expect_err("a panic");
+    assert_eq!(guarded(|| Ok(json!(7))), Ok(json!(7)));
+    assert_eq!(guarded(|| Err("plain".into())), Err("plain".to_string()));
+    let found = guarded(|| std::panic::panic_any("boom".to_string()))
+        .err()
+        .unwrap_or_default();
     assert!(
         found.starts_with("sqlty crashed: boom; please report it at https://"),
         "{found}"
@@ -208,12 +181,12 @@ fn a_column_or_parameter_has_the_configured_type_its_types_entry_names() {
     );
     let file = path(&root, "users.go");
     let answer = query(
-        project,
+        &project,
         &file,
-        b"SELECT id, token, m FROM users WHERE token = $1 AND $2",
+        "SELECT id, token, m FROM users WHERE token = $1 AND $2",
     );
     let go = |kind: &str| -> Vec<Value> {
-        let found = answer[kind].as_array().expect("a list");
+        let found = answer[kind].as_array().cloned().unwrap_or_default();
         found
             .iter()
             .map(|item| item["configured"].clone())
@@ -235,12 +208,10 @@ fn a_column_or_parameter_has_the_configured_type_its_types_entry_names() {
         "bad-types",
         &[("sqlty.toml", "[types]\n\"NOT A TYPE\" = \"int\"\n")],
     );
-    assert!(query(bad.1, &path(&bad.0, "q.go"), b"SELECT 1")["error"]
+    assert!(query(&bad.1, &path(&bad.0, "q.go"), "SELECT 1")["error"]
         .as_str()
-        .expect("an error")
+        .unwrap_or_default()
         .contains("`NOT A TYPE` is not a SQL type"));
-    unsafe { sqlty_close(project) };
-    unsafe { sqlty_close(bad.1) };
 }
 
 #[test]
@@ -259,16 +230,15 @@ fn a_query_answers_the_dialect_it_is_read_in() {
     );
     let file = path(&root, "users.go");
     assert_eq!(
-        query(project, &file, b"SELECT id FROM users")["dialect"],
+        query(&project, &file, "SELECT id FROM users")["dialect"],
         "mysql"
     );
     let routed = query(
-        project,
+        &project,
         &file,
-        b"-- sqlty: db=cache\nSELECT key FROM entries",
+        "-- sqlty: db=cache\nSELECT key FROM entries",
     );
     assert_eq!(routed["dialect"], "sqlite");
-    unsafe { sqlty_close(project) };
 }
 
 #[test]
@@ -281,18 +251,17 @@ fn a_query_reports_what_the_oldest_server_of_its_database_lacks() {
         )],
     );
     let file = path(&root, "users.go");
-    let messages = |sql: &[u8]| -> Vec<Value> {
-        let answer = query(project, &file, sql);
+    let messages = |sql: &str| -> Vec<Value> {
+        let answer = query(&project, &file, sql);
         (answer["diagnostics"].as_array().into_iter().flatten())
             .map(|found| found["message"].clone())
             .collect()
     };
     assert_eq!(
-        messages(b"SELECT regexp_count('a', 'a') AS n"),
+        messages("SELECT regexp_count('a', 'a') AS n"),
         ["function `regexp_count` needs PostgreSQL 15; this database allows >=14"]
     );
-    assert!(messages(b"-- sqlty: db=new\nSELECT regexp_count('a', 'a') AS n").is_empty());
-    unsafe { sqlty_close(project) };
+    assert!(messages("-- sqlty: db=new\nSELECT regexp_count('a', 'a') AS n").is_empty());
 }
 
 #[test]
@@ -307,10 +276,9 @@ fn a_composite_column_lists_its_fields() {
             ),
         ],
     );
-    let answer = query(project, &path(&root, "q.go"), b"SELECT p FROM t");
+    let answer = query(&project, &path(&root, "q.go"), "SELECT p FROM t");
     assert_eq!(answer["diagnostics"], json!([]));
     assert_eq!(answer["columns"][0]["fields"][0]["name"], "city");
-    unsafe { sqlty_close(project) };
 }
 
 #[test]
@@ -323,15 +291,14 @@ fn a_declared_row_type_is_judged_and_a_bad_declaration_is_an_error() {
         ],
     );
     let file = path(&root, "q.go");
-    let row = br#"{"row": {"name": "int32", "value": {"name": "R", "type": "int32", "base": "int32", "names": ["int32", "int32"]}}}"#;
-    let answer = declared(project, &file, b"SELECT id FROM users", row);
+    let row = json!({"row": {"name": "int32", "value": {"name": "R", "type": "int32", "base": "int32", "names": ["int32", "int32"]}}});
+    let answer = declared(&project, &file, "SELECT id FROM users", &row);
     assert_eq!(
         answer["judged"][0]["message"],
         "column `id` is BIGINT in PostgreSQL, but R is int32: use int64 or int in Go"
     );
-    let bad = declared(project, &file, b"SELECT id FROM users", b"{");
+    let bad = declared(&project, &file, "SELECT id FROM users", &json!({"row": 1}));
     assert!(bad["error"].is_string());
-    unsafe { sqlty_close(project) };
 }
 
 #[test]
@@ -345,13 +312,10 @@ fn go_comments_suppress_with_the_settings_of_their_file() {
         "comments": [[1, "// sqlty: ignore[unknown-table]"], [2, "// sqlty: ignore"]],
         "found": [[1, "unknown-table"]],
     });
-    let answer = suppress(project, &file, request.to_string().as_bytes());
+    let answer = suppress(&project, &file, &request);
     assert_eq!(answer["kept"], json!([]));
     assert_eq!(answer["unused"], json!([]));
-    for bad in [&b"[]"[..], b"{\"found\": 1}", &[0xff]] {
-        assert!(suppress(project, &file, bad)["error"].is_string());
-    }
-    unsafe { sqlty_close(project) };
+    assert!(suppress(&project, &file, &json!({"found": 1}))["error"].is_string());
 }
 
 #[test]
@@ -369,30 +333,26 @@ fn a_query_read_with_pgx_names_is_answered_again_under_the_same_settings_only() 
         ],
     );
     let (file, other) = (path(&root, "q.go"), path(&root, "other/q.go"));
-    let sql = b"SELECT id FROM users WHERE id = @id";
-    let typed = br#"{"signature": {"name": "func(id int64)", "params": [{"name": "id", "type": "int64", "base": "int64"}]}}"#;
-    let call = br#"{"signature": {"name": "func(id int64)", "params": [{"name": "id", "type": "int64", "base": "int64"}]}, "call": {"bound": {"by": "pgx", "of": "pgx.NamedArgs", "names": ["di"]}}}"#;
-    let first = declared(project, &file, sql, typed);
+    let sql = "SELECT id FROM users WHERE id = @id";
+    let typed = json!({"signature": {"name": "func(id int64)", "params": [{"name": "id", "type": "int64", "base": "int64"}]}});
+    let call = json!({"signature": {"name": "func(id int64)", "params": [{"name": "id", "type": "int64", "base": "int64"}]}, "call": {"bound": {"by": "pgx", "of": "pgx.NamedArgs", "names": ["di"]}}});
+    let first = declared(&project, &file, sql, &typed);
     assert_eq!(first["params"][0]["placeholder"], "@id");
-    assert_eq!(declared(project, &file, sql, typed), first);
+    assert_eq!(declared(&project, &file, sql, &typed), first);
     assert_eq!(
-        declared(project, &file, sql, call)["judged"][0]["message"],
+        declared(&project, &file, sql, &call)["judged"][0]["message"],
         "`@id` has no value in pgx.NamedArgs (pgx binds NULL)"
     );
     assert_eq!(
-        declared(project, &other, sql, typed)["params"][0]["sql_type"],
+        declared(&project, &other, sql, &typed)["params"][0]["sql_type"],
         "TEXT"
     );
-    unsafe { sqlty_close(project) };
 }
 
 #[test]
 fn the_go_driver_definitions_are_answered_without_a_project() {
-    let answer = read(sqlty_drivers());
-    let names: Vec<&str> = answer["drivers"]
-        .as_array()
-        .expect("a list")
-        .iter()
+    let answer = ask(&json!({"op": "drivers"}));
+    let names: Vec<&str> = (answer["drivers"].as_array().into_iter().flatten())
         .filter_map(|driver| driver["name"].as_str())
         .collect();
     assert!(names.contains(&"sqlx"));

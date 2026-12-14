@@ -32,7 +32,6 @@ rust/crates/sqlty-ext/src/lib.rs clippy::disallowed_methods(hash) 2
 rust/crates/sqlty-ext/src/lib.rs clippy::indexing_slicing 6
 rust/crates/sqlty-ext/src/lib.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-ext/src/lib.rs clippy::too_many_arguments 8
-rust/crates/sqlty-ffi/src/lib.rs clippy::indexing_slicing 1
 rust/crates/sqlty-format/src/lib.rs clippy::indexing_slicing 1
 rust/crates/sqlty-format/src/lib.rs clippy::string_slice 5
 rust/crates/sqlty-format/tests/../../../mdtest/harness.rs clippy::indexing_slicing 4

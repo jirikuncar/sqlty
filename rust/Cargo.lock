@@ -1968,12 +1968,14 @@ dependencies = [
  "serde_json",
  "similar 3.2.1",
  "sqlty-config",
+ "sqlty-drivers",
  "sqlty-format",
  "sqlty-lsp",
  "sqlty-project",
  "sqlty-python",
  "sqlty-rules",
  "sqlty-sql",
+ "sqlty-wasm",
  "toml",
  "trycmd",
 ]
@@ -2019,18 +2021,6 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
-]
-
-[[package]]
-name = "sqlty-ffi"
-version = "0.10.0"
-dependencies = [
- "serde_json",
- "sqlty-drivers",
- "sqlty-project",
- "sqlty-python",
- "sqlty-sql",
- "sqlty-wasm",
 ]
 
 [[package]]

@@ -31,6 +31,8 @@ sqlty-rules.workspace = true
 sqlty-project.workspace = true
 sqlty-sql.workspace = true
 sqlty-config.workspace = true
+sqlty-drivers.workspace = true
+sqlty-wasm = { path = "../sqlty-wasm" }
 toml.workspace = true
 clap_complete = "4.6.12"
 clap_complete_nushell = "4.6.3"

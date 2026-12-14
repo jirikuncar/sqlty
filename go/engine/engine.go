@@ -1,132 +1,130 @@
-// Package engine calls the sqlty engine, linked from rust/target/release/libsqlty_ffi.a
-// (make go-lib builds it).
+//go:build !js
+
+// Package engine asks the sqlty executable on PATH, started as sqlty service, which answers
+// as the engine of sqlty check.
 package engine
 
-/*
-#cgo LDFLAGS: ${SRCDIR}/../../rust/target/release/libsqlty_ffi.a -lm -ldl -lpthread
-#include <stdint.h>
-#include <stdlib.h>
-
-typedef struct Project Project;
-typedef struct Answer Answer;
-Project *sqlty_open(const char *root, size_t len);
-Answer *sqlty_query(const Project *project, const char *path, size_t path_len, const char *sql, size_t sql_len, const char *declared, size_t declared_len);
-Answer *sqlty_severities(const Project *project, const char *path, size_t path_len);
-Answer *sqlty_suppress(const Project *project, const char *path, size_t path_len, const char *request, size_t request_len);
-Answer *sqlty_drivers(void);
-const char *sqlty_answer_bytes(const Answer *answer, size_t *len);
-void sqlty_answer_free(Answer *answer);
-void sqlty_close(Project *project);
-*/
-import "C"
-
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
-	"runtime"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
 	"sync"
-	"unsafe"
+	"unicode/utf8"
 )
+
+// Version is the sqlty release this module asks for (scripts/bump_version.py).
+const Version = "0.10.0"
+
+var errInvalid = errors.New("invalid utf-8")
+
+type service struct {
+	sync.Mutex
+	in  io.Writer
+	out *bufio.Reader
+}
+
+var start = sync.OnceValues(launch)
+
+func launch() (*service, error) {
+	cmd := exec.Command("sqlty", "service", Version)
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if cmd.Start() != nil {
+		return nil, needed("none")
+	}
+	s := &service{in: in, out: bufio.NewReader(out)}
+	var d Drivers
+	if s.ask(map[string]any{"op": "drivers"}, &d) != nil {
+		found, _ := exec.Command(cmd.Path, "version").Output()
+		return nil, needed(strings.TrimPrefix(strings.TrimSpace(string(found)), "sqlty "))
+	}
+	return s, nil
+}
+
+// Ready starts sqlty service once per process; its error names the sqlty to install.
+func Ready() error {
+	_, err := start()
+	return err
+}
+
+func needed(found string) error {
+	return fmt.Errorf("sqlty-vet %[1]s needs the sqlty executable %[1]s on PATH, found %[2]s (npm i -g @sqlty/cli@%[1]s, brew install jirikuncar/sqlty/sqlty, uv tool install sqlty==%[1]s)", Version, found)
+}
+
+func (s *service) ask(request map[string]any, v interface{ err() error }) error {
+	line, _ := json.Marshal(request)
+	s.Lock()
+	defer s.Unlock()
+	_, _ = s.in.Write(append(line, '\n'))
+	answer, err := s.out.ReadBytes('\n')
+	if err != nil {
+		return err
+	}
+	return errors.Join(json.Unmarshal(answer, v), v.err())
+}
 
 // Project is the configuration and schemas under a directory, read as sqlty check reads
 // them: the nearest sqlty.toml or pyproject.toml [tool.sqlty] of each file.
 type Project struct {
-	handle *C.Project
+	root string
 }
 
-func bytes(s string) (*C.char, C.size_t) {
-	return (*C.char)(unsafe.Pointer(unsafe.StringData(s))), C.size_t(len(s))
-}
+// Open is the project under root.
+func Open(root string) *Project { return &Project{root} }
 
-// Open reads the project under root; Close frees it.
-func Open(root string) *Project {
-	r, n := bytes(root)
-	p := &Project{C.sqlty_open(r, n)}
-	runtime.KeepAlive(root)
-	return p
-}
-
-// Close frees the project; it must not be used after.
-func (p *Project) Close() {
-	C.sqlty_close(p.handle)
-}
-
-// Query types sql, a query of the file at path, with the settings of that file, and judges
-// what it is declared with.
-func (p *Project) Query(path, sql string, declared Declared) (*Query, error) {
-	judged, _ := json.Marshal(declared)
-	f, fn := bytes(path)
-	s, sn := bytes(sql)
-	d, dn := bytes(string(judged))
-	answer := C.sqlty_query(p.handle, f, fn, s, sn, d, dn)
-	runtime.KeepAlive(path)
-	runtime.KeepAlive(sql)
-	runtime.KeepAlive(judged)
-	runtime.KeepAlive(p)
-	var q Query
-	if err := decode(answer, &q); err != nil {
-		return nil, err
+func (p *Project) ask(path string, request map[string]any, v interface{ err() error }) error {
+	s, err := start()
+	if err != nil {
+		return err
 	}
-	q.inBytes(sql)
-	return &q, nil
+	sql, _ := request["sql"].(string)
+	if !utf8.ValidString(path + sql) {
+		return errInvalid
+	}
+	request["root"], request["path"] = p.root, path
+	return s.ask(request, v)
+}
+
+type settings struct {
+	Severities map[string]string `json:"severities"`
+	Functions  []Function        `json:"functions"`
+	Warnings   []string          `json:"warnings"`
+	failure
 }
 
 // Severities are those of every rule in the settings of the file at path, by name, and
 // warnings what the configuration and schemas could not read, as a Query answers them.
-func (p *Project) Severities(path string) (severities map[string]string, warnings []string, err error) {
-	f, fn := bytes(path)
-	answer := C.sqlty_severities(p.handle, f, fn)
-	runtime.KeepAlive(path)
-	runtime.KeepAlive(p)
-	var s struct {
-		Severities map[string]string `json:"severities"`
-		Warnings   []string          `json:"warnings"`
-		failure
-	}
-	err = decode(answer, &s)
+func (p *Project) Severities(path string) (map[string]string, []string, error) {
+	var s settings
+	err := p.ask(path, map[string]any{"op": "severities"}, &s)
 	return s.Severities, s.Warnings, err
 }
 
 // Functions are the [[functions]] of the settings of the file at path: the Go functions and
 // methods that take a query, as Severities reads them.
 func (p *Project) Functions(path string) []Function {
-	f, fn := bytes(path)
-	answer := C.sqlty_severities(p.handle, f, fn)
-	runtime.KeepAlive(path)
-	runtime.KeepAlive(p)
-	var s struct {
-		Functions []Function `json:"functions"`
-		failure
-	}
-	_ = decode(answer, &s)
+	var s settings
+	_ = p.ask(path, map[string]any{"op": "severities"}, &s)
 	return s.Functions
 }
 
 // Suppress is what the sqlty: ignore comments of the file at path suppress of found, with
 // the settings of that file.
 func (p *Project) Suppress(path string, comments []Comment, found []Found) (*Suppressed, error) {
-	request, _ := json.Marshal(suppressRequest{comments, found})
-	f, fn := bytes(path)
-	r, rn := bytes(string(request))
-	answer := C.sqlty_suppress(p.handle, f, fn, r, rn)
-	runtime.KeepAlive(path)
-	runtime.KeepAlive(request)
-	runtime.KeepAlive(p)
 	var s Suppressed
-	return &s, decode(answer, &s)
+	err := p.ask(path, map[string]any{"op": "suppress", "comments": comments, "found": found}, &s)
+	return &s, err
 }
 
-// LoadDrivers is the engine's Go driver definitions, read once per process: static data of
-// the engine, so the answer cannot fail.
+// LoadDrivers is the engine's Go driver definitions, read once per process.
 var LoadDrivers = sync.OnceValue(func() *Drivers {
 	var d Drivers
-	_ = decode(C.sqlty_drivers(), &d)
+	if s, err := start(); err == nil {
+		_ = s.ask(map[string]any{"op": "drivers"}, &d)
+	}
 	return &d
 })
-
-func decode(answer *C.Answer, v interface{ err() error }) error {
-	defer C.sqlty_answer_free(answer)
-	var size C.size_t
-	data := C.sqlty_answer_bytes(answer, &size)
-	return errors.Join(json.Unmarshal(unsafe.Slice((*byte)(unsafe.Pointer(data)), size), v), v.err())
-}

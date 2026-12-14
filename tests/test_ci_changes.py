@@ -47,7 +47,7 @@ def hit(*changed: str) -> set[str]:
     ([".github/pull_request_template.md"], {"docs"}),
     (["tests/test_docs.py"], {"python", "docs"}),
     (["spec/hosts/go.md"], {"python"}),
-    (["skills/sqlty/SKILL.md"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site", *MDTEST}),
+    (["skills/sqlty/SKILL.md"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site", "go", *MDTEST}),
     (["npm/wasm/engine.js"], {"playground", "vscode", "site"}),
     (["editors/vscode/src/extension.ts"], {"vscode"}),
     (["editors/zed/src/lib.rs"], {"zed"}),
@@ -64,9 +64,9 @@ def hit(*changed: str) -> set[str]:
     (["benchmarks/synth.py"], {"python", "bench"}),
     (["tests/check_dist.py"], {"python", "package"}),
     (["scripts/stage_skills.sh"], {"python", "package"}),
-    (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "sqlty-ffi", "vscode", "playground", "site", "go", "fuzz"}),
+    (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "playground", "site", "go", "fuzz"}),
     (["rust/fuzz/tests/properties/unparse.rs"], {"fuzz"}),
-    (["rust/crates/sqlty-cli/src/lib.rs"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site"}),
+    (["rust/crates/sqlty-cli/src/lib.rs"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site", "go"}),
     (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "sqlty-drivers", "compat", "zed"}),
     (["rust/Cargo.lock"], EVERYTHING),
     (["rust/Cargo.toml"], EVERYTHING),
@@ -168,7 +168,6 @@ def test_a_lock_change_runs_the_crates_that_lock_what_changed() -> None:
         "docs",
         *ENGINE,
         "sqlty-wasm",
-        "sqlty-ffi",
         "go",
         "vscode",
         "site",
@@ -203,7 +202,7 @@ def test_a_lock_change_is_read_against_the_base(
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
     lines = ran("HEAD~1")
-    assert lines["crates"].split() == ["sqlty-cli", "sqlty-ffi", "sqlty-lsp", "sqlty-wasm"]
+    assert lines["crates"].split() == ["sqlty-cli", "sqlty-lsp", "sqlty-wasm"]
     assert (lines["vscode"], lines["compat"]) == ("true", "false")
     lines = ran("HEAD~2")
     assert lines["crates"].split() == [name for name in CRATES if name != "sqlty-ext"]

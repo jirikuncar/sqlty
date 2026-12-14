@@ -38,8 +38,3 @@ type Suppressed struct {
 	Unused []Unused `json:"unused"`
 	failure
 }
-
-type suppressRequest struct {
-	Comments []Comment `json:"comments"`
-	Found    []Found   `json:"found"`
-}
