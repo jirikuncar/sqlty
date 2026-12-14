@@ -43,7 +43,7 @@ CREATE TABLE logs (id INT GENERATED ALWAYS AS IDENTITY, at TIMESTAMP WITHOUT TIM
 ALTER TABLE users ADD COLUMN seen_at TIMESTAMPTZ, ADD COLUMN owner REGCLASS, ADD COLUMN bio VARCHAR, ADD COLUMN rank INT;
 -- error: [prefer-timestamptz] "`added_at` is `timestamp(3)`, a time without its zone that each session reads in its own: declare it `TIMESTAMPTZ`"
 -- error: [prefer-timestamptz] "`name` is `timestamp`, a time without its zone that each session reads in its own: declare it `TIMESTAMPTZ`"
--- error: [table-rewrite] "changing `name` to TIMESTAMP rewrites `users` and its indexes under an ACCESS EXCLUSIVE lock: add a new column, backfill it and switch over"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while changing `name` to TIMESTAMP rewrites it and its indexes: add a new column, backfill it and switch over"
 ALTER TABLE users ADD COLUMN added_at TIMESTAMP(3), ALTER COLUMN name TYPE TIMESTAMP;
 CREATE TYPE region AS ENUM ('eu', 'us');
 CREATE TABLE memberships (user_id INT REFERENCES users, team_id INT REFERENCES teams, home region, PRIMARY KEY (user_id, team_id));

@@ -1,0 +1,42 @@
+[driver]
+id = "go.database-sql"
+language = "go"
+package = "database/sql"
+dialects = ["postgres", "mysql", "sqlite", "mssql", "oracle", "clickhouse", "duckdb", "snowflake"]
+options = ["database/sql.NamedArg", "database/sql.Out"]
+namers = ["database/sql.Named"]
+null-wrappers = ["database/sql.Null*"]
+reference = "Go 1.26 standard library, package database/sql"
+docs = "https://pkg.go.dev/database/sql"
+versions = ">=1.22"
+reasoning = "The standard library interface every Go SQL driver plugs into: a query and its arguments, NamedArg and Out as options, and Null structs whose first field holds the value."
+
+[[calls]]
+id = "go.database-sql.query"
+methods = ["Query", "QueryContext", "QueryRow", "QueryRowContext", "Exec", "ExecContext"]
+params = "variadic"
+reference = "Go 1.26 database/sql, DB.QueryContext(ctx, query string, args ...any) and the same methods of Conn and Tx"
+docs = "https://pkg.go.dev/database/sql#DB.QueryContext"
+versions = ">=1.22"
+reasoning = "Each argument after the query is one parameter."
+
+[[calls]]
+id = "go.database-sql.prepare"
+methods = ["Prepare", "PrepareContext"]
+params = "variadic"
+behaviours = ["prepares"]
+reference = "Go 1.26 database/sql, DB.PrepareContext(ctx, query string) (*Stmt, error)"
+docs = "https://pkg.go.dev/database/sql#DB.PrepareContext"
+versions = ">=1.22"
+reasoning = "Prepare returns a Stmt that runs the query with the arguments of its later calls."
+
+[[calls]]
+id = "go.database-sql.statement"
+methods = ["Query", "QueryContext", "QueryRow", "QueryRowContext", "Exec", "ExecContext"]
+type = "Stmt"
+params = "variadic"
+behaviours = ["runs-prepared"]
+reference = "Go 1.26 database/sql, Stmt.QueryContext(ctx, args ...any)"
+docs = "https://pkg.go.dev/database/sql#Stmt.QueryContext"
+versions = ">=1.22"
+reasoning = "A Stmt runs its prepared query with its arguments as the parameters."

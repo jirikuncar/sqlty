@@ -3,7 +3,7 @@ order: 390
 group: "rewrite"
 severity: "ignore"
 fixable: false
-summary: "Helper query that is not a string literal"
+summary: "Helper or driver query that is not a string literal"
 origin: "Python"
 ---
 
@@ -14,9 +14,10 @@ Default severity: **ignore**
 ## What it does
 
 Reports a call to a helper (a function with an `Annotated[..., SQL]` query parameter)
-whose query is not a string literal: a variable, a constant, a call that returns the
-query, or a concatenation. A psycopg composition is `unchecked-query` instead, and a
-helper's own query parameter forwarded to another helper is not reported: the calls of
+or a [driver call](../../guide/parameters.md#driver-calls) whose query is not a string
+literal: a variable, a constant, an f-string, a call that returns the query, or a
+concatenation. A psycopg composition is `unchecked-query` instead, and a helper's own
+query parameter forwarded to another helper or a driver call is not reported: the calls of
 the outer helper are checked. A query built from literals is checked instead, along
 every path that builds it ([query variants](../../guide/query-variants.md)); a query
 with more variants than `max-query-variants` is reported here, with their count.

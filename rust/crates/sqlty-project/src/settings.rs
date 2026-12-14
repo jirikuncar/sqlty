@@ -529,8 +529,8 @@ fn dialect(table: &Table) -> Option<&'static str> {
 
 fn own_types(table: &Table, dialect: &str) -> Vec<(String, String)> {
     let mut types = match table.get("driver").and_then(Value::as_str) {
-        Some(driver) if dialect == "postgres" => config::driver_types(driver, dialect),
-        _ => Vec::new(),
+        Some(driver) => config::driver_types(driver, dialect),
+        None => Vec::new(),
     };
     let own = table
         .get("types")

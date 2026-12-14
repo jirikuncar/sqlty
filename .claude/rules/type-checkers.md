@@ -6,14 +6,11 @@ paths:
   - "examples/**"
 ---
 
-# Type checker support
+# Type checkers
 
-`src/sqlty/` and the examples must pass both **mypy** (strict) and **ty**
-with zero errors (`make typecheck`). `SQL[T]` usage is additionally checked with mypy,
-pyright and ty by `tests/test_typecheckers.py`.
-
-`examples/magic_codec/` is excluded: its `# coding: sqlty` header is
-decoded at import time, which type checkers cannot do.
+- `src/sqlty/` and `examples/` pass mypy (strict) and ty with zero errors (`make typecheck`),
+  except `examples/magic_codec/`, whose `# coding: sqlty` header no checker decodes.
+- `tests/test_typecheckers.py` checks `SQL[T]` with mypy, pyright and ty.
 
 ## Checker differences
 
@@ -31,10 +28,9 @@ decoded at import time, which type checkers cannot do.
   put both comments on it: `# type: ignore[attr-defined]  # ty: ignore[invalid-assignment]`.
 - mypy runs with `warn_unused_ignores`, so drop suppressions that are no longer needed.
 
-## Adding type checker tests
+## Type checker tests
 
-Each `tests/typechecks/sql_*.py` file is run through mypy, pyright and ty,
-which must all report zero errors. Use `reveal_type()` to document the
-inferred types, then run `uv run pytest tests/test_typecheckers.py -v`.
-Files that must produce errors (like `untyped_misuse.py`) need their own
-test with an explicit expected error count.
+- Each `tests/typechecks/sql_*.py` must pass mypy, pyright and ty with zero errors. Show
+  inferred types with `reveal_type()`; run `uv run pytest tests/test_typecheckers.py -v`.
+- A file that must produce errors (like `untyped_misuse.py`) gets its own test with the
+  expected error count.

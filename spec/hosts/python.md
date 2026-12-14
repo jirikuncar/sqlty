@@ -83,9 +83,17 @@ Calls of known drivers (`sqlite3`, psycopg, asyncpg, aiosqlite, rustmy, SQLAlche
 `text()`, Django `raw`/cursor) MUST be read with their placeholder style and parameter
 passing, so their parameters are checked. A receiver annotated with a driver class is one,
 also through an alias or `NewType` imported from another checked module. With a schema, the
-query of a driver call MUST be checked against it like a marked query, without a marker, and
-seen by `breaking`; `rewrite` MUST leave it as written.
-Verified by: tests/mdtest/check/driver_params.md, tests/mdtest/check/sqlite3_params.md, tests/mdtest/check/aiosqlite_params.md, tests/mdtest/check/rustmy_params.md, docs/guide/execute-raw-sql.md
+query of a driver call MUST be read as the query of a helper call is, without a marker: a
+literal, a name bound to one, a `psycopg.sql` composition, a concatenation or variants
+(`r[hosts.python.marker.psycopg-sql]`, `r[hosts.python.marker.variants]`) is checked against
+the schema like a marked query, and a query it cannot read is reported as a helper's is
+(`dynamic-query`, `unchecked-query`); the `Any` of `Connection[Any]` is no opt-out. A
+driver call that runs the query parameter of the helper it is in, annotated `SQL` or named
+by `[[functions]]` `query-param`, is neither reported nor counted: the helper's calls are.
+Either way it is seen by `breaking`; `rewrite` MUST leave it as written. A call is a driver
+call when its receiver is evident in the file as above, or, for SQLAlchemy `text()` and
+Django `raw`, by the call itself; any other call is not.
+Verified by: tests/mdtest/check/driver_queries.md, tests/mdtest/check/driver_params.md, tests/mdtest/check/sqlite3_params.md, tests/mdtest/check/aiosqlite_params.md, tests/mdtest/check/rustmy_params.md, docs/guide/execute-raw-sql.md
 
 r[hosts.python.marker.psycopg-sql]
 `psycopg.sql` compositions (`SQL`, `Identifier`, `Literal`, `format`, `join`) MUST be
@@ -96,8 +104,11 @@ Verified by: tests/mdtest/check/psycopg_sql.md, tests/test_rust_compose.py
 r[hosts.python.marker.variants]
 A query assembled from names bound in branches MUST be checked once per variant, up to
 `max-query-variants`, unless `preview = false`. Each arm of a conditional expression among
-the arguments of a psycopg `.format()` is a variant too.
-Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
+the arguments of a psycopg `.format()` is a variant too. So is each return of an undecorated
+function, defined in the module or imported from another checked module, whose returns are
+all literals, names bound to them, conditional expressions of these, or concatenations of
+these with its `LiteralString` parameters.
+Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/imported_fragments.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
 
 r[hosts.python.queries-files]
 Named queries in `.sql` files (aiosql, sqlc, PugSQL, PgTyped headers, or one query per

@@ -369,13 +369,28 @@ def scaling_queries(parts: int) -> dict[str, str]:
     }
 
 
+def scaling_modules(parts: int) -> dict[str, str]:
+    modules = {name: f'q = "--sql\\n{query}"\n' for name, query in scaling_queries(parts).items()}
+    function = (
+        "def f#(conn: psycopg.Connection, flag: bool):\n"
+        "    query = 'SELECT c1 FROM wide'\n"
+        "    if flag:\n"
+        "        query += ' WHERE c1 = 1'\n"
+        "    conn.execute(query)\n"
+    )
+    modules["psycopg_functions"] = "import psycopg\n" + "".join(
+        function.replace("#", str(i)) for i in range(parts)
+    )
+    return modules
+
+
 def scaling_checks(arg: str) -> None:
     from sqlty import core
 
     name, parts, calls = arg.split(",")
     columns = ", ".join(f"c{i} INT" for i in range(4 * SCALING_PARTS))
     settings = core.Settings(schema_sql=core.load_schema(f"CREATE TABLE wide ({columns})"))
-    module = core.rewrite_source(f'q = "--sql\\n{scaling_queries(int(parts))[name]}"\n', settings)
+    module = core.rewrite_source(scaling_modules(int(parts))[name], settings)
     for _ in range(int(calls)):
         core.check_source(module, settings)
 
@@ -414,7 +429,7 @@ def one_query_instructions(tables: int) -> dict[str, int] | None:
 
 def scaling_instructions() -> dict[str, int] | None:
     sizes = (SCALING_PARTS, 4 * SCALING_PARTS)
-    args = {f"{name}.{n}": f"{name},{n}" for name in scaling_queries(1) for n in sizes}
+    args = {f"{name}.{n}": f"{name},{n}" for name in scaling_modules(1) for n in sizes}
     return instructions("scaling_checks", args)
 
 
@@ -424,7 +439,7 @@ def check_scaling(counted: dict[str, int] | None) -> bool:
         return True
     ratios = {
         name: counted[f"{name}.{4 * SCALING_PARTS}"] / counted[f"{name}.{SCALING_PARTS}"]
-        for name in scaling_queries(1)
+        for name in scaling_modules(1)
     }
     lines = [
         f"scaling.{name}: 4x the parts, {ratio:.2f}x the instructions "

@@ -139,4 +139,5 @@ checked on some of them.
 max-query-variants = 128
 ```
 
-`sqlty check --statistics` counts each variant as a query.
+`sqlty check --statistics` counts a query once, by its worst variant, and
+its variants on a line of their own.

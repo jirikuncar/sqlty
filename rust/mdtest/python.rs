@@ -28,7 +28,7 @@ use sqlty_sql::analyzer::{self, CandidateKind, Definition, Schema};
 use sqlty_sql::highlight::Highlight;
 
 const VERSION: (u8, u8) = (3, 14);
-const PYTHON: [&str; 11] = [
+const PYTHON: [&str; 12] = [
     "error",
     "rewritten",
     "rewritten-file",
@@ -40,6 +40,7 @@ const PYTHON: [&str; 11] = [
     "signature",
     "highlighted",
     "rows",
+    "drivers",
 ];
 const COMPLETIONS_SHOWN: usize = 10;
 const MAX_QUERY_VARIANTS: i64 = 64;
@@ -408,13 +409,19 @@ impl<'s> Run<'s> {
                             .collect::<Vec<_>>()
                     })
                     .collect();
-                if lines.is_empty() {
-                    "None".to_string()
-                } else {
-                    lines.join("\n")
-                }
+                lines_or_none(&lines)
             }
             "rows" => self.rows(text),
+            "drivers" => {
+                let facts = sqlty_python::module::facts(text, self.version);
+                let lines: Vec<String> = facts
+                    .map(|facts| facts.driver_calls)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|call| format!("{} {}", call.line, call.entry))
+                    .collect();
+                lines_or_none(&lines)
+            }
             _ => return Err(format!("not a Python assertion: {kind}")),
         })
     }
@@ -429,11 +436,7 @@ impl<'s> Run<'s> {
             .iter()
             .flat_map(|(name, info)| row_lines(name, info))
             .collect();
-        if lines.is_empty() {
-            "None".to_string()
-        } else {
-            lines.join("\n")
-        }
+        lines_or_none(&lines)
     }
 
     fn rewrite(&self, text: &str) -> Result<String, String> {
@@ -915,4 +918,12 @@ fn signature_lines(help: &analyzer::SignatureHelp) -> String {
         })
         .collect();
     lines.join("\n")
+}
+
+fn lines_or_none(lines: &[String]) -> String {
+    if lines.is_empty() {
+        "None".to_string()
+    } else {
+        lines.join("\n")
+    }
 }

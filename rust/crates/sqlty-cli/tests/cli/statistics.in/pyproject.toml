@@ -1,0 +1,6 @@
+[tool.sqlty]
+schema = "schema.sql"
+
+[[tool.sqlty.functions]]
+import-path = "app.db.fetch_value"
+query-param = "query"

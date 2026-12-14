@@ -145,8 +145,8 @@ pub struct CheckArgs {
     /// Cannot be combined with --exit-zero or --exit-zero-on-warning
     #[arg(long)]
     pub error_on_warning: bool,
-    /// After the summary, print how many queries were typed, partially typed, unparsed
-    /// and skipped
+    /// After the summary, count every query: typed, partially typed, without rows,
+    /// unparsed or skipped, and the variants of queries that have them
     #[arg(long)]
     pub statistics: bool,
     /// Under a type diagnostic, print the inference rule behind each column's type

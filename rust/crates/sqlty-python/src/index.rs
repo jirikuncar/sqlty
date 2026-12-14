@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use rayon::prelude::*;
 use regex::Regex;
-use ruff_python_ast::Expr;
+use ruff_python_ast::{Expr, StmtFunctionDef};
 
 use crate::frozen::Table;
 use crate::helper_defs::{
@@ -565,6 +565,24 @@ impl HelperIndex {
         self.constant(functions, modules, dotted)
     }
 
+    /// The function `dotted` names in `source`, defined in a module of the index:
+    /// a name it imports, or `module.function`.
+    pub fn function<'a>(
+        &'a self,
+        source: &Source,
+        dotted: &str,
+        module: Option<&str>,
+    ) -> Option<(&'a Source, &'a StmtFunctionDef)> {
+        let (functions, modules) = &*source.targets_in(source.module.as_deref().or(module));
+        let (module, name) = match dotted.rsplit_once('.') {
+            None => functions
+                .get(dotted)
+                .map(|(m, o)| (m.clone(), o.as_str()))?,
+            Some((prefix, name)) => (module_of(prefix, modules), name),
+        };
+        self.tree.value(&module, name, Source::function, 0)
+    }
+
     fn constant(
         &self,
         functions: &Functions,
@@ -675,13 +693,13 @@ impl Tree {
         self.value(module, name, Source::constant, depth)
     }
 
-    fn value<'s>(
+    fn value<'s, T>(
         &'s self,
         module: &str,
         name: &str,
-        read: for<'a> fn(&'a Source, &str) -> Option<&'a Expr>,
+        read: for<'a> fn(&'a Source, &str) -> Option<&'a T>,
         depth: usize,
-    ) -> Option<(&'s Source, &'s Expr)> {
+    ) -> Option<(&'s Source, &'s T)> {
         if depth > 8 {
             return None;
         }

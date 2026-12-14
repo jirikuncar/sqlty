@@ -1,7 +1,7 @@
 name: Fuzz
 
 # Nightly, with Fuzz the engine, and on demand: the property tests of rust/fuzz, the analyzer
-# compared with PostgreSQL and MySQL among them.
+# compared with PostgreSQL and MySQL among them, and the Go fuzz targets of go/.
 on:
   schedule:
     - cron: "41 3 * * *"
@@ -13,6 +13,9 @@ on:
       seed:
         description: Seed (PROPTEST_RNG_SEED, empty for a random one)
         default: ""
+      go-fuzztime:
+        description: How long to run each Go fuzz target
+        default: "10m"
 
 permissions:
   contents: read
@@ -75,3 +78,41 @@ jobs:
         run: >-
           cargo test --release --manifest-path rust/fuzz/Cargo.toml --test properties
           -- --nocapture
+
+  go:
+    name: Fuzz the Go module
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: go/**/go.sum
+
+      - name: Build the engine
+        run: make go-lib
+
+      # go test -fuzz runs one target per invocation; a found input lands in testdata/fuzz/.
+      - name: Fuzz
+        working-directory: go
+        env:
+          FUZZTIME: ${{ inputs.go-fuzztime || '10m' }}
+        run: |
+          for file in $(grep -rl --include='*_test.go' '^func Fuzz' .); do
+            for target in $(grep -o '^func Fuzz[A-Za-z0-9_]*' "$file" | cut -c6-); do
+              go test -run '^$' -fuzz "^$target\$" -fuzztime "$FUZZTIME" "./$(dirname "$file")"
+            done
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: go-fuzz-inputs
+          path: go/**/testdata/fuzz/

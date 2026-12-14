@@ -252,7 +252,7 @@ sqlty check [OPTIONS] [PATHS]...
 | `--exit-zero` | Exit 0 even when an error-severity diagnostic is reported |
 | `--exit-zero-on-warning` | Exit 0 when no diagnostic has severity error (the default). Cannot be combined with --error-on-warning |
 | `--error-on-warning` | Exit 1 when any diagnostic has severity warn. Cannot be combined with --exit-zero or --exit-zero-on-warning |
-| `--statistics` | After the summary, print how many queries were typed, partially typed, unparsed and skipped |
+| `--statistics` | After the summary, count every query: typed, partially typed, without rows, unparsed or skipped, and the variants of queries that have them |
 | `--explain` | Under a type diagnostic, print the inference rule behind each column's type. The rule's id, reference and reasoning, for the type and the nullability |
 | `--output-format {concise,full,json,github,sarif,gitlab}` | How diagnostics are printed. concise: file:line: [rule] message (the default; text is an alias); full: concise, then the source lines with what it reports underlined, the related locations and the fix; json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning; gitlab: a GitLab Code Quality report. Summaries, --statistics and --explain are concise and full only. Env: SQLTY_OUTPUT_FORMAT |
 | `--color {auto,always,never}` | Color concise and full output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
@@ -261,10 +261,12 @@ sqlty check [OPTIONS] [PATHS]...
 | `-W, --watch` | Keep running: check again when a checked file, schema, query file or configuration changes. Concise and full output clear the screen before each check; other formats print one document per check. Ctrl+C exits 130 |
 <!-- /generated:cli-options-check -->
 
-With `--statistics`, the last line counts the queries of the checked files:
+With `--statistics`, the summary counts every query of the checked files, in
+marked strings, helper calls and driver calls:
 
 ```text
-Queries: 1 typed, 1 partially typed, 1 unparsed, 1 skipped (fstring-skipped: 1)
+Queries: 6 (2 typed, 1 partially typed, 1 without rows, 1 unparsed, 1 skipped) (fstring-skipped: 1)
+Variants: 3 in 1 queries (2 typed, 1 partially typed, 0 without rows, 0 unparsed)
 ```
 
 A query is typed when every column of its row type is known, and partially
@@ -272,8 +274,16 @@ typed when some column's type is not (`SELECT *` with no schema, an unknown
 column). Unparsed queries are those the parser rejects, whether or not
 [`unparsed-query`](rules/unparsed-query.md) is enabled. Skipped strings are
 f-, t- and raw strings, and other `--sql` strings that are not plain literals,
-counted by the rule that reports them. Queries that return no rows are not
-counted.
+counted by the rule that reports them, as are driver calls reported by
+[`dynamic-query`](rules/dynamic-query.md) or
+[`unchecked-query`](rules/unchecked-query.md), and calls that opt out of
+them with an `Any` row type. Statements that return no rows,
+such as `INSERT` without `RETURNING`, count as without rows.
+
+A query with [variants](../guide/query-variants.md) counts once, by its worst
+variant (unparsed, then partially typed, typed, without rows). The `Variants`
+line, printed only when some query has variants, counts the variants
+themselves, as coverage.py reports branches next to statements.
 
 Rule severities come from `[tool.sqlty.rules]`, `-c` and `--error`/`--warn`/`--ignore`; see [Rules](rules.md).
 
