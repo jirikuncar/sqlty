@@ -1110,7 +1110,9 @@ mod tests {
         let found =
             |schemas: &mut dyn Schemas| judged(migrations("b", &sets, schemas).expect("ok"));
         assert_eq!(found(&mut open(&root)), []);
-        assert_eq!(found(&mut schema_files(EVENTS)), []);
+        let mut files = schema_files(EVENTS);
+        assert_eq!(found(&mut files), []);
+        assert_eq!(found(&mut files), []);
         assert!(sets[0].texts.get().is_none());
         let expected = [(PathBuf::from("migrations/0002.sql"), "missing-concurrently")];
         assert_eq!(found(&mut saved), expected);
