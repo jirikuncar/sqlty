@@ -158,7 +158,7 @@ impl Schemas for SchemaFiles {
         Ok(Against {
             key: (Some(Arc::clone(&self.sql)), own.dialect, own.types.clone()),
             schema: Some(schema),
-            migrations: Some(Arc::clone(&self.sql)),
+            migrations: None,
         })
     }
 
@@ -369,7 +369,9 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
         .workspace
         .schema_sources()?
         .into_iter()
-        .filter(|source| source.settings.dialect == "postgres")
+        .filter(|source| {
+            source.settings.dialect == "postgres" && !source.settings.migration_files.is_empty()
+        })
         .collect();
     if sources.is_empty() {
         return Ok(Vec::new());
@@ -447,6 +449,15 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
         }
     }
     Ok(sets)
+}
+
+const NO_MIGRATIONS: &str = "sqlty: no `migrations` is configured, so no migration is judged; see https://sqlty.kuncar.dev/guide/breaking-changes/#migrations-that-lock-tables\n";
+
+fn has_postgres_schema(head: &mut Revision<Workspace>) -> Result<bool, String> {
+    let sources = head.workspace.schema_sources()?;
+    Ok(sources
+        .iter()
+        .any(|source| source.settings.dialect == "postgres"))
 }
 
 fn migrations(
@@ -584,6 +595,10 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
         true => Vec::new(),
         false => migration_sets(&mut head)?,
     };
+    let judging = (baselines.iter()).any(|baseline| !matches!(baseline, Baseline::SchemaFiles(..)));
+    if judging && !args.quiet && sets.is_empty() && has_postgres_schema(&mut head)? {
+        host.err(NO_MIGRATIONS);
+    }
     let mut findings = Vec::new();
     for baseline in &mut baselines {
         let label = baseline.label().to_string();
@@ -1073,7 +1088,6 @@ mod tests {
         std::fs::remove_dir_all(&root).expect("removes");
     }
 
-    const USERS: &str = "CREATE TABLE users (id INT, bio TEXT);\n";
     const EVENTS: &str = "CREATE TABLE events (id INT, at TIMESTAMP);\n";
     const INDEX: &str = "SET lock_timeout = '1s';\nCREATE INDEX events_at ON events (at);\n";
 
@@ -1084,24 +1098,24 @@ mod tests {
 
     #[test]
     fn migrations_are_read_when_a_baseline_first_differs_and_once() {
-        let root = project(
-            "once",
-            &[
-                ("pyproject.toml", "[tool.sqlty]\nschema = \"migrations/\"\n"),
-                ("migrations/0001.sql", EVENTS),
-                ("migrations/0002.sql", INDEX),
-            ],
+        let config = (
+            "pyproject.toml",
+            "[tool.sqlty]\nmigrations = \"migrations/\"\n",
         );
+        let root = project("once", &[config, ("migrations/0001.sql", EVENTS)]);
+        let mut saved = snapshot(&root);
+        std::fs::write(root.join("migrations/0002.sql"), INDEX).expect("writes");
         let mut head = open(&root);
         let sets = migration_sets(&mut head).expect("reads");
-        let same = sets[0].settings.schema_sql.clone().expect("a schema");
-        let found = |sql: &str| judged(migrations("b", &sets, &mut schema_files(sql)).expect("ok"));
-        assert_eq!(found(&same), []);
+        let found =
+            |schemas: &mut dyn Schemas| judged(migrations("b", &sets, schemas).expect("ok"));
+        assert_eq!(found(&mut open(&root)), []);
+        assert_eq!(found(&mut schema_files(EVENTS)), []);
         assert!(sets[0].texts.get().is_none());
         let expected = [(PathBuf::from("migrations/0002.sql"), "missing-concurrently")];
-        assert_eq!(found(EVENTS), expected);
+        assert_eq!(found(&mut saved), expected);
         assert!(sets[0].texts.get().is_some());
-        assert_eq!(found(&format!("{EVENTS}{USERS}")), expected);
         std::fs::remove_dir_all(&root).expect("removes");
+        std::fs::remove_file(root.with_extension("json")).expect("removes");
     }
 }

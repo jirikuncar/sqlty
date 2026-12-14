@@ -200,9 +200,6 @@ struct Session<'a> {
 impl Model {
     fn file(&mut self, sql: &str, max_timeout: Option<&str>) -> Vec<Finding> {
         let mut found = Vec::new();
-        if is_dump(sql) {
-            return found;
-        }
         let mut session = Session {
             max_timeout,
             ..Session::default()
@@ -2188,12 +2185,6 @@ fn is_not_null(expr: &Expr) -> Option<String> {
         Expr::Nested(inner) => is_not_null(inner),
         _ => None,
     }
-}
-
-fn is_dump(sql: &str) -> bool {
-    sql.lines()
-        .take(3)
-        .any(|line| line == "-- PostgreSQL database dump")
 }
 
 fn parse(stmt: &Raw) -> Option<(Statement, Vec<String>)> {

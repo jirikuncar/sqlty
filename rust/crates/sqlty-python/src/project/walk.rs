@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -432,7 +433,7 @@ fn file_name(path: &Path) -> String {
 
 /// The files `entries` of a `schema` or `queries` key name, relative to `base`, in order,
 /// each once: a file, a directory (every `*.sql` under it), or a glob (`*`, `?`, `[`; `**`
-/// recurses), whose matches are sorted. A plain path is kept even if it does not exist, so
+/// recurses), whose matches are in natural order (`V2__` before `V10__`). A plain path is kept even if it does not exist, so
 /// the host reports it. Also the globs that match no file.
 pub fn schema_files(
     entries: &[String],
@@ -483,7 +484,7 @@ fn sql_files(directory: &Path, files: &dyn Files) -> Result<Vec<PathBuf>, FindEr
             }
         }
     }
-    found.sort();
+    found.sort_by(|a, b| natural(a, b));
     Ok(found)
 }
 
@@ -539,12 +540,59 @@ fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathB
         .into_iter()
         .filter(|(relative, kind)| *kind == Kind::File && !relative.is_empty())
         .collect();
-    found.sort();
+    found.sort_by(|(a, _), (b, _)| natural_bytes(a.as_bytes(), b.as_bytes()));
     found.dedup();
     Ok(found
         .into_iter()
         .map(|(relative, _)| root.join(relative))
         .collect())
+}
+
+fn natural(a: &Path, b: &Path) -> Ordering {
+    natural_bytes(
+        a.as_os_str().as_encoded_bytes(),
+        b.as_os_str().as_encoded_bytes(),
+    )
+}
+
+fn natural_bytes(a: &[u8], b: &[u8]) -> Ordering {
+    let (mut left, mut right) = (a, b);
+    while let (Some(x), Some(y)) = (left.first(), right.first()) {
+        let (digits, other) = (digit_run(left), digit_run(right));
+        let (order, steps) = match (digits, other) {
+            (0, _) | (_, 0) => (x.cmp(y), (1, 1)),
+            _ => (
+                numeric(head(left, digits), head(right, other)),
+                (digits, other),
+            ),
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+        (left, right) = (tail(left, steps.0), tail(right, steps.1));
+    }
+    left.len().cmp(&right.len()).then_with(|| a.cmp(b))
+}
+
+fn head(bytes: &[u8], end: usize) -> &[u8] {
+    bytes.get(..end).unwrap_or_default()
+}
+
+fn tail(bytes: &[u8], start: usize) -> &[u8] {
+    bytes.get(start..).unwrap_or_default()
+}
+
+fn digit_run(bytes: &[u8]) -> usize {
+    bytes
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count()
+}
+
+fn numeric(a: &[u8], b: &[u8]) -> Ordering {
+    let trim = |digits: &[u8]| -> usize { digits.iter().take_while(|d| **d == b'0').count() };
+    let (a, b) = (tail(a, trim(a)), tail(b, trim(b)));
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
 }
 
 fn ignored(chain: Option<&Chain>, path: &Path, is_dir: bool) -> bool {

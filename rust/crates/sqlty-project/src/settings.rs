@@ -280,12 +280,15 @@ impl Directory {
             false => None,
         };
         let read = |table: &Table| Sources::of(text(table, "schema"), migrations(table));
+        let flagged =
+            |entries: &Value| schema_text(&entries_of(entries), &flags.cwd, files, schemas);
+        let own_migrations = match &flags.migrations {
+            Some(entries) => Some(flagged(entries).unwrap_or_default()),
+            None => migrations(&table),
+        };
         let schema_sql = match &flags.schema {
-            Some(entries) => Sources::of(
-                schema_text(&entries_of(entries), &flags.cwd, files, schemas),
-                migrations(&table),
-            ),
-            None => read(&table),
+            Some(entries) => Sources::of(flagged(entries), own_migrations.clone()),
+            None => Sources::of(text(&table, "schema"), own_migrations.clone()),
         };
         let requires = requires_python(base.as_deref().unwrap_or(&flags.cwd), files);
         let python = (requires, version);
@@ -324,11 +327,17 @@ impl Directory {
         for (name, database) in &databases {
             let database = database.as_table().cloned().unwrap_or_default();
             let merged = merged(&table, &database);
-            let schema =
+            let mut schema =
                 match database.contains_key("schema") || database.contains_key("migrations") {
                     true => read(&database),
-                    false => schema_sql.clone(),
+                    false => Sources {
+                        schema: schema_sql.schema.clone(),
+                        migrations: None,
+                    },
                 };
+            if flags.migrations.is_some() {
+                schema.migrations.clone_from(&own_migrations);
+            }
             let label = format!("{label} [tool.sqlty.databases.{name}]");
             let dialect = flags
                 .dialect
@@ -490,16 +499,16 @@ impl FileSettings {
             starts,
         }) = sources.schema
         {
-            let text: Arc<str> = Arc::from(text);
-            self.migrations_sql = Some(Arc::clone(&text));
-            self.migration_files.clone_from(&files);
-            self.schema_sql = Some(text);
+            self.schema_sql = Some(Arc::from(text));
             self.schema_files = files;
             self.schema_starts = starts;
         }
         if let Some(SchemaText { text, files, .. }) = sources.migrations {
             self.migrations_sql = Some(Arc::from(text));
             self.migration_files = files;
+        }
+        if self.migrations_sql == self.schema_sql {
+            self.migrations_sql.clone_from(&self.schema_sql);
         }
     }
 

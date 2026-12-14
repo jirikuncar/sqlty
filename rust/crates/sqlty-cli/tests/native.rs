@@ -290,9 +290,12 @@ const USERS: &str = "CREATE TABLE users (id INT, bio TEXT);\n";
 const EVENTS: &str = "CREATE TABLE events (id INT, at TIMESTAMP);\n";
 const INDEX: &str = "SET lock_timeout = '1s';\nCREATE INDEX events_at ON events (at);\n";
 
-const DATABASES: &str = "[tool.sqlty]\nschema = \"migrations/\"\n\
-    [tool.sqlty.databases.events]\nschema = \"events/\"\ninclude = [\"events/**\"]\n";
-const MIGRATIONS: (&str, &str) = ("pyproject.toml", "[tool.sqlty]\nschema = \"migrations/\"\n");
+const DATABASES: &str = "[tool.sqlty]\nmigrations = \"migrations/\"\n\
+    [tool.sqlty.databases.events]\nmigrations = \"events/\"\ninclude = [\"events/**\"]\n";
+const MIGRATIONS: (&str, &str) = (
+    "pyproject.toml",
+    "[tool.sqlty]\nmigrations = \"migrations/\"\n",
+);
 
 fn breaking(root: &Path, args: &[&str]) -> (i32, String, String) {
     let args: Vec<&str> = ["breaking"]
@@ -320,10 +323,10 @@ fn a_snapshot_reports_only_what_the_schema_of_the_working_tree_breaks() {
     let root = project("snapshot", &files);
     save_snapshot(&root);
     let unchanged = breaking(&root, &["--against", "snapshot.json"]);
-    assert_eq!(unchanged, (0, String::new(), String::new()));
+    assert_eq!(unchanged, (0, String::new(), NOTE.to_string()));
     write(&root, "schema.sql", OLD_SCHEMA);
     let (code, out, err) = breaking(&root, &["--against", "snapshot.json"]);
-    assert_eq!((code, err.as_str()), (1, ""));
+    assert_eq!((code, err.as_str()), (1, NOTE));
     assert_eq!(
         out,
         "app/q.py:1: [unknown-column] column `handle` does not exist in `users` \
@@ -334,7 +337,7 @@ fn a_snapshot_reports_only_what_the_schema_of_the_working_tree_breaks() {
         &root,
         &["--against", "snapshot.json", "--direction", "forward"],
     );
-    assert_eq!(forward, (0, String::new(), String::new()));
+    assert_eq!(forward, (0, String::new(), NOTE.to_string()));
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
@@ -357,7 +360,7 @@ fn a_breaking_change_is_reported_in_every_output_format() {
         let empty = if format.contains(&"gitlab") { "[]" } else { "" };
         assert_eq!(
             (code, out.trim(), err.as_str()),
-            (0, empty, ""),
+            (0, empty, NOTE),
             "no breaking change: {format:?}"
         );
     }
@@ -365,7 +368,7 @@ fn a_breaking_change_is_reported_in_every_output_format() {
     let against = ["--against", "snapshot.json"];
 
     let github = breaking(&root, &[&against[..], formats[0]].concat());
-    assert_eq!((github.0, github.2.as_str()), (1, ""));
+    assert_eq!((github.0, github.2.as_str()), (1, NOTE));
     assert!(
         github.1.starts_with("::error file=app/q.py,line=1"),
         "{}",
@@ -384,7 +387,7 @@ fn a_breaking_change_is_reported_in_every_output_format() {
     assert_eq!(env, github);
 
     let (code, out, err) = breaking(&root, &[&against[..], formats[1]].concat());
-    assert_eq!((code, err.as_str()), (1, ""));
+    assert_eq!((code, err.as_str()), (1, NOTE));
     assert!(
         out.starts_with("\x1b[1mapp/q.py:1:\x1b[0m \x1b[1m\x1b[31m[unknown-column]\x1b[0m"),
         "{out}"
@@ -396,7 +399,7 @@ fn a_breaking_change_is_reported_in_every_output_format() {
 
     let full_args = [&against[..], formats[2]].concat();
     let (code, out, err) = breaking(&root, &full_args);
-    assert_eq!((code, err.as_str()), (1, ""));
+    assert_eq!((code, err.as_str()), (1, NOTE));
     assert_eq!(
         out,
         "app/q.py:1: [unknown-column] column `handle` does not exist in `users` \
@@ -414,7 +417,7 @@ fn a_breaking_change_is_reported_in_every_output_format() {
     );
 
     let (code, out, err) = breaking(&root, &[&against[..], formats[3]].concat());
-    assert_eq!((code, err.as_str()), (1, ""));
+    assert_eq!((code, err.as_str()), (1, NOTE));
     let report: serde_json::Value = serde_json::from_str(&out).expect("JSON");
     std::fs::rename(root.join("snapshot.json"), root.join("base.json")).expect("renames");
     let moved = breaking(
@@ -571,7 +574,7 @@ fn a_rule_group_key_turns_on_the_schema_style_rules() {
     let quiet = breaking(&root, &["--against", "snapshot.json", "--fix"]);
     assert_eq!(quiet, (0, String::new(), String::new()));
     let style =
-        "[tool.sqlty]\nschema = \"migrations/\"\n[tool.sqlty.rules]\nschema-style = \"warn\"\n";
+        "[tool.sqlty]\nmigrations = \"migrations/\"\n[tool.sqlty.rules]\nschema-style = \"warn\"\n";
     write(&root, "pyproject.toml", style);
     let (code, out, err) = breaking(&root, &["--against", "snapshot.json"]);
     assert_eq!((code, err.as_str()), (0, ""));
@@ -585,7 +588,7 @@ fn a_rule_group_key_turns_on_the_schema_style_rules() {
 #[test]
 fn fix_writes_the_schema_style_fixes_and_reports_the_rest() {
     let style =
-        "[tool.sqlty]\nschema = \"migrations/\"\n[tool.sqlty.rules]\nschema-style = \"warn\"\n";
+        "[tool.sqlty]\nmigrations = \"migrations/\"\n[tool.sqlty.rules]\nschema-style = \"warn\"\n";
     let root = project(
         "style-fix",
         &[("pyproject.toml", style), ("migrations/0001.sql", USERS)],
@@ -633,7 +636,7 @@ fn a_database_the_baseline_lacks_has_no_migrations_to_judge() {
 
 #[test]
 fn a_schema_shared_by_two_configurations_is_judged_with_the_files_and_rules_of_both() {
-    let jobs = "[tool.sqlty]\nschema = \"../migrations/\"\n\
+    let jobs = "[tool.sqlty]\nmigrations = \"../migrations/\"\n\
         [tool.sqlty.rules]\nmissing-concurrently = \"error\"\n";
     let files = [
         ("jobs/pyproject.toml", jobs),
@@ -645,7 +648,7 @@ fn a_schema_shared_by_two_configurations_is_judged_with_the_files_and_rules_of_b
     write(
         &root,
         "app/pyproject.toml",
-        "[tool.sqlty]\nschema = \"../migrations/\"\n",
+        "[tool.sqlty]\nmigrations = \"../migrations/\"\n",
     );
     write(&root, "app/q.py", "x = 1\n");
     write(&root, "migrations/0002.sql", INDEX);
@@ -660,7 +663,7 @@ fn a_backfill_is_judged_against_the_queries_of_the_head() {
     let files = [
         (
             "pyproject.toml",
-            "[tool.sqlty]\nschema = \"migrations/\"\nqueries = \"sql/\"\n",
+            "[tool.sqlty]\nmigrations = \"migrations/\"\nqueries = \"sql/\"\n",
         ),
         ("migrations/0001.sql", USERS),
         (
@@ -691,6 +694,89 @@ fn a_backfill_is_judged_against_the_queries_of_the_head() {
         "{out}"
     );
     assert!(finding.contains("`sql/users.sql:2`"), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+const NOTE: &str = "sqlty: no `migrations` is configured, so no migration is judged; see https://sqlty.kuncar.dev/guide/breaking-changes/#migrations-that-lock-tables\n";
+
+const DUMPED: &str = "[tool.sqlty]\nschema = \"db/schema/\"\nmigrations = \"db/migrations/\"\n";
+
+#[test]
+fn a_split_dump_in_schema_is_not_judged_next_to_migrations() {
+    let files = [
+        ("pyproject.toml", DUMPED),
+        ("db/schema/users.sql", USERS),
+        ("db/migrations/0001.sql", USERS),
+    ];
+    let root = project("split-dump", &files);
+    save_snapshot(&root);
+    let dumped = format!("{USERS}CREATE INDEX users_bio ON public.users USING btree (bio);\n");
+    write(&root, "db/schema/users.sql", &dumped);
+    let concurrently = "CREATE INDEX CONCURRENTLY users_bio ON users (bio);\n";
+    write(&root, "db/migrations/0002.sql", concurrently);
+    let found = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(found, (0, String::new(), String::new()));
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn new_migrations_are_judged_without_the_schema() {
+    let files = [
+        ("pyproject.toml", DUMPED),
+        ("db/schema/users.sql", USERS),
+        (
+            "db/schema/index.sql",
+            "CREATE INDEX users_bio ON users (bio);\n",
+        ),
+        ("db/migrations/0005.sql", "SELECT 1;\n"),
+    ];
+    let root = project("recent-only", &files);
+    save_snapshot(&root);
+    let migration = format!(
+        "SET lock_timeout = '1s';\nCREATE INDEX users_bio ON users (bio);\n{EVENTS}CREATE INDEX events_at ON events (at);\n"
+    );
+    write(&root, "db/migrations/0006.sql", &migration);
+    let (code, out, err) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert!(
+        out.starts_with("db/migrations/0006.sql:2: [missing-concurrently]"),
+        "{out}"
+    );
+    assert!(!out.contains("0006.sql:4:"), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_schema_without_migrations_is_never_judged() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"db/\"\n");
+    let root = project("schema-only", &[config, ("db/users.sql", USERS)]);
+    save_snapshot(&root);
+    write(
+        &root,
+        "db/index.sql",
+        "CREATE INDEX users_bio ON users (bio);\n",
+    );
+    let found = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(found, (0, String::new(), NOTE.to_string()));
+    let quiet = breaking(&root, &["--against", "snapshot.json", "--quiet"]);
+    assert_eq!(quiet, (0, String::new(), String::new()));
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_schema_file_baseline_judges_no_migration() {
+    let files = [
+        MIGRATIONS,
+        ("migrations/0001.sql", USERS),
+        (
+            "migrations/0002.sql",
+            "CREATE INDEX users_bio ON users (bio);\n",
+        ),
+        ("old.sql", USERS),
+    ];
+    let root = project("schema-file-baseline", &files);
+    let (code, out, _) = breaking(&root, &["--against", "old.sql"]);
+    assert_eq!((code, out.as_str()), (0, ""));
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
@@ -730,9 +816,9 @@ fn migrations_are_judged_instead_of_the_schema() {
 }
 
 #[test]
-fn a_database_with_its_own_schema_judges_no_inherited_migrations() {
+fn a_database_with_its_own_migrations_judges_no_inherited_ones() {
     let config = "[tool.sqlty]\nschema = \"state/\"\nmigrations = \"migrations/\"\n\
-        [tool.sqlty.databases.events]\nschema = \"events/\"\ninclude = [\"events/**\"]\n";
+        [tool.sqlty.databases.events]\nmigrations = \"events/\"\ninclude = [\"events/**\"]\n";
     let files = [
         ("pyproject.toml", config),
         ("state/users.sql", USERS),
@@ -753,7 +839,7 @@ fn a_database_with_its_own_schema_judges_no_inherited_migrations() {
 }
 
 #[test]
-fn migrations_are_judged_against_the_schema_of_the_baseline() {
+fn migrations_are_judged_against_those_of_the_baseline() {
     let files = [
         MIGRATIONS,
         ("migrations/0001.sql", EVENTS),
@@ -913,13 +999,13 @@ fn checks_out_the_schema_a_configuration_reaches_outside_its_directory() {
     git(&root, &["commit", "--quiet", "-m", "one"]);
     write(&root, "db/schema.sql", OLD_SCHEMA);
     let (code, out, err) = breaking(&root, &["--against", "HEAD", "app"]);
-    assert_eq!((code, err.as_str()), (1, ""));
+    assert_eq!((code, err.as_str()), (1, NOTE));
     assert!(
         out.contains("app/q.py:1: [unknown-column] column `handle`"),
         "{out}"
     );
     let same = breaking(&root, &["--against", "HEAD", "--head", "HEAD", "app"]);
-    assert_eq!(same, (0, String::new(), String::new()));
+    assert_eq!(same, (0, String::new(), NOTE.to_string()));
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
@@ -1458,17 +1544,17 @@ fn judges_against_each_snapshot_of_a_directory() {
 #[test]
 fn a_migration_two_schemas_hold_is_reported_once_at_the_strictest_severity() {
     let strict =
-        "[tool.sqlty]\nschema = [\"../migrations/0001.sql\", \"../migrations/0002.sql\"]\n\
+        "[tool.sqlty]\nmigrations = [\"../migrations/0001.sql\", \"../migrations/0002.sql\"]\n\
         [tool.sqlty.rules]\nmissing-concurrently = \"error\"\n";
     let files = [
         (
             "app/pyproject.toml",
-            "[tool.sqlty]\nschema = \"../migrations/\"\n",
+            "[tool.sqlty]\nmigrations = \"../migrations/\"\n",
         ),
         ("app/q.py", "x = 1\n"),
         ("jobs/pyproject.toml", strict),
         ("jobs/j.py", "x = 1\n"),
-        ("web/pyproject.toml", "[tool.sqlty]\nschema = [\"../migrations/0001.sql\", \"../migrations/0000.sql\", \"../migrations/0002.sql\"]\n"),
+        ("web/pyproject.toml", "[tool.sqlty]\nmigrations = [\"../migrations/0001.sql\", \"../migrations/0000.sql\", \"../migrations/0002.sql\"]\n"),
         ("web/w.py", "x = 1\n"),
         ("migrations/0000.sql", USERS),
         ("migrations/0001.sql", EVENTS),
