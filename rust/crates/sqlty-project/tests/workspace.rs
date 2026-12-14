@@ -372,6 +372,35 @@ fn schema_sources_are_each_configuration_once_with_the_overrides_of_their_files(
 }
 
 #[test]
+fn migrations_are_the_files_judged_and_schema_the_files_typed() {
+    let sources = |config: &'static str| {
+        opened(&[
+            ("/repo/pyproject.toml", config),
+            ("/repo/db/users.sql", "CREATE TABLE users (id INT);"),
+            ("/repo/m/0001.sql", "CREATE TABLE users (id BIGINT);"),
+            ("/repo/app/a.py", ""),
+        ])
+        .schema_sources()
+        .expect("reads")
+    };
+    let found = sources("[tool.sqlty]\nschema = \"db/\"\nmigrations = \"m/\"\n");
+    let [source] = &found[..] else {
+        panic!("one source");
+    };
+    let paths = |path: &str| vec![PathBuf::from(path)];
+    assert_eq!(source.settings.schema_files, paths("/repo/db/users.sql"));
+    assert_eq!(source.settings.migration_files, paths("/repo/m/0001.sql"));
+    assert_eq!(
+        source.settings.migrations_sql.as_deref(),
+        Some("CREATE TABLE users (id BIGINT);")
+    );
+    assert_eq!(source.migrations.len(), 1);
+    let found = sources("[tool.sqlty]\nschema = \"db/\"\nmigrations = \"none/\"\n");
+    assert!(found[0].settings.migration_files.is_empty());
+    assert_eq!(found[0].settings.migrations_sql.as_deref(), Some(""));
+}
+
+#[test]
 fn a_driver_query_counts_once_by_its_worst_variant() {
     const MODULE: &str = "import sqlite3\n\ndef run(conn: sqlite3.Connection, kind: int, other):\n    if kind == 1:\n        q = 'DELETE FROM users'\n    elif kind == 2:\n        q = 'SELECT id FROM users'\n    else:\n        q = 'SELECT nope FROM users'\n    conn.execute(q)\n    conn.execute('SELECT id FROM users' if kind else 'SELEC')\n    conn.execute(other)\n    conn.execute('--sql\\nSELECT id FROM users')\n";
     let mut workspace = opened(&[
