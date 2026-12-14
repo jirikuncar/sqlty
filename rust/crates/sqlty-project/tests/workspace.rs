@@ -388,8 +388,8 @@ fn migrations_are_the_files_judged_and_schema_the_files_typed() {
         panic!("one source");
     };
     let paths = |path: &str| vec![PathBuf::from(path)];
-    assert_eq!(source.settings.schema_files, paths("/repo/db/users.sql"));
-    assert_eq!(source.settings.migration_files, paths("/repo/m/0001.sql"));
+    assert_eq!(*source.settings.schema_files, *paths("/repo/db/users.sql"));
+    assert_eq!(*source.settings.migration_files, *paths("/repo/m/0001.sql"));
     assert_eq!(
         source.settings.migrations_sql.as_deref(),
         Some("CREATE TABLE users (id BIGINT);")

@@ -77,13 +77,13 @@ pub struct FileSettings {
     /// The SQL `schema` was loaded from.
     pub schema_sql: Option<Arc<str>>,
     /// The files `schema_sql` was read from, in order.
-    pub schema_files: Vec<PathBuf>,
+    pub schema_files: Arc<[PathBuf]>,
     /// Where each of `schema_files` starts in `schema_sql`.
     pub schema_starts: Vec<usize>,
     /// The SQL of `migrations`, what migration rules judge: `schema_sql` without it.
     pub migrations_sql: Option<Arc<str>>,
     /// The files `migrations_sql` was read from, in order.
-    pub migration_files: Vec<PathBuf>,
+    pub migration_files: Arc<[PathBuf]>,
     /// The column type overrides the schema is loaded with: `types` over those of
     /// `driver`, then those of `deprecated-columns` and `tenancy`, sorted.
     pub types: Vec<(String, String)>,
@@ -500,12 +500,12 @@ impl FileSettings {
         }) = sources.schema
         {
             self.schema_sql = Some(Arc::from(text));
-            self.schema_files = files;
+            self.schema_files = Arc::from(files);
             self.schema_starts = starts;
         }
         if let Some(SchemaText { text, files, .. }) = sources.migrations {
             self.migrations_sql = Some(Arc::from(text));
-            self.migration_files = files;
+            self.migration_files = Arc::from(files);
         }
         if self.migrations_sql == self.schema_sql {
             self.migrations_sql.clone_from(&self.schema_sql);
@@ -682,10 +682,10 @@ fn settings(
             .map_or_else(|| settings_dialect(table), sqlty_sql::Dialect::name),
         schema: None,
         schema_sql: None,
-        schema_files: Vec::new(),
+        schema_files: Arc::default(),
         schema_starts: Vec::new(),
         migrations_sql: None,
-        migration_files: Vec::new(),
+        migration_files: Arc::default(),
         types: Vec::new(),
         import_style,
         untyped,
