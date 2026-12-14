@@ -286,7 +286,18 @@ writes for them, such as `alembic upgrade head --sql > db/schema.sql`. A
 `pg_dump` schema is not judged: it describes the result, not how to get there.
 The statements are judged in every `--direction`.
 
-Every `schema` of the configuration is judged, each entry of
+When the schema is the current state, such as a `pg_dump --schema-only` split into
+one file per table, name the migrations apart with
+[`migrations`](../reference/configuration.md#migrations):
+`schema = "db/schema"` and `migrations = "db/migrations"`.
+
+Then only `migrations` is judged, against the baseline's `migrations`, and
+`schema` gives the types; the two are not compared. Without `schema`, the
+migrations replayed in order give the types. A `[tool.sqlty.databases]` entry
+that sets `schema` or `migrations` takes both from its own table, the one it
+leaves out being the other; an entry that sets neither inherits both.
+
+Every `migrations` (else `schema`) of the configuration is judged, each entry of
 `[tool.sqlty.databases]` included, and a migration takes the severities of
 `rules` with the `overrides` its own path matches. A schema that several
 configurations name is judged once, at the strictest severity of each rule among

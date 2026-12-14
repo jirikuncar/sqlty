@@ -95,6 +95,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`rewrite`, `check`",
         "Schema `.sql` files, directories or globs, relative to the configuration file",
     ),
+    "migrations": KeyDoc(
+        "string or list of strings",
+        "`schema`",
+        "`rewrite`, `check`, `breaking`",
+        "Migration `.sql` files, directories or globs, in the order they run, that the migration rules judge instead of `schema`; they type queries when `schema` is not set",
+    ),
     "queries": KeyDoc(
         "string or list of strings",
         "none",
@@ -207,7 +213,7 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "table of tables",
         "`{}`",
         "`rewrite`, `check`",
-        "Named databases, each with its own `dialect`, `schema` and the files it applies to",
+        "Named databases, each with its own `dialect`, `schema`, `migrations` and the files it applies to",
     ),
     "baseline": KeyDoc(
         "path",

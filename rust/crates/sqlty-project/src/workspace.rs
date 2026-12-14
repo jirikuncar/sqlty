@@ -120,6 +120,9 @@ pub struct SchemaSource {
     pub settings: Arc<FileSettings>,
     /// For each of `settings.schema_files`: `settings` with the overrides its path matches.
     pub files: Vec<Arc<FileSettings>>,
+    /// For each of `settings.migration_files`: `settings` with the overrides its path
+    /// matches.
+    pub migrations: Vec<Arc<FileSettings>>,
 }
 
 /// What completion reads of a buffer.
@@ -678,16 +681,17 @@ impl Workspace {
                 if settings.schema_files.is_empty() {
                     continue;
                 }
-                let files = settings
-                    .schema_files
-                    .iter()
-                    .map(|file| all.schema_file(settings, file, &self.discovery))
-                    .collect();
+                let routed = |files: &[PathBuf]| {
+                    (files.iter())
+                        .map(|file| all.schema_file(settings, file, &self.discovery))
+                        .collect()
+                };
                 sources.push(SchemaSource {
                     directory: directory.clone(),
                     database: database.to_string(),
                     settings: Arc::clone(settings),
-                    files,
+                    files: routed(&settings.schema_files),
+                    migrations: routed(&settings.migration_files),
                 });
             }
             known.push(all);

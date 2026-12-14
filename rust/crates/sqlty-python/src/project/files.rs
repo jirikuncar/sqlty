@@ -230,7 +230,7 @@ fn rebase(table: &mut Table, from: &Path, to: &Path) {
         let rebased = relative(&normalized(&from.join(python)), to);
         table.insert("python".into(), Value::String(rebased));
     }
-    for key in ["schema", "queries"] {
+    for key in ["schema", "migrations", "queries"] {
         let entries = match table.get(key) {
             Some(Value::String(entry)) => vec![entry.clone()],
             Some(Value::Array(entries)) => entries

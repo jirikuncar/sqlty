@@ -695,6 +695,59 @@ fn a_backfill_is_judged_against_the_queries_of_the_head() {
 }
 
 #[test]
+fn migrations_are_judged_instead_of_the_schema() {
+    let config = "[tool.sqlty]\nschema = \"schema/\"\nmigrations = \"migrations/\"\n";
+    let files = [
+        ("pyproject.toml", config),
+        (
+            "schema/users.sql",
+            "CREATE TABLE users (id INT, bio TEXT, note TEXT);\n",
+        ),
+        ("schema/events.sql", EVENTS),
+        ("migrations/0001.sql", USERS),
+        ("migrations/0002.sql", EVENTS),
+        ("app/q.py", "q = \"--sql\\nSELECT note FROM users\"\n"),
+    ];
+    let root = project("migrations-key", &files);
+    assert_eq!(sqlty(&root, &["check"], &[]).0, 0);
+    save_snapshot(&root);
+    write(&root, "migrations/0003.sql", INDEX);
+    let index = "CREATE INDEX events_at ON events (at);\n";
+    write(&root, "schema/events.sql", &format!("{EVENTS}{index}"));
+    let (code, out, err) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert!(
+        out.starts_with("migrations/0003.sql:2: [missing-concurrently]"),
+        "{out}"
+    );
+    assert!(!out.contains("schema/"), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_database_with_its_own_schema_judges_no_inherited_migrations() {
+    let config = "[tool.sqlty]\nschema = \"state/\"\nmigrations = \"migrations/\"\n\
+        [tool.sqlty.databases.events]\nschema = \"events/\"\ninclude = [\"events/**\"]\n";
+    let files = [
+        ("pyproject.toml", config),
+        ("state/users.sql", USERS),
+        ("migrations/0001.sql", USERS),
+        ("events/0001.sql", EVENTS),
+        ("events/q.py", "x = 1\n"),
+    ];
+    let root = project("database-migrations", &files);
+    save_snapshot(&root);
+    write(&root, "events/0002.sql", INDEX);
+    let (code, out, err) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert!(
+        out.starts_with("events/0002.sql:2: [missing-concurrently]"),
+        "{out}"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn migrations_are_judged_against_the_schema_of_the_baseline() {
     let files = [
         MIGRATIONS,
