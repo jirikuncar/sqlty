@@ -585,11 +585,11 @@ impl Workspace {
                 let mut warn = |warning| self.schemas.warn(warning);
                 let loaded = self.flags.load(&directory, &self.discovery, &mut warn)?;
                 if let Some(base) = loaded.base {
-                    let schema = loaded
-                        .table
-                        .get("schema")
-                        .map(crate::settings::entries_of)
-                        .unwrap_or_default();
+                    let schema: Vec<String> = ["schema", "migrations"]
+                        .iter()
+                        .filter_map(|key| loaded.table.get(*key))
+                        .flat_map(crate::settings::entries_of)
+                        .collect();
                     let (schema, _) = project::schema_files(&schema, &base, &self.files)
                         .map_err(|error| error.to_string())?;
                     let resolved = self.resolved(&path);

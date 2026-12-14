@@ -83,7 +83,9 @@ The `security` rules (`broad-grant`, `privileged-role`, `role-password`,
 fixes into the new statements of the working tree, then reports what remains.
 
 Every `schema` of the configuration is judged, each `[tool.sqlty.databases]` entry
-included, with the severities of `rules` and of the `[[tool.sqlty.overrides]]` that
+included. When `schema` is the current state (a `pg_dump`), set `migrations` to the
+migrations directory: then only `migrations` is judged, and `schema` gives the types.
+A migration takes the severities of `rules` and of the `[[tool.sqlty.overrides]]` that
 match the migration's path (`include = ["migrations/**"]`, relative to the
 configuration's directory, so for migrations outside it set `rules` or use an override
 without `include`). A schema several configurations name is judged once, at the

@@ -40,14 +40,14 @@ impl Sources {
                 migrations,
             },
             None => Self {
-                schema: migrations,
-                migrations: None,
+                schema: migrations.clone().filter(|text| !text.files.is_empty()),
+                migrations,
             },
         }
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct SchemaText {
     text: String,
     files: Vec<PathBuf>,
@@ -275,11 +275,15 @@ impl Directory {
         let text = |table: &Table, key: &str| {
             schema_text(&strings(table, key), base.as_deref()?, files, schemas)
         };
-        let read = |table: &Table| Sources::of(text(table, "schema"), text(table, "migrations"));
+        let migrations = |table: &Table| match table.contains_key("migrations") {
+            true => Some(text(table, "migrations").unwrap_or_default()),
+            false => None,
+        };
+        let read = |table: &Table| Sources::of(text(table, "schema"), migrations(table));
         let schema_sql = match &flags.schema {
             Some(entries) => Sources::of(
                 schema_text(&entries_of(entries), &flags.cwd, files, schemas),
-                text(&table, "migrations"),
+                migrations(&table),
             ),
             None => read(&table),
         };

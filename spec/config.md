@@ -59,9 +59,11 @@ no database configures is `unknown-database`.
 Verified by: tests/mdtest/check/named_databases.md
 
 r[config.migrations]
-`migrations` MUST list the files the Migration, Schema style and Security rules judge, in
-order, as `schema` lists files; once it is set, no `schema` file is judged by them. Without
-it, `schema` is judged as before, a `pg_dump` schema excepted. Types MUST come from
+`migrations` MUST list the files `sqlty breaking` judges with the Migration, Schema style
+and Security rules, in order, as `schema` lists files; once it is set, even to files that do
+not exist, no `schema` file is judged by them. Without it, `schema` is judged as before, a
+`pg_dump` schema excepted. `sqlty check` judges the state (`tenant-policy`,
+`permissive-policy`, `user-editable-policy`), so it keeps reading `schema`. Types MUST come from
 `schema` when it is set, else from `migrations` replayed in order; the two are not compared.
 `sqlty breaking` MUST judge the head's `migrations` against the baseline's `migrations`, or
 its `schema` when the baseline has none (schema files, or a snapshot saved before the key).

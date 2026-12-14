@@ -41,7 +41,7 @@ async function readText(uri: vscode.Uri): Promise<string | null> {
 }
 
 function schemasOf(table: Table, base: vscode.Uri): Schemas | undefined {
-  const schema = table.schema;
+  const schema = table.schema ?? table.migrations;
   if (typeof schema === "string") {
     return { base, entries: [schema] };
   }

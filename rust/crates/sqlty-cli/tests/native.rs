@@ -721,6 +721,11 @@ fn migrations_are_judged_instead_of_the_schema() {
         "{out}"
     );
     assert!(!out.contains("schema/"), "{out}");
+    let none = "[tool.sqlty]\nschema = \"schema/\"\nmigrations = \"none/\"\n";
+    write(&root, "pyproject.toml", none);
+    let (code, out, _) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains(".sql:"), "{out}");
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
