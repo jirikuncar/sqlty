@@ -299,7 +299,8 @@ A directory or glob is read in natural order, so `V2__init.sql` runs before
 sections, as goose writes them, is read whole. A statement is new when the baseline's
 `migrations` lack it, and it is judged against those migrations alone, never `schema`:
 a table no migration creates counts as one that exists. A baseline without
-`migrations`, such as the commit that adds the key or a schema file, judges nothing.
+`migrations`, such as the commit that adds the key, a snapshot saved before it or a
+schema file, judges nothing.
 The statements are judged in every `--direction`.
 
 A `[tool.sqlty.databases]` entry that sets `schema` or `migrations` takes neither

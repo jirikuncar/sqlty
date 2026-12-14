@@ -432,8 +432,8 @@ fn file_name(path: &Path) -> String {
 
 /// The files `entries` of a `schema` or `queries` key name, relative to `base`, in order,
 /// each once: a file, a directory (every `*.sql` under it), or a glob (`*`, `?`, `[`; `**`
-/// recurses), whose matches are in natural order (`V2__` before `V10__`). A plain path is kept even if it does not exist, so
-/// the host reports it. Also the globs that match no file.
+/// recurses), whose matches are in natural order (`V2__` before `V10__`). A plain path is
+/// kept even if it does not exist, so the host reports it. Also the globs that match no file.
 pub fn schema_files(
     entries: &[String],
     base: &Path,
@@ -483,7 +483,12 @@ fn sql_files(directory: &Path, files: &dyn Files) -> Result<Vec<PathBuf>, FindEr
             }
         }
     }
-    found.sort_by_cached_key(|path| natural(path.as_os_str().as_encoded_bytes()));
+    found.sort_by_cached_key(|path| {
+        let parts = path
+            .components()
+            .map(|part| part.as_os_str().as_encoded_bytes());
+        natural(parts, path.as_os_str().as_encoded_bytes())
+    });
     Ok(found)
 }
 
@@ -539,7 +544,9 @@ fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathB
         .into_iter()
         .filter(|(relative, kind)| *kind == Kind::File && !relative.is_empty())
         .collect();
-    found.sort_by_cached_key(|(relative, _)| natural(relative.as_bytes()));
+    found.sort_by_cached_key(|(relative, _)| {
+        natural(relative.split('/').map(str::as_bytes), relative.as_bytes())
+    });
     found.dedup();
     Ok(found
         .into_iter()
@@ -547,7 +554,11 @@ fn glob_files(base: &Path, pattern: &str, files: &dyn Files) -> Result<Vec<PathB
         .collect())
 }
 
-fn natural(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+fn natural<'a>(parts: impl Iterator<Item = &'a [u8]>, whole: &[u8]) -> (Vec<Vec<u8>>, Vec<u8>) {
+    (parts.map(natural_part).collect(), whole.to_vec())
+}
+
+fn natural_part(bytes: &[u8]) -> Vec<u8> {
     let mut key = Vec::with_capacity(bytes.len() + 8);
     let mut rest = bytes;
     while let Some(&byte) = rest.first() {
@@ -567,7 +578,7 @@ fn natural(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
             }
         }
     }
-    (key, bytes.to_vec())
+    key
 }
 
 fn ignored(chain: Option<&Chain>, path: &Path, is_dir: bool) -> bool {

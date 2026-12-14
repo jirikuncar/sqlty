@@ -16,7 +16,7 @@ NEW_CODE = 'handles = "--sql\\nSELECT handle FROM users"\n'
 BACKWARD = "app/q.py:1: [unknown-column] column `bio` does not exist in `users` (backward: "
 FORWARD = "app/q.py:1: [unknown-column] column `handle` does not exist in `users` (forward: "
 NO_MIGRATIONS = (
-    "sqlty: no `migrations` is configured, so no migration is judged; "
+    "sqlty: no `migrations` file is configured, so no migration is judged; "
     "see https://sqlty.kuncar.dev/guide/breaking-changes/#migrations-that-lock-tables\n"
 )
 

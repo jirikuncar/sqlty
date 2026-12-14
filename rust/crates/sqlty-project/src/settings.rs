@@ -327,17 +327,15 @@ impl Directory {
         for (name, database) in &databases {
             let database = database.as_table().cloned().unwrap_or_default();
             let merged = merged(&table, &database);
-            let mut schema =
-                match database.contains_key("schema") || database.contains_key("migrations") {
-                    true => read(&database),
-                    false => Sources {
-                        schema: schema_sql.schema.clone(),
-                        migrations: None,
-                    },
-                };
-            if flags.migrations.is_some() {
-                schema.migrations.clone_from(&own_migrations);
-            }
+            let owns = database.contains_key("schema") || database.contains_key("migrations");
+            let schema = match (owns, flags.migrations.is_some()) {
+                (true, true) => Sources::of(text(&database, "schema"), own_migrations.clone()),
+                (true, false) => read(&database),
+                (false, flagged) => Sources {
+                    schema: schema_sql.schema.clone(),
+                    migrations: own_migrations.clone().filter(|_| flagged),
+                },
+            };
             let label = format!("{label} [tool.sqlty.databases.{name}]");
             let dialect = flags
                 .dialect

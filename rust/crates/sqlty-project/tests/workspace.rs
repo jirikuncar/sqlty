@@ -1801,6 +1801,12 @@ fn a_database_takes_its_schema_and_migrations_as_a_pair() {
     assert_eq!(inherited, (Some(REPLAYED.to_string()), None));
     let flagged = typed("[tool.sqlty]\nschema = \"schema.sql\"\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\n", &["migrations = \"e/\""]);
     assert_eq!(flagged.1, events);
+    let replaced = typed(
+        "[tool.sqlty]\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\nmigrations = \"e/\"\n",
+        &["migrations = \"m/\""],
+    );
+    let replayed = Some(REPLAYED.to_string());
+    assert_eq!(replaced, (replayed.clone(), replayed));
 }
 
 #[test]
@@ -1811,6 +1817,8 @@ fn schema_and_migrations_are_read_in_natural_order() {
         ("/repo/db/V10__b.sql", "CREATE INDEX i ON users (id);"),
         ("/repo/db/V2__a.sql", "CREATE TABLE users (id INT);"),
         ("/repo/db/V1__c.sql", "SELECT 1;"),
+        ("/repo/db/x-y/V3__e.sql", "SELECT 1;"),
+        ("/repo/db/x/V3__d.sql", "SELECT 1;"),
         ("/repo/app/a.py", ""),
     ]);
     let settings = workspace
@@ -1822,5 +1830,6 @@ fn schema_and_migrations_are_read_in_natural_order() {
     };
     let ordered = ["V1__c.sql", "V2__a.sql", "V10__b.sql"];
     assert_eq!(names(&settings.schema_files), ordered);
-    assert_eq!(names(&settings.migration_files), ordered);
+    let nested = [&ordered[..], &["V3__d.sql", "V3__e.sql"]].concat();
+    assert_eq!(names(&settings.migration_files), nested);
 }

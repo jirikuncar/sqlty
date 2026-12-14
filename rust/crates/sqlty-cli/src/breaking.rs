@@ -451,7 +451,7 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
     Ok(sets)
 }
 
-const NO_MIGRATIONS: &str = "sqlty: no `migrations` is configured, so no migration is judged; see https://sqlty.kuncar.dev/guide/breaking-changes/#migrations-that-lock-tables\n";
+const NO_MIGRATIONS: &str = "sqlty: no `migrations` file is configured, so no migration is judged; see https://sqlty.kuncar.dev/guide/breaking-changes/#migrations-that-lock-tables\n";
 
 fn has_postgres_schema(head: &mut Revision<Workspace>) -> Result<bool, String> {
     let sources = head.workspace.schema_sources()?;

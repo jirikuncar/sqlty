@@ -697,7 +697,7 @@ fn a_backfill_is_judged_against_the_queries_of_the_head() {
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
-const NOTE: &str = "sqlty: no `migrations` is configured, so no migration is judged; see https://sqlty.kuncar.dev/guide/breaking-changes/#migrations-that-lock-tables\n";
+const NOTE: &str = "sqlty: no `migrations` file is configured, so no migration is judged; see https://sqlty.kuncar.dev/guide/breaking-changes/#migrations-that-lock-tables\n";
 
 const DUMPED: &str = "[tool.sqlty]\nschema = \"db/schema/\"\nmigrations = \"db/migrations/\"\n";
 
@@ -760,6 +760,26 @@ fn a_schema_without_migrations_is_never_judged() {
     assert_eq!(found, (0, String::new(), NOTE.to_string()));
     let quiet = breaking(&root, &["--against", "snapshot.json", "--quiet"]);
     assert_eq!(quiet, (0, String::new(), String::new()));
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_snapshot_without_migrations_judges_none() {
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"db/\"\n");
+    let root = project("snapshot-schema-only", &[config, ("db/users.sql", USERS)]);
+    save_snapshot(&root);
+    write(
+        &root,
+        "pyproject.toml",
+        "[tool.sqlty]\nschema = \"db/\"\nmigrations = \"m/\"\n",
+    );
+    write(
+        &root,
+        "m/0001.sql",
+        "SET lock_timeout = '1s';\nCREATE INDEX users_bio ON users (bio);\n",
+    );
+    let found = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(found, (0, String::new(), String::new()));
     std::fs::remove_dir_all(&root).expect("removes");
 }
 
