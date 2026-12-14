@@ -117,8 +117,9 @@ Verified by: docs/guide/breaking-changes.md, tests/mdtest/check/breaking_severit
 r[diagnostics.breaking.baselines]
 `--against` MUST accept a git revision, a snapshot written by `--save`, a directory of
 snapshots, or a schema file or directory (forward only, judging no migration). A revision is checked out in a
-temporary worktree named like the repository, so module names resolve as in the checkout.
-Verified by: tests/e2e/test_breaking_e2e.py, docs/guide/breaking-changes.md
+temporary worktree named like the repository, so module names resolve as in the checkout. A snapshot MUST record `migrations` as well as `schema`; one that
+records none judges no migration.
+Verified by: tests/e2e/test_breaking_e2e.py, docs/guide/breaking-changes.md, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_without_migrations_judges_none
 
 r[diagnostics.migrations]
 Only `sqlty breaking` MUST run the Migration, Schema style and Security rules, on the files
