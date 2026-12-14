@@ -1534,8 +1534,21 @@ fn service_answers_requests_of_its_own_version_only() {
     let own = env!("CARGO_PKG_VERSION");
     assert_eq!((code, out.as_str()), (2, ""));
     assert_eq!(err, format!("sqlty 0.0.1 needed, this is sqlty {own}\n"));
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let python = bin.join("python3");
+    std::fs::write(
+        &python,
+        format!("#!/bin/sh\necho > {}\n", root.join("ran").display()),
+    )
+    .expect("python3");
+    std::fs::set_permissions(&python, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("executable");
     let mut child = Command::new(env!("CARGO_BIN_EXE_sqlty"))
         .args(["service", own])
+        .env("PATH", &bin)
+        .env_remove("VIRTUAL_ENV")
+        .current_dir(&root)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -1548,4 +1561,5 @@ fn service_answers_requests_of_its_own_version_only() {
     assert!(String::from_utf8(output.stdout)
         .expect("UTF-8")
         .contains("\"sqlx\""));
+    assert!(!root.join("ran").exists(), "service ran python3");
 }

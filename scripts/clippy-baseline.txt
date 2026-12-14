@@ -20,14 +20,12 @@ rust/crates/sqlty-cli/src/full.rs clippy::string_slice 2
 rust/crates/sqlty-cli/src/lib.rs clippy::disallowed_methods(hash) 2
 rust/crates/sqlty-cli/src/lib.rs clippy::indexing_slicing 1
 rust/crates/sqlty-cli/src/lib.rs clippy::too_many_arguments 1
-rust/crates/sqlty-cli/src/native.rs clippy::indexing_slicing 2
 rust/crates/sqlty-cli/src/output.rs clippy::indexing_slicing 3
 rust/crates/sqlty-cli/src/server.rs clippy::disallowed_methods(hash) 1
 rust/crates/sqlty-cli/tests/native.rs clippy::string_slice 1
 rust/crates/sqlty-config/src/lib.rs clippy::indexing_slicing 6
 rust/crates/sqlty-config/src/lib.rs clippy::too_many_lines 1
 rust/crates/sqlty-config/tests/config.rs clippy::too_many_lines 1
-rust/crates/sqlty-ext/src/cli.rs clippy::indexing_slicing 2
 rust/crates/sqlty-ext/src/lib.rs clippy::disallowed_methods(hash) 2
 rust/crates/sqlty-ext/src/lib.rs clippy::indexing_slicing 6
 rust/crates/sqlty-ext/src/lib.rs clippy::iter_over_hash_type 1

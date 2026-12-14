@@ -25,12 +25,12 @@ fn open_project(name: &str, files: &[(&str, &str)]) -> (PathBuf, Project) {
 }
 
 fn ask(request: &Value) -> Value {
-    answers(&format!("{request}\n")).pop().unwrap_or_default()
+    answers(format!("{request}\n")).pop().unwrap_or_default()
 }
 
-fn answers(input: &str) -> Vec<Value> {
+fn answers(input: impl AsRef<[u8]>) -> Vec<Value> {
     let mut output = Vec::new();
-    assert!(serve(&mut input.as_bytes(), &mut output).is_ok());
+    assert!(serve(&mut input.as_ref(), &mut output).is_ok());
     let text = String::from_utf8_lossy(&output);
     text.lines()
         .map(|line| serde_json::from_str(line).unwrap_or_default())
@@ -117,7 +117,7 @@ fn a_schema_that_does_not_exist_is_a_warning_once_per_root() {
         let file = path(&root, "q.go");
         let first = json!({"op": op, "root": project.0, "path": file, "sql": "SELECT 1"});
         let again = json!({"op": "query", "root": project.0, "path": file, "sql": "SELECT 1"});
-        let found = answers(&format!("{first}\n{again}\n"));
+        let found = answers(format!("{first}\n{again}\n"));
         let warning = found[0]["warnings"][0].as_str().unwrap_or_default();
         assert!(warning.contains("missing.sql"), "{warning}");
         assert_eq!(found[1]["warnings"], json!([]));
@@ -128,13 +128,20 @@ fn a_schema_that_does_not_exist_is_a_warning_once_per_root() {
 fn a_bad_request_is_an_error_and_the_service_keeps_serving() {
     let (root, project) = open_project("bad", &[]);
     let good = json!({"op": "severities", "root": project.0, "path": path(&root, "q.go")});
-    let found = answers(&format!("{{\n{{\"op\": \"nope\"}}\n{good}\n"));
+    let found = answers(
+        [
+            b"{\n{\"op\": \"nope\"}\n\xff\xfe\n",
+            format!("{good}\n").as_bytes(),
+        ]
+        .concat(),
+    );
     assert!(found[0]["error"].is_string());
     assert!(found[1]["error"]
         .as_str()
         .unwrap_or_default()
         .contains("nope"));
-    assert!(found[2]["severities"].is_object());
+    assert!(found[2]["error"].is_string());
+    assert!(found[3]["severities"].is_object());
 }
 
 #[test]

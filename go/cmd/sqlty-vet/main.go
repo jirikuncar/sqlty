@@ -4,9 +4,29 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"strings"
+
 	"golang.org/x/tools/go/analysis/unitchecker"
 
 	"github.com/jirikuncar/sqlty/go/analyzer"
+	"github.com/jirikuncar/sqlty/go/engine"
 )
 
-func main() { unitchecker.Main(analyzer.Analyzer) }
+var exit = os.Exit
+
+func main() {
+	ready(os.Args)
+	unitchecker.Main(analyzer.Analyzer)
+}
+
+func ready(args []string) {
+	if !strings.HasSuffix(args[len(args)-1], ".cfg") {
+		return
+	}
+	if err := engine.Ready(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		exit(1)
+	}
+}

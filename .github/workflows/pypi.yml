@@ -438,6 +438,18 @@ jobs:
         with:
           working-directory: go/example
 
+      # The plugin built from the module's tag, not a checkout, asking the sqlty the action installed.
+      - name: golangci-lint with the plugin of the release
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        working-directory: go/example
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+          sed -i "s|^    path: ..$|    version: $VERSION|; /^destination:/d" .custom-gcl.yml
+          golangci-lint custom
+          ./golangci-sqlty run ./...
+
   record:
     name: Record the build of these inputs
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')

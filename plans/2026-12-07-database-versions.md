@@ -87,7 +87,7 @@ server than the app supports is typed and nothing is reported.
 - The WebAssembly engine reads `version` from a `sqlty.toml` and from the `settings` a host
   resolved; a file of a database that sets another `dialect` takes no top-level `version`
   (`project::file_table`), as in `sqlty check`. The `query` op reports the gaps of the
-  database a marker names, so `sqlty-vet` (through `sqlty-ffi`) reports them too.
+  database a marker names, so `sqlty-vet` (through `sqlty service`) reports them too.
 - The ESLint plugin takes a `version` option, over the one of `sqlty.toml`.
 - `sqlty.core.load_schema(..., version=">=16")`: `check_source` reports what the oldest
   allowed version lacks; each database of `databases` keeps the `version` it was loaded with.

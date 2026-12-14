@@ -1,9 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use pyo3::prelude::*;
-use sqlty_python::project::Files;
 use sqlty_python::types::stdlib::Version;
 
 /// Run `sqlty ARGS...` (`args[0]` is the program); the exit code.
@@ -122,36 +120,6 @@ impl sqlty_cli::Host for PyHost {
         self.log("error", message);
     }
 
-    fn files(&self) -> Arc<dyn Files + Send + Sync> {
-        Arc::new(sqlty_project::Disk)
-    }
-
-    fn write(&mut self, path: &Path, data: &[u8]) -> Result<(), String> {
-        let parent = path.parent().unwrap_or(Path::new("."));
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        std::fs::write(path, data).map_err(|error| error.to_string())
-    }
-
-    fn run(&mut self, command: &[String]) -> Result<(bool, String), String> {
-        let output = std::process::Command::new(&command[0])
-            .args(&command[1..])
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map_err(|error| error.to_string())?;
-        Ok((
-            output.status.success(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        ))
-    }
-
-    fn cwd(&self) -> PathBuf {
-        std::env::current_dir().unwrap_or_default()
-    }
-
-    fn env(&self, name: &str) -> Option<String> {
-        std::env::var(name).ok()
-    }
-
     fn python(&self) -> Version {
         self.python
     }
@@ -165,9 +133,7 @@ impl sqlty_cli::Host for PyHost {
     }
 
     fn use_environment(&mut self, path: &Path, chosen_by: &'static str) -> Result<(), String> {
-        let absolute = sqlty_python::project::normalized(&self.cwd().join(path));
-        let found = sqlty_cli::native::Environment::at(&absolute, chosen_by == "--python")
-            .map_err(|why| format!("{chosen_by} {}: {why}", path.display()))?;
+        let found = sqlty_cli::native::Environment::chosen(&self.cwd(), path, chosen_by)?;
         self.python = found.version;
         self.extra_roots = found.path;
         self.interpreter = found.interpreter;

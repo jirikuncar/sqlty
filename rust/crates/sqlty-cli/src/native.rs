@@ -2,6 +2,7 @@
 //! the Python environment it is installed in would, or, installed outside one (npm,
 //! Homebrew), the environment of the project it runs in.
 
+use std::cell::OnceCell;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,6 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use sqlty_python::project::Files;
 use sqlty_python::types::stdlib::Version;
 
 use crate::host::Host;
@@ -20,11 +20,9 @@ pub fn main() -> i32 {
     let executable = std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .unwrap_or_default();
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let environment = Environment::find(&executable, &cwd, |name| std::env::var_os(name));
     let mut host = Native {
         executable,
-        environment,
+        environment: OnceCell::new(),
         chosen_by: "discovered",
     };
     let code = crate::run(args, &mut host);
@@ -72,6 +70,14 @@ impl Environment {
                 true,
             ),
         }
+    }
+
+    /// The environment at `path` from `cwd`, as `use_environment` takes it; the error names
+    /// what chose it.
+    pub fn chosen(cwd: &Path, path: &Path, chosen_by: &str) -> Result<Self, String> {
+        let absolute = sqlty_python::project::normalized(&cwd.join(path));
+        Self::at(&absolute, chosen_by == "--python")
+            .map_err(|why| format!("{chosen_by} {}: {why}", path.display()))
     }
 
     /// The environment whose scripts directory (`bin` or `Scripts`) is `scripts`.
@@ -249,8 +255,16 @@ fn pth_paths(site: &Path) -> Vec<PathBuf> {
 
 struct Native {
     executable: PathBuf,
-    environment: Environment,
+    environment: OnceCell<Environment>,
     chosen_by: &'static str,
+}
+
+impl Native {
+    fn found(&self) -> &Environment {
+        self.environment.get_or_init(|| {
+            Environment::find(&self.executable, &self.cwd(), |name| std::env::var_os(name))
+        })
+    }
 }
 
 impl Host for Native {
@@ -284,60 +298,28 @@ impl Host for Native {
         self.err(&format!("{message}\n"));
     }
 
-    fn files(&self) -> Arc<dyn Files + Send + Sync> {
-        Arc::new(sqlty_project::Disk)
-    }
-
-    fn write(&mut self, path: &Path, data: &[u8]) -> Result<(), String> {
-        let parent = path.parent().unwrap_or(Path::new("."));
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        std::fs::write(path, data).map_err(|error| error.to_string())
-    }
-
-    fn run(&mut self, command: &[String]) -> Result<(bool, String), String> {
-        let output = Command::new(&command[0])
-            .args(&command[1..])
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map_err(|error| error.to_string())?;
-        Ok((
-            output.status.success(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        ))
-    }
-
-    fn cwd(&self) -> PathBuf {
-        std::env::current_dir().unwrap_or_default()
-    }
-
-    fn env(&self, name: &str) -> Option<String> {
-        std::env::var(name).ok()
-    }
-
     fn python(&self) -> Version {
-        self.environment.version
+        self.found().version
     }
 
     fn extra_roots(&self) -> Vec<PathBuf> {
-        self.environment.path.clone()
-    }
-
-    fn use_environment(&mut self, path: &Path, chosen_by: &'static str) -> Result<(), String> {
-        let absolute = sqlty_python::project::normalized(&self.cwd().join(path));
-        self.environment = Environment::at(&absolute, chosen_by == "--python")
-            .map_err(|why| format!("{chosen_by} {}: {why}", path.display()))?;
-        self.chosen_by = chosen_by;
-        Ok(())
+        self.found().path.clone()
     }
 
     fn environment(&self) -> (PathBuf, &'static str) {
-        (self.environment.interpreter.clone(), self.chosen_by)
+        (self.found().interpreter.clone(), self.chosen_by)
+    }
+
+    fn use_environment(&mut self, path: &Path, chosen_by: &'static str) -> Result<(), String> {
+        self.environment = Environment::chosen(&self.cwd(), path, chosen_by)?.into();
+        self.chosen_by = chosen_by;
+        Ok(())
     }
 
     fn find_environment_from(&mut self, directory: &Path) {
         let directory = sqlty_python::project::normalized(&self.cwd().join(directory));
         self.environment =
-            Environment::find(&self.executable, &directory, |name| std::env::var_os(name));
+            Environment::find(&self.executable, &directory, |name| std::env::var_os(name)).into();
     }
 
     fn distribution(&self) -> &'static str {

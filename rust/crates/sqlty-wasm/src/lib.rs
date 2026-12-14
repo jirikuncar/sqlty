@@ -849,7 +849,7 @@ fn cached(
 
 /// The answer of `query`: what one parse of `sql` tells, as `check` reports it, offsets in
 /// UTF-16 code units, and `dialect`, the canonical name of the dialect it is read in (its
-/// database's when its first line names one). The Go binding (`sqlty-ffi`) answers the same. `asked` may hold, per
+/// database's when its first line names one). `sqlty service` answers the same for Go. `asked` may hold, per
 /// placeholder in `values`, what a host may send for it: `{"text": ...}` as the server reads it, or
 /// `{"null": true}`; the first one the parameter rejects is a `param-type-mismatch`
 /// diagnostic that names its placeholder as `param`.

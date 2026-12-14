@@ -28,15 +28,36 @@ pub trait Host {
     /// Report an error: to Python's `logging` in the package, to standard error otherwise.
     fn error(&mut self, message: &str);
     /// Where commands read sources, configs and schemas, so a host can serve files not on disk.
-    fn files(&self) -> Arc<dyn Files + Send + Sync>;
+    fn files(&self) -> Arc<dyn Files + Send + Sync> {
+        Arc::new(sqlty_project::Disk)
+    }
     /// Replace the file at `path`, creating its directories; `Err` is the reason shown.
-    fn write(&mut self, path: &Path, data: &[u8]) -> Result<(), String>;
+    fn write(&mut self, path: &Path, data: &[u8]) -> Result<(), String> {
+        let parent = path.parent().unwrap_or(Path::new("."));
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        std::fs::write(path, data).map_err(|error| error.to_string())
+    }
     /// Run `command`; whether it succeeded, and its standard error.
-    fn run(&mut self, command: &[String]) -> Result<(bool, String), String>;
+    fn run(&mut self, command: &[String]) -> Result<(bool, String), String> {
+        let (program, args) = command.split_first().ok_or("no command")?;
+        let output = std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|error| error.to_string())?;
+        Ok((
+            output.status.success(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ))
+    }
     /// The current directory, absolute.
-    fn cwd(&self) -> PathBuf;
+    fn cwd(&self) -> PathBuf {
+        std::env::current_dir().unwrap_or_default()
+    }
     /// The variable `name`, such as `SQLTY_CONFIG_FILE`; `None` when unset or not Unicode.
-    fn env(&self, name: &str) -> Option<String>;
+    fn env(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok()
+    }
     /// Whether standard output is a terminal, so `--color auto` colors it.
     fn is_terminal(&self) -> bool;
     /// The Python the sources are read as.

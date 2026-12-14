@@ -3,6 +3,9 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,6 +41,14 @@ func TestWithoutSqltyEveryPackageFailsWithHowToInstallIt(t *testing.T) {
 	if _, _, err := engine.Open(t.TempDir()).Severities("q.go"); err == nil {
 		t.Fatal("engine: no error")
 	}
+	var codes []int
+	exit = func(code int) { codes = append(codes, code) }
+	t.Cleanup(func() { exit = os.Exit })
+	ready([]string{"sqlty-vet", "-V=full"})
+	ready([]string{"sqlty-vet", "vet.cfg"})
+	if !slices.Equal(codes, []int{1}) {
+		t.Fatalf("only a unit of go vet needs sqlty: %v", codes)
+	}
 }
 
 func TestBuildsWithoutCgoForEveryPlatform(t *testing.T) {
@@ -48,5 +59,26 @@ func TestBuildsWithoutCgoForEveryPlatform(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %s %v", platform, out, err)
 		}
+	}
+}
+
+func TestAFailedRunWithoutSqltyIsNotCachedAsClean(t *testing.T) {
+	vet := filepath.Join(t.TempDir(), "sqlty-vet")
+	if out, err := exec.Command("go", "build", "-o", vet, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%s %v", out, err)
+	}
+	run := func(path string) (string, error) {
+		cmd := exec.Command("go", "vet", "-vettool="+vet, "./plain")
+		cmd.Dir = "../../analyzer/testdata"
+		cmd.Env = append(os.Environ(), "GOCACHE="+filepath.Join(os.TempDir(), "sqlty-vet-cache-"+t.Name()), "GOFLAGS=-mod=mod", "GOTOOLCHAIN=go1.26.12", "CGO_ENABLED=0", "PATH="+path)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	t.Cleanup(func() { os.RemoveAll(filepath.Join(os.TempDir(), "sqlty-vet-cache-"+t.Name())) })
+	if out, err := run(filepath.Join(runtime.GOROOT(), "bin")); err == nil || !strings.Contains(out, "found none") {
+		t.Fatalf("without sqlty: %s %v", out, err)
+	}
+	if out, _ := run(os.Getenv("PATH")); !strings.Contains(out, "[unknown-column]") {
+		t.Fatalf("with sqlty: %s", out)
 	}
 }

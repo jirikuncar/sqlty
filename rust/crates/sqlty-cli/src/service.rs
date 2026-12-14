@@ -46,9 +46,9 @@ struct Projects(HashMap<String, (Result<Workspace, String>, Answered)>);
 /// ends: the engine's answers for `sqlty-vet` (`sqlty service`).
 pub fn serve(input: &mut dyn BufRead, output: &mut dyn Write) -> std::io::Result<()> {
     let mut projects = Projects::default();
-    let mut line = String::new();
-    while input.read_line(&mut line)? > 0 {
-        let answer = serde_json::from_str::<Request>(&line)
+    let mut line = Vec::new();
+    while input.read_until(b'\n', &mut line)? > 0 {
+        let answer = serde_json::from_slice::<Request>(&line)
             .map_err(|error| error.to_string())
             .and_then(|request| guarded(|| projects.answer(request)))
             .unwrap_or_else(|error| json!({ "error": error }));
