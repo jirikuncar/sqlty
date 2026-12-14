@@ -24,14 +24,30 @@ type LoadKey = (String, &'static str, Vec<(String, String)>);
 type Load<'a> = (&'a str, &'static str, &'a [(String, String)]);
 type Group<'a> = (&'static str, &'a [(String, String)], Vec<&'a str>);
 
-type Named = (
-    String,
-    FileSettings,
-    Option<SchemaText>,
-    Vec<(String, String)>,
-);
+type Named = (String, FileSettings, Sources, Vec<(String, String)>);
 
 #[derive(Clone)]
+struct Sources {
+    schema: Option<SchemaText>,
+    migrations: Option<SchemaText>,
+}
+
+impl Sources {
+    fn of(schema: Option<SchemaText>, migrations: Option<SchemaText>) -> Self {
+        match schema {
+            Some(schema) => Self {
+                schema: Some(schema),
+                migrations,
+            },
+            None => Self {
+                schema: migrations.clone().filter(|text| !text.files.is_empty()),
+                migrations,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Default)]
 struct SchemaText {
     text: String,
     files: Vec<PathBuf>,
@@ -64,6 +80,10 @@ pub struct FileSettings {
     pub schema_files: Vec<PathBuf>,
     /// Where each of `schema_files` starts in `schema_sql`.
     pub schema_starts: Vec<usize>,
+    /// The SQL of `migrations`, what migration rules judge: `schema_sql` without it.
+    pub migrations_sql: Option<Arc<str>>,
+    /// The files `migrations_sql` was read from, in order.
+    pub migration_files: Vec<PathBuf>,
     /// The column type overrides the schema is loaded with: `types` over those of
     /// `driver`, then those of `deprecated-columns` and `tenancy`, sorted.
     pub types: Vec<(String, String)>,
@@ -252,11 +272,19 @@ impl Directory {
         version: Version,
     ) -> Result<Self, String> {
         let Loaded { table, base, label } = config;
-        let read = |table: &Table| {
-            schema_text(&strings(table, "schema"), base.as_deref()?, files, schemas)
+        let text = |table: &Table, key: &str| {
+            schema_text(&strings(table, key), base.as_deref()?, files, schemas)
         };
+        let migrations = |table: &Table| match table.contains_key("migrations") {
+            true => Some(text(table, "migrations").unwrap_or_default()),
+            false => None,
+        };
+        let read = |table: &Table| Sources::of(text(table, "schema"), migrations(table));
         let schema_sql = match &flags.schema {
-            Some(entries) => schema_text(&entries_of(entries), &flags.cwd, files, schemas),
+            Some(entries) => Sources::of(
+                schema_text(&entries_of(entries), &flags.cwd, files, schemas),
+                migrations(&table),
+            ),
             None => read(&table),
         };
         let requires = requires_python(base.as_deref().unwrap_or(&flags.cwd), files);
@@ -270,20 +298,10 @@ impl Directory {
             .unwrap_or_default();
         if databases.is_empty() && !table.contains_key("version") {
             own.types = sorted(own_types(&table, own.dialect));
-            own.schema = schema_sql
-                .as_ref()
+            own.schema = (schema_sql.schema.as_ref())
                 .map(|schema| schemas.load(&schema.text, own.dialect, &own.types))
                 .transpose()?;
-            if let Some(SchemaText {
-                text,
-                files,
-                starts,
-            }) = schema_sql
-            {
-                own.schema_sql = Some(Arc::from(text));
-                own.schema_files = files;
-                own.schema_starts = starts;
-            }
+            own.set_sources(schema_sql);
             return Ok(Self {
                 routing: (base.as_deref())
                     .filter(|_| table.contains_key("overrides"))
@@ -306,10 +324,11 @@ impl Directory {
         for (name, database) in &databases {
             let database = database.as_table().cloned().unwrap_or_default();
             let merged = merged(&table, &database);
-            let schema = match database.contains_key("schema") {
-                true => read(&database),
-                false => schema_sql.clone(),
-            };
+            let schema =
+                match database.contains_key("schema") || database.contains_key("migrations") {
+                    true => read(&database),
+                    false => schema_sql.clone(),
+                };
             let label = format!("{label} [tool.sqlty.databases.{name}]");
             let dialect = flags
                 .dialect
@@ -324,7 +343,7 @@ impl Directory {
             .iter()
             .filter_map(|(_, settings, schema, types)| {
                 Some((
-                    schema.as_ref()?.text.as_str(),
+                    schema.schema.as_ref()?.text.as_str(),
                     settings.dialect,
                     types.as_slice(),
                 ))
@@ -334,8 +353,7 @@ impl Directory {
         let plain: Vec<(String, &'static str, Option<Schema>)> = named
             .iter()
             .map(|(name, settings, schema, types)| {
-                let schema = schema
-                    .as_ref()
+                let schema = (schema.schema.as_ref())
                     .map(|schema| schemas.load(&schema.text, settings.dialect, types))
                     .transpose()?;
                 Ok((name.clone(), settings.dialect, schema))
@@ -370,21 +388,12 @@ impl Directory {
                 .collect();
             let databases = Databases {
                 name: name.clone(),
-                absent: schema.is_none(),
+                absent: schema.schema.is_none(),
                 others,
                 versions: versions.clone(),
             };
             settings.schema = Some(SchemaData::with_databases(&loaded, databases));
-            if let Some(SchemaText {
-                text,
-                files,
-                starts,
-            }) = schema
-            {
-                settings.schema_sql = Some(Arc::from(text));
-                settings.schema_files = files;
-                settings.schema_starts = starts;
-            }
+            settings.set_sources(schema);
             settings.types = sorted(types);
             settings.functions.extend(functions.iter().cloned());
             routed.push((name, Arc::new(settings)));
@@ -474,6 +483,26 @@ impl Directory {
 pub type SchemaKey<'a> = (Option<&'a str>, &'static str, &'a [(String, String)]);
 
 impl FileSettings {
+    fn set_sources(&mut self, sources: Sources) {
+        if let Some(SchemaText {
+            text,
+            files,
+            starts,
+        }) = sources.schema
+        {
+            let text: Arc<str> = Arc::from(text);
+            self.migrations_sql = Some(Arc::clone(&text));
+            self.migration_files.clone_from(&files);
+            self.schema_sql = Some(text);
+            self.schema_files = files;
+            self.schema_starts = starts;
+        }
+        if let Some(SchemaText { text, files, .. }) = sources.migrations {
+            self.migrations_sql = Some(Arc::from(text));
+            self.migration_files = files;
+        }
+    }
+
     /// What [`FileSettings::schema`] is loaded from.
     pub fn schema_key(&self) -> SchemaKey<'_> {
         (self.schema_sql.as_deref(), self.dialect, &self.types)
@@ -646,6 +675,8 @@ fn settings(
         schema_sql: None,
         schema_files: Vec::new(),
         schema_starts: Vec::new(),
+        migrations_sql: None,
+        migration_files: Vec::new(),
         types: Vec::new(),
         import_style,
         untyped,

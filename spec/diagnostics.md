@@ -122,7 +122,7 @@ Verified by: tests/e2e/test_breaking_e2e.py, docs/guide/breaking-changes.md
 
 r[diagnostics.migrations]
 The Migration, Schema style and Security rules MUST judge only the statements a migration
-adds compared with the baseline schema, and `breaking --fix` MUST apply only their fixes.
+adds compared with the baseline's migrations (`r[config.migrations]`), and `breaking --fix` MUST apply only their fixes.
 Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
 
 r[diagnostics.migrations.locks]

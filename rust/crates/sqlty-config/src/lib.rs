@@ -31,13 +31,14 @@ use sqlty_sql::Dialect;
 pub const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
 /// Keys of `[tool.sqlty]` that are not file discovery; see also [`DISCOVERY_KEYS`].
-pub const TOOL_KEYS: [&str; 26] = [
+pub const TOOL_KEYS: [&str; 27] = [
     "dialect",
     "version",
     "driver",
     "python",
     "python-version",
     "schema",
+    "migrations",
     "queries",
     "query-format",
     "rules",
@@ -95,10 +96,11 @@ pub const OVERRIDE_KEYS: [&str; 3] = ["include", "exclude", "rules"];
 
 /// Keys of a `[tool.sqlty.databases.NAME]` table: what names a catalog, and the files it
 /// applies to. The rest of `[tool.sqlty]` is shared by every database.
-pub const DATABASE_KEYS: [&str; 11] = [
+pub const DATABASE_KEYS: [&str; 12] = [
     "dialect",
     "version",
     "schema",
+    "migrations",
     "queries",
     "query-format",
     "rules",
@@ -268,7 +270,7 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
     {
         return fail(format!("[tool.sqlty] {error}"));
     }
-    for key in ["schema", "queries"] {
+    for key in ["schema", "migrations", "queries"] {
         if table
             .get(key)
             .is_some_and(|value| !value.is_str() && !is_strings(value))

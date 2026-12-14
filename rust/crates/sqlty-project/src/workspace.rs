@@ -120,6 +120,9 @@ pub struct SchemaSource {
     pub settings: Arc<FileSettings>,
     /// For each of `settings.schema_files`: `settings` with the overrides its path matches.
     pub files: Vec<Arc<FileSettings>>,
+    /// For each of `settings.migration_files`: `settings` with the overrides its path
+    /// matches.
+    pub migrations: Vec<Arc<FileSettings>>,
 }
 
 /// What completion reads of a buffer.
@@ -582,11 +585,11 @@ impl Workspace {
                 let mut warn = |warning| self.schemas.warn(warning);
                 let loaded = self.flags.load(&directory, &self.discovery, &mut warn)?;
                 if let Some(base) = loaded.base {
-                    let schema = loaded
-                        .table
-                        .get("schema")
-                        .map(crate::settings::entries_of)
-                        .unwrap_or_default();
+                    let schema: Vec<String> = ["schema", "migrations"]
+                        .iter()
+                        .filter_map(|key| loaded.table.get(*key))
+                        .flat_map(crate::settings::entries_of)
+                        .collect();
                     let (schema, _) = project::schema_files(&schema, &base, &self.files)
                         .map_err(|error| error.to_string())?;
                     let resolved = self.resolved(&path);
@@ -678,16 +681,17 @@ impl Workspace {
                 if settings.schema_files.is_empty() {
                     continue;
                 }
-                let files = settings
-                    .schema_files
-                    .iter()
-                    .map(|file| all.schema_file(settings, file, &self.discovery))
-                    .collect();
+                let routed = |files: &[PathBuf]| {
+                    (files.iter())
+                        .map(|file| all.schema_file(settings, file, &self.discovery))
+                        .collect()
+                };
                 sources.push(SchemaSource {
                     directory: directory.clone(),
                     database: database.to_string(),
                     settings: Arc::clone(settings),
-                    files,
+                    files: routed(&settings.schema_files),
+                    migrations: routed(&settings.migration_files),
                 });
             }
             known.push(all);

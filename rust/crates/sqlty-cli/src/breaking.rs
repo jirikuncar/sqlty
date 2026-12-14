@@ -158,6 +158,7 @@ impl Schemas for SchemaFiles {
         Ok(Against {
             key: (Some(Arc::clone(&self.sql)), own.dialect, own.types.clone()),
             schema: Some(schema),
+            migrations: Some(Arc::clone(&self.sql)),
         })
     }
 
@@ -404,10 +405,10 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
     let mut seen: HashMap<Vec<PathBuf>, usize> = HashMap::new();
     let mut sets: Vec<Migrations> = Vec::new();
     for source in sources {
-        let files = &source.settings.schema_files;
+        let files = &source.settings.migration_files;
         let shown: Vec<PathBuf> = files.iter().map(|path| project::normalized(path)).collect();
         let rules = source
-            .files
+            .migrations
             .iter()
             .map(|settings| Checker::of(settings, None).rules);
         let at = match seen.get(&shown) {
@@ -465,11 +466,11 @@ fn migrations(
                 Probe::File(path) => schemas.against(path, own)?,
                 Probe::Database(directory, name) => schemas.database(directory, name, own)?,
             };
-            let Some(baseline) = other.key.0 else {
+            let Some(baseline) = other.migrations else {
                 continue;
             };
             if !asked.insert(address(&baseline))
-                || Some(&baseline) == own.schema_sql.as_ref()
+                || Some(&baseline) == own.migrations_sql.as_ref()
                 || !judged.insert(Arc::clone(&baseline))
             {
                 continue;
@@ -884,7 +885,7 @@ fn checkout(checkout: &Path, paths: &[PathBuf]) -> Result<(), String> {
     };
     for found in found.into_iter().flatten() {
         let table = &found.config.table;
-        let entries: Vec<String> = ["schema", "queries"]
+        let entries: Vec<String> = ["schema", "migrations", "queries"]
             .iter()
             .filter_map(|key| table.get(*key))
             .flat_map(|value| match value {

@@ -44,7 +44,7 @@ Verified by: rust/crates/sqlty-project/tests/workspace.rs::each_workspace_warns_
 
 r[config.keys]
 The configuration keys are `dialect`, `version`, `driver`, `python`, `python-version`,
-`schema`, `queries`, `query-format`, `rules`, `overrides`, `import-style`, `untyped`,
+`schema`, `migrations`, `queries`, `query-format`, `rules`, `overrides`, `import-style`, `untyped`,
 `json-types`, `param-types`, `row-style`, `preview`, `max-query-variants`,
 `coerce-row-types`, `functions`, `types`, `deprecated-columns`, `tenancy`,
 `format-command`, `extend`, `databases`, `baseline`, `exclude`, `extend-exclude` and
@@ -53,10 +53,23 @@ The configuration keys are `dialect`, `version`, `driver`, `python`, `python-ver
 Verified by: tests/test_docs.py, tests/test_spec.py::test_the_specification_is_consistent
 
 r[config.databases]
-`[databases.NAME]` MUST give a set of files its own `dialect`, `schema`, `version` and
-helpers; a query MAY name its database in its marker (`--sql sqlty:db=NAME`), and a name
+`[databases.NAME]` MUST give a set of files its own `dialect`, `schema`, `migrations`,
+`version` and helpers; a query MAY name its database in its marker (`--sql sqlty:db=NAME`), and a name
 no database configures is `unknown-database`.
 Verified by: tests/mdtest/check/named_databases.md
+
+r[config.migrations]
+`migrations` MUST list the files `sqlty breaking` judges with the Migration, Schema style
+and Security rules, in order, as `schema` lists files; once it is set, even to files that do
+not exist, no `schema` file is judged by them. Without it, `schema` is judged as before, a
+`pg_dump` schema excepted. `sqlty check` judges the state (`tenant-policy`,
+`permissive-policy`, `user-editable-policy`), so it keeps reading `schema`. Types MUST come from
+`schema` when it is set, else from `migrations` replayed in order; the two are not compared.
+`sqlty breaking` MUST judge the head's `migrations` against the baseline's `migrations`, or
+its `schema` when the baseline has none (schema files, or a snapshot saved before the key).
+A `[databases.NAME]` that sets `schema` or `migrations` MUST take both from its own table,
+the one it leaves out falling back to the other; one that sets neither inherits both.
+Verified by: rust/crates/sqlty-cli/tests/native.rs::migrations_are_judged_instead_of_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_database_with_its_own_schema_judges_no_inherited_migrations, rust/crates/sqlty-config/tests/config.rs
 
 r[config.driver]
 `driver` (and the ESLint `driver` option) MUST accept exactly the names of the host
