@@ -388,8 +388,8 @@ fn migrations_are_the_files_judged_and_schema_the_files_typed() {
         panic!("one source");
     };
     let paths = |path: &str| vec![PathBuf::from(path)];
-    assert_eq!(source.settings.schema_files, paths("/repo/db/users.sql"));
-    assert_eq!(source.settings.migration_files, paths("/repo/m/0001.sql"));
+    assert_eq!(*source.settings.schema_files, *paths("/repo/db/users.sql"));
+    assert_eq!(*source.settings.migration_files, *paths("/repo/m/0001.sql"));
     assert_eq!(
         source.settings.migrations_sql.as_deref(),
         Some("CREATE TABLE users (id BIGINT);")
@@ -1773,4 +1773,63 @@ fn reports_only_what_another_schema_breaks_and_rejects_bad_type_overrides() {
         panic!("an override of `(` loads");
     };
     assert!(error.starts_with("[tool.sqlty.types]:"), "{error}");
+}
+
+#[test]
+fn a_database_takes_its_schema_and_migrations_as_a_pair() {
+    const EVENTS: &str = "CREATE TABLE events (id INT);";
+    const REPLAYED: &str = "CREATE TABLE users (id INT, bio TEXT);";
+    let typed = |config: &'static str, assignments: &[&str]| {
+        let files = tree(&[
+            ("/repo/pyproject.toml", config.as_bytes()),
+            ("/repo/schema.sql", b"CREATE TABLE users (id INT);"),
+            ("/repo/m/0001.sql", REPLAYED.as_bytes()),
+            ("/repo/e/0001.sql", EVENTS.as_bytes()),
+            ("/repo/events/q.py", b""),
+        ]);
+        let flags = flags(&files, None, assignments);
+        let mut workspace = command(&files, &["events/q.py"], flags).expect("opens");
+        let settings = workspace.settings(Path::new("/repo/events/q.py"));
+        let settings = settings.expect("reads");
+        let text = |sql: &Option<Arc<str>>| sql.as_deref().map(str::to_string);
+        (text(&settings.schema_sql), text(&settings.migrations_sql))
+    };
+    let own = "[tool.sqlty]\nschema = \"schema.sql\"\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\nmigrations = \"e/\"\n";
+    let events = Some(EVENTS.to_string());
+    assert_eq!(typed(own, &[]), (events.clone(), events.clone()));
+    let inherited = typed("[tool.sqlty]\nmigrations = \"m/\"\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\n", &[]);
+    assert_eq!(inherited, (Some(REPLAYED.to_string()), None));
+    let flagged = typed("[tool.sqlty]\nschema = \"schema.sql\"\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\n", &["migrations = \"e/\""]);
+    assert_eq!(flagged.1, events);
+    let replaced = typed(
+        "[tool.sqlty]\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\nmigrations = \"e/\"\n",
+        &["migrations = \"m/\""],
+    );
+    let replayed = Some(REPLAYED.to_string());
+    assert_eq!(replaced, (replayed.clone(), replayed));
+}
+
+#[test]
+fn schema_and_migrations_are_read_in_natural_order() {
+    let config = "[tool.sqlty]\nschema = \"db/*.sql\"\nmigrations = \"db/\"\n";
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", config),
+        ("/repo/db/V10__b.sql", "CREATE INDEX i ON users (id);"),
+        ("/repo/db/V2__a.sql", "CREATE TABLE users (id INT);"),
+        ("/repo/db/V1__c.sql", "SELECT 1;"),
+        ("/repo/db/x-y/V3__e.sql", "SELECT 1;"),
+        ("/repo/db/x/V3__d.sql", "SELECT 1;"),
+        ("/repo/app/a.py", ""),
+    ]);
+    let settings = workspace
+        .settings(Path::new("/repo/app/a.py"))
+        .expect("reads");
+    let names = |files: &[PathBuf]| -> Vec<String> {
+        let name = |file: &PathBuf| file.file_name().map(|n| n.to_string_lossy().into_owned());
+        files.iter().filter_map(name).collect()
+    };
+    let ordered = ["V1__c.sql", "V2__a.sql", "V10__b.sql"];
+    assert_eq!(names(&settings.schema_files), ordered);
+    let nested = [&ordered[..], &["V3__d.sql", "V3__e.sql"]].concat();
+    assert_eq!(names(&settings.migration_files), nested);
 }

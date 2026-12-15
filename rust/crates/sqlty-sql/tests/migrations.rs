@@ -1135,10 +1135,13 @@ fn a_table_the_baseline_has_is_not_new() {
 }
 
 #[test]
-fn a_pg_dump_schema_is_not_a_migration() {
+fn a_pg_dump_header_does_not_exempt_a_migration() {
     let dump =
         "--\n-- PostgreSQL database dump\n--\n\nCREATE INDEX i ON public.users USING btree (bio);";
-    assert_eq!(rules(USERS, dump), []);
+    assert_eq!(
+        rules(USERS, dump),
+        [Rule::MissingConcurrently, Rule::MissingLockTimeout]
+    );
 }
 
 #[test]

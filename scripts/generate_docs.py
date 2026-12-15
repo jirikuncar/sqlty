@@ -97,9 +97,9 @@ KEY_DOCS: dict[str, KeyDoc] = {
     ),
     "migrations": KeyDoc(
         "string or list of strings",
-        "`schema`",
+        "none",
         "`rewrite`, `check`, `breaking`",
-        "Migration `.sql` files, directories or globs, in the order they run, that the migration rules judge instead of `schema`; they type queries when `schema` is not set",
+        "Migration `.sql` files, directories or globs, in the order they run, that the migration rules judge; they type queries when `schema` is not set",
     ),
     "queries": KeyDoc(
         "string or list of strings",

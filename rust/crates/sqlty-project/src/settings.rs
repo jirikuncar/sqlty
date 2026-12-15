@@ -77,13 +77,13 @@ pub struct FileSettings {
     /// The SQL `schema` was loaded from.
     pub schema_sql: Option<Arc<str>>,
     /// The files `schema_sql` was read from, in order.
-    pub schema_files: Vec<PathBuf>,
+    pub schema_files: Arc<[PathBuf]>,
     /// Where each of `schema_files` starts in `schema_sql`.
     pub schema_starts: Vec<usize>,
     /// The SQL of `migrations`, what migration rules judge: `schema_sql` without it.
     pub migrations_sql: Option<Arc<str>>,
     /// The files `migrations_sql` was read from, in order.
-    pub migration_files: Vec<PathBuf>,
+    pub migration_files: Arc<[PathBuf]>,
     /// The column type overrides the schema is loaded with: `types` over those of
     /// `driver`, then those of `deprecated-columns` and `tenancy`, sorted.
     pub types: Vec<(String, String)>,
@@ -280,12 +280,15 @@ impl Directory {
             false => None,
         };
         let read = |table: &Table| Sources::of(text(table, "schema"), migrations(table));
+        let flagged =
+            |entries: &Value| schema_text(&entries_of(entries), &flags.cwd, files, schemas);
+        let own_migrations = match &flags.migrations {
+            Some(entries) => Some(flagged(entries).unwrap_or_default()),
+            None => migrations(&table),
+        };
         let schema_sql = match &flags.schema {
-            Some(entries) => Sources::of(
-                schema_text(&entries_of(entries), &flags.cwd, files, schemas),
-                migrations(&table),
-            ),
-            None => read(&table),
+            Some(entries) => Sources::of(flagged(entries), own_migrations.clone()),
+            None => Sources::of(text(&table, "schema"), own_migrations.clone()),
         };
         let requires = requires_python(base.as_deref().unwrap_or(&flags.cwd), files);
         let python = (requires, version);
@@ -324,11 +327,15 @@ impl Directory {
         for (name, database) in &databases {
             let database = database.as_table().cloned().unwrap_or_default();
             let merged = merged(&table, &database);
-            let schema =
-                match database.contains_key("schema") || database.contains_key("migrations") {
-                    true => read(&database),
-                    false => schema_sql.clone(),
-                };
+            let owns = database.contains_key("schema") || database.contains_key("migrations");
+            let schema = match (owns, flags.migrations.is_some()) {
+                (true, true) => Sources::of(text(&database, "schema"), own_migrations.clone()),
+                (true, false) => read(&database),
+                (false, flagged) => Sources {
+                    schema: schema_sql.schema.clone(),
+                    migrations: own_migrations.clone().filter(|_| flagged),
+                },
+            };
             let label = format!("{label} [tool.sqlty.databases.{name}]");
             let dialect = flags
                 .dialect
@@ -490,16 +497,16 @@ impl FileSettings {
             starts,
         }) = sources.schema
         {
-            let text: Arc<str> = Arc::from(text);
-            self.migrations_sql = Some(Arc::clone(&text));
-            self.migration_files.clone_from(&files);
-            self.schema_sql = Some(text);
-            self.schema_files = files;
+            self.schema_sql = Some(Arc::from(text));
+            self.schema_files = Arc::from(files);
             self.schema_starts = starts;
         }
         if let Some(SchemaText { text, files, .. }) = sources.migrations {
             self.migrations_sql = Some(Arc::from(text));
-            self.migration_files = files;
+            self.migration_files = Arc::from(files);
+        }
+        if self.migrations_sql == self.schema_sql {
+            self.migrations_sql.clone_from(&self.schema_sql);
         }
     }
 
@@ -673,10 +680,10 @@ fn settings(
             .map_or_else(|| settings_dialect(table), sqlty_sql::Dialect::name),
         schema: None,
         schema_sql: None,
-        schema_files: Vec::new(),
+        schema_files: Arc::default(),
         schema_starts: Vec::new(),
         migrations_sql: None,
-        migration_files: Vec::new(),
+        migration_files: Arc::default(),
         types: Vec::new(),
         import_style,
         untyped,

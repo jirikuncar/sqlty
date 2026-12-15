@@ -1202,6 +1202,18 @@ def test_schema_or_config_file_checks_its_project(changed, tmp_path, monkeypatch
     assert _run(["rewrite", "--check", "notes.sql"], capsys)[0] == 0
 
 
+def test_a_migration_file_checks_its_project(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "migrations").mkdir()
+    (tmp_path / "a.py").write_text(QUERY)
+    (tmp_path / "migrations" / "0001.sql").write_text("CREATE TABLE t (id INTEGER);\n")
+    (tmp_path / "sqlty.toml").write_text('migrations = "migrations/"\n')
+    monkeypatch.chdir(tmp_path)
+
+    _, out, _ = _run(["rewrite", "--check", "migrations/0001.sql"], capsys)
+
+    assert out.splitlines() == ["Would rewrite a.py", "1 file(s) would be rewritten"]
+
+
 def test_show_files_checks_the_project_of_its_config(tmp_path, monkeypatch) -> None:
     _tree(tmp_path, "app/q.py", "app/pyproject.toml")
     (tmp_path / "app" / "pyproject.toml").write_text("[tool.sqlty]\n")

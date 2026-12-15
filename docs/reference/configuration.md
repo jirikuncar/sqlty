@@ -105,7 +105,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`python`](#python) | path | discovered | `rewrite`, `check` | Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file |
 | [`python-version`](#python-version) | `"3.12"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
-| [`migrations`](#migrations) | string or list of strings | `schema` | `rewrite`, `check`, `breaking` | Migration `.sql` files, directories or globs, in the order they run, that the migration rules judge instead of `schema`; they type queries when `schema` is not set |
+| [`migrations`](#migrations) | string or list of strings | none | `rewrite`, `check`, `breaking` | Migration `.sql` files, directories or globs, in the order they run, that the migration rules judge; they type queries when `schema` is not set |
 | [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file |
 | [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
 | [`rules`](#rules) | table of rule = severity or options | per-rule defaults | `check` | Severity per lint rule: `"error"`, `"warn"` or `"ignore"`, or a table with `severity` and the rule's options |
@@ -274,9 +274,9 @@ schema = ["extensions.sql", "tables/"]
 ## `migrations`
 
 The migrations `sqlty breaking` judges, in the order they run: files, directories and
-globs, as in `schema`. Once set, `schema` is the current state and never judged, and
-gives the types; without `schema`, the migrations give them. The two are not compared.
-Unset, `schema` is judged, a `pg_dump` schema excepted. See
+globs, as in `schema`, in natural order (`V2__` before `V10__`). `schema` is the current
+state and never judged; it gives the types, and without it the migrations replayed in
+order give them. The two are not compared. Unset, no migration is judged. See
 [Migrations that lock tables](../guide/breaking-changes.md#migrations-that-lock-tables).
 
 ```toml
@@ -698,13 +698,14 @@ A file is checked against the first database that names it:
 
 A database takes `dialect`, `version`, `schema`, `migrations`, `queries`, `query-format`,
 `rules`, `types`, `deprecated-columns` and `functions`. A key it leaves unset is the
-top-level one, except that a database setting `schema` or `migrations` takes both from its
-own table; `rules`,
+top-level one, except `schema` and `migrations`, taken as a pair: a database that sets
+either takes neither from the top level, and one that sets neither types its queries like
+the top level but judges no migration; `rules`,
 `types` and `deprecated-columns` merge key by key, so a database changes single entries. Every other setting, such as `import-style`,
 applies to all databases. Its paths and globs are relative to the configuration file.
 
 `--dialect` and `--schema` apply to the default database and to a database that names
-neither. A database name is letters, digits, `-` and `_`; `default` is reserved.
+neither; `--migrations` applies to every database. A database name is letters, digits, `-` and `_`; `default` is reserved.
 
 !!! note "The magic codec reads the default database"
     `# coding: sqlty` decodes a module with the top-level settings, whatever database its

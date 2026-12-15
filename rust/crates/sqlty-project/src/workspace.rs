@@ -435,7 +435,7 @@ impl Workspace {
             .filter_map(|made| made.as_ref().ok());
         directories
             .flat_map(|directory| directory.named().map(|(_, settings)| settings))
-            .map(|settings| (settings.base.clone(), settings.schema_files.clone()))
+            .map(|settings| (settings.base.clone(), settings.schema_files.to_vec()))
             .collect()
     }
 
