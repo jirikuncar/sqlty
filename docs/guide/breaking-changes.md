@@ -281,12 +281,33 @@ The findings name the migration and the baseline:
 migrations/0042_index.sql:2: [missing-concurrently] SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
 ```
 
-The schema files are the migrations themselves, or the SQL a migration tool
-writes for them, such as `alembic upgrade head --sql > db/schema.sql`. A
-`pg_dump` schema is not judged: it describes the result, not how to get there.
+Only the files of [`migrations`](../reference/configuration.md#migrations) are
+judged: the migrations themselves, or the SQL a migration tool writes for them, such
+as `alembic upgrade head --sql > db/migrations.sql`. `schema` is the current state,
+such as a `pg_dump --schema-only` split into one file per table: it gives the types
+and is never judged: `schema = "db/schema"` and `migrations = "db/migrations"`.
+
+| Configured | Types from | Judged |
+|---|---|---|
+| `schema` only | `schema` | nothing, and `breaking` says so for PostgreSQL |
+| `migrations` only | `migrations`, replayed in order | the new statements of `migrations` |
+| both | `schema` | the new statements of `migrations`, as with `migrations` only |
+
+A directory or glob is read in natural order, so `V2__init.sql` runs before
+`V10__index.sql`. Leave down migrations out with the path, such as
+`db/migrations/*.up.sql` for golang-migrate; a file that holds both its up and down
+sections, as goose writes them, is read whole. A statement is new when the baseline's
+`migrations` lack it, and it is judged against those migrations alone, never `schema`:
+a table no migration creates counts as one that exists. A baseline without
+`migrations`, such as the commit that adds the key, a snapshot saved before it or a
+schema file, judges nothing.
 The statements are judged in every `--direction`.
 
-Every `schema` of the configuration is judged, each entry of
+A `[tool.sqlty.databases]` entry that sets `schema` or `migrations` takes neither
+from `[tool.sqlty]`; an entry that sets neither types its queries like the top level
+but judges no migration.
+
+Every `migrations` of the configuration is judged, each entry of
 `[tool.sqlty.databases]` included, and a migration takes the severities of
 `rules` with the `overrides` its own path matches. A schema that several
 configurations name is judged once, at the strictest severity of each rule among
@@ -304,7 +325,7 @@ include = ["migrations/**"]
 missing-concurrently = "error"
 ```
 
-Each migration is judged against the schema the baseline gives every file of
+Each migration is judged against the migrations the baseline gives every file of
 the head checked against its database, or the baseline's database of the same name
 when no file is. A snapshot records the databases of the directories of the files it
 checked.

@@ -47,8 +47,8 @@ against its own schema is not repeated, and neither is `stale-rewrite` or
 
 ## Migrations that lock tables
 
-With the `postgres` dialect, each schema statement the baseline doesn't have is
-judged too, as a migration that runs on tables with rows:
+With the `postgres` dialect, each statement of `migrations` the baseline's
+migrations don't have is judged too, as a migration that runs on tables with rows:
 
 ```text
 migrations/0042_index.sql:2: [missing-concurrently] SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
@@ -82,8 +82,9 @@ The `security` rules (`broad-grant`, `privileged-role`, `role-password`,
 `sqlty breaking --against <rev> --fix` writes the `prefer-identity` and `prefer-timestamptz`
 fixes into the new statements of the working tree, then reports what remains.
 
-Every `schema` of the configuration is judged, each `[tool.sqlty.databases]` entry
-included, with the severities of `rules` and of the `[[tool.sqlty.overrides]]` that
+Every `migrations` of the configuration is judged, each `[tool.sqlty.databases]` entry
+included; `schema` is the current state (a `pg_dump`), gives the types and is never
+judged. A migration takes the severities of `rules` and of the `[[tool.sqlty.overrides]]` that
 match the migration's path (`include = ["migrations/**"]`, relative to the
 configuration's directory, so for migrations outside it set `rules` or use an override
 without `include`). A schema several configurations name is judged once, at the

@@ -18,11 +18,13 @@ use super::revision::{
 
 const FORMAT: u64 = 1;
 
+type Recorded = (Arc<str>, &'static str, Types, Option<Arc<str>>);
+
 /// A revision read back from its snapshot, limited to some paths.
 pub struct Snapshot {
     /// How findings name it.
     pub label: String,
-    schemas: Vec<(Arc<str>, &'static str, Types)>,
+    schemas: Vec<Recorded>,
     directories: HashMap<String, Option<usize>>,
     databases: Option<HashMap<String, HashMap<String, usize>>>,
     files: Vec<File>,
@@ -41,12 +43,18 @@ pub fn save<W: std::borrow::BorrowMut<Workspace>>(
     let mut settings: Vec<Value> = Vec::new();
     let mut schema = |own: &FileSettings| {
         own.schema_sql.as_ref().map(|sql| {
-            let entry = json!({
-                "sql": &**sql,
-                "dialect": own.dialect,
-                "types": types(&own.types),
-            });
-            index(&mut schemas, entry)
+            let mut entry = Map::new();
+            entry.insert("sql".into(), Value::from(&**sql));
+            entry.insert("dialect".into(), Value::from(own.dialect));
+            entry.insert("types".into(), types(&own.types));
+            if let Some(migrations) = own.migrations_sql.as_ref() {
+                let recorded = match migrations == sql {
+                    true => Value::Bool(true),
+                    false => Value::from(&**migrations),
+                };
+                entry.insert("migrations".into(), recorded);
+            }
+            index(&mut schemas, Value::Object(entry))
         })
     };
     let mut entries = Vec::new();
@@ -203,9 +211,14 @@ impl Snapshot {
         {
             let sql = text_of(entry, "sql").ok_or_else(|| invalid("schema"))?;
             let types = pairs(entry.get("types"));
+            let sql: Arc<str> = Arc::from(sql);
+            let migrations = match entry.get("migrations") {
+                Some(Value::Bool(true)) => Some(Arc::clone(&sql)),
+                _ => text_of(entry, "migrations").map(Arc::from),
+            };
             snapshot
                 .schemas
-                .push((Arc::from(sql), dialect(entry)?, types));
+                .push((sql, dialect(entry)?, types, migrations));
         }
         let count = snapshot.schemas.len();
         let schema_index = |value: Option<&Value>| match value {
@@ -238,19 +251,21 @@ impl Snapshot {
                 })
                 .collect();
             let schema = schema_index(entry.get("schema"))?;
-            let (schema_sql, types) = match schema {
+            let (schema_sql, types, migrations_sql) = match schema {
                 Some(at) => {
-                    let (sql, _, types) = &snapshot.schemas[at];
-                    (Some(Arc::clone(sql)), types.clone())
+                    let (sql, _, types, migrations) = &snapshot.schemas[at];
+                    (Some(Arc::clone(sql)), types.clone(), migrations.clone())
                 }
-                None => (None, Vec::new()),
+                None => (None, Vec::new(), None),
             };
             settings.push(Arc::new(FileSettings {
                 dialect: dialect(entry)?,
                 schema: schema.map(|at| snapshot.schema(at)).transpose()?,
                 schema_sql,
-                schema_files: Vec::new(),
+                schema_files: Arc::default(),
                 schema_starts: Vec::new(),
+                migrations_sql,
+                migration_files: Arc::default(),
                 types,
                 import_style: text_of(entry, "import_style").map(str::to_string),
                 untyped: entry.get("untyped").and_then(Value::as_bool) == Some(true),
@@ -331,7 +346,7 @@ impl Snapshot {
         if let Some(schema) = self.loaded.get(&index) {
             return Ok(Arc::clone(schema));
         }
-        let (sql, dialect, types) = &self.schemas[index];
+        let (sql, dialect, types, _) = &self.schemas[index];
         let schema = sqlty_project::load_schema(sql, dialect, types)?;
         self.loaded.insert(index, Arc::clone(&schema));
         Ok(schema)
@@ -439,10 +454,11 @@ impl Snapshot {
             return Ok(Against::none(own));
         };
         let schema = self.schema(index)?;
-        let (sql, dialect, types) = &self.schemas[index];
+        let (sql, dialect, types, migrations) = &self.schemas[index];
         Ok(Against {
             key: (Some(Arc::clone(sql)), dialect, types.clone()),
             schema: Some(schema),
+            migrations: migrations.clone(),
         })
     }
 }

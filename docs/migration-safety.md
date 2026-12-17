@@ -1,6 +1,6 @@
 ---
 title: "Zero-downtime PostgreSQL migration linting"
-description: "How sqlty breaking lints new PostgreSQL migrations for blocking locks, table rewrites and failing DDL from your schema files, and how it compares with Squawk."
+description: "How sqlty breaking lints new PostgreSQL migrations for blocking locks, table rewrites and failing DDL from your migrations, and how it compares with Squawk."
 ---
 
 # Zero-downtime PostgreSQL migrations
@@ -171,14 +171,18 @@ covers which files are read and how each database of a configuration is judged.
 
 ## Where the migrations come from
 
-`schema` names the files `sqlty breaking` reads. Point it at your SQL
-migrations, or at the SQL your migration tool writes for them:
+`migrations` names the files `sqlty breaking` judges. Point it at your SQL
+migrations, or at the SQL your migration tool writes for them, and `schema` at a dump
+of the result, if you keep one:
 
-| Tool | Schema files |
+| Tool | `migrations` |
 |------|--------------|
 | Plain SQL, Flyway | the migration directory |
+| golang-migrate | `db/migrations/*.up.sql`, leaving the down migrations out |
 | Alembic | the output of `alembic upgrade head --sql`; see the [Alembic recipe](recipes/alembic.md) |
-| A `pg_dump --schema-only` dump | not judged: it describes the result, not the steps |
+
+A `pg_dump --schema-only` dump goes in `schema`: it describes the result, not the
+steps, so it gives the types and is never judged.
 
 [Schema changes in CI](recipes/migration.md#schema-changes-in-ci) shows how to
 run `sqlty breaking` on every pull request.

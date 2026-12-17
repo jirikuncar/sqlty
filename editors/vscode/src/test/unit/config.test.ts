@@ -64,6 +64,18 @@ test("schema reads files, directories and globs in order, once each", async () =
   });
 });
 
+test("migrations give the schema when schema is not set", async () => {
+  const root = tree({ "sqlty.toml": "migrations = 'm'\n", "m/1.sql": "A", "m/2.sql": "B" });
+  assert.deepEqual(await at(root), {
+    settings: { migrations: "m" },
+    schema: "A\nB",
+    schemaFiles: [
+      [Uri.file(join(root, "m/1.sql")).toString(), 0],
+      [Uri.file(join(root, "m/2.sql")).toString(), 2],
+    ],
+  });
+});
+
 test("a file reads the schema and settings of its database and overrides", async () => {
   const root = tree({
     "sqlty.toml":

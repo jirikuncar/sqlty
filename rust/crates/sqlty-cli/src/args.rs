@@ -29,6 +29,12 @@ pub struct Common {
     /// Default: [tool.sqlty] schema per project
     #[arg(long)]
     pub schema: Vec<String>,
+    /// Migration .sql file, directory or glob for every path, in the order they run; repeat
+    /// for several. They give the types when no schema is set
+    ///
+    /// Default: [tool.sqlty] migrations per project
+    #[arg(long)]
+    pub migrations: Vec<String>,
     /// The Python environment imported helpers, row types and the Python version are read
     /// from: an interpreter (.venv/bin/python3), a virtual environment (.venv) or a
     /// sys.prefix directory (/usr)

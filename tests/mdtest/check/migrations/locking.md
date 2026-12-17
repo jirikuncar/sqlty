@@ -33,16 +33,18 @@ CREATE INDEX users_email ON users (email);
 create table users (id bigint primary key, email text, team_id bigint);
 ```
 
-## A pg_dump schema
+## A pg_dump header is judged like any migration
+
+A dump belongs in `schema`, which is never judged.
 
 ```sql migration
 --
 -- PostgreSQL database dump
 --
 
+SET lock_timeout = '1s';
+-- error: [missing-concurrently]
 CREATE INDEX users_email ON public.users USING btree (email);
--- error:
-ALTER TABLE ONLY public.users ADD CONSTRAINT users_team FOREIGN KEY (team_id) REFERENCES public.users(id);
 ```
 
 ## A table copied with `LIKE` is new

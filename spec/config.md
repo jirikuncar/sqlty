@@ -44,7 +44,7 @@ Verified by: rust/crates/sqlty-project/tests/workspace.rs::each_workspace_warns_
 
 r[config.keys]
 The configuration keys are `dialect`, `version`, `driver`, `python`, `python-version`,
-`schema`, `queries`, `query-format`, `rules`, `overrides`, `import-style`, `untyped`,
+`schema`, `migrations`, `queries`, `query-format`, `rules`, `overrides`, `import-style`, `untyped`,
 `json-types`, `param-types`, `row-style`, `preview`, `max-query-variants`,
 `coerce-row-types`, `functions`, `types`, `deprecated-columns`, `tenancy`,
 `format-command`, `extend`, `databases`, `baseline`, `exclude`, `extend-exclude` and
@@ -53,10 +53,26 @@ The configuration keys are `dialect`, `version`, `driver`, `python`, `python-ver
 Verified by: tests/test_docs.py, tests/test_spec.py::test_the_specification_is_consistent
 
 r[config.databases]
-`[databases.NAME]` MUST give a set of files its own `dialect`, `schema`, `version` and
-helpers; a query MAY name its database in its marker (`--sql sqlty:db=NAME`), and a name
+`[databases.NAME]` MUST give a set of files its own `dialect`, `schema`, `migrations`,
+`version` and helpers. A database that sets `schema` or `migrations` takes neither from the
+project's own table; one that sets neither takes the project's types but judges no
+migration; `--migrations` applies to every database. A query MAY name its database in its marker (`--sql sqlty:db=NAME`), and a name
 no database configures is `unknown-database`.
-Verified by: tests/mdtest/check/named_databases.md
+Verified by: tests/mdtest/check/named_databases.md, rust/crates/sqlty-cli/tests/native.rs::a_database_with_its_own_migrations_judges_no_inherited_ones, rust/crates/sqlty-project/tests/workspace.rs::a_database_takes_its_schema_and_migrations_as_a_pair
+
+r[config.migrations]
+`schema` names the state a database is in and `migrations` the steps that reach it; both
+take files, directories and globs, and `--schema`/`--migrations` replace them. Directory and
+glob matches MUST be read in natural order (digit runs compare as numbers, so `V2__` comes
+before `V10__`). Types MUST come from `schema` when it is set, else from `migrations`
+replayed in order, in every host; the two are not compared. Only `migrations` is judged by
+the Migration, Schema style and Security rules (`r[diagnostics.migrations]`); `schema` never
+is, whatever its first lines say. `sqlty check` judges the state (`tenant-policy`,
+`permissive-policy`, `user-editable-policy`), so it keeps reading `schema`. Down migrations
+are left out by the paths the user writes (`db/migrations/*.up.sql`); a file that holds
+both up and down sections is read whole. A file of either, named on the command line,
+checks the project that configures it.
+Verified by: rust/crates/sqlty-cli/tests/native.rs::migrations_are_judged_instead_of_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-project/tests/workspace.rs::schema_and_migrations_are_read_in_natural_order, rust/crates/sqlty-config/tests/config.rs
 
 r[config.driver]
 `driver` (and the ESLint `driver` option) MUST accept exactly the names of the host
