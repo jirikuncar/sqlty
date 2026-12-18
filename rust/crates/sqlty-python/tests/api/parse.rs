@@ -49,13 +49,15 @@ fn a_source_nested_to_max_len_is_unparsed() {
         "(",
         "-",
         "not ",
+        "-\n",
+        "-#\n",
         "a**",
         "lambda:",
         "a if b else ",
         "a.",
         "1+",
     ] {
-        let source = format!("x = {}1", unit.repeat((MAX_LEN - 5) / unit.len()));
+        let source = format!("x = ({}1)", unit.repeat((MAX_LEN - 7) / unit.len()));
         assert!(module(&source, (3, 14)).is_none(), "{unit}");
     }
 }

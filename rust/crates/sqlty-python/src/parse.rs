@@ -17,7 +17,8 @@
 //!
 //! The parser grows its stack as it nests; dropping a rejected tree recurses once per level,
 //! under 128 bytes each, on a stack of `STACK_PER_BYTE` per byte. A source over `LEX_FIRST`
-//! is held to the bracket, indentation and unary limits before parsing, so it never nests deep.
+//! is held to the bracket, indentation and unary limits before parsing, which bounds the
+//! deepest shapes; operator chains such as `a**a**` still nest as deep as they are long.
 
 use ruff_python_ast::token::{Token, TokenKind};
 use ruff_python_ast::visitor::{walk_expr, walk_interpolated_string_element, walk_stmt, Visitor};
@@ -205,6 +206,7 @@ fn within_limits(tokens: impl Iterator<Item = TokenKind>) -> bool {
             | TokenKind::Tilde
             | TokenKind::Not
             | TokenKind::Await => unary + 1,
+            TokenKind::NonLogicalNewline | TokenKind::Comment => unary,
             _ => 0,
         };
         if unary > MAX_DEPTH + 1 {
