@@ -60,10 +60,7 @@ impl Transformer for Substitute<'_> {
 }
 
 fn parse_at(text: &str, range: TextRange) -> Option<Expr> {
-    let stack = (1 << 20) + range.len().to_usize() * (16 << 10);
-    let parsed = stacker::maybe_grow(stack, stack, || {
-        ruff_python_parser::parse_parenthesized_expression_range(text, range)
-    });
+    let parsed = ruff_python_parser::parse_parenthesized_expression_range(text, range);
     Some(*parsed.ok()?.into_syntax().body)
 }
 
