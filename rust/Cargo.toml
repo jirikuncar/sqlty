@@ -26,7 +26,7 @@ thiserror = "2"
 insta = "1.49"
 toml = { version = "1.1", features = ["preserve_order"] }
 ruff_python_ast = "=0.0.23"
-ruff_python_parser = "=0.0.23"
+ruff_python_parser = { version = "=0.0.23", features = ["stacker"] }
 ruff_unicode_names2 = "=0.0.23"
 ruff_text_size = "=0.0.23"
 sqlty-rules = { path = "crates/sqlty-rules", version = "0.10.0" }
