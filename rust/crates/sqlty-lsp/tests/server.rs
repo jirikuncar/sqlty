@@ -42,6 +42,8 @@ static HOLD: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicBool = AtomicBool::new(false);
 static RESUME: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
+static CLOSING_RESUME: AtomicBool = AtomicBool::new(false);
+static CLOSING_PAUSED: AtomicBool = AtomicBool::new(false);
 static UNSTALL: AtomicBool = AtomicBool::new(false);
 static LOADED: AtomicBool = AtomicBool::new(false);
 
@@ -74,6 +76,15 @@ impl Workspace for Fake {
         }
         if text.contains("pause") {
             PAUSED.store(false, Ordering::SeqCst);
+        }
+        if text.contains("closing") {
+            CLOSING_PAUSED.store(true, Ordering::SeqCst);
+        }
+        while text.contains("closing") && !CLOSING_RESUME.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if text.contains("closing") {
+            CLOSING_PAUSED.store(false, Ordering::SeqCst);
         }
         while text.contains("stall") && !UNSTALL.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
@@ -1707,18 +1718,18 @@ fn a_buffer_closed_as_its_check_ends_is_left_with_no_diagnostics() {
     let client = Client::start(&json!({}));
     let uris: Vec<String> = (0..100).map(|i| format!("file:///work/q{i}.py")).collect();
     for uri in &uris {
-        RESUME.store(false, Ordering::SeqCst);
-        PAUSED.store(false, Ordering::SeqCst);
-        client.open(uri, "bad pause\n");
-        while !PAUSED.load(Ordering::SeqCst) {
+        CLOSING_RESUME.store(false, Ordering::SeqCst);
+        CLOSING_PAUSED.store(false, Ordering::SeqCst);
+        client.open(uri, "bad closing\n");
+        while !CLOSING_PAUSED.load(Ordering::SeqCst) {
             std::thread::yield_now();
         }
-        RESUME.store(true, Ordering::SeqCst);
+        CLOSING_RESUME.store(true, Ordering::SeqCst);
         client.notify(
             "textDocument/didClose",
             json!({"textDocument": {"uri": uri}}),
         );
-        while PAUSED.load(Ordering::SeqCst) {
+        while CLOSING_PAUSED.load(Ordering::SeqCst) {
             std::thread::yield_now();
         }
     }
