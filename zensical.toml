@@ -98,6 +98,7 @@ nav = [
     { "CLI" = "reference/cli.md" },
     { "Configuration" = "reference/configuration.md" },
     { "Rules" = "reference/rules.md" },
+    { "Drivers" = "reference/drivers.md" },
     { "Type mapping" = "reference/types.md" },
     { "Python API" = "reference/python-api.md" },
     { "Engine" = "reference/engine.md" },
@@ -235,6 +236,7 @@ the Codex, Cursor and Copilot steps are in \
   { "reference/rules.md" = "Every lint rule, its default severity and how to change it" },
   { "reference/configuration.md" = "Every `[tool.sqlty]` setting" },
   { "reference/cli.md" = "Every `sqlty` command and flag" },
+  { "reference/drivers.md" = "Every supported driver per language, and how to add one" },
   { "reference/types.md" = "How each SQL type maps to a Python type, per dialect" },
   "reference/rules/*.md",
 ]

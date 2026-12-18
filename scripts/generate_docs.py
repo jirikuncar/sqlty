@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tomllib
 from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
@@ -377,7 +378,53 @@ def rules_blocks() -> dict[str, str]:
     }
 
 
-PAGES = {"configuration.md": config_blocks, "cli.md": cli_blocks, "rules.md": rules_blocks}
+DRIVERS = ROOT / "rust/crates/sqlty-drivers/drivers"
+
+
+def _defaults(definitions: list[dict[str, dict[str, object]]]) -> dict[str, list[str]]:
+    valued = [d["driver"] for d in definitions if d.get("values")]
+    dialects = sorted({dialect for head in valued for dialect in head["dialects"]})
+    chosen: dict[str, list[str]] = {}
+    for dialect in dialects:
+        serving = [head for head in valued if dialect in head["dialects"]]
+        head = next((head for head in serving if head.get("default")), serving[0])
+        chosen.setdefault(str(head["package"]), []).append(dialect)
+    return chosen
+
+
+def _drivers_table(language: Path) -> str:
+    definitions = [tomllib.loads(p.read_text()) for p in sorted(language.glob("*.driver.toml"))]
+    defaults = _defaults(definitions)
+    rows = []
+    for definition in definitions:
+        head = definition["driver"]
+        rows.append(
+            (
+                f"[{head.get('title', head['package'])}]({head['docs']})",
+                f"`{head['package']}`",
+                ", ".join(f"`{dialect}`" for dialect in head["dialects"]),
+                "yes" if definition.get("calls") else "",
+                "yes" if definition.get("values") else "",
+                ", ".join(f"`{dialect}`" for dialect in defaults.get(head["package"], [])),
+            )
+        )
+    return _table(("Driver", "Package", "Dialects", "Calls", "Value types", "Default for"), rows)
+
+
+def drivers_blocks() -> dict[str, str]:
+    return {
+        f"drivers-{language.name}": _drivers_table(language)
+        for language in sorted(DRIVERS.iterdir())
+        if language.is_dir()
+    }
+
+
+PAGES = {
+    "configuration.md": config_blocks,
+    "cli.md": cli_blocks,
+    "rules.md": rules_blocks,
+    "drivers.md": drivers_blocks,
+}
 
 
 def render(text: str, blocks: dict[str, str], page: str) -> str:

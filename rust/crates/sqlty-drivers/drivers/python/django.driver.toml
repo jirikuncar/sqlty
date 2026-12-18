@@ -2,6 +2,7 @@
 id = "python.django"
 language = "python"
 package = "django"
+title = "Django"
 dialects = ["postgres", "mysql", "sqlite", "oracle"]
 placeholders = { default = "percent", sqlite = "percent-or-native" }
 via = ["cursor"]

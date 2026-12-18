@@ -2,6 +2,7 @@
 id = "python.pymysql"
 language = "python"
 package = "pymysql"
+title = "PyMySQL"
 dialects = ["mysql"]
 default = true
 reference = "PyMySQL 1.1 source, pymysql/converters.py decoders"
