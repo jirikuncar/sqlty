@@ -33,8 +33,9 @@ use lsp_types::{
     HoverProviderCapability, InitializeParams, OneOf, PositionEncodingKind,
     SemanticTokensFullOptions, SemanticTokensOptions, SemanticTokensRegistrationOptions,
     SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelpOptions,
-    StaticRegistrationOptions, TextDocumentRegistrationOptions, TextDocumentSyncCapability,
-    TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Uri,
+    StaticRegistrationOptions, TextDocumentContentChangeEvent, TextDocumentRegistrationOptions,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
+    TextDocumentSyncSaveOptions, Uri,
 };
 
 pub mod editor;
@@ -261,11 +262,13 @@ impl Shared {
 
     fn changed(&self, params: DidChangeTextDocumentParams, jobs: &mpsc::Sender<Job>) {
         let uri = params.text_document.uri;
-        let Some(change) = params.content_changes.into_iter().last() else {
+        if params.content_changes.is_empty() {
             return;
-        };
+        }
         if let Some(document) = self.documents().get_mut(&uri) {
-            document.text = change.text;
+            for change in params.content_changes {
+                apply(&mut document.text, change, &self.encoding);
+            }
             document.version = params.text_document.version;
             let _ = jobs.send(Job::Check(uri));
         }
@@ -277,6 +280,19 @@ impl Shared {
             let _ = jobs.send(Job::Check(uri.clone()));
         }
     }
+}
+
+fn apply(
+    text: &mut String,
+    change: TextDocumentContentChangeEvent,
+    encoding: &PositionEncodingKind,
+) {
+    let Some(range) = change.range else {
+        *text = change.text;
+        return;
+    };
+    let (start, end) = editor::span(text, range, encoding);
+    text.replace_range(start..end.max(start), &change.text);
 }
 
 fn encoding(params: &InitializeParams) -> PositionEncodingKind {
@@ -298,7 +314,7 @@ fn capabilities(encoding: PositionEncodingKind, settings: &Settings) -> ServerCa
         text_document_sync: Some(TextDocumentSyncCapability::Options(
             TextDocumentSyncOptions {
                 open_close: Some(true),
-                change: Some(TextDocumentSyncKind::FULL),
+                change: Some(TextDocumentSyncKind::INCREMENTAL),
                 save: Some(TextDocumentSyncSaveOptions::Supported(true)),
                 ..TextDocumentSyncOptions::default()
             },

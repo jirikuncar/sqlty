@@ -48,25 +48,7 @@ impl<'a> LineIndex<'a> {
 
     /// The byte at `position`; past a line's end, the end of that line.
     pub fn offset(&self, position: Position) -> usize {
-        let Some(&start) = self.starts.get(position.line as usize) else {
-            return self.text.len();
-        };
-        let end = self
-            .starts
-            .get(position.line as usize + 1)
-            .map_or(self.text.len(), |&next| next);
-        let mut units = 0;
-        for (at, ch) in self.text[start..end].char_indices() {
-            if units >= position.character as usize {
-                return start + at;
-            }
-            units += if self.utf8 {
-                ch.len_utf8()
-            } else {
-                ch.len_utf16()
-            };
-        }
-        end
+        offset(self.text, &self.starts, position, self.utf8)
     }
 
     fn boundary(&self, mut offset: usize) -> usize {
@@ -75,6 +57,35 @@ impl<'a> LineIndex<'a> {
         }
         offset
     }
+}
+
+/// The bytes of `range` in `text`, as [`LineIndex::offset`] counts them, reading `text` only
+/// up to the line after the range.
+pub fn span(text: &str, range: Range, encoding: &PositionEncodingKind) -> (usize, usize) {
+    let lines = range.start.line.max(range.end.line) as usize + 2;
+    let starts = Lines::first(text, lines).into_starts();
+    let utf8 = *encoding == PositionEncodingKind::UTF8;
+    (
+        offset(text, &starts, range.start, utf8),
+        offset(text, &starts, range.end, utf8),
+    )
+}
+
+fn offset(text: &str, starts: &[usize], position: Position, utf8: bool) -> usize {
+    let Some(&start) = starts.get(position.line as usize) else {
+        return text.len();
+    };
+    let end = starts
+        .get(position.line as usize + 1)
+        .map_or(text.len(), |&next| next);
+    let mut units = 0;
+    for (at, ch) in text[start..end].char_indices() {
+        if units >= position.character as usize {
+            return start + at;
+        }
+        units += if utf8 { ch.len_utf8() } else { ch.len_utf16() };
+    }
+    end
 }
 
 /// The one edit that turns `old` into `new`, keeping their common prefix and suffix;

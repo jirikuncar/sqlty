@@ -371,6 +371,69 @@ fn utf8() -> Value {
     json!({"general": {"positionEncodings": ["utf-8", "utf-16"]}})
 }
 
+fn edit(line: u32, from: u32, to: u32, text: &str) -> Value {
+    json!({"range": {"start": {"line": line, "character": from}, "end": {"line": line, "character": to}}, "text": text})
+}
+
+fn bad_at(published: &Value) -> Vec<(u64, u64, u64)> {
+    published
+        .pointer("/diagnostics")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let at = |path: &str| d.pointer(path).and_then(Value::as_u64).unwrap();
+            (
+                at("/range/start/line"),
+                at("/range/start/character"),
+                at("/range/end/character"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn changes_replace_their_ranges_in_order() {
+    for (capabilities, inserted_at, found) in [
+        (json!({}), 1, vec![(0, 1, 4), (1, 0, 3)]),
+        (utf8(), 2, vec![(0, 2, 5), (1, 0, 3)]),
+    ] {
+        let mut client = Client::start(&capabilities);
+        let uri = "file:///work/q.py";
+        client.open_checked(uri, "éé\nzz\n");
+        let changes = json!([
+            edit(1, 0, 2, "bad"),
+            edit(0, inserted_at, inserted_at, "bad")
+        ]);
+        client.notify(
+            "textDocument/didChange",
+            json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": changes}),
+        );
+        let published = client.notification("textDocument/publishDiagnostics");
+        assert_eq!(published["version"], 2);
+        assert_eq!(bad_at(&published), found, "{capabilities}");
+        client.change(uri, 3, "x = bad\n");
+        let published = client.notification("textDocument/publishDiagnostics");
+        assert_eq!(bad_at(&published), vec![(0, 4, 7)]);
+        client.shutdown();
+    }
+}
+
+#[test]
+fn a_change_past_the_end_appends_and_a_reversed_range_inserts() {
+    let mut client = Client::start(&json!({}));
+    let uri = "file:///work/q.py";
+    client.open_checked(uri, "x\n");
+    let changes = json!([edit(9, 0, 0, "bad"), edit(0, 1, 0, " bad")]);
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": changes}),
+    );
+    let published = client.notification("textDocument/publishDiagnostics");
+    assert_eq!(bad_at(&published), vec![(0, 2, 5), (1, 0, 3)]);
+    client.shutdown();
+}
+
 #[test]
 fn diagnostics_are_published_in_utf16_units() {
     let mut client = Client::start(&json!({}));
@@ -763,6 +826,7 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
             "initialize",
             json!({"capabilities": {}, "initializationOptions": options}),
         );
+        assert_eq!(result["capabilities"]["textDocumentSync"]["change"], 2);
         let tokens = &result["capabilities"]["semanticTokensProvider"];
         if highlighting {
             assert_eq!(tokens["full"], true);
