@@ -96,8 +96,8 @@ def test_cases(text: str) -> None:
 DECLINED = {
     "not valid Python": "this is not valid python {{{\n",
     "surrogate escape": 'from typing import TypedDict\nx = "\\ud800"\nclass A(TypedDict):\n    a: int\n',
-    "longer than 256 KiB": "from typing import TypedDict\nclass A(TypedDict):\n    a: int\n"
-    + "x = 1\n" * 50_000,
+    "longer than 1 MiB": "from typing import TypedDict\nclass A(TypedDict):\n    a: int\n"
+    + "x = 1\n" * 180_000,
     "nested too deep": "from typing import TypedDict\nx = "
     + "-" * 1001
     + "1\nclass A(TypedDict):\n    a: int\n",
