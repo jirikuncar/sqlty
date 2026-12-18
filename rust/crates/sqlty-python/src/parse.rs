@@ -15,28 +15,26 @@
 //! - syntax the Python version lacks, such as a t-string before 3.14 (ruff's
 //!   unsupported-syntax errors).
 //!
-//! The parser recurses once per nesting level and needs up to about 1 KiB of stack per
-//! byte of a deeply nested source, so it runs on a stack of `STACK_PER_BYTE` per byte;
-//! a source longer than [`MAX_LEN`] is unparsed rather than risk overflowing it.
+//! The parser grows its stack as it nests; dropping a rejected tree recurses once per level,
+//! under 128 bytes each, on a stack of `STACK_PER_BYTE` per byte. A source over `LEX_FIRST`
+//! is held to the bracket, indentation and unary limits before parsing, which bounds the
+//! deepest shapes; operator chains such as `a**a**` still nest as deep as they are long.
 
-use ruff_python_ast::token::TokenKind;
+use ruff_python_ast::token::{Token, TokenKind};
 use ruff_python_ast::visitor::{walk_expr, walk_interpolated_string_element, walk_stmt, Visitor};
 use ruff_python_ast::{
     Expr, ExprStringLiteral, InterpolatedStringElement, ModExpression, ModModule, Stmt,
 };
-use ruff_python_parser::{parse_expression, parse_unchecked, Mode, ParseOptions, Parsed};
+use ruff_python_parser::{lexer, parse_expression, parse_unchecked, Mode, ParseOptions, Parsed};
 use ruff_text_size::Ranged;
 
 use crate::types::stdlib::Version;
 
-const STACK_PER_BYTE: usize = if cfg!(debug_assertions) {
-    16 << 10
-} else {
-    2 << 10
-};
+const STACK_PER_BYTE: usize = if cfg!(debug_assertions) { 512 } else { 128 };
 const STACK_BASE: usize = 1 << 20;
+const LEX_FIRST: usize = 64 << 10;
 /// The longest source parsed in Rust.
-pub const MAX_LEN: usize = 256 << 10;
+pub const MAX_LEN: usize = 1 << 20;
 /// The deepest nesting of expressions and statements read in Rust.
 pub const MAX_DEPTH: usize = 1000;
 const MAX_BRACKETS: usize = 200;
@@ -57,11 +55,11 @@ const FUTURES: [&str; 9] = [
 
 /// The module `source`, when `ast.parse` of Python `version` reads it the same.
 pub fn module(source: &str, version: Version) -> Option<Parsed<ModModule>> {
-    guarded(source, |text| {
+    guarded(source, Mode::Module, |text| {
         let options = ParseOptions::from(Mode::Module).with_target_version(version.into());
         let parsed = parse_unchecked(text, options).try_into_module()?;
         if !parsed.has_no_syntax_errors()
-            || !within_limits(&parsed)
+            || !within_limits(parsed.tokens().iter().map(Token::kind))
             || has_huge_int(&parsed, text)
             || !known_futures(&parsed.syntax().body)
         {
@@ -80,9 +78,9 @@ pub fn expression(source: &str) -> Option<Parsed<ModExpression>> {
     {
         return None;
     }
-    guarded(source, |text| {
+    guarded(source, Mode::Expression, |text| {
         let parsed = parse_expression(text).ok()?;
-        if !within_limits(&parsed) || has_huge_int(&parsed, text) {
+        if !within_limits(parsed.tokens().iter().map(Token::kind)) || has_huge_int(&parsed, text) {
             return None;
         }
         let mut depth = Depth::default();
@@ -112,11 +110,16 @@ pub fn text(literal: &ExprStringLiteral, source: &str) -> String {
         .to_string()
 }
 
-fn guarded<T: Send>(source: &str, parse: impl FnOnce(&str) -> Option<T> + Send) -> Option<T> {
+fn guarded<T: Send>(
+    source: &str,
+    mode: Mode,
+    parse: impl FnOnce(&str) -> Option<T> + Send,
+) -> Option<T> {
     if source.len() > MAX_LEN
         || source.starts_with('\u{feff}')
         || source.contains('\0')
         || has_surrogate_escape(source)
+        || (source.len() > LEX_FIRST && !within_limits(lexed(source, mode)))
     {
         return None;
     }
@@ -187,10 +190,29 @@ fn surrogate(hex: &[u8]) -> bool {
     )
 }
 
-fn within_limits<T>(parsed: &Parsed<T>) -> bool {
-    let (mut brackets, mut indent) = (0usize, 0usize);
-    for token in parsed.tokens() {
-        match token.kind() {
+fn lexed(source: &str, mode: Mode) -> impl Iterator<Item = TokenKind> + '_ {
+    let mut lexer = lexer::lex(source, mode);
+    std::iter::from_fn(move || {
+        Some(lexer.next_token()).filter(|kind| *kind != TokenKind::EndOfFile)
+    })
+}
+
+fn within_limits(tokens: impl Iterator<Item = TokenKind>) -> bool {
+    let (mut brackets, mut indent, mut unary) = (0usize, 0usize, 0usize);
+    for kind in tokens {
+        unary = match kind {
+            TokenKind::Minus
+            | TokenKind::Plus
+            | TokenKind::Tilde
+            | TokenKind::Not
+            | TokenKind::Await => unary + 1,
+            TokenKind::NonLogicalNewline | TokenKind::Comment => unary,
+            _ => 0,
+        };
+        if unary > MAX_DEPTH + 1 {
+            return false;
+        }
+        match kind {
             TokenKind::Lpar | TokenKind::Lsqb | TokenKind::Lbrace => {
                 brackets += 1;
                 if brackets > MAX_BRACKETS {
