@@ -321,7 +321,6 @@ rust/crates/sqlty-sql/src/ddl.rs clippy::string_slice 6
 rust/crates/sqlty-sql/src/ddl.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/highlight.rs clippy::indexing_slicing 15
 rust/crates/sqlty-sql/src/highlight.rs clippy::string_slice 2
-rust/crates/sqlty-sql/src/json.rs clippy::indexing_slicing 1
 rust/crates/sqlty-sql/src/migrations.rs clippy::disallowed_methods(hash) 3
 rust/crates/sqlty-sql/src/migrations.rs clippy::excessive_nesting 1
 rust/crates/sqlty-sql/src/migrations.rs clippy::indexing_slicing 18

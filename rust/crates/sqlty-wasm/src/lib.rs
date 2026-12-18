@@ -291,7 +291,7 @@ fn postgres() -> String {
 /// `settings` replaces it with a table `config` answered, `extend` applied.
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
-    let mut request: Request = match serde_json::from_str(request) {
+    let mut request: Request = match jiter::serde::from_str(request) {
         Ok(request) => request,
         Err(found) => return error(found.to_string()),
     };
@@ -1088,7 +1088,7 @@ fn rejected_value(param: &analyzer::Param, value: &Value, postgres: bool) -> Opt
     let sql_type = param.sql_type.as_deref().unwrap_or_default();
     let spelled = || sqlty_python::unparse::repr_str(text);
     if matches!(sql_type, "JSON" | "JSONB") {
-        return serde_json::from_str::<serde::de::IgnoredAny>(text)
+        return jiter::serde::from_str::<serde::de::IgnoredAny>(text)
             .is_err()
             .then(|| format!("is {}, which is not valid JSON", spelled()));
     }

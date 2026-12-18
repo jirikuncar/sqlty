@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sqlty_query(
         text(path, path_len).and_then(|path| {
             let declared = match text(declared, declared_len)? {
                 "" => sqlty_wasm::declared::Declared::default(),
-                found => serde_json::from_str(found).map_err(|error| error.to_string())?,
+                found => jiter::serde::from_str(found).map_err(|error| error.to_string())?,
             };
             Ok((path, text(sql, sql_len)?, declared))
         })
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sqlty_suppress(
     type Pairs = Vec<(usize, String)>;
     let request = unsafe {
         text(path, path_len).and_then(|path| {
-            let request: Map<String, Value> = serde_json::from_str(text(request, request_len)?)
+            let request: Map<String, Value> = jiter::serde::from_str(text(request, request_len)?)
                 .map_err(|error| error.to_string())?;
             let pairs = |key: &str| -> Result<Pairs, String> {
                 serde_json::from_value(request.get(key).cloned().unwrap_or(json!([])))

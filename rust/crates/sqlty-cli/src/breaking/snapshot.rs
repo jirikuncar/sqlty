@@ -179,7 +179,7 @@ impl Snapshot {
     ) -> Result<Self, String> {
         let not = |why: &str| format!("{} is not a sqlty snapshot: {why}", shown.display());
         let text = std::fs::read_to_string(path).map_err(|error| not(&error.to_string()))?;
-        let data: Value = serde_json::from_str(&text).map_err(|error| not(&error.to_string()))?;
+        let data: Value = jiter::serde::from_str(&text).map_err(|error| not(&error.to_string()))?;
         if data.get("sqlty").and_then(Value::as_u64) != Some(FORMAT) {
             return Err(format!(
                 "{} is not a sqlty snapshot of format {FORMAT}",

@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 aho-corasick.workspace = true
 foldhash.workspace = true
+jiter.workspace = true
 rayon = "1.12"
 sqlparser.workspace = true
 recursive.workspace = true
