@@ -37,6 +37,13 @@ fn accepts_what_ast_accepts() {
 }
 
 #[test]
+fn a_source_parses_up_to_max_len() {
+    let line = "x = 1\n";
+    assert!(module(&line.repeat((512 << 10) / line.len()), (3, 14)).is_some());
+    assert!(module(&line.repeat(MAX_LEN / line.len() + 1), (3, 14)).is_none());
+}
+
+#[test]
 fn syntax_a_version_lacks_is_unparsed() {
     for (source, since) in [
         ("class A[T = int]: pass\n", (3, 13)),

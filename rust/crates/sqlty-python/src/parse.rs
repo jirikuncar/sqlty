@@ -36,7 +36,7 @@ const STACK_PER_BYTE: usize = if cfg!(debug_assertions) {
 };
 const STACK_BASE: usize = 1 << 20;
 /// The longest source parsed in Rust.
-pub const MAX_LEN: usize = 256 << 10;
+pub const MAX_LEN: usize = 1 << 20;
 /// The deepest nesting of expressions and statements read in Rust.
 pub const MAX_DEPTH: usize = 1000;
 const MAX_BRACKETS: usize = 200;
