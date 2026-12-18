@@ -1015,6 +1015,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
+name = "jiter"
+version = "0.21.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2560a0d5eb67ad11753d328045336583f42b40c55b57e8119bfeeb1dd2b364f9"
+dependencies = [
+ "lexical-parse-float",
+ "num-traits",
+ "serde",
+ "smallvec",
+ "zmij",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1067,6 +1080,31 @@ dependencies = [
  "regex",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "lexical-parse-float"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52a9f232fbd6f550bc0137dcb5f99ab674071ac2d690ac69704593cb4abbea56"
+dependencies = [
+ "lexical-parse-integer",
+ "lexical-util",
+]
+
+[[package]]
+name = "lexical-parse-integer"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a7a039f8fb9c19c996cd7b2fcce303c1b2874fe1aca544edc85c4a5f8489b34"
+dependencies = [
+ "lexical-util",
+]
+
+[[package]]
+name = "lexical-util"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2604dd126bb14f13fb5d1bd6a66155079cb9fa655b37f875b3a742c705dbed17"
 
 [[package]]
 name = "libc"
@@ -1959,6 +1997,7 @@ dependencies = [
  "clap_complete",
  "clap_complete_nushell",
  "ctrlc",
+ "jiter",
  "libmimalloc-sys",
  "mimalloc",
  "notify",
@@ -2025,6 +2064,7 @@ dependencies = [
 name = "sqlty-ffi"
 version = "0.10.0"
 dependencies = [
+ "jiter",
  "serde_json",
  "sqlty-drivers",
  "sqlty-project",
@@ -2115,6 +2155,7 @@ dependencies = [
  "aho-corasick",
  "foldhash",
  "insta",
+ "jiter",
  "libc",
  "rayon",
  "recursive",
@@ -2133,6 +2174,7 @@ dependencies = [
 name = "sqlty-wasm"
 version = "0.10.0"
 dependencies = [
+ "jiter",
  "lsp-types",
  "serde",
  "serde_json",

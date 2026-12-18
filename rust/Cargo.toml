@@ -19,6 +19,7 @@ aho-corasick = "1.1"
 unicode-normalization = "0.1"
 recursive = "0.1"
 rustc-hash = "2"
+jiter = { version = "0.21", default-features = false }
 foldhash = "0.2"
 mimalloc = { version = "0.1.52", default-features = false }
 libmimalloc-sys = { version = "0.1.49", default-features = false }
