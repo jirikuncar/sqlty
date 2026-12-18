@@ -2093,6 +2093,7 @@ name = "sqlty-lsp"
 version = "0.10.0"
 dependencies = [
  "crossbeam-channel",
+ "jiter",
  "lsp-server",
  "lsp-types",
  "serde",

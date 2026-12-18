@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
 use serde_json::{json, Value};
-use sqlty_lsp::{run, CompletionContext, Diagnostic, Settings, Workspace};
+use sqlty_lsp::{CompletionContext, Diagnostic, Settings, Workspace};
 use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
 /// A workspace whose files have no diagnostics and whose commands change nothing, checked
@@ -79,14 +79,10 @@ impl Client {
     /// PostgreSQL `schema`.
     pub fn with(capabilities: &Value, options: &Value, schema: Option<&str>) -> Self {
         let schema = schema.map(|sql| load_schema_with_skipped(sql, "postgres").0);
-        let (server, connection) = Connection::memory();
-        let server = std::thread::spawn(move || {
-            run(&server, move |_: &Path, _: &Settings| {
-                Ok(Plain {
-                    schema: schema.clone(),
-                })
+        let (connection, server) = crate::pipe::connect(move |_: &Path, _: &Settings| {
+            Ok(Plain {
+                schema: schema.clone(),
             })
-            .map_err(|error| error.to_string())
         });
         let mut client = Self {
             initialized: Value::Null,
