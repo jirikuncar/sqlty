@@ -82,8 +82,10 @@ where
 {
     let (sender, outgoing) = crossbeam_channel::unbounded();
     std::thread::scope(|scope| {
-        scope.spawn(|| transport::write(output, &outgoing));
-        run(&mut input, sender, open)
+        let writer = scope.spawn(|| transport::write(output, &outgoing));
+        let served = run(&mut input, sender, open);
+        writer.join().unwrap_or(Ok(()))?;
+        served
     })
 }
 

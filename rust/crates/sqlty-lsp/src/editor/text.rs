@@ -75,17 +75,18 @@ fn offset(text: &str, starts: &[usize], position: Position, utf8: bool) -> usize
     let Some(&start) = starts.get(position.line as usize) else {
         return text.len();
     };
-    let end = starts
+    let next = starts
         .get(position.line as usize + 1)
         .map_or(text.len(), |&next| next);
+    let line = text[start..next].trim_end_matches(['\n', '\r']);
     let mut units = 0;
-    for (at, ch) in text[start..end].char_indices() {
+    for (at, ch) in line.char_indices() {
         if units >= position.character as usize {
             return start + at;
         }
         units += if utf8 { ch.len_utf8() } else { ch.len_utf16() };
     }
-    end
+    start + line.len()
 }
 
 /// The one edit that turns `old` into `new`, keeping their common prefix and suffix;

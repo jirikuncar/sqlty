@@ -420,6 +420,23 @@ fn changes_replace_their_ranges_in_order() {
 }
 
 #[test]
+fn a_character_past_its_line_end_edits_before_the_line_break() {
+    for text in ["ab\nc\n", "ab\r\nc\r\n", "ab\rc\r"] {
+        let mut client = Client::start(&json!({}));
+        let uri = "file:///work/q.py";
+        client.open_checked(uri, text);
+        let changes = json!([edit(0, 9, 9, " bad"), edit(1, 0, 99, "bad")]);
+        client.notify(
+            "textDocument/didChange",
+            json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": changes}),
+        );
+        let published = client.notification("textDocument/publishDiagnostics");
+        assert_eq!(bad_at(&published), vec![(0, 3, 6), (1, 0, 3)], "{text:?}");
+        client.shutdown();
+    }
+}
+
+#[test]
 fn a_change_past_the_end_appends_and_a_reversed_range_inserts() {
     let mut client = Client::start(&json!({}));
     let uri = "file:///work/q.py";
@@ -1863,12 +1880,14 @@ fn text_in_any_key_order_and_bad_changes_are_read() {
             json!({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
                 "textDocument": {"uri": uri, "version": 3}, "contentChanges": 5}}),
             json!({"jsonrpc": "2.0", "id": 9, "result": null}),
+            json!({"jsonrpc": "2.0", "id": 4, "method": "textDocument/didOpen", "params": 5}),
             json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}),
             json!({"jsonrpc": "2.0", "method": "exit"}),
         ]);
     let (result, answers) = served(&input);
     assert_eq!(result, Ok(()));
     assert!(answers.contains(r#""id":3,"result":null"#), "{answers}");
+    assert!(answers.contains(r#""id":4,"error""#), "{answers}");
 }
 
 #[test]
