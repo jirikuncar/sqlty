@@ -16,6 +16,16 @@ A check result for an older version of a document MUST be dropped; completion an
 MUST NOT wait for a check other than a buffer's first.
 Verified by: rust/crates/sqlty-lsp/tests/server.rs
 
+r[editor.lsp.sync]
+`sqlty server` MUST ask the client for incremental document sync and apply each change of
+a `didChange` in order: a change with a range replaces that range, counted in the
+negotiated position encoding (UTF-8 bytes or UTF-16 code units), and one without a range
+replaces the whole text. A character past the end of its line counts as the end of that
+line, before its line break; a line past the last as the end of the text; and a range that
+ends before it starts as empty at its start. A typed character then costs a message the
+size of the edit, not of the file.
+Verified by: rust/crates/sqlty-lsp/tests/server.rs
+
 r[editor.lsp.legend]
 The semantic token legend MUST only grow and keep its order
 ([adr/0018](../adr/0018-language-server-and-vs-code-extension.md)).

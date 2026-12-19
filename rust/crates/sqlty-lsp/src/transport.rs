@@ -34,6 +34,25 @@ impl<'de> Deserialize<'de> for Envelope {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct Loose {
+    id: Option<RequestId>,
+    method: Option<String>,
+    #[serde(default)]
+    params: Value,
+}
+
+impl From<Loose> for Incoming {
+    fn from(loose: Loose) -> Self {
+        Envelope {
+            id: loose.id,
+            method: loose.method,
+            params: Params::Value(loose.params),
+        }
+        .into()
+    }
+}
+
 struct EnvelopeVisitor;
 
 impl<'de> Visitor<'de> for EnvelopeVisitor {
@@ -91,10 +110,9 @@ pub(crate) fn read(input: &mut impl BufRead) -> io::Result<Option<Incoming>> {
     };
     let incoming = match jiter::serde::from_slice::<Envelope>(&body) {
         Ok(envelope) => envelope.into(),
-        Err(_) => Incoming::Notification(
-            serde_json::from_slice(&body)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
-        ),
+        Err(_) => serde_json::from_slice::<Loose>(&body)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
+            .into(),
     };
     Ok(Some(incoming))
 }
