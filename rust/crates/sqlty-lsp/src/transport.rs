@@ -2,10 +2,11 @@ use std::fmt;
 use std::io::{self, BufRead, Write};
 
 use crossbeam_channel::Receiver;
-use lsp_server::{Message, Notification, Request, RequestId};
+use lsp_server::{ErrorCode, Notification, Request, RequestId, ResponseError};
 use lsp_types::notification::{DidChangeTextDocument, DidOpenTextDocument, Notification as _};
 use lsp_types::{DidChangeTextDocumentParams, DidOpenTextDocumentParams};
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::Serialize;
 use serde_json::Value;
 
 pub(crate) enum Incoming {
@@ -149,8 +150,80 @@ fn frame(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(body))
 }
 
-pub(crate) fn write(mut output: impl Write, messages: &Receiver<Message>) -> io::Result<()> {
-    messages
-        .iter()
-        .try_for_each(|message| message.write(&mut output))
+const JSONRPC: &str = "2.0";
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum Outgoing<P, R> {
+    Response {
+        jsonrpc: &'static str,
+        id: RequestId,
+        result: R,
+    },
+    Error {
+        jsonrpc: &'static str,
+        id: RequestId,
+        error: ResponseError,
+    },
+    Request {
+        jsonrpc: &'static str,
+        id: RequestId,
+        method: &'static str,
+    },
+    Notification {
+        jsonrpc: &'static str,
+        method: &'static str,
+        params: P,
+    },
+}
+
+impl<R> Outgoing<(), R> {
+    pub(crate) fn response(id: RequestId, result: R) -> Self {
+        Outgoing::Response {
+            jsonrpc: JSONRPC,
+            id,
+            result,
+        }
+    }
+}
+
+impl Outgoing<(), ()> {
+    pub(crate) fn error(id: RequestId, code: ErrorCode, message: String) -> Self {
+        let error = ResponseError {
+            code: code as i32,
+            message,
+            data: None,
+        };
+        Outgoing::Error {
+            jsonrpc: JSONRPC,
+            id,
+            error,
+        }
+    }
+
+    pub(crate) fn request(id: RequestId, method: &'static str) -> Self {
+        Outgoing::Request {
+            jsonrpc: JSONRPC,
+            id,
+            method,
+        }
+    }
+}
+
+impl<P> Outgoing<P, ()> {
+    pub(crate) fn notification(method: &'static str, params: P) -> Self {
+        Outgoing::Notification {
+            jsonrpc: JSONRPC,
+            method,
+            params,
+        }
+    }
+}
+
+pub(crate) fn write(mut output: impl Write, bodies: &Receiver<Vec<u8>>) -> io::Result<()> {
+    bodies.iter().try_for_each(|body| {
+        write!(output, "Content-Length: {}\r\n\r\n", body.len())?;
+        output.write_all(&body)?;
+        output.flush()
+    })
 }
