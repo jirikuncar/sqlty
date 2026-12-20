@@ -1,6 +1,6 @@
 use std::sync::mpsc;
 
-use lsp_server::{ErrorCode, Request, Response};
+use lsp_server::{ErrorCode, Request};
 use lsp_types::request::{
     CodeActionRequest, Completion, GotoDefinition, HoverRequest, Request as _,
     ResolveCompletionItem, SemanticTokensFullRequest, SemanticTokensRangeRequest,
@@ -12,6 +12,7 @@ use lsp_types::{
 };
 
 use crate::session::{Job, Shared};
+use crate::transport::Outgoing;
 use crate::{editor, features, highlight};
 
 /// The code action kind of `sqlty check --fix`, run by `editor.codeActionsOnSave`.
@@ -68,10 +69,7 @@ impl Shared {
                             self.edit_range,
                         )
                     });
-                self.send(Response {
-                    id: request.id,
-                    response_result: Ok(found.unwrap_or_default()),
-                });
+                self.send(&Outgoing::response(request.id, found.unwrap_or_default()));
             }
             GotoDefinition::METHOD => {
                 let Ok(params) = serde_json::from_value::<GotoDefinitionParams>(request.params)
@@ -85,7 +83,7 @@ impl Shared {
                     .and_then(|document| {
                         features::definition(document, &self.tags, &params, &self.encoding)
                     });
-                self.send(Response::new_ok(request.id, found));
+                self.send(&Outgoing::response(request.id, found));
             }
             HoverRequest::METHOD => {
                 let Ok(params) = serde_json::from_value::<HoverParams>(request.params) else {
@@ -98,7 +96,7 @@ impl Shared {
                     .and_then(|document| {
                         features::hover(document, &self.tags, &params, &self.encoding)
                     });
-                self.send(Response::new_ok(request.id, found));
+                self.send(&Outgoing::response(request.id, found));
             }
             SignatureHelpRequest::METHOD => {
                 let Ok(params) = serde_json::from_value::<SignatureHelpParams>(request.params)
@@ -112,7 +110,7 @@ impl Shared {
                     .and_then(|document| {
                         features::signature_help(document, &self.tags, &params, &self.encoding)
                     });
-                self.send(Response::new_ok(request.id, found));
+                self.send(&Outgoing::response(request.id, found));
             }
             SemanticTokensFullRequest::METHOD => {
                 let Ok(params) = serde_json::from_value::<SemanticTokensParams>(request.params)
@@ -124,7 +122,7 @@ impl Shared {
                     .get(&params.text_document.uri)
                     .filter(|document| self.highlights(document))
                     .map(|document| highlight::tokens(document, &self.tags, &self.encoding, None));
-                self.send(Response::new_ok(request.id, found));
+                self.send(&Outgoing::response(request.id, found));
             }
             SemanticTokensRangeRequest::METHOD => {
                 let Ok(params) =
@@ -139,26 +137,26 @@ impl Shared {
                     .map(|document| {
                         highlight::tokens(document, &self.tags, &self.encoding, Some(params.range))
                     });
-                self.send(Response::new_ok(request.id, found));
+                self.send(&Outgoing::response(request.id, found));
             }
             ResolveCompletionItem::METHOD => {
                 let Ok(item) = serde_json::from_value::<CompletionItem>(request.params) else {
                     return self.invalid(request.id, "completion item");
                 };
-                self.send(Response::new_ok(request.id, editor::resolve(item)));
+                self.send(&Outgoing::response(request.id, editor::resolve(item)));
             }
-            _ => self.send(Response::new_err(
+            _ => self.send(&Outgoing::error(
                 request.id,
-                ErrorCode::MethodNotFound as i32,
+                ErrorCode::MethodNotFound,
                 format!("sqlty does not handle {}", request.method),
             )),
         }
     }
 
     fn invalid(&self, id: lsp_server::RequestId, what: &str) {
-        self.send(Response::new_err(
+        self.send(&Outgoing::error(
             id,
-            ErrorCode::InvalidParams as i32,
+            ErrorCode::InvalidParams,
             format!("invalid {what} parameters"),
         ));
     }
@@ -192,6 +190,6 @@ impl Shared {
         } else {
             Vec::new()
         };
-        self.send(Response::new_ok(request.id, actions));
+        self.send(&Outgoing::response(request.id, actions));
     }
 }

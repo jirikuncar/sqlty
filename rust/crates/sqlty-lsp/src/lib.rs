@@ -21,7 +21,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use crossbeam_channel::Sender;
-use lsp_server::{ErrorCode, Message, Notification, RequestId, Response};
+use lsp_server::{ErrorCode, Notification, RequestId};
 use lsp_types::notification::{
     DidChangeTextDocument, DidChangeWatchedFiles, DidCloseTextDocument, DidOpenTextDocument,
     DidSaveTextDocument, Exit, Notification as _,
@@ -52,7 +52,7 @@ pub use model::{CompletionContext, Diagnostic, Edit, Related, Severity, Workspac
 pub use requests::{FIX_ALL, FORMAT, REWRITE, STRIP};
 pub use session::Settings;
 use session::{Document, Job, Shared, SCRIPTS};
-use transport::Incoming;
+use transport::{Incoming, Outgoing};
 
 /// Serve on standard input and output, as `sqlty server` does.
 pub fn stdio<W, F>(open: F) -> Result<(), Box<dyn Error + Send + Sync>>
@@ -91,7 +91,7 @@ where
 
 fn run<W, F>(
     input: &mut impl BufRead,
-    sender: Sender<Message>,
+    sender: Sender<Vec<u8>>,
     open: F,
 ) -> Result<(), Box<dyn Error + Send + Sync>>
 where
@@ -109,7 +109,7 @@ where
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
         }),
     };
-    sender.send(Response::new_ok(id, result).into())?;
+    sender.send(serde_json::to_vec(&Outgoing::response(id, result))?)?;
     let shared = Shared {
         documents: Arc::default(),
         background: Arc::default(),
@@ -146,21 +146,18 @@ where
 
 fn initialize_start(
     input: &mut impl BufRead,
-    sender: &Sender<Message>,
+    sender: &Sender<Vec<u8>>,
 ) -> Result<(RequestId, serde_json::Value), Box<dyn Error + Send + Sync>> {
     loop {
         match transport::read(input)?.ok_or("the client left before initialize")? {
             Incoming::Request(request) if request.method == Initialize::METHOD => {
                 return Ok((request.id, request.params));
             }
-            Incoming::Request(request) => sender.send(
-                Response::new_err(
-                    request.id,
-                    ErrorCode::ServerNotInitialized as i32,
-                    "initialize first".to_string(),
-                )
-                .into(),
-            )?,
+            Incoming::Request(request) => sender.send(serde_json::to_vec(&Outgoing::error(
+                request.id,
+                ErrorCode::ServerNotInitialized,
+                "initialize first".to_string(),
+            ))?)?,
             _ => {}
         }
     }
@@ -171,7 +168,7 @@ impl Shared {
         while let Some(incoming) = transport::read(input)? {
             match incoming {
                 Incoming::Request(request) if request.method == Shutdown::METHOD => {
-                    self.send(Response::new_ok(request.id, ()));
+                    self.send(&Outgoing::response(request.id, ()));
                     transport::read(input)?;
                     break;
                 }
