@@ -381,9 +381,6 @@ impl Builder {
 
     fn module_source(&self, parts: &[&str], roots: Roots<'_>) -> Option<Arc<Source>> {
         let module = parts.join(".");
-        if module.is_empty() {
-            return None;
-        }
         for root in roots.paths {
             for key in crate::project::module_files(root, &module) {
                 let known = lock(&self.read).get(&key).cloned();

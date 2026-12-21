@@ -1879,3 +1879,77 @@ fn schema_and_migrations_are_read_in_natural_order() {
     let nested = [&ordered[..], &["V3__d.sql", "V3__e.sql"]].concat();
     assert_eq!(names(&settings.migration_files), nested);
 }
+
+fn open_named(root: &Path, named: &str, parse: bool) -> Workspace {
+    let options = Options {
+        flags: Flags::default(),
+        discovery: Discovery::new(Box::new(Disk), root),
+        version: (3, 14),
+        extra_roots: Vec::new(),
+        force_exclude: false,
+        parse,
+    };
+    let paths = [root.join(named)];
+    Workspace::open(&paths, Shared(Arc::new(Disk)), options).expect("opens")
+}
+
+#[test]
+fn a_named_file_reads_the_project_modules_it_imports() {
+    let user = "from typing import TypedDict\n\nfrom app.use import q\n\n\nclass User(TypedDict):\n    id: str\n";
+    let root = disk_project(
+        "named-imports",
+        &[
+            (
+                "pyproject.toml",
+                "[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"skip\"]\n",
+            ),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            ("app/__init__.py", ""),
+            (
+                "app/use.py",
+                "import broken\nimport lib.thing\nimport skip.hidden\nimport src.util\nimport util\nfrom sqlty import SQL\n\nfrom .frag import COLS\nfrom app.models import User\n\nq = SQL[User](\"--sql\\nSELECT id FROM users\")\n",
+            ),
+            ("app/models.py", user),
+            ("app/frag.py", "COLS = \"id\"\n"),
+            ("lib/thing.py", "x = 1\n"),
+            ("src/util.py", "x = 1\n"),
+            ("skip/hidden.py", "x = 1\n"),
+        ],
+    );
+    fs::write(root.join("broken.py"), b"\xff").expect("writes");
+    let mut workspace = open_named(&root, "app/use.py", true);
+    assert_eq!(workspace.files(), [root.join("app/use.py")]);
+    let found = |workspace: &mut Workspace| rules(&workspace.check_all().expect("checks")[0]);
+    assert_eq!(found(&mut workspace), ["column-type-mismatch"]);
+    assert!(!workspace.changed().expect("reads"));
+    assert_eq!(found(&mut workspace), ["column-type-mismatch"]);
+    fs::write(root.join("app/models.py"), user.replace("str", "int")).expect("writes");
+    assert!(workspace.changed().expect("reads"));
+    assert_eq!(found(&mut workspace), Vec::<&str>::new());
+
+    let mut text_only = open_named(&root, "app/use.py", false);
+    assert_eq!(text_only.files(), [root.join("app/use.py")]);
+    assert!(!text_only.changed().expect("reads"));
+}
+
+#[test]
+fn a_named_file_without_a_configuration_reads_its_siblings() {
+    let root = disk_project(
+        "named-unconfigured",
+        &[
+            (
+                "a.py",
+                "from b import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS id\")\n",
+            ),
+            (
+                "b.py",
+                "from typing import TypedDict\n\n\nclass Row(TypedDict):\n    id: str\n",
+            ),
+        ],
+    );
+    let mut workspace = open_named(&root, "a.py", true);
+    assert_eq!(
+        rules(&workspace.check_all().expect("checks")[0]),
+        ["column-type-mismatch"]
+    );
+}

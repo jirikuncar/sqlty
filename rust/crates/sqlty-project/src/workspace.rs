@@ -508,8 +508,8 @@ impl Workspace {
             }
         }
         let moved = stale || order != self.order;
-        if stale || order.len() < self.modules.len() {
-            let kept: HashSet<&PathBuf> = order.iter().collect();
+        if stale || order.len() + self.followed.len() < self.modules.len() {
+            let kept: HashSet<&PathBuf> = order.iter().chain(&self.followed).collect();
             self.modules.retain(|path, _| kept.contains(path));
             self.forget_index();
             self.configured.clear();
@@ -539,17 +539,19 @@ impl Workspace {
         !same
     }
 
-    /// Read the modules the named files import, transitively, as `check` of their
-    /// project's directory reads them, for the index alone.
     fn follow(&mut self) {
         if !self.parse {
             return;
         }
         let named: HashSet<&PathBuf> = self.paths.iter().collect();
-        let mut frontier: Vec<PathBuf> = (self.order.iter())
+        let mut frontier: Vec<(PathBuf, Vec<String>)> = (self.order.iter())
             .filter(|path| named.contains(path))
-            .cloned()
+            .filter_map(|path| self.modules.get(path))
+            .map(|module| (module.resolved.clone(), imported(module)))
             .collect();
+        if frontier.is_empty() {
+            return;
+        }
         let read: Vec<&Module> = (self.order.iter())
             .filter_map(|path| self.modules.get(path))
             .collect();
@@ -560,10 +562,8 @@ impl Workspace {
             read.iter().map(|module| module.resolved.clone()).collect();
         while !frontier.is_empty() {
             let mut wanted: Vec<(String, Vec<PathBuf>)> = Vec::new();
-            for path in &frontier {
-                let Some((roots, names)) = self.imports_of(path) else {
-                    continue;
-                };
+            for (resolved, names) in frontier {
+                let roots = self.import_roots(&resolved);
                 for name in names {
                     if known.insert(name.clone()) {
                         wanted.push((name, roots.clone()));
@@ -589,30 +589,28 @@ impl Workspace {
                     module.names.push(name);
                 }
                 known.extend(module.names.iter().cloned());
+                frontier.push((module.resolved.clone(), imported(&module)));
                 self.modules.insert(path.clone(), module);
-                self.followed.push(path.clone());
-                frontier.push(path);
+                self.followed.push(path);
             }
         }
     }
 
-    fn imports_of(&mut self, path: &Path) -> Option<(Vec<PathBuf>, Vec<String>)> {
-        let module = self.modules.get(path)?;
-        let (resolved, names) = (module.resolved.clone(), imported(module));
+    fn import_roots(&mut self, resolved: &Path) -> Vec<PathBuf> {
         let mut roots = Vec::new();
         if let Some(base) = self
-            .settings_at(&resolved)
+            .settings_at(resolved)
             .ok()
             .and_then(|settings| settings.base.clone())
         {
             let base = self.files.canonical(&base);
             roots.extend([base.join("src"), base]);
         }
-        let directory = parent(&resolved);
+        let directory = parent(resolved);
         let depth = self.packages.package_path(directory).len();
         roots.extend(directory.ancestors().nth(depth).map(Path::to_path_buf));
         roots.dedup();
-        Some((roots, names))
+        roots
     }
 
     fn module_file(&self, name: &str, roots: &[PathBuf]) -> Option<(PathBuf, String, String)> {
