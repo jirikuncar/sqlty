@@ -1013,6 +1013,11 @@ fn keeps_what_no_module_refutes() {
         rules(&named.check_all().expect("checks")[0]),
         Vec::<&str>::new()
     );
+    let mut walked = command(&files, &[".", "q.py"], flags(&files, None, &[])).expect("opens");
+    assert_eq!(
+        rules(&walked.check_all().expect("checks")[0]),
+        ["redundant-optional"]
+    );
 }
 
 #[test]

@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use ignore::Match;
 use toml::{Table, Value};
 
 use super::files::{find_in, normalized, Files, FindError, Found, Kind, Listing, Read};
@@ -283,15 +282,14 @@ impl Discovery {
         if !self.respects_gitignore_in(directory)? {
             return Ok(false);
         }
-        let chain = self.chain(directory)?;
-        let specs = chain.iter().flat_map(|chain| chain.iter());
-        Ok(specs.fold(false, |verdict, (_, spec)| {
-            match spec.matched_path_or_any_parents(&resolved, false) {
-                Match::Ignore(_) => true,
-                Match::Whitelist(_) => false,
-                Match::None => verdict,
+        let mut held: Vec<&Path> = resolved.ancestors().collect();
+        held.reverse();
+        for (parent, entry) in held.iter().zip(held.iter().skip(1)) {
+            if ignored(self.chain(parent)?.as_ref(), entry, *entry != resolved) {
+                return Ok(true);
             }
-        }))
+        }
+        Ok(false)
     }
 
     /// Whether `path` or a directory holding it matches one of `globs` relative to `base`,

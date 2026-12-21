@@ -225,8 +225,14 @@ impl Workspace {
             parse,
         };
         workspace.paths = workspace.project_paths(paths)?;
+        let kinds: Vec<(PathBuf, Option<Kind>)> = (workspace.paths.iter())
+            .map(|path| (workspace.absolute(path), workspace.kind(path)))
+            .collect();
+        let walked = |file: &Path| {
+            (kinds.iter()).any(|(dir, kind)| *kind == Some(Kind::Dir) && file.starts_with(dir))
+        };
         workspace.whole =
-            !(workspace.paths.iter()).any(|path| workspace.kind(path) == Some(Kind::File));
+            !(kinds.iter()).any(|(path, kind)| *kind == Some(Kind::File) && !walked(path));
         workspace.roots = workspace
             .packages
             .roots(&workspace.paths, &workspace.flags.cwd);
@@ -235,8 +241,8 @@ impl Workspace {
                 .map(|path| workspace.resolved(path))
                 .collect();
             for path in named {
-                let project = workspace.project_root(&path);
-                workspace.roots.push(project);
+                let projects = workspace.project_roots(&path);
+                workspace.roots.extend(projects);
             }
             workspace.roots.sort();
             workspace.roots.dedup();
@@ -629,15 +635,27 @@ impl Workspace {
         }
     }
 
-    fn project_root(&mut self, resolved: &Path) -> PathBuf {
-        let base = (self.settings_at(resolved).ok()).and_then(|settings| settings.base.clone());
-        self.files
-            .canonical(base.as_deref().unwrap_or(&self.flags.cwd))
+    fn project_roots(&mut self, resolved: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut at = parent(resolved).to_path_buf();
+        while let Some(base) = (self.directory_at(&at).ok())
+            .and_then(|directory| directory.base().map(|base| self.files.canonical(base)))
+            .filter(|base| at.starts_with(base) && !found.contains(base))
+        {
+            at = parent(&base).to_path_buf();
+            found.push(base);
+        }
+        match found.is_empty() {
+            true => vec![self.files.canonical(&self.flags.cwd)],
+            false => found,
+        }
     }
 
     fn import_roots(&mut self, resolved: &Path) -> Vec<PathBuf> {
-        let project = self.project_root(resolved);
-        let mut roots = vec![project.join("src"), project];
+        let projects = self.project_roots(resolved);
+        let mut roots: Vec<PathBuf> = (projects.into_iter())
+            .flat_map(|project| [project.join("src"), project])
+            .collect();
         let directory = parent(resolved);
         let depth = self.packages.package_path(directory).len();
         roots.extend(directory.ancestors().nth(depth).map(Path::to_path_buf));
