@@ -2,26 +2,27 @@
 
 Tracks [#2254](https://github.com/jirikuncar/sqlty/issues/2254). Spec: the rule page
 (`r[diagnostics.rules.pages]`) and `tests/mdtest/check/foreign_key_mismatch.md`
-"Equalities of the enclosing query" (f-l accepted, m-q reported).
+"Equalities of the enclosing query" (f-j, l, r accepted; k, m-q, s reported).
 
 ## Design
 
-- `Analyzer` carries `equalities: Option<Rc<Outer>>`, a chain: `Outer { parent, equal, pinned }`
-  with owned `(row, column)` names. `correlated()` and the derived-table analyzer in
+- `Analyzer` carries `enclosing: Option<Rc<Enclosing>>`, a chain: `Enclosing { parent, equal,
+  pinned }` of `(source span, column)` pairs. `correlated()` and the derived-table analyzer in
   `scope_of` clone the `Rc`, nothing else.
-- `select_columns` reads the select's own `ON`, `WHERE` and `HAVING` conjuncts right after
-  `scope_of`, before `check_references` and `projection` analyze its subqueries. Only `=`,
-  `IS NOT DISTINCT FROM` and single-item `IN` between columns, or a column and a constant or
-  parameter (`pinned` rules: `?`/`%s` and `NULL` never pin). The loop `Reader::subquery`
-  runs over an `IN` subquery's `WHERE` becomes the one function both use.
-- `scope_of` extends the chain with each join's `ON` as it pushes the join, so a `LATERAL`
+- `select_columns` reads the select's own inner joins' `ON`, `WHERE` and `HAVING` conjuncts
+  (an outer join's `ON` does not hold for an unmatched row: cases k, s) right after
+  `scope_of`, before `check_references` and `projection` analyze its subqueries. Only `=`
+  and `IS NOT DISTINCT FROM` between columns, or a column and a constant or parameter
+  (`pinned` rules: `?`/`%s` and `NULL` never pin). The loop `Reader::subquery` runs over an
+  `IN` subquery's `WHERE` becomes the one function both use (`equality`).
+- `scope_of` extends the chain with each inner join's `ON` as it pushes the join, so a `LATERAL`
   (any derived table) sees the `ON` terms before it. Its select's `WHERE` is read only
   after `scope_of`, so a `LATERAL` does not see it (case q).
 - `judge_composites` reads the chain only for a match that is incomplete and has an outer
   row: it builds a second `Classes` from the group plus the chain. Queries without such a
   match do no new work beyond reading their own conjuncts once.
-- Rows of the chain named like a source of the current scope are renamed (`^name`) before
-  the union, so an alias the subquery reuses is not the outer row (case o).
+- A row is named by its source's position in the query text, not its alias, so an alias
+  the subquery reuses is not the outer row (case o).
 
 ## Hosts
 
@@ -32,15 +33,16 @@ the engine (`r[hosts.parity]`).
 
 - Per `SELECT`: one pass over its top-level conjuncts, `locate` per side. No allocation
   when no side has a column.
-- Per incomplete match with an outer row: the chain, at most 64 levels, so deep nesting
-  (`MAX_DEPTH` 1000) stays linear. A new `scaling.rs` case: nested correlated subqueries,
-  each comparing part of a key.
+- Per group with an incomplete match on an outer row: the chain, at most 64 entries, so
+  many groups (`OR` branches) or deep nesting stay linear; without the cap 512 branches
+  over 512 outer pins took 8 s. A new `scaling.rs` case: `OR` branches over outer pins.
 - `make bench-ab ARGS="--scale 1,4"` and `make bench-ci`: no change expected outside
   queries with correlated subqueries.
 
 ## Hostile inputs
 
-Deep nesting (64-level cap), many conjuncts (one pass each), reused aliases (renamed rows).
+Deep nesting and many `OR` branches (64-entry cap), many conjuncts (one pass each), reused
+aliases (rows named by source position).
 
 ## Out of scope
 
