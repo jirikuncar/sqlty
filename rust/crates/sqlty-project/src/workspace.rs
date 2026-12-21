@@ -38,12 +38,19 @@ type CheckedSchema = (PathBuf, Vec<Diagnostic>, Arc<str>);
 
 type Prepared = (PathBuf, Arc<FileSettings>, Arc<HelperIndex>);
 
+type ProjectPaths = std::collections::BTreeMap<Option<PathBuf>, Vec<PathBuf>>;
+
+type Projects = (Vec<PathBuf>, ProjectPaths);
+
+type Place = (Version, Option<PathBuf>);
+
 struct Module {
     text: Arc<str>,
     names: Vec<String>,
     resolved: PathBuf,
     source: Arc<Indexed>,
     helpers: Dict<Helper>,
+    project: Option<PathBuf>,
 }
 
 impl Module {
@@ -51,9 +58,9 @@ impl Module {
         self.source.load()
     }
 
-    fn read_as(self, version: Version, parse: bool) -> Self {
+    fn read_as(self, (version, project): Place, parse: bool) -> Self {
         if self.source.version() == version {
-            return self;
+            return Module { project, ..self };
         }
         let name = self.source.name().to_string();
         let source = Arc::new(Indexed::new(Arc::clone(&self.text), &name, version));
@@ -64,6 +71,7 @@ impl Module {
         Module {
             source,
             helpers,
+            project,
             ..self
         }
     }
@@ -102,6 +110,9 @@ pub struct Workspace {
     unreadable: Vec<(PathBuf, String)>,
     checked: HashMap<PathBuf, Arc<Found>>,
     index: Option<Arc<HelperIndex>>,
+    scoped: std::collections::BTreeMap<Option<PathBuf>, Arc<HelperIndex>>,
+    projects: Option<Projects>,
+    shared: Option<Arc<HelperIndex>>,
     configured: HashMap<(Vec<Function>, Option<PathBuf>), Arc<HelperIndex>>,
     resolved: Mutex<HashMap<PathBuf, PathBuf>>,
     configs: Mutex<Configured>,
@@ -199,6 +210,9 @@ impl Workspace {
             unreadable: Vec::new(),
             checked: HashMap::new(),
             index: None,
+            scoped: std::collections::BTreeMap::new(),
+            projects: None,
+            shared: None,
             configured: HashMap::new(),
             resolved: Mutex::default(),
             configs: Mutex::default(),
@@ -229,7 +243,7 @@ impl Workspace {
             match read {
                 Ok(module) => {
                     let directory = workspace.directory_at(parent(&module.resolved))?;
-                    let module = module.read_as(directory.version(), parse);
+                    let module = module.read_as(place(&directory), parse);
                     workspace.order.push(path.clone());
                     workspace.modules.insert(path, module);
                 }
@@ -301,8 +315,8 @@ impl Workspace {
             return false;
         }
         let module = self.module(path, Arc::from(text), true);
-        let version = self.version_at(&module.resolved);
-        let module = module.read_as(version, true);
+        let place = self.place_at(&module.resolved);
+        let module = module.read_as(place, true);
         let plain = |module: &Module| module.helpers.is_empty() && !module.source.imports_as();
         let read_as = |index: &HelperIndex, old: &Module| {
             (old.names.iter()).all(|name| {
@@ -321,9 +335,24 @@ impl Workspace {
         if kept {
             self.forget_readers(path, &module);
             let (names, source) = (&module.names, &module.source);
-            self.index = self.index.take().map(|index| index.replaced(names, source));
+            let old = self.index.take();
+            self.index = old.as_ref().map(|index| index.replaced(names, source));
+            let project = module.project.clone();
+            self.shared = None;
+            for (base, index) in &mut self.scoped {
+                *index = match (&old, &self.index) {
+                    (Some(old), Some(new)) if Arc::ptr_eq(index, old) => Arc::clone(new),
+                    _ if base
+                        .as_deref()
+                        .is_none_or(|base| within(base, project.as_deref())) =>
+                    {
+                        index.replaced(names, source)
+                    }
+                    _ => continue,
+                };
+            }
         } else {
-            self.index = None;
+            self.forget_index();
             self.checked.clear();
         }
         if self.modules.insert(path.to_path_buf(), module).is_none() {
@@ -384,7 +413,7 @@ impl Workspace {
             );
         }
         if texts.len() > 1 {
-            self.index = None;
+            self.forget_index();
         }
         let mut changed = false;
         for (path, text) in texts {
@@ -475,8 +504,8 @@ impl Workspace {
         for (path, read) in collected.into_iter().zip(read) {
             match read {
                 Ok(Some(module)) => {
-                    let version = self.version_at(&module.resolved);
-                    let module = module.read_as(version, self.parse);
+                    let place = self.place_at(&module.resolved);
+                    let module = module.read_as(place, self.parse);
                     self.modules.insert(path.clone(), module);
                     stale = true;
                     order.push(path);
@@ -489,7 +518,7 @@ impl Workspace {
         if stale || order.len() < self.modules.len() {
             let kept: HashSet<&PathBuf> = order.iter().collect();
             self.modules.retain(|path, _| kept.contains(path));
-            self.index = None;
+            self.forget_index();
             self.configured.clear();
         }
         self.checked.clear();
@@ -513,6 +542,7 @@ impl Workspace {
             resolved,
             source,
             helpers,
+            project: None,
         }
     }
 
@@ -816,27 +846,85 @@ impl Workspace {
     }
 
     fn index(&mut self) -> Arc<HelperIndex> {
-        let index = self.index.clone().unwrap_or_else(|| self.built_index());
+        let index = self
+            .index
+            .clone()
+            .unwrap_or_else(|| self.built_index(self.order.iter()));
         self.index = Some(Arc::clone(&index));
         index
     }
 
-    fn built_index(&self) -> Arc<HelperIndex> {
-        let mut builder = Builder::new(self.version);
+    fn forget_index(&mut self) {
+        self.index = None;
+        self.scoped.clear();
+        self.projects = None;
+        self.shared = None;
+    }
+
+    fn project_index(&mut self, base: Option<&Path>) -> Arc<HelperIndex> {
+        let index = self.index();
+        let key = base.map(Path::to_path_buf);
+        if let Some(found) = self.scoped.get(&key) {
+            return Arc::clone(found);
+        }
+        let (common, projects) = self.projects.take().unwrap_or_else(|| self.projects());
+        let inside: Vec<&Vec<PathBuf>> = base
+            .map(|base| related(&projects, base).map(|(_, paths)| paths).collect())
+            .unwrap_or_default();
+        let index = match base.is_none() || inside.len() == projects.len() {
+            true => index,
+            false => {
+                let under = (self.shared.take())
+                    .unwrap_or_else(|| self.indexed(common.iter()).build_over(None, &index));
+                self.shared = Some(Arc::clone(&under));
+                self.indexed(inside.into_iter().flatten())
+                    .build_over(Some(under), &index)
+            }
+        };
+        self.projects = Some((common, projects));
+        self.scoped.insert(key, Arc::clone(&index));
+        index
+    }
+
+    fn projects(&self) -> Projects {
+        let mut projects = ProjectPaths::new();
         for path in &self.order {
+            let project = (self.modules.get(path)).and_then(|module| module.project.clone());
+            projects.entry(project).or_default().push(path.clone());
+        }
+        let shared: Vec<Option<PathBuf>> = (projects.keys())
+            .filter(|base| {
+                base.as_deref()
+                    .is_none_or(|base| related(&projects, base).count() == projects.len())
+            })
+            .cloned()
+            .collect();
+        let common = (shared.iter())
+            .flat_map(|base| projects.remove(base).unwrap_or_default())
+            .collect();
+        (common, projects)
+    }
+
+    fn built_index<'a>(&self, paths: impl Iterator<Item = &'a PathBuf>) -> Arc<HelperIndex> {
+        self.indexed(paths).build()
+    }
+
+    fn indexed<'a>(&self, paths: impl Iterator<Item = &'a PathBuf>) -> Builder {
+        let mut builder = Builder::new(self.version);
+        for path in paths {
             let module = &self.modules[path];
             let source = &module.source;
             for name in &module.names {
                 builder.add_found(name, Arc::clone(source), &module.helpers);
             }
         }
-        builder.build()
+        builder
     }
 
     /// The helpers of the read modules, with the `functions` of `settings` registered;
     /// built once per set of `functions` until a module changes.
     pub fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex> {
-        let index = self.index();
+        let index = self.project_index(settings.base.as_deref());
         if settings.functions.is_empty() {
             return index;
         }
@@ -879,9 +967,9 @@ impl Workspace {
         forked
     }
 
-    fn version_at(&mut self, resolved: &Path) -> Version {
+    fn place_at(&mut self, resolved: &Path) -> Place {
         self.directory_at(parent(resolved))
-            .map_or(self.version, |directory| directory.version())
+            .map_or((self.version, None), |directory| place(&directory))
     }
 
     fn directory(&mut self, path: &Path) -> Result<Arc<Directory>, String> {
@@ -1093,7 +1181,11 @@ impl Workspace {
         let this = &*self;
         let (index, found) = pool().install(|| {
             rayon::join(
-                || this.index.clone().unwrap_or_else(|| this.built_index()),
+                || {
+                    this.index
+                        .clone()
+                        .unwrap_or_else(|| this.built_index(this.order.iter()))
+                },
                 || {
                     this.order
                         .par_iter()
@@ -1354,4 +1446,24 @@ fn reached(module: &Module, words: &mut HashSet<String>, packages: &mut Vec<Path
 
 fn parent(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new(""))
+}
+
+fn related<'p>(
+    projects: &'p ProjectPaths,
+    base: &'p Path,
+) -> impl Iterator<Item = (&'p Option<PathBuf>, &'p Vec<PathBuf>)> {
+    let below = (projects.range(Some(base.to_path_buf())..))
+        .take_while(move |(project, _)| project.as_deref().is_some_and(|p| p.starts_with(base)));
+    let above = (base.ancestors().skip(1))
+        .filter_map(|above| projects.get_key_value(&Some(above.to_path_buf())));
+    below.chain(above)
+}
+
+fn within(base: &Path, project: Option<&Path>) -> bool {
+    project.is_none_or(|project| project.starts_with(base) || base.starts_with(project))
+}
+
+fn place(directory: &Directory) -> Place {
+    let project = directory.base().map(Path::to_path_buf);
+    (directory.version(), project)
 }

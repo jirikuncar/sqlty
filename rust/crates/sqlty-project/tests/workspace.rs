@@ -142,6 +142,47 @@ fn checks_the_calls_of_a_helper_annotated_in_the_project() {
     assert_eq!(rules(&found), ["unknown-column"]);
 }
 
+#[test]
+fn a_project_never_binds_the_helpers_of_a_sibling() {
+    let helper = "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n";
+    let call = "from pkg.db import run\n\nrun(\"SELECT nope FROM users\")\n";
+    let mut workspace = opened(&[
+        (
+            "/repo/a/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n",
+        ),
+        (
+            "/repo/a/schema.sql",
+            "CREATE TABLE users (id INT NOT NULL);",
+        ),
+        ("/repo/a/pkg/__init__.py", ""),
+        ("/repo/a/pkg/db.py", helper),
+        ("/repo/a/plain.py", "x = 1\n"),
+        (
+            "/repo/b/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n",
+        ),
+        (
+            "/repo/b/schema.sql",
+            "CREATE TABLE users (id INT NOT NULL);",
+        ),
+        ("/repo/b/plain.py", "x = 1\n"),
+        ("/repo/loose.py", "x = 1\n"),
+    ]);
+    let loose = workspace.check(Path::new("/repo/loose.py"), "x = 1\n");
+    assert_eq!(rules(&loose.expect("checks")), Vec::<&str>::new());
+    let (a, b) = (Path::new("/repo/a/use.py"), Path::new("/repo/b/use.py"));
+    for edit in ["x = 1\n", "x = 2\n", "x = 3\n"] {
+        for plain in ["/repo/a/plain.py", "/repo/b/plain.py"] {
+            let found = workspace.check(a, call).expect("checks");
+            assert_eq!(rules(&found), ["unknown-column"]);
+            let found = workspace.check(b, call).expect("checks");
+            assert_eq!(rules(&found), Vec::<&str>::new());
+            workspace.check(Path::new(plain), edit).expect("checks");
+        }
+    }
+}
+
 struct Links {
     tree: Tree,
     targets: BTreeMap<PathBuf, PathBuf>,
