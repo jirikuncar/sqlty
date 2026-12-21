@@ -130,6 +130,7 @@ type Sources = HashMap<Arc<str>, Arc<Module>>;
 pub struct Tree {
     this: Weak<Tree>,
     sources: Sources,
+    under: Option<Arc<Tree>>,
     exports: Mutex<HashMap<String, Arc<Functions>>>,
     row_types: Mutex<HashMap<String, Defs>>,
     types: Mutex<HashMap<(String, String), Typed>>,
@@ -138,10 +139,11 @@ pub struct Tree {
 }
 
 impl Tree {
-    fn new(sources: Sources) -> Arc<Tree> {
+    fn new(sources: Sources, under: Option<Arc<Tree>>) -> Arc<Tree> {
         Arc::new_cyclic(|this| Tree {
             this: Weak::clone(this),
             sources,
+            under,
             exports: Mutex::default(),
             row_types: Mutex::default(),
             types: Mutex::default(),
@@ -192,10 +194,11 @@ impl Drop for Busy {
 /// The helpers and sources of the modules of a checked tree, by module name.
 pub struct HelperIndex {
     pub modules: HashMap<String, Dict<Helper>>,
+    under: Option<Arc<HelperIndex>>,
     tree: Arc<Tree>,
     version: Version,
     read: Arc<Mutex<Read>>,
-    names: HashSet<String>,
+    names: Arc<HashSet<String>>,
     pattern: Option<Regex>,
     words: Option<Arc<Regex>>,
 }
@@ -232,6 +235,7 @@ fn escaped(names: &HashSet<String>) -> Vec<String> {
 /// An index being filled.
 pub struct Builder {
     modules: HashMap<String, Dict<Helper>>,
+    under: Option<Arc<HelperIndex>>,
     tree: Option<Arc<Tree>>,
     added: Sources,
     version: Version,
@@ -242,6 +246,7 @@ impl Builder {
     pub fn new(version: Version) -> Self {
         Builder {
             modules: HashMap::new(),
+            under: None,
             tree: None,
             added: HashMap::new(),
             version,
@@ -251,6 +256,25 @@ impl Builder {
 
     fn sources(&self) -> &Sources {
         self.tree.as_ref().map_or(&self.added, |tree| &tree.sources)
+    }
+
+    fn source_of(&self, module: &str) -> Option<&Arc<Module>> {
+        match &self.tree {
+            Some(tree) => tree.source_of(module),
+            None => {
+                (self.added.get(module)).or_else(|| self.under.as_ref()?.tree.source_of(module))
+            }
+        }
+    }
+
+    fn helpers_mut(&mut self, module: String) -> &mut Dict<Helper> {
+        let under = self.under.as_ref();
+        self.modules.entry(module).or_insert_with_key(|module| {
+            under
+                .and_then(|under| under.helpers_in(module))
+                .cloned()
+                .unwrap_or_default()
+        })
     }
 
     /// Index `source` as module `module` with its helpers `found` by `helpers_of`, so that
@@ -263,7 +287,7 @@ impl Builder {
         if found.is_empty() {
             return false;
         }
-        let known = self.modules.entry(module.to_string()).or_default();
+        let known = self.helpers_mut(module.to_string());
         for (name, helper) in found.iter() {
             known.insert(name, helper.clone());
         }
@@ -290,10 +314,7 @@ impl Builder {
             };
             found.configured = true;
             found.database = database.map(str::to_string);
-            self.modules
-                .entry(parts[..i].join("."))
-                .or_default()
-                .insert(&name, found);
+            self.helpers_mut(parts[..i].join(".")).insert(&name, found);
             return;
         }
         let keywords: HashSet<String> = [Some(query), row]
@@ -319,10 +340,7 @@ impl Builder {
                     configured: true,
                     database: database.map(str::to_string),
                 };
-                self.modules
-                    .entry(parts[..i].join("."))
-                    .or_default()
-                    .insert(&name, found);
+                self.helpers_mut(parts[..i].join(".")).insert(&name, found);
             }
         }
     }
@@ -337,7 +355,7 @@ impl Builder {
         depth: usize,
     ) -> Option<Helper> {
         let module = parts.join(".");
-        let source = match self.sources().get(module.as_str()) {
+        let source = match self.source_of(&module) {
             Some(known) => Arc::clone(known.source()?),
             None => self.module_source(parts, roots)?,
         };
@@ -415,6 +433,28 @@ impl Builder {
         None
     }
 
+    /// The index of these modules over those of `under`, finding helper names as
+    /// `wider` does, which holds both.
+    pub fn build_over(
+        self,
+        under: Option<Arc<HelperIndex>>,
+        wider: &HelperIndex,
+    ) -> Arc<HelperIndex> {
+        Arc::new(HelperIndex {
+            modules: self.modules,
+            tree: Tree::new(
+                self.added,
+                under.as_ref().map(|under| Arc::clone(&under.tree)),
+            ),
+            under,
+            version: self.version,
+            read: self.read,
+            names: wider.names.clone(),
+            pattern: wider.pattern.clone(),
+            words: wider.words.clone(),
+        })
+    }
+
     /// The index, to check modules against.
     pub fn build(self) -> Arc<HelperIndex> {
         let names: HashSet<String> = self
@@ -465,15 +505,25 @@ impl Builder {
             names.extend(renamed.iter().cloned());
             added = renamed;
         }
+        if let Some(under) = &self.under {
+            names.extend(HashSet::clone(&under.names));
+        }
         let pattern = alternation(&names);
         let words = words(&names);
-        let tree = self.tree.unwrap_or_else(|| Tree::new(self.added));
+        let under = self.under;
+        let tree = (self.tree).unwrap_or_else(|| {
+            Tree::new(
+                self.added,
+                under.as_ref().map(|under| Arc::clone(&under.tree)),
+            )
+        });
         Arc::new(HelperIndex {
             modules: self.modules,
+            under,
             tree,
             version: self.version,
             read: self.read,
-            names,
+            names: Arc::new(names),
             pattern,
             words,
         })
@@ -485,6 +535,7 @@ impl HelperIndex {
     pub fn fork(&self) -> Builder {
         Builder {
             modules: self.modules.clone(),
+            under: self.under.clone(),
             tree: Some(Arc::clone(&self.tree)),
             added: HashMap::new(),
             version: self.version,
@@ -494,7 +545,17 @@ impl HelperIndex {
 
     /// The module `module` as it was added.
     pub fn module(&self, module: &str) -> Option<&Arc<Module>> {
-        self.tree.sources.get(module)
+        self.tree.source_of(module)
+    }
+
+    /// The helpers module `module` defines.
+    pub fn helpers_in(&self, module: &str) -> Option<&Dict<Helper>> {
+        (self.modules.get(module)).or_else(|| self.under.as_ref()?.helpers_in(module))
+    }
+
+    /// Whether some module defines a helper.
+    pub fn has_helpers(&self) -> bool {
+        !self.modules.is_empty() || self.under.as_ref().is_some_and(|under| under.has_helpers())
     }
 
     /// The index with the modules `names` read from `source`, for a module whose edit
@@ -506,7 +567,8 @@ impl HelperIndex {
         }
         Arc::new(HelperIndex {
             modules: self.modules.clone(),
-            tree: Tree::new(sources),
+            under: self.under.clone(),
+            tree: Tree::new(sources, self.tree.under.clone()),
             version: self.version,
             read: self.read.clone(),
             names: self.names.clone(),
@@ -602,14 +664,13 @@ impl HelperIndex {
     /// module the index holds.
     pub fn definitions(&self, source: &Source) -> Option<Defs> {
         let module = source.module.as_deref()?;
-        let known = self.tree.sources.get(module)?.source()?;
+        let known = self.tree.source_of(module)?.source()?;
         std::ptr::eq(&**known, source).then(|| self.tree.definitions(module, known))
     }
 
     fn get_at(&self, module: &str, name: &str, depth: usize) -> Option<&Helper> {
         if let Some(found) = self
-            .modules
-            .get(module)
+            .helpers_in(module)
             .and_then(|helpers| helpers.get(name))
         {
             return Some(found);
@@ -617,7 +678,7 @@ impl HelperIndex {
         if depth > 8 {
             return None;
         }
-        let source = self.tree.sources.get(module)?.source()?;
+        let source = self.tree.source_of(module)?.source()?;
         let exports = self.tree.reexports(module, source);
         let (head, rest) = match name.split_once('.') {
             Some((head, rest)) => (head, format!(".{rest}")),
@@ -629,6 +690,14 @@ impl HelperIndex {
 }
 
 impl Tree {
+    fn parsed(&self, module: &str, depth: usize) -> Option<&Arc<Source>> {
+        (depth <= 8).then(|| self.source_of(module)?.source())?
+    }
+
+    fn source_of(&self, module: &str) -> Option<&Arc<Module>> {
+        (self.sources.get(module)).or_else(|| self.under.as_ref()?.source_of(module))
+    }
+
     fn reexports(&self, module: &str, source: &Source) -> Arc<Functions> {
         if let Some(found) = lock(&self.exports).get(module) {
             return Arc::clone(found);
@@ -640,7 +709,7 @@ impl Tree {
     }
 
     fn typed(&self, module: &str, name: &str, hops: usize) -> Option<Typed> {
-        let Some(source) = self.sources.get(module).and_then(|known| known.source()) else {
+        let Some(source) = self.source_of(module).and_then(|known| known.source()) else {
             return Some((None, 0));
         };
         let key = (module.to_string(), name.to_string());
@@ -700,10 +769,7 @@ impl Tree {
         read: for<'a> fn(&'a Source, &str) -> Option<&'a T>,
         depth: usize,
     ) -> Option<(&'s Source, &'s T)> {
-        if depth > 8 {
-            return None;
-        }
-        let source = self.sources.get(module)?.source()?;
+        let source = self.parsed(module, depth)?;
         if let Some(value) = read(source, name) {
             return Some((source, value));
         }
@@ -742,10 +808,7 @@ impl Tree {
     }
 
     fn row_type_at(&self, module: &str, name: &str, depth: usize) -> Option<RowType> {
-        if depth > 8 {
-            return None;
-        }
-        let source = self.sources.get(module)?.source()?;
+        let source = self.parsed(module, depth)?;
         let defs = self.definitions(module, source);
         if let Some(info) = defs.get(name) {
             return Some(RowType {
