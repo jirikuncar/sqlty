@@ -39,6 +39,10 @@ type CheckedSchema = (PathBuf, Vec<Diagnostic>, Arc<str>);
 
 type Prepared = (PathBuf, Arc<FileSettings>, Arc<HelperIndex>);
 
+type ProjectPaths = BTreeMap<Option<PathBuf>, Vec<PathBuf>>;
+
+type Projects = (Vec<PathBuf>, ProjectPaths);
+
 type Place = (Version, Option<PathBuf>);
 
 struct Module {
@@ -110,7 +114,8 @@ pub struct Workspace {
     checked: HashMap<PathBuf, Arc<Found>>,
     index: Option<Arc<HelperIndex>>,
     scoped: BTreeMap<Option<PathBuf>, Arc<HelperIndex>>,
-    projects: Option<BTreeMap<Option<PathBuf>, Vec<PathBuf>>>,
+    projects: Option<Projects>,
+    shared: Option<Arc<HelperIndex>>,
     configured: HashMap<(Vec<Function>, Option<PathBuf>), Arc<HelperIndex>>,
     resolved: Mutex<HashMap<PathBuf, PathBuf>>,
     configs: Mutex<Configured>,
@@ -212,6 +217,7 @@ impl Workspace {
             index: None,
             scoped: BTreeMap::new(),
             projects: None,
+            shared: None,
             configured: HashMap::new(),
             resolved: Mutex::default(),
             configs: Mutex::default(),
@@ -340,10 +346,14 @@ impl Workspace {
             let old = self.index.take();
             self.index = old.as_ref().map(|index| index.replaced(names, source));
             let project = module.project.clone();
+            self.shared = None;
             for (base, index) in &mut self.scoped {
                 *index = match (&old, &self.index) {
                     (Some(old), Some(new)) if Arc::ptr_eq(index, old) => Arc::clone(new),
-                    _ if within(base.as_deref(), project.as_deref()) => {
+                    _ if base
+                        .as_deref()
+                        .is_none_or(|base| within(base, project.as_deref())) =>
+                    {
                         index.replaced(names, source)
                     }
                     _ => continue,
@@ -978,6 +988,7 @@ impl Workspace {
         self.index = None;
         self.scoped.clear();
         self.projects = None;
+        self.shared = None;
     }
 
     fn project_index(&mut self, base: Option<&Path>) -> Arc<HelperIndex> {
@@ -986,31 +997,49 @@ impl Workspace {
         if let Some(found) = self.scoped.get(&key) {
             return Arc::clone(found);
         }
-        let projects = self.projects.take().unwrap_or_else(|| {
-            let mut projects: BTreeMap<Option<PathBuf>, Vec<PathBuf>> = BTreeMap::new();
-            for path in self.order.iter().chain(&self.followed) {
-                let project = self
-                    .modules
-                    .get(path)
-                    .and_then(|module| module.project.clone());
-                projects.entry(project).or_default().push(path.clone());
-            }
-            projects
-        });
-        let inside: Vec<&Vec<PathBuf>> = (projects.iter())
-            .filter(|(project, _)| within(base, project.as_deref()))
-            .map(|(_, paths)| paths)
-            .collect();
-        let index = match inside.len() == projects.len() {
+        let (common, projects) = self.projects.take().unwrap_or_else(|| self.projects());
+        let inside: Vec<&Vec<PathBuf>> = base
+            .map(|base| related(&projects, base).map(|(_, paths)| paths).collect())
+            .unwrap_or_default();
+        let index = match base.is_none() || inside.len() == projects.len() {
             true => index,
-            false => self.built_index(inside.into_iter().flatten()),
+            false => {
+                let under = (self.shared.take())
+                    .unwrap_or_else(|| self.indexed(common.iter()).build_over(None, &index));
+                self.shared = Some(Arc::clone(&under));
+                self.indexed(inside.into_iter().flatten())
+                    .build_over(Some(under), &index)
+            }
         };
-        self.projects = Some(projects);
+        self.projects = Some((common, projects));
         self.scoped.insert(key, Arc::clone(&index));
         index
     }
 
+    fn projects(&self) -> Projects {
+        let mut projects = ProjectPaths::new();
+        for path in self.order.iter().chain(&self.followed) {
+            let project = (self.modules.get(path)).and_then(|module| module.project.clone());
+            projects.entry(project).or_default().push(path.clone());
+        }
+        let shared: Vec<Option<PathBuf>> = (projects.keys())
+            .filter(|base| {
+                base.as_deref()
+                    .is_none_or(|base| related(&projects, base).count() == projects.len())
+            })
+            .cloned()
+            .collect();
+        let common = (shared.iter())
+            .flat_map(|base| projects.remove(base).unwrap_or_default())
+            .collect();
+        (common, projects)
+    }
+
     fn built_index<'a>(&self, paths: impl Iterator<Item = &'a PathBuf>) -> Arc<HelperIndex> {
+        self.indexed(paths).build()
+    }
+
+    fn indexed<'a>(&self, paths: impl Iterator<Item = &'a PathBuf>) -> Builder {
         let mut builder = Builder::new(self.version);
         for path in paths {
             let module = &self.modules[path];
@@ -1019,7 +1048,7 @@ impl Workspace {
                 builder.add_found(name, Arc::clone(source), &module.helpers);
             }
         }
-        builder.build()
+        builder
     }
 
     /// The helpers of the read modules, with the `functions` of `settings` registered;
@@ -1551,11 +1580,19 @@ fn parent(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new(""))
 }
 
-fn within(base: Option<&Path>, project: Option<&Path>) -> bool {
-    match (base, project) {
-        (Some(base), Some(project)) => project.starts_with(base) || base.starts_with(project),
-        _ => true,
-    }
+fn related<'p>(
+    projects: &'p ProjectPaths,
+    base: &'p Path,
+) -> impl Iterator<Item = (&'p Option<PathBuf>, &'p Vec<PathBuf>)> {
+    let below = (projects.range(Some(base.to_path_buf())..))
+        .take_while(move |(project, _)| project.as_deref().is_some_and(|p| p.starts_with(base)));
+    let above = (base.ancestors().skip(1))
+        .filter_map(|above| projects.get_key_value(&Some(above.to_path_buf())));
+    below.chain(above)
+}
+
+fn within(base: &Path, project: Option<&Path>) -> bool {
+    project.is_none_or(|project| project.starts_with(base) || base.starts_with(project))
 }
 
 fn place(directory: &Directory) -> Place {

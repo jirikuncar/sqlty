@@ -180,3 +180,39 @@ fn a_build_on_a_worker_thread_finds_the_helpers_a_module_imports_under_another_n
     let index = pool.install(|| builder.build());
     assert!(index.names().contains("go"));
 }
+
+#[test]
+fn an_index_over_another_reads_the_modules_and_helpers_of_both() {
+    let helpers = "from typing import Annotated\nimport sqlty\ndef run(query: Annotated[str, sqlty.SQL]):\n    pass\n";
+    let source = Arc::new(Source::new(helpers, (3, 14)).unwrap().named(Some("lib.db")));
+    let found = helpers_of(&source);
+    let shared = || {
+        let mut builder = Builder::new((3, 14));
+        builder.add_found(
+            "lib.db",
+            Arc::new(Module::parsed(Arc::clone(&source))),
+            &found,
+        );
+        builder
+    };
+    let wider = shared().build();
+    let under = shared().build_over(None, &wider);
+    let mut own = Builder::new((3, 14));
+    let app = Module::new(Arc::from("from lib.db import run\n"), "app", (3, 14));
+    own.add_found("app", Arc::new(app), &Dict::new());
+    let index = own.build_over(Some(under), &wider);
+    assert!(index.has_helpers() && index.helpers_in("lib.db").is_some());
+    assert!(index.get("lib.db", "run").is_some() && index.source("app").is_some());
+    let mut fork = index.fork();
+    let plain = Module::new(Arc::from("x = 1\n"), "plain", (3, 14));
+    fork.add_found("plain", Arc::new(plain), &Dict::new());
+    let read = |_: &Path| None;
+    let roots = Roots {
+        paths: &[],
+        read: &read,
+    };
+    fork.register("lib.db.go", "query", None, roots, None);
+    let forked = fork.build();
+    assert!(forked.get("lib.db", "run").is_some() && forked.get("lib.db", "go").is_some());
+    assert!(forked.names().contains("run") && forked.module("lib.db").is_some());
+}
