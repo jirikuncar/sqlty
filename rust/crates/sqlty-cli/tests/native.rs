@@ -1219,7 +1219,7 @@ fn sends_related_locations_as_related_information() {
     assert_eq!(code, 0);
     let published = messages.last().expect("diagnostics");
     let related = format!(
-        r#""relatedInformation":[{{"location":{{"range":{{"end":{{"character":48,"line":1}},"start":{{"character":43,"line":1}}}},"uri":"file://{0}/app/a.py"}},"message":"column `id` is here"}},{{"location":{{"range":{{"end":{{"character":56,"line":1}},"start":{{"character":50,"line":1}}}},"uri":"file://{0}/app/a.py"}},"message":"column `id` is here"}}]"#,
+        r#""relatedInformation":[{{"location":{{"uri":"file://{0}/app/a.py","range":{{"start":{{"line":1,"character":43}},"end":{{"line":1,"character":48}}}}}},"message":"column `id` is here"}},{{"location":{{"uri":"file://{0}/app/a.py","range":{{"start":{{"line":1,"character":50}},"end":{{"line":1,"character":56}}}}}},"message":"column `id` is here"}}]"#,
         root.display()
     );
     assert!(published.contains(&related), "{published}");
