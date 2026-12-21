@@ -505,11 +505,21 @@ impl Builder {
             names.extend(renamed.iter().cloned());
             added = renamed;
         }
-        if let Some(under) = &self.under {
-            names.extend(HashSet::clone(&under.names));
-        }
-        let pattern = alternation(&names);
-        let words = words(&names);
+        let (names, pattern, words) = match &self.under {
+            Some(under) if names.is_subset(&under.names) => (
+                Arc::clone(&under.names),
+                under.pattern.clone(),
+                under.words.clone(),
+            ),
+            _ => {
+                if let Some(under) = &self.under {
+                    names.extend(HashSet::clone(&under.names));
+                }
+                let pattern = alternation(&names);
+                let words = words(&names);
+                (Arc::new(names), pattern, words)
+            }
+        };
         let under = self.under;
         let tree = (self.tree).unwrap_or_else(|| {
             Tree::new(
@@ -523,7 +533,7 @@ impl Builder {
             tree,
             version: self.version,
             read: self.read,
-            names: Arc::new(names),
+            names,
             pattern,
             words,
         })
@@ -541,6 +551,14 @@ impl HelperIndex {
             version: self.version,
             read: Arc::clone(&self.read),
         }
+    }
+
+    /// A builder of modules seen before this index's, which stays shared.
+    pub fn overlay(self: &Arc<Self>) -> Builder {
+        let mut builder = Builder::new(self.version);
+        builder.under = Some(Arc::clone(self));
+        builder.read = Arc::clone(&self.read);
+        builder
     }
 
     /// The module `module` as it was added.

@@ -44,6 +44,10 @@ type Projects = (Vec<PathBuf>, ProjectPaths);
 
 type Place = (Version, Option<PathBuf>);
 
+type Folders = HashMap<PathBuf, Vec<PathBuf>>;
+
+type Overlay = (Arc<HelperIndex>, Arc<HelperIndex>);
+
 struct Module {
     text: Arc<str>,
     names: Vec<String>,
@@ -113,6 +117,9 @@ pub struct Workspace {
     scoped: std::collections::BTreeMap<Option<PathBuf>, Arc<HelperIndex>>,
     projects: Option<Projects>,
     shared: Option<Arc<HelperIndex>>,
+    folders: Option<Folders>,
+    overlays: HashMap<PathBuf, Overlay>,
+    home: PathBuf,
     configured: HashMap<(Vec<Function>, Option<PathBuf>), Arc<HelperIndex>>,
     resolved: Mutex<HashMap<PathBuf, PathBuf>>,
     configs: Mutex<Configured>,
@@ -213,12 +220,16 @@ impl Workspace {
             scoped: std::collections::BTreeMap::new(),
             projects: None,
             shared: None,
+            folders: None,
+            overlays: HashMap::new(),
+            home: PathBuf::new(),
             configured: HashMap::new(),
             resolved: Mutex::default(),
             configs: Mutex::default(),
             force_exclude,
             parse,
         };
+        workspace.home = (workspace.files).canonical(&normalized(&workspace.flags.cwd));
         workspace.paths = workspace.project_paths(paths)?;
         workspace.roots = workspace
             .packages
@@ -319,7 +330,7 @@ impl Workspace {
         let module = module.read_as(place, true);
         let plain = |module: &Module| module.helpers.is_empty() && !module.source.imports_as();
         let read_as = |index: &HelperIndex, old: &Module| {
-            (old.names.iter()).all(|name| {
+            (self.shared_names(old).iter()).all(|name| {
                 index
                     .module(name)
                     .is_some_and(|read| Arc::ptr_eq(read, &old.source))
@@ -334,7 +345,8 @@ impl Workspace {
         self.configured.clear();
         if kept {
             self.forget_readers(path, &module);
-            let (names, source) = (&module.names, &module.source);
+            self.overlays.clear();
+            let (names, source) = (self.shared_names(&module), &module.source);
             let old = self.index.take();
             self.index = old.as_ref().map(|index| index.replaced(names, source));
             let project = module.project.clone();
@@ -857,6 +869,8 @@ impl Workspace {
     fn forget_index(&mut self) {
         self.index = None;
         self.scoped.clear();
+        self.folders = None;
+        self.overlays.clear();
         self.projects = None;
         self.shared = None;
     }
@@ -914,11 +928,81 @@ impl Workspace {
         for path in paths {
             let module = &self.modules[path];
             let source = &module.source;
-            for name in &module.names {
+            for name in self.shared_names(module) {
                 builder.add_found(name, Arc::clone(source), &module.helpers);
             }
         }
         builder
+    }
+
+    fn folder<'m>(&self, module: &'m Module) -> Option<&'m Path> {
+        let name = module.names.first()?;
+        let folder = parent(&module.resolved);
+        let home = module.project.as_deref().unwrap_or(&self.home);
+        let shared = name.contains('.')
+            || module.resolved.ends_with("__init__.py")
+            || folder == home
+            || folder == home.join("src");
+        (!shared).then_some(folder)
+    }
+
+    fn shared_names<'m>(&self, module: &'m Module) -> &'m [String] {
+        let local = usize::from(self.folder(module).is_some());
+        module.names.get(local..).unwrap_or_default()
+    }
+
+    fn folders(&self) -> Folders {
+        let mut folders = Folders::new();
+        for path in &self.order {
+            let module = self.modules.get(path);
+            if let Some(folder) = module.and_then(|module| self.folder(module)) {
+                folders
+                    .entry(folder.to_path_buf())
+                    .or_default()
+                    .push(path.clone());
+            }
+        }
+        folders
+    }
+
+    fn updated(
+        &mut self,
+        path: &Path,
+        text: &str,
+        settings: &FileSettings,
+    ) -> (Arc<HelperIndex>, Option<Arc<Source>>) {
+        self.update(path, text);
+        let helpers = self.module_helpers(path, settings);
+        let parsed = self.modules.get(path).and_then(Module::parsed);
+        (helpers, parsed)
+    }
+
+    fn module_helpers(&mut self, path: &Path, settings: &FileSettings) -> Arc<HelperIndex> {
+        let index = self.helpers(settings);
+        self.folder_helpers(path, index)
+    }
+
+    fn folder_helpers(&mut self, path: &Path, index: Arc<HelperIndex>) -> Arc<HelperIndex> {
+        let Some(folder) = (self.modules.get(path)).and_then(|module| self.folder(module)) else {
+            return index;
+        };
+        let folder = folder.to_path_buf();
+        if let Some((_, found)) =
+            (self.overlays.get(&folder)).filter(|(under, _)| Arc::ptr_eq(under, &index))
+        {
+            return Arc::clone(found);
+        }
+        let folders = self.folders.take().unwrap_or_else(|| self.folders());
+        let mut builder = index.overlay();
+        let paths = folders.get(&folder).into_iter().flatten();
+        for module in paths.filter_map(|path| self.modules.get(path)) {
+            let name = module.names.first().map_or("", String::as_str);
+            builder.add_found(name, Arc::clone(&module.source), &module.helpers);
+        }
+        self.folders = Some(folders);
+        let overlay = builder.build();
+        self.overlays.insert(folder, (index, Arc::clone(&overlay)));
+        overlay
     }
 
     /// The helpers of the read modules, with the `functions` of `settings` registered;
@@ -1213,6 +1297,7 @@ impl Workspace {
                         found
                     }
                 };
+                let helpers = self.folder_helpers(&path, helpers);
                 Ok((path, settings, helpers))
             })
             .collect()
@@ -1232,11 +1317,8 @@ impl Workspace {
             }
             return Ok(found);
         }
-        self.update(path, text);
-        let helpers = self.helpers(&settings);
-        let module = &self.modules[path];
+        let (helpers, parsed) = self.updated(path, text, &settings);
         let checker = Checker::of(&settings, Some(&helpers));
-        let parsed = module.parsed();
         let name = parsed.as_ref().and_then(|parsed| parsed.module.clone());
         let found = check_module(text, parsed.as_ref(), name.as_deref(), &checker);
         Ok(found
@@ -1322,11 +1404,8 @@ impl Workspace {
     /// `text` as `sqlty check --fix` writes it.
     pub fn fix(&mut self, path: &Path, text: &str) -> Result<String, String> {
         let settings = self.settings(path)?;
-        self.update(path, text);
-        let helpers = self.helpers(&settings);
-        let module = &self.modules[path];
+        let (helpers, parsed) = self.updated(path, text, &settings);
         let checker = Checker::of(&settings, Some(&helpers));
-        let parsed = module.parsed();
         let name = parsed.as_ref().and_then(|parsed| parsed.module.clone());
         Ok(module::fix(
             text,
@@ -1373,7 +1452,7 @@ impl Workspace {
         {
             (Vec::new(), None)
         } else {
-            let helpers = self.helpers(&settings);
+            let helpers = self.module_helpers(path, &settings);
             let module = self.modules.get(path)?;
             let checker = Checker::of(&settings, Some(&helpers));
             let starts = match &module.parsed() {

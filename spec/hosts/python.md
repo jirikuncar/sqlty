@@ -162,7 +162,7 @@ CPython puts a script's own folder first on `sys.path`. Two such folders may eac
 module of the same stem; each importer MUST bind its own folder's module, and an importer
 elsewhere neither. The cost is linear in the modules: each folder's own modules are seen
 over the shared index, never copied per folder.
-Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md
+Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlty-project/tests/workspace.rs::a_script_folder_binds_its_own_module_of_a_shared_stem
 
 r[hosts.python.types.drivers]
 The Python type of a column MUST be what the dialect's reference driver returns with
