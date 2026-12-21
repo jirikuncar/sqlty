@@ -2047,3 +2047,55 @@ fn a_named_file_follows_an_import_added_while_watched() {
         ["column-type-mismatch"]
     );
 }
+
+#[test]
+fn a_named_file_skips_the_imports_git_ignores() {
+    let root = disk_project(
+        "named-gitignore",
+        &[
+            (".git/HEAD", ""),
+            (".gitignore", "legacy/\n"),
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            (
+                "app.py",
+                "from legacy.models import Old\nfrom sqlty import SQL\n\nq = SQL[Old](\"--sql\\nSELECT id FROM users\")\n",
+            ),
+            ("legacy/__init__.py", ""),
+            (
+                "legacy/models.py",
+                "from typing import TypedDict\n\n\nclass Old(TypedDict):\n    id: str\n",
+            ),
+        ],
+    );
+    let mut workspace = open_named(&root, "app.py", true);
+    assert!(workspace.check_all().expect("checks")[0].is_empty());
+}
+
+#[test]
+fn a_named_file_reads_its_imports_by_the_names_a_project_check_gives() {
+    let root = disk_project(
+        "named-names",
+        &[
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            (
+                "src/ns/rows.py",
+                "from typing import TypedDict\n\n\nclass Row(TypedDict):\n    id: str\n",
+            ),
+            (
+                "app/use.py",
+                "from ns.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n",
+            ),
+        ],
+    );
+    let mut project = open_all_named(&root, &["."], true);
+    let whole: Vec<Vec<Diagnostic>> = project.check_all().expect("checks");
+    let mut named = open_named(&root, "app/use.py", true);
+    let found = named.check_all().expect("checks");
+    let at = project
+        .files()
+        .iter()
+        .position(|path| path.ends_with("app/use.py"));
+    assert_eq!(at.map(|at| rules(&whole[at])), Some(rules(&found[0])));
+}

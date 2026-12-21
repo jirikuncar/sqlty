@@ -230,6 +230,17 @@ impl Workspace {
         workspace.roots = workspace
             .packages
             .roots(&workspace.paths, &workspace.flags.cwd);
+        if !workspace.whole {
+            let named: Vec<PathBuf> = (workspace.paths.iter())
+                .map(|path| workspace.resolved(path))
+                .collect();
+            for path in named {
+                let project = workspace.project_root(&path);
+                workspace.roots.push(project);
+            }
+            workspace.roots.sort();
+            workspace.roots.dedup();
+        }
         let collected = workspace.collect(force_exclude)?;
         let (directories, read) = pool().install(|| {
             rayon::join(
@@ -599,21 +610,18 @@ impl Workspace {
                     }
                 }
             }
-            let mut found: Vec<(PathBuf, String, String)> = (wanted.iter())
+            let mut found: Vec<(PathBuf, String)> = (wanted.iter())
                 .filter_map(|(name, roots)| self.module_file(name, roots))
                 .collect();
             found.sort();
             frontier = Vec::new();
-            for (path, name, text) in found {
+            for (path, text) in found {
                 let module = self.module(&path, Arc::from(text), true);
                 if !seen.insert(module.resolved.clone()) {
                     continue;
                 }
                 let place = self.place_at(&module.resolved);
-                let mut module = module.read_as(place, true);
-                if !module.names.contains(&name) {
-                    module.names.push(name);
-                }
+                let module = module.read_as(place, true);
                 frontier.push((module.resolved.clone(), imported(&module)));
                 self.modules.insert(path.clone(), module);
                 self.followed.push(path);
@@ -621,18 +629,15 @@ impl Workspace {
         }
     }
 
+    fn project_root(&mut self, resolved: &Path) -> PathBuf {
+        let base = (self.settings_at(resolved).ok()).and_then(|settings| settings.base.clone());
+        self.files
+            .canonical(base.as_deref().unwrap_or(&self.flags.cwd))
+    }
+
     fn import_roots(&mut self, resolved: &Path) -> Vec<PathBuf> {
-        let mut roots = Vec::new();
-        if let Some(base) = self
-            .settings_at(resolved)
-            .ok()
-            .and_then(|settings| settings.base.clone())
-        {
-            let base = self.files.canonical(&base);
-            roots.extend([base.join("src"), base]);
-        } else {
-            roots.push(self.files.canonical(&self.flags.cwd));
-        }
+        let project = self.project_root(resolved);
+        let mut roots = vec![project.join("src"), project];
         let directory = parent(resolved);
         let depth = self.packages.package_path(directory).len();
         roots.extend(directory.ancestors().nth(depth).map(Path::to_path_buf));
@@ -640,19 +645,14 @@ impl Workspace {
         roots
     }
 
-    fn module_file(&self, name: &str, roots: &[PathBuf]) -> Option<(PathBuf, String, String)> {
+    fn module_file(&self, name: &str, roots: &[PathBuf]) -> Option<(PathBuf, String)> {
         (roots.iter())
             .flat_map(|root| project::module_files(root, name))
-            .find_map(|(path, module)| {
+            .find_map(|(path, _)| {
                 let text = self.decoded(&path).ok()?;
-                if self.excluded(&path) {
-                    return None;
-                }
-                let name = module
-                    .strip_suffix(".__init__")
-                    .unwrap_or(&module)
-                    .to_string();
-                Some((path, name, text))
+                let names = self.packages.names(&self.resolved(&path), &self.roots);
+                let named = names.iter().any(|known| known == name);
+                (named && !self.discovery.skips(&path).unwrap_or(false)).then_some((path, text))
             })
     }
 

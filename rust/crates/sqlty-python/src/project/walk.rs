@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use ignore::Match;
 use toml::{Table, Value};
 
 use super::files::{find_in, normalized, Files, FindError, Found, Kind, Listing, Read};
@@ -269,6 +270,28 @@ impl Discovery {
             }
         }
         Ok(false)
+    }
+
+    /// Whether a walk skips the file `path`: excluded, or ignored by a `.gitignore` it
+    /// respects.
+    pub fn skips(&self, path: &Path) -> Result<bool, FindError> {
+        if self.is_excluded(path)? {
+            return Ok(true);
+        }
+        let resolved = self.resolved(path);
+        let directory = resolved.parent().unwrap_or(Path::new("/"));
+        if !self.respects_gitignore_in(directory)? {
+            return Ok(false);
+        }
+        let chain = self.chain(directory)?;
+        let specs = chain.iter().flat_map(|chain| chain.iter());
+        Ok(specs.fold(false, |verdict, (_, spec)| {
+            match spec.matched_path_or_any_parents(&resolved, false) {
+                Match::Ignore(_) => true,
+                Match::Whitelist(_) => false,
+                Match::None => verdict,
+            }
+        }))
     }
 
     /// Whether `path` or a directory holding it matches one of `globs` relative to `base`,
