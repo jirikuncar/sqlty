@@ -6,7 +6,7 @@
 - id: sqlty-rewrite
   name: sqlty rewrite
   description: Wrap --sql strings in SQL[T](...) calls in place
-  entry: sqlty rewrite
+  entry: sqlty rewrite --force-exclude
   language: python
   types_or: [python, sql, toml]
   require_serial: true
@@ -14,6 +14,6 @@
 - id: sqlty-check
   name: sqlty check
   description: Lint SQL[T] queries; fails only on error-severity rules (by default row type mismatches and SELECT * without a schema; drift such as stale-type is a warning)
-  entry: sqlty check
+  entry: sqlty check --force-exclude
   language: python
   types_or: [python, sql, toml]

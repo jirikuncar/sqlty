@@ -271,6 +271,27 @@ impl Discovery {
         Ok(false)
     }
 
+    /// Whether a walk skips the file `path`: excluded, or ignored by a `.gitignore` it
+    /// respects.
+    pub fn skips(&self, path: &Path) -> Result<bool, FindError> {
+        if self.is_excluded(path)? {
+            return Ok(true);
+        }
+        let resolved = self.resolved(path);
+        let directory = resolved.parent().unwrap_or(Path::new("/"));
+        if !self.respects_gitignore_in(directory)? {
+            return Ok(false);
+        }
+        let mut held: Vec<&Path> = resolved.ancestors().collect();
+        held.reverse();
+        for (parent, entry) in held.iter().zip(held.iter().skip(1)) {
+            if ignored(self.chain(parent)?.as_ref(), entry, *entry != resolved) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Whether `path` or a directory holding it matches one of `globs` relative to `base`,
     /// as excludes match.
     pub fn matches(&self, path: &Path, base: &Path, globs: &[String]) -> bool {
