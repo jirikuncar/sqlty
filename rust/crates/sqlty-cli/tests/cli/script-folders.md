@@ -10,4 +10,12 @@ scripts/run.py:4: [column-type-mismatch] Row.id is str but query column 'id' inf
 Found 1 error(s)
 
 $ sqlty check tools
+
+$ sqlty check scripts/run.py
+? 1
+scripts/run.py:4: [column-type-mismatch] Row.id is str but query column 'id' infers int
+Found 1 error(s)
+
+$ sqlty check tools/run.py app/use.py
+
 ```
