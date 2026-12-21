@@ -21,7 +21,8 @@ and TOML files as arguments:
 
 A staged file the project excludes is skipped, as `sqlty check .` skips it. `check`
 also reads the project modules a staged file imports, so a helper or row type defined
-elsewhere is checked as in a full run.
+elsewhere is checked as in a full run (see
+[named files](../reference/cli.md) for where imports are looked for).
 
 ```yaml
 # .pre-commit-config.yaml

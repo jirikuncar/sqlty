@@ -49,7 +49,10 @@ the module names a check of that directory gives it. A
 module the walk of its project leaves out (`r[config.files.selection]`), or one outside
 every such directory (an installed package), is not read. For a named file, `check` MUST
 then report what `check` of its project's directory reports for that file, except
-`redundant-optional` (`r[cli.check-named-files.redundant-optional]`). Import cycles end;
+`redundant-optional` (`r[cli.check-named-files.redundant-optional]`) and an import that
+only binds through the bare stem a project check also gives a module of a folder without
+`__init__.py` outside those roots: as in mypy and ty, a named file looks for a module
+only under its search roots. Import cycles end;
 each module is read once, so the cost is linear in the modules reached, not in the project.
 Verified by: rust/crates/sqlty-cli/tests/cli/named-files.md, rust/crates/sqlty-cli/tests/cli/sibling-projects.md
 

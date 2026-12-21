@@ -33,3 +33,11 @@ mono/packages/app/src/app/shared.py:3: [unknown-column] column `nope5` does not 
 Found 1 error(s)
 
 ```
+
+`c/app.py` imports `lib`, which a check of `c` finds by the bare name of
+`c/sub/lib.py`; a named file looks only under its search roots, as mypy and ty do.
+
+```console
+$ sqlty check c/app.py
+
+```

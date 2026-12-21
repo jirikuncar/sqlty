@@ -32,7 +32,11 @@ processes every `.py` file under them, skipping the default and configured
 line is always processed unless `--force-exclude` is given. `check` of a named
 file also reads the project modules it imports, so a helper, row type or fragment
 defined elsewhere is checked as `sqlty check .` checks it; only the named files are
-reported, and `redundant-optional`, which needs every query, is not. A path that does
+reported, and `redundant-optional`, which needs every query, is not. Imports are looked
+for, as mypy and ty look for them, under the project's directory, those of the projects
+holding it, their `src`, and the importer's package root: a module of a folder without
+`__init__.py` elsewhere, which a full run also names by its bare file name, is not
+found. A path that does
 not exist is an error. Each file uses `[tool.sqlty]` from the
 nearest `pyproject.toml` above it that has one; see
 [Configuration](configuration.md). Command-line flags override it.
