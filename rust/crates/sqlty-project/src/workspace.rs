@@ -1422,13 +1422,12 @@ fn parent(path: &Path) -> &Path {
 
 fn within(base: Option<&Path>, project: Option<&Path>) -> bool {
     match (base, project) {
-        (None, _) => true,
-        (Some(base), Some(project)) => project.starts_with(base),
-        (Some(_), None) => false,
+        (Some(base), Some(project)) => project.starts_with(base) || base.starts_with(project),
+        _ => true,
     }
 }
 
 fn place(directory: &Directory) -> Place {
-    let project = (directory.named().next()).and_then(|(_, settings)| settings.base.clone());
+    let project = directory.base().map(Path::to_path_buf);
     (directory.version(), project)
 }
