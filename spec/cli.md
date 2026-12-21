@@ -38,6 +38,32 @@ when a query has variants: `Variants: V in Q queries (T typed, P partially typed
 rows, U unparsed)`, each variant in exactly one bucket.
 Verified by: rust/crates/sqlty-cli/tests/cli/statistics.md
 
+r[cli.check-named-files]
+`check` of a file named on the command line MUST also read the project modules it imports,
+transitively: `import a.b`, `from a import b` and relative imports, each resolved against
+the directory of the importer's configuration (or the current directory without one), its
+`src`, and the importer's package root. A module so reached MUST NOT be reported, fixed or
+counted by `--statistics`; it is read only for what it defines (helpers, row types,
+fragments, driver aliases), as a checked module of [hosts/python.md](hosts/python.md), with
+the module names a check of that directory gives it. A
+module the walk of its project leaves out (`r[config.files.selection]`), or one outside
+every such directory (an installed package), is not read. For a named file, `check` MUST
+then report what `check` of its project's directory reports for that file, except
+`redundant-optional` (`r[cli.check-named-files.redundant-optional]`). Import cycles end;
+each module is read once, so the cost is linear in the modules reached, not in the project.
+Verified by: rust/crates/sqlty-cli/tests/cli/named-files.md
+
+r[cli.check-named-files.redundant-optional]
+`redundant-optional` MUST NOT be reported when `check` names files: whether another query
+needs `| None` for the field is known only from every module of the project, which a
+named-files run does not read.
+Verified by: rust/crates/sqlty-cli/tests/cli/named-files.md
+
+r[cli.pre-commit]
+The `sqlty-check` and `sqlty-rewrite` pre-commit hooks MUST pass `--force-exclude`, so a
+file the walk leaves out is not processed when pre-commit names it.
+Verified by: tests/test_packaging.py::test_pre_commit_hook_skips_excluded_files
+
 r[cli.watch]
 `check --watch` MUST re-check after a change to a checked file, schema, query file or
 configuration, re-checking only modules the change can affect, with output identical to a

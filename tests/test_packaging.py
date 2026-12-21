@@ -60,6 +60,27 @@ def test_pre_commit_hook_runs(hook: dict[str, Any], staged: str, tmp_path: Path)
     assert ("from sqlty import SQL" in text) is rewritten, text
 
 
+@pytest.mark.parametrize("hook", HOOKS, ids=[h["id"] for h in HOOKS])
+def test_pre_commit_hook_skips_excluded_files(hook: dict[str, Any], tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.sqlty]\nschema = "schema.sql"\nexclude = ["generated"]\n'
+    )
+    (tmp_path / "schema.sql").write_text("CREATE TABLE users (id INTEGER NOT NULL);\n")
+    (tmp_path / "generated").mkdir()
+    sample = tmp_path / "generated" / "queries.py"
+    source = 'q = "--sql\\nSELECT nope FROM users"\n'
+    sample.write_text(source)
+
+    result = subprocess.run(
+        [sys.executable, "-m", "sqlty", *shlex.split(hook["entry"])[1:], "generated/queries.py"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sample.read_text() == source
+
+
 def test_hook_ids_name_their_command() -> None:
     for hook in HOOKS:
         assert hook["id"] == hook["name"].replace(" ", "-") == hook["entry"].replace(" ", "-")
