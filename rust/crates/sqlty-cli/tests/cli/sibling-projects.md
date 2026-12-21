@@ -16,3 +16,20 @@ Found 4 error(s)
 $ sqlty check b
 
 ```
+
+A named package file reads the shared library as a check of the holding project does;
+checked from the parent, `lib.shared` is not a name `mono/lib/shared.py` has.
+
+```console
+$ sqlty check mono
+? 1
+mono/packages/app/src/app/shared.py:3: [unknown-column] column `nope5` does not exist in `t`
+mono/packages/app/src/app/use.py:3: [unknown-column] column `nope4` does not exist in `t`
+Found 2 error(s)
+
+$ sqlty check mono/packages/app/src/app/shared.py
+? 1
+mono/packages/app/src/app/shared.py:3: [unknown-column] column `nope5` does not exist in `t`
+Found 1 error(s)
+
+```

@@ -41,8 +41,8 @@ Verified by: rust/crates/sqlty-cli/tests/cli/statistics.md
 r[cli.check-named-files]
 `check` of a file named on the command line MUST also read the project modules it imports,
 transitively: `import a.b`, `from a import b` and relative imports, each resolved against
-the directory of the importer's configuration (or the current directory without one), its
-`src`, and the importer's package root. A module so reached MUST NOT be reported, fixed or
+the directory of the importer's configuration and of each configuration holding it (or the
+current directory without one), their `src`, and the importer's package root. A module so reached MUST NOT be reported, fixed or
 counted by `--statistics`; it is read only for what it defines (helpers, row types,
 fragments, driver aliases), as a checked module of [hosts/python.md](hosts/python.md), with
 the module names a check of that directory gives it. A
@@ -51,13 +51,13 @@ every such directory (an installed package), is not read. For a named file, `che
 then report what `check` of its project's directory reports for that file, except
 `redundant-optional` (`r[cli.check-named-files.redundant-optional]`). Import cycles end;
 each module is read once, so the cost is linear in the modules reached, not in the project.
-Verified by: rust/crates/sqlty-cli/tests/cli/named-files.md
+Verified by: rust/crates/sqlty-cli/tests/cli/named-files.md, rust/crates/sqlty-cli/tests/cli/sibling-projects.md
 
 r[cli.check-named-files.redundant-optional]
-`redundant-optional` MUST NOT be reported when `check` names files: whether another query
-needs `| None` for the field is known only from every module of the project, which a
-named-files run does not read.
-Verified by: rust/crates/sqlty-cli/tests/cli/named-files.md
+`redundant-optional` MUST NOT be reported when `check` names a file outside every directory
+it names: whether another query needs `| None` for the field is known only from every module
+of the project, which a named-files run does not read.
+Verified by: rust/crates/sqlty-cli/tests/cli/named-files.md, rust/crates/sqlty-project/tests/workspace.rs
 
 r[cli.pre-commit]
 The `sqlty-check` and `sqlty-rewrite` pre-commit hooks MUST pass `--force-exclude`, so a
