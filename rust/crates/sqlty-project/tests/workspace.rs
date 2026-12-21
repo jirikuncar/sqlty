@@ -205,6 +205,10 @@ fn a_script_folder_binds_its_own_module_of_a_shared_stem() {
         Path::new("/repo/tools/run.py"),
     );
     workspace.update(Path::new("/repo/scripts/helpers.py"), &text);
+    let module = Path::new("/repo/scripts/helpers.py");
+    let bare =
+        |names: Option<&[String]>| names.unwrap_or_default().contains(&"helpers".to_string());
+    assert!(bare(workspace.names(module)) && !bare(workspace.shared_names_of(module)));
     for (helpers, reported) in [(&text, vec!["column-type-mismatch"]), (&int, Vec::new())] {
         workspace.update(Path::new("/repo/scripts/helpers.py"), helpers);
         let found = workspace.check(scripts, run).expect("checks");
