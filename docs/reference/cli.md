@@ -29,7 +29,10 @@ Each command takes files or directories (default: the current directory) and
 processes every `.py` file under them, skipping the default and configured
 [excludes](configuration.md#exclude-and-extend-exclude) (`.venv`, `.git`,
 `node_modules`, ...) while walking a directory; a file named on the command
-line is always processed unless `--force-exclude` is given. A path that does
+line is always processed unless `--force-exclude` is given. `check` of a named
+file also reads the project modules it imports, so a helper, row type or fragment
+defined elsewhere is checked as `sqlty check .` checks it; only the named files are
+reported, and `redundant-optional`, which needs every query, is not. A path that does
 not exist is an error. Each file uses `[tool.sqlty]` from the
 nearest `pyproject.toml` above it that has one; see
 [Configuration](configuration.md). Command-line flags override it.

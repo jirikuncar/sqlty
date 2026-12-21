@@ -16,8 +16,12 @@ and TOML files as arguments:
 
 | Hook id | Runs |
 |---------|------|
-| `sqlty-rewrite` | `sqlty rewrite <files>` |
-| `sqlty-check` | `sqlty check <files>` |
+| `sqlty-rewrite` | `sqlty rewrite --force-exclude <files>` |
+| `sqlty-check` | `sqlty check --force-exclude <files>` |
+
+A staged file the project excludes is skipped, as `sqlty check .` skips it. `check`
+also reads the project modules a staged file imports, so a helper or row type defined
+elsewhere is checked as in a full run.
 
 ```yaml
 # .pre-commit-config.yaml

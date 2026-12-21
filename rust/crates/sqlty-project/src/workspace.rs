@@ -98,6 +98,7 @@ pub struct Workspace {
     schemas: Schemas,
     directories: HashMap<PathBuf, Result<Arc<Directory>, String>>,
     order: Vec<PathBuf>,
+    followed: Vec<PathBuf>,
     modules: HashMap<PathBuf, Module>,
     unreadable: Vec<(PathBuf, String)>,
     checked: HashMap<PathBuf, Arc<Found>>,
@@ -195,6 +196,7 @@ impl Workspace {
             schemas: Schemas::default(),
             directories: HashMap::new(),
             order: Vec::new(),
+            followed: Vec::new(),
             modules: HashMap::new(),
             unreadable: Vec::new(),
             checked: HashMap::new(),
@@ -239,6 +241,7 @@ impl Workspace {
                 }
             }
         }
+        workspace.follow();
         Ok(workspace)
     }
 
@@ -494,7 +497,119 @@ impl Workspace {
         }
         self.checked.clear();
         self.order = order;
-        Ok(moved)
+        let followed = self.refollow();
+        Ok(moved || followed)
+    }
+
+    fn refollow(&mut self) -> bool {
+        let before: Vec<(PathBuf, Arc<str>)> = (self.followed.drain(..))
+            .filter_map(|path| self.modules.remove(&path).map(|module| (path, module.text)))
+            .collect();
+        self.follow();
+        let after =
+            (self.followed.iter()).filter_map(|path| Some((path, &self.modules.get(path)?.text)));
+        let same = before.len() == self.followed.len()
+            && before
+                .iter()
+                .zip(after)
+                .all(|((a, x), (b, y))| a == b && x == y);
+        if !same {
+            self.index = None;
+            self.configured.clear();
+        }
+        !same
+    }
+
+    /// Read the modules the named files import, transitively, as `check` of their
+    /// project's directory reads them, for the index alone.
+    fn follow(&mut self) {
+        if !self.parse {
+            return;
+        }
+        let named: HashSet<&PathBuf> = self.paths.iter().collect();
+        let mut frontier: Vec<PathBuf> = (self.order.iter())
+            .filter(|path| named.contains(path))
+            .cloned()
+            .collect();
+        let read: Vec<&Module> = (self.order.iter())
+            .filter_map(|path| self.modules.get(path))
+            .collect();
+        let mut known: HashSet<String> = (read.iter())
+            .flat_map(|module| module.names.iter().cloned())
+            .collect();
+        let mut seen: HashSet<PathBuf> =
+            read.iter().map(|module| module.resolved.clone()).collect();
+        while !frontier.is_empty() {
+            let mut wanted: Vec<(String, Vec<PathBuf>)> = Vec::new();
+            for path in &frontier {
+                let Some((roots, names)) = self.imports_of(path) else {
+                    continue;
+                };
+                for name in names {
+                    if known.insert(name.clone()) {
+                        wanted.push((name, roots.clone()));
+                    }
+                }
+            }
+            let this = &*self;
+            let found: Vec<(PathBuf, String, String)> = pool().install(|| {
+                wanted
+                    .par_iter()
+                    .filter_map(|(name, roots)| this.module_file(name, roots))
+                    .collect()
+            });
+            frontier = Vec::new();
+            for (path, name, text) in found {
+                let module = self.module(&path, Arc::from(text), true);
+                if !seen.insert(module.resolved.clone()) {
+                    continue;
+                }
+                let version = self.version_at(&module.resolved);
+                let mut module = module.read_as(version, true);
+                if !module.names.contains(&name) {
+                    module.names.push(name);
+                }
+                known.extend(module.names.iter().cloned());
+                self.modules.insert(path.clone(), module);
+                self.followed.push(path.clone());
+                frontier.push(path);
+            }
+        }
+    }
+
+    fn imports_of(&mut self, path: &Path) -> Option<(Vec<PathBuf>, Vec<String>)> {
+        let module = self.modules.get(path)?;
+        let (resolved, names) = (module.resolved.clone(), imported(module));
+        let mut roots = Vec::new();
+        if let Some(base) = self
+            .settings_at(&resolved)
+            .ok()
+            .and_then(|settings| settings.base.clone())
+        {
+            let base = self.files.canonical(&base);
+            roots.extend([base.join("src"), base]);
+        }
+        let directory = parent(&resolved);
+        let depth = self.packages.package_path(directory).len();
+        roots.extend(directory.ancestors().nth(depth).map(Path::to_path_buf));
+        roots.dedup();
+        Some((roots, names))
+    }
+
+    fn module_file(&self, name: &str, roots: &[PathBuf]) -> Option<(PathBuf, String, String)> {
+        let files = roots
+            .iter()
+            .flat_map(|root| project::module_files(root, name));
+        files
+            .filter(|(path, _)| !self.excluded(path))
+            .find_map(|(path, module)| {
+                let text = self.decoded(&path).ok()?;
+                let name = module
+                    .strip_suffix(".__init__")
+                    .unwrap_or(&module)
+                    .to_string();
+                Some((path, name, text))
+            })
     }
 
     fn module(&self, path: &Path, text: Arc<str>, parse: bool) -> Module {
@@ -823,7 +938,7 @@ impl Workspace {
 
     fn built_index(&self) -> Arc<HelperIndex> {
         let mut builder = Builder::new(self.version);
-        for path in &self.order {
+        for path in self.order.iter().chain(&self.followed) {
             let module = &self.modules[path];
             let source = &module.source;
             for name in &module.names {
@@ -968,6 +1083,7 @@ impl Workspace {
                 .collect()
         });
         self.checked.extend(fresh);
+        let whole = !self.names_files();
         let found: Vec<&Found> = (work.iter())
             .map(|(path, ..)| &*self.checked[path])
             .collect();
@@ -977,12 +1093,17 @@ impl Workspace {
             .map(|found| {
                 (found.diagnostics.iter())
                     .filter(|reported| {
-                        (reported.redundant.as_ref()).is_none_or(|key| !needed.contains(key))
+                        (reported.redundant.as_ref())
+                            .is_none_or(|key| whole && !needed.contains(key))
                     })
                     .map(|reported| reported.diagnostic.clone())
                     .collect()
             })
             .collect())
+    }
+
+    fn names_files(&self) -> bool {
+        (self.paths.iter()).any(|path| self.kind(path) == Some(Kind::File))
     }
 
     /// The text `sqlty check --fix` writes of every module, in order, on all cores.
@@ -1354,4 +1475,26 @@ fn reached(module: &Module, words: &mut HashSet<String>, packages: &mut Vec<Path
 
 fn parent(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new(""))
+}
+
+fn imported(module: &Module) -> Vec<String> {
+    let Some(source) = module.source.source() else {
+        return Vec::new();
+    };
+    let (functions, modules) = source.targets();
+    let dotted = (modules.values()).chain(functions.values().map(|(base, _)| base));
+    let mut found: Vec<String> = Vec::new();
+    for name in dotted {
+        let mut prefix = String::new();
+        for part in name.split('.').filter(|part| !part.is_empty()) {
+            if !prefix.is_empty() {
+                prefix.push('.');
+            }
+            prefix.push_str(part);
+            found.push(prefix.clone());
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
 }

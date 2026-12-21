@@ -83,7 +83,8 @@ def test_pre_commit_hook_skips_excluded_files(hook: dict[str, Any], tmp_path: Pa
 
 def test_hook_ids_name_their_command() -> None:
     for hook in HOOKS:
-        assert hook["id"] == hook["name"].replace(" ", "-") == hook["entry"].replace(" ", "-")
+        assert hook["id"] == hook["name"].replace(" ", "-")
+        assert hook["entry"] == f"{hook['name']} --force-exclude"
 
 
 def test_maturin_ships_magic_pth() -> None:

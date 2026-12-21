@@ -381,16 +381,11 @@ impl Builder {
 
     fn module_source(&self, parts: &[&str], roots: Roots<'_>) -> Option<Arc<Source>> {
         let module = parts.join(".");
-        let (last, package) = parts.split_last()?;
+        if module.is_empty() {
+            return None;
+        }
         for root in roots.paths {
-            let mut file: PathBuf = root.clone();
-            file.extend(package);
-            file.push(format!("{last}.py"));
-            let mut init: PathBuf = root.clone();
-            init.extend(parts);
-            init.push("__init__.py");
-            for (path, name) in [(file, module.clone()), (init, format!("{module}.__init__"))] {
-                let key = (path, name);
+            for key in crate::project::module_files(root, &module) {
                 let known = lock(&self.read).get(&key).cloned();
                 let source = match known {
                     Some(source) => source,
