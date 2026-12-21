@@ -20,6 +20,13 @@ merged with parent directories unless `extend` names one, applied underneath.
 Relative paths start from the directory of the file that holds them.
 Verified by: rust/crates/sqlty-project/tests/workspace.rs, tests/test_config.py
 
+r[config.nearest.modules]
+A checked file MUST see the helpers, row types, fragments and driver aliases only of the
+modules of its project (the directory of its configuration, or the current directory
+without one) and of projects nested in it, never of a sibling project, so checking a
+parent directory reports for each file what checking its project's directory does.
+Verified by: rust/crates/sqlty-cli/tests/cli/sibling-projects.md
+
 r[config.validation]
 An unknown key, rule or severity, or a value of the wrong type, MUST be a configuration
 error (exit 2) that names the file and suggests the closest match. Validation MUST be the
