@@ -19,7 +19,7 @@ Verified by: tests/mdtest/check/unparsed_query.md
 
 r[hosts.python.source.encoding]
 Source MUST be read as UTF-8. A file that is not UTF-8 is reported (exit 2) and skipped; a
-file sqlty changes keeps its byte order mark and the line ending of its first line.
+file SQLTy changes keeps its byte order mark and the line ending of its first line.
 Verified by: rust/crates/sqlty-cli/tests/cli.rs, tests/test_core_invariants.py::test_crlf_outputs
 
 r[hosts.python.source.version]
@@ -31,7 +31,7 @@ r[hosts.python.versions]
 Every requirement of this host MUST hold at each `python-version` from 3.12 to 3.15
 ([adr/0025](../../adr/0025-python-3-12-and-newer.md)), except
 where the table below names the version a feature arrives in: from that version on the
-requirement holds, below it sqlty MUST do what the table says. A new exception is a row
+requirement holds, below it SQLTy MUST do what the table says. A new exception is a row
 here and an mdtest at the versions on each side.
 Verified by: tests/mdtest/check/python_versions.md, tests/mdtest/types/resolution.md, tests/mdtest/types/typeddict_openness.md, .github/workflows/tests.yml
 
@@ -83,9 +83,17 @@ Calls of known drivers (`sqlite3`, psycopg, asyncpg, aiosqlite, rustmy, SQLAlche
 `text()`, Django `raw`/cursor) MUST be read with their placeholder style and parameter
 passing, so their parameters are checked. A receiver annotated with a driver class is one,
 also through an alias or `NewType` imported from another checked module. With a schema, the
-query of a driver call MUST be checked against it like a marked query, without a marker, and
-seen by `breaking`; `rewrite` MUST leave it as written.
-Verified by: tests/mdtest/check/driver_params.md, tests/mdtest/check/sqlite3_params.md, tests/mdtest/check/aiosqlite_params.md, tests/mdtest/check/rustmy_params.md, docs/guide/execute-raw-sql.md
+query of a driver call MUST be read as the query of a helper call is, without a marker: a
+literal, a name bound to one, a `psycopg.sql` composition, a concatenation or variants
+(`r[hosts.python.marker.psycopg-sql]`, `r[hosts.python.marker.variants]`) is checked against
+the schema like a marked query, and a query it cannot read is reported as a helper's is
+(`dynamic-query`, `unchecked-query`); the `Any` of `Connection[Any]` is no opt-out. A
+driver call that runs the query parameter of the helper it is in, annotated `SQL` or named
+by `[[functions]]` `query-param`, is neither reported nor counted: the helper's calls are.
+Either way it is seen by `breaking`; `rewrite` MUST leave it as written. A call is a driver
+call when its receiver is evident in the file as above, or, for SQLAlchemy `text()` and
+Django `raw`, by the call itself; any other call is not.
+Verified by: tests/mdtest/check/driver_queries.md, tests/mdtest/check/driver_params.md, tests/mdtest/check/sqlite3_params.md, tests/mdtest/check/aiosqlite_params.md, tests/mdtest/check/rustmy_params.md, docs/guide/execute-raw-sql.md
 
 r[hosts.python.marker.psycopg-sql]
 `psycopg.sql` compositions (`SQL`, `Identifier`, `Literal`, `format`, `join`) MUST be
@@ -96,8 +104,11 @@ Verified by: tests/mdtest/check/psycopg_sql.md, tests/test_rust_compose.py
 r[hosts.python.marker.variants]
 A query assembled from names bound in branches MUST be checked once per variant, up to
 `max-query-variants`, unless `preview = false`. Each arm of a conditional expression among
-the arguments of a psycopg `.format()` is a variant too.
-Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
+the arguments of a psycopg `.format()` is a variant too. So is each return of an undecorated
+function, defined in the module or imported from another checked module, whose returns are
+all literals, names bound to them, conditional expressions of these, or concatenations of
+these with its `LiteralString` parameters.
+Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/imported_fragments.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
 
 r[hosts.python.queries-files]
 Named queries in `.sql` files (aiosql, sqlc, PugSQL, PgTyped headers, or one query per
@@ -110,7 +121,7 @@ r[hosts.python.sql.generic]
 `SQL[R, P]` MUST carry the row type `R` (covariant) and the parameter type `P`
 (contravariant, default `Any`); `NoParams` is the `P` of a query without parameters;
 `Bound` is a query bound to its arguments; `SQLTemplate[R]` does for t-strings what `SQL`
-does for strings; `UNTYPED` marks a row type sqlty cannot infer; `sqlty.JSON` marks JSON of
+does for strings; `UNTYPED` marks a row type SQLTy cannot infer; `sqlty.JSON` marks JSON of
 unknown shape.
 Verified by: tests/test_typecheckers.py, docs/reference/python-api.md
 

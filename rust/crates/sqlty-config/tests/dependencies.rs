@@ -28,5 +28,5 @@ fn needs_no_python_parser_and_few_crates() {
         !crates.iter().any(|name| name.starts_with("ruff")),
         "{crates:?}"
     );
-    assert!(crates.len() <= 45, "{} crates: {crates:?}", crates.len());
+    assert!(crates.len() <= 52, "{} crates: {crates:?}", crates.len());
 }

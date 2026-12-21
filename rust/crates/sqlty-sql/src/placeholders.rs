@@ -27,6 +27,9 @@ pub struct Styles {
     pub colon_names: bool,
     /// `@name` and `$name` (SQLite).
     pub sigil_names: bool,
+    /// `@name` as pgx's `NamedArgs` reads it: any `@` before a name, with written `$N`
+    /// listed and dollar quotes skipped.
+    pub pgx_names: bool,
     /// Respell as `$N`, which only PostgreSQL's parser reads as a placeholder; else as `?N`,
     /// which every dialect's does.
     pub dollar_numbers: bool,
@@ -51,7 +54,8 @@ pub struct Rewritten {
     /// Name of `$1`, `$2`, ... as far as the rewrite numbered them: `None` for a positional
     /// placeholder. `$N` written in the query are not listed.
     pub names: Vec<Option<String>>,
-    pub(crate) numbered: Vec<(std::ops::Range<usize>, usize)>,
+    /// Where each placeholder was in the query, and its number.
+    pub numbered: Vec<(std::ops::Range<usize>, usize)>,
 }
 
 /// `sql` with its placeholders respelled `$N` or `?N` (see [`Styles::dollar_numbers`]),
@@ -103,6 +107,84 @@ pub fn rewrite(sql: &str, styles: Styles) -> Rewritten {
     }
 }
 
+/// `sql` with pgx's `@name` placeholders respelled `$N`, as pgx's `NamedArgs` rewrite does:
+/// `@`, then an ASCII letter or `_`, then ASCII letters, digits or `_`, outside strings,
+/// quoted identifiers, dollar quotes and comments; a name used again keeps its number.
+/// `$N` written in the query stays and is listed in `numbered`, as pgx leaves it.
+///
+/// ```
+/// use sqlty_sql::placeholders::pgx_names;
+///
+/// let found = pgx_names("SELECT @a, $1, @b, @a, '@c', $$@d$$, x @@y, @ 1, a@>b");
+/// assert_eq!(found.text, "SELECT $1, $1, $2, $1, '@c', $$@d$$, x @$3, @ 1, a@>b");
+/// assert_eq!(found.names, [Some("a".to_string()), Some("b".to_string()), Some("y".to_string())]);
+/// ```
+pub fn pgx_names(sql: &str) -> Rewritten {
+    rewrite(
+        sql,
+        Styles {
+            pgx_names: true,
+            dollar_numbers: true,
+            ..Styles::default()
+        },
+    )
+}
+
+fn pgx_name(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
+    name_after(sql, at).map(|(end, name)| (end, Token::Named(name)))
+}
+
+fn name_after(sql: &str, at: usize) -> Option<(usize, &str)> {
+    let rest = sql.get(at + 1..)?;
+    if !rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        return None;
+    }
+    let len = rest
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        .count();
+    Some((at + 1 + len, rest.get(..len)?))
+}
+
+fn dollar_number(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
+    if in_identifier(sql.as_bytes(), at) {
+        return None;
+    }
+    let rest = sql.get(at + 1..)?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let number = rest.get(..digits)?.parse().ok()?;
+    Some((at + 1 + digits, Token::Numbered(number)))
+}
+
+fn in_identifier(bytes: &[u8], at: usize) -> bool {
+    at.checked_sub(1)
+        .and_then(|before| bytes.get(before))
+        .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$'))
+}
+
+fn dollar_quote_end(sql: &str, at: usize) -> Option<usize> {
+    if in_identifier(sql.as_bytes(), at) {
+        return None;
+    }
+    let rest = sql.get(at + 1..)?;
+    let tag_len = rest
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        .count();
+    let tag_end = at + 1 + tag_len;
+    if sql.as_bytes().get(tag_end) != Some(&b'$') || rest.starts_with(|c: char| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let tag = sql.get(at..=tag_end)?;
+    let body = tag_end + 1;
+    Some(
+        sql.get(body..)?
+            .find(tag)
+            .map_or(sql.len(), |n| body + n + tag.len()),
+    )
+}
+
 pub(crate) fn repeats_name(sql: &str, styles: Styles) -> bool {
     let mut seen = std::collections::HashSet::new();
     let mut repeated = false;
@@ -149,6 +231,31 @@ pub fn percent_placeholders_in(sql: &str, backslash_escapes: bool) -> Vec<std::o
     found
 }
 
+/// Whether `sql` writes a `::` outside its strings, quoted identifiers and comments, which a
+/// driver that binds `:name` itself may read as an escaped `:`.
+///
+/// ```
+/// use sqlty_sql::placeholders::has_double_colon;
+///
+/// assert!(has_double_colon("SELECT :id::int"));
+/// assert!(!has_double_colon("SELECT '::' -- ::"));
+/// ```
+pub fn has_double_colon(sql: &str) -> bool {
+    let bytes = sql.as_bytes();
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        i = match (byte, bytes.get(i + 1)) {
+            (b'\'', _) => quoted_end(bytes, i, escape_string(bytes, i)),
+            (b'"' | b'`', _) => quoted_end(bytes, i, false),
+            (b'-', Some(b'-')) => line_end(bytes, i),
+            (b'/', Some(b'*')) => block_comment_end(bytes, i),
+            (b':', Some(b':')) => return true,
+            _ => i + 1,
+        };
+    }
+    false
+}
+
 fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, Token<'s>)) {
     let bytes = sql.as_bytes();
     let mut i = 0;
@@ -161,8 +268,15 @@ fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, To
             )),
             b'"' => Some(quoted_end(bytes, i, styles.backslash_escapes)),
             b'`' => Some(quoted_end(bytes, i, false)),
+            b'-' if bytes.get(i + 1) == Some(&b'-') && styles.pgx_names => {
+                Some(line_end_at(bytes, i, b"\n\r"))
+            }
             b'-' if bytes.get(i + 1) == Some(&b'-') => Some(line_end(bytes, i)),
+            b'/' if bytes.get(i + 1) == Some(&b'*') && styles.pgx_names => {
+                Some(crate::ddl::block_comment_end(bytes, i))
+            }
             b'/' if bytes.get(i + 1) == Some(&b'*') => Some(block_comment_end(bytes, i)),
+            b'$' if styles.pgx_names => dollar_quote_end(sql, i),
             _ => None,
         };
         if let Some(end) = skip_to {
@@ -170,6 +284,8 @@ fn scan<'s>(sql: &'s str, styles: Styles, mut found: impl FnMut(usize, usize, To
             continue;
         }
         let placeholder = match bytes[i] {
+            b'@' if styles.pgx_names => pgx_name(sql, i),
+            b'$' if styles.pgx_names => dollar_number(sql, i),
             b'%' => percent(sql, i),
             b'?' if styles.question_marks && !matches!(bytes.get(i + 1), Some(b'|' | b'&')) => {
                 question_mark(sql, i)
@@ -231,18 +347,11 @@ fn colon_name(sql: &str, at: usize) -> Option<(usize, Token<'_>)> {
     {
         return None;
     }
-    let first = *bytes.get(at + 1)?;
-    if !(first.is_ascii_alphabetic() || first == b'_') {
+    let (end, name) = name_after(sql, at)?;
+    if bytes.get(end) == Some(&b':') {
         return None;
     }
-    let len = sql[at + 1..]
-        .bytes()
-        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-        .count();
-    if bytes.get(at + 1 + len) == Some(&b':') {
-        return None;
-    }
-    Some((at + 1 + len, Token::Named(&sql[at + 1..at + 1 + len])))
+    Some((end, Token::Named(name)))
 }
 
 fn is_name(name: &str) -> bool {
@@ -274,9 +383,13 @@ fn quoted_end(bytes: &[u8], start: usize, backslashes: bool) -> usize {
 }
 
 fn line_end(bytes: &[u8], start: usize) -> usize {
+    line_end_at(bytes, start, b"\n")
+}
+
+fn line_end_at(bytes: &[u8], start: usize, ends: &[u8]) -> usize {
     bytes[start..]
         .iter()
-        .position(|b| *b == b'\n')
+        .position(|b| ends.contains(b))
         .map_or(bytes.len(), |n| start + n)
 }
 

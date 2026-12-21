@@ -4,7 +4,7 @@ import { registerCommands } from "./commands";
 import { loadEngine, startEngine } from "./engine";
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const output = vscode.window.createOutputChannel("sqlty", { log: true });
+  const output = vscode.window.createOutputChannel("SQLTy", { log: true });
   let wasm: ReturnType<typeof loadEngine> | undefined;
   const started = await startEngine(context.extensionUri, output);
   context.subscriptions.push(

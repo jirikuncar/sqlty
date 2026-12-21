@@ -1,10 +1,10 @@
 ---
-description: How to use the sqlty VS Code extension to see SQL diagnostics in Python as you type, with quick fixes, column completion and SQL highlighting.
+description: How to use the SQLTy VS Code extension to see SQL diagnostics in Python as you type, with quick fixes, column completion and SQL highlighting.
 ---
 
 # VS Code
 
-The sqlty extension shows what `sqlty check` reports while you type, each diagnostic
+The SQLTy extension shows what `sqlty check` reports while you type, each diagnostic
 under the name, row type or query it is about, with the fix of `sqlty check --fix` as a
 quick fix.
 
@@ -31,7 +31,7 @@ rule's page.
 
 ## Install
 
-Install **sqlty** from the
+Install **SQLTy** from the
 [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty),
 or from [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty) in Cursor, VSCodium and
 other editors built on VS Code:
@@ -40,14 +40,14 @@ other editors built on VS Code:
 code --install-extension jirikuncar.sqlty
 ```
 
-The extension runs `sqlty server` from your project's environment, so add sqlty there:
+The extension runs `sqlty server` from your project's environment, so add SQLTy there:
 
 ```bash
 uv add --dev sqlty
 ```
 
-!!! info "The editor and CI run the same sqlty"
-    The extension bundles no sqlty. It runs the version your project pins, with your
+!!! info "The editor and CI run the same SQLTy"
+    The extension bundles no SQLTy. It runs the version your project pins, with your
     `[tool.sqlty]` settings, so it reports what `sqlty check` reports in CI.
 
 ## How the server is found
@@ -60,7 +60,7 @@ The first `sqlty` of version 0.3.0 or newer runs:
 | 2 | `python -m sqlty` of the interpreter | `sqlty.interpreter`, else the one selected in the Python extension |
 | 3 | `sqlty` on `PATH` | Your shell |
 
-!!! warning "An older sqlty is skipped"
+!!! warning "An older SQLTy is skipped"
     The extension reads `sqlty --version` and skips a `sqlty` older than it supports,
     even one in `sqlty.path`: an older server would start and quietly miss the settings it
     predates, such as `sqlty.breaking.against`. When every `sqlty` found is older, the error
@@ -68,7 +68,7 @@ The first `sqlty` of version 0.3.0 or newer runs:
     `uv add --dev 'sqlty>=0.3.0'`.
 
 The extension restarts the server when one of these changes, or when you run
-**sqlty: Restart Server**. Saving `sqlty.toml`, `pyproject.toml`, `Cargo.toml` or a `.sql` file reloads the
+**SQLTy: Restart Server**. Saving `sqlty.toml`, `pyproject.toml`, `Cargo.toml` or a `.sql` file reloads the
 project's settings and schema without a restart.
 
 In a multi-root workspace each folder gets its own server, found with that folder's settings
@@ -113,22 +113,22 @@ Open the Command Palette (Ctrl+Shift+P, or Cmd+Shift+P on macOS) and type `sqlty
 
 | Command | What it does |
 |---------|--------------|
-| **sqlty: Fix All in File** | `sqlty check --fix` on the file, as `source.fixAll.sqlty` |
-| **sqlty: Format Queries in File** | `sqlty format` on the file, as `source.format.sqlty` |
-| **sqlty: Wrap Queries in SQL[T]** | `sqlty rewrite` on the file, as `source.rewrite.sqlty` |
-| **sqlty: Strip SQL[T] Wrappers** | `sqlty strip` on the file, as `source.strip.sqlty` |
-| **sqlty: Check Workspace** | `sqlty check` of each workspace folder, in the Problems panel |
-| **sqlty: Check Breaking Changes Against...** | Picks a branch, tag, snapshot or schema for `sqlty.breaking.against` |
-| **sqlty: Explain Rule...** | Opens the page of a rule; the rules under the cursor come first |
-| **sqlty: Open in Playground** | Opens the file, its schema and its settings in the [playground](../playground.md), and copies the link |
-| **sqlty: Restart Server** | Starts `sqlty server` again |
-| **sqlty: Show Logs** | Shows the **sqlty** output channel |
-| **sqlty: Show Debug Information** | Logs which `sqlty` runs, from where and with which settings, and copies it for a bug report |
+| **SQLTy: Fix All in File** | `sqlty check --fix` on the file, as `source.fixAll.sqlty` |
+| **SQLTy: Format Queries in File** | `sqlty format` on the file, as `source.format.sqlty` |
+| **SQLTy: Wrap Queries in SQL[T]** | `sqlty rewrite` on the file, as `source.rewrite.sqlty` |
+| **SQLTy: Strip SQL[T] Wrappers** | `sqlty strip` on the file, as `source.strip.sqlty` |
+| **SQLTy: Check Workspace** | `sqlty check` of each workspace folder, in the Problems panel |
+| **SQLTy: Check Breaking Changes Against...** | Picks a branch, tag, snapshot or schema for `sqlty.breaking.against` |
+| **SQLTy: Explain Rule...** | Opens the page of a rule; the rules under the cursor come first |
+| **SQLTy: Open in Playground** | Opens the file, its schema and its settings in the [playground](../playground.md), and copies the link |
+| **SQLTy: Restart Server** | Starts `sqlty server` again |
+| **SQLTy: Show Logs** | Shows the **SQLTy** output channel |
+| **SQLTy: Show Debug Information** | Logs which `sqlty` runs, from where and with which settings, and copies it for a bug report |
 
 The server checks the files open in the editor. **Check Workspace** runs `sqlty check`
 once for the rest; a file you open is the server's again.
 
-!!! note "Wrap and strip need sqlty 0.6.0"
+!!! note "Wrap and strip need `sqlty` 0.6.0"
     An older `sqlty server` has no `source.rewrite.sqlty` or `source.strip.sqlty`
     action, and the command says so.
 
@@ -217,12 +217,12 @@ run("SELECT <CURSOR> FROM users")
 ```
 
 !!! note "Other suggestions stay in the list"
-    VS Code merges the suggestions of every extension. Inside a query string, sqlty's
+    VS Code merges the suggestions of every extension. Inside a query string, SQLTy's
     come first, ranked by `sortText`, and the Python extension's word suggestions
     follow: a language server cannot remove the suggestions of another.
 
 Turn it off with `"sqlty.completion.enable": false`; the server then does no completion
-work. It needs sqlty 0.4.0 or newer, and with an older one the output channel says so.
+work. It needs `sqlty` 0.4.0 or newer, and with an older one the output channel says so.
 
 ## Hover
 
@@ -252,7 +252,7 @@ q = "--sql\nSELECT user_id, SUM(total) AS spe<CURSOR>nt FROM orders GROUP BY use
 # hover: PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( smallint ) → bigint, sum ( integer ) → bigint)
 ```
 
-VS Code shows the hovers of every extension together, so sqlty's sits next to Pylance's.
+VS Code shows the hovers of every extension together, so SQLTy's sits next to Pylance's.
 
 ## Signature help
 
@@ -338,7 +338,7 @@ string is colored with up to three `#`.
 In TypeScript and JavaScript, the server also completes and hovers the SQL of the tagged
 templates that [`@sqlty/eslint-plugin`](eslint.md) checks, `` sql`...` `` by default: set
 `sqlty.typescript.targets` to the plugin's `targets`, and put the schema in a `sqlty.toml`:
-the extension starts in a folder that has one, so a TypeScript project without sqlty never
+the extension starts in a folder that has one, so a TypeScript project without SQLTy never
 looks for a server. ESLint reports their diagnostics. The bundled engine of Restricted Mode
 and VS Code for the Web reads Python only. Their colors stay those of the TypeScript server, since VS
 Code shows one source of semantic tokens per file; the marker above colors a template.
@@ -348,7 +348,7 @@ Code shows one source of semantic tokens per file; the marker above colors a tem
     `"rust-analyzer.semanticHighlighting.strings.enable": false`. gopls sends no semantic
     tokens unless `ui.semanticTokens` is on.
 
-In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (sqlty 0.9.1 or
+In a `.sql` file that [`queries`](../guide/sql-files.md) names, the server (`sqlty` 0.9.1 or
 newer) colors names by what they resolve to in the schema: tables, views, schemas, aliases,
 CTEs and columns; `sqlty.highlighting.enable` turns it off. Python files keep Pylance's
 semantic tokens, since VS Code shows one provider per file.
@@ -356,7 +356,7 @@ semantic tokens, since VS Code shows one provider per file.
 !!! tip "Strings marked for another highlighter"
     [python-string-sql](https://marketplace.visualstudio.com/items?itemName=ptweir.python-string-sql),
     [Inline SQL](https://marketplace.visualstudio.com/items?itemName=qufiwefefwoyn.inline-sql-syntax)
-    and other SQL highlighters for Python mark strings with the same `--sql` comment, so sqlty
+    and other SQL highlighters for Python mark strings with the same `--sql` comment, so SQLTy
     highlights and checks them as they are. Keep one highlighter enabled, so one grammar colors
     each string.
 
@@ -382,7 +382,7 @@ fix belongs to the migration or the code, depending on which ships first.
 
 !!! note "A moved baseline is read again on reload"
     The server resolves `main` when the project loads. When `main` moves, save a schema
-    or run **sqlty: Restart Server**.
+    or run **SQLTy: Restart Server**.
 
 ## Settings
 
@@ -394,7 +394,7 @@ fix belongs to the migration or the code, depending on which ships first.
 | `sqlty.breaking.direction` | `both` | `both`, `forward` or `backward` |
 | `sqlty.completion.enable` | `true` | Complete table, column and function names in query strings |
 | `sqlty.typescript.targets` | `[{"tag": "sql"}]` | The tagged templates of TypeScript and JavaScript files to complete and hover SQL in, as the `targets` of `@sqlty/eslint-plugin` |
-| `sqlty.trace.server` | `off` | Log the protocol messages in the **sqlty** output channel |
+| `sqlty.trace.server` | `off` | Log the protocol messages in the **SQLTy** output channel |
 
 ## Restricted Mode
 
@@ -423,12 +423,12 @@ to try it: install the recommended **SQLTy** extension when VS Code offers it, t
 `queries.py` of another example. Each example has its own `pyproject.toml`, so each is
 checked against its own schema.
 
-!!! note "Needs sqlty 0.6.0"
+!!! note "Needs `sqlty` 0.6.0"
     vscode.dev and github.dev install the extension from the Marketplace. The engine
-    ships with sqlty 0.6.0; earlier releases of the web extension highlight only.
+    ships with `sqlty` 0.6.0; earlier releases of the web extension highlight only.
 
 The configuration is found as `sqlty check` finds it: the closest `sqlty.toml`,
-`pyproject.toml` with `[tool.sqlty]` or `Cargo.toml` with a sqlty table above each file,
+`pyproject.toml` with `[tool.sqlty]` or `Cargo.toml` with a SQLTy table above each file,
 with `extend` applied, so each project of a monorepo gets its own. The engine reads
 `dialect`, `schema`, `rules`, `types`, `import-style` and `param-types`.
 

@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
-use lsp_server::Response;
 use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, MessageType, OneOf, Uri};
 
 use crate::editor::{diff, LineIndex};
@@ -10,6 +9,7 @@ use crate::highlight;
 use crate::model::Workspace;
 use crate::requests::{FORMAT, REWRITE, STRIP};
 use crate::session::{Job, Settings, Shared};
+use crate::transport::Outgoing;
 
 pub(crate) fn work<W, F>(
     queue: &Receiver<Job>,
@@ -38,7 +38,7 @@ pub(crate) fn work<W, F>(
                         .filter_map(|kind| source_action(&mut workspaces, shared, &uri, kind))
                         .map(CodeActionOrCommand::CodeAction)
                         .collect();
-                    shared.send(Response::new_ok(id, actions));
+                    shared.send(&Outgoing::response(id, actions));
                 }
                 Job::Check(uri) => {
                     checks.retain(|queued| *queued != uri);

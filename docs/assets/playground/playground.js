@@ -593,7 +593,7 @@ async function start(root, signal) {
     const tab = root.querySelector('[data-tab="breaking"]');
     tab.textContent = "Breaking";
     if (crashed) {
-      list.replaceChildren(tag("li", "sqlty crashed: see Problems."));
+      list.replaceChildren(tag("li", "SQLTy crashed: see Problems."));
       return;
     }
     if (!models.before.getValue().trim()) {
@@ -848,7 +848,7 @@ async function start(root, signal) {
       editor.pushUndoStop();
     };
     root.querySelector(`[data-${button}]`).addEventListener("click", run);
-    editor.addAction({ id: `sqlty.${button}`, label: `sqlty: ${title}`, contextMenuGroupId: "sqlty", run });
+    editor.addAction({ id: `sqlty.${button}`, label: `SQLTy: ${title}`, contextMenuGroupId: "sqlty", run });
   }
   const copyLink = async () => {
     const link = await share();
@@ -886,10 +886,10 @@ async function start(root, signal) {
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyP, () =>
     editor.trigger("sqlty", "editor.action.quickCommand", null),
   );
-  editor.addAction({ id: "sqlty.copyLink", label: "sqlty: Copy Share Link", contextMenuGroupId: "sqlty", run: copyLink });
+  editor.addAction({ id: "sqlty.copyLink", label: "SQLTy: Copy Share Link", contextMenuGroupId: "sqlty", run: copyLink });
   editor.addAction({
     id: "sqlty.explainRule",
-    label: "sqlty: Explain Rule",
+    label: "SQLTy: Explain Rule",
     contextMenuGroupId: "sqlty",
     run: () => {
       const model = editor.getModel();
@@ -1013,7 +1013,7 @@ async function start(root, signal) {
         const { schema, dialect: chosenDialect, config } = request("analyze");
         const { sql, attempts } = await llm.answer({
           complete: (conversation) => {
-            if (conversation.length > 2) status.textContent = `sqlty found problems, asking again (${(conversation.length - 2) / 2})...`;
+            if (conversation.length > 2) status.textContent = `SQLTy found problems, asking again (${(conversation.length - 2) / 2})...`;
             return loaded.complete(conversation);
           },
           engine: ask,
@@ -1084,7 +1084,7 @@ async function engine() {
       ask = await (await import(glue)).load(wasm);
       URL.revokeObjectURL(glue);
     } catch (error) {
-      fellBack = `sqlty ${RELEASE} did not load (${error.message}), so this is main.`;
+      fellBack = `SQLTy ${RELEASE} did not load (${error.message}), so this is main.`;
       const url = new URL(location.href);
       url.searchParams.delete("version");
       history.replaceState(null, "", url);

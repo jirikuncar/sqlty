@@ -242,7 +242,7 @@ def test_reviewed(case: tuple[dict[str, str], str, int]) -> None:
 
 def test_registered_file_rust_does_not_read(tmp_path: Path) -> None:
     helper = "def run(sql, row=None, params=()): ...\n"
-    for name, text in (("broken", "def run(:\n"), ("big", helper + "#" * 300_000)):
+    for name, text in (("broken", "def run(:\n"), ("big", helper + "#" * 1_100_000)):
         first, second = tmp_path / name / "one", tmp_path / name / "two"
         first.mkdir(parents=True)
         second.mkdir()

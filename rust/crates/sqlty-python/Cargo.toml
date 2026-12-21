@@ -20,6 +20,7 @@ ruff_text_size.workspace = true
 recursive.workspace = true
 stacker = "0.1"
 sqlty-config.workspace = true
+sqlty-drivers.workspace = true
 sqlty-rules.workspace = true
 sqlty-sql.workspace = true
 regex.workspace = true

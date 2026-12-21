@@ -6,7 +6,7 @@
 (?i)nullability
 (?i)nullable
 (?i)postgres
-(?i)sqlty
+SQLTy
 (?i)sqlx
 (?i)subqueries
 (?i)unaliased
@@ -54,6 +54,7 @@ insta
 isort
 Jiri
 JOINs
+jiter
 json
 Kuncar
 Kysely

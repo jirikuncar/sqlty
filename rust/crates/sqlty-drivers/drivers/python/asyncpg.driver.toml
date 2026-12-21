@@ -1,0 +1,189 @@
+[driver]
+id = "python.asyncpg"
+language = "python"
+package = "asyncpg"
+dialects = ["postgres"]
+behaviours = ["untyped-parameters"]
+via = ["acquire"]
+rows = "`asyncpg.Record`s"
+typed-rows = "`sqlty.drivers.asyncpg.fetch`"
+reference = "asyncpg documentation, asyncpg Usage, Type Conversion"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg decodes and encodes values with its own codecs, which differ from psycopg's for json, bit strings, geometry and ranges."
+
+[[receivers]]
+id = "python.asyncpg.connections"
+classes = ["asyncpg.Connection", "asyncpg.Pool"]
+constructors = ["asyncpg.connect", "asyncpg.create_pool"]
+reference = "asyncpg 0.32 documentation, API Reference: connect, create_pool, Pool.acquire"
+docs = "https://magicstack.github.io/asyncpg/current/api/index.html#connection"
+versions = ">=0.25"
+reasoning = "A connection and a pool run the same query methods; a pool's acquire() returns a connection."
+
+[[calls]]
+id = "python.asyncpg.execute"
+methods = ["execute"]
+params = "variadic"
+reference = "asyncpg 0.32 source, Connection.execute(query, *args, timeout=None)"
+docs = "https://magicstack.github.io/asyncpg/current/api/index.html#asyncpg.connection.Connection.execute"
+versions = ">=0.25"
+reasoning = "Each argument after the query is one parameter."
+
+[[calls]]
+id = "python.asyncpg.fetch"
+methods = ["fetch"]
+params = "variadic"
+rows = true
+reads = "fetch"
+reference = "asyncpg 0.32 source, Connection.fetch(query, *args, timeout=None, record_class=None)"
+docs = "https://magicstack.github.io/asyncpg/current/api/index.html#asyncpg.connection.Connection.fetch"
+versions = ">=0.25"
+reasoning = "Each argument after the query is one parameter; it returns the rows as Records."
+
+[[calls]]
+id = "python.asyncpg.fetchrow"
+methods = ["fetchrow"]
+params = "variadic"
+rows = true
+reads = "fetchrow"
+reference = "asyncpg 0.32 source, Connection.fetchrow(query, *args, timeout=None, record_class=None)"
+docs = "https://magicstack.github.io/asyncpg/current/api/index.html#asyncpg.connection.Connection.fetchrow"
+versions = ">=0.25"
+reasoning = "Each argument after the query is one parameter; it returns the first row as a Record."
+
+[[calls]]
+id = "python.asyncpg.fetchval"
+methods = ["fetchval"]
+params = "variadic"
+reads = "fetchval"
+reference = "asyncpg 0.32 source, Connection.fetchval(query, *args, column=0, timeout=None)"
+docs = "https://magicstack.github.io/asyncpg/current/api/index.html#asyncpg.connection.Connection.fetchval"
+versions = ">=0.25"
+reasoning = "Each argument after the query is one parameter; it returns a column of the first row."
+
+[[calls]]
+id = "python.asyncpg.executemany"
+methods = ["executemany"]
+params = "variadic-rows"
+keywords = ["args"]
+reference = "asyncpg 0.32 source, Connection.executemany(command, args, *, timeout=None)"
+docs = "https://magicstack.github.io/asyncpg/current/api/index.html#asyncpg.connection.Connection.executemany"
+versions = ">=0.25"
+reasoning = "args holds one sequence of parameters per execution."
+
+[[calls]]
+id = "python.asyncpg.fetchmany"
+methods = ["fetchmany"]
+params = "variadic-rows"
+keywords = ["args"]
+rows = true
+reads = "fetchmany"
+reference = "asyncpg 0.32 source, Connection.fetchmany(query, args, *, timeout=None, record_class=None)"
+docs = "https://magicstack.github.io/asyncpg/current/api/index.html#asyncpg.connection.Connection.fetchmany"
+versions = ">=0.25"
+reasoning = "args holds one sequence of parameters per execution; it returns the rows as Records."
+
+[[calls]]
+id = "python.asyncpg.helper-execute"
+functions = ["sqlty.drivers.asyncpg.execute"]
+query = 1
+params = "variadic"
+reference = "sqlty source, src/sqlty/drivers/asyncpg.py execute(conn, query, *args)"
+docs = "https://sqlty.kuncar.dev/guide/drivers-and-orms/"
+versions = ">=0.5"
+reasoning = "The helper runs Connection.execute with the arguments after the query as its parameters."
+
+[[calls]]
+id = "python.asyncpg.helper-fetch"
+functions = ["sqlty.drivers.asyncpg.fetch"]
+query = 1
+params = "variadic"
+reads = "fetch"
+builds-rows = true
+reference = "sqlty source, src/sqlty/drivers/asyncpg.py fetch(conn, query, *args)"
+docs = "https://sqlty.kuncar.dev/guide/drivers-and-orms/"
+versions = ">=0.5"
+reasoning = "The helper runs Connection.fetch with the arguments after the query as its parameters."
+
+[[calls]]
+id = "python.asyncpg.helper-fetchrow"
+functions = ["sqlty.drivers.asyncpg.fetchrow"]
+query = 1
+params = "variadic"
+reads = "fetchrow"
+builds-rows = true
+reference = "sqlty source, src/sqlty/drivers/asyncpg.py fetchrow(conn, query, *args)"
+docs = "https://sqlty.kuncar.dev/guide/drivers-and-orms/"
+versions = ">=0.5"
+reasoning = "The helper runs Connection.fetchrow with the arguments after the query as its parameters."
+
+[[calls]]
+id = "python.asyncpg.helper-fetchval"
+functions = ["sqlty.drivers.asyncpg.fetchval"]
+query = 1
+params = "variadic"
+reads = "fetchval"
+reference = "sqlty source, src/sqlty/drivers/asyncpg.py fetchval(conn, query, *args)"
+docs = "https://sqlty.kuncar.dev/guide/drivers-and-orms/"
+versions = ">=0.5"
+reasoning = "The helper runs Connection.fetchval with the arguments after the query as its parameters."
+
+[[values]]
+id = "python.asyncpg.ranges"
+reference = "asyncpg documentation, Type Conversion: anyrange as asyncpg.Range, anymultirange as list[asyncpg.Range] (since 0.25.0)"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg loads a range as asyncpg.Range and a multirange as a list of them."
+
+[values.reads]
+INT4RANGE = "asyncpg.Range[int]"
+INT4MULTIRANGE = "list[asyncpg.Range[int]]"
+INT8RANGE = "asyncpg.Range[int]"
+INT8MULTIRANGE = "list[asyncpg.Range[int]]"
+NUMRANGE = "asyncpg.Range[decimal.Decimal]"
+NUMMULTIRANGE = "list[asyncpg.Range[decimal.Decimal]]"
+DATERANGE = "asyncpg.Range[datetime.date]"
+DATEMULTIRANGE = "list[asyncpg.Range[datetime.date]]"
+TSRANGE = "asyncpg.Range[datetime.datetime]"
+TSMULTIRANGE = "list[asyncpg.Range[datetime.datetime]]"
+TSTZRANGE = "asyncpg.Range[datetime.datetime]"
+TSTZMULTIRANGE = "list[asyncpg.Range[datetime.datetime]]"
+
+[[values]]
+id = "python.asyncpg.text-json"
+reference = "asyncpg documentation, Type Conversion: json, jsonb as str"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg returns json and jsonb as their text unless the connection sets a codec."
+
+[values.reads]
+JSON = "str"
+JSONB = "str"
+
+[[values]]
+id = "python.asyncpg.own-classes"
+reference = "asyncpg documentation, Type Conversion: bit, varbit as asyncpg.BitString; point, line, lseg, box, path, polygon, circle as asyncpg classes; oid8 as int"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg loads bit strings and geometric types as its own classes and oid8 as int."
+
+[values.reads]
+BIT = "asyncpg.BitString"
+VARBIT = "asyncpg.BitString"
+POINT = "asyncpg.Point"
+LINE = "asyncpg.Line"
+LSEG = "asyncpg.LineSegment"
+BOX = "asyncpg.Box"
+PATH = "asyncpg.Path"
+POLYGON = "asyncpg.Polygon"
+CIRCLE = "asyncpg.Circle"
+OID8 = "int"
+
+[[sends]]
+id = "python.asyncpg.binary-params"
+strict = ["int", "float", "bool", "bytes", "datetime.date", "datetime.datetime", "datetime.time", "datetime.timedelta", "list"]
+reference = "asyncpg documentation, Type Conversion: asyncpg encodes each argument with the codec of the type the server inferred"
+docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
+versions = ">=0.25"
+reasoning = "asyncpg encodes parameters in binary by their PostgreSQL type, so it raises DataError for a str where a number, bool, bytes, date, time, interval or array is expected."

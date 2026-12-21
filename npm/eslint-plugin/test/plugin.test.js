@@ -59,6 +59,8 @@ test("sqlty.toml gives the schema and rules when the options do not", async () =
   };
   assert.deepEqual(await lint({}), ["column `nme` does not exist in `pets` [unknown-column]"]);
   assert.deepEqual(await lint({ rules: { "unknown-column": "ignore", "unknown-table": "error" } }), ["table `nowhere` is not defined in the schema [unknown-table]"]);
+  fs.writeFileSync(path.join(root, "sqlty.toml"), 'migrations = "db/migrations"\n');
+  assert.deepEqual(await lint({}), ["table `pets` is not defined in the schema [unknown-table]", "table `nowhere` is not defined in the schema [unknown-table]"]);
 });
 
 test("a file reads the schema, dialect and rules of its database and overrides, under the ESLint options", async () => {
@@ -125,4 +127,5 @@ test("the driver follows the dialect, and one of another dialect is a configurat
   assert.deepEqual(await lint({ dialect: "mysql" }), ["Query is missing its row type: { big: number; active: number; born: Date } [stale-rewrite]"]);
   assert.deepEqual(await lint({ dialect: "sqlite", driver: "better-sqlite3" }), ["Query is missing its row type: { big: number; active: number; born: string } [stale-rewrite]"]);
   await assert.rejects(lint({ dialect: "mysql", driver: "postgres" }), /sqlty: driver "postgres" does not fit dialect "mysql"; use "mysql2"/);
+  await assert.rejects(lint({ dialect: "postgres", driver: "slonik" }), /sqlty: driver "slonik" is not one of: better-sqlite3, mysql2, pg, postgres/);
 });

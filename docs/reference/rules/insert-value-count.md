@@ -63,5 +63,5 @@ insert-value-count = "warn"
 ```
 
 Needs a [schema](../../guide/schema-inference.md) and is judged in the
-`postgres`, `mysql` and `sqlite` dialects. A query source whose columns sqlty
+`postgres`, `mysql` and `sqlite` dialects. A query source whose columns SQLTy
 can't count, such as `SELECT *` over a table it doesn't know, is not checked.

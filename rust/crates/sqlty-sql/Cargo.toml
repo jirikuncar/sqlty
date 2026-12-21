@@ -14,12 +14,14 @@ workspace = true
 [dependencies]
 aho-corasick.workspace = true
 foldhash.workspace = true
+jiter.workspace = true
 rayon = "1.12"
 sqlparser.workspace = true
 recursive.workspace = true
 stacker = "0.1"
 regex.workspace = true
 rustc-hash.workspace = true
+sqlty-drivers.workspace = true
 sqlty-rules.workspace = true
 thiserror.workspace = true
 

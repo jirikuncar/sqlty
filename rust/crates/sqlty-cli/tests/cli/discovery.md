@@ -32,7 +32,7 @@ $ sqlty check --statistics app
 ? 1
 app/q.py:1: [unknown-column] column `nope` does not exist in `users`
 Found 1 error(s)
-Queries: 0 typed, 1 partially typed, 0 unparsed, 0 skipped
+Queries: 1 (0 typed, 1 partially typed, 0 without rows, 0 unparsed, 0 skipped)
 
 $ sqlty check --show-files . generated
 app/q.py

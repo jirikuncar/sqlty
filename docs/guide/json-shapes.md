@@ -1,11 +1,11 @@
 ---
-description: How sqlty types JSON objects and arrays built inside a PostgreSQL query, so a nested API response from one query is still type-checked.
+description: How SQLTy types JSON objects and arrays built inside a PostgreSQL query, so a nested API response from one query is still type-checked.
 ---
 
 # JSON shapes
 
-A JSON column is `Any` to sqlty: the schema says `JSONB` and nothing more. A query that
-*builds* the JSON says much more, and sqlty reads it. This is how a nested API response
+A JSON column is `Any` to SQLTy: the schema says `JSONB` and nothing more. A query that
+*builds* the JSON says much more, and SQLTy reads it. This is how a nested API response
 comes out of one query and still gets checked.
 
 The examples on this page use this schema:
@@ -63,7 +63,7 @@ GROUP BY o.id""")
 # error:
 ```
 
-The `lines` column is `Any` for the type checker, but sqlty knows more:
+The `lines` column is `Any` for the type checker, but SQLTy knows more:
 
 ```sql
 SELECT coalesce(
@@ -120,7 +120,7 @@ annotation cannot hold what the query builds, with the path to it (`lines[].qty`
 nested `Line` can be a `TypedDict`; `list[...]`, `dict[str, ...]` and unions with `None` are
 followed too.
 
-## Shapes sqlty knows
+## Shapes SQLTy knows
 
 | Query | Shape |
 |-------|-------|
@@ -149,14 +149,14 @@ SELECT jsonb_build_object('id', id, 'note', note) FROM lines
 ```
 
 `note?` may be missing: only one branch builds it, so a `TypedDict` must declare it
-`NotRequired`. `-- json:` in the examples above is the shape sqlty reads for each column.
+`NotRequired`. `-- json:` in the examples above is the shape SQLTy reads for each column.
 
 ## What is not checked
 
 A shape is known only when the query builds the JSON. A JSON column read from a table
 (`SELECT prefs FROM users`), `||`, `jsonb_set()`, a `->` into such a column and anything
-else sqlty cannot read has no shape, and every annotation fits it. So does an annotation
-of `Any`, `object` or a class sqlty cannot see into, such as an imported one or a Pydantic
+else SQLTy cannot read has no shape, and every annotation fits it. So does an annotation
+of `Any`, `object` or a class SQLTy cannot see into, such as an imported one or a Pydantic
 model. A `dict[str, Any]` fits any object or map, but not an array.
 
 Shapes are inferred for PostgreSQL and for MySQL's `JSON_OBJECT`, `JSON_ARRAY`,
@@ -209,7 +209,7 @@ needs nothing. Turn it on where the JSON reaches typed code, such as an API resp
 ## JSON of unknown shape
 
 A JSON column read from a table, `->`, `#>` and `jsonb_array_elements()` have no shape
-sqlty can read, and `typing.Any` lets code use their value without a check. With
+SQLTy can read, and `typing.Any` lets code use their value without a check. With
 `json-types = "sqlty.JSON"`, `rewrite` types them [`sqlty.JSON`](../reference/python-api.md#json)
 instead, the value psycopg decodes, and generates `TypedDict`s as `"typing.TypedDict"` does.
 

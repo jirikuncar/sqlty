@@ -106,7 +106,7 @@ impl Baseline {
                 ))
             }
         };
-        let file: File = serde_json::from_slice(&data)
+        let file: File = jiter::serde::from_slice(&data)
             .map_err(|error| format!("baseline {shown} is not a sqlty baseline: {error}"))?;
         if file.version != VERSION {
             return Err(format!(

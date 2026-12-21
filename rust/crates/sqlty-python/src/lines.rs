@@ -8,10 +8,18 @@ pub struct Lines(Vec<usize>);
 impl Lines {
     /// The line starts of `source`.
     pub fn new(source: &str) -> Self {
+        Self::first(source, usize::MAX)
+    }
+
+    /// The starts of the first `count` lines of `source`, reading no further.
+    pub fn first(source: &str, count: usize) -> Self {
         let bytes = source.as_bytes();
-        let mut starts = Vec::with_capacity(4);
+        let mut starts = Vec::with_capacity(count.min(4));
         starts.push(0);
         for at in memchr::memchr2_iter(b'\n', b'\r', bytes) {
+            if starts.len() >= count {
+                break;
+            }
             if bytes[at] == b'\n' || bytes.get(at + 1) != Some(&b'\n') {
                 starts.push(at + 1);
             }

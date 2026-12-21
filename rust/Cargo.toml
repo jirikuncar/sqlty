@@ -19,6 +19,7 @@ aho-corasick = "1.1"
 unicode-normalization = "0.1"
 recursive = "0.1"
 rustc-hash = "2"
+jiter = { version = "0.21", default-features = false }
 foldhash = "0.2"
 mimalloc = { version = "0.1.52", default-features = false }
 libmimalloc-sys = { version = "0.1.49", default-features = false }
@@ -26,10 +27,11 @@ thiserror = "2"
 insta = "1.49"
 toml = { version = "1.1", features = ["preserve_order"] }
 ruff_python_ast = "=0.0.23"
-ruff_python_parser = "=0.0.23"
+ruff_python_parser = { version = "=0.0.23", features = ["stacker"] }
 ruff_unicode_names2 = "=0.0.23"
 ruff_text_size = "=0.0.23"
 sqlty-rules = { path = "crates/sqlty-rules", version = "0.11.0" }
+sqlty-drivers = { path = "crates/sqlty-drivers", version = "0.11.0" }
 sqlty-config = { path = "crates/sqlty-config", version = "0.11.0" }
 sqlty-sql = { path = "crates/sqlty-sql", version = "0.11.0" }
 sqlty-python = { path = "crates/sqlty-python", version = "0.11.0" }
@@ -67,6 +69,14 @@ panic_in_result_fn = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
 unnested_or_patterns = "warn"
+iter_over_hash_type = "warn"
+indexing_slicing = "warn"
+string_slice = "warn"
+cast_possible_truncation = "warn"
+unreachable = "warn"
+disallowed_methods = "warn"
+excessive_nesting = "warn"
+too_many_lines = "warn"
 
 [workspace.lints.rust]
 missing_docs = "warn"

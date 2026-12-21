@@ -1,5 +1,5 @@
 ---
-description: How to set up the sqlty language server in Neovim, Vim, Helix and Emacs for SQL diagnostics, fixes, completion, hover, signatures and definitions.
+description: How to set up the SQLTy language server in Neovim, Vim, Helix and Emacs for SQL diagnostics, fixes, completion, hover, signatures and definitions.
 ---
 
 # Neovim, Vim, Helix and Emacs
@@ -10,7 +10,7 @@ for Python files and gets what `sqlty check` reports as you type, the fix of
 keywords, hover, signature help for built-in functions, go to definition, and SQL
 highlighting in the strings `sqlty check` checks.
 
-Add sqlty to the project's environment (`uv add --dev sqlty`) and start the editor from
+Add `sqlty` to the project's environment (`uv add --dev sqlty`) and start the editor from
 it, or point the client at `.venv/bin/sqlty`, so the editor runs the version CI runs.
 
 ## Neovim
@@ -120,7 +120,7 @@ next to the tokens of the TypeScript server.
 
 ### nvim-lint
 
-[nvim-lint](https://codeberg.org/mfussenegger/nvim-lint) has no sqlty linter yet. Define one
+[nvim-lint](https://codeberg.org/mfussenegger/nvim-lint) has no SQLTy linter yet. Define one
 around `sqlty check --output-format json`:
 
 ```lua
@@ -249,7 +249,7 @@ setlocal errorformat=%f:%l:\ %m,%-G%.%#
 
 ## Helix
 
-In `languages.toml`, add sqlty to the servers of Python. Helix replaces the default list
+In `languages.toml`, add SQLTy to the servers of Python. Helix replaces the default list
 with yours, so list the servers you use too:
 
 ```toml ignore
@@ -270,7 +270,7 @@ tokens, so query strings stay Python strings.
 ### Eglot
 
 Eglot is part of Emacs 29 and newer. It runs one server per major mode, so this runs
-sqlty alone:
+SQLTy alone:
 
 ```elisp
 (with-eval-after-load 'eglot
@@ -282,9 +282,9 @@ sqlty alone:
 
 `M-x eglot` in a Python buffer starts it, or add `eglot-ensure` to `python-mode-hook`.
 
-To run sqlty next to ty and ruff, let [rassumfrassum](https://github.com/joaotavora/rassumfrassum)
+To run SQLTy next to ty and ruff, let [rassumfrassum](https://github.com/joaotavora/rassumfrassum)
 (`rass`) start them behind one connection. Emacs 31 already offers `rass python` for Python
-buffers; add sqlty to it:
+buffers; add SQLTy to it:
 
 ```elisp
 (with-eval-after-load 'eglot
@@ -302,7 +302,7 @@ the key, here `sqlty` only.
 
 !!! warning "One server colors the buffer"
     `rass` takes the semantic tokens of the first server only, with the legend of any of
-    them. Keep sqlty last and its highlighting off, or its token types color ty's tokens
+    them. Keep SQLTy last and its highlighting off, or its token types color ty's tokens
     wrong.
 
 Eglot 1.20 and newer color the SQL of checked strings by themselves, with the
@@ -312,7 +312,7 @@ and 30, `M-x package-install RET eglot` updates it from GNU ELPA.
 ### lsp-mode
 
 [lsp-mode](https://emacs-lsp.github.io/lsp-mode/) runs several servers in a buffer: register
-sqlty as an add-on, and it runs next to ty, pyright or ruff:
+SQLTy as an add-on, and it runs next to ty, pyright or ruff:
 
 ```elisp
 (with-eval-after-load 'lsp-mode
@@ -326,16 +326,16 @@ sqlty as an add-on, and it runs next to ty, pyright or ruff:
 ```
 
 lsp-mode colors one server's semantic tokens per buffer, and does so only with
-`lsp-semantic-tokens-enable` set. With sqlty alone in the buffer, that colors the SQL with
+`lsp-semantic-tokens-enable` set. With SQLTy alone in the buffer, that colors the SQL with
 the `lsp-face-semhl-keyword`, ... faces; next to ty, ty's tokens win.
 
 !!! warning "lsp-mode can stop ruff server"
     With `lsp-semantic-tokens-enable`, lsp-mode asks a server for tokens before it has
-    finished starting. ruff exits on it; sqlty answers with an error and keeps running.
+    finished starting. ruff exits on it; SQLTy answers with an error and keeps running.
 
 ## Pygments
 
-Installing sqlty registers a [Pygments](https://pygments.org) lexer named `sqlty`: Python,
+Installing `sqlty` registers a [Pygments](https://pygments.org) lexer named `sqlty`: Python,
 with the SQL of the strings `sqlty check` reads colored as the server colors it. Point the
 `python` blocks of an MkDocs or Zensical site at it in `pymdownx.highlight`:
 

@@ -6,10 +6,11 @@ use sqlty_sql::analyzer::{parse_error, returns_rows};
 use crate::sql_marker::marked_query;
 use crate::tokens::{field_end, string_end, tokenize, Kind};
 
-static PSYCOPG: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(
-        r"(?m)^[ \t]*(?:(?:import|from)[ \t]+(?:sqlty\.drivers\.)?psycopg\b|from[ \t]+sqlty\.drivers[ \t]+import\b[^\n]*\bpsycopg\b)",
-    )
+static COMPOSER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let package = regex::escape(crate::compose::composer()?.package);
+    Some(sqlty_sql::regex(&format!(
+        r"(?m)^[ \t]*(?:(?:import|from)[ \t]+(?:sqlty\.drivers\.)?{package}\b|from[ \t]+sqlty\.drivers[ \t]+import\b[^\n]*\b{package}\b)"
+    )))
 });
 
 const IDENTIFIER: &str = "\"sqlty_identifier\"";
@@ -76,18 +77,22 @@ fn read(literal: &str, source: &str, depth: usize, value: &str) -> Result<Query,
                 let field = &body[i..end];
                 let blocked = || field.to_string();
                 let (expr, spec) = split_field(&body[i + 1..end - 1]).ok_or_else(blocked)?;
-                let psycopg = || PSYCOPG.is_match(source);
+                let composed = || {
+                    COMPOSER
+                        .as_ref()
+                        .is_some_and(|found| found.is_match(source))
+                };
                 match spec {
                     "" | ":s" | ":b" | ":t" => out.push_str(PLACEHOLDER),
-                    ":l" if psycopg() => {
+                    ":l" if composed() => {
                         out.push_str(value);
                         literal = true;
                     }
-                    ":i" if psycopg() => {
+                    ":i" if composed() => {
                         out.push_str(IDENTIFIER);
                         identifier.get_or_insert_with(blocked);
                     }
-                    ":q" if depth < NESTING && psycopg() => {
+                    ":q" if depth < NESTING && composed() => {
                         let snippet = module_template(expr.trim(), source).ok_or_else(blocked)?;
                         let inner =
                             read(snippet, source, depth + 1, value).map_err(|_| blocked())?;
