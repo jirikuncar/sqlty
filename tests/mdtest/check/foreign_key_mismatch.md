@@ -305,6 +305,34 @@ a = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t JOIN users u ON u.id = t.as
 b = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t WHERE t.tenant_id = ? AND t.assignee_id IN (SELECT id FROM users WHERE tenant_id = ?)")
 ```
 
+### Equalities of the enclosing query
+
+A correlated subquery sees the equalities of the queries around it: the terms `AND` joins at
+the top of their `ON`, `WHERE` and `HAVING`, outer joins included, since `=` rejects the
+`NULL` row an outer join adds. A `LATERAL` subquery sees the `ON` terms of the joins before it.
+
+```python
+from sqlty import SQL
+
+f = SQL[tuple[int, int]]("--sql\nSELECT p.id, (SELECT count(*)::int FROM tasks t WHERE t.tenant_id = u.tenant_id AND t.project_id = p.id) FROM projects p JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id")
+g = SQL[tuple[int, int]]("--sql\nSELECT p.id, (SELECT count(*)::int FROM tasks t WHERE t.tenant_id = $1 AND t.project_id = p.id) FROM projects p WHERE p.tenant_id = $1")
+h = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id WHERE EXISTS (SELECT 1 FROM tasks t WHERE t.tenant_id = u.tenant_id AND t.project_id = p.id)")
+i = SQL[tuple[int, int]]("--sql\nSELECT p.id, (SELECT (SELECT count(*)::int FROM tasks t WHERE t.tenant_id = u.tenant_id AND t.project_id = p.id)) FROM projects p JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id")
+j = SQL[tuple[int, int]]("--sql\nSELECT p.id, c.n FROM projects p JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id, LATERAL (SELECT count(*)::int AS n FROM tasks t WHERE t.tenant_id = u.tenant_id AND t.project_id = p.id) c")
+k = SQL[tuple[int, int]]("--sql\nSELECT p.id, (SELECT count(*)::int FROM tasks t WHERE t.tenant_id = u.tenant_id AND t.project_id = p.id) FROM projects p LEFT JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id")
+l = SQL[tuple[int, int]]("--sql\nSELECT p.id, (SELECT count(*)::int FROM tasks t WHERE t.tenant_id = $1 AND t.project_id = p.id) FROM projects p GROUP BY p.tenant_id, p.id HAVING p.tenant_id = $1")
+
+# Pinned to different parameters, equal only in an `OR` branch, an alias the subquery reuses, or a `LATERAL` subquery before the `WHERE` term:
+# error: [foreign-key-mismatch] "tasks (tenant_id, project_id) references projects (tenant_id, id), compared with p on project_id only"
+m = SQL[tuple[int, int]]("--sql\nSELECT p.id, (SELECT count(*)::int FROM tasks t WHERE t.tenant_id = $1 AND t.project_id = p.id) FROM projects p WHERE p.tenant_id = $2")
+# error: [foreign-key-mismatch] "tasks (tenant_id, project_id) references projects (tenant_id, id), compared with p on project_id only"
+n = SQL[tuple[int, int]]("--sql\nSELECT p.id, (SELECT count(*)::int FROM tasks t WHERE t.tenant_id = u.tenant_id AND t.project_id = p.id) FROM projects p, users u WHERE (u.tenant_id = p.tenant_id AND u.id = p.owner_id) OR p.id = 1")
+# error: [foreign-key-mismatch] "tasks (tenant_id, project_id) references projects (tenant_id, id), compared with p on project_id only"
+o = SQL[tuple[int, int]]("--sql\nSELECT p.id, (SELECT count(*)::int FROM tasks t, users u WHERE t.tenant_id = u.tenant_id AND t.project_id = p.id) FROM projects p JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.owner_id")
+# error: [foreign-key-mismatch] "tasks (tenant_id, project_id) references projects (tenant_id, id), compared with p on project_id only"
+q = SQL[tuple[int, int]]("--sql\nSELECT p.id, c.n FROM projects p, users u, LATERAL (SELECT count(*)::int AS n FROM tasks t WHERE t.tenant_id = u.tenant_id AND t.project_id = p.id) c WHERE u.tenant_id = p.tenant_id AND u.id = p.owner_id")
+```
+
 ## Tuples with `IN` and what is not judged
 
 Row values pair up by position, in `IN` lists and in `IN` subqueries, `NOT IN` too.
