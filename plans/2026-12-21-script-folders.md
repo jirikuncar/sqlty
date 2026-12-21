@@ -37,6 +37,9 @@ projects and a new bench-ci shape with 1,000 folders of `helpers.py` + `run.py`.
 
 1. Base: (a) stack on `fix/per-project-index` and reuse its overlay (recommended), or (b) a
    separate overlay on main, merged with it later.
-2. An importer outside the folder: (a) never binds the bare stem, as CPython (recommended,
-   and the named-files carve-out in `r[cli.check-named-files]` then goes), or (b) binds it
-   when only one folder holds that stem, as today.
+
+## Decided
+
+- 2026-12-21: an importer outside the folder never binds its bare stem, as CPython. The
+  bare-stem carve-out of `r[cli.check-named-files]` (branch
+  `spec/named-files-follow-imports`) goes when both land.
