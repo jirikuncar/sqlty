@@ -357,6 +357,7 @@ fn a_snapshot_binds_a_script_folder_module_for_its_own_folder() {
             schema,
             ("scripts/run.py", run),
             ("tools/run.py", run),
+            ("top.py", run),
         ];
         let root = project("script-folders", &files);
         write(&root, "scripts/helpers.py", &text);
