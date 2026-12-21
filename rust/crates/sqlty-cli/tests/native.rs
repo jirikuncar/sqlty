@@ -342,6 +342,45 @@ fn a_snapshot_reports_only_what_the_schema_of_the_working_tree_breaks() {
 }
 
 #[test]
+fn a_snapshot_binds_a_script_folder_module_for_its_own_folder() {
+    let row =
+        |kind| format!("from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: {kind}\n");
+    let run = "from helpers import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";
+    let (text, int) = (row("str"), row("int"));
+    let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+    let schema = ("schema.sql", "CREATE TABLE users (id INT NOT NULL);");
+    let files = [
+        config,
+        schema,
+        ("scripts/run.py", run),
+        ("tools/run.py", run),
+    ];
+    let root = project("script-folders", &files);
+    write(&root, "scripts/helpers.py", &text);
+    write(&root, "tools/helpers.py", &int);
+    save_snapshot(&root);
+    write(
+        &root,
+        "schema.sql",
+        "CREATE TABLE users (id TEXT NOT NULL);",
+    );
+    write(&root, "tools/helpers.py", &text);
+    let (code, out, _) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        out,
+        "tools/run.py:4: [column-type-mismatch] Row.id is int but query column 'id' infers str \
+         (backward: the queries of snapshot.json against the schema of the working tree)\n\
+         scripts/run.py:4: [column-type-mismatch] Row.id is str but query column 'id' infers int \
+         (forward: the queries of the working tree against the schema of snapshot.json)\n\
+         tools/run.py:4: [column-type-mismatch] Row.id is str but query column 'id' infers int \
+         (forward: the queries of the working tree against the schema of snapshot.json)\n\
+         Found 3 breaking change(s)\n"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_breaking_change_is_reported_in_every_output_format() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];

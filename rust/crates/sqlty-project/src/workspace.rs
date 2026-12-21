@@ -935,14 +935,17 @@ impl Workspace {
         builder
     }
 
+    fn module_at(&self, path: &Path) -> Option<&Module> {
+        let relative = || path.strip_prefix(&self.flags.cwd).ok();
+        (self.modules.get(path)).or_else(|| self.modules.get(relative()?))
+    }
+
     fn folder<'m>(&self, module: &'m Module) -> Option<&'m Path> {
-        let name = module.names.first()?;
         let folder = parent(&module.resolved);
         let home = module.project.as_deref().unwrap_or(&self.home);
-        let shared = name.contains('.')
-            || module.resolved.ends_with("__init__.py")
-            || folder == home
-            || folder == home.join("src");
+        let shared = folder == home
+            || folder == home.join("src")
+            || !self.packages.package_path(folder).is_empty();
         (!shared).then_some(folder)
     }
 
@@ -977,13 +980,21 @@ impl Workspace {
         (helpers, parsed)
     }
 
-    fn module_helpers(&mut self, path: &Path, settings: &FileSettings) -> Arc<HelperIndex> {
+    /// The module names of `path` the project-wide index holds: all but the bare stem of a
+    /// module of a folder without `__init__.py`, which only that folder sees.
+    pub fn shared_names_of(&self, path: &Path) -> Option<&[String]> {
+        Some(self.shared_names(self.modules.get(path)?))
+    }
+
+    /// [`Workspace::helpers`] as the module at `path` sees them: with the modules of its
+    /// folder by bare stem when it is in a folder without `__init__.py`.
+    pub fn module_helpers(&mut self, path: &Path, settings: &FileSettings) -> Arc<HelperIndex> {
         let index = self.helpers(settings);
         self.folder_helpers(path, index)
     }
 
     fn folder_helpers(&mut self, path: &Path, index: Arc<HelperIndex>) -> Arc<HelperIndex> {
-        let Some(folder) = (self.modules.get(path)).and_then(|module| self.folder(module)) else {
+        let Some(folder) = self.module_at(path).and_then(|module| self.folder(module)) else {
             return index;
         };
         let folder = folder.to_path_buf();
@@ -995,8 +1006,8 @@ impl Workspace {
         let folders = self.folders.take().unwrap_or_else(|| self.folders());
         let mut builder = index.overlay();
         let paths = folders.get(&folder).into_iter().flatten();
-        for module in paths.filter_map(|path| self.modules.get(path)) {
-            let name = module.names.first().map_or("", String::as_str);
+        let modules = paths.filter_map(|path| self.modules.get(path));
+        for (name, module) in modules.filter_map(|module| Some((module.names.first()?, module))) {
             builder.add_found(name, Arc::clone(&module.source), &module.helpers);
         }
         self.folders = Some(folders);
