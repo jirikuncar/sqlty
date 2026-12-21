@@ -42,7 +42,7 @@ r[cli.check-named-files]
 `check` of a file named on the command line MUST also read the project modules it imports,
 transitively: `import a.b`, `from a import b` and relative imports, each resolved against
 the directory of the importer's configuration and of each configuration holding it (or the
-current directory without one), their `src`, and the importer's package root. A module so reached MUST NOT be reported, fixed or
+current directory without one), their `src` and parent, and the importer's package root. A module so reached MUST NOT be reported, fixed or
 counted by `--statistics`; it is read only for what it defines (helpers, row types,
 fragments, driver aliases), as a checked module of [hosts/python.md](hosts/python.md), with
 the module names a check of that directory gives it. A

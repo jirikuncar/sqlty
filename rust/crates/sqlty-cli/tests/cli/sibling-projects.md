@@ -10,8 +10,9 @@ $ sqlty check
 a/use.py:4: [unknown-column] column `nope` does not exist in `t`
 a/use.py:5: [unknown-column] column `nope2` does not exist in `t`
 c/app.py:3: [unknown-column] column `nope3` does not exist in `t`
+d/app.py:3: [unknown-column] column `nope6` does not exist in `t`
 mono/packages/app/src/app/use.py:3: [unknown-column] column `nope4` does not exist in `t`
-Found 4 error(s)
+Found 5 error(s)
 
 $ sqlty check b
 
@@ -34,10 +35,21 @@ Found 1 error(s)
 
 ```
 
-`c/app.py` imports `lib`, which a check of `c` finds by the bare name of
-`c/sub/lib.py`; a named file looks only under its search roots, as mypy and ty do.
+`c/app.py` imports `lib.db`, which a check of `c` finds by the bare package name `lib` of
+`c/sub/lib/`; a named file looks only under its search roots, as mypy and ty do.
 
 ```console
 $ sqlty check c/app.py
+
+```
+
+`d/app.py` imports `d.lib`, the name of `d/lib.py` under the parent of its project, as a
+check of the parent and mypy resolve it.
+
+```console
+$ sqlty check d/app.py
+? 1
+d/app.py:3: [unknown-column] column `nope6` does not exist in `t`
+Found 1 error(s)
 
 ```
