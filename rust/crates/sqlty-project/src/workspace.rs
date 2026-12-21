@@ -452,14 +452,14 @@ impl Workspace {
     }
 
     /// The directories a file watcher watches for `check --watch`: the checked paths, the
-    /// directory of each configuration and those of its schema and query files, and where
-    /// the imports of named files are looked for.
+    /// directory of each configuration and those of its schema and query files, and the
+    /// projects of named files.
     pub fn watched(&mut self) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = self.paths.iter().map(|path| self.absolute(path)).collect();
         if !self.whole {
             let named: Vec<PathBuf> = found.iter().map(|path| self.resolved(path)).collect();
             for path in named {
-                let roots = self.import_roots(&path);
+                let roots = self.project_roots(&path);
                 found.extend(
                     roots
                         .into_iter()
@@ -654,7 +654,10 @@ impl Workspace {
     fn import_roots(&mut self, resolved: &Path) -> Vec<PathBuf> {
         let projects = self.project_roots(resolved);
         let mut roots: Vec<PathBuf> = (projects.into_iter())
-            .flat_map(|project| [project.join("src"), project])
+            .flat_map(|project| {
+                let above = parent(&project).to_path_buf();
+                [project.join("src"), project, above]
+            })
             .collect();
         let directory = parent(resolved);
         let depth = self.packages.package_path(directory).len();
