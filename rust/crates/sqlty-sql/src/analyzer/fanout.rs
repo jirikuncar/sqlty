@@ -4,7 +4,7 @@ use sqlparser::ast::InTarget;
 use sqlparser::ast::Spanned;
 use sqlparser::ast::{
     BinaryOperator, Distinct, DuplicateTreatment, Expr, FunctionArguments, GroupByExpr, Ident,
-    JoinConstraint, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor,
+    JoinConstraint, JoinOperator, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor,
     TableWithJoins, Value, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
@@ -536,6 +536,35 @@ pub(super) fn join_conditions<'a>(
             }
         }
     }
+}
+
+pub(super) fn inner_ons(from: &[TableWithJoins]) -> Vec<(usize, &Expr)> {
+    fn relation<'a>(factor: &'a TableFactor, count: &mut usize, into: &mut Vec<(usize, &'a Expr)>) {
+        match factor {
+            TableFactor::NestedJoin {
+                table_with_joins,
+                alias: None,
+            } => joined(table_with_joins, count, into),
+            _ => *count += 1,
+        }
+    }
+    fn joined<'a>(table: &'a TableWithJoins, count: &mut usize, into: &mut Vec<(usize, &'a Expr)>) {
+        relation(&table.relation, count, into);
+        for join in &table.joins {
+            relation(&join.relation, count, into);
+            if let JoinOperator::Join(JoinConstraint::On(on))
+            | JoinOperator::Inner(JoinConstraint::On(on))
+            | JoinOperator::StraightJoin(JoinConstraint::On(on)) = &join.join_operator
+            {
+                into.push((*count, on));
+            }
+        }
+    }
+    let (mut count, mut into) = (0, Vec::new());
+    for table in from {
+        joined(table, &mut count, &mut into);
+    }
+    into
 }
 
 pub(super) fn pins(expr: &Expr, reference: &str) -> bool {
