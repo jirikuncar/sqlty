@@ -395,6 +395,28 @@ def scaling_checks(arg: str) -> None:
         core.check_source(module, settings)
 
 
+def import_chain(root: Path, length: int) -> Path:
+    pkg = root / "pkg"
+    pkg.mkdir(parents=True)
+    (root / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (root / "schema.sql").write_text("CREATE TABLE t (id INT);")
+    (pkg / "__init__.py").write_text("")
+    for i in range(length):
+        follows = f"from pkg.m{i + 1} import f{i + 1}\n" if i + 1 < length else ""
+        (pkg / f"m{i}.py").write_text(f"{follows}def f{i}() -> None: ...\n")
+    return pkg / "m0.py"
+
+
+def chain_checks(arg: str) -> None:
+    from sqlty._core import cli
+
+    length, calls = arg.split(",")
+    with tempfile.TemporaryDirectory() as tmp:
+        named = import_chain(Path(tmp), int(length))
+        for _ in range(int(calls)):
+            cli(["sqlty", "check", "-q", str(named)], exits=False)
+
+
 def instructions(worker: str, args: dict[str, str]) -> dict[str, int] | None:
     valgrind = shutil.which("valgrind")
     if not valgrind:
@@ -430,7 +452,9 @@ def one_query_instructions(tables: int) -> dict[str, int] | None:
 def scaling_instructions() -> dict[str, int] | None:
     sizes = (SCALING_PARTS, 4 * SCALING_PARTS)
     args = {f"{name}.{n}": f"{name},{n}" for name in scaling_modules(1) for n in sizes}
-    return instructions("scaling_checks", args)
+    counted = instructions("scaling_checks", args)
+    chains = instructions("chain_checks", {f"import_chain.{n}": str(n) for n in sizes})
+    return counted and chains and counted | chains
 
 
 def check_scaling(counted: dict[str, int] | None) -> bool:
@@ -439,7 +463,7 @@ def check_scaling(counted: dict[str, int] | None) -> bool:
         return True
     ratios = {
         name: counted[f"{name}.{4 * SCALING_PARTS}"] / counted[f"{name}.{SCALING_PARTS}"]
-        for name in scaling_modules(1)
+        for name in [*scaling_modules(1), "import_chain"]
     }
     lines = [
         f"scaling.{name}: 4x the parts, {ratio:.2f}x the instructions "
@@ -542,6 +566,7 @@ def main() -> int:
             "micro": lambda: micro(int(arg)),
             "one_query_checks": lambda: one_query_checks(arg),
             "scaling_checks": lambda: scaling_checks(arg),
+            "chain_checks": lambda: chain_checks(arg),
         }
         print(json.dumps(workers[name]()))
         return 0

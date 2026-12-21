@@ -18,6 +18,7 @@ use sqlty_python::types::info::Dict;
 use sqlty_python::types::stdlib::Version;
 use sqlty_python::types::symbols::Source;
 use sqlty_sql::analyzer::{self, Schema};
+use std::collections::BTreeMap;
 
 use crate::files::Shared;
 use crate::flags::Flags;
@@ -103,12 +104,13 @@ pub struct Workspace {
     directories: HashMap<PathBuf, Result<Arc<Directory>, String>>,
     order: Vec<PathBuf>,
     followed: Vec<PathBuf>,
+    whole: bool,
     modules: HashMap<PathBuf, Module>,
     unreadable: Vec<(PathBuf, String)>,
     checked: HashMap<PathBuf, Arc<Found>>,
     index: Option<Arc<HelperIndex>>,
-    scoped: std::collections::BTreeMap<Option<PathBuf>, Arc<HelperIndex>>,
-    projects: Option<std::collections::BTreeMap<Option<PathBuf>, Vec<PathBuf>>>,
+    scoped: BTreeMap<Option<PathBuf>, Arc<HelperIndex>>,
+    projects: Option<BTreeMap<Option<PathBuf>, Vec<PathBuf>>>,
     configured: HashMap<(Vec<Function>, Option<PathBuf>), Arc<HelperIndex>>,
     resolved: Mutex<HashMap<PathBuf, PathBuf>>,
     configs: Mutex<Configured>,
@@ -203,11 +205,12 @@ impl Workspace {
             directories: HashMap::new(),
             order: Vec::new(),
             followed: Vec::new(),
+            whole: true,
             modules: HashMap::new(),
             unreadable: Vec::new(),
             checked: HashMap::new(),
             index: None,
-            scoped: std::collections::BTreeMap::new(),
+            scoped: BTreeMap::new(),
             projects: None,
             configured: HashMap::new(),
             resolved: Mutex::default(),
@@ -216,6 +219,8 @@ impl Workspace {
             parse,
         };
         workspace.paths = workspace.project_paths(paths)?;
+        workspace.whole =
+            !(workspace.paths.iter()).any(|path| workspace.kind(path) == Some(Kind::File));
         workspace.roots = workspace
             .packages
             .roots(&workspace.paths, &workspace.flags.cwd);
@@ -409,16 +414,32 @@ impl Workspace {
             self.forget_index();
         }
         let mut changed = false;
+        let mut imports_moved = false;
         for (path, text) in texts {
+            let before = (!self.whole).then(|| self.modules.get(&path).map(imported));
             changed |= self.update(&path, &text);
+            imports_moved |=
+                before.is_some_and(|before| before != self.modules.get(&path).map(imported));
         }
-        Some(changed)
+        Some(changed | (imports_moved && self.refollow()))
     }
 
     /// The directories a file watcher watches for `check --watch`: the checked paths, the
-    /// directory of each configuration and those of its schema and query files.
+    /// directory of each configuration and those of its schema and query files, and where
+    /// the imports of named files are looked for.
     pub fn watched(&mut self) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = self.paths.iter().map(|path| self.absolute(path)).collect();
+        if !self.whole {
+            let named: Vec<PathBuf> = found.iter().map(|path| self.resolved(path)).collect();
+            for path in named {
+                let roots = self.import_roots(&path);
+                found.extend(
+                    roots
+                        .into_iter()
+                        .filter(|root| self.kind(root) == Some(Kind::Dir)),
+                );
+            }
+        }
         for (base, schemas) in self.configured_files() {
             found.extend(base);
             found.extend(schemas.iter().map(|file| parent(file).to_path_buf()));
@@ -555,9 +576,7 @@ impl Workspace {
         let read: Vec<&Module> = (self.order.iter())
             .filter_map(|path| self.modules.get(path))
             .collect();
-        let mut known: HashSet<String> = (read.iter())
-            .flat_map(|module| module.names.iter().cloned())
-            .collect();
+        let mut known: HashSet<(String, Vec<PathBuf>)> = HashSet::new();
         let mut seen: HashSet<PathBuf> =
             read.iter().map(|module| module.resolved.clone()).collect();
         while !frontier.is_empty() {
@@ -565,18 +584,15 @@ impl Workspace {
             for (resolved, names) in frontier {
                 let roots = self.import_roots(&resolved);
                 for name in names {
-                    if known.insert(name.clone()) {
+                    if known.insert((name.clone(), roots.clone())) {
                         wanted.push((name, roots.clone()));
                     }
                 }
             }
-            let this = &*self;
-            let found: Vec<(PathBuf, String, String)> = pool().install(|| {
-                wanted
-                    .par_iter()
-                    .filter_map(|(name, roots)| this.module_file(name, roots))
-                    .collect()
-            });
+            let mut found: Vec<(PathBuf, String, String)> = (wanted.iter())
+                .filter_map(|(name, roots)| self.module_file(name, roots))
+                .collect();
+            found.sort();
             frontier = Vec::new();
             for (path, name, text) in found {
                 let module = self.module(&path, Arc::from(text), true);
@@ -588,7 +604,6 @@ impl Workspace {
                 if !module.names.contains(&name) {
                     module.names.push(name);
                 }
-                known.extend(module.names.iter().cloned());
                 frontier.push((module.resolved.clone(), imported(&module)));
                 self.modules.insert(path.clone(), module);
                 self.followed.push(path);
@@ -605,6 +620,8 @@ impl Workspace {
         {
             let base = self.files.canonical(&base);
             roots.extend([base.join("src"), base]);
+        } else {
+            roots.push(self.files.canonical(&self.flags.cwd));
         }
         let directory = parent(resolved);
         let depth = self.packages.package_path(directory).len();
@@ -614,13 +631,13 @@ impl Workspace {
     }
 
     fn module_file(&self, name: &str, roots: &[PathBuf]) -> Option<(PathBuf, String, String)> {
-        let files = roots
-            .iter()
-            .flat_map(|root| project::module_files(root, name));
-        files
-            .filter(|(path, _)| !self.excluded(path))
+        (roots.iter())
+            .flat_map(|root| project::module_files(root, name))
             .find_map(|(path, module)| {
                 let text = self.decoded(&path).ok()?;
+                if self.excluded(&path) {
+                    return None;
+                }
                 let name = module
                     .strip_suffix(".__init__")
                     .unwrap_or(&module)
@@ -970,8 +987,7 @@ impl Workspace {
             return Arc::clone(found);
         }
         let projects = self.projects.take().unwrap_or_else(|| {
-            let mut projects: std::collections::BTreeMap<Option<PathBuf>, Vec<PathBuf>> =
-                std::collections::BTreeMap::new();
+            let mut projects: BTreeMap<Option<PathBuf>, Vec<PathBuf>> = BTreeMap::new();
             for path in self.order.iter().chain(&self.followed) {
                 let project = self
                     .modules
@@ -1141,7 +1157,7 @@ impl Workspace {
                 .collect()
         });
         self.checked.extend(fresh);
-        let whole = !self.names_files();
+        let whole = self.whole;
         let found: Vec<&Found> = (work.iter())
             .map(|(path, ..)| &*self.checked[path])
             .collect();
@@ -1158,10 +1174,6 @@ impl Workspace {
                     .collect()
             })
             .collect())
-    }
-
-    fn names_files(&self) -> bool {
-        (self.paths.iter()).any(|path| self.kind(path) == Some(Kind::File))
     }
 
     /// The text `sqlty check --fix` writes of every module, in order, on all cores.

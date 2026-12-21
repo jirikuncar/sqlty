@@ -41,8 +41,9 @@ under many names (read once by resolved path), an import of a huge or non-UTF-8 
 ## Cost
 
 Per named file: one read and parse per module reached, no checks of them; linear in modules
-reached. `make bench-ab` gains a `precommit_one` scenario (one file of the p10k synthetic
-project): expect it slower than today, which reads one file, and far below `check .`.
+reached, read one after another. `bench-ci`'s `precommit` scenario times named files;
+its linear-scaling check gains `import_chain`, one named file at the head of a chain of 4x
+the modules.
 Project runs are unchanged: nothing to follow when the walk already read every module.
 
 ## Out of scope

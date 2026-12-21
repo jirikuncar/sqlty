@@ -1881,15 +1881,22 @@ fn schema_and_migrations_are_read_in_natural_order() {
 }
 
 fn open_named(root: &Path, named: &str, parse: bool) -> Workspace {
+    open_all_named(root, &[named], parse)
+}
+
+fn open_all_named(root: &Path, named: &[&str], parse: bool) -> Workspace {
     let options = Options {
-        flags: Flags::default(),
+        flags: Flags {
+            cwd: root.to_path_buf(),
+            ..Flags::default()
+        },
         discovery: Discovery::new(Box::new(Disk), root),
         version: (3, 14),
         extra_roots: Vec::new(),
         force_exclude: false,
         parse,
     };
-    let paths = [root.join(named)];
+    let paths: Vec<PathBuf> = named.iter().map(|named| root.join(named)).collect();
     Workspace::open(&paths, Shared(Arc::new(Disk)), options).expect("opens")
 }
 
@@ -1948,6 +1955,93 @@ fn a_named_file_without_a_configuration_reads_its_siblings() {
         ],
     );
     let mut workspace = open_named(&root, "a.py", true);
+    assert_eq!(
+        rules(&workspace.check_all().expect("checks")[0]),
+        ["column-type-mismatch"]
+    );
+}
+
+#[test]
+fn a_named_file_reads_imports_from_the_current_directory_without_a_configuration() {
+    let root = disk_project(
+        "named-cwd",
+        &[
+            (
+                "pkg/sub/a.py",
+                "from pkg.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS id\")\n",
+            ),
+            (
+                "pkg/rows.py",
+                "from typing import TypedDict\n\n\nclass Row(TypedDict):\n    id: str\n",
+            ),
+        ],
+    );
+    let mut workspace = open_named(&root, "pkg/sub/a.py", true);
+    assert_eq!(
+        rules(&workspace.check_all().expect("checks")[0]),
+        ["column-type-mismatch"]
+    );
+    assert!(workspace
+        .watched()
+        .contains(&fs::canonicalize(&root).expect("exists")));
+}
+
+#[test]
+fn named_files_read_the_same_imports_in_any_order() {
+    let run = "from helpers import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS id\")\n";
+    let row = |kind: &str| {
+        format!("from typing import TypedDict\n\n\nclass Row(TypedDict):\n    id: {kind}\n")
+    };
+    let (text, number) = (row("str"), row("int"));
+    let root = disk_project(
+        "named-order",
+        &[
+            ("scripts/run.py", run),
+            ("scripts/helpers.py", &text),
+            ("tools/run.py", run),
+            ("tools/helpers.py", &number),
+        ],
+    );
+    let reported = |named: &[&str]| {
+        let mut workspace = open_all_named(&root, named, true);
+        let checked = workspace.check_all().expect("checks");
+        let mut found: Vec<String> = (workspace.files().iter())
+            .zip(checked)
+            .map(|(path, found)| format!("{} {:?}", path.display(), rules(&found)))
+            .collect();
+        found.sort();
+        found
+    };
+    assert_eq!(
+        reported(&["scripts/run.py", "tools/run.py"]),
+        reported(&["tools/run.py", "scripts/run.py"])
+    );
+}
+
+#[test]
+fn a_named_file_follows_an_import_added_while_watched() {
+    let root = disk_project(
+        "named-watch",
+        &[
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            ("app/__init__.py", ""),
+            ("app/use.py", "x = 1\n"),
+            (
+                "app/models.py",
+                "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: str\n",
+            ),
+        ],
+    );
+    let mut workspace = open_named(&root, "app/use.py", true);
+    assert!(workspace.check_all().expect("checks")[0].is_empty());
+    let named = root.join("app/use.py");
+    fs::write(
+        &named,
+        "from app.models import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id FROM users\")\n",
+    )
+    .expect("writes");
+    assert_eq!(workspace.reread(&[named]), Some(true));
     assert_eq!(
         rules(&workspace.check_all().expect("checks")[0]),
         ["column-type-mismatch"]
