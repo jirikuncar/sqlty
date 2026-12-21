@@ -155,6 +155,15 @@ Row and field types MUST be resolved from source: local and imported classes, al
 number of re-export hops; anything else is unknown.
 Verified by: tests/mdtest/check/static_resolution.md, tests/mdtest/check/imported_row_types.md, tests/mdtest/types/resolution.md, tests/test_cross_module.py
 
+r[hosts.python.types.script-folders]
+A module in a folder without `__init__.py`, other than the project's directory or its
+`src`, MUST be importable by its bare stem only from modules of that same folder, as
+CPython puts a script's own folder first on `sys.path`. Two such folders may each hold a
+module of the same stem; each importer MUST bind its own folder's module, and an importer
+elsewhere neither. The cost is linear in the modules: each folder's own modules are seen
+over the shared index, never copied per folder.
+Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md
+
 r[hosts.python.types.drivers]
 The Python type of a column MUST be what the dialect's reference driver returns with
 default settings (psycopg 3, PyMySQL, `sqlite3`, the DuckDB client), unless `driver` or
