@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CODE = re.compile(
     r"^(src/|rust/crates/[^/]+/src/|go/(?!.*(_test\.go$|/testdata/))|npm/[^/]+/src/|editors/[^/]+/src/)"
 )
-SPEC = re.compile(r"^(spec/|plans/|tests/mdtest/|rust/crates/sqlty-cli/tests/cli/)")
+SPEC = re.compile(r"^(spec/|plans/|tests/|rust/crates/[^/]+/tests/)")
 EXEMPT = re.compile(r"^Spec: none \(.+\)$", re.M)
 HINT = (
     "commit the spec delta (spec/, its mdtests) before the code, or explain in a"
