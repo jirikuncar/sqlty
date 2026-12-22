@@ -6,9 +6,9 @@ from typing import Any
 import pytest
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.orm import Session
-from sqlty.drivers.sqlalchemy import execute, scalar
 
 from sqlty import SQL
+from sqlty.drivers.sqlalchemy import execute, scalar
 from tests._rows import Named, UserDC, UserNT, UserTD
 
 QUERY = "--sql\nSELECT id, name FROM users WHERE id > :id AND id < 4 ORDER BY id"

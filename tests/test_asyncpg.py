@@ -70,7 +70,7 @@ def test_row_builder_union(form: Any, expected: Any) -> None:
 
 
 def test_row_builder_class_union() -> None:
-    with pytest.raises(TypeError, match="no asyncpg row builder"):
+    with pytest.raises(TypeError, match="no row builder"):
         row_builder(UserDC | UserNT)
 
 

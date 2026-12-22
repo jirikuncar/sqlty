@@ -20,7 +20,7 @@ else:
     from typing_extensions import TypeForm
 
 from sqlty import SQL, Bound, row_form
-from sqlty.drivers._forms import uniform
+from sqlty.drivers._forms import only_value, uniform
 
 __all__ = ["Executor", "execute", "fetch", "fetchrow", "fetchval", "row_builder"]
 
@@ -65,7 +65,7 @@ def row_builder[T](form: TypeForm[T]) -> Callable[[Record], T]:
         return lambda record: cast(T, _namedtuple(tuple(record.keys()))(*record.values()))
     if isinstance(form, type):
         return lambda record: form(**record)
-    raise TypeError(f"no asyncpg row builder for {form!r}")
+    raise TypeError(f"no row builder for {form!r}")
 
 
 @cache
@@ -132,10 +132,7 @@ async def fetchval[T](
     """
     sql, values = _unbind(query, args)
     record = await conn.fetchrow(str(sql), *values, timeout=timeout)
-    if record is None:
-        raise LookupError("query returned no rows")
-    (value,) = record.values()
-    return cast(T, value)
+    return cast(T, only_value(None if record is None else record.values()))
 
 
 async def execute(

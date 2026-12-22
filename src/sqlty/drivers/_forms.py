@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from types import UnionType
 from typing import Union, get_args, get_origin, is_typeddict
 
@@ -12,3 +13,10 @@ def uniform(form: object) -> object:
         ):
             return shape
     return form
+
+
+def only_value(row: Iterable[object] | None) -> object:
+    if row is None:
+        raise LookupError("query returned no rows")
+    (value,) = row
+    return value
