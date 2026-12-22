@@ -138,7 +138,7 @@ unclassified, by the first of these that names it, in the order PostgreSQL resol
 syntax that is not a `pg_proc` function (`COALESCE`, `NULLIF`, `GREATEST`, `LEAST`,
 `CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_TIMESTAMP`, `LOCALTIME`, `LOCALTIMESTAMP`, with or
 without a precision, `CURRENT_USER`, `SESSION_USER`, `CURRENT_ROLE`, `USER`,
-`CURRENT_CATALOG`, `CURRENT_SCHEMA`, the SQL/JSON constructors and queries `JSON_ARRAY`,
+`CURRENT_CATALOG`, `CURRENT_SCHEMA`, `ROW`, the SQL/JSON constructors and queries `JSON`, `JSON_ARRAY`,
 `JSON_SCALAR`, `JSON_SERIALIZE`, `JSON_EXISTS`, `JSON_QUERY`, `JSON_VALUE`, and the SQL/XML
 `XMLCONCAT`, `XMLELEMENT`, `XMLFOREST`, `XMLPARSE`, `XMLPI`, `XMLROOT`, `XMLSERIALIZE`) is
 non-volatile. A built-in (unqualified or `pg_catalog.`) is volatile when `pg_proc.dat` of
