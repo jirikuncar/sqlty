@@ -446,6 +446,7 @@ o1 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM t AS u WHERE u
 # error: [rejected-query] "SQLite rejects aggregate functions in WHERE"
 o2 = SQL("--sql\nSELECT o.tx FROM t AS o GROUP BY o.tx HAVING EXISTS (SELECT 1 FROM t AS u WHERE u.i = max(o.i))")
 o3 = SQL("--sql\nSELECT (SELECT max(o.i) FROM t AS u LIMIT 1) FROM t AS o")
+o4 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT max(o.i) FROM t AS u)")
 m5 = SQL("--sql\nSELECT max(i, 1), max(i), i AS tx FROM t WHERE max(i, 1) > 0 GROUP BY tx")
 # error: [rejected-query] "SQLite rejects window `w`, which no WINDOW clause defines"
 m6 = SQL("--sql\nSELECT sum(i) OVER w FROM t")

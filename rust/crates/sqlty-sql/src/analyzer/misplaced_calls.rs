@@ -2,11 +2,11 @@ use std::ops::ControlFlow;
 
 use sqlparser::ast::{
     Expr, Function, FunctionArguments, GroupByExpr, Ident, JoinConstraint, JoinOperator,
-    NamedWindowDefinition, NamedWindowExpr, Query, Select, SelectItem, Spanned, Visit, Visitor,
-    WindowSpec, WindowType,
+    NamedWindowDefinition, NamedWindowExpr, Query, Select, SelectItem, Spanned, TableFactor, Visit,
+    Visitor, WindowSpec, WindowType,
 };
 
-use super::context::Analyzer;
+use super::context::{Analyzer, Barred};
 use super::dialect::SqlDialect;
 use super::functions::is_aggregate_call;
 use super::sources::Scope;
@@ -27,6 +27,10 @@ struct Allows {
 }
 
 const ARGUMENTS: &str = "aggregate arguments";
+const SELECT_LIST: &str = "the select list";
+pub(super) const JOINS: &str = "JOIN conditions";
+pub(super) const WHERE: &str = "WHERE";
+pub(super) const GROUP_BY: &str = "GROUP BY";
 
 const NOTHING: Allows = Allows {
     aggregates: false,
@@ -49,11 +53,11 @@ impl Analyzer<'_> {
         };
         for item in &select.projection {
             if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
-                check(expr, "the select list", everything);
+                check(expr, SELECT_LIST, everything);
             }
         }
         if let Some(selection) = &select.selection {
-            check(selection, "WHERE", NOTHING);
+            check(selection, WHERE, NOTHING);
         }
         for on in select
             .from
@@ -70,13 +74,13 @@ impl Analyzer<'_> {
                 _ => None,
             })
         {
-            check(on, "JOIN conditions", NOTHING);
+            check(on, JOINS, NOTHING);
         }
         if let GroupByExpr::Expressions(keys, _) = &select.group_by {
             for key in keys {
                 check(
                     self.aliased(key, select, scope).unwrap_or(key),
-                    "GROUP BY",
+                    GROUP_BY,
                     NOTHING,
                 );
             }
@@ -154,18 +158,17 @@ impl Analyzer<'_> {
                         format!("{database} rejects window functions in {place}"),
                     );
                 }
-                Some(Call::Aggregate)
-                    if !allows.aggregates && self.aggregates_here(func, scope) =>
-                {
-                    self.record_misplaced(
-                        call,
-                        format!("{database} rejects aggregate functions in {place}"),
-                    );
-                }
                 Some(Call::Aggregate) => {
-                    self.check_calls(&func.args, scope, database, ARGUMENTS, NOTHING);
-                    self.check_calls(&func.within_group, scope, database, ARGUMENTS, NOTHING);
-                    self.check_calls(&func.filter, scope, database, "FILTER", NOTHING);
+                    if let Some(place) = self.aggregate_barred(func, scope, place, allows) {
+                        self.record_misplaced(
+                            call,
+                            format!("{database} rejects aggregate functions in {place}"),
+                        );
+                    } else {
+                        self.check_calls(&func.args, scope, database, ARGUMENTS, NOTHING);
+                        self.check_calls(&func.within_group, scope, database, ARGUMENTS, NOTHING);
+                        self.check_calls(&func.filter, scope, database, "FILTER", NOTHING);
+                    }
                 }
                 Some(Call::Window) | None => {}
             }
@@ -222,19 +225,36 @@ impl Analyzer<'_> {
         }
     }
 
-    fn aggregates_here(&self, func: &Function, scope: &Scope) -> bool {
+    fn aggregate_barred<'p>(
+        &self,
+        func: &Function,
+        scope: &Scope,
+        place: &'p str,
+        allows: Allows,
+    ) -> Option<&'p str> {
+        let own = (!allows.aggregates).then_some(place);
         if self.outer.is_empty() {
-            return true;
+            return own;
         }
         let mut columns = Columns::default();
         if func.visit(&mut columns).is_break() {
-            return false;
+            return None;
         }
-        columns.found.is_empty()
-            || columns
-                .found
-                .iter()
-                .any(|(qualifier, column)| self.resolves_in(qualifier.as_ref(), column, scope))
+        let here = |(qualifier, column): &(Option<Ident>, Ident)| {
+            self.resolves_in(qualifier.as_ref(), column, scope)
+        };
+        if columns.found.is_empty() || columns.found.iter().any(here) {
+            return own;
+        }
+        let owners: Option<Vec<usize>> = (columns.found.iter())
+            .map(|name| self.outer_position(name, scope))
+            .collect();
+        let owner = owners?.into_iter().min()?;
+        match (self.dialect, place) {
+            (SqlDialect::Sqlite, WHERE) => own,
+            (SqlDialect::Sqlite, SELECT_LIST) => None,
+            _ => Barred::clause(self.barred.as_deref(), self.outer.len() - 1 - owner),
+        }
     }
 }
 
@@ -292,7 +312,7 @@ struct Columns {
 impl Visitor for Columns {
     type Break = ();
 
-    fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
+    fn pre_visit_table_factor(&mut self, _factor: &TableFactor) -> ControlFlow<()> {
         ControlFlow::Break(())
     }
 

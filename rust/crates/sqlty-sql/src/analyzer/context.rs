@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
@@ -34,6 +35,8 @@ pub(super) struct Analyzer<'a> {
     pub(super) param_nulls: Rc<Cell<bool>>,
     pub(super) numbers: Rc<Numbers>,
     pub(super) enclosing: Option<Rc<Enclosing<'a>>>,
+    pub(super) barring: Option<&'static str>,
+    pub(super) barred: Option<Rc<Barred>>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -54,6 +57,8 @@ impl<'a> Analyzer<'a> {
             param_nulls: Rc::default(),
             numbers: Rc::default(),
             enclosing: None,
+            barring: None,
+            barred: None,
         }
     }
 
@@ -290,6 +295,20 @@ pub(super) struct Unpinned<N> {
     pub(super) message: String,
     pub(super) span: Span,
     pub(super) alternatives: Vec<Vec<Vec<N>>>,
+}
+
+pub(super) struct Barred {
+    pub(super) parent: Option<Rc<Barred>>,
+    pub(super) sources: Range<usize>,
+    pub(super) clause: &'static str,
+}
+
+impl Barred {
+    pub(super) fn clause(innermost: Option<&Self>, source: usize) -> Option<&'static str> {
+        std::iter::successors(innermost, |barred| barred.parent.as_deref())
+            .find(|barred| barred.sources.contains(&source))
+            .map(|barred| barred.clause)
+    }
 }
 
 pub(super) struct TenantSink {

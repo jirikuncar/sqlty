@@ -21,7 +21,7 @@ use super::expr::is_field_star;
 use super::facts::Facts;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
-use super::misplaced_calls::window_definitions;
+use super::misplaced_calls::{window_definitions, GROUP_BY, JOINS, WHERE};
 use super::names::{alias_name, column_name, object_name, rename_columns};
 use super::params::Collector;
 use super::sources::{any_merging_join, Scope, Table};
@@ -319,15 +319,19 @@ impl<'a> Analyzer<'a> {
             } else {
                 &[]
             };
+            analyzer.barring = Some(JOINS);
             for condition in conditions {
                 analyzer.check_references(condition, &scope);
             }
+            analyzer.barring = Some(WHERE);
             if let Some(condition) = &select.selection {
                 analyzer.check_references_besides(condition, &scope, in_where);
             }
+            analyzer.barring = Some(GROUP_BY);
             for key in keys {
                 analyzer.check_references_besides(key, &scope, in_keys);
             }
+            analyzer.barring = None;
             if let (Some(having), SqlDialect::Postgres) = (&select.having, self.dialect) {
                 analyzer.check_references(having, &scope);
             }
@@ -361,6 +365,9 @@ impl<'a> Analyzer<'a> {
             Some(&select.from),
             Some(keyword),
         )?;
+        if let (Some(having), SqlDialect::Sqlite) = (&select.having, self.dialect) {
+            analyzer.check_rejected(having, &scope);
+        }
         if let GroupByExpr::Expressions(keys, _) = &select.group_by {
             self.check_positions("GROUP BY", grouping_keys(keys), &columns);
         }

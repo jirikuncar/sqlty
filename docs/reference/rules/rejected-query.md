@@ -126,6 +126,7 @@ sqlite3 binds `NULL` to a skipped `?n`. Aggregate and window functions are judge
 `postgres` and `sqlite` dialects. An aggregate in a subquery that reads only outer columns
 belongs to the query those columns come from: PostgreSQL rejects it where that query holds the
 subquery in `WHERE`, `JOIN ... ON` or `GROUP BY`, and SQLite also wherever the subquery itself
-has it in `WHERE`. One whose columns can't be placed, for want of a schema, is not judged.
+has it in `WHERE`. In a subquery's select list, which SQLite drops under `EXISTS`, it is judged
+in the `postgres` dialect only. One whose columns can't be placed, for want of a schema, is not judged.
 PostgreSQL also judges the windows a `WINDOW`
 definition names; SQLite only those a call uses.
