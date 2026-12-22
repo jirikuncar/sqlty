@@ -4,8 +4,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::dialect::SqlDialect;
+use super::flavors::{flavored, Tokens};
 use super::respell::{respell, respell_words};
-use super::tokens::{apply, arguments, closing, tokens, Edit, Kind, Token};
+use super::tokens::{apply, tokens, Edit, Kind, Token};
 
 static SQL_MARKER: LazyLock<Regex> = LazyLock::new(|| crate::regex(r"\A\s*--sql[^\n]*\n?"));
 
@@ -19,9 +20,14 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
     let tokens = tokens(sql, dialect);
     let mut edits = Vec::new();
     fixes(sql, &tokens, dialect, &mut edits);
-    let rejected = (dialect == SqlDialect::COCKROACHDB)
-        .then(|| cockroachdb(sql, &tokens, &mut edits))
-        .flatten();
+    let rejected = flavored(
+        &Tokens {
+            sql,
+            tokens: &tokens,
+        },
+        dialect,
+        &mut edits,
+    );
     placeholders(sql, &tokens, dialect, &mut edits);
     in_lists(sql, &tokens, &mut edits);
     let mut respelling = Vec::new();
@@ -185,12 +191,6 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
         if matches!(dialect, SqlDialect::Postgres(_)) && word(i, "FOR") {
             row_lock(sql, tokens, i, edits);
         }
-        if dialect == SqlDialect::MARIADB && word(i + 1, "VALUE") && word(i + 2, "FOR") {
-            sequence_value(sql, tokens, i, edits);
-        }
-        if dialect == SqlDialect::MARIADB && word(i, "COLUMN_GET") {
-            column_get(sql, tokens, i, edits);
-        }
         let set_operator = |j: usize| {
             ["UNION", "INTERSECT", "EXCEPT"]
                 .iter()
@@ -208,169 +208,6 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
             edits.push((tokens[i].start, tokens[i].end, "SELECT * FROM".to_string()));
         }
     }
-}
-
-fn sequence_value(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
-    let function = match sql[tokens[i].start..tokens[i].end]
-        .to_ascii_uppercase()
-        .as_str()
-    {
-        "NEXT" => "NEXTVAL(",
-        "PREVIOUS" => "LASTVAL(",
-        _ => return,
-    };
-    let named = |j: usize| {
-        tokens
-            .get(j)
-            .is_some_and(|t| t.kind == Kind::Word || sql[t.start..].starts_with(['`', '"']))
-    };
-    let dot = |j: usize| tokens.get(j).is_some_and(|t| &sql[t.start..t.end] == ".");
-    let mut last = i + 3;
-    if !named(last) {
-        return;
-    }
-    while dot(last + 1) && named(last + 2) {
-        last += 2;
-    }
-    edits.push((tokens[i].start, tokens[i + 2].end, function.to_string()));
-    edits.push((tokens[last].end, tokens[last].end, ")".to_string()));
-}
-
-fn column_get(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
-    let typed = arguments(tokens, i + 1).into_iter().find(|&j| {
-        tokens[j].kind == Kind::Word
-            && sql[tokens[j].start..tokens[j].end].eq_ignore_ascii_case("AS")
-    });
-    if let Some(at) = typed {
-        edits.push((tokens[i].start, tokens[i].start, "CAST(".to_string()));
-        edits.push((tokens[at].start, tokens[at].start, ") ".to_string()));
-    }
-}
-
-fn cockroachdb(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) -> Option<&'static str> {
-    let word = |i: usize, name: &str| {
-        tokens
-            .get(i)
-            .is_some_and(|t| t.kind == Kind::Word && sql[t.start..t.end].eq_ignore_ascii_case(name))
-    };
-    let mut depth = 0usize;
-    let combined = tokens.iter().enumerate().any(|(i, token)| {
-        match token.kind {
-            Kind::Open => depth += 1,
-            Kind::Close => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-        depth == 0
-            && ["UNION", "INTERSECT", "EXCEPT"]
-                .iter()
-                .any(|op| word(i, op))
-    });
-    depth = 0;
-    let mut rejected = None;
-    for (i, token) in tokens.iter().enumerate() {
-        match token.kind {
-            Kind::Open => depth += 1,
-            Kind::Close => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-        if word(i, "UPSERT") && word(i + 1, "INTO") {
-            upsert(sql, tokens, i, edits);
-        }
-        if word(i, "AS") && word(i + 1, "OF") && word(i + 2, "SYSTEM") && word(i + 3, "TIME") {
-            let last = until(sql, tokens, i + 4, |j| {
-                tokens[j].kind == Kind::Comma
-                    || AFTER_SYSTEM_TIME.iter().any(|keyword| word(j, keyword))
-            });
-            let end = tokens.get(last).map_or(sql.len(), |t| t.start);
-            edits.push((token.start, end, String::new()));
-            if depth > 0 || combined {
-                rejected =
-                    Some("CockroachDB takes `AS OF SYSTEM TIME` only on a top-level statement");
-            }
-        }
-    }
-    rejected
-}
-
-const AFTER_SYSTEM_TIME: [&str; 20] = [
-    "WHERE",
-    "GROUP",
-    "HAVING",
-    "WINDOW",
-    "ORDER",
-    "LIMIT",
-    "OFFSET",
-    "FETCH",
-    "FOR",
-    "UNION",
-    "INTERSECT",
-    "EXCEPT",
-    "JOIN",
-    "INNER",
-    "LEFT",
-    "RIGHT",
-    "FULL",
-    "CROSS",
-    "NATURAL",
-    "RETURNING",
-];
-
-fn until(sql: &str, tokens: &[Token], from: usize, stop: impl Fn(usize) -> bool) -> usize {
-    let mut depth = 0usize;
-    (from..tokens.len())
-        .find(|&j| {
-            let at_top = depth == 0;
-            match tokens[j].kind {
-                Kind::Open => depth += 1,
-                Kind::Close if at_top => return true,
-                Kind::Close => depth -= 1,
-                _ => {}
-            }
-            at_top && (&sql[tokens[j].start..tokens[j].end] == ";" || stop(j))
-        })
-        .unwrap_or(tokens.len())
-}
-
-fn upsert(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
-    let text = |j: usize| tokens.get(j).map_or("", |t| &sql[t.start..t.end]);
-    edits.push((tokens[i].start, tokens[i].end, "INSERT".to_string()));
-    let mut open = i + 3;
-    while text(open) == "." {
-        open += 2;
-    }
-    if text(open).eq_ignore_ascii_case("AS") {
-        open += 2;
-    }
-    let Some(close) = tokens
-        .get(open)
-        .filter(|t| t.kind == Kind::Open)
-        .and_then(|_| closing(tokens, open))
-    else {
-        return;
-    };
-    let columns: Vec<&str> = arguments(tokens, open)
-        .into_iter()
-        .filter(|&j| tokens[j].kind == Kind::Word)
-        .map(text)
-        .collect();
-    let end = until(sql, tokens, close + 1, |j| {
-        text(j).eq_ignore_ascii_case("RETURNING")
-    });
-    let returning = text(end).eq_ignore_ascii_case("RETURNING");
-    let at = match returning {
-        true => tokens[end].start,
-        false => tokens[end - 1].end,
-    };
-    let set: Vec<String> = columns
-        .iter()
-        .map(|c| format!("{c} = excluded.{c}"))
-        .collect();
-    let space = if returning { " " } else { "" };
-    edits.push((
-        at,
-        at,
-        format!(" ON CONFLICT DO UPDATE SET {}{space}", set.join(", ")),
-    ));
 }
 
 pub(super) const DO_SELECT: &str = "sqlty do select";

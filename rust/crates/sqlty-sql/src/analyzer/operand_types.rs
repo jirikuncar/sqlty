@@ -143,9 +143,13 @@ impl Analyzer<'_> {
             return;
         };
         if !has_operator(op, lc, rc) {
-            let message = format!("{} has no operator {l} {op} {r}", self.dialect.database());
-            self.diag.record(Rule::RejectedQuery, message);
+            self.no_operator(l, op, r);
         }
+    }
+
+    fn no_operator(&self, l: &str, op: impl std::fmt::Display, r: &str) {
+        let message = format!("{} has no operator {l} {op} {r}", self.dialect.database());
+        self.diag.record(Rule::RejectedQuery, message);
     }
 
     pub(super) fn check_input(&self, sql: &str, text: &str) -> bool {
@@ -257,8 +261,7 @@ impl Analyzer<'_> {
         };
         let not_text = |name: &str| category(name).is_some_and(|c| c != Category::String);
         if not_text(&l) || not_text(&r) {
-            let message = format!("{} has no operator {l} {op} {r}", self.dialect.database());
-            self.diag.record(Rule::RejectedQuery, message);
+            self.no_operator(&l, op, &r);
         }
     }
 

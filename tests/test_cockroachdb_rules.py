@@ -1,19 +1,11 @@
 from __future__ import annotations
 
 import importlib.util
-import os
 import sys
 from pathlib import Path
 from types import ModuleType
 
-import pytest
-
 ROOT = Path(__file__).resolve().parent.parent
-DSN = os.environ.get("SQLTY_COCKROACHDB_DSN")
-
-pytestmark = pytest.mark.skipif(
-    DSN is None, reason="needs a CockroachDB server (SQLTY_COCKROACHDB_DSN)"
-)
 
 
 def _script(path: str) -> ModuleType:
@@ -25,18 +17,20 @@ def _script(path: str) -> ModuleType:
     return module
 
 
-def test_function_catalog_is_current() -> None:
-    assert DSN is not None
+def test_function_catalog_is_current(cockroachdb_dsn: str) -> None:
     script = _script("scripts/generate_function_catalog.py")
-    text = script.render("cockroachdb", script.COCKROACHDB_DOCS, *script.cockroachdb_catalog(DSN))
+    text = script.render(
+        "cockroachdb", script.COCKROACHDB_DOCS, *script.cockroachdb_catalog(cockroachdb_dsn)
+    )
     assert (script.OUTPUT / "cockroachdb.txt").read_text() == text, (
         "run `uv run python scripts/generate_function_catalog.py cockroachdb`"
     )
 
 
-def test_generated_rules_are_current() -> None:
-    assert DSN is not None
-    for output, text in _script("scripts/generate_cockroachdb_rules.py").generate(DSN).items():
+def test_generated_rules_are_current(cockroachdb_dsn: str) -> None:
+    for output, text in (
+        _script("scripts/generate_cockroachdb_rules.py").generate(cockroachdb_dsn).items()
+    ):
         assert output.read_text() == text, (
             "run `uv run python scripts/generate_cockroachdb_rules.py`"
         )

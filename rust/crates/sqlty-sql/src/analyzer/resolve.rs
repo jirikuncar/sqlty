@@ -517,10 +517,10 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn whole_row_table<'s>(&self, expr: &Expr, scope: &'s Scope) -> Option<&'s str> {
-        let Expr::Identifier(ident) = expr else {
+        let (SqlDialect::Postgres(_), Expr::Identifier(ident)) = (self.dialect, expr) else {
             return None;
         };
-        if !matches!(self.dialect, SqlDialect::Postgres(_)) || ident.quote_style.is_some() {
+        if ident.quote_style.is_some() {
             return None;
         }
         let name = fold(ident, self.dialect);

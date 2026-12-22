@@ -458,14 +458,13 @@ fn read_view(
     push: &mut impl FnMut(OpKind),
     skipped: &mut Vec<SkippedObject>,
 ) {
-    let postgres = matches!(dialect, SqlDialect::Postgres(_));
     let parsed = parse_ddl(&stmt.sql(), dialect)
         .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect));
     match parsed.and_then(|stmts| stmts.into_iter().next()) {
         Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), false)),
         _ => {
             skipped.push(("view", stmt.view_name()));
-            if postgres {
+            if matches!(dialect, SqlDialect::Postgres(_)) {
                 push(OpKind::Taint(
                     Taint::Relation,
                     stmt.name_parts_after("view"),
@@ -509,12 +508,18 @@ fn read_policy(
             let table = parts(&create.table_name, dialect);
             push(OpKind::Policy(table, Box::new(Change::Create(create))));
         }
-        _ => {
-            skipped.push(("statement", statement_text(stmt)));
-            let table = stmt.name_parts_after("on");
-            push(OpKind::Policy(table, Box::new(Change::Unknown)));
-        }
+        _ => unread_policy(stmt, push, skipped),
     }
+}
+
+fn unread_policy(
+    stmt: &ddl::Statement,
+    push: &mut impl FnMut(OpKind),
+    skipped: &mut Vec<SkippedObject>,
+) {
+    skipped.push(("statement", statement_text(stmt)));
+    let table = stmt.name_parts_after("on");
+    push(OpKind::Policy(table, Box::new(Change::Unknown)));
 }
 
 fn read_comment(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
@@ -715,9 +720,7 @@ pub(super) fn read_alter_or_drop(
                 push(OpKind::Policy(table, Box::new(Change::Alter(alter))));
             }
             ("policy", _) if matches!(dialect, SqlDialect::Postgres(_)) => {
-                skipped.push(("statement", statement_text(stmt)));
-                let table = stmt.name_parts_after("on");
-                push(OpKind::Policy(table, Box::new(Change::Unknown)));
+                unread_policy(stmt, push, skipped);
             }
             ("domain", _) if action.iter().any(|w| w == "constraint") => {
                 push(OpKind::Taint(Taint::Type, name));

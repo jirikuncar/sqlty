@@ -163,17 +163,10 @@ pub fn analyze_select(
 /// `rejected-query` for each of `params` that the database types twice without a common type,
 /// what [`Parsed::param_conflicts`] reports from [`Parsed::params`].
 pub fn param_conflicts(params: &[Param], dialect: SqlDialect) -> Vec<NameDiagnostic> {
-    let found = conflicts(params, dialect).map(|message| NameDiagnostic {
-        rule: Rule::RejectedQuery,
-        message,
-        span: None,
-        replacement: None,
-        table: None,
-        column: None,
-        shadowed_by: None,
-        related: Vec::new(),
-    });
-    found.collect()
+    let found = conflicts(params, dialect);
+    found
+        .map(|message| NameDiagnostic::new(Rule::RejectedQuery, message))
+        .collect()
 }
 
 /// [`analyze_select`], and why columns are untyped: unknown or ambiguous names, unknown
@@ -563,46 +556,24 @@ impl Parsed {
         if words.with {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
-                analyzer.diag.warn(NameDiagnostic {
-                    rule: Rule::UnusedCte,
-                    message: format!("CTE `{name}` is never read"),
-                    span: None,
-                    replacement: None,
-                    table: None,
-                    column: None,
-                    shadowed_by: None,
-                    related: Vec::new(),
-                });
+                analyzer.diag.warn(NameDiagnostic::new(
+                    Rule::UnusedCte,
+                    format!("CTE `{name}` is never read"),
+                ));
             }
         }
         if words.writes {
             for (message, span) in super::writes::missing_where(stmt) {
                 let _at = analyzer.diag.at(span);
-                analyzer.diag.warn(NameDiagnostic {
-                    rule: Rule::MissingWhere,
-                    message,
-                    span: None,
-                    replacement: None,
-                    table: None,
-                    column: None,
-                    shadowed_by: None,
-                    related: Vec::new(),
-                });
+                analyzer
+                    .diag
+                    .warn(NameDiagnostic::new(Rule::MissingWhere, message));
             }
         }
         if matches!(self.dialect, SqlDialect::Postgres(_)) && words.guards {
             for (rule, message, span) in super::security::findings(stmt) {
                 let _at = analyzer.diag.at(span);
-                analyzer.diag.warn(NameDiagnostic {
-                    rule,
-                    message,
-                    span: None,
-                    replacement: None,
-                    table: None,
-                    column: None,
-                    shadowed_by: None,
-                    related: Vec::new(),
-                });
+                analyzer.diag.warn(NameDiagnostic::new(rule, message));
             }
         }
         if let Some(message) = skipped(stmt, &self.placeholders, self.dialect)
@@ -672,14 +643,8 @@ impl Parsed {
         gaps.into_iter()
             .zip(self.bytes(&spans))
             .map(|((rule, message, _), span)| NameDiagnostic {
-                rule,
-                message,
                 span,
-                replacement: None,
-                table: None,
-                column: None,
-                shadowed_by: None,
-                related: Vec::new(),
+                ..NameDiagnostic::new(rule, message)
             })
             .collect()
     }

@@ -2,14 +2,13 @@ use std::rc::Rc;
 
 use sqlparser::ast::{
     BinaryOperator, DateTimeField, Expr, FunctionArg, FunctionArgExpr, FunctionArgOperator,
-    FunctionArguments, ObjectName, Value,
+    FunctionArguments, Value,
 };
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{function_rules, operand, FunctionRule, FunctionType, Returns};
-use super::names::table_key;
+use super::inference::{function_rules, operand, FunctionRule, Returns};
 use super::registry::lookup;
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
@@ -132,20 +131,8 @@ impl<'a> Analyzer<'a> {
                 args.get(i..).unwrap_or_default(),
                 scope,
             ),
-            Returns::StrToDate(i) => Ok(match args.get(i) {
-                Some(Expr::Value(value)) => match value.value.clone().into_string() {
-                    Some(format) => from_sql_type(str_to_date_type(&format), self.dialect),
-                    None => Typed::UNKNOWN,
-                },
-                _ => Typed::UNKNOWN,
-            }),
-            Returns::DatePart(i) => Ok(match args.get(i) {
-                Some(Expr::Value(value)) => match value.value.clone().into_string() {
-                    Some(part) => from_sql_type(date_part_type(&part), self.dialect),
-                    None => Typed::UNKNOWN,
-                },
-                _ => Typed::UNKNOWN,
-            }),
+            Returns::StrToDate(i) => Ok(self.named_by(args.get(i), str_to_date_type)),
+            Returns::DatePart(i) => Ok(self.named_by(args.get(i), date_part_type)),
             Returns::Sequence(i) => {
                 Ok(args.get(i).map_or(Typed::UNKNOWN, |arg| self.sequence(arg)))
             }
@@ -320,44 +307,13 @@ impl<'a> Analyzer<'a> {
         Ok(found.map(|rule| (rule, typed.clone())))
     }
 
-    pub(super) fn sequence_argument(
-        &self,
-        function: &sqlparser::ast::Function,
-        args: &[FunctionArg],
-    ) -> Option<*const Expr> {
-        if self.dialect != SqlDialect::MARIADB {
-            return None;
-        }
-        let position = function_rules(&self.builtin_name(&function.name))
-            .iter()
-            .find_map(|rule| match rule.result {
-                FunctionType::Returns(Returns::Sequence(position)) => Some(position),
-                _ => None,
-            })?;
-        match args.get(position)? {
-            FunctionArg::Unnamed(FunctionArgExpr::Expr(arg)) => Some(std::ptr::from_ref(arg)),
-            _ => None,
-        }
-    }
-
-    fn sequence(&self, arg: &Expr) -> Typed {
-        let name = match arg {
-            Expr::Identifier(ident) => ObjectName::from(vec![ident.clone()]),
-            Expr::CompoundIdentifier(parts) => ObjectName::from(parts.clone()),
-            _ => return Typed::UNKNOWN,
-        };
-        let key = table_key(&name, self.dialect);
-        let value = self.schema.table(&key).and_then(|columns| {
-            columns
-                .iter()
-                .find(|column| column.name == "next_not_cached_value")
-        });
-        match value {
-            Some(column) => from_sql_type(&column.sql_type, self.dialect),
-            None => {
-                self.unknown_sequence(&key);
-                Typed::UNKNOWN
-            }
+    fn named_by(&self, arg: Option<&&Expr>, sql_type: fn(&str) -> &'static str) -> Typed {
+        match arg {
+            Some(Expr::Value(value)) => match value.value.clone().into_string() {
+                Some(text) => from_sql_type(sql_type(&text), self.dialect),
+                None => Typed::UNKNOWN,
+            },
+            _ => Typed::UNKNOWN,
         }
     }
 
