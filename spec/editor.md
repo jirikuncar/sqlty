@@ -30,7 +30,7 @@ r[editor.lsp.redundant-optional]
 `sqlty server` MUST report `redundant-optional` on a buffer as `check` of its workspace
 root reports it on the saved file: a field some query of another module needs `| None` for
 is not reported.
-Status: planned (plans/2026-12-21-named-files-follow-imports.md)
+Verified by: rust/crates/sqlty-project/tests/workspace.rs::a_buffer_leaves_out_the_optional_fields_another_module_needs, rust/crates/sqlty-project/tests/workspace.rs::a_buffer_keeps_an_optional_field_only_its_own_module_loads
 
 r[editor.lsp.legend]
 The semantic token legend MUST only grow and keep its order
