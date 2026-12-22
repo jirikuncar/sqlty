@@ -70,7 +70,11 @@ def main() -> None:
                 and errors.append(f"{message.text} {message.location['url']}")
             ),
         )
-        check(page, url)
+        try:
+            check(page, url)
+        except Exception as error:
+            error.add_note(f"Console errors: {errors}")
+            raise
         assert not errors, errors
         exercise(browser, url, coverage.watch)
         releases(browser, url, coverage)
@@ -177,8 +181,10 @@ def example(page: Page, url: str) -> None:
 def offline(page: Page, url: str) -> None:
     page.goto(url)
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60_000)
-    worker = page.request.get(f"{url}../sw.js").text()
-    playground = json.loads(re.search(r"^const PLAYGROUND = (.*);$", worker, re.MULTILINE)[1])
+    worker = page.request.get(f"{url}../sw.js")
+    listed = re.search(r"^const PLAYGROUND = (.*);$", worker.text(), re.MULTILINE)
+    assert listed, f"{worker.url} answered {worker.status}: {worker.text()[:200]}"
+    playground = json.loads(listed[1])
     page.wait_for_function(
         "(paths) => Promise.all(paths.map((path) => caches.match(new URL(`../${path}`, location.href))))"
         ".then((hits) => hits.every(Boolean))",
