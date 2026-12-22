@@ -166,7 +166,7 @@ Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlt
 
 r[hosts.python.types.drivers]
 The Python type of a column MUST be what the dialect's reference driver returns with
-default settings (psycopg 3 for PostgreSQL, PyMySQL for MySQL and MariaDB,
+default settings (psycopg 3 for PostgreSQL and CockroachDB, PyMySQL for MySQL and MariaDB,
 `sqlite3`, the DuckDB client), unless `driver` or
 `[types]` says otherwise ([adr/0012](../../adr/0012-python-types-follow-the-drivers.md),
 [types reference](../../docs/reference/types.md)).

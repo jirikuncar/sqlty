@@ -8,19 +8,19 @@ to a host's types only through a type map ([hosts/README.md](hosts/README.md)).
 ## Dialects
 
 r[sql.dialect.names]
-`dialect` MUST accept `postgres` (the default), `mysql`, `sqlite`, `mariadb`
+`dialect` MUST accept `postgres` (the default), `mysql`, `sqlite`, `mariadb`, `cockroachdb`
 and every other name sqlparser-rs knows (`duckdb`, `clickhouse`, `bigquery`, `snowflake`, `mssql`, ... and
 `generic`). An unknown name MUST be a configuration error listing the valid ones.
-Verified by: tests/mdtest/type_inference/dialects.md, tests/test_config.py, tests/mdtest/mariadb/mariadb.md
+Verified by: tests/mdtest/type_inference/dialects.md, tests/test_config.py, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.tiers]
 Support comes in tiers. PostgreSQL 17, MySQL 8.4 and SQLite 3 are specified by the test
-suite: types, nullability, names and rejected SQL. MariaDB 12.3 is
-specified as its differences from MySQL (`r[sql.dialect.mariadb]` and the requirements
-under it). DuckDB has a specified type mapping and function catalog.
+suite: types, nullability, names and rejected SQL. MariaDB 12.3 and CockroachDB 26.4 are
+specified as their differences from MySQL and PostgreSQL (`r[sql.dialect.mariadb]`,
+`r[sql.dialect.cockroachdb]` and the requirements under them). DuckDB has a specified type mapping and function catalog.
 Every other dialect is best effort: it is parsed and typed, its names
 are not checked, and `check` prints a note when a schema is configured.
-Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md, tests/mdtest/mariadb/mariadb.md
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.generic]
 `generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks
@@ -91,9 +91,55 @@ JSON operators, `CAST(... AS JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALU
 RETURNING type)`.
 Verified by: tests/mdtest/mariadb/mariadb.md
 
+r[sql.dialect.cockroachdb]
+`cockroachdb` MUST parse, check names, read placeholders and type as `postgres` does, with
+psycopg's Python types and `json-types`, except where the requirements below say
+CockroachDB 26.4 differs from PostgreSQL.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.upsert]
+In `cockroachdb`, `UPSERT INTO t (cols) ...` MUST be read as `INSERT INTO t (cols) ... ON
+CONFLICT (primary key) DO UPDATE SET` each listed column to its new value: a column it
+leaves out keeps the stored value of a conflicting row, so its default proves nothing.
+`RETURNING NOTHING` of any write returns no rows.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.historical]
+In `cockroachdb`, `AS OF SYSTEM TIME expr` after the `FROM` list of a top-level `SELECT`
+MUST be accepted and change no type; in a subquery, a CTE or a branch of a set operation
+it MUST be `rejected-query`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.types]
+In `cockroachdb`, `INT`, `INTEGER`, `SERIAL` and `SERIAL4` MUST be `BIGINT`, `STRING`
+`TEXT`, an integer literal `BIGINT`, and `/` of two integers `DECIMAL`. Other arithmetic of
+integers of any width, `^` included, MUST be `BIGINT`, arithmetic of floats of any width
+`DOUBLE`, and `b'...'` and `x'...'` bytes, while `B'...'` is a bit string. A table without a
+primary key MUST have a hidden `rowid BIGINT NOT NULL` column that `*` leaves out, `rowid_1`
+where the table names a column `rowid`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.schema]
+In `cockroachdb`, a `CREATE TABLE` as `SHOW CREATE TABLE` prints it MUST be read: index and
+column family entries, `STORING`, `USING HASH`, computed columns, `ON UPDATE` expressions and
+storage parameters declare no column, and a `NOT VISIBLE` column is left out of `*`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.untyped]
+In `cockroachdb`, a parameter sent untyped, as asyncpg sends it, MUST take the type of the
+column it is stored in: through `$1 + INTERVAL ...`, a set operation, `SET (a, b) = (SELECT
+...)` and `VALUES` after `WITH`, where PostgreSQL makes it an `interval` or `text`.
+Compared with a timestamp, `$1 + INTERVAL ...` makes it an `interval`, as in PostgreSQL.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.rejected]
+In `cockroachdb`, PostgreSQL syntax CockroachDB rejects MUST be `rejected-query`: `MERGE`,
+`JSON_TABLE` and `TABLESAMPLE`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
 r[sql.dialect.vendor-version]
-`version` MUST be a configuration error with `mariadb`: its catalog names no
-release, and MySQL's version ranges do not apply to it.
+`version` MUST be a configuration error with `mariadb` and `cockroachdb`: their catalogs
+name no release, and MySQL's and PostgreSQL's version ranges do not apply to them.
 Verified by: rust/crates/sqlty-cli/tests/cli/config.md
 
 r[sql.dialect.mysql-returning]
@@ -135,10 +181,10 @@ Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/names/s
 
 r[sql.placeholders.styles]
 `%s`, `%b`, `%t`, `%(name)s`, `%%`, `$1`, `?` and `:name` MUST be read as placeholders in
-the PostgreSQL, MySQL, SQLite and MariaDB dialects, and `@name` and `$name` in SQLite; Go reads
-pgx's `@name` in PostgreSQL where `r[hosts.go.placeholders.pgx]` says. A PostgreSQL query that uses both a JSONB `?`
+the PostgreSQL, MySQL, SQLite, MariaDB and CockroachDB dialects, and `@name` and `$name` in SQLite; Go reads
+pgx's `@name` in PostgreSQL and CockroachDB where `r[hosts.go.placeholders.pgx]` says. A PostgreSQL query that uses both a JSONB `?`
 operator and a `?` placeholder MUST stay uninferred rather than guess which is which. `%` forms are replaced before parsing, as psycopg does.
-Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md, tests/mdtest/mariadb/mariadb.md
+Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.placeholders.unknown-type]
 A placeholder MUST be read as a value of unknown type, so it never stops inference, and as
