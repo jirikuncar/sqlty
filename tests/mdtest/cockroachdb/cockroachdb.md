@@ -96,6 +96,20 @@ SELECT a + b AS i, a ^ 2 AS p, a << 1 AS s, f * f AS f, day - day AS d, b'a' AS 
 -- rules: bit: - / -
 ```
 
+Whole days move a date, and `:::` annotates a type.
+
+```sql
+SELECT day + 1 AS a, day - b AS b, 1 + day AS c, a:::INT8 AS d FROM widths
+-- columns: a: datetime.date (DATE)
+-- columns: b: datetime.date (DATE)
+-- columns: c: datetime.date (DATE)
+-- columns: d: int (BIGINT)
+-- rules: a: cockroachdb.arithmetic.date-days / cockroachdb.arithmetic.date-days
+-- rules: b: cockroachdb.arithmetic.date-days / cockroachdb.arithmetic.date-days
+-- rules: c: cockroachdb.arithmetic.days-date / cockroachdb.arithmetic.days-date
+-- rules: d: - / -
+```
+
 ## `CREATE TABLE`
 
 A table reads as `SHOW CREATE TABLE` prints it: indexes and column families are no columns.
