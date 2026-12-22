@@ -217,6 +217,8 @@ CREATE TABLE flags (
 );
 CREATE INDEX by_id ON flags (id) IGNORED;
 CREATE VIEW kept AS SELECT id, ignored, abs(id) persistent FROM flags;
+CREATE TABLE added (id INT PRIMARY KEY);
+ALTER TABLE added ADD ignored BOOLEAN NOT NULL;
 ```
 
 ```sql
@@ -229,6 +231,9 @@ SELECT id, ignored, persistent, total FROM flags
 SELECT ignored, persistent FROM kept
 -- columns: ignored: bool (BOOLEAN)
 -- columns: persistent: int (INT)
+
+SELECT ignored FROM added
+-- columns: ignored: bool (BOOLEAN)
 ```
 
 ## Drivers
