@@ -141,9 +141,9 @@ return-type-param = "form"
 
 `query-param` names the parameter that holds the query and `return-type-param`
 the one holding the row type. Both are read from the definition of `pkg.db`, so
-calls may pass them by position. sqlty reads `pkg/db.py` (or `pkg/db/__init__.py`)
+calls may pass them by position. SQLTy reads `pkg/db.py` (or `pkg/db/__init__.py`)
 from the checked paths, the project directory's `src/` or the project directory
-itself, or sqlty's own `sys.path`, and never imports it. Without a definition,
+itself, or SQLTy's own `sys.path`, and never imports it. Without a definition,
 they are checked only when passed by keyword (`fetch_all(query="...", form=int)`).
 For an `@overload`ed helper, positions come from the implementation, or from the
 first overload naming both parameters when the implementation does not.
@@ -293,7 +293,7 @@ identifiers. `sql.SQL(...)`, `.format(...)`, `.join(...)`, `sql.Composed([...])`
 any import form (`from psycopg import sql`, `from psycopg.sql import SQL as
 PgSQL`, `import psycopg.sql`).
 
-When every part is a literal, sqlty rebuilds the object from the source with
+When every part is a literal, SQLTy rebuilds the object from the source with
 the real `psycopg.sql` classes (your code is never run) and renders it with
 `as_string(None)`, which needs no connection since psycopg 3.2. A name bound
 once in the same function or module is followed, so shared fragments and

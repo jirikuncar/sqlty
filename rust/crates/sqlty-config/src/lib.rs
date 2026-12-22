@@ -31,13 +31,14 @@ use sqlty_sql::Dialect;
 pub const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
 /// Keys of `[tool.sqlty]` that are not file discovery; see also [`DISCOVERY_KEYS`].
-pub const TOOL_KEYS: [&str; 26] = [
+pub const TOOL_KEYS: [&str; 27] = [
     "dialect",
     "version",
     "driver",
     "python",
     "python-version",
     "schema",
+    "migrations",
     "queries",
     "query-format",
     "rules",
@@ -95,10 +96,11 @@ pub const OVERRIDE_KEYS: [&str; 3] = ["include", "exclude", "rules"];
 
 /// Keys of a `[tool.sqlty.databases.NAME]` table: what names a catalog, and the files it
 /// applies to. The rest of `[tool.sqlty]` is shared by every database.
-pub const DATABASE_KEYS: [&str; 11] = [
+pub const DATABASE_KEYS: [&str; 12] = [
     "dialect",
     "version",
     "schema",
+    "migrations",
     "queries",
     "query-format",
     "rules",
@@ -240,11 +242,17 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
             PYTHON_VERSIONS.join(", ")
         ));
     }
+    let drivers: Vec<&str> = sqlty_drivers::valued(sqlty_drivers::Language::Python)
+        .map(|d| d.name)
+        .collect();
     if table
         .get("driver")
-        .is_some_and(|driver| !matches!(driver.as_str(), Some("psycopg" | "asyncpg")))
+        .is_some_and(|driver| !driver.as_str().is_some_and(|name| drivers.contains(&name)))
     {
-        return fail("[tool.sqlty] driver must be \"psycopg\" or \"asyncpg\"".into());
+        return fail(format!(
+            "[tool.sqlty] driver must be one of: {}",
+            drivers.join(", ")
+        ));
     }
     if let Some(dialect) = table.get("dialect").and_then(Value::as_str) {
         if dialect.parse::<Dialect>().is_err() {
@@ -274,7 +282,7 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
             dialect.name()
         ));
     }
-    for key in ["schema", "queries"] {
+    for key in ["schema", "migrations", "queries"] {
         if table
             .get(key)
             .is_some_and(|value| !value.is_str() && !is_strings(value))

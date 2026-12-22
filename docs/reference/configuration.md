@@ -1,10 +1,10 @@
 ---
-description: "Reference for every sqlty configuration key in sqlty.toml, pyproject.toml or Cargo.toml: schema, dialect, queries, rules and file selection."
+description: "Reference for every SQLTy configuration key in sqlty.toml, pyproject.toml or Cargo.toml: schema, dialect, queries, rules and file selection."
 ---
 
 # Configuration
 
-sqlty reads `sqlty.toml`, `[tool.sqlty]` from `pyproject.toml`, or `[package.metadata.sqlty]`
+SQLTy reads `sqlty.toml`, `[tool.sqlty]` from `pyproject.toml`, or `[package.metadata.sqlty]`
 or `[workspace.metadata.sqlty]` from `Cargo.toml`. The CLI uses, for each file, the nearest
 of them above it, unless
 [`--config-file` or `--isolated`](cli.md#configuration-flags) picks one file or none; the magic codec
@@ -94,17 +94,18 @@ schema = "db/schema.sql"
 ```
 
 A directory with more than one file reads the first of `sqlty.toml`,
-`pyproject.toml` and `Cargo.toml` that holds a sqlty table, and no other.
+`pyproject.toml` and `Cargo.toml` that holds a SQLTy table, and no other.
 
 <!-- generated:config-keys -->
 | Key | Type | Default | Used by | Summary |
 |-----|------|---------|---------|---------|
 | [`dialect`](#dialect) | `"postgres"`, `"sqlite"`, `"mysql"`, ... | `"postgres"` | `rewrite`, `check` | SQL dialect of queries and schema |
 | [`version`](#version) | version specifier, such as `">=16"` | any version | `check` | Server versions the database runs on: syntax and functions the oldest lacks are reported, and rules and documentation links follow the oldest |
-| [`driver`](#driver) | `"psycopg"`, `"asyncpg"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
+| [`driver`](#driver) | `"asyncpg"`, `"psycopg"`, `"pymysql"`, `"sqlite3"` | none | `rewrite`, `check` | Driver whose own loaders type PostgreSQL values: ranges, and with asyncpg JSON, bit strings and geometric types |
 | [`python`](#python) | path | discovered | `rewrite`, `check` | Python environment configured helpers are imported from: an interpreter, a virtual environment or a `sys.prefix` directory, relative to this file |
 | [`python-version`](#python-version) | `"3.12"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
+| [`migrations`](#migrations) | string or list of strings | none | `rewrite`, `check`, `breaking` | Migration `.sql` files, directories or globs, in the order they run, that the migration rules judge; they type queries when `schema` is not set |
 | [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file |
 | [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
 | [`rules`](#rules) | table of rule = severity or options | per-rule defaults | `check` | Severity per lint rule: `"error"`, `"warn"` or `"ignore"`, or a table with `severity` and the rule's options |
@@ -123,7 +124,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`tenancy`](#tenancy) | table of `table`, `exclude`, `columns`, `session-functions` | none | `check` | The tenant table: `tenant-scope` reports queries that do not filter by its key |
 | [`format-command`](#format-command) | list of strings | none | `rewrite`, `check --fix` | Formatter run on each file `rewrite` or `check --fix` changes, with the path appended |
 | [`extend`](#extend) | string | none | `rewrite`, `strip`, `check`, magic codec | Another configuration file this one is applied on top of, relative to this file |
-| [`databases`](#databases) | table of tables | `{}` | `rewrite`, `check` | Named databases, each with its own `dialect`, `schema` and the files it applies to |
+| [`databases`](#databases) | table of tables | `{}` | `rewrite`, `check` | Named databases, each with its own `dialect`, `schema`, `migrations` and the files it applies to |
 | [`baseline`](#baseline) | path | none | `check` | Baseline file of accepted diagnostics, relative to this file: `check` reports only the others, `check --update-baseline` writes it |
 | [`exclude`](#exclude-and-extend-exclude) | list of globs | see [Default excludes](#exclude-and-extend-exclude) | `rewrite`, `strip`, `check` | Globs skipped while walking a directory; replaces the default list |
 | [`extend-exclude`](#exclude-and-extend-exclude) | list of globs | `[]` | `rewrite`, `strip`, `check` | Globs skipped in addition to `exclude` or the defaults |
@@ -208,7 +209,7 @@ loads them, and its other codecs too:
 | `int4range`, ... | `asyncpg.Range[int]`, ... |
 | `int4multirange`, ... | `list[asyncpg.Range[int]]`, ... |
 
-asyncpg also loads `"char"` as `bytes`, which sqlty cannot tell from `char(n)`: annotate it.
+asyncpg also loads `"char"` as `bytes`, which SQLTy cannot tell from `char(n)`: annotate it.
 
 The entries sit under [`types`](#types), which can replace any of them. Without
 `driver`, every type the mapping names is from the standard library, so a project
@@ -217,7 +218,7 @@ ignore it.
 
 ## `python`
 
-The Python environment sqlty reads: the modules of
+The Python environment SQLTy reads: the modules of
 [`functions`](#functions) are found in its `site-packages`, and its interpreter gives
 the [Python version](#python-version) unless one is set. It is an interpreter
 (`".venv/bin/python3"`), a virtual environment (`".venv"`) or a `sys.prefix` directory
@@ -235,7 +236,7 @@ python = "services/api/.venv"
 ```
 
 A path that is not an environment is an error, and so are paths whose configurations
-name different environments: check them separately or pass `--python`. sqlty runs the
+name different environments: check them separately or pass `--python`. SQLTy runs the
 interpreter `--python` names when it needs its version, never one this key names, since
 the key may come from the code being checked; it reads the version from `pyvenv.cfg` or
 the `site-packages` path instead. `sqlty breaking` and `sqlty server` take `--python`
@@ -243,10 +244,10 @@ only. `sqlty check --show-settings` prints the interpreter and what chose it.
 
 ## `python-version`
 
-The Python version sqlty reads your sources as, one of `"3.12"` to `"3.15"`. It decides
+The Python version SQLTy reads your sources as, one of `"3.12"` to `"3.15"`. It decides
 which standard-library modules exist (`annotationlib` from 3.14) and whether generated
 parameter `TypedDict`s are closed (3.15). CLI: `--python-version`, which overrides this
-key. Without either, sqlty takes the lower bound of `requires-python` in the nearest
+key. Without either, SQLTy takes the lower bound of `requires-python` in the nearest
 `pyproject.toml` that has one, then the version of the Python environment, so a project
 is checked for the oldest Python it supports:
 
@@ -269,6 +270,20 @@ current directory). See [Schema inference](../guide/schema-inference.md).
 ```toml
 [tool.sqlty]
 schema = ["extensions.sql", "tables/"]
+```
+
+## `migrations`
+
+The migrations `sqlty breaking` judges, in the order they run: files, directories and
+globs, as in `schema`, in natural order (`V2__` before `V10__`). `schema` is the current
+state and never judged; it gives the types, and without it the migrations replayed in
+order give them. The two are not compared. Unset, no migration is judged. See
+[Migrations that lock tables](../guide/breaking-changes.md#migrations-that-lock-tables).
+
+```toml
+[tool.sqlty]
+schema = "db/schema"
+migrations = "db/migrations"
 ```
 
 ## `queries`
@@ -507,7 +522,7 @@ query-param = "query"
 
 ## `types`
 
-The Python type a converter above the driver gives a SQL type or a column. sqlty
+The Python type a converter above the driver gives a SQL type or a column. SQLTy
 types the value the [reference driver](types.md) returns; when your code reads
 values through something that converts them (an ORM, `sqlite3` with
 `detect_types`), say what it returns:
@@ -605,7 +620,7 @@ format-command = ["ruff", "format", "--quiet"]
 
 Files that are not changed are never formatted, and `--check` and `--diff`
 write nothing, so they run no formatter. A formatter that fails is reported as
-a warning and the file keeps sqlty's changes. `rewrite` stays idempotent with a
+a warning and the file keeps SQLTy's changes. `rewrite` stays idempotent with a
 formatter: a wrapper the formatter split over several lines is recognized as
 already written.
 
@@ -682,13 +697,16 @@ A file is checked against the first database that names it:
    [`overrides`](#overrides) match.
 3. Any other file uses the default database.
 
-A database takes `dialect`, `version`, `schema`, `queries`, `query-format`, `rules`, `types`,
-`deprecated-columns` and `functions`. A key it leaves unset is the top-level one; `rules`,
+A database takes `dialect`, `version`, `schema`, `migrations`, `queries`, `query-format`,
+`rules`, `types`, `deprecated-columns` and `functions`. A key it leaves unset is the
+top-level one, except `schema` and `migrations`, taken as a pair: a database that sets
+either takes neither from the top level, and one that sets neither types its queries like
+the top level but judges no migration; `rules`,
 `types` and `deprecated-columns` merge key by key, so a database changes single entries. Every other setting, such as `import-style`,
 applies to all databases. Its paths and globs are relative to the configuration file.
 
 `--dialect` and `--schema` apply to the default database and to a database that names
-neither. A database name is letters, digits, `-` and `_`; `default` is reserved.
+neither; `--migrations` applies to every database. A database name is letters, digits, `-` and `_`; `default` is reserved.
 
 !!! note "The magic codec reads the default database"
     `# coding: sqlty` decodes a module with the top-level settings, whatever database its
@@ -802,7 +820,7 @@ baseline = "sqlty-baseline.json"
 
 `sqlty check` reports only the diagnostics the file does not hold, and
 `sqlty check --update-baseline` writes it; `--baseline PATH` overrides it. See
-[Adopt sqlty with a baseline](../recipes/ci.md#adopt-sqlty-with-a-baseline). The editor
+[Adopt SQLTy with a baseline](../recipes/ci.md#adopt-sqlty-with-a-baseline). The editor
 shows every diagnostic.
 
 ## `exclude` and `extend-exclude`

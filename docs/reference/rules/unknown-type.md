@@ -15,7 +15,7 @@ Default severity: **warn**
 
 Reports a type that has no Python type: the target of a cast (`x::mood`), or the declared type of a schema column (`geometry`). Enum and domain types declared in the schema are known. The ESLint plugin names TypeScript types instead, and `sqlty-vet` Go types.
 
-A column the rule reports is untyped because of its type, not because sqlty
+A column the rule reports is untyped because of its type, not because SQLTy
 cannot type the expression: an unknown function is
 [`unknown-function`](unknown-function.md), and another construct
 [`unsupported-syntax`](unsupported-syntax.md).
@@ -43,7 +43,7 @@ q = SQL[tuple[int, str]]("--sql\nSELECT id, shape FROM places")
 
 ### Built-in types
 
-A built-in type sqlty does not map, such as a PostgreSQL range or geometric type,
+A built-in type SQLTy does not map, such as a PostgreSQL range or geometric type,
 is reported without a schema too, since no schema can declare it:
 
 ```toml
@@ -67,12 +67,12 @@ A column of an unmapped type is untyped, so its annotation is not checked.
 
 ## How to fix
 
-Cast to a type sqlty maps: `shape::TEXT`. Declare the type in the schema file if it is an enum or domain. To accept one case, put `# sqlty: ignore[unknown-type]` on its line.
+Cast to a type SQLTy maps: `shape::TEXT`. Declare the type in the schema file if it is an enum or domain. To accept one case, put `# sqlty: ignore[unknown-type]` on its line.
 
 ## Configuration
 
-A warning by default: the SQL is valid, but sqlty cannot map the type to a Python type, so the query is
-not fully checked. A warning tells you why without failing CI on sqlty's gaps. Make it
+A warning by default: the SQL is valid, but SQLTy cannot map the type to a Python type, so the query is
+not fully checked. A warning tells you why without failing CI on SQLTy's gaps. Make it
 fail, or turn it off:
 
 ```toml

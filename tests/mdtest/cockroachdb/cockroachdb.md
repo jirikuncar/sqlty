@@ -161,3 +161,50 @@ from sqlty import SQL
 # error: [unknown-column] "column `nope` does not exist in `users`"
 a = SQL("--sql\nSELECT nope FROM users")
 ```
+
+## Drivers
+
+The drivers that connect to PostgreSQL connect to CockroachDB, and their calls are checked
+the same.
+
+```python
+import asyncpg
+import psycopg
+from django.db import connection
+from sqlalchemy import Connection, text
+
+
+async def find(sql: Connection) -> None:
+    with psycopg.connect("dbname=x") as conn:
+        # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+        conn.execute("SELECT name FROM users WHERE id = %s", (b"1",))
+        conn.execute("SELECT name FROM users WHERE id = %s", (1,))
+    pool = await asyncpg.connect("postgres://x")
+    # error: [param-type-mismatch] "parameter 1 expects int, got str"
+    await pool.fetch("SELECT name FROM users WHERE id = $1", "1")
+    await pool.fetch("SELECT name FROM users WHERE id = $1", 1)
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    sql.execute(text("SELECT name FROM users WHERE id = :id"), {"idd": 1})
+    sql.execute(text("SELECT name FROM users WHERE id = :id"), {"id": 1})
+    with connection.cursor() as cursor:
+        # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+        cursor.execute("SELECT name FROM users WHERE id = %s", [1, 2])
+```
+
+### `driver = "asyncpg"`
+
+asyncpg loads CockroachDB's `JSONB` as text and bit strings as its own class, as it does
+PostgreSQL's.
+
+```toml
+[tool.sqlty]
+driver = "asyncpg"
+```
+
+```sql
+SELECT '{"a": 1}'::JSONB AS doc, B'101' AS bits, gen_random_uuid() AS u
+-- columns: doc: str (JSONB)
+-- columns: bits: asyncpg.BitString (BIT)
+-- columns: u: uuid.UUID (UUID)
+```

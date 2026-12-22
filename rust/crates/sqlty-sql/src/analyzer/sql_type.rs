@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{ArrayElemTypeDef, DataType, StructField};
 use sqlparser::parser::Parser;
+use sqlty_drivers::{baseline, Language};
 
 use super::dialect::SqlDialect;
 
@@ -737,31 +738,13 @@ const POSTGRES_EXTENSION_TYPES: [&str; 12] = [
 
 fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<String> {
     let base = sql_type.split(['(', '<']).next().unwrap_or_default().trim();
+    if let Some(python) = baseline(Language::Python, dialect.name(), base) {
+        return Some(python.to_string());
+    }
     match base {
         "DECIMAL" | "UDECIMAL" | "BIGDECIMAL" | "DECFLOAT" => {
             Some(decimal_type(dialect).to_string())
         }
-        "DATE" | "TIME" | "TIMETZ" | "TIMESTAMP" | "TIMESTAMPTZ" | "DATETIME"
-            if dialect == SqlDialect::Sqlite =>
-        {
-            Some("str".to_string())
-        }
-        "BOOLEAN" | "BOOL" if dialect == SqlDialect::Sqlite => Some("int".to_string()),
-        "TIME" if matches!(dialect, SqlDialect::MySql(_)) => Some("datetime.timedelta".to_string()),
-        "BIT" | "VARBIT" if matches!(dialect, SqlDialect::MySql(_)) => Some("bytes".to_string()),
-        "SET" if matches!(dialect, SqlDialect::MySql(_)) => Some("str".to_string()),
-        "GEOMETRY" | "POINT" | "LINESTRING" | "POLYGON" | "MULTIPOINT" | "MULTILINESTRING"
-        | "MULTIPOLYGON" | "GEOMETRYCOLLECTION"
-            if matches!(dialect, SqlDialect::MySql(_)) =>
-        {
-            Some("bytes".to_string())
-        }
-        "POINT" | "LINE" | "LSEG" | "BOX" | "PATH" | "POLYGON" | "CIRCLE"
-            if matches!(dialect, SqlDialect::Postgres(_)) =>
-        {
-            Some("str".to_string())
-        }
-        "UUID" if dialect == SqlDialect::Sqlite => Some("str".to_string()),
         "UUID" | "INET4" | "INET6" if dialect == SqlDialect::MARIADB => Some("str".to_string()),
         "VECTOR" if dialect == SqlDialect::MARIADB => Some("bytes".to_string()),
         "BIT" | "VARBIT" => Some("str".to_string()),

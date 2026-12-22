@@ -344,7 +344,8 @@ fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
                 "{ n: number }",
                 "number",
                 "Buffer",
-            ],
+            ]
+            .as_slice(),
         ),
         (
             "sqlite",
@@ -362,7 +363,23 @@ fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
                 "string",
                 "number",
                 "string",
-            ],
+            ]
+            .as_slice(),
+        ),
+        (
+            "mariadb",
+            "CREATE TABLE t (flag TINYINT(1) NOT NULL, big BIGINT UNSIGNED NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, bits BIT(3) NOT NULL, j JSON NOT NULL, u UUID NOT NULL, ip INET6 NOT NULL);",
+            "SELECT flag, big, d, at, bits, j, u, ip FROM t",
+            [
+                "number", "number", "string", "Date", "Buffer", "unknown", "string", "string",
+            ]
+            .as_slice(),
+        ),
+        (
+            "cockroachdb",
+            "CREATE TABLE t (n INT NOT NULL, small INT4 NOT NULL, name STRING NOT NULL, doc JSONB NOT NULL, at TIMESTAMPTZ NOT NULL, u UUID NOT NULL);",
+            "SELECT n, small, name, doc, at, u FROM t",
+            ["string", "number", "string", "unknown", "Date", "string"].as_slice(),
         ),
     ];
     for (dialect, schema, sql, expected) in cases {
@@ -390,6 +407,21 @@ fn query_rejects_a_typescript_driver_of_another_dialect() {
             "postgres",
             "better-sqlite3",
             "driver \"better-sqlite3\" does not fit dialect \"postgres\"; use \"postgres\"",
+        ),
+        (
+            "postgres",
+            "slonik",
+            "driver \"slonik\" is not one of: better-sqlite3, mysql2, pg, postgres",
+        ),
+        (
+            "mariadb",
+            "pg",
+            "driver \"pg\" does not fit dialect \"mariadb\"; use \"mysql2\"",
+        ),
+        (
+            "cockroachdb",
+            "mysql2",
+            "driver \"mysql2\" does not fit dialect \"cockroachdb\"; use \"postgres\"",
         ),
     ];
     for (dialect, driver, error) in cases {
@@ -734,6 +766,16 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
     );
     assert_eq!(mysql["database"], "MySQL");
     assert_eq!(go("duckdb", "SELECT 1")["database"], "duckdb");
+    let mariadb = go("mariadb", "SELECT ok FROM t WHERE ok = ?");
+    assert_eq!(mariadb["database"], "MariaDB");
+    assert_eq!(mariadb["params"][0]["placeholder"], "1");
+    let cockroachdb = go("cockroachdb", "SELECT price FROM t WHERE id = $1");
+    assert_eq!(cockroachdb["database"], "CockroachDB");
+    assert_eq!(cockroachdb["params"][0]["placeholder"], "$1");
+    assert_eq!(
+        cockroachdb["columns"][0]["types"],
+        json!(["pgtype.Numeric", "float64", "string"])
+    );
     assert_eq!(
         ask(&json!({"op": "query", "sql": "SELECT 1"})).get("database"),
         None
@@ -961,4 +1003,72 @@ fn a_go_column_or_parameter_answers_the_types_entry_it_is_configured_by() {
         [json!("github.com/google/uuid.UUID"), json!("int")]
     );
     assert_eq!(answer("python")["columns"][0].get("configured"), None);
+}
+
+#[test]
+fn every_typescript_and_go_value_entry_types_a_column() {
+    let cases = [
+        (
+            "typescript.pg.reads",
+            "postgres",
+            json!({"typescript": {"driver": "pg"}}),
+            "SELECT CAST('1 day' AS INTERVAL) AS v",
+            json!("import(\"postgres-interval\").IPostgresInterval"),
+        ),
+        (
+            "typescript.postgres.reads",
+            "postgres",
+            json!({"typescript": {}}),
+            "SELECT true AS v",
+            json!("boolean"),
+        ),
+        (
+            "typescript.mysql2.reads",
+            "mysql",
+            json!({"typescript": {}}),
+            "SELECT CAST('2024-01-02' AS DATE) AS v",
+            json!("Date | null"),
+        ),
+        (
+            "typescript.better-sqlite3.reads",
+            "sqlite",
+            json!({"typescript": {}}),
+            "SELECT json_object('a', 1) AS v",
+            json!("string"),
+        ),
+        (
+            "go.pgx.scans",
+            "postgres",
+            json!({"language": "go"}),
+            "SELECT CAST(1 AS SMALLINT) AS v",
+            json!(["int16", "int32", "int64", "int"]),
+        ),
+        (
+            "go.mysql.scans",
+            "mysql",
+            json!({"language": "go"}),
+            "SELECT CAST('2024-01-02' AS DATE) AS v",
+            json!(["time.Time", "string", "[]byte"]),
+        ),
+        (
+            "go.sqlite3.scans",
+            "sqlite",
+            json!({"language": "go"}),
+            "SELECT CAST(1 AS INTEGER) AS v",
+            json!(["int64", "int"]),
+        ),
+    ];
+    for (entry, dialect, asked, sql, expected) in cases {
+        let mut request = json!({"op": "query", "sql": sql, "dialect": dialect});
+        for (key, value) in asked.as_object().into_iter().flatten() {
+            request[key] = value.clone();
+        }
+        let column = &ask(&request)["columns"][0];
+        let found = if expected.is_array() {
+            &column["types"]
+        } else {
+            &column["type"]
+        };
+        assert_eq!(found, &expected, "{entry}");
+    }
 }

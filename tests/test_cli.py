@@ -349,7 +349,8 @@ def test_check_statistics_counts_queries(tmp_path, monkeypatch, capsys) -> None:
 
     main(["check", "--statistics", "."])
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "Queries: 1 typed, 1 partially typed, 1 unparsed, 2 skipped (fstring-skipped: 1, dynamic-query: 1)"
+        "Queries: 6 (1 typed, 1 partially typed, 1 without rows, 1 unparsed, 2 skipped)"
+        " (fstring-skipped: 1, dynamic-query: 1)"
     )
 
     main(["check", "--statistics", "-q", "."])
@@ -1177,14 +1178,18 @@ def test_force_exclude_checks_parents_without_config(tmp_path, monkeypatch) -> N
         assert _files("--force-exclude", *flags, "--extend-exclude", "lib", *named) == []
 
 
-@pytest.mark.parametrize("changed", [["schema.sql"], ["sqlty.toml"], ["schema.sql", "a.py"]])
+@pytest.mark.parametrize(
+    "changed", [["schema.sql"], ["sqlty.toml"], ["schema.sql", "a.py"], ["m/1.sql"]]
+)
 def test_schema_or_config_file_checks_its_project(changed, tmp_path, monkeypatch, capsys) -> None:
     (tmp_path / "sub").mkdir()
     (tmp_path / "a.py").write_text(QUERY)
     (tmp_path / "sub" / "b.py").write_text(QUERY)
     (tmp_path / "schema.sql").write_text("CREATE TABLE t (id INTEGER);\n")
     (tmp_path / "notes.sql").write_text("SELECT 1;\n")
-    (tmp_path / "sqlty.toml").write_text('schema = "schema.sql"\n')
+    (tmp_path / "m").mkdir()
+    (tmp_path / "m" / "1.sql").write_text("CREATE TABLE t (id INTEGER);\n")
+    (tmp_path / "sqlty.toml").write_text('schema = "schema.sql"\nmigrations = "m"\n')
     monkeypatch.chdir(tmp_path)
 
     _, out, _ = _run(["rewrite", "--check", *changed], capsys)
@@ -1195,6 +1200,18 @@ def test_schema_or_config_file_checks_its_project(changed, tmp_path, monkeypatch
         "2 file(s) would be rewritten",
     ]
     assert _run(["rewrite", "--check", "notes.sql"], capsys)[0] == 0
+
+
+def test_a_migration_file_checks_its_project(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "migrations").mkdir()
+    (tmp_path / "a.py").write_text(QUERY)
+    (tmp_path / "migrations" / "0001.sql").write_text("CREATE TABLE t (id INTEGER);\n")
+    (tmp_path / "sqlty.toml").write_text('migrations = "migrations/"\n')
+    monkeypatch.chdir(tmp_path)
+
+    _, out, _ = _run(["rewrite", "--check", "migrations/0001.sql"], capsys)
+
+    assert out.splitlines() == ["Would rewrite a.py", "1 file(s) would be rewritten"]
 
 
 def test_show_files_checks_the_project_of_its_config(tmp_path, monkeypatch) -> None:

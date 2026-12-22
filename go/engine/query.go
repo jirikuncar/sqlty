@@ -69,8 +69,22 @@ type Function struct {
 // schema, and compares its placeholders with Args, the number of arguments after it (nil
 // when unknown), or with sqlx's :name binding when Named.
 type Call struct {
-	Args  *int `json:"args,omitempty"`
-	Named bool `json:"named"`
+	Args   *int   `json:"args,omitempty"`
+	Named  bool   `json:"named"`
+	Typed  bool   `json:"typed,omitempty"`
+	Driver string `json:"driver,omitempty"`
+	Bound  *Bound `json:"bound,omitempty"`
+}
+
+// Bound is the named arguments of a call: By "pgx" for pgx's NamedArgs, StructArgs and their
+// Strict forms (Of names it, Names its keys when known, After the arguments that follow it),
+// or "sql-named" for database/sql's sql.Named values.
+type Bound struct {
+	By     string   `json:"by"`
+	Of     string   `json:"of,omitempty"`
+	Strict bool     `json:"strict,omitempty"`
+	Names  []string `json:"names"`
+	After  int      `json:"after,omitempty"`
 }
 
 // Row is a row type: sqlty.NoRows, one Value, or struct Fields matched to columns by name.
@@ -140,6 +154,9 @@ type Scanned struct {
 // Dialect is the canonical name of the dialect it is read in, such as mysql, and Database
 // the name of its database, such as MySQL.
 // Warnings are what the configuration and schemas could not read, each once per project.
+// For a Typed Call, Bound is what is wrong with how it binds the placeholders, and Unbound
+// says it cannot bind them, so the row is not judged. For a Call's Bound names, Binds is
+// the number of the parameter each name binds, nil when none.
 type Query struct {
 	ReturnsRows bool         `json:"returns_rows"`
 	Columns     []Column     `json:"columns"`
@@ -149,6 +166,9 @@ type Query struct {
 	Database    string       `json:"database"`
 	Warnings    []string     `json:"warnings"`
 	Judged      []Judged     `json:"judged"`
+	Bound       []Judged     `json:"bound"`
+	Unbound     bool         `json:"unbound"`
+	Binds       []*int       `json:"binds"`
 	Scanned     []Scanned    `json:"scanned"`
 	failure
 }

@@ -1,0 +1,36 @@
+[driver]
+id = "typescript.mysql2"
+language = "typescript"
+package = "mysql2"
+dialects = ["mysql", "mariadb"]
+reference = "mysql2 3 documentation, typeCast and the supportBigNumbers, bigNumberStrings and dateStrings options"
+docs = "https://sidorares.github.io/node-mysql2/docs/api-and-configurations"
+versions = ">=3"
+reasoning = "mysql2 converts every value by its column type unless typeCast is set; SQLTy types its defaults."
+
+[[values]]
+id = "typescript.mysql2.reads"
+reference = "mysql2 3 lib/parsers/text_parser.js readCodeFor: integer and float types as number, DATE, DATETIME and TIMESTAMP as Date, BLOB and BINARY as Buffer, JSON parsed, GEOMETRY as objects"
+docs = "https://github.com/sidorares/node-mysql2/blob/master/lib/parsers/text_parser.js"
+versions = ">=3"
+reasoning = "With supportBigNumbers off, a BIGINT is a number; DECIMAL and the text types stay strings."
+
+[values.reads]
+int8 = "number"
+int16 = "number"
+int24 = "number"
+int32 = "number"
+int64 = "number"
+uint8 = "number"
+uint16 = "number"
+uint24 = "number"
+uint32 = "number"
+uint64 = "number"
+bool = "number"
+float32 = "number"
+float64 = "number"
+date = "Date"
+timestamp = "Date"
+bytes = "Buffer"
+json = "unknown"
+geometry = "unknown"

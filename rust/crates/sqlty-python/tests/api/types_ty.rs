@@ -32,7 +32,7 @@ fn a_long_newtype_chain_drops_on_a_small_stack() {
             }
             assert_eq!(chain.admits_none(), Some(true));
             let Ty::NewType(top) = &chain else {
-                unreachable!()
+                panic!("the chain is a NewType")
             };
             let shared = top.supertype.clone();
             drop(chain);

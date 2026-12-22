@@ -12,11 +12,11 @@ pub struct Common {
     /// pyproject.toml or Cargo.toml. A project's config or schema file stands for the whole
     /// project
     pub paths: Vec<PathBuf>,
-    /// Check DIR when no path is named; the sqlty executable outside a Python environment
+    /// Check DIR when no path is named; the `sqlty` executable outside a Python environment
     /// looks for the project's .venv from DIR
     ///
     /// Paths on the command line, --config-file, -c and the excludes stay relative to the
-    /// current directory, and so do the paths sqlty prints
+    /// current directory, and so do the paths SQLTy prints
     #[arg(long, value_name = "DIR")]
     pub project: Option<PathBuf>,
     /// SQL dialect: postgres, mysql, sqlite, mariadb, cockroachdb, or another sqlparser dialect
@@ -30,6 +30,12 @@ pub struct Common {
     /// Default: [tool.sqlty] schema per project
     #[arg(long)]
     pub schema: Vec<String>,
+    /// Migration .sql file, directory or glob for every path, in the order they run; repeat
+    /// for several. They give the types when no schema is set
+    ///
+    /// Default: [tool.sqlty] migrations per project
+    #[arg(long)]
+    pub migrations: Vec<String>,
     /// The Python environment imported helpers, row types and the Python version are read
     /// from: an interpreter (.venv/bin/python3), a virtual environment (.venv) or a
     /// sys.prefix directory (/usr)
@@ -146,8 +152,8 @@ pub struct CheckArgs {
     /// Cannot be combined with --exit-zero or --exit-zero-on-warning
     #[arg(long)]
     pub error_on_warning: bool,
-    /// After the summary, print how many queries were typed, partially typed, unparsed
-    /// and skipped
+    /// After the summary, count every query: typed, partially typed, without rows,
+    /// unparsed or skipped, and the variants of queries that have them
     #[arg(long)]
     pub statistics: bool,
     /// Under a type diagnostic, print the inference rule behind each column's type
@@ -171,10 +177,10 @@ pub struct CheckArgs {
     /// output is never colored
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto)]
     pub color: ColorChoice,
-    /// Print the files sqlty would check, and exit
+    /// Print the files SQLTy would check, and exit
     #[arg(long, conflicts_with = "show_settings")]
     pub show_files: bool,
-    /// Print the settings of the first file sqlty would check, and exit
+    /// Print the settings of the first file SQLTy would check, and exit
     #[arg(long)]
     pub show_settings: bool,
     /// Keep running: check again when a checked file, schema, query file or configuration

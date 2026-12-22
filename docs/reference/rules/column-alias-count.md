@@ -49,5 +49,5 @@ DuckDB keep the names of the remaining columns. The listed names replace the col
 own, so `SELECT id FROM users AS u(a)` is an [`unknown-column`](unknown-column.md). A DuckDB CTE or table function is not
 judged, as DuckDB accepts a longer list there. A relation of unknown width is skipped,
 and so is a function returning one composite value, whose fields the list names. SQLite
-rejects a CTE only once the query reads it; sqlty reports any, and
+rejects a CTE only once the query reads it; SQLTy reports any, and
 [`unused-cte`](unused-cte.md) the one that is not read.

@@ -75,7 +75,7 @@ JOIN items i ON i.order_id = o.id
 GROUP BY c.segment""")
 ```
 
-## How sqlty decides
+## How SQLTy decides
 
 A join is to-one toward a table when its conditions equate, or fix to a
 constant, every column of one of the table's keys: the primary key, a `UNIQUE`
@@ -100,7 +100,7 @@ each group then holds copies of one row, and their average is its value. Nor is
 
 ## Configuration
 
-A warning by default: the SQL runs, and sqlty only knows the keys the schema
+A warning by default: the SQL runs, and SQLTy only knows the keys the schema
 declares. Make it fail CI:
 
 ```toml

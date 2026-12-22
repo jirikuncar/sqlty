@@ -135,3 +135,89 @@ q = SQL[Row]("--sql\nSELECT 1::INTEGER AS id")
 # error: [unparsed-query] "found: 2"
 s = "--sql\nSELECT 5 IS 2"
 ```
+
+## Unpacking in comprehensions at 3.15
+
+```toml
+[tool.sqlty]
+python-version = "3.15"
+```
+
+```python
+from typing import NamedTuple
+from sqlty import SQL
+
+class Row(NamedTuple):
+    id: str
+
+# error: [column-type-mismatch] "Row.id is str but query column 'id' infers int"
+q = SQL[Row]("--sql\nSELECT 1::INTEGER AS id")
+# error: [unparsed-query] "found: 2"
+s = "--sql\nSELECT 5 IS 2"
+x = [*a for a in b]
+```
+
+## Unpacking in comprehensions at 3.14
+
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
+```python
+from typing import NamedTuple
+from sqlty import SQL
+
+class Row(NamedTuple):
+    id: str
+
+q = SQL[Row]("--sql\nSELECT 1::INTEGER AS id")
+# error: [unparsed-query] "found: 2"
+s = "--sql\nSELECT 5 IS 2"
+x = [*a for a in b]
+```
+
+## Unary plus patterns at 3.15
+
+```toml
+[tool.sqlty]
+python-version = "3.15"
+```
+
+```python
+from typing import NamedTuple
+from sqlty import SQL
+
+class Row(NamedTuple):
+    id: str
+
+# error: [column-type-mismatch] "Row.id is str but query column 'id' infers int"
+q = SQL[Row]("--sql\nSELECT 1::INTEGER AS id")
+# error: [unparsed-query] "found: 2"
+s = "--sql\nSELECT 5 IS 2"
+match x:
+    case +1:
+        pass
+```
+
+## Unary plus patterns at 3.14
+
+```toml
+[tool.sqlty]
+python-version = "3.14"
+```
+
+```python
+from typing import NamedTuple
+from sqlty import SQL
+
+class Row(NamedTuple):
+    id: str
+
+q = SQL[Row]("--sql\nSELECT 1::INTEGER AS id")
+# error: [unparsed-query] "found: 2"
+s = "--sql\nSELECT 5 IS 2"
+match x:
+    case +1:
+        pass
+```

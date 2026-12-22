@@ -1,0 +1,6 @@
+schema = "schema.sql"
+
+[[functions]]
+import-path = "pkg.h.fetch_all"
+query-param = "query"
+return-type-param = "form"

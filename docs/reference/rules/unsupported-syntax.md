@@ -13,7 +13,7 @@ Default severity: **warn**
 
 ## What it does
 
-Reports a query that parses, but uses a construct sqlty does not type: an expression it has no rule for, `VALUES` outside PostgreSQL, MySQL and SQLite (unless it is the source of an `INSERT` without `RETURNING`, where nothing reads its types), `*` over a `USING` or `NATURAL` join, a column of a table function or of a `FROM`/`USING` source of a DML statement, branches of a set operation that disagree on a type, a `sqlc.slice(name)` of a query file that is not the list of an `IN (...)`. The result is not trusted, so the column stays untyped.
+Reports a query that parses, but uses a construct SQLTy does not type: an expression it has no rule for, `VALUES` outside PostgreSQL, MySQL and SQLite (unless it is the source of an `INSERT` without `RETURNING`, where nothing reads its types), `*` over a `USING` or `NATURAL` join, a column of a table function or of a `FROM`/`USING` source of a DML statement, branches of a set operation that disagree on a type, a `sqlc.slice(name)` of a query file that is not the list of an `IN (...)`. The result is not trusted, so the column stays untyped.
 
 With [`version`](../configuration.md#version) set, it also reports syntax the oldest allowed
 server version lacks, naming the version that adds it; those columns stay typed.
@@ -73,7 +73,7 @@ c = "--sql\nSELECT * FROM (VALUES (1, 'a')) AS v"
 
 ## Why is this bad?
 
-sqlty does not guess a type for a construct it does not understand. Without this rule the column is untyped and nothing says why; with it, every untyped column has a diagnostic. Placeholders such as `$1` are untyped by nature and not reported, and so is `NULL`, whose SQL type is unknown (as a result column, its row type is `None`).
+SQLTy does not guess a type for a construct it does not understand. Without this rule the column is untyped and nothing says why; with it, every untyped column has a diagnostic. Placeholders such as `$1` are untyped by nature and not reported, and so is `NULL`, whose SQL type is unknown (as a result column, its row type is `None`).
 
 ## How to fix
 
@@ -81,8 +81,8 @@ Cast the expression to a type: `(1 OPERATOR(pg_catalog.+) 1)::INTEGER`. For a `*
 
 ## Configuration
 
-A warning by default: the SQL is valid, but sqlty cannot type the construct, so the query is
-not fully checked. A warning tells you why without failing CI on sqlty's gaps. Make it
+A warning by default: the SQL is valid, but SQLTy cannot type the construct, so the query is
+not fully checked. A warning tells you why without failing CI on SQLTy's gaps. Make it
 fail, or turn it off:
 
 ```toml

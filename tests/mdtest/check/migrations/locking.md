@@ -12,7 +12,7 @@ CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT, team_id BIGINT);
 
 ```sql migration
 SET lock_timeout = '1s';
--- error: [missing-concurrently] "the constraint builds its index under an ACCESS EXCLUSIVE lock on `users`"
+-- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while the constraint builds its index"
 -- error: [add-required-column]
 ALTER TABLE users ADD COLUMN handle TEXT PRIMARY KEY;
 ```
@@ -33,16 +33,18 @@ CREATE INDEX users_email ON users (email);
 create table users (id bigint primary key, email text, team_id bigint);
 ```
 
-## A pg_dump schema
+## A pg_dump header is judged like any migration
+
+A dump belongs in `schema`, which is never judged.
 
 ```sql migration
 --
 -- PostgreSQL database dump
 --
 
+SET lock_timeout = '1s';
+-- error: [missing-concurrently]
 CREATE INDEX users_email ON public.users USING btree (email);
--- error:
-ALTER TABLE ONLY public.users ADD CONSTRAINT users_team FOREIGN KEY (team_id) REFERENCES public.users(id);
 ```
 
 ## A table copied with `LIKE` is new
@@ -59,7 +61,7 @@ CREATE INDEX users_archive_email ON users_archive (email);
 SET lock_timeout = '1s';
 CREATE TABLE users_archive (LIKE users INCLUDING ALL);
 INSERT INTO users_archive SELECT * FROM users;
--- error: [missing-concurrently] "`CREATE INDEX` blocks writes to `users_archive`"
+-- error: [missing-concurrently] "SHARE lock on `users_archive` blocks writes"
 CREATE INDEX users_archive_email ON users_archive (email);
 ```
 
@@ -200,7 +202,7 @@ SET lock_timeout = '1s';
 VACUUM ANALYZE users;
 BEGIN;
 -- error: [concurrently-in-transaction] "PostgreSQL refuses `VACUUM` inside a transaction block"
--- error: [table-rewrite] "`VACUUM FULL` rewrites the table"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while `VACUUM FULL` rewrites it"
 VACUUM (FULL, VERBOSE) users;
 COMMIT;
 ```
@@ -324,13 +326,13 @@ REPACK users;
 -- error: [concurrently-in-transaction] "PostgreSQL refuses `REPACK (CONCURRENTLY)` inside a transaction block"
 REPACK (CONCURRENTLY) users;
 -- error: [concurrently-in-transaction] "PostgreSQL refuses `REPACK` inside a transaction block"
--- error: [table-rewrite] "rebuild it online with `REPACK (CONCURRENTLY)`"
+-- error: [table-rewrite] "rebuild them online with `REPACK (CONCURRENTLY)`"
 REPACK;
 COMMIT;
 ```
 
 ```sql migration
--- error: [missing-lock-timeout]
+-- error: [missing-lock-timeout] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and without `SET lock_timeout` first"
 REPACK (CONCURRENTLY) users;
 ```
 
@@ -350,7 +352,7 @@ BEGIN;
 SET LOCAL lock_timeout = '1s';
 -- error: [missing-concurrently]
 REINDEX INDEX users_pkey;
--- error: [locked-backfill] "locks `users` against writes"
+-- error: [locked-backfill] "ACCESS EXCLUSIVE lock on `users_pkey` blocks reads and writes of `users` until `COMMIT`, through the whole backfill"
 UPDATE users SET email = '' WHERE id BETWEEN 1 AND 9;
 COMMIT;
 ```
@@ -370,7 +372,7 @@ BEGIN;
 SET LOCAL lock_timeout = '1s';
 -- error: [missing-concurrently]
 REINDEX INDEX teams_pkey;
--- error: [locked-backfill] "locks `teams` against writes"
+-- error: [locked-backfill] "ACCESS EXCLUSIVE lock on `teams_pkey` blocks reads and writes of `teams` until `COMMIT`, through the whole backfill"
 UPDATE teams SET name = '' WHERE id BETWEEN 1 AND 9;
 COMMIT;
 ```
@@ -398,7 +400,7 @@ SET lock_timeout = '1s';
 BEGIN;
 ALTER TABLE teams ADD COLUMN name TEXT;
 -- error: [missing-concurrently]
--- error: [multi-table-lock] "locks `users` while this transaction still holds `teams`"
+-- error: [multi-table-lock] "ACCESS EXCLUSIVE lock on `teams` and `users` blocks reads and writes until `COMMIT`"
 DROP INDEX users_email;
 COMMIT;
 ```
@@ -440,7 +442,7 @@ CREATE TABLE users (id BIGINT PRIMARY KEY, team_id BIGINT REFERENCES teams (id))
 SET lock_timeout = '1s';
 BEGIN;
 ALTER TABLE teams ADD COLUMN name TEXT;
--- error: [multi-table-lock] "locks `users` while this transaction still holds `teams`"
+-- error: [multi-table-lock] "ACCESS EXCLUSIVE lock on `teams` and `users` blocks reads and writes until `COMMIT`"
 ALTER TABLE users DROP COLUMN team_id;
 COMMIT;
 BEGIN;

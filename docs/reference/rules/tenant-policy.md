@@ -145,7 +145,7 @@ line above the statement, drops it.
 
 Only the PostgreSQL dialect reads policies. Policies for some roles only (`TO app`)
 count as permissive policies for every role when they let rows through, and as nothing
-when they are restrictive, since sqlty does not know which role the application uses.
+when they are restrictive, since SQLTy does not know which role the application uses.
 `sqlty check` reads the schema files from disk: an editor shows a schema file's
 diagnostics once it is saved. VS Code for the Web and Restricted Mode, which run the
 bundled engine instead of `sqlty server`, don't check schema files.

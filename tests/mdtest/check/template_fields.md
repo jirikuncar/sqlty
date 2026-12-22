@@ -3,12 +3,14 @@
 Which t-string fields sqlty reads as part of a query, and the field
 `tstring-skipped` names when it can't.
 
-## Wire format specs and other specs
+T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row), so the file is read at 3.14.
 
 ```toml
 [tool.sqlty]
 python-version = "3.14"
 ```
+
+## Wire format specs and other specs
 
 `:s`, `:b` and `:t` are placeholders without psycopg imported too. Any other spec changes
 the SQL.
@@ -27,11 +29,6 @@ u = t"--sql\nSELECT id::INTEGER FROM users WHERE id = {user_id=}"
 ```
 
 ## psycopg identifiers and snippets
-
-```toml
-[tool.sqlty]
-python-version = "3.14"
-```
 
 An identifier is read in a statement that returns no rows. A snippet is inlined when it names
 a template assigned once at module level; its fields are read the same way.
@@ -75,7 +72,6 @@ is reported like one passed to a driver call.
 
 ```toml
 [tool.sqlty]
-python-version = "3.14"
 schema = "schema.sql"
 ```
 

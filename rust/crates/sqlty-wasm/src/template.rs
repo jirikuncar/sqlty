@@ -3,6 +3,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlty_python::rules::{Rule, RuleConfig, Severity};
 
+use sqlty_drivers::Behaviour;
+
 use crate::typescript::Driver;
 
 #[derive(Deserialize)]
@@ -870,15 +872,16 @@ fn sent(member: &Member, sql_type: Option<&str>, driver: Driver) -> Option<Sent>
         false => spelled,
     };
     let name = spelled.trim();
-    let postgres = driver == Driver::Postgres;
+    let does = |behaviour| driver.does(behaviour, None);
+    let title = driver.title;
     let value = match member {
         Member::Null(_) => return Some(Sent::Null),
-        Member::Undefined(_) if driver == Driver::Pg => return Some(Sent::Null),
-        _ if !matches!(driver, Driver::Pg | Driver::Postgres) => return None,
+        Member::Undefined(_) if does(Behaviour::UndefinedIsNull) => return Some(Sent::Null),
+        _ if !does(Behaviour::SendsText) => return None,
         Member::Undefined(_) => {
-            return Some(Sent::Error(
-                "is undefined, which postgres.js does not send".to_string(),
-            ))
+            return Some(Sent::Error(format!(
+                "is undefined, which {title} does not send"
+            )))
         }
         Member::Date(_) => None,
         Member::String(value) | Member::Number(value) | Member::Bigint(value) => {
@@ -886,32 +889,31 @@ fn sent(member: &Member, sql_type: Option<&str>, driver: Driver) -> Option<Sent>
         }
         Member::Boolean(value) => Some(value.to_string()),
     };
-    if postgres && matches!(name, "JSON" | "JSONB") {
+    if does(Behaviour::SerializesJson) && matches!(name, "JSON" | "JSONB") {
         return Some(match (member, value) {
-            (Member::Bigint(value), _) => Sent::Error(format!(
-                "is {value}n, which postgres.js cannot send as JSON"
-            )),
+            (Member::Bigint(value), _) => {
+                Sent::Error(format!("is {value}n, which {title} cannot send as JSON"))
+            }
             (Member::String(value), _) => Sent::Text(json!(value).to_string()),
             (_, Some(value)) => Sent::Text(value),
             (_, None) => Sent::Text(json!(AT).to_string()),
         });
     }
-    if postgres && name == "BOOLEAN" {
+    if does(Behaviour::SerializesBooleans) && name == "BOOLEAN" {
         return None;
     }
     if let (true, "DATE" | "TIMESTAMP" | "TIMESTAMPTZ", Member::Number(value)) =
-        (postgres, name, member)
+        (does(Behaviour::SerializesDates), name, member)
     {
         let readable = value.parse::<f64>().is_ok_and(|ms| ms.abs() <= 8.64e15);
-        return (!readable).then(|| {
-            Sent::Error(format!(
-                "is {value}, which postgres.js cannot read as a date"
-            ))
-        });
+        return (!readable)
+            .then(|| Sent::Error(format!("is {value}, which {title} cannot read as a date")));
     }
-    Some(Sent::Text(value.unwrap_or_else(|| match driver {
-        Driver::Pg => "2024-01-02T03:04:05.000+00:00".to_string(),
-        _ => AT.to_string(),
+    Some(Sent::Text(value.unwrap_or_else(|| {
+        match does(Behaviour::DatesWithOffset) {
+            true => AT.replace('Z', "+00:00"),
+            false => AT.to_string(),
+        }
     })))
 }
 

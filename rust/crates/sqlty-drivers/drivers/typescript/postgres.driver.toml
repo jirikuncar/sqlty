@@ -1,0 +1,37 @@
+[driver]
+id = "typescript.postgres"
+language = "typescript"
+package = "postgres"
+title = "postgres.js"
+dialects = ["postgres", "cockroachdb"]
+default = true
+behaviours = ["sends-text", "serializes-booleans", "serializes-dates", "serializes-json"]
+reference = "postgres.js 3.4 README, Data Types and Custom Types; src/types.js serializers"
+docs = "https://github.com/porsager/postgres"
+versions = ">=3.4"
+reasoning = "postgres.js infers how to serialize each parameter from its JavaScript value and throws UNDEFINED_VALUE for undefined; it returns int8 and numeric as strings."
+
+[[values]]
+id = "typescript.postgres.reads"
+reference = "postgres.js 3.4 src/types.js: parsers for int2, int4, oid, float4, float8, bool, date, timestamp, timestamptz, bytea, json, jsonb"
+docs = "https://github.com/porsager/postgres/blob/master/src/types.js"
+versions = ">=3.4"
+reasoning = "Types without a parser, int8 and numeric among them, are returned as their text."
+
+[values.reads]
+int8 = "number"
+int16 = "number"
+int24 = "number"
+int32 = "number"
+uint8 = "number"
+uint16 = "number"
+uint24 = "number"
+uint32 = "number"
+oid = "number"
+float32 = "number"
+float64 = "number"
+bool = "boolean"
+date = "Date"
+timestamp = "Date"
+bytes = "Buffer"
+json = "unknown"

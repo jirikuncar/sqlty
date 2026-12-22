@@ -27,7 +27,7 @@ CREATE TABLE users (id BIGINT PRIMARY KEY);
 ```
 
 ```sql migration
--- error: [missing-lock-timeout] "takes a lock that blocks writes without `SET lock_timeout` first: while it waits for the lock, the queries it blocks wait behind it"
+-- error: [missing-lock-timeout] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and without `SET lock_timeout` first, the queries it blocks wait behind it while it waits for the lock"
 ALTER TABLE users ADD COLUMN bio TEXT;
 ```
 
@@ -51,7 +51,7 @@ traffic) and retry the migration when it times out.
 
 ## Configuration
 
-A warning by default: the migration tool may set `lock_timeout` on its connection, which sqlty can't see. Lower or turn it off:
+A warning by default: the migration tool may set `lock_timeout` on its connection, which SQLTy can't see. Lower or turn it off:
 
 ```toml
 [tool.sqlty.rules]
@@ -77,7 +77,7 @@ CREATE TABLE users (id BIGINT PRIMARY KEY);
 
 ```sql migration
 SET lock_timeout = '30s';
--- error: [missing-lock-timeout] "takes a lock that blocks writes with `lock_timeout` 30s, above the configured maximum of 2s"
+-- error: [missing-lock-timeout] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes, and with `lock_timeout` 30s, above the configured maximum of 2s"
 ALTER TABLE users ADD COLUMN bio TEXT;
 ```
 

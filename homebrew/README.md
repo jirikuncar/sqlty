@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-The Homebrew tap of [sqlty](https://github.com/jirikuncar/sqlty), for macOS and Linux.
+The Homebrew tap of [SQLTy](https://github.com/jirikuncar/sqlty), for macOS and Linux.
 
 | Formula | What it does |
 |---------|--------------|
@@ -25,7 +25,7 @@ sqlty rewrite                          # wrap query strings as SQL[T](...) with 
 go vet -vettool=$(which sqlty-vet) ./...
 ```
 
-`brew upgrade sqlty sqlty-vet` moves to the latest release. Each sqlty release rewrites the
+`brew upgrade sqlty sqlty-vet` moves to the latest release. Each SQLTy release rewrites the
 formulae here, so open issues and pull requests in
 [jirikuncar/sqlty](https://github.com/jirikuncar/sqlty) instead.
 

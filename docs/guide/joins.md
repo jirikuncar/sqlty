@@ -1,12 +1,12 @@
 ---
-description: "Catch totals a join double-counts and joins on the wrong key: sqlty rules that read primary, unique and foreign keys from your schema, no database needed."
+description: "Catch totals a join double-counts and joins on the wrong key: SQLTy rules that read primary, unique and foreign keys from your schema, no database needed."
 ---
 
 # Joins and aggregates
 
 A query that joins orders to their items and averages the order totals is valid
 SQL, every column types, and the result is wrong: each order counts once per
-item. sqlty reads the primary, unique and foreign keys of your schema and
+item. SQLTy reads the primary, unique and foreign keys of your schema and
 reports what a join does to aggregates and what it compares. It runs no query,
 so the checks work offline, in an editor and in CI.
 
@@ -72,7 +72,7 @@ JOIN items i ON i.order_id = o.id
 GROUP BY c.segment""")
 ```
 
-The `GROUP BY` of a CTE or derived table is its key, so sqlty knows `items` has
+The `GROUP BY` of a CTE or derived table is its key, so SQLTy knows `items` has
 one row per order.
 
 ## Two one-to-many branches
@@ -111,9 +111,9 @@ GROUP BY o.id""")
 
 Aggregate each branch in its own CTE, one row per order, then join them.
 
-## Joins sqlty cannot prove
+## Joins SQLTy cannot prove
 
-sqlty only reports what keys prove. A join on columns that are no primary or
+SQLTy only reports what keys prove. A join on columns that are no primary or
 unique key on either side may repeat rows or not, and stays silent unless you
 turn on `unproven-join`. Turn it on once the schema declares its keys; in a
 schema without them, every join of an aggregating query would be reported.
@@ -217,7 +217,7 @@ JOIN products p ON p.id = o.customer_id""")
 Comparisons are read in `ON`, `USING`, `WHERE` and `HAVING`. Views, CTEs and
 derived tables don't carry entities.
 
-## What sqlty reads from the schema
+## What SQLTy reads from the schema
 
 - A join is to-one toward a table when it equates, or fixes to a constant,
   every column of one of the table's keys: the primary key, a `UNIQUE`
@@ -225,7 +225,7 @@ derived tables don't carry entities.
 - A foreign key column holds keys of the column it references, followed to the
   end of the chain.
 - A key the schema doesn't declare is unknown. Declaring it, even only in the
-  schema file sqlty reads, makes the checks precise.
+  schema file SQLTy reads, makes the checks precise.
 
 To fail CI on inflated totals, make the warnings errors:
 

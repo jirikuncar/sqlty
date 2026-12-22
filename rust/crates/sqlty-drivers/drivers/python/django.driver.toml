@@ -1,0 +1,52 @@
+[driver]
+id = "python.django"
+language = "python"
+package = "django"
+title = "Django"
+dialects = ["postgres", "mysql", "sqlite", "oracle", "mariadb", "cockroachdb"]
+placeholders = { default = "percent", sqlite = "percent-or-native" }
+via = ["cursor"]
+reference = "Django 6.1 documentation, Performing raw SQL queries"
+docs = "https://docs.djangoproject.com/en/6.1/topics/db/sql/"
+versions = ">=4.2"
+reasoning = "Django takes %s and %(name)s placeholders on every backend; on SQLite it rewrites them to ? and :name, so those pass through too."
+
+[[receivers]]
+id = "python.django.connections"
+classes = ["django.db.backends.utils.CursorWrapper"]
+objects = ["django.db.connection", "django.db.connections"]
+reference = "Django 6.1 documentation, Executing custom SQL directly"
+docs = "https://docs.djangoproject.com/en/6.1/topics/db/sql/#executing-custom-sql-directly"
+versions = ">=4.2"
+reasoning = "connection.cursor() and connections[alias].cursor() return a CursorWrapper."
+
+[[calls]]
+id = "python.django.execute"
+methods = ["execute"]
+params = "argument"
+keywords = ["params"]
+reference = "Django 6.1 source, django/db/backends/utils.py CursorWrapper.execute(sql, params=None)"
+docs = "https://docs.djangoproject.com/en/6.1/topics/db/sql/#executing-custom-sql-directly"
+versions = ">=4.2"
+reasoning = "execute binds one sequence or mapping."
+
+[[calls]]
+id = "python.django.executemany"
+methods = ["executemany"]
+params = "rows"
+keywords = ["param_list"]
+reference = "Django 6.1 source, django/db/backends/utils.py CursorWrapper.executemany(sql, param_list)"
+docs = "https://docs.djangoproject.com/en/6.1/topics/db/sql/#executing-custom-sql-directly"
+versions = ">=4.2"
+reasoning = "executemany runs the query once for each sequence or mapping of param_list."
+
+[[calls]]
+id = "python.django.raw"
+methods = ["raw"]
+on = ".objects"
+params = "argument"
+keywords = ["params"]
+reference = "Django 6.1 source, django/db/models/query.py QuerySet.raw(raw_query, params=(), translations=None, using=None)"
+docs = "https://docs.djangoproject.com/en/6.1/topics/db/sql/#performing-raw-queries"
+versions = ">=4.2"
+reasoning = "Model.objects.raw runs the query with one sequence or mapping of parameters."

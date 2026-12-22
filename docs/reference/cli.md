@@ -1,6 +1,6 @@
 ---
-title: "sqlty CLI reference"
-description: "Reference for the sqlty command line: rewrite, strip, format, check, complete, breaking, rule, skill, server and version, with flags and exit codes."
+title: "SQLTy CLI reference"
+description: "Reference for the SQLTy command line: rewrite, strip, format, check, complete, breaking, rule, skill, server and version, with flags and exit codes."
 ---
 
 # CLI
@@ -29,7 +29,14 @@ Each command takes files or directories (default: the current directory) and
 processes every `.py` file under them, skipping the default and configured
 [excludes](configuration.md#exclude-and-extend-exclude) (`.venv`, `.git`,
 `node_modules`, ...) while walking a directory; a file named on the command
-line is always processed unless `--force-exclude` is given. A path that does
+line is always processed unless `--force-exclude` is given. `check` of a named
+file also reads the project modules it imports, so a helper, row type or fragment
+defined elsewhere is checked as `sqlty check .` checks it; only the named files are
+reported, and `redundant-optional`, which needs every query, is not. Imports are looked
+for, as mypy and ty look for them, under the project's directory, those of the projects
+holding it, their `src`, and the importer's package root: a module of a folder without
+`__init__.py` elsewhere, which a full run also names by its bare name, is not
+found. A path that does
 not exist is an error. Each file uses `[tool.sqlty]` from the
 nearest `pyproject.toml` above it that has one; see
 [Configuration](configuration.md). Command-line flags override it.
@@ -38,12 +45,12 @@ nearest `pyproject.toml` above it that has one; see
 `sqlty check --project packages/api` checks that directory when no path is
 named. The `sqlty` executable installed outside a Python environment (npm,
 Homebrew) looks for the project's `.venv` from it. Paths named on the command
-line, `--config-file`, `-c`, the excludes and the paths sqlty prints stay
+line, `--config-file`, `-c`, the excludes and the paths SQLTy prints stay
 relative to the current directory.
 
 ## Configuration flags
 
-To run sqlty on a project without editing its `pyproject.toml`, pass the
+To run SQLTy on a project without editing its `pyproject.toml`, pass the
 settings on the command line or in a file of your own. The flags follow
 [ty](https://docs.astral.sh/ty/reference/cli/) and
 [ruff](https://docs.astral.sh/ruff/configuration/):
@@ -113,9 +120,10 @@ tool such as pre-commit passes file names.
 | Option | Description |
 |--------|-------------|
 | `PATHS ...` | Files or directories (default: .); each file uses its nearest sqlty.toml, pyproject.toml or Cargo.toml. A project's config or schema file stands for the whole project |
-| `--project DIR` | Check DIR when no path is named; the sqlty executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --config-file, -c and the excludes stay relative to the current directory, and so do the paths sqlty prints |
+| `--project DIR` | Check DIR when no path is named; the `sqlty` executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --config-file, -c and the excludes stay relative to the current directory, and so do the paths SQLTy prints |
 | `--dialect DIALECT` | SQL dialect: postgres, mysql, sqlite, mariadb, cockroachdb, or another sqlparser dialect such as duckdb. Default: [tool.sqlty] dialect, else postgres |
 | `--schema SCHEMA` | Schema .sql file, directory or glob for every path; repeat for several. Default: [tool.sqlty] schema per project |
+| `--migrations MIGRATIONS` | Migration .sql file, directory or glob for every path, in the order they run; repeat for several. They give the types when no schema is set. Default: [tool.sqlty] migrations per project |
 | `--python PATH` | The Python environment imported helpers, row types and the Python version are read from: an interpreter (.venv/bin/python3), a virtual environment (.venv) or a sys.prefix directory (/usr). Default: [tool.sqlty] python, relative to its file, else VIRTUAL_ENV, a Conda environment, the nearest .venv, then python3 from PATH; the wheel uses the interpreter it runs in. Relative to the current directory |
 | `--python-version {3.12,3.13,3.14,3.15}` | The Python version the sources are read as: which standard-library modules exist, and closed TypedDicts from 3.15. Default: [tool.sqlty] python-version, else the lower bound of requires-python, else the Python environment's |
 | `--config-file PATH` | Use this file for every path instead of the nearest config file. Env: SQLTY_CONFIG_FILE. The file is [tool.sqlty] of a pyproject.toml, [package.metadata.sqlty] or [workspace.metadata.sqlty] of a Cargo.toml, or top-level keys of another file such as sqlty.toml; its relative paths are relative to the current directory |
@@ -136,7 +144,7 @@ tool such as pre-commit passes file names.
 
 `strip` accepts `--dialect` and `--schema` but does not use them.
 
-sqlty reads Python files as UTF-8. A file it changes keeps its byte order mark
+SQLTy reads Python files as UTF-8. A file it changes keeps its byte order mark
 and its line endings, `\n` or `\r\n`, as the first line has them.
 
 ## `sqlty rewrite`
@@ -168,7 +176,7 @@ Exit code: see [Exit codes](#exit-codes); 1 with `--check` or `--diff` when file
 ## `sqlty strip`
 
 Remove `SQL[...](...)` wrappers around `--sql` strings, including
-hand-written row types such as `SQL[User]`, and the sqlty import line. When the
+hand-written row types such as `SQL[User]`, and the `sqlty` import line. When the
 strings can't stand alone (a comment outside them, or line breaks that only the
 call's parentheses allow), the parentheses stay: `SQL[T]("..."  # c\n)` becomes
 `("..."  # c\n)`. A wrapper whose argument is not only string literals
@@ -252,19 +260,21 @@ sqlty check [OPTIONS] [PATHS]...
 | `--exit-zero` | Exit 0 even when an error-severity diagnostic is reported |
 | `--exit-zero-on-warning` | Exit 0 when no diagnostic has severity error (the default). Cannot be combined with --error-on-warning |
 | `--error-on-warning` | Exit 1 when any diagnostic has severity warn. Cannot be combined with --exit-zero or --exit-zero-on-warning |
-| `--statistics` | After the summary, print how many queries were typed, partially typed, unparsed and skipped |
+| `--statistics` | After the summary, count every query: typed, partially typed, without rows, unparsed or skipped, and the variants of queries that have them |
 | `--explain` | Under a type diagnostic, print the inference rule behind each column's type. The rule's id, reference and reasoning, for the type and the nullability |
 | `--output-format {concise,full,json,github,sarif,gitlab}` | How diagnostics are printed. concise: file:line: [rule] message (the default; text is an alias); full: concise, then the source lines with what it reports underlined, the related locations and the fix; json: an array of objects with file, line, rule, severity, message, the start and end of what it underlines, the fix edits and the related locations; github: GitHub Actions annotations; sarif: a SARIF 2.1.0 log, for GitHub code scanning; gitlab: a GitLab Code Quality report. Summaries, --statistics and --explain are concise and full only. Env: SQLTY_OUTPUT_FORMAT |
 | `--color {auto,always,never}` | Color concise and full output: auto (the default) colors a terminal, never with NO_COLOR and always with FORCE_COLOR; always; never. JSON, GitHub, SARIF and GitLab output is never colored |
-| `--show-files` | Print the files sqlty would check, and exit |
-| `--show-settings` | Print the settings of the first file sqlty would check, and exit |
+| `--show-files` | Print the files SQLTy would check, and exit |
+| `--show-settings` | Print the settings of the first file SQLTy would check, and exit |
 | `-W, --watch` | Keep running: check again when a checked file, schema, query file or configuration changes. Concise and full output clear the screen before each check; other formats print one document per check. Ctrl+C exits 130 |
 <!-- /generated:cli-options-check -->
 
-With `--statistics`, the last line counts the queries of the checked files:
+With `--statistics`, the summary counts every query of the checked files, in
+marked strings, helper calls and driver calls:
 
 ```text
-Queries: 1 typed, 1 partially typed, 1 unparsed, 1 skipped (fstring-skipped: 1)
+Queries: 6 (2 typed, 1 partially typed, 1 without rows, 1 unparsed, 1 skipped) (fstring-skipped: 1)
+Variants: 3 in 1 queries (2 typed, 1 partially typed, 0 without rows, 0 unparsed)
 ```
 
 A query is typed when every column of its row type is known, and partially
@@ -272,8 +282,16 @@ typed when some column's type is not (`SELECT *` with no schema, an unknown
 column). Unparsed queries are those the parser rejects, whether or not
 [`unparsed-query`](rules/unparsed-query.md) is enabled. Skipped strings are
 f-, t- and raw strings, and other `--sql` strings that are not plain literals,
-counted by the rule that reports them. Queries that return no rows are not
-counted.
+counted by the rule that reports them, as are driver calls reported by
+[`dynamic-query`](rules/dynamic-query.md) or
+[`unchecked-query`](rules/unchecked-query.md), and calls that opt out of
+them with an `Any` row type. Statements that return no rows,
+such as `INSERT` without `RETURNING`, count as without rows.
+
+A query with [variants](../guide/query-variants.md) counts once, by its worst
+variant (unparsed, then partially typed, typed, without rows). The `Variants`
+line, printed only when some query has variants, counts the variants
+themselves, as coverage.py reports branches next to statements.
 
 Rule severities come from `[tool.sqlty.rules]`, `-c` and `--error`/`--warn`/`--ignore`; see [Rules](rules.md).
 
@@ -337,7 +355,7 @@ sqlty breaking [OPTIONS] [PATHS]...
 | Option | Description |
 |--------|-------------|
 | `PATHS ...` | Files or directories to check, in both revisions (default: current directory) |
-| `--project DIR` | Find the repository from DIR and check DIR when no path is named; the sqlty executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --against and --save stay relative to the current directory |
+| `--project DIR` | Find the repository from DIR and check DIR when no path is named; the `sqlty` executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --against and --save stay relative to the current directory |
 | `--python PATH` | The Python environment both revisions are read with: an interpreter, a virtual environment or a sys.prefix directory, relative to the current directory |
 | `--against BASELINE` | The baseline: a revision (a branch, tag, SHA or HEAD~1), a snapshot written by --save, a directory of snapshots (each checked), or a schema .sql file or directory (forward only, as it has no queries) |
 | `--save PATH` | Write a snapshot of --head (its settings, schema and Python files) to PATH, a baseline for a later --against |
@@ -389,7 +407,7 @@ sqlty skill [OPTIONS] [NAME]
 <!-- generated:cli-options-skill -->
 | Option | Description |
 |--------|-------------|
-| `NAME` | Skill to print (default: sqlty) |
+| `NAME` | Skill to print (default: `sqlty`) |
 | `--install DIR` | Write every skill to DIR/NAME/ instead of printing one |
 | `--list` | List the skills and what each is for |
 | `-h, --help` | Print help |
@@ -416,7 +434,7 @@ sqlty server [OPTIONS]
 ## `sqlty version`
 
 Print `sqlty <version>` and exit. `sqlty --version` does the same. `--output-format json` prints
-the version, the commit sqlty is built from and the target, for tools that read them.
+the version, the commit SQLTy is built from and the target, for tools that read them.
 
 <!-- generated:cli-usage-version -->
 ```text
@@ -427,7 +445,7 @@ sqlty version [OPTIONS]
 <!-- generated:cli-options-version -->
 | Option | Description |
 |--------|-------------|
-| `--output-format {text,json}` | text: sqlty VERSION; json: the version, the commit it is built from and the target |
+| `--output-format {text,json}` | text: `sqlty VERSION`; json: the version, the commit it is built from and the target |
 | `-h, --help` | Print help |
 <!-- /generated:cli-options-version -->
 

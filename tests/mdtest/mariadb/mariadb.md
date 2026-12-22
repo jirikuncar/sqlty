@@ -151,3 +151,35 @@ a = SQL("-- sql\nSELECT nope FROM users")
 # error: [mysql-sql-marker] "MySQL reads "--sql" as an expression, not a comment; use "-- sql""
 b = SQL("--sql\nSELECT id FROM users")
 ```
+
+## Drivers
+
+The drivers that connect to MySQL connect to MariaDB, and their calls are checked the same.
+PyMySQL is the reference driver: `TIME` is a duration, `BIT` is bytes.
+
+```python
+import rustmy
+from django.db import connection
+from sqlalchemy import Connection, text
+
+
+def find(sql: Connection) -> None:
+    conn = rustmy.connect(host="x")
+    cur = conn.cursor()
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    cur.execute("SELECT id FROM users WHERE name = %s", ("a", "b"))
+    cur.execute("SELECT id FROM users WHERE name = %s", ("a",))
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    sql.execute(text("SELECT id FROM users WHERE id = :id"), {"idd": 1})
+    sql.execute(text("SELECT id FROM users WHERE id = :id"), {"id": 1})
+    with connection.cursor() as cursor:
+        # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+        cursor.execute("SELECT id FROM users WHERE id = %s", [1, 2])
+```
+
+```sql
+SELECT TIMEDIFF('10:00:00', '09:00:00') AS t, CAST('10:00:00' AS TIME) AS c
+-- columns: t: datetime.timedelta (TIME)
+-- columns: c: datetime.timedelta | None (TIME)
+```

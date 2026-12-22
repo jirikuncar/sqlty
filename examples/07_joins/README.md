@@ -1,6 +1,6 @@
 # Joins and Aggregates
 
-Runnable project for [joins and aggregates](../../docs/guide/joins.md). `schema.sql` declares the keys sqlty reads to find totals a join inflates and joins on the wrong key; `pyproject.toml` turns on the opt-in rules.
+Runnable project for [joins and aggregates](../../docs/guide/joins.md). `schema.sql` declares the keys SQLTy reads to find totals a join inflates and joins on the wrong key; `pyproject.toml` turns on the opt-in rules.
 
 ```bash
 cd examples/07_joins

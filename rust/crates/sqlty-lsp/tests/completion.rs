@@ -2,6 +2,7 @@
 
 #[expect(dead_code, reason = "this file uses part of the client")]
 mod common;
+mod pipe;
 
 use common::Client;
 use serde_json::{json, Value};

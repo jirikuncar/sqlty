@@ -71,6 +71,28 @@ fn every_dialect_is_one_sqruff_knows() {
 }
 
 #[test]
+fn mariadb_and_cockroachdb_are_linted_with_their_own_syntax() {
+    let found = |dialect: &str, sql: &str| -> Vec<String> {
+        let source = format!("q = \"--sql\\n{sql}\"\n");
+        lint_source(&source, dialect, &style(), None)
+            .into_iter()
+            .map(|found| found.code.to_string())
+            .collect()
+    };
+    for (dialect, sql) in [
+        ("mariadb", "INSERT INTO t (a) VALUES (1) RETURNING a"),
+        ("cockroachdb", "SELECT a::INT FROM t"),
+    ] {
+        assert_eq!(found(dialect, sql), Vec::<String>::new(), "{dialect}");
+        assert_eq!(
+            found(dialect, "SELECT DISTINCT(a) FROM t"),
+            ["ST08"],
+            "{dialect}"
+        );
+    }
+}
+
+#[test]
 fn a_finding_on_a_placeholder_is_not_reported() {
     let source = "q = \"--sql\\nselect distinct(%s), distinct(a) from t\"\n";
     assert_eq!(lint(source), [("AL03", "distinct(a)")]);
@@ -308,4 +330,93 @@ fn a_configuration_of_rule_options_only_keeps_the_core_rules() {
         .map(|(code, _)| code)
         .collect();
     assert_eq!(codes, ["CP01", "AL05"]);
+}
+
+#[test]
+fn a_remembered_query_reports_at_its_new_position() {
+    let grouped = "\"\"\"--sql\nselect a from t\ngroup by 1 order by a\"\"\"";
+    let plain = "\"\"\"--sql\nselect a from t\"\"\"";
+    let before = format!("q = {grouped}\nr = {plain}\n");
+    let after = format!("r = {plain}\nq = {grouped}\ns = {grouped}\n");
+    assert_eq!(lint(&before), [("AM06", "order by a")]);
+    let found = lint_source(&after, "postgres", &style(), None);
+    let spans: Vec<_> = found.iter().map(|found| found.span.clone()).collect();
+    let first = after.find("order by a").expect("q is in the source");
+    let second = after.rfind("order by a").expect("s is in the source");
+    assert_eq!(spans, [first..first + 10, second..second + 10]);
+}
+
+#[test]
+fn a_placeholder_is_remembered_apart_from_text_of_the_same_length() {
+    let aliased = "q = \"--sql\\nSELECT a FROM t AS pp\"\n";
+    let placeholder = "q = \"--sql\\nSELECT a FROM t AS %s\"\n";
+    assert_eq!(lint(aliased), [("AL05", "pp")]);
+    assert_eq!(lint(placeholder), []);
+    assert_eq!(lint(aliased), [("AL05", "pp")]);
+}
+
+#[test]
+fn an_edit_lints_only_the_query_it_changed() {
+    let query = |i: usize, limit: usize| {
+        format!("q{i} = \"\"\"--sql\nselect a{i} from t\ngroup by 1 order by a{i} limit {limit}\"\"\"\n")
+    };
+    let source = |limit: usize| -> String {
+        (0..200)
+            .map(|i| query(i, if i == 100 { limit } else { 10 }))
+            .collect()
+    };
+    let timed = |text: &str| {
+        let start = std::time::Instant::now();
+        assert_eq!(lint_source(text, "postgres", &style(), None).len(), 200);
+        start.elapsed()
+    };
+    lint("q = \"--sql\\nselect 1\"\n");
+    let all = timed(&source(10));
+    let edited = (11..14)
+        .map(|limit| timed(&source(limit)))
+        .min()
+        .expect("three edits");
+    assert!(
+        edited * 10 < all,
+        "an edit took {edited:?}, all queries {all:?}"
+    );
+}
+
+fn queries(range: std::ops::Range<usize>) -> String {
+    range
+        .map(|i| format!("q{i} = \"--sql\\nselect a{i} from t\"\n"))
+        .collect()
+}
+
+fn timed(source: &str) -> std::time::Duration {
+    let start = std::time::Instant::now();
+    lint_source(source, "postgres", &style(), None);
+    start.elapsed()
+}
+
+#[test]
+fn a_linter_forgets_a_query_after_4096_others() {
+    let first = queries(0..100);
+    timed(&first);
+    let remembered = timed(&first);
+    timed(&queries(100..4196));
+    let forgotten = timed(&first);
+    assert!(
+        forgotten > remembered * 5,
+        "forgotten {forgotten:?}, remembered {remembered:?}"
+    );
+}
+
+#[test]
+fn a_query_over_8_kib_is_not_remembered() {
+    let long = format!("q = \"--sql\\nselect '{}' from t\"\n", "a".repeat(9000));
+    let short = format!("q = \"--sql\\nselect '{}' from t\"\n", "a".repeat(8000));
+    timed(&long);
+    timed(&short);
+    let relinted = timed(&long);
+    let remembered = timed(&short);
+    assert!(
+        relinted > remembered * 5,
+        "over 8 KiB {relinted:?}, under {remembered:?}"
+    );
 }

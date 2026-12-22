@@ -142,6 +142,47 @@ fn checks_the_calls_of_a_helper_annotated_in_the_project() {
     assert_eq!(rules(&found), ["unknown-column"]);
 }
 
+#[test]
+fn a_project_never_binds_the_helpers_of_a_sibling() {
+    let helper = "from typing import Annotated, LiteralString\nfrom sqlty import SQL\n\ndef run(query: Annotated[LiteralString, SQL]) -> None: ...\n";
+    let call = "from pkg.db import run\n\nrun(\"SELECT nope FROM users\")\n";
+    let mut workspace = opened(&[
+        (
+            "/repo/a/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n",
+        ),
+        (
+            "/repo/a/schema.sql",
+            "CREATE TABLE users (id INT NOT NULL);",
+        ),
+        ("/repo/a/pkg/__init__.py", ""),
+        ("/repo/a/pkg/db.py", helper),
+        ("/repo/a/plain.py", "x = 1\n"),
+        (
+            "/repo/b/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n",
+        ),
+        (
+            "/repo/b/schema.sql",
+            "CREATE TABLE users (id INT NOT NULL);",
+        ),
+        ("/repo/b/plain.py", "x = 1\n"),
+        ("/repo/loose.py", "x = 1\n"),
+    ]);
+    let loose = workspace.check(Path::new("/repo/loose.py"), "x = 1\n");
+    assert_eq!(rules(&loose.expect("checks")), Vec::<&str>::new());
+    let (a, b) = (Path::new("/repo/a/use.py"), Path::new("/repo/b/use.py"));
+    for edit in ["x = 1\n", "x = 2\n", "x = 3\n"] {
+        for plain in ["/repo/a/plain.py", "/repo/b/plain.py"] {
+            let found = workspace.check(a, call).expect("checks");
+            assert_eq!(rules(&found), ["unknown-column"]);
+            let found = workspace.check(b, call).expect("checks");
+            assert_eq!(rules(&found), Vec::<&str>::new());
+            workspace.check(Path::new(plain), edit).expect("checks");
+        }
+    }
+}
+
 struct Links {
     tree: Tree,
     targets: BTreeMap<PathBuf, PathBuf>,
@@ -369,6 +410,67 @@ fn schema_sources_are_each_configuration_once_with_the_overrides_of_their_files(
     ];
     let sources = opened(&plain).schema_sources().expect("reads");
     assert!(Arc::ptr_eq(&sources[0].files[0], &sources[0].settings));
+}
+
+#[test]
+fn migrations_are_the_files_judged_and_schema_the_files_typed() {
+    let sources = |config: &'static str| {
+        opened(&[
+            ("/repo/pyproject.toml", config),
+            ("/repo/db/users.sql", "CREATE TABLE users (id INT);"),
+            ("/repo/m/0001.sql", "CREATE TABLE users (id BIGINT);"),
+            ("/repo/app/a.py", ""),
+        ])
+        .schema_sources()
+        .expect("reads")
+    };
+    let found = sources("[tool.sqlty]\nschema = \"db/\"\nmigrations = \"m/\"\n");
+    let [source] = &found[..] else {
+        panic!("one source");
+    };
+    let paths = |path: &str| vec![PathBuf::from(path)];
+    assert_eq!(*source.settings.schema_files, *paths("/repo/db/users.sql"));
+    assert_eq!(*source.settings.migration_files, *paths("/repo/m/0001.sql"));
+    assert_eq!(
+        source.settings.migrations_sql.as_deref(),
+        Some("CREATE TABLE users (id BIGINT);")
+    );
+    assert_eq!(source.migrations.len(), 1);
+    let found = sources("[tool.sqlty]\nschema = \"db/\"\nmigrations = \"none/\"\n");
+    assert!(found[0].settings.migration_files.is_empty());
+    assert_eq!(found[0].settings.migrations_sql.as_deref(), Some(""));
+}
+
+#[test]
+fn a_driver_query_counts_once_by_its_worst_variant() {
+    const MODULE: &str = "import sqlite3\n\ndef run(conn: sqlite3.Connection, kind: int, other):\n    if kind == 1:\n        q = 'DELETE FROM users'\n    elif kind == 2:\n        q = 'SELECT id FROM users'\n    else:\n        q = 'SELECT nope FROM users'\n    conn.execute(q)\n    conn.execute('SELECT id FROM users' if kind else 'SELEC')\n    conn.execute(other)\n    conn.execute('--sql\\nSELECT id FROM users')\n";
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"app.sql\"\n",
+        ),
+        ("/repo/app.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        ("/repo/q.py", MODULE),
+    ]);
+    let counts: BTreeMap<_, _> = workspace.statistics_all().expect("counts")[0]
+        .clone()
+        .into_iter()
+        .collect();
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            ("dynamic-query", 1),
+            ("partially typed", 1),
+            ("typed", 1),
+            ("unparsed", 1),
+            ("variant partially typed", 1),
+            ("variant queries", 2),
+            ("variant typed", 2),
+            ("variant unparsed", 1),
+            ("variant without rows", 1),
+            ("variants", 5),
+        ])
+    );
 }
 
 #[test]
@@ -784,7 +886,7 @@ fn reads_the_paths_of_a_command_line() {
         [
             vec![("fstring-skipped", 1), ("partially typed", 1), ("typed", 2)],
             vec![],
-            vec![("typed", 1), ("unparsed", 1)],
+            vec![("typed", 1), ("unparsed", 1), ("without rows", 1)],
             vec![],
         ]
     );
@@ -901,9 +1003,19 @@ fn keeps_what_no_module_refutes() {
             b"from typing import TypedDict\n\nfrom sqlty import SQL\n\n\nclass User(TypedDict):\n    id: int\n    name: str | None\n\n\nq = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n",
         ),
     ]);
-    let mut workspace = command(&files, &["q.py"], flags(&files, None, &[])).expect("opens");
+    let mut workspace = command(&files, &["."], flags(&files, None, &[])).expect("opens");
     assert_eq!(
         rules(&workspace.check_all().expect("checks")[0]),
+        ["redundant-optional"]
+    );
+    let mut named = command(&files, &["q.py"], flags(&files, None, &[])).expect("opens");
+    assert_eq!(
+        rules(&named.check_all().expect("checks")[0]),
+        Vec::<&str>::new()
+    );
+    let mut walked = command(&files, &[".", "q.py"], flags(&files, None, &[])).expect("opens");
+    assert_eq!(
+        rules(&walked.check_all().expect("checks")[0]),
         ["redundant-optional"]
     );
 }
@@ -1712,4 +1824,283 @@ fn reports_only_what_another_schema_breaks_and_rejects_bad_type_overrides() {
         panic!("an override of `(` loads");
     };
     assert!(error.starts_with("[tool.sqlty.types]:"), "{error}");
+}
+
+#[test]
+fn a_database_takes_its_schema_and_migrations_as_a_pair() {
+    const EVENTS: &str = "CREATE TABLE events (id INT);";
+    const REPLAYED: &str = "CREATE TABLE users (id INT, bio TEXT);";
+    let typed = |config: &'static str, assignments: &[&str]| {
+        let files = tree(&[
+            ("/repo/pyproject.toml", config.as_bytes()),
+            ("/repo/schema.sql", b"CREATE TABLE users (id INT);"),
+            ("/repo/m/0001.sql", REPLAYED.as_bytes()),
+            ("/repo/e/0001.sql", EVENTS.as_bytes()),
+            ("/repo/events/q.py", b""),
+        ]);
+        let flags = flags(&files, None, assignments);
+        let mut workspace = command(&files, &["events/q.py"], flags).expect("opens");
+        let settings = workspace.settings(Path::new("/repo/events/q.py"));
+        let settings = settings.expect("reads");
+        let text = |sql: &Option<Arc<str>>| sql.as_deref().map(str::to_string);
+        (text(&settings.schema_sql), text(&settings.migrations_sql))
+    };
+    let own = "[tool.sqlty]\nschema = \"schema.sql\"\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\nmigrations = \"e/\"\n";
+    let events = Some(EVENTS.to_string());
+    assert_eq!(typed(own, &[]), (events.clone(), events.clone()));
+    let inherited = typed("[tool.sqlty]\nmigrations = \"m/\"\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\n", &[]);
+    assert_eq!(inherited, (Some(REPLAYED.to_string()), None));
+    let flagged = typed("[tool.sqlty]\nschema = \"schema.sql\"\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\n", &["migrations = \"e/\""]);
+    assert_eq!(flagged.1, events);
+    let replaced = typed(
+        "[tool.sqlty]\n\n[tool.sqlty.databases.events]\ninclude = [\"events/**\"]\nmigrations = \"e/\"\n",
+        &["migrations = \"m/\""],
+    );
+    let replayed = Some(REPLAYED.to_string());
+    assert_eq!(replaced, (replayed.clone(), replayed));
+}
+
+#[test]
+fn schema_and_migrations_are_read_in_natural_order() {
+    let config = "[tool.sqlty]\nschema = \"db/*.sql\"\nmigrations = \"db/\"\n";
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", config),
+        ("/repo/db/V10__b.sql", "CREATE INDEX i ON users (id);"),
+        ("/repo/db/V2__a.sql", "CREATE TABLE users (id INT);"),
+        ("/repo/db/V1__c.sql", "SELECT 1;"),
+        ("/repo/db/x-y/V3__e.sql", "SELECT 1;"),
+        ("/repo/db/x/V3__d.sql", "SELECT 1;"),
+        ("/repo/app/a.py", ""),
+    ]);
+    let settings = workspace
+        .settings(Path::new("/repo/app/a.py"))
+        .expect("reads");
+    let names = |files: &[PathBuf]| -> Vec<String> {
+        let name = |file: &PathBuf| file.file_name().map(|n| n.to_string_lossy().into_owned());
+        files.iter().filter_map(name).collect()
+    };
+    let ordered = ["V1__c.sql", "V2__a.sql", "V10__b.sql"];
+    assert_eq!(names(&settings.schema_files), ordered);
+    let nested = [&ordered[..], &["V3__d.sql", "V3__e.sql"]].concat();
+    assert_eq!(names(&settings.migration_files), nested);
+}
+
+fn open_named(root: &Path, named: &str, parse: bool) -> Workspace {
+    open_all_named(root, &[named], parse)
+}
+
+fn open_all_named(root: &Path, named: &[&str], parse: bool) -> Workspace {
+    let options = Options {
+        flags: Flags {
+            cwd: root.to_path_buf(),
+            ..Flags::default()
+        },
+        discovery: Discovery::new(Box::new(Disk), root),
+        version: (3, 14),
+        extra_roots: Vec::new(),
+        force_exclude: false,
+        parse,
+    };
+    let paths: Vec<PathBuf> = named.iter().map(|named| root.join(named)).collect();
+    Workspace::open(&paths, Shared(Arc::new(Disk)), options).expect("opens")
+}
+
+#[test]
+fn a_named_file_reads_the_project_modules_it_imports() {
+    let user = "from typing import TypedDict\n\nfrom app.use import q\n\n\nclass User(TypedDict):\n    id: str\n";
+    let root = disk_project(
+        "named-imports",
+        &[
+            (
+                "pyproject.toml",
+                "[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"skip\"]\n",
+            ),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            ("app/__init__.py", ""),
+            (
+                "app/use.py",
+                "import broken\nimport lib.thing\nimport skip.hidden\nimport src.util\nimport util\nfrom sqlty import SQL\n\nfrom .frag import COLS\nfrom app.models import User\n\nq = SQL[User](\"--sql\\nSELECT id FROM users\")\n",
+            ),
+            ("app/models.py", user),
+            ("app/frag.py", "COLS = \"id\"\n"),
+            ("lib/thing.py", "x = 1\n"),
+            ("src/util.py", "x = 1\n"),
+            ("skip/hidden.py", "x = 1\n"),
+        ],
+    );
+    fs::write(root.join("broken.py"), b"\xff").expect("writes");
+    let mut workspace = open_named(&root, "app/use.py", true);
+    assert_eq!(workspace.files(), [root.join("app/use.py")]);
+    let found = |workspace: &mut Workspace| rules(&workspace.check_all().expect("checks")[0]);
+    assert_eq!(found(&mut workspace), ["column-type-mismatch"]);
+    assert!(!workspace.changed().expect("reads"));
+    assert_eq!(found(&mut workspace), ["column-type-mismatch"]);
+    fs::write(root.join("app/models.py"), user.replace("str", "int")).expect("writes");
+    assert!(workspace.changed().expect("reads"));
+    assert_eq!(found(&mut workspace), Vec::<&str>::new());
+
+    let mut text_only = open_named(&root, "app/use.py", false);
+    assert_eq!(text_only.files(), [root.join("app/use.py")]);
+    assert!(!text_only.changed().expect("reads"));
+}
+
+#[test]
+fn a_named_file_without_a_configuration_reads_its_siblings() {
+    let root = disk_project(
+        "named-unconfigured",
+        &[
+            (
+                "a.py",
+                "from b import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS id\")\n",
+            ),
+            (
+                "b.py",
+                "from typing import TypedDict\n\n\nclass Row(TypedDict):\n    id: str\n",
+            ),
+        ],
+    );
+    let mut workspace = open_named(&root, "a.py", true);
+    assert_eq!(
+        rules(&workspace.check_all().expect("checks")[0]),
+        ["column-type-mismatch"]
+    );
+}
+
+#[test]
+fn a_named_file_reads_imports_from_the_current_directory_without_a_configuration() {
+    let root = disk_project(
+        "named-cwd",
+        &[
+            (
+                "pkg/sub/a.py",
+                "from pkg.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS id\")\n",
+            ),
+            (
+                "pkg/rows.py",
+                "from typing import TypedDict\n\n\nclass Row(TypedDict):\n    id: str\n",
+            ),
+        ],
+    );
+    let mut workspace = open_named(&root, "pkg/sub/a.py", true);
+    assert_eq!(
+        rules(&workspace.check_all().expect("checks")[0]),
+        ["column-type-mismatch"]
+    );
+    assert!(workspace
+        .watched()
+        .contains(&fs::canonicalize(&root).expect("exists")));
+}
+
+#[test]
+fn named_files_read_the_same_imports_in_any_order() {
+    let run = "from helpers import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT 1::INTEGER AS id\")\n";
+    let row = |kind: &str| {
+        format!("from typing import TypedDict\n\n\nclass Row(TypedDict):\n    id: {kind}\n")
+    };
+    let (text, number) = (row("str"), row("int"));
+    let root = disk_project(
+        "named-order",
+        &[
+            ("scripts/run.py", run),
+            ("scripts/helpers.py", &text),
+            ("tools/run.py", run),
+            ("tools/helpers.py", &number),
+        ],
+    );
+    let reported = |named: &[&str]| {
+        let mut workspace = open_all_named(&root, named, true);
+        let checked = workspace.check_all().expect("checks");
+        let mut found: Vec<String> = (workspace.files().iter())
+            .zip(checked)
+            .map(|(path, found)| format!("{} {:?}", path.display(), rules(&found)))
+            .collect();
+        found.sort();
+        found
+    };
+    assert_eq!(
+        reported(&["scripts/run.py", "tools/run.py"]),
+        reported(&["tools/run.py", "scripts/run.py"])
+    );
+}
+
+#[test]
+fn a_named_file_follows_an_import_added_while_watched() {
+    let root = disk_project(
+        "named-watch",
+        &[
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            ("app/__init__.py", ""),
+            ("app/use.py", "x = 1\n"),
+            (
+                "app/models.py",
+                "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: str\n",
+            ),
+        ],
+    );
+    let mut workspace = open_named(&root, "app/use.py", true);
+    assert!(workspace.check_all().expect("checks")[0].is_empty());
+    let named = root.join("app/use.py");
+    fs::write(
+        &named,
+        "from app.models import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id FROM users\")\n",
+    )
+    .expect("writes");
+    assert_eq!(workspace.reread(&[named]), Some(true));
+    assert_eq!(
+        rules(&workspace.check_all().expect("checks")[0]),
+        ["column-type-mismatch"]
+    );
+}
+
+#[test]
+fn a_named_file_skips_the_imports_git_ignores() {
+    let root = disk_project(
+        "named-gitignore",
+        &[
+            (".git/HEAD", ""),
+            (".gitignore", "legacy/\n"),
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            (
+                "app.py",
+                "from legacy.models import Old\nfrom sqlty import SQL\n\nq = SQL[Old](\"--sql\\nSELECT id FROM users\")\n",
+            ),
+            ("legacy/__init__.py", ""),
+            (
+                "legacy/models.py",
+                "from typing import TypedDict\n\n\nclass Old(TypedDict):\n    id: str\n",
+            ),
+        ],
+    );
+    let mut workspace = open_named(&root, "app.py", true);
+    assert!(workspace.check_all().expect("checks")[0].is_empty());
+}
+
+#[test]
+fn a_named_file_reads_its_imports_by_the_names_a_project_check_gives() {
+    let root = disk_project(
+        "named-names",
+        &[
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            (
+                "src/ns/rows.py",
+                "from typing import TypedDict\n\n\nclass Row(TypedDict):\n    id: str\n",
+            ),
+            (
+                "app/use.py",
+                "from ns.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n",
+            ),
+        ],
+    );
+    let mut project = open_all_named(&root, &["."], true);
+    let whole: Vec<Vec<Diagnostic>> = project.check_all().expect("checks");
+    let mut named = open_named(&root, "app/use.py", true);
+    let found = named.check_all().expect("checks");
+    let at = project
+        .files()
+        .iter()
+        .position(|path| path.ends_with("app/use.py"));
+    assert_eq!(at.map(|at| rules(&whole[at])), Some(rules(&found[0])));
 }

@@ -326,6 +326,7 @@ pub(super) fn styles(dialect: SqlDialect) -> Styles {
             SqlDialect::Sqlite | SqlDialect::Postgres(_) | SqlDialect::MySql(_)
         ),
         sigil_names: dialect == SqlDialect::Sqlite,
+        pgx_names: false,
         dollar_numbers: matches!(dialect, SqlDialect::Postgres(_)),
         backslash_escapes: matches!(dialect, SqlDialect::MySql(_)),
     }
