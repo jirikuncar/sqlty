@@ -216,6 +216,12 @@ one column. mypy, Pyright and ty MUST see `list[R]` and the column type `T` of
 `SQL[tuple[T]]`. `sqlty check` MUST check the parameters of these calls like those of the
 other `sqlty.drivers` helpers: a mapping literal or an argument of known type, on the dialects
 that read `:name`.
+Alternative, one of the two ships (plans/2026-12-11-sqlalchemy-rows.md):
+`sqlty.drivers.sqlalchemy.text(query)` MUST return `sqlalchemy.text(query)` unchanged; on
+SQLAlchemy 2.1, mypy, Pyright and ty MUST see `Row[*Ts]` for a `SQL[tuple[*Ts]]` query
+through `execute`, `scalar` and `scalars` of `Connection`, `Session`, `AsyncConnection` and
+`AsyncSession`, and a query of another row form MUST be a type error. `sqlty check` MUST
+read it as SQLAlchemy `text()`, which `r[hosts.python.marker.drivers]` then includes.
 Verified by: tests/test_sqlalchemy.py, tests/typechecks/sql_sqlalchemy.py, tests/mdtest/check/driver_params.md
 
 ## Public API
