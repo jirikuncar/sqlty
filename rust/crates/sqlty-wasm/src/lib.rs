@@ -68,6 +68,7 @@ enum Op {
     Schema,
     Legend,
     Compose,
+    Drivers,
     #[serde(untagged)]
     Source(SourceOp),
 }
@@ -280,6 +281,7 @@ fn postgres() -> String {
 ///   UTF-16 offsets into the source, as `Diagnostic`s of `uri`, and the quick fix of each
 ///   (`null` for none) as `actions`.
 /// - `legend`: the `SemanticTokensLegend` of `tokens`.
+/// - `drivers`: the Go driver definitions, as `sqlty_drivers::go_json` spells them.
 ///
 /// A request that `crashed` gets the `internal-error` of `sqlty check` in place of a check.
 ///
@@ -289,7 +291,7 @@ fn postgres() -> String {
 /// `settings` replaces it with a table `config` answered, `extend` applied.
 pub fn run(request: &str) -> String {
     let error = |error: String| json!({ "error": error }).to_string();
-    let mut request: Request = match serde_json::from_str(request) {
+    let mut request: Request = match jiter::serde::from_str(request) {
         Ok(request) => request,
         Err(found) => return error(found.to_string()),
     };
@@ -307,6 +309,7 @@ pub fn run(request: &str) -> String {
         Op::Schema => return schema(&request).to_string(),
         Op::Legend => return json!(sqlty_lsp::editor::legend()).to_string(),
         Op::Compose => return composed(&request).to_string(),
+        Op::Drivers => return sqlty_drivers::go_json().to_string(),
     };
     let settings = match &request.settings {
         Some(table) => Ok(resolved(table)),
@@ -512,20 +515,25 @@ pub fn run(request: &str) -> String {
         }
         SourceOp::Query => match &request.template {
             None => {
-                let mut answer = query(sql, dialect, options.schema, &rules, &request.asked);
+                let mut answer =
+                    declared::ask(&request.declared, sql, dialect, options.schema, |sql| {
+                        query(sql, dialect, options.schema, &rules, &request.asked)
+                    });
                 let schema = options
                     .schema
                     .is_some_and(|schema| !schema.databases().is_some_and(|all| all.absent));
-                declared::judge(&mut answer, &request.declared, schema);
+                declared::judge(&mut answer, &request.declared, schema, sql);
                 answer
             }
             Some(template) => {
                 let asked = &request.asked;
-                let driver = match asked.typescript.as_ref().map(|ts| ts.for_dialect(dialect)) {
-                    Some(Err(found)) => return error(found),
-                    found => found
-                        .and_then(Result::ok)
-                        .map_or_else(|| typescript::Driver::of(dialect), |types| types.driver()),
+                let driver = match asked.typescript.as_ref() {
+                    Some(ts) => ts.for_dialect(dialect).map(|types| types.driver()),
+                    None => typescript::driver_of(dialect),
+                };
+                let driver = match driver {
+                    Ok(driver) => driver,
+                    Err(found) => return error(found),
                 };
                 let ask = |sql: &str, values| {
                     let asked = Asked {
@@ -1080,7 +1088,7 @@ fn rejected_value(param: &analyzer::Param, value: &Value, postgres: bool) -> Opt
     let sql_type = param.sql_type.as_deref().unwrap_or_default();
     let spelled = || sqlty_python::unparse::repr_str(text);
     if matches!(sql_type, "JSON" | "JSONB") {
-        return serde_json::from_str::<serde::de::IgnoredAny>(text)
+        return jiter::serde::from_str::<serde::de::IgnoredAny>(text)
             .is_err()
             .then(|| format!("is {}, which is not valid JSON", spelled()));
     }

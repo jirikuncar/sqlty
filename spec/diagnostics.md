@@ -39,9 +39,9 @@ Verified by: tests/mdtest/check/lint_rules.md, tests/mdtest/check/security_queri
 
 r[diagnostics.rules.severity]
 SQL the database rejects, and code that fails at run time, MUST be `error` by default; SQL
-sqlty cannot type MUST be `warn`. A new rule MUST ship on; a rule that ships off (`ignore`)
+SQLTy cannot type MUST be `warn`. A new rule MUST ship on; a rule that ships off (`ignore`)
 MUST say on its page why: the rule or workflow it conflicts with, a house style or
-deployment choice the team makes, or input sqlty cannot see or would misjudge
+deployment choice the team makes, or input SQLTy cannot see or would misjudge
 ([CONTRIBUTING.md](../CONTRIBUTING.md#lint-rule-defaults)).
 Verified by: tests/test_docs.py::test_a_rule_that_ships_off_says_why
 
@@ -116,11 +116,45 @@ Verified by: docs/guide/breaking-changes.md, tests/mdtest/check/breaking_severit
 
 r[diagnostics.breaking.baselines]
 `--against` MUST accept a git revision, a snapshot written by `--save`, a directory of
-snapshots, or a schema file or directory (forward only). A revision is checked out in a
-temporary worktree named like the repository, so module names resolve as in the checkout.
-Verified by: tests/e2e/test_breaking_e2e.py, docs/guide/breaking-changes.md
+snapshots, or a schema file or directory (forward only, judging no migration). A revision is checked out in a
+temporary worktree named like the repository, so module names resolve as in the checkout. A snapshot MUST record `migrations` as well as `schema`; one that
+records none judges no migration.
+Verified by: tests/e2e/test_breaking_e2e.py, docs/guide/breaking-changes.md, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_without_migrations_judges_none
 
 r[diagnostics.migrations]
-The Migration, Schema style and Security rules MUST judge only the statements a migration
-adds compared with the baseline schema, and `breaking --fix` MUST apply only their fixes.
-Verified by: tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+Only `sqlty breaking` MUST run the Migration, Schema style and Security rules, on the files
+of `migrations` in order, judging only the statements the baseline's `migrations` lack.
+Each statement is judged against the baseline's `migrations` with the earlier statements
+applied, never against `schema`; a table they never create counts as existing. A baseline
+without `migrations` judges nothing. Without `migrations` no statement is judged, and
+`breaking` MUST say so once for a PostgreSQL schema unless `--quiet`. `breaking --fix` MUST
+apply only their fixes.
+Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+
+r[diagnostics.migrations.locks]
+A diagnostic of `missing-concurrently`, `table-rewrite`, `constraint-scan`,
+`missing-lock-timeout`, `multi-table-lock` or `locked-backfill` MUST start with the locks it
+is about, each as "MODE lock on `relation` blocks WHAT", then say what the statement does
+under them and the fix. MODE is the strictest PostgreSQL lock the statement takes on that
+relation (`ALTER TABLE` takes the strictest of its subcommands). WHAT summarizes which
+queries of the table the mode conflicts with: `reads and writes` (ACCESS EXCLUSIVE),
+``writes and `SELECT ... FOR UPDATE/SHARE` `` (EXCLUSIVE), `writes` (SHARE ROW EXCLUSIVE,
+SHARE). Only locks that block writes are named, so SHARE UPDATE EXCLUSIVE (the parent of
+`ATTACH PARTITION`, `VALIDATE CONSTRAINT`) never is. The relations are the ones the
+statement names, a foreign key's referenced table, the partition and default partition an
+attach or a new partition scans, and the table of a dropped index. Relations under the same
+mode are joined with `and` in the order they are named or locked; modes are separated by
+`, `, strictest first. `REINDEX INDEX` names the index with WHAT `reads and writes of
+`table`` (the planner locks every index of a table it plans for), `REINDEX TABLE` names
+`the indexes of `table``, `REINDEX SCHEMA` and `REINDEX SYSTEM` name `the indexes of every
+table in `schema`` (`pg_catalog` for `SYSTEM`), `REINDEX DATABASE` names `the indexes of every
+table`, and a statement over the whole database (`VACUUM FULL`, `CLUSTER`, `REPACK` without a
+table) names `every table`. `REPACK (CONCURRENTLY)` takes ACCESS EXCLUSIVE to swap the files at
+its end, so it names that. `missing-lock-timeout` reports only a statement that takes a lock
+named here. A rule about locks the transaction already holds (`multi-table-lock`,
+`locked-backfill`, `constraint-scan` of a validation) names the strictest lock held on each
+relation of the tables it is about, an index lock as `REINDEX INDEX` names it, and
+`multi-table-lock` the new table's too. The
+modes and their WHAT MUST come from one table in the engine, so every host reports the same
+words (`r[hosts.parity]`).
+Verified by: tests/mdtest/check/migrations/lock_modes.md, docs/reference/rules/missing-concurrently.md, docs/reference/rules/table-rewrite.md, docs/reference/rules/constraint-scan.md, docs/reference/rules/missing-lock-timeout.md, docs/reference/rules/multi-table-lock.md, docs/reference/rules/locked-backfill.md

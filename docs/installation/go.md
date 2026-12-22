@@ -1,9 +1,9 @@
 ---
-title: Install sqlty for Go
-description: Add the sqlty Go module to your project, then check every query against your schema with sqlty-vet under go vet, locally and in GitHub Actions.
+title: Install SQLTy for Go
+description: Add the SQLTy Go module to your project, then check every query against your schema with sqlty-vet under go vet, locally and in GitHub Actions.
 ---
 
-# Install sqlty for Go
+# Install SQLTy for Go
 
 `sqlty.SQL[R, P]` types a query string with its row struct and parameters, and
 `sqlty-vet` checks it against your schema under `go vet`. No code is generated and no
@@ -44,7 +44,7 @@ brew install jirikuncar/sqlty/sqlty-vet
 ```
 
 A release runs on Go 1.26 up to the newest Go of its day. `go vet` rejects every package
-of a newer Go than built the tool, so after a Go release, take the next sqlty release or
+of a newer Go than built the tool, so after a Go release, take the next SQLTy release or
 build it from a checkout.
 
 Until then, build it from a checkout, which needs Go and a

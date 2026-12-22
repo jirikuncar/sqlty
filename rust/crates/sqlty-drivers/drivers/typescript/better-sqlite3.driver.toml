@@ -1,0 +1,27 @@
+[driver]
+id = "typescript.better-sqlite3"
+language = "typescript"
+package = "better-sqlite3"
+dialects = ["sqlite"]
+reference = "better-sqlite3 documentation, API: the SQLite to JavaScript type table"
+docs = "https://github.com/WiseLibs/better-sqlite3/blob/master/docs/api.md"
+versions = ">=11"
+reasoning = "better-sqlite3 returns a value by its SQLite storage class, not its declared type."
+
+[[values]]
+id = "typescript.better-sqlite3.reads"
+reference = "better-sqlite3 docs/api.md: NULL as null, REAL and INTEGER as number, TEXT as string, BLOB as Buffer"
+docs = "https://github.com/WiseLibs/better-sqlite3/blob/master/docs/api.md"
+versions = ">=11"
+reasoning = "SQLite stores JSON as text and a blob as bytes; other values follow the storage class their affinity gives, and are unknown when it gives none."
+otherwise = "unknown"
+
+[values.reads]
+json = "string"
+bytes = "Buffer"
+
+[values.classes]
+int = "number"
+float = "number"
+bytes = "Buffer"
+str = "string"

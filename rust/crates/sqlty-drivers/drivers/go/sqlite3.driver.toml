@@ -1,0 +1,42 @@
+[driver]
+id = "go.sqlite3"
+language = "go"
+package = "github.com/mattn/go-sqlite3"
+dialects = ["sqlite"]
+reference = "mattn/go-sqlite3 1.14 sqlite3.go, SQLiteRows.Next; modernc.org/sqlite returns the same storage classes"
+docs = "https://github.com/mattn/go-sqlite3/blob/master/sqlite3.go"
+versions = ">=1.14"
+reasoning = "SQLite stores an integer as int64 and text as string; the driver parses columns declared date, datetime or timestamp into time.Time."
+
+[[values]]
+id = "go.sqlite3.scans"
+reference = "mattn/go-sqlite3 1.14 sqlite3.go: SQLITE_INTEGER as int64, SQLITE_FLOAT as float64, SQLITE_TEXT as string, columnDate, columnDatetime and columnTimestamp parsed with SQLiteTimestampFormats"
+docs = "https://github.com/mattn/go-sqlite3/blob/master/sqlite3.go"
+versions = ">=1.14"
+reasoning = "Every integer column is an int64, so it scans into int64 or int; a boolean parameter binds from an integer too, as SQLite stores booleans as 0 and 1."
+
+[values.reads]
+int8 = ["int64", "int"]
+int16 = ["int64", "int"]
+int24 = ["int64", "int"]
+int32 = ["int64", "int"]
+int64 = ["int64", "int"]
+uint8 = ["int64", "int"]
+uint16 = ["int64", "int"]
+uint24 = ["int64", "int"]
+uint32 = ["int64", "int"]
+uint64 = ["int64", "int"]
+bool = ["bool"]
+float32 = ["float64"]
+float64 = ["float64"]
+decimal = ["float64", "string"]
+text = ["string", "[]byte"]
+json = ["string", "[]byte"]
+uuid = ["string", "[]byte"]
+bytes = ["[]byte", "string"]
+date = ["time.Time", "string"]
+timestamp = ["time.Time", "string"]
+time = ["string"]
+
+[values.binds]
+BOOLEAN = ["int64", "int"]

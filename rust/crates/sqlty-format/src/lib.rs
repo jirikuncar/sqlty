@@ -62,8 +62,8 @@ pub fn format_source(
     style: &ImportStyle,
     project: Option<&Path>,
 ) -> String {
-    with_linter(dialect, Mode::Format, project, |linter, _| {
-        format_with(linter, source, style)
+    with_linter(dialect, Mode::Format, project, |linting, _| {
+        format_with(&linting.linter, source, style)
     })
 }
 
@@ -123,12 +123,12 @@ pub fn lint_source(
     style: &ImportStyle,
     project: Option<&Path>,
 ) -> Vec<Finding> {
-    with_linter(dialect, Mode::Lint, project, |linter, origin| {
-        lint_with(linter, source, style, origin)
+    with_linter(dialect, Mode::Lint, project, |linting, origin| {
+        lint_with(linting, source, style, origin)
     })
 }
 
-fn lint_with(linter: &Linter, source: &str, style: &ImportStyle, origin: &str) -> Vec<Finding> {
+fn lint_with(linting: &Linting, source: &str, style: &ImportStyle, origin: &str) -> Vec<Finding> {
     let queries = Queries::new(source, style, &[]);
     let mut found = Vec::new();
     for literals in queries.literals() {
@@ -142,33 +142,84 @@ fn lint_with(linter: &Linter, source: &str, style: &ImportStyle, origin: &str) -
         if too_long(&query.text) {
             continue;
         }
-        let protected = PLACEHOLDER.replace_all(&query.text, |found: &regex::Captures| {
-            "p".repeat(found[0].len())
-        });
-        let placeholders: Vec<_> = PLACEHOLDER
-            .find_iter(&query.text)
-            .map(|m| m.range())
-            .collect();
-        let linted = sqruff(linter, &protected, false);
-        for violation in linted.iter().flat_map(LintedFile::violations) {
-            let slice = &violation.source_slice;
-            let on_placeholder = placeholders.iter().any(|placeholder| {
-                placeholder.start < slice.end.max(slice.start + 1) && slice.start < placeholder.end
-            });
-            let span = query
-                .source_offset(slice.start)
-                .zip(query.source_offset(slice.end));
-            if let (false, Some((start, end))) = (on_placeholder, span) {
-                found.push(Finding {
-                    code: violation.rule_code(),
-                    message: format!("{} ({origin})", violation.desc()),
-                    span: start..end,
-                    query_start: literals[0].start,
-                });
-            }
-        }
+        let remembered = linting.remembered.borrow_mut().take(&query.text);
+        let linted = remembered.unwrap_or_else(|| lint_query(&linting.linter, &query.text));
+        linting
+            .remembered
+            .borrow_mut()
+            .keep(&query.text, Rc::clone(&linted));
+        found.extend(linted.iter().filter_map(|violation| {
+            let start = query.source_offset(violation.span.start);
+            let end = query.source_offset(violation.span.end);
+            start.zip(end).map(|(start, end)| Finding {
+                code: violation.code,
+                message: format!("{} ({origin})", violation.message),
+                span: start..end,
+                query_start: literals[0].start,
+            })
+        }));
     }
     found
+}
+
+struct Violation {
+    code: &'static str,
+    message: String,
+    span: Range<usize>,
+}
+
+fn lint_query(linter: &Linter, text: &str) -> Rc<[Violation]> {
+    let protected =
+        PLACEHOLDER.replace_all(text, |found: &regex::Captures| "p".repeat(found[0].len()));
+    let placeholders: Vec<_> = PLACEHOLDER.find_iter(text).map(|m| m.range()).collect();
+    let linted = sqruff(linter, &protected, false);
+    linted
+        .iter()
+        .flat_map(LintedFile::violations)
+        .filter(|violation| {
+            let slice = &violation.source_slice;
+            !placeholders.iter().any(|placeholder| {
+                placeholder.start < slice.end.max(slice.start + 1) && slice.start < placeholder.end
+            })
+        })
+        .map(|violation| Violation {
+            code: violation.rule_code(),
+            message: violation.desc().to_string(),
+            span: violation.source_slice.clone(),
+        })
+        .collect()
+}
+
+const REMEMBERED: usize = 2048;
+const REMEMBERED_BYTES: usize = 8 * 1024;
+
+#[derive(Default)]
+struct Remembered {
+    current: HashMap<String, Rc<[Violation]>>,
+    previous: HashMap<String, Rc<[Violation]>>,
+}
+
+impl Remembered {
+    fn take(&mut self, text: &str) -> Option<Rc<[Violation]>> {
+        self.current
+            .remove(text)
+            .or_else(|| self.previous.remove(text))
+    }
+
+    fn keep(&mut self, text: &str, linted: Rc<[Violation]>) {
+        if text.len() > REMEMBERED_BYTES {
+            return;
+        }
+        if self.current.len() == REMEMBERED {
+            self.previous = std::mem::take(&mut self.current);
+        }
+        self.current.insert(text.to_string(), linted);
+    }
+}
+
+struct Linting {
+    linter: Linter,
+    remembered: RefCell<Remembered>,
 }
 
 fn sqruff(linter: &Linter, sql: &str, fix: bool) -> Option<LintedFile> {
@@ -232,11 +283,11 @@ fn with_linter<T>(
     dialect: &str,
     mode: Mode,
     project: Option<&Path>,
-    f: impl FnOnce(&Linter, &str) -> T,
+    f: impl FnOnce(&Linting, &str) -> T,
 ) -> T {
     type Key = (String, Mode, Option<PathBuf>);
     thread_local! {
-        static LINTERS: RefCell<HashMap<Key, Rc<Linter>>> = RefCell::default();
+        static LINTERS: RefCell<HashMap<Key, Rc<Linting>>> = RefCell::default();
     }
     let loaded = project.map(|project| loaded(dialect, mode, project));
     let configured = loaded.as_ref().filter(|loaded| loaded.config.is_some());
@@ -250,7 +301,10 @@ fn with_linter<T>(
             let config = configured
                 .and_then(|loaded| loaded.config.clone())
                 .unwrap_or_else(|| config(dialect, mode));
-            Rc::new(linter(config))
+            Rc::new(Linting {
+                linter: linter(config),
+                remembered: RefCell::default(),
+            })
         }))
     });
     let mut source = sqruff_dialect(dialect).to_string();

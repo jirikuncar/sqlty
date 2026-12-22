@@ -1,7 +1,6 @@
 # Development Guide
 
-Setup, commands and architecture of SQLTy. Conventions for code, tests and docs
-live in [AGENTS.md](AGENTS.md); review rules in [REVIEW.md](REVIEW.md).
+Setup, commands and architecture of SQLTy. The [hooks](#hooks) enforce the code conventions.
 
 ## Prerequisites
 
@@ -17,7 +16,7 @@ uv run maturin develop  # rebuild sqlty._core after changing rust/
 uv run prek install     # run the hooks on every commit, cargo test on every push
 ```
 
-sqlty's engine is the Rust extension `sqlty._core`; nothing works without it.
+SQLTy's engine is the Rust extension `sqlty._core`; nothing works without it.
 
 ### Hooks
 
@@ -36,20 +35,27 @@ runs only it). Each runs when the files it depends on change:
 | mypy and ty on `src/` | `src/`, `pyproject.toml` |
 | `sqlty rewrite` (in place), `sqlty check`, mypy and ty on `examples/` (except `magic_codec/`) | `examples/`, `src/sqlty/`, `rust/crates/` |
 | `cargo fmt --check` | Rust files |
-| `cargo clippy -D warnings`, `cargo test` (on push) | `rust/` |
+| `gofmt -w` | Go files |
+| `scripts/check_clippy.py` (`cargo clippy`: any warning fails; `too_many_arguments` over five, hash iteration, panicking indexing and slicing, truncating casts, nesting over six and functions over 100 lines per file only fall in `scripts/clippy-baseline.txt`), `cargo test` (on push) | `rust/` |
 | `tsc`, `oxlint`, `oxfmt` (`npm run check`) | `editors/vscode/` |
 | ruff (lint + format), uv-lock | Python files, `pyproject.toml` |
 | `scripts/check_comments.py` (lowers `scripts/comment-baseline.txt` in place) | Python, Rust, Go, JavaScript, TypeScript and shell files |
+| `scripts/check_escapes.py` (lint, type and coverage escapes and skipped tests; lowers `scripts/escape-baseline.txt` in place) | Same files, outside `scripts/` |
 | `scripts/check_conditionals.py` (no nested conditionals, no `if`/`else if` chain over two conditions) | Python, Rust, Go, JavaScript and TypeScript files |
-| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations) | always |
+| `scripts/check_duplicates.py` (`jscpd`, `.jscpd.json`: no block of `minTokens` or more outside `scripts/` that repeats code the merge base with `origin/main` has) | Python, Rust, Go, JavaScript and TypeScript files |
+| `scripts/check_spec.py` ([spec/](spec/README.md): identifiers, test links, divergences, coverage of rule groups, keys, commands and WebAssembly operations; `--shipped` lists plans whose requirements all hold, to delete once shipped) | always |
 | rumdl | Markdown files |
 | Vale | user-facing Markdown (`docs/`, rule pages, top-level guides) |
 | `zizmor` | `.github/workflows/` |
 | file checks (whitespace, line endings, YAML/TOML/JSON syntax, ...) | any file |
 
+On a pull request, CI also runs `scripts/check_spec_first.py`: code under `src/`, a crate's `src/`, `go/` or
+a package's `src/` comes after a commit that touches only `spec/`, `plans/`, `tests/mdtest/` and the CLI snapshots, unless a
+commit carries a `Spec: none (<reason>)` trailer.
+
 Hooks that edit files run one at a time; the read-only checks run in
 parallel. CI's Lint job runs the commit hooks on the files a pull request changes,
-and on all files on a push to `main`. It builds the extension and installs Node only
+and on all files on a push to `main` or when `prek.toml` changes. It builds the extension and installs Node only
 when a changed file matches a hook that needs them, and validates the plugin manifests
 only when they or `skills/` change.
 
@@ -173,7 +179,7 @@ Windows, builds from the repository's directories instead.
 ### Tests against the databases
 
 The queries of the Markdown tests also run on real databases, and the result columns
-must match sqlty's:
+must match SQLTy's:
 
 | Test | Database | Compares |
 |------|----------|----------|
@@ -203,7 +209,7 @@ database rejects is skipped, with the reason.
 - `foreign_keys`: `foreign-key-mismatch` in every query shape against a model of
   the rule page.
 - `variants`: generated functions run by a model for every input against the
-  query variants sqlty reads.
+  query variants SQLTy reads.
 - `suppress`: `-- sqlty: ignore` comments in random `.sql` lines (blank lines,
   comment runs, strings, `\r`, `\r\n`) against a model of which line each covers
   and which diagnostics and `unused-ignore` it leaves.
@@ -236,7 +242,7 @@ database rejects is skipped, with the reason.
 - `json_types`, `type_forms`: generated `TypedDict`s are written once, and Python types
   of nested SQL types are well formed.
 - `rustmy`: with `SQLTY_MYSQL_DSN`, random MySQL schemas, rows and queries; each value
-  rustmy fetches has the Python type sqlty infers for its column.
+  rustmy fetches has the Python type SQLTy infers for its column.
 
 ```bash
 SQLTY_FUZZ_EXAMPLES=2000 SQLTY_PG_DSN=postgresql:///scratch SQLTY_FUZZ_PYTHON=.venv/bin/python \
@@ -266,6 +272,22 @@ cargo +nightly fuzz run -O -a run -- -dict=sql.dict -max_total_time=600
 A crash leaves its input in `artifacts/run/`; `cargo +nightly fuzz fmt -O -a run
 <file>` prints it. The `Fuzz the engine` workflow runs it every night and
 uploads the input when it fails.
+
+The Go module has native fuzz targets (`func Fuzz...` in `go/**/*_test.go`). `FuzzQuery`
+passes random query text and driver calls through the engine's C ABI and fails on an error
+or an `internal-error`. `FuzzPgxNames` compares the engine's reading of `@name` with pgx's
+own `NamedArgs` rewrite: the name of each parameter, the parameters of the rewritten text,
+and when `StrictNamedArgs` fails. `FuzzStructArgs` compares the names the analyzer gives
+the fields of a random struct with those of pgx's `StructArgs`. `make go-test` runs each target's seeds and the inputs kept in
+`testdata/fuzz/`; the `Fuzz` workflow fuzzes each target every night and uploads what it
+finds:
+
+```bash
+make go-lib
+cd go && go test -run '^$' -fuzz '^FuzzQuery$' -fuzztime 60s ./engine
+```
+
+A found input stays in `testdata/fuzz/FuzzQuery/` as a regression test next to the fix.
 
 ## Type checking
 
@@ -300,7 +322,7 @@ make bench-corpus     # sqlty check on pinned real repositories (benchmarks/corp
 
 - `bench-ci` (`benchmarks/bench_project.py`, with `tests/test_performance.py`)
   measures CLI wall time and RSS on a synthetic project, and SQL and Python inference
-  against their budgets (AGENTS.md "Check budget"); the `Performance budget` CI job
+  against their budgets ([spec/perf.md](spec/perf.md)); the `Performance budget` CI job
   runs it. [benchmarks/README.md](benchmarks/README.md) has the metrics and the budget
   rules.
 - `bench-rust` covers catalog load (50 to 5000 tables with functions), the
@@ -399,7 +421,7 @@ directly when you need the transformation without registering the codec.
 The site at <https://sqlty.kuncar.dev/> is built from `docs/` with
 [Zensical](https://zensical.org/) (configured in `zensical.toml`). Zensical is
 not a project dependency; the Make targets run a pinned version with `uv run --with`, in the
-project environment, so sqlty's Pygments lexer (`sqlty.lexer`) colors the SQL of the Python
+project environment, so SQLTy's Pygments lexer (`sqlty.lexer`) colors the SQL of the Python
 examples as the playground does. Build the extension first (`maturin develop`).
 The version is pinned only in the `Makefile` (`ZENSICAL`); CI runs `make docs`.
 

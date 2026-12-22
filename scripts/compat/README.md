@@ -2,7 +2,7 @@
 
 `harness.py` runs rows of another source (a column type as DDL, or an expression over a
 typed table, with the Python type the source expects) through
-`sqlty.core.analyze_select`, and writes a report: match, mismatch, sqlty gap (sqlty
+`sqlty.core.analyze_select`, and writes a report: match, mismatch, SQLTy gap (SQLTy
 leaves it untyped) or not comparable (the source has no Python type).
 
 ```bash
@@ -12,7 +12,7 @@ scripts/compat/run.sh sqlalchemy
 writes `reports/sqlalchemy.json` (every row) and `reports/sqlalchemy.md` (counts and
 the rows that differ). With no argument, `run.sh` runs every source. Each source is a
 dependency group of `pyproject.toml` here, pinned, and runs through
-`uv run --with-requirements`, so none is a dependency of sqlty.
+`uv run --with-requirements`, so none is a dependency of `sqlty`.
 
 Dependabot bumps the pins weekly. Its pull request runs the `Compatibility` workflow,
 which reruns every source against PostgreSQL 17 and MySQL 8.4 and shows how the reports
@@ -21,13 +21,13 @@ the regenerated reports with a bump.
 
 A source is a module with a `rows()` generator, registered in `SOURCES` of `run.py`.
 
-An ORM is not the oracle: sqlty types what the reference driver returns (see
-`docs/reference/types.md`), so a mismatch is either a sqlty defect, to fix with an
+An ORM is not the oracle: SQLTy types what the reference driver returns (see
+`docs/reference/types.md`), so a mismatch is either a SQLTy defect, to fix with an
 mdtest, or a converter difference, to document.
 
 ## Sources and results
 
-| Source | Group | Report | sqlty defects found |
+| Source | Group | Report | SQLTy defects found |
 |--------|-------|--------|---------------------|
 | SQLAlchemy | `sqlalchemy` | `reports/sqlalchemy.md` | 7, fixed in #412 |
 | Drivers (live) | `drivers`, a server | `reports/drivers.md` | PostgreSQL geometric types (#411) |
@@ -58,28 +58,28 @@ literals, which sqlglot reads as `DOUBLE` and PostgreSQL as `numeric`, and `SELE
 `engine_functions.py` is not a harness source either: each engine lists its own built-in
 functions (`duckdb_functions()`, `pragma_function_list`, MySQL's help tables, ClickHouse's
 `system.functions`), and the calls it builds from them, or the examples the engine gives,
-run on the engine and through sqlty. A column's Python type is what sqlty gives a column
+run on the engine and through SQLTy. A column's Python type is what SQLTy gives a column
 declared with the type the engine describes; an `int` is a `float`, as in PEP 484.
 
 `pg_nullability.py` is not a harness source: it runs the PostgreSQL queries of the Markdown tests
-on seeded rows (`tests/_pg_seed.py`) and lists the columns sqlty types as nullable that no
-row has NULL in. `tests/test_pg_describe.py` fails on the reverse, a NULL in a column sqlty
+on seeded rows (`tests/_pg_seed.py`) and lists the columns SQLTy types as nullable that no
+row has NULL in. `tests/test_pg_describe.py` fails on the reverse, a NULL in a column SQLTy
 types as non-null.
 
 `mysql_nullability.py` is not a harness source either: it runs the MySQL queries of the
-Markdown tests on MySQL and compares sqlty's nullability with the one MySQL derives for
+Markdown tests on MySQL and compares SQLTy's nullability with the one MySQL derives for
 `CREATE TABLE ... AS` the query. MySQL marks many expressions nullable that cannot be
 NULL, so the report is a list of leads, not of defects. `tests/test_server_describe.py`
 fails on a name or type that differs.
 
 `pg_docs.py` reads the examples of the function and operator tables of the PostgreSQL
 documentation, for the server's major version, and compares the type the server describes
-for each with sqlty's. It does the same for every overload of a documented function in
+for each with SQLTy's. It does the same for every overload of a documented function in
 `pg_proc`, called with a typed `NULL` per argument, and for every operator of
 `pg_operator`. A type with no Python type, such as a range, is compared by its SQL type.
-It exits with status 1 on a type that differs, and lists the queries sqlty
+It exits with status 1 on a type that differs, and lists the queries SQLTy
 leaves untyped or can't parse. Run it against a new PostgreSQL release to
-find what sqlty doesn't know yet.
+find what SQLTy doesn't know yet.
 
 `pg_record_functions.py` is not a comparison: it reads the columns of the built-in
 functions that return `record` through OUT parameters from `pg_proc`, and writes them to

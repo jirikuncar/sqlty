@@ -55,15 +55,12 @@ pub(crate) fn open_workspace(
         &files,
     )?;
     let inline = flags.take_discovery();
-    if !common.schema.is_empty() {
-        let entries = common
-            .schema
-            .iter()
-            .cloned()
-            .map(toml::Value::String)
-            .collect();
-        flags.schema = Some(toml::Value::Array(entries));
-    }
+    let entries = |paths: &[String]| {
+        let entries = paths.iter().cloned().map(toml::Value::String).collect();
+        (!paths.is_empty()).then_some(toml::Value::Array(entries))
+    };
+    flags.schema = entries(&common.schema).or(flags.schema.take());
+    flags.migrations = entries(&common.migrations).or(flags.migrations.take());
     flags.dialect.clone_from(&common.dialect);
     flags.untyped = untyped;
     flags.python_version = common

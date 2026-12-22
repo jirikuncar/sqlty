@@ -32,7 +32,7 @@ CREATE TABLE orders (id BIGINT PRIMARY KEY);
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 ALTER TABLE users ADD COLUMN last_seen_at TIMESTAMPTZ;
--- error: [multi-table-lock] "locks `orders` while this transaction still holds `users`: queries of any of them now wait for all of them, until `COMMIT`; change one table per transaction"
+-- error: [multi-table-lock] "ACCESS EXCLUSIVE lock on `users` and `orders` blocks reads and writes until `COMMIT`: queries of any of them now wait for all of them; change one table per transaction"
 ALTER TABLE orders ADD COLUMN channel TEXT;
 COMMIT;
 ```

@@ -80,19 +80,25 @@ class Stubs:
         self.stars: dict[str, list[str]] = {}
         self.exports: dict[str, set[str]] = {}
         self._ancestors: dict[str, frozenset[str]] = {}
+        self.spans: dict[str, Span] = {}
         for path in sorted(root.rglob("*.pyi")):
             parts = path.relative_to(root).with_suffix("").parts
             module = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
             package = module if parts[-1] == "__init__" else module.rpartition(".")[0]
-            self._read(module, package, ast.parse(path.read_text()).body)
+            self._read(module, package, ast.parse(path.read_text()).body, EVERY)
 
-    def _read(self, module: str, package: str, body: list[ast.stmt]) -> None:
+    def _read(self, module: str, package: str, body: list[ast.stmt], span: Span) -> None:
         names = self.names.setdefault(module, {})
         exports = self.exports.setdefault(module, set())
         for node in body:
+            for name in defined(node):
+                qualname = f"{module}.{name}"
+                self.spans[qualname] = union(self.spans.get(qualname), span)
             match node:
                 case ast.If():
-                    self._read(module, package, node.body + node.orelse)
+                    inside, outside = guarded(node.test)
+                    self._read(module, package, node.body, intersect(span, inside))
+                    self._read(module, package, node.orelse, intersect(span, outside))
                 case ast.ClassDef():
                     self.classes[f"{module}.{node.name}"] = node
                     names[node.name] = f"{module}.{node.name}"
@@ -181,6 +187,60 @@ class Stubs:
         )
 
 
+Span = tuple[tuple[int, int] | None, tuple[int, int] | None]
+EVERY: Span = (None, None)
+OLDEST, NEWEST = (3, 12), (3, 15)
+
+
+def defined(node: ast.stmt) -> list[str]:
+    if isinstance(node, ast.ClassDef):
+        return [node.name]
+    if isinstance(node, ast.Assign):
+        return [t.id for t in node.targets if isinstance(t, ast.Name)]
+    if isinstance(node, ast.Import | ast.ImportFrom):
+        return [(a.asname or a.name).partition(".")[0] for a in node.names if a.name != "*"]
+    return []
+
+
+def guarded(test: ast.expr) -> tuple[Span, Span]:
+    match test:
+        case ast.BoolOp(op=ast.And(), values=values):
+            inside = EVERY
+            for value in values:
+                inside = intersect(inside, guarded(value)[0])
+            return inside, EVERY
+        case ast.Compare(
+            left=ast.Attribute(value=ast.Name(id="sys"), attr="version_info"),
+            ops=[ast.GtE() | ast.Lt() as op],
+            comparators=[ast.Tuple(elts=[ast.Constant(value=3), ast.Constant(value=int(minor))])],
+        ):
+            since: Span = ((3, minor), None)
+            before: Span = (None, (3, minor - 1))
+            return (since, before) if isinstance(op, ast.GtE) else (before, since)
+    return EVERY, EVERY
+
+
+def intersect(a: Span, b: Span) -> Span:
+    lows = [v for v in (a[0], b[0]) if v]
+    highs = [v for v in (a[1], b[1]) if v]
+    return (max(lows) if lows else None, min(highs) if highs else None)
+
+
+def union(a: Span | None, b: Span) -> Span:
+    if a is None:
+        return b
+    low = None if a[0] is None or b[0] is None else min(a[0], b[0])
+    high = None if a[1] is None or b[1] is None else max(a[1], b[1])
+    return (low, high)
+
+
+def within(span: Span) -> Span | None:
+    low, high = span
+    if high and high < OLDEST or low and low > NEWEST:
+        return None
+    return (low if low and low > OLDEST else None, high if high and high < NEWEST else None)
+
+
 BASES = {(): 0, ("int",): 1, ("str",): 2, ("dict",): 3, ("typing.Any",): 4, ("list",): 5}
 
 
@@ -188,6 +248,7 @@ def generate() -> str:
     stubs = Stubs(STDLIB)
     columns = {stubs.canonical(q): name for q, name in COLUMN_TYPES.items()}
     classes: list[str] = []
+    versions: list[str] = []
     for public, target in sorted(stubs.public().items()):
         if target in columns or target.rpartition(".")[0] in OPEN_MODULES or stubs.is_open(target):
             continue
@@ -200,28 +261,34 @@ def generate() -> str:
             type("_", tuple(PYTHON_TYPE_MAP[name] for name in minimal), {})
         except TypeError:
             continue
+        span = within(intersect(stubs.spans.get(public, EVERY), stubs.spans.get(target, EVERY)))
+        if span is None:
+            continue
+        if span != EVERY:
+            low, high = span
+            bound = f"Some({high})" if high else "None"
+            versions.append(f'    ("{public}", {low or (3, 0)}, {bound}),')
         enum = target != "enum.Enum" and "enum.Enum" in ancestors
         classes.append(f'    ("{public}", {BASES[tuple(minimal)] + 8 * enum}),')
-    modules = []
     for line in (STDLIB / "VERSIONS").read_text().splitlines():
         if (line := line.partition("#")[0].strip()) and not line.startswith("_"):
             name, _, span = line.partition(": ")
             low, _, high = (v.split(".") for v in span.partition("-"))
             if tuple(map(int, low)) > (3, 10) or high != [""]:
                 bound = f"Some(({high[0]}, {high[1]}))" if high != [""] else "None"
-                modules.append(f'    ("{name}", ({low[0]}, {low[1]}), {bound}),')
+                versions.append(f'    ("{name}", ({low[0]}, {low[1]}), {bound}),')
     return f"""//! Standard-library classes by qualified name, with the column type each derives from.
 //!
 //! Generated by `scripts/generate_stdlib_types.py` from the typeshed of mypy {version("mypy")}; do not
 //! edit. A class is `(name, base)`: 1 `int`, 2 `str`, 3 `dict`, 4 `typing.Any`, 5 `list`,
-//! plus 8 when it derives from `enum.Enum`. `MODULES` holds the Python versions of the
-//! modules not in every supported one. Both are sorted by name.
+//! plus 8 when it derives from `enum.Enum`. `VERSIONS` holds the Python versions of the
+//! modules and classes not in every supported one. Both are sorted by name.
 
 type Version = (u8, u8);
 
 #[rustfmt::skip]
-pub(super) static MODULES: &[(&str, Version, Option<Version>)] = &[
-{chr(10).join(sorted(modules))}
+pub(super) static VERSIONS: &[(&str, Version, Option<Version>)] = &[
+{chr(10).join(sorted(versions))}
 ];
 
 #[rustfmt::skip]

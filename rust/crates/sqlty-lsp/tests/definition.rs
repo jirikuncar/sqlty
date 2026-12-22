@@ -7,8 +7,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lsp_server::{Connection, Message, Notification, Request, RequestId};
+
+mod pipe;
 use serde_json::{json, Value};
-use sqlty_lsp::{run, CompletionContext, Diagnostic, Settings, Workspace};
+use sqlty_lsp::{CompletionContext, Diagnostic, Settings, Workspace};
 use sqlty_python::queries::Format;
 use sqlty_sql::analyzer::load_schema_with_skipped;
 
@@ -73,14 +75,10 @@ struct Client {
 
 impl Client {
     fn start(dialect: &str, options: &Value) -> Self {
-        let (server, connection) = Connection::memory();
-        std::thread::spawn(move || {
-            run(&server, |root: &Path, _: &Settings| {
-                Ok(Project {
-                    root: root.to_path_buf(),
-                })
+        let (connection, _) = pipe::connect(|root: &Path, _: &Settings| {
+            Ok(Project {
+                root: root.to_path_buf(),
             })
-            .map_err(|error| error.to_string())
         });
         let mut client = Self {
             connection,

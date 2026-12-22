@@ -47,7 +47,7 @@ bytes strings, alone or in a concatenation).
 
 ## Untyped `SQL(...)` calls
 
-A query passed to sqlty's `SQL` without a row type is flagged too, under any
+A query passed to SQLTy's `SQL` without a row type is flagged too, under any
 name `SQL` is imported as. Without the `--sql` marker, `check --fix` adds it:
 
 ```python

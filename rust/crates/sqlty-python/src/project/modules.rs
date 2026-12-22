@@ -151,6 +151,19 @@ pub fn helper_roots(
     unique(roots)
 }
 
+/// The files under `root` that may hold the module `module` (`a.b`), with the name each is
+/// read as: `a/b.py` as `a.b`, then `a/b/__init__.py` as `a.b.__init__`.
+pub fn module_files(root: &Path, module: &str) -> [(PathBuf, String); 2] {
+    let mut file = root.to_path_buf();
+    file.extend(module.split('.'));
+    let init = file.join("__init__.py");
+    file.set_extension("py");
+    [
+        (file, module.to_string()),
+        (init, format!("{module}.__init__")),
+    ]
+}
+
 fn unique(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     paths

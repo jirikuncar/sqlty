@@ -55,6 +55,9 @@ def main() -> None:
             resolving.goto(url)
             url = resolving.url
             resolving.context.close()
+            assert url.startswith("https://"), (
+                f"{url} is not redirected to HTTPS: enable Enforce HTTPS in the Pages settings"
+            )
         page = browser.new_page()
         page.route("https://api.github.com/**", github)
         coverage.watch(page)
@@ -67,7 +70,11 @@ def main() -> None:
                 and errors.append(f"{message.text} {message.location['url']}")
             ),
         )
-        check(page, url)
+        try:
+            check(page, url)
+        except Exception as error:
+            error.add_note(f"Console errors: {errors}")
+            raise
         assert not errors, errors
         exercise(browser, url, coverage.watch)
         releases(browser, url, coverage)
@@ -174,8 +181,10 @@ def example(page: Page, url: str) -> None:
 def offline(page: Page, url: str) -> None:
     page.goto(url)
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60_000)
-    worker = page.request.get(f"{url}../sw.js").text()
-    playground = json.loads(re.search(r"^const PLAYGROUND = (.*);$", worker, re.MULTILINE)[1])
+    worker = page.request.get(f"{url}../sw.js")
+    listed = re.search(r"^const PLAYGROUND = (.*);$", worker.text(), re.MULTILINE)
+    assert listed, f"{worker.url} answered {worker.status}: {worker.text()[:200]}"
+    playground = json.loads(listed[1])
     page.wait_for_function(
         "(paths) => Promise.all(paths.map((path) => caches.match(new URL(`../${path}`, location.href))))"
         ".then((hits) => hits.every(Boolean))",
@@ -361,7 +370,7 @@ def releases(browser: Browser, url: str, coverage: Coverage) -> None:
 
     page.goto(url + "?version=9.9.9")
     page.wait_for_selector("[data-types] code", state="attached", timeout=60_000)
-    assert "sqlty 9.9.9 did not load" in page.inner_text("[data-link-status]")
+    assert "SQLTy 9.9.9 did not load" in page.inner_text("[data-link-status]")
     assert "version" not in page.url
     assert page.input_value("[data-version]") == ""
     assert not errors, errors
@@ -505,7 +514,7 @@ def engine_errors(page: Page) -> None:
     assert "sqlty crashed checking this file: boom; please report it at https://github.com/" in (
         page.inner_text("[data-problems]")
     )
-    assert page.inner_text("[data-breaking]") == "sqlty crashed: see Problems."
+    assert page.inner_text("[data-breaking]") == "SQLTy crashed: see Problems."
     page.evaluate("globalThis.sqltyPanic = true")
     source(page, "x = 2\n")
     assert page.inner_text("[data-problems]") == "Error: sqlty crashed and is starting again"

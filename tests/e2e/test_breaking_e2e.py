@@ -15,6 +15,10 @@ OLD_CODE = 'bios = "--sql\\nSELECT bio FROM users"\n'
 NEW_CODE = 'handles = "--sql\\nSELECT handle FROM users"\n'
 BACKWARD = "app/q.py:1: [unknown-column] column `bio` does not exist in `users` (backward: "
 FORWARD = "app/q.py:1: [unknown-column] column `handle` does not exist in `users` (forward: "
+NO_MIGRATIONS = (
+    "sqlty: no `migrations` file is configured, so no migration is judged; "
+    "see https://sqlty.kuncar.dev/guide/breaking-changes/#migrations-that-lock-tables\n"
+)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -295,7 +299,7 @@ def test_a_breaking_change_in_every_format_and_direction(
         assert location["artifactLocation"] == {"uri": "app/q.py"}
         assert finding["properties"] == {"direction": direction, "against": "HEAD~1"}
     assert unchanged.returncode == 0, unchanged.stderr
-    assert unchanged.stderr == ""
+    assert unchanged.stderr == NO_MIGRATIONS
     assert reported(output_format, unchanged.stdout) == []
 
 
@@ -513,7 +517,7 @@ def migrations(tmp_path: Path) -> Path:
     (repo / "app").mkdir(parents=True)
     (repo / "migrations").mkdir()
     init_repo(repo)
-    (repo / "pyproject.toml").write_text('[tool.sqlty]\nschema = "migrations/"\n')
+    (repo / "pyproject.toml").write_text('[tool.sqlty]\nmigrations = "migrations/"\n')
     (repo / "migrations" / "0001_users.sql").write_text(OLD_SCHEMA)
     (repo / "app" / "q.py").write_text(OLD_CODE)
     commit_all(repo, "users")
@@ -528,8 +532,8 @@ def test_new_migration_statements_are_judged(cli: Cli, migrations: Path) -> None
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert lines(result) == [
-        "migrations/0002_index.sql:2: [missing-concurrently] `CREATE INDEX` blocks writes to"
-        " `users` until the index is built: create it `CONCURRENTLY` (migration: a statement"
+        "migrations/0002_index.sql:2: [missing-concurrently] SHARE lock on"
+        " `users` blocks writes until the index is built: create it `CONCURRENTLY` (migration: a statement"
         " the working tree runs that HEAD does not have)",
         "Found 1 breaking change(s)",
     ]
@@ -545,7 +549,7 @@ def test_new_migration_statements_are_judged(cli: Cli, migrations: Path) -> None
 
 def test_migrations_are_judged_only_for_postgres(cli: Cli, migrations: Path) -> None:
     (migrations / "pyproject.toml").write_text(
-        '[tool.sqlty]\nschema = "migrations/"\ndialect = "sqlite"\n'
+        '[tool.sqlty]\nmigrations = "migrations/"\ndialect = "sqlite"\n'
     )
 
     result = cli(["breaking", "--against", "HEAD"], {"cwd": migrations})
@@ -562,7 +566,7 @@ def configure(repo: Path, where: str, config: str) -> None:
 
 def test_a_migration_is_reported_once_with_its_own_severity(cli: Cli, migrations: Path) -> None:
     (migrations / "pyproject.toml").write_text(
-        '[tool.sqlty]\nschema = "migrations/"\n'
+        '[tool.sqlty]\nmigrations = "migrations/"\n'
         '[[tool.sqlty.overrides]]\ninclude = ["app/**"]\nrules.select-star = "error"\n'
         '[[tool.sqlty.overrides]]\ninclude = ["migrations/**"]\n'
         'rules.missing-concurrently = "error"\n'
@@ -581,7 +585,7 @@ def test_a_lock_timeout_above_the_maximum_of_an_override_counts_as_unset(
     cli: Cli, migrations: Path, max: str, found: list[str]
 ) -> None:
     (migrations / "pyproject.toml").write_text(
-        '[tool.sqlty]\nschema = "migrations/"\n'
+        '[tool.sqlty]\nmigrations = "migrations/"\n'
         'rules.missing-concurrently = "ignore"\n'
         '[[tool.sqlty.overrides]]\ninclude = ["migrations/**"]\n'
         f'rules.missing-lock-timeout = {{ severity = "error", max = "{max}" }}\n'
@@ -596,9 +600,9 @@ def test_a_lock_timeout_above_the_maximum_of_an_override_counts_as_unset(
 
 def test_a_database_severity_keeps_the_top_level_maximum(cli: Cli, migrations: Path) -> None:
     (migrations / "pyproject.toml").write_text(
-        '[tool.sqlty]\nschema = "migrations/"\nrules.missing-concurrently = "ignore"\n'
+        '[tool.sqlty]\nmigrations = "migrations/"\nrules.missing-concurrently = "ignore"\n'
         'rules.missing-lock-timeout = { max = "1s" }\n'
-        '[tool.sqlty.databases.events]\nschema = "events/"\n'
+        '[tool.sqlty.databases.events]\nmigrations = "events/"\n'
         'rules = { missing-concurrently = "ignore", missing-lock-timeout = "error" }\n'
     )
     (migrations / "events").mkdir()
@@ -616,23 +620,19 @@ def test_a_database_severity_keeps_the_top_level_maximum(cli: Cli, migrations: P
     ], result.stderr
 
 
-@pytest.mark.parametrize("baseline", ["HEAD", "baseline.sql"])
-def test_migrations_of_a_database_without_files_are_judged(
-    cli: Cli, migrations: Path, baseline: str
-) -> None:
+def test_migrations_of_a_database_without_files_are_judged(cli: Cli, migrations: Path) -> None:
     (migrations / "pyproject.toml").write_text(
-        '[tool.sqlty]\nschema = "migrations/"\n[tool.sqlty.databases.events]\nschema = "events/"\n'
+        '[tool.sqlty]\nmigrations = "migrations/"\n[tool.sqlty.databases.events]\nmigrations = "events/"\n'
     )
     (migrations / "events").mkdir()
     events = "CREATE TABLE events (id INT, at TIMESTAMP);\n"
     (migrations / "events" / "0001_events.sql").write_text(events)
-    (migrations / "baseline.sql").write_text(OLD_SCHEMA + events)
     commit_all(migrations, "events", "pyproject.toml", "events")
     (migrations / "events" / "0002_index.sql").write_text(
         "SET lock_timeout = '2s';\nCREATE INDEX events_at ON events (at);\n"
     )
 
-    result = cli(["breaking", "--against", baseline], {"cwd": migrations})
+    result = cli(["breaking", "--against", "HEAD"], {"cwd": migrations})
 
     assert any(
         line.startswith("events/0002_index.sql:2: [missing-concurrently]") for line in lines(result)
@@ -640,7 +640,7 @@ def test_migrations_of_a_database_without_files_are_judged(
 
 
 def test_migration_paths_are_normalized(cli: Cli, migrations: Path) -> None:
-    configure(migrations, "app", '[tool.sqlty]\nschema = "../migrations/"\n')
+    configure(migrations, "app", '[tool.sqlty]\nmigrations = "../migrations/"\n')
 
     text = cli(["breaking", "--against", "HEAD"], {"cwd": migrations})
     github = cli(
@@ -655,7 +655,7 @@ def test_migration_paths_are_normalized(cli: Cli, migrations: Path) -> None:
 def test_a_shared_schema_is_judged_at_the_strictest_severity(
     cli: Cli, migrations: Path, strict: str
 ) -> None:
-    config = '[tool.sqlty]\nschema = "../migrations/"\n'
+    config = '[tool.sqlty]\nmigrations = "../migrations/"\n'
     configure(migrations, "app", config)
     (migrations / "jobs").mkdir()
     (migrations / "jobs" / "j.py").write_text(OLD_CODE)
@@ -672,28 +672,24 @@ def test_a_shared_schema_is_judged_at_the_strictest_severity(
     ]
 
 
-@pytest.mark.parametrize("baseline", ["HEAD", "baseline.sql"])
 @pytest.mark.parametrize("strict", ["default", "events"])
 def test_a_migration_two_databases_list_is_reported_once_at_the_stricter_severity(
-    cli: Cli, migrations: Path, baseline: str, strict: str
+    cli: Cli, migrations: Path, strict: str
 ) -> None:
     rules = {
         name: f'rules.missing-concurrently = "{"error" if name == strict else "warn"}"\n'
         for name in ("default", "events")
     }
     (migrations / "pyproject.toml").write_text(
-        f'[tool.sqlty]\nschema = "migrations/"\n{rules["default"]}'
-        '[tool.sqlty.databases.events]\nschema = ["events/", "migrations/"]\n' + rules["events"]
+        f'[tool.sqlty]\nmigrations = "migrations/"\n{rules["default"]}'
+        '[tool.sqlty.databases.events]\nmigrations = ["events/", "migrations/"]\n' + rules["events"]
     )
     (migrations / "events").mkdir()
     events = "CREATE TABLE events (id INT, at TIMESTAMP);\n"
     (migrations / "events" / "0001_events.sql").write_text(events)
-    (migrations / "baseline.sql").write_text(OLD_SCHEMA + events)
     commit_all(migrations, "events", "pyproject.toml", "events")
 
-    result = cli(
-        ["breaking", "--against", baseline, "--output-format", "json"], {"cwd": migrations}
-    )
+    result = cli(["breaking", "--against", "HEAD", "--output-format", "json"], {"cwd": migrations})
 
     assert result.returncode == 1, result.stdout + result.stderr
     rows = [(r["file"], r["rule"], r["severity"]) for r in json.loads(result.stdout)]
@@ -716,7 +712,7 @@ def found_index(result: subprocess.CompletedProcess[str], path: str) -> bool:
 def test_a_shared_schema_is_judged_against_the_baseline_of_each_of_its_files(
     cli: Cli, migrations: Path, against: str
 ) -> None:
-    config = '[tool.sqlty]\nschema = "../migrations/"\n'
+    config = '[tool.sqlty]\nmigrations = "../migrations/"\n'
     configure(migrations, "jobs", config)
     (migrations / "jobs" / "j.py").write_text(OLD_CODE)
     commit_all(migrations, "jobs", "jobs")
@@ -734,8 +730,8 @@ def test_a_database_is_judged_against_the_baseline_of_each_file_routed_to_it(
     cli: Cli, migrations: Path, against: str
 ) -> None:
     config = (
-        '[tool.sqlty]\nschema = "migrations/"\n'
-        '[tool.sqlty.databases.events]\nschema = "events/"\ninclude = [{}]\n'
+        '[tool.sqlty]\nmigrations = "migrations/"\n'
+        '[tool.sqlty.databases.events]\nmigrations = "events/"\ninclude = [{}]\n'
     )
     (migrations / "pyproject.toml").write_text(config.format('"events/**"'))
     (migrations / "events").mkdir()
@@ -762,8 +758,8 @@ def test_the_default_database_no_file_is_routed_to_is_asked_by_name(
     cli: Cli, migrations: Path, against: str
 ) -> None:
     (migrations / "pyproject.toml").write_text(
-        '[tool.sqlty]\nschema = "migrations/"\n'
-        '[tool.sqlty.databases.events]\nschema = "events/"\ninclude = ["**"]\n'
+        '[tool.sqlty]\nmigrations = "migrations/"\n'
+        '[tool.sqlty.databases.events]\nmigrations = "events/"\ninclude = ["**"]\n'
     )
     (migrations / "events").mkdir()
     (migrations / "events" / "0001_events.sql").write_text(

@@ -9,7 +9,7 @@ The native `sqlty` executable for SYSTEM. Install the
 [`@sqlty/cli`](https://www.npmjs.com/package/@sqlty/cli) package instead: it picks this one
 for your platform.
 
-sqlty types raw SQL in Python: row and parameter types inferred from your SQL and
+SQLTy types raw SQL in Python: row and parameter types inferred from your SQL and
 schema, no ORM or database needed.
 
 ```console

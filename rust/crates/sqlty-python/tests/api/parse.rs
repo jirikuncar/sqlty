@@ -37,6 +37,32 @@ fn accepts_what_ast_accepts() {
 }
 
 #[test]
+fn a_source_parses_up_to_max_len() {
+    let line = "x = 1\n";
+    assert!(module(&line.repeat(MAX_LEN / line.len()), (3, 14)).is_some());
+    assert!(module(&line.repeat(MAX_LEN / line.len() + 1), (3, 14)).is_none());
+}
+
+#[test]
+fn a_source_nested_to_max_len_is_unparsed() {
+    for unit in [
+        "(",
+        "-",
+        "not ",
+        "-\n",
+        "-#\n",
+        "a**",
+        "lambda:",
+        "a if b else ",
+        "a.",
+        "1+",
+    ] {
+        let source = format!("x = ({}1)", unit.repeat((MAX_LEN - 7) / unit.len()));
+        assert!(module(&source, (3, 14)).is_none(), "{unit}");
+    }
+}
+
+#[test]
 fn syntax_a_version_lacks_is_unparsed() {
     for (source, since) in [
         ("class A[T = int]: pass\n", (3, 13)),

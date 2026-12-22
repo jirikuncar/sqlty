@@ -1,6 +1,7 @@
 //! Semantic tokens through the server.
 
 mod common;
+mod pipe;
 
 use common::{decoded, Client};
 use serde_json::json;

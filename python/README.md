@@ -11,7 +11,7 @@
 
 Your SQL already knows its types. SQLTy tells Python.
 
-Type-checked raw SQL for Python, like Rust's SQLx but with no database. sqlty
+Type-checked raw SQL for Python, like Rust's SQLx but with no database. SQLTy
 reads your schema dump or migrations, infers the row and parameter types of the
 queries in your Python strings, and lints them for the mistakes the database
 accepts. It never imports or runs your code.
@@ -30,7 +30,7 @@ uvx sqlty check --schema schema.sql src/
 [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty).
 Writing row types into your code with `sqlty rewrite` is optional.
 
-Rows are typed end to end with psycopg 3; with other drivers sqlty checks the query
+Rows are typed end to end with psycopg 3; with other drivers SQLTy checks the query
 and its parameters, and you annotate what the cursor returns
 ([Drivers](https://sqlty.kuncar.dev/guide/drivers-and-orms/)).
 
@@ -151,7 +151,7 @@ conn.execute("--sql\nSELECT emial FROM users")
 psycopg, asyncpg and rustmy calls ([Parameters](https://sqlty.kuncar.dev/guide/parameters/)).
 These are the mistakes coding agents make: every problem is one
 `file:line: [rule] message` line and a non-zero exit code they can act on, and
-the [sqlty skills](https://sqlty.kuncar.dev/recipes/agents/) teach
+the [SQLTy skills](https://sqlty.kuncar.dev/recipes/agents/) teach
 them the conventions. In Claude Code, `/plugin install sqlty --marketplace jirikuncar/sqlty`
 installs them.
 
@@ -180,13 +180,13 @@ a project on an older Python, run the native executable, which needs no Python:
 
 ## Why not sqlc, an ORM or a row factory?
 
-- **sqlc** generates query functions from separate `.sql` files. sqlty keeps the SQL
+- **sqlc** generates query functions from separate `.sql` files. SQLTy keeps the SQL
   inline, next to the code that runs it, with no generated modules
   ([SQLTy vs sqlc](https://sqlty.kuncar.dev/vs-sqlc/)).
-- **SQLAlchemy and other ORMs** replace SQL with a Python API. sqlty checks the SQL
+- **SQLAlchemy and other ORMs** replace SQL with a Python API. SQLTy checks the SQL
   you already write ([SQLTy vs SQLAlchemy](https://sqlty.kuncar.dev/vs-sqlalchemy/)).
 - **psycopg row factories** such as `class_row(User)` build rows from a class kept in
-  sync by hand. With `SQL[User]`, sqlty checks `User` against the query and the schema.
+  sync by hand. With `SQL[User]`, SQLTy checks `User` against the query and the schema.
 
 Languages: [Python](https://sqlty.kuncar.dev/installation/python/), [TypeScript and JavaScript](https://sqlty.kuncar.dev/installation/typescript/),
 [Go](https://sqlty.kuncar.dev/installation/go/) (preview). Source and other packages:

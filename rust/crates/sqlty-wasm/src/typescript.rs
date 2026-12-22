@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
+use sqlty_drivers::{by_dialect, find, valued, Behaviour, Language};
 use sqlty_sql::analyzer::{Column, Nullability, SqlDialect};
 use sqlty_sql::json::{JsonShape, JsonValue};
 
-use crate::kind::{kind, Kind};
+use crate::kind::kind;
 
-const INTERVAL: &str = "import(\"postgres-interval\").IPostgresInterval";
 pub(crate) const COLUMN: &str = "\u{0}typescript:";
+
+pub(crate) type Driver = &'static sqlty_drivers::Driver;
 
 /// The TypeScript types a JavaScript driver gives the values of a row, and the ones a project
 /// sets: a key with a dot is `table.column`, any other a SQL type name. The driver follows the
@@ -15,52 +17,13 @@ pub(crate) const COLUMN: &str = "\u{0}typescript:";
 #[derive(Clone, Default, Deserialize)]
 pub struct TypeScript {
     #[serde(default)]
-    driver: Option<Driver>,
+    driver: Option<String>,
     #[serde(default)]
     types: BTreeMap<String, String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum Driver {
-    Pg,
-    Postgres,
-    Mysql2,
-    BetterSqlite3,
-}
-
-impl Driver {
-    pub(crate) fn of(dialect: &str) -> Self {
-        match dialect.parse() {
-            Ok(SqlDialect::MySql) => Self::Mysql2,
-            Ok(SqlDialect::Sqlite) => Self::BetterSqlite3,
-            _ => Self::Postgres,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Pg => "pg",
-            Self::Postgres => "postgres",
-            Self::Mysql2 => "mysql2",
-            Self::BetterSqlite3 => "better-sqlite3",
-        }
-    }
-
-    fn dialect(self) -> SqlDialect {
-        match self {
-            Self::Mysql2 => SqlDialect::MySql,
-            Self::BetterSqlite3 => SqlDialect::Sqlite,
-            Self::Pg | Self::Postgres => SqlDialect::Postgres,
-        }
-    }
-
-    fn family(self) -> Self {
-        match self {
-            Self::Pg => Self::Postgres,
-            other => other,
-        }
-    }
+pub(crate) fn driver_of(dialect: &str) -> Result<Driver, String> {
+    by_dialect(Language::TypeScript, dialect).ok_or_else(|| format!("no driver serves {dialect:?}"))
 }
 
 pub(crate) struct Types<'t> {
@@ -77,13 +40,15 @@ impl TypeScript {
     }
 
     pub(crate) fn for_dialect(&self, dialect: &str) -> Result<Types<'_>, String> {
-        let fits = Driver::of(dialect);
-        let driver = self.driver.unwrap_or(fits);
-        if driver.family() != fits {
+        let fits = driver_of(dialect)?;
+        let driver = match self.driver.as_deref() {
+            None => fits,
+            Some(name) => named(name)?,
+        };
+        if !fits.dialects.iter().any(|served| driver.serves(served)) {
             return Err(format!(
                 "driver {:?} does not fit dialect {dialect:?}; use {:?}",
-                driver.name(),
-                fits.name()
+                driver.name, fits.name
             ));
         }
         Ok(Types {
@@ -91,6 +56,15 @@ impl TypeScript {
             types: &self.types,
         })
     }
+}
+
+fn named(name: &str) -> Result<Driver, String> {
+    find(Language::TypeScript, name)
+        .filter(|driver| !driver.values.is_empty())
+        .ok_or_else(|| {
+            let known: Vec<&str> = valued(Language::TypeScript).map(|d| d.name).collect();
+            format!("driver {name:?} is not one of: {}", known.join(", "))
+        })
 }
 
 impl Types<'_> {
@@ -139,66 +113,38 @@ impl Types<'_> {
         if let Some(ts) = self.types.get(inner) {
             return format!("{}[]", wrap(ts.clone()));
         }
-        match (self.driver, self.array(inner, item)) {
-            (_, Some(ts)) => format!("{}[]", wrap(narrowed(ts, item))),
-            (Driver::Pg, None) => "string".to_string(),
-            (_, None) => format!("{}[]", wrap(narrowed("string", item))),
+        match self.array(inner, item) {
+            Some(ts) => format!("{}[]", wrap(narrowed(ts, item))),
+            None if self.driver.does(Behaviour::UnknownArraysAsText, None) => "string".to_string(),
+            None => format!("{}[]", wrap(narrowed("string", item))),
         }
     }
 
     fn scalar(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
-        let kind = kind(Some(self.driver.dialect()), name);
-        match self.driver {
-            Driver::Pg | Driver::Postgres => self.postgres(kind?),
-            Driver::Mysql2 => mysql2(kind?),
-            Driver::BetterSqlite3 => Some(better_sqlite3(kind, python)),
-        }
-    }
-
-    fn postgres(&self, kind: Kind) -> Option<&'static str> {
-        Some(match kind {
-            Kind::Int { bits: ..=32, .. } | Kind::Oid | Kind::Float { .. } => "number",
-            Kind::Bool => "boolean",
-            Kind::Date | Kind::Timestamp => "Date",
-            Kind::Bytes => "Buffer",
-            Kind::Json => "unknown",
-            Kind::Interval if self.driver == Driver::Pg => INTERVAL,
-            _ => return None,
-        })
+        let dialect = self
+            .driver
+            .dialects
+            .first()
+            .and_then(|d| d.parse::<SqlDialect>().ok());
+        first(self.driver.read(name, kind(dialect, name)))
+            .or_else(|| self.driver.class(stored(python?)))
+            .or_else(|| self.driver.otherwise())
     }
 
     fn array(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
-        if self.driver != Driver::Pg {
-            return self.scalar(name, python);
-        }
-        Some(match name {
-            "NUMERIC" | "DECIMAL" => "number",
-            "BIGINT" | "CHAR" | "BPCHAR" | "VARCHAR" | "TEXT" | "MACADDR" | "INET" | "CIDR"
-            | "UUID" | "MONEY" | "TIME" | "TIMETZ" | "NUMRANGE" => "string",
-            _ => return self.scalar(name, python),
-        })
+        first(self.driver.array(name, None)).or_else(|| self.scalar(name, python))
     }
 }
 
-fn mysql2(kind: Kind) -> Option<&'static str> {
-    Some(match kind {
-        Kind::Int { .. } | Kind::Bool | Kind::Float { .. } => "number",
-        Kind::Date | Kind::Timestamp => "Date",
-        Kind::Bytes => "Buffer",
-        Kind::Json | Kind::Geometry => "unknown",
-        _ => return None,
-    })
+fn stored(python: &str) -> &str {
+    match python.starts_with("typing.Literal[") {
+        true => "str",
+        false => python,
+    }
 }
 
-fn better_sqlite3(kind: Option<Kind>, python: Option<&str>) -> &'static str {
-    match python {
-        _ if kind == Some(Kind::Json) => "string",
-        _ if kind == Some(Kind::Bytes) => "Buffer",
-        Some("int" | "float") => "number",
-        Some("bytes") => "Buffer",
-        Some(python) if python == "str" || python.starts_with("typing.Literal[") => "string",
-        _ => "unknown",
-    }
+fn first(types: Option<&'static [&'static str]>) -> Option<&'static str> {
+    types?.first().copied()
 }
 
 fn unsized_name(sql: &str) -> &str {

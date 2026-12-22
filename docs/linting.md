@@ -11,7 +11,7 @@ tenant table read without the tenant filter. The database accepts all of them.
 `sqlty check` reads your schema and reports them where the query is written, in the
 editor, a pre-commit hook or CI. It runs no query and needs no database.
 
-Types are one part of it. sqlty has [over 80 rules](reference/rules.md), and these
+Types are one part of it. SQLTy has [over 80 rules](reference/rules.md), and these
 catch mistakes that no type checker sees:
 
 | Mistake | Rules | Default |
