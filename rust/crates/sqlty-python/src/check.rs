@@ -16,6 +16,7 @@ use ruff_text_size::Ranged;
 use sqlty_drivers::Placeholders;
 use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::placeholders::percent_placeholders_in;
+use sqlty_sql::Dialect;
 
 use crate::analyses::Analyses;
 use crate::calls::{helper_calls_in, is_marked, runs_helper_query, Call, Reader};
@@ -690,8 +691,10 @@ impl<'a> Module<'a, '_> {
         }
         let foreign = percent.filter(|_| placeholders == Some(Placeholders::Percent));
         if let Some(driver) = foreign.filter(|_| {
-            let found =
-                percent_placeholders_in(query, self.dialect().eq_ignore_ascii_case("mysql"));
+            let found = percent_placeholders_in(
+                query,
+                matches!(self.run.settings.options.dialect, Dialect::MySql(_)),
+            );
             let read = if named {
                 dict(found.into_iter().map(|at| (&query[at], ()))).len()
             } else {
@@ -764,7 +767,7 @@ impl<'a> Module<'a, '_> {
         }
         let dialect = self.dialect().to_lowercase();
         let typed = dialect != "sqlite";
-        let postgres = dialect == "postgres" || dialect == "postgresql";
+        let postgres = matches!(self.run.settings.options.dialect, Dialect::Postgres(_));
         let untyped = driver
             .is_some_and(|driver| driver.does(sqlty_drivers::Behaviour::UntypedParameters, None));
         for arg in &args {
@@ -826,6 +829,7 @@ impl<'a> Module<'a, '_> {
             );
         }
         if let Some(name) = call.driver.filter(|_| untyped) {
+            let database = self.run.settings.options.dialect.database();
             for param in &params {
                 if let (Some(untyped), Some(sql_type)) = (
                     param.untyped_sql_type.as_deref().filter(|t| !t.is_empty()),
@@ -836,7 +840,7 @@ impl<'a> Module<'a, '_> {
                     found.push((
                         Rule::ParamTypeMismatch,
                         format!(
-                            "parameter {number} is an `{untyped}` to PostgreSQL, as {name} sends it \
+                            "parameter {number} is an `{untyped}` to {database}, as {name} sends it \
                              untyped, so it cannot stand for a `{sql_type}`: \
                              cast it, `${number}::{sql_type}`"
                         ),
@@ -1071,7 +1075,7 @@ impl<'a> Module<'a, '_> {
         }
         let dialect = self.dialect().to_lowercase();
         let typed = dialect != "sqlite";
-        let postgres = dialect == "postgres" || dialect == "postgresql";
+        let postgres = matches!(self.run.settings.options.dialect, Dialect::Postgres(_));
         let mut found = Vec::new();
         let resolver = Resolver {
             aliases: &source.aliases,

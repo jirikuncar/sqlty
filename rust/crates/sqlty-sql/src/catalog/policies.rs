@@ -242,7 +242,7 @@ fn pinned(expr: &Expr, functions: &[String]) -> Vec<String> {
 }
 
 fn column(expr: &Expr) -> Option<String> {
-    last_ident(uncast(expr)).map(|ident| fold(ident, SqlDialect::Postgres))
+    last_ident(uncast(expr)).map(|ident| fold(ident, SqlDialect::POSTGRES))
 }
 
 fn last_ident(expr: &Expr) -> Option<&Ident> {

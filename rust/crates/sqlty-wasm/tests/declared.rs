@@ -564,6 +564,17 @@ fn sql_named_arguments_bind_as_the_driver_does() {
         ["[param-count-mismatch] go-sql-driver/mysql rejects sql.Named arguments"]
     );
     assert_eq!(
+        messages(&query("MySQL", json!([])), &call(json!(["a"]))),
+        ["[param-count-mismatch] go-sql-driver/mysql rejects sql.Named arguments"]
+    );
+    assert_eq!(
+        messages(
+            &query("postgresql", json!([{"index": 1}])),
+            &call(json!(["a", "b"]))
+        ),
+        ["[param-count-mismatch] query takes 1 parameters, 2 given"]
+    );
+    assert_eq!(
         messages(&query("duckdb", json!([])), &call(json!(["a"]))),
         Vec::<String>::new()
     );
