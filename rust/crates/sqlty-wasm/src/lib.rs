@@ -1085,19 +1085,6 @@ fn rejected_value(param: &analyzer::Param, value: &Value, postgres: bool) -> Opt
             .then(|| "is not nullable, got null".to_string());
     }
     let text = value["text"].as_str().filter(|_| postgres && !param.cast)?;
-    let sql_type = param.sql_type.as_deref().unwrap_or_default();
-    let spelled = || sqlty_python::unparse::repr_str(text);
-    if matches!(sql_type, "JSON" | "JSONB") {
-        return jiter::serde::from_str::<serde::de::IgnoredAny>(text)
-            .is_err()
-            .then(|| format!("is {}, which is not valid JSON", spelled()));
-    }
-    let literal = text.trim_start();
-    if sql_type.starts_with("ARRAY<")
-        && !(literal.starts_with('{') || literal.starts_with('[') && literal.contains("]={"))
-    {
-        return Some(format!("is {}, which is no array literal", spelled()));
-    }
     check::rejected_text(param, text)
 }
 

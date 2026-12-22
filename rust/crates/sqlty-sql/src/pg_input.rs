@@ -6,6 +6,41 @@
 
 use std::str::FromStr;
 
+use jiter::{Jiter, JiterErrorType, JsonErrorType};
+
+/// What is wrong with `text` sent for a parameter of `sql_type`, when PostgreSQL rejects it:
+/// a type [`rejected`] names, a `json` document or an array literal.
+pub fn problem(sql_type: &str, text: &str) -> Option<String> {
+    match sql_type {
+        "JSON" | "JSONB" => (!json(text)).then(|| "not valid JSON".to_string()),
+        _ if sql_type.starts_with("ARRAY<") => {
+            (!array_literal(text)).then(|| "no array literal".to_string())
+        }
+        _ => rejected(sql_type, text).map(|name| format!("not valid input for {name}")),
+    }
+}
+
+fn json(text: &str) -> bool {
+    let mut document = Jiter::new(text.as_bytes());
+    match document.next_skip().and_then(|()| document.finish()) {
+        Ok(()) => true,
+        Err(error) => {
+            error.error_type == JiterErrorType::JsonError(JsonErrorType::RecursionLimitExceeded)
+        }
+    }
+}
+
+fn array_literal(text: &str) -> bool {
+    let literal = trim(text);
+    let items = match literal.split_once('=') {
+        Some((ranges, items)) if ranges.starts_with('[') && trim(ranges).ends_with(']') => {
+            trim(items)
+        }
+        _ => literal,
+    };
+    items.starts_with('{')
+}
+
 /// The name PostgreSQL gives `sql_type` in its error, when it rejects `text` as one.
 pub fn rejected(sql_type: &str, text: &str) -> Option<&'static str> {
     if text.contains('\0') {

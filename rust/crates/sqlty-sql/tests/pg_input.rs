@@ -1,7 +1,7 @@
 //! Text PostgreSQL rejects for a type, as `tests/test_driver_values.py` checks it against a
 //! server: every rejected case here is one the server rejects too.
 
-use sqlty_sql::pg_input::rejected;
+use sqlty_sql::pg_input::{problem, rejected};
 
 #[test]
 fn accepted() {
@@ -222,5 +222,60 @@ fn rejected_texts() {
         for text in texts {
             assert_eq!(rejected(sql_type, text), Some(name), "{sql_type} {text:?}");
         }
+    }
+}
+
+#[test]
+fn json_documents() {
+    let deep = format!("{}{}", "[".repeat(5000), "]".repeat(5000));
+    for text in [
+        "null",
+        " {\"a\": [1, -2.5e3, \"\\u00e9\"]}\n",
+        "\"text\"",
+        "1e400",
+        &deep,
+    ] {
+        assert_eq!(problem("JSONB", text), None, "{text}");
+    }
+    for text in [
+        "",
+        "{not json",
+        "{'a': 1}",
+        "{\"a\": 1,}",
+        "{\"a\": NaN}",
+        "Infinity",
+        "01",
+        "1 2",
+        "\"a\tb\"",
+        "\"\\x\"",
+    ] {
+        for sql_type in ["JSON", "JSONB"] {
+            assert_eq!(
+                problem(sql_type, text).as_deref(),
+                Some("not valid JSON"),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn array_literals() {
+    for text in [
+        "{}",
+        " {1,2}",
+        "{\"a=b\"}",
+        "[0:1]={1,2}",
+        "[0:1] = {1,2}",
+        "[1:1][0:1]={{1,2}}",
+    ] {
+        assert_eq!(problem("ARRAY<INT>", text), None, "{text}");
+    }
+    for text in ["", "1,2", "[1,2]", "[\"a={b}\"]", "(1)"] {
+        assert_eq!(
+            problem("ARRAY<TEXT>", text).as_deref(),
+            Some("no array literal"),
+            "{text}"
+        );
     }
 }

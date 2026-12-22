@@ -154,7 +154,7 @@ conn.execute("INSERT INTO docs (body) VALUES (to_jsonb(%s::text))", ("{not json"
 
 def patch(conn: psycopg.Connection, body: str) -> None:
     draft = "{'a': 1}"
-    # error: [param-type-mismatch] "parameter 1 is \"{'a': 1}\", which is not valid JSON"
+    # error: [param-type-mismatch] "parameter 1 is "{'a': 1}", which is not valid JSON"
     conn.execute("INSERT INTO docs (body) VALUES (%s)", (draft,))
     conn.execute("INSERT INTO docs (body) VALUES (%s)", (body,))
 ```
