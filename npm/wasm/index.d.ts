@@ -44,8 +44,10 @@ export type BreakingRequest = Source & { op: "breaking"; before: string };
  * the TypeScript type `driver` (the dialect's by default) gives its value, `types` (by
  * `table.column` or SQL type) first. A `driver` of another dialect is an `error`.
  */
-export type QueryRequest = Omit<Source, "source"> & {
+export type QueryRequest = Omit<Source, "source" | "schema"> & {
   op: "query";
+  /** The schema, or the text of each of its files in order. */
+  schema?: string | string[];
   sql: string;
   schema_key?: string;
   typescript?: { driver?: "pg" | "postgres" | "mysql2" | "better-sqlite3"; types?: Record<string, string> };

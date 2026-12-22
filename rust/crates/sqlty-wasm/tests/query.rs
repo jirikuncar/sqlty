@@ -1047,3 +1047,14 @@ fn query_does_not_replay_a_down_section_of_a_joined_schema() {
     let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema}));
     assert_eq!(answer["diagnostics"], json!([]));
 }
+
+#[test]
+fn query_reads_each_schema_file_by_its_own_markers() {
+    let schema = [
+        "-- +goose Up\nCREATE TABLE users (id INTEGER);\n-- +goose Down\nDROP TABLE users;",
+        "ALTER TABLE users ADD nick TEXT;",
+    ];
+    let sql = "SELECT nick FROM users";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema}));
+    assert_eq!(answer["diagnostics"], json!([]));
+}

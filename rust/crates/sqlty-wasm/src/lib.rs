@@ -98,7 +98,7 @@ struct Request {
     source: String,
     #[serde(default)]
     sql: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "schema_text")]
     schema: String,
     #[serde(default)]
     schema_key: Option<String>,
@@ -204,6 +204,23 @@ fn composed(request: &Request) -> Value {
 
 fn untitled() -> String {
     "untitled:source".to_string()
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SchemaText {
+    One(String),
+    Files(Vec<String>),
+}
+
+fn schema_text<'de, D: serde::Deserializer<'de>>(schema: D) -> Result<String, D::Error> {
+    Ok(match SchemaText::deserialize(schema)? {
+        SchemaText::One(text) => text,
+        SchemaText::Files(files) => {
+            let up: Vec<_> = files.iter().map(|file| up_sections(file)).collect();
+            up.join(";\n")
+        }
+    })
 }
 
 fn schema_files() -> Vec<(String, usize)> {
