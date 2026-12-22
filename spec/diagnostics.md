@@ -127,9 +127,11 @@ of `migrations` in order, judging only the statements the baseline's `migrations
 Each statement is judged against the baseline's `migrations` with the earlier statements
 applied, never against `schema`; a table they never create counts as existing. A baseline
 without `migrations` judges nothing. Without `migrations` no statement is judged, and
-`breaking` MUST say so once for a PostgreSQL schema unless `--quiet`. `breaking --fix` MUST
+`breaking` MUST say so once for a PostgreSQL schema unless `--quiet`. The rules state
+PostgreSQL's locks, so migrations of another dialect, `cockroachdb` included, MUST NOT be
+judged. `breaking --fix` MUST
 apply only their fixes.
-Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-cli/tests/native.rs::migrations_of_another_dialect_are_not_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
 
 r[diagnostics.migrations.locks]
 A diagnostic of `missing-concurrently`, `table-rewrite`, `constraint-scan`,

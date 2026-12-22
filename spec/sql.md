@@ -68,8 +68,9 @@ Verified by: tests/mdtest/mariadb/mariadb.md
 
 r[sql.dialect.mariadb.types]
 In `mariadb`, `UUID`, `INET4` and `INET6` columns MUST be `str` and `VECTOR(n)` `bytes`, as
-PyMySQL returns them.
-Verified by: tests/mdtest/mariadb/mariadb.md
+PyMySQL returns them; text and bytes in Go and TypeScript too, as go-sql-driver/mysql and
+mysql2 return them.
+Verified by: tests/mdtest/mariadb/mariadb.md, rust/crates/sqlty-wasm/tests/query.rs::mariadb_types_are_text_and_bytes_in_go_and_typescript
 
 r[sql.dialect.mariadb.functions]
 The `mariadb` function catalog MUST come from the help tables of a MariaDB 12.3 server: a
@@ -106,6 +107,13 @@ r[sql.dialect.cockroachdb.types]
 In `cockroachdb`, `INT`, `INTEGER`, `SERIAL` and `SERIAL4` MUST be `BIGINT`, `STRING`
 `TEXT`, an integer literal `BIGINT`, and `/` of two integers `DECIMAL`. A table without a
 primary key MUST have a hidden `rowid BIGINT NOT NULL` column that `*` leaves out.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.untyped]
+In `cockroachdb`, a parameter sent untyped, as asyncpg sends it, MUST take the type of the
+column it is stored in: through `$1 + INTERVAL ...`, a set operation, `SET (a, b) = (SELECT
+...)` and `VALUES` after `WITH`, where PostgreSQL makes it an `interval` or `text`.
+Compared with a timestamp, `$1 + INTERVAL ...` makes it an `interval`, as in PostgreSQL.
 Verified by: tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.cockroachdb.functions]
