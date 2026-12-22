@@ -783,6 +783,31 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
 }
 
 #[test]
+fn mariadb_types_are_text_and_bytes_in_go_and_typescript() {
+    let types = |asked: Value| -> Vec<Value> {
+        let mut request = json!({"op": "query", "sql": "SELECT u, a, b, v FROM t", "dialect": "mariadb",
+            "schema": "CREATE TABLE t (u UUID NOT NULL, a INET4 NOT NULL, b INET6 NOT NULL, v VECTOR(3) NOT NULL);"});
+        for (key, value) in asked.as_object().expect("an object") {
+            request[key] = value.clone();
+        }
+        ask(&request)["columns"]
+            .as_array()
+            .expect("columns")
+            .iter()
+            .map(|column| column["type"].clone())
+            .collect()
+    };
+    assert_eq!(
+        types(json!({"language": "go"})),
+        ["string", "string", "string", "[]byte"]
+    );
+    assert_eq!(
+        types(json!({"typescript": {}})),
+        ["string", "string", "string", "Buffer"]
+    );
+}
+
+#[test]
 fn go_types_follow_the_kind_of_each_sql_type() {
     let types = |dialect: &str, schema: &str| -> Vec<String> {
         let found = ask(

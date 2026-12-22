@@ -208,3 +208,33 @@ SELECT '{"a": 1}'::JSONB AS doc, B'101' AS bits, gen_random_uuid() AS u
 -- columns: bits: asyncpg.BitString (BIT)
 -- columns: u: uuid.UUID (UUID)
 ```
+
+### Parameters sent untyped
+
+asyncpg sends parameters untyped. CockroachDB takes the type of the column a parameter is
+stored in, where PostgreSQL makes a shifted one an `interval` and one of a sub-SELECT
+`text`. A shifted parameter compared with a timestamp is an `interval` in both.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE keys (id INT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL, name STRING, age INT);
+```
+
+```python
+import datetime
+
+import asyncpg
+
+
+async def main(now: datetime.datetime) -> None:
+    conn = await asyncpg.connect("postgres://x")
+    # error: [param-type-mismatch] "parameter 1 is an `interval` to CockroachDB, as asyncpg sends it untyped, so it cannot stand for a `timestamptz`: cast it, `$1::timestamptz`"
+    await conn.execute("DELETE FROM keys WHERE created_at < $1 - INTERVAL '3 months'", now)
+    await conn.execute("DELETE FROM keys WHERE created_at < $1::timestamptz - INTERVAL '3 months'", now)
+    await conn.execute("INSERT INTO keys (id, created_at) VALUES (1, $1 + INTERVAL '1 day')", now)
+    await conn.execute("UPDATE keys SET created_at = $1 - INTERVAL '1 day' WHERE id = 1", now)
+    await conn.execute("UPDATE keys SET (name, age) = (SELECT $1, $2) WHERE id = 1", "a", 1)
+    # error: [param-type-mismatch] "parameter 1 expects datetime.datetime, got str"
+    await conn.execute("UPDATE keys SET created_at = $1 - INTERVAL '1 day' WHERE id = 1", "now")
+```
