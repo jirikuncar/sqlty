@@ -53,9 +53,9 @@ impl Packages {
     }
 
     /// The name the scripts of `folder` import `path` by, below it, as a module of a
-    /// namespace package: `lib.rows` for `lib/rows.py`; `None` when Python `version` prefers
-    /// another `lib`: a package or module in `folder` or one of `roots`, or one of the
-    /// standard library.
+    /// namespace package: `lib.rows` for `lib/rows.py`; `None` when only regular packages hold
+    /// it, or when Python `version` prefers another `lib`: a module beside it, or a package or
+    /// module of one of `roots` or the standard library.
     pub fn namespaced(
         &self,
         folder: &Path,
@@ -65,11 +65,25 @@ impl Packages {
     ) -> Option<String> {
         let name = nested_name(folder, path)?;
         let top = name.split('.').next()?;
-        let preferred = stdlib::is_module(top, version)
-            || (std::iter::once(folder).chain(roots.iter().map(PathBuf::as_path))).any(|root| {
-                self.is_package(&root.join(top)) || self.is_file(&root.join(format!("{top}.py")))
-            });
-        (!preferred).then_some(name)
+        let below = || path.ancestors().skip(1).take_while(|at| *at != folder);
+        let hidden = |at: &Path| !self.is_package(at) && self.is_file(&at.with_extension("py"));
+        if below().all(|at| self.is_package(at)) || below().any(hidden) {
+            return None;
+        }
+        let elsewhere = || {
+            stdlib::is_module(top, version)
+                || (roots.iter().map(|root| root.join(top)))
+                    .any(|at| self.is_package(&at) || self.is_file(&at.with_extension("py")))
+        };
+        (self.is_package(&folder.join(top)) || !elsewhere()).then_some(name)
+    }
+
+    /// The directory the packages that hold `path` are in.
+    pub fn package_root<'p>(&self, path: &'p Path) -> Option<&'p Path> {
+        let directory = path.parent()?;
+        directory
+            .ancestors()
+            .nth(self.package_path(directory).len())
     }
 
     /// Each of `roots` against `cwd`, resolved, that is a directory.

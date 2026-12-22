@@ -209,7 +209,7 @@ pub(super) fn index_of(files: &[File], version: Version) -> Arc<HelperIndex> {
     let mut builder = Builder::new(version);
     for file in files {
         if let Some(source) = module(file, version) {
-            add(&mut builder, source, &file.names);
+            add(&mut builder, &source, &file.names);
         }
     }
     builder.build()
@@ -234,27 +234,29 @@ pub(super) fn folder_index(
         let named = file.nested.get(folder);
         let named = named.or(file.module.as_ref().filter(|_| own));
         if let Some((name, source)) = named.zip(module(file, version)) {
-            let source = if own { source } else { source.renamed(name) };
-            add(&mut builder, source, std::slice::from_ref(name));
+            add(
+                &mut builder,
+                &source.renamed(name),
+                std::slice::from_ref(name),
+            );
         }
     }
     builder.build()
 }
 
-fn module(file: &File, version: Version) -> Option<Module> {
+fn module(file: &File, version: Version) -> Option<Arc<Module>> {
     let name = file.module.as_deref()?;
-    Some(Module::new(Arc::clone(&file.text), name, version))
+    Some(Arc::new(Module::new(Arc::clone(&file.text), name, version)))
 }
 
-fn add(builder: &mut Builder, source: Module, names: &[String]) {
-    let source = Arc::new(source);
+fn add(builder: &mut Builder, source: &Arc<Module>, names: &[String]) {
     let helpers = match defines_helpers(&source.text) {
         true => source.source().map(|parsed| helpers_of(parsed)),
         false => None,
     };
     let helpers = helpers.unwrap_or_default();
     for name in names {
-        builder.add_found(name, Arc::clone(&source), &helpers);
+        builder.add_found(name, Arc::clone(source), &helpers);
     }
 }
 

@@ -248,6 +248,45 @@ fn an_edit_below_a_script_folder_reaches_the_scripts_that_import_it() {
     assert_eq!(rules(&found), Vec::<&str>::new());
 }
 
+#[test]
+fn the_standard_library_of_the_project_version_hides_a_folder_of_its_name() {
+    let run = |top| {
+        format!("from {top}.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n")
+    };
+    let row = "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: str\n";
+    let (cgi, compression) = (run("cgi"), run("compression"));
+    for (version, hidden) in [("3.12", "cgi"), ("3.14", "compression")] {
+        let config =
+            format!("[tool.sqlty]\nschema = \"schema.sql\"\npython-version = \"{version}\"\n");
+        let root = disk_project(
+            &format!("nested-stdlib-{version}"),
+            &[
+                ("pyproject.toml", &config),
+                ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+                ("scripts/cgi/rows.py", row),
+                ("scripts/compression/rows.py", row),
+                ("scripts/with_cgi.py", &cgi),
+                ("scripts/with_compression.py", &compression),
+            ],
+        );
+        for (top, script, text) in [
+            ("cgi", "scripts/with_cgi.py", &cgi),
+            ("compression", "scripts/with_compression.py", &compression),
+        ] {
+            for named in [".", script] {
+                let mut workspace = open_named(&root, named, true);
+                let found = workspace.check(&root.join(script), text).expect("checks");
+                assert_eq!(
+                    !found.is_empty(),
+                    top != hidden,
+                    "{version} {named} {script}"
+                );
+            }
+        }
+        fs::remove_dir_all(&root).expect("removes");
+    }
+}
+
 struct Links {
     tree: Tree,
     targets: BTreeMap<PathBuf, PathBuf>,
