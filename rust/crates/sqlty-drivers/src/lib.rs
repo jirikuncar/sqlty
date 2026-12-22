@@ -72,6 +72,8 @@ pub enum Behaviour {
     DatesWithOffset,
     /// Its parameters are checked only in the dialects it lists.
     DialectBound,
+    /// A call of its tag with an array, after `IN`, is a list of one parameter per element.
+    ListHelper,
     /// A lone value that is not a sequence or mapping binds to one `%s`.
     LoneValue,
     /// It binds `:name` placeholders from the fields of a struct or the keys of a map, and
