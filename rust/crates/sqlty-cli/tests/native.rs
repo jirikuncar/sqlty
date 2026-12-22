@@ -422,6 +422,63 @@ fn a_snapshot_binds_a_namespace_package_nested_in_a_script_folder() {
 }
 
 #[test]
+fn a_snapshot_reads_nested_script_folders_from_the_project_that_holds_them() {
+    let row =
+        |kind| format!("from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: {kind}\n");
+    let (text, number) = (row("str"), row("int"));
+    let run = "from shared.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";
+    let config = "[tool.sqlty]\nschema = \"schema.sql\"\n";
+    let files = [
+        ("packages/a/pyproject.toml", config),
+        (
+            "packages/a/schema.sql",
+            "CREATE TABLE users (id INT NOT NULL);",
+        ),
+        ("packages/a/shared/__init__.py", ""),
+        ("packages/a/shared/rows.py", &number),
+        ("packages/a/scripts/shared/rows.py", &text),
+        ("packages/a/scripts/run.py", run),
+        ("packages/b/pyproject.toml", config),
+        (
+            "packages/b/schema.sql",
+            "CREATE TABLE users (id INT NOT NULL);",
+        ),
+        (
+            "packages/b/scripts/shared/api.py",
+            "from .rows import Row as Row\n",
+        ),
+        ("packages/b/scripts/shared/rows.py", &number),
+        ("packages/b/scripts/rows.py", &text),
+        (
+            "packages/b/scripts/run.py",
+            &run.replace("shared.rows", "shared.api"),
+        ),
+    ];
+    let root = project("nested-script-projects", &files);
+    save_snapshot(&root);
+    for package in ["a", "b"] {
+        write(
+            &root,
+            &format!("packages/{package}/schema.sql"),
+            "CREATE TABLE users (id TEXT NOT NULL);",
+        );
+        write(&root, &format!("packages/{package}/scripts/run.py"), "");
+    }
+    let (_, out, _) = breaking(&root, &["--against", "snapshot.json"]);
+    let found = |package| {
+        format!(
+            "packages/{package}/scripts/run.py:4: [column-type-mismatch] Row.id is int but query column 'id' infers str \
+             (backward: the queries of snapshot.json against the schema of the working tree)\n"
+        )
+    };
+    assert_eq!(
+        out,
+        format!("{}{}Found 2 breaking change(s)\n", found("a"), found("b"))
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_breaking_change_is_reported_in_every_output_format() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];

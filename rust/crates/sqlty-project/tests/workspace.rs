@@ -2010,6 +2010,45 @@ fn a_named_file_reads_the_project_modules_it_imports() {
 }
 
 #[test]
+fn a_module_added_at_the_root_hides_the_script_folder_of_its_name() {
+    let run = "from shared.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";
+    let root = disk_project(
+        "nested-hidden",
+        &[
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            (
+                "scripts/shared/rows.py",
+                "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: str\n",
+            ),
+            ("scripts/run.py", run),
+        ],
+    );
+    let mut workspace = open_named(&root, ".", true);
+    let found = |workspace: &mut Workspace| {
+        let found = workspace.check_all().expect("checks");
+        found.iter().map(Vec::len).sum::<usize>()
+    };
+    assert_eq!(found(&mut workspace), 1);
+    for added in [
+        "shared.py",
+        "shared/__init__.py",
+        "scripts/shared/__init__.py",
+    ] {
+        let path = root.join(added);
+        fs::create_dir_all(path.parent().expect("inside")).expect("creates");
+        fs::write(&path, "").expect("writes");
+        assert!(workspace.changed().expect("reads"));
+        let expected = usize::from(added.starts_with("scripts"));
+        assert_eq!(found(&mut workspace), expected, "{added}");
+        fs::remove_file(&path).expect("removes");
+        workspace.changed().expect("reads");
+        assert_eq!(found(&mut workspace), 1, "without {added}");
+    }
+    fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_named_file_without_a_configuration_reads_its_siblings() {
     let root = disk_project(
         "named-unconfigured",

@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
 use super::files::{normalized, Files, Listing, Read};
+use crate::params::is_field;
+use crate::types::stdlib::{self, Version};
 
 /// What the host's files tell of packages, each directory asked once.
 pub struct Packages {
@@ -38,20 +40,36 @@ impl Packages {
         found
     }
 
+    /// Forgets what the files told, which another process may have changed.
+    pub fn forget(&mut self) {
+        self.known
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        self.asked(path, || matches!(self.files.read(path), Read::Text(_)))
+    }
+
     /// The name the scripts of `folder` import `path` by, below it, as a module of a
-    /// namespace package: `lib.rows` for `lib/rows.py`; `None` when one of `roots` holds a
-    /// package or module `lib`, which Python prefers.
-    pub fn namespaced(&self, folder: &Path, path: &Path, roots: &[PathBuf]) -> Option<String> {
+    /// namespace package: `lib.rows` for `lib/rows.py`; `None` when Python `version` prefers
+    /// another `lib`: a package or module in `folder` or one of `roots`, or one of the
+    /// standard library.
+    pub fn namespaced(
+        &self,
+        folder: &Path,
+        path: &Path,
+        roots: &[PathBuf],
+        version: Version,
+    ) -> Option<String> {
         let name = nested_name(folder, path)?;
-        let top = name.split('.').next().unwrap_or_default();
-        let regular = self.is_package(&folder.join(top));
-        let regular = regular
-            || roots.iter().any(|root| {
-                let file = root.join(format!("{top}.py"));
-                self.is_package(&root.join(top))
-                    || self.asked(&file, || matches!(self.files.read(&file), Read::Text(_)))
+        let top = name.split('.').next()?;
+        let preferred = stdlib::is_module(top, version)
+            || (std::iter::once(folder).chain(roots.iter().map(PathBuf::as_path))).any(|root| {
+                self.is_package(&root.join(top)) || self.is_file(&root.join(format!("{top}.py")))
             });
-        (!regular).then_some(name)
+        (!preferred).then_some(name)
     }
 
     /// Each of `roots` against `cwd`, resolved, that is a directory.
@@ -184,14 +202,12 @@ pub fn module_files(root: &Path, module: &str) -> [(PathBuf, String); 2] {
     ]
 }
 
-/// The dotted path of `path` from `folder`, when a directory below it holds the file:
-/// `lib.rows` for `lib/rows.py`, `lib.pkg` for `lib/pkg/__init__.py`.
-pub fn nested_name(folder: &Path, path: &Path) -> Option<String> {
+fn nested_name(folder: &Path, path: &Path) -> Option<String> {
     let directory = path.strip_prefix(folder).ok()?.parent()?;
     let mut parts: Vec<String> = (directory.components())
         .map(|part| part.as_os_str().to_string_lossy().into_owned())
         .collect();
-    let nested = !parts.is_empty();
+    let nested = !parts.is_empty() && parts.iter().all(|part| is_field(part));
     parts.extend(Some(stem(path)).filter(|stem| stem != "__init__"));
     nested.then(|| parts.join("."))
 }

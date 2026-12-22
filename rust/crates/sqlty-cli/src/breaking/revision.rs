@@ -1,10 +1,11 @@
 use std::borrow::BorrowMut;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sqlty_project::{FileSettings, Flags, Options, Shared, Workspace};
 use sqlty_python::index::{defines_helpers, helpers_of, Builder, HelperIndex, Module, Roots};
-use sqlty_python::project::{self, Discovery};
+use sqlty_python::project::Discovery;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
 
@@ -18,6 +19,8 @@ pub struct File {
     pub module: Option<String>,
     /// The module names its helpers are imported by.
     pub names: Vec<String>,
+    /// The dotted path the scripts of each folder above it import it by.
+    pub nested: BTreeMap<PathBuf, String>,
     /// What it is checked with.
     pub settings: Arc<FileSettings>,
 }
@@ -141,7 +144,9 @@ impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
     fn files(&mut self) -> Result<Vec<File>, String> {
         let mut found = Vec::new();
         let workspace: &mut Workspace = self.workspace.borrow_mut();
+        let mut nested = workspace.nested_names();
         for path in workspace.files().to_vec() {
+            let nested = nested.remove(&path).unwrap_or_default();
             let names = workspace.names(&path).unwrap_or_default();
             let init = path.file_name().is_some_and(|name| name == "__init__.py");
             let module = format!("{}{}", names[0], if init { ".__init__" } else { "" });
@@ -154,6 +159,9 @@ impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
                 text: Arc::from(workspace.text(&path).unwrap_or("")),
                 module: Some(module),
                 names,
+                nested: (nested.into_iter())
+                    .map(|(folder, name)| (relative(&self.root, &folder), name))
+                    .collect(),
                 settings: workspace.settings(&path)?,
             });
         }
@@ -165,6 +173,7 @@ impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
                 text: Arc::from(text.replace("\r\n", "\n")),
                 module: None,
                 names: Vec::new(),
+                nested: BTreeMap::new(),
                 settings: workspace.settings(&path)?,
             });
         }
@@ -199,7 +208,9 @@ impl<W: BorrowMut<Workspace>> Schemas for Revision<W> {
 pub(super) fn index_of(files: &[File], version: Version) -> Arc<HelperIndex> {
     let mut builder = Builder::new(version);
     for file in files {
-        add(&mut builder, file, &file.names, version);
+        if let Some(source) = module(file, version) {
+            add(&mut builder, source, &file.names);
+        }
     }
     builder.build()
 }
@@ -219,42 +230,31 @@ pub(super) fn folder_index(
 ) -> Arc<HelperIndex> {
     let mut builder = index.overlay();
     for file in files {
-        let name = match self::folder(file) == Some(folder) {
-            true => file.module.clone(),
-            false => namespaced(files, folder, file),
-        };
-        add(&mut builder, file, name.as_slice(), version);
+        let own = self::folder(file) == Some(folder);
+        let named = file.nested.get(folder);
+        let named = named.or(file.module.as_ref().filter(|_| own));
+        if let Some((name, source)) = named.zip(module(file, version)) {
+            let source = if own { source } else { source.renamed(name) };
+            add(&mut builder, source, std::slice::from_ref(name));
+        }
     }
     builder.build()
 }
 
-fn namespaced(files: &[File], folder: &Path, file: &File) -> Option<String> {
-    let name = project::nested_name(folder, &file.relative)?;
-    let top = Path::new(name.split('.').next()?);
-    let regular = [
-        top.with_extension("py"),
-        top.join("__init__.py"),
-        Path::new("src").join(top).with_extension("py"),
-        Path::new("src").join(top).join("__init__.py"),
-        folder.join(top).join("__init__.py"),
-    ];
-    let regular = files.iter().any(|file| regular.contains(&file.relative));
-    (!regular).then_some(name)
+fn module(file: &File, version: Version) -> Option<Module> {
+    let name = file.module.as_deref()?;
+    Some(Module::new(Arc::clone(&file.text), name, version))
 }
 
-fn add(builder: &mut Builder, file: &File, names: &[String], version: Version) {
-    let Some(module) = &file.module else { return };
-    let source = Arc::new(Module::new(Arc::clone(&file.text), module, version));
-    let helpers = match defines_helpers(&file.text) {
+fn add(builder: &mut Builder, source: Module, names: &[String]) {
+    let source = Arc::new(source);
+    let helpers = match defines_helpers(&source.text) {
         true => source.source().map(|parsed| helpers_of(parsed)),
         false => None,
     };
+    let helpers = helpers.unwrap_or_default();
     for name in names {
-        builder.add_found(
-            name,
-            Arc::clone(&source),
-            &helpers.clone().unwrap_or_default(),
-        );
+        builder.add_found(name, Arc::clone(&source), &helpers);
     }
 }
 
