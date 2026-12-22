@@ -387,8 +387,15 @@ fn a_linter_forgets_a_query_after_4096_others() {
 
 #[test]
 fn a_query_over_8_kib_is_not_remembered() {
-    let long = format!("q = \"--sql\\nselect '{}' from t\"\n", "a".repeat(9000));
-    let short = format!("q = \"--sql\\nselect '{}' from t\"\n", "a".repeat(8000));
+    let query = |bytes| {
+        let columns = "a, ".repeat(200);
+        format!(
+            "q = \"--sql\\nselect {columns}'{}' from t\"\n",
+            "a".repeat(bytes)
+        )
+    };
+    let long = query(8500);
+    let short = query(7000);
     timed(&long);
     timed(&short);
     let relinted = timed(&long);
