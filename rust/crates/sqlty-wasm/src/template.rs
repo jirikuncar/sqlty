@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 use sqlty_python::rules::{Rule, RuleConfig, Severity};
 
 use sqlty_drivers::Behaviour;
+use sqlty_sql::analyzer::placeholders_after_in;
+use sqlty_sql::Dialect;
 
 use crate::typescript::Driver;
 
@@ -116,6 +118,7 @@ struct Segment {
 pub(crate) struct Composed {
     pub(crate) sql: String,
     segments: Vec<Segment>,
+    placeholders: Vec<usize>,
     before: Vec<Before>,
 }
 
@@ -196,9 +199,28 @@ impl Variants {
 
 impl Variant {
     fn compose(&self, dialect: &str) -> Composed {
+        let plain = self.render(dialect, Vec::new());
+        if !self.expressions.iter().any(|e| e.list || e.typed) {
+            return plain;
+        }
+        let found = placeholders_after_in(&plain.sql, Dialect::Postgres);
+        let mut found = found.into_iter().peekable();
+        let before = plain.placeholders.iter().map(|&at| {
+            while found.next_if(|&(start, _)| start < at).is_some() {}
+            match found.next_if(|&(start, _)| start == at) {
+                Some((_, true)) => Before::NotIn,
+                Some((_, false)) => Before::In,
+                None => Before::Other,
+            }
+        });
+        self.render(dialect, before.collect())
+    }
+
+    fn render(&self, dialect: &str, before: Vec<Before>) -> Composed {
         let mut sql = Vec::new();
         let mut segments = Vec::new();
-        let mut after = Vec::new();
+        let mut placeholders = Vec::new();
+        let mut bytes = 0;
         for (i, quasi) in self.quasis.iter().enumerate() {
             let pieces = match quasi {
                 Quasi::Pieces { pieces } => pieces.as_slice(),
@@ -215,6 +237,7 @@ impl Variant {
                     units: Some(units),
                     end,
                 });
+                bytes += String::from_utf16_lossy(&text).len();
                 sql.extend(text);
             }
             if let Some(expression) = self.expressions.get(i) {
@@ -222,12 +245,13 @@ impl Variant {
                     "mysql" => "?".to_string(),
                     _ => format!("${}", i + 1),
                 };
-                let found = before(&sql);
-                after.push(found);
-                let placeholder = match expression.list && found != Before::Other {
+                let listed = before.get(i).is_some_and(|found| *found != Before::Other);
+                let placeholder = match expression.list && listed {
                     true => format!("({placeholder})"),
                     false => placeholder,
                 };
+                placeholders.push(bytes);
+                bytes += placeholder.len();
                 let placeholder: Vec<u16> = placeholder.encode_utf16().collect();
                 segments.push(Segment {
                     at: sql.len(),
@@ -242,7 +266,8 @@ impl Variant {
         Composed {
             sql: String::from_utf16_lossy(&sql),
             segments,
-            before: after,
+            placeholders,
+            before,
         }
     }
 
@@ -264,41 +289,13 @@ enum Before {
     NotIn,
 }
 
-fn before(sql: &[u16]) -> Before {
-    let (rest, word) = last_word(sql);
-    match word.as_str() {
-        "IN" if last_word(rest).1 == "NOT" => Before::NotIn,
-        "IN" => Before::In,
-        _ => Before::Other,
-    }
-}
-
-fn last_word(sql: &[u16]) -> (&[u16], String) {
-    let unit = |unit: &u16| char::from_u32(u32::from(*unit));
-    let spaces = sql
-        .iter()
-        .rev()
-        .take_while(|u| unit(u).is_some_and(char::is_whitespace))
-        .count();
-    let trimmed = sql.get(..sql.len() - spaces).unwrap_or_default();
-    let length = trimmed
-        .iter()
-        .rev()
-        .take_while(|u| unit(u).is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$'))
-        .take(4)
-        .count();
-    let (rest, word) = trimmed
-        .split_at_checked(trimmed.len() - length)
-        .unwrap_or_default();
-    (rest, String::from_utf16_lossy(word).to_ascii_uppercase())
-}
-
 impl Template {
     pub(crate) fn compose(&self, dialect: &str) -> Composed {
         self.variants.all().first().map_or_else(
             || Composed {
                 sql: String::new(),
                 segments: Vec::new(),
+                placeholders: Vec::new(),
                 before: Vec::new(),
             },
             |variant| variant.compose(dialect),

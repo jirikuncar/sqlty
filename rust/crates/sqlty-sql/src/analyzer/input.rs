@@ -343,6 +343,18 @@ fn values_after_in(sql: &str, tokens: &[Token]) -> Vec<ValueAfterIn> {
     found
 }
 
+/// The byte offset of each placeholder of `sql` right after `IN` with only whitespace
+/// between, and whether that is `NOT IN`; not the `IN` of `position(... IN ...)`, nor one in a
+/// comment or a string.
+pub fn placeholders_after_in(sql: &str, dialect: SqlDialect) -> Vec<(usize, bool)> {
+    let gap = |value: &ValueAfterIn| sql.get(value.keyword.1..value.start).unwrap_or_default();
+    values_after_in(sql, &tokens(sql, dialect))
+        .iter()
+        .filter(|value| gap(value).bytes().all(|b| b.is_ascii_whitespace()))
+        .map(|value| (value.start, value.negated))
+        .collect()
+}
+
 fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
     for value in values_after_in(sql, tokens) {
         let any = match value.negated {

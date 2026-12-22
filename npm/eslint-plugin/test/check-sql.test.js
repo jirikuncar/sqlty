@@ -367,6 +367,25 @@ const values = "declare const sql: any; declare const n: number; declare const s
 
 typed.run("check-sql with type information", rule, {
   valid: [
+    ...[
+      [
+        "a helper held by a const, an arrow function or a branch of ?: leaves the query unchecked",
+        `interface Helper { first: unknown } declare const ids: string[]; declare const flag: boolean;
+declare const sql: { (text: TemplateStringsArray, ...values: unknown[]): unknown; (value: unknown): Helper };
+const list = sql(ids); const listed = () => sql(ids);
+sql\`SELECT nope FROM users WHERE id IN \${list}\`;
+sql\`SELECT nope FROM users WHERE id IN \${listed()}\`;
+sql\`SELECT nope FROM users WHERE id IN \${flag ? sql(ids) : sql(["1"])}\`;
+sql\`INSERT INTO users \${list}\`;`,
+      ],
+      [
+        "the IN of position() and the word in a comment or a string take a value",
+        `declare const sql: any; declare const s: string;
+sql\`SELECT id FROM users WHERE position('a' IN \${s}) > 0 AND position(lower(\${s}) in \${s}) > 0\`;
+sql\`SELECT id FROM users WHERE name = -- what comes in
+\${s} AND name = 'in \${s}'\`;`,
+      ],
+    ].map(([name, code]) => ({ name, filename: file, options: options({ targets: [{ tag: "sql", skipTypeAnnotations: true }] }), code })),
     {
       name: "values the parameter takes, or whose value is not known",
       filename: file,

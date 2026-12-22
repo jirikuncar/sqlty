@@ -729,3 +729,31 @@ fn a_typed_value_after_in_is_rejected_with_the_form_that_works() {
     );
     assert_eq!(sqlite["problems"][0]["rule"], "stale-rewrite");
 }
+
+#[test]
+fn only_a_value_right_after_the_in_of_a_list_is_judged() {
+    let typed = json!([{"typed": true}, {"typed": true}]);
+    for sql in [
+        [
+            "SELECT id FROM users WHERE position('a' IN ",
+            ") > 0 AND id = ",
+            "",
+        ],
+        [
+            "SELECT id FROM users WHERE name = -- goes in\n",
+            " AND id = ",
+            "",
+        ],
+        ["SELECT id FROM users WHERE id = ", " AND name = 'in ", "'"],
+    ] {
+        let found = listed("postgres", &sql, &typed);
+        assert_eq!(found["problems"][0]["rule"], "stale-rewrite", "{sql:?}");
+    }
+    let found = listed(
+        "postgres",
+        &["SELECT 'é😀' FROM users WHERE id = ", " AND id IN ", ""],
+        &typed,
+    );
+    assert_eq!(found["problems"][0]["rule"], "rejected-query");
+    assert_eq!(found["problems"][0]["start"], 190);
+}

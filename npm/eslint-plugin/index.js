@@ -234,7 +234,8 @@ const checkSql = {
       return name && targets.find((target) => target.matches(name));
     };
     const isTemplate = (node) => node?.type === "TaggedTemplateExpression" && targeted(node.tag);
-    const listed = (node) => (node.type === "CallExpression" && targeted(node.callee) && node.arguments.length === 1 ? elementsOf(node.arguments[0], sourceCode) : undefined);
+    const isHelper = (node) => node.type === "CallExpression" && targeted(node.callee);
+    const listed = (node) => (isHelper(node) && node.arguments.length === 1 ? elementsOf(node.arguments[0], sourceCode) : undefined);
 
     /**
      * The fragments `node` may be, each `{ tokens, choices }`: `{ text: true, raw, start }`
@@ -244,7 +245,11 @@ const checkSql = {
     const alternatives = (node, depth) => {
       if (depth > 8) return null;
       const value = [{ tokens: [node], choices: {} }];
-      const spliceable = (found) => (found?.some(({ tokens }) => tokens.some((token) => token.text)) ? found : found && value);
+      const spliceable = (found) => {
+        const tokens = found?.flatMap((fragment) => fragment.tokens);
+        if (tokens?.some((token) => token.text)) return found;
+        return tokens?.some(isHelper) ? null : found && value;
+      };
       if (isTemplate(node)) return expand(node, depth + 1);
       if (node.type === "ConditionalExpression") {
         const test = sourceCode.getText(node.test);
@@ -257,8 +262,8 @@ const checkSql = {
         const init = constInit(node, sourceCode);
         if (init) return spliceable(alternatives(init, depth + 1));
       }
+      if (isHelper(node)) return listed(node) && value;
       if (node.type === "CallExpression") {
-        if (targeted(node.callee)) return listed(node) && value;
         const init = node.callee.type === "Identifier" ? constInit(node.callee, sourceCode) : undefined;
         if (init?.type === "ArrowFunctionExpression" && init.body.type !== "BlockStatement") return spliceable(alternatives(init.body, depth + 1));
       }
