@@ -114,7 +114,7 @@ r[sql.dialect.cockroachdb.types]
 In `cockroachdb`, `INT`, `INTEGER`, `SERIAL` and `SERIAL4` MUST be `BIGINT`, `STRING`
 `TEXT`, an integer literal `BIGINT`, and `/` of two integers `DECIMAL`. Other arithmetic of
 integers of any width, `^` included, MUST be `BIGINT`, arithmetic of floats of any width
-`DOUBLE`, and `b'...'` and `x'...'` bytes, while `B'...'` is a bit string. A table without a
+`DOUBLE`, a `DATE` moved by an integer of any width `DATE`, and `b'...'` and `x'...'` bytes, while `B'...'` is a bit string. A table without a
 primary key MUST have a hidden `rowid BIGINT NOT NULL` column that `*` leaves out, `rowid_1`
 where the table names a column `rowid`.
 Verified by: tests/mdtest/cockroachdb/cockroachdb.md

@@ -132,3 +132,11 @@ SELECT VEC_DISTANCE_COSINE(v, v) AS a, VEC_FROMTEXT(s) AS b, VEC_TOTEXT(v) AS c,
 -- rules: d: mariadb.replication.text / mariadb.replication.text
 -- rules: e: mariadb.replication.wait / mariadb.replication.wait
 ```
+
+## Key derivation
+
+```sql
+SELECT KDF(s, 'salt', 'info', 'hkdf') AS k FROM g
+-- columns: k: bytes | None (VARBINARY)
+-- rules: k: mariadb.strings.varbinary-nullable / mariadb.strings.varbinary-nullable
+```

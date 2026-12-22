@@ -68,14 +68,14 @@ reasoning = "Encrypted or decrypted bytes."
 
 [[function]]
 id = "mariadb.strings.varbinary-nullable"
-functions = ["DES_ENCRYPT", "DES_DECRYPT", "ENCRYPT"]
+functions = ["DES_ENCRYPT", "DES_DECRYPT", "ENCRYPT", "KDF"]
 dialects = ["mariadb"]
 type = "VARBINARY"
 nullability = "nullable"
 reference.mariadb = "MariaDB Server 12.3 documentation, Encryption functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/secondary-functions/encryption-hashing-and-compression-functions/des_encrypt"
-reasoning = "NULL when the server cannot encrypt or decrypt the value."
+reasoning = "NULL when the server cannot encrypt or decrypt the value, or derive the key."
 
 [[function]]
 id = "mariadb.strings.double"

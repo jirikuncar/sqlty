@@ -201,6 +201,36 @@ SELECT * FROM prices
 -- columns: until: datetime.datetime (TIMESTAMPTZ(6))
 ```
 
+### Columns named as an option
+
+`IGNORED` and `PERSISTENT` are also names a column may have.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE flags (
+    id INT PRIMARY KEY,
+    ignored BOOLEAN NOT NULL,
+    persistent INT NOT NULL,
+    total INT AS (id + 1) PERSISTENT NOT NULL,
+    KEY by_flag (ignored, persistent) USING BTREE NOT IGNORED
+);
+CREATE INDEX by_id ON flags (id) IGNORED;
+CREATE VIEW kept AS SELECT id, ignored, abs(id) persistent FROM flags;
+```
+
+```sql
+SELECT id, ignored, persistent, total FROM flags
+-- columns: id: int (INT)
+-- columns: ignored: bool (BOOLEAN)
+-- columns: persistent: int (INT)
+-- columns: total: int (INT)
+
+SELECT ignored, persistent FROM kept
+-- columns: ignored: bool (BOOLEAN)
+-- columns: persistent: int (INT)
+```
+
 ## Drivers
 
 The drivers that connect to MySQL connect to MariaDB, and their calls are checked the same.

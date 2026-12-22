@@ -34,15 +34,13 @@ const COCKROACHDB_KEYS: [&[&str]; 3] = [&["UNIQUE"], &["PRIMARY", "KEY"], &["CON
 const MARIADB_ELEMENTS: [&[&str]; 3] =
     [&["VECTOR", "INDEX"], &["VECTOR", "KEY"], &["PERIOD", "FOR"]];
 
-const MARIADB_WORDS: [(&[&str], &str); 8] = [
+const MARIADB_WORDS: [(&[&str], &str); 6] = [
     (&["WITH", "SYSTEM", "VERSIONING"], ""),
     (&["WITHOUT", "SYSTEM", "VERSIONING"], ""),
     (&["GENERATED", "ALWAYS", "AS", "ROW", "START"], "NOT NULL"),
     (&["GENERATED", "ALWAYS", "AS", "ROW", "END"], "NOT NULL"),
     (&["AS", "ROW", "START"], "NOT NULL"),
     (&["AS", "ROW", "END"], "NOT NULL"),
-    (&["PERSISTENT"], "STORED"),
-    (&["IGNORED"], ""),
 ];
 
 pub(super) fn flavored_ddl(sql: &str, dialect: SqlDialect) -> Cow<'_, str> {
@@ -60,6 +58,8 @@ pub(super) fn flavored_ddl(sql: &str, dialect: SqlDialect) -> Cow<'_, str> {
             for i in 0..tokens.len() {
                 edits.extend(query.sequence_value(i).into_iter().flatten());
                 edits.extend(query.mariadb_words(i));
+                edits.extend(query.persistent(i));
+                edits.extend(query.ignored(i));
             }
             if let Some((open, _)) = body {
                 query.drop_elements(open, &MARIADB_ELEMENTS, &mut edits);
@@ -179,6 +179,50 @@ impl Tokens<'_> {
         let selects = (close..last).any(|i| self.words(i, &["AS"]));
         self.replaced(close + 1, last, "")
             .filter(|_| tail && !selects)
+    }
+
+    fn persistent(&self, i: usize) -> Option<Edit> {
+        let last = i
+            .checked_sub(1)
+            .filter(|_| self.words(i, &["PERSISTENT"]))?;
+        let mut depth = 0usize;
+        let open = (0..i).rev().find(|&j| {
+            match self.kind(j) {
+                Some(Kind::Close) => depth += 1,
+                Some(Kind::Open) => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            depth == 0
+        })?;
+        let generated = open < last && self.words(open.checked_sub(1)?, &["AS"]);
+        self.replaced(i, i + 1, "STORED").filter(|_| generated)
+    }
+
+    fn ignored(&self, i: usize) -> Option<Edit> {
+        if !self.words(i, &["IGNORED"]) {
+            return None;
+        }
+        let from = match i.checked_sub(1) {
+            Some(not) if self.words(not, &["NOT"]) => not,
+            _ => i,
+        };
+        let mut depth = 0usize;
+        let mut keyed = false;
+        for j in (0..from).rev() {
+            match (self.kind(j)?, depth) {
+                (Kind::Close, _) => {
+                    depth += 1;
+                    keyed = true;
+                }
+                (Kind::Open | Kind::Comma, 0) => return None,
+                (Kind::Open, _) => depth -= 1,
+                (Kind::Word, 0) if self.any_word(j, &["KEY", "INDEX"]) => {
+                    return self.replaced(from, i + 1, "").filter(|_| keyed);
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     fn mariadb_words(&self, i: usize) -> Option<Edit> {
