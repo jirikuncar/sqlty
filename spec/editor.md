@@ -11,6 +11,16 @@ completion (with resolve), hover, signature help, go to definition and semantic 
 (requested for `.sql` files only).
 Verified by: rust/crates/sqlty-lsp/tests/server.rs, rust/crates/sqlty-lsp/tests/completion.rs, rust/crates/sqlty-lsp/tests/definition.rs, rust/crates/sqlty-lsp/tests/highlighting.rs, tests/test_lsp.py
 
+r[editor.lsp.ignore]
+For each diagnostic of a Python or `.sql` buffer on the requested range, `sqlty server` MUST
+offer the quick fix `Ignore <rule> on this line`, after the rule's own fix. It writes the
+comment `--add-ignore` writes for that rule on the diagnostic's first line, merged into one
+that is there (`r[diagnostics.suppression]`), and is never the preferred action. Where
+`--add-ignore` skips the line, because it ends inside a string or continues, and for
+`internal-error` and `unused-ignore`, nothing is offered. The edit is made from the buffer's
+text and the diagnostics already published: a request never starts a check.
+Verified by: rust/crates/sqlty-lsp/tests/server.rs::a_quick_fix_ignores_the_rule_on_its_line, rust/crates/sqlty-lsp/tests/server.rs::an_ignore_joins_the_comment_that_is_there, rust/crates/sqlty-lsp/tests/server.rs::no_ignore_lands_inside_a_string, rust/crates/sqlty-lsp/tests/server.rs::a_sql_file_ignores_with_a_sql_comment
+
 r[editor.lsp.stale]
 A check result for an older version of a document MUST be dropped; completion and hover
 MUST NOT wait for a check other than a buffer's first.

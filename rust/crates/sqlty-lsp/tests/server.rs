@@ -531,6 +531,83 @@ fn a_quick_fix_carries_its_imports() {
     client.shutdown();
 }
 
+fn quick_fixes(client: &mut Client, uri: &str, line: usize, character: usize) -> Vec<Value> {
+    let at = json!({"line": line, "character": character});
+    let actions = client.request(
+        "textDocument/codeAction",
+        json!({"textDocument": {"uri": uri}, "range": {"start": at, "end": at}, "context": {"diagnostics": [], "only": ["quickfix"]}}),
+    );
+    actions.as_array().unwrap().clone()
+}
+
+fn titles(actions: &[Value]) -> Vec<&str> {
+    actions
+        .iter()
+        .map(|action| action["title"].as_str().unwrap())
+        .collect()
+}
+
+fn edits(action: &Value) -> &Value {
+    &action["edit"]["documentChanges"][0]["edits"]
+}
+
+#[test]
+fn a_quick_fix_ignores_the_rule_on_its_line() {
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///work/q.py", "x = 1\ny = bad\n");
+    let actions = quick_fixes(&mut client, "file:///work/q.py", 1, 5);
+    assert_eq!(
+        titles(&actions),
+        ["Fix stale-type", "Ignore stale-type on this line"]
+    );
+    assert_ne!(actions[1]["isPreferred"], true);
+    let end = json!({"line": 1, "character": 7});
+    assert_eq!(
+        edits(&actions[1]),
+        &json!([{"range": {"start": end, "end": end}, "newText": "  # sqlty: ignore[stale-type]"}])
+    );
+    client.shutdown();
+}
+
+#[test]
+fn an_ignore_joins_the_comment_that_is_there() {
+    let mut client = Client::start(&json!({}));
+    let uri = "file:///work/q.py";
+    client.open_checked(uri, "y = bad  # sqlty: ignore[select-star]\n");
+    let actions = quick_fixes(&mut client, uri, 0, 5);
+    let at = json!({"line": 0, "character": 36});
+    assert_eq!(
+        edits(&actions[1]),
+        &json!([{"range": {"start": at, "end": at}, "newText": ", stale-type"}])
+    );
+    client.shutdown();
+}
+
+#[test]
+fn no_ignore_lands_inside_a_string() {
+    let mut client = Client::start(&json!({}));
+    let uri = "file:///work/q.py";
+    client.open_checked(uri, "y = \"\"\"--sql\nbad\n\"\"\"\nz = bad + \\\n    1\n");
+    for (line, character) in [(1, 1), (3, 5)] {
+        let actions = quick_fixes(&mut client, uri, line, character);
+        assert_eq!(titles(&actions), ["Fix stale-type"]);
+    }
+    client.shutdown();
+}
+
+#[test]
+fn a_sql_file_ignores_with_a_sql_comment() {
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///work/q.sql", "SELECT bad;\n");
+    let actions = quick_fixes(&mut client, "file:///work/q.sql", 0, 8);
+    let end = json!({"line": 0, "character": 11});
+    assert_eq!(
+        edits(actions.last().unwrap()),
+        &json!([{"range": {"start": end, "end": end}, "newText": "  -- sqlty: ignore[stale-type]"}])
+    );
+    client.shutdown();
+}
+
 #[test]
 fn fix_all_edits_the_changed_span() {
     let mut client = Client::start(&json!({}));
@@ -1422,7 +1499,11 @@ fn no_code_actions_without_current_diagnostics_or_a_fix() {
     assert_eq!(client.actions("file:///work/v.py", &json!(null)), json!([]));
     client.open_checked("file:///work/f.py", "bad nofix\n");
     client.open_checked("file:///work/m.py", "amid\n");
-    assert_eq!(client.actions("file:///work/m.py", &json!(null)), json!([]));
+    let unfixable = client.actions("file:///work/m.py", &json!(null));
+    assert_eq!(
+        titles(unfixable.as_array().unwrap()),
+        ["Ignore stale-type on this line"]
+    );
     assert_eq!(client.actions("file:///work/f.py", &fix_all), json!([]));
     assert!(client.logged().ends_with("f.py: cannot fix"));
     client.shutdown();
