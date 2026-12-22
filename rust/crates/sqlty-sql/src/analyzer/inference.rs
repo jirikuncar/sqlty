@@ -279,7 +279,8 @@ impl FunctionRule {
 
 impl FunctionRule {
     pub(crate) fn flavored(&self) -> bool {
-        self.dialects == [SqlDialect::MARIADB]
+        let flavor = |dialect| matches!(dialect, &SqlDialect::MARIADB | &SqlDialect::COCKROACHDB);
+        !self.dialects.is_empty() && self.dialects.iter().all(flavor)
     }
 
     pub(crate) fn available(&self, dialect: SqlDialect, server: Server) -> bool {

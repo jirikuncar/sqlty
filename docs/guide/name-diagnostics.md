@@ -126,8 +126,8 @@ reported.
 
 ## Dialects that check names
 
-Tables, columns and ambiguity are checked in the `postgres`, `mysql`, `sqlite`
-and `mariadb` dialects only, whose rules for case and quoting SQLTy models. In any other dialect
+Tables, columns and ambiguity are checked in the `postgres`, `mysql`, `sqlite`,
+`mariadb` and `cockroachdb` dialects only, whose rules for case and quoting SQLTy models. In any other dialect
 a misspelled column is not reported:
 
 ```toml

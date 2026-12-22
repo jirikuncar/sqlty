@@ -809,7 +809,11 @@ fn a_schema_without_migrations_is_never_judged() {
 
 #[test]
 fn migrations_of_another_dialect_are_not_judged() {
-    for (dialect, reported) in [("postgres", true), ("mariadb", false)] {
+    for (dialect, reported) in [
+        ("postgres", true),
+        ("cockroachdb", false),
+        ("mariadb", false),
+    ] {
         let config = format!("[tool.sqlty]\ndialect = \"{dialect}\"\nmigrations = \"m/\"\n");
         let files = [("pyproject.toml", config.as_str()), ("m/0001.sql", USERS)];
         let root = project(&format!("migrations-{dialect}"), &files);

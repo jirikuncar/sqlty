@@ -106,12 +106,13 @@ fn a_dialect_gets_its_default_driver_or_postgres_s() {
         [Language::Python, Language::TypeScript, Language::Go].map(|host| name(host, dialect))
     };
     assert_eq!(vendor("mariadb"), vendor("mysql"));
+    assert_eq!(vendor("cockroachdb"), vendor("postgres"));
     assert_eq!(
         baseline(Language::Python, "mariadb", "TIME"),
         Some("datetime.timedelta")
     );
     let rustmy = find(Language::Python, "rustmy").expect("rustmy is defined");
-    assert!(rustmy.serves("mariadb") && !rustmy.serves("postgres"));
+    assert!(rustmy.serves("mariadb") && !rustmy.serves("cockroachdb"));
     assert_eq!(name(Language::Python, "postgres"), Some("psycopg"));
     assert!(valued(Language::Go).all(|driver| !driver.values.is_empty()));
     assert_eq!(

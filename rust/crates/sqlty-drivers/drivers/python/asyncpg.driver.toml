@@ -2,7 +2,7 @@
 id = "python.asyncpg"
 language = "python"
 package = "asyncpg"
-dialects = ["postgres"]
+dialects = ["postgres", "cockroachdb"]
 behaviours = ["untyped-parameters"]
 via = ["acquire"]
 rows = "`asyncpg.Record`s"

@@ -2,7 +2,34 @@ use std::borrow::Cow;
 
 use super::dialect::SqlDialect;
 use super::flavors::Tokens;
-use super::tokens::{apply, tokens, Edit, Kind};
+use super::tokens::{apply, closing, tokens, Edit, Kind};
+
+const COLUMN_OPTIONS: [&str; 12] = [
+    "NOT",
+    "NULL",
+    "DEFAULT",
+    "PRIMARY",
+    "UNIQUE",
+    "CHECK",
+    "REFERENCES",
+    "CONSTRAINT",
+    "COLLATE",
+    "AS",
+    "CREATE",
+    "FAMILY",
+];
+
+const REFERENCE_ACTIONS: [&str; 4] = ["CASCADE", "RESTRICT", "SET", "NO"];
+
+const COCKROACHDB_ELEMENTS: [&[&str]; 5] = [
+    &["INDEX"],
+    &["INVERTED", "INDEX"],
+    &["VECTOR", "INDEX"],
+    &["FAMILY"],
+    &["UNIQUE", "INVERTED", "INDEX"],
+];
+
+const COCKROACHDB_KEYS: [&[&str]; 3] = [&["UNIQUE"], &["PRIMARY", "KEY"], &["CONSTRAINT"]];
 
 const MARIADB_ELEMENTS: [&[&str]; 3] =
     [&["VECTOR", "INDEX"], &["VECTOR", "KEY"], &["PERIOD", "FOR"]];
@@ -19,7 +46,7 @@ const MARIADB_WORDS: [(&[&str], &str); 8] = [
 ];
 
 pub(super) fn flavored_ddl(sql: &str, dialect: SqlDialect) -> Cow<'_, str> {
-    if dialect != SqlDialect::MARIADB {
+    if !matches!(dialect, SqlDialect::MARIADB | SqlDialect::COCKROACHDB) {
         return Cow::Borrowed(sql);
     }
     let tokens = tokens(sql, dialect);
@@ -28,24 +55,35 @@ pub(super) fn flavored_ddl(sql: &str, dialect: SqlDialect) -> Cow<'_, str> {
         tokens: &tokens,
     };
     let mut edits = Vec::new();
-    for i in 0..tokens.len() {
-        edits.extend(query.sequence_value(i).into_iter().flatten());
-        edits.extend(query.mariadb_words(i));
-    }
-    if let Some(open) = query.table_body() {
-        query.drop_elements(open, &MARIADB_ELEMENTS, &mut edits);
+    match (dialect, query.table_body()) {
+        (SqlDialect::MARIADB, body) => {
+            for i in 0..tokens.len() {
+                edits.extend(query.sequence_value(i).into_iter().flatten());
+                edits.extend(query.mariadb_words(i));
+            }
+            if let Some((open, _)) = body {
+                query.drop_elements(open, &MARIADB_ELEMENTS, &mut edits);
+            }
+        }
+        (_, Some((open, close))) => {
+            query.drop_elements(open, &COCKROACHDB_ELEMENTS, &mut edits);
+            query.cockroachdb_elements(open, &mut edits);
+            edits.extend(query.after_body(close));
+            edits.extend((0..tokens.len()).filter_map(|i| query.annotation(i)));
+        }
+        _ => {}
     }
     apply(sql, edits)
 }
 
 impl Tokens<'_> {
-    fn table_body(&self) -> Option<usize> {
+    fn table_body(&self) -> Option<(usize, usize)> {
         let table = (0..4).find(|&i| self.words(i, &["TABLE"]))?;
         let open = (table..self.tokens.len()).find(|&i| self.kind(i) == Some(Kind::Open))?;
         if !self.words(0, &["CREATE"]) || (table..open).any(|i| self.words(i, &["AS"])) {
             return None;
         }
-        Some(open)
+        Some((open, closing(self.tokens, open)?))
     }
 
     fn elements(&self, open: usize) -> Vec<(usize, usize)> {
@@ -77,6 +115,70 @@ impl Tokens<'_> {
             true => self.replaced(from, end + 1, ""),
             false => self.replaced(from - 1, end, ""),
         }
+    }
+
+    fn cockroachdb_elements(&self, open: usize, edits: &mut Vec<Edit>) {
+        for (from, end) in self.elements(open) {
+            if COCKROACHDB_KEYS.iter().any(|words| self.words(from, words)) {
+                edits.extend(self.key(open, from, end));
+            } else {
+                self.column(from, end, edits);
+            }
+        }
+    }
+
+    fn key(&self, body: usize, from: usize, end: usize) -> Option<Edit> {
+        let index = self.words(from, &["UNIQUE", "INDEX"]);
+        let keyed = self.words(from, &["UNIQUE"])
+            || (from..end).any(|i| self.words(i, &["PRIMARY", "KEY"]));
+        let opens = |i: &usize| self.kind(*i) == Some(Kind::Open);
+        let open = (from..end).find(opens)?;
+        let close = closing(self.tokens, open)?;
+        let partial =
+            (close..end).any(|i| self.words(i, &["WHERE"])) || (open + 1..close).any(|i| opens(&i));
+        match index && partial {
+            true => self.dropped(body, from, end),
+            false => self.replaced(close + 1, end, "").filter(|_| keyed),
+        }
+    }
+
+    fn column(&self, from: usize, end: usize, edits: &mut Vec<Edit>) {
+        for i in from + 1..end {
+            let generated = self.words(i, &["AS"])
+                && self.kind(i + 1) == Some(Kind::Open)
+                && !self.words(i - 1, &["ALWAYS"]);
+            if self.words(i, &["NOT", "VISIBLE"]) {
+                edits.extend(self.replaced(i, i + 2, "INVISIBLE"));
+            } else if generated {
+                edits.extend(self.replaced(i, i + 1, "GENERATED ALWAYS AS"));
+            } else {
+                edits.extend(self.column_option(i, end));
+            }
+        }
+    }
+
+    fn column_option(&self, i: usize, end: usize) -> Option<Edit> {
+        if self.words(i, &["VIRTUAL"]) {
+            return self.replaced(i, i + 1, "STORED");
+        }
+        if self.words(i, &["USING", "HASH"]) {
+            return self.replaced(i, end, "");
+        }
+        if self.words(i, &["ON", "UPDATE"]) && !self.any_word(i + 2, &REFERENCE_ACTIONS) {
+            let last = self.until(i + 2, |j| j >= end || self.any_word(j, &COLUMN_OPTIONS));
+            return self.replaced(i, last, "");
+        }
+        None
+    }
+
+    fn after_body(&self, close: usize) -> Option<Edit> {
+        let last = self.tokens.len();
+        let tail = self.words(close + 1, &["WITH"])
+            || self.words(close + 1, &["LOCALITY"])
+            || self.words(close + 1, &["PARTITION"]);
+        let selects = (close..last).any(|i| self.words(i, &["AS"]));
+        self.replaced(close + 1, last, "")
+            .filter(|_| tail && !selects)
     }
 
     fn mariadb_words(&self, i: usize) -> Option<Edit> {

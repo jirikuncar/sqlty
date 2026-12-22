@@ -1070,6 +1070,16 @@ const FLAVORS: &[Case] = &[
     ("mariadb", "SELECT NEXT VALUE FOR lost", &["[unknown-table] sequence `lost` is not defined in the schema"]),
     ("mariadb", "SELECT NEXT VALUE FOR (1)", &[]),
     ("mariadb", "SELECT name VALUE FOR UPDATE", &["[unknown-column] column `name` does not exist: the query has no FROM"]),
+    ("cockroachdb", "MERGE INTO users USING notes ON true WHEN MATCHED THEN DELETE", &["[rejected-query] CockroachDB has no `MERGE`; use UPSERT or INSERT ... ON CONFLICT"]),
+    ("cockroachdb", "SELECT 1 FROM JSON_TABLE('[]', '$' COLUMNS (a INT PATH '$')) t", &["[rejected-query] CockroachDB has no `JSON_TABLE`"]),
+    ("cockroachdb", "SELECT id FROM users TABLESAMPLE SYSTEM (10)", &["[rejected-query] CockroachDB has no `TABLESAMPLE`"]),
+    ("cockroachdb", "UPSERT INTO users (id, name) VALUES (1, 'a')", &[]),
+    ("cockroachdb", "UPSERT INTO public.users AS u (id) VALUES (1) RETURNING u.id", &[]),
+    ("cockroachdb", "UPSERT INTO users VALUES (1, 'a', NULL)", &[]),
+    ("cockroachdb", "DELETE FROM users WHERE id = 1 RETURNING NOTHING", &[]),
+    ("cockroachdb", "SELECT rowid FROM users", &["[unknown-column] column `rowid` does not exist in `users`"]),
+    ("cockroachdb", "SELECT rowid FROM notes", &[]),
+    ("cockroachdb", "INSERT INTO notes (seen) VALUES ($1 + interval '1 day')", &[]),
 ];
 
 fn flavored(dialect: &str, sql: &str) -> Vec<String> {
@@ -1094,8 +1104,19 @@ fn a_sequence_is_unknown_only_to_a_schema() {
 }
 
 #[test]
+fn cockroachdb_types_an_untyped_parameter_as_the_column() {
+    let params = analyzer::analyze_params(
+        "INSERT INTO notes (seen) VALUES ($1 + interval '1 day')",
+        "cockroachdb",
+        Some(&analyzer::load_schema_with_skipped(FLAVORED, "cockroachdb").0),
+    );
+    let untyped = params.map(|params| params[0].untyped_sql_type.clone());
+    assert_eq!(untyped, Some(None));
+}
+
+#[test]
 fn a_dialect_is_named_as_its_database() {
-    let names = ["mariadb", "clickhouse", "snowflake"]
+    let names = ["mariadb", "cockroachdb", "clickhouse", "snowflake"]
         .map(|dialect| analyzer::parse("SELECT 1", dialect).dialect().database());
-    assert_eq!(names, ["MariaDB", "ClickHouse", "snowflake"]);
+    assert_eq!(names, ["MariaDB", "CockroachDB", "ClickHouse", "snowflake"]);
 }

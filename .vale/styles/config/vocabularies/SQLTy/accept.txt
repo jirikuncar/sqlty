@@ -24,6 +24,7 @@ boolean
 booleans
 Cavalieri
 CLI
+cockroachdb
 config
 Config
 Conroy

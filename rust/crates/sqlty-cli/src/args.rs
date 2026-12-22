@@ -19,7 +19,7 @@ pub struct Common {
     /// current directory, and so do the paths SQLTy prints
     #[arg(long, value_name = "DIR")]
     pub project: Option<PathBuf>,
-    /// SQL dialect: postgres, mysql, sqlite, mariadb, or another sqlparser dialect
+    /// SQL dialect: postgres, mysql, sqlite, mariadb, cockroachdb, or another sqlparser dialect
     /// such as duckdb
     ///
     /// Default: [tool.sqlty] dialect, else postgres

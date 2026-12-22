@@ -577,6 +577,7 @@ impl Parsed {
             }
         }
         if let Some(message) = skipped(stmt, &self.placeholders, self.dialect)
+            .or_else(|| self.input.rejected.map(String::from))
             .or_else(|| vendor_syntax::rejected(stmt, self.dialect))
         {
             analyzer.diag.record(Rule::RejectedQuery, message);

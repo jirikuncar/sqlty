@@ -142,7 +142,7 @@ fn errors_name_the_rule_and_file() {
         ),
         (
             VALID.replace("reference.postgres", "reference.oracle"),
-            "`reference.oracle`: cite one of postgres, mysql, mariadb, sqlite",
+            "`reference.oracle`: cite one of postgres, mysql, mariadb, cockroachdb, sqlite",
         ),
         (
             VALID.replace("versions.postgres = \">=14\"\n", ""),

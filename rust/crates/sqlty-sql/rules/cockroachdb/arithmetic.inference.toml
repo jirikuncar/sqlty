@@ -1,0 +1,66 @@
+# CockroachDB arithmetic that differs from PostgreSQL's.
+
+[[rule]]
+id = "cockroachdb.arithmetic.integer-division"
+operator = "Divide"
+dialects = ["cockroachdb"]
+left = ["@integer"]
+right = ["@integer"]
+type = "DECIMAL"
+nullability = "operands"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (int / int → decimal)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#operators"
+reasoning = "CockroachDB divides two integers exactly, into a DECIMAL; `//` is its integer division. Division by zero is an error, not NULL."
+
+[[rule]]
+id = "cockroachdb.arithmetic.integers"
+operators = ["Plus", "Minus", "Multiply", "Modulo", "PGExp", "BitwiseAnd", "BitwiseOr", "PGBitwiseXor"]
+dialects = ["cockroachdb"]
+left = ["@integer"]
+right = ["@integer"]
+type = "BIGINT"
+nullability = "operands"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (int + int → int)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#operators"
+reasoning = "CockroachDB computes integers of every width as INT8, `^` included, which is a double precision in PostgreSQL."
+
+[[rule]]
+id = "cockroachdb.arithmetic.shifts"
+operators = ["PGBitwiseShiftLeft", "PGBitwiseShiftRight"]
+dialects = ["cockroachdb"]
+left = ["@integer"]
+right = ["@integer"]
+type = "BIGINT"
+nullability = "operands"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (int << int → int)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#operators"
+reasoning = "Shifting an INT2 or INT4 gives an INT8."
+
+[[rule]]
+id = "cockroachdb.arithmetic.floats"
+operators = ["Plus", "Minus", "Multiply", "Divide", "Modulo"]
+dialects = ["cockroachdb"]
+left = ["FLOAT", "DOUBLE"]
+right = ["FLOAT", "DOUBLE"]
+type = "DOUBLE"
+nullability = "operands"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (float + float → float)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#operators"
+reasoning = "CockroachDB computes FLOAT4 as FLOAT8."
+
+[[rule]]
+id = "cockroachdb.arithmetic.days"
+operator = "Minus"
+dialects = ["cockroachdb"]
+left = ["DATE"]
+right = ["DATE"]
+type = "BIGINT"
+nullability = "operands"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (date - date → int)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#operators"
+reasoning = "The days between two dates are an INT8, where PostgreSQL gives an INT4."

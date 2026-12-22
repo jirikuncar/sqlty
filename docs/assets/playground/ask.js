@@ -26,6 +26,7 @@ const DIALECTS = {
   mysql: "MySQL",
   sqlite: "SQLite",
   mariadb: "MariaDB",
+  cockroachdb: "CockroachDB",
 };
 const UNWRAPPED = "stale-rewrite";
 

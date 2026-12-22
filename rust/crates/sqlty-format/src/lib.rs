@@ -520,6 +520,7 @@ fn read_config(dialect: &str, mode: Mode, project: &Path) -> Loaded {
 
 fn sqruff_dialect(dialect: &str) -> &str {
     match dialect {
+        "cockroachdb" => "postgres",
         "generic" => "ansi",
         "mssql" => "tsql",
         "spark" => "sparksql",

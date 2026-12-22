@@ -372,6 +372,7 @@ pub(super) fn extract_type(dialect: SqlDialect, field: &DateTimeField) -> Option
         .trim_matches(['\'', '"'])
         .to_ascii_uppercase();
     match dialect {
+        SqlDialect::COCKROACHDB => Some("DOUBLE"),
         SqlDialect::Postgres(_) | SqlDialect::Other("generic") => Some("DECIMAL"),
         SqlDialect::MySql(_) => Some("BIGINT"),
         SqlDialect::Other("duckdb") => Some(date_part_type(&name)),

@@ -16,7 +16,7 @@ fn extending_dialects_are_flavors_or_sqlparser_dialects() {
     let extending = |name: &str| {
         matches!(
             name.parse::<Dialect>(),
-            Ok(dialect @ (Dialect::Other(_) | Dialect::MARIADB))
+            Ok(dialect @ (Dialect::Other(_) | Dialect::MARIADB | Dialect::COCKROACHDB))
                 if dialect.name() == name
         )
     };
