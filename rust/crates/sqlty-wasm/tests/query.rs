@@ -1035,3 +1035,15 @@ fn every_typescript_and_go_value_entry_types_a_column() {
         assert_eq!(found, &expected, "{entry}");
     }
 }
+
+#[test]
+fn query_does_not_replay_a_down_section_of_a_joined_schema() {
+    let schema = [
+        "-- +goose Up\nCREATE TABLE users (id INTEGER);\n-- +goose Down\nDROP TABLE users;",
+        "-- +goose Up\nALTER TABLE users ADD nick TEXT;\n-- +goose Down\nALTER TABLE users DROP nick;",
+    ]
+    .join(";\n");
+    let sql = "SELECT nick FROM users";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema}));
+    assert_eq!(answer["diagnostics"], json!([]));
+}

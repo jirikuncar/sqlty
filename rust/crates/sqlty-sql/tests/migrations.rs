@@ -1,7 +1,7 @@
 //! `migrations::check`: what each statement of a migration locks or breaks.
 
 use sqlty_rules::Group;
-use sqlty_sql::migrations::{check, check_with, lock_timeout_ms, Finding, Rule};
+use sqlty_sql::migrations::{check, check_with, lock_timeout_ms, up_sections, Finding, Rule};
 
 const USERS: &str = "CREATE TABLE users (id BIGINT PRIMARY KEY, email VARCHAR(100), \
     bio TEXT, score NUMERIC(5, 2), whole NUMERIC(5), free NUMERIC, net CIDR, bits VARBIT(4), \
@@ -1516,5 +1516,70 @@ fn new_statements_are_judged_for_security() {
         ("ALTER TABLE users ADD CONSTRAINT u UNIQUE (bio)", &[]),
     ] {
         assert_eq!(security(migration), expected, "{migration}");
+    }
+}
+
+#[test]
+fn down_sections_are_blanked_where_the_tools_read_a_marker() {
+    let cases = [
+        (
+            "-- +goose Up\r\nA;\r\n-- +goose Down\r\nB;\r\n",
+            "-- +goose Up\r\nA;\r\n;             \r\n  \r\n",
+        ),
+        (
+            "-- +goose Up\nA\n-- +goose Down\nB;",
+            "-- +goose Up\nA\n;             \n  ",
+        ),
+        (
+            "-- +goose Up\n'x\n-- +goose Down\n'",
+            "-- +goose Up\n'x\n;             \n ",
+        ),
+        (
+            "-- migrate:up\n$$\n-- migrate:down\n$$\n",
+            "-- migrate:up\n$$\n;              \n  \n",
+        ),
+        (
+            "\u{feff}-- migrate:up\n-- migrate:down\né;",
+            "\u{feff}-- migrate:up\n;              \n   ",
+        ),
+        (
+            "--migrate:up\n-- migrate:down transaction:false\nB;\n--\tmigrate:up x:y\nC;\n",
+            "--migrate:up\n;                                \n  \n--\tmigrate:up x:y\nC;\n",
+        ),
+        (
+            "-- +goose Up\n-- +goose Down\nB;\n-- +goose Down\nC;\n",
+            "-- +goose Up\n;             \n  \n              \n  \n",
+        ),
+        (
+            "-- +goose Up\n-- +goose StatementBegin\nA;\n-- +goose Down\nB;\n",
+            "-- +goose Up\n-- +goose StatementBegin\nA;\n;             \n  \n",
+        ),
+        (
+            "-- migrate:up\n-- +goose Down\nA;\n-- migrate:down\nB;\n",
+            "-- migrate:up\n-- +goose Down\nA;\n;              \n  \n",
+        ),
+    ];
+    for (sql, up) in cases {
+        assert_eq!(up_sections(sql), up, "{sql:?}");
+    }
+}
+
+#[test]
+fn a_file_without_a_down_section_the_tool_reads_is_whole() {
+    for sql in [
+        "",
+        "SELECT 1;",
+        "-- migrate:down\nB;\n",
+        "-- +goose Down\nB;\n-- +goose Up\nA;\n",
+        "-- +goose Up\n -- +goose Down\nB;\n",
+        "-- +goose Up\n-- +goose Down now\nB;\n",
+        "-- +goose Up\n-- +goose Down +goose Down\nB;\n",
+        "-- +goose Up\n/* -- +goose Down */\nB;\n",
+        "-- +goose Up\nSELECT '-- +goose Down';\nB;\n",
+        "-- migrate:up\n-- migrate:downgrade\nB;\n",
+        "-- migrate:up\n -- migrate:down\nB;\n",
+        "-- migrate:up\n-- Migrate:Down\nB;\n",
+    ] {
+        assert_eq!(up_sections(sql), sql);
     }
 }

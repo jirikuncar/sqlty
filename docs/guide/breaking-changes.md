@@ -294,9 +294,10 @@ and is never judged: `schema = "db/schema"` and `migrations = "db/migrations"`.
 | both | `schema` | the new statements of `migrations`, as with `migrations` only |
 
 A directory or glob is read in natural order, so `V2__init.sql` runs before
-`V10__index.sql`. Leave down migrations out with the path, such as
-`db/migrations/*.up.sql` for golang-migrate; a file that holds both its up and down
-sections, as goose writes them, is read whole. A statement is new when the baseline's
+`V10__index.sql`. Leave down migrations in their own files out with the path, such as
+`db/migrations/*.up.sql` for golang-migrate. In a goose or dbmate file, a deploy runs only
+the up sections, so SQLTy reads only those: the statements after `-- +goose Down` or in
+`-- migrate:down` are neither judged nor replayed for types. A statement is new when the baseline's
 `migrations` lack it, and it is judged against those migrations alone, never `schema`:
 a table no migration creates counts as one that exists. A baseline without
 `migrations`, such as the commit that adds the key, a snapshot saved before it or a

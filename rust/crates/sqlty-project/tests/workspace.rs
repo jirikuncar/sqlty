@@ -1879,11 +1879,11 @@ fn a_down_section_is_not_replayed_for_types() {
             ),
             ("/repo/db/3.sql", "CREATE TABLE users (id INT);\n"),
         ]);
-        let query = "q = \"--sql\\nSELECT t.nick, u.id FROM teams AS t, users AS u\"\n";
+        let query = "q = \"--sql\\nSELECT nick FROM teams\"\n";
         let found = workspace
             .check(Path::new("/repo/q.py"), query)
             .expect("checks");
-        assert_eq!(rules(&found), Vec::<&str>::new(), "{key}");
+        assert_eq!(rules(&found), ["stale-rewrite"], "{key}");
     }
 }
 

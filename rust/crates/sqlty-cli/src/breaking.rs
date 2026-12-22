@@ -17,6 +17,7 @@ use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::rules::{RuleConfig, Severity};
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
+use sqlty_sql::migrations::up_sections;
 
 use crate::args::OutputFormat;
 use crate::color::{ColorChoice, Palette};
@@ -274,7 +275,9 @@ pub fn baselines(
     }
     let disk = Shared(Arc::new(sqlty_project::Disk));
     let (found, _) = project::schema_files(&[against.to_string()], cwd, &disk).unwrap_or_default();
-    let texts: Vec<String> = found.iter().filter_map(|file| disk.text(file)).collect();
+    let texts: Vec<String> = (found.iter())
+        .filter_map(|file| Some(up_sections(&disk.text(file)?).into_owned()))
+        .collect();
     if texts.is_empty() {
         return Err(format!("{against} has no schema .sql files"));
     }

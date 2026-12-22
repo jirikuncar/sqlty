@@ -18,6 +18,7 @@ use sqlty_python::types::info::Dict;
 use sqlty_python::types::stdlib::Version;
 use sqlty_python::types::symbols::Source;
 use sqlty_sql::analyzer::{self, Schema};
+use sqlty_sql::migrations::up_sections;
 use std::collections::BTreeMap;
 
 use crate::files::Shared;
@@ -898,8 +899,10 @@ impl Workspace {
             let texts: Option<Vec<Arc<str>>> = (settings.schema_files.iter())
                 .map(|path| self.files.text(path).map(Arc::from))
                 .collect();
-            let loaded =
-                |texts: &Vec<Arc<str>>| Some(&*texts.join("\n")) == settings.schema_sql.as_deref();
+            let loaded = |texts: &Vec<Arc<str>>| {
+                let read: Vec<_> = texts.iter().map(|text| up_sections(text)).collect();
+                Some(&*read.join("\n")) == settings.schema_sql.as_deref()
+            };
             let (Some(schema), Some(texts)) = (&settings.schema, texts.filter(loaded)) else {
                 continue;
             };

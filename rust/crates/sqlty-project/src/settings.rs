@@ -12,6 +12,7 @@ use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::row_types::RowStyle;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Databases, Schema, SchemaData, TypeOverrides};
+use sqlty_sql::migrations::up_sections;
 use toml::{Table, Value};
 
 use crate::files::Shared;
@@ -737,7 +738,7 @@ fn schema_text(
             Some(text) => {
                 starts.push(at);
                 at += text.len() + 1;
-                parts.push(text);
+                parts.push(up_sections(&text).into_owned());
                 read.push(path);
             }
             None => schemas.warn(format!("Schema file not found: {}", path.display())),

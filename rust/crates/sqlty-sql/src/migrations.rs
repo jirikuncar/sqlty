@@ -17,6 +17,7 @@
 //! a statement takes that blocks writes is named with its mode and what that mode blocks.
 
 mod locks;
+mod sections;
 mod security;
 mod style;
 
@@ -42,6 +43,7 @@ use crate::ddl::{self, RowEvents, Statement as Raw};
 use locks::{Lazy, Locks, Mode, On};
 
 pub use crate::finding::Finding;
+pub use sections::up_sections;
 pub use sqlty_rules::Rule;
 
 const VOLATILE: [&str; 12] = [
@@ -69,7 +71,7 @@ const SERIAL: [&str; 6] = [
 ];
 
 /// The findings of each of `files`, the migrations of the new schema in the order they run,
-/// for the statements `baseline` does not have.
+/// for the statements `baseline` does not have. Down sections ([`up_sections`]) are not read.
 pub fn check(baseline: &str, files: &[&str]) -> Vec<Vec<Finding>> {
     let files: Vec<(&str, Option<&str>)> = files.iter().map(|sql| (*sql, None)).collect();
     check_with(baseline, &files, &[])
@@ -96,7 +98,7 @@ pub fn check_with(
             model.writers.entry(write.table).or_default().push(writer);
         }
     }
-    for stmt in ddl::statements(baseline, false) {
+    for stmt in ddl::statements(&up_sections(baseline), false) {
         model.record_trigger(&stmt);
         *model.applied.entry(stmt.normalized()).or_default() += 1;
         let parsed = model.parse_if_shaping(&stmt);
@@ -107,7 +109,7 @@ pub fn check_with(
     }
     files
         .iter()
-        .map(|(sql, max)| model.file(sql, *max))
+        .map(|(sql, max)| model.file(&up_sections(sql), *max))
         .collect()
 }
 

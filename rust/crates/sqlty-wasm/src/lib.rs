@@ -52,6 +52,7 @@ use sqlty_sql::analyzer::{
     TypeOverrides, Versions, DEFAULT,
 };
 use sqlty_sql::json::{JsonShape, JsonValue};
+use sqlty_sql::migrations::up_sections;
 pub use typescript::TypeScript;
 
 pub mod declared;
@@ -366,6 +367,7 @@ pub fn run(request: &str) -> String {
     }
     let load = |text: &str, key: Option<&str>| {
         cached(key.unwrap_or(text), dialect, &settings.types, || {
+            let text = &up_sections(text);
             (!text.trim().is_empty()).then(|| match overrides.is_empty() {
                 true => load_schema_with_skipped(text, dialect).0,
                 false => load_schema_with_overrides(text, dialect, overrides.clone()).0,
