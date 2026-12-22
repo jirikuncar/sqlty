@@ -92,6 +92,43 @@ CREATE INDEX CONCURRENTLY users_email ON users (email);
 -- +goose no transaction
 ```
 
+### Statements goose sends together are one query
+
+goose ends a statement at a line that ends with `;`, and sends a `StatementBegin` block whole.
+
+```sql migration
+-- +goose NO TRANSACTION
+-- +goose Up
+-- error: [concurrently-in-transaction] "goose sends these statements as one query, which runs as a transaction: end each with `;` at the end of its line, outside `StatementBegin`"
+SET lock_timeout = '1s'; CREATE INDEX CONCURRENTLY users_email ON users (email);
+-- error:
+CREATE INDEX CONCURRENTLY users_team ON users (team_id); -- alone
+```
+
+```sql migration
+-- +goose NO TRANSACTION
+-- +goose Up
+-- +goose StatementBegin
+SET lock_timeout = '1s';
+-- error: [concurrently-in-transaction] "goose sends these statements as one query"
+CREATE INDEX CONCURRENTLY users_email ON users (email);
+-- +goose StatementEnd
+-- error:
+CREATE INDEX CONCURRENTLY users_team ON users (team_id);
+```
+
+A transaction the file opens itself goes on past them.
+
+```sql migration
+-- +goose NO TRANSACTION
+-- +goose Up
+BEGIN;
+SET LOCAL lock_timeout = '1s'; ALTER TABLE teams ADD COLUMN slug TEXT;
+-- error: [multi-table-lock] "until `COMMIT`"
+ALTER TABLE users ADD COLUMN bio TEXT;
+COMMIT;
+```
+
 ### Replacing a primary key is one transaction
 
 ```sql migration

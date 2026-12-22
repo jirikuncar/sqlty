@@ -152,11 +152,15 @@ Verified by: tests/mdtest/check/migrations/transactions.md
 
 | File | A section is run as |
 |------|---------------------|
-| goose (it has a `-- +goose Up` marker) | `transaction`; with a `-- +goose NO TRANSACTION` line anywhere in the file, `statements` |
+| goose (it has a `-- +goose Up` marker) | `transaction`; with a `-- +goose NO TRANSACTION` line anywhere in the file, `statements`, but statements goose sends together are `one-query` |
 | dbmate, each `-- migrate:up` section | `transaction`; with `transaction:false` on that line, `one-query` |
 | any other, with `migration-tool = "sqlx"` | `transaction`; a file that starts with `-- no-transaction`, `one-query` |
 | any other, with `migration-tool = "golang-migrate"` | `one-query` |
 | any other | `statements` |
+
+goose sends together what stands between two lines whose last word before a `--` ends with
+`;`, and a whole `StatementBegin` block. Statements sent together inside a `BEGIN` of the file
+belong to its transaction.
 
 r[diagnostics.migrations.concurrently-advice]
 `missing-concurrently` on a statement inside a transaction, the file's own or its tool's,
@@ -175,9 +179,8 @@ by options. The first up marker names the tool, and only its markers count. A do
 runs from a down marker below an up marker to the next up marker or the end of the file, and
 ends the statement above it. Every other line is read, so a file the tool rejects for a down marker without an up marker
 above it is read whole. `StatementBegin` and `StatementEnd` do not end a section.
-Diagnostics keep the lines and columns of the file. A host that joins files into one schema
-text (ESLint, the playground) reads the markers over that text, so there a file without
-markers that follows a down section is not read.
+Diagnostics keep the lines and columns of the file. ESLint sends the files apart, so each is
+read by its own markers; the playground has one schema text and reads the markers over it.
 Verified by: tests/mdtest/check/migrations/sections.md, rust/crates/sqlty-cli/tests/native.rs::a_down_section_is_not_judged, rust/crates/sqlty-project/tests/workspace.rs::a_down_section_is_not_replayed_for_types
 
 r[diagnostics.migrations.locks]
