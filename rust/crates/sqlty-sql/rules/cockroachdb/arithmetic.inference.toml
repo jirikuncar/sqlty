@@ -64,3 +64,29 @@ reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operator
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "functions-and-operators#operators"
 reasoning = "The days between two dates are an INT8, where PostgreSQL gives an INT4."
+
+[[rule]]
+id = "cockroachdb.arithmetic.date-days"
+operators = ["Plus", "Minus"]
+dialects = ["cockroachdb"]
+left = ["DATE"]
+right = ["@integer"]
+type = "DATE"
+nullability = "operands"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (date + int → date, date - int → date)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#operators"
+reasoning = "Whole days of any integer width move a date, where PostgreSQL takes no INT8."
+
+[[rule]]
+id = "cockroachdb.arithmetic.days-date"
+operator = "Plus"
+dialects = ["cockroachdb"]
+left = ["@integer"]
+right = ["DATE"]
+type = "DATE"
+nullability = "operands"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (int + date → date)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#operators"
+reasoning = "Whole days of any integer width move a date, where PostgreSQL takes no INT8."
