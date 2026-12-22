@@ -99,7 +99,7 @@ pub(super) fn tokens(sql: &str, dialect: SqlDialect) -> Vec<Token> {
                 i = sql[i + 2..].find("*/").map_or(bytes.len(), |n| i + n + 4);
                 continue;
             }
-            b'\'' | b'"' if dialect == SqlDialect::MySql => {
+            b'\'' | b'"' if matches!(dialect, SqlDialect::MySql(_)) => {
                 i = escaped_end(bytes, i);
                 Kind::Other
             }

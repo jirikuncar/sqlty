@@ -901,7 +901,7 @@ pub fn query(
     let analysis = parsed.analyze_with_params(sql, schema);
     let (columns, mut found) = (analysis.columns, analysis.diagnostics);
     let params = analysis.params.unwrap_or_default();
-    found.extend(param_conflicts(&params));
+    found.extend(param_conflicts(&params, parsed.dialect()));
     found.extend(parsed.version_gaps(analyzer::database_name(sql), full));
     let mut diagnostics: Vec<Value> = found
         .into_iter()
@@ -911,7 +911,7 @@ pub fn query(
             diagnostic(found.rule, found.message, span, found.replacement)
         })
         .collect();
-    let postgres = routed.parse() == Ok(analyzer::SqlDialect::Postgres);
+    let postgres = matches!(routed.parse(), Ok(analyzer::SqlDialect::Postgres(_)));
     for (param, sent) in params.iter().zip(values) {
         if let Some(message) = sent
             .iter()

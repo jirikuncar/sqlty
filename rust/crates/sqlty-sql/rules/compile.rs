@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 use serde::Deserialize;
 
 const DIALECTS: [(&str, &str); 5] = [
-    ("postgres", "SqlDialect::Postgres"),
-    ("mysql", "SqlDialect::MySql"),
+    ("postgres", "SqlDialect::POSTGRES"),
+    ("mysql", "SqlDialect::MYSQL"),
     ("sqlite", "SqlDialect::Sqlite"),
     ("clickhouse", "SqlDialect::ClickHouse"),
     ("duckdb", "SqlDialect::Other(\"duckdb\")"),

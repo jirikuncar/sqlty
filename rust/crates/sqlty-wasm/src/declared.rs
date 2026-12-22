@@ -133,7 +133,12 @@ pub fn ask(
     schema: Option<&SchemaData>,
     query: impl FnOnce(&str) -> Value,
 ) -> Value {
-    let postgres = || route(sql, dialect, schema).0.parse() == Ok(SqlDialect::Postgres);
+    let postgres = || {
+        matches!(
+            route(sql, dialect, schema).0.parse(),
+            Ok(SqlDialect::Postgres(_))
+        )
+    };
     let Some(rewritten) = declared.pgx(sql).filter(|_| postgres()) else {
         return query(sql);
     };
@@ -651,13 +656,13 @@ impl Judge {
     }
 
     fn sql_named(&mut self, names: &[String], params: &[&Value], dialect: &str) {
-        match dialect {
-            "mysql" => self.report(
+        match dialect.parse() {
+            Ok(SqlDialect::MySql(_)) => self.report(
                 "param-count-mismatch",
                 "go-sql-driver/mysql rejects sql.Named arguments",
                 None,
             ),
-            "sqlite" => {
+            Ok(SqlDialect::Sqlite) => {
                 let given: HashSet<&str> = names.iter().map(String::as_str).collect();
                 for name in placeholder_names(params)
                     .iter()
@@ -674,7 +679,7 @@ impl Judge {
                 }
                 self.bind(names, params);
             }
-            "postgres" => {
+            Ok(SqlDialect::Postgres(_)) => {
                 let given = Call {
                     args: Some(names.len()),
                     ..Call::default()
