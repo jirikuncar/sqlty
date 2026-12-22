@@ -142,12 +142,15 @@ UPDATE users SET email = 'x';
 
 ### A section runs in a transaction
 
+The fix is a file of its own, not a second section: dbmate before 2.37 records the version once
+per section, so PostgreSQL refuses the second one after its statements ran.
+
 ```sql migration
 -- migrate:up
 ALTER TYPE mood ADD VALUE 'meh';
 -- error: [enum-value-in-transaction] "so use it in the next migration"
 INSERT INTO moods VALUES ('meh');
--- error: [concurrently-in-transaction] "dbmate runs this section in a transaction: move the statement to a section of its own marked `-- migrate:up transaction:false`"
+-- error: [concurrently-in-transaction] "dbmate runs this section in a transaction: move the statement to a file of its own marked `-- migrate:up transaction:false`"
 VACUUM users;
 -- migrate:down
 ```
@@ -167,7 +170,7 @@ CREATE INDEX CONCURRENTLY users_email ON users (email); -- alone
 ```sql migration
 -- migrate:up transaction:false
 SET lock_timeout = '1s';
--- error: [concurrently-in-transaction] "dbmate sends this section as one query, which runs as a transaction: keep the statement alone in its section"
+-- error: [concurrently-in-transaction] "dbmate sends this section as one query, which runs as a transaction: keep the statement alone in its file"
 CREATE INDEX CONCURRENTLY users_email ON users (email);
 -- migrate:down
 ```
