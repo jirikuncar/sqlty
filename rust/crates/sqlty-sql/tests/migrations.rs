@@ -1580,39 +1580,39 @@ fn down_sections_are_blanked_where_the_tools_read_a_marker() {
     let cases = [
         (
             "-- +goose Up\r\nA;\r\n-- +goose Down\r\nB;\r\n",
-            "-- +goose Up\r\nA;\r\n;             \r\n  \r\n",
+            "            \r\nA;\r\n;             \r\n  \r\n",
         ),
         (
             "-- +goose Up\nA\n-- +goose Down\nB;",
-            "-- +goose Up\nA\n;             \n  ",
+            "            \nA\n;             \n  ",
         ),
         (
             "-- +goose Up\n'x\n-- +goose Down\n'",
-            "-- +goose Up\n'x\n;             \n ",
+            "            \n'x\n;             \n ",
         ),
         (
             "-- migrate:up\n$$\n-- migrate:down\n$$\n",
-            "-- migrate:up\n$$\n;              \n  \n",
+            "             \n$$\n;              \n  \n",
         ),
         (
             "\u{feff}-- migrate:up\n-- migrate:down\né;",
-            "\u{feff}-- migrate:up\n;              \n   ",
+            "                \n;              \n   ",
         ),
         (
             "--migrate:up\n-- migrate:down transaction:false\nB;\n--\tmigrate:up x:y\nC;\n",
-            "--migrate:up\n;                                \n  \n--\tmigrate:up x:y\nC;\n",
+            "            \n;                                \n  \n                 \nC;\n",
         ),
         (
             "-- +goose Up\n-- +goose Down\nB;\n-- +goose Down\nC;\n",
-            "-- +goose Up\n;             \n  \n              \n  \n",
+            "            \n;             \n  \n              \n  \n",
         ),
         (
             "-- +goose Up\n-- +goose StatementBegin\nA;\n-- +goose Down\nB;\n",
-            "-- +goose Up\n-- +goose StatementBegin\nA;\n;             \n  \n",
+            "            \n-- +goose StatementBegin\nA;\n;             \n  \n",
         ),
         (
             "-- migrate:up\n-- +goose Down\nA;\n-- migrate:down\nB;\n",
-            "-- migrate:up\n-- +goose Down\nA;\n;              \n  \n",
+            "             \n-- +goose Down\nA;\n;              \n  \n",
         ),
     ];
     for (sql, up) in cases {
@@ -1636,6 +1636,11 @@ fn a_file_without_a_down_section_the_tool_reads_is_whole() {
         "-- migrate:up\n -- migrate:down\nB;\n",
         "-- migrate:up\n-- Migrate:Down\nB;\n",
     ] {
-        assert_eq!(up_sections(sql), sql);
+        let blanked = ["-- +goose Up\n", "-- migrate:up\n"]
+            .iter()
+            .fold(sql.to_string(), |sql, up| {
+                sql.replace(up, &format!("{}\n", " ".repeat(up.len() - 1)))
+            });
+        assert_eq!(up_sections(sql), blanked);
     }
 }

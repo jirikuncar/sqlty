@@ -179,6 +179,8 @@ of the result, if you keep one:
 | Tool | `migrations` |
 |------|--------------|
 | Plain SQL, Flyway | the migration directory |
+| goose, dbmate | the migration directory; [the down sections are not read](guide/breaking-changes.md#migrations-that-lock-tables) |
+| sqlx | the migration directory, with [`migration-tool = "sqlx"`](reference/configuration.md#migration-tool) |
 | golang-migrate | `db/migrations/*.up.sql`, leaving the down migrations out |
 | Alembic | the output of `alembic upgrade head --sql`; see the [Alembic recipe](recipes/alembic.md) |
 

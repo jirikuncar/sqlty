@@ -154,10 +154,13 @@ fn marked(sql: &str) -> Vec<(usize, Runner, Way)> {
             _ => {}
         }
     }
-    match (no_transaction, parts.first()) {
-        (true, Some((_, Runner::Goose, _))) => sent_by_goose(sql),
-        _ => parts,
+    if let Some((_, Runner::Goose, _)) = parts.first() {
+        if no_transaction {
+            parts.clear();
+        }
+        parts.extend(sent_by_goose(sql));
     }
+    parts
 }
 
 fn sent_by_goose(sql: &str) -> Vec<(usize, Runner, Way)> {
@@ -192,9 +195,9 @@ fn is_no_transaction(option: &str) -> bool {
     option == "transaction:false"
 }
 
-/// `sql` with the down sections of a goose or dbmate file blanked: what a deploy runs. Every
-/// byte offset and line stays, and the down marker starts with `;`, which ends the statement
-/// above it. The markers are read as
+/// `sql` with the down sections and up markers of a goose or dbmate file blanked: what a
+/// deploy runs, which reads the same when joined to other files. Every byte offset and line
+/// stays, and the down marker starts with `;`, which ends the statement above it. The markers are read as
 /// [goose](https://github.com/pressly/goose/blob/main/internal/sqlparser/parser.go) and
 /// [dbmate](https://github.com/amacneil/dbmate/blob/main/pkg/dbmate/migration.go) read them.
 ///
@@ -204,7 +207,7 @@ fn is_no_transaction(option: &str) -> bool {
 /// use sqlty_sql::migrations::up_sections;
 ///
 /// let sql = "-- migrate:up\nSELECT 1\n-- migrate:down\nSELECT 2;\n";
-/// let up = "-- migrate:up\nSELECT 1\n;              \n         \n";
+/// let up = "             \nSELECT 1\n;              \n         \n";
 /// assert_eq!(up_sections(sql), up);
 /// ```
 #[must_use]
@@ -218,7 +221,9 @@ pub fn up_sections(sql: &str) -> Cow<'_, str> {
     for line in sql.split_inclusive('\n') {
         let text = line.trim_end_matches(['\r', '\n']);
         let mut ends = "";
-        match (marker(text), tool) {
+        let found = marker(text);
+        let up = matches!(found, Some((_, Marker::Up(_))));
+        match (found, tool) {
             (Some((found, Marker::Up(_))), None) => tool = Some(found),
             (Some((found, kind @ (Marker::Up(_) | Marker::Down))), Some(own)) if found == own => {
                 let starts = matches!(kind, Marker::Down);
@@ -227,7 +232,7 @@ pub fn up_sections(sql: &str) -> Cow<'_, str> {
             }
             _ => {}
         }
-        if down {
+        if down || up {
             out.push_str(ends);
             out.extend(std::iter::repeat_n(' ', text.len() - ends.len()));
             out.push_str(line.strip_prefix(text).unwrap_or_default());

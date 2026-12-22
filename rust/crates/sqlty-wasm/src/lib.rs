@@ -207,7 +207,7 @@ fn untitled() -> String {
 }
 
 #[derive(Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, expecting = "`schema` must be a string or a list of strings")]
 enum SchemaText {
     One(String),
     Files(Vec<String>),

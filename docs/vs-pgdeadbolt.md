@@ -25,7 +25,7 @@ linter on `libpg_query` with 16 rules and suggested rewrites. SQLTy's migration 
 | Renames and drops | Flagged | Reported only when a query reads the object |
 | Fixes | Suggests `CONCURRENTLY`, `NOT VALID` + `VALIDATE`, `bigserial` to `bigint` | No fixes |
 | PostgreSQL before 11 | `pgVersion` mode | No |
-| "Wrapped in a transaction" setting | `inTransaction` | No |
+| "Wrapped in a transaction" setting | `inTransaction` | For goose, dbmate, sqlx and golang-migrate ([`migration-tool`](reference/configuration.md#migration-tool)) |
 | Default that calls an unknown function | Warning (may be volatile) | Warning, `unknown-default-volatility` (next release; quiet in 0.10) |
 | Knows the existing schema | No | Yes |
 
@@ -52,7 +52,7 @@ findings on tables the migration just created.
 ## What SQLTy is missing
 
 - Fixes for migration rules.
-- An `in-transaction` setting for tools that wrap each migration.
+- A setting for Flyway and Django, which wrap each migration in a transaction.
 
 ## Common questions
 

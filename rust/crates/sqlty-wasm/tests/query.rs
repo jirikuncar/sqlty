@@ -1053,8 +1053,9 @@ fn query_reads_each_schema_file_by_its_own_markers() {
     let schema = [
         "-- +goose Up\nCREATE TABLE users (id INTEGER);\n-- +goose Down\nDROP TABLE users;",
         "ALTER TABLE users ADD nick TEXT;",
+        "-- +goose Down\nALTER TABLE users ADD bio TEXT;",
     ];
-    let sql = "SELECT nick FROM users";
+    let sql = "SELECT nick, bio FROM users";
     let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema}));
     assert_eq!(answer["diagnostics"], json!([]));
 }

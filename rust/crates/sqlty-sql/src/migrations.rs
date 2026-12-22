@@ -196,6 +196,7 @@ struct Check {
 struct Session<'a> {
     max_timeout: Option<&'a str>,
     transaction: bool,
+    opened: bool,
     remedy: Option<&'static str>,
     one_query: Option<&'static str>,
     lock_timeout: Option<String>,
@@ -2026,18 +2027,22 @@ impl Session<'_> {
     }
 
     fn start(&mut self, section: &sections::Section) -> Vec<Finding> {
-        let own = self.one_query.is_none() && (self.transaction || !section.one_query);
-        if section.sent_together && own {
+        let one_query = section.remedy.filter(|_| section.one_query);
+        if section.sent_together && self.opened {
+            self.remedy = self.remedy.filter(|_| self.remedy != self.one_query);
+            self.one_query = one_query;
             return Vec::new();
         }
         let dropped = self.end();
         self.transaction = section.transaction;
+        self.opened = section.transaction && !section.one_query;
         self.remedy = section.remedy;
-        self.one_query = section.remedy.filter(|_| section.one_query);
+        self.one_query = one_query;
         dropped
     }
 
     fn end(&mut self) -> Vec<Finding> {
+        self.opened = false;
         (self.transaction, self.remedy) = (self.one_query.is_some(), self.one_query);
         self.local_timeout = None;
         self.added_values.clear();
@@ -2052,7 +2057,9 @@ impl Session<'_> {
     fn track(&mut self, tokens: &[String], found: &mut Vec<Finding>) -> bool {
         let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
         match words.as_slice() {
-            ["begin", ..] | ["start", "transaction", ..] => self.transaction = true,
+            ["begin", ..] | ["start", "transaction", ..] => {
+                (self.transaction, self.opened) = (true, true);
+            }
             ["rollback", "to", ..] | ["release" | "savepoint", ..] => {}
             ["rollback" | "abort", ..] => drop(self.end()),
             ["commit" | "end", ..] => found.extend(self.end()),
