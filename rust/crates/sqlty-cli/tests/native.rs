@@ -94,7 +94,16 @@ fn fix_keeps_the_line_endings_of_a_query_file_and_skips_one_it_cannot_read() {
         "[tool.sqlty]\nschema = \"schema.sql\"\nqueries = \"queries\"\n",
     );
     let star = "-- name: users :many\r\nSELECT *\r\nFROM users;\r\n";
-    let root = project("query-fix", &[config, SCHEMA, ("queries/a.sql", star)]);
+    let glued = "-- name: glued :many\nSELECT*FROM users;\n";
+    let root = project(
+        "query-fix",
+        &[
+            config,
+            SCHEMA,
+            ("queries/a.sql", star),
+            ("queries/c.sql", glued),
+        ],
+    );
     std::fs::write(root.join("queries/b.sql"), b"SELECT '\xff'").expect("writes");
     let args = ["check", "--fix", "-v", "--output-format", "json"];
     let (code, out, err) = sqlty(&root, &args, &[]);
@@ -103,6 +112,8 @@ fn fix_keeps_the_line_endings_of_a_query_file_and_skips_one_it_cannot_read() {
     assert!(err.contains("b.sql: not UTF-8; skipped"), "{err}");
     let fixed = std::fs::read_to_string(root.join("queries/a.sql")).expect("reads");
     assert_eq!(fixed, star.replace('*', "id"));
+    let fixed = std::fs::read_to_string(root.join("queries/c.sql")).expect("reads");
+    assert_eq!(fixed, glued.replace('*', " id "));
     std::fs::remove_dir_all(&root).expect("removes");
 }
 

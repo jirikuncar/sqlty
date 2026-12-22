@@ -79,15 +79,31 @@ pub(super) fn star_columns<'s>(
         if *options != WildcardAdditionalOptions::default() {
             return None;
         }
-        let names: Vec<String> = (stars.columns(reference)?.iter())
+        let columns = stars.columns(reference)?;
+        let mut names: Vec<String> = (columns.iter())
             .map(|(qualifier, col)| qualified(qualifier, col))
             .collect();
-        let names = names.join(", ");
-        let written = reference.map_or(0, |reference| reference.len() + ".".len());
-        let at = options.wildcard_token.0.span.start;
-        found.push((at, names.get(written..)?.to_string()));
+        if let (Some(_), Some(first), Some((_, col))) =
+            (reference, names.first_mut(), columns.first())
+        {
+            first.clone_from(&col.ident);
+        }
+        found.push((options.wildcard_token.0.span.start, names.join(", ")));
     }
     Some(found)
+}
+
+fn leading_queries(query: &Query) -> impl Iterator<Item = &Query> {
+    std::iter::successors(Some(query), |query| {
+        let mut body = &query.body;
+        while let SetExpr::SetOperation { left, .. } = body.as_ref() {
+            body = left;
+        }
+        match body.as_ref() {
+            SetExpr::Query(query) => Some(query),
+            _ => None,
+        }
+    })
 }
 
 fn unquoted_name(name: &ObjectName) -> Option<&str> {
@@ -118,9 +134,8 @@ impl<'a, 's> Stars<'a, 's> {
         if !named.all(|name| names.insert(name.to_lowercase())) {
             return None;
         }
-        let ctes = query
-            .with
-            .iter()
+        let ctes = leading_queries(query)
+            .filter_map(|query| query.with.as_ref())
             .flat_map(|with| &with.cte_tables)
             .map(|cte| cte.alias.name.value.as_str())
             .collect();

@@ -532,6 +532,22 @@ fn a_quick_fix_carries_its_imports() {
 }
 
 #[test]
+fn a_sql_buffer_offers_fix_all_and_no_other_source_action() {
+    let mut client = Client::start(&json!({}));
+    let uri = "file:///work/q.sql";
+    let document = json!({"uri": uri, "languageId": "sql", "version": 1, "text": "SELECT bad\n"});
+    client.notify("textDocument/didOpen", json!({"textDocument": document}));
+    let start = json!({"line": 0, "character": 0});
+    let params = json!({"textDocument": {"uri": uri}, "range": {"start": start, "end": start}, "context": {"diagnostics": [], "only": ["source"]}});
+    let actions = client.request("textDocument/codeAction", params);
+    let kinds: Vec<&Value> = (actions.as_array().into_iter().flatten())
+        .map(|action| &action["kind"])
+        .collect();
+    assert_eq!(kinds, ["source.fixAll.sqlty"]);
+    client.shutdown();
+}
+
+#[test]
 fn fix_all_edits_the_changed_span() {
     let mut client = Client::start(&json!({}));
     client.open("file:///work/q.py", "x = 1\ny = bad\n");

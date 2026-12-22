@@ -437,6 +437,18 @@ fn detect(source: &str) -> Format {
         .map_or(Format::File, |(_, format)| format)
 }
 
+fn spaced(source: &str, star: &Range<usize>, columns: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let space = |glued: bool| if glued { " " } else { "" };
+    let before = source
+        .get(..star.start)
+        .is_some_and(|text| text.ends_with(word));
+    let after = source
+        .get(star.end..)
+        .is_some_and(|text| text.starts_with(word));
+    format!("{}{columns}{}", space(before), space(after))
+}
+
 fn is_sqlc(rest: &str) -> bool {
     rest.trim_start().starts_with(':')
 }
@@ -537,7 +549,8 @@ pub fn check_queries(
                 let edits = (columns.into_iter())
                     .map(|(star, columns)| {
                         let star = statement.start + star;
-                        Edit::new(query.file_span(star..star + 1), columns)
+                        let span = query.file_span(star..star + 1);
+                        Edit::new(span.clone(), spaced(source, &span, &columns))
                     })
                     .filter(|edit| source.get(edit.range.clone()) == Some("*"))
                     .collect();

@@ -503,6 +503,7 @@ fn star_columns_lists_what_each_select_list_star_stands_for() {
         "SELECT (u).* FROM users u",
         "SELECT * FROM users JOIN teams USING (id)",
         "SELECT * FROM missing",
+        "(WITH users AS (SELECT 1 AS x) SELECT * FROM users) UNION SELECT 2",
         "WITH users AS (SELECT 1) SELECT * FROM users",
         "DELETE FROM users RETURNING *",
         "SELECT 1",
