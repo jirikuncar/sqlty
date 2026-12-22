@@ -189,6 +189,17 @@ CREATE INDEX CONCURRENTLY users_email ON users (email);
 -- migrate:down transaction:false
 ```
 
+### A dbmate section is one query in its transaction too
+
+```sql migration
+-- migrate:up
+SET lock_timeout = '1s';
+COMMIT;
+-- error: [concurrently-in-transaction] "dbmate runs this section in a transaction"
+CREATE INDEX CONCURRENTLY users_email ON users (email);
+-- migrate:down
+```
+
 ## sqlx
 
 ```toml
@@ -229,6 +240,15 @@ COMMIT;
 -- error:
 ALTER TABLE users ADD COLUMN bio TEXT;
 -- error: [concurrently-in-transaction]
+CREATE INDEX CONCURRENTLY users_email ON users (email);
+```
+
+The file is one query inside sqlx's transaction too, so `COMMIT` does not help there.
+
+```sql migration
+SET lock_timeout = '1s';
+COMMIT;
+-- error: [concurrently-in-transaction] "sqlx runs this file in a transaction"
 CREATE INDEX CONCURRENTLY users_email ON users (email);
 ```
 

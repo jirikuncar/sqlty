@@ -136,7 +136,9 @@ A statement MUST be judged by how the migration tool runs the section that holds
 table below says.
 Under `statements` each statement commits, and only `BEGIN` and `COMMIT` in the file open and
 end a transaction. Under `transaction` one is open from the first statement: `COMMIT` or
-`ROLLBACK` ends it and what follows runs as `statements`, and `BEGIN` inside it starts none.
+`ROLLBACK` ends it, and `BEGIN` inside it starts none. What follows runs as `statements` in
+goose, which sends statement by statement; dbmate and sqlx send the section or file as one
+query inside their transaction, so there it goes on as under `one-query`.
 Under `one-query` the statements are one transaction: `COMMIT` or `ROLLBACK` releases its
 locks and new enum values, and the statements after it are another one, so PostgreSQL still
 refuses `CONCURRENTLY` and `VACUUM` anywhere in the section; a section of one statement runs
