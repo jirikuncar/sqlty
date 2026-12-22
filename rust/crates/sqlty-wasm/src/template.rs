@@ -203,7 +203,7 @@ impl Variant {
         if !self.expressions.iter().any(|e| e.list || e.typed) {
             return plain;
         }
-        let found = placeholders_after_in(&plain.sql, Dialect::Postgres);
+        let found = placeholders_after_in(&plain.sql, Dialect::POSTGRES);
         let mut found = found.into_iter().peekable();
         let before = plain.placeholders.iter().map(|&at| {
             while found.next_if(|&(start, _)| start < at).is_some() {}
