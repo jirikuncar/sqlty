@@ -96,6 +96,14 @@ SELECT id FROM users WHERE id IN (:id, 1) AND id IN (SELECT user_id FROM orders 
 -- params: total: decimal.Decimal (DECIMAL(10, 2))
 ```
 
+The `IN` of `position(substring IN string)` takes one value, not a list:
+
+```sql
+SELECT id FROM users WHERE position('a' IN :text) > 0 AND id IN :ids
+-- params: text: None (None)
+-- params: ids: list[int] (ARRAY<INT>)
+```
+
 ## BETWEEN, IN, LIKE and ANY
 
 ```sql

@@ -26,7 +26,7 @@ linter on `libpg_query` with 16 rules and suggested rewrites. SQLTy's migration 
 | Fixes | Suggests `CONCURRENTLY`, `NOT VALID` + `VALIDATE`, `bigserial` to `bigint` | No fixes |
 | PostgreSQL before 11 | `pgVersion` mode | No |
 | "Wrapped in a transaction" setting | `inTransaction` | No |
-| Default that calls an unknown function | Warning (may be volatile) | Quiet: only known volatile functions |
+| Default that calls an unknown function | Warning (may be volatile) | Warning, `unknown-default-volatility` (next release; quiet in 0.10) |
 | Knows the existing schema | No | Yes |
 
 ## Where SQLTy is stronger
@@ -41,7 +41,6 @@ linter on `libpg_query` with 16 rules and suggested rewrites. SQLTy's migration 
 - **Suggested rewrites** for each finding.
 - **Settings for older PostgreSQL** and for tools that wrap each file in a transaction
   (Flyway, Django).
-- **Unknown default functions** are flagged as possibly volatile.
 
 ## Which should you choose?
 
@@ -54,7 +53,6 @@ findings on tables the migration just created.
 
 - Fixes for migration rules.
 - An `in-transaction` setting for tools that wrap each migration.
-- A warning for defaults that call unknown functions.
 
 ## Common questions
 
