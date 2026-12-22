@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -112,6 +113,11 @@ impl<'a, 's> Stars<'a, 's> {
         };
         let select = leftmost_select(&query.body)?;
         let sources: Vec<&TableFactor> = relations(&select.from).collect();
+        let mut names = HashSet::new();
+        let mut named = sources.iter().filter_map(|factor| relation_name(factor));
+        if !named.all(|name| names.insert(name.to_lowercase())) {
+            return None;
+        }
         let ctes = query
             .with
             .iter()
