@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::ops::ControlFlow;
+use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
@@ -10,10 +11,10 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::{conjuncts, strip};
+use super::ast::{conjuncts, equal_sides, strip};
 use super::context::Analyzer;
 use super::entities::Side;
-use super::fanout::join_conditions;
+use super::fanout::{inner_ons, join_conditions};
 use super::sources::{relation_name, Scope};
 use crate::catalog::ForeignKey;
 use crate::diagnostics::{Diagnostics, Rule};
@@ -174,6 +175,7 @@ impl<'s, 'r> Group<'s, 'r> {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Node<'g> {
     Column(&'g str, &'g str),
+    Source(Span, &'g str),
     Value(&'g str),
 }
 
@@ -197,15 +199,14 @@ impl<'g> Classes<'g> {
         }
     }
 
-    fn equal(&self, (row, column): (&str, &str), (other_row, other): (&str, &str)) -> bool {
+    fn equal(&self, a: Node<'_>, b: Node<'_>) -> bool {
         fn find<'x>(parent: &FxHashMap<Node<'x>, Node<'x>>, mut node: Node<'x>) -> Node<'x> {
             while let Some(&next) = parent.get(&node) {
                 node = next;
             }
             node
         }
-        find(&self.parent, Node::Column(row, column))
-            == find(&self.parent, Node::Column(other_row, other))
+        find(&self.parent, a) == find(&self.parent, b)
     }
 }
 
@@ -260,7 +261,7 @@ impl<'s> Analyzer<'s> {
                 }
             }
             if !group.split {
-                self.judge_composites(group, &projected);
+                self.judge_composites(group, scope, &projected);
             }
         }
     }
@@ -417,6 +418,7 @@ impl<'s> Analyzer<'s> {
     fn judge_composites<'r>(
         &self,
         group: &Group<'s, 'r>,
+        scope: &Scope,
         projected: &LazyCell<Vec<RowColumn<'r>>, impl FnOnce() -> Vec<RowColumn<'r>>>,
     ) {
         let mut matches: Vec<Match> = Vec::new();
@@ -454,9 +456,16 @@ impl<'s> Analyzer<'s> {
             }
         }
         let classes = group.classes();
+        let enclosed = LazyCell::new(|| self.enclosed(group, scope));
         let complete: Vec<bool> = matches
             .iter()
-            .map(|m| m.complete(group, &classes))
+            .map(|m| {
+                m.complete(group, |(row, column), (other, referred)| {
+                    classes.equal(Node::Column(row, column), Node::Column(other, referred))
+                }) || m.outer
+                    && self.enclosing.is_some()
+                    && m.complete(group, |a, b| enclosed.equal(a, b))
+            })
             .collect();
         let partial: Vec<&Match> =
             matches
@@ -567,6 +576,109 @@ impl<'s> Analyzer<'s> {
     }
 }
 
+pub(super) struct Enclosing<'a> {
+    parent: Option<Rc<Enclosing<'a>>>,
+    equal: Vec<[(Span, &'a str); 2]>,
+    pinned: Vec<(Span, &'a str, String)>,
+}
+
+const ENCLOSED: usize = 64;
+
+struct Enclosed<'g> {
+    classes: Classes<'g>,
+    scope: Rc<Scope>,
+}
+
+impl Enclosed<'_> {
+    fn equal(&self, a: (&str, &str), b: (&str, &str)) -> bool {
+        self.classes
+            .equal(node(&self.scope, a), node(&self.scope, b))
+    }
+}
+
+fn node<'x>(scope: &Scope, (row, column): (&'x str, &'x str)) -> Node<'x> {
+    source(scope, row).map_or(Node::Column(row, column), |span| Node::Source(span, column))
+}
+
+fn source(scope: &Scope, row: &str) -> Option<Span> {
+    let span = scope.get(scope.position(row)?)?.span;
+    (span != Span::empty()).then_some(span)
+}
+
+impl<'s> Analyzer<'s> {
+    pub(super) fn enclose(&mut self, select: &Select, scope: &Scope) {
+        let mut terms: Vec<&Expr> = inner_ons(&select.from)
+            .into_iter()
+            .map(|(_, on)| on)
+            .collect();
+        terms.extend(&select.selection);
+        terms.extend(&select.having);
+        let combined = scope.with_outer(&self.outer);
+        self.enclosing = self.enclosed_by(self.enclosing.clone(), terms, scope, &combined);
+    }
+
+    pub(super) fn enclosed_by<'e>(
+        &self,
+        parent: Option<Rc<Enclosing<'s>>>,
+        terms: impl IntoIterator<Item = &'e Expr>,
+        scope: &Scope,
+        combined: &Scope,
+    ) -> Option<Rc<Enclosing<'s>>> {
+        if !self.diag.enabled() || !self.judges_names() {
+            return parent;
+        }
+        let located = |expr: &Expr| {
+            let column = self.locate(expr, scope, "")?;
+            Some((source(combined, &column.row)?, column.name))
+        };
+        let (mut equal, mut pinned) = (Vec::new(), Vec::new());
+        for term in terms.into_iter().flat_map(conjuncts) {
+            match equality(term, located) {
+                Some(Equality::Columns(a, b)) => equal.push([a, b]),
+                Some(Equality::Pinned((span, column), value)) => pinned.push((span, column, value)),
+                None => {}
+            }
+        }
+        if equal.is_empty() && pinned.is_empty() {
+            return parent;
+        }
+        Some(Rc::new(Enclosing {
+            parent,
+            equal,
+            pinned,
+        }))
+    }
+
+    fn enclosed<'g>(&'g self, group: &'g Group<'s, '_>, scope: &Scope) -> Enclosed<'g> {
+        let scope = scope.with_outer(&self.outer);
+        let node = |row: &'g str, column: &'g str| node(&scope, (row, column));
+        let mut classes = Classes::default();
+        for [a, b] in &group.equal {
+            classes.union(node(&a.0, &a.1), node(&b.0, &b.1));
+        }
+        for (row, column, value) in &group.pinned {
+            classes.union(node(row, column), Node::Value(value));
+        }
+        let mut budget = ENCLOSED;
+        let mut level = self.enclosing.as_deref();
+        while let Some(enclosing) = level {
+            let size = enclosing.equal.len() + enclosing.pinned.len();
+            if size > budget {
+                break;
+            }
+            budget -= size;
+            for &[(a, column), (b, other)] in &enclosing.equal {
+                classes.union(Node::Source(a, column), Node::Source(b, other));
+            }
+            for (span, column, value) in &enclosing.pinned {
+                classes.union(Node::Source(*span, column), Node::Value(value));
+            }
+            level = enclosing.parent.as_deref();
+        }
+        Enclosed { classes, scope }
+    }
+}
+
 struct Match<'s, 'n, 'g> {
     row: Name<'n>,
     table: &'s str,
@@ -585,7 +697,7 @@ impl Match<'_, '_, '_> {
         rows
     }
 
-    fn complete(&self, group: &Group, classes: &Classes) -> bool {
+    fn complete(&self, group: &Group, equal: impl Fn((&str, &str), (&str, &str)) -> bool) -> bool {
         let other = &*self.columns[0].1.row;
         let null = |column: &String| {
             group
@@ -596,9 +708,11 @@ impl Match<'_, '_, '_> {
         self.fk.columns.iter().any(null)
             || self.fk.columns.iter().enumerate().all(|(at, column)| {
                 self.columns.iter().any(|(i, _, _)| *i == at)
-                    || self.fk.referred.get(at).is_some_and(|referred| {
-                        classes.equal((&self.row, column), (other, referred))
-                    })
+                    || self
+                        .fk
+                        .referred
+                        .get(at)
+                        .is_some_and(|referred| equal((&self.row, column), (other, referred)))
             })
     }
 
@@ -866,42 +980,39 @@ impl<'r, 's> Reader<'r, 's> {
                     .extend(self.analyzer.compared(left, right, span));
             }
         }
+        let located = |expr: &Expr| {
+            let column = analyzer.locate(expr, &inner_scope, &row)?.into_owned();
+            Some((column.row, Cow::Borrowed(column.name)))
+        };
         for term in inner.selection.iter().flat_map(conjuncts) {
-            let (Expr::BinaryOp {
-                left,
-                op: BinaryOperator::Eq,
-                right,
-            }
-            | Expr::IsNotDistinctFrom(left, right)) = term
-            else {
-                continue;
-            };
-            let located = |expr: &Expr| {
-                analyzer
-                    .locate(expr, &inner_scope, &row)
-                    .map(Located::into_owned)
-            };
-            match (located(left), located(right)) {
-                (Some(a), Some(b)) => group.equal.push([
-                    (a.row, Cow::Borrowed(a.name)),
-                    (b.row, Cow::Borrowed(b.name)),
-                ]),
-                (a, b) => group.pinned.extend(
-                    constant_of(a, right)
-                        .or_else(|| constant_of(b, left))
-                        .and_then(|(column, value)| {
-                            Some((column.row, Cow::Borrowed(column.name), pinned(true, value)?))
-                        }),
-                ),
+            match equality(term, located) {
+                Some(Equality::Columns(a, b)) => group.equal.push([a, b]),
+                Some(Equality::Pinned((row, column), value)) => {
+                    group.pinned.push((row, column, value));
+                }
+                None => {}
             }
         }
     }
 }
 
-fn constant_of<'s, 'n, 'e>(
-    column: Option<Located<'s, 'n>>,
-    expr: &'e Expr,
-) -> Option<(Located<'s, 'n>, &'e ValueWithSpan)> {
+enum Equality<T> {
+    Columns(T, T),
+    Pinned(T, String),
+}
+
+fn equality<'e, T>(term: &'e Expr, located: impl Fn(&'e Expr) -> Option<T>) -> Option<Equality<T>> {
+    let (left, right) = equal_sides(term)?;
+    match (located(left), located(right)) {
+        (Some(a), Some(b)) => Some(Equality::Columns(a, b)),
+        (a, b) => {
+            let (column, value) = constant_of(a, right).or_else(|| constant_of(b, left))?;
+            Some(Equality::Pinned(column, pinned(true, value)?))
+        }
+    }
+}
+
+fn constant_of<T>(column: Option<T>, expr: &Expr) -> Option<(T, &ValueWithSpan)> {
     match strip(expr) {
         Expr::Value(value) => Some((column?, value)),
         _ => None,
