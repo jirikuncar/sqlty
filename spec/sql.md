@@ -63,7 +63,13 @@ In `mariadb`, `CREATE SEQUENCE` MUST be part of the schema and a sequence MUST b
 a name no `CREATE SEQUENCE` defines is `unknown-table`. They are `BIGINT` (`BIGINT
 UNSIGNED` for an unsigned sequence): `NEXT VALUE FOR` and `NEXTVAL` never NULL, `PREVIOUS
 VALUE FOR` and `LASTVAL` NULL before the session's first `NEXTVAL`, `SETVAL` NULL when it
-does not move the sequence.
+does not move the sequence. A result column without an alias keeps the text as written.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.schema]
+In `mariadb`, a `CREATE TABLE` with `DEFAULT NEXT VALUE FOR s`, `PERSISTENT` columns, vector
+indexes, `IGNORED` indexes or `SYSTEM VERSIONING` MUST be read; a `ROW START` or `ROW END`
+column is never NULL.
 Verified by: tests/mdtest/mariadb/mariadb.md
 
 r[sql.dialect.mariadb.types]
@@ -95,6 +101,7 @@ r[sql.dialect.cockroachdb.upsert]
 In `cockroachdb`, `UPSERT INTO t (cols) ...` MUST be read as `INSERT INTO t (cols) ... ON
 CONFLICT (primary key) DO UPDATE SET` each listed column to its new value: a column it
 leaves out keeps the stored value of a conflicting row, so its default proves nothing.
+`RETURNING NOTHING` of any write returns no rows.
 Verified by: tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.cockroachdb.historical]
@@ -105,8 +112,17 @@ Verified by: tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.cockroachdb.types]
 In `cockroachdb`, `INT`, `INTEGER`, `SERIAL` and `SERIAL4` MUST be `BIGINT`, `STRING`
-`TEXT`, an integer literal `BIGINT`, and `/` of two integers `DECIMAL`. A table without a
-primary key MUST have a hidden `rowid BIGINT NOT NULL` column that `*` leaves out.
+`TEXT`, an integer literal `BIGINT`, and `/` of two integers `DECIMAL`. Other arithmetic of
+integers of any width, `^` included, MUST be `BIGINT`, arithmetic of floats of any width
+`DOUBLE`, and `b'...'` and `x'...'` bytes, while `B'...'` is a bit string. A table without a
+primary key MUST have a hidden `rowid BIGINT NOT NULL` column that `*` leaves out, `rowid_1`
+where the table names a column `rowid`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.schema]
+In `cockroachdb`, a `CREATE TABLE` as `SHOW CREATE TABLE` prints it MUST be read: index and
+column family entries, `STORING`, `USING HASH`, computed columns, `ON UPDATE` expressions and
+storage parameters declare no column, and a `NOT VISIBLE` column is left out of `*`.
 Verified by: tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.cockroachdb.untyped]

@@ -86,6 +86,15 @@ a = SQL("-- sql\nSELECT NEXT VALUE FOR missing AS a")
 b = SQL("-- sql\nSELECT NEXTVAL(missing) AS a")
 ```
 
+Without an alias, the column is named by the text as written.
+
+```sql
+SELECT NEXT VALUE FOR ids, previous  value for ids, id + 1 FROM users
+-- columns: NEXT VALUE FOR ids: int (BIGINT)
+-- columns: previous  value for ids: int | None (BIGINT)
+-- columns: id + 1: int (INT)
+```
+
 ## Column types
 
 PyMySQL returns `UUID`, `INET4` and `INET6` as strings and `VECTOR` as bytes.
@@ -120,6 +129,17 @@ a = SQL("-- sql\nSELECT ANY_VALUE(name) AS x FROM users")
 b = SQL("-- sql\nSELECT UUID_TO_BIN(token) AS x FROM users")
 ```
 
+`DATE_ADD` and `DATE_SUB` take an `INTERVAL`, and the geometry constructors give bytes.
+
+```sql
+SELECT DATE_ADD(NOW(), INTERVAL 1 DAY) AS a, DATE_SUB(CURDATE(), INTERVAL 1 DAY) AS b, GET_FORMAT(DATE, 'USA') AS c, POINT(1, 2) AS d, LINESTRING(POINT(1, 1), POINT(2, 2)) AS e
+-- columns: a: datetime.datetime | None (DATETIME)
+-- columns: b: datetime.date | None (DATE)
+-- columns: c: str | None (TEXT)
+-- columns: d: bytes (POINT)
+-- columns: e: bytes | None (GEOMETRY)
+```
+
 ## MySQL syntax MariaDB rejects
 
 ```python
@@ -150,6 +170,35 @@ from sqlty import SQL
 a = SQL("-- sql\nSELECT nope FROM users")
 # error: [mysql-sql-marker] "MySQL reads "--sql" as an expression, not a comment; use "-- sql""
 b = SQL("--sql\nSELECT id FROM users")
+```
+
+## Table definitions
+
+`schema.sql`:
+
+```sql
+CREATE SEQUENCE ids;
+CREATE TABLE prices (
+    id BIGINT DEFAULT NEXT VALUE FOR ids PRIMARY KEY,
+    embedding VECTOR(3) NOT NULL,
+    price INT NOT NULL,
+    twice INT AS (price * 2) PERSISTENT,
+    since TIMESTAMP(6) GENERATED ALWAYS AS ROW START,
+    until TIMESTAMP(6) GENERATED ALWAYS AS ROW END,
+    KEY by_price (price) IGNORED,
+    VECTOR INDEX (embedding) M=6 DISTANCE=euclidean,
+    PERIOD FOR SYSTEM_TIME (since, until)
+) WITH SYSTEM VERSIONING;
+```
+
+```sql
+SELECT * FROM prices
+-- columns: id: int (BIGINT)
+-- columns: embedding: bytes (VECTOR(3))
+-- columns: price: int (INT)
+-- columns: twice: int | None (INT)
+-- columns: since: datetime.datetime (TIMESTAMPTZ(6))
+-- columns: until: datetime.datetime (TIMESTAMPTZ(6))
 ```
 
 ## Drivers

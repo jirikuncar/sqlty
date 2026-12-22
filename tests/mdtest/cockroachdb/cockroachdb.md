@@ -16,6 +16,9 @@ CREATE TABLE users (
     tags STRING[]
 );
 CREATE TABLE events (n SERIAL, s SMALLSERIAL, body STRING NOT NULL);
+CREATE TABLE named (rowid STRING NOT NULL);
+CREATE TABLE widths (a INT4 NOT NULL, b INT2 NOT NULL, f FLOAT4 NOT NULL, d DECIMAL NOT NULL, x BYTES NOT NULL, day DATE NOT NULL);
+CREATE TABLE quoted ("Id" INT PRIMARY KEY, "Value" INT DEFAULT 0);
 ```
 
 ```toml
@@ -62,6 +65,89 @@ SELECT * FROM events
 -- columns: body: str (TEXT)
 ```
 
+A table with a `rowid` column of its own hides a `rowid_1`.
+
+```sql
+SELECT *, rowid_1 FROM named
+-- columns: rowid: str (TEXT)
+-- columns: rowid_1: int (BIGINT)
+```
+
+Arithmetic of integers of any width is `BIGINT` and of floats `DOUBLE`. `b'...'` and `x'...'`
+are bytes, `B'...'` is a bit string.
+
+```sql
+SELECT a + b AS i, a ^ 2 AS p, a << 1 AS s, f * f AS f, day - day AS d, b'a' AS b, x'ff' AS x, B'1' AS bit FROM widths
+-- columns: i: int (BIGINT)
+-- columns: p: int (BIGINT)
+-- columns: s: int (BIGINT)
+-- columns: f: float (DOUBLE)
+-- columns: d: int (BIGINT)
+-- columns: b: bytes (VARBINARY)
+-- columns: x: bytes (VARBINARY)
+-- columns: bit: str (BIT)
+-- rules: i: cockroachdb.arithmetic.integers / cockroachdb.arithmetic.integers
+-- rules: p: cockroachdb.arithmetic.integers / cockroachdb.arithmetic.integers
+-- rules: s: cockroachdb.arithmetic.shifts / cockroachdb.arithmetic.shifts
+-- rules: f: cockroachdb.arithmetic.floats / cockroachdb.arithmetic.floats
+-- rules: d: cockroachdb.arithmetic.days / cockroachdb.arithmetic.days
+-- rules: b: - / -
+-- rules: x: - / -
+-- rules: bit: - / -
+```
+
+## `CREATE TABLE`
+
+A table reads as `SHOW CREATE TABLE` prints it: indexes and column families are no columns.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE public.orders (
+	id INT8 NOT NULL,
+	customer UUID NULL,
+	total DECIMAL(10,2) NOT NULL,
+	updated TIMESTAMPTZ NOT NULL ON UPDATE now():::TIMESTAMPTZ,
+	label STRING NULL AS (lower('A':::STRING)) STORED,
+	secret STRING NOT VISIBLE NULL,
+	crdb_internal_id_shard_16 INT8 NOT VISIBLE NOT NULL AS (mod(fnv32(md5(crdb_internal.datums_to_bytes(id))), 16:::INT8)) VIRTUAL,
+	CONSTRAINT orders_pkey PRIMARY KEY (id ASC) USING HASH WITH (bucket_count=16),
+	CONSTRAINT orders_customer_fkey FOREIGN KEY (customer) REFERENCES public.customers(id) ON UPDATE CASCADE,
+	INDEX orders_customer_idx (customer ASC) STORING (total),
+	UNIQUE INDEX orders_total_key (total ASC) STORING (label),
+	UNIQUE INDEX orders_label_key (label ASC) WHERE total > 1:::DECIMAL,
+	INVERTED INDEX orders_secret_idx (secret gin_trgm_ops),
+	FAMILY "primary" (id, customer, total),
+	FAMILY f2 (updated, label, secret)
+) WITH (ttl = 'on', ttl_expire_after = '3 months':::INTERVAL, schema_locked = true);
+CREATE TABLE public.notes (
+	FAMILY f (body),
+	body STRING NULL PRIMARY KEY USING HASH,
+	rowid INT8 NOT VISIBLE NOT NULL DEFAULT unique_rowid()
+);
+CREATE TABLE pages (UNIQUE INDEX (lower(title)), index INT PRIMARY KEY, title STRING);
+```
+
+```sql
+SELECT * FROM orders
+-- columns: id: int (BIGINT)
+-- columns: customer: uuid.UUID | None (UUID)
+-- columns: total: decimal.Decimal (DECIMAL(10, 2))
+-- columns: updated: datetime.datetime (TIMESTAMPTZ)
+-- columns: label: str | None (TEXT)
+
+SELECT secret, total ^ 2 AS squared FROM orders
+-- columns: secret: str | None (TEXT)
+-- columns: squared: decimal.Decimal (DECIMAL)
+
+SELECT *, rowid FROM notes
+-- columns: body: str (TEXT)
+-- columns: rowid: int (BIGINT)
+
+SELECT index FROM pages
+-- columns: index: int (BIGINT)
+```
+
 ## `UPSERT`
 
 `UPSERT INTO` returns rows with `RETURNING`. A column it leaves out keeps the stored value
@@ -79,6 +165,26 @@ WITH x AS (UPSERT INTO users (id, name) VALUES ($1, $2) RETURNING id) SELECT id 
 -- columns: id: int (BIGINT)
 -- params: 1: int (BIGINT) NOT NULL
 -- params: 2: str (TEXT) NOT NULL
+```
+
+A quoted column is written as it is named.
+
+```sql
+UPSERT INTO quoted ("Id", "Value") VALUES ($1, $2) RETURNING "Value"
+-- columns: Value: int | None (BIGINT)
+-- params: 1: int (BIGINT) NOT NULL
+-- params: 2: int (BIGINT) NULL
+```
+
+`RETURNING NOTHING` returns no rows.
+
+```python
+from sqlty import SQL
+
+a = SQL[None]("--sql\nUPSERT INTO users (id, name) VALUES ($1, $2) RETURNING NOTHING")
+b = SQL[None]("--sql\nDELETE FROM users WHERE id = $1 RETURNING NOTHING")
+# error: [row-type-without-rows] "SQL[tuple[int]] should be SQL: the statement returns no rows"
+c = SQL[tuple[int]]("--sql\nDELETE FROM users WHERE id = $1 RETURNING NOTHING")
 ```
 
 ## `AS OF SYSTEM TIME`
@@ -124,6 +230,77 @@ SELECT length(name) AS len, extract(year FROM created) AS y, unique_rowid() AS a
 -- columns: c: str (TEXT)
 -- columns: d: uuid.UUID (UUID)
 -- columns: e: str (TEXT)
+```
+
+`IF`, `IFNULL`, `IFERROR` and `ISERROR` are expressions of CockroachDB's own.
+
+```sql
+SELECT if(id > 1, name, nick) AS a, ifnull(nick, name) AS b, iferror(id / score, 0) AS c, iserror(id / 0) AS d FROM users
+-- columns: a: str | None (TEXT)
+-- columns: b: str (TEXT)
+-- columns: c: decimal.Decimal | None (DECIMAL)
+-- columns: d: bool (BOOLEAN)
+-- rules: a: cockroachdb.conditional.branches / cockroachdb.conditional.branches
+-- rules: b: cockroachdb.conditional.common / cockroachdb.conditional.common
+-- rules: c: cockroachdb.conditional.error / cockroachdb.conditional.error
+-- rules: d: cockroachdb.catalog.iserror / cockroachdb.catalog.iserror
+```
+
+An overload is chosen by the argument types, also where PostgreSQL has one result for all.
+
+```sql
+SELECT power(a, b) AS i, power(f, f) AS f, power(d, d) AS d, ln(a) AS l, sign(f) AS s, round(f, 1) AS r, round(d, 1) AS e, left(x, 1) AS x, abs(a) AS n, mod(f, f) AS m, abs(d) AS k, power(a, 0.5) AS w FROM widths
+-- columns: i: int (BIGINT)
+-- columns: f: float (DOUBLE)
+-- columns: d: decimal.Decimal (DECIMAL)
+-- columns: l: decimal.Decimal (DECIMAL)
+-- columns: s: float (DOUBLE)
+-- columns: r: float (DOUBLE)
+-- columns: e: decimal.Decimal (DECIMAL)
+-- columns: x: bytes (BINARY)
+-- columns: n: int (BIGINT)
+-- columns: m: float (DOUBLE)
+-- columns: k: decimal.Decimal (DECIMAL)
+-- columns: w: decimal.Decimal (DECIMAL)
+-- rules: i: cockroachdb.math.integers / cockroachdb.math.integers
+-- rules: f: cockroachdb.math.floats / cockroachdb.math.floats
+-- rules: d: cockroachdb.math.mixed / cockroachdb.math.mixed
+-- rules: l: cockroachdb.math.logarithm-integers / cockroachdb.math.logarithm-integers
+-- rules: s: cockroachdb.math.floats / cockroachdb.math.floats
+-- rules: r: cockroachdb.math.floats / cockroachdb.math.floats
+-- rules: e: cockroachdb.math.decimals / cockroachdb.math.decimals
+-- rules: x: cockroachdb.strings.ends / cockroachdb.strings.ends
+-- rules: n: cockroachdb.math.small-integers / cockroachdb.math.small-integers
+-- rules: m: cockroachdb.math.small-floats / cockroachdb.math.small-floats
+-- rules: k: cockroachdb.math.exact / cockroachdb.math.exact
+-- rules: w: cockroachdb.math.mixed / cockroachdb.math.mixed
+
+SELECT sum(a) AS i, sum(f) AS f, sqrdiff(f) AS q, sqrdiff(a) AS r, bit_and(b) AS b, xor_agg(x) AS x, concat_agg(x) AS c FROM widths
+-- columns: i: decimal.Decimal | None (DECIMAL)
+-- columns: f: float | None (DOUBLE)
+-- columns: q: float | None (DOUBLE)
+-- columns: r: decimal.Decimal | None (DECIMAL)
+-- columns: b: int | None (BIGINT)
+-- columns: x: bytes | None (BINARY)
+-- columns: c: bytes | None (BINARY)
+-- rules: i: cockroachdb.aggregates.sum-exact / cockroachdb.aggregates.sum-exact
+-- rules: f: cockroachdb.aggregates.sum-floats / cockroachdb.aggregates.sum-floats
+-- rules: q: cockroachdb.aggregates.squares-floats / cockroachdb.aggregates.squares-floats
+-- rules: r: cockroachdb.aggregates.squares / cockroachdb.aggregates.squares
+-- rules: b: cockroachdb.aggregates.integers / cockroachdb.aggregates.integers
+-- rules: x: cockroachdb.aggregates.strings / cockroachdb.aggregates.strings
+-- rules: c: cockroachdb.aggregates.strings / cockroachdb.aggregates.strings
+
+SELECT sum_int(a) AS s, count_rows() AS n FROM widths
+-- columns: s: int | None (BIGINT)
+-- columns: n: int (BIGINT)
+
+SELECT a:::INT8 AS a FROM widths
+-- columns: a: int (BIGINT)
+
+SELECT ntile(2) OVER (ORDER BY a) AS n FROM widths
+-- columns: n: int (BIGINT)
+-- rules: n: cockroachdb.window.ntile / cockroachdb.window.ntile
 ```
 
 ```python
