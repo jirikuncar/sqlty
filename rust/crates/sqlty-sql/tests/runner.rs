@@ -33,6 +33,18 @@ fn goose_and_dbmate_markers_pick_the_way() {
             format!("-- +goose Up\n-- +goose StatementBegin\nDO $$ BEGIN PERFORM 1; END $$;\n-- +goose StatementEnd\n{INDEX}\n"),
             true,
         ),
+        (format!("-- +goose NO TRANSACTION\n-- +goose Up\n{set} {INDEX}\n"), true),
+        (format!("-- +goose NO TRANSACTION\n-- +goose Up\n{set} -- a ;b\n{INDEX}\n"), false),
+        (format!("-- +goose NO TRANSACTION\n-- +goose Up\n{set} SELECT 1;\n{INDEX}\n"), false),
+        (format!("-- +goose NO TRANSACTION\n-- +goose Up\nBEGIN;\n{set} SELECT 1;\n{INDEX}\nCOMMIT;"), true),
+        (
+            format!("-- +goose NO TRANSACTION\n-- +goose Up\n-- +goose StatementBegin\n{set}\n{INDEX}\n-- +goose StatementEnd\n"),
+            true,
+        ),
+        (
+            format!("-- +goose NO TRANSACTION\n-- +goose Up\n-- +goose statementbegin\n{set}\n-- +goose statementend\n{INDEX}\n"),
+            false,
+        ),
         (format!("-- migrate:up\n{INDEX}\n-- migrate:down\n"), true),
         (format!("-- +goose Up\nCOMMIT;\n{INDEX}"), false),
         (format!("-- migrate:up\nCOMMIT;\n{INDEX}"), true),

@@ -2028,6 +2028,10 @@ impl Session<'_> {
     }
 
     fn start(&mut self, section: &sections::Section) -> Vec<Finding> {
+        let own = self.one_query.is_none() && (self.transaction || !section.one_query);
+        if section.sent_together && own {
+            return Vec::new();
+        }
         let dropped = self.end();
         self.transaction = section.transaction;
         self.remedy = section.remedy;

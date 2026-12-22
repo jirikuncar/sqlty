@@ -61,7 +61,10 @@ pub(super) struct Section {
     pub(super) transaction: bool,
     pub(super) remedy: Option<&'static str>,
     pub(super) one_query: bool,
+    pub(super) sent_together: bool,
 }
+
+const GOOSE_TRANSACTION: (Runner, Way) = (Runner::Goose, Way::Transaction);
 
 pub(super) fn sections(sql: &str, up: &str, tool: Option<MigrationTool>) -> Vec<Section> {
     let mut parts = marked(sql);
@@ -81,7 +84,7 @@ pub(super) fn sections(sql: &str, up: &str, tool: Option<MigrationTool>) -> Vec<
         .into_iter()
         .zip(ends)
         .map(|((start, runner, way), end)| {
-            let one_query = way != Way::Statements && runner != Runner::Goose && {
+            let one_query = way != Way::Statements && (runner, way) != GOOSE_TRANSACTION && {
                 let text = up.get(start..end).unwrap_or_default();
                 ddl::statements(text, false).nth(1).is_some()
             };
@@ -91,6 +94,7 @@ pub(super) fn sections(sql: &str, up: &str, tool: Option<MigrationTool>) -> Vec<
                 transaction,
                 remedy: transaction.then(|| remedy(runner, way)).flatten(),
                 one_query,
+                sent_together: runner == Runner::Goose && way == Way::OneQuery,
             }
         })
         .collect()
@@ -100,6 +104,9 @@ fn remedy(runner: Runner, way: Way) -> Option<&'static str> {
     Some(match (runner, way) {
         (Runner::Goose, Way::Transaction) => {
             "goose runs this file in a transaction: add `-- +goose NO TRANSACTION`"
+        }
+        (Runner::Goose, Way::OneQuery) => {
+            "goose sends these statements as one query, which runs as a transaction: end each with `;` at the end of its line, outside `StatementBegin`"
         }
         (Runner::Dbmate, Way::Transaction) => {
             "dbmate runs this section in a transaction: move the statement to a file of its own marked `-- migrate:up transaction:false`"
@@ -147,13 +154,38 @@ fn marked(sql: &str) -> Vec<(usize, Runner, Way)> {
             _ => {}
         }
     }
-    if no_transaction {
-        parts
-            .iter_mut()
-            .filter(|(_, runner, _)| *runner == Runner::Goose)
-            .for_each(|(_, _, way)| *way = Way::Statements);
+    match (no_transaction, parts.first()) {
+        (true, Some((_, Runner::Goose, _))) => sent_by_goose(sql),
+        _ => parts,
+    }
+}
+
+fn sent_by_goose(sql: &str) -> Vec<(usize, Runner, Way)> {
+    let mut parts = vec![(0, Runner::Goose, Way::OneQuery)];
+    let mut end = 0;
+    let mut block = false;
+    for line in sql.split_inclusive('\n') {
+        end += line.len();
+        let command = goose_command(line.trim_end_matches(['\r', '\n']));
+        let said = |word: &str| {
+            command
+                .as_deref()
+                .is_some_and(|c| c.trim().eq_ignore_ascii_case(word))
+        };
+        let closes = said("StatementEnd");
+        block = (block || said("StatementBegin")) && !closes;
+        if closes || (!block && ends_statement(line)) {
+            parts.push((end, Runner::Goose, Way::OneQuery));
+        }
     }
     parts
+}
+
+fn ends_statement(line: &str) -> bool {
+    line.split_whitespace()
+        .take_while(|word| !word.starts_with("--"))
+        .last()
+        .is_some_and(|word| word.ends_with(';'))
 }
 
 fn is_no_transaction(option: &str) -> bool {
@@ -212,12 +244,13 @@ fn marker(line: &str) -> Option<(Runner, Marker<'_>)> {
         .or_else(|| dbmate(line).map(|marker| (Runner::Dbmate, marker)))
 }
 
+fn goose_command(line: &str) -> Option<String> {
+    (line.starts_with("--") && line.contains("+goose"))
+        .then(|| line.replace("--", "").replacen("+goose", "", 1))
+}
+
 fn goose(line: &str) -> Option<Marker<'_>> {
-    if !line.starts_with("--") || !line.contains("+goose") {
-        return None;
-    }
-    let command = line.replace("--", "").replacen("+goose", "", 1);
-    match command.trim() {
+    match goose_command(line)?.trim() {
         up if up.eq_ignore_ascii_case("up") => Some(Marker::Up("")),
         down if down.eq_ignore_ascii_case("down") => Some(Marker::Down),
         none if none.eq_ignore_ascii_case("no transaction") => Some(Marker::NoTransaction),

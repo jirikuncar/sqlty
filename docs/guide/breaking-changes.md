@@ -338,7 +338,7 @@ statement that works in `psql`, and locks last to the end of the file.
 
 | File | How SQLTy judges it |
 |---|---|
-| goose | each file in a transaction, unless it has a `-- +goose NO TRANSACTION` line |
+| goose | each file in a transaction, unless it has a `-- +goose NO TRANSACTION` line; then statement by statement, but statements on one line or in one `StatementBegin` block as one query |
 | dbmate | each `-- migrate:up` section in a transaction; with `transaction:false`, as one query |
 | `migration-tool = "sqlx"` | each file in a transaction; one that starts with `-- no-transaction`, as one query |
 | `migration-tool = "golang-migrate"` | each file as one query |
