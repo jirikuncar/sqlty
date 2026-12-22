@@ -35,6 +35,7 @@ fn lines_end_at_newline_carriage_return_or_both() {
     let found: Vec<usize> = [0, 2, 5, 7].map(|offset| lines.line(offset)).into();
     assert_eq!(found, [1, 2, 3, 4]);
     assert_eq!(Lines::new("a\nb").into_starts(), [0, 2]);
+    assert_eq!(Lines::first("a\nb\r\nc\rd", 2).into_starts(), [0, 2]);
 }
 
 #[test]

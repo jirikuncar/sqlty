@@ -67,58 +67,13 @@ fn check_python_types(table: &Table, source: &str) -> Result<(), InvalidConfig> 
     Ok(())
 }
 
-/// The `types` a `driver` adds in PostgreSQL, under the project's own: psycopg loads ranges
-/// and multiranges as its own classes
-/// (<https://www.psycopg.org/psycopg3/docs/basic/pgtypes.html>); asyncpg also loads
-/// `json`/`jsonb` as `str` and bit strings and geometric types as its own classes
-/// (<https://magicstack.github.io/asyncpg/current/usage.html#type-conversion>).
+/// The `types` a `driver` adds in `dialect`, under the project's own: the SQL types its
+/// definition says it loads as other Python types than the reference driver's.
 pub fn driver_types(driver: &str, dialect: &str) -> Vec<(String, String)> {
-    const RANGES: [(&str, &str); 6] = [
-        ("INT4", "int"),
-        ("INT8", "int"),
-        ("NUM", "decimal.Decimal"),
-        ("DATE", "datetime.date"),
-        ("TS", "datetime.datetime"),
-        ("TSTZ", "datetime.datetime"),
-    ];
-    const ASYNCPG: [(&str, &str); 12] = [
-        ("JSON", "str"),
-        ("JSONB", "str"),
-        ("BIT", "asyncpg.BitString"),
-        ("VARBIT", "asyncpg.BitString"),
-        ("POINT", "asyncpg.Point"),
-        ("LINE", "asyncpg.Line"),
-        ("LSEG", "asyncpg.LineSegment"),
-        ("BOX", "asyncpg.Box"),
-        ("PATH", "asyncpg.Path"),
-        ("POLYGON", "asyncpg.Polygon"),
-        ("CIRCLE", "asyncpg.Circle"),
-        ("OID8", "int"),
-    ];
-    if dialect != "postgres" {
-        return Vec::new();
-    }
-    let (range, multirange) = match driver {
-        "psycopg" => (
-            "psycopg.types.range.Range",
-            Some("psycopg.types.multirange.Multirange"),
-        ),
-        "asyncpg" => ("asyncpg.Range", None),
-        _ => return Vec::new(),
-    };
-    let ranges = RANGES.iter().flat_map(|(base, python)| {
-        let multi = match multirange {
-            Some(multirange) => format!("{multirange}[{python}]"),
-            None => format!("list[{range}[{python}]]"),
-        };
-        [
-            (format!("{base}RANGE"), format!("{range}[{python}]")),
-            (format!("{base}MULTIRANGE"), multi),
-        ]
-    });
-    let own = ASYNCPG
-        .iter()
-        .filter(|_| driver == "asyncpg")
-        .map(|(sql, python)| (sql.to_string(), python.to_string()));
-    ranges.chain(own).collect()
+    sqlty_drivers::find(sqlty_drivers::Language::Python, driver)
+        .filter(|driver| driver.serves(dialect))
+        .into_iter()
+        .flat_map(sqlty_drivers::Driver::reads)
+        .map(|(sql, python)| (sql.to_string(), python.to_string()))
+        .collect()
 }

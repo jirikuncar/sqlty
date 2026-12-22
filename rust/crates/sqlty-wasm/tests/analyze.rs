@@ -288,6 +288,22 @@ def find(conn: psycopg.Connection, order: Literal["id", "nme"]):
 }
 
 #[test]
+fn analyze_checks_a_composed_driver_call_query() {
+    let source = r#"import psycopg
+from psycopg import sql
+
+def find(conn: psycopg.Connection, column: str):
+    conn.execute(sql.SQL("SELECT {} FROM users").format(sql.Identifier("nme")))
+    conn.execute("SELECT id FROM users WHERE " + "nme = 1")
+    conn.execute(sql.SQL("SELECT {} FROM users").format(sql.SQL(column)))
+"#;
+    assert_eq!(
+        rules_of(source),
+        ["5:unknown-column", "6:unknown-column", "7:unchecked-query"]
+    );
+}
+
+#[test]
 fn analyze_honours_ignore_comments() {
     let source = "q = SQL[tuple[str]](\"--sql\\nSELECT nme FROM users\")  # sqlty: ignore\n\
                   n = 1  # sqlty: ignore[unknown-column]\n";
@@ -577,4 +593,23 @@ fn diagnostics_become_those_of_the_language_server_with_their_quick_fixes() {
     assert_eq!(answer["actions"], json!([null]));
     let answer = ask(&json!({"op": "diagnostics", "uri": "not a uri"}));
     assert_eq!(answer, json!({"error": "not a URI: not a uri"}));
+}
+
+#[test]
+fn drivers_answers_the_go_definitions() {
+    let answer = ask(&json!({"op": "drivers"}));
+    let sqlx = answer["drivers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|driver| driver["name"] == "sqlx")
+        .unwrap();
+    let named = sqlx["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|call| call["id"] == "go.sqlx.named")
+        .unwrap();
+    assert_eq!(named["behaviours"], json!(["named-params"]));
+    assert_eq!(named["packages"], json!(["github.com/jmoiron/sqlx"]));
 }

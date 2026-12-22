@@ -7,19 +7,19 @@ description: "Check Alembic migrations for blocking locks, table rewrites and fa
 
 Alembic writes the SQL of its migrations without a database in
 [offline mode](https://alembic.sqlalchemy.org/en/latest/offline.html). Commit
-that SQL as the schema, and sqlty types your queries against it and lints each
+that SQL as the migrations, and SQLTy types your queries against it and lints each
 new migration for [locks that stop a table](../migration-safety.md).
 
-## Write the schema
+## Write the migrations
 
 ```bash
-alembic upgrade head --sql > db/schema.sql
+alembic upgrade head --sql > db/migrations.sql
 ```
 
 ```toml
 [tool.sqlty]
 dialect = "postgres"
-schema = "db/schema.sql"
+migrations = "db/migrations.sql"
 ```
 
 The file holds every migration in order, with the `BEGIN` and `COMMIT` Alembic
@@ -31,8 +31,8 @@ Regenerate it in the pull request that adds a migration. In CI, fail when it is
 stale:
 
 ```bash
-alembic upgrade head --sql > db/schema.sql
-git diff --exit-code db/schema.sql
+alembic upgrade head --sql > db/migrations.sql
+git diff --exit-code db/migrations.sql
 ```
 
 ## Lint new migrations
@@ -41,7 +41,7 @@ git diff --exit-code db/schema.sql
 sqlty breaking --against origin/main
 ```
 
-The statements of `db/schema.sql` that `origin/main` does not have are the new
+The statements of `db/migrations.sql` that `origin/main` does not have are the new
 migrations. Here `origin/main` ends at revision `0002`:
 
 `against.sql`:
@@ -72,14 +72,14 @@ INSERT INTO alembic_version (version_num) VALUES ('0001') RETURNING alembic_vers
 ALTER TABLE users ADD COLUMN plan TEXT DEFAULT 'free' NOT NULL;
 UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';
 -- Running upgrade 0002 -> 0003
--- error: [missing-concurrently] "`CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY`"
+-- error: [missing-concurrently] "SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY`"
 CREATE INDEX users_plan ON users (plan);
 UPDATE alembic_version SET version_num='0003' WHERE alembic_version.version_num = '0002';
 COMMIT;
 ```
 
 ```text
-db/schema.sql:11: [missing-concurrently] `CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
+db/migrations.sql:11: [missing-concurrently] SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
 ```
 
 Build the index in an `autocommit_block()`, outside the migration's transaction:

@@ -1,5 +1,5 @@
 ---
-description: "Reference for the sqlty Python API: SQL[T], UNTYPED and t-string templates, the psycopg and rustmy driver helpers, and the sqlty.core analysis functions."
+description: "Reference for the SQLTy Python API: SQL[T], UNTYPED and t-string templates, the psycopg and rustmy driver helpers, and the sqlty.core analysis functions."
 ---
 
 # Python API
@@ -52,7 +52,7 @@ tuple[int]
 ### `UNTYPED`
 
 A [PEP 661](https://peps.python.org/pep-0661/) sentinel used as the row type
-of a query sqlty could not type: `SQL[UNTYPED]`. Type checkers reject using
+of a query SQLTy could not type: `SQL[UNTYPED]`. Type checkers reject using
 its rows as a concrete type. See [Untyped queries](../guide/untyped.md).
 
 ### `JSON`

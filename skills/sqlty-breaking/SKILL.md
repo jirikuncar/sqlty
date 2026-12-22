@@ -17,7 +17,7 @@ sqlty breaking --against origin/main
 | backward | the queries of `--against` on the schema of `--head` | migrate first: old code, new schema |
 | forward | the queries of `--head` on the schema of `--against` | deploy first: new code, old schema |
 
-Run `sqlty version`: this skill may be newer or older than the installed sqlty.
+Run `sqlty version`: this skill may be newer or older than the installed `sqlty`.
 When it and `sqlty breaking --help` disagree, trust the command.
 
 `--head` defaults to the working tree, uncommitted changes included. Each
@@ -47,11 +47,11 @@ against its own schema is not repeated, and neither is `stale-rewrite` or
 
 ## Migrations that lock tables
 
-With the `postgres` dialect, each schema statement the baseline doesn't have is
-judged too, as a migration that runs on tables with rows:
+With the `postgres` dialect, each statement of `migrations` the baseline's
+migrations don't have is judged too, as a migration that runs on tables with rows:
 
 ```text
-migrations/0042_index.sql:2: [missing-concurrently] `CREATE INDEX` blocks writes to `users` until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
+migrations/0042_index.sql:2: [missing-concurrently] SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY` (migration: a statement the working tree runs that origin/main does not have)
 ```
 
 | Rule | Fix |
@@ -60,7 +60,7 @@ migrations/0042_index.sql:2: [missing-concurrently] `CREATE INDEX` blocks writes
 | `concurrently-in-transaction` | move the statement out of `BEGIN` ... `COMMIT` (Django `atomic = False`, Alembic `autocommit_block()`) |
 | `constraint-scan` | add the constraint `NOT VALID`, then `VALIDATE CONSTRAINT` after `COMMIT`; for `SET NOT NULL`, validate a `CHECK (col IS NOT NULL)` first; before `ATTACH PARTITION`, make the key `NOT NULL` and validate a `CHECK` matching the bounds |
 | `table-rewrite` | add the column without a volatile default and backfill; change a type through a new column |
-| `unknown-default-volatility` | create the function in the schema files with its volatility (`IMMUTABLE` or `STABLE`), or add the column without the default and backfill |
+| `unknown-default-volatility` | create the function in a migration with its volatility (`IMMUTABLE` or `STABLE`), or add the column without the default and backfill |
 | `add-required-column` | add the column nullable or with a constant `DEFAULT` |
 | `missing-lock-timeout` | start the migration with `SET lock_timeout = '2s';`, under 1 s when it takes several locks (see below); with `max` configured, a longer timeout counts as unset |
 | `truncate-cascade` | name every table to empty: `TRUNCATE a, b;` |
@@ -83,8 +83,9 @@ The `security` rules (`broad-grant`, `privileged-role`, `role-password`,
 `sqlty breaking --against <rev> --fix` writes the `prefer-identity` and `prefer-timestamptz`
 fixes into the new statements of the working tree, then reports what remains.
 
-Every `schema` of the configuration is judged, each `[tool.sqlty.databases]` entry
-included, with the severities of `rules` and of the `[[tool.sqlty.overrides]]` that
+Every `migrations` of the configuration is judged, each `[tool.sqlty.databases]` entry
+included; `schema` is the current state (a `pg_dump`), gives the types and is never
+judged. A migration takes the severities of `rules` and of the `[[tool.sqlty.overrides]]` that
 match the migration's path (`include = ["migrations/**"]`, relative to the
 configuration's directory, so for migrations outside it set `rules` or use an override
 without `include`). A schema several configurations name is judged once, at the

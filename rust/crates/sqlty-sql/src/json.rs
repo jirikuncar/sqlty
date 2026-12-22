@@ -6,6 +6,8 @@
 
 use std::fmt::Write;
 
+use jiter::{Jiter, Peek};
+
 /// A value inside a JSON document, with whether it can be `null`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JsonValue {
@@ -91,13 +93,10 @@ impl JsonShape {
     /// assert!(JsonShape::of_literal("{").is_none());
     /// ```
     pub fn of_literal(text: &str) -> Option<JsonShape> {
-        let mut parser = Literal {
-            bytes: text.as_bytes(),
-            at: 0,
-        };
-        let shape = parser.value(0)?;
-        parser.skip_space();
-        (parser.at == parser.bytes.len()).then_some(shape)
+        let mut jiter = Jiter::new(text.as_bytes());
+        let peek = jiter.peek().ok()?;
+        let shape = literal_value(&mut jiter, peek, 0)?;
+        jiter.finish().ok().map(|()| shape)
     }
 
     /// The narrowest shape covering `self` and `other`: an integer and a number make a
@@ -250,156 +249,55 @@ fn unify_fields(a: &[JsonField], b: &[JsonField]) -> Vec<JsonField> {
     fields
 }
 
-struct Literal<'a> {
-    bytes: &'a [u8],
-    at: usize,
+fn literal_value(jiter: &mut Jiter, peek: Peek, depth: usize) -> Option<JsonShape> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    Some(match peek {
+        Peek::Null => jiter.known_null().map(|()| JsonShape::Null).ok()?,
+        Peek::True | Peek::False => jiter.known_bool(peek).map(|_| JsonShape::Boolean).ok()?,
+        Peek::String => jiter.known_skip(peek).map(|()| JsonShape::String).ok()?,
+        Peek::Array => literal_array(jiter, depth)?,
+        Peek::Object => literal_object(jiter, depth)?,
+        _ => {
+            let number = jiter.known_number_bytes(peek).ok()?;
+            if number.iter().any(|b| matches!(b, b'.' | b'e' | b'E')) {
+                JsonShape::Number
+            } else {
+                JsonShape::Integer
+            }
+        }
+    })
 }
 
-impl Literal<'_> {
-    fn skip_space(&mut self) {
-        while self.bytes.get(self.at).is_some_and(u8::is_ascii_whitespace) {
-            self.at += 1;
-        }
+fn literal_array(jiter: &mut Jiter, depth: usize) -> Option<JsonShape> {
+    let mut element: Option<JsonValue> = None;
+    let mut next = jiter.known_array().ok()?;
+    while let Some(peek) = next {
+        let item = JsonValue::new(literal_value(jiter, peek, depth + 1)?, false);
+        element = Some(match element {
+            Some(seen) => JsonValue::unify(&seen, &item),
+            None => item,
+        });
+        next = jiter.array_step().ok()?;
     }
+    let element = element.unwrap_or_else(|| JsonValue::new(JsonShape::Never, false));
+    Some(JsonShape::Array(Box::new(element.normalized())))
+}
 
-    fn eat(&mut self, byte: u8) -> bool {
-        self.skip_space();
-        let found = self.bytes.get(self.at) == Some(&byte);
-        if found {
-            self.at += 1;
-        }
-        found
+fn literal_object(jiter: &mut Jiter, depth: usize) -> Option<JsonShape> {
+    let mut fields: Vec<JsonField> = Vec::new();
+    let mut key = jiter.known_object().ok()?.map(str::to_owned);
+    while let Some(name) = key {
+        let peek = jiter.peek().ok()?;
+        let value = JsonValue::new(literal_value(jiter, peek, depth + 1)?, false).normalized();
+        fields.retain(|field| field.name != name);
+        fields.push(JsonField {
+            name,
+            value,
+            optional: false,
+        });
+        key = jiter.next_key().ok()?.map(str::to_owned);
     }
-
-    fn keyword(&mut self, word: &str, shape: JsonShape) -> Option<JsonShape> {
-        let end = self.at + word.len();
-        if self.bytes.get(self.at..end)? == word.as_bytes() {
-            self.at = end;
-            Some(shape)
-        } else {
-            None
-        }
-    }
-
-    fn value(&mut self, depth: usize) -> Option<JsonShape> {
-        if depth > MAX_DEPTH {
-            return None;
-        }
-        self.skip_space();
-        match *self.bytes.get(self.at)? {
-            b'n' => self.keyword("null", JsonShape::Null),
-            b't' => self.keyword("true", JsonShape::Boolean),
-            b'f' => self.keyword("false", JsonShape::Boolean),
-            b'"' => self.string().map(|_| JsonShape::String),
-            b'[' => self.array(depth),
-            b'{' => self.object(depth),
-            b'-' | b'0'..=b'9' => self.number(),
-            _ => None,
-        }
-    }
-
-    fn number(&mut self) -> Option<JsonShape> {
-        let start = self.at;
-        while self
-            .bytes
-            .get(self.at)
-            .is_some_and(|b| matches!(b, b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'))
-        {
-            self.at += 1;
-        }
-        let text = std::str::from_utf8(&self.bytes[start..self.at]).ok()?;
-        text.parse::<f64>().ok()?;
-        Some(if text.contains(['.', 'e', 'E']) {
-            JsonShape::Number
-        } else {
-            JsonShape::Integer
-        })
-    }
-
-    fn string(&mut self) -> Option<String> {
-        self.at += 1;
-        let mut out = Vec::new();
-        loop {
-            let byte = *self.bytes.get(self.at)?;
-            self.at += 1;
-            match byte {
-                b'"' => return String::from_utf8(out).ok(),
-                b'\\' => {
-                    let escape = *self.bytes.get(self.at)?;
-                    self.at += 1;
-                    match escape {
-                        b'n' => out.push(b'\n'),
-                        b't' => out.push(b'\t'),
-                        b'r' => out.push(b'\r'),
-                        b'b' => out.push(8),
-                        b'f' => out.push(12),
-                        b'"' | b'\\' | b'/' => out.push(escape),
-                        b'u' => {
-                            let hex = self.bytes.get(self.at..self.at + 4)?;
-                            let code =
-                                u32::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?;
-                            self.at += 4;
-                            let c = char::from_u32(code).unwrap_or('\u{fffd}');
-                            out.extend_from_slice(c.to_string().as_bytes());
-                        }
-                        _ => return None,
-                    }
-                }
-                byte => out.push(byte),
-            }
-        }
-    }
-
-    fn array(&mut self, depth: usize) -> Option<JsonShape> {
-        self.at += 1;
-        let mut element: Option<JsonValue> = None;
-        if !self.eat(b']') {
-            loop {
-                let item = JsonValue::new(self.value(depth + 1)?, false);
-                element = Some(match element {
-                    Some(seen) => JsonValue::unify(&seen, &item),
-                    None => item,
-                });
-                if self.eat(b']') {
-                    break;
-                }
-                if !self.eat(b',') {
-                    return None;
-                }
-            }
-        }
-        let element = element.unwrap_or_else(|| JsonValue::new(JsonShape::Never, false));
-        Some(JsonShape::Array(Box::new(element.normalized())))
-    }
-
-    fn object(&mut self, depth: usize) -> Option<JsonShape> {
-        self.at += 1;
-        let mut fields: Vec<JsonField> = Vec::new();
-        if !self.eat(b'}') {
-            loop {
-                self.skip_space();
-                if self.bytes.get(self.at) != Some(&b'"') {
-                    return None;
-                }
-                let name = self.string()?;
-                if !self.eat(b':') {
-                    return None;
-                }
-                let value = JsonValue::new(self.value(depth + 1)?, false).normalized();
-                fields.retain(|field| field.name != name);
-                fields.push(JsonField {
-                    name,
-                    value,
-                    optional: false,
-                });
-                if self.eat(b'}') {
-                    break;
-                }
-                if !self.eat(b',') {
-                    return None;
-                }
-            }
-        }
-        Some(JsonShape::Object(fields))
-    }
+    Some(JsonShape::Object(fields))
 }

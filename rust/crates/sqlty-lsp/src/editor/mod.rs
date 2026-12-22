@@ -26,7 +26,7 @@ mod completion;
 mod text;
 
 pub use completion::{completion, resolve};
-pub use text::{diff, LineIndex};
+pub use text::{diff, span, LineIndex};
 
 const RULES: &str = "https://sqlty.kuncar.dev/reference/rules/";
 

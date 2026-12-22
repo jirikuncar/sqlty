@@ -59,7 +59,7 @@ function schemaOf(options, cwd, project) {
   const own = options.schema !== undefined || options.migrationsDir !== undefined;
   const paths = own
     ? [options.schema ?? []].flat().map((file) => path.resolve(cwd, file))
-    : sqlFiles([project?.settings.schema ?? []].flat(), project?.base);
+    : sqlFiles([project?.settings.schema ?? project?.settings.migrations ?? []].flat(), project?.base);
   if (options.migrationsDir) paths.push(...sqlFiles([options.migrationsDir], cwd));
   const files = [...new Set(paths)].map((file) => {
     if (!fs.existsSync(file)) throw new Error(`sqlty: Schema file not found: ${file}`);

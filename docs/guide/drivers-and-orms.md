@@ -1,11 +1,11 @@
 ---
 title: "Typed SQL with Python drivers and ORMs"
-description: Where an ORM or database driver returns a different Python type than the raw value sqlty infers, for SQLAlchemy, Django and others, and what to annotate.
+description: Where an ORM or database driver returns a different Python type than the raw value SQLTy infers, for SQLAlchemy, Django and others, and what to annotate.
 ---
 
 # Drivers and ORMs
 
-sqlty types the value your database driver returns. When you run a query through
+SQLTy types the value your database driver returns. When you run a query through
 an ORM, the ORM may convert that value first, and its Python type can differ.
 This page lists where, and what to annotate.
 
@@ -14,7 +14,7 @@ expressions, and what each driver returns from live servers.
 
 ## The reference drivers
 
-| Dialect | sqlty follows | Other drivers |
+| Dialect | SQLTy follows | Other drivers |
 |---------|---------------|---------------|
 | `postgres` | psycopg 3 | asyncpg returns `json`/`jsonb` as `str`, `bit` as `asyncpg.BitString`, ranges as `asyncpg.Range`, which [`driver = "asyncpg"`](../reference/configuration.md#driver) types; psycopg2 returns `bytea` as `memoryview`, and `uuid` and `inet` as `str` unless you register their adapters |
 | `mysql` | PyMySQL | mysqlclient agrees, except that it returns a zero date as `None` where PyMySQL returns `str` |
@@ -24,7 +24,7 @@ The full table, with the reason for each type, is [Type mapping](../reference/ty
 
 ## Where ORMs convert
 
-| Value | Driver returns (sqlty) | ORMs return |
+| Value | Driver returns (SQLTy) | ORMs return |
 |-------|------------------------|-------------|
 | SQLite `DATE`, `DATETIME`, `TIME` | `str` | `datetime.date`, `datetime.datetime`, `datetime.time` (all of them) |
 | SQLite `BOOLEAN` | `int` | `bool` |
@@ -40,7 +40,7 @@ The full table, with the reason for each type, is [Type mapping](../reference/ty
 ## What to annotate
 
 Annotate what reaches your code. If you run the query through the driver, as
-`SQL[T]` and `sqlty.drivers.psycopg` do, that is the driver's type, and sqlty
+`SQL[T]` and `sqlty.drivers.psycopg` do, that is the driver's type, and SQLTy
 checks it:
 
 ```toml
@@ -77,7 +77,7 @@ If something converts the values before your code sees them, such as an ORM or
 `sqlite3` with `detect_types`, say what it returns with
 [`[tool.sqlty.types]`](../reference/configuration.md#types): by SQL type, or by
 column for a value stored in a type that doesn't say what it is, such as a
-duration in microseconds. sqlty then checks the converted types:
+duration in microseconds. SQLTy then checks the converted types:
 
 ```toml
 [tool.sqlty.types]
@@ -117,7 +117,7 @@ prefer `types` when every query of the project is converted the same way.
 
 ## Expressions ORMs type differently
 
-Some ORMs give an expression a type the database does not return. sqlty follows
+Some ORMs give an expression a type the database does not return. SQLTy follows
 the database:
 
 | Expression | Database returns | ORM says |

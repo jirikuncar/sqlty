@@ -1,10 +1,10 @@
 ---
-description: How to adopt sqlty in an existing Python codebase one module or one query at a time, turning untyped raw SQL into typed queries without breaking code.
+description: How to adopt SQLTy in an existing Python codebase one module or one query at a time, turning untyped raw SQL into typed queries without breaking code.
 ---
 
 # Migration
 
-sqlty only acts on strings that start with `--sql` (or `-- sql`), so you can adopt it one
+SQLTy only acts on strings that start with `--sql` (or `-- sql`), so you can adopt it one
 module, or one query, at a time. Unconverted code keeps working.
 
 ## Before and after
@@ -84,7 +84,7 @@ as it is (see the next step).
 
 ### 2. Mark untyped queries
 
-Turn on the sentinel so queries sqlty cannot type are visible instead of
+Turn on the sentinel so queries SQLTy cannot type are visible instead of
 silently left as strings:
 
 ```toml
@@ -135,7 +135,7 @@ report a stale `T`; do not strip it. See
 ## Pitfalls
 
 **`--sql` followed by a space.** `"--sql SELECT ..."` is a SQL comment: the
-query is empty to sqlty and the string is never wrapped. Use a newline.
+query is empty to SQLTy and the string is never wrapped. Use a newline.
 `sqlty check` reports it as
 [`inline-sql-comment`](../reference/rules/inline-sql-comment.md).
 

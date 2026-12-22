@@ -36,6 +36,7 @@ pub(super) fn key_of(settings: &FileSettings) -> Key {
 pub struct Against {
     pub(super) key: Key,
     pub(super) schema: Option<Schema>,
+    pub(super) migrations: Option<Arc<str>>,
 }
 
 impl Against {
@@ -43,6 +44,7 @@ impl Against {
         Self {
             key: key_of(settings),
             schema: settings.schema.clone(),
+            migrations: settings.migrations_sql.clone(),
         }
     }
 
@@ -50,6 +52,7 @@ impl Against {
         Self {
             key: (None, own.dialect, own.types.clone()),
             schema: None,
+            migrations: None,
         }
     }
 

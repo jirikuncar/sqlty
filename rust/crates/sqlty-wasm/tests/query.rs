@@ -391,6 +391,11 @@ fn query_rejects_a_typescript_driver_of_another_dialect() {
             "better-sqlite3",
             "driver \"better-sqlite3\" does not fit dialect \"postgres\"; use \"postgres\"",
         ),
+        (
+            "postgres",
+            "slonik",
+            "driver \"slonik\" is not one of: better-sqlite3, mysql2, pg, postgres",
+        ),
     ];
     for (dialect, driver, error) in cases {
         let request = json!({"op": "query", "sql": "SELECT 1", "dialect": dialect, "typescript": {"driver": driver}});
@@ -961,4 +966,72 @@ fn a_go_column_or_parameter_answers_the_types_entry_it_is_configured_by() {
         [json!("github.com/google/uuid.UUID"), json!("int")]
     );
     assert_eq!(answer("python")["columns"][0].get("configured"), None);
+}
+
+#[test]
+fn every_typescript_and_go_value_entry_types_a_column() {
+    let cases = [
+        (
+            "typescript.pg.reads",
+            "postgres",
+            json!({"typescript": {"driver": "pg"}}),
+            "SELECT CAST('1 day' AS INTERVAL) AS v",
+            json!("import(\"postgres-interval\").IPostgresInterval"),
+        ),
+        (
+            "typescript.postgres.reads",
+            "postgres",
+            json!({"typescript": {}}),
+            "SELECT true AS v",
+            json!("boolean"),
+        ),
+        (
+            "typescript.mysql2.reads",
+            "mysql",
+            json!({"typescript": {}}),
+            "SELECT CAST('2024-01-02' AS DATE) AS v",
+            json!("Date | null"),
+        ),
+        (
+            "typescript.better-sqlite3.reads",
+            "sqlite",
+            json!({"typescript": {}}),
+            "SELECT json_object('a', 1) AS v",
+            json!("string"),
+        ),
+        (
+            "go.pgx.scans",
+            "postgres",
+            json!({"language": "go"}),
+            "SELECT CAST(1 AS SMALLINT) AS v",
+            json!(["int16", "int32", "int64", "int"]),
+        ),
+        (
+            "go.mysql.scans",
+            "mysql",
+            json!({"language": "go"}),
+            "SELECT CAST('2024-01-02' AS DATE) AS v",
+            json!(["time.Time", "string", "[]byte"]),
+        ),
+        (
+            "go.sqlite3.scans",
+            "sqlite",
+            json!({"language": "go"}),
+            "SELECT CAST(1 AS INTEGER) AS v",
+            json!(["int64", "int"]),
+        ),
+    ];
+    for (entry, dialect, asked, sql, expected) in cases {
+        let mut request = json!({"op": "query", "sql": sql, "dialect": dialect});
+        for (key, value) in asked.as_object().into_iter().flatten() {
+            request[key] = value.clone();
+        }
+        let column = &ask(&request)["columns"][0];
+        let found = if expected.is_array() {
+            &column["types"]
+        } else {
+            &column["type"]
+        };
+        assert_eq!(found, &expected, "{entry}");
+    }
 }

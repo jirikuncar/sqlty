@@ -40,7 +40,10 @@ fn variants(module: &str) -> String {
     ) {
         Some(Found::Variants(found)) => found
             .iter()
-            .map(|variant| format!("{} {:?}", variant.query, variant.lines))
+            .map(|variant| {
+                let lines: Vec<usize> = variant.lines.iter().map(|line| line.line).collect();
+                format!("{} {lines:?}", variant.query)
+            })
             .collect::<Vec<_>>()
             .join(" | "),
         Some(Found::Unchecked { composed, reason }) => {

@@ -4,7 +4,7 @@ Status: Accepted (recorded 2026-12-08)
 
 ## Context
 
-sqlty runs in several hosts: the CLI and `sqlty server` (Rust), the Python extension, the WebAssembly engine behind the docs playground, VS Code web and the ESLint plugin, and the Go module through `sqlty-ffi`. Logic written in one host's language helps only that host: the playground, the language server and the next host would each need their own copy, and the copies drift. The Go analyzer kept its own SQL-to-Go type tables and the ESLint plugin composed SQL from templates, judged driver values and wrote row types in JavaScript; both moved into the engine.
+SQLTy runs in several hosts: the CLI and `sqlty server` (Rust), the Python extension, the WebAssembly engine behind the docs playground, VS Code web and the ESLint plugin, and the Go module through `sqlty-ffi`. Logic written in one host's language helps only that host: the playground, the language server and the next host would each need their own copy, and the copies drift. The Go analyzer kept its own SQL-to-Go type tables and the ESLint plugin composed SQL from templates, judged driver values and wrote row types in JavaScript; both moved into the engine.
 
 ## Decisions
 

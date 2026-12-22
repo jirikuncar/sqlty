@@ -16,7 +16,7 @@ Default severity: **warn**
 Reports a new statement that rewrites a table that already has rows:
 `ADD COLUMN` with a default that calls a volatile function (a PostgreSQL built-in such as
 `gen_random_uuid()`, `random()` or `clock_timestamp()`, a `uuid-ossp` or `pgcrypto` generator,
-or a function the schema creates without `IMMUTABLE` or `STABLE`; one sqlty cannot classify is
+or a function the migrations create without `IMMUTABLE` or `STABLE`; one SQLTy cannot classify is
 [`unknown-default-volatility`](unknown-default-volatility.md)), a `serial` type, an identity column or a
 stored generated column; `ALTER COLUMN ... TYPE` to a type that needs a rewrite,
 or with a `USING` expression that computes a new value;
@@ -31,13 +31,13 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR(100), score NUMERIC(5,
 
 ```sql migration
 SET lock_timeout = '2s';
--- error: [table-rewrite] "adding `token` rewrites `users` under an ACCESS EXCLUSIVE lock: its default calls gen_random_uuid(), which is volatile, so each row gets its own value"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while adding `token` rewrites it: its default calls gen_random_uuid(), which is volatile, so each row gets its own value"
 ALTER TABLE users ADD COLUMN token UUID DEFAULT gen_random_uuid();
--- error: [table-rewrite] "changing `id` to BIGINT rewrites `users` and its indexes under an ACCESS EXCLUSIVE lock"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while changing `id` to BIGINT rewrites it and its indexes"
 ALTER TABLE users ALTER COLUMN id TYPE BIGINT;
--- error: [table-rewrite] "`VACUUM FULL` rewrites the table under an ACCESS EXCLUSIVE lock"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while `VACUUM FULL` rewrites it"
 VACUUM FULL users;
--- error: [table-rewrite] "`REPACK` rewrites the table under an ACCESS EXCLUSIVE lock, blocking reads and writes until it finishes: rebuild it online with `REPACK (CONCURRENTLY)`, outside a transaction block"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while `REPACK` rewrites it: rebuild it online with `REPACK (CONCURRENTLY)`, outside a transaction block"
 REPACK users;
 ```
 
@@ -60,11 +60,11 @@ the new type, is judged by the type change alone:
 
 ```sql migration
 SET lock_timeout = '2s';
--- error: [table-rewrite] "`USING n + 1` on `n` rewrites `users` and its indexes under an ACCESS EXCLUSIVE lock"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while `USING n + 1` on `n` rewrites it and its indexes"
 ALTER TABLE users ALTER COLUMN n TYPE INTEGER USING n + 1;
--- error: [table-rewrite] "`USING upper(email)` on `email` rewrites `users`"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while `USING upper(email)` on `email` rewrites it"
 ALTER TABLE users ALTER COLUMN email TYPE VARCHAR(200) USING upper(email);
--- error: [table-rewrite] "`USING id` on `n` rewrites `users`"
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while `USING id` on `n` rewrites it"
 ALTER TABLE users ALTER COLUMN n TYPE INTEGER USING id;
 ```
 

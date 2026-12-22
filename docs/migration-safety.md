@@ -1,6 +1,6 @@
 ---
 title: "Zero-downtime PostgreSQL migration linting"
-description: "How sqlty breaking lints new PostgreSQL migrations for blocking locks, table rewrites and failing DDL from your schema files, and how it compares with Squawk."
+description: "How sqlty breaking lints new PostgreSQL migrations for blocking locks, table rewrites and failing DDL from your migrations, and how it compares with Squawk."
 ---
 
 # Zero-downtime PostgreSQL migrations
@@ -32,7 +32,7 @@ CREATE TABLE orders (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL, total NUMER
 SET lock_timeout = '2s';
 -- error: [add-required-column] "adding `plan` as NOT NULL without a DEFAULT fails when `users` has rows: add it nullable or with a default"
 ALTER TABLE users ADD COLUMN plan TEXT NOT NULL;
--- error: [constraint-scan] "adding the constraint checks every row of `orders` while it blocks writes: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+-- error: [constraint-scan] "SHARE ROW EXCLUSIVE lock on `orders` and `users` blocks writes while the constraint checks every row of `orders`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
 ALTER TABLE orders ADD CONSTRAINT orders_user FOREIGN KEY (user_id) REFERENCES users (id);
 -- error: [unbatched-backfill] "changes every matching row of `orders` in one statement: it holds their row locks and grows the WAL until it ends; change them in batches by key, `WHERE id IN (SELECT id ... LIMIT 5000)`"
 UPDATE orders SET total = 0;
@@ -60,8 +60,8 @@ as long as it runs:
 |------|---------|
 | [`missing-concurrently`](reference/rules/missing-concurrently.md) | an index built or dropped without `CONCURRENTLY` |
 | [`table-rewrite`](reference/rules/table-rewrite.md) | a statement that rewrites the table: a volatile default, a type change that is not binary coercible, `VACUUM FULL` |
-| [`unknown-default-volatility`](reference/rules/unknown-default-volatility.md) | a new column's default that calls a function sqlty cannot tell is not volatile |
-| [`constraint-scan`](reference/rules/constraint-scan.md) | a constraint, `SET NOT NULL` or a new partition that checks every row while it blocks writes |
+| [`unknown-default-volatility`](reference/rules/unknown-default-volatility.md) | a new column's default that calls a function SQLTy cannot tell is not volatile |
+| [`constraint-scan`](reference/rules/constraint-scan.md) | a constraint, `SET NOT NULL` or a new partition that checks every row while it holds its lock |
 | [`missing-lock-timeout`](reference/rules/missing-lock-timeout.md) | a lock that blocks writes taken before `SET lock_timeout` |
 | [`multi-table-lock`](reference/rules/multi-table-lock.md) | a transaction that locks several tables against writes |
 | [`locked-backfill`](reference/rules/locked-backfill.md) | an `UPDATE` or `DELETE` of a table its transaction locked |
@@ -172,14 +172,18 @@ covers which files are read and how each database of a configuration is judged.
 
 ## Where the migrations come from
 
-`schema` names the files `sqlty breaking` reads. Point it at your SQL
-migrations, or at the SQL your migration tool writes for them:
+`migrations` names the files `sqlty breaking` judges. Point it at your SQL
+migrations, or at the SQL your migration tool writes for them, and `schema` at a dump
+of the result, if you keep one:
 
-| Tool | Schema files |
+| Tool | `migrations` |
 |------|--------------|
 | Plain SQL, Flyway | the migration directory |
+| golang-migrate | `db/migrations/*.up.sql`, leaving the down migrations out |
 | Alembic | the output of `alembic upgrade head --sql`; see the [Alembic recipe](recipes/alembic.md) |
-| A `pg_dump --schema-only` dump | not judged: it describes the result, not the steps |
+
+A `pg_dump --schema-only` dump goes in `schema`: it describes the result, not the
+steps, so it gives the types and is never judged.
 
 [Schema changes in CI](recipes/migration.md#schema-changes-in-ci) shows how to
 run `sqlty breaking` on every pull request.

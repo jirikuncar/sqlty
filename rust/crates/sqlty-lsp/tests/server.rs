@@ -8,11 +8,14 @@
     reason = "a test fails on any unexpected answer"
 )]
 
+use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+mod pipe;
 
 use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
 use serde_json::{json, Value};
@@ -20,7 +23,7 @@ use serde_json::{json, Value};
 use sqlty_sql::analyzer::{load_schema_with_skipped, Schema};
 
 use sqlty_lsp::{
-    run, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace, EXIT_GRACE,
+    serve, CompletionContext, Diagnostic, Edit, Related, Settings, Severity, Workspace, EXIT_GRACE,
 };
 
 fn uri(path: &Path) -> String {
@@ -42,6 +45,8 @@ static HOLD: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicBool = AtomicBool::new(false);
 static RESUME: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
+static CLOSING_RESUME: AtomicBool = AtomicBool::new(false);
+static CLOSING_PAUSED: AtomicBool = AtomicBool::new(false);
 static UNSTALL: AtomicBool = AtomicBool::new(false);
 static LOADED: AtomicBool = AtomicBool::new(false);
 
@@ -74,6 +79,15 @@ impl Workspace for Fake {
         }
         if text.contains("pause") {
             PAUSED.store(false, Ordering::SeqCst);
+        }
+        if text.contains("closing") {
+            CLOSING_PAUSED.store(true, Ordering::SeqCst);
+        }
+        while text.contains("closing") && !CLOSING_RESUME.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if text.contains("closing") {
+            CLOSING_PAUSED.store(false, Ordering::SeqCst);
         }
         while text.contains("stall") && !UNSTALL.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
@@ -235,27 +249,23 @@ impl Client {
     }
 
     fn with(capabilities: &Value, folders: &Value, options: &Value) -> Self {
-        let (server, connection) = Connection::memory();
         let opened = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&opened);
-        let server = std::thread::spawn(move || {
-            run(&server, move |root: &Path, settings: &Settings| {
-                count.fetch_add(1, Ordering::SeqCst);
-                while root.ends_with("loading") && !LOADED.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                if root.ends_with("broken") {
-                    Err("schema.sql does not exist".to_string())
-                } else {
-                    Ok(Fake {
-                        root: root.to_path_buf(),
-                        settings: settings.clone(),
-                        generation: count.load(Ordering::SeqCst),
-                        checked: String::new(),
-                    })
-                }
-            })
-            .map_err(|error| error.to_string())
+        let (connection, server) = pipe::connect(move |root: &Path, settings: &Settings| {
+            count.fetch_add(1, Ordering::SeqCst);
+            while root.ends_with("loading") && !LOADED.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if root.ends_with("broken") {
+                Err("schema.sql does not exist".to_string())
+            } else {
+                Ok(Fake {
+                    root: root.to_path_buf(),
+                    settings: settings.clone(),
+                    generation: count.load(Ordering::SeqCst),
+                    checked: String::new(),
+                })
+            }
         });
         let mut client = Self {
             connection,
@@ -359,6 +369,86 @@ impl Client {
 
 fn utf8() -> Value {
     json!({"general": {"positionEncodings": ["utf-8", "utf-16"]}})
+}
+
+fn edit(line: u32, from: u32, to: u32, text: &str) -> Value {
+    json!({"range": {"start": {"line": line, "character": from}, "end": {"line": line, "character": to}}, "text": text})
+}
+
+fn bad_at(published: &Value) -> Vec<(u64, u64, u64)> {
+    published
+        .pointer("/diagnostics")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let at = |path: &str| d.pointer(path).and_then(Value::as_u64).unwrap();
+            (
+                at("/range/start/line"),
+                at("/range/start/character"),
+                at("/range/end/character"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn changes_replace_their_ranges_in_order() {
+    for (capabilities, inserted_at, found) in [
+        (json!({}), 1, vec![(0, 1, 4), (1, 0, 3)]),
+        (utf8(), 2, vec![(0, 2, 5), (1, 0, 3)]),
+    ] {
+        let mut client = Client::start(&capabilities);
+        let uri = "file:///work/q.py";
+        client.open_checked(uri, "éé\nzz\n");
+        let changes = json!([
+            edit(1, 0, 2, "bad"),
+            edit(0, inserted_at, inserted_at, "bad")
+        ]);
+        client.notify(
+            "textDocument/didChange",
+            json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": changes}),
+        );
+        let published = client.notification("textDocument/publishDiagnostics");
+        assert_eq!(published["version"], 2);
+        assert_eq!(bad_at(&published), found, "{capabilities}");
+        client.change(uri, 3, "x = bad\n");
+        let published = client.notification("textDocument/publishDiagnostics");
+        assert_eq!(bad_at(&published), vec![(0, 4, 7)]);
+        client.shutdown();
+    }
+}
+
+#[test]
+fn a_character_past_its_line_end_edits_before_the_line_break() {
+    for text in ["ab\nc\n", "ab\r\nc\r\n", "ab\rc\r"] {
+        let mut client = Client::start(&json!({}));
+        let uri = "file:///work/q.py";
+        client.open_checked(uri, text);
+        let changes = json!([edit(0, 9, 9, " bad"), edit(1, 0, 99, "bad")]);
+        client.notify(
+            "textDocument/didChange",
+            json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": changes}),
+        );
+        let published = client.notification("textDocument/publishDiagnostics");
+        assert_eq!(bad_at(&published), vec![(0, 3, 6), (1, 0, 3)], "{text:?}");
+        client.shutdown();
+    }
+}
+
+#[test]
+fn a_change_past_the_end_appends_and_a_reversed_range_inserts() {
+    let mut client = Client::start(&json!({}));
+    let uri = "file:///work/q.py";
+    client.open_checked(uri, "x\n");
+    let changes = json!([edit(9, 0, 0, "bad"), edit(0, 1, 0, " bad")]);
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": changes}),
+    );
+    let published = client.notification("textDocument/publishDiagnostics");
+    assert_eq!(bad_at(&published), vec![(0, 2, 5), (1, 0, 3)]);
+    client.shutdown();
 }
 
 #[test]
@@ -746,18 +836,14 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
         ),
     ] {
         let signatures = options.pointer("/signatureHelp/enable") != Some(&json!(false));
-        let (server, connection) = Connection::memory();
-        let thread = std::thread::spawn(move || {
-            run(&server, |_: &Path, _: &Settings| -> Result<Fake, String> {
-                Err(String::new())
-            })
-            .map_err(|error| error.to_string())
-        });
+        let (connection, thread) =
+            pipe::connect(|_: &Path, _: &Settings| -> Result<Fake, String> { Err(String::new()) });
         let mut client = Client::unloaded(connection, thread);
         let result = client.request(
             "initialize",
             json!({"capabilities": {}, "initializationOptions": options}),
         );
+        assert_eq!(result["capabilities"]["textDocumentSync"]["change"], 2);
         let tokens = &result["capabilities"]["semanticTokensProvider"];
         if highlighting {
             assert_eq!(tokens["full"], true);
@@ -812,13 +898,8 @@ fn completion_hover_and_highlighting_are_advertised_unless_off() {
 
 #[test]
 fn a_request_before_initialized_is_answered() {
-    let (server, connection) = Connection::memory();
-    let thread = std::thread::spawn(move || {
-        run(&server, |_: &Path, _: &Settings| -> Result<Fake, String> {
-            Err(String::new())
-        })
-        .map_err(|error| error.to_string())
-    });
+    let (connection, thread) =
+        pipe::connect(|_: &Path, _: &Settings| -> Result<Fake, String> { Err(String::new()) });
     let mut client = Client::unloaded(connection, thread);
     client.request("initialize", json!({"capabilities": {}}));
     let answer = client.request(
@@ -1501,7 +1582,7 @@ fn stdio_serves_standard_input_and_output() {
         json!({"jsonrpc": "2.0", "method": "exit"}),
     ] {
         let body = message.to_string();
-        std::io::Write::write_all(
+        io::Write::write_all(
             &mut input,
             format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes(),
         )
@@ -1707,18 +1788,18 @@ fn a_buffer_closed_as_its_check_ends_is_left_with_no_diagnostics() {
     let client = Client::start(&json!({}));
     let uris: Vec<String> = (0..100).map(|i| format!("file:///work/q{i}.py")).collect();
     for uri in &uris {
-        RESUME.store(false, Ordering::SeqCst);
-        PAUSED.store(false, Ordering::SeqCst);
-        client.open(uri, "bad pause\n");
-        while !PAUSED.load(Ordering::SeqCst) {
+        CLOSING_RESUME.store(false, Ordering::SeqCst);
+        CLOSING_PAUSED.store(false, Ordering::SeqCst);
+        client.open(uri, "bad closing\n");
+        while !CLOSING_PAUSED.load(Ordering::SeqCst) {
             std::thread::yield_now();
         }
-        RESUME.store(true, Ordering::SeqCst);
+        CLOSING_RESUME.store(true, Ordering::SeqCst);
         client.notify(
             "textDocument/didClose",
             json!({"textDocument": {"uri": uri}}),
         );
-        while PAUSED.load(Ordering::SeqCst) {
+        while CLOSING_PAUSED.load(Ordering::SeqCst) {
             std::thread::yield_now();
         }
     }
@@ -1730,5 +1811,106 @@ fn a_buffer_closed_as_its_check_ends_is_left_with_no_diagnostics() {
     }
     for uri in &uris {
         assert_eq!(last[&json!(uri)]["diagnostics"], json!([]), "{uri}");
+    }
+}
+
+fn frame(body: &str) -> String {
+    format!("Content-Length: {}\r\n\r\n{body}", body.len())
+}
+
+fn framed(messages: &[Value]) -> String {
+    messages
+        .iter()
+        .map(|message| frame(&message.to_string()))
+        .collect()
+}
+
+fn served(input: &str) -> (Result<(), String>, String) {
+    let (mut answers, output) = io::pipe().unwrap();
+    let result = serve(
+        Cursor::new(input.as_bytes().to_vec()),
+        output,
+        |_: &Path, _: &Settings| -> Result<Fake, String> { Err(String::new()) },
+    )
+    .map_err(|error| error.to_string());
+    let mut text = String::new();
+    answers.read_to_string(&mut text).unwrap();
+    (result, text)
+}
+
+fn initialize() -> Value {
+    let folders = json!([{"uri": "file:///work", "name": "work"}]);
+    json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"capabilities": {}, "workspaceFolders": folders}})
+}
+
+#[test]
+fn requests_before_initialize_are_refused() {
+    let input = framed(&[
+        json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+        json!({"jsonrpc": "2.0", "id": 7, "method": "textDocument/hover", "params": {}}),
+    ]);
+    let (result, answers) = served(&input);
+    assert_eq!(result, Err("the client left before initialize".to_string()));
+    assert!(
+        answers.contains(r#""id":7,"error":{"code":-32002"#),
+        "{answers}"
+    );
+}
+
+#[test]
+fn text_in_any_key_order_and_bad_changes_are_read() {
+    let uri = "file:///work/q.py";
+    let text = "q = \"--sql\\nSELECT 1 FROM users\"\n";
+    let params_first = |method: &str, params: Value| {
+        frame(&format!(
+            r#"{{"params":{params},"jsonrpc":"2.0","method":"{method}"}}"#
+        ))
+    };
+    let opened =
+        json!({"textDocument": {"uri": uri, "languageId": "python", "version": 1, "text": ""}});
+    let changed =
+        json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": text}]});
+    let input = framed(&[
+        initialize(),
+        json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+    ]) + &params_first("textDocument/didOpen", opened)
+        + &params_first("textDocument/didChange", changed)
+        + &framed(&[
+            json!({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
+                "textDocument": {"uri": uri, "version": 3}, "contentChanges": 5}}),
+            json!({"jsonrpc": "2.0", "id": 9, "result": null}),
+            json!({"jsonrpc": "2.0", "id": 4, "method": "textDocument/didOpen", "params": 5}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}),
+            json!({"jsonrpc": "2.0", "method": "exit"}),
+        ]);
+    let (result, answers) = served(&input);
+    assert_eq!(result, Ok(()));
+    assert!(answers.contains(r#""id":3,"result":null"#), "{answers}");
+    assert!(answers.contains(r#""id":4,"error""#), "{answers}");
+}
+
+#[test]
+fn exit_without_shutdown_stops_the_server() {
+    let input = framed(&[initialize(), json!({"jsonrpc": "2.0", "method": "exit"})]);
+    assert_eq!(served(&input).0, Ok(()));
+}
+
+#[test]
+fn malformed_frames_are_errors() {
+    for (input, error) in [
+        ("Content-Length: 2\n\n{}".to_string(), "malformed header"),
+        ("Content-Length\r\n\r\n{}".to_string(), "malformed header"),
+        ("Content-Length: x\r\n\r\n".to_string(), "invalid digit"),
+        (
+            "Content-Type: json\r\n\r\n{}".to_string(),
+            "no Content-Length",
+        ),
+        (frame("[]"), "invalid length"),
+        (frame("{"), "EOF"),
+    ] {
+        let (result, _) = served(&input);
+        let found = result.err().unwrap_or_default();
+        assert!(found.contains(error), "{input:?}: {found}");
     }
 }

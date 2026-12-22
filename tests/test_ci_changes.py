@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -50,6 +51,8 @@ def hit(*changed: str) -> set[str]:
     (["skills/sqlty/SKILL.md"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site", *MDTEST}),
     (["npm/wasm/engine.js"], {"playground", "vscode", "site"}),
     (["editors/vscode/src/extension.ts"], {"vscode"}),
+    (["editors/zed/src/lib.rs"], {"zed"}),
+    (["editors/zed/extension.toml"], {"zed", "python"}),
     (["src/sqlty/__init__.py"], {"python", "docs", *ENGINE, "vscode", "site"}),
     (["Makefile"], {"python", "bench", "playground", "site", "go"}),
     (["tests/test_cli.py"], {"python"}),
@@ -65,13 +68,13 @@ def hit(*changed: str) -> set[str]:
     (["rust/crates/sqlty-wasm/src/lib.rs"], {"sqlty-wasm", "sqlty-ffi", "vscode", "playground", "site", "go", "fuzz"}),
     (["rust/fuzz/tests/properties/unparse.rs"], {"fuzz"}),
     (["rust/crates/sqlty-cli/src/lib.rs"], {"sqlty-cli", "sqlty-ext", "python", "docs", *ENGINE, "vscode", "site"}),
-    (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "compat"}),
+    (["rust/crates/sqlty-sql/src/lib.rs"], EVERYTHING - {"sqlty-rules", "sqlty-drivers", "compat", "zed"}),
     (["rust/Cargo.lock"], EVERYTHING),
     (["rust/Cargo.toml"], EVERYTHING),
     (["uv.lock"], {"python", "docs", *ENGINE, "site"}),
     (["somewhere/new.txt"], EVERYTHING),
-    (["editors/vscode/syntaxes/sqlty.tmLanguage.json"], EVERYTHING - {"sqlty-rules", "compat"}),
-    (["docs/reference/rules/narrow-type.md"], EVERYTHING - {"compat"}),
+    (["editors/vscode/syntaxes/sqlty.tmLanguage.json"], EVERYTHING - {"sqlty-rules", "sqlty-drivers", "compat", "zed"}),
+    (["docs/reference/rules/narrow-type.md"], EVERYTHING - {"sqlty-drivers", "compat", "zed"}),
 ])
 # fmt: on
 def test_a_change_runs_its_packages_and_their_dependents(
@@ -222,6 +225,29 @@ def test_lint_builds_what_the_hooks_of_the_changed_files_need() -> None:
     assert f"extension=$(has '{hooks['sqlty-check-examples']['files']}')" in step["run"]
     assert f"extension=$(has '{hooks['sqlty-rewrite-examples']['files']}')" in step["run"]
     assert f"node=$(has '{hooks['vscode-check']['files']}')" in step["run"]
+
+
+@pytest.mark.parametrize(("changed", "every_file"), [("prek.toml", True), ("README.md", False)])
+def test_lint_checks_every_file_when_a_hook_changes(
+    tmp_path: Path, changed: str, every_file: bool
+) -> None:
+    import yaml
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("commit", "-qm", "base", "--allow-empty")
+    git("tag", "base")
+    (tmp_path / changed).touch()
+    git("add", changed)
+    git("commit", "-qm", "change")
+    lint = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text())["jobs"]["lint"]
+    [step] = [step for step in lint["steps"] if step.get("id") == "needs"]
+    output = tmp_path / "output"
+    env = {**os.environ, "BASE": "base", "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, check=True)
+    assert ("range=--all-files" in output.read_text().splitlines()) == every_file
 
 
 def test_the_coverage_workspace_build_leaves_out_the_extension() -> None:

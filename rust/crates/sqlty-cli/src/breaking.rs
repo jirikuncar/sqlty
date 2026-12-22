@@ -39,7 +39,7 @@ pub use snapshot::Snapshot;
 pub struct Args {
     /// Files or directories to check, in both revisions (default: current directory)
     paths: Vec<PathBuf>,
-    /// Find the repository from DIR and check DIR when no path is named; the sqlty
+    /// Find the repository from DIR and check DIR when no path is named; the `sqlty`
     /// executable outside a Python environment looks for the project's .venv from DIR
     ///
     /// Paths on the command line, --against and --save stay relative to the current
@@ -158,6 +158,7 @@ impl Schemas for SchemaFiles {
         Ok(Against {
             key: (Some(Arc::clone(&self.sql)), own.dialect, own.types.clone()),
             schema: Some(schema),
+            migrations: None,
         })
     }
 
@@ -368,7 +369,9 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
         .workspace
         .schema_sources()?
         .into_iter()
-        .filter(|source| source.settings.dialect == "postgres")
+        .filter(|source| {
+            source.settings.dialect == "postgres" && !source.settings.migration_files.is_empty()
+        })
         .collect();
     if sources.is_empty() {
         return Ok(Vec::new());
@@ -404,10 +407,10 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
     let mut seen: HashMap<Vec<PathBuf>, usize> = HashMap::new();
     let mut sets: Vec<Migrations> = Vec::new();
     for source in sources {
-        let files = &source.settings.schema_files;
+        let files = &source.settings.migration_files;
         let shown: Vec<PathBuf> = files.iter().map(|path| project::normalized(path)).collect();
         let rules = source
-            .files
+            .migrations
             .iter()
             .map(|settings| Checker::of(settings, None).rules);
         let at = match seen.get(&shown) {
@@ -448,6 +451,15 @@ fn migration_sets(head: &mut Revision<Workspace>) -> Result<Vec<Migrations>, Str
     Ok(sets)
 }
 
+const NO_MIGRATIONS: &str = "sqlty: no `migrations` file is configured, so no migration is judged; see https://sqlty.kuncar.dev/guide/breaking-changes/#migrations-that-lock-tables\n";
+
+fn has_postgres_schema(head: &mut Revision<Workspace>) -> Result<bool, String> {
+    let sources = head.workspace.schema_sources()?;
+    Ok(sources
+        .iter()
+        .any(|source| source.settings.dialect == "postgres"))
+}
+
 fn migrations(
     against: &str,
     sets: &[Migrations],
@@ -465,11 +477,11 @@ fn migrations(
                 Probe::File(path) => schemas.against(path, own)?,
                 Probe::Database(directory, name) => schemas.database(directory, name, own)?,
             };
-            let Some(baseline) = other.key.0 else {
+            let Some(baseline) = other.migrations else {
                 continue;
             };
             if !asked.insert(address(&baseline))
-                || Some(&baseline) == own.schema_sql.as_ref()
+                || Some(&baseline) == own.migrations_sql.as_ref()
                 || !judged.insert(Arc::clone(&baseline))
             {
                 continue;
@@ -583,6 +595,10 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
         true => Vec::new(),
         false => migration_sets(&mut head)?,
     };
+    let judging = (baselines.iter()).any(|baseline| !matches!(baseline, Baseline::SchemaFiles(..)));
+    if judging && !args.quiet && sets.is_empty() && has_postgres_schema(&mut head)? {
+        host.err(NO_MIGRATIONS);
+    }
     let mut findings = Vec::new();
     for baseline in &mut baselines {
         let label = baseline.label().to_string();
@@ -884,7 +900,7 @@ fn checkout(checkout: &Path, paths: &[PathBuf]) -> Result<(), String> {
     };
     for found in found.into_iter().flatten() {
         let table = &found.config.table;
-        let entries: Vec<String> = ["schema", "queries"]
+        let entries: Vec<String> = ["schema", "migrations", "queries"]
             .iter()
             .filter_map(|key| table.get(*key))
             .flat_map(|value| match value {
@@ -1072,7 +1088,6 @@ mod tests {
         std::fs::remove_dir_all(&root).expect("removes");
     }
 
-    const USERS: &str = "CREATE TABLE users (id INT, bio TEXT);\n";
     const EVENTS: &str = "CREATE TABLE events (id INT, at TIMESTAMP);\n";
     const INDEX: &str = "SET lock_timeout = '1s';\nCREATE INDEX events_at ON events (at);\n";
 
@@ -1083,24 +1098,26 @@ mod tests {
 
     #[test]
     fn migrations_are_read_when_a_baseline_first_differs_and_once() {
-        let root = project(
-            "once",
-            &[
-                ("pyproject.toml", "[tool.sqlty]\nschema = \"migrations/\"\n"),
-                ("migrations/0001.sql", EVENTS),
-                ("migrations/0002.sql", INDEX),
-            ],
+        let config = (
+            "pyproject.toml",
+            "[tool.sqlty]\nmigrations = \"migrations/\"\n",
         );
+        let root = project("once", &[config, ("migrations/0001.sql", EVENTS)]);
+        let mut saved = snapshot(&root);
+        std::fs::write(root.join("migrations/0002.sql"), INDEX).expect("writes");
         let mut head = open(&root);
         let sets = migration_sets(&mut head).expect("reads");
-        let same = sets[0].settings.schema_sql.clone().expect("a schema");
-        let found = |sql: &str| judged(migrations("b", &sets, &mut schema_files(sql)).expect("ok"));
-        assert_eq!(found(&same), []);
+        let found =
+            |schemas: &mut dyn Schemas| judged(migrations("b", &sets, schemas).expect("ok"));
+        assert_eq!(found(&mut open(&root)), []);
+        let mut files = schema_files(EVENTS);
+        assert_eq!(found(&mut files), []);
+        assert_eq!(found(&mut files), []);
         assert!(sets[0].texts.get().is_none());
         let expected = [(PathBuf::from("migrations/0002.sql"), "missing-concurrently")];
-        assert_eq!(found(EVENTS), expected);
+        assert_eq!(found(&mut saved), expected);
         assert!(sets[0].texts.get().is_some());
-        assert_eq!(found(&format!("{EVENTS}{USERS}")), expected);
         std::fs::remove_dir_all(&root).expect("removes");
+        std::fs::remove_file(root.with_extension("json")).expect("removes");
     }
 }

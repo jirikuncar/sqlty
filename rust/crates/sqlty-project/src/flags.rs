@@ -32,13 +32,16 @@ pub enum Configs {
 pub struct Flags {
     /// Which configuration each directory reads.
     pub configs: Configs,
-    /// The `-c` assignments, validated; `schema` is taken out into [`Flags::schema`], the
-    /// discovery keys by [`Flags::take_discovery`].
+    /// The `-c` assignments, validated; `schema` and `migrations` are taken out into
+    /// [`Flags::schema`] and [`Flags::migrations`], the discovery keys by
+    /// [`Flags::take_discovery`].
     pub overrides: Table,
     /// `--error/--warn/--ignore`, the last flag of a rule winning.
     pub severities: Vec<(String, String)>,
     /// `--schema`, or `-c schema`: schema entries for every file, relative to `cwd`.
     pub schema: Option<Value>,
+    /// `--migrations`, or `-c migrations`: migration entries for every file, relative to `cwd`.
+    pub migrations: Option<Value>,
     /// `--dialect`.
     pub dialect: Option<String>,
     /// `--untyped`.
@@ -76,6 +79,7 @@ impl Flags {
         };
         let mut overrides = parse_overrides(assignments)?;
         let schema = overrides.remove("schema");
+        let migrations = overrides.remove("migrations");
         for (rule, severity) in &severities {
             if Rule::parse(rule).is_none() && Group::parse(rule).is_none() {
                 let mut names: Vec<&str> = Rule::ALL.iter().map(|rule| rule.name()).collect();
@@ -91,6 +95,7 @@ impl Flags {
             overrides,
             severities,
             schema,
+            migrations,
             cwd: cwd.to_path_buf(),
             ..Self::default()
         })

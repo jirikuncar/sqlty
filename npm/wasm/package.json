@@ -1,7 +1,7 @@
 {
   "name": "@sqlty/wasm",
   "version": "0.10.0",
-  "description": "The sqlty engine as WebAssembly: type-check, complete and fix the SQL in Python source from a browser, an editor or Node.js",
+  "description": "The SQLTy engine as WebAssembly: type-check, complete and fix the SQL in Python source from a browser, an editor or Node.js",
   "keywords": [
     "sql",
     "raw-sql",

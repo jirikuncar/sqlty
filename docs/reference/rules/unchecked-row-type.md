@@ -3,7 +3,7 @@ order: 357
 group: "rewrite"
 severity: "error"
 fixable: false
-summary: "Row type sqlty cannot check, such as a union"
+summary: "Row type SQLTy cannot check, such as a union"
 origin: "Python"
 ---
 
@@ -13,7 +13,7 @@ Default severity: **error**
 
 ## What it does
 
-Flags a row type sqlty cannot check against its query: a union of row types
+Flags a row type SQLTy cannot check against its query: a union of row types
 (`SQL[A | B]`, `SQL[Union[A, B]]`, a `type Row = A | B` alias) or
 `SQL[Annotated[X, ...]]`. Without a schema whose `CHECK` splits the table into arms, as
 here, `SQL[Card | Iban]` stays unchecked:
@@ -58,7 +58,7 @@ recognized, `t.Union` through `import typing as t` is not.
 
 ## Why is this bad?
 
-sqlty would check nothing: a member whose fields do not match the query, or a
+SQLTy would check nothing: a member whose fields do not match the query, or a
 column that can be NULL under a `str` field, goes unreported. The psycopg
 helpers build a union of tuples or of `TypedDict`s, but raise `TypeError` for a union of
 other classes, even one `check` accepts.

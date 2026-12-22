@@ -2,7 +2,7 @@
 
 PostgreSQL stores a non-volatile default once and fills existing rows from it, but computes a
 volatile one for every row, rewriting the table. `table-rewrite` reports a default that calls a
-volatile function; `unknown-default-volatility` reports one that calls a function sqlty cannot
+volatile function; `unknown-default-volatility` reports one that calls a function SQLTy cannot
 classify.
 
 `against.sql`:
@@ -21,15 +21,15 @@ CREATE FUNCTION app.encrypt(t TEXT) RETURNS BYTEA LANGUAGE plpgsql AS $$ BEGIN R
 CREATE FUNCTION app.fixed_code() RETURNS TEXT LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN 'x'; END $$;
 ```
 
-## A function sqlty does not know
+## A function SQLTy does not know
 
 ```sql migration
 SET lock_timeout = '1s';
--- error: [unknown-default-volatility] "adding `code` may rewrite `users` under an ACCESS EXCLUSIVE lock: its default calls make_code(), which sqlty cannot classify; declare it IMMUTABLE or STABLE in the schema, or add the column without the default, backfill in batches, then set the default"
+-- error: [unknown-default-volatility] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while adding `code` may rewrite it: its default calls make_code(), which SQLTy cannot classify; declare it IMMUTABLE or STABLE in a migration, or add the column without the default, backfill in batches, then set the default"
 ALTER TABLE users ADD COLUMN code TEXT DEFAULT make_code();
--- error: [unknown-default-volatility] "its default calls app.make_code(), which sqlty cannot classify"
+-- error: [unknown-default-volatility] "its default calls app.make_code(), which SQLTy cannot classify"
 ALTER TABLE users ADD COLUMN app_code TEXT DEFAULT app.make_code();
--- error: [unknown-default-volatility] "its default calls make_code(), which sqlty cannot classify"
+-- error: [unknown-default-volatility] "its default calls make_code(), which SQLTy cannot classify"
 ALTER TABLE users ADD COLUMN padded TEXT DEFAULT lpad(make_code(), 8, other_code());
 ```
 
@@ -124,13 +124,13 @@ PostgreSQL may inline an SQL-language function and judge its body instead, so on
 
 ```sql migration
 SET lock_timeout = '1s';
--- error: [unknown-default-volatility] "its default calls inlined_code(), which sqlty cannot classify"
+-- error: [unknown-default-volatility] "its default calls inlined_code(), which SQLTy cannot classify"
 ALTER TABLE users ADD COLUMN inlined TEXT DEFAULT inlined_code();
--- error: [unknown-default-volatility] "its default calls returned_code(), which sqlty cannot classify"
+-- error: [unknown-default-volatility] "its default calls returned_code(), which SQLTy cannot classify"
 ALTER TABLE users ADD COLUMN returned TEXT DEFAULT returned_code();
--- error: [unknown-default-volatility] "its default calls atomic_code(), which sqlty cannot classify"
+-- error: [unknown-default-volatility] "its default calls atomic_code(), which SQLTy cannot classify"
 ALTER TABLE users ADD COLUMN atomic TEXT DEFAULT atomic_code();
--- error: [unknown-default-volatility] "its default calls quoted_code(), which sqlty cannot classify"
+-- error: [unknown-default-volatility] "its default calls quoted_code(), which SQLTy cannot classify"
 ALTER TABLE users ADD COLUMN quoted TEXT DEFAULT quoted_code();
 ```
 

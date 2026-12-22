@@ -12,7 +12,7 @@
 Your SQL already knows its types. SQLTy tells your code.
 
 A type checker and linter for raw SQL in Python, TypeScript and Go, like SQLx
-without a database. sqlty reads row and parameter types from your SQL and schema,
+without a database. SQLTy reads row and parameter types from your SQL and schema,
 and lints each query for the mistakes the database accepts: joins that inflate totals, writes without a
 `WHERE`, tenant queries without the tenant filter, migrations that lock tables.
 It checks on every commit, so a migration that changes a column is caught in
@@ -24,7 +24,7 @@ review, not in production.
 <p align="center">
   <img src="https://raw.githubusercontent.com/jirikuncar/sqlty/main/docs/assets/demo.gif" alt="A terminal session: sqlty rewrite adds the row type to a query, a migration makes email nullable, sqlty check --fix updates the type and mypy reports the line that would crash" width="720">
   <br>
-  <em>A migration makes <code>email</code> nullable. sqlty and mypy find the code that would crash.</em>
+  <em>A migration makes <code>email</code> nullable. SQLTy and mypy find the code that would crash.</em>
   (<a href="https://github.com/jirikuncar/sqlty/blob/main/docs/assets/demo.tape">view source</a>)
 </p>
 
@@ -36,7 +36,7 @@ dump or SQL migrations in the repository.
 | SQL it reads | Python string literals, queries built in `if`/`else` branches ([preview](https://sqlty.kuncar.dev/guide/query-variants/)), [`.sql` files](https://sqlty.kuncar.dev/guide/sql-files/) (aiosql, PugSQL, sqlc), [TypeScript and JavaScript templates](https://sqlty.kuncar.dev/recipes/eslint/), [Go `sqlty.SQL[R, P]`](https://sqlty.kuncar.dev/recipes/go/) (preview), [migrations](https://sqlty.kuncar.dev/migration-safety/) |
 | Python | `sqlty check` on code for Python 3.12 to 3.15, also with the native executable; `SQL[T]` needs the `sqlty` package, Python 3.12+ |
 | Lint | [over 80 rules for database apps](https://sqlty.kuncar.dev/linting/), from `select-star` and `unknown-column` to join fan-out and migration locks; sqruff's style rules through the `sqruff` rule |
-| Editors | [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) (also on [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty) for Cursor and VSCodium): diagnostics, quick fixes, completion, hover and SQL syntax highlighting in `--sql` strings; the same language server for Neovim, Vim, Helix and Emacs |
+| Editors | [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jirikuncar.sqlty) (also on [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty) for Cursor and VSCodium): diagnostics, quick fixes, completion, hover and SQL syntax highlighting in `--sql` strings; the same language server in a [Zed extension](https://sqlty.kuncar.dev/recipes/zed/) and for Neovim, Vim, Helix and Emacs |
 | Not read | dbt or Jinja templates, SQL assembled from arbitrary runtime strings |
 
 > **Beta.** APIs and configuration may change before 1.0. Feedback welcome in
@@ -68,16 +68,16 @@ Each catches the same mistakes, from one schema:
   ([Migration safety](https://sqlty.kuncar.dev/migration-safety/)).
 
 Every problem is one `file:line: [rule] message` line and a non-zero exit code, which
-CI and coding agents can act on; the [sqlty skills](https://sqlty.kuncar.dev/recipes/agents/)
+CI and coding agents can act on; the [SQLTy skills](https://sqlty.kuncar.dev/recipes/agents/)
 teach agents the conventions. In Claude Code,
 `/plugin install sqlty --marketplace jirikuncar/sqlty` installs them.
 
 ## Why SQLTy
 
 - **No database at check time.** SQLx, PgTyped and SafeQL ask a running database for
-  types; sqlty reads your schema files, so the check runs in CI, pre-commit and an
+  types; SQLTy reads your schema files, so the check runs in CI, pre-commit and an
   agent's sandbox.
-- **SQL stays inline.** sqlc generates code from separate `.sql` files; sqlty checks
+- **SQL stays inline.** sqlc generates code from separate `.sql` files; SQLTy checks
   the query where it is written.
 - **Plain SQL, no ORM.** Nothing to learn beyond the SQL you already write.
 
@@ -89,8 +89,8 @@ The [VS Code extension](https://marketplace.visualstudio.com/items?itemName=jiri
 [Open VSX](https://open-vsx.org/extension/jirikuncar/sqlty)) shows `sqlty check` as you type, with quick
 fixes, completion of tables and columns, and hover. It highlights strings marked `--sql`
 as SQL, with no server needed, and colors the names in `.sql` query files by what they
-are in the schema. Neovim, Vim, Helix and Emacs use the same `sqlty server`
-([Editors](https://sqlty.kuncar.dev/recipes/editors/)).
+are in the schema. [Zed](https://sqlty.kuncar.dev/recipes/zed/), Neovim, Vim, Helix and Emacs use the
+same `sqlty server` ([Editors](https://sqlty.kuncar.dev/recipes/editors/)).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/jirikuncar/sqlty/main/docs/assets/vscode-demo.gif" alt="VS Code: adding email to a --sql query, saving formats it and fixes its row type; making email nullable in schema.sql flags the query, and the quick fix adds | None; typing u. completes the columns of users" width="720">

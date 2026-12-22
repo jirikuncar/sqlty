@@ -3,15 +3,17 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use crossbeam_channel::Sender;
-use lsp_server::{Message, Notification, Request};
+use lsp_server::Request;
 use lsp_types::notification::{LogMessage, Notification as _, PublishDiagnostics, ShowMessage};
 use lsp_types::request::{Request as _, SemanticTokensRefresh};
 use lsp_types::{
     LogMessageParams, MessageType, PositionEncodingKind, PublishDiagnosticsParams,
     ShowMessageParams, Uri,
 };
+use serde::Serialize;
 
 use crate::model::{CompletionContext, Diagnostic};
+use crate::transport::Outgoing;
 
 /// What the client configures, from the `initializationOptions` of `initialize`:
 /// `{"breaking": {"against": "main", "direction": "both"}, "completion": {"enable": true},
@@ -130,7 +132,7 @@ pub(crate) struct Document {
 pub(crate) struct Shared {
     pub(crate) documents: Arc<Mutex<HashMap<Uri, Document>>>,
     pub(crate) background: Arc<Mutex<HashMap<Uri, Vec<lsp_types::Diagnostic>>>>,
-    pub(crate) sender: Arc<RwLock<Option<Sender<Message>>>>,
+    pub(crate) sender: Arc<RwLock<Option<Sender<Vec<u8>>>>>,
     pub(crate) encoding: PositionEncodingKind,
     pub(crate) refresh: bool,
     pub(crate) requests: Arc<AtomicI32>,
@@ -172,9 +174,12 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn send(&self, message: impl Into<Message>) {
-        if let Some(sender) = &*self.sender.read().unwrap_or_else(PoisonError::into_inner) {
-            let _ = sender.send(message.into());
+    pub(crate) fn send<P: Serialize, R: Serialize>(&self, message: &Outgoing<P, R>) {
+        if let (Some(sender), Ok(body)) = (
+            &*self.sender.read().unwrap_or_else(PoisonError::into_inner),
+            serde_json::to_vec(message),
+        ) {
+            let _ = sender.send(body);
         }
     }
 
@@ -183,15 +188,15 @@ impl Shared {
     }
 
     pub(crate) fn message(&self, typ: MessageType, message: String) {
-        self.send(Notification::new(
-            ShowMessage::METHOD.to_string(),
+        self.send(&Outgoing::notification(
+            ShowMessage::METHOD,
             ShowMessageParams { typ, message },
         ));
     }
 
     pub(crate) fn log(&self, message: String) {
-        self.send(Notification::new(
-            LogMessage::METHOD.to_string(),
+        self.send(&Outgoing::notification(
+            LogMessage::METHOD,
             LogMessageParams {
                 typ: MessageType::ERROR,
                 message,
@@ -202,10 +207,9 @@ impl Shared {
     pub(crate) fn refresh(&self) {
         if self.refresh {
             let id = self.requests.fetch_add(1, Ordering::Relaxed);
-            self.send(Request::new(
+            self.send(&Outgoing::request(
                 format!("sqlty-{id}").into(),
-                SemanticTokensRefresh::METHOD.to_string(),
-                (),
+                SemanticTokensRefresh::METHOD,
             ));
         }
     }
@@ -216,8 +220,8 @@ impl Shared {
         diagnostics: Vec<lsp_types::Diagnostic>,
         version: Option<i32>,
     ) {
-        self.send(Notification::new(
-            PublishDiagnostics::METHOD.to_string(),
+        self.send(&Outgoing::notification(
+            PublishDiagnostics::METHOD,
             PublishDiagnosticsParams::new(uri, diagnostics, version),
         ));
     }
