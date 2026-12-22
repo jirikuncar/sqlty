@@ -81,7 +81,7 @@ impl Analyzer<'_> {
             .iter()
             .filter(|s| s.accepts(kinds.len()))
             .collect();
-        if self.dialect != SqlDialect::Postgres
+        if !matches!(self.dialect, SqlDialect::Postgres(_))
             || counted.is_empty()
             || name == "COUNT"
             || !func.within_group.is_empty()
@@ -100,7 +100,8 @@ impl Analyzer<'_> {
             .map(|arg| arg.sql().unwrap_or("unknown"))
             .collect();
         let message = format!(
-            "no PostgreSQL `{}` takes ({})",
+            "no {} `{}` takes ({})",
+            self.dialect.database(),
             counted[0].name,
             written.join(", ")
         );

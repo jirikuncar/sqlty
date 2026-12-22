@@ -27,7 +27,7 @@ pub(super) fn text_column_name(expr: &Expr, text: &str, dialect: SqlDialect) -> 
         Expr::Prefixed { value, .. } => value,
         literal => literal,
     };
-    if let (SqlDialect::MySql, Expr::Value(value)) = (dialect, literal) {
+    if let (SqlDialect::MySql(_), Expr::Value(value)) = (dialect, literal) {
         if let Value::SingleQuotedString(s)
         | Value::DoubleQuotedString(s)
         | Value::NationalStringLiteral(s) = &value.value

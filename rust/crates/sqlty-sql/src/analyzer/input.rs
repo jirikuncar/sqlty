@@ -168,12 +168,15 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
         }
         iso_type(sql, tokens, i, edits);
         on_conflict |= word(i, "ON") && word(i + 1, "CONFLICT");
-        if dialect == SqlDialect::Postgres && on_conflict && word(i, "DO") && word(i + 1, "SELECT")
+        if matches!(dialect, SqlDialect::Postgres(_))
+            && on_conflict
+            && word(i, "DO")
+            && word(i + 1, "SELECT")
         {
             skipped = do_select(sql, tokens, i + 1, edits);
             continue;
         }
-        if dialect == SqlDialect::Postgres && word(i, "FOR") {
+        if matches!(dialect, SqlDialect::Postgres(_)) && word(i, "FOR") {
             row_lock(sql, tokens, i, edits);
         }
         let set_operator = |j: usize| {
@@ -181,7 +184,7 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
                 .iter()
                 .any(|op| word(j, op))
         };
-        if matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql)
+        if matches!(dialect, SqlDialect::Postgres(_) | SqlDialect::MySql(_))
             && word(i, "TABLE")
             && is_name(text(i + 1))
             && (i == 0
@@ -367,7 +370,7 @@ fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
 }
 
 fn placeholders(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
-    let placeholder = PSYCOPG[usize::from(dialect != SqlDialect::Postgres)];
+    let placeholder = PSYCOPG[usize::from(!matches!(dialect, SqlDialect::Postgres(_)))];
     let bytes = sql.as_bytes();
     let mut quoted = tokens
         .iter()

@@ -112,7 +112,7 @@ impl Analyzer<'_> {
         op: &BinaryOperator,
         right: (&Expr, &Typed),
     ) {
-        if self.dialect != SqlDialect::Postgres
+        if !matches!(self.dialect, SqlDialect::Postgres(_))
             || !self.diag.enabled()
             || reads_unknown(left.0)
             || reads_unknown(right.0)
@@ -143,13 +143,17 @@ impl Analyzer<'_> {
             return;
         };
         if !has_operator(op, lc, rc) {
-            let message = format!("PostgreSQL has no operator {l} {op} {r}");
-            self.diag.record(Rule::RejectedQuery, message);
+            self.no_operator(l, op, r);
         }
     }
 
+    fn no_operator(&self, l: &str, op: impl std::fmt::Display, r: &str) {
+        let message = format!("{} has no operator {l} {op} {r}", self.dialect.database());
+        self.diag.record(Rule::RejectedQuery, message);
+    }
+
     pub(super) fn check_input(&self, sql: &str, text: &str) -> bool {
-        if self.dialect != SqlDialect::Postgres {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return false;
         }
         let Some(name) = rejected(sql, text) else {
@@ -161,7 +165,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn check_operator(&self, expr: &Expr, scope: &Scope) {
-        if self.dialect != SqlDialect::Postgres {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return;
         }
         let compared = |left: &Expr, right: &Expr, op: &BinaryOperator| {
@@ -257,13 +261,12 @@ impl Analyzer<'_> {
         };
         let not_text = |name: &str| category(name).is_some_and(|c| c != Category::String);
         if not_text(&l) || not_text(&r) {
-            let message = format!("PostgreSQL has no operator {l} {op} {r}");
-            self.diag.record(Rule::RejectedQuery, message);
+            self.no_operator(&l, op, &r);
         }
     }
 
     pub(super) fn check_limit(&self, query: &Query, scope: &Scope) {
-        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) || !self.diag.enabled() {
             return;
         }
         let counts: Vec<(&str, &Expr)> = match &query.limit_clause {
@@ -293,7 +296,10 @@ impl Analyzer<'_> {
             let name = type_name(&typed)
                 .filter(|name| category(name).is_some_and(|category| category != Category::Number));
             if let Some(name) = name {
-                let message = format!("PostgreSQL takes a bigint for {clause}, not {name}");
+                let message = format!(
+                    "{} takes a bigint for {clause}, not {name}",
+                    self.dialect.database()
+                );
                 self.diag.record(Rule::RejectedQuery, message);
             }
         }

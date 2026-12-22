@@ -51,7 +51,7 @@ pub(crate) fn is_unmapped_builtin(dt: &DataType, dialect: SqlDialect) -> bool {
         SqlType::Unmapped(_) => true,
         SqlType::Scalar(name) => {
             let base = name.split('(').next().unwrap_or_default();
-            dialect == SqlDialect::Postgres && UNMAPPED_BUILTINS.contains(&base)
+            matches!(dialect, SqlDialect::Postgres(_)) && UNMAPPED_BUILTINS.contains(&base)
         }
         _ => false,
     }
@@ -587,7 +587,7 @@ fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
         DataType::Bytea => Some("VARBINARY"),
         DataType::JSON => Some("JSON"),
         DataType::JSONB => Some("JSONB"),
-        DataType::Real if dialect != SqlDialect::MySql => Some("FLOAT"),
+        DataType::Real if !matches!(dialect, SqlDialect::MySql(_)) => Some("FLOAT"),
         DataType::DoublePrecision => Some("DOUBLE"),
         DataType::Varchar(None) => Some("VARCHAR"),
         DataType::Char(None) => Some("CHAR"),
@@ -629,8 +629,8 @@ fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
         Some(name) => (name, true),
         None => (name.as_str(), false),
     };
-    let mysql = dialect == SqlDialect::MySql;
-    let postgres = dialect == SqlDialect::Postgres;
+    let mysql = matches!(dialect, SqlDialect::MySql(_));
+    let postgres = matches!(dialect, SqlDialect::Postgres(_));
     if postgres && name == "FLOAT" {
         let bits: Option<u32> = args.trim_matches(['(', ')']).parse().ok();
         return if bits.is_some_and(|bits| bits <= 24) {
@@ -746,7 +746,8 @@ fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<String> {
         _ => SQL_TO_PYTHON_TYPE
             .get(base)
             .filter(|_| {
-                dialect == SqlDialect::Postgres || !POSTGRES_EXTENSION_TYPES.contains(&base)
+                matches!(dialect, SqlDialect::Postgres(_))
+                    || !POSTGRES_EXTENSION_TYPES.contains(&base)
             })
             .map(ToString::to_string)
             .or_else(|| (dialect == SqlDialect::Sqlite).then(|| sqlite_affinity(base))?),
