@@ -13,7 +13,8 @@ use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Schema};
 
 use super::revision::{
-    configured, index_of, parents, Against, File, Queries, Revision, Schemas, Types,
+    configured, folder, folder_index, index_of, parents, Against, File, Queries, Revision, Schemas,
+    Types,
 };
 
 const FORMAT: u64 = 1;
@@ -31,6 +32,7 @@ pub struct Snapshot {
     paths: HashMap<PathBuf, usize>,
     loaded: HashMap<usize, Schema>,
     index: Option<Arc<HelperIndex>>,
+    folders: HashMap<PathBuf, Arc<HelperIndex>>,
     version: Version,
 }
 
@@ -203,6 +205,7 @@ impl Snapshot {
             paths: HashMap::new(),
             loaded: HashMap::new(),
             index: None,
+            folders: HashMap::new(),
             version,
         };
         for entry in get("schemas")?
@@ -403,19 +406,26 @@ impl Queries for Snapshot {
             .collect())
     }
 
-    fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex> {
+    fn helpers(&mut self, file: &File) -> Arc<HelperIndex> {
         let index = match &self.index {
             Some(index) => Arc::clone(index),
             None => {
-                let files: Vec<File> = self.files().unwrap_or_default();
-                let index = index_of(&files, self.version);
+                let index = index_of(&self.files, self.version);
                 self.index = Some(Arc::clone(&index));
                 index
             }
         };
-        match settings.functions.is_empty() {
-            true => index,
-            false => configured(&index, settings),
+        let (files, version) = (&self.files, self.version);
+        match (file.settings.functions.is_empty(), folder(file)) {
+            (true, None) => index,
+            (true, Some(folder)) => Arc::clone(
+                (self.folders.entry(folder.to_path_buf()))
+                    .or_insert_with(|| folder_index(&index, files, folder, version)),
+            ),
+            (false, None) => configured(&index, &file.settings),
+            (false, Some(folder)) => {
+                folder_index(&configured(&index, &file.settings), files, folder, version)
+            }
         }
     }
 }
