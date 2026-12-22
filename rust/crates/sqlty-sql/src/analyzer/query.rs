@@ -21,7 +21,7 @@ use super::expr::is_field_star;
 use super::facts::Facts;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
-use super::misplaced_calls::{window_definitions, GROUP_BY, JOINS, WHERE};
+use super::misplaced_calls::{window_definitions, Clause};
 use super::names::{alias_name, column_name, object_name, rename_columns};
 use super::params::Collector;
 use super::sources::{any_merging_join, Scope, Table};
@@ -131,6 +131,10 @@ impl<'a> Analyzer<'a> {
             }
             each(&inner, cte);
             let columns_of = |inner: &Self, collector| -> Inferred<Vec<Column>> {
+                let mut inner = inner.clone();
+                if self.dialect == SqlDialect::Sqlite {
+                    inner.barred = None;
+                }
                 let mut columns = inner
                     .query_columns(&cte.query, collector)?
                     .unwrap_or_else(|| vec![Column::unknown("*")]);
@@ -319,15 +323,15 @@ impl<'a> Analyzer<'a> {
             } else {
                 &[]
             };
-            analyzer.barring = Some(JOINS);
+            analyzer.barring = Some(Clause::Joins);
             for condition in conditions {
                 analyzer.check_references(condition, &scope);
             }
-            analyzer.barring = Some(WHERE);
+            analyzer.barring = Some(Clause::Where);
             if let Some(condition) = &select.selection {
                 analyzer.check_references_besides(condition, &scope, in_where);
             }
-            analyzer.barring = Some(GROUP_BY);
+            analyzer.barring = Some(Clause::GroupBy);
             for key in keys {
                 analyzer.check_references_besides(key, &scope, in_keys);
             }

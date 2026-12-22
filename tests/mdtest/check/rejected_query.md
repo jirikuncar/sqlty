@@ -306,6 +306,8 @@ o3 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM t WHERE count(
 o4 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM t AS u WHERE EXISTS (SELECT 1 FROM t AS w WHERE w.i = max(o.i)))")
 # error: [rejected-query] "PostgreSQL rejects aggregate functions in JOIN conditions"
 o5 = SQL("--sql\nSELECT o.i FROM t AS o JOIN t AS p ON p.i = o.i AND EXISTS (SELECT 1 FROM t AS u WHERE u.i = max(o.i))")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
+o6 = SQL("--sql\nSELECT i FROM t AS o WHERE i = (SELECT u.i FROM t AS u GROUP BY u.i HAVING count(o.i) > 0) ORDER BY (SELECT u.i FROM t AS u GROUP BY u.i HAVING count(o.i) > 0)")
 
 n1 = SQL("--sql\nSELECT tx, count(*), sum(count(*)) OVER (), rank() OVER (ORDER BY max(i)) FROM t GROUP BY tx HAVING count(*) > 1")
 n2 = SQL("--sql\nSELECT tx FROM t GROUP BY tx HAVING EXISTS (SELECT 1 FROM t AS u WHERE u.i = max(t.i))")
@@ -447,6 +449,10 @@ o1 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM t AS u WHERE u
 o2 = SQL("--sql\nSELECT o.tx FROM t AS o GROUP BY o.tx HAVING EXISTS (SELECT 1 FROM t AS u WHERE u.i = max(o.i))")
 o3 = SQL("--sql\nSELECT (SELECT max(o.i) FROM t AS u LIMIT 1) FROM t AS o")
 o4 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT max(o.i) FROM t AS u)")
+o5 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT (SELECT 1 FROM t AS w GROUP BY w.i HAVING count(o.i) > 1) FROM t AS u)")
+o6 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM t AS u ORDER BY (SELECT 1 FROM t AS w GROUP BY w.i HAVING count(o.i) > 1))")
+# error: [unused-cte]
+o7 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (WITH c AS (SELECT 1 FROM t AS w GROUP BY w.i HAVING count(o.i) > 1) SELECT 1)")
 m5 = SQL("--sql\nSELECT max(i, 1), max(i), i AS tx FROM t WHERE max(i, 1) > 0 GROUP BY tx")
 # error: [rejected-query] "SQLite rejects window `w`, which no WINDOW clause defines"
 m6 = SQL("--sql\nSELECT sum(i) OVER w FROM t")

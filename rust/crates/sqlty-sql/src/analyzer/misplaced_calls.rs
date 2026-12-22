@@ -1,3 +1,4 @@
+use std::fmt;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
@@ -26,11 +27,30 @@ struct Allows {
     windows: bool,
 }
 
-const ARGUMENTS: &str = "aggregate arguments";
-const SELECT_LIST: &str = "the select list";
-pub(super) const JOINS: &str = "JOIN conditions";
-pub(super) const WHERE: &str = "WHERE";
-pub(super) const GROUP_BY: &str = "GROUP BY";
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Clause {
+    SelectList,
+    Joins,
+    Where,
+    GroupBy,
+    Having,
+    Arguments,
+    Filter,
+}
+
+impl fmt::Display for Clause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Clause::SelectList => "the select list",
+            Clause::Joins => "JOIN conditions",
+            Clause::Where => "WHERE",
+            Clause::GroupBy => "GROUP BY",
+            Clause::Having => "HAVING",
+            Clause::Arguments => "aggregate arguments",
+            Clause::Filter => "FILTER",
+        })
+    }
+}
 
 const NOTHING: Allows = Allows {
     aggregates: false,
@@ -39,12 +59,10 @@ const NOTHING: Allows = Allows {
 
 impl Analyzer<'_> {
     pub(super) fn check_misplaced_calls(&self, select: &Select, scope: &Scope) {
-        let database = match self.dialect {
-            SqlDialect::Postgres => "PostgreSQL",
-            SqlDialect::Sqlite => "SQLite",
-            _ => return,
+        let Some(database) = self.placing_database() else {
+            return;
         };
-        let check = |expr: &Expr, place: &str, allows: Allows| {
+        let check = |expr: &Expr, place: Clause, allows: Allows| {
             self.check_calls(expr, scope, database, place, allows);
         };
         let everything = Allows {
@@ -53,11 +71,11 @@ impl Analyzer<'_> {
         };
         for item in &select.projection {
             if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
-                check(expr, SELECT_LIST, everything);
+                check(expr, Clause::SelectList, everything);
             }
         }
         if let Some(selection) = &select.selection {
-            check(selection, WHERE, NOTHING);
+            check(selection, Clause::Where, NOTHING);
         }
         for on in select
             .from
@@ -74,13 +92,13 @@ impl Analyzer<'_> {
                 _ => None,
             })
         {
-            check(on, JOINS, NOTHING);
+            check(on, Clause::Joins, NOTHING);
         }
         if let GroupByExpr::Expressions(keys, _) = &select.group_by {
             for key in keys {
                 check(
                     self.aliased(key, select, scope).unwrap_or(key),
-                    GROUP_BY,
+                    Clause::GroupBy,
                     NOTHING,
                 );
             }
@@ -90,7 +108,7 @@ impl Analyzer<'_> {
                 aggregates: true,
                 windows: false,
             };
-            check(having, "HAVING", aggregates);
+            check(having, Clause::Having, aggregates);
         }
     }
 
@@ -99,10 +117,8 @@ impl Analyzer<'_> {
             .filter_map(|(spec, parent)| spec.map_or(parent, |spec| spec.window_name.as_ref()))
             .cloned()
             .collect();
-        let database = match self.dialect {
-            SqlDialect::Postgres => "PostgreSQL",
-            SqlDialect::Sqlite => "SQLite",
-            _ => return,
+        let Some(database) = self.placing_database() else {
+            return;
         };
         let mut used = Windows::default();
         let _ = select.projection.visit(&mut used);
@@ -132,12 +148,20 @@ impl Analyzer<'_> {
         }
     }
 
+    fn placing_database(&self) -> Option<&'static str> {
+        match self.dialect {
+            SqlDialect::Postgres => Some("PostgreSQL"),
+            SqlDialect::Sqlite => Some("SQLite"),
+            _ => None,
+        }
+    }
+
     fn check_calls(
         &self,
         node: &impl Visit,
         scope: &Scope,
         database: &str,
-        place: &str,
+        place: Clause,
         allows: Allows,
     ) {
         let _ = node.visit(&mut Calls::new(|call: &Expr, func: &Function| {
@@ -165,9 +189,15 @@ impl Analyzer<'_> {
                             format!("{database} rejects aggregate functions in {place}"),
                         );
                     } else {
-                        self.check_calls(&func.args, scope, database, ARGUMENTS, NOTHING);
-                        self.check_calls(&func.within_group, scope, database, ARGUMENTS, NOTHING);
-                        self.check_calls(&func.filter, scope, database, "FILTER", NOTHING);
+                        self.check_calls(&func.args, scope, database, Clause::Arguments, NOTHING);
+                        self.check_calls(
+                            &func.within_group,
+                            scope,
+                            database,
+                            Clause::Arguments,
+                            NOTHING,
+                        );
+                        self.check_calls(&func.filter, scope, database, Clause::Filter, NOTHING);
                     }
                 }
                 Some(Call::Window) | None => {}
@@ -225,13 +255,13 @@ impl Analyzer<'_> {
         }
     }
 
-    fn aggregate_barred<'p>(
+    fn aggregate_barred(
         &self,
         func: &Function,
         scope: &Scope,
-        place: &'p str,
+        place: Clause,
         allows: Allows,
-    ) -> Option<&'p str> {
+    ) -> Option<Clause> {
         let own = (!allows.aggregates).then_some(place);
         if self.outer.is_empty() {
             return own;
@@ -251,8 +281,8 @@ impl Analyzer<'_> {
             .collect();
         let owner = owners?.into_iter().min()?;
         match (self.dialect, place) {
-            (SqlDialect::Sqlite, WHERE) => own,
-            (SqlDialect::Sqlite, SELECT_LIST) => None,
+            (SqlDialect::Sqlite, Clause::Where) => own,
+            (SqlDialect::Sqlite, Clause::SelectList) => None,
             _ => Barred::clause(self.barred.as_deref(), self.outer.len() - 1 - owner),
         }
     }

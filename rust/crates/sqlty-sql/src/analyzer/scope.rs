@@ -6,6 +6,7 @@ use crate::catalog::FunctionReturn;
 use crate::column::MAX_COLUMNS;
 
 use super::context::{Analyzer, Barred};
+use super::dialect::SqlDialect;
 use super::names::{object_name, table_key};
 use super::sources::{any_merging_join, derived_table, relation_name, relations, Scope, Source};
 use super::typed::Typed;
@@ -58,6 +59,8 @@ impl<'a> Analyzer<'a> {
                 sources: self.outer.len()..inner.outer.len(),
                 clause,
             }));
+        } else if self.dialect == SqlDialect::Sqlite {
+            inner.barred = None;
         }
         inner
     }
