@@ -1637,10 +1637,7 @@ impl Model {
                         ),
                     );
                 }
-                Judged {
-                    refused: refresh.concurrently.then_some("CONCURRENTLY"),
-                    ..Judged::strong_unless(!waits)
-                }
+                Judged::strong_unless(!waits)
             }
             Statement::Vacuum(vacuum) => {
                 let rewrites =
