@@ -102,10 +102,10 @@ fn remedy(runner: Runner, way: Way) -> Option<&'static str> {
             "goose runs this file in a transaction: add `-- +goose NO TRANSACTION`"
         }
         (Runner::Dbmate, Way::Transaction) => {
-            "dbmate runs this section in a transaction: move the statement to a section of its own marked `-- migrate:up transaction:false`"
+            "dbmate runs this section in a transaction: move the statement to a file of its own marked `-- migrate:up transaction:false`"
         }
         (Runner::Dbmate, Way::OneQuery) => {
-            "dbmate sends this section as one query, which runs as a transaction: keep the statement alone in its section"
+            "dbmate sends this section as one query, which runs as a transaction: keep the statement alone in its file"
         }
         (Runner::Sqlx, Way::Transaction) => {
             "sqlx runs this file in a transaction: move the statement to a file of its own that starts with `-- no-transaction`"
