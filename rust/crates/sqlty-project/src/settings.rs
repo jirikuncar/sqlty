@@ -423,6 +423,11 @@ impl Directory {
         )
     }
 
+    /// The directory of the configuration the directory's sources use.
+    pub fn base(&self) -> Option<&Path> {
+        self.own.base.as_deref()
+    }
+
     /// The Python version the directory's sources are read as.
     pub fn version(&self) -> Version {
         self.own.version

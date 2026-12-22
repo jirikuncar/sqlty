@@ -1,0 +1,7 @@
+dialect = "postgres"
+schema = "schema.sql"
+exclude = ["legacy"]
+
+[rules]
+dynamic-query = "warn"
+redundant-optional = "warn"
