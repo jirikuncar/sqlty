@@ -73,7 +73,7 @@ pub fn check_with(
 ) -> Vec<Vec<Finding>> {
     let mut model = Model::default();
     for (label, sql) in writers {
-        let stmts = crate::analyzer::parse_query(sql, SqlDialect::Postgres).unwrap_or_default();
+        let stmts = crate::analyzer::parse_query(sql, SqlDialect::POSTGRES).unwrap_or_default();
         for write in stmts.iter().filter_map(written) {
             let writer = Writer {
                 label: label.clone(),
@@ -2184,7 +2184,7 @@ fn parse(stmt: &Raw) -> Option<(Statement, Vec<String>)> {
         .then(|| stmt.without_like(false))
         .flatten()
         .unwrap_or_else(|| (stmt.sql(), Vec::new()));
-    let parsed = parse_ddl(&sql, SqlDialect::Postgres)?.into_iter().next()?;
+    let parsed = parse_ddl(&sql, SqlDialect::POSTGRES)?.into_iter().next()?;
     let likes = likes.iter().map(|(_, parts)| unqualified(parts)).collect();
     Some((parsed, likes))
 }
@@ -2882,7 +2882,7 @@ fn key(name: &ObjectName) -> String {
         .0
         .iter()
         .filter_map(|part| part.as_ident())
-        .map(|ident| fold(ident, SqlDialect::Postgres))
+        .map(|ident| fold(ident, SqlDialect::POSTGRES))
         .collect();
     unqualified(&parts)
 }
@@ -2900,7 +2900,7 @@ fn last_name(object: &ObjectName) -> String {
 }
 
 fn name(ident: &Ident) -> String {
-    fold(ident, SqlDialect::Postgres)
+    fold(ident, SqlDialect::POSTGRES)
 }
 
 fn timeout(value: &str) -> Option<String> {

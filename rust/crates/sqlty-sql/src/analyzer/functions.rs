@@ -131,20 +131,8 @@ impl<'a> Analyzer<'a> {
                 args.get(i..).unwrap_or_default(),
                 scope,
             ),
-            Returns::StrToDate(i) => Ok(match args.get(i) {
-                Some(Expr::Value(value)) => match value.value.clone().into_string() {
-                    Some(format) => from_sql_type(str_to_date_type(&format), self.dialect),
-                    None => Typed::UNKNOWN,
-                },
-                _ => Typed::UNKNOWN,
-            }),
-            Returns::DatePart(i) => Ok(match args.get(i) {
-                Some(Expr::Value(value)) => match value.value.clone().into_string() {
-                    Some(part) => from_sql_type(date_part_type(&part), self.dialect),
-                    None => Typed::UNKNOWN,
-                },
-                _ => Typed::UNKNOWN,
-            }),
+            Returns::StrToDate(i) => Ok(self.named_by(args.get(i), str_to_date_type)),
+            Returns::DatePart(i) => Ok(self.named_by(args.get(i), date_part_type)),
             Elem(i) => Ok(self.unnested_typed(arg(i)?.sql())),
             Returns::ArrayOf(i) => {
                 let typed = arg(i)?;
@@ -257,10 +245,12 @@ impl<'a> Analyzer<'a> {
                         binary @ ("VARBINARY" | "BINARY" | "BYTEA" | "BLOB" | "TINYBLOB"
                         | "MEDIUMBLOB" | "LONGBLOB"),
                     ) => sql(binary),
-                    Some(bits @ ("BIT" | "VARBIT")) if self.dialect == SqlDialect::Postgres => {
+                    Some(bits @ ("BIT" | "VARBIT"))
+                        if matches!(self.dialect, SqlDialect::Postgres(_)) =>
+                    {
                         sql(bits)
                     }
-                    Some("BIT") if self.dialect == SqlDialect::MySql => sql("VARBINARY"),
+                    Some("BIT") if matches!(self.dialect, SqlDialect::MySql(_)) => sql("VARBINARY"),
                     _ => sql("TEXT"),
                 }
             }
@@ -312,6 +302,16 @@ impl<'a> Analyzer<'a> {
             .iter()
             .find(|rule| rule.applies(self.dialect, self.schema.server(), first, second, &all));
         Ok(found.map(|rule| (rule, typed.clone())))
+    }
+
+    fn named_by(&self, arg: Option<&&Expr>, sql_type: fn(&str) -> &'static str) -> Typed {
+        match arg {
+            Some(Expr::Value(value)) => match value.value.clone().into_string() {
+                Some(text) => from_sql_type(sql_type(&text), self.dialect),
+                None => Typed::UNKNOWN,
+            },
+            _ => Typed::UNKNOWN,
+        }
     }
 
     pub(super) fn sum(&self, typed: Typed, arg: Option<&Expr>, scope: &Scope) -> Inferred<Typed> {
@@ -369,8 +369,8 @@ pub(super) fn extract_type(dialect: SqlDialect, field: &DateTimeField) -> Option
         .trim_matches(['\'', '"'])
         .to_ascii_uppercase();
     match dialect {
-        SqlDialect::Postgres | SqlDialect::Other("generic") => Some("DECIMAL"),
-        SqlDialect::MySql => Some("BIGINT"),
+        SqlDialect::Postgres(_) | SqlDialect::Other("generic") => Some("DECIMAL"),
+        SqlDialect::MySql(_) => Some("BIGINT"),
         SqlDialect::Other("duckdb") => Some(date_part_type(&name)),
         SqlDialect::ClickHouse => clickhouse_extract_type(&name),
         _ => None,
