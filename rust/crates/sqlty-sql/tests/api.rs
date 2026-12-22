@@ -461,3 +461,50 @@ fn schemas_that_extend_another_load_as_on_their_own() {
     assert_eq!(alone[5].1[5], "y:INT");
     assert_eq!(alone[7].0, [("limit", "public.wide".to_string())]);
 }
+
+#[test]
+fn star_columns_lists_what_each_select_list_star_stands_for() {
+    const SCHEMA: &str = "CREATE TABLE users (id INT, \"order\" INT, team INT);
+        CREATE TABLE teams (id INT);";
+    let schema = analyzer::load_schema_with_skipped(SCHEMA, "postgres").0;
+    let written = |sql: &str| {
+        let mut fixed = sql.to_string();
+        let stars = analyzer::parse(sql, "postgres").star_columns(&schema);
+        for (at, columns) in stars.into_iter().rev() {
+            fixed.replace_range(at..=at, &columns);
+        }
+        fixed
+    };
+    for (sql, expected) in [
+        (
+            "SELECT /* * */ *, count(*) FROM users WHERE id = %s",
+            "SELECT /* * */ id, \"order\", team, count(*) FROM users WHERE id = %s",
+        ),
+        (
+            "SELECT 'é*', u.*, t . * FROM users u JOIN teams t ON t.id = u.team",
+            "SELECT 'é*', u.id, u.\"order\", u.team, t . id FROM users u JOIN teams t ON t.id = u.team",
+        ),
+        (
+            "SELECT * FROM users u JOIN teams t ON true",
+            "SELECT u.id, u.\"order\", u.team, t.id FROM users u JOIN teams t ON true",
+        ),
+        (
+            "SELECT * FROM teams UNION SELECT * FROM teams",
+            "SELECT id FROM teams UNION SELECT * FROM teams",
+        ),
+    ] {
+        assert_eq!(written(sql), expected);
+    }
+    for kept in [
+        "SELECT \"u\".* FROM users u",
+        "SELECT public.users.* FROM public.users",
+        "SELECT (u).* FROM users u",
+        "SELECT * FROM users JOIN teams USING (id)",
+        "SELECT * FROM missing",
+        "WITH users AS (SELECT 1) SELECT * FROM users",
+        "DELETE FROM users RETURNING *",
+        "SELECT 1",
+    ] {
+        assert_eq!(written(kept), kept);
+    }
+}

@@ -26,7 +26,7 @@ use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, parse_sql, too_deep, Renumbered,
     TooDeep, MAX_DEPTH,
 };
-use super::star_expand::statement_stars;
+use super::star_expand::{star_columns, statement_stars};
 use super::text_names::Offsets;
 use super::views::{empty, view_columns};
 use super::{Schema, SchemaData, SkippedObject, ANY};
@@ -799,6 +799,20 @@ impl Parsed {
         let mut stars = Vec::new();
         statement_stars(self.first()?, &mut stars);
         Some(stars)
+    }
+
+    /// Where the `*`s of the SELECT list are, each with the columns `check --fix` writes in its
+    /// place in a `.sql` file; empty when one cannot be expanded. `schema` is as
+    /// [`route`](super::route) chose it.
+    pub fn star_columns(&self, schema: &SchemaData) -> Vec<(usize, String)> {
+        let analyzer = Analyzer::new(schema, self.dialect);
+        let expanded = || {
+            let stars = star_columns(self.first()?, &analyzer)?;
+            let (locations, columns): (Vec<Location>, Vec<String>) = stars.into_iter().unzip();
+            let offsets = self.offsets(&locations)?;
+            Some(offsets.into_iter().zip(columns).collect())
+        };
+        expanded().unwrap_or_default()
     }
 
     fn shared(&self, sql: &str) -> Option<Shared> {

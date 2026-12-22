@@ -88,6 +88,25 @@ fn keeps_json_output_apart_from_what_fix_reports() {
 }
 
 #[test]
+fn fix_keeps_the_line_endings_of_a_query_file_and_skips_one_it_cannot_read() {
+    let config = (
+        "pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\nqueries = \"queries\"\n",
+    );
+    let star = "-- name: users :many\r\nSELECT *\r\nFROM users;\r\n";
+    let root = project("query-fix", &[config, SCHEMA, ("queries/a.sql", star)]);
+    std::fs::write(root.join("queries/b.sql"), b"SELECT '\xff'").expect("writes");
+    let args = ["check", "--fix", "-v", "--output-format", "json"];
+    let (code, out, err) = sqlty(&root, &args, &[]);
+    assert_eq!((code, out.as_str()), (2, "[]\n"), "{err}");
+    assert!(err.starts_with("Fixed queries/a.sql\n"), "{err}");
+    assert!(err.contains("b.sql: not UTF-8; skipped"), "{err}");
+    let fixed = std::fs::read_to_string(root.join("queries/a.sql")).expect("reads");
+    assert_eq!(fixed, star.replace('*', "id"));
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn writes_ascii_json_and_sarif_uris_for_any_file_name() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let query = "q = \"--sql\\nSELECT é😀 FROM users\"\n";
