@@ -812,7 +812,7 @@ jobs:
         run: npm run test-web
 
   # A pull request runs each hook on the files it changes, and builds only what those hooks
-  # need; a push to main runs every hook on every file.
+  # need; a push to main, or a change to prek.toml, runs every hook on every file.
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -880,7 +880,7 @@ jobs:
       # The styles judge every page, not only the changed ones.
       - parallel:
           - name: Run Vale on every page
-            if: steps.needs.outputs.vale == 'true' && github.event_name == 'pull_request'
+            if: steps.needs.outputs.vale == 'true' && steps.needs.outputs.range != '--all-files'
             run: uv run prek run vale --all-files
 
           - name: Validate the plugin manifests
