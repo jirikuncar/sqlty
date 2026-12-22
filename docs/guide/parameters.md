@@ -161,7 +161,8 @@ read is [`dynamic-query`](../reference/rules/dynamic-query.md) or
 parameter of the helper the call is in. `rewrite` leaves it as written.
 A Django cursor of `connection` or `connections[...]` is checked like a psycopg one, and so is
 `Model.objects.raw(query, params)`.
-SQLAlchemy's `execute(text(query))` on a receiver named by a variable is checked too; its
+SQLAlchemy's `execute(text(query))`, and `scalar`, `scalars`, `stream` and `stream_scalars`
+with `text()`, on a receiver named by a variable are checked too; their
 parameters when they are a dict literal and the dialect reads `:name` (`postgres`, `sqlite`,
 `mysql`).
 A call with no parameters is a `param-count-mismatch` when the query has
