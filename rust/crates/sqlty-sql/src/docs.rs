@@ -22,6 +22,11 @@ const MYSQL: Manual = Manual {
     published: &[("8.0", 8_000_000), ("8.4", 8_004_000)],
 };
 
+const MARIADB: Manual = Manual {
+    base: "https://mariadb.com/docs/server/reference/",
+    published: &[],
+};
+
 const DUCKDB: Manual = Manual {
     base: "https://duckdb.org/docs/{}/sql/functions/",
     published: &[("2.0", 2_000_000)],
@@ -41,6 +46,7 @@ fn manual(dialect: SqlDialect) -> &'static Manual {
     match dialect {
         SqlDialect::POSTGRES => &POSTGRES,
         SqlDialect::MYSQL => &MYSQL,
+        SqlDialect::MARIADB => &MARIADB,
         SqlDialect::Sqlite => &SQLITE,
         SqlDialect::ClickHouse => &CLICKHOUSE,
         SqlDialect::Other(_) => &DUCKDB,

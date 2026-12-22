@@ -808,6 +808,25 @@ fn a_schema_without_migrations_is_never_judged() {
 }
 
 #[test]
+fn migrations_of_another_dialect_are_not_judged() {
+    for (dialect, reported) in [("postgres", true), ("mariadb", false)] {
+        let config = format!("[tool.sqlty]\ndialect = \"{dialect}\"\nmigrations = \"m/\"\n");
+        let files = [("pyproject.toml", config.as_str()), ("m/0001.sql", USERS)];
+        let root = project(&format!("migrations-{dialect}"), &files);
+        save_snapshot(&root);
+        write(
+            &root,
+            "m/0002.sql",
+            "SET lock_timeout = '1s';\nCREATE INDEX users_bio ON users (bio);\n",
+        );
+        let (_, out, _) = breaking(&root, &["--against", "snapshot.json"]);
+        assert_eq!(out.contains("[missing-concurrently]"), reported, "{out}");
+        assert_eq!(out.is_empty(), !reported, "{out}");
+        std::fs::remove_dir_all(&root).expect("removes");
+    }
+}
+
+#[test]
 fn a_snapshot_without_migrations_judges_none() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"db/\"\n");
     let root = project("snapshot-schema-only", &[config, ("db/users.sql", USERS)]);

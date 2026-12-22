@@ -2,7 +2,7 @@
 id = "go.database-sql"
 language = "go"
 package = "database/sql"
-dialects = ["postgres", "mysql", "sqlite", "mssql", "oracle", "clickhouse", "duckdb", "snowflake"]
+dialects = ["postgres", "mysql", "sqlite", "mariadb", "mssql", "oracle", "clickhouse", "duckdb", "snowflake"]
 options = ["database/sql.NamedArg", "database/sql.Out"]
 namers = ["database/sql.Named"]
 null-wrappers = ["database/sql.Null*"]

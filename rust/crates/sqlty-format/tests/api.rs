@@ -71,6 +71,20 @@ fn every_dialect_is_one_sqruff_knows() {
 }
 
 #[test]
+fn mariadb_is_linted_with_its_own_syntax() {
+    let found = |sql: &str| -> Vec<String> {
+        let source = format!("q = \"--sql\\n{sql}\"\n");
+        lint_source(&source, "mariadb", &style(), None)
+            .into_iter()
+            .map(|found| found.code.to_string())
+            .collect()
+    };
+    let returning = "INSERT INTO t (a) VALUES (1) RETURNING a";
+    assert_eq!(found(returning), Vec::<String>::new());
+    assert_eq!(found("SELECT DISTINCT(a) FROM t"), ["ST08"]);
+}
+
+#[test]
 fn a_finding_on_a_placeholder_is_not_reported() {
     let source = "q = \"--sql\\nselect distinct(%s), distinct(a) from t\"\n";
     assert_eq!(lint(source), [("AL03", "distinct(a)")]);

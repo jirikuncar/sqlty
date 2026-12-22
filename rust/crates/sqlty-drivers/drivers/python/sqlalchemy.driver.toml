@@ -2,7 +2,7 @@
 id = "python.sqlalchemy"
 language = "python"
 package = "sqlalchemy"
-dialects = ["postgres", "mysql", "sqlite"]
+dialects = ["postgres", "mysql", "sqlite", "mariadb"]
 behaviours = ["dialect-bound"]
 reference = "SQLAlchemy 2.1 documentation, Using Textual SQL"
 docs = "https://docs.sqlalchemy.org/en/21/core/sqlelement.html#sqlalchemy.sql.expression.text"

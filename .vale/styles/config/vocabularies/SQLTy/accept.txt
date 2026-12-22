@@ -61,6 +61,7 @@ Kysely
 Laxalde
 lookups
 Maksim
+mariadb
 maturin
 mdtest
 mfsqlchecker
