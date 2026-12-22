@@ -18,6 +18,7 @@ use sqlty_python::types::info::Dict;
 use sqlty_python::types::stdlib::Version;
 use sqlty_python::types::symbols::Source;
 use sqlty_sql::analyzer::{self, Schema};
+use std::collections::BTreeMap;
 
 use crate::files::Shared;
 use crate::flags::Flags;
@@ -38,12 +39,19 @@ type CheckedSchema = (PathBuf, Vec<Diagnostic>, Arc<str>);
 
 type Prepared = (PathBuf, Arc<FileSettings>, Arc<HelperIndex>);
 
+type ProjectPaths = BTreeMap<Option<PathBuf>, Vec<PathBuf>>;
+
+type Projects = (Vec<PathBuf>, ProjectPaths);
+
+type Place = (Version, Option<PathBuf>);
+
 struct Module {
     text: Arc<str>,
     names: Vec<String>,
     resolved: PathBuf,
     source: Arc<Indexed>,
     helpers: Dict<Helper>,
+    project: Option<PathBuf>,
 }
 
 impl Module {
@@ -51,9 +59,9 @@ impl Module {
         self.source.load()
     }
 
-    fn read_as(self, version: Version, parse: bool) -> Self {
+    fn read_as(self, (version, project): Place, parse: bool) -> Self {
         if self.source.version() == version {
-            return self;
+            return Module { project, ..self };
         }
         let name = self.source.name().to_string();
         let source = Arc::new(Indexed::new(Arc::clone(&self.text), &name, version));
@@ -64,6 +72,7 @@ impl Module {
         Module {
             source,
             helpers,
+            project,
             ..self
         }
     }
@@ -98,10 +107,15 @@ pub struct Workspace {
     schemas: Schemas,
     directories: HashMap<PathBuf, Result<Arc<Directory>, String>>,
     order: Vec<PathBuf>,
+    followed: Vec<PathBuf>,
+    whole: bool,
     modules: HashMap<PathBuf, Module>,
     unreadable: Vec<(PathBuf, String)>,
     checked: HashMap<PathBuf, Arc<Found>>,
     index: Option<Arc<HelperIndex>>,
+    scoped: BTreeMap<Option<PathBuf>, Arc<HelperIndex>>,
+    projects: Option<Projects>,
+    shared: Option<Arc<HelperIndex>>,
     configured: HashMap<(Vec<Function>, Option<PathBuf>), Arc<HelperIndex>>,
     resolved: Mutex<HashMap<PathBuf, PathBuf>>,
     configs: Mutex<Configured>,
@@ -195,10 +209,15 @@ impl Workspace {
             schemas: Schemas::default(),
             directories: HashMap::new(),
             order: Vec::new(),
+            followed: Vec::new(),
+            whole: true,
             modules: HashMap::new(),
             unreadable: Vec::new(),
             checked: HashMap::new(),
             index: None,
+            scoped: BTreeMap::new(),
+            projects: None,
+            shared: None,
             configured: HashMap::new(),
             resolved: Mutex::default(),
             configs: Mutex::default(),
@@ -206,9 +225,28 @@ impl Workspace {
             parse,
         };
         workspace.paths = workspace.project_paths(paths)?;
+        let kinds: Vec<(PathBuf, Option<Kind>)> = (workspace.paths.iter())
+            .map(|path| (workspace.absolute(path), workspace.kind(path)))
+            .collect();
+        let walked = |file: &Path| {
+            (kinds.iter()).any(|(dir, kind)| *kind == Some(Kind::Dir) && file.starts_with(dir))
+        };
+        workspace.whole =
+            !(kinds.iter()).any(|(path, kind)| *kind == Some(Kind::File) && !walked(path));
         workspace.roots = workspace
             .packages
             .roots(&workspace.paths, &workspace.flags.cwd);
+        if !workspace.whole {
+            let named: Vec<PathBuf> = (workspace.paths.iter())
+                .map(|path| workspace.resolved(path))
+                .collect();
+            for path in named {
+                let projects = workspace.project_roots(&path);
+                workspace.roots.extend(projects);
+            }
+            workspace.roots.sort();
+            workspace.roots.dedup();
+        }
         let collected = workspace.collect(force_exclude)?;
         let (directories, read) = pool().install(|| {
             rayon::join(
@@ -229,7 +267,7 @@ impl Workspace {
             match read {
                 Ok(module) => {
                     let directory = workspace.directory_at(parent(&module.resolved))?;
-                    let module = module.read_as(directory.version(), parse);
+                    let module = module.read_as(place(&directory), parse);
                     workspace.order.push(path.clone());
                     workspace.modules.insert(path, module);
                 }
@@ -239,6 +277,7 @@ impl Workspace {
                 }
             }
         }
+        workspace.follow();
         Ok(workspace)
     }
 
@@ -301,8 +340,8 @@ impl Workspace {
             return false;
         }
         let module = self.module(path, Arc::from(text), true);
-        let version = self.version_at(&module.resolved);
-        let module = module.read_as(version, true);
+        let place = self.place_at(&module.resolved);
+        let module = module.read_as(place, true);
         let plain = |module: &Module| module.helpers.is_empty() && !module.source.imports_as();
         let read_as = |index: &HelperIndex, old: &Module| {
             (old.names.iter()).all(|name| {
@@ -321,9 +360,24 @@ impl Workspace {
         if kept {
             self.forget_readers(path, &module);
             let (names, source) = (&module.names, &module.source);
-            self.index = self.index.take().map(|index| index.replaced(names, source));
+            let old = self.index.take();
+            self.index = old.as_ref().map(|index| index.replaced(names, source));
+            let project = module.project.clone();
+            self.shared = None;
+            for (base, index) in &mut self.scoped {
+                *index = match (&old, &self.index) {
+                    (Some(old), Some(new)) if Arc::ptr_eq(index, old) => Arc::clone(new),
+                    _ if base
+                        .as_deref()
+                        .is_none_or(|base| within(base, project.as_deref())) =>
+                    {
+                        index.replaced(names, source)
+                    }
+                    _ => continue,
+                };
+            }
         } else {
-            self.index = None;
+            self.forget_index();
             self.checked.clear();
         }
         if self.modules.insert(path.to_path_buf(), module).is_none() {
@@ -384,19 +438,35 @@ impl Workspace {
             );
         }
         if texts.len() > 1 {
-            self.index = None;
+            self.forget_index();
         }
         let mut changed = false;
+        let mut imports_moved = false;
         for (path, text) in texts {
+            let before = (!self.whole).then(|| self.modules.get(&path).map(imported));
             changed |= self.update(&path, &text);
+            imports_moved |=
+                before.is_some_and(|before| before != self.modules.get(&path).map(imported));
         }
-        Some(changed)
+        Some(changed | (imports_moved && self.refollow()))
     }
 
     /// The directories a file watcher watches for `check --watch`: the checked paths, the
-    /// directory of each configuration and those of its schema and query files.
+    /// directory of each configuration and those of its schema and query files, and the
+    /// projects of named files.
     pub fn watched(&mut self) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = self.paths.iter().map(|path| self.absolute(path)).collect();
+        if !self.whole {
+            let named: Vec<PathBuf> = found.iter().map(|path| self.resolved(path)).collect();
+            for path in named {
+                let roots = self.project_roots(&path);
+                found.extend(
+                    roots
+                        .into_iter()
+                        .filter(|root| self.kind(root) == Some(Kind::Dir)),
+                );
+            }
+        }
         for (base, schemas) in self.configured_files() {
             found.extend(base);
             found.extend(schemas.iter().map(|file| parent(file).to_path_buf()));
@@ -475,8 +545,8 @@ impl Workspace {
         for (path, read) in collected.into_iter().zip(read) {
             match read {
                 Ok(Some(module)) => {
-                    let version = self.version_at(&module.resolved);
-                    let module = module.read_as(version, self.parse);
+                    let place = self.place_at(&module.resolved);
+                    let module = module.read_as(place, self.parse);
                     self.modules.insert(path.clone(), module);
                     stale = true;
                     order.push(path);
@@ -486,15 +556,125 @@ impl Workspace {
             }
         }
         let moved = stale || order != self.order;
-        if stale || order.len() < self.modules.len() {
-            let kept: HashSet<&PathBuf> = order.iter().collect();
+        if stale || order.len() + self.followed.len() < self.modules.len() {
+            let kept: HashSet<&PathBuf> = order.iter().chain(&self.followed).collect();
             self.modules.retain(|path, _| kept.contains(path));
-            self.index = None;
+            self.forget_index();
             self.configured.clear();
         }
         self.checked.clear();
         self.order = order;
-        Ok(moved)
+        let followed = self.refollow();
+        Ok(moved || followed)
+    }
+
+    fn refollow(&mut self) -> bool {
+        let before: Vec<(PathBuf, Arc<str>)> = (self.followed.drain(..))
+            .filter_map(|path| self.modules.remove(&path).map(|module| (path, module.text)))
+            .collect();
+        self.follow();
+        let after =
+            (self.followed.iter()).filter_map(|path| Some((path, &self.modules.get(path)?.text)));
+        let same = before.len() == self.followed.len()
+            && before
+                .iter()
+                .zip(after)
+                .all(|((a, x), (b, y))| a == b && x == y);
+        if !same {
+            self.forget_index();
+            self.configured.clear();
+        }
+        !same
+    }
+
+    fn follow(&mut self) {
+        if !self.parse {
+            return;
+        }
+        let named: HashSet<&PathBuf> = self.paths.iter().collect();
+        let mut frontier: Vec<(PathBuf, Vec<String>)> = (self.order.iter())
+            .filter(|path| named.contains(path))
+            .filter_map(|path| self.modules.get(path))
+            .map(|module| (module.resolved.clone(), imported(module)))
+            .collect();
+        if frontier.is_empty() {
+            return;
+        }
+        let read: Vec<&Module> = (self.order.iter())
+            .filter_map(|path| self.modules.get(path))
+            .collect();
+        let mut known: HashSet<(String, Vec<PathBuf>)> = HashSet::new();
+        let mut seen: HashSet<PathBuf> =
+            read.iter().map(|module| module.resolved.clone()).collect();
+        while !frontier.is_empty() {
+            let mut wanted: Vec<(String, Vec<PathBuf>)> = Vec::new();
+            for (resolved, names) in frontier {
+                let roots = self.import_roots(&resolved);
+                for name in names {
+                    if known.insert((name.clone(), roots.clone())) {
+                        wanted.push((name, roots.clone()));
+                    }
+                }
+            }
+            let mut found: Vec<(PathBuf, String)> = (wanted.iter())
+                .filter_map(|(name, roots)| self.module_file(name, roots))
+                .collect();
+            found.sort();
+            frontier = Vec::new();
+            for (path, text) in found {
+                let module = self.module(&path, Arc::from(text), true);
+                if !seen.insert(module.resolved.clone()) {
+                    continue;
+                }
+                let place = self.place_at(&module.resolved);
+                let module = module.read_as(place, true);
+                frontier.push((module.resolved.clone(), imported(&module)));
+                self.modules.insert(path.clone(), module);
+                self.followed.push(path);
+            }
+        }
+    }
+
+    fn project_roots(&mut self, resolved: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut at = parent(resolved).to_path_buf();
+        while let Some(base) = (self.directory_at(&at).ok())
+            .and_then(|directory| directory.base().map(|base| self.files.canonical(base)))
+            .filter(|base| at.starts_with(base) && !found.contains(base))
+        {
+            at = parent(&base).to_path_buf();
+            found.push(base);
+        }
+        match found.is_empty() {
+            true => vec![self.files.canonical(&self.flags.cwd)],
+            false => found,
+        }
+    }
+
+    fn import_roots(&mut self, resolved: &Path) -> Vec<PathBuf> {
+        let projects = self.project_roots(resolved);
+        let mut roots: Vec<PathBuf> = (projects.into_iter())
+            .flat_map(|project| {
+                let above = parent(&project).to_path_buf();
+                [project.join("src"), project, above]
+            })
+            .collect();
+        let directory = parent(resolved);
+        let depth = self.packages.package_path(directory).len();
+        roots.extend(directory.ancestors().nth(depth).map(Path::to_path_buf));
+        roots.dedup();
+        roots
+    }
+
+    fn module_file(&self, name: &str, roots: &[PathBuf]) -> Option<(PathBuf, String)> {
+        (roots.iter())
+            .flat_map(|root| project::module_files(root, name))
+            .find_map(|(path, _)| {
+                let text = self.decoded(&path).ok()?;
+                let names = self.packages.names(&self.resolved(&path), &self.roots);
+                let named = names.iter().any(|known| known == name);
+                (named && !self.discovery.skips(&path).unwrap_or(false)).then_some((path, text))
+            })
     }
 
     fn module(&self, path: &Path, text: Arc<str>, parse: bool) -> Module {
@@ -513,6 +693,7 @@ impl Workspace {
             resolved,
             source,
             helpers,
+            project: None,
         }
     }
 
@@ -816,27 +997,85 @@ impl Workspace {
     }
 
     fn index(&mut self) -> Arc<HelperIndex> {
-        let index = self.index.clone().unwrap_or_else(|| self.built_index());
+        let index = self
+            .index
+            .clone()
+            .unwrap_or_else(|| self.built_index(self.order.iter().chain(&self.followed)));
         self.index = Some(Arc::clone(&index));
         index
     }
 
-    fn built_index(&self) -> Arc<HelperIndex> {
+    fn forget_index(&mut self) {
+        self.index = None;
+        self.scoped.clear();
+        self.projects = None;
+        self.shared = None;
+    }
+
+    fn project_index(&mut self, base: Option<&Path>) -> Arc<HelperIndex> {
+        let index = self.index();
+        let key = base.map(Path::to_path_buf);
+        if let Some(found) = self.scoped.get(&key) {
+            return Arc::clone(found);
+        }
+        let (common, projects) = self.projects.take().unwrap_or_else(|| self.projects());
+        let inside: Vec<&Vec<PathBuf>> = base
+            .map(|base| related(&projects, base).map(|(_, paths)| paths).collect())
+            .unwrap_or_default();
+        let index = match base.is_none() || inside.len() == projects.len() {
+            true => index,
+            false => {
+                let under = (self.shared.take())
+                    .unwrap_or_else(|| self.indexed(common.iter()).build_over(None, &index));
+                self.shared = Some(Arc::clone(&under));
+                self.indexed(inside.into_iter().flatten())
+                    .build_over(Some(under), &index)
+            }
+        };
+        self.projects = Some((common, projects));
+        self.scoped.insert(key, Arc::clone(&index));
+        index
+    }
+
+    fn projects(&self) -> Projects {
+        let mut projects = ProjectPaths::new();
+        for path in self.order.iter().chain(&self.followed) {
+            let project = (self.modules.get(path)).and_then(|module| module.project.clone());
+            projects.entry(project).or_default().push(path.clone());
+        }
+        let shared: Vec<Option<PathBuf>> = (projects.keys())
+            .filter(|base| {
+                base.as_deref()
+                    .is_none_or(|base| related(&projects, base).count() == projects.len())
+            })
+            .cloned()
+            .collect();
+        let common = (shared.iter())
+            .flat_map(|base| projects.remove(base).unwrap_or_default())
+            .collect();
+        (common, projects)
+    }
+
+    fn built_index<'a>(&self, paths: impl Iterator<Item = &'a PathBuf>) -> Arc<HelperIndex> {
+        self.indexed(paths).build()
+    }
+
+    fn indexed<'a>(&self, paths: impl Iterator<Item = &'a PathBuf>) -> Builder {
         let mut builder = Builder::new(self.version);
-        for path in &self.order {
+        for path in paths {
             let module = &self.modules[path];
             let source = &module.source;
             for name in &module.names {
                 builder.add_found(name, Arc::clone(source), &module.helpers);
             }
         }
-        builder.build()
+        builder
     }
 
     /// The helpers of the read modules, with the `functions` of `settings` registered;
     /// built once per set of `functions` until a module changes.
     pub fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex> {
-        let index = self.index();
+        let index = self.project_index(settings.base.as_deref());
         if settings.functions.is_empty() {
             return index;
         }
@@ -879,9 +1118,9 @@ impl Workspace {
         forked
     }
 
-    fn version_at(&mut self, resolved: &Path) -> Version {
+    fn place_at(&mut self, resolved: &Path) -> Place {
         self.directory_at(parent(resolved))
-            .map_or(self.version, |directory| directory.version())
+            .map_or((self.version, None), |directory| place(&directory))
     }
 
     fn directory(&mut self, path: &Path) -> Result<Arc<Directory>, String> {
@@ -968,6 +1207,7 @@ impl Workspace {
                 .collect()
         });
         self.checked.extend(fresh);
+        let whole = self.whole;
         let found: Vec<&Found> = (work.iter())
             .map(|(path, ..)| &*self.checked[path])
             .collect();
@@ -977,7 +1217,8 @@ impl Workspace {
             .map(|found| {
                 (found.diagnostics.iter())
                     .filter(|reported| {
-                        (reported.redundant.as_ref()).is_none_or(|key| !needed.contains(key))
+                        (reported.redundant.as_ref())
+                            .is_none_or(|key| whole && !needed.contains(key))
                     })
                     .map(|reported| reported.diagnostic.clone())
                     .collect()
@@ -1093,7 +1334,11 @@ impl Workspace {
         let this = &*self;
         let (index, found) = pool().install(|| {
             rayon::join(
-                || this.index.clone().unwrap_or_else(|| this.built_index()),
+                || {
+                    this.index.clone().unwrap_or_else(|| {
+                        this.built_index(this.order.iter().chain(&this.followed))
+                    })
+                },
                 || {
                     this.order
                         .par_iter()
@@ -1354,4 +1599,46 @@ fn reached(module: &Module, words: &mut HashSet<String>, packages: &mut Vec<Path
 
 fn parent(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new(""))
+}
+
+fn related<'p>(
+    projects: &'p ProjectPaths,
+    base: &'p Path,
+) -> impl Iterator<Item = (&'p Option<PathBuf>, &'p Vec<PathBuf>)> {
+    let below = (projects.range(Some(base.to_path_buf())..))
+        .take_while(move |(project, _)| project.as_deref().is_some_and(|p| p.starts_with(base)));
+    let above = (base.ancestors().skip(1))
+        .filter_map(|above| projects.get_key_value(&Some(above.to_path_buf())));
+    below.chain(above)
+}
+
+fn within(base: &Path, project: Option<&Path>) -> bool {
+    project.is_none_or(|project| project.starts_with(base) || base.starts_with(project))
+}
+
+fn place(directory: &Directory) -> Place {
+    let project = directory.base().map(Path::to_path_buf);
+    (directory.version(), project)
+}
+
+fn imported(module: &Module) -> Vec<String> {
+    let Some(source) = module.source.source() else {
+        return Vec::new();
+    };
+    let (functions, modules) = source.targets();
+    let dotted = (modules.values()).chain(functions.values().map(|(base, _)| base));
+    let mut found: Vec<String> = Vec::new();
+    for name in dotted {
+        let mut prefix = String::new();
+        for part in name.split('.').filter(|part| !part.is_empty()) {
+            if !prefix.is_empty() {
+                prefix.push('.');
+            }
+            prefix.push_str(part);
+            found.push(prefix.clone());
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
 }

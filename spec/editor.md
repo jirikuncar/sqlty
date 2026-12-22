@@ -26,6 +26,12 @@ ends before it starts as empty at its start. A typed character then costs a mess
 size of the edit, not of the file.
 Verified by: rust/crates/sqlty-lsp/tests/server.rs
 
+r[editor.lsp.redundant-optional]
+`sqlty server` MUST report `redundant-optional` on a buffer as `check` of its workspace
+root reports it on the saved file: a field some query of another module needs `| None` for
+is not reported.
+Status: planned (plans/2026-12-21-named-files-follow-imports.md)
+
 r[editor.lsp.legend]
 The semantic token legend MUST only grow and keep its order
 ([adr/0018](../adr/0018-language-server-and-vs-code-extension.md)).
