@@ -1915,6 +1915,26 @@ fn a_buffer_reads_what_the_module_of_the_row_type_and_a_long_import_chain_need()
 }
 
 #[test]
+fn an_open_excluded_file_needs_no_optional_field() {
+    let mut files = OPTIONAL.to_vec();
+    files.retain(|(path, _)| !path.ends_with("maybe.py") && !path.ends_with("pyproject.toml"));
+    files.push((
+        "/repo/pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"gen\"]\nrules = { redundant-optional = \"warn\" }\n",
+    ));
+    let generated = "from app import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, bio AS name FROM users\")\n";
+    let mut workspace = opened(&files);
+    let named = Path::new("/repo/app/named.py");
+    let before = workspace.check(named, NAMED).expect("checks");
+    workspace
+        .check(Path::new("/repo/gen/x.py"), generated)
+        .expect("checks");
+    let after = workspace.check(named, NAMED).expect("checks");
+    assert_eq!(messages(&before).len(), 2);
+    assert_eq!(messages(&after), messages(&before));
+}
+
+#[test]
 fn a_buffer_keeps_an_optional_field_only_its_own_module_loads() {
     let mut workspace = opened(OPTIONAL);
     let own = "from typing import TypedDict\n\nfrom sqlty import SQL\n\n\nclass Row(TypedDict):\n    id: int | None\n\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";

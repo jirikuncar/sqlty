@@ -1386,7 +1386,7 @@ impl Workspace {
                 .map_or(others, |found| found.iter().collect()),
         );
         let read: Vec<PathBuf> = (read.into_iter())
-            .filter(|other| *other != path)
+            .filter(|other| *other != path && !self.excluded(other))
             .cloned()
             .collect();
         let work = self.prepared_of(&read)?;
