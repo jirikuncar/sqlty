@@ -656,20 +656,20 @@ impl Statement<'_> {
 
     pub(crate) fn created_function(&self) -> Option<CreatedFunction> {
         let mut sig = self.0.iter().filter(|p| significant(p));
-        let head = [sig.next(), sig.next(), sig.next(), sig.next()];
-        let word = |i: usize, w: &str| head[i].is_some_and(|p| is_word(p, w));
-        let replace = word(1, "or") && word(2, "replace") && word(3, "function");
-        let mut at = match (word(0, "create"), replace, word(1, "function")) {
+        let [first, second, third, fourth] = [sig.next(), sig.next(), sig.next(), sig.next()];
+        let word = |found: Option<&Piece>, w: &str| found.is_some_and(|p| is_word(p, w));
+        let replace = word(second, "or") && word(third, "replace") && word(fourth, "function");
+        let mut at = match (word(first, "create"), replace, word(second, "function")) {
             (true, true, _) => 4,
             (true, false, true) => 2,
             _ => return None,
         };
         let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
-        let (name, used) = name_parts(&pieces[at..]);
+        let (name, used) = name_parts(pieces.get(at..).unwrap_or_default());
         at += used;
         let mut depth = 0usize;
         let mut words = Vec::new();
-        for piece in &pieces[at..] {
+        for piece in pieces.iter().skip(at) {
             match piece.1 {
                 "(" => depth += 1,
                 ")" => depth = depth.saturating_sub(1),

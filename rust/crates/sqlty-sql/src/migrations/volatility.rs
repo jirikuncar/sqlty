@@ -93,7 +93,7 @@ pub(super) fn of_created(created: &CreatedFunction) -> Volatility {
         || created
             .words
             .windows(2)
-            .any(|w| w[0] == "language" && w[1] == "sql");
+            .any(|w| matches!(w, [a, b] if a == "language" && b == "sql"));
     match (said("immutable") || said("stable"), sql) {
         (true, _) => Volatility::NotVolatile,
         (false, true) => Volatility::Unclassified,
@@ -126,13 +126,7 @@ pub(super) fn unstable_call(
 }
 
 fn call(f: &Function, created: &FxHashMap<String, Volatility>) -> Volatility {
-    let parts: Vec<String> = f
-        .name
-        .0
-        .iter()
-        .filter_map(|part| part.as_ident())
-        .map(super::name)
-        .collect();
+    let parts = parts(&f.name);
     let last = parts.last().map_or("", String::as_str);
     let builtin = match parts.as_slice() {
         [_] => true,
@@ -148,9 +142,10 @@ fn call(f: &Function, created: &FxHashMap<String, Volatility>) -> Volatility {
                 .binary_search_by(|(name, _)| (*name).cmp(last))
                 .ok()
         })
-        .flatten();
-    if let Some(at) = found {
-        return of_builtin(&BUILTINS[at].1, f);
+        .flatten()
+        .and_then(|at| BUILTINS.get(at));
+    if let Some((_, volatile)) = found {
+        return of_builtin(volatile, f);
     }
     if let Some(volatility) = created.get(&super::unqualified(&parts)) {
         return *volatility;
@@ -175,11 +170,14 @@ fn of_builtin(volatile: &Volatile, f: &Function) -> Volatility {
     }
 }
 
-fn written(name: &ObjectName) -> String {
+fn parts(name: &ObjectName) -> Vec<String> {
     name.0
         .iter()
         .filter_map(|part| part.as_ident())
         .map(super::name)
-        .collect::<Vec<_>>()
-        .join(".")
+        .collect()
+}
+
+fn written(name: &ObjectName) -> String {
+    parts(name).join(".")
 }
