@@ -6,7 +6,7 @@ description: How to set up the SQLTy language server in Neovim, Vim, Helix and E
 
 `sqlty server` is a language server on standard input and output. Any LSP client runs it
 for Python files and gets what `sqlty check` reports as you type, the fix of
-`sqlty check --fix` as a quick fix, completion of table, column and function names and
+`sqlty check --fix` and `# sqlty: ignore[rule]` as quick fixes, completion of table, column and function names and
 keywords, hover, signature help for built-in functions, go to definition, and SQL
 highlighting in the strings `sqlty check` checks.
 

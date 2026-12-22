@@ -381,31 +381,66 @@ pub fn apply_go(
     (kept, unused)
 }
 
-/// `text` with an ignore comment naming `rules` on each of their lines: merged into the
-/// line's `sqlty: ignore[...]`, put before another comment, or appended. `#` comments for
-/// Python, `--` for a `.sql` file. The lines no comment can go on are returned instead:
-/// one inside a multi-line string or comment, ended by `\` in Python, or whose comment is
-/// a `# type:` comment, which type checkers read only at the start of a comment.
+/// `text` with an ignore comment naming `rules` on each of their lines, as [`IgnoreLines`]
+/// writes it; the lines no comment can go on are returned instead.
 pub fn add_ignores(
     text: &str,
     rules: &BTreeMap<usize, BTreeSet<&str>>,
     sql: bool,
 ) -> (String, Vec<usize>) {
-    let lines = Lines::new(text);
-    let marker = if sql { "--" } else { "#" };
-    let mut comments: HashMap<usize, Range<usize>> = HashMap::new();
-    let mut inside: HashSet<usize> = HashSet::new();
-    if sql {
-        for ignore in sql_ignores(text, &[]) {
-            comments.insert(ignore.line, ignore.span.0..ignore.span.1);
+    let lines = IgnoreLines::new(text, sql);
+    let mut edits = Vec::new();
+    let mut skipped = Vec::new();
+    for (&line, names) in rules {
+        match lines.ignore(line, names) {
+            Some(edit) => edits.push(edit),
+            None => skipped.push(line),
         }
-        for (range, kind) in sqlty_sql::highlight::highlight(text, "postgres", None) {
+    }
+    (apply_edits(text, edits).0, skipped)
+}
+
+/// Where ignore comments go in a text, read once for any number of them.
+pub struct IgnoreLines<'t> {
+    text: &'t str,
+    sql: bool,
+    lines: Lines,
+    comments: HashMap<usize, Range<usize>>,
+    inside: HashSet<usize>,
+}
+
+impl<'t> IgnoreLines<'t> {
+    /// The lines of `text`: a `.sql` file, whose comments are `--`, or a Python module.
+    pub fn new(text: &'t str, sql: bool) -> Self {
+        let mut found = Self {
+            text,
+            sql,
+            lines: Lines::new(text),
+            comments: HashMap::new(),
+            inside: HashSet::new(),
+        };
+        match sql {
+            true => found.read_sql(),
+            false => found.read_python(),
+        }
+        found
+    }
+
+    fn read_sql(&mut self) {
+        for ignore in sql_ignores(self.text, &[]) {
+            self.comments
+                .insert(ignore.line, ignore.span.0..ignore.span.1);
+        }
+        for (range, kind) in sqlty_sql::highlight::highlight(self.text, "postgres", None) {
             if matches!(kind, Highlight::String | Highlight::Comment) {
-                inside.extend(lines.line(range.start)..lines.line(range.end));
+                self.inside
+                    .extend(self.lines.line(range.start)..self.lines.line(range.end));
             }
         }
-    } else {
-        let mut tokens = lexer::lex(text, Mode::Module);
+    }
+
+    fn read_python(&mut self) {
+        let mut tokens = lexer::lex(self.text, Mode::Module);
         loop {
             let kind = tokens.next_token();
             let range = tokens.current_range();
@@ -413,60 +448,61 @@ pub fn add_ignores(
             match kind {
                 TokenKind::EndOfFile => break,
                 TokenKind::Comment => {
-                    comments.insert(lines.line(start), start..end);
+                    self.comments.insert(self.lines.line(start), start..end);
                 }
                 TokenKind::String | TokenKind::FStringMiddle | TokenKind::TStringMiddle => {
-                    inside.extend(lines.line(start)..lines.line(end));
+                    self.inside
+                        .extend(self.lines.line(start)..self.lines.line(end));
                 }
                 _ => {}
             }
         }
     }
-    let mut edits = Vec::new();
-    let mut skipped = Vec::new();
-    for (&line, names) in rules {
-        let row = lines.start(line, text.len())..lines.start(line + 1, text.len());
+
+    /// The edit that ignores the rules `names` on `line`: merged into the line's
+    /// `sqlty: ignore[...]`, put before another comment, or appended. `None` where no
+    /// comment can go: inside a multi-line string or comment, on a line ended by `\` in
+    /// Python, or beside a `# type:` comment, which type checkers read only at the start of
+    /// a comment.
+    pub fn ignore(&self, line: usize, names: &BTreeSet<&str>) -> Option<Edit> {
+        let (text, sql) = (self.text, self.sql);
+        let marker = if sql { "--" } else { "#" };
+        let row = self.lines.start(line, text.len())..self.lines.start(line + 1, text.len());
         let body = text[row.clone()].trim_end_matches(['\n', '\r']);
-        let comment = comments.get(&line).map(|span| (span, &text[span.clone()]));
+        let comment = (self.comments.get(&line)).map(|span| (span, &text[span.clone()]));
         let continued = !sql && comment.is_none() && body.ends_with('\\');
         let typed = comment.is_some_and(|(_, written)| TYPE_COMMENT.is_match(written));
-        if inside.contains(&line) || continued || typed {
-            skipped.push(line);
-            continue;
+        if self.inside.contains(&line) || continued || typed {
+            return None;
         }
-        let existing = comment.and_then(|(span, written)| {
-            let rules = match sql {
-                true => sql_ignores(written, &[]).into_iter().next()?.rules,
-                false => rules_of(written)?,
-            };
-            Some((span, rules))
-        });
-        match (existing, comment) {
-            (Some((_, None)), _) => {}
-            (Some((span, Some(named))), _) => {
+        let Some((span, written)) = comment else {
+            let at = row.start + body.len();
+            return Some(Edit::new(at..at, format!("  {marker} {}", ignoring(names))));
+        };
+        let existing = match sql {
+            true => sql_ignores(written, &[])
+                .into_iter()
+                .next()
+                .map(|ignore| ignore.rules),
+            false => rules_of(written),
+        };
+        Some(match existing {
+            None => Edit::new(
+                span.start..span.start,
+                format!("{marker} {}  ", ignoring(names)),
+            ),
+            Some(None) => Edit::new(span.end..span.end, String::new()),
+            Some(Some(named)) => {
                 let mut all: BTreeSet<&str> = named.iter().map(String::as_str).collect();
                 all.extend(names);
-                let joined = all.into_iter().collect::<Vec<_>>().join(", ");
-                let written = format!("{marker} sqlty: ignore[{joined}]");
-                let end = text[span.clone()]
-                    .find(']')
-                    .map_or(span.end, |at| span.start + at + 1);
-                edits.push(Edit::new(span.start..end, written));
+                let end = written.find(']').map_or(span.end, |at| span.start + at + 1);
+                Edit::new(span.start..end, format!("{marker} {}", ignoring(&all)))
             }
-            (None, Some((span, _))) => {
-                let joined = names.iter().copied().collect::<Vec<_>>().join(", ");
-                let written = format!("{marker} sqlty: ignore[{joined}]  ");
-                edits.push(Edit::new(span.start..span.start, written));
-            }
-            (None, None) => {
-                let joined = names.iter().copied().collect::<Vec<_>>().join(", ");
-                let at = row.start + body.len();
-                edits.push(Edit::new(
-                    at..at,
-                    format!("  {marker} sqlty: ignore[{joined}]"),
-                ));
-            }
-        }
+        })
     }
-    (apply_edits(text, edits).0, skipped)
+}
+
+fn ignoring(names: &BTreeSet<&str>) -> String {
+    let joined = names.iter().copied().collect::<Vec<_>>().join(", ");
+    format!("sqlty: ignore[{joined}]")
 }

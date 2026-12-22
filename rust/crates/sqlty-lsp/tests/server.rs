@@ -50,6 +50,10 @@ static CLOSING_PAUSED: AtomicBool = AtomicBool::new(false);
 static UNSTALL: AtomicBool = AtomicBool::new(false);
 static LOADED: AtomicBool = AtomicBool::new(false);
 
+fn line_of(text: &str, at: usize) -> usize {
+    text.bytes().take(at).filter(|byte| *byte == b'\n').count() + 1
+}
+
 struct Fake {
     root: PathBuf,
     settings: Settings,
@@ -112,6 +116,7 @@ impl Workspace for Fake {
             severity,
             start: at - 1,
             end: at + 3,
+            line: line_of(text, at),
             fix: Vec::new(),
             source: None,
             related: Vec::new(),
@@ -124,6 +129,7 @@ impl Workspace for Fake {
                 severity,
                 start: at,
                 end: at + 3,
+                line: line_of(text, at),
                 fix: vec![
                     Edit {
                         start: 0,
@@ -194,6 +200,7 @@ impl Workspace for Fake {
             severity: Severity::Error,
             start: 4,
             end: 7,
+            line: 1,
             fix: Vec::new(),
             source: Some("sqlty breaking (backward)".to_string()),
             related: Vec::new(),
@@ -548,7 +555,7 @@ fn titles(actions: &[Value]) -> Vec<&str> {
 }
 
 fn edits(action: &Value) -> &Value {
-    &action["edit"]["documentChanges"][0]["edits"]
+    action.pointer("/edit/documentChanges/0/edits").unwrap()
 }
 
 #[test]
@@ -575,10 +582,10 @@ fn an_ignore_joins_the_comment_that_is_there() {
     let uri = "file:///work/q.py";
     client.open_checked(uri, "y = bad  # sqlty: ignore[select-star]\n");
     let actions = quick_fixes(&mut client, uri, 0, 5);
-    let at = json!({"line": 0, "character": 36});
+    let range = json!({"start": {"line": 0, "character": 9}, "end": {"line": 0, "character": 37}});
     assert_eq!(
         edits(&actions[1]),
-        &json!([{"range": {"start": at, "end": at}, "newText": ", stale-type"}])
+        &json!([{"range": range, "newText": "# sqlty: ignore[select-star, stale-type]"}])
     );
     client.shutdown();
 }
