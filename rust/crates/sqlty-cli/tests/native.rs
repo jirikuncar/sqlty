@@ -747,6 +747,42 @@ fn new_migrations_are_judged_without_the_schema() {
 }
 
 #[test]
+fn a_down_section_is_not_judged() {
+    let goose = "-- +goose Up\nSELECT 1;\n-- +goose Down\nSELECT 2;\n";
+    let files = [
+        MIGRATIONS,
+        ("migrations/0001_users.sql", USERS),
+        ("migrations/0002_bio.sql", goose),
+    ];
+    let root = project("down-section", &files);
+    save_snapshot(&root);
+    let index = "CREATE INDEX users_bio ON users (bio);";
+    write(
+        &root,
+        "migrations/0003_goose.sql",
+        &format!("-- +goose Up\nSELECT 3;\n-- +goose Down\n{index}\n"),
+    );
+    write(
+        &root,
+        "migrations/0004_dbmate.sql",
+        &format!("-- migrate:up\nSELECT 4;\n-- migrate:down\n{index}\n"),
+    );
+    let found = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(found, (0, String::new(), String::new()));
+    write(
+        &root,
+        "migrations/0005_goose.sql",
+        &format!("-- +goose Up\n{index}\n-- +goose Down\nSELECT 5;\n"),
+    );
+    let (_, out, _) = breaking(&root, &["--against", "snapshot.json"]);
+    assert!(
+        out.starts_with("migrations/0005_goose.sql:2: [missing-concurrently]"),
+        "{out}"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_schema_without_migrations_is_never_judged() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"db/\"\n");
     let root = project("schema-only", &[config, ("db/users.sql", USERS)]);

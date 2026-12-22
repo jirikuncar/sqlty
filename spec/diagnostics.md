@@ -131,6 +131,22 @@ without `migrations` judges nothing. Without `migrations` no statement is judged
 apply only their fixes.
 Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
 
+r[diagnostics.migrations.sections]
+A deploy never runs a down section of a goose or dbmate file, so it MUST be neither judged
+nor replayed, in `sqlty breaking` and in the types read from `schema` or `migrations`, in
+every host. A marker is a line read as the tool reads it, whatever SQL surrounds it (a
+string, a dollar quote, a block comment): for goose, a line that starts with `--`, holds
+`+goose` and without both reads `Up` or `Down` in any case; for dbmate, a line that starts
+with `--`, then optional spaces and `migrate:up` or `migrate:down`, followed by nothing or
+by options. The first up marker names the tool, and only its markers count. A down section
+runs from a down marker below an up marker to the next up marker or the end of the file, and
+ends the statement above it. Every other line is read, so a file the tool rejects for a down marker without an up marker
+above it is read whole. `StatementBegin` and `StatementEnd` do not end a section.
+Diagnostics keep the lines and columns of the file. A host that joins files into one schema
+text (ESLint, the playground) reads the markers over that text, so there a file without
+markers that follows a down section is not read.
+Verified by: tests/mdtest/check/migrations/sections.md, rust/crates/sqlty-cli/tests/native.rs::a_down_section_is_not_judged, rust/crates/sqlty-project/tests/workspace.rs::a_down_section_is_not_replayed_for_types
+
 r[diagnostics.migrations.locks]
 A diagnostic of `missing-concurrently`, `table-rewrite`, `constraint-scan`,
 `missing-lock-timeout`, `multi-table-lock` or `locked-backfill` MUST start with the locks it

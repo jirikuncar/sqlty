@@ -78,9 +78,9 @@ replayed in order, in every host; the two are not compared. Only `migrations` is
 the Migration, Schema style and Security rules (`r[diagnostics.migrations]`); `schema` never
 is, whatever its first lines say. `sqlty check` judges the state (`tenant-policy`,
 `permissive-policy`, `user-editable-policy`), so it keeps reading `schema`. Down migrations
-are left out by the paths the user writes (`db/migrations/*.up.sql`); a file that holds
-both up and down sections is read whole. A file of either, named on the command line,
-checks the project that configures it.
+kept in their own files are left out by the paths the user writes (`db/migrations/*.up.sql`);
+the down section of a goose or dbmate file is not read (`r[diagnostics.migrations.sections]`).
+A file of either, named on the command line, checks the project that configures it.
 Verified by: rust/crates/sqlty-cli/tests/native.rs::migrations_are_judged_instead_of_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-project/tests/workspace.rs::schema_and_migrations_are_read_in_natural_order, rust/crates/sqlty-config/tests/config.rs
 
 r[config.driver]

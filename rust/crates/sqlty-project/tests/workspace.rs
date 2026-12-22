@@ -1861,6 +1861,33 @@ fn a_database_takes_its_schema_and_migrations_as_a_pair() {
 }
 
 #[test]
+fn a_down_section_is_not_replayed_for_types() {
+    for key in ["schema", "migrations"] {
+        let config: &str = match key {
+            "schema" => "[tool.sqlty]\nschema = \"db/\"\n",
+            _ => "[tool.sqlty]\nmigrations = \"db/\"\n",
+        };
+        let mut workspace = opened(&[
+            ("/repo/pyproject.toml", config),
+            (
+                "/repo/db/1.sql",
+                "-- +goose Up\nCREATE TABLE teams (id INT);\n-- +goose Down\nDROP TABLE teams;\n",
+            ),
+            (
+                "/repo/db/2.sql",
+                "-- migrate:up\nALTER TABLE teams ADD nick TEXT;\n-- migrate:down\nALTER TABLE teams DROP nick;\n",
+            ),
+            ("/repo/db/3.sql", "CREATE TABLE users (id INT);\n"),
+        ]);
+        let query = "q = \"--sql\\nSELECT t.nick, u.id FROM teams AS t, users AS u\"\n";
+        let found = workspace
+            .check(Path::new("/repo/q.py"), query)
+            .expect("checks");
+        assert_eq!(rules(&found), Vec::<&str>::new(), "{key}");
+    }
+}
+
+#[test]
 fn schema_and_migrations_are_read_in_natural_order() {
     let config = "[tool.sqlty]\nschema = \"db/*.sql\"\nmigrations = \"db/\"\n";
     let mut workspace = opened(&[
