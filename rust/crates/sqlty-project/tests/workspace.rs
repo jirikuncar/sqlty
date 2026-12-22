@@ -1886,6 +1886,35 @@ fn a_buffer_leaves_out_the_optional_fields_another_module_needs() {
 }
 
 #[test]
+fn a_buffer_reads_what_the_module_of_the_row_type_and_a_long_import_chain_need() {
+    let models = "from typing import TypedDict\n\nfrom sqlty import SQL\n\n\nclass User(TypedDict):\n    id: int | None\n    name: str | None\n\n\nq = SQL[User](\"--sql\\nSELECT id, bio AS name FROM users\")\n";
+    let end = "from c5 import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT NULL AS id, name FROM users\")\n";
+    let mut files = OPTIONAL.to_vec();
+    files.retain(|(path, _)| !path.ends_with("maybe.py"));
+    files.extend([
+        ("/repo/c1.py", "from app.models import User as User\n"),
+        ("/repo/c2.py", "from c1 import User as User\n"),
+        ("/repo/c3.py", "from c2 import User as User\n"),
+        ("/repo/c4.py", "from c3 import User as User\n"),
+        ("/repo/c5.py", "from c4 import User as User\n"),
+        ("/repo/end.py", end),
+    ]);
+    let mut workspace = opened(&files);
+    let named = Path::new("/repo/app/named.py");
+    assert_eq!(
+        messages(&workspace.check(named, NAMED).expect("checks")),
+        ["User.name is str | None but query column 'name' is never NULL"]
+    );
+    workspace
+        .check(Path::new("/repo/app/models.py"), models)
+        .expect("checks");
+    assert_eq!(
+        messages(&workspace.check(named, NAMED).expect("checks")),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
 fn a_buffer_keeps_an_optional_field_only_its_own_module_loads() {
     let mut workspace = opened(OPTIONAL);
     let own = "from typing import TypedDict\n\nfrom sqlty import SQL\n\n\nclass Row(TypedDict):\n    id: int | None\n\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";
