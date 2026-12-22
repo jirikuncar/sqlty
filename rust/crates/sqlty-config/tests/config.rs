@@ -306,6 +306,10 @@ fn reports_unknown_keys_rules_and_severities() {
     assert!(invalid("[databases.local]\nversion = '3.35'")
         .contains("[tool.sqlty.databases.local] version must be a specifier"));
     assert!(validate("version = \">= 14.2, <18\"".parse().unwrap(), "sqlty.toml").is_ok());
+    for dialect in ["mariadb", "cockroachdb"] {
+        let text = format!("dialect = \"{dialect}\"\nversion = \">=11\"");
+        assert!(invalid(&text).contains(&format!("not supported with dialect {dialect}")));
+    }
     assert!(invalid("types = { DATE = 1 }").contains("types must be a table"));
     assert!(invalid("databases = 1").contains("databases must be a table of tables"));
     assert!(validate(
