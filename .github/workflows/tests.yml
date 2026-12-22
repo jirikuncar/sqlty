@@ -829,7 +829,7 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         run: |
-          if [ -n "$BASE" ]; then
+          if [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- prek.toml; then
             changed=$(git diff --name-only --no-renames "$BASE...HEAD")
             echo "range=--from-ref $BASE --to-ref HEAD" >> "$GITHUB_OUTPUT"
           else

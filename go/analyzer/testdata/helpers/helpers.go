@@ -41,8 +41,8 @@ func Use(db *sql.DB, s *Store) {
 	run(db, Del, "not an int")    // want "\\[param-type-mismatch\\] argument `id` is string, but func\\(id int64\\) expects int64"
 	run(db, Del, 1)
 	run(db, Del, []any{1}...)
-	s.Exec(Del, "x")         // want "argument `id` is string"
-	(*Store).Exec(s, Del)    // want "takes 1 arguments, 0 given"
+	s.Exec(Del, "x")      // want "argument `id` is string"
+	(*Store).Exec(s, Del) // want "takes 1 arguments, 0 given"
 	first(Del, Del, int64(1))
 	first(Del, Del) // want "takes 1 arguments, 0 given"
 	trailing(nil, Del)
