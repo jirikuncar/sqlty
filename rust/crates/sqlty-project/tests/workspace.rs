@@ -183,6 +183,43 @@ fn a_project_never_binds_the_helpers_of_a_sibling() {
     }
 }
 
+#[test]
+fn a_script_folder_binds_its_own_module_of_a_shared_stem() {
+    let row =
+        |kind| format!("from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: {kind}\n");
+    let (text, int) = (row("str"), row("int"));
+    let run = "from helpers import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n",
+        ),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        (
+            "/repo/tools/helpers.py",
+            "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: int\n",
+        ),
+    ]);
+    let (scripts, tools) = (
+        Path::new("/repo/scripts/run.py"),
+        Path::new("/repo/tools/run.py"),
+    );
+    workspace.update(Path::new("/repo/scripts/helpers.py"), &text);
+    let module = Path::new("/repo/scripts/helpers.py");
+    let bare =
+        |names: Option<&[String]>| names.unwrap_or_default().contains(&"helpers".to_string());
+    assert!(bare(workspace.names(module)) && !bare(workspace.shared_names_of(module)));
+    for (helpers, reported) in [(&text, vec!["column-type-mismatch"]), (&int, Vec::new())] {
+        workspace.update(Path::new("/repo/scripts/helpers.py"), helpers);
+        let found = workspace.check(scripts, run).expect("checks");
+        assert_eq!(rules(&found), reported);
+        for _ in 0..2 {
+            let found = workspace.check(tools, run).expect("checks");
+            assert_eq!(rules(&found), Vec::<&str>::new());
+        }
+    }
+}
+
 struct Links {
     tree: Tree,
     targets: BTreeMap<PathBuf, PathBuf>,

@@ -277,6 +277,7 @@ impl<'a> Analyzer<'a> {
         collector: Option<&mut Collector>,
     ) -> Inferred<Vec<Column>> {
         let (mut analyzer, scope) = self.scope_of(&select.from)?;
+        analyzer.enclose(select, &scope);
         if let Some(collector) = collector {
             collector.collect(&analyzer, |plain, out| {
                 plain.select_params(select, &scope, out);

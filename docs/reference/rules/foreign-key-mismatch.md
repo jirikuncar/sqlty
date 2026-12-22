@@ -70,7 +70,10 @@ Comparisons are read in `ON`, `USING`, `WHERE` and `HAVING`: `=`, `<>`, row
 values such as `(a, b) = (c, d)`, `IN` lists and `IN` subqueries. Each `OR`
 branch and `IN` list item is judged with the terms `AND` joins it to.
 Comparisons inside `EXISTS` and other subqueries of a condition are judged with
-that subquery; `= ANY (...)`, `IS [NOT] DISTINCT FROM` and casts are not read.
+that subquery. A correlated subquery also counts up to 64 `=` terms `AND` joins at
+the top of the enclosing queries' `WHERE`, `HAVING` and inner joins' `ON`; a
+`LATERAL` one, those of the inner joins' `ON` before it. `IS NOT DISTINCT FROM` reads as `=` and a cast column as the
+column; `= ANY (...)` is not read.
 
 ## Why is this bad?
 
