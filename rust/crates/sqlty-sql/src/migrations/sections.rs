@@ -1,7 +1,3 @@
-//! The sections of goose and dbmate files, by the marker lines those tools read
-//! ([goose](https://github.com/pressly/goose/blob/main/internal/sqlparser/parser.go),
-//! [dbmate](https://github.com/amacneil/dbmate/blob/main/pkg/dbmate/migration.go)).
-
 use std::borrow::Cow;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -18,7 +14,9 @@ enum Marker {
 
 /// `sql` with the down sections of a goose or dbmate file blanked: what a deploy runs. Every
 /// byte offset and line stays, and the down marker starts with `;`, which ends the statement
-/// above it.
+/// above it. The markers are read as
+/// [goose](https://github.com/pressly/goose/blob/main/internal/sqlparser/parser.go) and
+/// [dbmate](https://github.com/amacneil/dbmate/blob/main/pkg/dbmate/migration.go) read them.
 ///
 /// Example:
 ///
