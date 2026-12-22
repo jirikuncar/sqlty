@@ -70,4 +70,8 @@ from sqlty import SQL
 
 # error: [unknown-function] "function `similarity` is not known to sqlty, so its result is untyped; it comes with `CREATE EXTENSION pg_trgm`, which the schema lacks"
 q = SQL[tuple[float]]("--sql\nSELECT similarity(name, 'jo') FROM users")
+
+# error: [unknown-function] "function `similarity` is not known to sqlty, so its result is untyped; it comes with `CREATE EXTENSION pg_trgm`, which the schema lacks"
+# error: [unknown-function] "function `fnv32` is not known to sqlty, so its result is untyped"
+r = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE similarity(name, 'jo') > 0.3 ORDER BY fnv32(name)")
 ```

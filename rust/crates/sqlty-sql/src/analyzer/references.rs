@@ -149,7 +149,7 @@ impl Visitor for References<'_, '_> {
             let unknown = !function_rules(&analyzer.builtin_name(&function.name))
                 .iter()
                 .any(|rule| {
-                    rule.extension == 0
+                    (rule.extension == 0 && !rule.flavored())
                         || rule.available(analyzer.dialect, analyzer.schema.server())
                 })
                 && !analyzer.schema.is_empty()
