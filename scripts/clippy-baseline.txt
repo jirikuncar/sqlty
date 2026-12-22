@@ -221,8 +221,8 @@ rust/crates/sqlty-sql/src/analyzer/functions.rs clippy::indexing_slicing 4
 rust/crates/sqlty-sql/src/analyzer/functions.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/hover.rs clippy::indexing_slicing 10
 rust/crates/sqlty-sql/src/analyzer/inference.rs clippy::too_many_arguments 1
-rust/crates/sqlty-sql/src/analyzer/input.rs clippy::indexing_slicing 28
-rust/crates/sqlty-sql/src/analyzer/input.rs clippy::string_slice 11
+rust/crates/sqlty-sql/src/analyzer/input.rs clippy::indexing_slicing 21
+rust/crates/sqlty-sql/src/analyzer/input.rs clippy::string_slice 9
 rust/crates/sqlty-sql/src/analyzer/keywords.rs clippy::indexing_slicing 8
 rust/crates/sqlty-sql/src/analyzer/merged_star.rs clippy::indexing_slicing 4
 rust/crates/sqlty-sql/src/analyzer/misplaced_calls.rs clippy::indexing_slicing 2
