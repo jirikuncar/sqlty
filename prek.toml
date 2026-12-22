@@ -179,6 +179,7 @@ name = "gofmt"
 entry = "gofmt -w"
 language = "system"
 types = ["go"]
+exclude = '^go/analyzer/testdata/crlf/'
 priority = 10
 
 [[repos.hooks]]
