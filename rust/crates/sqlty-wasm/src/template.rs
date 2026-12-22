@@ -242,7 +242,7 @@ impl Variant {
             }
             if let Some(expression) = self.expressions.get(i) {
                 let placeholder = match dialect.parse() {
-                    Ok(sqlty_sql::Dialect::MySql(_)) => "?".to_string(),
+                    Ok(Dialect::MySql(_)) => "?".to_string(),
                     _ => format!("${}", i + 1),
                 };
                 let listed = before.get(i).is_some_and(|found| *found != Before::Other);
