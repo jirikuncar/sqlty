@@ -15,9 +15,10 @@ const PLACEHOLDERS: [(&str, &str); 3] = [
     ("percent-or-native", "PercentOrNative"),
 ];
 
-const BEHAVIOURS: [(&str, &str); 16] = [
+const BEHAVIOURS: [(&str, &str); 17] = [
     ("dates-with-offset", "DatesWithOffset"),
     ("dialect-bound", "DialectBound"),
+    ("list-helper", "ListHelper"),
     ("lone-value", "LoneValue"),
     ("named-params", "NamedParams"),
     ("none-is-no-params", "NoneIsNoParams"),
