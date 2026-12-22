@@ -158,7 +158,6 @@ A statement alone in its section runs on its own.
 
 ```sql migration
 -- migrate:up transaction:false
--- error: [missing-lock-timeout]
 -- error:
 CREATE INDEX CONCURRENTLY users_email ON users (email); -- alone
 ;
@@ -193,6 +192,7 @@ CREATE INDEX CONCURRENTLY users_email ON users (email);
 ## sqlx
 
 ```toml
+[tool.sqlty]
 migration-tool = "sqlx"
 ```
 
@@ -208,7 +208,7 @@ CREATE INDEX CONCURRENTLY users_email ON users (email);
 
 ```sql migration
 -- no-transaction
--- error: [missing-lock-timeout]
+-- error:
 CREATE INDEX CONCURRENTLY users_email ON users (email);
 ```
 
@@ -254,11 +254,12 @@ CREATE INDEX CONCURRENTLY users_email ON users (email);
 ## golang-migrate
 
 ```toml
+[tool.sqlty]
 migration-tool = "golang-migrate"
 ```
 
 ```sql migration
--- error: [missing-lock-timeout]
+-- error:
 CREATE INDEX CONCURRENTLY users_email ON users (email);
 ```
 

@@ -331,6 +331,38 @@ the head checked against its database, or the baseline's database of the same na
 when no file is. A snapshot records the databases of the directories of the files it
 checked.
 
+### Migrations a tool runs in a transaction
+
+Most migration tools don't run a file statement by statement, so PostgreSQL may refuse a
+statement that works in `psql`, and locks last to the end of the file.
+
+| File | How SQLTy judges it |
+|---|---|
+| goose | each file in a transaction, unless it has a `-- +goose NO TRANSACTION` line |
+| dbmate | each `-- migrate:up` section in a transaction; with `transaction:false`, as one query |
+| `migration-tool = "sqlx"` | each file in a transaction; one that starts with `-- no-transaction`, as one query |
+| `migration-tool = "golang-migrate"` | each file as one query |
+| any other | statement by statement, following `BEGIN` and `COMMIT` |
+
+goose and dbmate files carry their markers, so they need no key. For sqlx and golang-migrate,
+set [`migration-tool`](../reference/configuration.md#migration-tool). PostgreSQL runs one
+query of several statements as a transaction, so a statement such as
+`CREATE INDEX CONCURRENTLY` works there only alone:
+
+```toml
+[tool.sqlty]
+migration-tool = "golang-migrate"
+```
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [concurrently-in-transaction] "golang-migrate sends this file as one query, which runs as a transaction: keep the statement alone in its file"
+CREATE INDEX CONCURRENTLY users_email ON users (email);
+```
+
+With golang-migrate's `x-multi-statement=true`, each statement runs on its own: leave the key
+unset.
+
 ## Baselines without git history
 
 ```bash

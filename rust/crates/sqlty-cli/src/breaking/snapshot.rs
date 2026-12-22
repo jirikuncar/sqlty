@@ -265,6 +265,7 @@ impl Snapshot {
                 schema_files: Arc::default(),
                 schema_starts: Vec::new(),
                 migrations_sql,
+                migration_tool: None,
                 migration_files: Arc::default(),
                 types,
                 import_style: text_of(entry, "import_style").map(str::to_string),

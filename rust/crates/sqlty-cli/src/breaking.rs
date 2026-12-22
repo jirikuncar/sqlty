@@ -500,7 +500,8 @@ fn migrations(
                 .zip(&set.files)
                 .map(|(text, (_, _, rules))| (&**text, rules))
                 .collect();
-            let found = check_migrations_with(&baseline, &checked, &set.writers);
+            let found =
+                check_migrations_with(&baseline, &checked, &set.writers, own.migration_tool);
             for (((path, ..), text), found) in set.files.iter().zip(texts).zip(found) {
                 for diagnostic in found {
                     let key = (path.clone(), diagnostic.rule, diagnostic.span.clone());

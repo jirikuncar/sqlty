@@ -9,6 +9,7 @@ use crate::options::ImportStyle;
 use crate::queries::{split, Format};
 use crate::rules::{Rule, RuleConfig};
 use crate::suppress::{apply_sql, sql_ignores};
+use sqlty_sql::migrations::{Migration, MigrationTool};
 
 /// The diagnostics of each of `files`, PostgreSQL migrations in the order they run, for the
 /// statements `baseline` does not have. `-- sqlty: ignore[rule]` on a statement's first line,
@@ -19,20 +20,26 @@ pub fn check_migrations(
     rules: &RuleConfig,
 ) -> Vec<Vec<Diagnostic>> {
     let files: Vec<(&str, &RuleConfig)> = files.iter().map(|sql| (*sql, rules)).collect();
-    check_migrations_with(baseline, &files, &[])
+    check_migrations_with(baseline, &files, &[], None)
 }
 
 /// [`check_migrations`] with the rules of each file: `[(sql, rules)]`, the severities of
 /// the overrides its path matches; and the queries of the code deployed with them,
-/// `[(label, sql)]` as [`queries_of`] gives them.
+/// `[(label, sql)]` as [`queries_of`] gives them. `tool` runs the files that carry no goose
+/// or dbmate marker.
 pub fn check_migrations_with(
     baseline: &str,
     files: &[(&str, &RuleConfig)],
     writers: &[(String, String)],
+    tool: Option<MigrationTool>,
 ) -> Vec<Vec<Diagnostic>> {
-    let sources: Vec<(&str, Option<&str>)> = files
+    let sources: Vec<Migration> = files
         .iter()
-        .map(|(sql, rules)| (*sql, rules.lock_timeout_max.as_deref()))
+        .map(|(sql, rules)| Migration {
+            sql,
+            lock_timeout_max: rules.lock_timeout_max.as_deref(),
+            tool,
+        })
         .collect();
     sqlty_sql::migrations::check_with(baseline, &sources, writers)
         .into_iter()

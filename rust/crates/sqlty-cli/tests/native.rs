@@ -800,9 +800,18 @@ fn a_database_takes_its_own_migration_tool() {
     write(&root, "app/0002.sql", &index("users", "bio"));
     write(&root, "events/0002.sql", &index("events", "at"));
     let (_, out, _) = breaking(&root, &["--against", "snapshot.json"]);
-    assert!(out.contains("app/0002.sql:2: [concurrently-in-transaction]"), "{out}");
-    assert!(out.contains("sqlx runs this file in a transaction"), "{out}");
-    assert!(out.contains("golang-migrate sends this file as one query"), "{out}");
+    assert!(
+        out.contains("app/0002.sql:2: [concurrently-in-transaction]"),
+        "{out}"
+    );
+    assert!(
+        out.contains("sqlx runs this file in a transaction"),
+        "{out}"
+    );
+    assert!(
+        out.contains("golang-migrate sends this file as one query"),
+        "{out}"
+    );
     std::fs::remove_dir_all(&root).expect("removes");
 }
 

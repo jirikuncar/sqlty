@@ -1,15 +1,163 @@
 use std::borrow::Cow;
 
+use crate::ddl;
+
+/// A migration tool whose files carry no marker of it, as `migration-tool` names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MigrationTool {
+    /// [sqlx](https://github.com/launchbadge/sqlx) `migrate`.
+    Sqlx,
+    /// [golang-migrate](https://github.com/golang-migrate/migrate).
+    GolangMigrate,
+}
+
+impl MigrationTool {
+    /// The values `migration-tool` takes.
+    pub const NAMES: [&'static str; 2] = ["sqlx", "golang-migrate"];
+
+    /// The tool `name` names, one of [`MigrationTool::NAMES`].
+    ///
+    /// Example:
+    ///
+    /// ```
+    /// use sqlty_sql::migrations::MigrationTool;
+    ///
+    /// assert_eq!(MigrationTool::parse("sqlx"), Some(MigrationTool::Sqlx));
+    /// assert_eq!(MigrationTool::parse("goose"), None);
+    /// ```
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Sqlx, Self::GolangMigrate]
+            .into_iter()
+            .zip(Self::NAMES)
+            .find_map(|(tool, own)| (own == name).then_some(tool))
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
-enum Tool {
+enum Runner {
     Goose,
     Dbmate,
+    Sqlx,
+    GolangMigrate,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Statements,
+    Transaction,
+    OneQuery,
 }
 
 #[derive(Clone, Copy)]
-enum Marker {
-    Up,
+enum Marker<'a> {
+    Up(&'a str),
     Down,
+    NoTransaction,
+}
+
+pub(super) struct Section {
+    pub(super) start: usize,
+    pub(super) transaction: bool,
+    pub(super) remedy: Option<&'static str>,
+    pub(super) one_query: bool,
+}
+
+pub(super) fn sections(sql: &str, up: &str, tool: Option<MigrationTool>) -> Vec<Section> {
+    let mut parts = marked(sql);
+    if parts.is_empty() {
+        let no_transaction = sql.starts_with("-- no-transaction");
+        let part = match tool {
+            Some(MigrationTool::Sqlx) if no_transaction => Some((Runner::Sqlx, Way::OneQuery)),
+            Some(MigrationTool::Sqlx) => Some((Runner::Sqlx, Way::Transaction)),
+            Some(MigrationTool::GolangMigrate) => Some((Runner::GolangMigrate, Way::OneQuery)),
+            None => None,
+        };
+        parts.extend(part.map(|(runner, way)| (0, runner, way)));
+    }
+    let ends: Vec<usize> = parts.iter().skip(1).map(|(start, ..)| *start).collect();
+    let ends = ends.into_iter().chain([up.len()]);
+    parts
+        .into_iter()
+        .zip(ends)
+        .map(|((start, runner, way), end)| {
+            let one_query = way == Way::OneQuery && {
+                let text = up.get(start..end).unwrap_or_default();
+                ddl::statements(text, false).nth(1).is_some()
+            };
+            let transaction = way == Way::Transaction || one_query;
+            Section {
+                start,
+                transaction,
+                remedy: transaction.then(|| remedy(runner, way)).flatten(),
+                one_query,
+            }
+        })
+        .collect()
+}
+
+fn remedy(runner: Runner, way: Way) -> Option<&'static str> {
+    Some(match (runner, way) {
+        (Runner::Goose, Way::Transaction) => {
+            "goose runs this file in a transaction: add `-- +goose NO TRANSACTION`"
+        }
+        (Runner::Dbmate, Way::Transaction) => {
+            "dbmate runs this section in a transaction: move the statement to a section of its own marked `-- migrate:up transaction:false`"
+        }
+        (Runner::Dbmate, Way::OneQuery) => {
+            "dbmate sends this section as one query, which runs as a transaction: keep the statement alone in its section"
+        }
+        (Runner::Sqlx, Way::Transaction) => {
+            "sqlx runs this file in a transaction: move the statement to a file of its own that starts with `-- no-transaction`"
+        }
+        (Runner::Sqlx, Way::OneQuery) => {
+            "sqlx sends this file as one query, which runs as a transaction: keep the statement alone in its file"
+        }
+        (Runner::GolangMigrate, Way::OneQuery) => {
+            "golang-migrate sends this file as one query, which runs as a transaction: keep the statement alone in its file"
+        }
+        _ => return None,
+    })
+}
+
+fn marked(sql: &str) -> Vec<(usize, Runner, Way)> {
+    let mut parts: Vec<(usize, Runner, Way)> = Vec::new();
+    if !sql.contains("+goose") && !sql.contains("migrate:") {
+        return parts;
+    }
+    let mut start = 0;
+    let mut no_transaction = false;
+    for line in sql.split_inclusive('\n') {
+        let at = start;
+        start += line.len();
+        let goose = |first: &(usize, Runner, Way)| first.1 == Runner::Goose;
+        match marker(line.trim_end_matches(['\r', '\n'])) {
+            Some((Runner::Goose, Marker::NoTransaction)) => no_transaction = true,
+            Some((Runner::Goose, Marker::Up(_))) if parts.is_empty() => {
+                parts.push((0, Runner::Goose, Way::Transaction));
+            }
+            Some((Runner::Dbmate, Marker::Up(options))) if !parts.first().is_some_and(goose) => {
+                let way = match options.split_ascii_whitespace().any(is_no_transaction) {
+                    true => Way::OneQuery,
+                    false => Way::Transaction,
+                };
+                let at = if parts.is_empty() { 0 } else { at };
+                parts.push((at, Runner::Dbmate, way));
+            }
+            _ => {}
+        }
+    }
+    if no_transaction {
+        parts
+            .iter_mut()
+            .filter(|(_, runner, _)| *runner == Runner::Goose)
+            .for_each(|(_, _, way)| *way = Way::Statements);
+    }
+    parts
+}
+
+fn is_no_transaction(option: &str) -> bool {
+    option == "transaction:false"
 }
 
 /// `sql` with the down sections of a goose or dbmate file blanked: what a deploy runs. Every
@@ -39,8 +187,8 @@ pub fn up_sections(sql: &str) -> Cow<'_, str> {
         let text = line.trim_end_matches(['\r', '\n']);
         let mut ends = "";
         match (marker(text), tool) {
-            (Some((found, Marker::Up)), None) => tool = Some(found),
-            (Some((found, kind)), Some(own)) if found == own => {
+            (Some((found, Marker::Up(_))), None) => tool = Some(found),
+            (Some((found, kind @ (Marker::Up(_) | Marker::Down))), Some(own)) if found == own => {
                 let starts = matches!(kind, Marker::Down);
                 ends = if starts && !down { ";" } else { "" };
                 down = starts;
@@ -58,34 +206,35 @@ pub fn up_sections(sql: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-fn marker(line: &str) -> Option<(Tool, Marker)> {
+fn marker(line: &str) -> Option<(Runner, Marker<'_>)> {
     goose(line)
-        .map(|marker| (Tool::Goose, marker))
-        .or_else(|| dbmate(line).map(|marker| (Tool::Dbmate, marker)))
+        .map(|marker| (Runner::Goose, marker))
+        .or_else(|| dbmate(line).map(|marker| (Runner::Dbmate, marker)))
 }
 
-fn goose(line: &str) -> Option<Marker> {
+fn goose(line: &str) -> Option<Marker<'_>> {
     if !line.starts_with("--") || !line.contains("+goose") {
         return None;
     }
     let command = line.replace("--", "").replacen("+goose", "", 1);
     match command.trim() {
-        up if up.eq_ignore_ascii_case("up") => Some(Marker::Up),
+        up if up.eq_ignore_ascii_case("up") => Some(Marker::Up("")),
         down if down.eq_ignore_ascii_case("down") => Some(Marker::Down),
+        none if none.eq_ignore_ascii_case("no transaction") => Some(Marker::NoTransaction),
         _ => None,
     }
 }
 
-fn dbmate(line: &str) -> Option<Marker> {
+fn dbmate(line: &str) -> Option<Marker<'_>> {
     let space = |c: char| c.is_ascii_whitespace();
     let command = line
         .trim_start_matches('\u{feff}')
         .strip_prefix("--")?
         .trim_start_matches(space)
         .strip_prefix("migrate:")?;
-    let word = command.split(space).next()?;
+    let (word, options) = command.split_once(space).unwrap_or((command, ""));
     match word {
-        "up" => Some(Marker::Up),
+        "up" => Some(Marker::Up(options)),
         "down" => Some(Marker::Down),
         _ => None,
     }

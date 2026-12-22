@@ -1,0 +1,113 @@
+//! `migrations::check_with` on files a migration tool runs: which of them PostgreSQL refuses.
+
+use sqlty_sql::migrations::{check_with, Migration, MigrationTool, Rule};
+
+const BASELINE: &str = "CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT);";
+const INDEX: &str = "CREATE INDEX CONCURRENTLY i ON users (email);";
+
+fn refused(tool: Option<MigrationTool>, sql: &str) -> bool {
+    let file = Migration {
+        tool,
+        ..Migration::new(sql)
+    };
+    check_with(BASELINE, &[file], &[])
+        .remove(0)
+        .iter()
+        .any(|found| found.rule == Rule::ConcurrentlyInTransaction)
+}
+
+#[test]
+fn goose_and_dbmate_markers_pick_the_way() {
+    let set = "SET lock_timeout = '1s';";
+    for (sql, expected) in [
+        (format!("-- +goose Up\n{INDEX}"), true),
+        (format!("-- +goose up\r\n{set}\r\n{INDEX}\r\n"), true),
+        (format!("--+goose Up\n{INDEX}\n-- +goose Down\n"), true),
+        (format!(" -- +goose Up\n{INDEX}\n"), false),
+        (format!("-- +goose Up +goose Up\n{INDEX}\n"), false),
+        (format!("-- +goose Down\n{INDEX}\n"), false),
+        (format!("-- +goose Up\n-- +goose NO TRANSACTION\n{INDEX}\n"), false),
+        (format!(" -- +goose NO TRANSACTION\n-- +goose Up\n{INDEX}\n"), true),
+        (format!("-- +goose Up\n$$\n-- +goose NO TRANSACTION\n$$;\n{INDEX}\n"), false),
+        (
+            format!("-- +goose Up\n-- +goose StatementBegin\nDO $$ BEGIN PERFORM 1; END $$;\n-- +goose StatementEnd\n{INDEX}\n"),
+            true,
+        ),
+        (format!("-- migrate:up\n{INDEX}\n-- migrate:down\n"), true),
+        (format!("-- migrate:up transaction:false\r\n{INDEX}\r\n-- migrate:down\r\n"), false),
+        (format!("-- migrate:up transaction:false\n{INDEX} -- alone\n;"), false),
+        (format!("-- migrate:up transaction:false\n{set}\n{INDEX}"), true),
+        (format!("-- migrate:up transaction:false\n{INDEX}\nCOMMIT;"), true),
+        (format!("-- migrate:up transaction:FALSE\n{INDEX}"), true),
+        (format!("-- migrate:up\n{INDEX}\n-- migrate:down transaction:false\n"), true),
+        (format!("-- migrate:up\n-- migrate:down\n{INDEX}"), false),
+        (format!("-- migrate:down\n{INDEX}"), false),
+        (
+            format!("-- migrate:up\n{set}\n-- migrate:down\n-- migrate:up transaction:false\n{INDEX}"),
+            false,
+        ),
+        (
+            format!("-- migrate:up transaction:false\n{set}\n-- migrate:down\n-- migrate:up\n{INDEX}"),
+            true,
+        ),
+        (format!("-- +goose Up\n-- migrate:up transaction:false\n{INDEX}"), true),
+        (format!("-- migrate:up\n-- +goose Up\n-- +goose NO TRANSACTION\n{INDEX}"), true),
+    ] {
+        assert_eq!(refused(None, &sql), expected, "{sql:?}");
+    }
+}
+
+#[test]
+fn sqlx_and_golang_migrate_run_a_file_as_they_send_it() {
+    let sqlx = Some(MigrationTool::Sqlx);
+    let golang = Some(MigrationTool::GolangMigrate);
+    let off = "-- no-transaction\n";
+    for (tool, sql, expected) in [
+        (sqlx, INDEX.to_string(), true),
+        (golang, INDEX.to_string(), false),
+        (golang, format!("{INDEX};\n-- done"), false),
+        (golang, format!("SELECT 1;\n{INDEX}"), true),
+        (golang, format!("BEGIN;\nCOMMIT;\n{INDEX}"), true),
+        (golang, format!("BEGIN;\nROLLBACK;\n{INDEX}"), true),
+        (sqlx, format!("{off}{INDEX}"), false),
+        (sqlx, format!("{off}SELECT 1;\n{INDEX}"), true),
+        (sqlx, format!("\n{off}{INDEX}"), true),
+        (sqlx, format!("--no-transaction\n{INDEX}"), true),
+        (sqlx, format!("COMMIT;\n{INDEX}"), false),
+        (sqlx, format!("BEGIN;\n{INDEX}"), true),
+        (sqlx, format!("SAVEPOINT a;\nRELEASE a;\n{INDEX}"), true),
+        (sqlx, format!("ROLLBACK;\n{INDEX}"), false),
+        (
+            sqlx,
+            format!("-- +goose NO TRANSACTION\n-- +goose Up\n{INDEX}"),
+            false,
+        ),
+        (None, format!("SELECT 1;\n{INDEX}"), false),
+    ] {
+        assert_eq!(refused(tool, &sql), expected, "{sql:?}");
+    }
+}
+
+#[test]
+fn comments_in_megabytes_leave_one_statement() {
+    let comments = "-- a comment line of a migration\n".repeat(300_000);
+    let sql = format!("-- migrate:up transaction:false\n{comments}{INDEX}\n");
+    assert!(!refused(None, &sql));
+}
+
+#[test]
+fn a_key_dropped_in_a_tool_transaction_is_reported_at_its_end() {
+    let drop = "ALTER TABLE users DROP CONSTRAINT users_pkey;";
+    let rules = |sql: &str| -> Vec<Rule> {
+        check_with(BASELINE, &[Migration::new(sql)], &[])
+            .remove(0)
+            .iter()
+            .map(|found| found.rule)
+            .filter(|rule| *rule == Rule::DropPrimaryKey)
+            .collect()
+    };
+    let add = "ALTER TABLE users ADD PRIMARY KEY (id);";
+    assert_eq!(rules(&format!("-- +goose Up\n{drop}\n{add}")), []);
+    let sections = format!("-- migrate:up\n{drop}\n-- migrate:down\n-- migrate:up\n{add}");
+    assert_eq!(rules(&sections), [Rule::DropPrimaryKey]);
+}

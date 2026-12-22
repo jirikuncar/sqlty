@@ -26,6 +26,7 @@ use sqlty_python::{
 };
 use sqlty_sql::analyzer::{self, CandidateKind, Definition, Schema};
 use sqlty_sql::highlight::Highlight;
+use sqlty_sql::migrations::MigrationTool;
 
 const VERSION: (u8, u8) = (3, 14);
 const PYTHON: [&str; 12] = [
@@ -180,7 +181,10 @@ fn migration_diagnostics(section: &Section, run: &Run, text: &str) -> Vec<Diagno
         .flat_map(|(path, text)| sqlty_python::migrations::queries_of(path, text, &style, None))
         .collect();
     let files = [(text, &run.rules)];
-    sqlty_python::migrations::check_migrations_with(baseline, &files, &writers)
+    let tool = section
+        .str_setting("migration-tool")
+        .and_then(MigrationTool::parse);
+    sqlty_python::migrations::check_migrations_with(baseline, &files, &writers, tool)
         .into_iter()
         .flatten()
         .collect()

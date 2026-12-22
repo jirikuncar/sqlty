@@ -318,7 +318,7 @@ fn reports_unknown_keys_rules_and_severities() {
     assert_eq!(
         invalid("[databases.analytics]\nimport-style = 'import sqlty'"),
         "sqlty.toml: unknown key 'import-style' in [tool.sqlty.databases.analytics]; \
-         expected one of: dialect, version, schema, migrations, queries, query-format, rules, types, \
+         expected one of: dialect, version, schema, migrations, migration-tool, queries, query-format, rules, types, \
          deprecated-columns, functions, include, exclude"
     );
     assert!(invalid("[databases.a]\ninclude = 'x'").contains("include must be a list"));

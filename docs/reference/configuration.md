@@ -106,6 +106,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 | [`python-version`](#python-version) | `"3.12"` to `"3.15"` | lower bound of `requires-python`, else the environment's | `rewrite`, `check` | Python version the sources are read as: its standard library, and closed `TypedDict`s from 3.15 |
 | [`schema`](#schema) | string or list of strings | none | `rewrite`, `check` | Schema `.sql` files, directories or globs, relative to the configuration file |
 | [`migrations`](#migrations) | string or list of strings | none | `rewrite`, `check`, `breaking` | Migration `.sql` files, directories or globs, in the order they run, that the migration rules judge; they type queries when `schema` is not set |
+| [`migration-tool`](#migration-tool) | `"sqlx"`, `"golang-migrate"` | none | `breaking` | The tool that runs the `migrations` files that carry no goose or dbmate marker; without it each statement is judged as committing on its own |
 | [`queries`](#queries) | string or list of strings | none | `check` | `.sql` files of named queries (aiosql, sqlc, PugSQL, PgTyped), directories or globs, relative to the configuration file |
 | [`query-format`](#query-format) | `"auto"`, `"aiosql"`, `"sqlc"`, `"pugsql"`, `"pgtyped"`, `"file"` | `"auto"` | `check` | How `queries` files name their queries; `auto` reads each file's first header |
 | [`rules`](#rules) | table of rule = severity or options | per-rule defaults | `check` | Severity per lint rule: `"error"`, `"warn"` or `"ignore"`, or a table with `severity` and the rule's options |
@@ -283,6 +284,19 @@ order give them. The two are not compared. Unset, no migration is judged. See
 [tool.sqlty]
 schema = "db/schema"
 migrations = "db/migrations"
+```
+
+## `migration-tool`
+
+How the files of `migrations` that carry no goose or dbmate marker run: `"sqlx"` or
+`"golang-migrate"`. goose and dbmate files need no key. Unset, each statement is judged as
+committing on its own. See
+[Migrations a tool runs in a transaction](../guide/breaking-changes.md#migrations-a-tool-runs-in-a-transaction).
+
+```toml
+[tool.sqlty]
+migrations = "migrations"
+migration-tool = "sqlx"
 ```
 
 ## `queries`
@@ -696,7 +710,7 @@ A file is checked against the first database that names it:
    [`overrides`](#overrides) match.
 3. Any other file uses the default database.
 
-A database takes `dialect`, `version`, `schema`, `migrations`, `queries`, `query-format`,
+A database takes `dialect`, `version`, `schema`, `migrations`, `migration-tool`, `queries`, `query-format`,
 `rules`, `types`, `deprecated-columns` and `functions`. A key it leaves unset is the
 top-level one, except `schema` and `migrations`, taken as a pair: a database that sets
 either takes neither from the top level, and one that sets neither types its queries like

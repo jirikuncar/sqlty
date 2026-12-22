@@ -24,12 +24,12 @@ ALTER TABLE users DROP COLUMN email;
 
 ```sql migration
 -- migrate:up transaction:false
-SET lock_timeout = '1s';
 CREATE INDEX CONCURRENTLY users_email ON users (email);
 -- migrate:down transaction:false
 CREATE INDEX users_email_2 ON users (email);
 -- migrate:up
 -- error: [missing-concurrently]
+-- error: [missing-lock-timeout]
 CREATE INDEX users_team ON users (team_id);
 -- migrate:down
 CREATE INDEX users_team_2 ON users (team_id);

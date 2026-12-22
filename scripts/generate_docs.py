@@ -102,6 +102,12 @@ KEY_DOCS: dict[str, KeyDoc] = {
         "`rewrite`, `check`, `breaking`",
         "Migration `.sql` files, directories or globs, in the order they run, that the migration rules judge; they type queries when `schema` is not set",
     ),
+    "migration-tool": KeyDoc(
+        '`"sqlx"`, `"golang-migrate"`',
+        "none",
+        "`breaking`",
+        "The tool that runs the `migrations` files that carry no goose or dbmate marker; without it each statement is judged as committing on its own",
+    ),
     "queries": KeyDoc(
         "string or list of strings",
         "none",

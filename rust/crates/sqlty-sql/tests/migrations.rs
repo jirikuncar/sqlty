@@ -1,7 +1,9 @@
 //! `migrations::check`: what each statement of a migration locks or breaks.
 
 use sqlty_rules::Group;
-use sqlty_sql::migrations::{check, check_with, lock_timeout_ms, up_sections, Finding, Rule};
+use sqlty_sql::migrations::{
+    check, check_with, lock_timeout_ms, up_sections, Finding, Migration, Rule,
+};
 
 const USERS: &str = "CREATE TABLE users (id BIGINT PRIMARY KEY, email VARCHAR(100), \
     bio TEXT, score NUMERIC(5, 2), whole NUMERIC(5), free NUMERIC, net CIDR, bits VARBIT(4), \
@@ -1262,7 +1264,15 @@ fn lock_timeout_values_read_as_postgres_reads_them() {
     }
     let max = |set: &str| {
         let migration = format!("SET lock_timeout = {set}; LOCK TABLE users;");
-        let found = check_with(USERS, &[(&migration, Some("2s"))], &[]).remove(0);
+        let found = check_with(
+            USERS,
+            &[Migration {
+                lock_timeout_max: Some("2s"),
+                ..Migration::new(&migration)
+            }],
+            &[],
+        )
+        .remove(0);
         found.into_iter().map(|f| f.message).collect::<Vec<_>>()
     };
     assert_eq!(
@@ -1338,7 +1348,7 @@ fn a_backfill_names_a_writer_that_leaves_its_column_out() {
             .map(|(at, sql)| (format!("q{at}"), sql.to_string()))
             .collect();
         let migration = format!("SET lock_timeout = '1s';\n{migration}");
-        check_with(baseline, &[(&migration, None)], &writers)
+        check_with(baseline, &[Migration::new(&migration)], &writers)
             .remove(0)
             .into_iter()
             .filter(|f| f.rule == Rule::BackfillWithoutWriter)
