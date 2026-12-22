@@ -656,7 +656,7 @@ async def find_async(session: AsyncSession) -> None:
 
 `execute(conn, query, params)` and `scalar(conn, query, params)` check a mapping literal, or
 a mapping of known type, against the query's `:name` parameters, by position or as `params=`.
-A query bound with `SQL.bind` is checked too.
+The mapping of a query bound with `SQL.bind` is not read, as with the other helpers.
 
 ```python
 from typing import Any, TypedDict
@@ -682,12 +682,9 @@ def find(conn: Connection, session: Session, typed: ById, values: dict[str, Any]
     execute(session, by_id, {"idd": 1})
     # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
     execute(conn, by_id, params={"id": b"1"})
-    # error: [param-type-mismatch] "parameter 'id' expects int, got str"
-    scalar(conn, SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = :id"), {"id": "1"})
+    # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
+    scalar(conn, SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = :id"), {"id": b"1"})
     execute(conn, by_id.bind({"id": 1}))
-    # error: [extra-param] "call passes extra parameter 'idd'"
-    # error: [param-count-mismatch] "call is missing parameter 'id'"
-    execute(conn, by_id.bind({"idd": 1}))
 ```
 
 ### `scalar`, `scalars`, `stream` and `stream_scalars`

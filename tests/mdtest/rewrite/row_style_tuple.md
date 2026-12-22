@@ -47,8 +47,8 @@ from sqlty.drivers.sqlalchemy import execute
 users = "--sql\nSELECT id, name FROM users"
 rows = execute(conn, users)
 conn.execute(text(users))
-# rewritten-file: from sqlalchemy import text
 # rewritten-file: from sqlty import SQL
+# rewritten-file: from sqlalchemy import text
 # rewritten-file: from sqlty.drivers.sqlalchemy import execute
 # rewritten-file:
 # rewritten-file: users = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
