@@ -1,11 +1,13 @@
 """Wrong parameters are errors; the comment of each line names the checkers that report it."""
 
+from dataclasses import dataclass
 from typing import Any, TypedDict
 
 from psycopg import Connection
 
 from sqlty import SQL, NoParams
 from sqlty.drivers.psycopg import execute
+from sqlty.drivers.sqlalchemy import text
 
 
 class ById(TypedDict):
@@ -41,3 +43,12 @@ def fetch(conn: Connection[Any]) -> None:
     execute(conn, by_email)  # error: pyright ty
     execute(conn, count, (1,))  # error: pyright ty
     execute(conn, count, {"id": 1})  # error: pyright ty
+
+
+@dataclass
+class User:
+    id: int
+
+
+text(SQL[tuple[int]]("--sql\nSELECT id FROM users"))
+text(SQL[User]("--sql\nSELECT id FROM users"))  # error: mypy pyright ty

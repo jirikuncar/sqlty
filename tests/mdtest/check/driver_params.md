@@ -652,42 +652,34 @@ async def find_async(session: AsyncSession) -> None:
     await session.execute(text("SELECT id FROM users WHERE id = :id"), {"idd": 1})
 ```
 
-### `sqlty.drivers.sqlalchemy`
+### `sqlty.drivers.sqlalchemy.text`
 
-`execute(conn, query, params)` and `scalar(conn, query, params)` check a mapping literal, or
-a mapping of known type, against the query's `:name` parameters, by position or as `params=`.
-A query bound with `SQL.bind` is checked too.
+SQLTy's `text`, which types the rows for type checkers, is read as SQLAlchemy's.
 
 ```python
-from typing import Any, TypedDict
-
 from sqlalchemy import Connection
 from sqlalchemy.orm import Session
 from sqlty import SQL
-from sqlty.drivers.sqlalchemy import execute, scalar
 
-by_id = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users WHERE id = :id")
+import sqlty.drivers.sqlalchemy
+from sqlty.drivers.sqlalchemy import text
+from sqlty.drivers.sqlalchemy import text as typed
+
+BY_ID = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users WHERE id = :id")
 
 
-class ById(TypedDict):
-    id: int
-
-
-def find(conn: Connection, session: Session, typed: ById, values: dict[str, Any]) -> None:
-    execute(conn, by_id, {"id": 1})
-    execute(conn, by_id, typed)
-    execute(conn, by_id, values)
+def find(conn: Connection, session: Session) -> None:
+    conn.execute(text(BY_ID), {"id": 1})
     # error: [extra-param] "call passes extra parameter 'idd'"
     # error: [param-count-mismatch] "call is missing parameter 'id'"
-    execute(session, by_id, {"idd": 1})
+    conn.execute(text(BY_ID), {"idd": 1})
     # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
-    execute(conn, by_id, params={"id": b"1"})
-    # error: [param-type-mismatch] "parameter 'id' expects int, got str"
-    scalar(conn, SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = :id"), {"id": "1"})
-    execute(conn, by_id.bind({"id": 1}))
-    # error: [extra-param] "call passes extra parameter 'idd'"
+    session.scalars(typed(BY_ID), params={"id": b"1"})
+    # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
+    conn.scalar(sqlty.drivers.sqlalchemy.text(BY_ID), parameters={"id": b"1"})
+    stmt = text(BY_ID)
     # error: [param-count-mismatch] "call is missing parameter 'id'"
-    execute(conn, by_id.bind({"idd": 1}))
+    session.execute(stmt, {})
 ```
 
 ### `scalar`, `scalars`, `stream` and `stream_scalars`
@@ -739,13 +731,11 @@ dialect = "duckdb"
 
 ```python
 from sqlalchemy import Connection, text
-from sqlty.drivers.sqlalchemy import execute
 
 
 def find(conn: Connection) -> None:
     # error:
     conn.execute(text("SELECT id FROM users WHERE id = :id"), {"id": 1})
-    execute(conn, "SELECT id FROM users WHERE id = :id", {"idd": 1})
 ```
 
 ## Django

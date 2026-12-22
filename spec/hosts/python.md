@@ -80,7 +80,7 @@ Verified by: tests/mdtest/check/annotated_helpers.md, tests/mdtest/check/helper_
 
 r[hosts.python.marker.drivers]
 Calls of known drivers (`sqlite3`, psycopg, asyncpg, aiosqlite, rustmy, SQLAlchemy
-`text()`, Django `raw`/cursor) MUST be read with their placeholder style and parameter
+`text()` and `sqlty.drivers.sqlalchemy.text`, Django `raw`/cursor) MUST be read with their placeholder style and parameter
 passing, so their parameters are checked. A receiver annotated with a driver class is one,
 also through an alias or `NewType` imported from another checked module. With a schema, the
 query of a driver call MUST be read as the query of a helper call is, without a marker: a
@@ -200,29 +200,18 @@ Verified by: tests/mdtest/codec/basic_codec.md, tests/test_magic_integration.py:
 ## Runtime helpers
 
 r[hosts.python.drivers.helpers]
-`sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg`, `sqlty.drivers.rustmy` and
-`sqlty.drivers.sqlalchemy` MUST run a `SQL[R, P]` query and return rows of type `R`, building
-named rows with `row_form`. A union `R` whose members are all tuples, or all `TypedDict`s and
-`dict`s, MUST be built as those are; a union of other classes MUST raise `TypeError`.
-Verified by: tests/test_psycopg.py, tests/test_asyncpg.py, tests/test_rustmy.py, tests/test_sqlalchemy.py
+`sqlty.drivers.psycopg`, `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` MUST run a
+`SQL[R, P]` query and return rows of type `R`, building named rows with `row_form`. A union
+`R` whose members are all tuples, or all `TypedDict`s and `dict`s, MUST be built as those
+are; a union of other classes MUST raise `TypeError`.
+Verified by: tests/test_psycopg.py, tests/test_asyncpg.py, tests/test_rustmy.py
 
 r[hosts.python.drivers.sqlalchemy]
-`sqlty.drivers.sqlalchemy` MUST run a query through `text()` on a SQLAlchemy `Connection` or
-`Session`, with a mapping for its `:name` parameters, given after the query or bound with
-`SQL.bind`; a `Bound` whose parameters are not a mapping MUST raise `TypeError`. `execute`
-returns `list[R]`; `scalar` returns the single column of the first row, raising `LookupError`
-when there is no row (so `None` means SQL `NULL`) and `ValueError` when the row has more than
-one column. mypy, Pyright and ty MUST see `list[R]` and the column type `T` of
-`SQL[tuple[T]]`. `sqlty check` MUST check the parameters of these calls like those of the
-other `sqlty.drivers` helpers: a mapping literal or an argument of known type, on the dialects
-that read `:name`.
-Alternative, one of the two ships (plans/2026-12-11-sqlalchemy-rows.md):
 `sqlty.drivers.sqlalchemy.text(query)` MUST return `sqlalchemy.text(query)` unchanged; on
 SQLAlchemy 2.1, mypy, Pyright and ty MUST see `Row[*Ts]` for a `SQL[tuple[*Ts]]` query
 through `execute`, `scalar` and `scalars` of `Connection`, `Session`, `AsyncConnection` and
-`AsyncSession`, and a query of another row form MUST be a type error. `sqlty check` MUST
-read it as SQLAlchemy `text()`, which `r[hosts.python.marker.drivers]` then includes.
-Verified by: tests/test_sqlalchemy.py, tests/typechecks/sql_sqlalchemy.py, tests/mdtest/check/driver_params.md
+`AsyncSession`, and a query of another row form MUST be a type error.
+Verified by: tests/test_sqlalchemy.py, tests/typechecks/sql_sqlalchemy_text.py, tests/typechecks/params_misuse.py, tests/mdtest/check/driver_params.md
 
 ## Public API
 
