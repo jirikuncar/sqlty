@@ -459,3 +459,20 @@ fn an_unsupported_python_reads_as_the_nearest_supported_one() {
     assert_eq!(supported_python((3, 13)), (3, 13));
     assert_eq!(supported_python((3, 16)), (3, 15));
 }
+
+#[test]
+fn an_unknown_migration_tool_lists_the_tools() {
+    for value in ["'goose'", "'flyway'", "1"] {
+        assert!(
+            invalid(&format!("migration-tool = {value}"))
+                .contains("[tool.sqlty] migration-tool must be one of: sqlx, golang-migrate"),
+            "{value}"
+        );
+    }
+    for tool in ["sqlx", "golang-migrate"] {
+        for table in ["", "[databases.events]\n"] {
+            let text = format!("{table}migration-tool = '{tool}'");
+            validate(text.parse().expect("TOML"), "sqlty.toml").expect("accepts");
+        }
+    }
+}

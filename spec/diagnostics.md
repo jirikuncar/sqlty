@@ -131,6 +131,37 @@ without `migrations` judges nothing. Without `migrations` no statement is judged
 apply only their fixes.
 Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
 
+r[diagnostics.migrations.runner]
+A statement MUST be judged by how the migration tool runs the section that holds it, as the
+table below says.
+Under `statements` each statement commits, and only `BEGIN` and `COMMIT` in the file open and
+end a transaction. Under `transaction` one is open from the first statement: `COMMIT` or
+`ROLLBACK` ends it and what follows runs as `statements`, and `BEGIN` inside it starts none.
+Under `one-query` the statements are one transaction: `COMMIT` or `ROLLBACK` releases its
+locks and new enum values, and the statements after it are another one, so PostgreSQL still
+refuses `CONCURRENTLY` and `VACUUM` anywhere in the section; a section of one statement runs
+on its own. The end of a section ends its transaction, and every rule that follows `BEGIN`
+and `COMMIT` judges a tool's transaction the same way. In a tool's transaction,
+`concurrently-in-transaction` MUST name the tool and a fix that works under it, and
+`multi-table-lock`, `locked-backfill`, `constraint-scan` of a validation and
+`enum-value-in-transaction` MUST say to move the statement to the next migration instead of
+`COMMIT`.
+Verified by: tests/mdtest/check/migrations/transactions.md
+
+| File | A section is run as |
+|------|---------------------|
+| goose (it has a `-- +goose Up` marker) | `transaction`; with a `-- +goose NO TRANSACTION` line anywhere in the file, `statements` |
+| dbmate, each `-- migrate:up` section | `transaction`; with `transaction:false` on that line, `one-query` |
+| any other, with `migration-tool = "sqlx"` | `transaction`; a file that starts with `-- no-transaction`, `one-query` |
+| any other, with `migration-tool = "golang-migrate"` | `one-query` |
+| any other | `statements` |
+
+r[diagnostics.migrations.concurrently-advice]
+`missing-concurrently` on a statement inside a transaction, the file's own or its tool's,
+MUST add that `CONCURRENTLY` needs a migration without one, as that tool writes it. Not for
+`REFRESH MATERIALIZED VIEW CONCURRENTLY`, which PostgreSQL accepts there.
+Verified by: tests/mdtest/check/migrations/transactions.md
+
 r[diagnostics.migrations.sections]
 A deploy never runs a down section of a goose or dbmate file, so it MUST be neither judged
 nor replayed, in `sqlty breaking` and in the types read from `schema` or `migrations`, in

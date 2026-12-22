@@ -53,7 +53,7 @@ Verified by: rust/crates/sqlty-project/tests/workspace.rs::each_workspace_warns_
 
 r[config.keys]
 The configuration keys are `dialect`, `version`, `driver`, `python`, `python-version`,
-`schema`, `migrations`, `queries`, `query-format`, `rules`, `overrides`, `import-style`, `untyped`,
+`schema`, `migrations`, `migration-tool`, `queries`, `query-format`, `rules`, `overrides`, `import-style`, `untyped`,
 `json-types`, `param-types`, `row-style`, `preview`, `max-query-variants`,
 `coerce-row-types`, `functions`, `types`, `deprecated-columns`, `tenancy`,
 `format-command`, `extend`, `databases`, `baseline`, `exclude`, `extend-exclude` and
@@ -82,6 +82,14 @@ kept in their own files are left out by the paths the user writes (`db/migration
 the down section of a goose or dbmate file is not read (`r[diagnostics.migrations.sections]`).
 A file of either, named on the command line, checks the project that configures it.
 Verified by: rust/crates/sqlty-cli/tests/native.rs::migrations_are_judged_instead_of_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-project/tests/workspace.rs::schema_and_migrations_are_read_in_natural_order, rust/crates/sqlty-config/tests/config.rs
+
+r[config.migration-tool]
+`migration-tool` MUST be `"sqlx"` or `"golang-migrate"`, the tool that runs the files of
+`migrations` that carry no goose or dbmate marker (`r[diagnostics.migrations.runner]`); any
+other value is an error that lists them. A database takes its own, else the project's.
+golang-migrate with `x-multi-statement=true` in its database URL, which SQLTy does not
+read, runs each statement on its own: those projects leave the key unset.
+Verified by: rust/crates/sqlty-config/tests/config.rs::an_unknown_migration_tool_lists_the_tools, rust/crates/sqlty-cli/tests/native.rs::a_database_takes_its_own_migration_tool
 
 r[config.driver]
 `driver` (and the ESLint `driver` option) MUST accept exactly the names of the host

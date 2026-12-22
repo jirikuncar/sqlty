@@ -783,6 +783,30 @@ fn a_down_section_is_not_judged() {
 }
 
 #[test]
+fn a_database_takes_its_own_migration_tool() {
+    let config = "[tool.sqlty]\nmigrations = \"app/\"\nmigration-tool = \"sqlx\"\n\
+                  [tool.sqlty.databases.events]\nmigrations = \"events/\"\n\
+                  migration-tool = \"golang-migrate\"\n";
+    let files = [
+        ("pyproject.toml", config),
+        ("app/0001.sql", USERS),
+        ("events/0001.sql", EVENTS),
+    ];
+    let root = project("migration-tool", &files);
+    save_snapshot(&root);
+    let index = |table: &str, column: &str| {
+        format!("SET lock_timeout = '1s';\nCREATE INDEX CONCURRENTLY i ON {table} ({column});\n")
+    };
+    write(&root, "app/0002.sql", &index("users", "bio"));
+    write(&root, "events/0002.sql", &index("events", "at"));
+    let (_, out, _) = breaking(&root, &["--against", "snapshot.json"]);
+    assert!(out.contains("app/0002.sql:2: [concurrently-in-transaction]"), "{out}");
+    assert!(out.contains("sqlx runs this file in a transaction"), "{out}");
+    assert!(out.contains("golang-migrate sends this file as one query"), "{out}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_schema_without_migrations_is_never_judged() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"db/\"\n");
     let root = project("schema-only", &[config, ("db/users.sql", USERS)]);
