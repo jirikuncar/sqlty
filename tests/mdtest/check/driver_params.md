@@ -652,6 +652,46 @@ async def find_async(session: AsyncSession) -> None:
     await session.execute(text("SELECT id FROM users WHERE id = :id"), {"idd": 1})
 ```
 
+### `scalar`, `scalars`, `stream` and `stream_scalars`
+
+The methods of a connection or session that return values or a stream of rows take the same
+`text()` statement and dict as `execute`.
+
+```python
+from sqlalchemy import Connection, text
+from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.orm import Session
+from sqlty import SQL
+
+BY_ID = SQL[tuple[str]]("--sql\nSELECT name FROM users WHERE id = :id")
+
+
+def find(conn: Connection, session: Session) -> None:
+    conn.scalar(text(BY_ID), {"id": 1})
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    conn.scalar(text(BY_ID), {"idd": 1})
+    # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
+    conn.scalars(text(BY_ID), parameters={"id": b"1"})
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    session.scalar(text(BY_ID), {"idd": 1})
+    # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
+    session.scalars(text(BY_ID), params={"id": b"1"})
+    session.scalars(text(BY_ID), params={"id": 1})
+
+
+async def find_async(conn: AsyncConnection) -> None:
+    # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
+    await conn.scalar(text(BY_ID), {"id": b"1"})
+    # error: [extra-param] "call passes extra parameter 'idd'"
+    # error: [param-count-mismatch] "call is missing parameter 'id'"
+    await conn.stream(text(BY_ID), {"idd": 1})
+    # error: [param-type-mismatch] "parameter 'id' expects int, got bytes"
+    await conn.stream_scalars(text(BY_ID), {"id": b"1"})
+    await conn.stream(text(BY_ID), {"id": 1})
+```
+
 ### A dialect that does not read `:name`
 
 ```toml
