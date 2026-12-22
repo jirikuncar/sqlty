@@ -216,3 +216,17 @@ fn an_index_over_another_reads_the_modules_and_helpers_of_both() {
     assert!(forked.get("lib.db", "run").is_some() && forked.get("lib.db", "go").is_some());
     assert!(forked.names().contains("run") && forked.module("lib.db").is_some());
 }
+
+#[test]
+fn an_overlay_adds_modules_only_it_sees() {
+    let mut builder = Builder::new((3, 14));
+    let a = Arc::new(Module::new(Arc::from("x = 1\n"), "a", (3, 14)));
+    builder.add_found("a", a, &Dict::new());
+    let shared = builder.build();
+    let mut overlay = shared.overlay();
+    let helpers = Arc::new(Module::new(Arc::from("y = 1\n"), "helpers", (3, 14)));
+    overlay.add_found("helpers", helpers, &Dict::new());
+    let overlay = overlay.build();
+    assert!(overlay.module("a").is_some() && overlay.module("helpers").is_some());
+    assert!(shared.module("helpers").is_none());
+}

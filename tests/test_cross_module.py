@@ -122,9 +122,9 @@ def test_cycles_terminate(project, capsys):
 
 
 def test_base_from_a_module_named_like_the_checked_one(project, capsys):
-    for package in ("app", "lib"):
-        (project / package).mkdir()
-    (project / "lib" / "models.py").write_text(
+    (project / "app").mkdir()
+    (project / "app" / "__init__.py").write_text("")
+    (project / "models.py").write_text(
         "from pydantic import BaseModel\n\nclass Base(BaseModel):\n    x: int\n"
     )
     files = {

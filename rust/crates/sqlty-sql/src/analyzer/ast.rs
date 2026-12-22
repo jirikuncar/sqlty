@@ -48,6 +48,18 @@ pub(crate) fn always_holds(expr: &Expr, null: bool) -> bool {
     }
 }
 
+pub(super) fn equal_sides(expr: &Expr) -> Option<(&Expr, &Expr)> {
+    match expr {
+        Expr::IsNotDistinctFrom(left, right)
+        | Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Eq,
+            right,
+        } => Some((left, right)),
+        _ => None,
+    }
+}
+
 pub(crate) fn strip(expr: &Expr) -> &Expr {
     match expr {
         Expr::Nested(inner) => strip(inner),

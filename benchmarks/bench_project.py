@@ -433,12 +433,27 @@ def monorepo(root: Path, size: int) -> None:
         (package / "src" / f"p{i}" / "use.py").write_text(use)
 
 
-def monorepo_checks(arg: str) -> None:
+def script_folders(root: Path, size: int) -> None:
+    (root / "sqlty.toml").write_text('schema = "schema.sql"\n')
+    (root / "schema.sql").write_text("CREATE TABLE t (id INT);")
+    row = "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: int | None\n"
+    run = 'from helpers import Row\nfrom sqlty import SQL\n\nq = SQL[Row]("--sql\\nSELECT id FROM t")\n'
+    for i in range(size):
+        folder = root / f"f{i}"
+        folder.mkdir()
+        (folder / "helpers.py").write_text(row)
+        (folder / "run.py").write_text(run)
+
+
+PROJECTS = {"monorepo": monorepo, "script_folders": script_folders}
+
+
+def project_checks(arg: str) -> None:
     from sqlty._core import cli
 
-    size, calls = arg.split(",")
+    name, size, calls = arg.split(",")
     with tempfile.TemporaryDirectory() as tmp:
-        monorepo(Path(tmp), int(size))
+        PROJECTS[name](Path(tmp), int(size))
         for _ in range(int(calls)):
             cli(["sqlty", "check", "-q", tmp], exits=False)
 
@@ -480,7 +495,8 @@ def scaling_instructions() -> dict[str, int] | None:
     args = {f"{name}.{n}": f"{name},{n}" for name in scaling_modules(1) for n in sizes}
     counted = instructions("scaling_checks", args)
     chains = instructions("chain_checks", {f"import_chain.{n}": str(n) for n in sizes})
-    projects = instructions("monorepo_checks", {f"monorepo.{n}": str(n // 4) for n in sizes})
+    shapes = {f"{name}.{n}": f"{name},{n // 4}" for name in PROJECTS for n in sizes}
+    projects = instructions("project_checks", shapes)
     return counted and chains and projects and counted | chains | projects
 
 
@@ -490,7 +506,7 @@ def check_scaling(counted: dict[str, int] | None) -> bool:
         return True
     ratios = {
         name: counted[f"{name}.{4 * SCALING_PARTS}"] / counted[f"{name}.{SCALING_PARTS}"]
-        for name in [*scaling_modules(1), "import_chain", "monorepo"]
+        for name in [*scaling_modules(1), "import_chain", *PROJECTS]
     }
     lines = [
         f"scaling.{name}: 4x the parts, {ratio:.2f}x the instructions "
@@ -594,7 +610,7 @@ def main() -> int:
             "one_query_checks": lambda: one_query_checks(arg),
             "scaling_checks": lambda: scaling_checks(arg),
             "chain_checks": lambda: chain_checks(arg),
-            "monorepo_checks": lambda: monorepo_checks(arg),
+            "project_checks": lambda: project_checks(arg),
         }
         print(json.dumps(workers[name]()))
         return 0
