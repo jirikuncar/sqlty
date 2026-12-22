@@ -34,6 +34,6 @@ pub use files::{
     find, find_in, load_file, normalized, Files, FindError, Found, Kind, Listing, Read,
 };
 pub use glob::Excludes;
-pub use modules::{helper_roots, module_files, Packages};
+pub use modules::{helper_roots, module_files, nested_name, Packages};
 pub use route::{file_table, names_query_file, route, Matched, Route, Router};
 pub use walk::{schema_files, Discovery, DEFAULT_EXCLUDE};

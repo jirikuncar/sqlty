@@ -386,6 +386,42 @@ fn a_snapshot_binds_a_script_folder_module_for_its_own_folder() {
 }
 
 #[test]
+fn a_snapshot_binds_a_namespace_package_nested_in_a_script_folder() {
+    let row = "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: int\n";
+    let run = |module| {
+        format!("from {module} import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n")
+    };
+    let (nested, regular) = (run("lib.rows"), run("shared.rows"));
+    let files = [
+        ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+        ("schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        ("scripts/lib/rows.py", row),
+        ("scripts/nested.py", &nested),
+        ("scripts/shared/rows.py", row),
+        ("scripts/regular.py", &regular),
+        ("shared.py", ""),
+        ("app/nested.py", &nested),
+    ];
+    let root = project("nested-script-folders", &files);
+    save_snapshot(&root);
+    write(
+        &root,
+        "schema.sql",
+        "CREATE TABLE users (id TEXT NOT NULL);",
+    );
+    write(&root, "scripts/nested.py", "");
+    let (code, out, _) = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        out,
+        "scripts/nested.py:4: [column-type-mismatch] Row.id is int but query column 'id' infers str \
+         (backward: the queries of snapshot.json against the schema of the working tree)\n\
+         Found 1 breaking change(s)\n"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_breaking_change_is_reported_in_every_output_format() {
     let config = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
     let files = [config, ("schema.sql", NEW_SCHEMA), ("app/q.py", NEW_CODE)];

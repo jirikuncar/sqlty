@@ -165,7 +165,7 @@ from it by its dotted path (`lib.rows` for `scripts/lib/rows.py` in `scripts/run
 namespace package, unless the project's directory or its `src` holds a package or module of
 that name, which CPython prefers wherever it is on `sys.path`. The cost is linear in the modules: each folder's own modules are seen
 over the shared index, never copied per folder.
-Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlty-project/tests/workspace.rs::a_script_folder_binds_its_own_module_of_a_shared_stem, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_script_folder_module_for_its_own_folder
+Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlty-project/tests/workspace.rs::a_script_folder_binds_its_own_module_of_a_shared_stem, rust/crates/sqlty-project/tests/workspace.rs::an_edit_below_a_script_folder_reaches_the_scripts_that_import_it, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_script_folder_module_for_its_own_folder, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_namespace_package_nested_in_a_script_folder
 
 r[hosts.python.types.drivers]
 The Python type of a column MUST be what the dialect's reference driver returns with

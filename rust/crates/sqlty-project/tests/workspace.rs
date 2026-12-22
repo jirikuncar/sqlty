@@ -220,6 +220,34 @@ fn a_script_folder_binds_its_own_module_of_a_shared_stem() {
     }
 }
 
+#[test]
+fn an_edit_below_a_script_folder_reaches_the_scripts_that_import_it() {
+    let row =
+        |kind| format!("from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: {kind}\n");
+    let run = "from lib.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n",
+        ),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        ("/repo/src/shared.py", ""),
+        ("/repo/scripts/shared/rows.py", "Row = str\n"),
+    ]);
+    let (rows, scripts) = (
+        Path::new("/repo/scripts/lib/rows.py"),
+        Path::new("/repo/scripts/run.py"),
+    );
+    for (kind, reported) in [("str", vec!["column-type-mismatch"]), ("int", Vec::new())] {
+        workspace.update(rows, &row(kind));
+        let found = workspace.check(scripts, run).expect("checks");
+        assert_eq!(rules(&found), reported);
+    }
+    let shared = run.replace("lib.rows", "shared.rows");
+    let found = workspace.check(scripts, &shared).expect("checks");
+    assert_eq!(rules(&found), Vec::<&str>::new());
+}
+
 struct Links {
     tree: Tree,
     targets: BTreeMap<PathBuf, PathBuf>,

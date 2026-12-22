@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use sqlty_project::{FileSettings, Flags, Options, Shared, Workspace};
 use sqlty_python::index::{defines_helpers, helpers_of, Builder, HelperIndex, Module, Roots};
-use sqlty_python::project::Discovery;
+use sqlty_python::project::{self, Discovery};
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
 
@@ -218,13 +218,28 @@ pub(super) fn folder_index(
     version: Version,
 ) -> Arc<HelperIndex> {
     let mut builder = index.overlay();
-    for file in files
-        .iter()
-        .filter(|file| self::folder(file) == Some(folder))
-    {
-        add(&mut builder, file, file.module.as_slice(), version);
+    for file in files {
+        let name = match self::folder(file) == Some(folder) {
+            true => file.module.clone(),
+            false => namespaced(files, folder, file),
+        };
+        add(&mut builder, file, name.as_slice(), version);
     }
     builder.build()
+}
+
+fn namespaced(files: &[File], folder: &Path, file: &File) -> Option<String> {
+    let name = project::nested_name(folder, &file.relative)?;
+    let top = Path::new(name.split('.').next()?);
+    let regular = [
+        top.with_extension("py"),
+        top.join("__init__.py"),
+        Path::new("src").join(top).with_extension("py"),
+        Path::new("src").join(top).join("__init__.py"),
+        folder.join(top).join("__init__.py"),
+    ];
+    let regular = files.iter().any(|file| regular.contains(&file.relative));
+    (!regular).then_some(name)
 }
 
 fn add(builder: &mut Builder, file: &File, names: &[String], version: Version) {

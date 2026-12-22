@@ -45,7 +45,7 @@ type Projects = (Vec<PathBuf>, ProjectPaths);
 
 type Place = (Version, Option<PathBuf>);
 
-type Folders = HashMap<PathBuf, Vec<PathBuf>>;
+type Folders = HashMap<PathBuf, Vec<(String, PathBuf)>>;
 
 type Overlay = (Arc<HelperIndex>, Arc<HelperIndex>);
 
@@ -679,12 +679,30 @@ impl Workspace {
     }
 
     fn module_file(&self, name: &str, roots: &[PathBuf]) -> Option<(PathBuf, String)> {
-        (roots.iter())
-            .flat_map(|root| project::module_files(root, name))
-            .find_map(|(path, _)| {
+        let known = |path: &Path| {
+            let names = self.packages.names(path, &self.roots);
+            names.iter().any(|known| known == name)
+        };
+        let folder = roots.last().zip(roots.get(..2));
+        let nested = |path: &Path| {
+            folder.is_some_and(|(folder, search_path)| {
+                let found = self.packages.namespaced(folder, path, search_path);
+                found.as_deref() == Some(name)
+            })
+        };
+        let below = roots.last().map(|root| (root, true));
+        (below.into_iter())
+            .chain(roots.iter().map(|root| (root, false)))
+            .flat_map(|(root, below)| {
+                project::module_files(root, name).map(|(path, _)| (path, below))
+            })
+            .find_map(|(path, below)| {
                 let text = self.decoded(&path).ok()?;
-                let names = self.packages.names(&self.resolved(&path), &self.roots);
-                let named = names.iter().any(|known| known == name);
+                let resolved = self.resolved(&path);
+                let named = match below {
+                    true => nested(&resolved),
+                    false => known(&resolved),
+                };
                 (named && !self.discovery.skips(&path).unwrap_or(false)).then_some((path, text))
             })
     }
@@ -1093,11 +1111,14 @@ impl Workspace {
 
     fn folder<'m>(&self, module: &'m Module) -> Option<&'m Path> {
         let folder = parent(&module.resolved);
-        let home = module.project.as_deref().unwrap_or(&self.home);
-        let shared = folder == home
-            || folder == home.join("src")
+        let shared = self.search_path(module).iter().any(|root| root == folder)
             || !self.packages.package_path(folder).is_empty();
         (!shared).then_some(folder)
+    }
+
+    fn search_path(&self, module: &Module) -> [PathBuf; 2] {
+        let home = module.project.as_deref().unwrap_or(&self.home);
+        [home.to_path_buf(), home.join("src")]
     }
 
     fn shared_names<'m>(&self, module: &'m Module) -> &'m [String] {
@@ -1107,13 +1128,27 @@ impl Workspace {
 
     fn folders(&self) -> Folders {
         let mut folders = Folders::new();
-        for path in self.order.iter().chain(&self.followed) {
-            let module = self.modules.get(path);
-            if let Some(folder) = module.and_then(|module| self.folder(module)) {
+        let modules: Vec<(&PathBuf, &Module)> = (self.order.iter().chain(&self.followed))
+            .filter_map(|path| Some((path, self.modules.get(path)?)))
+            .collect();
+        for (path, module) in &modules {
+            if let (Some(folder), Some(name)) = (self.folder(module), module.names.first()) {
                 folders
                     .entry(folder.to_path_buf())
                     .or_default()
-                    .push(path.clone());
+                    .push((name.clone(), (*path).clone()));
+            }
+        }
+        for (path, module) in modules {
+            let search_path = self.search_path(module);
+            let above = parent(&module.resolved).ancestors().skip(1);
+            for folder in above.take_while(|folder| !search_path.iter().any(|root| root == folder))
+            {
+                let Some(found) = folders.get_mut(folder) else {
+                    continue;
+                };
+                let name = (self.packages).namespaced(folder, &module.resolved, &search_path);
+                found.extend(name.map(|name| (name, path.clone())));
             }
         }
         folders
@@ -1138,7 +1173,8 @@ impl Workspace {
     }
 
     /// [`Workspace::helpers`] as the module at `path` sees them: with the modules of its
-    /// folder by bare stem when it is in a folder without `__init__.py`.
+    /// folder by bare stem, and those below it by dotted path, when it is in a folder without
+    /// `__init__.py`.
     pub fn module_helpers(&mut self, path: &Path, settings: &FileSettings) -> Arc<HelperIndex> {
         let index = self.helpers(settings);
         self.folder_helpers(path, index)
@@ -1156,9 +1192,9 @@ impl Workspace {
         }
         let folders = self.folders.take().unwrap_or_else(|| self.folders());
         let mut builder = index.overlay();
-        let paths = folders.get(&folder).into_iter().flatten();
-        let modules = paths.filter_map(|path| self.modules.get(path));
-        for (name, module) in modules.filter_map(|module| Some((module.names.first()?, module))) {
+        let named = folders.get(&folder).into_iter().flatten();
+        for (name, module) in named.filter_map(|(name, path)| Some((name, self.modules.get(path)?)))
+        {
             builder.add_found(name, Arc::clone(&module.source), &module.helpers);
         }
         self.folders = Some(folders);
