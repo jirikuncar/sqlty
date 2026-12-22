@@ -174,7 +174,7 @@ impl<'a> Analyzer<'a> {
         sql_type: Option<&str>,
         scope: &Scope,
     ) -> Inferred<Option<JsonShape>> {
-        if !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::MySql)
+        if !matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::MySql(_))
             || !matches!(sql_type.map(type_base), Some("JSON" | "JSONB"))
         {
             return Ok(None);
@@ -287,7 +287,7 @@ impl<'a> Analyzer<'a> {
             let args = positional_args(&func.args);
             return match (name.as_str(), args.split_first()) {
                 ("JSONB_EXTRACT_PATH" | "JSON_EXTRACT_PATH", Some((base, keys)))
-                    if self.dialect == SqlDialect::Postgres && func.over.is_none() =>
+                    if matches!(self.dialect, SqlDialect::Postgres(_)) && func.over.is_none() =>
                 {
                     self.extract_path(base, keys, scope).ok()
                 }
@@ -302,7 +302,7 @@ impl<'a> Analyzer<'a> {
         else {
             return None;
         };
-        if self.dialect != SqlDialect::Postgres
+        if !matches!(self.dialect, SqlDialect::Postgres(_))
             || !matches!(
                 self.expr(left, scope).ok()?.sql().map(type_base),
                 Some("JSON" | "JSONB")
@@ -364,17 +364,17 @@ impl<'a> Analyzer<'a> {
     fn json_function(&self, name: &str, args: &[&Expr], scope: &Scope) -> Inferred<JsonShape> {
         Ok(match (name, args) {
             ("JSON_BUILD_OBJECT" | "JSONB_BUILD_OBJECT", _) => self.build_object(args, scope)?,
-            ("JSON_OBJECT", _) if self.dialect == SqlDialect::MySql => {
+            ("JSON_OBJECT", _) if matches!(self.dialect, SqlDialect::MySql(_)) => {
                 self.build_object(args, scope)?
             }
-            ("JSON_ARRAYAGG", [arg]) if self.dialect == SqlDialect::MySql => {
+            ("JSON_ARRAYAGG", [arg]) if matches!(self.dialect, SqlDialect::MySql(_)) => {
                 JsonShape::Array(Box::new(self.json_value(arg, scope)?))
             }
-            ("JSON_OBJECTAGG", [_, value]) if self.dialect == SqlDialect::MySql => {
+            ("JSON_OBJECTAGG", [_, value]) if matches!(self.dialect, SqlDialect::MySql(_)) => {
                 JsonShape::Map(Box::new(self.json_value(value, scope)?))
             }
             ("JSON_BUILD_ARRAY" | "JSONB_BUILD_ARRAY" | "JSON_ARRAY", _)
-                if name != "JSON_ARRAY" || self.dialect == SqlDialect::MySql =>
+                if name != "JSON_ARRAY" || matches!(self.dialect, SqlDialect::MySql(_)) =>
             {
                 let mut element: Option<JsonValue> = None;
                 for arg in args {
@@ -469,13 +469,13 @@ impl<'a> Analyzer<'a> {
             self.shape_of_type(&typed, 0)
         };
         let shape = match (self.dialect, &shape, expr) {
-            (SqlDialect::MySql, JsonShape::Boolean, Expr::Value(_)) => shape,
+            (SqlDialect::MySql(_), JsonShape::Boolean, Expr::Value(_)) => shape,
             (
-                SqlDialect::MySql,
+                SqlDialect::MySql(_),
                 JsonShape::Boolean,
                 Expr::Identifier(_) | Expr::CompoundIdentifier(_),
             ) => JsonShape::Integer,
-            (SqlDialect::MySql, JsonShape::Boolean, _) => JsonShape::Any,
+            (SqlDialect::MySql(_), JsonShape::Boolean, _) => JsonShape::Any,
             _ => shape,
         };
         Ok(JsonValue::new(shape, nullable))

@@ -429,7 +429,7 @@ impl Loader {
             true,
             Some(CreateTableLikeKind::Parenthesized(like) | CreateTableLikeKind::Plain(like)),
         ) = (
-            self.postgres || self.dialect == SqlDialect::MySql,
+            self.postgres || matches!(self.dialect, SqlDialect::MySql(_)),
             &create.like,
         ) {
             let source = parts(&like.name, self.dialect);
@@ -741,7 +741,7 @@ impl Loader {
                     };
                     (column.python_type, column.sql_type) = typed(sql.to_string(), None, dialect);
                 }
-                if dialect != SqlDialect::MySql {
+                if !matches!(dialect, SqlDialect::MySql(_)) {
                     column.nullability = Nullability::Nullable;
                 }
             }

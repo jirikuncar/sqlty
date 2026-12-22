@@ -107,7 +107,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn composite_fields(&self, composite: &str) -> Option<(String, &[SchemaColumn])> {
         let name = composite.to_lowercase();
         let fields = self.schema.composite(&name).or_else(|| {
-            (self.dialect == SqlDialect::Postgres)
+            (matches!(self.dialect, SqlDialect::Postgres(_)))
                 .then(|| self.schema.table(&name))
                 .flatten()
         })?;
@@ -205,7 +205,9 @@ impl<'a> Analyzer<'a> {
                     })
                 }
             },
-            Expr::AtTimeZone { timestamp, .. } if self.dialect == SqlDialect::Postgres => {
+            Expr::AtTimeZone { timestamp, .. }
+                if matches!(self.dialect, SqlDialect::Postgres(_)) =>
+            {
                 let typed = self.expr(timestamp, scope)?;
                 let untyped = matches!(
                     timestamp.as_ref(),
@@ -223,7 +225,7 @@ impl<'a> Analyzer<'a> {
             Expr::Ceil { expr: inner, .. } | Expr::Floor { expr: inner, .. } => {
                 let typed = self.expr(inner, scope)?;
                 let returns = match self.dialect {
-                    SqlDialect::MySql => Returns::Integral,
+                    SqlDialect::MySql(_) => Returns::Integral,
                     SqlDialect::Sqlite if python_kind(&typed) == Some("int") => Returns::Arg(0),
                     _ => Returns::Real,
                 };
@@ -236,7 +238,7 @@ impl<'a> Analyzer<'a> {
             }
             Expr::Extract { field, .. } => Ok(extract_type(self.dialect, field)
                 .map_or(Typed::UNKNOWN, |sql| from_sql_type(sql, self.dialect))),
-            Expr::Prefixed { prefix, .. } if self.dialect == SqlDialect::MySql => {
+            Expr::Prefixed { prefix, .. } if matches!(self.dialect, SqlDialect::MySql(_)) => {
                 Ok(from_sql_type(
                     if prefix.value.eq_ignore_ascii_case("_binary") {
                         "VARBINARY"
@@ -247,7 +249,7 @@ impl<'a> Analyzer<'a> {
                 ))
             }
             Expr::Identifier(ident)
-                if self.dialect == SqlDialect::MySql
+                if matches!(self.dialect, SqlDialect::MySql(_))
                     && ident.quote_style.is_none()
                     && ident.value.eq_ignore_ascii_case("current_user") =>
             {
@@ -286,7 +288,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } => Ok(from_sql_type("BOOLEAN", self.dialect)),
             Expr::Interval(_) => Ok(from_sql_type("INTERVAL", self.dialect)),
-            Expr::Tuple(_) if self.dialect == SqlDialect::Postgres => {
+            Expr::Tuple(_) if matches!(self.dialect, SqlDialect::Postgres(_)) => {
                 Ok(from_sql_type("RECORD", self.dialect))
             }
             Expr::BinaryOp { left, op, right } => self.binary_op(left, op, right, scope),
@@ -390,7 +392,7 @@ impl<'a> Analyzer<'a> {
         let (root, chain) = split_access(root, access_chain);
         let mark = self.diag.mark();
         let mut typed = self.expr(&root, scope)?;
-        let postgres = self.dialect == SqlDialect::Postgres;
+        let postgres = matches!(self.dialect, SqlDialect::Postgres(_));
         let mut in_run = false;
         for (at, access) in chain.iter().enumerate() {
             let subscript = matches!(access, AccessExpr::Subscript(_));
@@ -446,7 +448,7 @@ impl<'a> Analyzer<'a> {
     fn value_typed(&self, value: &Value) -> Inferred<Typed> {
         match value {
             Value::Number(number, _) if number.contains(['e', 'E']) => {
-                known(if self.dialect == SqlDialect::Postgres {
+                known(if matches!(self.dialect, SqlDialect::Postgres(_)) {
                     decimal_type(self.dialect)
                 } else {
                     "float"
@@ -458,8 +460,8 @@ impl<'a> Analyzer<'a> {
             }),
             Value::Number(number, _) => Ok(number.parse().map_or_else(
                 |_| match self.dialect {
-                    SqlDialect::Postgres => Typed::python_only(decimal_type(self.dialect)),
-                    SqlDialect::MySql if number.parse::<u64>().is_err() => {
+                    SqlDialect::Postgres(_) => Typed::python_only(decimal_type(self.dialect)),
+                    SqlDialect::MySql(_) if number.parse::<u64>().is_err() => {
                         Typed::python_only(decimal_type(self.dialect))
                     }
                     _ => Typed::python_only("int"),
@@ -479,7 +481,7 @@ impl<'a> Analyzer<'a> {
             Value::HexStringLiteral(_) | Value::SingleQuotedByteStringLiteral(_) => {
                 Ok(from_sql_type(
                     match self.dialect {
-                        SqlDialect::Postgres => "BIT",
+                        SqlDialect::Postgres(_) => "BIT",
                         _ => "VARBINARY",
                     },
                     self.dialect,
@@ -514,7 +516,7 @@ impl<'a> Analyzer<'a> {
         if let Some(expr) = else_result {
             results.push(skipped.expr(expr, scope)?);
         }
-        if self.dialect == SqlDialect::Postgres {
+        if matches!(self.dialect, SqlDialect::Postgres(_)) {
             let mut ordered = results.clone();
             if else_result.is_some() {
                 ordered.rotate_right(1);
@@ -545,10 +547,15 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn reject_unmatched(&self, what: &str, types: &[Typed]) -> bool {
-        let Some((a, b)) = unmatched(types).filter(|_| self.dialect == SqlDialect::Postgres) else {
+        let Some((a, b)) =
+            unmatched(types).filter(|_| matches!(self.dialect, SqlDialect::Postgres(_)))
+        else {
             return false;
         };
-        let message = format!("PostgreSQL cannot match {what} types {a} and {b}");
+        let message = format!(
+            "{} cannot match {what} types {a} and {b}",
+            self.dialect.database()
+        );
         self.diag.record(Rule::RejectedQuery, message);
         true
     }
@@ -558,7 +565,7 @@ impl<'a> Analyzer<'a> {
             self.check_arguments(func);
         }
         let name = self.builtin_name(&func.name);
-        if let (FunctionArguments::Subquery(query), "ARRAY", SqlDialect::Postgres) =
+        if let (FunctionArguments::Subquery(query), "ARRAY", SqlDialect::Postgres(_)) =
             (&func.args, name.as_str(), self.dialect)
         {
             let columns = self.subquery_columns(query, scope, Reporting::Record);
@@ -579,7 +586,10 @@ impl<'a> Analyzer<'a> {
             }
         }
         let args = positional_args(&func.args);
-        if self.dialect == SqlDialect::Postgres && self.diag.enabled() && !args.is_empty() {
+        if matches!(self.dialect, SqlDialect::Postgres(_))
+            && self.diag.enabled()
+            && !args.is_empty()
+        {
             let mut typed = Vec::with_capacity(args.len());
             for arg in &args {
                 typed.push(match shallow(arg, 3) {

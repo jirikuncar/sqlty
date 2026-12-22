@@ -37,11 +37,11 @@ impl Analyzer<'_> {
             return;
         }
         let judged = match self.dialect {
-            SqlDialect::Postgres => names > width,
+            SqlDialect::Postgres(_) => names > width,
             SqlDialect::Other("duckdb") => {
                 names > width && matches!(renamed, Renamed::Derived | Renamed::Table)
             }
-            SqlDialect::MySql => matches!(renamed, Renamed::Cte | Renamed::Derived),
+            SqlDialect::MySql(_) => matches!(renamed, Renamed::Cte | Renamed::Derived),
             SqlDialect::Sqlite => renamed == Renamed::Cte,
             _ => false,
         };

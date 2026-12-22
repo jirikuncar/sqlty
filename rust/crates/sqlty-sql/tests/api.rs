@@ -472,7 +472,7 @@ fn placeholders_after_in_are_those_of_a_list() {
         ("SELECT position('a' IN $1)", vec![]),
         ("SELECT 'a IN $1' WHERE b = $2", vec![]),
     ] {
-        let found = analyzer::placeholders_after_in(sql, Dialect::Postgres);
+        let found = analyzer::placeholders_after_in(sql, Dialect::POSTGRES);
         assert_eq!(found, expected, "{sql}");
     }
 }

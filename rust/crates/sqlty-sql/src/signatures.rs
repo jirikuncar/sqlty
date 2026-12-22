@@ -6,7 +6,7 @@
 //! use sqlty_sql::signatures::signatures;
 //! use sqlty_sql::Dialect;
 //!
-//! let found = signatures(Dialect::Postgres, "LTRIM");
+//! let found = signatures(Dialect::POSTGRES, "LTRIM");
 //! let text = found.iter().find(|s| s.label.contains("string: text")).unwrap();
 //! assert_eq!(text.label, "ltrim(string: text[, characters: text]) -> text");
 //! assert_eq!(text.parameter_label(1), Some("characters: text"));
@@ -106,9 +106,9 @@ fn catalogs(dialect: SqlDialect) -> &'static [&'static Catalog] {
     static MY: [&Catalog; 1] = [&MYSQL];
     static SQ: [&Catalog; 1] = [&SQLITE];
     match dialect {
-        SqlDialect::Postgres | SqlDialect::Other("generic") => &PG,
+        SqlDialect::POSTGRES | SqlDialect::Other("generic") => &PG,
         SqlDialect::Other("duckdb") => &DUCK,
-        SqlDialect::MySql => &MY,
+        SqlDialect::MYSQL => &MY,
         SqlDialect::Sqlite => &SQ,
         _ => &[],
     }
