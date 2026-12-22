@@ -188,6 +188,25 @@ fn or_chains(n: usize) -> Measured {
     checked(&sql, &schema)
 }
 
+fn correlated_keys(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(
+        "CREATE TABLE projects (tenant_id INT, id INT, PRIMARY KEY (tenant_id, id));
+         CREATE TABLE tasks (tenant_id INT, project_id INT,
+             FOREIGN KEY (tenant_id, project_id) REFERENCES projects (tenant_id, id));",
+        "postgres",
+    );
+    let pins =
+        |count: usize| -> String { (0..count).map(|i| format!(" AND p.id = {i}")).collect() };
+    let branches: Vec<String> = (0..n).map(|i| format!("t.tenant_id = {i}")).collect();
+    let sql = format!(
+        "SELECT p.id FROM projects p WHERE p.tenant_id = $1{} AND EXISTS (SELECT 1 FROM projects q WHERE q.id = p.id{} AND EXISTS (SELECT 1 FROM tasks t WHERE t.project_id = p.id AND ({})))",
+        pins(n),
+        pins(8),
+        branches.join(" OR ")
+    );
+    checked(&sql, &schema)
+}
+
 fn check_arms(n: usize) -> Measured {
     let columns: Vec<String> = (0..n).map(|i| format!("c{i} TEXT")).collect();
     let arms: Vec<String> = (0..n)
@@ -222,7 +241,7 @@ fn nested_composites(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 12] = [
+const CASES: [Case; 13] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -232,6 +251,7 @@ const CASES: [Case; 12] = [
     Case { name: "boolean chains", small: 16, large: 256, measure: boolean_chains },
     Case { name: "enum labels narrowed", small: 1024, large: 16384, measure: enum_narrowing },
     Case { name: "or chains in where", small: 48, large: 768, measure: or_chains },
+    Case { name: "correlated partial keys", small: 16, large: 256, measure: correlated_keys },
     Case { name: "check arms", small: 16, large: 256, measure: check_arms },
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
     Case { name: "nested composites", small: 128, large: 2048, measure: nested_composites },

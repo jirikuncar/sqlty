@@ -62,7 +62,7 @@ rust/crates/sqlty-project/src/settings.rs clippy::too_many_arguments 1
 rust/crates/sqlty-project/src/settings.rs clippy::too_many_lines 1
 rust/crates/sqlty-project/src/workspace.rs clippy::disallowed_methods(hash) 3
 rust/crates/sqlty-project/src/workspace.rs clippy::excessive_nesting 1
-rust/crates/sqlty-project/src/workspace.rs clippy::indexing_slicing 15
+rust/crates/sqlty-project/src/workspace.rs clippy::indexing_slicing 13
 rust/crates/sqlty-project/src/workspace.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-project/tests/flags.rs clippy::disallowed_methods(hash) 1
 rust/crates/sqlty-project/tests/workspace.rs clippy::too_many_lines 1
