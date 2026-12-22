@@ -66,6 +66,7 @@ PARSED = {
     "current_user",
     "session_user",
 }
+NEVER_NULL = {"count_rows", "iserror"}
 MAY_FIND_NOTHING = re.compile(
     r"extract|_path|position|nullif|lookup|find|^to_reg|^json|^jsonb|^array_|"
     r"current_setting|^pg_|^has_|^crdb_internal|^st_|_get_|^get_|^parse_|^try_"
@@ -132,6 +133,8 @@ def rules(dsn: str) -> list[tuple[str, str, str, str, int]]:
             continue
         nullability = {rule["nullability"] for rule in ruled.get(name, [])}
         match (kind, strict, len(nullability)):
+            case _ if name in NEVER_NULL:
+                null = "non-null"
             case ("a", _, _):
                 null = "aggregate"
             case (_, _, 1):

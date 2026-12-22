@@ -77,7 +77,9 @@ current_user()	sql-functions/secondary-functions/information-functions/current_u
 curtime([precision])	sql-functions/date-time-functions/curtime
 database()	sql-functions/secondary-functions/information-functions/database
 date(expr)	sql-functions/date-time-functions/date-function
+date_add(date, interval)	sql-functions/date-time-functions/date_add
 date_format(date, format[, locale])	sql-functions/date-time-functions/date_format
+date_sub(date, interval)	sql-functions/date-time-functions/date_sub
 datediff(expr1, expr2)	sql-functions/date-time-functions/datediff
 day(date)	sql-functions/date-time-functions/day
 dayname(date)	sql-functions/date-time-functions/dayname
@@ -116,6 +118,7 @@ from_unixtime(unix_timestamp)	sql-functions/date-time-functions/from_unixtime
 from_unixtime(unix_timestamp, format)	sql-functions/date-time-functions/from_unixtime
 geomcollfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/st_geomcollfromtext
 geomcollfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/st_geomcollfromwkb
+geometrycollection(g1[, ...])	sql-statements/geometry-constructors/geometry-constructors/geometrycollection
 geometrycollectionfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/st_geomcollfromtext
 geometrycollectionfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/st_geomcollfromwkb
 geometryfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/st_geomfromtext
@@ -124,6 +127,7 @@ geometryn(gc, N)	sql-statements/geometry-constructors/geometry-properties/st_geo
 geometrytype(g)	sql-statements/geometry-constructors/geometry-properties/st_geometrytype
 geomfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/st_geomfromtext
 geomfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/st_geomfromwkb
+get_format(type, format)	sql-functions/date-time-functions/get_format
 get_lock(str, timeout)	sql-functions/secondary-functions/miscellaneous-functions/get_lock
 glength(ls)	sql-statements/geometry-constructors/linestring-properties/glength
 greatest(value1[, ...])	sql-structure/operators/comparison-operators/greatest
@@ -205,6 +209,7 @@ length(str)	sql-functions/string-functions/length
 lengthb(str)	sql-functions/string-functions/lengthb
 linefromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/st_linefromtext
 linefromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/st_linefromwkb
+linestring(pt1[, ...])	sql-statements/geometry-constructors/geometry-constructors/linestring
 linestringfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/st_linefromtext
 linestringfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/st_linefromwkb
 ln(X)	sql-functions/numeric-functions/ln
@@ -251,10 +256,13 @@ mpointfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/mpointfromt
 mpointfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/mpointfromwkb
 mpolyfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/mpolyfromtext
 mpolyfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/mpolyfromwkb
+multilinestring(ls1[, ...])	sql-statements/geometry-constructors/geometry-constructors/multilinestring
 multilinestringfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/mlinefromtext
 multilinestringfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/mlinefromwkb
+multipoint(pt1[, ...])	sql-statements/geometry-constructors/geometry-constructors/multipoint
 multipointfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/mpointfromtext
 multipointfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/mpointfromwkb
+multipolygon(poly1[, ...])	sql-statements/geometry-constructors/geometry-constructors/multipolygon
 multipolygonfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/mpolyfromtext
 multipolygonfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/mpolyfromwkb
 name_const(name, value)	sql-functions/secondary-functions/miscellaneous-functions/name_const
@@ -282,12 +290,14 @@ percentile_disc(percentile)	sql-functions/special-functions/window-functions/per
 period_add(P, N)	sql-functions/date-time-functions/period_add
 period_diff(P1, P2)	sql-functions/date-time-functions/period_diff
 pi()	sql-functions/numeric-functions/pi
+point(x, y)	sql-statements/geometry-constructors/geometry-constructors/point
 pointfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/st_pointfromtext
 pointfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/st_pointfromwkb
 pointn(ls, N)	sql-statements/geometry-constructors/linestring-properties/st_pointn
 pointonsurface(g)	sql-statements/geometry-constructors/geometry-constructors/st_pointonsurface
 polyfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/st_polyfromtext
 polyfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/st_polyfromwkb
+polygon(ls1[, ...])	sql-statements/geometry-constructors/geometry-constructors/polygon
 polygonfromtext(wkt[, srid])	sql-statements/geometry-constructors/wkt/st_polyfromtext
 polygonfromwkb(wkb[, srid])	sql-statements/geometry-constructors/wkb/st_polyfromwkb
 pow(X, Y)	sql-functions/numeric-functions/pow

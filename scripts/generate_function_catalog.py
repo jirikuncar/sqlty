@@ -36,7 +36,7 @@ The page is the documentation page of the function's first category, or of its k
 MariaDB: the functions the help tables (`mysql.help_topic`) of a MariaDB 12.3 server name a
 page for, with the forms of the `Syntax` section of that page in MariaDB's documentation
 repository (`MARIADB_SOURCE`), read as MySQL's are, and those `MARIADB_FORMS` adds where a
-page gives none; a name the server reports as no function (1305) is left out, and so are the
+page gives none; a name the server reports as no function (1305), without arguments and with NULLs, is left out, and so are the
 keywords of syntax written like a call (`MATCH ... AGAINST`, `CONVERT(... USING ...)`) and
 forms whose brackets do not balance.
 
@@ -569,6 +569,9 @@ MARIADB_VERSION = "12.3"
 MARIADB_NO_FUNCTION = 1305
 MARIADB_KEYWORDS = {"against", "convert", "match", "options", "vector"}
 MARIADB_FORMS = {
+    "date_add(date, interval)": "sql-functions/date-time-functions/date_add",
+    "date_sub(date, interval)": "sql-functions/date-time-functions/date_sub",
+    "get_format(type, format)": "sql-functions/date-time-functions/get_format",
     "nextval(sequence_name)": "sql-structure/sequences/sequence-functions/nextval",
     "lastval(sequence_name)": "sql-structure/sequences/sequence-functions/lastval",
     "master_gtid_wait(gtid_list[, timeout])": "sql-functions/secondary-functions/miscellaneous-functions/master_gtid_wait",
@@ -600,12 +603,19 @@ def mariadb_page(path: str) -> str:
     return ""
 
 
-def mariadb_runs(cursor: Any, line: str) -> bool:
+def mariadb_accepts(cursor: Any, call: str) -> bool:
     try:
-        cursor.execute(f"SELECT {line.split('(', 1)[0]}()")
+        cursor.execute(f"SELECT {call}")
     except Exception as error:  # noqa: BLE001  # the server's error code tells
         return error.args[0] != MARIADB_NO_FUNCTION
     return True
+
+
+def mariadb_runs(cursor: Any, line: str) -> bool:
+    name, parameters = line.rstrip(")").split("(", 1)
+    required = parameters.split("[", 1)[0]
+    nulls = ", ".join("NULL" for _ in required.split(","))
+    return mariadb_accepts(cursor, f"{name}()") or mariadb_accepts(cursor, f"{name}({nulls})")
 
 
 def mariadb_catalog(dsn: str) -> tuple[str, list[str]]:
@@ -657,6 +667,10 @@ COCKROACHDB_KINDS = {"a": "Aggregate", "w": "Window"}
 COCKROACHDB_FORMS = {
     "coalesce(value: anyelement, ...) -> anyelement": "scalar-expressions#coalesce-and-ifnull-expressions",
     "nullif(value1: anyelement, value2: anyelement) -> anyelement": "scalar-expressions#nullif-expressions",
+    "if(condition: bool, then: anyelement, else: anyelement) -> anyelement": "scalar-expressions#if-expressions",
+    "ifnull(value1: anyelement, value2: anyelement) -> anyelement": "scalar-expressions#coalesce-and-ifnull-expressions",
+    "iferror(value: anyelement, fallback: anyelement[, code: string]) -> anyelement": "scalar-expressions#iferror-expressions",
+    "iserror(value: anyelement[, code: string]) -> bool": "scalar-expressions#iserror-expressions",
     "grouping(expression: anyelement, ...) -> int": "functions-and-operators#special-syntax-forms",
     "json_array(value: anyelement, ...) -> jsonb": "functions-and-operators#special-syntax-forms",
     "row(value: anyelement, ...) -> tuple": "scalar-expressions#tuple-constructors",

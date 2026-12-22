@@ -659,6 +659,11 @@ SELECT interval_send(NULL) AS r
 ```
 
 ```sql
+SELECT iserror(NULL, NULL) AS r
+-- rules: r: cockroachdb.catalog.iserror / cockroachdb.catalog.iserror
+```
+
+```sql
 SELECT isnan(NULL) AS r
 -- rules: r: cockroachdb.catalog.isnan / cockroachdb.catalog.isnan
 ```

@@ -468,7 +468,7 @@ id = "cockroachdb.catalog.count-rows"
 function = "COUNT_ROWS"
 dialects = ["cockroachdb"]
 type = "BIGINT"
-nullability = "aggregate"
+nullability = "non-null"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: count_rows"
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "functions-and-operators#aggregate-functions"
@@ -1430,6 +1430,17 @@ reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: inte
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "functions-and-operators#compatibility-functions"
 reasoning = "Every overload CockroachDB lists for interval_send returns VARBINARY."
+
+[[function]]
+id = "cockroachdb.catalog.iserror"
+function = "ISERROR"
+dialects = ["cockroachdb"]
+type = "BOOLEAN"
+nullability = "non-null"
+reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: iserror"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "scalar-expressions#iserror-expressions"
+reasoning = "Every overload CockroachDB lists for iserror returns BOOLEAN."
 
 [[function]]
 id = "cockroachdb.catalog.isnan"

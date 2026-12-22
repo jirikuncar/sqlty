@@ -728,6 +728,9 @@ hmac(data: string, key: string, type: string) -> bytes	functions-and-operators#c
 hmac(data: bytes, key: bytes, type: string) -> bytes	functions-and-operators#cryptographic-functions
 host(val: inet) -> string	functions-and-operators#inet-functions
 hostmask(val: inet) -> inet	functions-and-operators#inet-functions
+if(condition: bool, then: anyelement, else: anyelement) -> anyelement	scalar-expressions#if-expressions
+iferror(value: anyelement, fallback: anyelement[, code: string]) -> anyelement	scalar-expressions#iferror-expressions
+ifnull(value1: anyelement, value2: anyelement) -> anyelement	scalar-expressions#coalesce-and-ifnull-expressions
 ilike_escape(unescaped: string, pattern: string, escape: string) -> bool	functions-and-operators#bool-functions
 index(a: ltree, b: ltree) -> int	functions-and-operators#ltree-functions
 index(a: ltree, b: ltree, offset: int) -> int	functions-and-operators#ltree-functions
@@ -764,6 +767,7 @@ interval_in(input: anyelement) -> interval	functions-and-operators#compatibility
 interval_out(interval: interval) -> bytes	functions-and-operators#compatibility-functions
 interval_recv(input: anyelement) -> interval	functions-and-operators#compatibility-functions
 interval_send(interval: interval) -> bytes	functions-and-operators#compatibility-functions
+iserror(value: anyelement[, code: string]) -> bool	scalar-expressions#iserror-expressions
 isnan(val: float) -> bool	functions-and-operators#float-functions
 isnan(val: decimal) -> bool	functions-and-operators#float-functions
 json_agg(arg1: anyelement) -> jsonb	functions-and-operators#aggregate-functions
