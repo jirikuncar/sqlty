@@ -1568,7 +1568,11 @@ impl Workspace {
         let checker = Checker::of(&settings, Some(&helpers));
         let name = parsed.as_ref().and_then(|parsed| parsed.module.clone());
         let found = check_module(text, parsed.as_ref(), name.as_deref(), &checker);
-        let owners: BTreeSet<_> = (found.diagnostics.iter())
+        let own = found.needed;
+        let mut diagnostics = found.diagnostics;
+        diagnostics
+            .retain(|reported| (reported.redundant.as_ref()).is_none_or(|key| !own.contains(key)));
+        let owners: BTreeSet<_> = (diagnostics.iter())
             .filter_map(|reported| Some(reported.redundant.as_ref()?.0.clone()))
             .collect();
         let none = HashSet::new();
@@ -1576,8 +1580,7 @@ impl Workspace {
             true => &none,
             false => self.needed_elsewhere(path, owners)?,
         };
-        Ok(found
-            .diagnostics
+        Ok(diagnostics
             .into_iter()
             .filter(|reported| {
                 (reported.redundant.as_ref()).is_none_or(|key| !needed.contains(key))

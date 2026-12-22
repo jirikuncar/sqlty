@@ -1948,6 +1948,16 @@ fn a_buffer_keeps_an_optional_field_only_its_own_module_loads() {
 }
 
 #[test]
+fn a_buffer_leaves_out_the_optional_fields_its_own_other_query_needs() {
+    let mut workspace = opened(OPTIONAL);
+    let both = format!("{NAMED}r = SQL[User](\"--sql\\nSELECT NULL AS id, name FROM users\")\n");
+    let found = workspace
+        .check(Path::new("/repo/app/alone.py"), &both)
+        .expect("checks");
+    assert_eq!(messages(&found), Vec::<&str>::new());
+}
+
+#[test]
 fn reports_only_what_another_schema_breaks_and_rejects_bad_type_overrides() {
     let files = tree(COMMAND);
     let mut workspace = command(&files, &["app/a.py"], flags(&files, None, &[])).expect("opens");
