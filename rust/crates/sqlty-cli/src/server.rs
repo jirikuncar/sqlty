@@ -200,6 +200,7 @@ impl Baseline {
             .unwrap_or(&resolved)
             .to_path_buf();
         let mut queries = Buffer {
+            path: path.to_path_buf(),
             file: breaking::File {
                 relative,
                 text: Arc::from(text),
@@ -307,6 +308,7 @@ impl Baseline {
 }
 
 struct Buffer<'a> {
+    path: PathBuf,
     file: breaking::File,
     workspace: &'a mut sqlty_project::Workspace,
 }
@@ -322,11 +324,8 @@ impl breaking::Queries for Buffer<'_> {
         }])
     }
 
-    fn helpers(
-        &mut self,
-        settings: &sqlty_project::FileSettings,
-    ) -> Arc<sqlty_python::index::HelperIndex> {
-        self.workspace.helpers(settings)
+    fn helpers(&mut self, file: &breaking::File) -> Arc<sqlty_python::index::HelperIndex> {
+        self.workspace.module_helpers(&self.path, &file.settings)
     }
 }
 

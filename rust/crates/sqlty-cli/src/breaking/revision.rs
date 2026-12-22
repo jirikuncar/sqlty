@@ -74,8 +74,8 @@ impl Against {
 pub trait Queries {
     /// The files, with their settings.
     fn files(&mut self) -> Result<Vec<File>, String>;
-    /// The helpers a file with `settings` calls.
-    fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex>;
+    /// The helpers `file` calls.
+    fn helpers(&mut self, file: &File) -> Arc<HelperIndex>;
 }
 
 /// A revision whose schema the other revision's queries are checked against.
@@ -142,9 +142,13 @@ impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
         let mut found = Vec::new();
         let workspace: &mut Workspace = self.workspace.borrow_mut();
         for path in workspace.files().to_vec() {
-            let names = workspace.names(&path).unwrap_or_default().to_vec();
+            let names = workspace.names(&path).unwrap_or_default();
             let init = path.file_name().is_some_and(|name| name == "__init__.py");
             let module = format!("{}{}", names[0], if init { ".__init__" } else { "" });
+            let names = workspace
+                .shared_names_of(&path)
+                .unwrap_or_default()
+                .to_vec();
             found.push(File {
                 relative: relative(&self.root, &path),
                 text: Arc::from(workspace.text(&path).unwrap_or("")),
@@ -167,8 +171,9 @@ impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
         Ok(found)
     }
 
-    fn helpers(&mut self, settings: &FileSettings) -> Arc<HelperIndex> {
-        self.workspace.borrow_mut().helpers(settings)
+    fn helpers(&mut self, file: &File) -> Arc<HelperIndex> {
+        let path = self.root.join(&file.relative);
+        (self.workspace.borrow_mut()).module_helpers(&path, &file.settings)
     }
 }
 
@@ -194,21 +199,48 @@ impl<W: BorrowMut<Workspace>> Schemas for Revision<W> {
 pub(super) fn index_of(files: &[File], version: Version) -> Arc<HelperIndex> {
     let mut builder = Builder::new(version);
     for file in files {
-        let Some(module) = &file.module else { continue };
-        let source = Arc::new(Module::new(Arc::clone(&file.text), module, version));
-        let helpers = match defines_helpers(&file.text) {
-            true => source.source().map(|parsed| helpers_of(parsed)),
-            false => None,
-        };
-        for name in &file.names {
-            builder.add_found(
-                name,
-                Arc::clone(&source),
-                &helpers.clone().unwrap_or_default(),
-            );
-        }
+        add(&mut builder, file, &file.names, version);
     }
     builder.build()
+}
+
+pub(super) fn folder(file: &File) -> Option<&Path> {
+    let module = file.module.as_deref()?;
+    let module = module.strip_suffix(".__init__").unwrap_or(module);
+    let shared = file.names.iter().any(|name| name == module);
+    (!shared).then(|| file.relative.parent().unwrap_or(Path::new("")))
+}
+
+pub(super) fn folder_index(
+    index: &Arc<HelperIndex>,
+    files: &[File],
+    folder: &Path,
+    version: Version,
+) -> Arc<HelperIndex> {
+    let mut builder = index.overlay();
+    for file in files
+        .iter()
+        .filter(|file| self::folder(file) == Some(folder))
+    {
+        add(&mut builder, file, file.module.as_slice(), version);
+    }
+    builder.build()
+}
+
+fn add(builder: &mut Builder, file: &File, names: &[String], version: Version) {
+    let Some(module) = &file.module else { return };
+    let source = Arc::new(Module::new(Arc::clone(&file.text), module, version));
+    let helpers = match defines_helpers(&file.text) {
+        true => source.source().map(|parsed| helpers_of(parsed)),
+        false => None,
+    };
+    for name in names {
+        builder.add_found(
+            name,
+            Arc::clone(&source),
+            &helpers.clone().unwrap_or_default(),
+        );
+    }
 }
 
 pub(super) fn configured(index: &HelperIndex, settings: &FileSettings) -> Arc<HelperIndex> {
