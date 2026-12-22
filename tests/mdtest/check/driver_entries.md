@@ -137,7 +137,15 @@ from sqlalchemy.orm import Session
 
 def run(session: Session) -> None:
     session.execute(text("SELECT :id"), params={"id": 1})
+    session.scalar(text("SELECT :id"), params={"id": 1})
+    session.scalars(text("SELECT :id"), params={"id": 1})
+    session.stream(text("SELECT :id"), params={"id": 1})
+    session.stream_scalars(text("SELECT :id"), params={"id": 1})
 # drivers: 6 python.sqlalchemy.execute-text
+# drivers: 7 python.sqlalchemy.execute-text
+# drivers: 8 python.sqlalchemy.execute-text
+# drivers: 9 python.sqlalchemy.execute-text
+# drivers: 10 python.sqlalchemy.execute-text
 ```
 
 ## A method another driver declares
