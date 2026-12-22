@@ -275,20 +275,22 @@ fn before(sql: &[u16]) -> Before {
 
 fn last_word(sql: &[u16]) -> (&[u16], String) {
     let unit = |unit: &u16| char::from_u32(u32::from(*unit));
-    let end = sql.len()
-        - sql
-            .iter()
-            .rev()
-            .take_while(|u| unit(u).is_some_and(char::is_whitespace))
-            .count();
-    let length = sql[..end]
+    let spaces = sql
+        .iter()
+        .rev()
+        .take_while(|u| unit(u).is_some_and(char::is_whitespace))
+        .count();
+    let trimmed = sql.get(..sql.len() - spaces).unwrap_or_default();
+    let length = trimmed
         .iter()
         .rev()
         .take_while(|u| unit(u).is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$'))
         .take(4)
         .count();
-    let word = String::from_utf16_lossy(&sql[end - length..end]).to_ascii_uppercase();
-    (&sql[..end - length], word)
+    let (rest, word) = trimmed
+        .split_at_checked(trimmed.len() - length)
+        .unwrap_or_default();
+    (rest, String::from_utf16_lossy(word).to_ascii_uppercase())
 }
 
 impl Template {

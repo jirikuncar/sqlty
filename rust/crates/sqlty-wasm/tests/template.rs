@@ -631,11 +631,10 @@ fn listed(driver: &str, sql: &[&str], expressions: &Value) -> Value {
         .iter()
         .enumerate()
         .map(|(i, flags)| {
-            let mut expression = json!({"start": 100 * i + 90, "end": 100 * i + 95});
-            for (key, value) in flags.as_object().expect("object") {
-                expression[key] = value.clone();
-            }
-            expression
+            let mut expression = flags.as_object().expect("object").clone();
+            expression.insert("start".to_string(), json!(100 * i + 90));
+            expression.insert("end".to_string(), json!(100 * i + 95));
+            Value::Object(expression)
         })
         .collect();
     check(
