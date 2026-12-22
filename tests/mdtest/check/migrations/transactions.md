@@ -129,6 +129,31 @@ ALTER TABLE users ADD COLUMN bio TEXT;
 COMMIT;
 ```
 
+`BEGIN` on a line with another statement opens it too.
+
+```sql migration
+-- +goose NO TRANSACTION
+-- +goose Up
+BEGIN; SET LOCAL lock_timeout = '1s';
+ALTER TABLE teams ADD COLUMN slug TEXT;
+-- error: [multi-table-lock] "until `COMMIT`"
+ALTER TABLE users ADD COLUMN bio TEXT;
+-- error: [concurrently-in-transaction] "run it in a migration without one"
+CREATE INDEX CONCURRENTLY users_email ON users (email);
+COMMIT;
+```
+
+`COMMIT` on the line of a statement leaves that statement in the query.
+
+```sql migration
+-- +goose Up
+SET lock_timeout = '1s';
+-- error: [concurrently-in-transaction] "goose sends these statements as one query"
+COMMIT; CREATE INDEX CONCURRENTLY users_email ON users (email);
+-- error:
+CREATE INDEX CONCURRENTLY users_team ON users (team_id);
+```
+
 ### Replacing a primary key is one transaction
 
 ```sql migration

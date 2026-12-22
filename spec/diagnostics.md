@@ -152,15 +152,16 @@ Verified by: tests/mdtest/check/migrations/transactions.md
 
 | File | A section is run as |
 |------|---------------------|
-| goose (it has a `-- +goose Up` marker) | `transaction`; with a `-- +goose NO TRANSACTION` line anywhere in the file, `statements`, but statements goose sends together are `one-query` |
+| goose (it has a `-- +goose Up` marker) | `transaction`; with a `-- +goose NO TRANSACTION` line anywhere in the file, `statements` |
 | dbmate, each `-- migrate:up` section | `transaction`; with `transaction:false` on that line, `one-query` |
 | any other, with `migration-tool = "sqlx"` | `transaction`; a file that starts with `-- no-transaction`, `one-query` |
 | any other, with `migration-tool = "golang-migrate"` | `one-query` |
 | any other | `statements` |
 
 goose sends together what stands between two lines whose last word before a `--` ends with
-`;`, and a whole `StatementBegin` block. Statements sent together inside a `BEGIN` of the file
-belong to its transaction.
+`;`, and a whole `StatementBegin` block. Where no transaction is open, statements sent
+together run as `one-query`; a transaction that `BEGIN` or goose opened goes on over them
+until `COMMIT` or `ROLLBACK`, and what they hold after that is `one-query` again.
 
 r[diagnostics.migrations.concurrently-advice]
 `missing-concurrently` on a statement inside a transaction, the file's own or its tool's,
