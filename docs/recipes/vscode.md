@@ -436,7 +436,7 @@ with `extend` applied, so each project of a monorepo gets its own. The engine re
     The checks that read row types from Python source (`column-type-mismatch` of a
     `TypedDict`, ...), the parameters of driver calls (`param-count-mismatch`), helpers
     registered in `functions`, named `databases`, `overrides`, `queries` files, the
-    commands that run `sqlty` (Check Workspace and Check Breaking Changes Against) and
+    `# sqlty: ignore[rule]` quick fix, the commands that run `sqlty` (Check Workspace and Check Breaking Changes Against) and
     breaking changes need `sqlty server`, on the desktop.
 
 ## Other editors

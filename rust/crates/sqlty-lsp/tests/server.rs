@@ -577,6 +577,22 @@ fn a_quick_fix_ignores_the_rule_on_its_line() {
 }
 
 #[test]
+fn a_line_offers_to_ignore_a_rule_once() {
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///work/q.py", "y = badbad\n");
+    let actions = quick_fixes(&mut client, "file:///work/q.py", 0, 7);
+    assert_eq!(
+        titles(&actions),
+        [
+            "Fix stale-type",
+            "Ignore stale-type on this line",
+            "Fix stale-type"
+        ]
+    );
+    client.shutdown();
+}
+
+#[test]
 fn an_ignore_joins_the_comment_that_is_there() {
     let mut client = Client::start(&json!({}));
     let uri = "file:///work/q.py";

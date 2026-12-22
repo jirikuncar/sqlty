@@ -13,13 +13,14 @@ Verified by: rust/crates/sqlty-lsp/tests/server.rs, rust/crates/sqlty-lsp/tests/
 
 r[editor.lsp.ignore]
 For each diagnostic of a Python or `.sql` buffer on the requested range, `sqlty server` MUST
-offer the quick fix `Ignore <rule> on this line`, after the rule's own fix. It writes the
-comment `--add-ignore` writes for that rule on the diagnostic's first line, merged into one
-that is there (`r[diagnostics.suppression]`), and is never the preferred action. Where
-`--add-ignore` skips the line, because it ends inside a string or continues, and for
-`internal-error` and `unused-ignore`, nothing is offered. The edit is made from the buffer's
+offer the quick fix `Ignore <rule> on this line`, after the rule's own fix and once per rule
+and line. It writes the comment `--add-ignore` writes for that rule on the line
+`sqlty check` reports it on, merged into one that is there (`r[diagnostics.suppression]`),
+and is never the preferred action. The engine the web hosts run does not offer it. Where
+`--add-ignore` skips the line, because it ends inside a string, continues or has a `# type:`
+comment, and for `internal-error` and `unused-ignore`, nothing is offered. The edit is made from the buffer's
 text and the diagnostics already published: a request never starts a check.
-Verified by: rust/crates/sqlty-lsp/tests/server.rs::a_quick_fix_ignores_the_rule_on_its_line, rust/crates/sqlty-lsp/tests/server.rs::an_ignore_joins_the_comment_that_is_there, rust/crates/sqlty-lsp/tests/server.rs::no_ignore_lands_inside_a_string, rust/crates/sqlty-lsp/tests/server.rs::a_sql_file_ignores_with_a_sql_comment
+Verified by: rust/crates/sqlty-lsp/tests/server.rs::a_quick_fix_ignores_the_rule_on_its_line, rust/crates/sqlty-lsp/tests/server.rs::a_line_offers_to_ignore_a_rule_once, rust/crates/sqlty-lsp/tests/server.rs::an_ignore_joins_the_comment_that_is_there, rust/crates/sqlty-lsp/tests/server.rs::no_ignore_lands_inside_a_string, rust/crates/sqlty-lsp/tests/server.rs::a_sql_file_ignores_with_a_sql_comment
 
 r[editor.lsp.stale]
 A check result for an older version of a document MUST be dropped; completion and hover

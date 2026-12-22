@@ -427,11 +427,25 @@ impl<'t> IgnoreLines<'t> {
     }
 
     fn read_sql(&mut self) {
+        let highlighted = sqlty_sql::highlight::highlight(self.text, "postgres", None);
+        let mut strings = (highlighted.iter())
+            .filter(|(_, kind)| *kind == Highlight::String)
+            .map(|(range, _)| range)
+            .peekable();
         for ignore in sql_ignores(self.text, &[]) {
-            self.comments
-                .insert(ignore.line, ignore.span.0..ignore.span.1);
+            while strings
+                .next_if(|range| range.end <= ignore.span.0)
+                .is_some()
+            {}
+            if strings
+                .peek()
+                .is_none_or(|range| ignore.span.0 < range.start)
+            {
+                self.comments
+                    .insert(ignore.line, ignore.span.0..ignore.span.1);
+            }
         }
-        for (range, kind) in sqlty_sql::highlight::highlight(self.text, "postgres", None) {
+        for (range, kind) in highlighted {
             if matches!(kind, Highlight::String | Highlight::Comment) {
                 self.inside
                     .extend(self.lines.line(range.start)..self.lines.line(range.end));

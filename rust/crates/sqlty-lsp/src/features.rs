@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use lsp_types::{
     CodeActionOrCommand, CodeActionParams, CompletionParams, GotoDefinitionParams,
     GotoDefinitionResponse, Hover, HoverParams, PositionEncodingKind, SignatureHelp,
@@ -177,11 +179,14 @@ pub(crate) fn quick_fixes(
     let (uri, version) = (&params.text_document.uri, Some(*version));
     let sql = uri.path().as_str().ends_with(".sql");
     let lines = IgnoreLines::new(&document.text, sql);
+    let mut ignored = BTreeSet::new();
     found
         .into_iter()
         .flat_map(|d| {
             let fix = editor::quick_fix(d, uri, version, &index);
-            let ignore = editor::ignore_fix(d, uri, version, &index, &lines);
+            let ignore = (ignored.insert((d.line, &d.rule)))
+                .then(|| editor::ignore_fix(d, uri, version, &index, &lines))
+                .flatten();
             fix.into_iter().chain(ignore)
         })
         .map(CodeActionOrCommand::CodeAction)
