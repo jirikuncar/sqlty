@@ -76,6 +76,71 @@ def test_every_inference_rule_is_asserted() -> None:
     assert sorted(rules - asserted) == []
 
 
+DRIVERS = ROOT / "rust" / "crates" / "sqlty-drivers" / "drivers"
+
+
+def _value_asserted(texts: list[str], configured: str, reads: dict[str, str]) -> bool:
+    return any(
+        re.search(
+            rf"^-- columns: [^:]+: {re.escape(host)}( \| None)? \({sql}[()]", text, re.MULTILINE
+        )
+        for text in texts
+        if configured in text
+        for sql, host in reads.items()
+    )
+
+
+def _send_asserted(texts: list[str], package: str, strict: list[str]) -> bool:
+    return any(
+        re.search(rf"expects {re.escape(host)}(\[[^\]]*\])?, got str", text)
+        for text in texts
+        if f"import {package}" in text
+        for host in strict
+    )
+
+
+def test_every_driver_entry_is_asserted() -> None:
+    texts = [md.read_text() for md in [*MARKDOWN, ROOT / "python" / "README.md"]]
+    engine_tests = "".join(
+        path.read_text() for path in (ROOT / "rust/crates/sqlty-wasm/tests").glob("*.rs")
+    )
+    matched = {
+        entry
+        for text in texts
+        for entry in re.findall(r"^# drivers: \d+ (\S+)$", text, re.MULTILINE)
+    }
+    unasserted = []
+    for path in sorted(DRIVERS.rglob("*.driver.toml")):
+        definition = tomllib.loads(path.read_text())
+        name = path.name.removesuffix(".driver.toml")
+        package = definition["driver"]["package"]
+        unasserted += [
+            values["id"]
+            for values in definition.get("values", [])
+            if not (
+                f'"{values["id"]}"' in engine_tests
+                if definition["driver"]["language"] in {"go", "typescript"}
+                else _value_asserted(
+                    texts,
+                    f'dialect = "{definition["driver"]["dialects"][0]}"'
+                    if values.get("baseline")
+                    else f'driver = "{name}"',
+                    values["reads"],
+                )
+            )
+        ]
+        unasserted += [
+            sends["id"]
+            for sends in definition.get("sends", [])
+            if not _send_asserted(texts, package, sends["strict"])
+        ]
+        if definition["driver"]["language"] != "go":
+            unasserted += [
+                call["id"] for call in definition.get("calls", []) if call["id"] not in matched
+            ]
+    assert unasserted == []
+
+
 @pytest.mark.parametrize(("source", "options"), PYTHON)
 def test_rewrite_and_strip_are_idempotent(source: str, options: core.Settings) -> None:
     for command in (core.rewrite_source, core.strip_source):

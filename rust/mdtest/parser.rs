@@ -8,7 +8,7 @@ pub const CURSOR: &str = "<CURSOR>";
 
 const SQL_KINDS: &str = "inferred|expanded|columns|json|params|rules|docs|fixed|error";
 const PY_KINDS: &str =
-    "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|definition|signature|highlighted|rows";
+    "rewritten|rewritten-file|stripped|fixed|formatted|error|decoded|completions|hover|definition|signature|highlighted|rows|drivers";
 
 const TS_KINDS: &str = "completions|hover|definition|signature|highlighted";
 

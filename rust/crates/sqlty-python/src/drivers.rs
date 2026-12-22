@@ -1,11 +1,12 @@
-//! Driver calls that pass a query and its parameters: `cursor.execute(query, params)` on a
-//! receiver the file shows is a psycopg, sqlite3, aiosqlite, asyncpg or rustmy connection or
-//! cursor, a Django cursor and `Model.objects.raw(query, params)`,
-//! `execute(text(query), params)` of SQLAlchemy, and the `sqlty.drivers.psycopg`,
-//! `sqlty.drivers.asyncpg` and `sqlty.drivers.rustmy` helpers.
+//! Driver calls that pass a query and its parameters, as the Python driver definitions of
+//! `sqlty-drivers` declare them: `cursor.execute(query, params)` on a receiver the file shows
+//! is a connection or cursor, `Model.objects.raw(query, params)`, SQLAlchemy's
+//! `execute(text(query), params)` and the runtime helpers.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
+use memchr::memmem;
 use ruff_python_ast::visitor::{
     walk_comprehension, walk_except_handler, walk_expr, walk_stmt, Visitor,
 };
@@ -16,80 +17,109 @@ use crate::arg_types::ArgTypes;
 use crate::frozen::Table;
 use crate::scopes::{dotted, is_scalar, Lines, Node, Scan, Scope};
 pub use crate::scopes::{Key, Param};
+use sqlty_drivers::{Behaviour, Call, Driver, Language, On, Params};
 use sqlty_sql::placeholders::percent_placeholders;
 
-const CONNECTIONS: [(&str, &str); 13] = [
-    ("psycopg.connect", "psycopg"),
-    ("psycopg.Connection", "psycopg"),
-    ("psycopg.AsyncConnection", "psycopg"),
-    ("psycopg.AsyncConnection.connect", "psycopg"),
-    ("psycopg.Connection.connect", "psycopg"),
-    ("sqlite3.connect", "sqlite3"),
-    ("sqlite3.Connection", "sqlite3"),
-    ("aiosqlite.connect", "aiosqlite"),
-    ("aiosqlite.Connection", "aiosqlite"),
-    ("asyncpg.connect", "asyncpg"),
-    ("asyncpg.Connection", "asyncpg"),
-    ("asyncpg.create_pool", "asyncpg"),
-    ("asyncpg.Pool", "asyncpg"),
-];
-const RUSTMY: [&str; 8] = [
-    "Connection",
-    "Pool",
-    "Cursor",
-    "DictCursor",
-    "SSCursor",
-    "SSDictCursor",
-    "PreparedCursor",
-    "PreparedDictCursor",
-];
-const CURSORS: [(&str, &str); 5] = [
-    ("django.db.backends.utils.CursorWrapper", "django"),
-    ("psycopg.Cursor", "psycopg"),
-    ("psycopg.AsyncCursor", "psycopg"),
-    ("sqlite3.Cursor", "sqlite3"),
-    ("aiosqlite.Cursor", "aiosqlite"),
-];
-const BUNDLED: [(&str, &str); 2] = [
-    ("sqlty.drivers.psycopg.", "psycopg"),
-    ("sqlty.drivers.rustmy.", "rustmy"),
-];
-const BUNDLED_ASYNCPG: &str = "sqlty.drivers.asyncpg.";
-fn methods(driver: &str) -> &'static [&'static str] {
-    match driver {
-        "psycopg" | "sqlite3" | "rustmy" | "django" => &["execute", "executemany"],
-        "aiosqlite" => &[
-            "execute",
-            "executemany",
-            "execute_fetchall",
-            "execute_insert",
-        ],
-        _ => &[
-            "execute",
-            "fetch",
-            "fetchrow",
-            "fetchval",
-            "executemany",
-            "fetchmany",
-        ],
-    }
+struct Tables {
+    packages: Vec<memmem::Finder<'static>>,
+    stems: Vec<memmem::Finder<'static>>,
+    dotted_stems: Vec<memmem::Finder<'static>>,
+    attribute_calls: Vec<memmem::Finder<'static>>,
+    methods: HashSet<&'static str>,
+    helper_modules: Vec<String>,
+    functions: HashMap<&'static str, Entry>,
+    attributes: Vec<Entry>,
+    any: Vec<Entry>,
+    classes: HashMap<&'static str, &'static Driver>,
+    constructors: HashMap<&'static str, &'static Driver>,
+    objects: HashMap<&'static str, &'static Driver>,
 }
 
-const ROWS: [(&str, &str); 7] = [
-    ("psycopg", "execute"),
-    ("sqlite3", "execute"),
-    ("aiosqlite", "execute"),
-    ("aiosqlite", "execute_fetchall"),
-    ("asyncpg", "fetch"),
-    ("asyncpg", "fetchrow"),
-    ("asyncpg", "fetchmany"),
-];
+type Entry = (&'static Driver, &'static Call);
 
-fn any_method(name: &str) -> bool {
-    ["psycopg", "aiosqlite", "asyncpg"]
+static TABLES: LazyLock<Tables> = LazyLock::new(|| {
+    let drivers = || {
+        sqlty_drivers::all()
+            .iter()
+            .filter(|driver| driver.language == Language::Python)
+    };
+    let entries =
+        || drivers().flat_map(|driver| driver.calls.iter().map(move |call| (driver, call)));
+    let names: Vec<&str> = entries()
+        .flat_map(|(_, call)| {
+            call.methods
+                .iter()
+                .copied()
+                .chain(call.functions.iter().filter_map(|f| f.rsplit('.').next()))
+        })
+        .collect();
+    let mut stems: Vec<&str> = names
         .iter()
-        .any(|driver| methods(driver).contains(&name))
-}
+        .copied()
+        .filter(|name| {
+            !names
+                .iter()
+                .any(|other| other != name && name.contains(other))
+        })
+        .collect();
+    stems.sort_unstable();
+    stems.dedup();
+    let attributes: Vec<Entry> = entries()
+        .filter(|(_, call)| matches!(call.on, On::Attribute(_)))
+        .collect();
+    let mut helper_modules: Vec<String> = entries()
+        .flat_map(|(_, call)| call.functions.iter())
+        .filter_map(|function| Some(format!("{}.", function.rsplit_once('.')?.0)))
+        .collect();
+    helper_modules.sort_unstable();
+    helper_modules.dedup();
+    Tables {
+        packages: finders(drivers().map(|driver| driver.package)),
+        dotted_stems: finders(stems.iter().map(|stem| format!(".{stem}"))),
+        stems: finders(stems),
+        attribute_calls: finders(attributes.iter().flat_map(|(_, call)| {
+            let name = call.on.attribute().unwrap_or_default();
+            call.methods
+                .iter()
+                .map(move |method| format!(".{name}.{method}("))
+        })),
+        methods: entries()
+            .filter(|(_, call)| matches!(call.on, On::Receiver | On::Any))
+            .flat_map(|(_, call)| call.methods.iter().copied())
+            .collect(),
+        helper_modules,
+        functions: entries()
+            .flat_map(|entry| entry.1.functions.iter().map(move |f| (*f, entry)))
+            .collect(),
+        attributes,
+        any: entries().filter(|(_, call)| call.on == On::Any).collect(),
+        classes: drivers()
+            .flat_map(|driver| {
+                driver.receivers.iter().flat_map(move |receiver| {
+                    receiver.classes.iter().map(move |name| (*name, driver))
+                })
+            })
+            .collect(),
+        constructors: drivers()
+            .flat_map(|driver| {
+                driver.receivers.iter().flat_map(move |receiver| {
+                    receiver
+                        .classes
+                        .iter()
+                        .chain(receiver.constructors)
+                        .map(move |name| (*name, driver))
+                })
+            })
+            .collect(),
+        objects: drivers()
+            .flat_map(|driver| {
+                driver.receivers.iter().flat_map(move |receiver| {
+                    receiver.objects.iter().map(move |name| (*name, driver))
+                })
+            })
+            .collect(),
+    }
+});
 
 /// A recognised driver call running a known query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,8 +130,11 @@ pub struct DriverCall {
     pub query: String,
     /// The arguments for the placeholders, empty when none are passed, `None` when not spelled out.
     pub params: Option<Vec<Param>>,
-    /// `psycopg`, `sqlite3`, `aiosqlite`, `asyncpg`, `rustmy`, `sqlalchemy` or `django`.
+    /// The name of the driver definition it matched: `psycopg`, `sqlite3`, `aiosqlite`,
+    /// `asyncpg`, `rustmy`, `sqlalchemy` or `django`.
     pub driver: &'static str,
+    /// The id of the call entry it matched.
+    pub entry: &'static str,
     /// The type of a single value passed where the driver takes a sequence or mapping.
     pub single: Option<String>,
     /// The byte offsets of the argument the query comes from.
@@ -114,63 +147,51 @@ pub struct DriverCall {
     pub reads_rows: Option<&'static str>,
 }
 
-fn class_driver(name: &str) -> Option<&'static str> {
-    if let Some((_, driver)) = CONNECTIONS
-        .iter()
-        .chain(&CURSORS)
-        .find(|(known, _)| *known == name)
-    {
-        return Some(driver);
-    }
-    let name = name.strip_prefix("rustmy.")?;
-    let name = name.strip_prefix("aio.").unwrap_or(name);
-    let name = ["connections.", "cursors.", "pool."]
-        .iter()
-        .find_map(|module| name.strip_prefix(module))
-        .unwrap_or(name);
-    RUSTMY.contains(&name).then_some("rustmy")
+fn class_driver(name: &str) -> Option<&'static Driver> {
+    TABLES.classes.get(name).copied()
 }
 
 /// Whether `text` can hold a driver call at all, checked before parsing.
 pub fn may_hold(text: &str) -> bool {
-    [
-        "psycopg",
-        "sqlite3",
-        "aiosqlite",
-        "asyncpg",
-        "rustmy",
-        "sqlalchemy",
-        "django",
-    ]
-    .iter()
-    .any(|driver| text.contains(driver))
-        && ["execute", "fetch", "scalar", "raw"]
-            .iter()
-            .any(|method| text.contains(method))
-        || text.contains(".objects.raw(")
+    let tables = &*TABLES;
+    let found =
+        |finders: &[memmem::Finder<'_>]| finders.iter().any(|f| f.find(text.as_bytes()).is_some());
+    found(&tables.packages) && found(&tables.stems) || found(&tables.attribute_calls)
 }
 
 /// Whether `text` calls a driver method on some receiver, which a module may type with a
 /// class another module binds.
 pub fn calls_methods(text: &str) -> bool {
-    [".execute", ".fetch", ".scalar", ".raw"]
+    TABLES
+        .dotted_stems
         .iter()
-        .any(|method| text.contains(method))
+        .any(|method| method.find(text.as_bytes()).is_some())
 }
 
-fn is_raw(attr: &ruff_python_ast::ExprAttribute) -> bool {
-    attr.attr.as_str() == "raw"
-        && attr
-            .value
-            .as_attribute_expr()
-            .is_some_and(|manager| manager.attr.as_str() == "objects")
+fn finders(patterns: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<memmem::Finder<'static>> {
+    patterns
+        .into_iter()
+        .map(|pattern| memmem::Finder::new(pattern.as_ref()).into_owned())
+        .collect()
+}
+
+fn attribute_call(attr: &ruff_python_ast::ExprAttribute) -> Option<Entry> {
+    let method = attr.attr.as_str();
+    let on = attr.value.as_attribute_expr()?.attr.as_str();
+    TABLES
+        .attributes
+        .iter()
+        .find(|(_, call)| {
+            matches!(call.on, On::Attribute(name) if name == on) && call.methods.contains(&method)
+        })
+        .copied()
 }
 
 fn wanted(call: &ExprCall, helpers: bool) -> bool {
     match call.func.as_ref() {
         Expr::Attribute(attr) => {
-            (any_method(attr.attr.as_str()) && matches!(*attr.value, Expr::Name(_)))
-                || is_raw(attr)
+            (TABLES.methods.contains(attr.attr.as_str()) && matches!(*attr.value, Expr::Name(_)))
+                || attribute_call(attr).is_some()
                 || helpers
         }
         Expr::Name(_) => helpers,
@@ -211,13 +232,13 @@ pub fn find_all_in<'a>(
 ) -> (Vec<DriverCall>, Vec<Unread<'a>>) {
     let helpers = imported.values().any(|name| {
         let dotted = format!("{name}.");
-        BUNDLED
+        TABLES
+            .helper_modules
             .iter()
-            .map(|(module, _)| *module)
-            .chain([BUNDLED_ASYNCPG])
-            .any(|module| dotted.starts_with(module) || module.starts_with(&dotted))
+            .any(|module| dotted.starts_with(module.as_str()) || module.starts_with(&dotted))
     });
     let mut finder = Finder {
+        helpers,
         scan,
         types,
         body,
@@ -247,6 +268,7 @@ type Binding<'a> = (Option<&'a Expr>, Option<&'a Expr>);
 type Query<'a> = Result<String, &'a Expr>;
 
 struct Finder<'a, 's> {
+    helpers: bool,
     scan: &'s Scan<'a>,
     types: &'s dyn ArgTypes,
     body: &'a [Stmt],
@@ -270,145 +292,203 @@ impl<'a> Finder<'a, '_> {
         let chain: Vec<Scope> = std::iter::once(0)
             .chain(stack.iter().copied().filter(|&s| !self.scan.is_class(s)))
             .collect();
-        if let Some((driver, bundled)) = self.bundled(call, stack) {
-            for (first, arg) in bundled {
-                if let Ok(query) = self.query_of(first, &chain) {
-                    self.calls(call, first, arg, driver, Ok(query), stack, false);
-                }
-            }
-            return;
-        }
-        if let Some((first, items)) = self.bundled_asyncpg(call) {
-            if let Ok(query) = self.query_of(first, &chain) {
-                let params = items
-                    .iter()
-                    .enumerate()
-                    .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
-                    .collect();
-                let found = self.driver_call(call, first, Some(params), "asyncpg", None);
-                self.push(found, call, Ok(query), stack);
-            }
+        let function = self
+            .helpers
+            .then(|| self.types.qualified(&call.func))
+            .flatten()
+            .and_then(|name| TABLES.functions.get(name.as_str()).copied());
+        if let Some(entry) = function {
+            self.function(call, entry, stack, &chain);
             return;
         }
         let args = &call.arguments.args;
-        if call.func.as_attribute_expr().is_some_and(is_raw) {
-            if let Some(first) = args
-                .first()
-                .filter(|_| !args.iter().any(|arg| matches!(arg, Expr::Starred(_))))
-            {
+        let Some(func) = call.func.as_attribute_expr() else {
+            return;
+        };
+        let starred = args.iter().any(|arg| matches!(arg, Expr::Starred(_)));
+        if let Some(entry) = attribute_call(func) {
+            if let Some(first) = args.get(entry.1.query).filter(|_| !starred) {
                 let query = self.query_of(first, &chain);
-                let arg = args.get(1).or_else(|| keyword(call, "params"));
-                self.calls(call, first, arg, "django", query, stack, false);
+                self.method(call, entry, first, query, stack, &chain);
             }
             return;
         }
-        let Some((attr, receiver)) = call
-            .func
-            .as_attribute_expr()
-            .filter(|func| any_method(func.attr.as_str()))
-            .and_then(|func| Some((func.attr.as_str(), func.value.as_name_expr()?)))
+        let attr = func.attr.as_str();
+        let Some(receiver) = func
+            .value
+            .as_name_expr()
+            .filter(|_| TABLES.methods.contains(attr))
         else {
             return;
         };
-        if attr == "execute" {
-            if let Some(query) = args
-                .first()
-                .and_then(|first| self.text_query(first, &chain))
-            {
-                let arg = args
-                    .get(1)
-                    .or_else(|| keyword(call, "parameters"))
-                    .or_else(|| keyword(call, "params"));
-                if arg.is_none_or(|arg| matches!(arg, Expr::Dict(_))) {
-                    self.reads_rows = None;
-                    self.calls(call, &args[0], arg, "sqlalchemy", query, stack, false);
-                }
+        for &entry in &TABLES.any {
+            if !entry.1.methods.contains(&attr) {
+                continue;
+            }
+            let wrapped = args
+                .get(entry.1.query)
+                .and_then(|first| Some((first, self.wrapped(first, entry.1.wraps, &chain)?)));
+            if let Some((first, query)) = wrapped {
+                self.method(call, entry, first, query, stack, &chain);
                 return;
             }
         }
         let Some(driver) = self.driver(receiver.id.as_str(), &chain) else {
             return;
         };
-        let checked = methods(driver).contains(&attr)
-            && !args.iter().any(|arg| matches!(arg, Expr::Starred(_)));
-        let Some(first) = args.first().filter(|_| checked) else {
+        let Some(entry) = driver
+            .calls
+            .iter()
+            .find(|entry| entry.on == On::Receiver && entry.methods.contains(&attr))
+        else {
+            return;
+        };
+        let Some(first) = args.get(entry.query).filter(|_| !starred) else {
             return;
         };
         let query = self.query_of(first, &chain);
-        self.row_class = ROWS
-            .contains(&(driver, attr))
-            .then(|| self.row_class(first, &chain))
-            .flatten();
-        let read = match driver {
-            "asyncpg" => ["fetch", "fetchrow", "fetchval", "fetchmany"].as_slice(),
-            "aiosqlite" => &["execute_fetchall"],
-            _ => &[],
-        };
-        if let Some(read) = read.iter().find(|read| **read == attr) {
+        self.method(call, (driver, entry), first, query, stack, &chain);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn method(
+        &mut self,
+        call: &'a ExprCall,
+        (driver, entry): Entry,
+        first: &'a Expr,
+        query: Query<'a>,
+        stack: &[Scope],
+        chain: &[Scope],
+    ) {
+        if !entry.chained_reads {
+            self.reads_rows = None;
+        }
+        self.row_class = entry.rows.then(|| self.row_class(first, chain)).flatten();
+        if let Some(read) = entry.reads {
             self.reads_rows.get_or_insert(read);
         }
-        if driver == "asyncpg" {
-            let arg_lists: Vec<&[Expr]> = if matches!(attr, "executemany" | "fetchmany") {
-                let Some(rows) = args
-                    .get(1)
-                    .or_else(|| keyword(call, "args"))
-                    .and_then(elements)
-                else {
+        let after = &call.arguments.args[entry.query + 1..];
+        let keyword = || entry.keywords.iter().find_map(|name| keyword(call, name));
+        let found = |arg: Option<&'a Expr>| arg.or_else(keyword);
+        match entry.params {
+            Params::Variadic => {
+                let params = self.variadic(after, stack);
+                let found = self.driver_call(call, first, Some(params), (driver, entry), None);
+                self.push(found, call, query, stack);
+            }
+            Params::VariadicRows => {
+                let Some(rows) = found(after.first()).and_then(elements) else {
                     return;
                 };
-                rows.iter()
-                    .filter_map(elements)
-                    .filter(|items| !items.iter().any(|item| matches!(item, Expr::Starred(_))))
-                    .collect()
-            } else {
-                vec![&args[1..]]
-            };
-            for items in arg_lists {
-                let params = items
+                let rows = rows
                     .iter()
-                    .enumerate()
-                    .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
-                    .collect();
-                let found = self.driver_call(call, first, Some(params), driver, None);
-                self.push(found, call, query.clone(), stack);
+                    .filter_map(elements)
+                    .filter(|items| !items.iter().any(|item| matches!(item, Expr::Starred(_))));
+                for items in rows {
+                    let params = self.variadic(items, stack);
+                    let found = self.driver_call(call, first, Some(params), (driver, entry), None);
+                    self.push(found, call, query.clone(), stack);
+                }
             }
-            return;
-        }
-        let name = match driver {
-            "django" if attr == "executemany" => "param_list",
-            "psycopg" | "django" => "params",
-            "rustmy" if attr == "executemany" => "seq_of_args",
-            "rustmy" => "args",
-            _ => "parameters",
-        };
-        let mut arg = args.get(1);
-        if arg.is_none() {
-            arg = keyword(call, name);
-            if arg.is_none() && call.arguments.keywords.iter().any(|k| k.arg.is_none()) {
-                return;
+            Params::Mapping => {
+                let arg = found(after.first());
+                if arg.is_none_or(|arg| matches!(arg, Expr::Dict(_))) {
+                    self.calls(call, first, arg, (driver, entry), query, stack, false);
+                }
             }
-        }
-        if attr != "executemany" {
-            self.calls(call, first, arg, driver, query, stack, false);
-        } else if let Some(rows) = arg.and_then(elements) {
-            for row in rows {
-                self.calls(call, first, Some(row), driver, query.clone(), stack, true);
+            Params::Argument | Params::Rows => {
+                let mut arg = after.first();
+                if arg.is_none() {
+                    arg = keyword();
+                    if arg.is_none() && call.arguments.keywords.iter().any(|k| k.arg.is_none()) {
+                        return;
+                    }
+                }
+                if entry.params == Params::Argument {
+                    self.calls(call, first, arg, (driver, entry), query, stack, false);
+                } else if let Some(rows) = arg.and_then(elements) {
+                    for row in rows {
+                        self.calls(
+                            call,
+                            first,
+                            Some(row),
+                            (driver, entry),
+                            query.clone(),
+                            stack,
+                            true,
+                        );
+                    }
+                }
             }
         }
     }
 
-    fn text_query(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<Query<'a>> {
+    fn variadic(&self, items: &'a [Expr], stack: &[Scope]) -> Vec<Param> {
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| self.types.param(Key::Index(i + 1), item, stack))
+            .collect()
+    }
+
+    fn function(
+        &mut self,
+        call: &'a ExprCall,
+        (driver, entry): Entry,
+        stack: &[Scope],
+        chain: &[Scope],
+    ) {
+        if let Some(read) = entry.reads {
+            self.reads_rows.get_or_insert(read);
+        }
+        let args = &call.arguments.args;
+        let params = entry.keywords.iter().find_map(|name| keyword(call, name));
+        if args.len() <= entry.query
+            || args.iter().any(|arg| matches!(arg, Expr::Starred(_)))
+            || (params.is_none() && call.arguments.keywords.iter().any(|k| k.arg.is_none()))
+        {
+            return;
+        }
+        let first = &args[entry.query];
+        let Ok(query) = self.query_of(first, chain) else {
+            return;
+        };
+        let mut rest = &args[entry.query + 1..];
+        if entry.params == Params::Variadic {
+            let params = self.variadic(rest, stack);
+            let found = self.driver_call(call, first, Some(params), (driver, entry), None);
+            self.push(found, call, Ok(query), stack);
+            return;
+        }
+        if driver.does(Behaviour::TypeForm, Some(entry))
+            && rest.len() == 1
+            && !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_))
+            && !self.binds_lone_value(driver, &rest[0], stack)
+        {
+            if matches!(rest[0], Expr::Name(_)) && params.is_none() {
+                return;
+            }
+            rest = &[];
+        }
+        self.calls(
+            call,
+            first,
+            rest.last().or(params),
+            (driver, entry),
+            Ok(query),
+            stack,
+            false,
+        );
+    }
+
+    fn wrapped(&mut self, first: &'a Expr, wraps: &[&str], chain: &[Scope]) -> Option<Query<'a>> {
         let first = match first {
             Expr::Name(name) => self.bound(name.id.as_str(), chain)?,
             first => first,
         };
         let text = first.as_call_expr()?;
         let name = self.types.qualified(&text.func)?;
-        if !matches!(
-            name.as_str(),
-            "sqlalchemy.text" | "sqlalchemy.sql.text" | "sqlalchemy.sql.expression.text"
-        ) || text.arguments.args.len() != 1
-        {
+        if !wraps.contains(&name.as_str()) || text.arguments.args.len() != 1 {
             return None;
         }
         Some(self.query_of(&text.arguments.args[0], chain))
@@ -429,35 +509,37 @@ impl<'a> Finder<'a, '_> {
         call: &'a ExprCall,
         first: &'a Expr,
         arg: Option<&'a Expr>,
-        driver: &'static str,
+        (driver, entry): Entry,
         query: Query<'a>,
         stack: &[Scope],
         many: bool,
     ) {
         let mut params = match arg {
             None => Some(Vec::new()),
-            Some(Expr::NoneLiteral(_)) if driver == "rustmy" && !many => Some(Vec::new()),
+            Some(Expr::NoneLiteral(_)) if driver.does(Behaviour::NoneIsNoParams, None) && !many => {
+                Some(Vec::new())
+            }
             Some(arg) => self.types.literal_params(arg, stack),
         };
         let mut kind = match (arg, &params) {
             (Some(arg), None) => self.types.arg_type(arg, stack),
             _ => None,
         };
-        if driver == "rustmy"
+        if driver.does(Behaviour::LoneValue, None)
             && kind.as_deref().is_some_and(is_scalar)
             && !query.as_deref().is_ok_and(has_named)
         {
             kind = None;
             params = arg.map(|arg| vec![self.types.param(Key::Index(1), arg, stack)]);
         }
-        let sequence = matches!(driver, "sqlite3" | "aiosqlite");
+        let sequence = driver.does(Behaviour::TextIsSequence, None);
         let single = kind.filter(|kind| {
             is_scalar(kind) && !(sequence && matches!(kind.as_str(), "str" | "bytes"))
         });
         if many && params.is_none() && single.is_none() {
             return;
         }
-        let found = self.driver_call(call, first, params, driver, single);
+        let found = self.driver_call(call, first, params, (driver, entry), single);
         self.push(found, call, query, stack);
     }
 
@@ -466,7 +548,7 @@ impl<'a> Finder<'a, '_> {
         call: &ExprCall,
         first: &Expr,
         params: Option<Vec<Param>>,
-        driver: &'static str,
+        (driver, entry): Entry,
         single: Option<String>,
     ) -> DriverCall {
         let line = self.line(call.start().to_usize());
@@ -474,7 +556,8 @@ impl<'a> Finder<'a, '_> {
             line,
             query: String::new(),
             params,
-            driver,
+            driver: driver.name,
+            entry: entry.id,
             single,
             query_span: (first.start().to_usize(), first.end().to_usize()),
             row_class: self.row_class.take(),
@@ -513,68 +596,12 @@ impl<'a> Finder<'a, '_> {
             .line(offset)
     }
 
-    #[allow(clippy::type_complexity)]
-    fn bundled(
-        &mut self,
-        call: &'a ExprCall,
-        stack: &[Scope],
-    ) -> Option<(&'static str, Vec<(&'a Expr, Option<&'a Expr>)>)> {
-        let name = self.types.qualified(&call.func)?;
-        let (helper, driver) = BUNDLED
-            .iter()
-            .find_map(|(module, driver)| Some((name.strip_prefix(module)?, *driver)))?;
-        let scalar = match (helper, driver) {
-            ("execute", _) | ("execute_async", "rustmy") => false,
-            ("scalar", _) | ("scalar_async", "rustmy") => true,
-            _ => return None,
-        };
-        if scalar {
-            self.reads_rows.get_or_insert("scalar");
-        }
-        let args = &call.arguments.args;
-        let params = keyword(call, "params");
-        if args.len() < 2
-            || args.iter().any(|arg| matches!(arg, Expr::Starred(_)))
-            || (params.is_none() && call.arguments.keywords.iter().any(|k| k.arg.is_none()))
-        {
-            return Some((driver, Vec::new()));
-        }
-        let mut rest = &args[2..];
-        if scalar
-            && rest.len() == 1
-            && !matches!(rest[0], Expr::Tuple(_) | Expr::List(_) | Expr::Dict(_))
-            && !self.binds_lone_value(driver, &rest[0], stack)
-        {
-            if matches!(rest[0], Expr::Name(_)) && params.is_none() {
-                return Some((driver, Vec::new()));
-            }
-            rest = &[];
-        }
-        Some((driver, vec![(&args[1], rest.last().or(params))]))
-    }
-
-    fn binds_lone_value(&self, driver: &str, arg: &'a Expr, stack: &[Scope]) -> bool {
-        driver == "rustmy"
+    fn binds_lone_value(&self, driver: &Driver, arg: &'a Expr, stack: &[Scope]) -> bool {
+        driver.does(Behaviour::LoneValue, None)
             && self
                 .types
                 .arg_type(arg, stack)
                 .is_some_and(|kind| is_scalar(&kind))
-    }
-
-    fn bundled_asyncpg(&mut self, call: &'a ExprCall) -> Option<(&'a Expr, &'a [Expr])> {
-        let name = self.types.qualified(&call.func)?;
-        let method = name.strip_prefix(BUNDLED_ASYNCPG)?;
-        let args = &call.arguments.args;
-        let read = ["fetch", "fetchrow", "fetchval"]
-            .into_iter()
-            .find(|read| *read == method);
-        if let Some(read) = read {
-            self.reads_rows.get_or_insert(read);
-        }
-        (matches!(method, "execute" | "fetch" | "fetchrow" | "fetchval")
-            && args.len() >= 2
-            && !args.iter().any(|arg| matches!(arg, Expr::Starred(_))))
-        .then(|| (&args[1], &args[2..]))
     }
 
     fn of(&mut self, scope: Scope) -> &HashMap<&'a str, Vec<Binding<'a>>> {
@@ -636,23 +663,24 @@ impl<'a> Finder<'a, '_> {
         None
     }
 
-    fn driver(&mut self, name: &str, chain: &[Scope]) -> Option<&'static str> {
+    fn driver(&mut self, name: &str, chain: &[Scope]) -> Option<&'static Driver> {
         let key = (*chain.last()?, name.to_string());
         if self.resolving.contains(&key) {
             return None;
         }
         let bindings = self.lookup(name, chain)?;
         self.resolving.insert(key.clone());
-        let drivers: HashSet<Option<&'static str>> = bindings
+        let drivers: Vec<Option<&'static Driver>> = bindings
             .iter()
             .map(|&(value, annotation)| self.kind(value, annotation, chain))
             .collect();
         self.resolving.remove(&key);
-        if drivers.len() == 1 {
-            drivers.into_iter().next().flatten()
-        } else {
-            None
-        }
+        let first = *drivers.first()?;
+        drivers
+            .iter()
+            .all(|driver| driver.map(|d| d.id) == first.map(|d| d.id))
+            .then_some(first)
+            .flatten()
     }
 
     fn class_of(&mut self, expr: &'a Expr, chain: &[Scope]) -> Option<String> {
@@ -715,7 +743,7 @@ impl<'a> Finder<'a, '_> {
         value: Option<&'a Expr>,
         annotation: Option<&'a Expr>,
         chain: &[Scope],
-    ) -> Option<&'static str> {
+    ) -> Option<&'static Driver> {
         if let Some(annotation) = annotation {
             if let Some(driver) = self
                 .class_of(annotation, chain)
@@ -732,33 +760,28 @@ impl<'a> Finder<'a, '_> {
         let Expr::Call(call) = value else {
             return None;
         };
-        if let Some(name) = self.types.qualified(&call.func) {
-            if let Some((_, driver)) = CONNECTIONS.iter().find(|(known, _)| *known == name) {
-                return Some(driver);
-            }
-            if let Some(driver) = rustmy_connect(&name) {
+        if let Some(driver) = self
+            .types
+            .qualified(&call.func)
+            .and_then(|name| TABLES.constructors.get(name.as_str()).copied())
+        {
+            return Some(driver);
+        }
+        let attr = call.func.as_attribute_expr()?;
+        let via = |driver: &&'static Driver| driver.via.contains(&attr.attr.as_str());
+        if let Expr::Name(base) = attr.value.as_ref() {
+            if let Some(driver) = self.driver(base.id.as_str(), chain).filter(via) {
                 return Some(driver);
             }
         }
-        match call.func.as_ref() {
-            Expr::Attribute(attr) if matches!(attr.attr.as_str(), "cursor" | "acquire") => {
-                if let Expr::Name(base) = attr.value.as_ref() {
-                    if let Some(driver) = self.driver(base.id.as_str(), chain) {
-                        return Some(driver);
-                    }
-                }
-                let base = match attr.value.as_ref() {
-                    Expr::Subscript(sub) => &sub.value,
-                    base => base,
-                };
-                matches!(
-                    self.types.qualified(base).as_deref(),
-                    Some("django.db.connection" | "django.db.connections")
-                )
-                .then_some("django")
-            }
-            _ => None,
-        }
+        let base = match attr.value.as_ref() {
+            Expr::Subscript(sub) => &sub.value,
+            base => base,
+        };
+        self.types
+            .qualified(base)
+            .and_then(|name| TABLES.objects.get(name.as_str()).copied())
+            .filter(via)
     }
 
     fn row_class(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<String> {
@@ -837,18 +860,6 @@ fn innermost_call(expr: &Expr) -> Option<(usize, usize)> {
         Expr::Await(awaited) => innermost_call(&awaited.value),
         _ => None,
     }
-}
-
-fn rustmy_connect(name: &str) -> Option<&'static str> {
-    let call = name.strip_prefix("rustmy.")?;
-    let call = call.strip_prefix("aio.").unwrap_or(call);
-    let call = ["connections.", "pool."]
-        .iter()
-        .find_map(|module| call.strip_prefix(module))
-        .unwrap_or(call);
-    matches!(call, "connect" | "create_pool")
-        .then_some("rustmy")
-        .or_else(|| class_driver(name))
 }
 
 fn keyword<'a>(call: &'a ExprCall, name: &str) -> Option<&'a Expr> {

@@ -58,7 +58,7 @@ Untrusted:
 | Runtime library | `src/sqlty/__init__.py`, `src/sqlty/drivers/` | a parameter value reaching SQL text instead of being bound; `row_factory` constructing anything other than the declared row type |
 | Releases | `.github/workflows/pypi.yml`, `vscode.yml` | a pull request or workflow input that reaches publishing credentials, or a published artifact not built from the tagged commit |
 
-Parsing limits already in place: Python files over 256 KiB or nested deeper
+Parsing limits already in place: Python files over 1 MiB or nested deeper
 than `MAX_DEPTH` are skipped (`parse.rs`), SQL nesting is capped by
 sqlparser's recursion limit, catalogs by `MAX_COLUMNS` and the loader budgets,
 and formatting by `MAX_TOKENS`. A panic during `sqlty check` is reported as

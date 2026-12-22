@@ -144,7 +144,7 @@ type information nothing is. Set `param-type-mismatch` in `rules` to change the 
 | `schema` | a `.sql` file, or a list of them, with the `CREATE TABLE` statements, relative to the working directory |
 | `migrationsDir` | a directory whose `.sql` files, in name order, make the schema |
 | `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect SQLTy knows, such as `duckdb`, gets the PostgreSQL row types |
-| `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/)) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3)) for `sqlite`; the dialect's by default, and one of another dialect is a configuration error |
+| `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/)) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3)) for `sqlite`; the dialect's by default; another name, or one of another dialect, is a configuration error |
 | `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
 | `overrides.types` | the TypeScript type of a SQL type or a `table.column`, such as `{ "BIGINT": "bigint", "person.address": "Address" }` |
 | `rules` | sqlty rule severities, such as `{ "unknown-column": "warn" }` |

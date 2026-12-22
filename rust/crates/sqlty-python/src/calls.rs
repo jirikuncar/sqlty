@@ -161,7 +161,7 @@ pub fn helper_calls_in<'a, 't>(
     let local = text.contains("Annotated") && text.contains("sqlty") && text.contains("SQL");
     let names_as_written = text.is_ascii() || is_nfkc_quick(text.chars()) == IsNormalized::Yes;
     let imported = helpers.is_some_and(|helpers| {
-        !helpers.modules.is_empty() && (!names_as_written || helpers.mentions(text))
+        helpers.has_helpers() && (!names_as_written || helpers.mentions(text))
     });
     if !(local || imported) {
         return Vec::new();
@@ -256,7 +256,7 @@ pub fn helper_calls_in<'a, 't>(
                         None => {
                             let module = module?;
                             let package = module.strip_suffix(".__init__").unwrap_or(module);
-                            helpers?.modules.get(package)?.get(name.id.as_str())
+                            helpers?.helpers_in(package)?.get(name.id.as_str())
                         }
                     })
             }
@@ -355,14 +355,15 @@ pub struct Built<'a> {
     pub declared: Option<Declared<'a>>,
 }
 
-/// Reads the query arguments of one module's calls, sharing its psycopg model and the
+/// Reads the query arguments of one module's calls, sharing its composition model and the
 /// scopes of its query variants.
 pub struct Reader<'a, 'h> {
     source: &'a Source,
     helpers: Option<&'a HelperIndex>,
     module: Option<&'h str>,
     variants: Option<usize>,
-    psycopg: Option<compose::Scan<'a>>,
+    composed: Option<compose::Scan<'a>>,
+    names_composer: bool,
     shared: Variants<'a>,
 }
 
@@ -380,7 +381,8 @@ impl<'a, 'h> Reader<'a, 'h> {
             helpers,
             module,
             variants,
-            psycopg: None,
+            composed: None,
+            names_composer: compose::names_composer(&source.text),
             shared: Variants::new(source).following(helpers, module),
         }
     }
@@ -409,9 +411,9 @@ impl<'a, 'h> Reader<'a, 'h> {
             dynamic: true,
             ..Built::default()
         };
-        let rendered = if text.contains("psycopg") {
+        let rendered = if self.names_composer {
             let scan = self
-                .psycopg
+                .composed
                 .get_or_insert_with(|| compose::Scan::new(source));
             compose::render(scan, query, Some(&resolve)).unwrap_or(Rendered::Unchecked)
         } else {
@@ -500,7 +502,7 @@ pub(crate) fn runs_helper_query(
         .collect();
     let configured = project.and_then(|(helpers, module)| {
         let package = module?.strip_suffix(".__init__").unwrap_or(module?);
-        helpers.modules.get(package)?.get(&qualified.join("."))
+        helpers.helpers_in(package)?.get(&qualified.join("."))
     });
     configured.is_some_and(|helper| helper.query == name.id.as_str())
         && named_parameters(&function.parameters).any(|p| p.name.as_str() == name.id.as_str())

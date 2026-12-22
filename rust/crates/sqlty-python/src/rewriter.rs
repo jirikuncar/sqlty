@@ -170,12 +170,12 @@ pub(crate) fn wraps(
         .map(|group| group.line)
         .collect();
 
-    let psycopg = source.contains("psycopg");
+    let composed = crate::compose::names_composer(source);
     let spelling = Spelling::of(scan.source(), scan.imports());
     let mut replacements = Vec::new();
     for group in scan.groups() {
         let bare = scan.bare_call(group);
-        if (psycopg && bare.is_none() && scan.in_composed_sql(group.tokens[0]))
+        if (composed && bare.is_none() && scan.in_composed_sql(group.tokens[0]))
             || scan.in_case_pattern(group.tokens[0])
             || scan.in_model_raw(group.tokens[0])
         {

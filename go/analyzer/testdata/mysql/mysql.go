@@ -39,5 +39,7 @@ var GetWrong = sqlty.SQL[Wrong, func(id string)](`SELECT id, name, visits, score
 var TooMany = sqlty.SQL[sqlty.NoRows, func(id int64)](`DELETE FROM users WHERE id = ? AND email = ?`) // want "\\[param-count-mismatch\\] query takes 2 parameters, but P func\\(id int64\\) has 1"
 
 func Use(ctx context.Context, db *sql.DB) {
-	_, _ = db.QueryContext(ctx, string(GetUser), "ada@example.com", 1) // want "argument `active` is int, but func\\(email string, active bool\\) expects bool"
+	_, _ = db.QueryContext(ctx, string(GetUser), "ada@example.com", 1)                               // want "argument `active` is int, but func\\(email string, active bool\\) expects bool"
+	_, _ = db.QueryContext(ctx, string(GetUser), sql.Named("email", "a"), sql.Named("active", true)) // want "\\[param-count-mismatch\\] go-sql-driver/mysql rejects sql\\.Named arguments"
+	_, _ = db.ExecContext(ctx, "DELETE FROM users WHERE id = ?", sql.Named("id", 1))                 // want "go-sql-driver/mysql rejects sql\\.Named arguments"
 }

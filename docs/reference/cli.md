@@ -29,7 +29,14 @@ Each command takes files or directories (default: the current directory) and
 processes every `.py` file under them, skipping the default and configured
 [excludes](configuration.md#exclude-and-extend-exclude) (`.venv`, `.git`,
 `node_modules`, ...) while walking a directory; a file named on the command
-line is always processed unless `--force-exclude` is given. A path that does
+line is always processed unless `--force-exclude` is given. `check` of a named
+file also reads the project modules it imports, so a helper, row type or fragment
+defined elsewhere is checked as `sqlty check .` checks it; only the named files are
+reported, and `redundant-optional`, which needs every query, is not. Imports are looked
+for, as mypy and ty look for them, under the project's directory, those of the projects
+holding it, their `src`, and the importer's package root: a module of a folder without
+`__init__.py` elsewhere, which a full run also names by its bare name, is not
+found. A path that does
 not exist is an error. Each file uses `[tool.sqlty]` from the
 nearest `pyproject.toml` above it that has one; see
 [Configuration](configuration.md). Command-line flags override it.
@@ -116,6 +123,7 @@ tool such as pre-commit passes file names.
 | `--project DIR` | Check DIR when no path is named; the `sqlty` executable outside a Python environment looks for the project's .venv from DIR. Paths on the command line, --config-file, -c and the excludes stay relative to the current directory, and so do the paths SQLTy prints |
 | `--dialect DIALECT` | SQL dialect: postgres, mysql, sqlite, or another sqlparser dialect such as duckdb. Default: [tool.sqlty] dialect, else postgres |
 | `--schema SCHEMA` | Schema .sql file, directory or glob for every path; repeat for several. Default: [tool.sqlty] schema per project |
+| `--migrations MIGRATIONS` | Migration .sql file, directory or glob for every path, in the order they run; repeat for several. They give the types when no schema is set. Default: [tool.sqlty] migrations per project |
 | `--python PATH` | The Python environment imported helpers, row types and the Python version are read from: an interpreter (.venv/bin/python3), a virtual environment (.venv) or a sys.prefix directory (/usr). Default: [tool.sqlty] python, relative to its file, else VIRTUAL_ENV, a Conda environment, the nearest .venv, then python3 from PATH; the wheel uses the interpreter it runs in. Relative to the current directory |
 | `--python-version {3.12,3.13,3.14,3.15}` | The Python version the sources are read as: which standard-library modules exist, and closed TypedDicts from 3.15. Default: [tool.sqlty] python-version, else the lower bound of requires-python, else the Python environment's |
 | `--config-file PATH` | Use this file for every path instead of the nearest config file. Env: SQLTY_CONFIG_FILE. The file is [tool.sqlty] of a pyproject.toml, [package.metadata.sqlty] or [workspace.metadata.sqlty] of a Cargo.toml, or top-level keys of another file such as sqlty.toml; its relative paths are relative to the current directory |

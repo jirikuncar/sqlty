@@ -57,7 +57,7 @@ fn line_end(bytes: &[u8], from: usize) -> usize {
         .map_or(bytes.len(), |n| from + n)
 }
 
-fn block_comment_end(bytes: &[u8], from: usize) -> usize {
+pub(crate) fn block_comment_end(bytes: &[u8], from: usize) -> usize {
     let (mut depth, mut i) = (1, from + 2);
     while i < bytes.len() && depth > 0 {
         match bytes.get(i..i + 2) {

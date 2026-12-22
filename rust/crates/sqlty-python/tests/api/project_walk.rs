@@ -117,6 +117,31 @@ fn walks_what_excludes_and_gitignore_leave() {
 }
 
 #[test]
+fn skips_each_file_a_walk_leaves_out() {
+    let discovery = Discovery::new(Box::new(project()), Path::new("/repo"));
+    let skips = |path: &str| discovery.skips(Path::new(path)).unwrap();
+    for skipped in [
+        "a/b/f.py",
+        "generated/a.py",
+        "app/build/d.py",
+        "app/c_pb2.py",
+        "local.py",
+    ] {
+        assert!(skips(skipped), "{skipped}");
+    }
+    assert!(!skips("app/keep_pb2.py") && !skips("app/b.py"));
+    let all = Discovery::new(Box::new(project()), Path::new("/repo")).respect_gitignore(false);
+    assert!(!all.skips(Path::new("generated/a.py")).unwrap());
+    let pruned = Tree::new(&[
+        ("/r/.git/HEAD", Some("")),
+        ("/r/.gitignore", Some("gen/\n!gen/db.py\n")),
+        ("/r/gen/db.py", Some("")),
+    ]);
+    let pruned = Discovery::new(Box::new(pruned), Path::new("/r"));
+    assert!(pruned.skips(Path::new("gen/db.py")).unwrap());
+}
+
+#[test]
 fn a_fixed_configuration_rules_every_directory() {
     let fixed: Table = toml::from_str("exclude = []\nrespect-gitignore = false").unwrap();
     let discovery = Discovery::new(Box::new(project()), Path::new("/repo"))
@@ -207,6 +232,25 @@ fn a_missing_root_and_an_unreadable_gitignore_are_nothing() {
     ]);
     let discovery = Discovery::new(Box::new(nothing_to_walk), Path::new("/y"));
     assert_eq!(walked(&discovery, "."), ["./a.py"]);
+}
+
+#[test]
+fn schema_numbers_sort_by_value() {
+    let tree = Tree::new(&[
+        ("/n/m/V10__c.sql", Some("")),
+        ("/n/m/V2__b.sql", Some("")),
+        ("/n/m/V01__a.sql", Some("")),
+    ]);
+    let names = |entry: &str| {
+        let (found, _) = schema_files(&[entry.to_string()], Path::new("/n"), &tree).unwrap();
+        found
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    let expected = ["V01__a.sql", "V2__b.sql", "V10__c.sql"];
+    assert_eq!(names("m"), expected);
+    assert_eq!(names("m/*.sql"), expected);
 }
 
 #[test]

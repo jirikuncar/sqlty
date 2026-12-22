@@ -106,7 +106,8 @@ untyped-query = "error"
 `sqlty check --error-on-warning` fails on every warning instead. Keep `schema`
 current: regenerate it from the database in the same pull request as the
 migration (`pg_dump --schema-only`, `sqlite3 app.db .schema`,
-`mysqldump --no-data`), or point `schema` at the migrations directory.
+`mysqldump --no-data`), and set `migrations` to the migrations directory, which
+`sqlty breaking` judges and which gives the types when `schema` is unset.
 
 ## Monorepos
 

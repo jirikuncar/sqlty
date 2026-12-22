@@ -54,6 +54,7 @@ insta
 isort
 Jiri
 JOINs
+jiter
 json
 Kuncar
 Kysely

@@ -17,9 +17,11 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+jiter = { workspace = true, features = ["serde"] }
 toml.workspace = true
 sqlty-sql.workspace = true
 sqlty-python.workspace = true
+sqlty-drivers.workspace = true
 sqlty-format.workspace = true
 sqlty-lsp.workspace = true
 lsp-types = "0.97.0"

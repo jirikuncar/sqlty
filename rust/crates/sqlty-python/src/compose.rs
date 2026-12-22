@@ -693,23 +693,34 @@ impl<'a> Collect<'a, '_> {
     }
 }
 
+/// The driver whose `composes` module builds queries from parts.
+pub fn composer() -> Option<&'static sqlty_drivers::Driver> {
+    sqlty_drivers::composer(sqlty_drivers::Language::Python)
+}
+
+/// Whether `text` names the package of the composing driver.
+pub fn names_composer(text: &str) -> bool {
+    composer().is_some_and(|driver| text.contains(driver.package))
+}
+
 impl<'a> Scan<'a> {
-    /// Bindings are collected only when the text names `psycopg`.
+    /// Bindings are collected only when the text names the composing driver.
     pub fn new(source: &'a Source) -> Self {
+        let package = composer().map_or("", |driver| driver.package);
         let mut table = HashMap::new();
         for import in &source.entries {
             match &import.module {
                 None => {
-                    if import.original.split('.').next() == Some("psycopg") {
+                    if import.original.split('.').next() == Some(package) {
                         if import.local == import.original {
-                            table.insert("psycopg".to_string(), "psycopg".to_string());
+                            table.insert(package.to_string(), package.to_string());
                         } else {
                             table.insert(import.local.clone(), import.original.clone());
                         }
                     }
                 }
                 Some(module) => {
-                    if import.level == 0 && module.split('.').next() == Some("psycopg") {
+                    if import.level == 0 && module.split('.').next() == Some(package) {
                         table.insert(
                             import.local.clone(),
                             format!("{module}.{}", import.original),
@@ -725,7 +736,7 @@ impl<'a> Scan<'a> {
             stored: HashSet::default(),
             table,
         };
-        if source.text.contains("psycopg") {
+        if names_composer(&source.text) {
             let mut collect = Collect {
                 scan: &mut scan,
                 text: &source.text,
@@ -786,7 +797,7 @@ impl<'a> Scan<'a> {
             format!("{target}.{rest}")
         };
         let (module, name) = full.rsplit_once('.')?;
-        if module != "psycopg.sql" {
+        if Some(module) != composer().and_then(|driver| driver.composes) {
             return None;
         }
         CLASSES.iter().find(|class| **class == name).copied()

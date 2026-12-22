@@ -1,6 +1,6 @@
 ---
 name: fix-ci
-description: Diagnose and fix red SQLTy CI or a failed release run from a link, run id or pasted log; reproduce locally, fix on a branch, never weaken a guard.
+description: Diagnoses and fixes red SQLTy CI or a failed release run from a link, run id or pasted log; reproduces locally and fixes on a branch without weakening a guard.
 metadata:
   internal: "true"
 ---

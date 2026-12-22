@@ -12,14 +12,19 @@ all welcome. By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT
 
 ## Development
 
-Setup, tests and architecture: [DEVELOPMENT.md](DEVELOPMENT.md).
-Conventions for both humans and AI agents: [AGENTS.md](AGENTS.md).
+Setup, tests, architecture and the hooks that enforce the code conventions:
+[DEVELOPMENT.md](DEVELOPMENT.md).
 
 ```bash
 uv sync --all-groups
 uv run prek install
 uv run pytest
 ```
+
+## Driver support
+
+Maintainers of a database driver add or correct its support with one definition file and
+its tests: [Contributing a driver](rust/crates/sqlty-drivers/drivers/README.md#contributing-a-driver).
 
 ## Pull requests
 
@@ -31,12 +36,14 @@ uv run pytest
    Python. A change to how an operator, aggregate or JSON accessor is typed is an
    inference rule: follow
    [`rust/crates/sqlty-sql/rules/README.md`](rust/crates/sqlty-sql/rules/README.md).
-3. Run `uv run prek run --all-files` and `uv run pytest`.
-4. Keep the pull request focused on one change and describe what changed and why.
+3. Commit the change to `spec/` first, on its own; a change with no spec impact carries a
+   `Spec: none (<reason>)` trailer. CI checks the order.
+4. Run `uv run prek run --all-files` and `uv run pytest`.
+5. Keep the pull request focused on one change and describe what changed and why.
    Reference the issue it resolves (`Fixes #123`).
-5. Fill in the pull request template, including the AI disclosure.
+6. Fill in the pull request template, including the AI disclosure.
 
-Reviewers apply [REVIEW.md](REVIEW.md). CI must pass before merge.
+CI must pass and a maintainer must approve before merge.
 
 ## AI-assisted contributions
 
