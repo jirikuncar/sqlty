@@ -81,7 +81,7 @@ pub(super) fn sections(sql: &str, up: &str, tool: Option<MigrationTool>) -> Vec<
         .into_iter()
         .zip(ends)
         .map(|((start, runner, way), end)| {
-            let one_query = way == Way::OneQuery && {
+            let one_query = way != Way::Statements && runner != Runner::Goose && {
                 let text = up.get(start..end).unwrap_or_default();
                 ddl::statements(text, false).nth(1).is_some()
             };
