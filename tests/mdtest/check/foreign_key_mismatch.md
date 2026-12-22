@@ -331,6 +331,16 @@ i = SQL[tuple[int]]("--sql\nSELECT p.id FROM tasks t RIGHT JOIN projects p ON p.
 j = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p LEFT JOIN tasks t ON p.owner_id IS NULL JOIN users u ON u.tenant_id = $1 AND u.id = p.owner_id")
 # error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on tenant_id only"
 k = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON true LEFT JOIN tasks t ON u.tenant_id = p.tenant_id LEFT JOIN tasks w ON u.id = p.owner_id")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
+l = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks w ON w.id = 1 LEFT JOIN tasks t ON t.id = w.id AND u.tenant_id = p.tenant_id")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
+m = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p FULL JOIN tasks t ON p.tenant_id = $1 JOIN users u ON u.id = p.owner_id AND u.tenant_id = $1")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on tenant_id only"
+n = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.tenant_id = p.tenant_id LEFT JOIN tasks w USING (id) LEFT JOIN tasks t ON u.id = p.owner_id")
+
+# A term that `NULL` fails proves the join matched:
+o = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id IS NOT NULL")
+q = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id BETWEEN 1 AND 9")
 ```
 
 ### Equalities of the enclosing query

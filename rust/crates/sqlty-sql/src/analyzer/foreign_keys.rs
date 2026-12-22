@@ -124,6 +124,7 @@ struct Group<'s, 'r> {
     pinned: Vec<(On, RowColumn<'r>, String)>,
     nulls: Vec<(On, RowColumn<'r>)>,
     equal: Vec<(On, [RowColumn<'r>; 2])>,
+    present: Vec<(On, Name<'r>)>,
     unread: Vec<Vec<Name<'r>>>,
     split: bool,
     on: On,
@@ -137,6 +138,7 @@ impl<'s, 'r> Group<'s, 'r> {
             pinned: self.pinned.clone(),
             nulls: self.nulls.clone(),
             equal: self.equal.clone(),
+            present: self.present.clone(),
             unread: self.unread.clone(),
             split: false,
             on: self.on,
@@ -160,6 +162,9 @@ impl<'s, 'r> Group<'s, 'r> {
                 .equal
                 .into_iter()
                 .map(|(on, [a, b])| (on, [pair(a), pair(b)]))
+                .collect(),
+            present: (self.present.into_iter())
+                .map(|(on, row)| (on, owned(row)))
                 .collect(),
             unread: self
                 .unread
@@ -188,15 +193,6 @@ impl<'s, 'r> Group<'s, 'r> {
             .map(|(on, [a, b])| (*on, [node(a), node(b)]))
             .chain(pinned.map(|(on, column, value)| (*on, [node(column), Node::Value(value)])))
             .collect()
-    }
-
-    fn rows(&self) -> impl Iterator<Item = (On, &str)> {
-        let keyed =
-            (self.pairs.iter()).filter_map(|compared| Some((compared.on, compared.keys.as_ref()?)));
-        (self.equal.iter())
-            .flat_map(|(on, [a, b])| [(*on, &*a.0), (*on, &*b.0)])
-            .chain(self.pinned.iter().map(|(on, (row, _), _)| (*on, &**row)))
-            .chain(keyed.flat_map(|(on, pair)| [(on, &*pair.left.row), (on, &*pair.right.row)]))
     }
 }
 
@@ -245,9 +241,8 @@ struct Held<'g> {
 impl<'g> Held<'g> {
     fn of(equalities: Vec<(On, [Node<'g>; 2])>, reach: &Reach) -> Self {
         let mut held = Self::default();
-        let none = BTreeSet::default();
         for (on, [a, b]) in equalities {
-            match on.filter(|_| !reach.holds(on, &none)) {
+            match on.filter(|on| !reach.everywhere(*on)) {
                 Some(on) => held.joined.entry(on).or_default().push([a, b]),
                 None => held.everywhere.union(a, b),
             }
@@ -269,17 +264,18 @@ impl<'s> Analyzer<'s> {
         if !self.diag.enabled() || !self.judges_names() {
             return;
         }
+        let outer = OuterOns::of(&select.from);
         let mut conditions = Vec::new();
         let mut usings = Vec::new();
         join_conditions(&select.from, &mut conditions, &mut |using, right| {
-            usings.push((using.to_vec(), right.clone()));
+            usings.push((using.to_vec(), right.clone(), outer.using(right)));
         });
         conditions.extend(&select.selection);
         conditions.extend(&select.having);
-        let outer = OuterOns::of(&select.from);
         let mut reader = Reader {
             analyzer: self,
             scope,
+            outer: &outer,
             subqueries: 0,
             groups: Vec::new(),
             or_spans: FxHashMap::default(),
@@ -298,7 +294,8 @@ impl<'s> Analyzer<'s> {
                 .collect::<Vec<_>>()
         });
         let mut all = Group::default();
-        for (using, right) in &usings {
+        for (using, right, on) in &usings {
+            all.on = *on;
             self.using_comparisons(using, right, scope, &mut all);
         }
         let terms = (conditions.into_iter())
@@ -350,6 +347,8 @@ impl<'s> Analyzer<'s> {
                 .find(|column| self.resolves(column, scope))
                 .and_then(|column| self.locate(&column, scope, "").map(Located::into_owned));
             if let (Some(left), Some(right)) = (left, right) {
+                let rows = [left.row.clone(), right.row.clone()];
+                into.present.extend(rows.map(|row| (into.on, row)));
                 into.compare(self.compared(left, right, ident.span));
             }
         }
@@ -520,24 +519,23 @@ impl<'s> Analyzer<'s> {
         if matches.is_empty() {
             return;
         }
-        let reach = Reach::of(outer, group.rows());
+        let present = group.present.iter().map(|(on, row)| (*on, &**row));
+        let reach = Reach::of(outer, present);
         let held = Held::of(group.equalities(Node::Column), &reach);
         let enclosed = LazyCell::new(|| self.enclosed(group, scope, &reach));
-        let complete: Vec<bool> = (matches.iter_mut())
-            .map(|m| {
-                let Some(ons) = reach.ons(m.compared_rows(), m.home(group)) else {
-                    return true;
-                };
-                let holds = |on: On| reach.holds(on, &ons);
-                m.keep(group, holds);
-                let equal = held.with(&ons);
-                m.complete(group, holds, |(row, column), (other, referred)| {
-                    equal(Node::Column(row, column), Node::Column(other, referred))
-                }) || m.outer
-                    && self.enclosing.is_some()
-                    && m.complete(group, holds, enclosed.with(&ons))
+        let (matches, complete): (Vec<Match>, Vec<bool>) = (matches.iter())
+            .flat_map(|m| {
+                m.judged(group, &reach, |m, ons| {
+                    let holds = |on: On| reach.holds(on, ons);
+                    let equal = held.with(ons);
+                    m.complete(group, holds, |(row, column), (other, referred)| {
+                        equal(Node::Column(row, column), Node::Column(other, referred))
+                    }) || m.outer
+                        && self.enclosing.is_some()
+                        && m.complete(group, holds, enclosed.with(ons))
+                })
             })
-            .collect();
+            .unzip();
         let partial: Vec<&Match> =
             matches
                 .iter()
@@ -566,12 +564,16 @@ impl<'s> Analyzer<'s> {
             if reported[i] {
                 continue;
             }
-            let mixed: Vec<usize> = (i..partial.len())
+            let mut mixed: Vec<usize> = (i..partial.len())
                 .filter(|&j| {
                     let other = partial[j];
                     other.row == m.row && other.fk.table == m.fk.table && other.rows() == m.rows()
                 })
                 .collect();
+            for &j in &mixed {
+                reported[j] = true;
+            }
+            mixed.dedup_by_key(|j| partial.get(*j).map(|m| std::ptr::from_ref(m.fk)));
             let _at = self.diag.at(m.span);
             if mixed.len() > 1 {
                 let keys: Vec<String> = mixed
@@ -596,9 +598,6 @@ impl<'s> Analyzer<'s> {
                         compared.join(", ")
                     ),
                 );
-                for j in mixed {
-                    reported[j] = true;
-                }
                 continue;
             }
             let mut compared: Vec<&str> = m
@@ -753,6 +752,7 @@ impl<'s> Analyzer<'s> {
     }
 }
 
+#[derive(Clone)]
 struct Match<'s, 'n, 'g> {
     row: Name<'n>,
     table: &'s str,
@@ -763,7 +763,7 @@ struct Match<'s, 'n, 'g> {
     span: Span,
 }
 
-impl<'g> Match<'_, '_, 'g> {
+impl<'s, 'n, 'g> Match<'s, 'n, 'g> {
     fn rows(&self) -> Vec<&str> {
         let mut rows: Vec<&str> = self.columns.iter().map(|(_, c, _)| &*c.row).collect();
         rows.sort_unstable();
@@ -771,26 +771,53 @@ impl<'g> Match<'_, '_, 'g> {
         rows
     }
 
-    fn compared_rows(&self) -> Vec<&'g str> {
-        self.columns
-            .iter()
-            .map(|(_, other, _)| &*other.row)
-            .collect()
-    }
-
-    fn home(&self, group: &Group) -> On {
-        let mut ons = (self.columns.iter()).map(|(_, _, index)| group.pairs.get(*index)?.on);
-        let first = ons.next()?;
-        first.filter(|_| ons.all(|on| on.is_some()))
-    }
-
-    fn keep(&mut self, group: &Group, holds: impl Fn(On) -> bool) {
-        let pair = |index: &usize| group.pairs.get(*index);
-        self.columns
-            .retain(|(_, _, index)| pair(index).is_some_and(|pair| holds(pair.on)));
-        if let Some(first) = (self.columns.first()).and_then(|(_, _, index)| pair(index)) {
-            self.span = first.span;
+    fn judged(
+        &self,
+        group: &'g Group<'s, 'n>,
+        reach: &Reach<'g>,
+        complete: impl Fn(&Self, &BTreeSet<usize>) -> bool,
+    ) -> Vec<(Self, bool)> {
+        let mut homes = std::collections::BTreeMap::<On, Vec<_>>::new();
+        for column in &self.columns {
+            if let Some(pair) = group.pairs.get(column.2) {
+                let home = pair.on.filter(|on| !reach.everywhere(*on));
+                homes.entry(home).or_default().push((column, pair));
+            }
         }
+        let mut judged = Vec::new();
+        for (home, compared) in &homes {
+            let rows = (compared.iter().filter_map(|(_, pair)| pair.keys.as_ref()))
+                .flat_map(|pair| [&*pair.left.row, &*pair.right.row])
+                .collect();
+            let Some(ons) = reach.ons(rows, *home) else {
+                continue;
+            };
+            let held = std::iter::once(None).chain(ons.iter().copied().map(Some));
+            let held: Vec<_> = held.filter_map(|on| homes.get(&on)).flatten().collect();
+            let mut found = self.clone();
+            found.columns = held.iter().map(|(column, _)| **column).collect();
+            found.columns.sort_by_key(|(_, _, index)| *index);
+            if let Some(first) = found.columns.first().and_then(|c| group.pairs.get(c.2)) {
+                found.span = first.span;
+            }
+            let whole = complete(&found, &ons);
+            let faulty = !whole || found.rows().len() > 1;
+            judged.push((*home, ons, faulty, (found, whole)));
+            if home.is_none() && faulty {
+                break;
+            }
+        }
+        let faulty: BTreeSet<usize> = (judged.iter())
+            .filter_map(|(home, _, faulty, _)| home.filter(|_| *faulty))
+            .collect();
+        judged
+            .into_iter()
+            .filter(|(home, ons, ..)| {
+                ons.iter()
+                    .all(|on| Some(*on) == *home || !faulty.contains(on))
+            })
+            .map(|(.., judged)| judged)
+            .collect()
     }
 
     fn complete<'m>(
@@ -837,6 +864,38 @@ impl<'g> Match<'_, '_, 'g> {
     }
 }
 
+fn rejecting_null(term: &Expr) -> Vec<&Expr> {
+    use BinaryOperator::{Eq, Gt, GtEq, Lt, LtEq, NotEq};
+    match term {
+        Expr::BinaryOp {
+            left,
+            op: Eq | NotEq | Lt | LtEq | Gt | GtEq,
+            right,
+        } => match (strip(left), strip(right)) {
+            (Expr::Tuple(lefts), Expr::Tuple(rights)) if equal_sides(term).is_some() => {
+                lefts.iter().chain(rights).collect()
+            }
+            _ => vec![left, right],
+        },
+        Expr::Like { expr, pattern, .. } | Expr::ILike { expr, pattern, .. } => {
+            vec![expr, pattern]
+        }
+        Expr::Between { expr, .. } => vec![expr],
+        Expr::In {
+            expr,
+            target: InTarget::List(items),
+            negated: true,
+            ..
+        } if !items.is_empty() => vec![expr],
+        Expr::In { negated: true, .. } => Vec::new(),
+        Expr::IsNotNull(expr) | Expr::In { expr, .. } => match strip(expr) {
+            Expr::Tuple(columns) => columns.iter().collect(),
+            expr => vec![expr],
+        },
+        _ => vec![term],
+    }
+}
+
 fn short(table: &str) -> &str {
     table.rsplit('.').next().unwrap_or(table)
 }
@@ -848,6 +907,7 @@ fn list(columns: &[String]) -> String {
 struct Reader<'r, 's> {
     analyzer: &'r Analyzer<'s>,
     scope: &'r Scope,
+    outer: &'r OuterOns,
     subqueries: usize,
     groups: Vec<Group<'s, 'r>>,
     or_spans: FxHashMap<*const Expr, Span>,
@@ -882,6 +942,12 @@ impl<'r, 's> Reader<'r, 's> {
         let mut alternatives = Vec::new();
         for (on, term) in terms {
             group.on = on;
+            if !self.outer.is_empty() {
+                let present = rejecting_null(term).into_iter();
+                let present = present
+                    .filter_map(|expr| Some((on, self.analyzer.locate(expr, self.scope, "")?.row)));
+                group.present.extend(present);
+            }
             match term {
                 Expr::BinaryOp {
                     left,

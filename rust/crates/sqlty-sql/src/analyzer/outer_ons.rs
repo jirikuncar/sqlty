@@ -1,51 +1,82 @@
 use std::collections::BTreeSet;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{Expr, JoinConstraint, JoinOperator, TableFactor, TableWithJoins};
 
-use super::sources::relation_name;
+use super::sources::{join_constraint, relation_name};
 
 const REACHED: usize = 64;
 
+struct Side {
+    on: usize,
+    around: Option<usize>,
+    opposite: Option<usize>,
+}
+
 #[derive(Default)]
 pub(super) struct OuterOns {
-    at: FxHashMap<*const Expr, usize>,
-    joining: FxHashMap<String, Vec<usize>>,
+    at: FxHashMap<*const (), usize>,
+    sides: Vec<Side>,
+    rows: FxHashMap<String, Option<usize>>,
+    certain: BTreeSet<usize>,
+}
+
+fn address<T>(part: &T) -> *const () {
+    std::ptr::from_ref(part).cast()
+}
+
+enum Part {
+    Row(String),
+    Side(usize),
+}
+
+#[derive(Default)]
+struct Joined {
+    parts: Vec<Part>,
+    inner: Vec<usize>,
 }
 
 impl OuterOns {
     pub(super) fn of(from: &[TableWithJoins]) -> Self {
         let mut found = Self::default();
         for table in from {
-            found.joined(table);
+            let joined = found.joined(table);
+            found.certain.extend(joined.inner);
+            found.enclose(joined.parts, None);
+        }
+        if found.certain.len() == found.at.len() {
+            return Self::default();
         }
         found
     }
 
-    pub(super) fn position(&self, on: &Expr) -> Option<usize> {
-        self.at.get(&std::ptr::from_ref(on)).copied()
+    pub(super) fn is_empty(&self) -> bool {
+        self.at.is_empty()
     }
 
-    fn joined(&mut self, table: &TableWithJoins) -> Vec<String> {
+    pub(super) fn position(&self, on: &Expr) -> Option<usize> {
+        self.at.get(&address(on)).copied()
+    }
+
+    pub(super) fn using(&self, right: &TableFactor) -> Option<usize> {
+        self.at.get(&address(right)).copied()
+    }
+
+    fn joined(&mut self, table: &TableWithJoins) -> Joined {
         let mut left = self.relation(&table.relation);
         for join in &table.joins {
             let right = self.relation(&join.relation);
-            match &join.join_operator {
-                JoinOperator::Left(JoinConstraint::On(on))
-                | JoinOperator::LeftOuter(JoinConstraint::On(on)) => self.add(on, right.iter()),
-                JoinOperator::Right(JoinConstraint::On(on))
-                | JoinOperator::RightOuter(JoinConstraint::On(on)) => self.add(on, left.iter()),
-                JoinOperator::FullOuter(JoinConstraint::On(on)) => {
-                    self.add(on, left.iter().chain(&right));
-                }
-                _ => {}
-            }
-            left.extend(right);
+            let on = match join_constraint(join) {
+                Some(JoinConstraint::On(on)) => Some(address(on)),
+                Some(JoinConstraint::Using(_)) => Some(address(&join.relation)),
+                _ => None,
+            };
+            left = self.join(left, &join.join_operator, on, right);
         }
         left
     }
 
-    fn relation(&mut self, factor: &TableFactor) -> Vec<String> {
+    fn relation(&mut self, factor: &TableFactor) -> Joined {
         if let TableFactor::NestedJoin {
             table_with_joins: nested,
             alias: None,
@@ -53,76 +84,169 @@ impl OuterOns {
         {
             return self.joined(nested);
         }
-        relation_name(factor).into_iter().collect()
+        Joined {
+            parts: relation_name(factor).map(Part::Row).into_iter().collect(),
+            inner: Vec::new(),
+        }
     }
 
-    fn add<'n>(&mut self, on: &Expr, rows: impl Iterator<Item = &'n String>) {
+    fn join(
+        &mut self,
+        mut left: Joined,
+        operator: &JoinOperator,
+        on: Option<*const ()>,
+        mut right: Joined,
+    ) -> Joined {
+        match operator {
+            JoinOperator::Left(_) | JoinOperator::LeftOuter(_) => {
+                right.inner.clear();
+                self.hold(on, [&mut right]);
+            }
+            JoinOperator::Right(_) | JoinOperator::RightOuter(_) => {
+                left.inner.clear();
+                self.hold(on, [&mut left]);
+            }
+            JoinOperator::FullOuter(_) => {
+                left.inner.clear();
+                right.inner.clear();
+                self.hold(on, [&mut left, &mut right]);
+            }
+            JoinOperator::Join(_) | JoinOperator::Inner(_) | JoinOperator::StraightJoin(_) => {
+                left.parts.append(&mut right.parts);
+                let at = self.hold(on, [&mut left]);
+                left.inner.extend(at);
+            }
+            _ => {}
+        }
+        left.parts.append(&mut right.parts);
+        left.inner.append(&mut right.inner);
+        left
+    }
+
+    fn hold<const N: usize>(
+        &mut self,
+        on: Option<*const ()>,
+        sides: [&mut Joined; N],
+    ) -> Option<usize> {
         let at = self.at.len();
-        self.at.insert(std::ptr::from_ref(on), at);
-        for row in rows {
-            self.joining.entry(row.clone()).or_default().push(at);
+        self.at.insert(on?, at);
+        let first = self.sides.len();
+        for (index, joined) in sides.into_iter().enumerate() {
+            let side = first + index;
+            self.sides.push(Side {
+                on: at,
+                around: None,
+                opposite: (N == 2).then_some(first + 1 - index),
+            });
+            self.enclose(std::mem::take(&mut joined.parts), Some(side));
+            joined.parts.push(Part::Side(side));
+        }
+        Some(at)
+    }
+
+    fn enclose(&mut self, parts: Vec<Part>, around: Option<usize>) {
+        for part in parts {
+            match part {
+                Part::Row(row) => {
+                    self.rows.insert(row, around);
+                }
+                Part::Side(side) => {
+                    if let Some(side) = self.sides.get_mut(side) {
+                        side.around = around;
+                    }
+                }
+            }
         }
     }
 }
 
+#[derive(Default)]
+struct Reached {
+    sides: FxHashSet<usize>,
+    ons: BTreeSet<usize>,
+}
+
 pub(super) struct Reach<'g> {
     outer: &'g OuterOns,
-    rows: FxHashMap<usize, Vec<&'g str>>,
-    everywhere: BTreeSet<usize>,
+    present: FxHashMap<usize, Vec<&'g str>>,
+    everywhere: Reached,
 }
 
 impl<'g> Reach<'g> {
     pub(super) fn of(
         outer: &'g OuterOns,
-        compared: impl Iterator<Item = (Option<usize>, &'g str)>,
+        rows: impl Iterator<Item = (Option<usize>, &'g str)>,
     ) -> Self {
-        let (mut rows, mut known) = (FxHashMap::<usize, Vec<&str>>::default(), Vec::new());
-        if !outer.at.is_empty() {
-            for (on, row) in compared {
-                match on {
-                    Some(on) => rows.entry(on).or_default().push(row),
-                    None => known.push(row),
-                }
-            }
-        }
         let mut reach = Self {
             outer,
-            rows,
-            everywhere: BTreeSet::default(),
+            present: FxHashMap::default(),
+            everywhere: Reached::default(),
         };
-        reach.everywhere = reach.from(known, None, usize::MAX).unwrap_or_default();
+        if outer.at.is_empty() {
+            return reach;
+        }
+        let mut known = Vec::new();
+        for (on, row) in rows {
+            match on {
+                Some(on) => reach.present.entry(on).or_default().push(row),
+                None => known.push(row),
+            }
+        }
+        reach.everywhere = reach
+            .from(known, outer.certain.iter().copied(), usize::MAX)
+            .unwrap_or_default();
         reach
     }
 
-    pub(super) fn ons(&self, rows: Vec<&'g str>, home: Option<usize>) -> Option<BTreeSet<usize>> {
-        self.from(rows, home, REACHED)
+    pub(super) fn everywhere(&self, on: usize) -> bool {
+        self.everywhere.ons.contains(&on)
     }
 
     pub(super) fn holds(&self, on: Option<usize>, ons: &BTreeSet<usize>) -> bool {
-        on.is_none_or(|on| self.everywhere.contains(&on) || ons.contains(&on))
+        on.is_none_or(|on| self.everywhere(on) || ons.contains(&on))
+    }
+
+    pub(super) fn ons(&self, rows: Vec<&'g str>, home: Option<usize>) -> Option<BTreeSet<usize>> {
+        self.from(rows, home, REACHED).map(|reached| reached.ons)
     }
 
     fn from(
         &self,
         mut rows: Vec<&'g str>,
-        home: Option<usize>,
+        ons: impl IntoIterator<Item = usize>,
         limit: usize,
-    ) -> Option<BTreeSet<usize>> {
-        let mut found = BTreeSet::default();
-        let mut pending: Vec<usize> = home.into_iter().collect();
-        loop {
-            while let Some(on) = pending.pop() {
-                if !self.everywhere.contains(&on) && found.insert(on) {
-                    rows.extend(self.rows.get(&on).into_iter().flatten());
+    ) -> Option<Reached> {
+        let mut reached = Reached::default();
+        for on in ons {
+            self.reach(on, &mut reached, &mut rows);
+        }
+        while let Some(row) = rows.pop() {
+            let mut around = self.outer.rows.get(row).copied().flatten();
+            while let Some((at, side)) = around.and_then(|at| Some((at, self.outer.sides.get(at)?)))
+            {
+                if self.outer.certain.contains(&side.on)
+                    || self.everywhere.sides.contains(&at)
+                    || !reached.sides.insert(at)
+                {
+                    break;
                 }
+                let seen =
+                    |at: &usize| self.everywhere.sides.contains(at) || reached.sides.contains(at);
+                if side.opposite.as_ref().is_none_or(seen) {
+                    self.reach(side.on, &mut reached, &mut rows);
+                }
+                if reached.ons.len().max(reached.sides.len()) > limit {
+                    return None;
+                }
+                around = side.around;
             }
-            if found.len() > limit {
-                return None;
-            }
-            let Some(row) = rows.pop() else {
-                return Some(found);
-            };
-            pending.extend(self.outer.joining.get(row).into_iter().flatten());
+        }
+        Some(reached)
+    }
+
+    fn reach(&self, on: usize, reached: &mut Reached, rows: &mut Vec<&'g str>) {
+        if !self.everywhere(on) && reached.ons.insert(on) {
+            rows.extend(self.present.get(&on).into_iter().flatten());
         }
     }
 }
