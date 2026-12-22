@@ -329,6 +329,8 @@ h = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p
 i = SQL[tuple[int]]("--sql\nSELECT p.id FROM tasks t RIGHT JOIN projects p ON p.tenant_id = $1 JOIN users u ON u.id = p.owner_id AND u.tenant_id = $1")
 # error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
 j = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p LEFT JOIN tasks t ON p.owner_id IS NULL JOIN users u ON u.tenant_id = $1 AND u.id = p.owner_id")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on tenant_id only"
+k = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON true LEFT JOIN tasks t ON u.tenant_id = p.tenant_id LEFT JOIN tasks w ON u.id = p.owner_id")
 ```
 
 ### Equalities of the enclosing query

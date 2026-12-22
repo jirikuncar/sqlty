@@ -51,6 +51,7 @@ mod null_writes;
 mod nullability;
 mod operand_types;
 mod operators;
+mod outer_ons;
 mod params;
 mod pg_record_functions;
 mod preprocess;
