@@ -72,7 +72,9 @@ branch and `IN` list item is judged with the terms `AND` joins it to.
 Comparisons inside `EXISTS` and other subqueries of a condition are judged with
 that subquery. A correlated subquery also counts up to 64 `=` terms `AND` joins at
 the top of the enclosing queries' `WHERE`, `HAVING` and inner joins' `ON`; a
-`LATERAL` one, those of the inner joins' `ON` before it. `IS NOT DISTINCT FROM` reads as `=` and a cast column as the
+`LATERAL` one, those of the inner joins' `ON` before it. The `ON` of an outer join does not
+hold for the rows it leaves unmatched, so its terms count only for the comparisons in it and
+for those of a row it joins. `IS NOT DISTINCT FROM` reads as `=` and a cast column as the
 column; `= ANY (...)` is not read.
 
 ## Why is this bad?
