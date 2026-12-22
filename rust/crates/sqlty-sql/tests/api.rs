@@ -1,6 +1,7 @@
 //! The analyzer's entry points besides the per-query reads of `diagnostics.rs`.
 
 use sqlty_sql::analyzer::{self, TypeOverrides};
+use sqlty_sql::Dialect;
 
 #[test]
 fn statements_split_on_semicolons_outside_quotes() {
@@ -460,4 +461,18 @@ fn schemas_that_extend_another_load_as_on_their_own() {
     assert_eq!(alone[3].1[5], "y:INT");
     assert_eq!(alone[5].1[5], "y:INT");
     assert_eq!(alone[7].0, [("limit", "public.wide".to_string())]);
+}
+
+#[test]
+fn placeholders_after_in_are_those_of_a_list() {
+    for (sql, expected) in [
+        ("SELECT 1 FROM t WHERE a IN $1", vec![(27, false)]),
+        ("SELECT 1 FROM t WHERE a NOT IN\n$1", vec![(31, true)]),
+        ("SELECT 1 FROM t WHERE a IN /* c */ $1", vec![]),
+        ("SELECT position('a' IN $1)", vec![]),
+        ("SELECT 'a IN $1' WHERE b = $2", vec![]),
+    ] {
+        let found = analyzer::placeholders_after_in(sql, Dialect::Postgres);
+        assert_eq!(found, expected, "{sql}");
+    }
 }

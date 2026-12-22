@@ -162,3 +162,26 @@ fn signature(line: &str) -> Result<Signature, String> {
         since,
     })
 }
+
+pub fn volatility(file: &str, text: &str) -> Result<String, String> {
+    let mut code = String::from("static BUILTINS: &[(&str, Volatile)] = &[\n");
+    let mut last = "";
+    for (number, line) in text.lines().enumerate() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (name, arities) = line.split_once('\t').unwrap_or((line, ""));
+        if name <= last {
+            return Err(format!("{file}:{}: `{name}` is not sorted", number + 1));
+        }
+        last = name;
+        let volatile = match arities {
+            "" => "Volatile::Never".to_string(),
+            "*" => "Volatile::Always".to_string(),
+            counts => format!("Volatile::Arities(&[{counts}])"),
+        };
+        writeln!(code, "    ({name:?}, {volatile}),").unwrap();
+    }
+    code.push_str("];\n");
+    Ok(code)
+}
