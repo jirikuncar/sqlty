@@ -57,7 +57,10 @@ from a checked module, a call of a known class (`date(...)`, `UUID(...)`). An ar
 text the server reads as the parameter's type, so on PostgreSQL a `str` literal, or a name
 bound once to one, is checked as the server reads it: text an integer, `numeric`, `real`,
 `double precision`, `boolean`, `uuid`, date, time or `interval` parameter rejects, such as
-`"abc"` for an integer, and a value outside an enum or `CHECK (col IN (...))`. A member of
+`"abc"` for an integer, text that is no JSON for a `json` or `jsonb` parameter
+(`"{not json"`, `'{"a": NaN}'`), text that is no array literal for an array one (`"[1,2]"`,
+where PostgreSQL reads `"{1,2}"`), and a value outside an enum or `CHECK (col IN (...))`.
+The items of an array literal are not read. A member of
 a `str` enum the module defines is checked as its value, and a name annotated with the
 class as each of its members' values. Date, time
 and interval text is reported only when it holds no value at all (`"not a date"`) or is an

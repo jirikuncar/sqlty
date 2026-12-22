@@ -117,6 +117,48 @@ def twice(conn: psycopg.Connection, flag: bool) -> None:
     conn.execute("SELECT id FROM users WHERE id = %s", (value,))
 ```
 
+## JSON and array text
+
+A `json` or `jsonb` parameter takes a JSON document, without the `NaN` and `Infinity` that
+Python's `json.dumps` writes. An array parameter takes an array literal in braces, after
+optional subscript ranges, not JSON's brackets. A cast on the parameter converts the text in
+SQL, and the items of an array literal are not read.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE docs (body jsonb, raw json, ids int[], tags text[]);
+```
+
+```python
+import psycopg
+
+conn = psycopg.connect("")
+# error: [param-type-mismatch] "parameter 1 is '{not json', which is not valid JSON"
+conn.execute("INSERT INTO docs (body) VALUES (%s)", ("{not json",))
+# error: [param-type-mismatch] "parameter 1 is '', which is not valid JSON"
+conn.execute("INSERT INTO docs (raw) VALUES (%s)", ("",))
+# error: [param-type-mismatch] "parameter 'body' is '{"a": NaN}', which is not valid JSON"
+conn.execute("INSERT INTO docs (body) VALUES (%(body)s)", {"body": '{"a": NaN}'})
+# error: [param-type-mismatch] "parameter 1 is '[1,2]', which is no array literal"
+conn.execute("INSERT INTO docs (ids) VALUES (%s)", ("[1,2]",))
+# error: [param-type-mismatch] "parameter 1 is 'a,b', which is no array literal"
+conn.execute("INSERT INTO docs (tags) VALUES (%s)", ("a,b",))
+# error: [param-type-mismatch] "parameter 1 is '', which is no array literal"
+conn.execute("INSERT INTO docs (tags) VALUES (%s)", ("",))
+conn.execute("INSERT INTO docs (body, raw) VALUES (%s, %s)", ('{"a": [1, null]}', ' "text" '))
+conn.execute("INSERT INTO docs (ids, tags) VALUES (%s, %s)", ("{1,2}", " {}"))
+conn.execute("INSERT INTO docs (ids) VALUES (%s)", ("[0:1]={1,2}",))
+conn.execute("INSERT INTO docs (ids) VALUES (%s)", ("[0:1] = {1,2}",))
+conn.execute("INSERT INTO docs (body) VALUES (to_jsonb(%s::text))", ("{not json",))
+
+def patch(conn: psycopg.Connection, body: str) -> None:
+    draft = "{'a': 1}"
+    # error: [param-type-mismatch] "parameter 1 is \"{'a': 1}\", which is not valid JSON"
+    conn.execute("INSERT INTO docs (body) VALUES (%s)", (draft,))
+    conn.execute("INSERT INTO docs (body) VALUES (%s)", (body,))
+```
+
 ## MySQL and SQLite are not judged
 
 ```toml
