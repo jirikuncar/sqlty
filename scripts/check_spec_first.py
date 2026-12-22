@@ -9,10 +9,11 @@ ROOT = Path(__file__).resolve().parent.parent
 CODE = re.compile(
     r"^(src/|rust/crates/[^/]+/src/|go/(?!.*(_test\.go$|/testdata/))|npm/[^/]+/src/|editors/[^/]+/src/)"
 )
-SPEC = re.compile(r"^(spec/|plans/|tests/|rust/crates/[^/]+/tests/)")
+NORMATIVE = re.compile(r"^(spec/|docs/reference/rules/)")
+SPEC = re.compile(r"^(spec/|docs/reference/rules/|plans/|tests/|rust/crates/[^/]+/tests/)")
 EXEMPT = re.compile(r"^Spec: none \(.+\)$", re.M)
 HINT = (
-    "commit the spec delta (spec/, its mdtests) before the code, or explain in a"
+    "commit the spec delta (spec/ or a rule page, its mdtests) before the code, or explain in a"
     " 'Spec: none (<reason>)' trailer why no requirement changes (AGENTS.md Workflow)"
 )
 
@@ -38,11 +39,7 @@ def problem(history: list[tuple[str, list[str]]]) -> str | None:
     if any(EXEMPT.search(message) for message, _ in history):
         return None
     for _, files in history:
-        if (
-            files
-            and all(SPEC.match(f) for f in files)
-            and any(f.startswith("spec/") for f in files)
-        ):
+        if files and all(SPEC.match(f) for f in files) and any(NORMATIVE.match(f) for f in files):
             return None
         code = [f for f in files if CODE.match(f)]
         if code:
