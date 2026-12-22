@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -738,7 +739,11 @@ fn schema_text(
             Some(text) => {
                 starts.push(at);
                 at += text.len() + 1;
-                parts.push(up_sections(&text).into_owned());
+                let up = match up_sections(&text) {
+                    Cow::Owned(up) => Some(up),
+                    Cow::Borrowed(_) => None,
+                };
+                parts.push(up.unwrap_or(text));
                 read.push(path);
             }
             None => schemas.warn(format!("Schema file not found: {}", path.display())),
