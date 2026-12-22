@@ -281,4 +281,19 @@ fn a_rule_links_its_page_in_the_manual_or_its_own_url() {
         docs("SELECT v <-> v AS d FROM t", "postgres", &vectors),
         "https://github.com/pgvector/pgvector#vector-operators"
     );
+    for (dialect, sql, base) in [
+        (
+            "mariadb",
+            "SELECT uuid_v7() AS u",
+            "https://mariadb.com/docs/server/reference/",
+        ),
+        (
+            "cockroachdb",
+            "SELECT fnv32('a') AS h",
+            "https://docs.cockroachlabs.com/docs/v26.4/",
+        ),
+    ] {
+        let (schema, _) = load_schema_with_skipped("CREATE TABLE t (a INT)", dialect);
+        assert!(docs(sql, dialect, &schema).starts_with(base), "{dialect}");
+    }
 }

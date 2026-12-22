@@ -1043,3 +1043,80 @@ fn view_writes(dialect: &str, sql: &str) -> Vec<String> {
 fn each_write_to_a_view_is_judged_as_the_database_does() {
     check(VIEW_WRITES, view_writes);
 }
+
+const FLAVORED: &str = "
+CREATE TABLE users (id INT, name TEXT, doc JSON, CONSTRAINT users_pkey PRIMARY KEY (id));
+CREATE TABLE notes (body TEXT, seen TIMESTAMPTZ);
+CREATE TABLE copied AS SELECT lower('a') AS name;
+CREATE SEQUENCE shop.ids;
+CREATE INDEX notes_body ON notes (body);
+";
+
+#[rustfmt::skip]
+const FLAVORS: &[Case] = &[
+    ("mariadb", "INSERT INTO users (id) VALUES (1) RETURNING id", &[]),
+    ("mysql", "INSERT INTO users (id) VALUES (1) RETURNING id", &["[rejected-query] MySQL has no `RETURNING`; MariaDB has it with dialect = \"mariadb\""]),
+    ("mysql", "UPDATE users SET id = 1 WHERE id = 2 RETURNING id", &["[rejected-query] MySQL has no `RETURNING`; MariaDB has it with dialect = \"mariadb\""]),
+    ("mariadb", "UPDATE users SET id = 1 WHERE id = 2 RETURNING id", &["[rejected-query] MariaDB has no `UPDATE ... RETURNING`"]),
+    ("mariadb", "VALUES ROW(1), ROW(2)", &["[rejected-query] MariaDB has no `VALUES ROW(...)`"]),
+    ("mariadb", "SELECT 1 FROM users u, LATERAL (SELECT u.id) d", &["[rejected-query] MariaDB has no `LATERAL`"]),
+    ("mariadb", "SELECT doc -> '$.a' FROM users", &["[rejected-query] MariaDB has no `->` operator; use JSON_EXTRACT(...)"]),
+    ("mariadb", "SELECT doc ->> '$.a' FROM users", &["[rejected-query] MariaDB has no `->>` operator; use JSON_UNQUOTE(JSON_EXTRACT(...))"]),
+    ("mariadb", "SELECT CAST(name AS JSON) FROM users", &["[rejected-query] MariaDB has no `CAST(... AS JSON)`"]),
+    ("mariadb", "SELECT JSON_VALUE(doc, '$.a' RETURNING SIGNED) FROM users", &["[rejected-query] MariaDB has no `JSON_VALUE(... RETURNING type)`"]),
+    ("mariadb", "SELECT JSON_VALUE(doc, '$.a'), CURRENT_TIMESTAMP FROM users", &[]),
+    ("mariadb", "SELECT NEXT VALUE FOR shop.ids, NEXTVAL(shop.ids)", &[]),
+    ("mariadb", "SELECT NEXTVAL(1), NEXTVAL(shop.*)", &["[unsupported-syntax] expression `NEXTVAL(1)` is not typed", "[unsupported-syntax] expression `NEXTVAL(shop.*)` is not typed"]),
+    ("mariadb", "SELECT NEXT VALUE FOR lost", &["[unknown-table] sequence `lost` is not defined in the schema"]),
+    ("mariadb", "SELECT NEXT VALUE FOR (1)", &[]),
+    ("mariadb", "SELECT name VALUE FOR UPDATE", &["[unknown-column] column `name` does not exist: the query has no FROM"]),
+    ("cockroachdb", "MERGE INTO users USING notes ON true WHEN MATCHED THEN DELETE", &["[rejected-query] CockroachDB has no `MERGE`; use UPSERT or INSERT ... ON CONFLICT"]),
+    ("cockroachdb", "SELECT 1 FROM JSON_TABLE('[]', '$' COLUMNS (a INT PATH '$')) t", &["[rejected-query] CockroachDB has no `JSON_TABLE`"]),
+    ("cockroachdb", "SELECT id FROM users TABLESAMPLE SYSTEM (10)", &["[rejected-query] CockroachDB has no `TABLESAMPLE`"]),
+    ("cockroachdb", "UPSERT INTO users (id, name) VALUES (1, 'a')", &[]),
+    ("cockroachdb", "UPSERT INTO public.users AS u (id) VALUES (1) RETURNING u.id", &[]),
+    ("cockroachdb", "UPSERT INTO users VALUES (1, 'a', NULL)", &[]),
+    ("cockroachdb", "DELETE FROM users WHERE id = 1 RETURNING NOTHING", &[]),
+    ("cockroachdb", "SELECT rowid FROM users", &["[unknown-column] column `rowid` does not exist in `users`"]),
+    ("cockroachdb", "SELECT rowid FROM notes", &[]),
+    ("cockroachdb", "INSERT INTO notes (seen) VALUES ($1 + interval '1 day')", &[]),
+];
+
+fn flavored(dialect: &str, sql: &str) -> Vec<String> {
+    let schema = analyzer::load_schema_with_skipped(FLAVORED, dialect).0;
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, dialect, Some(&schema));
+    found
+        .into_iter()
+        .map(|d| format!("[{}] {}", d.rule.name(), d.message))
+        .collect()
+}
+
+#[test]
+fn each_flavor_rejects_what_its_server_does() {
+    check(FLAVORS, flavored);
+}
+
+#[test]
+fn a_sequence_is_unknown_only_to_a_schema() {
+    let sql = "SELECT NEXT VALUE FOR lost";
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, "mariadb", None);
+    assert!(found.iter().all(|d| d.rule != Rule::UnknownTable));
+}
+
+#[test]
+fn cockroachdb_types_an_untyped_parameter_as_the_column() {
+    let params = analyzer::analyze_params(
+        "INSERT INTO notes (seen) VALUES ($1 + interval '1 day')",
+        "cockroachdb",
+        Some(&analyzer::load_schema_with_skipped(FLAVORED, "cockroachdb").0),
+    );
+    let untyped = params.map(|params| params[0].untyped_sql_type.clone());
+    assert_eq!(untyped, Some(None));
+}
+
+#[test]
+fn a_dialect_is_named_as_its_database() {
+    let names = ["mariadb", "cockroachdb", "clickhouse", "snowflake"]
+        .map(|dialect| analyzer::parse("SELECT 1", dialect).dialect().database());
+    assert_eq!(names, ["MariaDB", "CockroachDB", "ClickHouse", "snowflake"]);
+}

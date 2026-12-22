@@ -386,11 +386,9 @@ fn read_sequence(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnM
          cache_size BIGINT UNSIGNED NOT NULL, cycle_option TINYINT UNSIGNED NOT NULL, \
          cycle_count BIGINT NOT NULL)"
     );
-    if let Some(Statement::CreateTable(create)) =
-        parse_ddl(&sql, dialect).and_then(|stmts| stmts.into_iter().next())
-    {
-        push(OpKind::Table(Box::new(create), Vec::new()));
-    }
+    created(&sql, dialect)
+        .into_iter()
+        .for_each(|create| push(OpKind::Table(Box::new(create), Vec::new())));
 }
 
 fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
@@ -938,11 +936,7 @@ fn virtual_table(name: &str, module: &str, args: &[Vec<String>]) -> Option<Creat
         _ => return None,
     };
     let sql = format!("CREATE TABLE {name} ({})", columns.join(", "));
-    let Some(Statement::CreateTable(mut create)) =
-        parse_ddl(&sql, SqlDialect::Sqlite).and_then(|stmts| stmts.into_iter().next())
-    else {
-        return None;
-    };
+    let mut create = created(&sql, SqlDialect::Sqlite)?;
     for column in &mut create.columns {
         if hidden.is_some_and(|hidden| column.name.value.eq_ignore_ascii_case(hidden)) {
             column.options.push(ColumnOptionDef {
@@ -951,6 +945,15 @@ fn virtual_table(name: &str, module: &str, args: &[Vec<String>]) -> Option<Creat
             });
         }
     }
+    Some(create)
+}
+
+fn created(sql: &str, dialect: SqlDialect) -> Option<CreateTable> {
+    let Some(Statement::CreateTable(create)) =
+        parse_ddl(sql, dialect).and_then(|stmts| stmts.into_iter().next())
+    else {
+        return None;
+    };
     Some(create)
 }
 
@@ -983,14 +986,11 @@ fn with_rowid(mut create: CreateTable) -> CreateTable {
             .constraints
             .iter()
             .any(|constraint| matches!(constraint, TableConstraint::PrimaryKey(_)));
-    let rowid = parse_ddl(
+    let rowid = created(
         "CREATE TABLE t (rowid INT8 NOT NULL DEFAULT unique_rowid())",
         SqlDialect::COCKROACHDB,
     )
-    .and_then(|stmts| match stmts.into_iter().next() {
-        Some(Statement::CreateTable(table)) => table.columns.into_iter().next(),
-        _ => None,
-    });
+    .and_then(|table| table.columns.into_iter().next());
     if let Some(mut rowid) = rowid.filter(|_| !keyed) {
         let taken = |name: &str| {
             create
