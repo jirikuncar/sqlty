@@ -110,6 +110,13 @@ SELECT day + 1 AS a, day - b AS b, 1 + day AS c, a:::INT8 AS d FROM widths
 -- rules: d: - / -
 ```
 
+`EXTRACT` gives a `float`, where PostgreSQL gives a `Decimal`.
+
+```sql
+SELECT EXTRACT(YEAR FROM created) AS y FROM users
+-- columns: y: float (DOUBLE)
+```
+
 ## `CREATE TABLE`
 
 A table reads as `SHOW CREATE TABLE` prints it: indexes and column families are no columns.

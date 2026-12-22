@@ -189,6 +189,10 @@ CREATE TABLE prices (
     VECTOR INDEX (embedding) M=6 DISTANCE=euclidean,
     PERIOD FOR SYSTEM_TIME (since, until)
 ) WITH SYSTEM VERSIONING;
+CREATE TABLE notes (
+    VECTOR INDEX (embedding),
+    embedding VECTOR(3) NOT NULL
+);
 ```
 
 ```sql
@@ -199,6 +203,9 @@ SELECT * FROM prices
 -- columns: twice: int | None (INT)
 -- columns: since: datetime.datetime (TIMESTAMPTZ(6))
 -- columns: until: datetime.datetime (TIMESTAMPTZ(6))
+
+SELECT * FROM notes
+-- columns: embedding: bytes (VECTOR(3))
 ```
 
 ### Columns named as an option
