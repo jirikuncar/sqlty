@@ -3,8 +3,10 @@
 from typing import Any, TypedDict
 
 from psycopg import Connection
+from sqlalchemy import Connection as SAConnection
 
 from sqlty import SQL, NoParams
+from sqlty.drivers import sqlalchemy
 from sqlty.drivers.psycopg import execute
 
 
@@ -41,3 +43,9 @@ def fetch(conn: Connection[Any]) -> None:
     execute(conn, by_email)  # error: pyright ty
     execute(conn, count, (1,))  # error: pyright ty
     execute(conn, count, {"id": 1})  # error: pyright ty
+
+
+def fetch_sqlalchemy(conn: SAConnection) -> None:
+    sqlalchemy.execute(conn, by_id, {"id": 1})
+    sqlalchemy.execute(conn, by_id, {"id": "1"})  # error: pyright ty
+    sqlalchemy.execute(conn, by_id)  # error: pyright ty

@@ -148,6 +148,20 @@ def run(session: Session) -> None:
 # drivers: 10 python.sqlalchemy.execute-text
 ```
 
+## `sqlty.drivers.sqlalchemy`
+
+```python
+from sqlalchemy import Connection
+from sqlty.drivers.sqlalchemy import execute, scalar
+
+
+def run(conn: Connection) -> None:
+    execute(conn, "SELECT :id", {"id": 1})
+    scalar(conn, "SELECT :id", {"id": 1})
+# drivers: 6 python.sqlalchemy.helper-execute
+# drivers: 7 python.sqlalchemy.helper-scalar
+```
+
 ## A method another driver declares
 
 A receiver's method is a call only when its own driver declares it: `fetchval` is asyncpg's.

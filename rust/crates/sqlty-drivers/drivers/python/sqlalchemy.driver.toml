@@ -21,3 +21,27 @@ reference = "SQLAlchemy 2.1 source, Connection.execute, scalar and scalars(state
 docs = "https://docs.sqlalchemy.org/en/21/core/connections.html#sqlalchemy.engine.Connection.execute"
 versions = ">=2.0"
 reasoning = "A connection or session runs a text() statement with one mapping, whichever of these methods returns its result; SQLTy does not check the rows read."
+
+[[calls]]
+id = "python.sqlalchemy.helper-execute"
+functions = ["sqlty.drivers.sqlalchemy.execute"]
+query = 1
+params = "argument"
+keywords = ["params"]
+builds-rows = true
+reference = "sqlty source, src/sqlty/drivers/sqlalchemy.py execute(conn, query, params=None)"
+docs = "https://sqlty.kuncar.dev/guide/execute-raw-sql/"
+versions = ">=0.11"
+reasoning = "The helper runs the query as text() on a connection or session, binding one mapping."
+
+[[calls]]
+id = "python.sqlalchemy.helper-scalar"
+functions = ["sqlty.drivers.sqlalchemy.scalar"]
+query = 1
+params = "argument"
+keywords = ["params"]
+reads = "scalar"
+reference = "sqlty source, src/sqlty/drivers/sqlalchemy.py scalar(conn, query, params=None)"
+docs = "https://sqlty.kuncar.dev/guide/execute-raw-sql/"
+versions = ">=0.11"
+reasoning = "The helper reads the single column of the first row."
