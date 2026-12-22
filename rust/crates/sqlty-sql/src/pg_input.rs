@@ -6,13 +6,20 @@
 
 use std::str::FromStr;
 
-use jiter::{Jiter, JiterErrorType, JsonErrorType};
+use jiter::JsonErrorType::{
+    self, LoneLeadingSurrogateInHexEscape, RecursionLimitExceeded, UnexpectedEndOfHexEscape,
+};
+use jiter::{Jiter, JiterErrorType};
 
 /// What is wrong with `text` sent for a parameter of `sql_type`, when PostgreSQL rejects it:
 /// a type [`rejected`] names, a `json` document or an array literal.
 pub fn problem(sql_type: &str, text: &str) -> Option<String> {
+    if text.contains('\0') {
+        return None;
+    }
     match sql_type {
-        "JSON" | "JSONB" => (!json(text)).then(|| "not valid JSON".to_string()),
+        "JSON" => (!json(text, &UNREAD)).then(|| "not valid JSON".to_string()),
+        "JSONB" => (!json(text, &[RecursionLimitExceeded])).then(|| "not valid JSON".to_string()),
         _ if sql_type.starts_with("ARRAY<") => {
             (!array_literal(text)).then(|| "no array literal".to_string())
         }
@@ -20,12 +27,18 @@ pub fn problem(sql_type: &str, text: &str) -> Option<String> {
     }
 }
 
-fn json(text: &str) -> bool {
+const UNREAD: [JsonErrorType; 3] = [
+    RecursionLimitExceeded,
+    LoneLeadingSurrogateInHexEscape,
+    UnexpectedEndOfHexEscape,
+];
+
+fn json(text: &str, unread: &[JsonErrorType]) -> bool {
     let mut document = Jiter::new(text.as_bytes());
     match document.next_skip().and_then(|()| document.finish()) {
         Ok(()) => true,
         Err(error) => {
-            error.error_type == JiterErrorType::JsonError(JsonErrorType::RecursionLimitExceeded)
+            matches!(error.error_type, JiterErrorType::JsonError(kind) if unread.contains(&kind))
         }
     }
 }

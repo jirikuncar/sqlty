@@ -125,6 +125,7 @@ fn accepted() {
         }
     }
     assert_eq!(rejected("INT", "a\0"), None, "PostgreSQL text holds no NUL");
+    assert_eq!(problem("JSON", "\0"), None, "PostgreSQL text holds no NUL");
 }
 
 #[test]
@@ -236,6 +237,16 @@ fn json_documents() {
         &deep,
     ] {
         assert_eq!(problem("JSONB", text), None, "{text}");
+        assert_eq!(problem("JSON", text), None, "{text}");
+    }
+    for text in [
+        "\"\\ud800\"",
+        "\"\\ud800\\n\"",
+        "\"\\ud800x\"",
+        "\"\\udc00\"",
+    ] {
+        assert_eq!(problem("JSON", text), None, "{text}");
+        assert!(problem("JSONB", text).is_some(), "{text}");
     }
     for text in [
         "",
