@@ -251,7 +251,8 @@ impl Variant {
             .iter()
             .zip(&composed.before)
             .all(|(expression, found)| {
-                !expression.list || *found != Before::Other && driver == Driver::Postgres
+                !expression.list
+                    || *found != Before::Other && driver.does(Behaviour::ListHelper, None)
             })
     }
 }
@@ -445,12 +446,15 @@ impl Template {
         driver: Driver,
         rules: &RuleConfig,
     ) -> Vec<Value> {
-        let form = |found| match (driver, found) {
-            (Driver::Postgres, Before::In) => Some(("IN", "`IN ${sql(...)}`")),
-            (Driver::Postgres, _) => Some(("NOT IN", "`NOT IN ${sql(...)}`")),
-            (Driver::Pg, Before::In) => Some(("IN", "`= ANY(${...})`")),
-            (Driver::Pg, _) => Some(("NOT IN", "`<> ALL(${...})`")),
-            _ => None,
+        if !driver.serves("postgres") {
+            return Vec::new();
+        }
+        let expands = driver.does(Behaviour::ListHelper, None);
+        let form = |found| match (expands, found) {
+            (true, Before::In) => ("IN", "`IN ${sql(...)}`"),
+            (true, _) => ("NOT IN", "`NOT IN ${sql(...)}`"),
+            (false, Before::In) => ("IN", "`= ANY(${...})`"),
+            (false, _) => ("NOT IN", "`<> ALL(${...})`"),
         };
         variant
             .expressions
@@ -458,7 +462,7 @@ impl Template {
             .zip(&composed.before)
             .filter(|(expression, found)| **found != Before::Other && expression.typed && !expression.list)
             .filter_map(|(expression, found)| {
-                let (keyword, form) = form(*found)?;
+                let (keyword, form) = form(*found);
                 let message = format!("the driver sends this as one parameter, which PostgreSQL does not parse after `{keyword}`: use {form}");
                 self.annotation(rules, Rule::RejectedQuery, &message, (expression.start, expression.end), &json!([]))
             })
