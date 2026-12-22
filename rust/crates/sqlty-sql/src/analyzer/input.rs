@@ -19,6 +19,7 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
     let sql = &sql[marker..];
     let tokens = tokens(sql, dialect);
     let mut edits = Vec::new();
+    let mut respelling = Vec::new();
     fixes(sql, &tokens, dialect, &mut edits);
     let rejected = flavored(
         &Tokens {
@@ -26,11 +27,13 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
             tokens: &tokens,
         },
         dialect,
-        &mut edits,
+        match dialect {
+            SqlDialect::MARIADB => &mut respelling,
+            _ => &mut edits,
+        },
     );
     placeholders(sql, &tokens, dialect, &mut edits);
     in_lists(sql, &tokens, &mut edits);
-    let mut respelling = Vec::new();
     respell(sql, &tokens, dialect, &mut respelling);
     let respelled = (!respelling.is_empty()).then(|| {
         respelling.extend(edits.iter().cloned());

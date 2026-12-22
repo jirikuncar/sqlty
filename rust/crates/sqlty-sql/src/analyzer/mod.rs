@@ -29,6 +29,7 @@ mod explain;
 mod expr;
 mod facts;
 pub(crate) mod fanout;
+mod flavor_ddl;
 mod flavors;
 mod foreign_keys;
 mod from_clause;

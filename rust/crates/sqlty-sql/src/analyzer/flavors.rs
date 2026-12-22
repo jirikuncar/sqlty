@@ -55,21 +55,25 @@ impl<'a> Tokens<'a> {
             .unwrap_or_default()
     }
 
-    fn kind(&self, i: usize) -> Option<Kind> {
+    pub(super) fn kind(&self, i: usize) -> Option<Kind> {
         self.tokens.get(i).map(|t| t.kind)
     }
 
-    fn words(&self, i: usize, names: &[&str]) -> bool {
+    pub(super) fn words(&self, i: usize, names: &[&str]) -> bool {
         names.iter().enumerate().all(|(k, name)| {
             self.kind(i + k) == Some(Kind::Word) && self.text(i + k).eq_ignore_ascii_case(name)
         })
     }
 
-    fn any_word(&self, i: usize, names: &[&str]) -> bool {
+    fn named(&self, i: usize) -> bool {
+        self.kind(i) == Some(Kind::Word) || self.text(i).starts_with(['`', '"'])
+    }
+
+    pub(super) fn any_word(&self, i: usize, names: &[&str]) -> bool {
         names.iter().any(|name| self.words(i, &[name]))
     }
 
-    fn sequence_value(&self, i: usize) -> Option<[Edit; 2]> {
+    pub(super) fn sequence_value(&self, i: usize) -> Option<[Edit; 2]> {
         if !self.words(i + 1, &["VALUE", "FOR"]) {
             return None;
         }
@@ -78,13 +82,11 @@ impl<'a> Tokens<'a> {
             "PREVIOUS" => "LASTVAL(",
             _ => return None,
         };
-        let named =
-            |j: usize| self.kind(j) == Some(Kind::Word) || self.text(j).starts_with(['`', '"']);
         let mut last = i + 3;
-        if !named(last) {
+        if !self.named(last) {
             return None;
         }
-        while self.text(last + 1) == "." && named(last + 2) {
+        while self.text(last + 1) == "." && self.named(last + 2) {
             last += 2;
         }
         let end = self.tokens.get(last)?.end;
@@ -124,6 +126,12 @@ impl<'a> Tokens<'a> {
                 Kind::Close => depth = depth.saturating_sub(1),
                 _ => {}
             }
+            edits.extend(self.byte_string(i));
+            edits.extend(self.annotation(i));
+            if self.words(i, &["RETURNING", "NOTHING"]) {
+                let end = self.tokens.get(i + 1).map_or(token.end, |t| t.end);
+                edits.push((token.start, end, String::new()));
+            }
             combined |= depth == 0 && self.any_word(i, &["UNION", "INTERSECT", "EXCEPT"]);
             if self.words(i, &["UPSERT", "INTO"]) {
                 edits.push((token.start, token.end, "INSERT".to_string()));
@@ -143,7 +151,20 @@ impl<'a> Tokens<'a> {
             .then_some("CockroachDB takes `AS OF SYSTEM TIME` only on a top-level statement")
     }
 
-    fn until(&self, from: usize, stop: impl Fn(usize) -> bool) -> usize {
+    pub(super) fn annotation(&self, i: usize) -> Option<Edit> {
+        let first = self.tokens.get(i)?;
+        let annotated = self.sql.get(first.start..)?.starts_with(":::");
+        annotated.then(|| (first.start, first.end, String::new()))
+    }
+
+    fn byte_string(&self, i: usize) -> Option<Edit> {
+        let token = self.tokens.get(i).filter(|_| self.text(i) == "b")?;
+        let quoted = self.tokens.get(i + 1)?;
+        (quoted.start == token.end && self.text(i + 1).starts_with('\''))
+            .then(|| (token.start, token.end, "x".to_string()))
+    }
+
+    pub(super) fn until(&self, from: usize, stop: impl Fn(usize) -> bool) -> usize {
         let mut depth = 0usize;
         self.tokens
             .iter()
@@ -176,7 +197,7 @@ impl<'a> Tokens<'a> {
         let close = closing(self.tokens, open)?;
         let set: Vec<String> = arguments(self.tokens, open)
             .into_iter()
-            .filter(|&j| self.kind(j) == Some(Kind::Word))
+            .filter(|&j| self.named(j))
             .map(|j| format!("{0} = excluded.{0}", self.text(j)))
             .collect();
         let end = self.until(close + 1, |j| self.words(j, &["RETURNING"]));

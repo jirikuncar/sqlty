@@ -992,6 +992,17 @@ fn with_rowid(mut create: CreateTable) -> CreateTable {
         _ => None,
     });
     if let Some(mut rowid) = rowid.filter(|_| !keyed) {
+        let taken = |name: &str| {
+            create
+                .columns
+                .iter()
+                .any(|column| column.name.value == name)
+        };
+        let numbered = (1..).map(|n| format!("rowid_{n}"));
+        rowid.name.value = std::iter::once("rowid".to_string())
+            .chain(numbered)
+            .find(|name| !taken(name))
+            .unwrap_or_default();
         rowid.options.push(ColumnOptionDef {
             name: None,
             option: ColumnOption::Invisible,

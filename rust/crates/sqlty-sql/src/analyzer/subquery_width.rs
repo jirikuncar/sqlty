@@ -125,12 +125,11 @@ impl Analyzer<'_> {
 }
 
 fn database(dialect: SqlDialect) -> Option<&'static str> {
-    match dialect {
-        SqlDialect::Postgres(_) => Some("PostgreSQL"),
-        SqlDialect::MySql(_) => Some("MySQL"),
-        SqlDialect::Sqlite => Some("SQLite"),
-        _ => None,
-    }
+    matches!(
+        dialect,
+        SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
+    )
+    .then(|| dialect.database())
 }
 
 fn plural(n: usize) -> String {

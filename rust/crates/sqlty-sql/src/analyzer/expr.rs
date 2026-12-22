@@ -489,8 +489,9 @@ impl<'a> Analyzer<'a> {
             }
             Value::HexStringLiteral(_) | Value::SingleQuotedByteStringLiteral(_) => {
                 Ok(from_sql_type(
-                    match self.dialect {
-                        SqlDialect::Postgres(_) => "BIT",
+                    match (self.dialect, value) {
+                        (SqlDialect::COCKROACHDB, Value::HexStringLiteral(_)) => "VARBINARY",
+                        (SqlDialect::Postgres(_), _) => "BIT",
                         _ => "VARBINARY",
                     },
                     self.dialect,
