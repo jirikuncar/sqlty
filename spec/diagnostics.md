@@ -183,9 +183,39 @@ Diagnostics keep the lines and columns of the file. ESLint sends the files apart
 read by its own markers; the playground has one schema text and reads the markers over it.
 Verified by: tests/mdtest/check/migrations/sections.md, rust/crates/sqlty-cli/tests/native.rs::a_down_section_is_not_judged, rust/crates/sqlty-project/tests/workspace.rs::a_down_section_is_not_replayed_for_types
 
+r[diagnostics.migrations.default-volatility]
+When a migration adds a column with a `DEFAULT` to a table that has rows, each function the
+default calls MUST be classified as volatile, non-volatile (immutable or stable) or
+unclassified, by the first of these that names it, in the order PostgreSQL resolves names. SQL
+syntax that is not a `pg_proc` function (`COALESCE`, `NULLIF`, `GREATEST`, `LEAST`,
+`CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_TIMESTAMP`, `LOCALTIME`, `LOCALTIMESTAMP`, with or
+without a precision, `CURRENT_USER`, `SESSION_USER`, `CURRENT_ROLE`, `USER`,
+`CURRENT_CATALOG`, `CURRENT_SCHEMA`, `ROW`, the SQL/JSON constructors and queries `JSON`, `JSON_ARRAY`,
+`JSON_SCALAR`, `JSON_SERIALIZE`, `JSON_EXISTS`, `JSON_QUERY`, `JSON_VALUE`, and the SQL/XML
+`XMLCONCAT`, `XMLELEMENT`, `XMLFOREST`, `XMLPARSE`, `XMLPI`, `XMLROOT`, `XMLSERIALIZE`) is
+non-volatile. A built-in (unqualified or `pg_catalog.`) is volatile when `pg_proc.dat` of
+the newest PostgreSQL release marks every overload that takes the call's number of arguments
+VOLATILE, non-volatile when it marks none of them. A function an earlier statement of
+`migrations`, the baseline's included, creates, its name compared as the migration rules compare table
+names (`public.` dropped, `search_path` not followed), has the volatility of the last
+`CREATE [OR REPLACE] FUNCTION` of that name: volatile unless declared `IMMUTABLE` or `STABLE`,
+except that an SQL-language one (`LANGUAGE sql` or `'sql'`, or a `RETURN` or `BEGIN ATOMIC`
+body) not declared so is unclassified, because PostgreSQL may inline it and judge its body. A
+function of `uuid-ossp` or `pgcrypto`, in any schema, has the volatility its extension declares.
+Any other function is unclassified.
+Verified by: tests/mdtest/check/migrations/default_volatility.md
+
+r[diagnostics.migrations.default-volatility.report]
+`table-rewrite` MUST report a new column's default that calls a volatile function
+(`r[diagnostics.migrations.default-volatility]`). Otherwise `unknown-default-volatility` MUST
+report one that calls an unclassified function, naming the first in source order. A default
+whose functions are all non-volatile, `ALTER COLUMN ... SET DEFAULT`, and a column added to a
+table created earlier in the migrations MUST NOT be reported.
+Verified by: tests/mdtest/check/migrations/default_volatility.md, docs/reference/rules/unknown-default-volatility.md, docs/reference/rules/table-rewrite.md
+
 r[diagnostics.migrations.locks]
 A diagnostic of `missing-concurrently`, `table-rewrite`, `constraint-scan`,
-`missing-lock-timeout`, `multi-table-lock` or `locked-backfill` MUST start with the locks it
+`missing-lock-timeout`, `multi-table-lock`, `locked-backfill` or `unknown-default-volatility` MUST start with the locks it
 is about, each as "MODE lock on `relation` blocks WHAT", then say what the statement does
 under them and the fix. MODE is the strictest PostgreSQL lock the statement takes on that
 relation (`ALTER TABLE` takes the strictest of its subcommands). WHAT summarizes which
@@ -209,4 +239,4 @@ relation of the tables it is about, an index lock as `REINDEX INDEX` names it, a
 `multi-table-lock` the new table's too. The
 modes and their WHAT MUST come from one table in the engine, so every host reports the same
 words (`r[hosts.parity]`).
-Verified by: tests/mdtest/check/migrations/lock_modes.md, docs/reference/rules/missing-concurrently.md, docs/reference/rules/table-rewrite.md, docs/reference/rules/constraint-scan.md, docs/reference/rules/missing-lock-timeout.md, docs/reference/rules/multi-table-lock.md, docs/reference/rules/locked-backfill.md
+Verified by: tests/mdtest/check/migrations/lock_modes.md, docs/reference/rules/missing-concurrently.md, docs/reference/rules/table-rewrite.md, docs/reference/rules/constraint-scan.md, docs/reference/rules/missing-lock-timeout.md, docs/reference/rules/multi-table-lock.md, docs/reference/rules/locked-backfill.md, tests/mdtest/check/migrations/default_volatility.md, docs/reference/rules/unknown-default-volatility.md

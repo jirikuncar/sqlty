@@ -20,6 +20,7 @@ mod locks;
 mod sections;
 mod security;
 mod style;
+mod volatility;
 
 use std::cell::LazyCell;
 use std::ops::ControlFlow;
@@ -41,25 +42,11 @@ use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::fold;
 use crate::ddl::{self, RowEvents, Statement as Raw};
 use locks::{Lazy, Locks, Mode, On};
+use volatility::Volatility;
 
 pub use crate::finding::Finding;
 pub use sections::{up_sections, MigrationTool};
 pub use sqlty_rules::Rule;
-
-const VOLATILE: [&str; 12] = [
-    "clock_timestamp",
-    "gen_random_bytes",
-    "gen_random_uuid",
-    "gen_salt",
-    "nextval",
-    "random",
-    "random_normal",
-    "setseed",
-    "timeofday",
-    "uuid_generate_v1",
-    "uuid_generate_v1mc",
-    "uuid_generate_v4",
-];
 
 const SERIAL: [&str; 6] = [
     "smallserial",
@@ -122,6 +109,7 @@ pub fn check_with(
     }
     for stmt in ddl::statements(&up_sections(baseline), false) {
         model.record_trigger(&stmt);
+        model.record_function(&stmt);
         *model.applied.entry(stmt.normalized()).or_default() += 1;
         let parsed = model.parse_if_shaping(&stmt);
         model.record_indexes(&stmt, parsed.as_ref().map(|(parsed, _)| parsed));
@@ -158,6 +146,7 @@ struct Model {
     defaulted: FxHashSet<(String, String)>,
     row_triggers: FxHashMap<String, RowEvents>,
     writers: FxHashMap<String, Vec<Writer>>,
+    functions: FxHashMap<String, Volatility>,
 }
 
 struct Writer {
@@ -250,6 +239,7 @@ impl Model {
                 _ => true,
             };
             self.record_trigger(&stmt);
+            self.record_function(&stmt);
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
             if new {
@@ -673,6 +663,14 @@ impl Model {
                 .insert(owner.clone());
             self.referenced.insert(fk.referenced.clone());
             self.foreign_keys.entry(owner.clone()).or_default().push(fk);
+        }
+    }
+
+    fn record_function(&mut self, stmt: &Raw) {
+        if let Some(created) = stmt.created_function() {
+            let volatility = volatility::of_created(&created);
+            self.functions
+                .insert(unqualified(&created.name), volatility);
         }
     }
 
@@ -1762,7 +1760,7 @@ impl Model {
         let locked = || locks.about(&[table]);
         match op {
             AlterTableOperation::AddColumn { column_def, .. } => {
-                add_column(written, column_def, locked, report);
+                add_column(written, column_def, &self.functions, locked, report);
             }
             AlterTableOperation::AlterColumn {
                 column_name,
@@ -2096,6 +2094,7 @@ impl Judged {
 fn add_column(
     table: &ObjectName,
     column: &ColumnDef,
+    functions: &FxHashMap<String, Volatility>,
     locked: impl Fn() -> String,
     report: &mut impl FnMut(Rule, String),
 ) {
@@ -2130,12 +2129,23 @@ fn add_column(
             _ => {}
         }
     }
-    let volatile = default.and_then(volatile_call);
-    why = why.or_else(|| {
-        volatile.map(|f| {
-            format!("its default calls {f}(), which is volatile, so each row gets its own value")
-        })
+    let unstable = default.and_then(|default| volatility::unstable_call(default, functions));
+    why = why.or_else(|| match &unstable {
+        Some((Volatility::Volatile, f)) => Some(format!(
+            "its default calls {f}(), which is volatile, so each row gets its own value"
+        )),
+        _ => None,
     });
+    if let (None, Some((Volatility::Unclassified, f))) = (&why, &unstable) {
+        report(
+            Rule::UnknownDefaultVolatility,
+            format!(
+                "{} while adding `{}` may rewrite it: its default calls {f}(), which SQLTy cannot classify; declare it IMMUTABLE or STABLE in a migration, or add the column without the default, backfill in batches, then set the default",
+                locked(),
+                column.name
+            ),
+        );
+    }
     if let Some(why) = why {
         report(
             Rule::TableRewrite,
@@ -2153,22 +2163,6 @@ fn add_column(
                 column.name
             ),
         );
-    }
-}
-
-fn volatile_call(expr: &Expr) -> Option<&'static str> {
-    let found = visit_expressions(expr, |e| {
-        if let Expr::Function(f) = e {
-            let called = f.name.0.last().and_then(|p| p.as_ident()).map(name);
-            if let Some(hit) = VOLATILE.iter().find(|v| called.as_deref() == Some(**v)) {
-                return ControlFlow::Break(*hit);
-            }
-        }
-        ControlFlow::Continue(())
-    });
-    match found {
-        ControlFlow::Break(hit) => Some(hit),
-        ControlFlow::Continue(()) => None,
     }
 }
 
