@@ -242,7 +242,10 @@ Row types usually live in a models module. `SQL[User](...)` with `User`
 imported from another module of the checked paths is checked like a local
 one: `from pkg.models import User [as U]`, `import pkg.models as m`
 (`SQL[m.User]`), relative imports and `__init__.py` re-exports all resolve.
-The module is read from its source, never imported.
+The module is read from its source, never imported. As in Python, a module in
+a folder without `__init__.py` (other than the project directory or its `src`)
+is importable by its bare name only from modules of that folder, so
+`scripts/helpers.py` and `tools/helpers.py` each serve their own folder.
 
 ```text
 # pkg/models.py

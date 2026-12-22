@@ -183,7 +183,7 @@ pub enum Baseline {
         _checkout: Worktree,
     },
     /// A snapshot `--save` wrote.
-    Snapshot(Snapshot),
+    Snapshot(Box<Snapshot>),
     /// Schema files.
     SchemaFiles(String, SchemaFiles),
 }
@@ -202,7 +202,7 @@ impl Baseline {
     pub fn queries(&mut self) -> Option<&mut dyn Queries> {
         match self {
             Self::Revision { revision, .. } => Some(&mut **revision),
-            Self::Snapshot(snapshot) => Some(snapshot),
+            Self::Snapshot(snapshot) => Some(&mut **snapshot),
             Self::SchemaFiles(..) => None,
         }
     }
@@ -211,7 +211,7 @@ impl Baseline {
     pub fn schemas(&mut self) -> &mut dyn Schemas {
         match self {
             Self::Revision { revision, .. } => &mut **revision,
-            Self::Snapshot(snapshot) => snapshot,
+            Self::Snapshot(snapshot) => &mut **snapshot,
             Self::SchemaFiles(_, files) => files,
         }
     }
@@ -252,7 +252,7 @@ pub fn baselines(
             .is_some_and(|extension| extension == "json")
     {
         let snapshot = Snapshot::load(&path, Path::new(against), against, paths, version)?;
-        return Ok(vec![Baseline::Snapshot(snapshot)]);
+        return Ok(vec![Baseline::Snapshot(Box::new(snapshot))]);
     }
     if path.is_dir() {
         let mut snapshots: Vec<PathBuf> = std::fs::read_dir(&path)
@@ -268,7 +268,8 @@ pub fn baselines(
                 .map(|file| {
                     let label = file.file_stem().unwrap_or_default().to_string_lossy();
                     let shown = Path::new(against).join(file.file_name().unwrap_or_default());
-                    Snapshot::load(file, &shown, &label, paths, version).map(Baseline::Snapshot)
+                    Snapshot::load(file, &shown, &label, paths, version)
+                        .map(|snapshot| Baseline::Snapshot(Box::new(snapshot)))
                 })
                 .collect();
         }
@@ -299,10 +300,7 @@ fn pending(queries: &mut dyn Queries, schemas: &mut dyn Schemas) -> Result<Vec<W
         else {
             continue;
         };
-        let helpers = file
-            .module
-            .is_some()
-            .then(|| queries.helpers(&file.settings));
+        let helpers = file.module.is_some().then(|| queries.helpers(&file));
         work.push((file, other, helpers));
     }
     Ok(work)

@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::rc::Rc;
 
 use sqlparser::ast::{
@@ -10,6 +11,7 @@ use crate::column::{Column, Nullability};
 
 use super::aliases::Renamed;
 use super::context::Analyzer;
+use super::fanout::inner_ons;
 use super::names::{alias_name, object_name, rename_columns, table_key};
 use super::sources::{
     derived_table, function_name_of, merged_columns, opaque_source, relation_name, relations,
@@ -31,7 +33,9 @@ impl<'a> Analyzer<'a> {
         let mut analyzer = self.clone();
         analyzer.merged = merged_columns(from, analyzer.dialect).into();
         let mut scope = Scope::new();
-        for factor in relations(from) {
+        let ons = LazyCell::new(|| inner_ons(from));
+        let (mut read, mut joined) = (0, analyzer.enclosing.clone());
+        for (index, factor) in relations(from).enumerate() {
             let misspelled = analyzer.check_table_function(factor);
             if let Some((reference, columns)) = analyzer.defined_columns(factor) {
                 let table = format!("({reference})");
@@ -142,6 +146,16 @@ impl<'a> Analyzer<'a> {
                 } => {
                     let mut inner = analyzer.clone();
                     inner.outer = Rc::new(Scope::from([&scope[..], &analyzer.outer[..]].concat()));
+                    let before: Vec<&Expr> = ons
+                        .get(read..)
+                        .unwrap_or_default()
+                        .iter()
+                        .take_while(|(at, _)| *at <= index)
+                        .map(|(_, on)| *on)
+                        .collect();
+                    read += before.len();
+                    joined = analyzer.enclosed_by(joined, before, &scope, &inner.outer);
+                    inner.enclosing = joined.clone();
                     inner.tenant_sink = alias.as_ref().and_then(|_| inner.tenant_sink(subquery));
                     let mut columns = inner
                         .query_columns(subquery, None)?
