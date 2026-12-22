@@ -3,7 +3,7 @@
 The column types reach type checkers with SQLAlchemy 2.1.
 """
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Never, cast
 
 import sqlalchemy
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 __all__ = ["text"]
 
 
-def text[*Ts](query: SQL[tuple[*Ts], object]) -> "TypedText[*Ts]":
+def text[*Ts](query: SQL[tuple[*Ts], Never]) -> "TypedText[*Ts]":
     """Return ``sqlalchemy.text(query)``, typed to return rows of ``query``'s columns.
 
     Example:
