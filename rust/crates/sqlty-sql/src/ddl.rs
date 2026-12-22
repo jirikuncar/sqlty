@@ -148,6 +148,11 @@ fn significant(piece: &Piece) -> bool {
 
 pub(crate) struct Statement<'a>(Vec<Piece<'a>>);
 
+pub(crate) struct CreatedFunction {
+    pub name: Vec<String>,
+    pub words: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RowTrigger {
     pub name: Vec<String>,
@@ -647,6 +652,41 @@ impl Statement<'_> {
             events,
             rule,
         })
+    }
+
+    pub(crate) fn created_function(&self) -> Option<CreatedFunction> {
+        let mut sig = self.0.iter().filter(|p| significant(p));
+        let [first, second, third, fourth] = [sig.next(), sig.next(), sig.next(), sig.next()];
+        let word = |found: Option<&Piece>, w: &str| found.is_some_and(|p| is_word(p, w));
+        let replace = word(second, "or") && word(third, "replace") && word(fourth, "function");
+        let mut at = match (word(first, "create"), replace, word(second, "function")) {
+            (true, true, _) => 4,
+            (true, false, true) => 2,
+            _ => return None,
+        };
+        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        let (name, used) = name_parts(pieces.get(at..).unwrap_or_default());
+        at += used;
+        let mut depth = 0usize;
+        let mut words = Vec::new();
+        for piece in pieces.iter().skip(at) {
+            match piece.1 {
+                "(" => depth += 1,
+                ")" => depth = depth.saturating_sub(1),
+                _ if depth == 0
+                    && (piece.0 == Kind::Word || words.last().is_some_and(|w| w == "language")) =>
+                {
+                    let word = unquote(piece.1).to_lowercase();
+                    let body = matches!(word.as_str(), "return" | "begin");
+                    words.push(word);
+                    if body {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(CreatedFunction { name, words })
     }
 
     pub(crate) fn without_inherited_star(&self) -> Option<String> {

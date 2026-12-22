@@ -110,6 +110,7 @@ pub(crate) use inference::extension_bit;
 pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
 pub(crate) use input::iso_types;
+pub use input::placeholders_after_in;
 pub use params::Param;
 pub(crate) use preprocess::{parse_ddl, parse_function_without_hints, parse_query};
 pub use signature_help::{signature_help, SignatureHelp};
