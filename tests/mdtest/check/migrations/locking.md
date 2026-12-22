@@ -306,6 +306,20 @@ CREATE TABLE teams (id BIGINT PRIMARY KEY);
 REINDEX INDEX teams_pkey;
 ```
 
+## A concurrent refresh inside a transaction block
+
+PostgreSQL accepts `REFRESH MATERIALIZED VIEW CONCURRENTLY` inside a transaction block, unlike
+`CONCURRENTLY` of an index.
+
+```sql migration
+BEGIN;
+SET LOCAL lock_timeout = '1s';
+REFRESH MATERIALIZED VIEW CONCURRENTLY user_emails;
+-- error: [concurrently-in-transaction] "PostgreSQL refuses `CONCURRENTLY` inside a transaction block"
+DROP INDEX CONCURRENTLY users_pkey;
+COMMIT;
+```
+
 ## REPACK
 
 PostgreSQL 19's `REPACK` rewrites the table under an ACCESS EXCLUSIVE lock like `VACUUM FULL`

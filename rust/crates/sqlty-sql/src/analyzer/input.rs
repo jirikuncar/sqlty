@@ -316,28 +316,71 @@ fn row_lock(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
     }
 }
 
-fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
-    let word = |j: usize, name: &str| {
-        tokens.get(j).is_some_and(|t| t.kind == Kind::Word)
-            && sql[tokens[j].start..tokens[j].end].eq_ignore_ascii_case(name)
+struct ValueAfterIn {
+    start: usize,
+    end: usize,
+    keyword: (usize, usize),
+    negated: bool,
+}
+
+fn values_after_in(sql: &str, tokens: &[Token]) -> Vec<ValueAfterIn> {
+    let text = |t: &Token| sql.get(t.start..t.end).unwrap_or_default();
+    let named = |token: Option<&Token>, name: &str| {
+        token.is_some_and(|t| t.kind == Kind::Word && text(t).eq_ignore_ascii_case(name))
     };
-    for (i, sigil) in tokens.iter().enumerate().skip(1) {
-        let placeholder = matches!(&sql[sigil.start..sigil.end], "$" | "?" | ":")
-            && word(i - 1, "IN")
-            && tokens
-                .get(i + 1)
-                .is_some_and(|name| name.kind == Kind::Word && name.start == sigil.end);
-        if !placeholder {
+    let mut positions = Vec::new();
+    let mut found = Vec::new();
+    let mut last = [None, None];
+    for (i, token) in tokens.iter().enumerate() {
+        let [before, previous] = last;
+        last = [previous, Some(token)];
+        match token.kind {
+            Kind::Open => positions.push(named(previous, "POSITION")),
+            Kind::Close => {
+                positions.pop();
+            }
+            _ => {}
+        }
+        let (Some(keyword), Some(name)) = (previous, tokens.get(i + 1)) else {
+            continue;
+        };
+        let bound = matches!(text(token), "$" | "?" | ":")
+            && name.kind == Kind::Word
+            && name.start == token.end;
+        if !bound || !named(previous, "IN") || positions.last() == Some(&true) {
             continue;
         }
-        let negated = i >= 2 && word(i - 2, "NOT");
-        let (start, any) = if negated {
-            (tokens[i - 2].start, "<> ALL(")
-        } else {
-            (tokens[i - 1].start, "= ANY(")
+        let not = before.filter(|_| named(before, "NOT"));
+        found.push(ValueAfterIn {
+            start: token.start,
+            end: name.end,
+            keyword: (not.unwrap_or(keyword).start, keyword.end),
+            negated: not.is_some(),
+        });
+    }
+    found
+}
+
+/// The byte offset of each placeholder of `sql` right after `IN` with only whitespace
+/// between, and whether that is `NOT IN`; not the `IN` of `position(... IN ...)`, nor one in a
+/// comment or a string.
+pub fn placeholders_after_in(sql: &str, dialect: SqlDialect) -> Vec<(usize, bool)> {
+    let gap = |value: &ValueAfterIn| sql.get(value.keyword.1..value.start).unwrap_or_default();
+    values_after_in(sql, &tokens(sql, dialect))
+        .iter()
+        .filter(|value| gap(value).bytes().all(|b| b.is_ascii_whitespace()))
+        .map(|value| (value.start, value.negated))
+        .collect()
+}
+
+fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
+    for value in values_after_in(sql, tokens) {
+        let any = match value.negated {
+            true => "<> ALL(",
+            false => "= ANY(",
         };
-        edits.push((start, tokens[i - 1].end, any.to_string()));
-        edits.push((tokens[i + 1].end, tokens[i + 1].end, ")".to_string()));
+        edits.push((value.keyword.0, value.keyword.1, any.to_string()));
+        edits.push((value.end, value.end, ")".to_string()));
     }
 }
 

@@ -36,6 +36,11 @@ MySQL, and in MariaDB `UPDATE ... RETURNING`, the `->` and `->>` operators, `CAS
 JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(... RETURNING type)`; in CockroachDB
 `MERGE`, `JSON_TABLE`, `TABLESAMPLE` and `AS OF SYSTEM TIME` below the top-level statement.
 
+In a TypeScript template checked by the ESLint plugin with node-postgres or postgres.js, it
+reports a value right after `IN`, which the driver sends as one parameter that PostgreSQL does
+not parse there: use `IN ${sql(ids)}` with postgres.js, `= ANY(${ids})` (`<> ALL(${ids})`
+for `NOT IN`) with node-postgres.
+
 ```toml
 [tool.sqlty]
 schema = "schema.sql"

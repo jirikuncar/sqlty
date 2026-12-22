@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 use sqlty_python::rules::{Rule, RuleConfig, Severity};
 
 use sqlty_drivers::Behaviour;
+use sqlty_sql::analyzer::placeholders_after_in;
+use sqlty_sql::Dialect;
 
 use crate::typescript::Driver;
 
@@ -62,6 +64,10 @@ struct Expression {
     end: usize,
     #[serde(default)]
     members: Vec<Member>,
+    #[serde(default)]
+    list: bool,
+    #[serde(default)]
+    typed: bool,
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -112,6 +118,8 @@ struct Segment {
 pub(crate) struct Composed {
     pub(crate) sql: String,
     segments: Vec<Segment>,
+    placeholders: Vec<usize>,
+    before: Vec<Before>,
 }
 
 pub(crate) fn cook(raw: &[u16]) -> (Vec<u16>, Vec<usize>) {
@@ -191,8 +199,28 @@ impl Variants {
 
 impl Variant {
     fn compose(&self, dialect: &str) -> Composed {
+        let plain = self.render(dialect, Vec::new());
+        if !self.expressions.iter().any(|e| e.list || e.typed) {
+            return plain;
+        }
+        let found = placeholders_after_in(&plain.sql, Dialect::Postgres);
+        let mut found = found.into_iter().peekable();
+        let before = plain.placeholders.iter().map(|&at| {
+            while found.next_if(|&(start, _)| start < at).is_some() {}
+            match found.next_if(|&(start, _)| start == at) {
+                Some((_, true)) => Before::NotIn,
+                Some((_, false)) => Before::In,
+                None => Before::Other,
+            }
+        });
+        self.render(dialect, before.collect())
+    }
+
+    fn render(&self, dialect: &str, before: Vec<Before>) -> Composed {
         let mut sql = Vec::new();
         let mut segments = Vec::new();
+        let mut placeholders = Vec::new();
+        let mut bytes = 0;
         for (i, quasi) in self.quasis.iter().enumerate() {
             let pieces = match quasi {
                 Quasi::Pieces { pieces } => pieces.as_slice(),
@@ -209,6 +237,7 @@ impl Variant {
                     units: Some(units),
                     end,
                 });
+                bytes += String::from_utf16_lossy(&text).len();
                 sql.extend(text);
             }
             if let Some(expression) = self.expressions.get(i) {
@@ -216,6 +245,13 @@ impl Variant {
                     Ok(sqlty_sql::Dialect::MySql(_)) => "?".to_string(),
                     _ => format!("${}", i + 1),
                 };
+                let listed = before.get(i).is_some_and(|found| *found != Before::Other);
+                let placeholder = match expression.list && listed {
+                    true => format!("({placeholder})"),
+                    false => placeholder,
+                };
+                placeholders.push(bytes);
+                bytes += placeholder.len();
                 let placeholder: Vec<u16> = placeholder.encode_utf16().collect();
                 segments.push(Segment {
                     at: sql.len(),
@@ -230,8 +266,27 @@ impl Variant {
         Composed {
             sql: String::from_utf16_lossy(&sql),
             segments,
+            placeholders,
+            before,
         }
     }
+
+    fn checkable(&self, composed: &Composed, driver: Driver) -> bool {
+        self.expressions
+            .iter()
+            .zip(&composed.before)
+            .all(|(expression, found)| {
+                !expression.list
+                    || *found != Before::Other && driver.does(Behaviour::ListHelper, None)
+            })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Before {
+    Other,
+    In,
+    NotIn,
 }
 
 impl Template {
@@ -240,6 +295,8 @@ impl Template {
             || Composed {
                 sql: String::new(),
                 segments: Vec::new(),
+                placeholders: Vec::new(),
+                before: Vec::new(),
             },
             |variant| variant.compose(dialect),
         )
@@ -253,9 +310,21 @@ impl Template {
         ask: impl Fn(&str, Vec<Vec<Value>>) -> Value,
         arms: impl Fn(&str) -> Vec<Vec<String>>,
     ) -> Value {
+        let variants = self.variants.all();
+        let composed: Vec<Composed> = variants
+            .iter()
+            .map(|variant| variant.compose(dialect))
+            .collect();
+        if variants
+            .iter()
+            .zip(&composed)
+            .any(|(variant, composed)| !variant.checkable(composed, driver))
+        {
+            return json!({ "problems": [] });
+        }
         let mut checked = Vec::new();
-        for variant in self.variants.all() {
-            checked.push(self.check_variant(variant, dialect, driver, rules, (&ask, &arms)));
+        for (variant, composed) in variants.iter().zip(&composed) {
+            checked.push(self.check_variant(variant, composed, driver, rules, (&ask, &arms)));
         }
         let agreed = checked
             .windows(2)
@@ -294,7 +363,7 @@ impl Template {
     fn check_variant(
         &self,
         variant: &Variant,
-        dialect: &str,
+        composed: &Composed,
         driver: Driver,
         rules: &RuleConfig,
         (ask, arms): (
@@ -302,7 +371,6 @@ impl Template {
             impl Fn(&str) -> Vec<Vec<String>>,
         ),
     ) -> (Value, Vec<Value>) {
-        let composed = variant.compose(dialect);
         let mut answer = ask(&composed.sql, Vec::new());
         let mut found: Vec<Value> = answer["diagnostics"]
             .as_array()
@@ -343,8 +411,9 @@ impl Template {
         }
         let mut problems: Vec<Value> = found
             .iter()
-            .map(|d| problem(variant, &composed, d))
+            .map(|d| problem(variant, composed, d))
             .collect();
+        problems.extend(self.values_after_in(variant, composed, driver, rules));
         let mut row = Vec::new();
         let returns_rows = answer["returns_rows"] == true;
         if let Some(written) = self.type_arguments.as_ref().filter(|_| !returns_rows) {
@@ -367,6 +436,36 @@ impl Template {
         answer["sql"] = json!(composed.sql);
         answer["problems"] = json!(problems);
         (answer, row)
+    }
+
+    fn values_after_in(
+        &self,
+        variant: &Variant,
+        composed: &Composed,
+        driver: Driver,
+        rules: &RuleConfig,
+    ) -> Vec<Value> {
+        if !driver.serves("postgres") {
+            return Vec::new();
+        }
+        let expands = driver.does(Behaviour::ListHelper, None);
+        let form = |found| match (expands, found) {
+            (true, Before::In) => ("IN", "`IN ${sql(...)}`"),
+            (true, _) => ("NOT IN", "`NOT IN ${sql(...)}`"),
+            (false, Before::In) => ("IN", "`= ANY(${...})`"),
+            (false, _) => ("NOT IN", "`<> ALL(${...})`"),
+        };
+        variant
+            .expressions
+            .iter()
+            .zip(&composed.before)
+            .filter(|(expression, found)| **found != Before::Other && expression.typed && !expression.list)
+            .filter_map(|(expression, found)| {
+                let (keyword, form) = form(*found);
+                let message = format!("the driver sends this as one parameter, which PostgreSQL does not parse after `{keyword}`: use {form}");
+                self.annotation(rules, Rule::RejectedQuery, &message, (expression.start, expression.end), &json!([]))
+            })
+            .collect()
     }
 
     fn annotation(
