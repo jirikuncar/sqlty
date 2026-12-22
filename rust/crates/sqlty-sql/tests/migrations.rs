@@ -175,6 +175,9 @@ fn a_default_is_judged_by_the_volatility_of_its_functions() {
         ("quoted()", &[UnknownDefaultVolatility]),
         ("app.encrypt('x')", &[TableRewrite]),
         ("json_array(1, 2)", &[]),
+        ("json('{}')", &[]),
+        ("ROW(1, 2)", &[]),
+        ("ROW(1, random())", &[TableRewrite]),
         ("a.b.c()", &[UnknownDefaultVolatility]),
         ("made_up() + random()", &[TableRewrite]),
     ] {

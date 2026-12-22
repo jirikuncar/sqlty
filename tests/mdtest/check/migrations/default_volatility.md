@@ -100,6 +100,8 @@ ALTER TABLE users ADD COLUMN today TEXT DEFAULT today_code();
 ALTER TABLE users ADD COLUMN also_today TEXT DEFAULT public.today_code();
 ALTER TABLE users ADD COLUMN app_fixed TEXT DEFAULT app.fixed_code();
 ALTER TABLE users ADD COLUMN doc JSON DEFAULT json_array(1, 2);
+ALTER TABLE users ADD COLUMN empty JSON DEFAULT json('{}');
+ALTER TABLE users ADD COLUMN pair PAIR DEFAULT ROW(1, 2);
 ALTER TABLE users ADD COLUMN tree XML DEFAULT xmlconcat('<a/>', '<b/>');
 ```
 

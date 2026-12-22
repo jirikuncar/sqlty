@@ -20,7 +20,7 @@ pub(super) enum Volatility {
     Unclassified,
 }
 
-const SYNTAX: [&str; 28] = [
+const SYNTAX: [&str; 30] = [
     "coalesce",
     "current_catalog",
     "current_date",
@@ -30,6 +30,7 @@ const SYNTAX: [&str; 28] = [
     "current_timestamp",
     "current_user",
     "greatest",
+    "json",
     "json_array",
     "json_exists",
     "json_query",
@@ -40,6 +41,7 @@ const SYNTAX: [&str; 28] = [
     "localtime",
     "localtimestamp",
     "nullif",
+    "row",
     "session_user",
     "user",
     "xmlconcat",
