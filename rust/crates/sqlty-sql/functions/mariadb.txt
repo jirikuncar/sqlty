@@ -195,6 +195,7 @@ json_type(json_val)	sql-functions/special-functions/json-functions/json_type
 json_unquote(val)	sql-functions/special-functions/json-functions/json_unquote
 json_valid(value)	sql-functions/special-functions/json-functions/json_valid
 json_value(json_doc, path)	sql-functions/special-functions/json-functions/json_value
+kdf(key_str, salt[, info[, kdf_name[, width]]])	sql-functions/secondary-functions/encryption-hashing-and-compression-functions/kdf
 lag(expr[, offset])	sql-functions/special-functions/window-functions/lag
 last_day(date)	sql-functions/date-time-functions/last_day
 last_insert_id()	sql-functions/secondary-functions/information-functions/last_insert_id

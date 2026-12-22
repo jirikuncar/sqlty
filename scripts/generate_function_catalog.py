@@ -592,6 +592,7 @@ MARIADB_FORMS = {
     "date_add(date, interval)": "sql-functions/date-time-functions/date_add",
     "date_sub(date, interval)": "sql-functions/date-time-functions/date_sub",
     "get_format(type, format)": "sql-functions/date-time-functions/get_format",
+    "kdf(key_str, salt[, info[, kdf_name[, width]]])": "sql-functions/secondary-functions/encryption-hashing-and-compression-functions/kdf",
     "nextval(sequence_name)": "sql-structure/sequences/sequence-functions/nextval",
     "lastval(sequence_name)": "sql-structure/sequences/sequence-functions/lastval",
     "master_gtid_wait(gtid_list[, timeout])": "sql-functions/secondary-functions/miscellaneous-functions/master_gtid_wait",
