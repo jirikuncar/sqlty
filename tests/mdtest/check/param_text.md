@@ -121,8 +121,8 @@ def twice(conn: psycopg.Connection, flag: bool) -> None:
 
 A `json` or `jsonb` parameter takes a JSON document, without the `NaN` and `Infinity` that
 Python's `json.dumps` writes. An array parameter takes an array literal in braces, after
-optional subscript ranges, not JSON's brackets. A cast on the parameter converts the text in
-SQL, and the items of an array literal are not read.
+optional subscript ranges, not JSON's brackets. A parameter with a cast is not judged, and the
+items of an array literal are not read.
 
 `schema.sql`:
 
@@ -157,6 +157,32 @@ def patch(conn: psycopg.Connection, body: str) -> None:
     # error: [param-type-mismatch] "parameter 1 is "{'a': 1}", which is not valid JSON"
     conn.execute("INSERT INTO docs (body) VALUES (%s)", (draft,))
     conn.execute("INSERT INTO docs (body) VALUES (%s)", (body,))
+```
+
+## JSON text for asyncpg
+
+An asyncpg connection encodes a `str` with the JSON codec `set_type_codec` gave it, so the
+text is a value and not the document the server reads.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE docs (body jsonb, raw json, ref uuid);
+```
+
+```python
+import json
+import asyncpg
+from sqlty import SQL
+from sqlty.drivers.asyncpg import execute
+
+async def save(conn: asyncpg.Connection) -> None:
+    await conn.set_type_codec("jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
+    await conn.execute("INSERT INTO docs (body) VALUES ($1)", "hello")
+    await conn.execute("INSERT INTO docs (raw) VALUES ($1)", "hello")
+    await execute(conn, SQL("INSERT INTO docs (body) VALUES ($1)"), "hello")
+    # error: [param-type-mismatch] "parameter 1 is 'hello', which is not valid input for uuid"
+    await conn.execute("INSERT INTO docs (ref) VALUES ($1)", "hello")
 ```
 
 ## MySQL and SQLite are not judged
