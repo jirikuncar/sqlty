@@ -160,7 +160,10 @@ A module in a folder without `__init__.py`, other than the project's directory o
 `src`, MUST be importable by its bare stem only from modules of that same folder, as
 CPython puts a script's own folder first on `sys.path`. Two such folders may each hold a
 module of the same stem; each importer MUST bind its own folder's module, and an importer
-elsewhere neither. The cost is linear in the modules: each folder's own modules are seen
+elsewhere neither. A folder without `__init__.py` nested in such a folder MUST be importable
+from it by its dotted path (`lib.rows` for `scripts/lib/rows.py` in `scripts/run.py`), as a
+namespace package, unless the project's directory or its `src` holds a package or module of
+that name, which CPython prefers wherever it is on `sys.path`. The cost is linear in the modules: each folder's own modules are seen
 over the shared index, never copied per folder.
 Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlty-project/tests/workspace.rs::a_script_folder_binds_its_own_module_of_a_shared_stem, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_script_folder_module_for_its_own_folder
 
