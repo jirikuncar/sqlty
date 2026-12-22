@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -224,6 +225,29 @@ def test_lint_builds_what_the_hooks_of_the_changed_files_need() -> None:
     assert f"extension=$(has '{hooks['sqlty-check-examples']['files']}')" in step["run"]
     assert f"extension=$(has '{hooks['sqlty-rewrite-examples']['files']}')" in step["run"]
     assert f"node=$(has '{hooks['vscode-check']['files']}')" in step["run"]
+
+
+@pytest.mark.parametrize(("changed", "every_file"), [("prek.toml", True), ("README.md", False)])
+def test_lint_checks_every_file_when_a_hook_changes(
+    tmp_path: Path, changed: str, every_file: bool
+) -> None:
+    import yaml
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("commit", "-qm", "base", "--allow-empty")
+    git("tag", "base")
+    (tmp_path / changed).touch()
+    git("add", changed)
+    git("commit", "-qm", "change")
+    lint = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text())["jobs"]["lint"]
+    [step] = [step for step in lint["steps"] if step.get("id") == "needs"]
+    output = tmp_path / "output"
+    env = {**os.environ, "BASE": "base", "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, check=True)
+    assert ("range=--all-files" in output.read_text().splitlines()) == every_file
 
 
 def test_the_coverage_workspace_build_leaves_out_the_extension() -> None:
