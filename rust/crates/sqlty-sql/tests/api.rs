@@ -468,6 +468,20 @@ fn schemas_that_extend_another_load_as_on_their_own() {
 }
 
 #[test]
+fn a_clickhouse_star_leaves_out_computed_columns() {
+    let schema = analyzer::load_schema_with_skipped(
+        "CREATE TABLE t (a Int32, b Int32 MATERIALIZED a + 1, c Int32 ALIAS a + 2,
+            d Int32 EPHEMERAL, e Int32 DEFAULT 1) ENGINE = Memory",
+        "clickhouse",
+    )
+    .0;
+    assert_eq!(
+        analyzer::parse("SELECT * FROM t", "clickhouse").star_columns(&schema),
+        [(7, "a, e".to_string())]
+    );
+}
+
+#[test]
 fn star_columns_lists_what_each_select_list_star_stands_for() {
     const SCHEMA: &str = "CREATE TABLE users (id INT, \"order\" INT, team INT);
         CREATE TABLE teams (id INT); CREATE TABLE jobs (id INT, interval INT);
