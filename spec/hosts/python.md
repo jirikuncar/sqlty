@@ -165,7 +165,8 @@ the value (`UUID`, `date`, `datetime`, `time`, `timedelta`, `Decimal`, `int`, `f
 the parameter is a guess, that of an explicit cast or of the other operand of an operator,
 the call MUST NOT be reported for it (`rejected-query` for uses that do not match,
 `param-type-mismatch`) when PostgreSQL has an operator for each use with the sent type, and
-MUST be when it has none. A `str`, `None`, a type that may be `None` and an unknown type are
+MUST be when it has none; of more than eight such parameters in a call, one that does not fit
+MAY keep the findings of the others. A `str`, `None`, a type that may be `None` and an unknown type are
 sent as unknown, so the query types them, as it does every parameter of a driver that sends
 them untyped. A `--sql` string is judged with the arguments of the call it is written in. Go
 and TypeScript drivers send no type of their own, so this holds for Python only.

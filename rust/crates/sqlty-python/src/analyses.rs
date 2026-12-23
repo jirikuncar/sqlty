@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use foldhash::{HashMap, HashSet};
 
+use sqlty_drivers::{by_dialect, Language};
 use sqlty_sql::analyzer::SchemaData;
 use sqlty_sql::analyzer::{
     analyze_params, database_name, param_conflicts, parse, route, row_type, Column, Nullability,
@@ -14,6 +15,8 @@ use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::options::Options;
 use crate::scopes::Key;
+
+const MAX_JUDGED_ALONE: usize = 8;
 
 pub(crate) struct Analysis {
     pub(crate) parsed: Rc<Parsed>,
@@ -173,6 +176,75 @@ impl<'a> Analyses<'a> {
         params
     }
 
+    pub(crate) fn sent_types_fit(
+        &self,
+        query: &str,
+        passed: &[crate::scopes::Param],
+        params: &[Param],
+    ) -> HashSet<Key> {
+        let driver = by_dialect(Language::Python, self.options.dialect.name());
+        let guessed: HashSet<Key> = params
+            .iter()
+            .filter(|param| param.guessed && (param.conflict.is_some() || !param.cast))
+            .map(Key::of)
+            .collect();
+        let sent: HashMap<&Key, String> = passed
+            .iter()
+            .filter(|arg| guessed.contains(&arg.key))
+            .filter_map(|arg| {
+                let sql_type = driver?.sent_type(arg.kind.as_deref()?)?;
+                Some((&arg.key, format!("CAST('' AS {sql_type})")))
+            })
+            .collect();
+        let fits = |only: Option<&Key>| {
+            let judged = |key: &Key| only.is_none_or(|only| only == key);
+            let value = |key: &Key| sent.get(key).filter(|_| judged(key)).map(String::as_str);
+            self.adds_no_rejection(query, &fill(query, value))
+        };
+        let keys = sent.keys().copied();
+        match sent.len() {
+            0 => HashSet::default(),
+            _ if fits(None) => keys.cloned().collect(),
+            2..=MAX_JUDGED_ALONE => keys.filter(|key| fits(Some(key))).cloned().collect(),
+            _ => HashSet::default(),
+        }
+    }
+
+    pub(crate) fn settled_conflicts(
+        &self,
+        query: &str,
+        passed: &[crate::scopes::Param],
+    ) -> Vec<String> {
+        let mut params = self.params(query).unwrap_or_default();
+        params.retain(|param| param.guessed && param.conflict.is_some());
+        if params.is_empty() {
+            return Vec::new();
+        }
+        let fitting = self.sent_types_fit(query, passed, &params);
+        params.retain(|param| fitting.contains(&Key::of(param)));
+        param_conflicts(&params, self.of(query).parsed.dialect())
+            .into_iter()
+            .map(|found| found.message)
+            .collect()
+    }
+
+    fn adds_no_rejection(&self, query: &str, filled: &str) -> bool {
+        let (dialect, schema) = self.routed(query);
+        let Some(rejections) = self.parse(filled, dialect).rejections(schema) else {
+            return false;
+        };
+        let analysis = self.of(query);
+        let known: HashSet<&str> = analysis
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.message.as_str())
+            .collect();
+        query != filled
+            && rejections
+                .iter()
+                .all(|found| known.contains(found.as_str()))
+    }
+
     pub(crate) fn rows(&self, query: &str) -> Rows {
         self.of(query).parsed.rows(self.routed(query).1)
     }
@@ -213,7 +285,11 @@ fn bind(
     } else {
         "?0"
     };
-    let (mut bound, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
+    Some(fill(query, |key| non_null.contains(key).then_some(marker)))
+}
+
+fn fill<'v>(query: &str, value: impl Fn(&Key) -> Option<&'v str>) -> String {
+    let (mut filled, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
     for range in percent_placeholders(query) {
         let key = match query[range.clone()].strip_prefix("%(") {
             Some(named) => Key::Name(named[..named.len() - 2].to_string()),
@@ -222,12 +298,12 @@ fn bind(
                 Key::Index(position)
             }
         };
-        if non_null.contains(&key) {
-            bound.push_str(&query[last..range.start]);
-            bound.push_str(marker);
+        if let Some(value) = value(&key) {
+            filled.push_str(&query[last..range.start]);
+            filled.push_str(value);
             last = range.end;
         }
     }
-    bound.push_str(&query[last..]);
-    Some(bound)
+    filled.push_str(&query[last..]);
+    filled
 }

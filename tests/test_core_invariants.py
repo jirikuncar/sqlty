@@ -90,12 +90,16 @@ def _value_asserted(texts: list[str], configured: str, reads: dict[str, str]) ->
     )
 
 
-def _send_asserted(texts: list[str], package: str, strict: list[str]) -> bool:
+def _send_asserted(texts: list[str], package: str, sends: dict[str, Any]) -> bool:
+    sent = (ROOT / "tests/mdtest/check/sent_param_types.md").read_text()
+    types = [host.rpartition(".")[2] for host in sends.get("types", {})]
+    if types:
+        return all(re.search(rf": {host}\b", sent) for host in types)
     return any(
         re.search(rf"expects {re.escape(host)}(\[[^\]]*\])?, got str", text)
         for text in texts
         if f"import {package}" in text
-        for host in strict
+        for host in sends["strict"]
     )
 
 
@@ -132,7 +136,7 @@ def test_every_driver_entry_is_asserted() -> None:
         unasserted += [
             sends["id"]
             for sends in definition.get("sends", [])
-            if not _send_asserted(texts, package, sends["strict"])
+            if not _send_asserted(texts, package, sends)
         ]
         if definition["driver"]["language"] != "go":
             unasserted += [

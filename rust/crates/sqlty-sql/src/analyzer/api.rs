@@ -530,6 +530,39 @@ impl Parsed {
             && text_source(&self.input.source, self.dialect).is_none()
     }
 
+    /// The `rejected-query` messages of the query, arithmetic on dates, times, intervals and
+    /// JSON judged too; `None` when it does not parse.
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::parse;
+    ///
+    /// let rejections = |sql| parse(sql, "postgres").rejections(None);
+    /// assert_eq!(rejections("SELECT DATE '2026-01-01' - 7"), Some(vec![]));
+    /// assert_eq!(
+    ///     rejections("SELECT DATE '2026-01-01' * 7"),
+    ///     Some(vec!["PostgreSQL has no operator DATE * INT".to_string()])
+    /// );
+    /// assert_eq!(rejections("SELECT now() - TIMESTAMP '2026-01-01'"), Some(vec![]));
+    /// assert_eq!(rejections("SELECT now() + TIME '10:00'"), Some(vec![]));
+    /// assert_eq!(rejections("SELEC"), None);
+    /// ```
+    pub fn rejections(&self, schema: Option<&SchemaData>) -> Option<Vec<String>> {
+        let stmt = self.first()?;
+        let schema = schema.unwrap_or_else(|| empty(self.dialect));
+        let mut analyzer = Analyzer::new(schema, self.dialect);
+        analyzer.diag = Diagnostics::collecting();
+        analyzer.source = text_source(&self.input.source, self.dialect);
+        analyzer.judges_dates = true;
+        let Ok(_) = analyzer.statement_columns(stmt, None);
+        let found = analyzer.diag.located().into_iter();
+        Some(
+            found
+                .filter(|(found, _)| found.rule == Rule::RejectedQuery)
+                .map(|(found, _)| found.message)
+                .collect(),
+        )
+    }
+
     fn analyzed(
         &self,
         schema: Option<&SchemaData>,

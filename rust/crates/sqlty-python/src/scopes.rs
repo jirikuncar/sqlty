@@ -39,6 +39,16 @@ pub enum Key {
     Name(String),
 }
 
+impl Key {
+    /// The key an argument binds `param` by.
+    pub(crate) fn of(param: &sqlty_sql::analyzer::Param) -> Self {
+        match &param.name {
+            Some(name) if !name.is_empty() => Key::Name(name.clone()),
+            _ => Key::Index(param.index),
+        }
+    }
+}
+
 /// An argument passed for a parameter of the query, with its type where the source states it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Param {

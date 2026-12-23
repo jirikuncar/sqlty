@@ -62,6 +62,19 @@ fn has_operator(op: &BinaryOperator, left: Category, right: Category) -> bool {
     left == right || matches!((left, right), (Time, Interval) | (Interval, Time))
 }
 
+fn converts(op: &BinaryOperator, left: Category, right: Category) -> bool {
+    use BinaryOperator::*;
+    use Category::*;
+    match (left, right) {
+        (Date, Time) | (Interval, Time) => matches!(op, Plus | Minus),
+        (Time, Date) => *op == Plus,
+        (Date, Date) => *op == Minus,
+        (Time, Number) => matches!(op, Multiply | Divide),
+        (Number, Time) => *op == Multiply,
+        _ => false,
+    }
+}
+
 fn is_comparison(op: &BinaryOperator) -> bool {
     use BinaryOperator::*;
     matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq)
@@ -142,7 +155,8 @@ impl Analyzer<'_> {
         let (Some(lc), Some(rc)) = (category(l), category(r)) else {
             return;
         };
-        if !has_operator(op, lc, rc) {
+        let undated = self.judges_dates && is_arithmetic(op) && !converts(op, lc, rc);
+        if undated || !has_operator(op, lc, rc) {
             self.no_operator(l, op, r);
         }
     }

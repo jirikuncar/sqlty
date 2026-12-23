@@ -38,6 +38,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) enclosing: Option<Rc<Enclosing<'a>>>,
     pub(super) barring: Option<Clause>,
     pub(super) barred: Option<Rc<Barred>>,
+    pub(super) judges_dates: bool,
 }
 
 impl<'a> Analyzer<'a> {
@@ -60,6 +61,7 @@ impl<'a> Analyzer<'a> {
             enclosing: None,
             barring: None,
             barred: None,
+            judges_dates: false,
         }
     }
 
