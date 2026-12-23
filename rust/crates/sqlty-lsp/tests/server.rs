@@ -104,11 +104,10 @@ impl Workspace for Fake {
         } else {
             Severity::Error
         };
-        let rule = if text.contains("unused") {
-            "unused-cte"
-        } else {
-            "stale-type"
-        };
+        let named = [("unused", "unused-cte"), ("internal", "internal-error")];
+        let rule = (named.iter())
+            .find(|(word, _)| text.contains(word))
+            .map_or("stale-type", |(_, rule)| rule);
         self.checked = text.to_string();
         let inside = text.match_indices("mid").map(|(at, _)| Diagnostic {
             rule: "stale-type".to_string(),
@@ -573,6 +572,15 @@ fn a_quick_fix_ignores_the_rule_on_its_line() {
         edits(&actions[1]),
         &json!([{"range": {"start": end, "end": end}, "newText": "  # sqlty: ignore[stale-type]"}])
     );
+    client.shutdown();
+}
+
+#[test]
+fn no_quick_fix_ignores_an_internal_error() {
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///work/q.py", "internal = bad\n");
+    let actions = quick_fixes(&mut client, "file:///work/q.py", 0, 12);
+    assert_eq!(titles(&actions), ["Fix internal-error"]);
     client.shutdown();
 }
 
