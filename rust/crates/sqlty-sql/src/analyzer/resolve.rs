@@ -175,7 +175,8 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn check_duplicate_names(&self, from: &[TableWithJoins]) {
-        if !self.diag.enabled() || !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::MySql)
+        if !self.diag.enabled()
+            || !matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::MySql(_))
         {
             return;
         }
@@ -259,10 +260,10 @@ impl<'a> Analyzer<'a> {
         };
         match (self.dialect, column) {
             (SqlDialect::Sqlite, "rowid" | "oid" | "_rowid_") => Some(typed("int", "INT")),
-            (SqlDialect::Postgres, "tableoid") => Some(typed("int", "OID")),
-            (SqlDialect::Postgres, "ctid") => Some(typed("str", "TID")),
-            (SqlDialect::Postgres, "xmin" | "xmax") => Some(typed("str", "XID")),
-            (SqlDialect::Postgres, "cmin" | "cmax") => Some(typed("str", "CID")),
+            (SqlDialect::Postgres(_), "tableoid") => Some(typed("int", "OID")),
+            (SqlDialect::Postgres(_), "ctid") => Some(typed("str", "TID")),
+            (SqlDialect::Postgres(_), "xmin" | "xmax") => Some(typed("str", "XID")),
+            (SqlDialect::Postgres(_), "cmin" | "cmax") => Some(typed("str", "CID")),
             _ => None,
         }
     }
@@ -504,10 +505,10 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn whole_row_table<'s>(&self, expr: &Expr, scope: &'s Scope) -> Option<&'s str> {
-        let Expr::Identifier(ident) = expr else {
+        let (SqlDialect::Postgres(_), Expr::Identifier(ident)) = (self.dialect, expr) else {
             return None;
         };
-        if self.dialect != SqlDialect::Postgres || ident.quote_style.is_some() {
+        if ident.quote_style.is_some() {
             return None;
         }
         let name = fold(ident, self.dialect);
@@ -584,7 +585,10 @@ impl<'a> Analyzer<'a> {
         let name = fold(column, self.dialect);
         let unqualified = qualifier.is_none();
         let all: Vec<&Source> = sources(scope, &self.outer).collect();
-        if unqualified && column.quote_style == Some('"') && self.dialect != SqlDialect::Postgres {
+        if unqualified
+            && column.quote_style == Some('"')
+            && !matches!(self.dialect, SqlDialect::Postgres(_))
+        {
             return self.diag.explain_silently();
         }
         if unqualified && all.iter().any(|source| source.reference == name) {
@@ -733,7 +737,7 @@ impl<'a> Analyzer<'a> {
                 c.is_ascii_digit()
                     || c == '_'
                     || c.is_ascii_lowercase()
-                    || (c.is_ascii_uppercase() && self.dialect != SqlDialect::Postgres)
+                    || (c.is_ascii_uppercase() && !matches!(self.dialect, SqlDialect::Postgres(_)))
             })
     }
 

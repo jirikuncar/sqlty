@@ -71,7 +71,7 @@ fn prepared(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option
     let mut walk = Prepare {
         sql,
         dialect,
-        bare_functions: dialect == SqlDialect::Postgres && names_bare_function(sql),
+        bare_functions: matches!(dialect, SqlDialect::Postgres(_)) && names_bare_function(sql),
         integers: spells_integers(sql).then(|| line_starts(sql)),
         depth: 0,
         chained: 0,
@@ -314,7 +314,7 @@ pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>
     if dialect == SqlDialect::Sqlite {
         return parse(sql, dialect).or_else(|| parse(&sqlite_type_names(sql)?, dialect));
     }
-    if dialect != SqlDialect::MySql {
+    if !matches!(dialect, SqlDialect::MySql(_)) {
         return parse(sql, dialect).or_else(|| parse(&respelled_words(sql, dialect)?, dialect));
     }
     let sql = MYSQL_TYPE_FIXES
@@ -326,8 +326,8 @@ pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>
 }
 
 pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> {
-    let sql = iso_types(sql, SqlDialect::Postgres);
-    let dialect = SqlDialect::Postgres.parser_dialect();
+    let sql = iso_types(sql, SqlDialect::POSTGRES);
+    let dialect = SqlDialect::POSTGRES.parser_dialect();
     let mut tokens = Tokenizer::new(dialect.as_ref(), &sql)
         .tokenize_with_location()
         .ok()?;
@@ -336,7 +336,7 @@ pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> 
         let stmt =
             stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || parser.parse_statement()).ok()?;
         if matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
-            return checked(vec![stmt], &sql, SqlDialect::Postgres).map(|read| read.stmts);
+            return checked(vec![stmt], &sql, SqlDialect::POSTGRES).map(|read| read.stmts);
         }
         let at = parser.index();
         let mut hint =
@@ -427,7 +427,7 @@ pub(super) fn parse_input_renumbered(
     if let Some(read) = parse_placeholders(sql, dialect) {
         return (Some(read), None);
     }
-    if dialect != SqlDialect::Postgres || !sql.contains('?') {
+    if !matches!(dialect, SqlDialect::Postgres(_)) || !sql.contains('?') {
         return (None, None);
     }
     let numbered = numbered_with_growth(sql);
@@ -581,7 +581,7 @@ fn empty() -> SetExpr {
 }
 
 fn foreign(data_type: &DataType, dialect: SqlDialect) -> bool {
-    dialect != SqlDialect::MySql
+    !matches!(dialect, SqlDialect::MySql(_))
         && matches!(
             data_type,
             DataType::Set(_) | DataType::SignedInteger | DataType::UnsignedInteger
@@ -605,7 +605,7 @@ fn rejected_statement(stmt: &Statement, dialect: SqlDialect) -> bool {
         if create.columns.iter().any(|col| foreign(&col.data_type, dialect)))
         || matches!(stmt, Statement::Query(query)
             if dialect == SqlDialect::Sqlite && selects_into(&query.body))
-        || dialect == SqlDialect::MySql && assigns_tuple(stmt)
+        || matches!(dialect, SqlDialect::MySql(_)) && assigns_tuple(stmt)
 }
 
 fn assigns_tuple(stmt: &Statement) -> bool {

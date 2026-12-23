@@ -5,17 +5,17 @@ use sqlty_sql::Dialect;
 
 #[test]
 fn arity() {
-    let now = &signatures(Dialect::Postgres, "now")[0];
+    let now = &signatures(Dialect::POSTGRES, "now")[0];
     assert!(now.accepts(0) && !now.accepts(1));
     assert_eq!(now.parameter(0), None);
     assert_eq!(now.parameter_label(0), None);
 
-    let left = &signatures(Dialect::Postgres, "left")[0];
+    let left = &signatures(Dialect::POSTGRES, "left")[0];
     assert_eq!(left.parameter(1), Some(1));
     assert_eq!(left.parameter(2), None);
     assert_eq!(left.parameter_label(1), Some("n: integer"));
 
-    let coalesce = &signatures(Dialect::Postgres, "Coalesce")[0];
+    let coalesce = &signatures(Dialect::POSTGRES, "Coalesce")[0];
     assert!(coalesce.accepts(1) && coalesce.accepts(9) && !coalesce.accepts(0));
     assert_eq!(coalesce.parameter(5), Some(0));
     assert_eq!(coalesce.returns, "anyelement");
@@ -24,7 +24,7 @@ fn arity() {
 #[test]
 fn dialects() {
     let generic = signatures(Dialect::Other("generic"), "left");
-    assert_eq!(generic, signatures(Dialect::Postgres, "left"));
+    assert_eq!(generic, signatures(Dialect::POSTGRES, "left"));
     assert!(signatures(Dialect::ClickHouse, "left").is_empty());
     let duckdb = &signatures(Dialect::Other("duckdb"), "left")[0];
     assert_eq!(
@@ -35,19 +35,19 @@ fn dialects() {
         duckdb.url(),
         "https://duckdb.org/docs/2.0/sql/functions/text.html"
     );
-    let mysql = &signatures(Dialect::MySql, "LEFT")[0];
+    let mysql = &signatures(Dialect::MYSQL, "LEFT")[0];
     assert_eq!((mysql.label, mysql.returns), ("left(str, len)", ""));
     assert_eq!(
         mysql.url(),
         "https://dev.mysql.com/doc/refman/8.4/en/string-functions.html"
     );
-    assert!(signatures(Dialect::Postgres, "no_such_function").is_empty());
+    assert!(signatures(Dialect::POSTGRES, "no_such_function").is_empty());
 }
 
 #[test]
 fn functions_by_prefix() {
     let names = |prefix| -> Vec<_> {
-        with_prefix(Dialect::Postgres, prefix)
+        with_prefix(Dialect::POSTGRES, prefix)
             .map(|overloads| (overloads[0].name, overloads.len()))
             .collect()
     };
@@ -65,7 +65,7 @@ fn functions_by_prefix() {
 
 #[test]
 fn every_overload_documents_its_page() {
-    let url = signatures(Dialect::Postgres, "date_trunc")
+    let url = signatures(Dialect::POSTGRES, "date_trunc")
         .first()
         .expect("date_trunc")
         .url();
@@ -178,12 +178,12 @@ fn each_catalog_links_the_manual_its_header_names() {
     for (text, dialect, name) in [
         (
             include_str!("../functions/postgres.txt"),
-            Dialect::Postgres,
+            Dialect::POSTGRES,
             "upper",
         ),
         (
             include_str!("../functions/mysql.txt"),
-            Dialect::MySql,
+            Dialect::MYSQL,
             "lpad",
         ),
         (

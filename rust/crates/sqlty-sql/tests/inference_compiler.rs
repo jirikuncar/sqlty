@@ -504,12 +504,12 @@ fn an_extending_dialect_reads_the_first_dialect_with_rules_for_a_name() {
     };
     assert_eq!(
         dialects_of("pg.both"),
-        r#"dialects: &[SqlDialect::Postgres, SqlDialect::Other("generic")],"#
+        r#"dialects: &[SqlDialect::POSTGRES, SqlDialect::Other("generic")],"#
     );
-    assert_eq!(dialects_of("my.both"), "dialects: &[SqlDialect::MySql],");
+    assert_eq!(dialects_of("my.both"), "dialects: &[SqlDialect::MYSQL],");
     assert_eq!(
         dialects_of("my.only"),
-        r#"dialects: &[SqlDialect::MySql, SqlDialect::Other("generic")],"#
+        r#"dialects: &[SqlDialect::MYSQL, SqlDialect::Other("generic")],"#
     );
 }
 
