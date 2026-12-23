@@ -290,3 +290,12 @@ fn array_literals() {
         );
     }
 }
+
+#[test]
+fn text_of_another_type() {
+    assert_eq!(problem("INT", "1"), None);
+    assert_eq!(
+        problem("INT", "one").as_deref(),
+        Some("not valid input for integer")
+    );
+}

@@ -121,12 +121,12 @@ CALLS = {
         "WHERE id = %s AND id = ANY(%s)'), (1, []))\n"
         "    cur.execute(SQL[tuple[int, str], tuple[int, list[int]]]('--sql\\nSELECT id, name FROM t "
         "WHERE id = %s AND id = ANY(%s)'), (b'x', 'x'))\n",
-        1,
+        2,
     ),
     "declared variable": (
         "    p = SQL[tuple[int, str], tuple[int, list[int]]]('--sql\\nSELECT id, name FROM t "
         "WHERE id = %s AND id = ANY(%s)')\n    cur.execute(p, (1, []))\n    cur.execute(p, (b'x', 'x'))\n",
-        1,
+        2,
     ),
     "number twice": ("    await pg.fetch('SELECT id FROM t WHERE id = $1 OR id = $1', b'x')\n", 1),
     "empty query": ("    cur.execute('')\n    run('', int)\n", 0),
