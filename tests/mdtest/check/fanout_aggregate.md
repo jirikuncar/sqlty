@@ -181,6 +181,75 @@ z = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM customers c JOIN (orders 
 outer = SQL[tuple[int, float]]("--sql\nSELECT o.id, (SELECT SUM(o.total + i.amount) FROM order_items i JOIN payments p ON p.id = i.order_id) FROM orders o")
 ```
 
+## Key columns matched by an expression
+
+An expression over the other tables of the join has one value per joined row, so it matches
+a key column as a column or a constant does. It must read no column of the table whose key it
+matches, and call no function known to be volatile. A key matched by several tables is matched
+when a row of the aggregated table joins one row of each.
+
+An expression only shows that a join is to-one, never that it repeats rows: `text_ids.id =
+o.id::text` pairs rows one to one, and no key says so.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.rules]
+stale-type = "ignore"
+narrow-type = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE teams (id INTEGER PRIMARY KEY, label TEXT NOT NULL, seats INTEGER NOT NULL);
+CREATE TABLE users (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT);
+CREATE TABLE deliveries (user_id INTEGER NOT NULL, hash TEXT NOT NULL, cost INTEGER NOT NULL, PRIMARY KEY (user_id, hash));
+CREATE TABLE text_ids (id TEXT PRIMARY KEY, cost INTEGER NOT NULL);
+CREATE TABLE notes (id INTEGER PRIMARY KEY, text_id TEXT NOT NULL REFERENCES text_ids);
+CREATE FUNCTION digest_of(value TEXT) RETURNS TEXT LANGUAGE sql AS $$ SELECT md5(value) $$;
+```
+
+```python
+from sqlty import SQL
+
+# error:
+one_table = SQL[tuple[int, int]]("--sql\nSELECT u.id, count(u.id) FROM users u LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(u.name, %(fallback)s) GROUP BY u.id")
+flipped = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND u.name || 'x' = d.hash")
+in_where = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u, deliveries d WHERE d.user_id = u.id AND d.hash = lower(name)")
+constants = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = lower(%(hash)s)")
+user_function = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = digest_of(u.name)")
+subquery = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(u.name, (SELECT max(d2.hash) FROM deliveries d2 WHERE d2.user_id = u.id))")
+two_tables = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN teams t ON t.id = u.team_id JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(u.name, t.label)")
+two_columns = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN teams t ON t.id = u.team_id JOIN deliveries d ON d.user_id = u.id AND d.hash = t.label")
+injective = SQL[tuple[int]]("--sql\nSELECT sum(x.cost) FROM users u JOIN text_ids x ON x.id = u.id::text")
+```
+
+```python
+from sqlty import SQL
+
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+own_column = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(u.name, d.hash)")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+own_in_subquery = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(u.name, (SELECT max(x.id) FROM text_ids x WHERE x.cost = d.cost))")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+unjoined = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id JOIN (SELECT name FROM users) o ON d.hash = lower(o.name)")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+volatile = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = random()::text")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+part_of_key = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.cost = coalesce(u.team_id, 0)")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+not_equal = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash > coalesce(u.name, 'a')")
+# error: [fanout-aggregate] "sum(t.seats) aggregates teams, whose rows repeat once per users row"
+other_table_repeats = SQL[tuple[int]]("--sql\nSELECT sum(t.seats) FROM teams t JOIN users u ON u.team_id = t.id JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(u.name, t.label)")
+
+# users reach text_ids to-one, whose rows notes repeat
+# error: [fanout-aggregate] "sum(u.team_id) aggregates users, whose rows repeat once per notes row"
+beyond = SQL[tuple[int]]("--sql\nSELECT sum(u.team_id) FROM users u JOIN text_ids x ON x.id = lower(u.name) JOIN notes n ON n.text_id = x.id")
+```
+
 ## TPC-H
 
 ```toml
