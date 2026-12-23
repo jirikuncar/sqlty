@@ -79,7 +79,8 @@ unformatted), `text-is-sequence` (a `str` or `bytes` is a sequence of parameters
 `type-form` (an optional type form between the query and its parameters), `named-params`
 (`:name` bound from a struct or map, `::` read as an escaped `:`), `prepares` (returns a
 statement that runs the query later), `runs-prepared` (runs the query of its statement),
-`untyped-parameters` (parameters are sent untyped, so PostgreSQL infers their type);
+`untyped-parameters` (parameters are sent untyped, so PostgreSQL infers their type),
+`json-codecs` (a connection may set its own JSON codec, so a `str` is a value to encode);
 TypeScript: `list-helper` (a call of its tag with an array, after `IN`, is a list of its
 elements), `sends-text` (parameters are checked as the text sent), `undefined-is-null`,
 `serializes-json` (`JSON.stringify`, refusing a `bigint`), `serializes-booleans` (any value),

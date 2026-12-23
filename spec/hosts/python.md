@@ -147,7 +147,14 @@ r[hosts.python.sql.params]
 `P` MUST be checked against the query's parameters (`params-type-mismatch`), and the
 arguments of a call against `P` or the inferred parameter types (`param-count-mismatch`,
 `param-type-mismatch`, `extra-param`).
-Verified by: tests/mdtest/check/typed_params.md, tests/mdtest/check/param_counts.md, tests/mdtest/check/param_types.md, tests/mdtest/check/repeated_params.md
+A `str` whose value the source states and that PostgreSQL's input function for the
+parameter's type rejects MUST be reported, with the text and the reason the ESLint plugin
+gives for the same parameter; text the server takes MUST NOT be. Not read, so not reported:
+a parameter with a cast or without an inferred type, JSON for asyncpg, whose connection may
+encode it with a codec of its own, the items and end of an array literal, date, time and
+interval text that may hold a value, what `json` and `jsonb` reject beyond the syntax of
+JSON, and `json` text after a lone surrogate escape.
+Verified by: tests/mdtest/check/param_text.md, tests/mdtest/check/typed_params.md, tests/mdtest/check/param_counts.md, tests/mdtest/check/param_types.md, tests/mdtest/check/repeated_params.md
 
 r[hosts.python.types.static]
 Row and field types MUST be resolved from source: local and imported classes, aliases,
