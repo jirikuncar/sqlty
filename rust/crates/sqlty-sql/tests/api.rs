@@ -482,6 +482,19 @@ fn a_clickhouse_star_leaves_out_computed_columns() {
 }
 
 #[test]
+fn a_bigquery_star_with_options_or_of_a_struct_is_kept() {
+    let schema = analyzer::load_schema_with_skipped("CREATE TABLE t (id INT64)", "bigquery").0;
+    let stars = |sql: &str| analyzer::parse(sql, "bigquery").star_columns(&schema);
+    assert_eq!(stars("SELECT * FROM t"), [(7, "id".to_string())]);
+    for kept in [
+        "SELECT * EXCEPT (id) FROM t",
+        "SELECT STRUCT(1 AS a).* FROM t",
+    ] {
+        assert_eq!(stars(kept), [], "{kept}");
+    }
+}
+
+#[test]
 fn star_columns_lists_what_each_select_list_star_stands_for() {
     const SCHEMA: &str = "CREATE TABLE users (id INT, \"order\" INT, team INT);
         CREATE TABLE teams (id INT); CREATE TABLE jobs (id INT, interval INT);
@@ -524,6 +537,7 @@ fn star_columns_lists_what_each_select_list_star_stands_for() {
         "SELECT public.users.* FROM public.users",
         "SELECT (u).* FROM users u",
         "SELECT * FROM users JOIN teams USING (id)",
+        "SELECT * FROM (SELECT 1 AS z) s, teams",
         "SELECT * FROM missing",
         "(WITH users AS (SELECT 1 AS x) SELECT * FROM users) UNION SELECT 2",
         "WITH users AS (SELECT 1) SELECT * FROM users",

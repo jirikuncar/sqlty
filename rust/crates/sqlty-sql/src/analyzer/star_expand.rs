@@ -190,30 +190,20 @@ impl<'a, 's> Stars<'a, 's> {
     }
 
     fn columns(&self, reference: Option<&str>) -> Option<Vec<(String, SchemaColumn)>> {
+        let qualifiers = match reference {
+            None if self.sources.len() > 1 => (self.sources.iter().copied())
+                .map(unquoted_reference)
+                .collect::<Option<Vec<_>>>()?,
+            _ => vec![reference.unwrap_or_default().to_string()],
+        };
         if self.shadowed(reference) || !self.analyzer.star_resolvable(&self.select.from, reference)
         {
             return None;
         }
-        if reference.is_none() && self.sources.len() > 1 {
-            return self.every_column();
-        }
-        let columns = self.analyzer.schema_star_columns(reference, &self.scope)?;
-        let qualifier = reference.unwrap_or_default();
-        Some(
-            columns
-                .into_iter()
-                .map(|col| (qualifier.to_string(), col))
-                .collect(),
-        )
-    }
-
-    fn every_column(&self) -> Option<Vec<(String, SchemaColumn)>> {
-        let qualifiers = (self.sources.iter().copied())
-            .map(unquoted_reference)
-            .collect::<Option<Vec<_>>>()?;
         let mut found = Vec::new();
         for qualifier in qualifiers {
-            let columns = (self.analyzer).schema_star_columns(Some(&qualifier), &self.scope)?;
+            let reference = Some(qualifier.as_str()).filter(|name| !name.is_empty());
+            let columns = self.analyzer.schema_star_columns(reference, &self.scope)?;
             found.extend(columns.into_iter().map(|col| (qualifier.clone(), col)));
         }
         Some(found)
