@@ -112,8 +112,10 @@ Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/imported_f
 
 r[hosts.python.queries-files]
 Named queries in `.sql` files (aiosql, sqlc, PugSQL, PgTyped headers, or one query per
-file) MUST be checked like queries in source.
-Verified by: tests/mdtest/queries/named_queries.md
+file) MUST be checked like queries in source. `check --fix` and the editor's quick fix MUST
+expand a `select-star` they can expand in Python source, to bare column names without
+casts, and edit nothing else in the file.
+Verified by: tests/mdtest/queries/named_queries.md, rust/crates/sqlty-cli/tests/cli/fix-sql-star.md
 
 ## `SQL[R, P]`
 

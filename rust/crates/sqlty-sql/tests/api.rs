@@ -292,8 +292,12 @@ fn expand_star_spells_out_the_columns() {
         "WITH t AS (SELECT 1 AS z) SELECT * FROM t",
         "WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c",
         "WITH c AS (SELECT 1 AS z) SELECT * FROM t, c",
+        "WITH c AS (SELECT 1 AS z) SELECT * FROM t, c x",
+        "WITH u AS (SELECT 1 AS z) SELECT * FROM t, u x",
         "DELETE FROM t",
         "SELECT s.*, t.* FROM (SELECT 1 AS z) s, t",
+        "SELECT * FROM public.t, other.t",
+        "SELECT t.* FROM u AS \"T\", t",
     ] {
         assert_eq!(expand(sql), None, "{sql}");
     }
@@ -461,6 +465,89 @@ fn schemas_that_extend_another_load_as_on_their_own() {
     assert_eq!(alone[3].1[5], "y:INT");
     assert_eq!(alone[5].1[5], "y:INT");
     assert_eq!(alone[7].0, [("limit", "public.wide".to_string())]);
+}
+
+#[test]
+fn a_clickhouse_star_leaves_out_computed_columns() {
+    let schema = analyzer::load_schema_with_skipped(
+        "CREATE TABLE t (a Int32, b Int32 MATERIALIZED a + 1, c Int32 ALIAS a + 2,
+            d Int32 EPHEMERAL, e Int32 DEFAULT 1) ENGINE = Memory",
+        "clickhouse",
+    )
+    .0;
+    assert_eq!(
+        analyzer::parse("SELECT * FROM t", "clickhouse").star_columns(&schema),
+        [(7, "a, e".to_string())]
+    );
+}
+
+#[test]
+fn a_bigquery_star_with_options_or_of_a_struct_is_kept() {
+    let schema = analyzer::load_schema_with_skipped("CREATE TABLE t (id INT64)", "bigquery").0;
+    let stars = |sql: &str| analyzer::parse(sql, "bigquery").star_columns(&schema);
+    assert_eq!(stars("SELECT * FROM t"), [(7, "id".to_string())]);
+    for kept in [
+        "SELECT * EXCEPT (id) FROM t",
+        "SELECT STRUCT(1 AS a).* FROM t",
+    ] {
+        assert_eq!(stars(kept), [], "{kept}");
+    }
+}
+
+#[test]
+fn star_columns_lists_what_each_select_list_star_stands_for() {
+    const SCHEMA: &str = "CREATE TABLE users (id INT, \"order\" INT, team INT);
+        CREATE TABLE teams (id INT); CREATE TABLE jobs (id INT, interval INT);
+        CREATE TABLE steps (exists BOOL);";
+    let schema = analyzer::load_schema_with_skipped(SCHEMA, "postgres").0;
+    let written = |sql: &str| {
+        let mut fixed = sql.to_string();
+        let stars = analyzer::parse(sql, "postgres").star_columns(&schema);
+        for (at, columns) in stars.into_iter().rev() {
+            fixed.replace_range(at..=at, &columns);
+        }
+        fixed
+    };
+    for (sql, expected) in [
+        (
+            "SELECT /* * */ *, count(*) FROM users WHERE id = %s",
+            "SELECT /* * */ id, \"order\", team, count(*) FROM users WHERE id = %s",
+        ),
+        (
+            "SELECT 'é*', u.*, t . * FROM users u JOIN teams t ON t.id = u.team",
+            "SELECT 'é*', u.id, u.\"order\", u.team, t . id FROM users u JOIN teams t ON t.id = u.team",
+        ),
+        (
+            "SELECT * FROM users u JOIN teams t ON true",
+            "SELECT u.id, u.\"order\", u.team, t.id FROM users u JOIN teams t ON true",
+        ),
+        (
+            "SELECT * FROM jobs j, teams",
+            "SELECT j.id, j.interval, teams.id FROM jobs j, teams",
+        ),
+        (
+            "SELECT * FROM teams UNION SELECT * FROM teams",
+            "SELECT id FROM teams UNION SELECT * FROM teams",
+        ),
+    ] {
+        assert_eq!(written(sql), expected);
+    }
+    for kept in [
+        "SELECT \"u\".* FROM users u",
+        "SELECT public.users.* FROM public.users",
+        "SELECT (u).* FROM users u",
+        "SELECT * FROM users JOIN teams USING (id)",
+        "SELECT * FROM (SELECT 1 AS z) s, teams",
+        "SELECT * FROM missing",
+        "(WITH users AS (SELECT 1 AS x) SELECT * FROM users) UNION SELECT 2",
+        "WITH users AS (SELECT 1) SELECT * FROM users",
+        "SELECT * FROM jobs",
+        "SELECT * FROM steps",
+        "DELETE FROM users RETURNING *",
+        "SELECT 1",
+    ] {
+        assert_eq!(written(kept), kept);
+    }
 }
 
 #[test]

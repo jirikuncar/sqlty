@@ -321,6 +321,9 @@ fn checks_only_the_sql_files_queries_names() {
         .check(Path::new("/repo/queries.sql"), text)
         .expect("checks");
     assert_eq!(rules(&found), ["unknown-column"]);
+    let star = "-- name: one\nSELECT * FROM users;\n";
+    let fixed = named.fix(Path::new("/repo/queries.sql"), star);
+    assert_eq!(fixed, Ok(star.replace('*', "id")));
 }
 
 #[test]
