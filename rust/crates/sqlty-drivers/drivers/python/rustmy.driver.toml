@@ -2,7 +2,7 @@
 id = "python.rustmy"
 language = "python"
 package = "rustmy"
-dialects = ["mysql"]
+dialects = ["mysql", "mariadb"]
 placeholders = { default = "percent" }
 behaviours = ["lone-value", "none-is-no-params"]
 via = ["cursor", "acquire"]

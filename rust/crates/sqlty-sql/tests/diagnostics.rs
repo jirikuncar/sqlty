@@ -56,6 +56,14 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE NOT (t.order_id = 1 AND n.a = 1)", &["[foreign-key-mismatch] pair_notes (a, b) references pairs (a, b), compared with p on a only"]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE (t.order_id = 1) IS NOT TRUE", &["[foreign-key-mismatch] pair_notes (a, b) references pairs (a, b), compared with p on a only"]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE coalesce(t.order_id, 1) = 1", &["[foreign-key-mismatch] pair_notes (a, b) references pairs (a, b), compared with p on a only"]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM tags t WHERE t.order_id = max(o.id))", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("sqlite", "SELECT o.id, (SELECT count(*) FROM tags t WHERE t.order_id < max(o.id)) AS n FROM orders o GROUP BY o.id", &[]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT max(o.id) FROM tags t)", &[]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM tags t GROUP BY t.label HAVING count(o.id) = 1)", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM (SELECT label FROM tags) t GROUP BY t.label HAVING count(o.id) = 1)", &[]),
+    ("sqlite", "SELECT o.id FROM orders o GROUP BY o.id HAVING EXISTS (SELECT 1 FROM tags t WHERE t.order_id = max(o.id))", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT id FROM orders WHERE EXISTS (SELECT 1 FROM tags WHERE order_id = max(customer_id))", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM tags t WHERE t.order_id = max((SELECT o.id FROM tags LIMIT 1)))", &[]),
     ("postgres", "SELECT 1 FROM payments p JOIN customers c ON NOT (p.order_id = c.id)", &["[foreign-key-mismatch] payments.order_id references orders.id, not customers.id", "[entity-mismatch] payments.order_id holds orders keys, customers.id holds customers keys"]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON NOT (p.a = n.a AND lower(p.b::text) = 'x')", &[]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a AND lower(p.b::text) = n.b::text", &[]),
@@ -398,11 +406,11 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT row_number() FROM orders", &["[rejected-query] PostgreSQL rejects window function `row_number` without OVER"]),
     ("postgres", "SELECT note FROM orders GROUP BY note HAVING count(*) OVER () > 1", &["[rejected-query] PostgreSQL rejects window functions in HAVING"]),
     ("postgres", "SELECT rank(1) WITHIN GROUP (ORDER BY id), sum(count(*)) OVER () FROM orders GROUP BY id", &[]),
-    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE p.order_id = max(o.id))", &[]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE p.order_id = max(o.id))", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
     ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE count(p.id + o.id) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
     ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE sum(amount) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
     ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments WHERE count(*) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
-    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments WHERE count((SELECT o.id)) > 1)", &[]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments WHERE count((SELECT o.id)) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
     ("postgres", "SELECT id FROM orders WHERE pg_catalog.count(*) > 1 AND order_count() > 0", &[]),
     ("sqlite", "SELECT id FROM orders WHERE max(id, 1) > 0 AND json_group_array(id) IS NOT NULL", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
     ("mysql", "SELECT id FROM orders WHERE count(*) > 1", &[]),
@@ -1065,9 +1073,58 @@ fn each_write_to_a_view_is_judged_as_the_database_does() {
     check(VIEW_WRITES, view_writes);
 }
 
+const FLAVORED: &str = "
+CREATE TABLE users (id INT, name TEXT, doc JSON, CONSTRAINT users_pkey PRIMARY KEY (id));
+CREATE TABLE notes (body TEXT, seen TIMESTAMPTZ);
+CREATE TABLE copied AS SELECT lower('a') AS name;
+CREATE SEQUENCE shop.ids;
+CREATE INDEX notes_body ON notes (body);
+";
+
+#[rustfmt::skip]
+const FLAVORS: &[Case] = &[
+    ("mariadb", "INSERT INTO users (id) VALUES (1) RETURNING id", &[]),
+    ("mysql", "INSERT INTO users (id) VALUES (1) RETURNING id", &["[rejected-query] MySQL has no `RETURNING`; MariaDB has it with dialect = \"mariadb\""]),
+    ("mysql", "UPDATE users SET id = 1 WHERE id = 2 RETURNING id", &["[rejected-query] MySQL has no `RETURNING`; MariaDB has it with dialect = \"mariadb\""]),
+    ("mariadb", "UPDATE users SET id = 1 WHERE id = 2 RETURNING id", &["[rejected-query] MariaDB has no `UPDATE ... RETURNING`"]),
+    ("mariadb", "VALUES ROW(1), ROW(2)", &["[rejected-query] MariaDB has no `VALUES ROW(...)`"]),
+    ("mariadb", "SELECT 1 FROM users u, LATERAL (SELECT u.id) d", &["[rejected-query] MariaDB has no `LATERAL`"]),
+    ("mariadb", "SELECT doc -> '$.a' FROM users", &["[rejected-query] MariaDB has no `->` operator; use JSON_EXTRACT(...)"]),
+    ("mariadb", "SELECT doc ->> '$.a' FROM users", &["[rejected-query] MariaDB has no `->>` operator; use JSON_UNQUOTE(JSON_EXTRACT(...))"]),
+    ("mariadb", "SELECT CAST(name AS JSON) FROM users", &["[rejected-query] MariaDB has no `CAST(... AS JSON)`"]),
+    ("mariadb", "SELECT JSON_VALUE(doc, '$.a' RETURNING SIGNED) FROM users", &["[rejected-query] MariaDB has no `JSON_VALUE(... RETURNING type)`"]),
+    ("mariadb", "SELECT JSON_VALUE(doc, '$.a'), CURRENT_TIMESTAMP FROM users", &[]),
+    ("mariadb", "SELECT NEXT VALUE FOR shop.ids, NEXTVAL(shop.ids)", &[]),
+    ("mariadb", "SELECT NEXTVAL(1), NEXTVAL(shop.*)", &["[unsupported-syntax] expression `NEXTVAL(1)` is not typed", "[unsupported-syntax] expression `NEXTVAL(shop.*)` is not typed"]),
+    ("mariadb", "SELECT NEXT VALUE FOR lost", &["[unknown-table] sequence `lost` is not defined in the schema"]),
+    ("mariadb", "SELECT NEXT VALUE FOR (1)", &[]),
+    ("mariadb", "SELECT name VALUE FOR UPDATE", &["[unknown-column] column `name` does not exist: the query has no FROM"]),
+];
+
+fn flavored(dialect: &str, sql: &str) -> Vec<String> {
+    let schema = analyzer::load_schema_with_skipped(FLAVORED, dialect).0;
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, dialect, Some(&schema));
+    found
+        .into_iter()
+        .map(|d| format!("[{}] {}", d.rule.name(), d.message))
+        .collect()
+}
+
+#[test]
+fn each_flavor_rejects_what_its_server_does() {
+    check(FLAVORS, flavored);
+}
+
+#[test]
+fn a_sequence_is_unknown_only_to_a_schema() {
+    let sql = "SELECT NEXT VALUE FOR lost";
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, "mariadb", None);
+    assert!(found.iter().all(|d| d.rule != Rule::UnknownTable));
+}
+
 #[test]
 fn a_dialect_is_named_as_its_database() {
-    let names = ["clickhouse", "snowflake"]
+    let names = ["mariadb", "clickhouse", "snowflake"]
         .map(|dialect| analyzer::parse("SELECT 1", dialect).dialect().database());
-    assert_eq!(names, ["ClickHouse", "snowflake"]);
+    assert_eq!(names, ["MariaDB", "ClickHouse", "snowflake"]);
 }

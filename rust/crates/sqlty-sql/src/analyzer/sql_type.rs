@@ -742,6 +742,8 @@ fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<String> {
         "DECIMAL" | "UDECIMAL" | "BIGDECIMAL" | "DECFLOAT" => {
             Some(decimal_type(dialect).to_string())
         }
+        "UUID" | "INET4" | "INET6" if dialect == SqlDialect::MARIADB => Some("str".to_string()),
+        "VECTOR" if dialect == SqlDialect::MARIADB => Some("bytes".to_string()),
         "BIT" | "VARBIT" => Some("str".to_string()),
         _ => SQL_TO_PYTHON_TYPE
             .get(base)

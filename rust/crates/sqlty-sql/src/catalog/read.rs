@@ -286,6 +286,7 @@ fn read_statement(
         Some("policy") if postgres => read_policy(stmt, dialect, push, skipped),
         _ if commented && stmt.target("comment").is_some() => read_comment(stmt, dialect, push),
         Some("index") => read_index(stmt, dialect, push),
+        Some("sequence") if dialect == SqlDialect::MARIADB => read_sequence(stmt, dialect, push),
         _ if let Some(instead) = stmt
             .instead_of()
             .filter(|instead| postgres || (dialect == SqlDialect::Sqlite && !instead.rule)) =>
@@ -361,6 +362,29 @@ fn read_create_table(
         Some(_) => {}
         None => skipped.push(("table", stmt.table_name())),
     }
+}
+
+fn read_sequence(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
+    let name = stmt
+        .name_parts_after("sequence")
+        .iter()
+        .map(|part| format!("`{}`", part.replace('`', "``")))
+        .collect::<Vec<_>>()
+        .join(".");
+    let value = if stmt.has_word("unsigned") {
+        "BIGINT UNSIGNED NOT NULL"
+    } else {
+        "BIGINT NOT NULL"
+    };
+    let sql = format!(
+        "CREATE TABLE {name} (next_not_cached_value {value}, minimum_value {value}, \
+         maximum_value {value}, start_value {value}, increment BIGINT NOT NULL, \
+         cache_size BIGINT UNSIGNED NOT NULL, cycle_option TINYINT UNSIGNED NOT NULL, \
+         cycle_count BIGINT NOT NULL)"
+    );
+    created(&sql, dialect)
+        .into_iter()
+        .for_each(|create| push(OpKind::Table(Box::new(create), Vec::new())));
 }
 
 fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {

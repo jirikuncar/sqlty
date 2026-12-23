@@ -1254,6 +1254,29 @@ fn open_disk(root: &Path) -> Workspace {
 }
 
 #[test]
+fn a_dialect_flag_without_releases_rejects_a_configured_version() {
+    let root = disk_project("versioned-flag", &[("sqlty.toml", "version = \">=16\"\n")]);
+    let options = Options {
+        flags: Flags {
+            dialect: Some("mariadb".to_string()),
+            ..Flags::default()
+        },
+        discovery: Discovery::new(Box::new(Disk), &root),
+        version: (3, 14),
+        extra_roots: Vec::new(),
+        force_exclude: false,
+        parse: true,
+    };
+    let error = Workspace::open(std::slice::from_ref(&root), Shared(Arc::new(Disk)), options)
+        .and_then(|mut workspace| workspace.settings(&root.join("q.py")).map(|_| ()))
+        .err();
+    assert!(error.is_some_and(|error| {
+        error.contains("version is not supported with --dialect mariadb")
+    }));
+    fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn warns_about_the_sqruff_dialect_a_check_ignores() {
     let root = disk_project(
         "sqruff-dialect",

@@ -61,7 +61,7 @@ placeholder no argument names, and any `?` placeholder (mattn/go-sqlite3 leaves 
 is `param-count-mismatch`, and with `SQL[R, P]` each value fits its parameter
 (`param-type-mismatch`). On PostgreSQL by position, as pgx's and lib/pq's `database/sql`
 drivers drop the names, so the values are checked as other arguments are (a query read
-with pgx's `@name`s is `r[hosts.go.drivers.named]`). On MySQL the
+with pgx's `@name`s is `r[hosts.go.drivers.named]`). On MySQL and MariaDB the
 call is `param-count-mismatch`, since go-sql-driver/mysql rejects named arguments. Other
 dialects, and a call that also passes a `sql.Out` or a value without a name, are not
 checked.

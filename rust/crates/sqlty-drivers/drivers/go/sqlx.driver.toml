@@ -2,7 +2,7 @@
 id = "go.sqlx"
 language = "go"
 package = "github.com/jmoiron/sqlx"
-dialects = ["postgres", "mysql", "sqlite"]
+dialects = ["postgres", "mysql", "sqlite", "mariadb"]
 mappers = [
     "github.com/jmoiron/sqlx.Unsafe",
     "github.com/jmoiron/sqlx.MapperFunc",

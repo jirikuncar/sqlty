@@ -31,6 +31,10 @@ function there or in `HAVING`, a window function such as `row_number` without `O
 write: in PostgreSQL a materialized view, a view that is not automatically updatable or a
 view column that is an expression, with no `INSTEAD OF` trigger or `DO INSTEAD` rule for
 the statement; in SQLite any view without an `INSTEAD OF` trigger.
+It also reports what one database rejects though a close one takes it: `RETURNING` in
+MySQL, and in MariaDB `UPDATE ... RETURNING`, the `->` and `->>` operators, `CAST(... AS
+JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(... RETURNING type)`.
+
 In a TypeScript template checked by the ESLint plugin with node-postgres or postgres.js, it
 reports a value right after `IN`, which the driver sends as one parameter that PostgreSQL does
 not parse there: use `IN ${sql(ids)}` with postgres.js, `= ANY(${ids})` (`<> ALL(${ids})`
@@ -127,6 +131,11 @@ operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:
 sqlite3 binds `NULL` to a skipped `?n`. Aggregate and window functions are judged in the
-`postgres` and `sqlite` dialects; an aggregate in a subquery that reads only outer columns
-belongs to the outer query, and is not judged. PostgreSQL also judges the windows a `WINDOW`
+`postgres` and `sqlite` dialects. An aggregate in a subquery that reads only outer columns
+belongs to the query those columns come from: PostgreSQL rejects it where that query holds the
+subquery in `WHERE`, `JOIN ... ON` or `GROUP BY`. SQLite does too, and also rejects it in the
+`WHERE` of a subquery with no `GROUP BY` and no aggregate in its select list. In the `sqlite`
+dialect it is not judged in a subquery's select list, which SQLite drops under `EXISTS`, nor in
+the `HAVING` of a subquery that reads a view, a CTE or a derived table, which some versions accept. One whose columns can't be placed, for want of a schema, is not judged.
+PostgreSQL also judges the windows a `WINDOW`
 definition names; SQLite only those a call uses.

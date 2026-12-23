@@ -133,6 +133,9 @@ impl<'a> Analyzer<'a> {
             ),
             Returns::StrToDate(i) => Ok(self.named_by(args.get(i), str_to_date_type)),
             Returns::DatePart(i) => Ok(self.named_by(args.get(i), date_part_type)),
+            Returns::Sequence(i) => {
+                Ok(args.get(i).map_or(Typed::UNKNOWN, |arg| self.sequence(arg)))
+            }
             Elem(i) => Ok(self.unnested_typed(arg(i)?.sql())),
             Returns::ArrayOf(i) => {
                 let typed = arg(i)?;
@@ -278,7 +281,7 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Inferred<Option<(&'static FunctionRule, RuleArguments)>> {
         let rules = function_rules(name);
-        if rules.is_empty() || self.unreleased(name) {
+        if rules.is_empty() || self.unreleased(name) || self.missing(name) {
             return Ok(None);
         }
         let typed = |position: usize| -> Inferred<Option<Typed>> {

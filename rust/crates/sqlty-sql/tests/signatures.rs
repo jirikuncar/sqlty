@@ -281,4 +281,7 @@ fn a_rule_links_its_page_in_the_manual_or_its_own_url() {
         docs("SELECT v <-> v AS d FROM t", "postgres", &vectors),
         "https://github.com/pgvector/pgvector#vector-operators"
     );
+    let (schema, _) = load_schema_with_skipped("CREATE TABLE t (a INT)", "mariadb");
+    let found = docs("SELECT uuid_v7() AS u", "mariadb", &schema);
+    assert!(found.starts_with("https://mariadb.com/docs/server/reference/"));
 }
