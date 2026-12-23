@@ -427,28 +427,30 @@ impl<'t> IgnoreLines<'t> {
     }
 
     fn read_sql(&mut self) {
-        let highlighted = sqlty_sql::highlight::highlight(self.text, "postgres", None);
-        let mut strings = (highlighted.iter())
-            .filter(|(_, kind)| *kind == Highlight::String)
-            .map(|(range, _)| range)
-            .peekable();
-        for ignore in sql_ignores(self.text, &[]) {
-            while strings
-                .next_if(|range| range.end <= ignore.span.0)
-                .is_some()
-            {}
-            if strings
-                .peek()
-                .is_none_or(|range| ignore.span.0 < range.start)
-            {
-                self.comments
-                    .insert(ignore.line, ignore.span.0..ignore.span.1);
-            }
-        }
-        for (range, kind) in highlighted {
+        let mut comments: Vec<Range<usize>> = Vec::new();
+        for (range, kind) in sqlty_sql::highlight::highlight(self.text, "postgres", None) {
             if matches!(kind, Highlight::String | Highlight::Comment) {
                 self.inside
                     .extend(self.lines.line(range.start)..self.lines.line(range.end));
+            }
+            if kind == Highlight::Comment {
+                comments.push(range);
+            }
+        }
+        let mut comments = comments.into_iter().peekable();
+        for ignore in sql_ignores(self.text, &[]) {
+            let (start, end) = ignore.span;
+            while comments.next_if(|comment| comment.end <= start).is_some() {}
+            match comments
+                .peek()
+                .is_some_and(|comment| comment.start <= start)
+            {
+                true => {
+                    self.comments.insert(ignore.line, start..end);
+                }
+                false => {
+                    self.inside.insert(ignore.line);
+                }
             }
         }
     }
@@ -476,8 +478,8 @@ impl<'t> IgnoreLines<'t> {
     /// The edit that ignores the rules `names` on `line`: merged into the line's
     /// `sqlty: ignore[...]`, put before another comment, or appended. `None` where no
     /// comment can go: inside a multi-line string or comment, on a line ended by `\` in
-    /// Python, or beside a `# type:` comment, which type checkers read only at the start of
-    /// a comment.
+    /// Python, beside a `# type:` comment, which type checkers read only at the start of a
+    /// comment, or after SQL that spells an ignore comment, the one read for the line.
     pub fn ignore(&self, line: usize, names: &BTreeSet<&str>) -> Option<Edit> {
         let (text, sql) = (self.text, self.sql);
         let marker = if sql { "--" } else { "#" };
