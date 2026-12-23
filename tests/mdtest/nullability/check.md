@@ -602,6 +602,10 @@ def values(a: Literal["x", "y"], b: Color, c: dict[str, int], d: Literal["x"] | 
     fetch_all("SELECT %(v)s::text = 'x' AS ok FROM users", Row, v=c)
     fetch_all("SELECT %(v)s::text = 'x' AS ok FROM users", Row, v=d)
 
+def around(x: str) -> None:
+    def inside(a: Literal["x"]) -> None:
+        fetch_all("SELECT %(v)s::text = 'x' AS ok FROM users", Row, v=a)
+
 def variable() -> None:
     names: list[str] = ["a", *"bc"]
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=names)

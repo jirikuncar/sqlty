@@ -46,6 +46,8 @@ pub struct Param {
     pub key: Key,
     /// Spelled as the engine spells parameter types: `int`, `datetime.date`, `list[int]`, `None`.
     pub kind: Option<String>,
+    /// Whether the source proves the value is never `None`, also where `kind` is unknown.
+    pub non_null: bool,
     /// Every text the value can be: a `str` literal, a name bound once to one, or the
     /// values of a `str` enum member or class.
     pub texts: Vec<String>,
@@ -54,6 +56,20 @@ pub struct Param {
     /// The class the value is an instance of as the module spells it, `list[...]` of it for a
     /// list literal: what a composite parameter compares with the composite's fields.
     pub class: Option<String>,
+}
+
+impl Param {
+    /// A parameter known only by its type, never `None` when that is known and not `None`.
+    pub fn of_kind(key: Key, kind: Option<String>) -> Self {
+        Param {
+            key,
+            non_null: kind.as_deref().is_some_and(|kind| kind != "None"),
+            kind,
+            texts: Vec::new(),
+            items: None,
+            class: None,
+        }
+    }
 }
 
 /// Scope ids: 0 is the module, then each function and class in pre-order.
@@ -81,6 +97,7 @@ pub struct Scan<'a> {
     stack: Vec<Scope>,
     pub(crate) types: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) parameters: HashSet<(Scope, &'a str)>,
+    pub(crate) annotations: HashMap<(Scope, &'a str), &'a Expr>,
     pub(crate) generics: HashSet<(Scope, &'a str)>,
     pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) texts: HashMap<(Scope, &'a str), &'a ast::ExprStringLiteral>,
@@ -107,6 +124,7 @@ impl<'a> Scan<'a> {
                 stack: Vec::new(),
                 types: HashMap::new(),
                 parameters: HashSet::new(),
+                annotations: HashMap::new(),
                 generics: HashSet::new(),
                 attributes: HashMap::new(),
                 texts: HashMap::new(),
@@ -171,6 +189,7 @@ impl<'a> Scan<'a> {
         };
         for name in names {
             self.parameters.remove(&(scope, name));
+            self.annotations.remove(&(scope, name));
             self.types.insert((scope, name), None);
         }
     }
@@ -181,6 +200,19 @@ impl<'a> Scan<'a> {
         }
     }
 
+    fn annotated(&mut self, node: &'a ast::StmtAnnAssign, kind: &Option<String>) {
+        let scope = self.stack.last().copied().unwrap_or(0);
+        let first = node
+            .target
+            .as_name_expr()
+            .map(|name| (scope, name.id.as_str()))
+            .filter(|key| !self.types.contains_key(key));
+        self.typed(&[&node.target], kind);
+        if let Some(key) = first {
+            self.annotations.insert(key, &node.annotation);
+        }
+    }
+
     fn typed(&mut self, targets: &[&'a Expr], kind: &Option<String>) {
         let scope = self.stack.last().copied().unwrap_or(0);
         for target in targets {
@@ -188,6 +220,7 @@ impl<'a> Scan<'a> {
                 Expr::Name(name) => {
                     let key = (scope, name.id.as_str());
                     self.parameters.remove(&key);
+                    self.annotations.remove(&key);
                     note(&mut self.types, key, kind.clone());
                 }
                 Expr::Attribute(attr) => {
@@ -241,6 +274,9 @@ impl<'a> Visitor<'a> for Walker<'a> {
                     let kind = class_name(parameter.parameter.annotation.as_deref());
                     let key = (scope, parameter.parameter.name.as_str());
                     self.scan.parameters.insert(key);
+                    if let Some(annotation) = parameter.parameter.annotation.as_deref() {
+                        self.scan.annotations.insert(key, annotation);
+                    }
                     note(&mut self.scan.types, key, kind);
                 }
                 self.scan.generic(scope, node.type_params.as_deref());
@@ -318,7 +354,7 @@ impl<'a> Visitor<'a> for Walker<'a> {
                     Some(Expr::Call(call)) => class_name(Some(&call.func)),
                     _ => None,
                 });
-                self.scan.typed(&[&node.target], &kind);
+                self.scan.annotated(node, &kind);
             }
             _ => {}
         }

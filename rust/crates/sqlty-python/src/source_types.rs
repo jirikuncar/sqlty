@@ -3,15 +3,19 @@
 
 use foldhash::{HashMap, HashSet};
 use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use ruff_python_ast::visitor::{walk_expr, Visitor};
 use ruff_python_ast::{self as ast, Expr};
+use ruff_text_size::{Ranged, TextSize};
 
 use crate::arg_types::ArgTypes;
 use crate::frozen::Table;
 use crate::index::HelperIndex;
 use crate::scopes::{class_of, dotted, literal_type, qualified, Node, Scan, Scope, IMPORTED};
 use crate::types::pydantic::Known;
+use crate::types::resolve::{is_name, TypingAliases};
 use crate::types::symbols::{bound_names, Index, ModuleTypes, Source};
 use crate::types::ty::Ty;
 
@@ -35,6 +39,7 @@ pub struct SourceTypes<'a, 's> {
     names: OnceCell<Option<ModuleTypes<&'s Source>>>,
     classes: RefCell<HashMap<String, Option<String>>>,
     constants: RefCell<HashMap<String, Option<String>>>,
+    without_none: RefCell<HashMap<TextSize, bool>>,
     enums: OnceCell<HashMap<&'s str, crate::types::symbols::StrEnum<'s>>>,
     bound: RefCell<HashMap<Scope, HashMap<&'a str, usize>>>,
 }
@@ -57,6 +62,7 @@ impl<'a, 's> SourceTypes<'a, 's> {
             names: OnceCell::new(),
             classes: RefCell::default(),
             constants: RefCell::default(),
+            without_none: RefCell::default(),
             enums: OnceCell::new(),
             bound: RefCell::default(),
         }
@@ -156,15 +162,7 @@ impl<'a, 's> SourceTypes<'a, 's> {
     fn class(&self, name: Option<String>, stack: &[Scope], parameter: bool) -> Option<String> {
         let name = name?;
         let head = name.split('.').next().unwrap_or_default();
-        let outer = &stack[..stack.len() - usize::from(parameter && !stack.is_empty())];
-        if self.source.is_some_and(|source| source.rebound(head))
-            || outer
-                .iter()
-                .any(|&scope| self.scan.types.contains_key(&(scope, head)))
-            || stack
-                .iter()
-                .any(|&scope| self.scan.generics.contains(&(scope, head)))
-        {
+        if self.hidden(head, stack, parameter) {
             return None;
         }
         if let Some(found) = class_of(Some(name.clone()), self.imported) {
@@ -173,17 +171,58 @@ impl<'a, 's> SourceTypes<'a, 's> {
         if let Some(found) = self.classes.borrow().get(&name) {
             return found.clone();
         }
+        let found = self
+            .names()
+            .and_then(|names| spell(&resolve(names, &name)?));
+        self.classes.borrow_mut().insert(name, found.clone());
+        found
+    }
+
+    fn hidden(&self, head: &str, stack: &[Scope], parameter: bool) -> bool {
+        let outer = &stack[..stack.len() - usize::from(parameter && !stack.is_empty())];
+        self.source.is_some_and(|source| source.rebound(head))
+            || outer
+                .iter()
+                .any(|&scope| self.scan.types.contains_key(&(scope, head)))
+            || stack
+                .iter()
+                .any(|&scope| self.scan.generics.contains(&(scope, head)))
+    }
+
+    fn names(&self) -> Option<&ModuleTypes<&'s Source>> {
         let names = self.names.get_or_init(|| {
             let source = self.source?;
             let module = source.module.as_deref();
             let module = module.or(self.project.and_then(|project| project.module));
             Some(ModuleTypes::new(source, self.index.as_ref(), module))
         });
-        let found = names
-            .as_ref()
-            .and_then(|names| spell(&resolve(names, &name)?));
-        self.classes.borrow_mut().insert(name, found.clone());
-        found
+        names.as_ref()
+    }
+
+    fn annotated_without_none(&self, name: &str, stack: &[Scope]) -> Option<bool> {
+        let (scopes, _, parameter) = self.variable(stack, name)?;
+        let scope = scopes.last().copied().unwrap_or(0);
+        let annotation = *self.scan.annotations.get(&(scope, name))?;
+        if let Some(&found) = self.without_none.borrow().get(&annotation.start()) {
+            return Some(found);
+        }
+        let names = self.names()?;
+        let source = names.source;
+        let mut read = Mentions {
+            aliases: &source.aliases,
+            names: BTreeSet::new(),
+        };
+        read.visit_expr(annotation);
+        let found = !(scope == 0 && source.rebound(name))
+            && !read
+                .names
+                .iter()
+                .any(|head| self.hidden(head, scopes, parameter))
+            && (source.resolver(Known::Imported)).excludes_none(annotation, &source.text, names);
+        self.without_none
+            .borrow_mut()
+            .insert(annotation.start(), found);
+        Some(found)
     }
 
     fn str_enum(
@@ -299,6 +338,12 @@ impl ArgTypes for SourceTypes<'_, '_> {
         Some(name.to_string())
     }
 
+    fn excludes_none(&self, expr: &Expr, stack: &[Scope]) -> bool {
+        expr.as_name_expr()
+            .and_then(|name| self.annotated_without_none(name.id.as_str(), stack))
+            .unwrap_or(false)
+    }
+
     fn qualified(&self, expr: &Expr) -> Option<String> {
         qualified(dotted(expr), self.imported)
     }
@@ -370,6 +415,31 @@ impl ArgTypes for SourceTypes<'_, '_> {
         match receiver {
             Expr::Name(name) => self.type_of(stack, name.id.as_str()),
             _ => None,
+        }
+    }
+}
+
+struct Mentions<'s> {
+    aliases: &'s TypingAliases,
+    names: BTreeSet<String>,
+}
+
+impl Visitor<'_> for Mentions<'_> {
+    #[recursive::recursive]
+    fn visit_expr(&mut self, expr: &Expr) {
+        match expr {
+            Expr::Name(name) => {
+                self.names.insert(name.id.to_string());
+            }
+            Expr::StringLiteral(text) => {
+                if let Some(parsed) = crate::parse::expression(text.value.to_str().trim()) {
+                    self.visit_expr(&parsed.syntax().body);
+                }
+            }
+            Expr::Subscript(sub) if is_name(&sub.value, "Literal", self.aliases) => {
+                self.visit_expr(&sub.value);
+            }
+            _ => walk_expr(self, expr),
         }
     }
 }
