@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -127,6 +127,7 @@ pub(super) struct Virtuals {
     tables: Rc<HashMap<String, Rc<[Column]>>>,
     names: Rc<HashMap<String, Rc<NameIndex>>>,
     keys: Rc<HashMap<String, Vec<String>>>,
+    single: Rc<HashSet<String>>,
     tenancy: Rc<HashMap<String, Rc<Carried>>>,
     pub(super) memo: SubqueryMemo,
 }
@@ -149,6 +150,7 @@ impl Virtuals {
 
     pub(super) fn insert(&mut self, table: String, columns: Vec<Column>) {
         self.set_key(&table, None);
+        self.set_single(&table, false);
         if self.tenancy.contains_key(&table) {
             Rc::make_mut(&mut self.tenancy).remove(&table);
         }
@@ -167,6 +169,22 @@ impl Virtuals {
 
     pub(super) fn key(&self, table: &str) -> Option<&[String]> {
         self.keys.get(table).map(Vec::as_slice)
+    }
+
+    pub(super) fn is_single(&self, table: &str) -> bool {
+        self.single.contains(table)
+    }
+
+    pub(super) fn set_single(&mut self, table: &str, single: bool) {
+        match single {
+            true => {
+                Rc::make_mut(&mut self.single).insert(table.to_string());
+            }
+            false if self.single.contains(table) => {
+                Rc::make_mut(&mut self.single).remove(table);
+            }
+            false => {}
+        }
     }
 
     pub(super) fn carried(&self, table: &str) -> Option<&Carried> {

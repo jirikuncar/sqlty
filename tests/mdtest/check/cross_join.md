@@ -123,5 +123,9 @@ body = SQL("--sql\nWITH a AS (SELECT name FROM users WHERE id > 1) SELECT o.id, 
 # error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
 repeated = SQL("--sql\nWITH a AS (SELECT generate_series(1, 3) AS n FROM users WHERE id = 1) SELECT o.id, a.n FROM orders o LEFT JOIN a ON true")
 # error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+renamed = SQL("--sql\nWITH a AS (SELECT u.name FROM users u (name, id) WHERE u.id = 'x') SELECT o.id, a.name FROM orders o LEFT JOIN a ON true")
+# error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+inner_cte = SQL("--sql\nWITH a AS (SELECT name FROM users WHERE id = 1) SELECT s.id FROM (WITH a AS (SELECT name FROM users) SELECT o.id, a.name FROM orders o LEFT JOIN a ON true) s CROSS JOIN a")
+# error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
 shadowed = SQL("--sql\nWITH a AS (WITH users AS (SELECT user_id AS id FROM orders) SELECT id FROM users WHERE id = 1) SELECT o.id, a.id AS a FROM orders o LEFT JOIN a ON true")
 ```
