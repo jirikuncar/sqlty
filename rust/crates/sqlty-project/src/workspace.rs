@@ -6,6 +6,7 @@ use rayon::prelude::*;
 use sqlty_python::calls::Helper;
 use sqlty_python::checker::{self, Diagnostic, SiteKind};
 use sqlty_python::diagnostic::{FieldKey, Found};
+use sqlty_python::edit::apply_edits;
 use sqlty_python::index::{
     defines_helpers, helpers_of, Builder, HelperIndex, Module as Indexed, Roots,
 };
@@ -1664,6 +1665,11 @@ impl Workspace {
 
     /// `text` as `sqlty check --fix` writes it.
     pub fn fix(&mut self, path: &Path, text: &str) -> Result<String, String> {
+        if path.extension().is_some_and(|ext| ext == "sql") {
+            let found = self.check_queries(path, text)?;
+            let edits = found.into_iter().flat_map(|diagnostic| diagnostic.fix);
+            return Ok(apply_edits(text, edits.collect()).0);
+        }
         let settings = self.settings(path)?;
         let (helpers, parsed) = self.updated(path, text, &settings);
         let checker = Checker::of(&settings, Some(&helpers));

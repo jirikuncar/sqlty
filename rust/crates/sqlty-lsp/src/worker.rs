@@ -7,7 +7,7 @@ use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, MessageType, On
 use crate::editor::{diff, LineIndex};
 use crate::highlight;
 use crate::model::Workspace;
-use crate::requests::{FORMAT, REWRITE, STRIP};
+use crate::requests::{FIX_ALL, FORMAT, REWRITE, STRIP};
 use crate::session::{Job, Settings, Shared};
 use crate::transport::Outgoing;
 
@@ -242,7 +242,7 @@ where
     let (text, version) = shared
         .documents()
         .get(uri)
-        .filter(|d| d.python())
+        .filter(|d| d.python() || (d.sql() && kind == FIX_ALL))
         .map(|d| (d.text.clone(), d.version))?;
     let path = crate::uri::to_path(uri)?;
     let workspace = workspaces.of(&path, shared)?;

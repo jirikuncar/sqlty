@@ -440,6 +440,18 @@ fn literals_comments_and_operators() {
 
 #[test]
 fn an_unterminated_token_ends_the_colors() {
+    for unterminated in ["$$b", "$x$b", "'b", "\"b", "/* b"] {
+        let sql = format!("SELECT 1 -- a\n{unterminated}");
+        assert_eq!(
+            colored(&sql, "postgres"),
+            [
+                ("SELECT", Highlight::Keyword),
+                ("1", Highlight::Number),
+                ("-- a", Highlight::Comment),
+            ],
+            "{unterminated}"
+        );
+    }
     assert_eq!(
         colored("SELECT 1 FROM t WHERE x = 'ab", "postgres"),
         [
