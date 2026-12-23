@@ -704,14 +704,14 @@ impl Workspace {
 
     fn scripts<'m>(&mut self, named: impl Iterator<Item = &'m PathBuf>) -> Scripts {
         let mut scripts = Scripts::default();
-        let named: Vec<(PathBuf, &PathBuf)> = named
+        let mut named: Vec<(PathBuf, &PathBuf)> = named
             .filter_map(|path| Some((self.packages.package_root(path)?.to_path_buf(), path)))
             .collect();
+        named.sort_by(|a, b| a.0.cmp(&b.0));
+        named.dedup_by(|a, b| a.0 == b.0);
         for (folder, resolved) in named {
-            if !scripts.folders.contains_key(&folder) {
-                let search = self.search(resolved);
-                scripts.folders.insert(folder, search);
-            }
+            let search = self.search(resolved);
+            scripts.folders.insert(folder, search);
         }
         for folder in scripts.folders.keys() {
             let Listing::Entries(entries) = self.files.list(folder) else {

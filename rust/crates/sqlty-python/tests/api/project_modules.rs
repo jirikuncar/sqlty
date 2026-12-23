@@ -5,8 +5,11 @@ use sqlty_python::project::{Kind, Read};
 struct Tree(Vec<&'static str>);
 
 impl Files for Tree {
-    fn read(&self, _: &Path) -> Read {
-        Read::Missing
+    fn read(&self, path: &Path) -> Read {
+        match self.0.iter().any(|file| Path::new(file) == path) {
+            true => Read::Text(Vec::new()),
+            false => Read::Missing,
+        }
     }
 
     fn list(&self, path: &Path) -> Listing {
@@ -57,6 +60,58 @@ fn a_module_is_named_by_its_packages_then_by_each_root() {
     assert_eq!(names("/elsewhere/.hidden.py", &["."]), [".hidden"]);
     assert_eq!(names("/elsewhere/run", &[]), ["run"]);
     assert_eq!(names("/__init__.py", &[]), ["__init__"]);
+}
+
+#[test]
+fn a_file_of_a_namespace_folder_is_named_from_the_script_folder() {
+    let packages = Packages::new(Box::new(Tree(vec![
+        "/w/scripts/run.py",
+        "/w/scripts/lib/rows.py",
+        "/w/scripts/lib/deep/__init__.py",
+        "/w/scripts/regular/__init__.py",
+        "/w/scripts/regular/rows.py",
+        "/w/scripts/shadowed.py",
+        "/w/scripts/shadowed/rows.py",
+        "/w/scripts/json/rows.py",
+        "/w/scripts/email/__init__.py",
+        "/w/scripts/email/plain/rows.py",
+        "/w/scripts/taken/rows.py",
+        "/w/scripts/module/rows.py",
+        "/w/scripts/not-a-name/rows.py",
+        "/w/src/taken/__init__.py",
+        "/w/src/module.py",
+    ])));
+    let folder = Path::new("/w/scripts");
+    let roots = [PathBuf::from("/w/src")];
+    for (path, expected) in [
+        ("lib/rows.py", Some("lib.rows")),
+        ("lib/deep/__init__.py", Some("lib.deep")),
+        ("email/plain/rows.py", Some("email.plain.rows")),
+        ("run.py", None),
+        ("regular/rows.py", None),
+        ("shadowed/rows.py", None),
+        ("json/rows.py", None),
+        ("taken/rows.py", None),
+        ("module/rows.py", None),
+        ("not-a-name/rows.py", None),
+    ] {
+        let name = packages.namespaced(folder, &folder.join(path), &roots, (3, 14));
+        assert_eq!(name.as_deref(), expected, "{path}");
+    }
+    assert_eq!(
+        packages.namespaced(folder, Path::new("/w/src/module.py"), &roots, (3, 14)),
+        None
+    );
+    for (path, expected) in [
+        ("/w/scripts/regular/rows.py", Some("/w/scripts")),
+        ("/w/scripts/lib/rows.py", Some("/w/scripts/lib")),
+        ("/", None),
+    ] {
+        assert_eq!(
+            packages.package_root(Path::new(path)),
+            expected.map(Path::new)
+        );
+    }
 }
 
 #[test]
