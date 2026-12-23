@@ -37,7 +37,10 @@ pub(super) fn keywords(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
     };
     let prev = tokens.last();
     let before = tokens.len().checked_sub(2).map(|i| &tokens[i]);
-    let distinct_on = matches!(dialect, SqlDialect::Postgres | SqlDialect::Other("duckdb"));
+    let distinct_on = matches!(
+        dialect,
+        SqlDialect::Postgres(_) | SqlDialect::Other("duckdb")
+    );
     match prev {
         None => STATEMENTS.to_vec(),
         Some(tok) if tok.text == ";" => STATEMENTS.to_vec(),
@@ -85,7 +88,7 @@ fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
     };
     let statement = statement(tokens, at);
     let dml = matches!(statement, "UPDATE" | "DELETE" | "INSERT");
-    let returning = dialect != SqlDialect::MySql;
+    let returning = !matches!(dialect, SqlDialect::MySql(_));
     let duckdb = dialect == SqlDialect::Other("duckdb");
     let mut found: Vec<Keyword> = Vec::new();
     let mut push = |words: &[&'static str]| found.extend(words.iter().map(|w| (*w, None)));
@@ -143,7 +146,7 @@ fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
             if returning {
                 push(&["RETURNING"]);
             }
-            if dialect != SqlDialect::MySql {
+            if !matches!(dialect, SqlDialect::MySql(_)) {
                 push(&["FROM"]);
             }
         }
@@ -155,7 +158,7 @@ fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
             if returning {
                 push(&["RETURNING"]);
             }
-            if dialect == SqlDialect::MySql {
+            if matches!(dialect, SqlDialect::MySql(_)) {
                 push(&["ON DUPLICATE KEY UPDATE"]);
             } else {
                 push(&["ON CONFLICT"]);

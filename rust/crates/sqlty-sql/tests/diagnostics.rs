@@ -1043,3 +1043,10 @@ fn view_writes(dialect: &str, sql: &str) -> Vec<String> {
 fn each_write_to_a_view_is_judged_as_the_database_does() {
     check(VIEW_WRITES, view_writes);
 }
+
+#[test]
+fn a_dialect_is_named_as_its_database() {
+    let names = ["clickhouse", "snowflake"]
+        .map(|dialect| analyzer::parse("SELECT 1", dialect).dialect().database());
+    assert_eq!(names, ["ClickHouse", "snowflake"]);
+}

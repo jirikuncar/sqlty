@@ -39,8 +39,8 @@ const CLICKHOUSE: Manual = Manual {
 
 fn manual(dialect: SqlDialect) -> &'static Manual {
     match dialect {
-        SqlDialect::Postgres => &POSTGRES,
-        SqlDialect::MySql => &MYSQL,
+        SqlDialect::POSTGRES => &POSTGRES,
+        SqlDialect::MYSQL => &MYSQL,
         SqlDialect::Sqlite => &SQLITE,
         SqlDialect::ClickHouse => &CLICKHOUSE,
         SqlDialect::Other(_) => &DUCKDB,

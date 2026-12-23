@@ -11,13 +11,13 @@ reasoning = "text() binds :name parameters from a mapping on every backend; SQLT
 
 [[calls]]
 id = "python.sqlalchemy.execute-text"
-methods = ["execute"]
+methods = ["execute", "scalar", "scalars", "stream", "stream_scalars"]
 on = "any"
 wraps = ["sqlalchemy.text", "sqlalchemy.sql.text", "sqlalchemy.sql.expression.text"]
 params = "mapping"
 keywords = ["parameters", "params"]
 chained-reads = false
-reference = "SQLAlchemy 2.1 source, Connection.execute(statement, parameters=None) and Session.execute(statement, params=None)"
+reference = "SQLAlchemy 2.1 source, Connection.execute, scalar and scalars(statement, parameters=None), AsyncConnection.stream and stream_scalars(statement, parameters=None), Session.execute, scalar and scalars(statement, params=None)"
 docs = "https://docs.sqlalchemy.org/en/21/core/connections.html#sqlalchemy.engine.Connection.execute"
 versions = ">=2.0"
-reasoning = "A connection or session runs a text() statement with one mapping; SQLTy does not check rows read from its Result."
+reasoning = "A connection or session runs a text() statement with one mapping, whichever of these methods returns its result; SQLTy does not check the rows read."

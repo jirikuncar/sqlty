@@ -193,7 +193,7 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
     if let Some(merged) = merge(&left, &right, dialect) {
         return merged;
     }
-    let postgres = dialect == SqlDialect::Postgres;
+    let postgres = matches!(dialect, SqlDialect::Postgres(_));
     if postgres {
         match (is_unknown_literal(&left), is_unknown_literal(&right)) {
             (true, false) => return Some(right),
@@ -205,8 +205,8 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         literal.sql.is_none()
             && python_kind(literal) == Some("int")
             && match dialect {
-                SqlDialect::Postgres => operand_type(other) == Some("SMALLINT"),
-                SqlDialect::MySql => operand_type(other) == Some("UBIGINT"),
+                SqlDialect::Postgres(_) => operand_type(other) == Some("SMALLINT"),
+                SqlDialect::MySql(_) => operand_type(other) == Some("UBIGINT"),
                 _ => false,
             }
     };
@@ -231,7 +231,7 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         let elem = common_type(elem(x), elem(y), dialect)?.sql?;
         return Some(Typed::of_sql(&format!("ARRAY<{elem}>"), dialect));
     }
-    if dialect == SqlDialect::MySql {
+    if matches!(dialect, SqlDialect::MySql(_)) {
         fn mysql_category(typed: &Typed) -> Option<&str> {
             match python_kind(typed) {
                 Some("bool") if typed.sql.is_none() => Some("BOOLEAN"),

@@ -125,7 +125,7 @@ impl Analyzer<'_> {
         let _ = select.selection.visit(&mut used);
         let _ = select.having.visit(&mut used);
         let _ = order_by.iter().try_for_each(|key| key.visit(&mut used));
-        if self.dialect == SqlDialect::Postgres {
+        if matches!(self.dialect, SqlDialect::Postgres(_)) {
             used.found.extend(parents);
         }
         for name in used.found {
@@ -150,8 +150,7 @@ impl Analyzer<'_> {
 
     fn placing_database(&self) -> Option<&'static str> {
         match self.dialect {
-            SqlDialect::Postgres => Some("PostgreSQL"),
-            SqlDialect::Sqlite => Some("SQLite"),
+            SqlDialect::Postgres(_) | SqlDialect::Sqlite => Some(self.dialect.database()),
             _ => None,
         }
     }
