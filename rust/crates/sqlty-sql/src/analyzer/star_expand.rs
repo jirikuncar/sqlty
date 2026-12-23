@@ -6,6 +6,7 @@ use sqlparser::ast::{
     Expr, ObjectName, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr,
     Statement, TableFactor, WildcardAdditionalOptions,
 };
+use sqlparser::keywords::ALL_KEYWORDS;
 use sqlparser::tokenizer::Location;
 
 use super::ast::leftmost_select;
@@ -89,7 +90,7 @@ pub(super) fn star_columns<'s>(
             first.clone_from(&col.ident);
         }
         let names = names.join(", ");
-        if !reads_as_columns(&names, columns.len(), analyzer.dialect) {
+        if !read_as_columns(&columns, analyzer.dialect) {
             return None;
         }
         found.push((options.wildcard_token.0.span.start, names));
@@ -97,19 +98,26 @@ pub(super) fn star_columns<'s>(
     Some(found)
 }
 
-fn reads_as_columns(names: &str, count: usize, dialect: SqlDialect) -> bool {
-    let Some(Statement::Query(query)) = parse_first(&format!("SELECT {names} FROM t"), dialect)
-    else {
+fn read_as_columns(columns: &[(String, SchemaColumn)], dialect: SqlDialect) -> bool {
+    let keyword = |name: &str| {
+        let upper = name.to_ascii_uppercase();
+        ALL_KEYWORDS.binary_search(&upper.as_str()).is_ok()
+    };
+    let mut names: Vec<&str> = columns.iter().map(|(_, col)| col.ident.as_str()).collect();
+    let last = names.pop();
+    names.retain(|name| keyword(name));
+    if names.is_empty() && !last.is_some_and(keyword) {
+        return true;
+    }
+    names.extend(last);
+    let sql = format!("SELECT {} FROM t", names.join(", "));
+    let Some(Statement::Query(query)) = parse_first(&sql, dialect) else {
         return false;
     };
     leftmost_select(&query.body).is_some_and(|select| {
-        let column = |item: &SelectItem| {
-            matches!(
-                item,
-                SelectItem::UnnamedExpr(Expr::Identifier(_) | Expr::CompoundIdentifier(_))
-            )
-        };
-        select.projection.len() == count && select.projection.iter().all(column)
+        let named = (select.projection.iter())
+            .filter(|item| matches!(item, SelectItem::UnnamedExpr(Expr::Identifier(_))));
+        named.count() == names.len()
     })
 }
 
