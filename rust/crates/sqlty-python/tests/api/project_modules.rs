@@ -1,6 +1,7 @@
 use crate::common::*;
 use sqlty_python::project::*;
 use sqlty_python::project::{Kind, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 struct Tree(Vec<&'static str>);
 
@@ -112,6 +113,38 @@ fn a_file_of_a_namespace_folder_is_named_from_the_script_folder() {
             expected.map(Path::new)
         );
     }
+}
+
+struct Appearing(Arc<AtomicBool>);
+
+impl Files for Appearing {
+    fn read(&self, _: &Path) -> Read {
+        match self.0.load(Ordering::Relaxed) {
+            true => Read::Text(Vec::new()),
+            false => Read::Missing,
+        }
+    }
+
+    fn list(&self, _: &Path) -> Listing {
+        Listing::Missing
+    }
+}
+
+#[test]
+fn a_file_another_process_adds_is_seen_once_the_answers_are_forgotten() {
+    let added = Arc::new(AtomicBool::new(false));
+    let mut packages = Packages::new(Box::new(Appearing(Arc::clone(&added))));
+    let (path, roots) = (Path::new("/s/lib/rows.py"), [PathBuf::from("/src")]);
+    let hidden = |packages: &Packages| {
+        packages
+            .namespaced(Path::new("/s"), path, &roots, (3, 14))
+            .is_none()
+    };
+    assert!(!hidden(&packages));
+    added.store(true, Ordering::Relaxed);
+    assert!(!hidden(&packages));
+    packages.forget();
+    assert!(hidden(&packages));
 }
 
 #[test]
