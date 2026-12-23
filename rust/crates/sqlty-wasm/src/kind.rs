@@ -4,6 +4,7 @@ pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<&'stat
     if matches!(dialect, Some(SqlDialect::MySql(_))) && sql_type == "TINYINT(1)" {
         return Some("bool");
     }
+    let mariadb = dialect == Some(SqlDialect::MARIADB);
     let name = sql_type.split_once('(').map_or(sql_type, |(name, _)| name);
     Some(match name {
         "BOOLEAN" => "bool",
@@ -31,6 +32,8 @@ pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<&'stat
         "DATE" => "date",
         "TIME" => "time",
         "DATETIME" | "TIMESTAMP" | "TIMESTAMPTZ" => "timestamp",
+        "UUID" | "INET4" | "INET6" if mariadb => "text",
+        "VECTOR" if mariadb => "bytes",
         "UUID" => "uuid",
         "INTERVAL" => "interval",
         "INET" | "CIDR" => "network",

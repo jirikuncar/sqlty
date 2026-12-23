@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::dialect::SqlDialect;
+use super::flavors::Tokens;
 use super::respell::{respell, respell_words};
 use super::tokens::{apply, tokens, Edit, Kind, Token};
 
@@ -18,10 +19,20 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
     let sql = &sql[marker..];
     let tokens = tokens(sql, dialect);
     let mut edits = Vec::new();
+    let mut respelling = Vec::new();
     fixes(sql, &tokens, dialect, &mut edits);
+    if dialect == SqlDialect::MARIADB {
+        let query = Tokens {
+            sql,
+            tokens: &tokens,
+        };
+        for i in 0..tokens.len() {
+            respelling.extend(query.sequence_value(i).into_iter().flatten());
+            respelling.extend(query.column_get(i).into_iter().flatten());
+        }
+    }
     placeholders(sql, &tokens, dialect, &mut edits);
     in_lists(sql, &tokens, &mut edits);
-    let mut respelling = Vec::new();
     respell(sql, &tokens, dialect, &mut respelling);
     let respelled = (!respelling.is_empty()).then(|| {
         respelling.extend(edits.iter().cloned());

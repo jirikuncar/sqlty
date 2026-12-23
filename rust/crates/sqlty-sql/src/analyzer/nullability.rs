@@ -1294,7 +1294,7 @@ impl<'a> Analyzer<'a> {
         match name.as_str() {
             "NVL" if self.coalesces_checked_group(&args, scope, facts) => Nullability::NonNull,
             "NVL" => all_nullable(args.iter().map(|arg| of(arg))),
-            "IF" | "IIF" if args.len() == 3 => any_nullable([of(args[1]), of(args[2])]),
+            "IF" | "IIF" | "NVL2" if args.len() == 3 => any_nullable([of(args[1]), of(args[2])]),
             "LAG" | "LEAD" => match args.as_slice() {
                 [value, _, default] => any_nullable([of(value), of(default)]),
                 _ => Nullability::Nullable,

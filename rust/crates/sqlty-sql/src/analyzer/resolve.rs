@@ -130,6 +130,18 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn unknown_sequence(&self, sequence: &str) {
+        if self.diag.enabled() && self.judges_names() {
+            self.diag.push(NameDiagnostic {
+                table: Some(sequence.to_string()),
+                ..NameDiagnostic::new(
+                    Rule::UnknownTable,
+                    format!("sequence `{sequence}` is not defined in the schema"),
+                )
+            });
+        }
+    }
+
     pub(super) fn check_table_function(&self, factor: &TableFactor) -> bool {
         let (TableFactor::Table {
             name,

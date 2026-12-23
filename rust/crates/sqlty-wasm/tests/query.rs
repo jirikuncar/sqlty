@@ -344,7 +344,8 @@ fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
                 "{ n: number }",
                 "number",
                 "Buffer",
-            ],
+            ]
+            .as_slice(),
         ),
         (
             "sqlite",
@@ -362,7 +363,17 @@ fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
                 "string",
                 "number",
                 "string",
-            ],
+            ]
+            .as_slice(),
+        ),
+        (
+            "mariadb",
+            "CREATE TABLE t (flag TINYINT(1) NOT NULL, big BIGINT UNSIGNED NOT NULL, d DECIMAL(10, 2) NOT NULL, at DATETIME NOT NULL, bits BIT(3) NOT NULL, j JSON NOT NULL, u UUID NOT NULL, ip INET6 NOT NULL);",
+            "SELECT flag, big, d, at, bits, j, u, ip FROM t",
+            [
+                "number", "number", "string", "Date", "Buffer", "unknown", "string", "string",
+            ]
+            .as_slice(),
         ),
     ];
     for (dialect, schema, sql, expected) in cases {
@@ -395,6 +406,11 @@ fn query_rejects_a_typescript_driver_of_another_dialect() {
             "postgres",
             "slonik",
             "driver \"slonik\" is not one of: better-sqlite3, mysql2, pg, postgres",
+        ),
+        (
+            "mariadb",
+            "pg",
+            "driver \"pg\" does not fit dialect \"mariadb\"; use \"mysql2\"",
         ),
     ];
     for (dialect, driver, error) in cases {
@@ -739,9 +755,37 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
     );
     assert_eq!(mysql["database"], "MySQL");
     assert_eq!(go("duckdb", "SELECT 1")["database"], "duckdb");
+    let mariadb = go("mariadb", "SELECT ok FROM t WHERE ok = ?");
+    assert_eq!(mariadb["database"], "MariaDB");
+    assert_eq!(mariadb["params"][0]["placeholder"], "1");
     assert_eq!(
         ask(&json!({"op": "query", "sql": "SELECT 1"})).get("database"),
         None
+    );
+}
+
+#[test]
+fn mariadb_types_are_text_and_bytes_in_go_and_typescript() {
+    let types = |asked: Value| -> Vec<Value> {
+        let mut request = json!({"op": "query", "sql": "SELECT u, a, b, v FROM t", "dialect": "mariadb",
+            "schema": "CREATE TABLE t (u UUID NOT NULL, a INET4 NOT NULL, b INET6 NOT NULL, v VECTOR(3) NOT NULL);"});
+        for (key, value) in asked.as_object().expect("an object") {
+            request[key] = value.clone();
+        }
+        ask(&request)["columns"]
+            .as_array()
+            .expect("columns")
+            .iter()
+            .map(|column| column["type"].clone())
+            .collect()
+    };
+    assert_eq!(
+        types(json!({"language": "go"})),
+        ["string", "string", "string", "[]byte"]
+    );
+    assert_eq!(
+        types(json!({"typescript": {}})),
+        ["string", "string", "string", "Buffer"]
     );
 }
 

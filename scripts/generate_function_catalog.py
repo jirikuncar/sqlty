@@ -4,6 +4,8 @@
     uv run --with duckdb==2.0.0 python scripts/generate_function_catalog.py duckdb
     SQLTY_MYSQL_DSN=mysql://root@127.0.0.1:3306/ \
         uv run --with pymysql python scripts/generate_function_catalog.py mysql
+    SQLTY_MARIADB_DSN=mysql://root@127.0.0.1:3307/ \
+        uv run --with pymysql python scripts/generate_function_catalog.py mariadb
     uv run python scripts/generate_function_catalog.py sqlite
 
 Writes `rust/crates/sqlty-sql/functions/<dialect>.txt`, one overload per line:
@@ -31,6 +33,13 @@ parameter is `ANY`. A table function returns `TABLE`; `duckdb_functions()` lists
 it takes by name (`read_csv(path, header = true)`) after the positional ones, so only as many
 are written as DuckDB binds positionally.
 The page is the documentation page of the function's first category, or of its kind.
+
+MariaDB: the functions the help tables (`mysql.help_topic`) of a MariaDB 12.3 server name a
+page for, with the forms of the `Syntax` section of that page in MariaDB's documentation
+repository (`MARIADB_SOURCE`), read as MySQL's are, and those `MARIADB_FORMS` adds where a
+page gives none; a name the server reports as no function (1305), without arguments and with NULLs, is left out, and so are the
+keywords of syntax written like a call (`MATCH ... AGAINST`, `CONVERT(... USING ...)`) and
+forms whose brackets do not balance.
 
 MySQL: the syntax that the help tables (`mysql.help_topic`) of a MySQL 8.4 server give for
 each function, which the documentation's pages are generated with too; it names parameters
@@ -576,6 +585,103 @@ def sqlite_catalog() -> list[str]:
     ]
 
 
+MARIADB_VERSION = "12.3"
+MARIADB_NO_FUNCTION = 1305
+MARIADB_KEYWORDS = {"against", "convert", "match", "options", "vector"}
+MARIADB_FORMS = {
+    "date_add(date, interval)": "sql-functions/date-time-functions/date_add",
+    "date_sub(date, interval)": "sql-functions/date-time-functions/date_sub",
+    "get_format(type, format)": "sql-functions/date-time-functions/get_format",
+    "kdf(key_str, salt[, info[, kdf_name[, width]]])": "sql-functions/secondary-functions/encryption-hashing-and-compression-functions/kdf",
+    "nextval(sequence_name)": "sql-structure/sequences/sequence-functions/nextval",
+    "lastval(sequence_name)": "sql-structure/sequences/sequence-functions/lastval",
+    "master_gtid_wait(gtid_list[, timeout])": "sql-functions/secondary-functions/miscellaneous-functions/master_gtid_wait",
+    "json_schema_valid(schema, json)": "sql-functions/special-functions/json-functions/json_schema_valid",
+    "st_mlinefromwkb(wkb[, srid])": "sql-statements/geometry-constructors/wkb/st_geomfromwkb",
+    "st_mpointfromwkb(wkb[, srid])": "sql-statements/geometry-constructors/wkb/st_geomfromwkb",
+    "st_mpolyfromwkb(wkb[, srid])": "sql-statements/geometry-constructors/wkb/st_geomfromwkb",
+    "st_multilinestringfromwkb(wkb[, srid])": "sql-statements/geometry-constructors/wkb/st_geomfromwkb",
+    "st_multipointfromwkb(wkb[, srid])": "sql-statements/geometry-constructors/wkb/st_geomfromwkb",
+    "st_multipolygonfromwkb(wkb[, srid])": "sql-statements/geometry-constructors/wkb/st_geomfromwkb",
+    "st_mpolyfromtext(wkt[, srid])": "sql-statements/geometry-constructors/wkt/st_geomfromtext",
+    "st_multipolygonfromtext(wkt[, srid])": "sql-statements/geometry-constructors/wkt/st_geomfromtext",
+}
+MARIADB_DOCS = "https://mariadb.com/docs/server/reference/"
+MARIADB_SOURCE = "https://raw.githubusercontent.com/mariadb-corporation/mariadb-docs/a3fd5a98c013aaa4f1f3a6757520d01b3aef53dd/server/reference/"
+MARIADB_SYNTAX_BLOCK = re.compile(r"^## Syntax\s*\n(?:(?!^## ).)*?```[^\n]*\n(.*?)```", re.S | re.M)
+MARIADB_SPACED_CALL = re.compile(r"\b([A-Z_][A-Z0-9_]*) +\(")
+MARIADB_PAGES = re.compile(r"/reference/(?!data-types/|plugins/)")
+MARIADB_REPEATED = re.compile(r"(\w+), \1, \.\.\.$")
+
+
+def mariadb_page(path: str) -> str:
+    for candidate in (f"{path}.md", f"{path}/README.md"):
+        try:
+            with urllib.request.urlopen(MARIADB_SOURCE + candidate) as response:
+                return response.read().decode()
+        except urllib.error.HTTPError:
+            continue
+    return ""
+
+
+def mariadb_accepts(cursor: Any, call: str) -> bool:
+    try:
+        cursor.execute(f"SELECT {call}")
+    except Exception as error:  # noqa: BLE001  # the server's error code tells
+        return error.args[0] != MARIADB_NO_FUNCTION
+    return True
+
+
+def mariadb_runs(cursor: Any, line: str) -> bool:
+    name, parameters = line.rstrip(")").split("(", 1)
+    required = parameters.split("[", 1)[0]
+    nulls = ", ".join("NULL" for _ in required.split(","))
+    return mariadb_accepts(cursor, f"{name}()") or mariadb_accepts(cursor, f"{name}({nulls})")
+
+
+def mariadb_catalog(dsn: str) -> tuple[str, list[str]]:
+    import pymysql  # noqa: PLC0415  # only this dialect needs it
+
+    url = urllib.parse.urlparse(dsn)
+    conn = pymysql.connect(
+        host=url.hostname or "localhost",
+        port=url.port or 3306,
+        user=url.username or "root",
+        password=url.password or "",
+    )
+    with conn.cursor() as cursor:
+        cursor.execute("SELECT version()")
+        (version,) = cursor.fetchone()
+        if not version.startswith(f"{MARIADB_VERSION}."):
+            raise SystemExit(f"MariaDB {MARIADB_VERSION} expected, found {version}")
+        cursor.execute("SELECT url FROM mysql.help_topic ORDER BY help_topic_id")
+        urls = [url for (url,) in cursor.fetchall() if MARIADB_PAGES.search(url)]
+        lines: dict[str, str] = {}
+        for page in urls:
+            path = page.split("/reference/", 1)[1]
+            found = MARIADB_SYNTAX_BLOCK.search(mariadb_page(path))
+            if not found:
+                continue
+            for syntax in found[1].splitlines():
+                for name, arguments in mysql_calls(MARIADB_SPACED_CALL.sub(r"\1(", syntax)):
+                    parameters = mysql_parameters(arguments)
+                    if parameters is not None:
+                        parameters = MARIADB_REPEATED.sub(r"\1, ...", parameters)
+                    if (
+                        parameters is not None
+                        and parameters.count("[") == parameters.count("]")
+                        and name.lower() not in MARIADB_KEYWORDS
+                    ):
+                        lines.setdefault(f"{name.lower()}({parameters})", path)
+        lines.update(MARIADB_FORMS)
+        lines = {line: doc for line, doc in lines.items() if mariadb_runs(cursor, line)}
+    conn.close()
+    return (
+        f"mysql.help_topic of MariaDB {version} and the Syntax of each topic's page",
+        [f"{line}\t{doc}" for line, doc in lines.items()],
+    )
+
+
 def render(dialect: str, docs: str, source: str, lines: list[str]) -> str:
     header = [
         f"# Built-in functions of {dialect}, from {source}.",
@@ -587,7 +693,7 @@ def render(dialect: str, docs: str, source: str, lines: list[str]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("dialect", choices=["postgres", "duckdb", "mysql", "sqlite"])
+    parser.add_argument("dialect", choices=["postgres", "duckdb", "mysql", "mariadb", "sqlite"])
     args = parser.parse_args()
     match args.dialect:
         case "postgres":
@@ -601,6 +707,10 @@ def main() -> None:
                 SQLITE_DOCS,
                 f"the SQLite 3 documentation and PRAGMA pragma_list of SQLite {sqlite3.sqlite_version}",
                 sqlite_catalog(),
+            )
+        case "mariadb":
+            text = render(
+                "mariadb", MARIADB_DOCS, *mariadb_catalog(os.environ["SQLTY_MARIADB_DSN"])
             )
         case _:
             text = render("mysql", MYSQL_DOCS, *mysql_catalog(os.environ["SQLTY_MYSQL_DSN"]))
