@@ -160,20 +160,13 @@ pub fn analyze_select(
     analyze_with_diagnostics(sql, dialect, schema).0
 }
 
-/// `rejected-query` for each of `params` that PostgreSQL types twice without a common type,
+/// `rejected-query` for each of `params` that the database types twice without a common type,
 /// what [`Parsed::param_conflicts`] reports from [`Parsed::params`].
-pub fn param_conflicts(params: &[Param]) -> Vec<NameDiagnostic> {
-    let found = conflicts(params).map(|message| NameDiagnostic {
-        rule: Rule::RejectedQuery,
-        message,
-        span: None,
-        replacement: None,
-        table: None,
-        column: None,
-        shadowed_by: None,
-        related: Vec::new(),
-    });
-    found.collect()
+pub fn param_conflicts(params: &[Param], dialect: SqlDialect) -> Vec<NameDiagnostic> {
+    let found = conflicts(params, dialect);
+    found
+        .map(|message| NameDiagnostic::new(Rule::RejectedQuery, message))
+        .collect()
 }
 
 /// [`analyze_select`], and why columns are untyped: unknown or ambiguous names, unknown
@@ -221,7 +214,10 @@ pub fn analyze_query(
 /// assert_eq!(ranges.iter().map(|r| &sql[r.clone()]).collect::<Vec<_>>(), ["SELECT 1", "SELECT 'a;b'"]);
 /// ```
 pub fn statement_ranges(sql: &str, dialect: &str) -> Vec<std::ops::Range<usize>> {
-    crate::ddl::statement_ranges(sql, SqlDialect::from_name(dialect) == SqlDialect::MySql)
+    crate::ddl::statement_ranges(
+        sql,
+        matches!(SqlDialect::from_name(dialect), SqlDialect::MySql(_)),
+    )
 }
 
 /// Why `sql` does not parse in `dialect`, as sqlparser words it; `None` when it parses
@@ -560,46 +556,24 @@ impl Parsed {
         if words.with {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
-                analyzer.diag.warn(NameDiagnostic {
-                    rule: Rule::UnusedCte,
-                    message: format!("CTE `{name}` is never read"),
-                    span: None,
-                    replacement: None,
-                    table: None,
-                    column: None,
-                    shadowed_by: None,
-                    related: Vec::new(),
-                });
+                analyzer.diag.warn(NameDiagnostic::new(
+                    Rule::UnusedCte,
+                    format!("CTE `{name}` is never read"),
+                ));
             }
         }
         if words.writes {
             for (message, span) in super::writes::missing_where(stmt) {
                 let _at = analyzer.diag.at(span);
-                analyzer.diag.warn(NameDiagnostic {
-                    rule: Rule::MissingWhere,
-                    message,
-                    span: None,
-                    replacement: None,
-                    table: None,
-                    column: None,
-                    shadowed_by: None,
-                    related: Vec::new(),
-                });
+                analyzer
+                    .diag
+                    .warn(NameDiagnostic::new(Rule::MissingWhere, message));
             }
         }
-        if self.dialect == SqlDialect::Postgres && words.guards {
+        if matches!(self.dialect, SqlDialect::Postgres(_)) && words.guards {
             for (rule, message, span) in super::security::findings(stmt) {
                 let _at = analyzer.diag.at(span);
-                analyzer.diag.warn(NameDiagnostic {
-                    rule,
-                    message,
-                    span: None,
-                    replacement: None,
-                    table: None,
-                    column: None,
-                    shadowed_by: None,
-                    related: Vec::new(),
-                });
+                analyzer.diag.warn(NameDiagnostic::new(rule, message));
             }
         }
         if let Some(message) = skipped(stmt, &self.placeholders, self.dialect) {
@@ -666,14 +640,8 @@ impl Parsed {
         gaps.into_iter()
             .zip(self.bytes(&spans))
             .map(|((rule, message, _), span)| NameDiagnostic {
-                rule,
-                message,
                 span,
-                replacement: None,
-                table: None,
-                column: None,
-                shadowed_by: None,
-                related: Vec::new(),
+                ..NameDiagnostic::new(rule, message)
             })
             .collect()
     }
@@ -692,13 +660,18 @@ impl Parsed {
         if !self.repeats_param(sql) {
             return Vec::new();
         }
-        param_conflicts(&self.params(sql, schema).unwrap_or_default())
+        param_conflicts(&self.params(sql, schema).unwrap_or_default(), self.dialect)
+    }
+
+    /// The dialect the query was parsed in.
+    pub fn dialect(&self) -> SqlDialect {
+        self.dialect
     }
 
     /// Whether a PostgreSQL query `sql`, the text given to [`parse`], uses a placeholder
     /// twice: [`Parsed::param_conflicts`] is empty otherwise.
     pub fn repeats_param(&self, sql: &str) -> bool {
-        self.dialect == SqlDialect::Postgres && repeats_param(self, sql)
+        matches!(self.dialect, SqlDialect::Postgres(_)) && repeats_param(self, sql)
     }
 
     /// What the names of the query's statements stand for, as byte ranges of the
@@ -852,7 +825,7 @@ pub fn returns_rows(sql: &str, dialect: &str) -> bool {
 }
 
 pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
-    matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
+    matches!(dialect, SqlDialect::MySql(_) | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
 #[derive(Default)]
@@ -931,7 +904,7 @@ pub(super) fn params_of(
                 Some((stmt, read.placeholders, rewritten.names))
             };
             let (stmt, placeholders, names) = read(rewritten).or_else(|| {
-                (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
+                (matches!(dialect, SqlDialect::Postgres(_)) && sql.contains('?')).then(|| {
                     read(placeholders::rewrite(
                         sql,
                         Styles {
@@ -975,7 +948,7 @@ pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
         .filter(|&(at, _)| sql.as_bytes().get(at + 1) == Some(&b'('));
     twice('$') && repeats_number(parsed)
         || (named.nth(1).is_some() || twice(':'))
-            && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
+            && placeholders::repeats_name(sql, styles(SqlDialect::POSTGRES))
 }
 
 fn repeats_number(parsed: &Parsed) -> bool {

@@ -46,7 +46,7 @@ pub(crate) fn fold(ident: &Ident, dialect: SqlDialect) -> String {
 }
 
 pub(crate) fn folded(ident: &Ident, dialect: SqlDialect) -> Cow<'_, str> {
-    if dialect == SqlDialect::Postgres && ident.quote_style.is_some() {
+    if matches!(dialect, SqlDialect::Postgres(_)) && ident.quote_style.is_some() {
         Cow::Borrowed(&ident.value)
     } else {
         lowercase(&ident.value)
@@ -72,29 +72,26 @@ pub(super) fn parts(name: &ObjectName, dialect: SqlDialect) -> Vec<String> {
         .collect()
 }
 
+fn key_parts(dialect: SqlDialect) -> usize {
+    match dialect {
+        SqlDialect::Postgres(_) => 2,
+        _ => 1,
+    }
+}
+
 pub(super) fn key_of(parts: &[String], dialect: SqlDialect) -> String {
-    let keep = if dialect == SqlDialect::Postgres {
-        2
-    } else {
-        1
-    };
-    parts[parts.len().saturating_sub(keep)..].join(".")
+    parts[parts.len().saturating_sub(key_parts(dialect))..].join(".")
 }
 
 pub(super) fn name_key(name: &ObjectName, dialect: SqlDialect) -> String {
-    let keep = if dialect == SqlDialect::Postgres {
-        2
-    } else {
-        1
-    };
     let idents = || name.0.iter().filter_map(|part| part.as_ident());
-    let skip = idents().count().saturating_sub(keep);
+    let skip = idents().count().saturating_sub(key_parts(dialect));
     let mut key = String::new();
     for (i, ident) in idents().skip(skip).enumerate() {
         if i > 0 {
             key.push('.');
         }
-        if dialect == SqlDialect::Postgres && ident.quote_style.is_some() {
+        if matches!(dialect, SqlDialect::Postgres(_)) && ident.quote_style.is_some() {
             key.push_str(&ident.value);
         } else if ident.value.is_ascii() {
             key.extend(ident.value.chars().map(|c| c.to_ascii_lowercase()));

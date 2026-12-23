@@ -106,7 +106,7 @@ impl<'a> Analyses<'a> {
             (columns, diagnostics, param_nulls, None)
         };
         if let (true, Some(Some(params))) = (repeats, &params) {
-            diagnostics.extend(param_conflicts(params));
+            diagnostics.extend(param_conflicts(params, parsed.dialect()));
         }
         diagnostics.extend(parsed.version_gaps(database_name(query), self.options.schema));
         let analysis = Rc::new(Analysis {
@@ -208,8 +208,7 @@ fn bind(
     if non_null.is_empty() {
         return Some(query.to_string());
     }
-    let dialect = dialect.to_lowercase();
-    let marker = if dialect == "postgres" || dialect == "postgresql" {
+    let marker = if matches!(dialect.parse(), Ok(sqlty_sql::Dialect::Postgres(_))) {
         "$0"
     } else {
         "?0"
