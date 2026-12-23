@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
@@ -538,34 +538,23 @@ impl Parsed {
         analyzer
     }
 
-    /// The `rejected-query` messages of the query, arithmetic on dates, times, intervals and
-    /// JSON judged too; `None` when it does not parse.
+    /// The ids of the [`sent_value`](super::sent_value)s in the query that PostgreSQL accepts
+    /// wherever they stand: cast to text, tested for `NULL`, or, alone or in arithmetic,
+    /// selected or compared with a value of a type it has the operator for. A value with any
+    /// other use is left out.
     ///
     /// ```
-    /// use sqlty_sql::analyzer::parse;
+    /// use sqlty_sql::analyzer::{parse, sent_value};
     ///
-    /// let rejections = |sql| parse(sql, "postgres").rejections(None);
-    /// assert_eq!(rejections("SELECT DATE '2026-01-01' - 7"), Some(vec![]));
-    /// assert_eq!(
-    ///     rejections("SELECT DATE '2026-01-01' * 7"),
-    ///     Some(vec!["PostgreSQL has no operator DATE * INT".to_string()])
-    /// );
-    /// assert_eq!(rejections("SELECT now() - TIMESTAMP '2026-01-01'"), Some(vec![]));
-    /// assert_eq!(rejections("SELECT now() + TIME '10:00'"), Some(vec![]));
-    /// assert_eq!(rejections("SELEC"), None);
+    /// let (day, id) = (sent_value(1, "DATE"), sent_value(2, "UUID"));
+    /// let sql = format!("SELECT {day} - 7, {id}::text WHERE {id} = 5");
+    /// let accepted = parse(&sql, "postgres").accepted_values(None);
+    /// assert_eq!(accepted.into_iter().collect::<Vec<_>>(), [1]);
     /// ```
-    pub fn rejections(&self, schema: Option<&SchemaData>) -> Option<Vec<String>> {
-        let stmt = self.first()?;
-        let mut analyzer = self.analyzer(schema);
-        analyzer.judges_dates = true;
-        let Ok(_) = analyzer.statement_columns(stmt, None);
-        let found = analyzer.diag.located().into_iter();
-        Some(
-            found
-                .filter(|(found, _)| found.rule == Rule::RejectedQuery)
-                .map(|(found, _)| found.message)
-                .collect(),
-        )
+    pub fn accepted_values(&self, schema: Option<&SchemaData>) -> BTreeSet<usize> {
+        self.first()
+            .map(|stmt| self.analyzer(schema).accepted_values(stmt))
+            .unwrap_or_default()
     }
 
     fn analyzed(

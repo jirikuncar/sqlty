@@ -15,6 +15,7 @@ use super::facts::Facts;
 use super::foreign_keys::Enclosing;
 use super::inference::RuleRef;
 use super::misplaced_calls::Clause;
+use super::sent::Accepted;
 use super::sources::Scope;
 use super::{Inferred, SchemaData};
 use crate::column::Column;
@@ -38,7 +39,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) enclosing: Option<Rc<Enclosing<'a>>>,
     pub(super) barring: Option<Clause>,
     pub(super) barred: Option<Rc<Barred>>,
-    pub(super) judges_dates: bool,
+    pub(super) accepted: Option<Accepted>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -61,7 +62,7 @@ impl<'a> Analyzer<'a> {
             enclosing: None,
             barring: None,
             barred: None,
-            judges_dates: false,
+            accepted: None,
         }
     }
 

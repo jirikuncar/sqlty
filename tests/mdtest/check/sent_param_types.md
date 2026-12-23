@@ -19,6 +19,7 @@ query-param = "query"
 `schema.sql`:
 
 ```sql
+CREATE TABLE totals (n int NOT NULL);
 CREATE TABLE events (id UUID PRIMARY KEY, user_id UUID NOT NULL, state JSONB NOT NULL, day DATE NOT NULL, at TIMESTAMPTZ NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL);
 ```
 
@@ -41,6 +42,7 @@ from db import run
 
 def f(u: UUID, d: date, t: datetime, tm: time, td: timedelta, i: int, x: Decimal, y: float, b: bool) -> None:
     run("SELECT id FROM events WHERE state ? (%(u)s::text) AND user_id = %(u)s", u=u)
+    run("SELECT id FROM events WHERE (%(u)s)::varchar = name OR %(u)s IS NULL OR user_id IN (%(u)s)", u=u)
     run("SELECT id FROM events WHERE %(d)s::text = name OR day = %(d)s", d=d)
     run("SELECT id FROM events WHERE %(t)s::text = name OR at > %(t)s", t=t)
     run("SELECT id FROM events WHERE %(t)s::text = name OR at::time > %(t)s", t=tm)
@@ -57,16 +59,11 @@ def f(u: UUID, d: date, t: datetime, tm: time, td: timedelta, i: int, x: Decimal
 The other operand types a parameter only when the driver sends it untyped.
 
 ```python
-from datetime import date, time, timedelta
+from datetime import date, timedelta
 
 from db import run
 
-def f(d: date, tm: time, td: timedelta) -> None:
-    run("SELECT id FROM events WHERE at + %(tm)s > now()", tm=tm)
-    run("SELECT id FROM events WHERE now() - %(tm)s > at", tm=tm)
-    run("SELECT id FROM events WHERE INTERVAL '1 day' - %(tm)s > now() - at", tm=tm)
-    run("SELECT id FROM events WHERE now() - at > 2 * %(tm)s", tm=tm)
-    run("SELECT id FROM events WHERE now() - at > %(tm)s / 2", tm=tm)
+def f(d: date, td: timedelta) -> None:
     run("SELECT id FROM events WHERE day > %(d)s - 7", d=d)
     run("SELECT id FROM events WHERE day > 7 + %(d)s", d=d)
     run("SELECT id FROM events WHERE day > %(d)s - 7 AND day = %(d)s", d=d)
@@ -85,6 +82,9 @@ from datetime import date, datetime
 from db import run
 
 def f(d: date, t: datetime, i: int) -> None:
+    # error: [rejected-query] "PostgreSQL has no operator UUID = INT"
+    # error: [rejected-query] "PostgreSQL cannot match parameter `u` types TEXT and UUID"
+    run("SELECT id FROM events WHERE user_id = 1 OR %(u)s::text = name OR user_id = %(u)s", u=i)
     # error: [rejected-query] "PostgreSQL cannot match parameter `u` types TEXT and UUID"
     run("SELECT id FROM events WHERE %(u)s::text = name OR user_id = %(u)s", u=i)
     # error: [param-type-mismatch] "parameter 'd' expects int, got datetime.datetime"
@@ -100,25 +100,36 @@ def f(d: date, t: datetime, i: int) -> None:
     run("SELECT id FROM events WHERE n = %(x)s OR name = %(x)s", x=d)
 ```
 
-More than eight such parameters are judged together: one that does not fit keeps every finding.
+## A use that may not take the sent type
+
+Only a cast to text, a test for `NULL`, a comparison and the select list are known to take
+the sent type, so any other use of the parameter keeps the finding.
 
 ```python
-from datetime import date, datetime
+from datetime import date, time
 
 from db import run
 
-def f(d: date, t: datetime) -> None:
-    run("SELECT id FROM events WHERE day IN (%(a)s - 1, %(b)s - 1, %(c)s - 1, %(d)s - 1, %(e)s - 1, %(f)s - 1, %(g)s - 1, %(h)s - 1, %(i)s - 1)", a=d, b=d, c=d, d=d, e=d, f=d, g=d, h=d, i=d)
-    # error: [param-type-mismatch] "parameter 'a' expects int, got datetime.datetime"
-    # error: [param-type-mismatch] "parameter 'b' expects int, got datetime.date"
-    # error: [param-type-mismatch] "parameter 'c' expects int, got datetime.date"
+def f(d: date, tm: time, i: int) -> None:
+    # error: [rejected-query] "PostgreSQL cannot match parameter `x` types DATE and INT"
+    run("SELECT id FROM events WHERE %(x)s::date = day OR n = %(x)s", x=i)
+    # error: [param-type-mismatch] "parameter 'x' expects str, got int"
+    run("SELECT id FROM events WHERE state ? %(x)s", x=i)
+    # error: [param-type-mismatch] "parameter 'x' expects str, got int"
+    run("SELECT name || %(x)s AS label FROM events", x=i)
+    # error: [param-type-mismatch] "parameter 'x' expects int, got datetime.time"
+    run("SELECT id FROM events WHERE n > n * %(x)s", x=tm)
     # error: [param-type-mismatch] "parameter 'd' expects int, got datetime.date"
-    # error: [param-type-mismatch] "parameter 'e' expects int, got datetime.date"
-    # error: [param-type-mismatch] "parameter 'f' expects int, got datetime.date"
-    # error: [param-type-mismatch] "parameter 'g' expects int, got datetime.date"
-    # error: [param-type-mismatch] "parameter 'h' expects int, got datetime.date"
-    # error: [param-type-mismatch] "parameter 'i' expects int, got datetime.date"
-    run("SELECT id FROM events WHERE day IN (%(a)s - 1, %(b)s - 1, %(c)s - 1, %(d)s - 1, %(e)s - 1, %(f)s - 1, %(g)s - 1, %(h)s - 1, %(i)s - 1)", a=t, b=d, c=d, d=d, e=d, f=d, g=d, h=d, i=d)
+    run("SELECT abs(%(d)s - 7) AS days FROM events", d=d)
+    # error: [param-type-mismatch] "parameter 'd' expects int, got datetime.date"
+    run("SELECT id FROM events WHERE n = (SELECT %(d)s - 7)", d=d)
+    # error: [param-type-mismatch] "parameter 'd' expects int, got datetime.date"
+    run("SELECT id FROM events WHERE day > %(d)s - 7 AND n = (%(d)s - 7)::int", d=d)
+    # error: [param-type-mismatch] "parameter 'd' expects int, got datetime.date"
+    run("INSERT INTO totals (n) SELECT %(d)s - 7", d=d)
+    # error: [param-type-mismatch] "parameter 'd' expects int, got datetime.date"
+    # error: [select-star]
+    run("SELECT *, %(d)s * 7 AS x FROM events", d=d)
 ```
 
 ## A type that is not sent

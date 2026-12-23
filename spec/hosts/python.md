@@ -161,15 +161,17 @@ Verified by: tests/mdtest/check/param_text.md, tests/mdtest/check/typed_params.m
 r[hosts.python.sql.sent-types]
 In PostgreSQL, an argument for a `%s` or `%(name)s` placeholder whose type psycopg sends with
 the value (`UUID`, `date`, `datetime`, `time`, `timedelta`, `Decimal`, `int`, `float`,
-`bool`) gives its parameter that type before the query does. Where the query's own type for
-the parameter is a guess, that of an explicit cast or of the other operand of an operator,
-the call MUST NOT be reported for it (`rejected-query` for uses that do not match,
-`param-type-mismatch`) when PostgreSQL has an operator for each use with the sent type, and
-MUST be when it has none; of more than eight such parameters in a call, one that does not fit
-MAY keep the findings of the others. A `str`, `None`, a type that may be `None` and an unknown type are
-sent as unknown, so the query types them, as it does every parameter of a driver that sends
-them untyped. A `--sql` string is judged with the arguments of the call it is written in. Go
-and TypeScript drivers send no type of their own, so this holds for Python only.
+`bool`) gives its parameter that type before the query does. A finding that rests on the
+type the query alone gives the parameter (`rejected-query` for uses that do not match,
+`param-type-mismatch`) MUST NOT be reported when each use of the parameter is one PostgreSQL
+is known to accept for the sent type: a cast to text, `IS [NOT] NULL`, or, alone or in
+arithmetic SQLTy types, a comparison with an operator for both types or an item of the
+outermost select list. Any other use (another cast, a function argument, a stored value, a
+JSON or array operator) MUST keep the finding. A `str`, `None`, a type that may be `None`
+and an unknown type are sent as unknown, so the query types them, as it does every parameter
+of a driver that sends them untyped. A `--sql` string is judged with the arguments of the
+call it is written in. Go and TypeScript drivers send no type of their own, so this holds
+for Python only.
 Verified by: tests/mdtest/check/sent_param_types.md
 
 r[hosts.python.types.static]

@@ -775,7 +775,7 @@ impl<'a> Module<'a, '_> {
             .is_some_and(|driver| driver.does(sqlty_drivers::Behaviour::UntypedParameters, None));
         let json_codecs =
             driver.is_some_and(|driver| driver.does(sqlty_drivers::Behaviour::JsonCodecs, None));
-        let fitting = LazyCell::new(|| self.ctx.analyses.sent_types_fit(query, passed, &params));
+        let accepted = LazyCell::new(|| self.ctx.analyses.accepted_as_sent(query, passed));
         for arg in &args {
             let Some(param) = find(&arg.key) else {
                 continue;
@@ -826,7 +826,7 @@ impl<'a> Module<'a, '_> {
                 postgres,
                 driver,
             )
-            .filter(|_| !(param.guessed && fitting.contains(&arg.key)))
+            .filter(|_| !accepted.contains(&arg.key))
             .or_else(|| {
                 arg.texts
                     .iter()

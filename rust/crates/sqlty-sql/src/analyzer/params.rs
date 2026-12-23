@@ -55,10 +55,6 @@ pub struct Param {
     /// Whether the type is that of an explicit cast (`%s::text`): the server converts
     /// whatever is passed, so the value is not held to it.
     pub cast: bool,
-    /// Whether the type is only what PostgreSQL gives an untyped value here, for an explicit
-    /// cast or the other operand of an operator: a driver that sends the value's own type
-    /// may pass another (`$1 - 7` takes a date).
-    pub guessed: bool,
     /// The SQL type PostgreSQL gives the parameter when the driver sends it untyped, as
     /// asyncpg does, when that differs from `sql_type`: `$1 - INTERVAL '1 day'` compared
     /// with a timestamp is a timestamp only if the driver says so, else an interval. Alone,
@@ -79,7 +75,6 @@ struct Hint {
     values: Option<Option<Vec<crate::values::Value>>>,
     nullability: Nullability,
     cast: bool,
-    guessed: bool,
     untyped: Option<&'static str>,
     conflict: Option<(String, String)>,
     stored: bool,
@@ -143,7 +138,6 @@ impl Hints {
         if hint.typed.python.is_none() && typed.python.is_some() {
             hint.typed = typed;
             hint.cast = true;
-            hint.guessed = true;
         }
     }
 
@@ -220,12 +214,6 @@ impl Hints {
             true => self.add_compared(index, typed),
             false => self.add(index, typed, Nullability::Unknown),
         }
-    }
-
-    fn add_operand(&mut self, index: usize, typed: Typed) {
-        let hint = self.0.entry(index).or_default();
-        hint.guessed |= hint.typed.python.is_none();
-        self.add(index, typed, Nullability::Unknown);
     }
 
     fn add(&mut self, index: usize, typed: Typed, nullability: Nullability) {
@@ -309,7 +297,6 @@ pub(super) fn params_from(
                 sql_type: hint.typed.sql.map(|ty| ty.to_string()),
                 nullability: hint.nullability,
                 cast: hint.cast,
-                guessed: hint.guessed,
                 untyped_sql_type: hint.untyped.map(str::to_string),
                 literal: hint
                     .values
@@ -960,7 +947,7 @@ impl<'a> Analyzer<'a> {
             .iter()
             .find_map(|rule| rule.parameter(self.dialect, self.schema.server(), left, other));
         if let Some(sql_type) = ruled {
-            return out.add_operand(index, self.param_typed(sql_type));
+            return out.add(index, self.param_typed(sql_type), Nullability::Unknown);
         }
         let array = typed.sql().is_some_and(|sql| array_element(sql).is_some());
         let sql_type = match (op, other_type) {
@@ -968,17 +955,17 @@ impl<'a> Analyzer<'a> {
                 return out.add_untyped(index, "INTERVAL");
             }
             (Plus | Minus | Multiply | Divide | Modulo, Some(ty)) if numeric_rank(ty).is_some() => {
-                return out.add_operand(index, strip(typed, self.dialect));
+                return out.add(index, strip(typed, self.dialect), Nullability::Unknown);
             }
             (Plus, Some("TIMESTAMP" | "TIMESTAMPTZ" | "TIME" | "TIMETZ" | "INTERVAL"))
             | (Minus, Some("INTERVAL")) => "INTERVAL",
             (Multiply | Divide, Some("INTERVAL")) if *op == Multiply || !left => "DOUBLE",
             (StringConcat, _) if is_text(&typed) => "TEXT",
             (StringConcat, _) if array => {
-                return out.add_operand(index, typed);
+                return out.add(index, typed, Nullability::Unknown);
             }
             (AtArrow | ArrowAt | PGOverlap, _) if array => {
-                return out.add_operand(index, typed);
+                return out.add(index, typed, Nullability::Unknown);
             }
             (PGBitwiseShiftLeft | PGBitwiseShiftRight | PGOverlap, Some("INET" | "CIDR")) => "INET",
             (Custom(name), Some("INET" | "CIDR")) if matches!(name.as_str(), "<<=" | ">>=") => {
@@ -986,7 +973,7 @@ impl<'a> Analyzer<'a> {
             }
             _ => return,
         };
-        out.add_operand(index, self.param_typed(sql_type));
+        out.add(index, self.param_typed(sql_type), Nullability::Unknown);
     }
 
     fn expr_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) {

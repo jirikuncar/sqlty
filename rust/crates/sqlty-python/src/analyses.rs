@@ -6,8 +6,8 @@ use foldhash::{HashMap, HashSet};
 use sqlty_drivers::{by_dialect, Language};
 use sqlty_sql::analyzer::SchemaData;
 use sqlty_sql::analyzer::{
-    analyze_params, database_name, param_conflicts, parse, route, row_type, Column, Nullability,
-    Param, Parsed, QueryAnalysis, Rows,
+    analyze_params, database_name, param_conflicts, parse, route, row_type, sent_value, Column,
+    Nullability, Param, Parsed, QueryAnalysis, Rows,
 };
 use sqlty_sql::diagnostics::NameDiagnostic;
 use sqlty_sql::json::{JsonShape, JsonValue};
@@ -15,8 +15,6 @@ use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::options::Options;
 use crate::scopes::Key;
-
-const MAX_JUDGED_ALONE: usize = 8;
 
 pub(crate) struct Analysis {
     pub(crate) parsed: Rc<Parsed>,
@@ -176,39 +174,30 @@ impl<'a> Analyses<'a> {
         params
     }
 
-    pub(crate) fn sent_types_fit(
+    pub(crate) fn accepted_as_sent(
         &self,
         query: &str,
         passed: &[crate::scopes::Param],
-        params: &[Param],
     ) -> HashSet<Key> {
         let driver = by_dialect(Language::Python, self.options.dialect.name());
-        let guessed: HashSet<Key> = params
-            .iter()
-            .filter(|param| param.guessed && (param.conflict.is_some() || !param.cast))
-            .map(Key::of)
-            .collect();
         let sent: HashMap<&Key, String> = passed
             .iter()
-            .filter(|arg| guessed.contains(&arg.key))
-            .filter_map(|arg| {
+            .enumerate()
+            .filter_map(|(id, arg)| {
                 let sql_type = driver?.sent_type(arg.kind.as_deref()?)?;
-                Some((&arg.key, format!("CAST('' AS {sql_type})")))
+                Some((&arg.key, sent_value(id, sql_type)))
             })
             .collect();
-        let fits = |only: Option<&Key>| {
-            let judged = |key: &Key| only.is_none_or(|only| only == key);
-            let value = |key: &Key| sent.get(key).filter(|_| judged(key)).map(String::as_str);
-            self.adds_no_rejection(query, &fill(query, value))
-        };
-        let keys = passed.iter().map(|arg| &arg.key);
-        let keys = keys.filter(|key| sent.contains_key(key));
-        match sent.len() {
-            0 => HashSet::default(),
-            _ if fits(None) => keys.cloned().collect(),
-            2..=MAX_JUDGED_ALONE => keys.filter(|key| fits(Some(key))).cloned().collect(),
-            _ => HashSet::default(),
+        if sent.is_empty() {
+            return HashSet::default();
         }
+        let filled = fill(query, |key| sent.get(key).map(String::as_str));
+        let (dialect, schema) = self.routed(query);
+        self.parse(&filled, dialect)
+            .accepted_values(schema)
+            .into_iter()
+            .filter_map(|id| Some(passed.get(id)?.key.clone()))
+            .collect()
     }
 
     pub(crate) fn settled_conflicts(
@@ -217,33 +206,16 @@ impl<'a> Analyses<'a> {
         passed: &[crate::scopes::Param],
     ) -> Vec<String> {
         let mut params = self.params(query).unwrap_or_default();
-        params.retain(|param| param.guessed && param.conflict.is_some());
+        params.retain(|param| param.conflict.is_some());
         if params.is_empty() {
             return Vec::new();
         }
-        let fitting = self.sent_types_fit(query, passed, &params);
-        params.retain(|param| fitting.contains(&Key::of(param)));
+        let accepted = self.accepted_as_sent(query, passed);
+        params.retain(|param| accepted.contains(&Key::of(param)));
         param_conflicts(&params, self.of(query).parsed.dialect())
             .into_iter()
             .map(|found| found.message)
             .collect()
-    }
-
-    fn adds_no_rejection(&self, query: &str, filled: &str) -> bool {
-        let (dialect, schema) = self.routed(query);
-        let Some(rejections) = self.parse(filled, dialect).rejections(schema) else {
-            return false;
-        };
-        let analysis = self.of(query);
-        let known: HashSet<&str> = analysis
-            .diagnostics
-            .iter()
-            .map(|diagnostic| diagnostic.message.as_str())
-            .collect();
-        query != filled
-            && rejections
-                .iter()
-                .all(|found| known.contains(found.as_str()))
     }
 
     pub(crate) fn rows(&self, query: &str) -> Rows {
