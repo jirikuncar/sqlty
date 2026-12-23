@@ -158,6 +158,19 @@ interval text that may hold a value, what `json` and `jsonb` reject beyond the s
 JSON, and `json` text after a lone surrogate escape.
 Verified by: tests/mdtest/check/param_text.md, tests/mdtest/check/typed_params.md, tests/mdtest/check/param_counts.md, tests/mdtest/check/param_types.md, tests/mdtest/check/repeated_params.md
 
+r[hosts.python.sql.sent-types]
+In PostgreSQL, an argument for a `%s` or `%(name)s` placeholder whose type psycopg sends with
+the value (`UUID`, `date`, `datetime`, `time`, `timedelta`, `Decimal`, `int`, `float`,
+`bool`) gives its parameter that type before the query does. Where the query's own type for
+the parameter is a guess, that of an explicit cast or of the other operand of an operator,
+the call MUST NOT be reported for it (`rejected-query` for uses that do not match,
+`param-type-mismatch`) when PostgreSQL has an operator for each use with the sent type, and
+MUST be when it has none. A `str`, `None`, a type that may be `None` and an unknown type are
+sent as unknown, so the query types them, as it does every parameter of a driver that sends
+them untyped. A `--sql` string is judged with the arguments of the call it is written in. Go
+and TypeScript drivers send no type of their own, so this holds for Python only.
+Verified by: tests/mdtest/check/sent_param_types.md
+
 r[hosts.python.types.static]
 Row and field types MUST be resolved from source: local and imported classes, aliases,
 `NewType`, `Annotated`, generics, re-exports and the standard library table, up to a fixed
