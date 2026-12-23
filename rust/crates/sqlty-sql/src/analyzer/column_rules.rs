@@ -15,6 +15,9 @@ impl Analyzer<'_> {
     ) -> (Option<RuleRef>, Option<RuleRef>) {
         let rule = match expr {
             Expr::Nested(inner) => return self.column_rules(inner, scope),
+            Expr::Cast { expr: inner, .. } if self.dialect == SqlDialect::MARIADB => {
+                return (None, self.column_rules(inner, scope).1)
+            }
             Expr::BinaryOp { left, op, right } => {
                 let date_add = matches!(self.dialect, SqlDialect::MySql(_))
                     && matches!(op, BinaryOperator::Plus | BinaryOperator::Minus)

@@ -186,6 +186,7 @@ pub(crate) enum Returns {
     Random,
     Range(usize),
     Multirange(usize),
+    Sequence(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,6 +278,10 @@ impl FunctionRule {
 }
 
 impl FunctionRule {
+    pub(crate) fn flavored(&self) -> bool {
+        self.dialects == [SqlDialect::MARIADB]
+    }
+
     pub(crate) fn available(&self, dialect: SqlDialect, server: Server) -> bool {
         (self.dialects.is_empty() || self.dialects.contains(&dialect))
             && server.extensions.admit(self.extension)

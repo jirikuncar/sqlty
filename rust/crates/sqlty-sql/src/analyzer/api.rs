@@ -29,7 +29,7 @@ use super::preprocess::{
 use super::star_expand::{star_columns, statement_stars};
 use super::text_names::Offsets;
 use super::views::{empty, view_columns};
-use super::{Schema, SchemaData, SkippedObject, ANY};
+use super::{vendor_syntax, Schema, SchemaData, SkippedObject, ANY};
 use crate::column::{Column, Nullability};
 
 /// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
@@ -576,7 +576,9 @@ impl Parsed {
                 analyzer.diag.warn(NameDiagnostic::new(rule, message));
             }
         }
-        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect) {
+        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect)
+            .or_else(|| vendor_syntax::rejected(stmt, self.dialect))
+        {
             analyzer.diag.record(Rule::RejectedQuery, message);
         }
         let mut found = analyzer.diag.located();

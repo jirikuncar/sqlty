@@ -175,7 +175,8 @@ Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlt
 
 r[hosts.python.types.drivers]
 The Python type of a column MUST be what the dialect's reference driver returns with
-default settings (psycopg 3, PyMySQL, `sqlite3`, the DuckDB client), unless `driver` or
+default settings (psycopg 3 for PostgreSQL, PyMySQL for MySQL and MariaDB,
+`sqlite3`, the DuckDB client), unless `driver` or
 `[types]` says otherwise ([adr/0012](../../adr/0012-python-types-follow-the-drivers.md),
 [types reference](../../docs/reference/types.md)).
 Verified by: tests/test_driver_values.py, tests/test_duckdb_types.py, tests/mdtest/postgres/python_types.md, tests/mdtest/postgres/asyncpg_types.md

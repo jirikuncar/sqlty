@@ -8,17 +8,19 @@ to a host's types only through a type map ([hosts/README.md](hosts/README.md)).
 ## Dialects
 
 r[sql.dialect.names]
-`dialect` MUST accept `postgres` (the default), `mysql`, `sqlite` and every other name
-sqlparser-rs knows (`duckdb`, `clickhouse`, `bigquery`, `snowflake`, `mssql`, ... and
+`dialect` MUST accept `postgres` (the default), `mysql`, `sqlite`, `mariadb`
+and every other name sqlparser-rs knows (`duckdb`, `clickhouse`, `bigquery`, `snowflake`, `mssql`, ... and
 `generic`). An unknown name MUST be a configuration error listing the valid ones.
-Verified by: tests/mdtest/type_inference/dialects.md, tests/test_config.py
+Verified by: tests/mdtest/type_inference/dialects.md, tests/test_config.py, tests/mdtest/mariadb/mariadb.md
 
 r[sql.dialect.tiers]
 Support comes in tiers. PostgreSQL 17, MySQL 8.4 and SQLite 3 are specified by the test
-suite: types, nullability, names and rejected SQL. DuckDB has a specified type mapping and
-function catalog. Every other dialect is best effort: it is parsed and typed, its names
+suite: types, nullability, names and rejected SQL. MariaDB 12.3 is
+specified as its differences from MySQL (`r[sql.dialect.mariadb]` and the requirements
+under it). DuckDB has a specified type mapping and function catalog.
+Every other dialect is best effort: it is parsed and typed, its names
 are not checked, and `check` prints a note when a schema is configured.
-Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md, tests/mdtest/mariadb/mariadb.md
 
 r[sql.dialect.generic]
 `generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks
@@ -43,6 +45,61 @@ functions and types of every release up to PostgreSQL 19, such as `error_on_null
 `random(date, date)`, `oid8` and `regdatabase`. The function catalog MUST come from the
 newest release's documentation and name the release that added each function after 14.
 Verified by: tests/mdtest/postgres/postgresql_19.md, tests/mdtest/check/database_versions.md
+
+r[sql.dialect.mariadb]
+`mariadb` MUST parse, check names, read placeholders, report `mysql-sql-marker` and type
+as `mysql` does, with PyMySQL's Python types, except where the requirements below say
+MariaDB 12.3 differs from MySQL 8.4.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.returning]
+In `mariadb`, `INSERT`, `REPLACE` and `DELETE ... RETURNING` MUST return rows, and
+`UPDATE ... RETURNING` MUST be `rejected-query`.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.sequences]
+In `mariadb`, `CREATE SEQUENCE` MUST be part of the schema and a sequence MUST be named by
+`NEXT VALUE FOR s`, `PREVIOUS VALUE FOR s`, `NEXTVAL(s)`, `LASTVAL(s)` and `SETVAL(s, n)`;
+a name no `CREATE SEQUENCE` defines is `unknown-table`. They are `BIGINT` (`BIGINT
+UNSIGNED` for an unsigned sequence): `NEXT VALUE FOR` and `NEXTVAL` never NULL, `PREVIOUS
+VALUE FOR` and `LASTVAL` NULL before the session's first `NEXTVAL`, `SETVAL` NULL when it
+does not move the sequence. A result column without an alias keeps the text as written.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.schema]
+In `mariadb`, a `CREATE TABLE` with `DEFAULT NEXT VALUE FOR s`, `PERSISTENT` columns, vector
+indexes, `IGNORED` indexes or `SYSTEM VERSIONING` MUST be read; a `ROW START` or `ROW END`
+column is never NULL.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.types]
+In `mariadb`, `UUID`, `INET4` and `INET6` columns MUST be `str` and `VECTOR(n)` `bytes`, as
+PyMySQL returns them; text and bytes in Go and TypeScript too, as go-sql-driver/mysql and
+mysql2 return them.
+Verified by: tests/mdtest/mariadb/mariadb.md, rust/crates/sqlty-wasm/tests/query.rs::mariadb_types_are_text_and_bytes_in_go_and_typescript
+
+r[sql.dialect.mariadb.functions]
+The `mariadb` function catalog MUST come from the help tables of a MariaDB 12.3 server: a
+MySQL function MariaDB lacks is `unknown-function`, and every function of the catalog MUST
+be typed, by MySQL's rule where MySQL has the function, else by a rule citing MariaDB's
+documentation.
+Verified by: tests/mdtest/mariadb/mariadb.md, tests/mdtest/type_inference/rule_coverage.md
+
+r[sql.dialect.mariadb.rejected]
+In `mariadb`, MySQL syntax MariaDB rejects MUST be `rejected-query`: the `->` and `->>`
+JSON operators, `CAST(... AS JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(...
+RETURNING type)`.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.vendor-version]
+`version` MUST be a configuration error with `mariadb`: its catalog names no
+release, and MySQL's version ranges do not apply to it.
+Verified by: rust/crates/sqlty-cli/tests/cli/config.md
+
+r[sql.dialect.mysql-returning]
+In `mysql`, a `RETURNING` clause of `INSERT`, `REPLACE`, `UPDATE` or `DELETE` MUST be
+`rejected-query`, naming `dialect = "mariadb"` for MariaDB: MySQL has none.
+Verified by: tests/mdtest/mysql/returning.md
 
 ## Schemas
 
@@ -78,10 +135,10 @@ Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/names/s
 
 r[sql.placeholders.styles]
 `%s`, `%b`, `%t`, `%(name)s`, `%%`, `$1`, `?` and `:name` MUST be read as placeholders in
-the PostgreSQL, MySQL and SQLite dialects, and `@name` and `$name` in SQLite; Go reads
+the PostgreSQL, MySQL, SQLite and MariaDB dialects, and `@name` and `$name` in SQLite; Go reads
 pgx's `@name` in PostgreSQL where `r[hosts.go.placeholders.pgx]` says. A PostgreSQL query that uses both a JSONB `?`
 operator and a `?` placeholder MUST stay uninferred rather than guess which is which. `%` forms are replaced before parsing, as psycopg does.
-Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md
+Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md, tests/mdtest/mariadb/mariadb.md
 
 r[sql.placeholders.unknown-type]
 A placeholder MUST be read as a value of unknown type, so it never stops inference, and as

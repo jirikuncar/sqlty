@@ -32,6 +32,7 @@ pub fn compile(file: &str, name: &str, text: &str) -> Result<String, String> {
     let dialect = match name {
         "POSTGRES" => "SqlDialect::POSTGRES",
         "MYSQL" => "SqlDialect::MYSQL",
+        "MARIADB" => "SqlDialect::MARIADB",
         "SQLITE" => "SqlDialect::Sqlite",
         other => &format!("SqlDialect::Other({:?})", other.to_lowercase()),
     };
