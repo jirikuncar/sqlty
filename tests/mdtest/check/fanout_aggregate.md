@@ -224,6 +224,7 @@ user_function = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN del
 subquery = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(u.name, (SELECT max(d2.hash) FROM deliveries d2 WHERE d2.user_id = u.id))")
 two_tables = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN teams t ON t.id = u.team_id JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(u.name, t.label)")
 two_columns = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN teams t ON t.id = u.team_id JOIN deliveries d ON d.user_id = u.id AND d.hash = t.label")
+enclosing = SQL[tuple[int | None]]("--sql\nSELECT (SELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = lower(o.hash)) FROM deliveries o")
 injective = SQL[tuple[int]]("--sql\nSELECT sum(x.cost) FROM users u JOIN text_ids x ON x.id = u.id::text")
 ```
 

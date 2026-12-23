@@ -1,11 +1,14 @@
+use std::cell::OnceCell;
 use std::ops::ControlFlow;
+use std::slice;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::InTarget;
 use sqlparser::ast::Spanned;
 use sqlparser::ast::{
-    BinaryOperator, Distinct, DuplicateTreatment, Expr, FunctionArguments, GroupByExpr, Ident,
-    JoinConstraint, JoinOperator, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor,
-    TableWithJoins, Value, Visit, Visitor,
+    visit_expressions, BinaryOperator, Distinct, DuplicateTreatment, Expr, FunctionArguments,
+    GroupByExpr, Ident, JoinConstraint, JoinOperator, ObjectNamePart, Query, Select, SelectItem,
+    SetExpr, TableFactor, TableWithJoins, Value, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
@@ -18,6 +21,7 @@ use super::sources::{join_constraint, Scope};
 use crate::catalog::fold;
 use crate::column::Column;
 use crate::diagnostics::Rule;
+use crate::migrations::volatility::{unstable_call, Volatility};
 
 const DUPLICATE_SENSITIVE: [&str; 10] = [
     "SUM",
@@ -75,6 +79,7 @@ impl Analyzer<'_> {
                 .collect(),
             pairs: Vec::new(),
             fixed: Vec::new(),
+            computed: Vec::new(),
         };
         let mut conditions = Vec::new();
         join_conditions(&select.from, &mut conditions, &mut |using, right| {
@@ -86,6 +91,7 @@ impl Analyzer<'_> {
                 self.add_equality(conjunct, scope, &mut graph);
             }
         }
+        let joins = Joins::new(&graph);
         let grouped: Vec<(usize, String)> = match &select.group_by {
             GroupByExpr::Expressions(keys, _) => keys
                 .iter()
@@ -104,7 +110,7 @@ impl Analyzer<'_> {
             }
             let repeated: Option<Vec<(usize, usize)>> = nodes
                 .iter()
-                .map(|&node| graph.multiplier(node).map(|by| (node, by)))
+                .map(|&node| joins.multiplier(node).map(|by| (node, by)))
                 .collect();
             let Some(&(node, by)) = repeated.as_ref().and_then(|found| found.first()) else {
                 continue;
@@ -121,7 +127,7 @@ impl Analyzer<'_> {
                 ),
             );
         }
-        if let Some((from, a, b)) = graph.chasm() {
+        if let Some((from, a, b)) = joins.chasm() {
             self.diag.record(
                 Rule::ChasmJoin,
                 format!(
@@ -130,18 +136,14 @@ impl Analyzer<'_> {
                 ),
             );
         }
-        for a in 0..graph.keys.len() {
-            for b in a + 1..graph.keys.len() {
-                if !graph.one(a, b) && !graph.one(b, a) && graph.linked(a, b) {
-                    self.diag.record(
-                        Rule::UnprovenJoin,
-                        format!(
-                            "the join of {} and {} matches no primary or unique key, so how often it repeats their rows is unknown",
-                            graph.names[a], graph.names[b]
-                        ),
-                    );
-                }
-            }
+        for (a, b) in joins.unproven() {
+            self.diag.record(
+                Rule::UnprovenJoin,
+                format!(
+                    "the join of {} and {} matches no primary or unique key, so how often it repeats their rows is unknown",
+                    graph.names[a], graph.names[b]
+                ),
+            );
         }
     }
 
@@ -179,14 +181,49 @@ impl Analyzer<'_> {
         };
         match (self.column_of(left, scope), self.column_of(right, scope)) {
             (Some(a), Some(b)) if a.0 != b.0 => graph.pairs.push((a, b)),
-            (Some(column), None) if pins(right, &scope[column.0].reference) => {
-                graph.fixed.push(column);
-            }
-            (None, Some(column)) if pins(left, &scope[column.0].reference) => {
-                graph.fixed.push(column);
-            }
+            (Some(column), None) => self.add_value(column, right, scope, graph),
+            (None, Some(column)) => self.add_value(column, left, scope, graph),
             _ => {}
         }
+    }
+
+    fn add_value(&self, column: (usize, String), value: &Expr, scope: &Scope, graph: &mut Graph) {
+        if pins(value, &scope[column.0].reference) {
+            graph.fixed.push(column);
+        } else if let Some(sources) = self.sources_of(value, column.0, scope) {
+            graph.computed.push((sources, column));
+        }
+    }
+
+    fn sources_of(&self, value: &Expr, target: usize, scope: &Scope) -> Option<Vec<usize>> {
+        let volatile = matches!(
+            unstable_call(value, &FxHashMap::default()),
+            Some((Volatility::Volatile, _))
+        );
+        let (mut outside, mut read) = (Vec::new(), Vec::new());
+        columns_in(value, &mut outside);
+        let _: ControlFlow<()> = visit_expressions(value, |expr| {
+            if matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+                read.push(expr.clone());
+            }
+            ControlFlow::Continue(())
+        });
+        if volatile || unqualified(&read) > unqualified(&outside) {
+            return None;
+        }
+        let mut sources = Vec::new();
+        for column in &read {
+            let position = self
+                .locate_column(column, scope)
+                .map(|(reference, ..)| scope.position(&reference));
+            match (position, column) {
+                (Some(Some(node)), _) if node != target => sources.push(node),
+                (Some(None), _) => {}
+                (None, Expr::CompoundIdentifier(parts)) if !names_source(parts, scope) => {}
+                _ => return None,
+            }
+        }
+        Some(sources)
     }
 
     fn using_pairs(&self, using: &[Ident], right: &TableFactor, scope: &Scope, graph: &mut Graph) {
@@ -331,11 +368,24 @@ fn position_of(key: &Expr, items: &[SelectItem]) -> Option<usize> {
     })
 }
 
+fn unqualified(columns: &[Expr]) -> usize {
+    let bare = |column: &&Expr| matches!(column, Expr::Identifier(_));
+    columns.iter().filter(bare).count()
+}
+
+fn names_source(parts: &[Ident], scope: &Scope) -> bool {
+    let mut parts = parts.iter().rev().skip(1);
+    parts
+        .next()
+        .is_some_and(|qualifier| scope.position(&qualifier.value.to_lowercase()).is_some())
+}
+
 struct Graph {
     keys: Vec<Option<Vec<Vec<String>>>>,
     names: Vec<String>,
     pairs: Vec<((usize, String), (usize, String))>,
     fixed: Vec<(usize, String)>,
+    computed: Vec<(Vec<usize>, (usize, String))>,
 }
 
 impl Graph {
@@ -353,66 +403,247 @@ impl Graph {
             })
         })
     }
+}
+
+struct Match<'a> {
+    sources: &'a [usize],
+    node: usize,
+    column: &'a str,
+}
+
+struct Joins<'a> {
+    keys: &'a [Option<Vec<Vec<String>>>],
+    matches: Vec<Match<'a>>,
+    readers: Vec<Vec<usize>>,
+    direct: Vec<(usize, &'a str, Option<usize>)>,
+    neighbors: Vec<Vec<usize>>,
+    constant: Vec<usize>,
+    reachable: Vec<usize>,
+    reached: Vec<OnceCell<FxHashSet<usize>>>,
+    closures: Vec<OnceCell<Closure>>,
+}
+
+impl<'a> Joins<'a> {
+    fn new(graph: &'a Graph) -> Self {
+        let mut joins = Joins {
+            keys: &graph.keys,
+            matches: Vec::new(),
+            readers: vec![Vec::new(); graph.keys.len()],
+            direct: Vec::new(),
+            neighbors: vec![Vec::new(); graph.keys.len()],
+            constant: Vec::new(),
+            reachable: Vec::new(),
+            reached: vec![OnceCell::new(); graph.keys.len()],
+            closures: vec![OnceCell::new(); graph.keys.len()],
+        };
+        for column in &graph.fixed {
+            joins.add_direct(&[], column);
+        }
+        for (x, y) in &graph.pairs {
+            joins.add_direct(slice::from_ref(&x.0), y);
+            joins.add_direct(slice::from_ref(&y.0), x);
+        }
+        for near in &mut joins.neighbors {
+            near.sort_unstable();
+            near.dedup();
+        }
+        for (sources, column) in &graph.computed {
+            joins.add(sources, column);
+        }
+        joins.direct.sort_unstable();
+        let mut bound: Vec<(usize, &str)> = (joins.matches.iter())
+            .map(|found| (found.node, found.column))
+            .collect();
+        bound.sort_unstable();
+        joins.constant = joins.nodes_matched(|node, column| joins.is_direct(node, column, None));
+        joins.reachable =
+            joins.nodes_matched(|node, column| bound.binary_search(&(node, column)).is_ok());
+        joins
+    }
+
+    fn add(&mut self, sources: &'a [usize], (node, column): &'a (usize, String)) {
+        for &source in sources {
+            if let Some(readers) = self.readers.get_mut(source) {
+                readers.push(self.matches.len());
+            }
+        }
+        self.matches.push(Match {
+            sources,
+            node: *node,
+            column,
+        });
+    }
+
+    fn add_direct(&mut self, sources: &'a [usize], column: &'a (usize, String)) {
+        let source = sources.first().copied();
+        self.direct.push((column.0, &column.1, source));
+        if let Some(near) = source.and_then(|source| self.neighbors.get_mut(source)) {
+            near.push(column.0);
+        }
+        self.add(sources, column);
+    }
+
+    fn nodes_matched(&self, column: impl Fn(usize, &'a str) -> bool) -> Vec<usize> {
+        (0..self.keys.len())
+            .filter(|&node| self.matched(node, |name| column(node, name)))
+            .collect()
+    }
+
+    fn is_direct(&self, node: usize, column: &'a str, source: Option<usize>) -> bool {
+        self.direct.binary_search(&(node, column, source)).is_ok()
+    }
+
+    fn matched(&self, node: usize, column: impl Fn(&'a str) -> bool) -> bool {
+        let keys = self.keys.get(node).and_then(Option::as_ref);
+        keys.is_some_and(|keys| keys.iter().any(|key| key.iter().all(|name| column(name))))
+    }
+
+    fn to_one(&self, from: usize) -> FxHashSet<usize> {
+        let mut known = FxHashSet::default();
+        let mut met: FxHashMap<usize, usize> = FxHashMap::default();
+        let mut ready: Vec<&Match> = (self.matches.iter())
+            .filter(|found| found.sources.is_empty())
+            .collect();
+        let mut queue: Vec<usize> = self.constant.iter().copied().chain([from]).collect();
+        let mut reached: FxHashSet<usize> = queue.iter().copied().collect();
+        loop {
+            while let Some(found) = ready.pop() {
+                known.insert((found.node, found.column));
+                if self.matched(found.node, |column| known.contains(&(found.node, column)))
+                    && reached.insert(found.node)
+                {
+                    queue.push(found.node);
+                }
+            }
+            let Some(node) = queue.pop() else {
+                return reached;
+            };
+            let readers = self.readers.get(node).into_iter().flatten();
+            for (at, found) in readers.filter_map(|&at| Some((at, self.matches.get(at)?))) {
+                let count = match found.sources {
+                    [_] => 1,
+                    _ => *met.entry(at).and_modify(|count| *count += 1).or_insert(1),
+                };
+                ready.extend((count == found.sources.len()).then_some(found));
+            }
+        }
+    }
+
+    fn reached(&self, from: usize) -> Option<&FxHashSet<usize>> {
+        Some(self.reached.get(from)?.get_or_init(|| self.to_one(from)))
+    }
 
     fn one(&self, a: usize, b: usize) -> bool {
-        let Some(keys) = &self.keys[b] else {
-            return false;
-        };
-        keys.iter().any(|key| {
-            key.iter().all(|column| {
-                self.fixed.iter().any(|(n, c)| *n == b && c == column)
-                    || self.pairs.iter().any(|((x, cx), (y, cy))| {
-                        (*x == a && *y == b && cy == column) || (*y == a && *x == b && cx == column)
-                    })
-            })
+        self.reachable.binary_search(&b).is_ok()
+            && (self.proven(a, b) || self.reached(a).is_some_and(|reached| reached.contains(&b)))
+    }
+
+    fn proven(&self, a: usize, b: usize) -> bool {
+        self.matched(b, |column| {
+            self.is_direct(b, column, None) || self.is_direct(b, column, Some(a))
         })
     }
 
     fn many(&self, a: usize, b: usize) -> bool {
-        self.keys[b].is_some() && !self.one(a, b) && self.one(b, a)
+        self.proven(b, a) && self.keys.get(b).is_some_and(Option::is_some) && !self.one(a, b)
     }
 
-    fn linked(&self, a: usize, b: usize) -> bool {
-        self.pairs
-            .iter()
-            .any(|((x, _), (y, _))| (*x == a && *y == b) || (*x == b && *y == a))
+    fn neighbors(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
+        self.neighbors.get(node).into_iter().flatten().copied()
     }
 
-    fn closure(&self, a: usize) -> Vec<usize> {
-        let mut reached = vec![a];
-        let mut at = 0;
-        while let Some(&x) = reached.get(at) {
-            at += 1;
-            for y in 0..self.keys.len() {
-                if !reached.contains(&y)
-                    && !self.many(x, y)
-                    && (self.one(x, y) || self.linked(x, y))
-                {
-                    reached.push(y);
-                }
+    fn many_side(&self, a: usize) -> Vec<usize> {
+        let candidates: Vec<usize> = match self.constant.binary_search(&a).is_ok() {
+            true => (0..self.keys.len()).collect(),
+            false => self.neighbors(a).collect(),
+        };
+        candidates
+            .into_iter()
+            .filter(|&b| self.many(a, b))
+            .collect()
+    }
+
+    fn unproven(&self) -> Vec<(usize, usize)> {
+        (0..self.keys.len())
+            .flat_map(|a| {
+                self.neighbors(a)
+                    .filter(move |&b| a < b)
+                    .map(move |b| (a, b))
+            })
+            .filter(|&(a, b)| !self.proven(a, b) && !self.proven(b, a))
+            .filter(|&(a, b)| !self.one(a, b) && !self.one(b, a))
+            .collect()
+    }
+
+    fn closure(&self, a: usize) -> Option<&Closure> {
+        Some(self.closures.get(a)?.get_or_init(|| self.close(a)))
+    }
+
+    fn close(&self, a: usize) -> Closure {
+        let near = self.neighbors(a).chain(self.constant.iter().copied());
+        let mut near: Vec<usize> = near.filter(|&y| !self.many(a, y)).collect();
+        near.sort_unstable();
+        let mut closure = Closure::default();
+        closure.extend([a]);
+        closure.extend(near);
+        let mut spread: FxHashSet<usize> = FxHashSet::default();
+        let mut at = 1;
+        loop {
+            while let Some(&x) = closure.order.get(at) {
+                at += 1;
+                closure.extend(self.neighbors(x).filter(|&y| !self.many(x, y)));
             }
+            let complete = (self.reachable.iter()).all(|node| closure.nodes.contains(node));
+            let next = (closure.order.iter()).find(|x| !complete && !spread.contains(*x));
+            let Some((from, reached)) = next.and_then(|&x| Some((x, self.reached(x)?))) else {
+                return closure;
+            };
+            let more: Vec<usize> = (self.reachable.iter().copied())
+                .filter(|node| reached.contains(node))
+                .collect();
+            spread.extend(more.iter().copied().chain([from]));
+            closure.extend(more);
         }
-        reached
     }
 
     fn multiplier(&self, a: usize) -> Option<usize> {
-        let reached = self.closure(a);
-        reached
-            .iter()
-            .find_map(|&x| (0..self.keys.len()).find(|&y| !reached.contains(&y) && self.many(x, y)))
+        let closure = self.closure(a)?;
+        (closure.order.iter())
+            .flat_map(|&x| self.many_side(x))
+            .find(|y| !closure.nodes.contains(y))
+    }
+
+    fn apart(&self, a: usize, b: usize) -> bool {
+        self.closure(a)
+            .is_some_and(|closure| !closure.nodes.contains(&b))
     }
 
     fn chasm(&self) -> Option<(usize, usize, usize)> {
-        let n = self.keys.len();
-        (0..n).find_map(|x| {
-            let fans: Vec<usize> = (0..n).filter(|&y| self.many(x, y)).collect();
+        (0..self.keys.len()).find_map(|x| {
+            let fans = self.many_side(x);
             fans.iter().enumerate().find_map(|(i, &a)| {
-                fans[i + 1..]
-                    .iter()
-                    .find(|&&b| !self.closure(a).contains(&b) && !self.closure(b).contains(&a))
+                fans.iter()
+                    .skip(i + 1)
+                    .find(|&&b| self.apart(a, b) && self.apart(b, a))
                     .map(|&b| (x, a, b))
             })
         })
+    }
+}
+
+#[derive(Clone, Default)]
+struct Closure {
+    order: Vec<usize>,
+    nodes: FxHashSet<usize>,
+}
+
+impl Closure {
+    fn extend(&mut self, nodes: impl IntoIterator<Item = usize>) {
+        for node in nodes {
+            if self.nodes.insert(node) {
+                self.order.push(node);
+            }
+        }
     }
 }
 
@@ -513,7 +744,7 @@ pub(super) fn join_conditions<'a>(
             alias: None,
         } = &table.relation
         {
-            join_conditions(std::slice::from_ref(table_with_joins), into, using);
+            join_conditions(slice::from_ref(table_with_joins), into, using);
         }
         for join in &table.joins {
             if let TableFactor::NestedJoin {
@@ -521,7 +752,7 @@ pub(super) fn join_conditions<'a>(
                 alias: None,
             } = &join.relation
             {
-                join_conditions(std::slice::from_ref(table_with_joins), into, using);
+                join_conditions(slice::from_ref(table_with_joins), into, using);
             }
             match join_constraint(join) {
                 Some(JoinConstraint::On(on)) => into.push(on),
