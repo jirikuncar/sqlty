@@ -1860,6 +1860,9 @@ fn a_buffer_leaves_out_the_optional_fields_another_module_needs() {
     let name = "User.name is str | None but query column 'name' is never NULL";
     let buffer = workspace.check(named, NAMED).expect("checks");
     assert_eq!(messages(&buffer), [id]);
+    let edited = format!("{NAMED}\n");
+    let buffer = workspace.check(named, &edited).expect("checks");
+    assert_eq!(messages(&buffer), [id]);
     let at = (workspace.files().iter())
         .position(|path| path == named)
         .expect("walked");

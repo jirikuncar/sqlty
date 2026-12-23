@@ -151,9 +151,8 @@ impl OuterOns {
                     self.rows.insert(row, around);
                 }
                 Part::Side(side) => {
-                    if let Some(side) = self.sides.get_mut(side) {
-                        side.around = around;
-                    }
+                    let side = self.sides.get_mut(side);
+                    side.into_iter().for_each(|side| side.around = around);
                 }
             }
         }

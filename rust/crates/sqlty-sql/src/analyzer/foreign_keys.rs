@@ -164,9 +164,7 @@ impl<'s, 'r> Group<'s, 'r> {
                 .into_iter()
                 .map(|(on, [a, b])| (on, [pair(a), pair(b)]))
                 .collect(),
-            present: (self.present.into_iter())
-                .map(|(on, row)| (on, owned(row)))
-                .collect(),
+            present: Vec::new(),
             unread: self
                 .unread
                 .into_iter()
@@ -779,11 +777,11 @@ impl<'s, 'n, 'g> Match<'s, 'n, 'g> {
         complete: impl Fn(&Self, &BTreeSet<usize>) -> bool,
     ) -> Vec<(Self, bool)> {
         let mut homes = std::collections::BTreeMap::<On, Vec<_>>::new();
-        for column in &self.columns {
-            if let Some(pair) = group.pairs.get(column.2) {
-                let home = pair.on.filter(|on| !reach.everywhere(*on));
-                homes.entry(home).or_default().push((column, pair));
-            }
+        let compared =
+            (self.columns.iter()).filter_map(|column| Some((column, group.pairs.get(column.2)?)));
+        for (column, pair) in compared {
+            let home = pair.on.filter(|on| !reach.everywhere(*on));
+            homes.entry(home).or_default().push((column, pair));
         }
         let mut judged = Vec::new();
         for (home, compared) in &homes {
@@ -798,9 +796,8 @@ impl<'s, 'n, 'g> Match<'s, 'n, 'g> {
             let mut found = self.clone();
             found.columns = held.iter().map(|(column, _)| **column).collect();
             found.columns.sort_by_key(|(_, _, index)| *index);
-            if let Some(first) = found.columns.first().and_then(|c| group.pairs.get(c.2)) {
-                found.span = first.span;
-            }
+            let first = found.columns.first().and_then(|c| group.pairs.get(c.2));
+            found.span = first.map_or(found.span, |first| first.span);
             let whole = complete(&found, &ons);
             let faulty = !whole || found.rows().len() > 1;
             judged.push((*home, ons, faulty, (found, whole)));
