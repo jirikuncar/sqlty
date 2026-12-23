@@ -18,6 +18,7 @@ stale-rewrite = "ignore"
 CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, data JSONB);
 CREATE TABLE orders (id INT PRIMARY KEY, user_id INT, total INT);
 CREATE TABLE items (id INT PRIMARY KEY, order_id INT);
+CREATE TABLE rates (code TEXT, day INT, rate INT, PRIMARY KEY (code, day));
 ```
 
 ## Reported
@@ -33,7 +34,7 @@ a = SQL("--sql\nSELECT users.id AS u, orders.id AS o FROM users, orders")
 # error: [cross-join] "`o` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
 b = SQL("--sql\nSELECT u.id FROM users u JOIN orders o ON TRUE")
 # error: [cross-join] "`o` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
-c = SQL("--sql\nSELECT u.id FROM users u, orders o WHERE u.id = 1 AND o.total > 0")
+c = SQL("--sql\nSELECT u.id FROM users u, orders o WHERE u.id > 1 AND o.total > 0")
 # error: [cross-join] "`i` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
 d = SQL("--sql\nSELECT u.id FROM users u LEFT JOIN orders o ON o.user_id = u.id, items i")
 # error: [cross-join] "`i` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
@@ -68,4 +69,59 @@ k = SQL("--sql\nSELECT o.id FROM orders o, users u, LATERAL (SELECT i.order_id F
 l = SQL("--sql\nWITH totals AS (SELECT sum(total) AS s FROM orders) SELECT o.id, t.s FROM orders o, totals t")
 m = SQL("--sql\nSELECT u.id FROM users u, (SELECT o.id FROM orders o ORDER BY o.id DESC FETCH FIRST 1 ROW ONLY) l")
 # error:
+```
+
+## A key fixed to a value
+
+A table whose primary or unique key the conditions equate to constants or parameters has one
+row at most, so it multiplies nothing: in its `ON` or in `WHERE`, through a key that follows
+another such table's columns, and in the body of a CTE or derived table, whose `LIMIT 1` or
+aggregate counts too.
+
+```python
+from sqlty import SQL
+
+on = SQL("--sql\nSELECT o.id, u.name FROM orders o LEFT JOIN users u ON u.id = %(author)s")
+inner = SQL("--sql\nSELECT o.id, u.name FROM orders o JOIN users u ON %(author)s = u.id")
+right = SQL("--sql\nSELECT o.id, u.name FROM users u RIGHT JOIN orders o ON u.id = %(author)s")
+where = SQL("--sql\nSELECT o.id, u.name FROM orders o, users u WHERE u.id = 1 AND o.total > 0")
+composite = SQL("--sql\nSELECT o.id, r.rate FROM orders o LEFT JOIN rates r ON r.code = 'EUR' AND r.day = %(day)s")
+nested = SQL("--sql\nSELECT o.id FROM orders o LEFT JOIN (users u JOIN items i ON i.id = u.id) ON u.id = %(author)s")
+follows = SQL("--sql\nSELECT o.id, i.id AS i FROM orders o LEFT JOIN users u ON u.id = %(author)s LEFT JOIN items i ON i.id = u.id")
+using = SQL("--sql\nSELECT o.id AS o, i.order_id FROM orders o CROSS JOIN users u JOIN items i USING (id) WHERE u.id = 1")
+cte = SQL("--sql\nWITH a AS (SELECT * FROM users WHERE id = %(author)s) SELECT o.id, a.name FROM orders o LEFT JOIN a ON true")
+joined = SQL("--sql\nWITH a AS (SELECT u.name FROM users u JOIN items i ON i.id = u.id WHERE u.id = 1) SELECT o.id, a.name FROM orders o LEFT JOIN a ON true")
+chained = SQL("--sql\nWITH a AS (SELECT id, name FROM users WHERE id = 1), b AS (SELECT name FROM a) SELECT o.id, b.name FROM orders o LEFT JOIN b ON true")
+limited = SQL("--sql\nWITH a AS (SELECT name FROM users ORDER BY id LIMIT 1) SELECT o.id, a.name FROM orders o LEFT JOIN a ON true")
+derived = SQL("--sql\nSELECT o.id, a.name FROM orders o LEFT JOIN (SELECT name FROM users WHERE id = 1) a ON true")
+# error:
+```
+
+A part of a key, a range, a value of each row, a condition of an outer join on the side it
+keeps whole, and a body that repeats its one row leave many rows. The message names `CROSS JOIN`
+only for a table no outer join brings, since it drops the rows an outer join keeps.
+
+```python
+from sqlty import SQL
+
+# error: [cross-join] "`r` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+part = SQL("--sql\nSELECT o.id, r.rate FROM orders o LEFT JOIN rates r ON r.code = 'EUR'")
+# error: [cross-join] "`u` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+over = SQL("--sql\nSELECT o.id, u.name FROM orders o LEFT JOIN users u ON u.id > %(author)s")
+# error: [cross-join] "`u` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+kept = SQL("--sql\nSELECT o.id, u.name FROM orders o LEFT JOIN users u ON o.id = %(id)s")
+# error: [cross-join] "`o` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+kept_right = SQL("--sql\nSELECT o.id, u.name FROM users u RIGHT JOIN orders o ON o.id = %(id)s")
+# error: [cross-join] "`u` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+full = SQL("--sql\nSELECT o.id, u.name FROM orders o FULL JOIN users u ON u.id > 1")
+# error: [cross-join] "`u` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+group = SQL("--sql\nSELECT o.id FROM orders o LEFT JOIN (users u JOIN items i ON i.id = u.id) ON true")
+# error: [cross-join] "`i` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
+many = SQL("--sql\nSELECT o.id FROM orders o JOIN users u ON u.id = 1 JOIN items i ON i.order_id = u.id")
+# error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+body = SQL("--sql\nWITH a AS (SELECT name FROM users WHERE id > 1) SELECT o.id, a.name FROM orders o LEFT JOIN a ON true")
+# error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+repeated = SQL("--sql\nWITH a AS (SELECT generate_series(1, 3) AS n FROM users WHERE id = 1) SELECT o.id, a.n FROM orders o LEFT JOIN a ON true")
+# error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+shadowed = SQL("--sql\nWITH a AS (WITH users AS (SELECT user_id AS id FROM orders) SELECT id FROM users WHERE id = 1) SELECT o.id, a.id AS a FROM orders o LEFT JOIN a ON true")
 ```

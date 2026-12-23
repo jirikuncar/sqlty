@@ -38,6 +38,31 @@ r = SQL[tuple[int, int]]("--sql\nSELECT users.id AS u, sizes.n FROM users CROSS 
 s = SQL[tuple[int, int]]("--sql\nSELECT users.id AS u, t.n FROM users, (SELECT count(*) AS n FROM orders) AS t")
 ```
 
+### Keys fixed to a value
+
+With a schema, a table has one row at most when the conditions equate every column of its
+primary key, or of a unique key, to constants, parameters or the columns of another such
+table. It is not reported, nor is a CTE or derived table that selects from such tables:
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE events (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users);
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[int, str | None]]("--sql\nSELECT e.id, a.name FROM events e LEFT JOIN users a ON a.id = %(author)s")
+```
+
 ## Why is this bad?
 
 Two users and two orders give four rows. A forgotten join condition multiplies the rows,
@@ -45,7 +70,9 @@ and every total computed over them, without an error.
 
 ## How to fix
 
-Add the condition that relates the tables, or write `CROSS JOIN` when every pair is meant.
+Add the condition that relates the tables, or write `CROSS JOIN` when every pair is meant. The
+message leaves `CROSS JOIN` out for an outer join: it would drop the rows the join keeps when
+the other side is empty.
 
 ## Configuration
 
@@ -56,6 +83,7 @@ A warning by default: the query is valid SQL. Turn it into an error or off:
 cross-join = "error"
 ```
 
-Needs no schema, but a condition naming a column SQLTy can't place in one of the tables, as
-an unqualified one without a schema, or holding a subquery leaves the query unchecked. A
-set-returning function of constants (`generate_series(1, 3)`) is reported: write `CROSS JOIN`.
+Needs no schema except for the keys of a table, but a condition naming a column SQLTy can't
+place in one of the tables, as an unqualified one without a schema, or holding a subquery leaves the
+query unchecked. A set-returning function of constants (`generate_series(1, 3)`) is reported:
+write `CROSS JOIN`.
