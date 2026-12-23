@@ -39,17 +39,21 @@ pub(super) enum Clause {
     Filter,
 }
 
+const NAMES: [(Clause, &str); 8] = [
+    (Clause::SelectList, "the select list"),
+    (Clause::Joins, "JOIN conditions"),
+    (Clause::Where, "WHERE"),
+    (Clause::AggregatedWhere, "WHERE"),
+    (Clause::GroupBy, "GROUP BY"),
+    (Clause::Having, "HAVING"),
+    (Clause::Arguments, "aggregate arguments"),
+    (Clause::Filter, "FILTER"),
+];
+
 impl fmt::Display for Clause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Clause::SelectList => "the select list",
-            Clause::Joins => "JOIN conditions",
-            Clause::Where | Clause::AggregatedWhere => "WHERE",
-            Clause::GroupBy => "GROUP BY",
-            Clause::Having => "HAVING",
-            Clause::Arguments => "aggregate arguments",
-            Clause::Filter => "FILTER",
-        })
+        let mut names = NAMES.iter().filter(|(clause, _)| clause == self);
+        names.try_for_each(|(_, name)| f.write_str(name))
     }
 }
 

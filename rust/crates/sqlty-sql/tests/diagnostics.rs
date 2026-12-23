@@ -35,6 +35,14 @@ type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
 const CASES: &[Case] = &[
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM tags t WHERE t.order_id = max(o.id))", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("sqlite", "SELECT o.id, (SELECT count(*) FROM tags t WHERE t.order_id < max(o.id)) AS n FROM orders o GROUP BY o.id", &[]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT max(o.id) FROM tags t)", &[]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM tags t GROUP BY t.label HAVING count(o.id) = 1)", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM (SELECT label FROM tags) t GROUP BY t.label HAVING count(o.id) = 1)", &[]),
+    ("sqlite", "SELECT o.id FROM orders o GROUP BY o.id HAVING EXISTS (SELECT 1 FROM tags t WHERE t.order_id = max(o.id))", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT id FROM orders WHERE EXISTS (SELECT 1 FROM tags WHERE order_id = max(customer_id))", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM tags t WHERE t.order_id = max((SELECT o.id FROM tags LIMIT 1)))", &[]),
     ("postgres", "SELECT 1 FROM payments p JOIN customers c ON NOT (p.order_id = c.id)", &["[foreign-key-mismatch] payments.order_id references orders.id, not customers.id", "[entity-mismatch] payments.order_id holds orders keys, customers.id holds customers keys"]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON NOT (p.a = n.a AND lower(p.b::text) = 'x')", &[]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a AND lower(p.b::text) = n.b::text", &[]),
