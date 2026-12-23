@@ -556,7 +556,7 @@ fn query_reports_the_values_a_parameter_rejects() {
             [text("42"), text("forty")],
             [{"null": true}],
             [text("{}"), text("dog")],
-            [text("{a}"), text("[1:1]={1}"), text("[1]")],
+            [text("{a}"), text("[1:1] = {1}"), text("[1]")],
             [text("[1]")],
         ])),
         [

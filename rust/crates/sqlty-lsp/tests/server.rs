@@ -50,6 +50,10 @@ static CLOSING_PAUSED: AtomicBool = AtomicBool::new(false);
 static UNSTALL: AtomicBool = AtomicBool::new(false);
 static LOADED: AtomicBool = AtomicBool::new(false);
 
+fn line_of(text: &str, at: usize) -> usize {
+    text.bytes().take(at).filter(|byte| *byte == b'\n').count() + 1
+}
+
 struct Fake {
     root: PathBuf,
     settings: Settings,
@@ -100,11 +104,10 @@ impl Workspace for Fake {
         } else {
             Severity::Error
         };
-        let rule = if text.contains("unused") {
-            "unused-cte"
-        } else {
-            "stale-type"
-        };
+        let named = [("unused", "unused-cte"), ("internal", "internal-error")];
+        let rule = (named.iter())
+            .find(|(word, _)| text.contains(word))
+            .map_or("stale-type", |(_, rule)| rule);
         self.checked = text.to_string();
         let inside = text.match_indices("mid").map(|(at, _)| Diagnostic {
             rule: "stale-type".to_string(),
@@ -112,6 +115,7 @@ impl Workspace for Fake {
             severity,
             start: at - 1,
             end: at + 3,
+            line: line_of(text, at),
             fix: Vec::new(),
             source: None,
             related: Vec::new(),
@@ -124,6 +128,7 @@ impl Workspace for Fake {
                 severity,
                 start: at,
                 end: at + 3,
+                line: line_of(text, at),
                 fix: vec![
                     Edit {
                         start: 0,
@@ -194,6 +199,7 @@ impl Workspace for Fake {
             severity: Severity::Error,
             start: 4,
             end: 7,
+            line: 1,
             fix: Vec::new(),
             source: Some("sqlty breaking (backward)".to_string()),
             related: Vec::new(),
@@ -528,6 +534,124 @@ fn a_quick_fix_carries_its_imports() {
         json!({"textDocument": {"uri": "file:///work/q.py"}, "range": elsewhere, "context": {"diagnostics": []}}),
     );
     assert_eq!(none, json!([]));
+    client.shutdown();
+}
+
+fn quick_fixes(client: &mut Client, uri: &str, line: usize, character: usize) -> Vec<Value> {
+    let at = json!({"line": line, "character": character});
+    let actions = client.request(
+        "textDocument/codeAction",
+        json!({"textDocument": {"uri": uri}, "range": {"start": at, "end": at}, "context": {"diagnostics": [], "only": ["quickfix"]}}),
+    );
+    actions.as_array().unwrap().clone()
+}
+
+fn titles(actions: &[Value]) -> Vec<&str> {
+    actions
+        .iter()
+        .map(|action| action["title"].as_str().unwrap())
+        .collect()
+}
+
+fn edits(action: &Value) -> &Value {
+    action.pointer("/edit/documentChanges/0/edits").unwrap()
+}
+
+#[test]
+fn a_quick_fix_ignores_the_rule_on_its_line() {
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///work/q.py", "x = 1\ny = bad\n");
+    let actions = quick_fixes(&mut client, "file:///work/q.py", 1, 5);
+    assert_eq!(
+        titles(&actions),
+        ["Fix stale-type", "Ignore stale-type on this line"]
+    );
+    assert_ne!(actions[1]["isPreferred"], true);
+    let end = json!({"line": 1, "character": 7});
+    assert_eq!(
+        edits(&actions[1]),
+        &json!([{"range": {"start": end, "end": end}, "newText": "  # sqlty: ignore[stale-type]"}])
+    );
+    client.shutdown();
+}
+
+#[test]
+fn no_quick_fix_ignores_an_internal_error() {
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///work/q.py", "internal = bad\n");
+    let actions = quick_fixes(&mut client, "file:///work/q.py", 0, 12);
+    assert_eq!(titles(&actions), ["Fix internal-error"]);
+    client.shutdown();
+}
+
+#[test]
+fn a_line_offers_to_ignore_a_rule_once() {
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///work/q.py", "y = badbad\n");
+    let actions = quick_fixes(&mut client, "file:///work/q.py", 0, 7);
+    assert_eq!(
+        titles(&actions),
+        [
+            "Fix stale-type",
+            "Ignore stale-type on this line",
+            "Fix stale-type"
+        ]
+    );
+    client.shutdown();
+}
+
+#[test]
+fn an_ignore_joins_the_comment_that_is_there() {
+    let mut client = Client::start(&json!({}));
+    let uri = "file:///work/q.py";
+    client.open_checked(uri, "y = bad  # sqlty: ignore[select-star]\n");
+    let actions = quick_fixes(&mut client, uri, 0, 5);
+    let range = json!({"start": {"line": 0, "character": 9}, "end": {"line": 0, "character": 37}});
+    assert_eq!(
+        edits(&actions[1]),
+        &json!([{"range": range, "newText": "# sqlty: ignore[select-star, stale-type]"}])
+    );
+    client.shutdown();
+}
+
+#[test]
+fn no_ignore_lands_inside_a_string() {
+    let mut client = Client::start(&json!({}));
+    let uri = "file:///work/q.py";
+    client.open_checked(uri, "y = \"\"\"--sql\nbad\n\"\"\"\nz = bad + \\\n    1\n");
+    for (line, character) in [(1, 1), (3, 5)] {
+        let actions = quick_fixes(&mut client, uri, line, character);
+        assert_eq!(titles(&actions), ["Fix stale-type"]);
+    }
+    client.shutdown();
+}
+
+#[test]
+fn a_sql_file_ignores_with_a_sql_comment() {
+    let mut client = Client::start(&json!({}));
+    client.open_checked("file:///work/q.sql", "SELECT bad;\n");
+    let actions = quick_fixes(&mut client, "file:///work/q.sql", 0, 8);
+    let end = json!({"line": 0, "character": 11});
+    assert_eq!(
+        edits(actions.last().unwrap()),
+        &json!([{"range": {"start": end, "end": end}, "newText": "  -- sqlty: ignore[stale-type]"}])
+    );
+    client.shutdown();
+}
+
+#[test]
+fn a_sql_buffer_offers_fix_all_and_no_other_source_action() {
+    let mut client = Client::start(&json!({}));
+    let uri = "file:///work/q.sql";
+    let document = json!({"uri": uri, "languageId": "sql", "version": 1, "text": "SELECT bad\n"});
+    client.notify("textDocument/didOpen", json!({"textDocument": document}));
+    let start = json!({"line": 0, "character": 0});
+    let params = json!({"textDocument": {"uri": uri}, "range": {"start": start, "end": start}, "context": {"diagnostics": [], "only": ["source"]}});
+    let actions = client.request("textDocument/codeAction", params);
+    let kinds: Vec<&Value> = (actions.as_array().into_iter().flatten())
+        .map(|action| &action["kind"])
+        .collect();
+    assert_eq!(kinds, ["source.fixAll.sqlty"]);
     client.shutdown();
 }
 
@@ -1422,7 +1546,11 @@ fn no_code_actions_without_current_diagnostics_or_a_fix() {
     assert_eq!(client.actions("file:///work/v.py", &json!(null)), json!([]));
     client.open_checked("file:///work/f.py", "bad nofix\n");
     client.open_checked("file:///work/m.py", "amid\n");
-    assert_eq!(client.actions("file:///work/m.py", &json!(null)), json!([]));
+    let unfixable = client.actions("file:///work/m.py", &json!(null));
+    assert_eq!(
+        titles(unfixable.as_array().unwrap()),
+        ["Ignore stale-type on this line"]
+    );
     assert_eq!(client.actions("file:///work/f.py", &fix_all), json!([]));
     assert!(client.logged().ends_with("f.py: cannot fix"));
     client.shutdown();

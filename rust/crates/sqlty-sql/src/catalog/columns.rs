@@ -184,10 +184,15 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
         key_position: 0,
         values,
         collated,
-        invisible: column
-            .options
-            .iter()
-            .any(|option| matches!(option.option, ColumnOption::Invisible)),
+        invisible: column.options.iter().any(|option| {
+            matches!(
+                option.option,
+                ColumnOption::Invisible
+                    | ColumnOption::Materialized(_)
+                    | ColumnOption::Ephemeral(_)
+                    | ColumnOption::Alias(_)
+            )
+        }),
         at: 0..0,
         rare: None,
     };

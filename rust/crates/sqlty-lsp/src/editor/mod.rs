@@ -5,6 +5,7 @@
 //! adapter hands to VS Code and Monaco. Engine results carry byte offsets; a [`LineIndex`]
 //! turns them into positions in the encoding the client counts in.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::str::FromStr;
 
@@ -18,6 +19,7 @@ use lsp_types::{
     WorkspaceEdit,
 };
 use serde::Deserialize;
+use sqlty_python::suppress::IgnoreLines;
 use sqlty_sql::analyzer;
 use sqlty_sql::diagnostics::Rule;
 use sqlty_sql::highlight::Highlight;
@@ -43,6 +45,9 @@ pub struct Diagnostic {
     pub start: usize,
     /// The byte after the last.
     pub end: usize,
+    /// The line, from 1, an ignore comment for it goes on.
+    #[serde(default)]
+    pub line: usize,
     /// The edits of the fix, with the imports they need; empty when none applies.
     #[serde(default)]
     pub fix: Vec<Edit>,
@@ -153,6 +158,31 @@ pub fn quick_fix(
         diagnostics: Some(vec![diagnostic(found, uri, index)]),
         edit: Some(versioned(uri, version, edits)),
         is_preferred: Some(true),
+        ..CodeAction::default()
+    })
+}
+
+/// The quick fix that ignores the rule of `found` on its line; `None` for a rule no comment
+/// silences, a finding of another check, and a line no comment can go on.
+pub fn ignore_fix(
+    found: &Diagnostic,
+    uri: &Uri,
+    version: Option<i32>,
+    index: &LineIndex<'_>,
+    lines: &IgnoreLines<'_>,
+) -> Option<CodeAction> {
+    let rule = Rule::parse(&found.rule)?;
+    if found.source.is_some() || matches!(rule, Rule::InternalError | Rule::UnusedIgnore) {
+        return None;
+    }
+    let edit = lines.ignore(found.line, &BTreeSet::from([rule.name()]))?;
+    let range = index.range(edit.range.start, edit.range.end);
+    let edits = vec![OneOf::Left(TextEdit::new(range, edit.replacement))];
+    Some(CodeAction {
+        title: format!("Ignore {} on this line", found.rule),
+        kind: Some(CodeActionKind::QUICKFIX),
+        diagnostics: Some(vec![diagnostic(found, uri, index)]),
+        edit: Some(versioned(uri, version, edits)),
         ..CodeAction::default()
     })
 }

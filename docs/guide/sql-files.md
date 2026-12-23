@@ -108,8 +108,9 @@ rules that compare one with the query don't apply.
 SELECT * FROM users;
 ```
 
-`sqlty check --fix` does not expand the star in a `.sql` file: list the columns
-by hand.
+`sqlty check --fix` lists the columns in place of the star, without the casts it writes in
+Python: `SELECT id, name FROM users`. A star it leaves in Python, such as one in
+`RETURNING`, is left here too.
 
 `-- sqlty: ignore` and `-- sqlty: ignore[rule]` silence the diagnostics of their
 line, or of the whole statement below when the comment is alone on its line, and
