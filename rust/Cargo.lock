@@ -1670,7 +1670,7 @@ dependencies = [
  "memchr",
  "ruff_python_trivia",
  "ruff_source_file",
- "ruff_text_size",
+ "ruff_text_size 0.0.23",
  "rustc-hash",
  "thin-vec",
  "thiserror",
@@ -1690,7 +1690,7 @@ dependencies = [
  "memchr",
  "ruff_python_ast",
  "ruff_python_trivia",
- "ruff_text_size",
+ "ruff_text_size 0.0.23",
  "ruff_unicode_names2",
  "rustc-hash",
  "stacker",
@@ -1710,7 +1710,7 @@ dependencies = [
  "itertools 0.15.0",
  "memchr",
  "ruff_source_file",
- "ruff_text_size",
+ "ruff_text_size 0.0.23",
  "rustc-hash",
  "unicode-ident",
  "unicode-normalization",
@@ -1723,7 +1723,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bec3b26f0345e304ff0b4211c19311b3d5154633d6bd5118fe6774afd00f33f9"
 dependencies = [
  "memchr",
- "ruff_text_size",
+ "ruff_text_size 0.0.23",
 ]
 
 [[package]]
@@ -1734,6 +1734,12 @@ checksum = "d5381758e8f1ac2dcc174062797e84b5c9dbcb6ec3f3d48bdca88ef4d8871f8b"
 dependencies = [
  "get-size2",
 ]
+
+[[package]]
+name = "ruff_text_size"
+version = "0.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "303f0698eece273e8758581b4d6153d0e8e71c06d29ded78ec37db8c87a97ceb"
 
 [[package]]
 name = "ruff_unicode_names2"
@@ -2041,7 +2047,7 @@ dependencies = [
  "recursive",
  "ruff_python_ast",
  "ruff_python_parser",
- "ruff_text_size",
+ "ruff_text_size 0.0.24",
  "sqlty-cli",
  "sqlty-format",
  "sqlty-project",
@@ -2081,7 +2087,7 @@ dependencies = [
  "regex",
  "ruff_python_ast",
  "ruff_python_parser",
- "ruff_text_size",
+ "ruff_text_size 0.0.24",
  "sqlty-python",
  "sqlty-sql",
  "sqruff-lib",
@@ -2130,7 +2136,7 @@ dependencies = [
  "regex",
  "ruff_python_ast",
  "ruff_python_parser",
- "ruff_text_size",
+ "ruff_text_size 0.0.24",
  "ruff_unicode_names2",
  "sqlty-config",
  "sqlty-drivers",
