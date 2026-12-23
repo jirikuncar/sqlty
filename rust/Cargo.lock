@@ -261,6 +261,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "char_str"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "243d126bb3dd2afb1cd119791c13ce9b3f9614d2856bd3ac1a52ccb884e9045b"
+dependencies = [
+ "castaway",
+ "itoa",
+ "ryu",
+]
+
+[[package]]
 name = "ciborium"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1663,14 +1674,35 @@ dependencies = [
  "aho-corasick",
  "arrayvec",
  "bitflags 2.13.2",
- "char_str",
+ "char_str 0.0.4",
  "compact_str",
  "get-size2",
  "is-macro",
  "memchr",
- "ruff_python_trivia",
- "ruff_source_file",
- "ruff_text_size",
+ "ruff_python_trivia 0.0.23",
+ "ruff_source_file 0.0.23",
+ "ruff_text_size 0.0.23",
+ "rustc-hash",
+ "thin-vec",
+ "thiserror",
+]
+
+[[package]]
+name = "ruff_python_ast"
+version = "0.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f9d603034f56e387f9a04e6632e8ceb702b5e1e3df759f9db5a04fca4afa7e3a"
+dependencies = [
+ "aho-corasick",
+ "arrayvec",
+ "bitflags 2.13.2",
+ "char_str 0.0.5",
+ "compact_str",
+ "is-macro",
+ "memchr",
+ "ruff_python_trivia 0.0.24",
+ "ruff_source_file 0.0.24",
+ "ruff_text_size 0.0.24",
  "rustc-hash",
  "thin-vec",
  "thiserror",
@@ -1688,9 +1720,9 @@ dependencies = [
  "get-size2",
  "hashbrown",
  "memchr",
- "ruff_python_ast",
- "ruff_python_trivia",
- "ruff_text_size",
+ "ruff_python_ast 0.0.23",
+ "ruff_python_trivia 0.0.23",
+ "ruff_text_size 0.0.23",
  "ruff_unicode_names2",
  "rustc-hash",
  "stacker",
@@ -1709,8 +1741,24 @@ dependencies = [
  "bstr",
  "itertools 0.15.0",
  "memchr",
- "ruff_source_file",
- "ruff_text_size",
+ "ruff_source_file 0.0.23",
+ "ruff_text_size 0.0.23",
+ "rustc-hash",
+ "unicode-ident",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "ruff_python_trivia"
+version = "0.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b43ad950e14f9d4641b5b4979ac51889fdabb902b99590fb0370eb24d1f79881"
+dependencies = [
+ "bstr",
+ "itertools 0.15.0",
+ "memchr",
+ "ruff_source_file 0.0.24",
+ "ruff_text_size 0.0.24",
  "rustc-hash",
  "unicode-ident",
  "unicode-normalization",
@@ -1723,7 +1771,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bec3b26f0345e304ff0b4211c19311b3d5154633d6bd5118fe6774afd00f33f9"
 dependencies = [
  "memchr",
- "ruff_text_size",
+ "ruff_text_size 0.0.23",
+]
+
+[[package]]
+name = "ruff_source_file"
+version = "0.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "023f10efbf5cdb395b0794b14b774c3b75e7ef2b4202c6f9708330e44a1c3c14"
+dependencies = [
+ "memchr",
+ "ruff_text_size 0.0.24",
 ]
 
 [[package]]
@@ -1734,6 +1792,12 @@ checksum = "d5381758e8f1ac2dcc174062797e84b5c9dbcb6ec3f3d48bdca88ef4d8871f8b"
 dependencies = [
  "get-size2",
 ]
+
+[[package]]
+name = "ruff_text_size"
+version = "0.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "303f0698eece273e8758581b4d6153d0e8e71c06d29ded78ec37db8c87a97ceb"
 
 [[package]]
 name = "ruff_unicode_names2"
@@ -2039,9 +2103,9 @@ dependencies = [
  "pyo3-build-config",
  "rayon",
  "recursive",
- "ruff_python_ast",
+ "ruff_python_ast 0.0.24",
  "ruff_python_parser",
- "ruff_text_size",
+ "ruff_text_size 0.0.23",
  "sqlty-cli",
  "sqlty-format",
  "sqlty-project",
@@ -2079,9 +2143,9 @@ name = "sqlty-format"
 version = "0.10.0"
 dependencies = [
  "regex",
- "ruff_python_ast",
+ "ruff_python_ast 0.0.24",
  "ruff_python_parser",
- "ruff_text_size",
+ "ruff_text_size 0.0.23",
  "sqlty-python",
  "sqlty-sql",
  "sqruff-lib",
@@ -2128,9 +2192,9 @@ dependencies = [
  "rayon",
  "recursive",
  "regex",
- "ruff_python_ast",
+ "ruff_python_ast 0.0.24",
  "ruff_python_parser",
- "ruff_text_size",
+ "ruff_text_size 0.0.23",
  "ruff_unicode_names2",
  "sqlty-config",
  "sqlty-drivers",
