@@ -249,6 +249,42 @@ fn an_edit_below_a_script_folder_reaches_the_scripts_that_import_it() {
 }
 
 #[test]
+fn a_folder_of_scripts_names_the_modules_below_it() {
+    let workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\n"),
+        ("/repo/scripts/run.py", "import lib.deep.rows\n"),
+        ("/repo/scripts/lib/deep/rows.py", ""),
+    ]);
+    let rows = PathBuf::from("/repo/scripts/lib/deep/rows.py");
+    let folder = (PathBuf::from("/repo/scripts"), "lib.deep.rows".to_string());
+    assert_eq!(
+        workspace.nested_names(),
+        BTreeMap::from([(rows, BTreeMap::from([folder]))])
+    );
+}
+
+#[test]
+fn named_scripts_follow_the_folder_they_share_and_one_that_lists_nothing() {
+    let run = b"import lib.rows\n";
+    let files = tree(&[
+        ("/repo/pyproject.toml", b"[tool.sqlty]\n"),
+        ("/repo/scripts/run.py", run),
+        ("/repo/scripts/again.py", run),
+        ("/repo/scripts/lib/rows.py", b""),
+        ("/repo/unread/run.py", run),
+    ]);
+    let named = [
+        "/repo/scripts/run.py",
+        "/repo/scripts/again.py",
+        "/repo/unread/run.py",
+    ];
+    let workspace = command(&files, &named, flags(&files, None, &[])).expect("opens");
+    assert!(workspace
+        .text(Path::new("/repo/scripts/lib/rows.py"))
+        .is_some());
+}
+
+#[test]
 fn the_standard_library_of_the_project_version_hides_a_folder_of_its_name() {
     let run = |top| {
         format!("from {top}.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n")
