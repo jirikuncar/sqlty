@@ -204,6 +204,21 @@ impl<'a> Scan<'a> {
         }
     }
 
+    fn declare(&mut self, scope: Scope, parameters: &'a ast::Parameters) {
+        for parameter in parameters.iter_non_variadic_params() {
+            let annotation = parameter.parameter.annotation.as_deref();
+            let default = parameter.default.as_deref();
+            let key = (scope, parameter.parameter.name.as_str());
+            self.parameters.insert(key);
+            if let Some(annotation) =
+                annotation.filter(|_| !default.is_some_and(Expr::is_none_literal_expr))
+            {
+                self.annotations.insert(key, annotation);
+            }
+            note(&mut self.types, key, class_name(annotation));
+        }
+    }
+
     fn bind_inner(&mut self, names: impl IntoIterator<Item = &'a str>) {
         let scope = self.stack.last().copied().unwrap_or(0);
         self.inner
@@ -280,24 +295,7 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 self.scan.bind_unknown([node.name.as_str()]);
                 self.scan.nodes.push(Node::Function(node));
                 let scope = self.scan.nodes.len();
-                let parameters = &node.parameters;
-                for parameter in parameters
-                    .posonlyargs
-                    .iter()
-                    .chain(&parameters.args)
-                    .chain(&parameters.kwonlyargs)
-                {
-                    let kind = class_name(parameter.parameter.annotation.as_deref());
-                    let key = (scope, parameter.parameter.name.as_str());
-                    self.scan.parameters.insert(key);
-                    let default = parameter.default.as_deref();
-                    if let Some(annotation) = (parameter.parameter.annotation.as_deref())
-                        .filter(|_| !default.is_some_and(Expr::is_none_literal_expr))
-                    {
-                        self.scan.annotations.insert(key, annotation);
-                    }
-                    note(&mut self.scan.types, key, kind);
-                }
+                self.scan.declare(scope, &node.parameters);
                 self.scan.generic(scope, node.type_params.as_deref());
                 self.scan.stack.push(scope);
                 self.scan.paths.push(self.scan.stack.clone());
