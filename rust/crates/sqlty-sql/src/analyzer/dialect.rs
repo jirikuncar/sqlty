@@ -37,6 +37,8 @@ pub enum PostgresFlavor {
 pub enum MySqlFlavor {
     /// MySQL.
     MySql,
+    /// MariaDB.
+    MariaDb,
 }
 
 pub(super) const OTHER_DIALECTS: [&str; 12] = [
@@ -83,12 +85,15 @@ impl SqlDialect {
     pub const POSTGRES: Self = Self::Postgres(PostgresFlavor::Postgres);
     /// MySQL.
     pub const MYSQL: Self = Self::MySql(MySqlFlavor::MySql);
+    /// MariaDB.
+    pub const MARIADB: Self = Self::MySql(MySqlFlavor::MariaDb);
 
     /// Every dialect name [`str::parse`] accepts, besides the aliases `postgresql` and `tsql`.
-    pub const NAMES: [&'static str; 17] = [
+    pub const NAMES: [&'static str; 18] = [
         "postgres",
         "mysql",
         "sqlite",
+        "mariadb",
         "clickhouse",
         "generic",
         "ansi",
@@ -110,17 +115,19 @@ impl SqlDialect {
         match self {
             Self::POSTGRES => "postgres",
             Self::MYSQL => "mysql",
+            Self::MARIADB => "mariadb",
             Self::Sqlite => "sqlite",
             Self::ClickHouse => "clickhouse",
             Self::Other(name) => name,
         }
     }
 
-    /// The database as messages name it: `PostgreSQL` for `postgres`.
+    /// The database as messages name it: `MariaDB` for `mariadb`.
     pub fn database(self) -> &'static str {
         match self {
             Self::POSTGRES => "PostgreSQL",
             Self::MYSQL => "MySQL",
+            Self::MARIADB => "MariaDB",
             Self::Sqlite => "SQLite",
             Self::ClickHouse => "ClickHouse",
             Self::Other("duckdb") => "DuckDB",
@@ -132,6 +139,7 @@ impl SqlDialect {
         match name.to_ascii_lowercase().as_str() {
             "postgres" | "postgresql" => Self::POSTGRES,
             "mysql" => Self::MYSQL,
+            "mariadb" => Self::MARIADB,
             "sqlite" => Self::Sqlite,
             "clickhouse" => Self::ClickHouse,
             "tsql" => Self::Other("mssql"),

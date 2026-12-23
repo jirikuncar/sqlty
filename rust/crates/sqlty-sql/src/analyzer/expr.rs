@@ -27,6 +27,7 @@ use super::versions::added;
 use super::{decimal_type, Inferred};
 use crate::catalog::{Extensions, Server};
 use crate::column::Column;
+use crate::signatures::signatures;
 
 pub(super) fn range_element(sql_type: &str) -> Option<&'static str> {
     Some(match range_kind(sql_type)? {
@@ -711,6 +712,10 @@ impl<'a> Analyzer<'a> {
     pub(super) fn unreleased(&self, name: &str) -> bool {
         let oldest = self.schema.server().oldest;
         oldest != 0 && added(self.dialect, name) > oldest
+    }
+
+    pub(super) fn missing(&self, name: &str) -> bool {
+        self.dialect == SqlDialect::MARIADB && signatures(self.dialect, name).is_empty()
     }
 }
 

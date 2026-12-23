@@ -88,7 +88,11 @@ fn following(tokens: &[Tok], dialect: SqlDialect) -> Vec<Keyword> {
     };
     let statement = statement(tokens, at);
     let dml = matches!(statement, "UPDATE" | "DELETE" | "INSERT");
-    let returning = !matches!(dialect, SqlDialect::MySql(_));
+    let returning = match dialect {
+        SqlDialect::MYSQL => false,
+        SqlDialect::MARIADB => statement != "UPDATE",
+        _ => true,
+    };
     let duckdb = dialect == SqlDialect::Other("duckdb");
     let mut found: Vec<Keyword> = Vec::new();
     let mut push = |words: &[&'static str]| found.extend(words.iter().map(|w| (*w, None)));
