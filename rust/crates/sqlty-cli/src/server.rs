@@ -298,6 +298,7 @@ impl Baseline {
                     severity: severity(found.severity),
                     start: if same { found.span.start } else { 0 },
                     end: if same { found.span.end } else { 0 },
+                    line: found.line,
                     fix: Vec::new(),
                     source: Some("sqlty breaking (backward)".to_string()),
                     related: Vec::new(),
@@ -343,6 +344,7 @@ fn diagnostic(found: sqlty_python::checker::Diagnostic) -> Diagnostic {
         severity: severity(found.severity),
         start: found.span.start,
         end: found.span.end,
+        line: found.line,
         fix: found
             .fix
             .into_iter()

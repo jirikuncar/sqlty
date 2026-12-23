@@ -136,7 +136,7 @@ rust/crates/sqlty-python/src/sql_marker.rs clippy::indexing_slicing 1
 rust/crates/sqlty-python/src/sql_marker.rs clippy::string_slice 10
 rust/crates/sqlty-python/src/suppress.rs clippy::indexing_slicing 4
 rust/crates/sqlty-python/src/suppress.rs clippy::iter_over_hash_type 1
-rust/crates/sqlty-python/src/suppress.rs clippy::string_slice 6
+rust/crates/sqlty-python/src/suppress.rs clippy::string_slice 5
 rust/crates/sqlty-python/src/tagged.rs clippy::indexing_slicing 13
 rust/crates/sqlty-python/src/tagged.rs clippy::string_slice 12
 rust/crates/sqlty-python/src/template.rs clippy::indexing_slicing 11
@@ -319,7 +319,7 @@ rust/crates/sqlty-sql/src/ddl.rs clippy::indexing_slicing 133
 rust/crates/sqlty-sql/src/ddl.rs clippy::string_slice 6
 rust/crates/sqlty-sql/src/ddl.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/highlight.rs clippy::indexing_slicing 15
-rust/crates/sqlty-sql/src/highlight.rs clippy::string_slice 2
+rust/crates/sqlty-sql/src/highlight.rs clippy::string_slice 1
 rust/crates/sqlty-sql/src/migrations.rs clippy::disallowed_methods(hash) 3
 rust/crates/sqlty-sql/src/migrations.rs clippy::excessive_nesting 1
 rust/crates/sqlty-sql/src/migrations.rs clippy::indexing_slicing 18

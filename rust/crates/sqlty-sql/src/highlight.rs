@@ -62,15 +62,8 @@ pub fn highlight(
         !schema.is_empty() && !defines(schema, &name)
     };
     let dialect = SqlDialect::from_name(dialect).parser_dialect();
-    let tokens = match Tokenizer::new(dialect.as_ref(), sql).tokenize_with_location() {
-        Ok(tokens) => tokens,
-        Err(error) => {
-            let end = Offsets::new(sql).offset(error.location).unwrap_or(0);
-            Tokenizer::new(dialect.as_ref(), &sql[..end])
-                .tokenize_with_location()
-                .unwrap_or_default()
-        }
-    };
+    let mut tokens = Vec::new();
+    let _ = Tokenizer::new(dialect.as_ref(), sql).tokenize_with_location_into_buf(&mut tokens);
     let mut offsets = Offsets::new(sql);
     let percent = percent_placeholders(sql);
     let mut found: Vec<_> = percent

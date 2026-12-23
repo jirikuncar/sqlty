@@ -276,6 +276,10 @@ fn leaves_lines_inside_strings_and_type_comments_alone() {
     let sql = "SELECT 'a\nb';\nCREATE FUNCTION f() AS $$\nSELECT 1\n$$;\n/* x\ny */ SELECT 2;\n";
     let lines: &[(usize, &[&str])] = &[(1, &["a"]), (3, &["b"]), (6, &["c"])];
     assert_eq!(added(sql, lines, true), (sql.to_string(), vec![1, 3, 6]));
+    let quoted = "SELECT 'a', '-- sqlty: ignore[x]';\nSELECT 1 AS \"-- sqlty: ignore[x]\";\nSELECT 'b'; -- sqlty: ignore[x]\n";
+    let lines: &[(usize, &[&str])] = &[(1, &["a"]), (2, &["a"]), (3, &["a"])];
+    let expected = quoted.replace("'b'; -- sqlty: ignore[x]", "'b'; -- sqlty: ignore[a, x]");
+    assert_eq!(added(quoted, lines, true), (expected, vec![1, 2]));
 }
 
 #[test]
