@@ -158,6 +158,17 @@ interval text that may hold a value, what `json` and `jsonb` reject beyond the s
 JSON, and `json` text after a lone surrogate escape.
 Verified by: tests/mdtest/check/param_text.md, tests/mdtest/check/typed_params.md, tests/mdtest/check/param_counts.md, tests/mdtest/check/param_types.md, tests/mdtest/check/repeated_params.md
 
+r[hosts.python.sql.argument-none]
+A placeholder MUST be non-null for a call when the argument it binds excludes `None`: its
+type is known and not `None`, or its annotation, that of a parameter or variable bound once,
+resolves to a type that excludes `None`. A builtin container with or without arguments, a
+`collections.abc` or `typing` container, `Literal`, a class of the checked modules or the
+standard library table, a `NewType`, and a union or alias of only these exclude `None`; a
+type without a spelling the parameter checks compare gets no `param-type-mismatch`. `None`,
+`Optional`, a union with `None`, `Any`, `object`, a type variable, a protocol and an annotation SQLTy
+cannot resolve MUST keep it nullable ([adr/0011](../../adr/0011-nullability-and-narrowing.md)).
+Verified by: tests/mdtest/nullability/check.md
+
 r[hosts.python.types.static]
 Row and field types MUST be resolved from source: local and imported classes, aliases,
 `NewType`, `Annotated`, generics, re-exports and the standard library table, up to a fixed
