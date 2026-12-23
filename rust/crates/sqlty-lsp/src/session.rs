@@ -108,6 +108,7 @@ impl Settings {
 
 pub(crate) enum Job {
     Check(Uri),
+    Close(Uri),
     Source(lsp_server::RequestId, Uri, Vec<&'static str>),
     Reload,
 }

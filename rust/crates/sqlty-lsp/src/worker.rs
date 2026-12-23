@@ -44,6 +44,11 @@ pub(crate) fn work<W, F>(
                     checks.retain(|queued| *queued != uri);
                     checks.push(uri);
                 }
+                Job::Close(uri) => {
+                    if workspaces.closed(&uri, shared) {
+                        checks = shared.documents().keys().cloned().collect();
+                    }
+                }
             }
         }
         for uri in checks.into_iter().rev() {
@@ -89,6 +94,14 @@ where
             self.load(root.clone(), shared);
         }
         self.loaded.get_mut(&root)?.as_mut().ok()
+    }
+
+    fn closed(&mut self, uri: &Uri, shared: &Shared) -> bool {
+        let reopened = shared.documents().contains_key(uri);
+        crate::uri::to_path(uri)
+            .filter(|_| !reopened)
+            .and_then(|path| Some(self.of(&path, shared)?.closed(&path)))
+            .unwrap_or_default()
     }
 
     fn load(&mut self, root: PathBuf, shared: &Shared) {

@@ -116,6 +116,10 @@ impl Workspace for RustWorkspace {
         self.baseline.is_none() && self.workspace.changed().is_ok()
     }
 
+    fn closed(&mut self, path: &Path) -> bool {
+        self.workspace.reread(&[path.to_path_buf()]).is_none() && self.workspace.changed().is_ok()
+    }
+
     fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
         let found = self.workspace.completion(path)?;
         Some(CompletionContext {

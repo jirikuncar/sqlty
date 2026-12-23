@@ -45,6 +45,11 @@ pub trait Workspace {
     /// Read again what changed on the disk; `false` when the workspace must be opened
     /// again instead.
     fn changed(&mut self) -> bool;
+    /// Read the Python file `path` from the disk again, now that its buffer is closed;
+    /// whether the other buffers must be checked again.
+    fn closed(&mut self, _path: &Path) -> bool {
+        false
+    }
     /// What completion, hover, go to definition and highlighting in the buffer of `path`
     /// read, after [`Workspace::check`] read it; `None` offers none of them.
     fn completion(&mut self, _path: &Path) -> Option<CompletionContext> {
