@@ -451,6 +451,11 @@ o3 = SQL("--sql\nSELECT (SELECT max(o.i) FROM t AS u LIMIT 1) FROM t AS o")
 o4 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT max(o.i) FROM t AS u)")
 o5 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT (SELECT 1 FROM t AS w GROUP BY w.i HAVING count(o.i) > 1) FROM t AS u)")
 o6 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM t AS u ORDER BY (SELECT 1 FROM t AS w GROUP BY w.i HAVING count(o.i) > 1))")
+o8 = SQL("--sql\nSELECT o.i, (SELECT count(*) FROM t AS u WHERE u.i < max(o.i)) AS n FROM t AS o GROUP BY o.i")
+o9 = SQL("--sql\nSELECT o.i FROM t AS o GROUP BY o.i HAVING EXISTS (SELECT 1 FROM t AS u WHERE u.i = max(o.i) GROUP BY u.i)")
+# error: [rejected-query] "SQLite rejects aggregate functions in WHERE"
+o10 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT count(*) FROM t AS u WHERE u.i = max(o.i))")
+o11 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (SELECT 1 FROM (SELECT i FROM t) AS u GROUP BY u.i HAVING count(o.i) = 1)")
 # error: [unused-cte]
 o7 = SQL("--sql\nSELECT i FROM t AS o WHERE EXISTS (WITH c AS (SELECT 1 FROM t AS w GROUP BY w.i HAVING count(o.i) > 1) SELECT 1)")
 m5 = SQL("--sql\nSELECT max(i, 1), max(i), i AS tx FROM t WHERE max(i, 1) > 0 GROUP BY tx")

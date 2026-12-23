@@ -129,8 +129,9 @@ operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
 sqlite3 binds `NULL` to a skipped `?n`. Aggregate and window functions are judged in the
 `postgres` and `sqlite` dialects. An aggregate in a subquery that reads only outer columns
 belongs to the query those columns come from: PostgreSQL rejects it where that query holds the
-subquery in `WHERE`, `JOIN ... ON` or `GROUP BY`, and SQLite also wherever the subquery itself
-has it in `WHERE`. In a subquery's select list, which SQLite drops under `EXISTS`, it is judged
-in the `postgres` dialect only. One whose columns can't be placed, for want of a schema, is not judged.
+subquery in `WHERE`, `JOIN ... ON` or `GROUP BY`. SQLite does too, and also rejects it in the
+`WHERE` of a subquery with no `GROUP BY` and no aggregate in its select list. In the `sqlite`
+dialect it is not judged in a subquery's select list, which SQLite drops under `EXISTS`, nor in
+the `HAVING` of a subquery that reads a view, a CTE or a derived table, which some versions accept. One whose columns can't be placed, for want of a schema, is not judged.
 PostgreSQL also judges the windows a `WINDOW`
 definition names; SQLite only those a call uses.

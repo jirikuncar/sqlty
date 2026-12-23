@@ -32,6 +32,7 @@ pub(super) enum Clause {
     SelectList,
     Joins,
     Where,
+    AggregatedWhere,
     GroupBy,
     Having,
     Arguments,
@@ -43,7 +44,7 @@ impl fmt::Display for Clause {
         f.write_str(match self {
             Clause::SelectList => "the select list",
             Clause::Joins => "JOIN conditions",
-            Clause::Where => "WHERE",
+            Clause::Where | Clause::AggregatedWhere => "WHERE",
             Clause::GroupBy => "GROUP BY",
             Clause::Having => "HAVING",
             Clause::Arguments => "aggregate arguments",
@@ -75,7 +76,12 @@ impl Analyzer<'_> {
             }
         }
         if let Some(selection) = &select.selection {
-            check(selection, Clause::Where, NOTHING);
+            let place = if self.aggregates(select) {
+                Clause::AggregatedWhere
+            } else {
+                Clause::Where
+            };
+            check(selection, place, NOTHING);
         }
         for on in select
             .from
@@ -153,6 +159,20 @@ impl Analyzer<'_> {
             SqlDialect::Postgres(_) | SqlDialect::Sqlite => Some(self.dialect.database()),
             _ => None,
         }
+    }
+
+    fn aggregates(&self, select: &Select) -> bool {
+        let mut found = false;
+        let _ = select.projection.visit(&mut Calls::new(|call, func| {
+            found |= self.call_kind(call, func) == Some(Call::Aggregate);
+            false
+        }));
+        found || !matches!(&select.group_by, GroupByExpr::Expressions(keys, _) if keys.is_empty())
+    }
+
+    fn reads_tables_only(&self, scope: &Scope) -> bool {
+        (scope.iter().filter_map(|source| source.table.named()))
+            .all(|table| self.virtual_columns(table).is_none())
     }
 
     fn check_calls(
@@ -282,6 +302,7 @@ impl Analyzer<'_> {
         match (self.dialect, place) {
             (SqlDialect::Sqlite, Clause::Where) => own,
             (SqlDialect::Sqlite, Clause::SelectList) => None,
+            (SqlDialect::Sqlite, _) if !self.reads_tables_only(scope) => None,
             _ => Barred::clause(self.barred.as_deref(), self.outer.len() - 1 - owner),
         }
     }
