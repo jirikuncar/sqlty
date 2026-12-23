@@ -292,6 +292,8 @@ fn expand_star_spells_out_the_columns() {
         "WITH t AS (SELECT 1 AS z) SELECT * FROM t",
         "WITH c AS (SELECT 1 AS z) SELECT c.* FROM t, c",
         "WITH c AS (SELECT 1 AS z) SELECT * FROM t, c",
+        "WITH c AS (SELECT 1 AS z) SELECT * FROM t, c x",
+        "WITH u AS (SELECT 1 AS z) SELECT * FROM t, u x",
         "DELETE FROM t",
         "SELECT s.*, t.* FROM (SELECT 1 AS z) s, t",
         "SELECT * FROM public.t, other.t",
@@ -468,7 +470,8 @@ fn schemas_that_extend_another_load_as_on_their_own() {
 #[test]
 fn star_columns_lists_what_each_select_list_star_stands_for() {
     const SCHEMA: &str = "CREATE TABLE users (id INT, \"order\" INT, team INT);
-        CREATE TABLE teams (id INT);";
+        CREATE TABLE teams (id INT); CREATE TABLE jobs (id INT, interval INT);
+        CREATE TABLE steps (exists BOOL);";
     let schema = analyzer::load_schema_with_skipped(SCHEMA, "postgres").0;
     let written = |sql: &str| {
         let mut fixed = sql.to_string();
@@ -492,6 +495,10 @@ fn star_columns_lists_what_each_select_list_star_stands_for() {
             "SELECT u.id, u.\"order\", u.team, t.id FROM users u JOIN teams t ON true",
         ),
         (
+            "SELECT * FROM jobs j, teams",
+            "SELECT j.id, j.interval, teams.id FROM jobs j, teams",
+        ),
+        (
             "SELECT * FROM teams UNION SELECT * FROM teams",
             "SELECT id FROM teams UNION SELECT * FROM teams",
         ),
@@ -506,6 +513,8 @@ fn star_columns_lists_what_each_select_list_star_stands_for() {
         "SELECT * FROM missing",
         "(WITH users AS (SELECT 1 AS x) SELECT * FROM users) UNION SELECT 2",
         "WITH users AS (SELECT 1) SELECT * FROM users",
+        "SELECT * FROM jobs",
+        "SELECT * FROM steps",
         "DELETE FROM users RETURNING *",
         "SELECT 1",
     ] {

@@ -3,8 +3,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use sqlparser::ast::{
-    ObjectName, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr, Statement,
-    TableFactor, WildcardAdditionalOptions,
+    Expr, ObjectName, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr,
+    Statement, TableFactor, WildcardAdditionalOptions,
 };
 use sqlparser::tokenizer::Location;
 
@@ -88,9 +88,29 @@ pub(super) fn star_columns<'s>(
         {
             first.clone_from(&col.ident);
         }
-        found.push((options.wildcard_token.0.span.start, names.join(", ")));
+        let names = names.join(", ");
+        if !reads_as_columns(&names, columns.len(), analyzer.dialect) {
+            return None;
+        }
+        found.push((options.wildcard_token.0.span.start, names));
     }
     Some(found)
+}
+
+fn reads_as_columns(names: &str, count: usize, dialect: SqlDialect) -> bool {
+    let Some(Statement::Query(query)) = parse_first(&format!("SELECT {names} FROM t"), dialect)
+    else {
+        return false;
+    };
+    leftmost_select(&query.body).is_some_and(|select| {
+        let column = |item: &SelectItem| {
+            matches!(
+                item,
+                SelectItem::UnnamedExpr(Expr::Identifier(_) | Expr::CompoundIdentifier(_))
+            )
+        };
+        select.projection.len() == count && select.projection.iter().all(column)
+    })
 }
 
 fn leading_queries(query: &Query) -> impl Iterator<Item = &Query> {
@@ -162,12 +182,12 @@ impl<'a, 's> Stars<'a, 's> {
     }
 
     fn columns(&self, reference: Option<&str>) -> Option<Vec<(String, SchemaColumn)>> {
-        if reference.is_none() && self.sources.len() > 1 {
-            return self.every_column();
-        }
         if self.shadowed(reference) || !self.analyzer.star_resolvable(&self.select.from, reference)
         {
             return None;
+        }
+        if reference.is_none() && self.sources.len() > 1 {
+            return self.every_column();
         }
         let columns = self.analyzer.schema_star_columns(reference, &self.scope)?;
         let qualifier = reference.unwrap_or_default();
@@ -183,22 +203,12 @@ impl<'a, 's> Stars<'a, 's> {
         let qualifiers = (self.sources.iter().copied())
             .map(unquoted_reference)
             .collect::<Option<Vec<_>>>()?;
-        if !self.analyzer.star_resolvable(&self.select.from, None) {
-            return None;
-        }
         let mut found = Vec::new();
         for qualifier in qualifiers {
-            if self.names_cte(&qualifier) {
-                return None;
-            }
             let columns = (self.analyzer).schema_star_columns(Some(&qualifier), &self.scope)?;
             found.extend(columns.into_iter().map(|col| (qualifier.clone(), col)));
         }
         Some(found)
-    }
-
-    fn names_cte(&self, name: &str) -> bool {
-        self.ctes.iter().any(|cte| cte.eq_ignore_ascii_case(name))
     }
 
     fn shadowed(&self, reference: Option<&str>) -> bool {
@@ -208,7 +218,7 @@ impl<'a, 's> Stars<'a, 's> {
             };
             reference.is_none_or(|reference| {
                 relation_name(factor).is_some_and(|read| read.eq_ignore_ascii_case(reference))
-            }) && self.names_cte(&object_name(name))
+            }) && (self.ctes.iter()).any(|cte| cte.eq_ignore_ascii_case(&object_name(name)))
         })
     }
 }

@@ -93,7 +93,7 @@ fn fix_keeps_the_line_endings_of_a_query_file_and_skips_one_it_cannot_read() {
         "pyproject.toml",
         "[tool.sqlty]\nschema = \"schema.sql\"\nqueries = \"queries\"\n",
     );
-    let star = "-- name: users :many\r\nSELECT *\r\nFROM users;\r\n";
+    let star = "\u{feff}-- name: users :many\r\nSELECT *\r\nFROM users;\n-- end\r\n";
     let glued = "-- name: glued :many\nSELECT*FROM users;\n";
     let root = project(
         "query-fix",

@@ -699,18 +699,20 @@ fn write_source(host: &mut dyn Host, path: &Path, text: &str) -> Result<(), Stri
         Read::Text(raw) => raw,
         Read::Missing | Read::Unread => Vec::new(),
     };
-    let bom = raw.starts_with(b"\xef\xbb\xbf");
     let first = raw.split(|byte| *byte == b'\n').next().unwrap_or(&[]);
     let crlf = raw.contains(&b'\n') && first.ends_with(b"\r");
-    let mut data = Vec::with_capacity(text.len() + 3);
-    if bom {
-        data.extend_from_slice(b"\xef\xbb\xbf");
-    }
     match crlf {
-        true => data.extend_from_slice(text.replace('\n', "\r\n").as_bytes()),
-        false => data.extend_from_slice(text.as_bytes()),
+        true => write_text(host, path, &text.replace('\n', "\r\n")),
+        false => write_text(host, path, text),
     }
-    host.write(&absolute, &data)
+}
+
+fn write_text(host: &mut dyn Host, path: &Path, text: &str) -> Result<(), String> {
+    const BOM: &[u8] = b"\xef\xbb\xbf";
+    let absolute = host.cwd().join(path);
+    let marked = matches!(host.files().read(&absolute), Read::Text(raw) if raw.starts_with(BOM));
+    let bom = if marked { BOM } else { &[] };
+    host.write(&absolute, &[bom, text.as_bytes()].concat())
 }
 
 fn format_command(host: &mut dyn Host, path: &Path, command: &[String]) -> bool {
@@ -879,12 +881,13 @@ fn fix_query_files(
 ) -> Result<usize, String> {
     let mut fixed_files = 0;
     for path in query_files {
-        let Some(text) = unix_text(host, path) else {
+        let absolute = host.cwd().join(path);
+        let Some(text) = Shared(host.files()).text(&absolute) else {
             continue;
         };
         let fixed = workspace.fix(path, &text)?;
         if fixed != text {
-            write_source(host, path, &fixed)?;
+            write_text(host, path, &fixed)?;
             fixed_files += 1;
             announce(host, path);
         }
