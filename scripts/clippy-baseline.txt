@@ -50,8 +50,6 @@ rust/crates/sqlty-lsp/src/editor/mod.rs clippy::too_many_arguments 1
 rust/crates/sqlty-lsp/src/editor/text.rs clippy::indexing_slicing 1
 rust/crates/sqlty-lsp/src/editor/text.rs clippy::string_slice 4
 rust/crates/sqlty-lsp/src/highlight.rs clippy::string_slice 3
-rust/crates/sqlty-lsp/src/lib.rs clippy::disallowed_methods(hash) 1
-rust/crates/sqlty-lsp/src/lib.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-lsp/src/worker.rs clippy::disallowed_methods(hash) 2
 rust/crates/sqlty-lsp/tests/common/mod.rs clippy::indexing_slicing 7
 rust/crates/sqlty-lsp/tests/definition.rs clippy::indexing_slicing 6
