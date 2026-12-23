@@ -1,10 +1,7 @@
-use sqlparser::ast::{
-    BinaryOperator, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, InTarget,
-    UnaryOperator,
-};
+use sqlparser::ast::{BinaryOperator, Expr, InTarget, UnaryOperator};
 
 use super::ast::{equal_sides, strip};
-use super::functions::function_name;
+use super::functions::{function_name, positional_args};
 
 #[derive(Clone, Copy)]
 enum Is {
@@ -69,10 +66,10 @@ fn truths(is: Is, expr: &Expr) -> Vec<(Is, &Expr)> {
 fn operands(is: Is, expr: &Expr) -> Vec<&Expr> {
     use BinaryOperator::{And, Or, Spaceship};
     match (is, expr) {
-        (Is::True, Expr::IsNotNull(expr))
-        | (
+        (
             Is::True,
-            Expr::In {
+            Expr::IsNotNull(expr)
+            | Expr::In {
                 expr,
                 negated: false,
                 ..
@@ -114,7 +111,7 @@ fn operands(is: Is, expr: &Expr) -> Vec<&Expr> {
             vec![expr]
         }
         (_, Expr::Function(func)) if NULL_OF_NULL.contains(&function_name(func).as_str()) => {
-            arguments(func)
+            positional_args(&func.args)
         }
         _ => Vec::new(),
     }
@@ -125,16 +122,4 @@ fn elements(expr: &Expr) -> Vec<&Expr> {
         Expr::Tuple(elements) => elements.iter().collect(),
         expr => vec![expr],
     }
-}
-
-fn arguments(func: &Function) -> Vec<&Expr> {
-    let FunctionArguments::List(list) = &func.args else {
-        return Vec::new();
-    };
-    (list.args.iter())
-        .filter_map(|argument| match argument {
-            FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) => Some(expr),
-            _ => None,
-        })
-        .collect()
 }

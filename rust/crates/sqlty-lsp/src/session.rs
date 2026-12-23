@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
@@ -131,7 +131,7 @@ pub(crate) struct Document {
 
 #[derive(Clone)]
 pub(crate) struct Shared {
-    pub(crate) documents: Arc<Mutex<HashMap<Uri, Document>>>,
+    pub(crate) documents: Arc<Mutex<BTreeMap<Uri, Document>>>,
     pub(crate) background: Arc<Mutex<HashMap<Uri, Vec<lsp_types::Diagnostic>>>>,
     pub(crate) sender: Arc<RwLock<Option<Sender<Vec<u8>>>>>,
     pub(crate) encoding: PositionEncodingKind,
@@ -161,7 +161,7 @@ impl Shared {
         self.highlighting.highlights(&document.language)
     }
 
-    pub(crate) fn documents(&self) -> std::sync::MutexGuard<'_, HashMap<Uri, Document>> {
+    pub(crate) fn documents(&self) -> std::sync::MutexGuard<'_, BTreeMap<Uri, Document>> {
         self.documents
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
