@@ -341,6 +341,26 @@ n = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.tenant
 # A term that `NULL` fails proves the join matched:
 o = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id IS NOT NULL")
 q = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id BETWEEN 1 AND 9")
+r1 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE NOT t.id = 1")
+r2 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE NOT (t.id IS NULL OR t.id = 1)")
+r3 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE (t.id > 1) IS TRUE")
+r4 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE (t.id > 1) IS FALSE")
+r5 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id + 1 > 2")
+r6 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id = ANY (ARRAY[1, 2])")
+r7 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE 5 BETWEEN t.id AND 9")
+r8 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id NOT IN (1, 2)")
+r9 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE (t.id, t.tenant_id) IN ((1, 2))")
+r10 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE abs(-t.id) = 1")
+
+# These pass for a row without a match:
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
+s1 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE (t.id > 1) IS NOT TRUE")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
+s2 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE NOT (t.id > 1 AND u.id > 1)")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
+s3 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE coalesce(t.id, 1) = 1")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
+s4 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE 5 NOT BETWEEN t.id AND 1")
 ```
 
 ### Equalities of the enclosing query

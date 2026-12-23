@@ -16,6 +16,7 @@ use super::ast::{conjuncts, equal_sides, strip};
 use super::context::Analyzer;
 use super::entities::Side;
 use super::fanout::{inner_ons, join_conditions};
+use super::null_proof::rejecting_null;
 use super::outer_ons::{OuterOns, Reach};
 use super::sources::{relation_name, Scope};
 use crate::catalog::ForeignKey;
@@ -861,38 +862,6 @@ impl<'s, 'n, 'g> Match<'s, 'n, 'g> {
                 .iter()
                 .any(|fk| !std::ptr::eq(*fk, self.fk) && fk.columns.contains(column))
         })
-    }
-}
-
-fn rejecting_null(term: &Expr) -> Vec<&Expr> {
-    use BinaryOperator::{Eq, Gt, GtEq, Lt, LtEq, NotEq};
-    match term {
-        Expr::BinaryOp {
-            left,
-            op: Eq | NotEq | Lt | LtEq | Gt | GtEq,
-            right,
-        } => match (strip(left), strip(right)) {
-            (Expr::Tuple(lefts), Expr::Tuple(rights)) if equal_sides(term).is_some() => {
-                lefts.iter().chain(rights).collect()
-            }
-            _ => vec![left, right],
-        },
-        Expr::Like { expr, pattern, .. } | Expr::ILike { expr, pattern, .. } => {
-            vec![expr, pattern]
-        }
-        Expr::Between { expr, .. } => vec![expr],
-        Expr::In {
-            expr,
-            target: InTarget::List(items),
-            negated: true,
-            ..
-        } if !items.is_empty() => vec![expr],
-        Expr::In { negated: true, .. } => Vec::new(),
-        Expr::IsNotNull(expr) | Expr::In { expr, .. } => match strip(expr) {
-            Expr::Tuple(columns) => columns.iter().collect(),
-            expr => vec![expr],
-        },
-        _ => vec![term],
     }
 }
 
