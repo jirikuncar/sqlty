@@ -296,23 +296,12 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 self.scan.nodes.push(Node::Function(node));
                 let scope = self.scan.nodes.len();
                 self.scan.declare(scope, &node.parameters);
-                self.scan.generic(scope, node.type_params.as_deref());
-                self.scan.stack.push(scope);
-                self.scan.paths.push(self.scan.stack.clone());
-                walk_stmt(self, stmt);
-                self.scan.stack.pop();
-                return;
+                return self.enter(scope, stmt, node.type_params.as_deref());
             }
             Stmt::ClassDef(node) => {
                 self.scan.bind_unknown([node.name.as_str()]);
                 self.scan.nodes.push(Node::Class(node));
-                let scope = self.scan.nodes.len();
-                self.scan.generic(scope, node.type_params.as_deref());
-                self.scan.stack.push(scope);
-                self.scan.paths.push(self.scan.stack.clone());
-                walk_stmt(self, stmt);
-                self.scan.stack.pop();
-                return;
+                return self.enter(self.scan.nodes.len(), stmt, node.type_params.as_deref());
             }
             Stmt::Assign(node) => {
                 let kind = match node.value.as_ref() {
@@ -466,6 +455,14 @@ fn stored(target: &Expr) -> Vec<&str> {
 }
 
 impl<'a> Walker<'a> {
+    fn enter(&mut self, scope: Scope, stmt: &'a Stmt, generics: Option<&'a ast::TypeParams>) {
+        self.scan.generic(scope, generics);
+        self.scan.stack.push(scope);
+        self.scan.paths.push(self.scan.stack.clone());
+        walk_stmt(self, stmt);
+        self.scan.stack.pop();
+    }
+
     fn string(&mut self, expr: &'a Expr) {
         let operand = self.scan.operands.contains(&expr.start().to_usize());
         self.scan.strings.push((expr, operand));
