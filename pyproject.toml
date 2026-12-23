@@ -62,8 +62,8 @@ sqlty = "sqlty._cli:main"
 sqlty = "sqlty.lexer:SQLTyLexer"
 
 [project.optional-dependencies]
-psycopg = ["psycopg>=3.2.12"]
-rustmy = ["rustmy>=1.5.1"]
+psycopg = ["psycopg>=3.3.10"]
+rustmy = ["rustmy>=1.6.4"]
 
 [build-system]
 requires = ["maturin>=1.15,<2.0"]
@@ -90,23 +90,23 @@ include = [
 
 [dependency-groups]
 dev = [
-    "inline-snapshot>=0.15.0",
+    "inline-snapshot>=0.38.0",
     "maturin>=1.15,<2.0",
     "mypy>=2.4.0",
-    "prek>=0.5.4",
+    "prek>=0.6.1",
     "pyright>=1.1.414",
     "pytest>=8.4.2",
     "pytest-cov>=6.0.0",
     "pytest-randomly>=3.16.0",
-    "pyyaml>=6.0.2",
-    "ruff>=0.17.6",
+    "pyyaml>=6.0.5",
+    "ruff>=0.17.7",
     "ty>=0.0.110",
-    "rumdl>=0.3.0",
-    "vale>=3.22.0.0",
-    "zizmor>=1.31.1",
+    "rumdl>=0.4.2",
+    "vale>=3.31.0.0",
+    "zizmor>=1.33.1",
     "pydantic[email]>=2.14.1",
     "jsonschema>=4.26.0",
-    "pytest-xdist>=3.8.0",
+    "pytest-xdist>=3.9.0",
     "types-pygments>=2.19",
 ]
 # The parsers of the comment and conditional gates; their abi3 wheels do not load on free-threaded Python.
@@ -120,18 +120,18 @@ tree-sitter = [
 ]
 # Only the DuckDB type tests need it, and it has no wheel for every Python.
 duckdb = [
-    "duckdb>=1.4.0",
+    "duckdb>=2.0.1",
     "pytz>=2026.6",
 ]
-psycopg = ["psycopg>=3.2.12"]
+psycopg = ["psycopg>=3.3.10"]
 # The aiosqlite calls sqlty checks, run against aiosqlite (tests/test_aiosqlite.py).
 aiosqlite = ["aiosqlite>=0.22.1"]
 # The asyncpg values its driver types are checked against (tests/test_driver_values.py).
 asyncpg = ["asyncpg>=0.30.0"]
 # sqlty.drivers.rustmy, the rustmy calls sqlty checks and the values it returns, run with SQLTY_MYSQL_DSN.
-rustmy = ["rustmy>=1.5.1"]
+rustmy = ["rustmy>=1.6.4"]
 bench = [
-    "pytest-codspeed>=5.0.3",
+    "pytest-codspeed>=5.1.0",
 ]
 
 [tool.pytest.ini_options]
