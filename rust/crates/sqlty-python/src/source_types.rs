@@ -15,7 +15,7 @@ use crate::frozen::Table;
 use crate::index::HelperIndex;
 use crate::scopes::{class_of, dotted, literal_type, qualified, Node, Scan, Scope, IMPORTED};
 use crate::types::pydantic::Known;
-use crate::types::resolve::{is_name, TypingAliases};
+use crate::types::resolve::{is_name, slice_items, TypingAliases};
 use crate::types::symbols::{bound_names, Index, ModuleTypes, Source};
 use crate::types::ty::Ty;
 
@@ -203,6 +203,9 @@ impl<'a, 's> SourceTypes<'a, 's> {
         let (scopes, _, parameter) = self.variable(stack, name)?;
         let scope = scopes.last().copied().unwrap_or(0);
         let annotation = *self.scan.annotations.get(&(scope, name))?;
+        if (stack.iter().chain([&0])).any(|&scope| self.scan.inner.contains(&(scope, name))) {
+            return None;
+        }
         if let Some(&found) = self.without_none.borrow().get(&annotation.start()) {
             return Some(found);
         }
@@ -438,6 +441,13 @@ impl Visitor<'_> for Mentions<'_> {
             }
             Expr::Subscript(sub) if is_name(&sub.value, "Literal", self.aliases) => {
                 self.visit_expr(&sub.value);
+            }
+            Expr::Subscript(sub) if is_name(&sub.value, "Annotated", self.aliases) => {
+                self.visit_expr(&sub.value);
+                slice_items(&sub.slice)
+                    .iter()
+                    .take(1)
+                    .for_each(|item| self.visit_expr(item));
             }
             _ => walk_expr(self, expr),
         }

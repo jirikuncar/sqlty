@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::frozen::Table;
 pub use crate::lines::Lines;
-use ruff_python_ast::visitor::{walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor};
+use ruff_python_ast::visitor::{
+    walk_comprehension, walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor,
+};
 use ruff_python_ast::{
     self as ast, Expr, ExprCall, ExprTString, Number, Operator, Stmt, StmtClassDef,
     StmtFunctionDef, UnaryOp,
@@ -98,6 +100,7 @@ pub struct Scan<'a> {
     pub(crate) types: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) parameters: HashSet<(Scope, &'a str)>,
     pub(crate) annotations: HashMap<(Scope, &'a str), &'a Expr>,
+    pub(crate) inner: HashSet<(Scope, &'a str)>,
     pub(crate) generics: HashSet<(Scope, &'a str)>,
     pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) texts: HashMap<(Scope, &'a str), &'a ast::ExprStringLiteral>,
@@ -125,6 +128,7 @@ impl<'a> Scan<'a> {
                 types: HashMap::new(),
                 parameters: HashSet::new(),
                 annotations: HashMap::new(),
+                inner: HashSet::new(),
                 generics: HashSet::new(),
                 attributes: HashMap::new(),
                 texts: HashMap::new(),
@@ -200,13 +204,25 @@ impl<'a> Scan<'a> {
         }
     }
 
+    fn bind_inner(&mut self, names: impl IntoIterator<Item = &'a str>) {
+        let scope = self.stack.last().copied().unwrap_or(0);
+        self.inner
+            .extend(names.into_iter().map(|name| (scope, name)));
+    }
+
     fn annotated(&mut self, node: &'a ast::StmtAnnAssign, kind: &Option<String>) {
         let scope = self.stack.last().copied().unwrap_or(0);
         let first = node
             .target
             .as_name_expr()
             .map(|name| (scope, name.id.as_str()))
-            .filter(|key| !self.types.contains_key(key));
+            .filter(|key| !self.types.contains_key(key))
+            .filter(|_| {
+                !node
+                    .value
+                    .as_deref()
+                    .is_some_and(Expr::is_none_literal_expr)
+            });
         self.typed(&[&node.target], kind);
         if let Some(key) = first {
             self.annotations.insert(key, &node.annotation);
@@ -247,7 +263,7 @@ impl<'a> Scan<'a> {
                         }
                     }
                 }
-                _ => {}
+                target => self.bind_unknown(stored(target)),
             }
         }
     }
@@ -274,7 +290,10 @@ impl<'a> Visitor<'a> for Walker<'a> {
                     let kind = class_name(parameter.parameter.annotation.as_deref());
                     let key = (scope, parameter.parameter.name.as_str());
                     self.scan.parameters.insert(key);
-                    if let Some(annotation) = parameter.parameter.annotation.as_deref() {
+                    let default = parameter.default.as_deref();
+                    if let Some(annotation) = (parameter.parameter.annotation.as_deref())
+                        .filter(|_| !default.is_some_and(Expr::is_none_literal_expr))
+                    {
                         self.scan.annotations.insert(key, annotation);
                     }
                     note(&mut self.scan.types, key, kind);
@@ -313,6 +332,14 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 }
                 let targets: Vec<&Expr> = node.targets.iter().collect();
                 self.scan.typed(&targets, &kind);
+            }
+            Stmt::Nonlocal(node) => {
+                let names = node.names.iter().map(ast::Identifier::as_str);
+                for &scope in &self.scan.stack {
+                    self.scan
+                        .inner
+                        .extend(names.clone().map(|name| (scope, name)));
+                }
             }
             Stmt::Import(node) => self.scan.bind_unknown(node.names.iter().map(|alias| {
                 let name = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
@@ -399,6 +426,13 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 self.scan.operands.insert(op.right.start().to_usize());
             }
             Expr::StringLiteral(_) | Expr::FString(_) => self.string(expr),
+            Expr::Lambda(ast::ExprLambda {
+                parameters: Some(parameters),
+                ..
+            }) => {
+                let names = parameters.iter().map(|parameter| parameter.name().as_str());
+                self.scan.bind_inner(names);
+            }
             Expr::ListComp(ast::ExprListComp { generators, .. })
             | Expr::SetComp(ast::ExprSetComp { generators, .. })
             | Expr::Generator(ast::ExprGenerator { generators, .. }) => {
@@ -414,6 +448,11 @@ impl<'a> Visitor<'a> for Walker<'a> {
             _ => {}
         }
         walk_expr(self, expr);
+    }
+
+    fn visit_comprehension(&mut self, comprehension: &'a ast::Comprehension) {
+        self.scan.bind_inner(stored(&comprehension.target));
+        walk_comprehension(self, comprehension);
     }
 }
 

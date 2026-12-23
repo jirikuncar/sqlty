@@ -575,10 +575,12 @@ class Color(Enum):
 class Row(NamedTuple):
     ok: bool
 
+again = 1
+again = 2
 Names = list[str]
 Listed = NewType("Listed", list[str])
 
-def containers(a: list[str], b: tuple[str, ...], c: "list[str]", d: Sequence[str], e: t.Sequence[str], f: collections.abc.Set[str], g: Annotated[list[str], "x"], h: Sequence) -> None:
+def containers(a: list[str], b: tuple[str, ...], c: "list[str]", d: Sequence[str], e: t.Sequence[str], f: collections.abc.Set[str], g: Annotated[list[str], "again"], h: Sequence) -> None:
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=b)
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=c)
@@ -648,7 +650,7 @@ def optional(a: list[str] | None, b: Optional[list[str]], c: Union[list[str], No
     # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=h)
 
-def unknown[T](a: Any, b: object, c: T, d: Sized, e: Hashable, f: Unknown, g: list[str] | Unknown, h: t.Any, i: "not a type", j) -> None:
+def unknown[T](a: Any, b: object, c: T, d: Sized, e: Hashable, f: Unknown, g: list[str] | Unknown, h: t.Any, i: "not a type", j, k: Row, l: Union[()], m: t.Never) -> None:
     # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
     # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
@@ -669,6 +671,12 @@ def unknown[T](a: Any, b: object, c: T, d: Sized, e: Hashable, f: Unknown, g: li
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=i)
     # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=j)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=k)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=l)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=m)
 
 def rebound(a: list[str], b: list[str], c: list[str], rows: list[None]) -> None:
     a = None
@@ -685,6 +693,31 @@ def rebound(a: list[str], b: list[str], c: list[str], rows: list[None]) -> None:
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=c)
     # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=d)
+
+def unpacked(a: list[str]) -> None:
+    a, n = None, 0
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+
+def comprehension(a: list[str], rows: list[None]) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    [fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a) for a in rows]
+
+def lambdas(a: list[str]) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    (lambda a: fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a))(None)
+
+def closure(a: list[str]) -> None:
+    def clear() -> None:
+        nonlocal a
+        a = None
+    clear()
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+
+def default(a: list[str] = None) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
 
 def hidden() -> None:
     Sequence = Optional

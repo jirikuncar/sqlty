@@ -162,11 +162,12 @@ r[hosts.python.sql.argument-none]
 A placeholder MUST be non-null for a call when the argument it binds excludes `None`: its
 type is known and not `None`, or its annotation, that of a parameter or variable bound once,
 resolves to a type that excludes `None`. A builtin container with or without arguments, a
-`collections.abc` or `typing` container, `Literal`, a class of the checked modules or the
-standard library table, a `NewType`, and a union or alias of only these exclude `None`; a
-type without a spelling the parameter checks compare gets no `param-type-mismatch`. `None`,
-`Optional`, a union with `None`, `Any`, `object`, a type variable, a protocol and an annotation SQLTy
-cannot resolve MUST keep it nullable ([adr/0011](../../adr/0011-nullability-and-narrowing.md)).
+`collections.abc` or `typing` container, `Literal`, a class of the standard library table,
+an undecorated class of the checked modules whose bases are all such classes, a `NewType`,
+and a union or alias of only these exclude `None`; a type without a spelling the parameter checks compare gets no `param-type-mismatch`. `None`,
+`Optional`, a union with `None`, `Any`, `object`, a type variable, a protocol and an
+annotation SQLTy cannot resolve MUST keep it nullable, as MUST a name that starts as `None`
+or that a tuple target, `nonlocal`, a comprehension or a `lambda` binds too ([adr/0011](../../adr/0011-nullability-and-narrowing.md)).
 Verified by: tests/mdtest/nullability/check.md
 
 r[hosts.python.types.static]

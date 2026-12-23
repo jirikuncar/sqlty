@@ -320,9 +320,8 @@ impl<'a> Resolver<'a> {
     #[recursive::recursive]
     pub fn excludes_none(&self, node: &Expr, source: &str, names: &dyn Names) -> bool {
         let all = |members: &[Expr]| {
-            members
-                .iter()
-                .all(|member| self.excludes_none(member, source, names))
+            !members.is_empty()
+                && (members.iter()).all(|member| self.excludes_none(member, source, names))
         };
         match node {
             Expr::StringLiteral(text) => {
