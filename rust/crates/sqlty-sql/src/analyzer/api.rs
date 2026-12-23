@@ -530,6 +530,14 @@ impl Parsed {
             && text_source(&self.input.source, self.dialect).is_none()
     }
 
+    fn analyzer<'s>(&self, schema: Option<&'s SchemaData>) -> Analyzer<'s> {
+        let schema = schema.unwrap_or_else(|| empty(self.dialect));
+        let mut analyzer = Analyzer::new(schema, self.dialect);
+        analyzer.diag = Diagnostics::collecting();
+        analyzer.source = text_source(&self.input.source, self.dialect);
+        analyzer
+    }
+
     /// The `rejected-query` messages of the query, arithmetic on dates, times, intervals and
     /// JSON judged too; `None` when it does not parse.
     ///
@@ -548,10 +556,7 @@ impl Parsed {
     /// ```
     pub fn rejections(&self, schema: Option<&SchemaData>) -> Option<Vec<String>> {
         let stmt = self.first()?;
-        let schema = schema.unwrap_or_else(|| empty(self.dialect));
-        let mut analyzer = Analyzer::new(schema, self.dialect);
-        analyzer.diag = Diagnostics::collecting();
-        analyzer.source = text_source(&self.input.source, self.dialect);
+        let mut analyzer = self.analyzer(schema);
         analyzer.judges_dates = true;
         let Ok(_) = analyzer.statement_columns(stmt, None);
         let found = analyzer.diag.located().into_iter();
@@ -571,10 +576,7 @@ impl Parsed {
         let Some(stmt) = self.first() else {
             return (None, Vec::new(), false);
         };
-        let schema = schema.unwrap_or_else(|| empty(self.dialect));
-        let mut analyzer = Analyzer::new(schema, self.dialect);
-        analyzer.diag = Diagnostics::collecting();
-        analyzer.source = text_source(&self.input.source, self.dialect);
+        let mut analyzer = self.analyzer(schema);
         let collector = collecting.map(|(collector, numbers)| {
             analyzer.numbers = Rc::new(numbers);
             collector

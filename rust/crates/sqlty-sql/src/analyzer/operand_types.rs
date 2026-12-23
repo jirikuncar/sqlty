@@ -66,7 +66,7 @@ fn converts(op: &BinaryOperator, left: Category, right: Category) -> bool {
     use BinaryOperator::*;
     use Category::*;
     match (left, right) {
-        (Date, Time) | (Interval, Time) => matches!(op, Plus | Minus),
+        (Date | Interval, Time) => matches!(op, Plus | Minus),
         (Time, Date) => *op == Plus,
         (Date, Date) => *op == Minus,
         (Time, Number) => matches!(op, Multiply | Divide),

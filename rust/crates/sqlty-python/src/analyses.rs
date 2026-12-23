@@ -201,7 +201,8 @@ impl<'a> Analyses<'a> {
             let value = |key: &Key| sent.get(key).filter(|_| judged(key)).map(String::as_str);
             self.adds_no_rejection(query, &fill(query, value))
         };
-        let keys = sent.keys().copied();
+        let keys = passed.iter().map(|arg| &arg.key);
+        let keys = keys.filter(|key| sent.contains_key(key));
         match sent.len() {
             0 => HashSet::default(),
             _ if fits(None) => keys.cloned().collect(),

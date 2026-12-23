@@ -580,6 +580,10 @@ impl<'a> Module<'a, '_> {
             };
             reports.push((rule, message, call.line, call.query_span));
         }
+        self.report_all(reports);
+    }
+
+    fn report_all(&mut self, reports: Vec<(Rule, String, usize, Option<Span>)>) {
         for (rule, message, line, span) in reports {
             self.ctx.report(rule, message, line, span);
         }
@@ -635,9 +639,7 @@ impl<'a> Module<'a, '_> {
                 }
             }
         }
-        for (rule, message, line, span) in reports {
-            self.ctx.report(rule, message, line, span);
-        }
+        self.report_all(reports);
     }
 
     fn param_diagnostics(
@@ -1157,9 +1159,7 @@ impl<'a> Module<'a, '_> {
                 reports.push((rule, message, call.line, call.query_span));
             }
         }
-        for (rule, message, line, span) in reports {
-            self.ctx.report(rule, message, line, span);
-        }
+        self.report_all(reports);
     }
 
     fn unread(&mut self) -> Vec<Unread> {
@@ -1228,9 +1228,7 @@ impl<'a> Module<'a, '_> {
                     .is_some_and(|calls| calls.contains(&(*span, *line)))
             });
         }
-        for (rule, message, line, span) in reports {
-            self.ctx.report(rule, message, line, span);
-        }
+        self.report_all(reports);
     }
 
     fn settled_conflicts(&self) -> HashMap<String, BTreeSet<(Option<Span>, usize)>> {

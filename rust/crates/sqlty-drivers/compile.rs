@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use serde::Deserialize;
@@ -236,7 +236,7 @@ struct Sends {
     #[serde(default)]
     strict: Vec<String>,
     #[serde(default)]
-    types: BTreeMap<String, String>,
+    types: std::collections::BTreeMap<String, String>,
 }
 
 struct Parsed {
