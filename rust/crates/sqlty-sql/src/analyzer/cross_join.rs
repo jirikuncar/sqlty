@@ -135,7 +135,7 @@ impl<'q> Joined<'q> {
                 | JoinOperator::Right(_)
                 | JoinOperator::RightOuter(_)
                 | JoinOperator::FullOuter(_) => Joins::Outer,
-                _ => joins,
+                _ => Joins::Rows,
             };
             let at = self.factor(&join.relation, right);
             let limits = limited(&join.join_operator, start..at, self.relations.len());
@@ -204,7 +204,9 @@ impl<'q> Joined<'q> {
 
 fn limited(operator: &JoinOperator, left: Range<usize>, end: usize) -> Range<usize> {
     match operator {
-        JoinOperator::Join(_) | JoinOperator::Inner(_) | JoinOperator::StraightJoin(_) => 0..end,
+        JoinOperator::Join(_) | JoinOperator::Inner(_) | JoinOperator::StraightJoin(_) => {
+            left.start..end
+        }
         JoinOperator::Left(_) | JoinOperator::LeftOuter(_) => left.end..end,
         JoinOperator::Right(_) | JoinOperator::RightOuter(_) => left,
         _ => 0..0,

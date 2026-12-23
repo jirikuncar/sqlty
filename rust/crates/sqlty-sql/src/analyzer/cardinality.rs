@@ -2,15 +2,15 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use sqlparser::ast::{
-    Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator, LimitClause,
-    ObjectName, OnConflictAction, OnInsert, Query, Select, SelectItem, SetExpr, SqliteOnConflict,
-    Statement, TableFactor, TableWithJoins, Value,
+    BinaryOperator, Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator,
+    LimitClause, ObjectName, OnConflictAction, OnInsert, Query, Select, SelectItem, SetExpr,
+    SqliteOnConflict, Statement, TableFactor, TableWithJoins, Value,
 };
 
 use super::ast::{conjuncts, strip};
 use super::context::Analyzer;
 use super::dml::dml_scope;
-use super::fanout::pins;
+use super::fanout::{join_conditions, pins};
 use super::grouping::has_aggregate;
 use super::sources::{merged_columns, relations, table_source, Scope, Source};
 use super::{Inferred, SqlDialect};
@@ -63,7 +63,7 @@ pub(super) struct Using<'q> {
     pub(super) limits: Range<usize>,
 }
 
-type Scoped<'a> = fn(&Analyzer<'a>, &[TableWithJoins]) -> Inferred<Option<(Analyzer<'a>, Scope)>>;
+type Scoped<'a> = fn(&Analyzer<'a>, &Select) -> Inferred<Option<(Analyzer<'a>, Scope)>>;
 
 impl<'a> Analyzer<'a> {
     pub(super) fn statement_rows(&self, stmt: &Statement) -> Inferred<Rows> {
@@ -88,18 +88,45 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn at_most_one(&self, query: &Query) -> bool {
-        single_row(query)
+        self.single_row(query)
             || matches!(
-                self.query_rows(query, |analyzer, from| Ok(analyzer.plain_scope(from))),
+                self.query_rows(query, |analyzer, select| Ok(analyzer.plain_scope(select))),
                 Ok(Rows::One | Rows::AtMostOne)
             )
     }
 
-    fn full_scope(&self, from: &[TableWithJoins]) -> Inferred<Option<(Self, Scope)>> {
-        self.scope_of(from).map(Some)
+    fn single_row(&self, query: &Query) -> bool {
+        let fetched = query
+            .fetch
+            .as_ref()
+            .filter(|fetch| !fetch.with_ties && !fetch.percent)
+            .is_some_and(|fetch| fetch.quantity.as_ref().is_none_or(|n| count(n) == Some(1)));
+        let limited = matches!(&query.limit_clause,
+            Some(LimitClause::LimitOffset { limit: Some(limit), .. }) if count(limit) == Some(1));
+        let body = match query.body.as_ref() {
+            SetExpr::Select(select) => {
+                select
+                    .top
+                    .as_ref()
+                    .is_some_and(|top| top.to_string().trim() == "TOP 1")
+                    || self.set_returning_items(&select.projection) == 0
+                        && (select.from.is_empty() || aggregates_all(select))
+            }
+            SetExpr::Values(values) => values.rows.len() == 1,
+            _ => false,
+        };
+        fetched || limited || body
     }
 
-    fn plain_scope(&self, from: &[TableWithJoins]) -> Option<(Self, Scope)> {
+    fn full_scope(&self, select: &Select) -> Inferred<Option<(Self, Scope)>> {
+        self.scope_of(&select.from).map(Some)
+    }
+
+    fn plain_scope(&self, select: &Select) -> Option<(Self, Scope)> {
+        let from = &select.from;
+        if !self.virtuals.any_single() && !compares_value(select) {
+            return None;
+        }
         let mut scope = Scope::new();
         for factor in relations(from) {
             match factor {
@@ -188,7 +215,7 @@ impl<'a> Analyzer<'a> {
         }) {
             return Ok(Rows::Unknown);
         }
-        let Some((analyzer, scope)) = scoped(self, &select.from)? else {
+        let Some((analyzer, scope)) = scoped(self, select)? else {
             return Ok(Rows::Unknown);
         };
         Ok(analyzer.pinned(&select.from, select.selection.as_ref(), group_by, &scope))
@@ -316,7 +343,7 @@ impl<'a> Analyzer<'a> {
     fn add_pin(&self, conjunct: &Expr, scope: &Scope, limits: &Range<usize>, pins: &mut Pins) {
         let Expr::BinaryOp {
             left,
-            op: sqlparser::ast::BinaryOperator::Eq,
+            op: BinaryOperator::Eq,
             right,
         } = strip(conjunct)
         else {
@@ -416,26 +443,28 @@ fn pins_value(value: &Expr, scope: &Scope, node: usize) -> bool {
     pins(value, &scope[node].reference)
 }
 
-fn single_row(query: &Query) -> bool {
-    let fetched = query.fetch.as_ref().is_some_and(|fetch| {
-        matches!(&fetch.quantity, Some(Expr::Value(value)) if value.value.to_string() == "1")
-    });
-    let topped = matches!(query.body.as_ref(), SetExpr::Select(select) if select.top.as_ref().is_some_and(|top| top.to_string().trim() == "TOP 1"));
-    let limited = fetched || topped || query.limit_clause.as_ref().is_some_and(|limit| {
-        matches!(limit, LimitClause::LimitOffset { limit: Some(Expr::Value(value)), .. } if value.value.to_string() == "1")
-    });
-    limited
-        || match query.body.as_ref() {
-            SetExpr::Select(select) => {
-                select.from.is_empty()
-                    || select.group_by == GroupByExpr::Expressions(Vec::new(), Vec::new())
-                    && select.projection.iter().any(|item| {
-                        matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } if has_aggregate(expr))
-                    })
-            }
-            SetExpr::Values(values) => values.rows.len() == 1,
-            _ => false,
-        }
+fn aggregates_all(select: &Select) -> bool {
+    select.group_by == GroupByExpr::Expressions(Vec::new(), Vec::new())
+        && select.projection.iter().any(|item| {
+            matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
+                if has_aggregate(expr))
+        })
+}
+
+fn compares_value(select: &Select) -> bool {
+    let mut conditions = Vec::new();
+    join_conditions(&select.from, &mut conditions, &mut |_, _| {});
+    conditions.extend(&select.selection);
+    let column = |expr| {
+        matches!(
+            strip(expr),
+            Expr::Identifier(_) | Expr::CompoundIdentifier(_)
+        )
+    };
+    conditions.into_iter().flat_map(conjuncts).any(|conjunct| {
+        matches!(conjunct, Expr::BinaryOp { left, op: BinaryOperator::Eq, right }
+            if column(left) != column(right))
+    })
 }
 
 fn count(expr: &Expr) -> Option<u64> {

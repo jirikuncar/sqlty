@@ -88,7 +88,8 @@ where = SQL("--sql\nSELECT o.id, u.name FROM orders o, users u WHERE u.id = 1 AN
 composite = SQL("--sql\nSELECT o.id, r.rate FROM orders o LEFT JOIN rates r ON r.code = 'EUR' AND r.day = %(day)s")
 nested = SQL("--sql\nSELECT o.id FROM orders o LEFT JOIN (users u JOIN items i ON i.id = u.id) ON u.id = %(author)s")
 follows = SQL("--sql\nSELECT o.id, i.id AS i FROM orders o LEFT JOIN users u ON u.id = %(author)s LEFT JOIN items i ON i.id = u.id")
-using = SQL("--sql\nSELECT o.id AS o, i.order_id FROM orders o CROSS JOIN users u JOIN items i USING (id) WHERE u.id = 1")
+using = SQL("--sql\nSELECT u.name FROM orders o JOIN items i USING (id), users u WHERE o.id = 1")
+nested_with = SQL("--sql\nWITH a AS (WITH b AS (SELECT total FROM orders) SELECT sum(total) AS s FROM b) SELECT o.id, a.s FROM orders o LEFT JOIN a ON true")
 cte = SQL("--sql\nWITH a AS (SELECT * FROM users WHERE id = %(author)s) SELECT o.id, a.name FROM orders o LEFT JOIN a ON true")
 joined = SQL("--sql\nWITH a AS (SELECT u.name FROM users u JOIN items i ON i.id = u.id WHERE u.id = 1) SELECT o.id, a.name FROM orders o LEFT JOIN a ON true")
 chained = SQL("--sql\nWITH a AS (SELECT id, name FROM users WHERE id = 1), b AS (SELECT name FROM a) SELECT o.id, b.name FROM orders o LEFT JOIN b ON true")
@@ -122,6 +123,12 @@ many = SQL("--sql\nSELECT o.id FROM orders o JOIN users u ON u.id = 1 JOIN items
 body = SQL("--sql\nWITH a AS (SELECT name FROM users WHERE id > 1) SELECT o.id, a.name FROM orders o LEFT JOIN a ON true")
 # error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
 repeated = SQL("--sql\nWITH a AS (SELECT generate_series(1, 3) AS n FROM users WHERE id = 1) SELECT o.id, a.n FROM orders o LEFT JOIN a ON true")
+# error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
+series = SQL("--sql\nWITH a AS (SELECT generate_series(1, 3) AS n) SELECT o.id, a.n FROM orders o, a")
+# error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
+ties = SQL("--sql\nWITH a AS (SELECT id FROM users ORDER BY name FETCH FIRST 1 ROWS WITH TIES) SELECT o.id, a.id AS a FROM orders o LEFT JOIN a ON true")
+# error: [cross-join] "`i` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
+inside = SQL("--sql\nSELECT o.id FROM orders o LEFT JOIN (users u JOIN items i ON true) ON u.id = o.user_id")
 # error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"
 renamed = SQL("--sql\nWITH a AS (SELECT u.name FROM users u (name, id) WHERE u.id = 'x') SELECT o.id, a.name FROM orders o LEFT JOIN a ON true")
 # error: [cross-join] "`a` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"

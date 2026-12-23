@@ -175,6 +175,10 @@ impl Virtuals {
         self.single.contains(table)
     }
 
+    pub(super) fn any_single(&self) -> bool {
+        !self.single.is_empty()
+    }
+
     pub(super) fn set_single(&mut self, table: &str, single: bool) {
         match single {
             true => {
