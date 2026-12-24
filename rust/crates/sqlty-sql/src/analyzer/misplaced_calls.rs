@@ -273,7 +273,7 @@ impl Analyzer<'_> {
 
     fn call_kind(&self, call: &Expr, func: &Function) -> Option<Call> {
         let [name] = func.name.0.as_slice() else {
-            return None;
+            return self.returns_set(func).then_some(Call::SetReturning);
         };
         let name = name.as_ident()?;
         let count = match &func.args {

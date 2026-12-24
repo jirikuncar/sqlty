@@ -16,7 +16,6 @@ missing-where = "ignore"
 CREATE TABLE posts (id INT PRIMARY KEY, n INT, title TEXT, tags TEXT[], nums INT[], day DATE);
 CREATE TABLE votes (id INT PRIMARY KEY, post_id INT);
 CREATE FUNCTION several(INT) RETURNS SETOF INT LANGUAGE sql AS 'SELECT 1';
-CREATE FUNCTION first_posts(size INT) RETURNS SETOF INT LANGUAGE sql AS 'SELECT id FROM posts LIMIT size';
 ```
 
 ## Constants as keys
@@ -45,6 +44,7 @@ h = SQL("--sql\nSELECT id FROM posts ORDER BY 1, 'x'::text, NULL::int, lower('x'
 i = SQL("--sql\nSELECT count(*) AS n FROM posts GROUP BY 'x'::text")
 j = SQL("--sql\nSELECT row_number() OVER (PARTITION BY 1.5 ORDER BY 'x') AS r, array_agg(id) OVER (ORDER BY 'x') AS a FROM posts")
 k = SQL("--sql\nSELECT string_agg(title, ',' ORDER BY 'x') AS s FROM posts")
+l = SQL("--sql\nSELECT id FROM posts ORDER BY N'x'")
 # error:
 ```
 
@@ -70,6 +70,7 @@ g = SQL("--sql\nSELECT s.id FROM posts p, LATERAL (SELECT id FROM votes LIMIT n)
 h = SQL("--sql\nSELECT (SELECT id FROM votes ORDER BY id LIMIT 1 OFFSET posts.n) AS a FROM posts")
 i = SQL("--sql\nSELECT id FROM posts LIMIT ALL OFFSET 1 + 1")
 j = SQL("--sql\nSELECT id FROM posts LIMIT %s OFFSET %s")
+k = SQL("--sql\nSELECT id FROM posts LIMIT date_part('day', make_interval(days => 3))::int")
 # error:
 ```
 
@@ -100,6 +101,15 @@ i = SQL("--sql\nSELECT unnest(nums) AS n FROM posts GROUP BY id, generate_series
 j = SQL("--sql\nSELECT id FROM posts WHERE id IN (SELECT unnest(nums)) AND n = ANY(ARRAY(SELECT unnest(nums)))")
 k = SQL("--sql\nSELECT id FROM posts WHERE EXISTS (SELECT 1 FROM unnest(nums) u WHERE u = 1)")
 # error:
+```
+
+A call may name its schema:
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects set-returning functions in WHERE"
+a = SQL("--sql\nSELECT id FROM posts WHERE public.several(id) = 1")
 ```
 
 An `UPDATE` or `DELETE` takes no aggregate or window function in `WHERE` either:
@@ -133,6 +143,7 @@ e = SQL("--sql\nSELECT array_cat(nums, tags) AS a FROM posts")
 f = SQL("--sql\nSELECT array_append(nums, 1.5) AS a, array_append(tags, 'x') AS b, array_append(nums, NULL) AS c FROM posts")
 g = SQL("--sql\nSELECT array_append(nums, title::int) AS a, array_prepend('1', nums) AS b, array_cat(nums, NULL) AS c FROM posts")
 h = SQL("--sql\nSELECT array_append(tags, %s) AS a FROM posts")
+i = SQL("--sql\nSELECT array_cat(ARRAY[[1, 2]], ARRAY[3, 4]) AS a, array_replace(ARRAY[[1, 2]], 1, 5) AS b")
 # error:
 ```
 
@@ -171,7 +182,29 @@ e = SQL("--sql\nINSERT INTO posts VALUES (1), (1, 2)")
 # error: [insert-value-count] "INSERT into `posts` gives 1 value for 2 columns"
 f = SQL("--sql\nINSERT INTO posts (id, n) VALUES (1, 2), (1)")
 g = SQL("--sql\nVALUES (1, 2), (3, 4)")
+h = SQL("--sql\nSELECT 1 AS a FROM votes v, LATERAL (VALUES (v.*), (1, 2)) x")
 # error:
+```
+
+## VALUES rows without `insert-value-count`
+
+With that rule off, an `INSERT` still reports its uneven rows:
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+dialect = "postgres"
+
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+insert-value-count = "ignore"
+```
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects VALUES rows of different lengths"
+a = SQL("--sql\nINSERT INTO posts (id, n) VALUES (1, 2), (1)")
 ```
 
 ## SQLite

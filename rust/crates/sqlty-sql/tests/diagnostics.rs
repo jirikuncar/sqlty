@@ -167,7 +167,7 @@ const CASES: &[Case] = &[
     ("mysql", "INSERT INTO tags (order_id, label) VALUES (1, 'a') ON DUPLICATE KEY UPDATE label = VALUES(label)", &[]),
     ("mysql", "INSERT INTO tags SET order_id = 1, nope = 2", &["[unknown-column] column `nope` does not exist in `tags`"]),
     ("mysql", "INSERT INTO tags VALUES (1)", &["[insert-value-count] INSERT into `tags` gives 1 value for 2 columns"]),
-    ("sqlite", "INSERT INTO tags VALUES (1, 'a'), (2)", &["[insert-value-count] INSERT into `tags` gives 1 value for 2 columns"]),
+    ("sqlite", "INSERT INTO tags VALUES (1, 'a'), (2)", &["[rejected-query] SQLite rejects VALUES rows of different lengths", "[insert-value-count] INSERT into `tags` gives 1 value for 2 columns"]),
     ("postgres", "SELECT id, note FROM orders UNION SELECT id FROM customers", &["[set-column-count] each UNION branch must return 2 columns, this one returns 1"]),
     ("postgres", "SELECT (SELECT id FROM orders EXCEPT SELECT id, name FROM customers)", &["[set-column-count] each EXCEPT branch must return 1 column, this one returns 2"]),
     ("postgres", "SELECT * FROM tags UNION SELECT order_id, label FROM tags UNION SELECT * FROM nowhere", &["[unknown-table] table `nowhere` is not defined in the schema"]),

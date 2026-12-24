@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    Distinct, Expr, Function, GroupByExpr, Ident, Query, Select, Spanned, UnaryOperator, Value,
-    Values, Visit, Visitor,
+    Distinct, Expr, Function, FunctionArg, GroupByExpr, Ident, Query, Select, Spanned,
+    UnaryOperator, Value, Values, Visit, Visitor,
 };
 
 use super::context::Analyzer;
@@ -10,6 +10,7 @@ use crate::catalog::lowercase;
 use crate::diagnostics::Rule;
 
 use super::dialect::SqlDialect;
+use super::functions::arg_list;
 use super::grouping::{grouping_keys, position};
 use super::operand_types::{category, reads_unknown, type_name, untyped_string, Category};
 use super::sql_type::array_element;
@@ -55,14 +56,32 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn check_row_lengths(&self, values: &Values) {
+        if let Some(message) = self.uneven_rows(values) {
+            let _at = self.diag.at(values.span());
+            self.diag.record(Rule::RejectedQuery, message);
+        }
+    }
+
+    pub(super) fn check_counted_rows(&self, values: &Values) {
+        if let Some(message) = self.uneven_rows(values).filter(|_| self.judges_names()) {
+            let _at = self.diag.at(values.span());
+            self.diag
+                .record_shadowed(Rule::RejectedQuery, message, Rule::InsertValueCount);
+        }
+    }
+
+    fn uneven_rows(&self, values: &Values) -> Option<String> {
         let judged = matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::Sqlite);
         let mut lengths = values.rows.iter().map(|row| row.content.len());
         let first = lengths.next();
-        if judged && self.diag.enabled() && lengths.any(|length| Some(length) != first) {
-            let _at = self.diag.at(values.span());
-            self.diag
-                .record(Rule::RejectedQuery, uneven_rows(self.dialect));
-        }
+        let uneven = judged && self.diag.enabled() && lengths.any(|n| Some(n) != first);
+        let mut cells = values.rows.iter().flat_map(|row| &row.content);
+        (uneven && !cells.any(is_star)).then(|| {
+            format!(
+                "{} rejects VALUES rows of different lengths",
+                self.dialect.database()
+            )
+        })
     }
 
     pub(super) fn check_counted_columns(&self, clause: &str, count: &Expr) -> bool {
@@ -70,7 +89,7 @@ impl Analyzer<'_> {
             analyzer: self,
             queries: 0,
         };
-        let ControlFlow::Break(column) = count.visit(&mut own) else {
+        let ControlFlow::Break(Some(column)) = count.visit(&mut own) else {
             return false;
         };
         self.reject(&column, &format!("rejects column `{column}` in {clause}"));
@@ -101,11 +120,8 @@ impl Analyzer<'_> {
         };
         let element = |&at: &usize| {
             let (arg, typed) = (args.get(at)?, typed.get(at)?);
-            if untyped_string(arg).is_some() || reads_unknown(arg) {
-                return None;
-            }
-            let sql = type_name(typed)?;
-            category(array_element(sql).unwrap_or(sql))
+            let found = category(innermost(type_name(typed)?))?;
+            (untyped_string(arg).is_none() && !reads_unknown(arg)).then_some(found)
         };
         let mut found = compared.iter().filter_map(element);
         let first = found.next();
@@ -125,24 +141,46 @@ impl Analyzer<'_> {
     }
 }
 
-pub(super) fn uneven_rows(dialect: SqlDialect) -> String {
-    format!(
-        "{} rejects VALUES rows of different lengths",
-        dialect.database()
-    )
+fn names_an_argument(func: &Function) -> bool {
+    let unnamed = |arg: &FunctionArg| matches!(arg, FunctionArg::Unnamed(_));
+    !arg_list(&func.args).iter().all(unnamed)
 }
 
-fn is_constant(key: &Expr) -> bool {
-    match key {
-        Expr::Nested(inner) => is_constant(inner),
-        Expr::UnaryOp {
-            op: UnaryOperator::Minus,
-            expr,
-        } => {
-            matches!(expr.as_ref(), Expr::Value(value) if matches!(value.value, Value::Number(..)))
-        }
-        Expr::Value(value) => !matches!(value.value, Value::Boolean(_) | Value::Placeholder(_)),
-        _ => false,
+fn is_star(cell: &Expr) -> bool {
+    matches!(cell, Expr::Wildcard(_) | Expr::QualifiedWildcard(..))
+}
+
+fn innermost(mut sql: &str) -> &str {
+    while let Some(element) = array_element(sql) {
+        sql = element;
+    }
+    sql
+}
+
+fn is_constant(mut key: &Expr) -> bool {
+    let mut negated = false;
+    loop {
+        key = match key {
+            Expr::Nested(inner) => inner,
+            Expr::UnaryOp {
+                op: UnaryOperator::Minus,
+                expr,
+            } => {
+                negated = true;
+                expr
+            }
+            Expr::Value(value) => {
+                return match value.value {
+                    Value::Number(..) => true,
+                    Value::Null
+                    | Value::SingleQuotedString(_)
+                    | Value::EscapedStringLiteral(_)
+                    | Value::DollarQuotedString(_) => !negated,
+                    _ => false,
+                }
+            }
+            _ => return false,
+        };
     }
 }
 
@@ -160,27 +198,28 @@ impl OwnColumn<'_, '_> {
 }
 
 impl Visitor for OwnColumn<'_, '_> {
-    type Break = Expr;
+    type Break = Option<Expr>;
 
-    fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<Expr> {
+    fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<Option<Expr>> {
         self.queries += 1;
         ControlFlow::Continue(())
     }
 
-    fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<Expr> {
+    fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<Option<Expr>> {
         self.queries -= 1;
         ControlFlow::Continue(())
     }
 
-    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<Expr> {
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<Option<Expr>> {
         let own = match expr {
+            Expr::Function(func) if names_an_argument(func) => return ControlFlow::Break(None),
             _ if self.queries > 0 => false,
             Expr::Identifier(_) => self.owns(None),
             Expr::CompoundIdentifier(parts) => self.owns(parts.iter().rev().nth(1)),
             _ => false,
         };
         match own {
-            true => ControlFlow::Break(expr.clone()),
+            true => ControlFlow::Break(Some(expr.clone())),
             false => ControlFlow::Continue(()),
         }
     }

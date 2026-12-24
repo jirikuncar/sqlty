@@ -15,7 +15,6 @@ use sqlparser::tokenizer::Span;
 use super::ast::{is_do_select, selects_into};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::rejected_clauses::uneven_rows;
 use super::sources::{relation_name, relations, table_scope, Scope, Source, Table};
 use super::writes::{assigned_values, written_rows};
 
@@ -492,6 +491,12 @@ impl Analyzer<'_> {
                     SqlDialect::MySql(_) => self.correlated(&scope),
                     _ => self.clone(),
                 };
+                if let (Some(SetExpr::Values(rows)), false) = (
+                    insert.source.as_ref().map(|source| source.body.as_ref()),
+                    insert.columns.is_empty() && self.dialect != SqlDialect::Sqlite,
+                ) {
+                    self.check_counted_rows(rows);
+                }
                 let source_columns = (insert.source.as_deref())
                     .filter(|s| self.types_values() || !values(s))
                     .map(|source| match values(source) {
@@ -669,8 +674,6 @@ impl Analyzer<'_> {
     }
 
     fn record_value_count(&self, table: &ObjectName, width: usize, count: usize) {
-        self.diag
-            .withdraw(Rule::RejectedQuery, &uneven_rows(self.dialect));
         self.diag.record(
             Rule::InsertValueCount,
             format!(
