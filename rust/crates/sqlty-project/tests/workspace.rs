@@ -220,6 +220,109 @@ fn a_script_folder_binds_its_own_module_of_a_shared_stem() {
     }
 }
 
+#[test]
+fn an_edit_below_a_script_folder_reaches_the_scripts_that_import_it() {
+    let row =
+        |kind| format!("from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: {kind}\n");
+    let run = "from lib.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";
+    let mut workspace = opened(&[
+        (
+            "/repo/pyproject.toml",
+            "[tool.sqlty]\nschema = \"schema.sql\"\n",
+        ),
+        ("/repo/schema.sql", "CREATE TABLE users (id INT NOT NULL);"),
+        ("/repo/src/shared.py", ""),
+        ("/repo/scripts/shared/rows.py", "Row = str\n"),
+    ]);
+    let (rows, scripts) = (
+        Path::new("/repo/scripts/lib/rows.py"),
+        Path::new("/repo/scripts/run.py"),
+    );
+    for (kind, reported) in [("str", vec!["column-type-mismatch"]), ("int", Vec::new())] {
+        workspace.update(rows, &row(kind));
+        let found = workspace.check(scripts, run).expect("checks");
+        assert_eq!(rules(&found), reported);
+    }
+    let shared = run.replace("lib.rows", "shared.rows");
+    let found = workspace.check(scripts, &shared).expect("checks");
+    assert_eq!(rules(&found), Vec::<&str>::new());
+}
+
+#[test]
+fn a_folder_of_scripts_names_the_modules_below_it() {
+    let workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\n"),
+        ("/repo/scripts/run.py", "import lib.deep.rows\n"),
+        ("/repo/scripts/lib/deep/rows.py", ""),
+    ]);
+    let rows = PathBuf::from("/repo/scripts/lib/deep/rows.py");
+    let folder = (PathBuf::from("/repo/scripts"), "lib.deep.rows".to_string());
+    assert_eq!(
+        workspace.nested_names(),
+        BTreeMap::from([(rows, BTreeMap::from([folder]))])
+    );
+}
+
+#[test]
+fn named_scripts_follow_the_folder_they_share_and_one_that_lists_nothing() {
+    let run = b"import lib.rows\n";
+    let files = tree(&[
+        ("/repo/pyproject.toml", b"[tool.sqlty]\n"),
+        ("/repo/scripts/run.py", run),
+        ("/repo/scripts/again.py", run),
+        ("/repo/scripts/lib/rows.py", b""),
+        ("/repo/unread/run.py", run),
+    ]);
+    let named = [
+        "/repo/scripts/run.py",
+        "/repo/scripts/again.py",
+        "/repo/unread/run.py",
+    ];
+    let workspace = command(&files, &named, flags(&files, None, &[])).expect("opens");
+    assert!(workspace
+        .text(Path::new("/repo/scripts/lib/rows.py"))
+        .is_some());
+}
+
+#[test]
+fn the_standard_library_of_the_project_version_hides_a_folder_of_its_name() {
+    let run = |top| {
+        format!("from {top}.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n")
+    };
+    let row = "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: str\n";
+    let (cgi, compression) = (run("cgi"), run("compression"));
+    for (version, hidden) in [("3.12", "cgi"), ("3.14", "compression")] {
+        let config =
+            format!("[tool.sqlty]\nschema = \"schema.sql\"\npython-version = \"{version}\"\n");
+        let root = disk_project(
+            &format!("nested-stdlib-{version}"),
+            &[
+                ("pyproject.toml", &config),
+                ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+                ("scripts/cgi/rows.py", row),
+                ("scripts/compression/rows.py", row),
+                ("scripts/with_cgi.py", &cgi),
+                ("scripts/with_compression.py", &compression),
+            ],
+        );
+        for (top, script, text) in [
+            ("cgi", "scripts/with_cgi.py", &cgi),
+            ("compression", "scripts/with_compression.py", &compression),
+        ] {
+            for named in [".", script] {
+                let mut workspace = open_named(&root, named, true);
+                let found = workspace.check(&root.join(script), text).expect("checks");
+                assert_eq!(
+                    !found.is_empty(),
+                    top != hidden,
+                    "{version} {named} {script}"
+                );
+            }
+        }
+        fs::remove_dir_all(&root).expect("removes");
+    }
+}
+
 struct Links {
     tree: Tree,
     targets: BTreeMap<PathBuf, PathBuf>,
@@ -2141,6 +2244,175 @@ fn a_named_file_reads_the_project_modules_it_imports() {
     let mut text_only = open_named(&root, "app/use.py", false);
     assert_eq!(text_only.files(), [root.join("app/use.py")]);
     assert!(!text_only.changed().expect("reads"));
+}
+
+#[test]
+fn a_module_added_at_the_root_hides_the_script_folder_of_its_name() {
+    let run = "from shared.rows import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";
+    let root = disk_project(
+        "nested-hidden",
+        &[
+            ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+            ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);"),
+            (
+                "scripts/shared/rows.py",
+                "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: str\n",
+            ),
+            ("scripts/run.py", run),
+        ],
+    );
+    let mut workspace = open_named(&root, ".", true);
+    let found = |workspace: &mut Workspace| {
+        let found = workspace.check_all().expect("checks");
+        found.iter().map(Vec::len).sum::<usize>()
+    };
+    assert_eq!(found(&mut workspace), 1);
+    for added in [
+        "shared.py",
+        "shared/__init__.py",
+        "scripts/shared/__init__.py",
+    ] {
+        let path = root.join(added);
+        fs::create_dir_all(path.parent().expect("inside")).expect("creates");
+        fs::write(&path, "").expect("writes");
+        assert!(workspace.changed().expect("reads"));
+        let expected = usize::from(added.starts_with("scripts"));
+        assert_eq!(found(&mut workspace), expected, "{added}");
+        fs::remove_file(&path).expect("removes");
+        workspace.changed().expect("reads");
+        assert_eq!(found(&mut workspace), 1, "without {added}");
+    }
+    fs::remove_dir_all(&root).expect("removes");
+}
+
+const STR_ROW: &str = "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: str\n";
+const INT_ROW: &str = "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: int\n";
+const SCRIPT_CONFIG: (&str, &str) = ("pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n");
+const SCRIPT_SCHEMA: (&str, &str) = ("schema.sql", "CREATE TABLE users (id INTEGER NOT NULL);");
+
+fn importing(module: &str) -> String {
+    format!("from {module} import Row\nfrom sqlty import SQL\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n")
+}
+
+fn reported(workspace: &mut Workspace) -> usize {
+    let found = workspace.check_all().expect("checks");
+    found.iter().map(Vec::len).sum()
+}
+
+#[test]
+fn a_module_that_starts_to_hide_a_script_folder_is_seen_without_being_checked() {
+    let root = disk_project(
+        "nested-hidden-named",
+        &[
+            SCRIPT_CONFIG,
+            SCRIPT_SCHEMA,
+            ("scripts/lib/rows.py", STR_ROW),
+            ("scripts/run.py", &importing("lib.rows")),
+        ],
+    );
+    let mut workspace = open_named(&root, "scripts/run.py", true);
+    assert_eq!(reported(&mut workspace), 1);
+    assert!(!workspace.changed().expect("reads"));
+    fs::write(root.join("lib.py"), "").expect("writes");
+    assert!(workspace.changed().expect("reads"));
+    assert_eq!(reported(&mut workspace), 0);
+    fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn an_edited_parent_relative_import_below_a_script_folder_is_followed() {
+    let root = disk_project(
+        "nested-relative-named",
+        &[
+            SCRIPT_CONFIG,
+            SCRIPT_SCHEMA,
+            ("scripts/lib/rows.py", INT_ROW),
+            ("scripts/lib/cells.py", STR_ROW),
+            ("scripts/lib/sub/api.py", "from ..rows import Row as Row\n"),
+            ("scripts/run.py", &importing("lib.sub.api")),
+        ],
+    );
+    let mut workspace = open_named(&root, "scripts/run.py", true);
+    assert_eq!(reported(&mut workspace), 0);
+    let api = root.join("scripts/lib/sub/api.py");
+    fs::write(&api, "from ..cells import Row as Row\n").expect("writes");
+    assert_eq!(workspace.reread(&[api]), Some(true));
+    assert_eq!(reported(&mut workspace), 1);
+    fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_folder_with_its_own_configuration_is_imported_from_the_script_above_it() {
+    let nested = |file: &str| format!("scripts/{file}");
+    let (config, schema) = (SCRIPT_CONFIG.1, SCRIPT_SCHEMA.1);
+    let root = disk_project(
+        "nested-configured",
+        &[
+            SCRIPT_CONFIG,
+            SCRIPT_SCHEMA,
+            (&nested("shared/pyproject.toml"), config),
+            (&nested("shared/schema.sql"), schema),
+            (&nested("shared/rows.py"), STR_ROW),
+            ("shared/__init__.py", ""),
+            ("shared/rows.py", INT_ROW),
+            (&nested("hidden.py"), &importing("shared.rows")),
+            (&nested("lib/pyproject.toml"), config),
+            (&nested("lib/schema.sql"), schema),
+            (&nested("lib/deep/rows.py"), STR_ROW),
+            (&nested("run.py"), &importing("lib.deep.rows")),
+        ],
+    );
+    for (path, expected) in [(".", 1), ("scripts/run.py", 1), ("scripts/hidden.py", 0)] {
+        assert_eq!(
+            reported(&mut open_named(&root, path, true)),
+            expected,
+            "{path}"
+        );
+    }
+    fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_buffer_agrees_with_check_on_a_row_type_nested_below_a_script_folder() {
+    for (file, module) in [("rows.py", "lib.rows"), ("deep/__init__.py", "lib.deep")] {
+        agrees_on_a_nested_row_type(file, module);
+    }
+}
+
+fn agrees_on_a_nested_row_type(file: &str, module: &str) {
+    let selecting = |columns: &str| importing(module).replace("SELECT id", columns);
+    let (named, maybe) = (
+        selecting("SELECT id"),
+        selecting("SELECT NULL::INTEGER AS id"),
+    );
+    let root = disk_project(
+        "nested-optional",
+        &[
+            (
+                "pyproject.toml",
+                "[tool.sqlty]\nschema = \"schema.sql\"\nrules = { redundant-optional = \"warn\" }\n",
+            ),
+            SCRIPT_SCHEMA,
+            (&format!("scripts/lib/{file}"), &INT_ROW.replace("id: int", "id: int | None")),
+            ("scripts/named.py", &named),
+            ("scripts/maybe.py", &maybe),
+        ],
+    );
+    let mut workspace = open_named(&root, ".", true);
+    let at = |workspace: &Workspace, name: &str| {
+        let mut files = workspace.files().iter();
+        files
+            .find(|path| path.ends_with(name))
+            .expect("walked")
+            .clone()
+    };
+    let (path, other) = (at(&workspace, "named.py"), at(&workspace, "maybe.py"));
+    assert_eq!(reported(&mut workspace), 0);
+    assert_eq!(workspace.check(&path, &named).expect("checks").len(), 0);
+    workspace.check(&other, &named).expect("checks");
+    assert_eq!(workspace.check(&path, &named).expect("checks").len(), 1);
+    assert_eq!(reported(&mut workspace), 2);
+    fs::remove_dir_all(&root).expect("removes");
 }
 
 #[test]

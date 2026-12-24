@@ -214,6 +214,7 @@ impl Baseline {
                 text: Arc::from(text),
                 module: None,
                 names: Vec::new(),
+                nested: Default::default(),
                 settings: workspace.settings(path)?,
             },
             workspace,
@@ -329,6 +330,7 @@ impl breaking::Queries for Buffer<'_> {
             text: Arc::clone(&self.file.text),
             module: self.file.module.clone(),
             names: self.file.names.clone(),
+            nested: Default::default(),
             settings: Arc::clone(&self.file.settings),
         }])
     }
