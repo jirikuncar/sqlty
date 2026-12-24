@@ -361,7 +361,9 @@ def scaling_queries(parts: int) -> dict[str, str]:
     columns = ", ".join(terms("c#", range(parts)))
     half = parts // 2
     where = terms("c# IS NULL", range(half)) + terms("c# = 1", range(half, parts))
+    joins = " ".join(f"JOIN chain t{i} ON t{i}.id = t{i - 1}.next" for i in range(1, parts))
     return {
+        "joins": f"SELECT SUM(t0.next) FROM chain t0 {joins}",
         "facts": f"SELECT {columns} FROM wide WHERE {' AND '.join(where)}",
         "rollup": f"SELECT {columns} FROM wide GROUP BY ROLLUP ({columns})",
         "case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $#', range(1, parts)))} END FROM wide",
@@ -389,7 +391,8 @@ def scaling_checks(arg: str) -> None:
 
     name, parts, calls = arg.split(",")
     columns = ", ".join(f"c{i} INT" for i in range(4 * SCALING_PARTS))
-    settings = core.Settings(schema_sql=core.load_schema(f"CREATE TABLE wide ({columns})"))
+    schema = f"CREATE TABLE wide ({columns}); CREATE TABLE chain (id INT PRIMARY KEY, next INT);"
+    settings = core.Settings(schema_sql=core.load_schema(schema))
     module = core.rewrite_source(scaling_modules(int(parts))[name], settings)
     for _ in range(int(calls)):
         core.check_source(module, settings)

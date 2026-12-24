@@ -14,7 +14,7 @@ enum Volatile {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Volatility {
+pub(crate) enum Volatility {
     Volatile,
     NotVolatile,
     Unclassified,
@@ -103,7 +103,7 @@ pub(super) fn of_created(created: &CreatedFunction) -> Volatility {
     }
 }
 
-pub(super) fn unstable_call(
+pub(crate) fn unstable_call(
     expr: &Expr,
     created: &FxHashMap<String, Volatility>,
 ) -> Option<(Volatility, String)> {
