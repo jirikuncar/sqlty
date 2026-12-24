@@ -165,9 +165,10 @@ the value (`UUID`, `date`, `datetime`, `time`, `timedelta`, `Decimal`, `int`, `f
 type the query alone gives the parameter (`rejected-query` for uses that do not match,
 `param-type-mismatch`) MUST NOT be reported when each use of the parameter is one PostgreSQL
 is known to accept for the sent type: a cast to text, `IS [NOT] NULL`, or, alone or in
-arithmetic SQLTy types, a comparison with an operator for both types or an item of the
-outermost select list. Any other use (another cast, a function argument, a stored value, a
-JSON or array operator) MUST keep the finding. A `str`, `None`, a type that may be `None`
+arithmetic SQLTy types, a comparison with a type of the same category (a time and an
+interval are not) or an item of the outermost select list. Any other use (another cast, a
+function argument, a stored value, a JSON or array operator) MUST keep the finding, and so
+MUST another query on the line that has it. A `str`, `None`, a type that may be `None`
 and an unknown type are sent as unknown, so the query types them, as it does every parameter
 of a driver that sends them untyped. A `--sql` string is judged with the arguments of the
 call it is written in. Go and TypeScript drivers send no type of their own, so this holds

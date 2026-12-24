@@ -145,7 +145,8 @@ impl Analyzer<'_> {
         if !has_operator(op, lc, rc) {
             return self.no_operator(l, op, r);
         }
-        if let Some(accepted) = self.accepted.as_ref().filter(|_| !is_arithmetic(op)) {
+        let compares = !is_arithmetic(op) && lc == rc;
+        if let Some(accepted) = self.accepted.as_ref().filter(|_| compares) {
             accepted.operand(left.0);
             accepted.operand(right.0);
         }

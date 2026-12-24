@@ -552,9 +552,10 @@ impl Parsed {
     /// assert_eq!(accepted.into_iter().collect::<Vec<_>>(), [1]);
     /// ```
     pub fn accepted_values(&self, schema: Option<&SchemaData>) -> BTreeSet<usize> {
-        self.first()
-            .map(|stmt| self.analyzer(schema).accepted_values(stmt))
-            .unwrap_or_default()
+        match self.stmts.as_deref() {
+            Some([stmt]) => self.analyzer(schema).accepted_values(stmt),
+            _ => BTreeSet::new(),
+        }
     }
 
     fn analyzed(

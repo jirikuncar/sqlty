@@ -93,9 +93,9 @@ def _value_asserted(texts: list[str], configured: str, reads: dict[str, str]) ->
 def _send_asserted(texts: list[str], package: str, sends: dict[str, Any]) -> bool:
     sent = (ROOT / "tests/mdtest/check/sent_param_types.md").read_text()
     types = [host.rpartition(".")[2] for host in sends.get("types", {})]
-    if types:
-        return all(re.search(rf": {host}\b", sent) for host in types)
-    return any(
+    if not all(re.search(rf": {host}\b", sent) for host in types):
+        return False
+    return "strict" not in sends or any(
         re.search(rf"expects {re.escape(host)}(\[[^\]]*\])?, got str", text)
         for text in texts
         if f"import {package}" in text

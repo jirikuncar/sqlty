@@ -521,6 +521,25 @@ struct Module<'a, 'r> {
     literals: Option<HashSet<String>>,
 }
 
+#[derive(Default)]
+struct Conflicts {
+    settled: HashMap<String, BTreeSet<(Span, usize)>>,
+    open: HashMap<String, HashSet<usize>>,
+}
+
+impl Conflicts {
+    fn covers(&self, message: &str, span: Range<usize>) -> bool {
+        self.settled
+            .get(message)
+            .and_then(|calls| {
+                calls
+                    .range(..=((span.start, usize::MAX), usize::MAX))
+                    .next_back()
+            })
+            .is_some_and(|((_, end), _)| span.end <= *end)
+    }
+}
+
 impl<'a> Module<'a, '_> {
     fn dialect(&self) -> &'static str {
         self.run.settings.options.dialect.name()
@@ -1221,29 +1240,41 @@ impl<'a> Module<'a, '_> {
             );
         }
         if reports.iter().any(|report| report.0 == Rule::RejectedQuery) {
-            let settled = self.settled_conflicts();
+            let conflicts = self.conflicts();
             reports.retain(|(_, message, line, span)| {
-                !settled
-                    .get(message)
-                    .is_some_and(|calls| calls.contains(&(*span, *line)))
+                let calls = conflicts.settled.get(message);
+                !span.is_some_and(|span| calls.is_some_and(|calls| calls.contains(&(span, *line))))
             });
         }
         self.report_all(reports);
     }
 
-    fn settled_conflicts(&self) -> HashMap<String, BTreeSet<(Option<Span>, usize)>> {
-        let mut settled: HashMap<_, BTreeSet<_>> = HashMap::new();
+    fn conflicts(&self) -> Conflicts {
+        let mut conflicts = Conflicts::default();
         let calls = self.calls().map(|(call, _)| call).chain(&self.driver_calls);
         for call in calls {
-            let (Some(query), Some(passed)) = (&call.query, &call.params) else {
+            let (Some(query), Some(span)) = (&call.query, call.query_span) else {
                 continue;
             };
-            for message in self.ctx.analyses.settled_conflicts(query, passed) {
-                let calls = settled.entry(message).or_default();
-                calls.insert((call.query_span, call.line));
+            let passed = call.params.as_deref().unwrap_or_default();
+            let [settled, open] = self.ctx.analyses.conflicts(query, passed);
+            for message in settled {
+                conflicts
+                    .settled
+                    .entry(message)
+                    .or_default()
+                    .insert((span, call.line));
+            }
+            let lines = self.source.lines.line(span.0)..=self.source.lines.line(span.1);
+            for message in open {
+                conflicts
+                    .open
+                    .entry(message)
+                    .or_default()
+                    .extend(lines.clone());
             }
         }
-        settled
+        conflicts
     }
 
     fn settle_marked(&self, reported: &mut Vec<Reported>) {
@@ -1251,15 +1282,11 @@ impl<'a> Module<'a, '_> {
         if !reported.iter().any(rejected) {
             return;
         }
-        let settled = self.settled_conflicts();
+        let conflicts = self.conflicts();
         reported.retain(|Reported { diagnostic, .. }| {
-            let last = (Some((diagnostic.span.start, usize::MAX)), usize::MAX);
-            let before = settled
-                .get(&diagnostic.message)
-                .and_then(|calls| calls.range(..=last).next_back());
-            !before
-                .and_then(|(span, _)| *span)
-                .is_some_and(|(_, end)| diagnostic.span.end <= end)
+            let open = conflicts.open.get(&diagnostic.message);
+            open.is_some_and(|lines| lines.contains(&diagnostic.line))
+                || !conflicts.covers(&diagnostic.message, diagnostic.span.clone())
         });
     }
 

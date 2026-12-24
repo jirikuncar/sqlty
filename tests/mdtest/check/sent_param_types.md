@@ -20,7 +20,7 @@ query-param = "query"
 
 ```sql
 CREATE TABLE totals (n int NOT NULL);
-CREATE TABLE events (id UUID PRIMARY KEY, user_id UUID NOT NULL, state JSONB NOT NULL, day DATE NOT NULL, at TIMESTAMPTZ NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL);
+CREATE TABLE events (id UUID PRIMARY KEY, user_id UUID NOT NULL, state JSONB NOT NULL, day DATE NOT NULL, at TIMESTAMPTZ NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL, tmz TIMETZ NOT NULL, span INTERVAL NOT NULL);
 ```
 
 `db.py`:
@@ -106,11 +106,17 @@ Only a cast to text, a test for `NULL`, a comparison and the select list are kno
 the sent type, so any other use of the parameter keeps the finding.
 
 ```python
-from datetime import date, time
+from datetime import date, time, timedelta
 
 from db import run
 
-def f(d: date, tm: time, i: int) -> None:
+def f(d: date, tm: time, td: timedelta, i: int) -> None:
+    # error: [rejected-query] "PostgreSQL cannot match parameter `x` types TEXT and TIMETZ"
+    run("SELECT id FROM events WHERE %(x)s::text = name OR tmz = %(x)s", x=td)
+    # error: [rejected-query] "PostgreSQL cannot match parameter `x` types TEXT and INTERVAL"
+    run("SELECT id FROM events WHERE %(x)s::text = name OR span = %(x)s", x=tm)
+    # error: [param-type-mismatch] "parameter 'd' expects int, got datetime.date"
+    run("SELECT id FROM events WHERE day > %(d)s - 7; SELECT id FROM events WHERE n = %(d)s", d=d)
     # error: [rejected-query] "PostgreSQL cannot match parameter `x` types DATE and INT"
     run("SELECT id FROM events WHERE %(x)s::date = day OR n = %(x)s", x=i)
     # error: [param-type-mismatch] "parameter 'x' expects str, got int"
@@ -176,6 +182,20 @@ async def f(conn: psycopg.Connection, pg: asyncpg.Connection, u: UUID, d: date) 
     # error: [rejected-query] "PostgreSQL cannot match parameter `u` types TEXT and UUID"
     q = "--sql\nSELECT id FROM events WHERE %(u)s::text = name OR user_id = %(u)s"
     run(q, u=u)
+```
+
+A line keeps the finding while one of its queries has it.
+
+```python
+from uuid import UUID
+
+from db import run
+
+def f(u: UUID, s: str, named: bool) -> None:
+    # error: [rejected-query] "PostgreSQL cannot match parameter `u` types TEXT and UUID"
+    run("--sql\nSELECT id FROM events WHERE %(u)s::text = name OR user_id = %(u)s", u=u); run("--sql\nSELECT id FROM events WHERE %(u)s::text = name OR user_id = %(u)s", u=s)
+    # error: [rejected-query] "PostgreSQL cannot match parameter `u` types TEXT and UUID"
+    run("--sql\nSELECT id FROM events WHERE %(u)s::text = name OR user_id = %(u)s" if named else "--sql\nSELECT id FROM events WHERE %(u)s::text = name OR user_id = %(u)s OR length(%(u)s) > 1", u=u)
 ```
 
 ## A query built in branches

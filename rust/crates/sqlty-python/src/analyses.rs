@@ -200,22 +200,26 @@ impl<'a> Analyses<'a> {
             .collect()
     }
 
-    pub(crate) fn settled_conflicts(
+    pub(crate) fn conflicts(
         &self,
         query: &str,
         passed: &[crate::scopes::Param],
-    ) -> Vec<String> {
+    ) -> [Vec<String>; 2] {
         let mut params = self.params(query).unwrap_or_default();
         params.retain(|param| param.conflict.is_some());
         if params.is_empty() {
-            return Vec::new();
+            return [Vec::new(), Vec::new()];
         }
         let accepted = self.accepted_as_sent(query, passed);
-        params.retain(|param| accepted.contains(&Key::of(param)));
-        param_conflicts(&params, self.of(query).parsed.dialect())
+        let (settled, open): (Vec<Param>, Vec<Param>) = params
             .into_iter()
-            .map(|found| found.message)
-            .collect()
+            .partition(|param| accepted.contains(&Key::of(param)));
+        let dialect = self.of(query).parsed.dialect();
+        let messages = |params: &[Param]| {
+            let found = param_conflicts(params, dialect).into_iter();
+            found.map(|found| found.message).collect()
+        };
+        [messages(&settled), messages(&open)]
     }
 
     pub(crate) fn rows(&self, query: &str) -> Rows {
