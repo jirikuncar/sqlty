@@ -1,16 +1,17 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
     BinaryOperator, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, Ident,
-    SelectItem, SetExpr, Statement, Value,
+    SelectItem, Statement, Value,
 };
 
 use super::{Finding, Rule};
 use crate::analyzer::ast::case_results;
-use crate::analyzer::{parse_query, SqlDialect};
+use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::fold;
-use crate::ddl::{self, is_punct, is_word, name_parts, unquote, Kind, Piece, Routine};
+use crate::ddl::{self, is_punct, is_word, name_parts, top_level, unquote, Kind, Piece, Routine};
 
 const TEXT_TYPES: [&str; 7] = [
     "text",
@@ -22,7 +23,7 @@ const TEXT_TYPES: [&str; 7] = [
     "citext",
 ];
 
-const TEXT_FUNCTIONS: [&str; 16] = [
+const TEXT_FUNCTIONS: [&str; 14] = [
     "array_to_string",
     "btrim",
     "coalesce",
@@ -31,8 +32,6 @@ const TEXT_FUNCTIONS: [&str; 16] = [
     "left",
     "lower",
     "ltrim",
-    "nullif",
-    "replace",
     "right",
     "rtrim",
     "substr",
@@ -43,6 +42,8 @@ const TEXT_FUNCTIONS: [&str; 16] = [
 
 const MAX_OPERATORS: usize = 1000;
 
+const MAX_FRAMES: usize = 100;
+
 type Parameters = u128;
 
 pub(super) fn judge(stmt: &ddl::Statement, span: &Range<usize>) -> Vec<Finding> {
@@ -52,6 +53,9 @@ pub(super) fn judge(stmt: &ddl::Statement, span: &Range<usize>) -> Vec<Finding> 
     let mut body = Body::new(&routine);
     for statement in ddl::statements(&routine.body, false) {
         body.statement(&statement.pieces());
+        if body.frames.len() > MAX_FRAMES {
+            break;
+        }
     }
     let executed = body.executed;
     (1..)
@@ -81,7 +85,7 @@ fn bit(position: u32) -> Parameters {
 
 fn is_text(type_name: &str) -> bool {
     let word = type_name
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
         .next()
         .unwrap_or_default();
     TEXT_TYPES
@@ -89,11 +93,20 @@ fn is_text(type_name: &str) -> bool {
         .any(|text| word.eq_ignore_ascii_case(text))
 }
 
+#[derive(Default)]
+struct Frame {
+    skippable: bool,
+    before: BTreeMap<String, Parameters>,
+    written: BTreeSet<String>,
+    after: BTreeMap<String, Parameters>,
+    declared: Vec<(String, Parameters)>,
+}
+
 struct Body<'a> {
     source: &'a str,
-    routine: Option<&'a String>,
+    qualifiers: FxHashSet<String>,
     carried: FxHashMap<String, Parameters>,
-    blocks: Vec<bool>,
+    frames: Vec<Frame>,
     declaring: bool,
     executed: Parameters,
 }
@@ -111,9 +124,9 @@ impl<'a> Body<'a> {
         }
         Body {
             source: &routine.body,
-            routine: routine.name.last(),
+            qualifiers: routine.name.last().cloned().into_iter().collect(),
             carried,
-            blocks: Vec::new(),
+            frames: Vec::new(),
             declaring: false,
             executed: 0,
         }
@@ -124,121 +137,206 @@ impl<'a> Body<'a> {
         while let Some(next) = self.enter(rest) {
             rest = next;
         }
-        if let Some(at) = pieces.iter().position(|p| is_word(p, "execute")) {
-            let command = pieces.get(at + 1..).unwrap_or_default();
-            let end = top_level(command, |p| {
-                ["into", "using", "loop"]
-                    .iter()
-                    .any(|word| is_word(p, word))
-            });
-            let command = command.get(..end.unwrap_or(command.len()));
-            self.executed |= self.carried_by(command.unwrap_or_default());
+        self.execute(rest);
+        match self.declaring {
+            true => self.declare(rest),
+            false => self.assign(rest),
         }
-        self.assign(rest);
+        self.select_into(rest);
     }
 
     fn enter<'p, 's>(&mut self, pieces: &'p [Piece<'s>]) -> Option<&'p [Piece<'s>]> {
         let (first, rest) = pieces.split_first()?;
-        let after = |word: &str| {
-            let at = top_level(rest, |p| is_word(p, word))?;
-            rest.get(at + 1..)
-        };
+        let then = || split_at_word(rest, "then").map(|(_, body)| body);
         match first.1.to_ascii_lowercase().as_str() {
-            "<" => pieces.get(5..),
+            "#" => pieces.get(3..),
+            "<" => {
+                self.qualifiers.extend(pieces.get(2).map(|p| unquote(p.1)));
+                pieces.get(5..)
+            }
             "declare" => {
+                if !self.declaring {
+                    self.open(false);
+                }
                 self.declaring = true;
                 Some(rest)
             }
             "begin" => {
+                if !self.declaring {
+                    self.open(false);
+                }
                 self.declaring = false;
-                self.open(false);
                 Some(rest)
             }
             "exception" => {
-                self.blocks.pop();
-                self.open(true);
-                Some(rest)
-            }
-            "else" => Some(rest),
-            "loop" => {
-                self.open(true);
+                self.handle();
                 Some(rest)
             }
             "if" | "case" => {
                 self.open(true);
-                after("then")
+                then()
             }
-            "elsif" | "elseif" | "when" => after("then"),
-            "for" | "while" => {
-                self.open(true);
-                after("loop")
+            "elsif" | "elseif" | "when" => {
+                self.end_branch();
+                then()
             }
-            "foreach" => {
+            "else" => {
+                self.end_branch();
+                Some(rest)
+            }
+            "loop" => {
                 self.open(true);
-                self.iterate(rest);
-                after("loop")
+                Some(rest)
+            }
+            "for" | "foreach" | "while" => {
+                self.open(true);
+                let (header, body) = split_at_word(rest, "loop").unwrap_or((rest, &[]));
+                self.execute(header);
+                self.iterate(header);
+                Some(body)
             }
             "end" => {
-                self.blocks.pop();
-                None
+                self.close();
+                Some(&[])
             }
             _ => None,
         }
     }
 
-    fn conditional(&self) -> bool {
-        self.blocks.last().copied().unwrap_or_default()
+    fn open(&mut self, skippable: bool) {
+        self.frames.push(Frame {
+            skippable,
+            ..Frame::default()
+        });
     }
 
-    fn open(&mut self, conditional: bool) {
-        self.blocks.push(conditional || self.conditional());
+    fn end_branch(&mut self) {
+        let Some(frame) = self.frames.last_mut() else {
+            return;
+        };
+        for name in std::mem::take(&mut frame.written) {
+            let before = frame.before.get(&name).copied().unwrap_or_default();
+            let written = self.carried.insert(name.clone(), before);
+            *frame.after.entry(name).or_default() |= written.unwrap_or_default();
+        }
+    }
+
+    fn handle(&mut self) {
+        self.end_branch();
+        if let Some(frame) = self.frames.last_mut() {
+            frame.skippable = true;
+            for (name, before) in &mut frame.before {
+                *before |= frame.after.get(name).copied().unwrap_or_default();
+                self.carried.insert(name.clone(), *before);
+            }
+        }
+    }
+
+    fn close(&mut self) {
+        self.end_branch();
+        let Some(frame) = self.frames.pop() else {
+            return;
+        };
+        let declared: BTreeSet<&String> = frame.declared.iter().map(|(name, _)| name).collect();
+        for (name, after) in &frame.after {
+            if !declared.contains(name) {
+                let skipped = frame.before.get(name).filter(|_| frame.skippable);
+                self.store(name.clone(), after | skipped.copied().unwrap_or_default());
+            }
+        }
+        for (name, outer) in frame.declared.into_iter().rev() {
+            self.carried.insert(name, outer);
+        }
+    }
+
+    fn store(&mut self, name: String, carried: Parameters) {
+        let before = self.carried.insert(name.clone(), carried);
+        if let Some(frame) = self.frames.last_mut() {
+            let first = frame.before.entry(name.clone());
+            first.or_insert(before.unwrap_or_default());
+            frame.written.insert(name);
+        }
+    }
+
+    fn execute(&mut self, pieces: &[Piece]) {
+        if let Some(at) = pieces.iter().position(|p| is_word(p, "execute")) {
+            let command = pieces.get(at + 1..).unwrap_or_default();
+            let end = top_level(command, |p| is_word(p, "into") || is_word(p, "using"));
+            let command = command.get(..end.unwrap_or(command.len()));
+            self.executed |= self.carried_by(command.unwrap_or_default());
+        }
     }
 
     fn iterate(&mut self, header: &[Piece]) {
-        let from = top_level(header, |p| is_word(p, "array"));
-        let to = top_level(header, |p| is_word(p, "loop"));
-        if let (Some(name), Some(from), Some(to)) = (header.first(), from, to) {
-            let carried = self.carried_by(header.get(from + 1..to).unwrap_or_default());
-            self.store(unquote(name.1), carried);
+        let Some((targets, _)) = split_at_word(header, "in") else {
+            return;
+        };
+        let carried = split_at_word(header, "array").map_or(0, |(_, list)| self.carried_by(list));
+        self.store_all(targets, carried);
+    }
+
+    fn select_into(&mut self, pieces: &[Piece]) {
+        let Some((selected, targets)) = split_at_word(pieces, "into") else {
+            return;
+        };
+        let targets = match targets.split_first() {
+            Some((strict, rest)) if is_word(strict, "strict") => rest,
+            _ => targets,
+        };
+        match (selected, targets) {
+            ([.., verb], _) if is_word(verb, "insert") || is_word(verb, "merge") => {}
+            ([select, value @ ..], [_]) if is_word(select, "select") => {
+                self.store_all(targets, self.carried_by(value));
+            }
+            _ => self.store_all(targets, 0),
+        }
+    }
+
+    fn store_all(&mut self, targets: &[Piece], carried: Parameters) {
+        for (at, target) in targets.iter().enumerate() {
+            let separated = targets.get(at + 1).is_some_and(|p| is_punct(p, ","));
+            self.store(unquote(target.1), carried);
+            if at % 2 == 0 && !separated {
+                return;
+            }
+        }
+    }
+
+    fn declare(&mut self, pieces: &[Piece]) {
+        let Some((name, rest)) = pieces.split_first() else {
+            return;
+        };
+        let value = top_level(rest, |p| {
+            is_punct(p, "=") || is_word(p, "default") || is_word(p, "for")
+        })
+        .and_then(|at| rest.get(at + 1..));
+        let carried = self.carried_by(value.unwrap_or_default());
+        let name = unquote(name.1);
+        let outer = self.carried.insert(name.clone(), carried);
+        if let Some(frame) = self.frames.last_mut() {
+            frame.declared.push((name, outer.unwrap_or_default()));
         }
     }
 
     fn assign(&mut self, pieces: &[Piece]) {
         let refs: Vec<&Piece> = pieces.iter().take(3).collect();
         let (name, used) = name_parts(&refs);
-        let Some(name) = self.variable(&name) else {
-            return;
+        let value = match pieces.get(used..) {
+            Some([equals, value @ ..]) if is_punct(equals, "=") => value,
+            Some([colon, equals, value @ ..]) if is_punct(colon, ":") && is_punct(equals, "=") => {
+                value
+            }
+            _ => return,
         };
-        let Some(rest) = pieces.get(used..) else {
-            return;
-        };
-        let operator = match self.declaring {
-            true => top_level(rest, |p| {
-                is_punct(p, "=") || is_word(p, "default") || is_word(p, "for")
-            }),
-            false => match rest {
-                [equals, ..] if is_punct(equals, "=") => Some(0),
-                [colon, equals, ..] if is_punct(colon, ":") && is_punct(equals, "=") => Some(1),
-                _ => return,
-            },
-        };
-        let value = operator.and_then(|at| rest.get(at + 1..));
-        let carried = self.carried_by(value.unwrap_or_default());
-        self.store(name, carried);
-    }
-
-    fn store(&mut self, name: String, carried: Parameters) {
-        let kept = match self.conditional() {
-            true => self.carried.get(&name).copied().unwrap_or_default(),
-            false => 0,
-        };
-        self.carried.insert(name, carried | kept);
+        if let Some(name) = self.variable(&name) {
+            self.store(name, self.carried_by(value));
+        }
     }
 
     fn variable(&self, parts: &[String]) -> Option<String> {
         match parts {
             [name] => Some(name.clone()),
-            [routine, name] if Some(routine) == self.routine => Some(name.clone()),
+            [qualifier, name] if self.qualifiers.contains(qualifier) => Some(name.clone()),
             _ => None,
         }
     }
@@ -255,14 +353,12 @@ impl<'a> Body<'a> {
         }
         let at = |text: &str| text.as_ptr() as usize - self.source.as_ptr() as usize;
         let text = self.source.get(at(first.1)..at(last.1) + last.1.len())?;
-        let parsed = parse_query(&format!("SELECT {text}"), SqlDialect::POSTGRES)?;
-        let Some(Statement::Query(query)) = parsed.into_iter().next() else {
-            return None;
+        let parsed = parse_ddl(&format!("SELECT {text}"), SqlDialect::POSTGRES);
+        let projection = match parsed.unwrap_or_default().as_slice() {
+            [Statement::Query(query)] => query.body.as_select()?.projection.first()?.clone(),
+            _ => return None,
         };
-        let SetExpr::Select(select) = *query.body else {
-            return None;
-        };
-        match select.projection.into_iter().next()? {
+        match projection {
             SelectItem::UnnamedExpr(expr) => Some(expr),
             _ => None,
         }
@@ -281,7 +377,10 @@ impl<'a> Body<'a> {
                 Value::Placeholder(name) => held(name),
                 _ => 0,
             },
-            Expr::Nested(inner) => self.reaches(inner),
+            Expr::Nested(inner)
+            | Expr::Collate { expr: inner, .. }
+            | Expr::CompoundFieldAccess { root: inner, .. } => self.reaches(inner),
+            Expr::Array(array) => array.elem.iter().fold(0, |all, e| all | self.reaches(e)),
             Expr::Cast {
                 expr, data_type, ..
             } if is_text(&data_type.to_string()) => self.reaches(expr),
@@ -316,32 +415,29 @@ impl<'a> Body<'a> {
             .collect();
         let name = call.name.0.last().and_then(|part| part.as_ident());
         let name = name.map(folded).unwrap_or_default();
-        let copied: Vec<&Expr> = match name.as_str() {
+        let copied: BTreeSet<usize> = match name.as_str() {
             "format" => {
                 let constant = arguments.first().and_then(|text| constant(text));
-                let raw = raw_arguments(&constant.unwrap_or_default());
-                std::iter::once(0)
-                    .chain(raw)
-                    .filter_map(|at| arguments.get(at).copied())
-                    .collect()
+                raw_arguments(&constant.unwrap_or_default())
             }
-            name if TEXT_FUNCTIONS.contains(&name) => arguments,
-            _ => Vec::new(),
+            "nullif" => BTreeSet::from([0]),
+            "replace" => BTreeSet::from([0, 2]),
+            name if TEXT_FUNCTIONS.contains(&name) => (0..arguments.len()).collect(),
+            _ => BTreeSet::new(),
         };
-        copied.iter().fold(0, |all, expr| all | self.reaches(expr))
+        copied
+            .iter()
+            .filter_map(|at| arguments.get(*at))
+            .fold(0, |all, expr| all | self.reaches(expr))
     }
 }
 
-fn top_level(pieces: &[Piece], wanted: impl Fn(&Piece) -> bool) -> Option<usize> {
-    let mut depth = 0usize;
-    pieces.iter().position(|piece| {
-        match piece.1 {
-            "(" | "[" => depth += 1,
-            ")" | "]" => depth = depth.saturating_sub(1),
-            _ => return depth == 0 && wanted(piece),
-        }
-        false
-    })
+fn split_at_word<'p, 's>(
+    pieces: &'p [Piece<'s>],
+    word: &str,
+) -> Option<(&'p [Piece<'s>], &'p [Piece<'s>])> {
+    let at = top_level(pieces, |p| is_word(p, word))?;
+    Some((pieces.get(..at)?, pieces.get(at + 1..)?))
 }
 
 #[recursive::recursive]
@@ -364,8 +460,8 @@ fn constant(expr: &Expr) -> Option<String> {
     }
 }
 
-fn raw_arguments(format: &str) -> Vec<usize> {
-    let mut raw = Vec::new();
+fn raw_arguments(format: &str) -> BTreeSet<usize> {
+    let mut raw = BTreeSet::from([0]);
     let mut next: usize = 1;
     let mut rest = format;
     while let Some((_, spec)) = rest.split_once('%') {
@@ -373,25 +469,32 @@ fn raw_arguments(format: &str) -> Vec<usize> {
             rest = after;
             continue;
         }
-        let digits = spec.trim_start_matches(|c: char| c.is_ascii_digit());
-        let position = spec.strip_suffix(digits).and_then(|n| n.parse().ok());
-        let spec = match (position, digits.strip_prefix('$')) {
-            (Some(position), Some(after)) => {
-                next = position;
-                after
-            }
-            _ => spec,
-        };
-        let spec = spec.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit());
-        let spec = spec.strip_prefix('*').map_or(spec, |after| {
-            next = next.saturating_add(1);
-            after
-        });
+        let (position, spec) = argument_position(spec);
+        next = position.unwrap_or(next);
+        let mut spec = spec.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit());
+        if let Some(width) = spec.strip_prefix('*') {
+            let (width_position, after) = argument_position(width);
+            spec = after;
+            next = match (position, width_position) {
+                (Some(_), _) => next,
+                (None, Some(width)) => width.saturating_add(1),
+                (None, None) => next.saturating_add(1),
+            };
+        }
         if spec.starts_with('s') {
-            raw.push(next);
+            raw.insert(next);
         }
         next = next.saturating_add(1);
         rest = spec;
     }
     raw
+}
+
+fn argument_position(spec: &str) -> (Option<usize>, &str) {
+    let after = spec.trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits = spec.strip_suffix(after).unwrap_or_default();
+    match (digits.parse().ok(), after.strip_prefix('$')) {
+        (Some(position), Some(after)) => (Some(position), after),
+        _ => (None, spec),
+    }
 }

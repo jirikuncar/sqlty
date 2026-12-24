@@ -726,13 +726,12 @@ impl Statement<'_> {
             .find(|kind| word(at, kind))?;
         let (name, used) = name_parts(refs.get(at + 1..)?);
         let open = at + 1 + used;
+        pieces.get(open).filter(|p| is_punct(p, "("))?;
         let close = matching_paren(&pieces, open)?;
-        let options = pieces.get(close..)?;
+        let options = pieces.get(close + 1..)?;
         let after = |key: &str| {
-            options.windows(2).find_map(|pair| match pair {
-                [word, value] if is_word(word, key) => Some(value),
-                _ => None,
-            })
+            let at = top_level(options, |p| is_word(p, key))?;
+            options.get(at + 1)
         };
         if unquote(after("language")?.1).to_lowercase() != "plpgsql" {
             return None;
@@ -1269,13 +1268,37 @@ pub(crate) fn name_parts(pieces: &[&Piece]) -> (Vec<String>, usize) {
     (parts, used)
 }
 
+pub(crate) fn top_level(pieces: &[Piece], wanted: impl Fn(&Piece) -> bool) -> Option<usize> {
+    let mut depth = 0usize;
+    pieces.iter().position(|piece| {
+        match piece.1 {
+            "(" | "[" => depth += 1,
+            ")" | "]" => depth = depth.saturating_sub(1),
+            _ => return depth == 0 && wanted(piece),
+        }
+        false
+    })
+}
+
+fn after_mode<'p, 's>(pieces: &'p [Piece<'s>]) -> (bool, &'p [Piece<'s>]) {
+    match pieces {
+        [first, second, rest @ ..] if is_word(first, "in") && is_word(second, "out") => {
+            (false, rest)
+        }
+        [mode, rest @ ..] if is_word(mode, "out") => (true, rest),
+        [mode, rest @ ..]
+            if ["in", "inout", "variadic"]
+                .iter()
+                .any(|word| is_word(mode, word)) =>
+        {
+            (false, rest)
+        }
+        _ => (false, pieces),
+    }
+}
+
 fn parameter(pieces: &[Piece]) -> Parameter {
-    let modes = ["in", "out", "inout", "variadic"];
-    let mode_words = pieces
-        .iter()
-        .take_while(|p| modes.iter().any(|mode| is_word(p, mode)))
-        .count();
-    let (mode, rest) = pieces.split_at_checked(mode_words).unwrap_or_default();
+    let (output, rest) = after_mode(pieces);
     let named = match rest {
         [_, second, ..] => {
             matches!(second.0, Kind::Word | Kind::Quoted)
@@ -1289,11 +1312,12 @@ fn parameter(pieces: &[Piece]) -> Parameter {
         [name, rest @ ..] if named => (Some(unquote(name.1)), rest),
         _ => (None, rest),
     };
+    let (output_after_name, rest) = after_mode(rest);
     let refs: Vec<&Piece> = rest.iter().collect();
     Parameter {
         name,
         type_name: name_parts(&refs).0.pop().unwrap_or_default(),
-        input: !matches!(mode, [only] if is_word(only, "out")),
+        input: !(output || output_after_name),
     }
 }
 
