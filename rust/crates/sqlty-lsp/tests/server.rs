@@ -8,6 +8,7 @@
     reason = "a test fails on any unexpected answer"
 )]
 
+use std::collections::BTreeSet;
 use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -59,12 +60,16 @@ struct Fake {
     settings: Settings,
     generation: usize,
     checked: String,
+    buffers: BTreeSet<PathBuf>,
 }
 
 impl Workspace for Fake {
     fn check(&mut self, _: &Path, text: &str) -> Result<Vec<Diagnostic>, String> {
         if text.contains("crash") {
             return Err("Traceback: crash".to_string());
+        }
+        if text.contains("others") {
+            return Err(format!("read {:?}", self.buffers));
         }
         while text.contains("slow") && !RELEASE.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(5));
@@ -181,10 +186,16 @@ impl Workspace for Fake {
     }
 
     fn changed(&mut self) -> bool {
+        self.buffers.clear();
         self.root.ends_with("kept")
     }
 
+    fn buffer(&mut self, path: &Path, _: &str) {
+        self.buffers.insert(path.to_path_buf());
+    }
+
     fn closed(&mut self, path: &Path) -> bool {
+        self.buffers.clear();
         path.ends_with("unsaved.py")
     }
 
@@ -274,6 +285,7 @@ impl Client {
                     settings: settings.clone(),
                     generation: count.load(Ordering::SeqCst),
                     checked: String::new(),
+                    buffers: BTreeSet::new(),
                 })
             }
         });
@@ -743,6 +755,29 @@ fn an_edit_is_checked_at_its_version() {
     );
     let closed = client.notification("textDocument/publishDiagnostics");
     assert_eq!(closed["diagnostics"], json!([]));
+    client.shutdown();
+}
+
+#[test]
+fn open_buffers_are_read_before_any_is_checked() {
+    let mut client = Client::start(&json!({}));
+    let read = "read {\"/kept/a.py\", \"/kept/unsaved.py\"}";
+    client.open_checked("file:///kept/unsaved.py", "y = good\n");
+    let first =
+        json!({"uri": "file:///kept/a.py", "languageId": "python", "version": 1, "text": "others"});
+    client.notify("textDocument/didOpen", json!({"textDocument": first}));
+    client.notification("window/logMessage");
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes": [{"uri": "file:///kept/schema.sql", "type": 2}]}),
+    );
+    let logged = client.notification("window/logMessage");
+    assert!(logged["message"].as_str().unwrap().ends_with(read));
+    let close = json!({"textDocument": {"uri": "file:///kept/unsaved.py"}});
+    client.notify("textDocument/didClose", close);
+    let logged = client.notification("window/logMessage");
+    let message = logged["message"].as_str().unwrap();
+    assert!(message.ends_with("read {\"/kept/a.py\"}"), "{message}");
     client.shutdown();
 }
 

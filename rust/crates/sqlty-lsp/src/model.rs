@@ -45,6 +45,8 @@ pub trait Workspace {
     /// Read again what changed on the disk; `false` when the workspace must be opened
     /// again instead.
     fn changed(&mut self) -> bool;
+    /// Read `text`, the open buffer of the Python file `path`, in place of the disk.
+    fn buffer(&mut self, _path: &Path, _text: &str) {}
     /// Read the Python file `path` from the disk again, now that its buffer is closed;
     /// whether the other buffers must be checked again.
     fn closed(&mut self, _path: &Path) -> bool {
