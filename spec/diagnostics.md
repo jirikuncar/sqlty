@@ -130,7 +130,7 @@ without `migrations` judges nothing. Without `migrations` no statement is judged
 `breaking` MUST say so once for a PostgreSQL schema unless `--quiet`. The rules state
 PostgreSQL's locks, so migrations of another dialect MUST NOT be judged. `breaking --fix` MUST
 apply only their fixes.
-Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-cli/tests/native.rs::migrations_of_another_dialect_are_not_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-cli/tests/native.rs::migrations_of_another_dialect_are_not_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/dynamic_execute.md, docs/migration-safety.md
 
 r[diagnostics.migrations.default-volatility]
 When a migration adds a column with a `DEFAULT` to a table that has rows, each function the
@@ -161,6 +161,23 @@ report one that calls an unclassified function, naming the first in source order
 whose functions are all non-volatile, `ALTER COLUMN ... SET DEFAULT`, and a column added to a
 table created earlier in the migrations MUST NOT be reported.
 Verified by: tests/mdtest/check/migrations/default_volatility.md, docs/reference/rules/unknown-default-volatility.md, docs/reference/rules/table-rewrite.md
+
+r[diagnostics.migrations.dynamic-execute]
+`dynamic-execute` MUST report a new `CREATE FUNCTION` or `CREATE PROCEDURE` in
+`LANGUAGE plpgsql`, once per input parameter (`IN`, `INOUT`, `VARIADIC`) of a text type
+(`text`, `varchar`, `char`, `bpchar`, `name`, `citext`, or an array of one) whose value can reach the
+SQL of an `EXECUTE` unquoted: `EXECUTE`, `RETURN QUERY EXECUTE`, `FOR ... IN EXECUTE` or `OPEN ... FOR
+EXECUTE`, never its `USING`. A value passes through `||`, a cast to a text type, the results
+of `CASE`, the format string of `format` and,
+when that is constant, its `%s` arguments, the text functions `concat`,
+`concat_ws`, `coalesce`, `lower`, `upper`, `trim`, `btrim`, `ltrim`, `rtrim`, `replace`, `substr`, `substring`, `left`,
+`right`, `nullif` and `array_to_string`, an assignment to a local variable (`:=`, `=`,
+`DEFAULT`), `ALIAS FOR` and `FOREACH ... IN ARRAY`. It ends at any other expression, so at `quote_ident`, `quote_literal`,
+`quote_nullable`, `%I`, `%L` and `::regclass`. An assignment outside every `IF`, `CASE`,
+loop and exception handler replaces what the variable held; one inside adds to it.
+`SELECT ... INTO`, checks that raise before the `EXECUTE`, and text SQLTy does not parse are
+not followed, so nothing is reported for them. The cost MUST be linear in the size of the function.
+Verified by: tests/mdtest/check/migrations/dynamic_execute.md, docs/reference/rules/dynamic-execute.md, rust/crates/sqlty-sql/tests/dynamic_execute.rs
 
 r[diagnostics.migrations.locks]
 A diagnostic of `missing-concurrently`, `table-rewrite`, `constraint-scan`,
