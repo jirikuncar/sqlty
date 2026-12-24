@@ -798,6 +798,7 @@ pub(super) fn drop_unique(table: &mut RawTable, name: &str) {
         .unique
         .iter()
         .any(|key| key.name.as_deref() == Some(name));
+    table.unread_keys |= !named && table.unique.iter().any(|key| key.name.is_none());
     table.unique.retain(|key| match &key.name {
         Some(own) => own != name,
         None => named,

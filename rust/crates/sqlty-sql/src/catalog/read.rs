@@ -14,7 +14,7 @@ use crate::ddl;
 use crate::values::{self};
 
 use super::alter::changes_columns;
-use super::columns::{add_values, unique_key};
+use super::columns::{add_values, is_key, unique_key};
 use super::names::{fold, parts};
 use super::policies::Change;
 use super::state::{Commented, Loader, Op, OpKind, RawIndex, Taint, TypeDef, ViewTyper};
@@ -357,11 +357,28 @@ fn read_create_table(
                 || create.like.is_some()
                 || !likes.is_empty() =>
         {
+            let unread = (unread_keys(stmt, &create)).then(|| parts(&create.name, dialect));
             push(OpKind::Table(Box::new(enforced_checks(create)), likes));
+            unread.map(OpKind::UnreadKey).into_iter().for_each(push);
         }
         Some(_) => {}
         None => skipped.push(("table", stmt.table_name())),
     }
+}
+
+fn unread_keys(stmt: &ddl::Statement, create: &CreateTable) -> bool {
+    let written = stmt.tokens().into_iter().filter(|token| {
+        token.eq_ignore_ascii_case("unique") || token.eq_ignore_ascii_case("primary")
+    });
+    let options = create.columns.iter().flat_map(|column| &column.options);
+    let inline = options.filter(|option| is_key(option));
+    let listed = create.constraints.iter().filter(|constraint| {
+        matches!(
+            constraint,
+            TableConstraint::Unique(_) | TableConstraint::PrimaryKey(_)
+        )
+    });
+    written.count() > inline.count() + listed.count()
 }
 
 fn read_sequence(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
@@ -581,7 +598,7 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
         let table = parts(&index.table_name, dialect);
         push(match (index.unique, &index.predicate, key) {
             (true, None, Some(key)) => OpKind::UniqueIndex(table, key),
-            _ => OpKind::Index(
+            (unique, _, key) => OpKind::Index(
                 table,
                 RawIndex {
                     name: name.map(|name| fold(name, dialect)),
@@ -590,10 +607,13 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
                         columns: columns.collect(),
                         reads,
                         method,
+                        partial_key: key.filter(|_| unique).map(|key| key.columns),
                     },
                 },
             ),
         });
+    } else if stmt.has_word("unique") {
+        push(OpKind::UnreadKey(stmt.name_parts_after("on")));
     }
 }
 
@@ -663,6 +683,9 @@ pub(super) fn read_alter_or_drop(
         return;
     }
     if let Some((kind, name, action)) = stmt.target_and_action("alter") {
+        if action.first().is_some_and(|word| word == "attach") {
+            push(OpKind::UnreadKey(stmt.name_parts_after("partition")));
+        }
         match (kind.as_str(), parsed()) {
             ("table", Some(Statement::AlterTable(mut alter))) => {
                 alter.operations.retain(|op| {
@@ -693,6 +716,7 @@ pub(super) fn read_alter_or_drop(
                 push(OpKind::Taint(Taint::Relation, name));
             }
             ("table", _) if KEYS_AND_NULLS.iter().any(|word| stmt.has_word(word)) => {
+                push(OpKind::UnreadKey(name));
                 skipped.push(("statement", statement_text(stmt)));
             }
             ("table", _) => {}

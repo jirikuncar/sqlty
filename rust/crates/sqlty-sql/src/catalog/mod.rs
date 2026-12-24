@@ -16,6 +16,7 @@ mod test_support;
 mod view_writes;
 
 pub use column_index::{ColumnOf, NamedColumn};
+pub(crate) use columns::is_key;
 pub use joins::Join;
 pub use keys::{Columns, NameRef, RelationKind, RelationRef};
 pub(crate) use lookup::Lookup;
@@ -128,6 +129,14 @@ pub(crate) struct Index {
     pub columns: Vec<Option<String>>,
     pub reads: Vec<String>,
     pub method: IndexMethod,
+    pub partial_key: Option<Vec<String>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Arbiter {
+    Key,
+    PartialKey,
+    Missing,
 }
 
 impl Index {
@@ -162,6 +171,7 @@ struct TableRelation {
     foreign_keys: Vec<ForeignKey>,
     declared_foreign_keys: Vec<ForeignKey>,
     unique: Vec<Vec<String>>,
+    unread_keys: bool,
     indexes: Vec<Index>,
     row_security: bool,
     force_row_security: bool,
@@ -759,6 +769,23 @@ impl Catalog {
                 .chain(unique)
                 .collect(),
         )
+    }
+
+    pub(crate) fn conflict_arbiter(&self, name: &str, target: &[String]) -> Option<Arbiter> {
+        let (_, table) = self.table_entry(name).filter(|(_, t)| !t.unread_keys)?;
+        let covers = |key: &[&str]| {
+            key.iter().all(|column| target.iter().any(|t| t == column))
+                && target.iter().all(|column| key.contains(&column.as_str()))
+        };
+        if self.unique_keys(name)?.iter().any(|key| covers(key)) {
+            return Some(Arbiter::Key);
+        }
+        let mut keys = table.indexes.iter().flat_map(|index| &index.partial_key);
+        let partial = keys.any(|key| covers(&key.iter().map(String::as_str).collect::<Vec<_>>()));
+        Some(match partial {
+            true => Arbiter::PartialKey,
+            false => Arbiter::Missing,
+        })
     }
 
     pub(crate) fn indexes(&self, name: &str) -> &[Index] {

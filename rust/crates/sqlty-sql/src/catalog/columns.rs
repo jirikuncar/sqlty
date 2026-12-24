@@ -688,6 +688,13 @@ fn is_named(column: &RawColumn, expr: &Expr, dialect: SqlDialect) -> bool {
     matches!(expr, Expr::Identifier(i) if column.name == fold(i, dialect))
 }
 
+pub(crate) fn is_key(option: &ColumnOptionDef) -> bool {
+    matches!(
+        option.option,
+        ColumnOption::Unique(_) | ColumnOption::PrimaryKey(_)
+    )
+}
+
 pub(super) fn unique_columns(
     def: &ColumnDef,
     dialect: SqlDialect,
@@ -707,11 +714,15 @@ pub(super) fn unique_key(
     columns: &[IndexColumn],
     dialect: SqlDialect,
 ) -> Option<RawUnique> {
+    let plain = |expr: &Expr| match expr {
+        Expr::Identifier(ident) => Some(fold(ident, dialect)),
+        _ => None,
+    };
     let columns = columns
         .iter()
         .map(|column| match &column.column.expr {
-            Expr::Identifier(ident) => Some(fold(ident, dialect)),
-            _ => None,
+            Expr::Collate { expr, .. } => plain(expr),
+            expr => plain(expr),
         })
         .collect::<Option<Vec<String>>>()?;
     Some(RawUnique {

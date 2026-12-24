@@ -718,6 +718,7 @@ impl Statement<'_> {
         {
             at += 3;
         }
+        at += usize::from(pieces.get(at).is_some_and(|p| is_word(p, "only")));
         name_parts(&pieces[at..]).0
     }
 

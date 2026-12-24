@@ -154,6 +154,13 @@ impl Loader {
                 self.change_table(key, |table| table.unique.push(unique.clone()));
                 false
             }
+            OpKind::UnreadKey(name) => {
+                let Some(key) = self.table_key(name, &path) else {
+                    return false;
+                };
+                self.change_table(key, |table| table.unread_keys = true);
+                false
+            }
             OpKind::Index(name, index) => {
                 let Some(key) = self.table_key(name, &path) else {
                     return false;
@@ -318,6 +325,7 @@ impl Loader {
             return Some(true);
         }
         table.unknown |= from_table.unknown;
+        table.unread_keys = true;
         let copied = from_table.columns.iter().map(|column| RawColumn {
             at: 0..0,
             ..column.clone()
@@ -400,6 +408,7 @@ impl Loader {
                 return Some(true);
             }
             table.unknown |= parent_table.unknown;
+            table.unread_keys = true;
             merge_columns(&mut table.columns, parent_table.columns.clone());
             for constraint in &parent_table.not_null {
                 if constraint.inherit {
