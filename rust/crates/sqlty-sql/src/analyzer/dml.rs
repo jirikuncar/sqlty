@@ -15,6 +15,7 @@ use sqlparser::tokenizer::Span;
 use super::ast::{is_do_select, selects_into};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::rejected_clauses::uneven_rows;
 use super::sources::{relation_name, relations, table_scope, Scope, Source, Table};
 use super::writes::{assigned_values, written_rows};
 
@@ -607,6 +608,8 @@ impl Analyzer<'_> {
                 let assigned = |a| analyzer.check_assigned(a, &scope);
                 update.assignments.iter().for_each(assigned);
                 update.selection.iter().for_each(check);
+                let written = |selection| analyzer.check_written_rows(selection, &scope);
+                update.selection.iter().for_each(written);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 update.selection.iter().for_each(unmatched);
             }
@@ -618,6 +621,8 @@ impl Analyzer<'_> {
             ) => self.check_merge_nulls(merge, name),
             Statement::Delete(delete) => {
                 delete.selection.iter().for_each(check);
+                let written = |selection| analyzer.check_written_rows(selection, &scope);
+                delete.selection.iter().for_each(written);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 delete.selection.iter().for_each(unmatched);
             }
@@ -664,6 +669,8 @@ impl Analyzer<'_> {
     }
 
     fn record_value_count(&self, table: &ObjectName, width: usize, count: usize) {
+        self.diag
+            .withdraw(Rule::RejectedQuery, &uneven_rows(self.dialect));
         self.diag.record(
             Rule::InsertValueCount,
             format!(

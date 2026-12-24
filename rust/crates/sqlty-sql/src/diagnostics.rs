@@ -257,6 +257,13 @@ impl Diagnostics {
         self.0.borrow_mut().drop_since(items, keep);
     }
 
+    pub(crate) fn withdraw(&self, rule: Rule, message: &str) {
+        let mut inner = self.0.borrow_mut();
+        inner
+            .items
+            .retain(|(item, _)| item.rule != rule || item.message != message);
+    }
+
     pub(crate) fn located(&self) -> Vec<(NameDiagnostic, Span)> {
         self.0.borrow().items.clone()
     }

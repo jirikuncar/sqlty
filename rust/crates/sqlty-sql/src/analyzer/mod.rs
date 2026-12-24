@@ -59,6 +59,7 @@ mod preprocess;
 mod query;
 mod references;
 mod registry;
+mod rejected_clauses;
 mod resolve;
 mod respell;
 mod result_keys;
