@@ -211,6 +211,19 @@ set operations) and operator selection MUST match what PostgreSQL 17 describes f
 query in `tests/fixtures/pg_common_types.toml`, with no known gaps.
 Verified by: tests/test_pg_common_types.py, tests/test_pg_operators.py, tests/mdtest/postgres/union_types.md
 
+r[sql.types.rejected-clauses]
+In PostgreSQL these MUST be reported as `rejected-query`: a constant other than an `integer`
+position in `ORDER BY`, `GROUP BY` or `DISTINCT ON` of a query; a column in `LIMIT` or `OFFSET`
+that does not belong to an enclosing query; a set-returning function in `WHERE`,
+`JOIN ... ON`, `HAVING`, `FILTER` or an aggregate's arguments; `array_append`, `array_prepend`,
+`array_remove`, `array_replace`, `array_position`, `array_positions` and `array_cat` on elements
+of another type category; and `JSON_OBJECT`, `JSON_ARRAY` or their aggregates `RETURNING` a
+number, boolean, date, time, interval, UUID or array. In PostgreSQL and SQLite so MUST `VALUES`
+rows of different lengths, and an aggregate or window function in the `WHERE` of an `UPDATE` or
+`DELETE`. A boolean constant, which releases judge differently, and an unqualified `LIMIT` column
+of a subquery are not judged.
+Verified by: tests/mdtest/check/rejected_clauses.md
+
 r[sql.types.star]
 `*` and `t.*` MUST expand to the columns of the relations they name, in the dialect's
 order, merging `USING` and `NATURAL` columns.
