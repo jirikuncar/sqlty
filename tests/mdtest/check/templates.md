@@ -47,3 +47,89 @@ q = SQLTemplate[tuple[str]](t"--sql\nSELECT id FROM users WHERE id = {user_id}")
 # fixed: user_id = 1
 # fixed: q = SQLTemplate[tuple[int]](t"--sql\nSELECT id FROM users WHERE id = {user_id}")
 ```
+
+## Fields that exclude `None`
+
+A field is non-null when its value is, as the argument of a call is. `rewrite` writes the
+same type ([rewrite](../rewrite/templates.md)).
+
+`ids.py`:
+
+```python
+from typing import NewType
+
+UserId = NewType("UserId", int)
+ADMIN = UserId(1)
+```
+
+```python
+from typing import NamedTuple
+
+from ids import ADMIN, UserId
+from sqlty import SQLTemplate
+
+class Row(NamedTuple):
+    n: int
+
+def required(n: int, ids: list[int], user_id: UserId, unknown, one: int, other: int | None) -> None:
+    SQLTemplate[tuple[int]](t"--sql\nSELECT {n}::int AS n")
+    SQLTemplate[tuple[list[int]]](t"--sql\nSELECT {ids}::int[] AS ids")
+    SQLTemplate[tuple[int]](t"--sql\nSELECT {user_id}::int AS n")
+    SQLTemplate[tuple[int, int]](t"--sql\nSELECT {ADMIN}::int AS n, {1}::int AS m")
+    SQLTemplate[Row](t"--sql\nSELECT {n}::int AS n")
+    SQLTemplate[tuple[int]](t"--sql\n"
+        t"SELECT {n}::int AS n WHERE '%' <> {'{'}")
+    # error: [stale-type] "SQLTemplate[tuple[int | None]] should be SQLTemplate[tuple[int]]"
+    SQLTemplate[tuple[int | None]](t"--sql\nSELECT {n}::int AS n")
+    # error: [narrow-type] "SQLTemplate[tuple[int, int]] should be SQLTemplate[tuple[int, int | None]]"
+    SQLTemplate[tuple[int, int]](t"--sql\nSELECT {one}::int AS n, {other}::int AS m")
+    # error: [narrow-type] "SQLTemplate[tuple[int]] should be SQLTemplate[tuple[int | None]]"
+    SQLTemplate[tuple[int]](t"--sql\nSELECT {unknown}::int AS n")
+
+def optional(n: int | None) -> None:
+    # error: [narrow-type] "SQLTemplate[tuple[int]] should be SQLTemplate[tuple[int | None]]"
+    SQLTemplate[tuple[int]](t"--sql\nSELECT {n}::int AS n")
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    SQLTemplate[Row](t"--sql\nSELECT {n}::int AS n")
+    # error: [narrow-type] "SQLTemplate[tuple[None]] should be SQLTemplate[tuple[int | None]]"
+    SQLTemplate[tuple[None]](t"--sql\nSELECT {None}::int AS n")
+```
+
+A `:q` field splices a query with fields of its own, so no field of the t-string is read.
+
+```python
+import psycopg
+from sqlty import SQLTemplate
+
+limit = 1
+some = t"id < {limit}"
+
+def spliced(n: int) -> None:
+    # error: [narrow-type] "SQLTemplate[tuple[int]] should be SQLTemplate[tuple[int | None]]"
+    SQLTemplate[tuple[int]](t"--sql\nSELECT {n}::int AS n FROM users WHERE {some:q}")
+```
+
+## check --fix of fields that exclude `None`
+
+A fix that moves the t-strings below it keeps their fields.
+
+```python
+from sqlty import SQLTemplate
+
+def required(n: int) -> None:
+    SQLTemplate[tuple[str, str]](t"--sql\nSELECT {n}::int AS n, {n}::int AS m")
+    t"--sql\nSELECT {n}::int AS n"
+
+def optional(n: int | None) -> None:
+    SQLTemplate[tuple[int]](t"--sql\nSELECT {n}::int AS n")
+    t"--sql\nSELECT {n}::int AS n"
+# fixed: from sqlty import SQLTemplate
+# fixed:
+# fixed: def required(n: int) -> None:
+# fixed:     SQLTemplate[tuple[int, int]](t"--sql\nSELECT {n}::int AS n, {n}::int AS m")
+# fixed:     SQLTemplate[tuple[int]](t"--sql\nSELECT {n}::int AS n")
+# fixed:
+# fixed: def optional(n: int | None) -> None:
+# fixed:     SQLTemplate[tuple[int | None]](t"--sql\nSELECT {n}::int AS n")
+# fixed:     SQLTemplate[tuple[int | None]](t"--sql\nSELECT {n}::int AS n")
+```
