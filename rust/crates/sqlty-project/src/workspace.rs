@@ -589,7 +589,7 @@ impl Workspace {
                 })
                 .collect()
         });
-        let same_packages = self.packages.tell(&told);
+        let same_packages = self.packages.tell(told);
         self.unreadable.clear();
         let mut order = Vec::new();
         let mut stale = false;

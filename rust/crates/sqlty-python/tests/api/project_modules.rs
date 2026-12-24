@@ -165,9 +165,9 @@ fn a_file_another_process_adds_is_seen_once_the_answers_are_forgotten() {
     assert!(!hidden(&packages));
     let told = packages.forget();
     assert!(hidden(&packages));
-    assert!(!packages.tell(&told));
+    assert!(!packages.tell(told));
     let told = packages.forget();
-    assert!(packages.tell(&told));
+    assert!(packages.tell(told));
 }
 
 #[test]

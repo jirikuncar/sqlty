@@ -75,9 +75,9 @@ impl Packages {
     }
 
     /// Whether the files tell what they told `before`.
-    pub fn tell(&self, before: &Answers) -> bool {
-        (before.directories.iter()).all(|(path, told)| self.directory(path) == *told)
-            && (before.files.iter()).all(|(path, told)| self.is_file(path) == *told)
+    pub fn tell(&self, before: Answers) -> bool {
+        (before.directories.into_iter()).all(|(path, told)| self.directory(&path) == told)
+            && (before.files.into_iter()).all(|(path, told)| self.is_file(&path) == told)
     }
 
     /// The names the scripts of `folder` import the modules below it by, under Python
