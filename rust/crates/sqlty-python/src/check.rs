@@ -1252,10 +1252,8 @@ impl<'a> Module<'a, '_> {
     fn conflicts(&self) -> Conflicts {
         let mut conflicts = Conflicts::default();
         let calls = self.calls().map(|(call, _)| call).chain(&self.driver_calls);
-        for call in calls {
-            let (Some(query), Some(span)) = (&call.query, call.query_span) else {
-                continue;
-            };
+        let read = calls.filter_map(|call| Some((call, call.query.as_ref()?, call.query_span?)));
+        for (call, query, span) in read {
             let passed = call.params.as_deref().unwrap_or_default();
             let [settled, open] = self.ctx.analyses.conflicts(query, passed);
             for message in settled {
