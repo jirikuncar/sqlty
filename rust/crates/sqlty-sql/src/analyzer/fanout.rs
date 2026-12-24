@@ -3,12 +3,13 @@ use std::ops::ControlFlow;
 use std::slice;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sqlparser::ast::InTarget;
-use sqlparser::ast::Spanned;
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, Distinct, DuplicateTreatment, Expr, FunctionArguments,
-    GroupByExpr, Ident, JoinConstraint, JoinOperator, ObjectNamePart, Query, Select, SelectItem,
-    SetExpr, TableFactor, TableWithJoins, Value, Visit, Visitor,
+    visit_expressions, Function, FunctionArg, FunctionArgExpr, InTarget, Spanned,
+};
+use sqlparser::ast::{
+    BinaryOperator, Distinct, DuplicateTreatment, Expr, FunctionArguments, GroupByExpr, Ident,
+    JoinConstraint, JoinOperator, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor,
+    TableWithJoins, Value, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
@@ -35,6 +36,9 @@ const DUPLICATE_SENSITIVE: [&str; 10] = [
     "JSON_GROUP_ARRAY",
     "LISTAGG",
 ];
+
+const VOLATILE_OUTSIDE_POSTGRES: [&str; 5] =
+    ["RAND", "RANDOMBLOB", "RANDOM_BYTES", "UUID", "UUID_SHORT"];
 
 impl Analyzer<'_> {
     pub(super) fn check_fanout(&self, select: &Select, scope: &Scope) {
@@ -188,7 +192,10 @@ impl Analyzer<'_> {
     }
 
     fn add_value(&self, column: (usize, String), value: &Expr, scope: &Scope, graph: &mut Graph) {
-        if pins(value, &scope[column.0].reference) {
+        let Some(source) = scope.get(column.0) else {
+            return;
+        };
+        if pins(value, &source.reference) {
             graph.fixed.push(column);
         } else if let Some(sources) = self.sources_of(value, column.0, scope) {
             graph.computed.push((sources, column));
@@ -202,13 +209,15 @@ impl Analyzer<'_> {
         );
         let (mut outside, mut read) = (Vec::new(), Vec::new());
         columns_in(value, &mut outside);
-        let _: ControlFlow<()> = visit_expressions(value, |expr| {
-            if matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
+        let opaque = visit_expressions(value, |expr| match expr {
+            Expr::Function(func) if is_opaque(func) => ControlFlow::Break(()),
+            Expr::Identifier(_) | Expr::CompoundIdentifier(_) => {
                 read.push(expr.clone());
+                ControlFlow::Continue(())
             }
-            ControlFlow::Continue(())
+            _ => ControlFlow::Continue(()),
         });
-        if volatile || unqualified(&read) > unqualified(&outside) {
+        if volatile || opaque.is_break() || unqualified(&read) > unqualified(&outside) {
             return None;
         }
         let mut sources = Vec::new();
@@ -368,6 +377,13 @@ fn position_of(key: &Expr, items: &[SelectItem]) -> Option<usize> {
     })
 }
 
+fn is_opaque(func: &Function) -> bool {
+    let whole_row = matches!(&func.args, FunctionArguments::List(list)
+        if list.args.iter().any(|arg| matches!(arg,
+            FunctionArg::Unnamed(FunctionArgExpr::QualifiedWildcard(_)))));
+    whole_row || VOLATILE_OUTSIDE_POSTGRES.contains(&function_name(func).as_str())
+}
+
 fn unqualified(columns: &[Expr]) -> usize {
     let bare = |column: &&Expr| matches!(column, Expr::Identifier(_));
     columns.iter().filter(bare).count()
@@ -504,8 +520,9 @@ impl<'a> Joins<'a> {
         let mut ready: Vec<&Match> = (self.matches.iter())
             .filter(|found| found.sources.is_empty())
             .collect();
-        let mut queue: Vec<usize> = self.constant.iter().copied().chain([from]).collect();
-        let mut reached: FxHashSet<usize> = queue.iter().copied().collect();
+        let mut reached: FxHashSet<usize> = self.constant.iter().copied().collect();
+        let mut queue = self.constant.clone();
+        queue.extend(reached.insert(from).then_some(from));
         loop {
             while let Some(found) = ready.pop() {
                 known.insert((found.node, found.column));
@@ -552,14 +569,13 @@ impl<'a> Joins<'a> {
         self.neighbors.get(node).into_iter().flatten().copied()
     }
 
-    fn many_side(&self, a: usize) -> Vec<usize> {
+    fn repeating(&self, a: usize) -> Vec<usize> {
         let candidates: Vec<usize> = match self.constant.binary_search(&a).is_ok() {
             true => (0..self.keys.len()).collect(),
             false => self.neighbors(a).collect(),
         };
-        candidates
-            .into_iter()
-            .filter(|&b| self.many(a, b))
+        (candidates.into_iter())
+            .filter(|&b| self.proven(b, a))
             .collect()
     }
 
@@ -591,7 +607,10 @@ impl<'a> Joins<'a> {
         loop {
             while let Some(&x) = closure.order.get(at) {
                 at += 1;
-                closure.extend(self.neighbors(x).filter(|&y| !self.many(x, y)));
+                let near: Vec<usize> = (self.neighbors(x))
+                    .filter(|y| !closure.nodes.contains(y) && !self.many(x, *y))
+                    .collect();
+                closure.extend(near);
             }
             let complete = (self.reachable.iter()).all(|node| closure.nodes.contains(node));
             let next = (closure.order.iter()).find(|x| !complete && !spread.contains(*x));
@@ -609,8 +628,9 @@ impl<'a> Joins<'a> {
     fn multiplier(&self, a: usize) -> Option<usize> {
         let closure = self.closure(a)?;
         (closure.order.iter())
-            .flat_map(|&x| self.many_side(x))
-            .find(|y| !closure.nodes.contains(y))
+            .flat_map(|&x| self.repeating(x).into_iter().map(move |y| (x, y)))
+            .find(|&(x, y)| !closure.nodes.contains(&y) && self.many(x, y))
+            .map(|(_, y)| y)
     }
 
     fn apart(&self, a: usize, b: usize) -> bool {
@@ -620,7 +640,11 @@ impl<'a> Joins<'a> {
 
     fn chasm(&self) -> Option<(usize, usize, usize)> {
         (0..self.keys.len()).find_map(|x| {
-            let fans = self.many_side(x);
+            let mut fans = self.repeating(x);
+            if fans.len() < 2 {
+                return None;
+            }
+            fans.retain(|&fan| self.many(x, fan));
             fans.iter().enumerate().find_map(|(i, &a)| {
                 fans.iter()
                     .skip(i + 1)

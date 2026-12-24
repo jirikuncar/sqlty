@@ -238,6 +238,10 @@ own_in_subquery = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN d
 # error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
 unjoined = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id JOIN (SELECT name FROM users) o ON d.hash = lower(o.name)")
 # error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+fixed_outer = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id JOIN (SELECT name FROM users) o ON d.hash = coalesce(u.name, o.name) WHERE u.id = 5")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+own_row = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = md5(to_jsonb(d.*)::text)")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
 volatile = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.hash = random()::text")
 # error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
 part_of_key = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN deliveries d ON d.user_id = u.id AND d.cost = coalesce(u.team_id, 0)")

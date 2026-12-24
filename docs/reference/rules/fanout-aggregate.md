@@ -84,9 +84,10 @@ all qualified, none by that table, is a constant here: the "latest child" patter
 `i.id = (SELECT max(i2.id) FROM order_items i2 WHERE i2.order_id = o.id)`. A key column is also
 matched by an expression over the other tables of the join, such as
 `d.hash = coalesce(u.name, %(fallback)s)`: it has one value per joined row, unless it calls a
-function known to be volatile, such as `random()`. Inside a subquery, its columns too must be
-qualified. The tables that match a key may be several,
-when a row of the first table joins one row of each. The `GROUP BY` or `DISTINCT`
+built-in volatile function, such as `random()` or `uuid()`. A function the schema creates is taken
+to return the same value for the same row. Inside a subquery, its columns too must be qualified.
+The tables that match a key may be several, when a row of the first table joins one row of each.
+The `GROUP BY` or `DISTINCT`
 columns of a CTE or derived table are its key, and so is the key of the one
 table it selects from, when it selects it.
 
