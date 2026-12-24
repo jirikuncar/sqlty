@@ -2,7 +2,7 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Space,
     Comment,
     Quoted,
@@ -10,7 +10,7 @@ enum Kind {
     Punct,
 }
 
-type Piece<'a> = (Kind, &'a str);
+pub(crate) type Piece<'a> = (Kind, &'a str);
 
 fn is_word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
@@ -134,11 +134,11 @@ fn render(pieces: &[Piece]) -> String {
         .collect()
 }
 
-fn is_punct(piece: &Piece, ch: &str) -> bool {
+pub(crate) fn is_punct(piece: &Piece, ch: &str) -> bool {
     piece.0 == Kind::Punct && piece.1 == ch
 }
 
-fn is_word(piece: &Piece, word: &str) -> bool {
+pub(crate) fn is_word(piece: &Piece, word: &str) -> bool {
     piece.0 == Kind::Word && piece.1.eq_ignore_ascii_case(word)
 }
 
@@ -151,6 +151,19 @@ pub(crate) struct Statement<'a>(Vec<Piece<'a>>);
 pub(crate) struct CreatedFunction {
     pub name: Vec<String>,
     pub words: Vec<String>,
+}
+
+pub(crate) struct Routine {
+    pub kind: &'static str,
+    pub name: Vec<String>,
+    pub parameters: Vec<Parameter>,
+    pub body: String,
+}
+
+pub(crate) struct Parameter {
+    pub name: Option<String>,
+    pub type_name: String,
+    pub input: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,6 +215,12 @@ pub(crate) enum Part {
 pub(crate) struct NotNulls {
     pub table: Vec<String>,
     pub parts: Vec<Part>,
+}
+
+impl<'a> Statement<'a> {
+    pub(crate) fn pieces(&self) -> Vec<Piece<'a>> {
+        self.0.iter().copied().filter(significant).collect()
+    }
 }
 
 impl Statement<'_> {
@@ -687,6 +706,45 @@ impl Statement<'_> {
             }
         }
         Some(CreatedFunction { name, words })
+    }
+
+    pub(crate) fn plpgsql_routine(&self) -> Option<Routine> {
+        let first = self.0.iter().find(|p| significant(p))?;
+        if !is_word(first, "create") {
+            return None;
+        }
+        let pieces = self.pieces();
+        let refs: Vec<&Piece> = pieces.iter().collect();
+        let word = |at: usize, w: &str| pieces.get(at).is_some_and(|p| is_word(p, w));
+        let at = if word(1, "or") && word(2, "replace") {
+            3
+        } else {
+            1
+        };
+        let kind = ["function", "procedure"]
+            .into_iter()
+            .find(|kind| word(at, kind))?;
+        let (name, used) = name_parts(refs.get(at + 1..)?);
+        let open = at + 1 + used;
+        let close = matching_paren(&pieces, open)?;
+        let options = pieces.get(close..)?;
+        let after = |key: &str| {
+            options.windows(2).find_map(|pair| match pair {
+                [word, value] if is_word(word, key) => Some(value),
+                _ => None,
+            })
+        };
+        if unquote(after("language")?.1).to_lowercase() != "plpgsql" {
+            return None;
+        }
+        let body = after("as").filter(|body| body.0 == Kind::Quoted)?;
+        let parameters = split_top_level(pieces.get(open + 1..close)?, ",");
+        Some(Routine {
+            kind,
+            name,
+            parameters: parameters.into_iter().map(parameter).collect(),
+            body: string_text(body.1),
+        })
     }
 
     pub(crate) fn without_inherited_star(&self) -> Option<String> {
@@ -1180,7 +1238,7 @@ fn path_list(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn unquote(text: &str) -> String {
+pub(crate) fn unquote(text: &str) -> String {
     let text = text.trim();
     for quote in ['"', '`', '\''] {
         if let Some(inner) = text
@@ -1193,7 +1251,7 @@ fn unquote(text: &str) -> String {
     text.to_lowercase()
 }
 
-fn name_parts(pieces: &[&Piece]) -> (Vec<String>, usize) {
+pub(crate) fn name_parts(pieces: &[&Piece]) -> (Vec<String>, usize) {
     let mut parts = Vec::new();
     let mut expect_name = true;
     let mut used = 0;
@@ -1209,6 +1267,42 @@ fn name_parts(pieces: &[&Piece]) -> (Vec<String>, usize) {
         used += 1;
     }
     (parts, used)
+}
+
+fn parameter(pieces: &[Piece]) -> Parameter {
+    let modes = ["in", "out", "inout", "variadic"];
+    let mode_words = pieces
+        .iter()
+        .take_while(|p| modes.iter().any(|mode| is_word(p, mode)))
+        .count();
+    let (mode, rest) = pieces.split_at_checked(mode_words).unwrap_or_default();
+    let named = match rest {
+        [_, second, ..] => {
+            matches!(second.0, Kind::Word | Kind::Quoted)
+                && !["varying", "default", "precision"]
+                    .iter()
+                    .any(|word| is_word(second, word))
+        }
+        _ => false,
+    };
+    let (name, rest) = match rest {
+        [name, rest @ ..] if named => (Some(unquote(name.1)), rest),
+        _ => (None, rest),
+    };
+    let refs: Vec<&Piece> = rest.iter().collect();
+    Parameter {
+        name,
+        type_name: name_parts(&refs).0.pop().unwrap_or_default(),
+        input: !matches!(mode, [only] if is_word(only, "out")),
+    }
+}
+
+fn string_text(literal: &str) -> String {
+    let dollar_quoted = literal
+        .strip_prefix('$')
+        .and_then(|rest| rest.split_once('$'))
+        .map(|(tag, text)| text.strip_suffix(&format!("${tag}$")).unwrap_or(text));
+    dollar_quoted.map_or_else(|| unquote(literal), str::to_string)
 }
 
 pub(crate) fn split_statements(sql: &str, mysql: bool) -> Vec<Statement<'_>> {
