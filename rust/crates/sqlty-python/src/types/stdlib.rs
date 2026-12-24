@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ops::Not;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use super::stdlib_table::{CLASSES, VERSIONS};
+use super::stdlib_table::{CLASSES, MODULES, VERSIONS};
 use super::ty::{builtins, Class};
 
 /// A Python version, `(major, minor)`.
@@ -59,6 +59,11 @@ pub fn stdlib_class(qualname: &str, version: Version) -> Option<Arc<Class>> {
             .entry(key)
             .or_insert(class),
     ))
+}
+
+/// Whether the standard library of Python `version` has the top-level module `name`.
+pub fn is_module(name: &str, version: Version) -> bool {
+    MODULES.binary_search(&name).is_ok() && available(name, version)
 }
 
 fn available(qualname: &str, version: Version) -> bool {
