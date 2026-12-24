@@ -99,6 +99,6 @@ e2 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WH
 e3 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WHERE name = 'a' FOR UPDATE")
 e4 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner JOIN owners p ON p.id = o.id FOR UPDATE")
 e5 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner JOIN owners p USING (name) FOR UPDATE")
-e6 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN generate_series(1, 2) AS n ON true FOR UPDATE")
+e6 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN generate_series(1, 2) AS n ON n = j.id FOR UPDATE")
 # error:
 ```

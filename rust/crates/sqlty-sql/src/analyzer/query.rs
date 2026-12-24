@@ -210,15 +210,7 @@ impl<'a> Analyzer<'a> {
             | SetExpr::Delete(stmt)
             | SetExpr::Merge(stmt) => self.statement_columns(stmt, collector),
             body => {
-                let keys = match &query.order_by {
-                    Some(order_by) => match &order_by.kind {
-                        OrderByKind::Expressions(keys) => {
-                            keys.iter().map(|key| &key.expr).collect()
-                        }
-                        OrderByKind::All(_) => Vec::new(),
-                    },
-                    None => Vec::new(),
-                };
+                let keys = order_keys(query);
                 if let (SetExpr::Select(select), false) = (body, keys.is_empty()) {
                     self.check_clause_names(select, &keys)?;
                     self.check_distinct_on(select, &keys);
@@ -1016,6 +1008,13 @@ pub(super) fn shorten(text: &str) -> String {
     match text.char_indices().nth(MAX) {
         Some((end, _)) => format!("{}...", &text[..end]),
         None => text.to_string(),
+    }
+}
+
+pub(super) fn order_keys(query: &Query) -> Vec<&Expr> {
+    match query.order_by.as_ref().map(|order_by| &order_by.kind) {
+        Some(OrderByKind::Expressions(keys)) => keys.iter().map(|key| &key.expr).collect(),
+        _ => Vec::new(),
     }
 }
 

@@ -93,7 +93,7 @@ impl Analyzer<'_> {
             .count()
     }
 
-    fn calls_set_returning(&self, expr: &Expr) -> bool {
+    pub(super) fn calls_set_returning(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Function(func) => {
                 self.is_set_returning(func)

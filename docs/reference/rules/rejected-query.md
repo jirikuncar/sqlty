@@ -31,6 +31,9 @@ function there or in `HAVING`, a window function such as `row_number` without `O
 write: in PostgreSQL a materialized view, a view that is not automatically updatable or a
 view column that is an expression, with no `INSTEAD OF` trigger or `DO INSTEAD` rule for
 the statement; in SQLite any view without an `INSTEAD OF` trigger.
+In PostgreSQL it reports a row lock (`FOR UPDATE`, `FOR SHARE`) on rows that are not rows of a
+table: with `DISTINCT`, `GROUP BY`, `HAVING`, `UNION`, an aggregate, a window or set-returning
+function, on the nullable side of an outer join, or `OF` a name that `FROM` does not have.
 It also reports what one database rejects though a close one takes it: `RETURNING` in
 MySQL, and in MariaDB `UPDATE ... RETURNING`, the `->` and `->>` operators, `CAST(... AS
 JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(... RETURNING type)`.
@@ -109,6 +112,8 @@ parameters from `$1` without gaps, select the columns by name, or spell the numb
 decimal. In SQLite, read a date part with `strftime`: `strftime('%Y', day)`. Filter on an
 aggregate in `HAVING`, on a window function in an outer query, and add `OVER (...)` to a window
 function.
+Lock the rows in a subquery or a CTE and aggregate outside it; under an outer join, name the
+table to lock with `OF`.
 Write a view through its base table, or give it an `INSTEAD OF` trigger for the statement.
 
 ## Configuration

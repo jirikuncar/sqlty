@@ -174,6 +174,20 @@ impl Analyzer<'_> {
         found || !matches!(&select.group_by, GroupByExpr::Expressions(keys, _) if keys.is_empty())
     }
 
+    pub(super) fn placed_call(&self, node: &impl Visit) -> Option<&'static str> {
+        let mut found = None;
+        let _ = node.visit(&mut Calls::new(|call, func| {
+            let kind = match self.call_kind(call, func) {
+                Some(Call::Aggregate) => Some("with aggregate functions"),
+                Some(Call::Window | Call::WindowWithoutOver) => Some("with window functions"),
+                None => None,
+            };
+            found = found.or(kind);
+            false
+        }));
+        found
+    }
+
     fn reads_tables_only(&self, scope: &Scope) -> bool {
         (scope.iter().filter_map(|source| source.table.named()))
             .all(|table| self.virtual_columns(table).is_none())
