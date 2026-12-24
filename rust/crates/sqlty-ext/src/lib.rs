@@ -63,6 +63,8 @@ use pyo3::pybacked::PyBackedStr;
 use rewriter::ImportStyle;
 use sqlty_python::options::{ConfigError, Options};
 use sqlty_python::rules::{Rule, RuleConfig};
+use sqlty_python::source_types::Project;
+use sqlty_python::templates::FieldReader;
 
 type ColumnTuple = (String, Option<String>, Option<String>);
 type NullableColumnTuple = (
@@ -618,12 +620,17 @@ fn returns_rows(py: Python<'_>, sql: &str, dialect: DialectArg) -> bool {
 /// Adds necessary imports (SQL, datetime, uuid) at the top.
 /// Never modifies string content — only adds the SQL[T]() wrapper.
 /// With keep_lines, the imports are joined with "; " onto existing lines so
-/// line numbers stay the same (used by the `sqlty` codec).
+/// line numbers stay the same (used by the `sqlty` codec). The fields of t-strings are typed
+/// by the modules of index too.
 ///
 /// Raises:
 ///     ValueError: unsupported import_style
 #[pyfunction]
-#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, untyped = false, keep_lines = false))]
+#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, untyped = false, keep_lines = false, index = None))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the keyword-only Python signature is the API"
+)]
 fn rewrite_source(
     py: Python<'_>,
     source: &str,
@@ -632,12 +639,21 @@ fn rewrite_source(
     import_style: Option<&str>,
     untyped: bool,
     keep_lines: bool,
+    index: Option<PyRef<'_, ModuleIndex>>,
 ) -> Result<String, Error> {
-    let dialect = dialect.0;
+    let (dialect, version) = (dialect.0, running(py));
+    let helpers = index.map(|index| Arc::clone(&index.0));
     detach(py, || {
         let schema = schema_for(source, schema_sql, dialect);
         let options = Options::new(dialect, schema.as_deref(), import_style, untyped)?;
-        Ok(rewriter::rewrite_source_with(source, &options, keep_lines))
+        let project = helpers.as_deref().map(|helpers| Project {
+            helpers,
+            module: None,
+        });
+        let fields = FieldReader { version, project }.read(source);
+        Ok(rewriter::rewrite_module(
+            source, &options, keep_lines, &fields,
+        ))
     })
 }
 
@@ -1304,7 +1320,10 @@ fn template_strings(py: Python<'_>, source: &str) -> Option<Vec<PyTemplate>> {
         Some(
             found
                 .into_iter()
-                .map(|t| (t.line, t.span, t.query, t.params))
+                .map(|t| {
+                    let kinds = t.params.into_iter().map(|param| param.kind).collect();
+                    (t.line, t.span, t.query, kinds)
+                })
                 .collect(),
         )
     })

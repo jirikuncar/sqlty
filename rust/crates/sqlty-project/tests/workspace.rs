@@ -983,7 +983,7 @@ fn writes_a_module_as_the_commands_do() {
     let mut workspace = command(&files, &["app/b.py"], flags(&files, None, &[])).expect("opens");
     let settings = workspace.settings(Path::new("app/b.py")).expect("settings");
     let text = "q = \"--sql\\nSELECT id FROM users\"\nt = f\"--sql\\nSELECT {1}\"\n";
-    let rewritten = sqlty_project::rewritten(text, &settings);
+    let rewritten = (workspace.rewrite(Path::new("app/b.py"), text)).expect("rewrites");
     assert!(rewritten.contains("q = SQL[tuple[int]]("), "{rewritten}");
     assert_eq!(sqlty_project::stripped(&rewritten, &settings), text);
     let formatted = sqlty_project::formatted(

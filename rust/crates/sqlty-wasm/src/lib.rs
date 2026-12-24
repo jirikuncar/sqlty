@@ -41,9 +41,10 @@ use sqlty_python::migrations::check_schema;
 use sqlty_python::options::Options;
 use sqlty_python::params::add_param_types;
 use sqlty_python::project::{self, FindError, Read};
-use sqlty_python::rewriter::{rewrite_source_with, strip_source};
+use sqlty_python::rewriter::{rewrite_module, strip_source};
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::rules::{Rule, Severity};
+use sqlty_python::templates::FieldReader;
 use sqlty_python::types::symbols::Source;
 use sqlty_python::{check, rows};
 use sqlty_sql::analyzer::{
@@ -422,6 +423,10 @@ pub fn run(request: &str) -> String {
     };
     let answer = match op {
         SourceOp::Analyze => {
+            let fields = FieldReader {
+                version: VERSION,
+                project: None,
+            };
             let diagnostics = check(&options, &schema);
             let schema_units = sqlty_python::utf16::Utf16::new(&request.schema);
             let schema_diagnostics: Vec<Diagnostic> = schema
@@ -439,7 +444,7 @@ pub fn run(request: &str) -> String {
                 .filter(|(_, kind, _)| *kind == SiteKind::Query)
                 .map(|(line, _, sql)| described(line, &sql, dialect, &options))
                 .collect::<Vec<_>>(),
-            "rewritten": params(rewrite_source_with(source, &options, false)),
+            "rewritten": params(rewrite_module(source, &options, false, &fields.read(source))),
             "stripped": strip_source(source, &options.style),
             "fixed": params(fix_module(source, Source::new(source, VERSION).as_ref(), &options, &rules, None, None)),
             })

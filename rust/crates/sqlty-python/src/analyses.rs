@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -14,6 +15,7 @@ use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::options::Options;
 use crate::scopes::Key;
+use crate::templates::Fields;
 
 pub(crate) struct Analysis {
     pub(crate) parsed: Rc<Parsed>,
@@ -61,6 +63,7 @@ pub(crate) struct Analyses<'a> {
     options: &'a Options<'a>,
     known: RefCell<HashMap<String, Slot>>,
     unbound: RefCell<HashMap<String, String>>,
+    fields: Fields,
 }
 
 #[cfg(test)]
@@ -71,10 +74,15 @@ thread_local! {
 
 impl<'a> Analyses<'a> {
     pub(crate) fn new(options: &'a Options<'a>) -> Self {
+        Self::with_fields(options, Fields::default())
+    }
+
+    pub(crate) fn with_fields(options: &'a Options<'a>, fields: Fields) -> Self {
         Self {
             options,
             known: RefCell::default(),
             unbound: RefCell::default(),
+            fields,
         }
     }
 
@@ -121,6 +129,12 @@ impl<'a> Analyses<'a> {
         slot.analysis = Some(Rc::clone(&analysis));
         slot.params = params.or(slot.params.take());
         analysis
+    }
+
+    pub(crate) fn sent<'q>(&self, query: &'q str, start: usize) -> Cow<'q, str> {
+        (self.fields.at(start))
+            .and_then(|fields| self.bind(Some(query), Some(fields)))
+            .map_or(Cow::Borrowed(query), Cow::Owned)
     }
 
     pub(crate) fn bind(
@@ -193,7 +207,7 @@ impl<'a> Analyses<'a> {
     }
 }
 
-fn bind(
+pub(crate) fn bind(
     query: Option<&str>,
     params: Option<&[crate::scopes::Param]>,
     dialect: &str,

@@ -4,7 +4,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::checker::check_source;
+use crate::analyses::Analyses;
+use crate::checker::check_source_with;
 use crate::edit::apply_edits;
 use crate::header::{has_import, insert_imports};
 use crate::import_lines::{word_regex, Spelling};
@@ -13,7 +14,9 @@ use crate::options::Options;
 use crate::rewriter::{suppresses, type_modules, with_wrapper_imports, ImportStyle, Suppressed};
 use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
+use crate::source_types::Project;
 use crate::suppress;
+use crate::templates::{FieldReader, Fields};
 use crate::types::symbols::Source;
 
 const FIXABLE: [Rule; 13] = [
@@ -55,11 +58,17 @@ pub fn fix_module(
         ),
         None => (suppress::unparsed_ignores(source), Vec::new()),
     };
-    fix_source(
+    let reader = parsed.map(|parsed| FieldReader {
+        version: parsed.version,
+        project: helpers.map(|helpers| Project { helpers, module }),
+    });
+    let fields = |text: &str| reader.map_or_else(Fields::default, |reader| reader.read(text));
+    fix_with(
         source,
         options,
         rules,
         &suppress::suppressed(&ignores, typed),
+        &fields,
     )
 }
 
@@ -78,12 +87,24 @@ pub fn fix_source(
     rules: &RuleConfig,
     suppressed: &Suppressed,
 ) -> String {
+    fix_with(source, options, rules, suppressed, &|_| Fields::default())
+}
+
+fn fix_with(
+    source: &str,
+    options: &Options,
+    rules: &RuleConfig,
+    suppressed: &Suppressed,
+    fields: &dyn Fn(&str) -> Fields,
+) -> String {
     let rules = rules.only(&FIXABLE);
     let mut fixed = source.to_string();
     let mut wrapped = Vec::new();
     let mut introduced = BTreeSet::new();
     for _ in 0..MAX_PASSES {
-        let edits: Vec<_> = check_source(&fixed, options, &rules, &[])
+        let scan = Scan::new(fixed.as_str(), &options.style.wrapper_name);
+        let analyses = Analyses::with_fields(options, fields(&fixed));
+        let edits: Vec<_> = check_source_with(&scan, options, &rules, &[], &analyses)
             .into_iter()
             .filter(|diag| !suppresses(suppressed, diag.line, diag.rule))
             .flat_map(|diag| diag.fix.into_iter().map(move |edit| (diag.rule, edit)))

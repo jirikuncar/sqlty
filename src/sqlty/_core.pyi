@@ -73,6 +73,7 @@ def rewrite_source(
     import_style: str | None = None,
     untyped: bool = False,
     keep_lines: bool = False,
+    index: ModuleIndex | None = None,
 ) -> str: ...
 def add_param_types(
     source: str,

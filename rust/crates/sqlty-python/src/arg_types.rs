@@ -46,12 +46,19 @@ pub trait ArgTypes {
             ),
             _ => None,
         };
-        let known = Param::of_kind(key, self.arg_type(expr, stack));
         Param {
-            non_null: known.non_null || known.kind.is_none() && self.excludes_none(expr, stack),
             texts: self.arg_texts(expr, stack),
             items,
             class: self.written_class(expr, stack),
+            ..self.typed_param(key, expr, stack)
+        }
+    }
+
+    /// [`ArgTypes::param`] with only the type of `expr` and whether it excludes `None`.
+    fn typed_param(&self, key: Key, expr: &Expr, stack: &[Scope]) -> Param {
+        let known = Param::of_kind(key, self.arg_type(expr, stack));
+        Param {
+            non_null: known.non_null || known.kind.is_none() && self.excludes_none(expr, stack),
             ..known
         }
     }

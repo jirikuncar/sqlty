@@ -15,6 +15,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::analyses::bind;
 use crate::edit::{apply_edits, Edit};
 use crate::header::{has_import, insert_imports, insert_inline, lines_in_strings, string_spans};
 use crate::import_lines::{sqlty_imports, word_regex, Spelling, DATETIME_CLASSES};
@@ -23,6 +24,7 @@ use crate::options::Options;
 use crate::rules::Rule;
 use crate::scan::Scan;
 use crate::sql_marker::{after_marker, is_sqlty_managed, marked_query, strip_line_break};
+use crate::templates::Fields;
 use sqlty_sql::analyzer::{infer_type, returns_rows, route, SchemaData};
 
 pub(crate) const TYPE_MODULES: [&str; 5] = ["datetime", "uuid", "decimal", "ipaddress", "typing"];
@@ -35,19 +37,34 @@ const GENERATED_MODULES: [&str; 3] = ["dataclasses", "pydantic", "sqlty"];
 /// `options.untyped`, a row-returning query of unknown row type becomes `SQL[UNTYPED](...)`.
 /// With `keep_lines`, imports join existing lines so no line number moves.
 pub fn rewrite_source_with(source: &str, options: &Options, keep_lines: bool) -> String {
+    rewrite_module(source, options, keep_lines, &Fields::default())
+}
+
+/// [`rewrite_source_with`] of a module whose t-strings pass `fields`.
+pub fn rewrite_module(
+    source: &str,
+    options: &Options,
+    keep_lines: bool,
+    fields: &Fields,
+) -> String {
     let scan = Scan::new(source, &options.style.wrapper_name);
-    rewrite_scan(&scan, options, keep_lines, &|_| false).unwrap_or_else(|| source.to_string())
+    rewrite_scan(&scan, options, keep_lines, fields).unwrap_or_else(|| source.to_string())
 }
 
 pub(crate) fn rewrite_scan(
     scan: &Scan,
     options: &Options,
     keep_lines: bool,
-    skip: &dyn Fn(usize) -> bool,
+    fields: &Fields,
 ) -> Option<String> {
     let (dialect, schema) = (options.dialect.name(), options.schema);
-    let replacements = wraps(scan, options, skip, &|content| {
-        infer_sql_content(content, dialect, schema)
+    let replacements = wraps(scan, options, &|content, start| {
+        let query = marked_query(content);
+        infer_type(
+            &bind(query.as_deref(), fields.at(start), dialect)?,
+            dialect,
+            schema,
+        )
     });
     if replacements.is_empty() {
         return None;
@@ -152,8 +169,7 @@ pub(crate) fn wrapper_imports(
 pub(crate) fn wraps(
     scan: &Scan,
     options: &Options,
-    skip: &dyn Fn(usize) -> bool,
-    infer: &dyn Fn(&str) -> Option<String>,
+    infer: &dyn Fn(&str, usize) -> Option<String>,
 ) -> Vec<Edit> {
     let source = scan.source();
     let dialect = options.dialect.name();
@@ -188,7 +204,6 @@ pub(crate) fn wraps(
             || group.concatenated
             || scan.calls.enclosing(start, end).is_some()
             || interpolated.binary_search(&group.line).is_ok()
-            || skip(group.line)
         {
             continue;
         }
@@ -196,7 +211,7 @@ pub(crate) fn wraps(
         if after_marker(content.trim()).is_none() {
             continue;
         }
-        let type_str = match infer(&content) {
+        let type_str = match infer(&content, start) {
             Some(inferred) => spelling.respell(inferred),
             None if untyped && is_untyped(&content, dialect, options.schema) => {
                 istyle.untyped_name()
@@ -266,14 +281,6 @@ fn is_untyped(sql_content: &str, dialect: &str, schema: Option<&SchemaData>) -> 
     after_marker(sql_content)
         .and_then(strip_line_break)
         .is_some_and(|query| returns_rows(query, route(sql_content, dialect, schema).0))
-}
-
-pub(crate) fn infer_sql_content(
-    sql_content: &str,
-    dialect: &str,
-    schema: Option<&SchemaData>,
-) -> Option<String> {
-    infer_type(&marked_query(sql_content)?, dialect, schema)
 }
 
 static NO_PARAMS: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"\bNoParams\b"));
