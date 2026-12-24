@@ -16,6 +16,7 @@ fn sqlite_tuple() {
         Some(vec![Param {
             key: Key::Index(1),
             kind: Some("int".into()),
+            non_null: true,
             texts: Vec::new(),
             items: None,
             class: None,
@@ -35,6 +36,7 @@ fn cursor_of_awaited_connection() {
         Some(vec![Param {
             key: Key::Name("a".into()),
             kind: Some("float".into()),
+            non_null: true,
             texts: Vec::new(),
             items: None,
             class: None,
