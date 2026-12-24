@@ -63,7 +63,6 @@ use pyo3::pybacked::PyBackedStr;
 use rewriter::ImportStyle;
 use sqlty_python::options::{ConfigError, Options};
 use sqlty_python::rules::{Rule, RuleConfig};
-use sqlty_python::source_types::Project;
 use sqlty_python::templates::FieldReader;
 
 type ColumnTuple = (String, Option<String>, Option<String>);
@@ -615,22 +614,37 @@ fn returns_rows(py: Python<'_>, sql: &str, dialect: DialectArg) -> bool {
     detach(py, || analyzer::returns_rows(sql, dialect))
 }
 
+fn written(
+    py: Python<'_>,
+    source: &str,
+    (dialect, schema_sql): (DialectArg, Option<SchemaArg>),
+    (import_style, untyped): (Option<&str>, bool),
+    write: impl FnOnce(&Options<'_>) -> Result<String, Error> + Send,
+) -> Result<String, Error> {
+    let dialect = dialect.0;
+    detach(py, || {
+        let schema = schema_for(source, schema_sql, dialect);
+        write(&Options::new(
+            dialect,
+            schema.as_deref(),
+            import_style,
+            untyped,
+        )?)
+    })
+}
+
 /// Rewrite Python source: "--sql\n..." -> SQL[T]("--sql\n...").
 ///
 /// Adds necessary imports (SQL, datetime, uuid) at the top.
 /// Never modifies string content — only adds the SQL[T]() wrapper.
-/// With keep_lines, the imports are joined with "; " onto existing lines so
-/// line numbers stay the same (used by the `sqlty` codec). The fields of t-strings are typed
-/// by the modules of index too.
+/// `reading` is `(keep_lines, index)`. With keep_lines, the imports are joined with "; " onto
+/// existing lines so line numbers stay the same (used by the `sqlty` codec). The fields of
+/// t-strings are typed by the modules of index too.
 ///
 /// Raises:
 ///     ValueError: unsupported import_style
 #[pyfunction]
-#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, untyped = false, keep_lines = false, index = None))]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the keyword-only Python signature is the API"
-)]
+#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, untyped = false, reading = (false, None)))]
 fn rewrite_source(
     py: Python<'_>,
     source: &str,
@@ -638,21 +652,15 @@ fn rewrite_source(
     schema_sql: Option<SchemaArg>,
     import_style: Option<&str>,
     untyped: bool,
-    keep_lines: bool,
-    index: Option<PyRef<'_, ModuleIndex>>,
+    reading: (bool, Option<Py<ModuleIndex>>),
 ) -> Result<String, Error> {
-    let (dialect, version) = (dialect.0, running(py));
-    let helpers = index.map(|index| Arc::clone(&index.0));
-    detach(py, || {
-        let schema = schema_for(source, schema_sql, dialect);
-        let options = Options::new(dialect, schema.as_deref(), import_style, untyped)?;
-        let project = helpers.as_deref().map(|helpers| Project {
-            helpers,
-            module: None,
-        });
-        let fields = FieldReader { version, project }.read(source);
+    let (version, (keep_lines, index)) = (running(py), reading);
+    let (schema, style) = ((dialect, schema_sql), (import_style, untyped));
+    written(py, source, schema, style, |options| {
+        let helpers = index.as_ref().map(|index| &*index.get().0);
+        let fields = FieldReader::new(version, helpers, None).read(source);
         Ok(rewriter::rewrite_module(
-            source, &options, keep_lines, &fields,
+            source, options, keep_lines, &fields,
         ))
     })
 }
@@ -674,11 +682,9 @@ fn add_param_types(
     import_style: Option<&str>,
     closed: bool,
 ) -> Result<String, Error> {
-    let dialect = dialect.0;
-    detach(py, || {
-        let schema = schema_for(source, schema_sql, dialect);
-        let options = Options::new(dialect, schema.as_deref(), import_style, false)?;
-        Ok(params::add_param_types(source, &options, closed))
+    let style = (import_style, false);
+    written(py, source, (dialect, schema_sql), style, |options| {
+        Ok(params::add_param_types(source, options, closed))
     })
 }
 
@@ -805,17 +811,11 @@ fn fix_source(
     rules: Option<HashMap<String, String>>,
     suppressed: Option<rewriter::Suppressed>,
 ) -> Result<String, Error> {
-    let dialect = dialect.0;
-    detach(py, || {
-        let schema = schema_for(source, schema_sql, dialect);
-        let options = Options::new(dialect, schema.as_deref(), import_style, untyped)?;
+    let suppressed = suppressed.unwrap_or_default();
+    let style = (import_style, untyped);
+    written(py, source, (dialect, schema_sql), style, |options| {
         let rules = RuleConfig::from_overrides(rules).map_err(ConfigError::from)?;
-        Ok(fixer::fix_source(
-            source,
-            &options,
-            &rules,
-            &suppressed.unwrap_or_default(),
-        ))
+        Ok(fixer::fix_source(source, options, &rules, &suppressed))
     })
 }
 
@@ -841,20 +841,14 @@ fn fix_module(
     name: Option<&str>,
     module: Option<&str>,
 ) -> Result<String, Error> {
-    let dialect = dialect.0;
     let helpers = index.map(|index| Arc::clone(&index.0));
-    detach(py, || {
-        let schema = schema_for(source, schema_sql, dialect);
-        let options = Options::new(dialect, schema.as_deref(), import_style, untyped)?;
+    let style = (import_style, untyped);
+    written(py, source, (dialect, schema_sql), style, |options| {
         let rules = RuleConfig::from_overrides(rules).map_err(ConfigError::from)?;
         let parsed = parsed_module(source, version, name, helpers.as_deref());
+        let (parsed, helpers) = (parsed.as_deref(), helpers.as_deref());
         Ok(fixer::fix_module(
-            source,
-            parsed.as_deref(),
-            &options,
-            &rules,
-            helpers.as_deref(),
-            module,
+            source, parsed, options, &rules, helpers, module,
         ))
     })
 }

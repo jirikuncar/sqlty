@@ -16,7 +16,6 @@ use sqlty_python::options::Options;
 use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::row_types::RowStyle;
 use sqlty_python::rules::RuleConfig;
-use sqlty_python::source_types::Project;
 use sqlty_python::suppress;
 use sqlty_python::templates::FieldReader;
 use sqlty_python::types::extract::extract_type_definitions;
@@ -442,13 +441,7 @@ impl<'s> Run<'s> {
     }
 
     fn rewrite(&self, text: &str) -> Result<String, String> {
-        let fields = FieldReader {
-            version: self.version,
-            project: (self.helpers.as_deref()).map(|helpers| Project {
-                helpers,
-                module: None,
-            }),
-        };
+        let fields = FieldReader::new(self.version, self.helpers.as_deref(), None);
         let rewritten = rewriter::rewrite_module(
             text,
             &self.options(self.untyped)?,

@@ -1692,18 +1692,11 @@ fn driver_calls_in<'a, 't>(
             driver_calls.push(Call {
                 line: call.line,
                 query: Some(call.query),
-                row: None,
                 params: call.params,
-                end_line: None,
                 driver: Some(call.driver),
                 single: call.single,
-                dynamic: false,
-                reason: None,
-                variants: Vec::new(),
-                declared: None,
-                configured: false,
                 query_span: Some(call.query_span),
-                literal: false,
+                ..Call::default()
             });
         }
     }
@@ -1714,18 +1707,10 @@ fn driver_calls_in<'a, 't>(
         driver_calls.push(Call {
             line: template.line,
             query: Some(query),
-            row: None,
             params: Some(template.params),
-            end_line: None,
             driver: compose::composer().map(|driver| driver.name),
-            single: None,
-            dynamic: false,
-            reason: None,
-            variants: Vec::new(),
-            declared: None,
-            configured: false,
             query_span: Some(template.span),
-            literal: false,
+            ..Call::default()
         });
     }
     DriverCalls {

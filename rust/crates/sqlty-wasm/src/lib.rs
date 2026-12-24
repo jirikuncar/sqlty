@@ -423,10 +423,7 @@ pub fn run(request: &str) -> String {
     };
     let answer = match op {
         SourceOp::Analyze => {
-            let fields = FieldReader {
-                version: VERSION,
-                project: None,
-            };
+            let fields = FieldReader::new(VERSION, None, None);
             let diagnostics = check(&options, &schema);
             let schema_units = sqlty_python::utf16::Utf16::new(&request.schema);
             let schema_diagnostics: Vec<Diagnostic> = schema

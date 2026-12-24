@@ -14,7 +14,6 @@ use crate::options::Options;
 use crate::rewriter::{suppresses, type_modules, with_wrapper_imports, ImportStyle, Suppressed};
 use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
-use crate::source_types::Project;
 use crate::suppress;
 use crate::templates::{FieldReader, Fields};
 use crate::types::symbols::Source;
@@ -58,10 +57,7 @@ pub fn fix_module(
         ),
         None => (suppress::unparsed_ignores(source), Vec::new()),
     };
-    let reader = parsed.map(|parsed| FieldReader {
-        version: parsed.version,
-        project: helpers.map(|helpers| Project { helpers, module }),
-    });
+    let reader = parsed.map(|parsed| FieldReader::new(parsed.version, helpers, module));
     let fields = |text: &str| reader.map_or_else(Fields::default, |reader| reader.read(text));
     fix_with(
         source,

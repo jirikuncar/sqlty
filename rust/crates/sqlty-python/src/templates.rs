@@ -12,10 +12,12 @@ use ruff_python_ast::{
 use ruff_python_parser::parse_expression;
 use ruff_text_size::Ranged;
 
+use crate::analyses;
 use crate::arg_types::ArgTypes;
 use crate::facts::ModuleFacts;
 use crate::frozen::Table;
 use crate::imports::Imports;
+use crate::index::HelperIndex;
 use crate::scopes::{Key, Lines, Param, Scan, Scope};
 use crate::source_types::{Project, SourceTypes};
 use crate::types::stdlib::Version;
@@ -27,7 +29,6 @@ static MARKED: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-/// [`of_in`] of the module of `facts`, empty where it marks no t-string.
 pub(crate) fn marked_in<'t>(
     facts: &ModuleFacts<'_>,
     types: &dyn Fn() -> &'t dyn ArgTypes,
@@ -76,18 +77,31 @@ impl Fields {
     pub(crate) fn at(&self, start: usize) -> Option<&[Param]> {
         self.0.get(&start).map(Vec::as_slice)
     }
+
+    pub(crate) fn bind(&self, query: Option<&str>, start: usize, dialect: &str) -> Option<String> {
+        analyses::bind(query, self.at(start), dialect)
+    }
 }
 
 /// How the fields of a module are read from its text.
 #[derive(Clone, Copy)]
 pub struct FieldReader<'a> {
-    /// The Python the module is read as.
-    pub version: Version,
-    /// The checked modules it imports from.
-    pub project: Option<Project<'a>>,
+    version: Version,
+    project: Option<Project<'a>>,
 }
 
-impl FieldReader<'_> {
+impl<'a> FieldReader<'a> {
+    /// Reads modules as Python `version`, their imports from the modules of `helpers`,
+    /// relative ones starting at `module`.
+    pub fn new(
+        version: Version,
+        helpers: Option<&'a HelperIndex>,
+        module: Option<&'a str>,
+    ) -> Self {
+        let project = helpers.map(|helpers| Project { helpers, module });
+        Self { version, project }
+    }
+
     /// The fields of `text`; none where it marks no t-string or does not parse.
     pub fn read(&self, text: &str) -> Fields {
         let source = may_mark(text)

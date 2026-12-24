@@ -15,7 +15,6 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::analyses::bind;
 use crate::edit::{apply_edits, Edit};
 use crate::header::{has_import, insert_imports, insert_inline, lines_in_strings, string_spans};
 use crate::import_lines::{sqlty_imports, word_regex, Spelling, DATETIME_CLASSES};
@@ -61,7 +60,7 @@ pub(crate) fn rewrite_scan(
     let replacements = wraps(scan, options, &|content, start| {
         let query = marked_query(content);
         infer_type(
-            &bind(query.as_deref(), fields.at(start), dialect)?,
+            &fields.bind(query.as_deref(), start, dialect)?,
             dialect,
             schema,
         )

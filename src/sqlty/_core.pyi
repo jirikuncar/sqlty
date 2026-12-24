@@ -72,8 +72,7 @@ def rewrite_source(
     schema_sql: str | Schema | None = None,
     import_style: str | None = None,
     untyped: bool = False,
-    keep_lines: bool = False,
-    index: ModuleIndex | None = None,
+    reading: tuple[bool, ModuleIndex | None] = (False, None),
 ) -> str: ...
 def add_param_types(
     source: str,

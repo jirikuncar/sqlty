@@ -1351,8 +1351,8 @@ impl Workspace {
     /// The text `sqlty rewrite` writes of every module, in order, on all cores. The modules a
     /// module imports are read only when one marks a t-string, whose fields they may type.
     pub fn rewrite_all(&mut self) -> Result<Vec<String>, String> {
-        let marks = |path: &PathBuf| may_mark(&self.modules[path].text);
-        let helpers = match self.order.iter().any(marks) {
+        let mut modules = self.order.iter().filter_map(|path| self.modules.get(path));
+        let helpers = match modules.any(|module| may_mark(&module.text)) {
             true => self.type_helpers()?,
             false => vec![None; self.order.len()],
         };
@@ -1361,11 +1361,13 @@ impl Workspace {
             let settings = self.settings(&path)?;
             work.push((path, settings, helpers));
         }
-        Ok(par_map(&work, |(path, settings, helpers)| {
-            let module = &self.modules[path];
+        let rewritten = par_map(&work, |(path, settings, helpers)| {
+            let module = (self.modules.get(path)).ok_or_else(|| path.display().to_string())?;
             let checker = Checker::of(settings, helpers.as_deref());
-            module::rewrite(&module.text, Some(module.source.name()), &checker, settings)
-        }))
+            let name = Some(module.source.name());
+            Ok(module::rewrite(&module.text, &checker, settings, name))
+        });
+        rewritten.into_iter().collect()
     }
 
     fn type_helpers(&mut self) -> Result<Vec<Option<Arc<HelperIndex>>>, String> {
@@ -1621,12 +1623,12 @@ impl Workspace {
         let settings = self.settings(path)?;
         if !may_mark(text) {
             let checker = Checker::of(&settings, None);
-            return Ok(module::rewrite(text, None, &checker, &settings));
+            return Ok(module::rewrite(text, &checker, &settings, None));
         }
         let (helpers, parsed) = self.updated(path, text, &settings);
         let name = parsed.as_ref().and_then(|parsed| parsed.module.as_deref());
         let checker = Checker::of(&settings, Some(&helpers));
-        Ok(module::rewrite(text, name, &checker, &settings))
+        Ok(module::rewrite(text, &checker, &settings, name))
     }
 
     /// `text` as `sqlty strip` writes it.

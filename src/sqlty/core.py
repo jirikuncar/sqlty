@@ -256,8 +256,7 @@ def rewrite_source(source: str, settings: Settings = DEFAULT, *, keep_lines: boo
         schema_sql=settings.schema_sql,
         import_style=settings.import_style,
         untyped=settings.untyped,
-        keep_lines=keep_lines,
-        index=_index(settings),
+        reading=(keep_lines, _index(settings)),
     )
     return _typed(rewritten, source, settings)
 
