@@ -210,7 +210,7 @@ rust/crates/sqlty-sql/src/analyzer/expr.rs clippy::indexing_slicing 3
 rust/crates/sqlty-sql/src/analyzer/expr.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/facts.rs clippy::disallowed_methods(hash) 11
 rust/crates/sqlty-sql/src/analyzer/facts.rs clippy::iter_over_hash_type 2
-rust/crates/sqlty-sql/src/analyzer/fanout.rs clippy::indexing_slicing 15
+rust/crates/sqlty-sql/src/analyzer/fanout.rs clippy::indexing_slicing 10
 rust/crates/sqlty-sql/src/analyzer/fanout.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/foreign_keys.rs clippy::indexing_slicing 18
 rust/crates/sqlty-sql/src/analyzer/foreign_keys.rs clippy::too_many_arguments 1
