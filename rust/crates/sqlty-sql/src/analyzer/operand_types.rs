@@ -1,9 +1,6 @@
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{
-    visit_expressions, BinaryOperator, Expr, InTarget, LimitClause, Query, Spanned, Statement,
-    Value, Visit, Visitor,
-};
+use sqlparser::ast::{BinaryOperator, Expr, InTarget, LimitClause, Query, Value, Visit, Visitor};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
@@ -105,7 +102,7 @@ pub(super) fn untyped_string(expr: &Expr) -> Option<&str> {
     }
 }
 
-fn string_text(value: &Value) -> Option<&str> {
+pub(super) fn string_text(value: &Value) -> Option<&str> {
     match value {
         Value::SingleQuotedString(text) | Value::EscapedStringLiteral(text) => Some(text),
         Value::DollarQuotedString(quoted) => Some(&quoted.value),
@@ -174,29 +171,6 @@ impl Analyzer<'_> {
         let message = format!("`'{text}'` is not valid input for PostgreSQL `{name}`");
         self.diag.record(Rule::RejectedQuery, message);
         true
-    }
-
-    pub(super) fn check_cast_literals(&self, stmt: &Statement, text: &str) {
-        if !matches!(self.dialect, SqlDialect::Postgres(_)) || !text.contains(['\'', '$']) {
-            return;
-        }
-        let _ = visit_expressions(stmt, |expr| {
-            let cast = match expr {
-                Expr::Cast {
-                    expr, data_type, ..
-                } => untyped_string(expr).map(|text| (text, data_type)),
-                Expr::TypedString(typed) => {
-                    string_text(&typed.value.value).map(|text| (text, &typed.data_type))
-                }
-                _ => None,
-            };
-            if let Some((literal, data_type)) = cast {
-                let _at = self.diag.at(expr.span());
-                let (sql_type, ..) = self.schema.resolve_type(data_type, self.dialect);
-                self.check_input(&sql_type, literal);
-            }
-            ControlFlow::<()>::Continue(())
-        });
     }
 
     pub(super) fn check_operator(&self, expr: &Expr, scope: &Scope) {

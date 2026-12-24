@@ -12,6 +12,7 @@ mod api;
 mod arguments;
 pub(crate) mod ast;
 mod cardinality;
+mod cast_literals;
 mod column_rules;
 mod complete;
 mod context;
