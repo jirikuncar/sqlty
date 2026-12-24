@@ -171,9 +171,11 @@ impl<'a> Analyzer<'a> {
             let key = (!recursive)
                 .then(|| inner.output_key(&cte.query, &columns))
                 .flatten();
+            let single = !recursive && inner.diag.enabled() && inner.at_most_one(&cte.query);
             inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
             inner.virtuals.insert(name.clone(), columns);
             inner.virtuals.set_key(&name, key);
+            inner.virtuals.set_single(&name, single);
             inner.virtuals.set_carried(&name, carried);
         }
         Ok(inner)

@@ -1395,13 +1395,7 @@ impl<'a> Module<'a, '_> {
                         1 => types.into_iter().next().flatten(),
                         _ => None,
                     };
-                    Param {
-                        key,
-                        kind,
-                        texts: Vec::new(),
-                        items: None,
-                        class: None,
-                    }
+                    Param::of_kind(key, kind)
                 })
                 .collect();
             bindings.push((call.span, params));
@@ -1798,13 +1792,7 @@ fn driver_calls_in<'a, 't>(
                 row: None,
                 params: Some(
                     params
-                        .map(|(i, kind)| Param {
-                            key: Key::Index(i + 1),
-                            kind,
-                            texts: Vec::new(),
-                            items: None,
-                            class: None,
-                        })
+                        .map(|(i, kind)| Param::of_kind(Key::Index(i + 1), kind))
                         .collect(),
                 ),
                 end_line: None,

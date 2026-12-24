@@ -251,7 +251,7 @@ fn bind(
     let non_null: HashSet<&Key> = params
         .unwrap_or_default()
         .iter()
-        .filter(|param| param.kind.as_deref().is_some_and(|kind| kind != "None"))
+        .filter(|param| param.non_null)
         .map(|param| &param.key)
         .collect();
     if non_null.is_empty() {

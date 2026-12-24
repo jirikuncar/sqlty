@@ -1,13 +1,14 @@
-use std::ops::ControlFlow;
+use std::collections::HashSet;
+use std::ops::{ControlFlow, Range};
 
 use sqlparser::ast::{
-    visit_expressions, Expr, FunctionArg, FunctionArgExpr, GroupByExpr, InTarget, JoinConstraint,
-    JoinOperator, Query, Select, SelectItem, SetExpr, TableFactor, TableWithJoins,
+    visit_expressions, Expr, FunctionArg, FunctionArgExpr, InTarget, JoinConstraint, JoinOperator,
+    Select, TableFactor, TableWithJoins,
 };
 
 use super::ast::conjuncts;
+use super::cardinality::{On, Using};
 use super::context::Analyzer;
-use super::grouping::has_aggregate;
 use super::sources::{written_at, Scope, Table};
 use crate::diagnostics::{NameDiagnostic, Rule};
 
@@ -29,53 +30,56 @@ impl Analyzer<'_> {
         }
         let mut joined = Joined {
             parents: (0..scope.len()).collect(),
-            single: Vec::new(),
-            factors: Vec::new(),
-            conditions: select.selection.iter().collect(),
+            relations: Vec::new(),
+            ons: Vec::new(),
+            usings: Vec::new(),
         };
         for table in &select.from {
-            joined.add(table);
+            joined.add(table, Joins::Rows);
         }
-        for condition in std::mem::take(&mut joined.conditions) {
-            for conjunct in conjuncts(condition) {
-                let Some(nodes) = self.nodes(conjunct, scope) else {
-                    return;
-                };
-                for pair in nodes.windows(2) {
-                    joined.union(pair[0], pair[1]);
-                }
+        joined
+            .ons
+            .extend(select.selection.as_ref().map(|condition| On {
+                condition,
+                limits: 0..scope.len(),
+            }));
+        let ons = std::mem::take(&mut joined.ons);
+        for conjunct in ons.iter().flat_map(|on| conjuncts(on.condition)) {
+            let Some(nodes) = self.nodes(conjunct, scope) else {
+                return;
+            };
+            for pair in nodes.windows(2) {
+                joined.union(pair[0], pair[1]);
             }
         }
-        let one_row = |node: usize| {
-            joined.single.contains(&node)
-                || scope[node]
-                    .table
-                    .named()
-                    .and_then(|table| self.virtuals.key(table))
-                    .is_some_and(<[String]>::is_empty)
-        };
-        let many: Vec<usize> = (0..scope.len()).filter(|&node| !one_row(node)).collect();
+        if (1..scope.len()).all(|node| joined.find(node) == joined.find(0)) {
+            return;
+        }
+        let one = self.one_row_sources(&ons, &joined.usings, scope);
+        let many: Vec<usize> = (0..scope.len()).filter(|&node| !one[node]).collect();
         let Some(&first) = many.first() else {
             return;
         };
         let first = joined.find(first);
-        let mut reported = Vec::new();
+        let mut reported = HashSet::from([first]);
         for node in many {
-            let root = joined.find(node);
-            if root == first || reported.contains(&root) {
+            if !reported.insert(joined.find(node)) {
                 continue;
             }
-            let factor = joined.factors[node];
-            reported.push(root);
+            let (factor, joins) = joined.relations[node];
             let name = match scope[node].reference.as_str() {
                 "" => "a subquery".to_string(),
                 reference => format!("`{reference}`"),
+            };
+            let meant = match joins {
+                Joins::Rows => ", or write `CROSS JOIN` to mean it",
+                Joins::Outer => "",
             };
             let _at = self.diag.at(written_at(factor));
             self.diag.warn(NameDiagnostic::new(
                 Rule::CrossJoin,
                 format!(
-                    "{name} is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"
+                    "{name} is joined by no condition, so each of its rows pairs with every row of the other tables: add one{meant}"
                 ),
             ));
         }
@@ -108,29 +112,52 @@ impl Analyzer<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Joins {
+    Rows,
+    Outer,
+}
+
 struct Joined<'q> {
     parents: Vec<usize>,
-    single: Vec<usize>,
-    factors: Vec<&'q TableFactor>,
-    conditions: Vec<&'q Expr>,
+    relations: Vec<(&'q TableFactor, Joins)>,
+    ons: Vec<On<'q>>,
+    usings: Vec<Using<'q>>,
 }
 
 impl<'q> Joined<'q> {
-    fn add(&mut self, table: &'q TableWithJoins) -> usize {
-        let start = self.factor(&table.relation);
+    fn add(&mut self, table: &'q TableWithJoins, joins: Joins) -> usize {
+        let start = self.factor(&table.relation, joins);
         for join in &table.joins {
-            let at = self.factor(&join.relation);
+            let right = match join.join_operator {
+                JoinOperator::Left(_)
+                | JoinOperator::LeftOuter(_)
+                | JoinOperator::Right(_)
+                | JoinOperator::RightOuter(_)
+                | JoinOperator::FullOuter(_) => Joins::Outer,
+                _ => Joins::Rows,
+            };
+            let at = self.factor(&join.relation, right);
+            let limits = limited(&join.join_operator, start..at, self.relations.len());
             let connected = match &join.join_operator {
                 JoinOperator::CrossJoin(_)
                 | JoinOperator::CrossApply
                 | JoinOperator::OuterApply => true,
                 operator => match super::sources::join_constraint(join) {
-                    Some(JoinConstraint::On(on)) => {
-                        self.conditions.push(on);
+                    Some(JoinConstraint::On(condition)) => {
+                        self.ons.push(On { condition, limits });
                         false
                     }
-                    Some(JoinConstraint::Using(_) | JoinConstraint::UsingAlias(..)) => true,
-                    Some(JoinConstraint::Natural) => true,
+                    Some(JoinConstraint::Using(columns)) => {
+                        self.usings.push(Using {
+                            columns,
+                            left: start..at,
+                            right: at,
+                            limits,
+                        });
+                        true
+                    }
+                    Some(JoinConstraint::UsingAlias(..) | JoinConstraint::Natural) => true,
                     _ => !matches!(operator, JoinOperator::Join(_) | JoinOperator::Inner(_)),
                 },
             };
@@ -141,23 +168,20 @@ impl<'q> Joined<'q> {
         start
     }
 
-    fn factor(&mut self, factor: &'q TableFactor) -> usize {
+    fn factor(&mut self, factor: &'q TableFactor, joins: Joins) -> usize {
         if let TableFactor::NestedJoin {
             table_with_joins,
             alias: None,
         } = factor
         {
-            return self.add(table_with_joins);
+            return self.add(table_with_joins, joins);
         }
-        let node = self.factors.len();
-        self.factors.push(factor);
+        let node = self.relations.len();
+        self.relations.push((factor, joins));
         if correlated(factor) {
             for earlier in 0..node {
                 self.union(earlier, node);
             }
-        }
-        if one_row(factor) {
-            self.single.push(node);
         }
         node
     }
@@ -178,6 +202,17 @@ impl<'q> Joined<'q> {
     }
 }
 
+fn limited(operator: &JoinOperator, left: Range<usize>, end: usize) -> Range<usize> {
+    match operator {
+        JoinOperator::Join(_) | JoinOperator::Inner(_) | JoinOperator::StraightJoin(_) => {
+            left.start..end
+        }
+        JoinOperator::Left(_) | JoinOperator::LeftOuter(_) => left.end..end,
+        JoinOperator::Right(_) | JoinOperator::RightOuter(_) => left,
+        _ => 0..0,
+    }
+}
+
 fn correlated(factor: &TableFactor) -> bool {
     let reads = |arg: &FunctionArg| matches!(arg, FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) if reads_column(expr));
     match factor {
@@ -190,32 +225,6 @@ fn correlated(factor: &TableFactor) -> bool {
         TableFactor::Table { .. } | TableFactor::NestedJoin { .. } => false,
         _ => true,
     }
-}
-
-fn one_row(factor: &TableFactor) -> bool {
-    matches!(factor, TableFactor::Derived { lateral: false, subquery, .. } if single_row(subquery))
-}
-
-fn single_row(query: &Query) -> bool {
-    let fetched = query.fetch.as_ref().is_some_and(|fetch| {
-        matches!(&fetch.quantity, Some(Expr::Value(value)) if value.value.to_string() == "1")
-    });
-    let topped = matches!(query.body.as_ref(), SetExpr::Select(select) if select.top.as_ref().is_some_and(|top| top.to_string().trim() == "TOP 1"));
-    let limited = fetched || topped || query.limit_clause.as_ref().is_some_and(|limit| {
-        matches!(limit, sqlparser::ast::LimitClause::LimitOffset { limit: Some(Expr::Value(value)), .. } if value.value.to_string() == "1")
-    });
-    limited
-        || match query.body.as_ref() {
-            SetExpr::Select(select) => {
-                select.from.is_empty()
-                    || select.group_by == GroupByExpr::Expressions(Vec::new(), Vec::new())
-                    && select.projection.iter().any(|item| {
-                        matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } if has_aggregate(expr))
-                    })
-            }
-            SetExpr::Values(values) => values.rows.len() == 1,
-            _ => false,
-        }
 }
 
 fn reads_column(expr: &Expr) -> bool {
