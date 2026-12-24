@@ -19,7 +19,7 @@
 mod locks;
 mod security;
 mod style;
-mod volatility;
+pub(crate) mod volatility;
 
 use std::cell::LazyCell;
 use std::ops::ControlFlow;
