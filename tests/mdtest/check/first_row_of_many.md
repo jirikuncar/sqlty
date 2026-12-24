@@ -37,6 +37,25 @@ cur.execute("SELECT name FROM users WHERE team_id = %s", (1,)).fetchall()
 cur.execute("SELECT name FROM users").fetchone()  # sqlty: ignore[first-row-of-many]
 ```
 
+## A unique column added later
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id BIGINT PRIMARY KEY, name TEXT NOT NULL);
+ALTER TABLE users ADD COLUMN email TEXT UNIQUE;
+```
+
+```python
+import psycopg
+
+conn = psycopg.connect("")
+cur = conn.cursor()
+cur.execute("SELECT name FROM users WHERE email = %s", ("a",)).fetchone()
+# error: [first-row-of-many] "`fetchone` reads the first row of a query that can return many"
+cur.execute("SELECT name FROM users WHERE name = %s", ("a",)).fetchone()
+```
+
 ## sqlite3
 
 ```toml
