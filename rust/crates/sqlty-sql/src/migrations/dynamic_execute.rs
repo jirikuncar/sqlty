@@ -46,6 +46,8 @@ const MAX_FRAMES: usize = 100;
 
 type Parameters = u128;
 
+const NOT_TEXT: Parameters = 1;
+
 pub(super) fn judge(stmt: &ddl::Statement, span: &Range<usize>) -> Vec<Finding> {
     let Some(routine) = stmt.plpgsql_routine() else {
         return Vec::new();
@@ -115,12 +117,13 @@ impl<'a> Body<'a> {
     fn new(routine: &'a Routine) -> Self {
         let mut carried = FxHashMap::default();
         for (at, parameter) in (1..).zip(&routine.parameters) {
-            if parameter.input && is_text(&parameter.type_name) {
-                carried.insert(format!("${at}"), bit(at));
-                if let Some(name) = &parameter.name {
-                    carried.insert(name.clone(), bit(at));
-                }
-            }
+            let value = match (is_text(&parameter.type_name), parameter.input) {
+                (true, true) => bit(at),
+                (true, false) => 0,
+                (false, _) => NOT_TEXT,
+            };
+            let names = [Some(format!("${at}")), parameter.name.clone()];
+            carried.extend(names.into_iter().flatten().map(|name| (name, value)));
         }
         Body {
             source: &routine.body,
@@ -168,7 +171,7 @@ impl<'a> Body<'a> {
                 self.declaring = false;
                 Some(rest)
             }
-            "exception" => {
+            "exception" if rest.first().is_some_and(|p| is_word(p, "when")) => {
                 self.handle();
                 Some(rest)
             }
@@ -250,6 +253,11 @@ impl<'a> Body<'a> {
     }
 
     fn store(&mut self, name: String, carried: Parameters) {
+        let held = self.carried.get(&name).copied().unwrap_or_default();
+        let carried = match held & NOT_TEXT {
+            0 => carried,
+            _ => NOT_TEXT,
+        };
         let before = self.carried.insert(name.clone(), carried);
         if let Some(frame) = self.frames.last_mut() {
             let first = frame.before.entry(name.clone());
@@ -272,33 +280,43 @@ impl<'a> Body<'a> {
             return;
         };
         let carried = split_at_word(header, "array").map_or(0, |(_, list)| self.carried_by(list));
-        self.store_all(targets, carried);
+        self.store_all(&target_list(targets).0, carried);
     }
 
     fn select_into(&mut self, pieces: &[Piece]) {
-        let Some((selected, targets)) = split_at_word(pieces, "into") else {
-            return;
-        };
+        let table = |p: &Piece| is_word(p, "insert") || is_word(p, "merge");
+        let mut rest = pieces;
+        while let Some((selected, targets)) = split_at_word(rest, "into") {
+            if !selected.last().is_some_and(table) {
+                return self.store_selected(selected, targets);
+            }
+            rest = targets;
+        }
+    }
+
+    fn store_selected(&mut self, selected: &[Piece], targets: &[Piece]) {
         let targets = match targets.split_first() {
             Some((strict, rest)) if is_word(strict, "strict") => rest,
             _ => targets,
         };
-        match (selected, targets) {
-            ([.., verb], _) if is_word(verb, "insert") || is_word(verb, "merge") => {}
-            ([select, value @ ..], [_]) if is_word(select, "select") => {
-                self.store_all(targets, self.carried_by(value));
-            }
-            _ => self.store_all(targets, 0),
-        }
+        let (names, clauses) = target_list(targets);
+        let reads = |pieces: &[Piece]| top_level(pieces, |p| is_word(p, "from")).is_some();
+        let value = match (selected, names.as_slice()) {
+            _ if reads(selected) || reads(clauses) => 0,
+            ([select], [_]) if is_word(select, "select") => self.carried_by(clauses),
+            ([select, value @ ..], [_]) if is_word(select, "select") => self.carried_by(value),
+            _ => 0,
+        };
+        self.store_all(&names, value);
     }
 
-    fn store_all(&mut self, targets: &[Piece], carried: Parameters) {
-        for (at, target) in targets.iter().enumerate() {
-            let separated = targets.get(at + 1).is_some_and(|p| is_punct(p, ","));
-            self.store(unquote(target.1), carried);
-            if at % 2 == 0 && !separated {
-                return;
-            }
+    fn store_all(&mut self, names: &[Vec<String>], carried: Parameters) {
+        for name in names
+            .iter()
+            .filter_map(|name| self.variable(name))
+            .collect::<Vec<_>>()
+        {
+            self.store(name, carried);
         }
     }
 
@@ -310,7 +328,16 @@ impl<'a> Body<'a> {
             is_punct(p, "=") || is_word(p, "default") || is_word(p, "for")
         })
         .and_then(|at| rest.get(at + 1..));
-        let carried = self.carried_by(value.unwrap_or_default());
+        let refs: Vec<&Piece> = rest
+            .iter()
+            .filter(|p| !is_word(p, "constant"))
+            .take(5)
+            .collect();
+        let declared_type = name_parts(&refs).0.pop().unwrap_or_default();
+        let carried = match is_text(&declared_type) || declared_type == "alias" {
+            true => self.carried_by(value.unwrap_or_default()),
+            false => NOT_TEXT,
+        };
         let name = unquote(name.1);
         let outer = self.carried.insert(name.clone(), carried);
         if let Some(frame) = self.frames.last_mut() {
@@ -343,7 +370,7 @@ impl<'a> Body<'a> {
 
     fn carried_by(&self, pieces: &[Piece]) -> Parameters {
         self.expression(pieces)
-            .map_or(0, |expr| self.reaches(&expr))
+            .map_or(0, |expr| self.reaches(&expr) & !NOT_TEXT)
     }
 
     fn expression(&self, pieces: &[Piece]) -> Option<Expr> {
@@ -429,6 +456,20 @@ impl<'a> Body<'a> {
             .iter()
             .filter_map(|at| arguments.get(*at))
             .fold(0, |all, expr| all | self.reaches(expr))
+    }
+}
+
+fn target_list<'p, 's>(mut pieces: &'p [Piece<'s>]) -> (Vec<Vec<String>>, &'p [Piece<'s>]) {
+    let mut names = Vec::new();
+    loop {
+        let refs: Vec<&Piece> = pieces.iter().take(5).collect();
+        let (name, used) = name_parts(&refs);
+        names.push(name);
+        pieces = pieces.get(used..).unwrap_or_default();
+        match pieces.split_first() {
+            Some((comma, rest)) if is_punct(comma, ",") => pieces = rest,
+            _ => return (names, pieces),
+        }
     }
 }
 
