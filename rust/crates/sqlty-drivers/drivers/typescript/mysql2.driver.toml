@@ -2,7 +2,7 @@
 id = "typescript.mysql2"
 language = "typescript"
 package = "mysql2"
-dialects = ["mysql"]
+dialects = ["mysql", "mariadb"]
 reference = "mysql2 3 documentation, typeCast and the supportBigNumbers, bigNumberStrings and dateStrings options"
 docs = "https://sidorares.github.io/node-mysql2/docs/api-and-configurations"
 versions = ">=3"

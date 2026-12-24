@@ -13,6 +13,7 @@ use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::ast::selects_into;
 use super::dialect::SqlDialect;
+use super::flavor_ddl::flavored_ddl;
 use super::input::{iso_types, parser_input, respelled_words, DO_SELECT};
 use super::text_names::{line_starts, offset};
 
@@ -310,6 +311,7 @@ fn bare_function(expr: &mut Expr) {
 }
 
 pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
+    let sql = &flavored_ddl(sql, dialect);
     let sql = &iso_types(sql, dialect);
     if dialect == SqlDialect::Sqlite {
         return parse(sql, dialect).or_else(|| parse(&sqlite_type_names(sql)?, dialect));

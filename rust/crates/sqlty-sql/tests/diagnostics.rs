@@ -35,6 +35,14 @@ type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
 const CASES: &[Case] = &[
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM tags t WHERE t.order_id = max(o.id))", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("sqlite", "SELECT o.id, (SELECT count(*) FROM tags t WHERE t.order_id < max(o.id)) AS n FROM orders o GROUP BY o.id", &[]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT max(o.id) FROM tags t)", &[]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM tags t GROUP BY t.label HAVING count(o.id) = 1)", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("sqlite", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM (SELECT label FROM tags) t GROUP BY t.label HAVING count(o.id) = 1)", &[]),
+    ("sqlite", "SELECT o.id FROM orders o GROUP BY o.id HAVING EXISTS (SELECT 1 FROM tags t WHERE t.order_id = max(o.id))", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT id FROM orders WHERE EXISTS (SELECT 1 FROM tags WHERE order_id = max(customer_id))", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM tags t WHERE t.order_id = max((SELECT o.id FROM tags LIMIT 1)))", &[]),
     ("postgres", "SELECT 1 FROM payments p JOIN customers c ON NOT (p.order_id = c.id)", &["[foreign-key-mismatch] payments.order_id references orders.id, not customers.id", "[entity-mismatch] payments.order_id holds orders keys, customers.id holds customers keys"]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON NOT (p.a = n.a AND lower(p.b::text) = 'x')", &[]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a AND lower(p.b::text) = n.b::text", &[]),
@@ -190,7 +198,22 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND 5 = p.id GROUP BY o.id", &[]),
     ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = (SELECT MAX(x.id) FROM payments x WHERE x.order_id = o.id) GROUP BY o.id", &[]),
     ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = (SELECT MAX(x.id) FROM payments x WHERE x.order_id = p.order_id) GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
-    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = abs(-1) GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = abs(-1) GROUP BY o.id", &[]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = abs(o.customer_id) GROUP BY o.id", &[]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = abs(i.id) GROUP BY o.id", &[]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = o.customer_id + i.id GROUP BY o.id", &[]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = COALESCE(o.id, (SELECT MAX(x.id) FROM payments x WHERE x.order_id = o.id)) GROUP BY o.id", &[]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = random() GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND 1 = 1 GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("mysql", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = RAND() GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("mysql", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = UUID() GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("sqlite", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = randomblob(8) GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = to_jsonb(p.*)::text::int GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = abs(p.order_id) GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = COALESCE(o.id, (SELECT MAX(id) FROM customers)) GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = COALESCE(o.id, o.nope) GROUP BY o.id", &["[unknown-column] column `nope` does not exist in `o`; did you mean `note`?", "[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id AND p.id = abs(nope) GROUP BY o.id", &["[unknown-column] column `nope` does not exist in `o`, `i`, `p`; did you mean `note`?", "[fanout-aggregate] SUM(i.amount) aggregates order_items, whose rows repeat once per payments row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
+    ("postgres", "SELECT (SELECT COUNT(o.id) FROM orders o JOIN payments p ON p.order_id = o.id AND p.id = abs(c.id)) FROM customers c", &[]),
     ("postgres", "SELECT o.id, SUM(i.amount + (SELECT 1)), SUM((p.amount)) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(i.amount + (SELECT 1)) aggregates order_items, whose rows repeat once per payments row", "[fanout-aggregate] SUM((p.amount)) aggregates payments, whose rows repeat once per order_items row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
     ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON (i.order_id) = o.id JOIN (SELECT order_id FROM payments) USING (order_id) GROUP BY o.id", &[]),
     ("postgres", "SELECT o.id, SUM(i.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p USING (amount) GROUP BY o.id", &["[unproven-join] the join of order_items and payments matches no primary or unique key, so how often it repeats their rows is unknown"]),
@@ -325,6 +348,10 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT a.n FROM (SELECT count(*) AS n FROM tags) a, (SELECT 1 AS n) b, (SELECT t.label FROM tags t FETCH FIRST 1 ROW ONLY) c, orders o", &[]),
     ("postgres", "SELECT a.n FROM (SELECT count(*) AS n FROM tags) a, (SELECT 1 AS n) b", &[]),
     ("postgres", "SELECT o.id FROM orders o, (SELECT 1 AS n UNION SELECT 2) u", &["[cross-join] `u` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
+    ("postgres", "SELECT o.id FROM orders o, (SELECT id FROM customers FETCH FIRST 1 PERCENT ROWS ONLY) c", &["[cross-join] `c` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
+    ("mssql", "SELECT o.id FROM orders o, (SELECT TOP 1 id FROM customers) c", &[]),
+    ("postgres", "WITH c AS (SELECT d.id FROM (SELECT id FROM customers) d WHERE d.id = 1) SELECT o.id FROM orders o, c", &["[cross-join] `c` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
+    ("postgres", "SELECT o.id FROM orders o LEFT JOIN tags t ON true", &["[cross-join] `t` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"]),
     ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags) OR note NOT IN (note, (NULL))", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`", "[nullable-not-in] `NOT IN` a list holding NULL is never true: drop the NULL"]),
     ("postgres", "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags) OR o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders o ON o.id = t.order_id) OR o.id NOT IN (SELECT order_id FROM tags GROUP BY order_id) OR o.id NOT IN (SELECT order_id FROM unnest(ARRAY[o.id]) AS order_id)", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"]),
     ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM payments) AND (id, customer_id) NOT IN (SELECT a, b FROM pairs) AND id NOT IN (SELECT * FROM nowhere) AND id NOT IN (1, 2)", &["[unknown-table] table `nowhere` is not defined in the schema"]),
@@ -377,11 +404,11 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT row_number() FROM orders", &["[rejected-query] PostgreSQL rejects window function `row_number` without OVER"]),
     ("postgres", "SELECT note FROM orders GROUP BY note HAVING count(*) OVER () > 1", &["[rejected-query] PostgreSQL rejects window functions in HAVING"]),
     ("postgres", "SELECT rank(1) WITHIN GROUP (ORDER BY id), sum(count(*)) OVER () FROM orders GROUP BY id", &[]),
-    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE p.order_id = max(o.id))", &[]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE p.order_id = max(o.id))", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
     ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE count(p.id + o.id) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
     ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments p WHERE sum(amount) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
     ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments WHERE count(*) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
-    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments WHERE count((SELECT o.id)) > 1)", &[]),
+    ("postgres", "SELECT id FROM orders o WHERE EXISTS (SELECT 1 FROM payments WHERE count((SELECT o.id)) > 1)", &["[rejected-query] PostgreSQL rejects aggregate functions in WHERE"]),
     ("postgres", "SELECT id FROM orders WHERE pg_catalog.count(*) > 1 AND order_count() > 0", &[]),
     ("sqlite", "SELECT id FROM orders WHERE max(id, 1) > 0 AND json_group_array(id) IS NOT NULL", &["[rejected-query] SQLite rejects aggregate functions in WHERE"]),
     ("mysql", "SELECT id FROM orders WHERE count(*) > 1", &[]),
@@ -1044,9 +1071,58 @@ fn each_write_to_a_view_is_judged_as_the_database_does() {
     check(VIEW_WRITES, view_writes);
 }
 
+const FLAVORED: &str = "
+CREATE TABLE users (id INT, name TEXT, doc JSON, CONSTRAINT users_pkey PRIMARY KEY (id));
+CREATE TABLE notes (body TEXT, seen TIMESTAMPTZ);
+CREATE TABLE copied AS SELECT lower('a') AS name;
+CREATE SEQUENCE shop.ids;
+CREATE INDEX notes_body ON notes (body);
+";
+
+#[rustfmt::skip]
+const FLAVORS: &[Case] = &[
+    ("mariadb", "INSERT INTO users (id) VALUES (1) RETURNING id", &[]),
+    ("mysql", "INSERT INTO users (id) VALUES (1) RETURNING id", &["[rejected-query] MySQL has no `RETURNING`; MariaDB has it with dialect = \"mariadb\""]),
+    ("mysql", "UPDATE users SET id = 1 WHERE id = 2 RETURNING id", &["[rejected-query] MySQL has no `RETURNING`; MariaDB has it with dialect = \"mariadb\""]),
+    ("mariadb", "UPDATE users SET id = 1 WHERE id = 2 RETURNING id", &["[rejected-query] MariaDB has no `UPDATE ... RETURNING`"]),
+    ("mariadb", "VALUES ROW(1), ROW(2)", &["[rejected-query] MariaDB has no `VALUES ROW(...)`"]),
+    ("mariadb", "SELECT 1 FROM users u, LATERAL (SELECT u.id) d", &["[rejected-query] MariaDB has no `LATERAL`"]),
+    ("mariadb", "SELECT doc -> '$.a' FROM users", &["[rejected-query] MariaDB has no `->` operator; use JSON_EXTRACT(...)"]),
+    ("mariadb", "SELECT doc ->> '$.a' FROM users", &["[rejected-query] MariaDB has no `->>` operator; use JSON_UNQUOTE(JSON_EXTRACT(...))"]),
+    ("mariadb", "SELECT CAST(name AS JSON) FROM users", &["[rejected-query] MariaDB has no `CAST(... AS JSON)`"]),
+    ("mariadb", "SELECT JSON_VALUE(doc, '$.a' RETURNING SIGNED) FROM users", &["[rejected-query] MariaDB has no `JSON_VALUE(... RETURNING type)`"]),
+    ("mariadb", "SELECT JSON_VALUE(doc, '$.a'), CURRENT_TIMESTAMP FROM users", &[]),
+    ("mariadb", "SELECT NEXT VALUE FOR shop.ids, NEXTVAL(shop.ids)", &[]),
+    ("mariadb", "SELECT NEXTVAL(1), NEXTVAL(shop.*)", &["[unsupported-syntax] expression `NEXTVAL(1)` is not typed", "[unsupported-syntax] expression `NEXTVAL(shop.*)` is not typed"]),
+    ("mariadb", "SELECT NEXT VALUE FOR lost", &["[unknown-table] sequence `lost` is not defined in the schema"]),
+    ("mariadb", "SELECT NEXT VALUE FOR (1)", &[]),
+    ("mariadb", "SELECT name VALUE FOR UPDATE", &["[unknown-column] column `name` does not exist: the query has no FROM"]),
+];
+
+fn flavored(dialect: &str, sql: &str) -> Vec<String> {
+    let schema = analyzer::load_schema_with_skipped(FLAVORED, dialect).0;
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, dialect, Some(&schema));
+    found
+        .into_iter()
+        .map(|d| format!("[{}] {}", d.rule.name(), d.message))
+        .collect()
+}
+
+#[test]
+fn each_flavor_rejects_what_its_server_does() {
+    check(FLAVORS, flavored);
+}
+
+#[test]
+fn a_sequence_is_unknown_only_to_a_schema() {
+    let sql = "SELECT NEXT VALUE FOR lost";
+    let (_, found) = analyzer::analyze_with_diagnostics(sql, "mariadb", None);
+    assert!(found.iter().all(|d| d.rule != Rule::UnknownTable));
+}
+
 #[test]
 fn a_dialect_is_named_as_its_database() {
-    let names = ["clickhouse", "snowflake"]
+    let names = ["mariadb", "clickhouse", "snowflake"]
         .map(|dialect| analyzer::parse("SELECT 1", dialect).dialect().database());
-    assert_eq!(names, ["ClickHouse", "snowflake"]);
+    assert_eq!(names, ["MariaDB", "ClickHouse", "snowflake"]);
 }

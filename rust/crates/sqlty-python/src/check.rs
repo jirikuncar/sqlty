@@ -497,8 +497,8 @@ pub fn rejected_text(param: &analyzer::Param, text: &str) -> Option<String> {
         values.sort();
         return Some(format!("is {spelled}, not one of {}", values.join(", ")));
     }
-    let name = sqlty_sql::pg_input::rejected(param.sql_type.as_deref()?, text)?;
-    Some(format!("is {spelled}, which is not valid input for {name}"))
+    let problem = sqlty_sql::pg_input::problem(param.sql_type.as_deref()?, text)?;
+    Some(format!("is {spelled}, which is {problem}"))
 }
 
 fn key_text(key: &Key) -> String {
@@ -770,6 +770,8 @@ impl<'a> Module<'a, '_> {
         let postgres = matches!(self.run.settings.options.dialect, Dialect::Postgres(_));
         let untyped = driver
             .is_some_and(|driver| driver.does(sqlty_drivers::Behaviour::UntypedParameters, None));
+        let json_codecs =
+            driver.is_some_and(|driver| driver.does(sqlty_drivers::Behaviour::JsonCodecs, None));
         for arg in &args {
             let Some(param) = find(&arg.key) else {
                 continue;
@@ -811,6 +813,8 @@ impl<'a> Module<'a, '_> {
             let expected =
                 (param.python_type.as_deref()).or_else(|| interval.then_some("datetime.timedelta"));
             let kind = arg.kind.as_deref();
+            let encoded =
+                json_codecs && matches!(param.sql_type.as_deref(), Some("JSON" | "JSONB"));
             let problem = mismatch(
                 expected,
                 nullable(param.nullability),
@@ -821,7 +825,7 @@ impl<'a> Module<'a, '_> {
             .or_else(|| {
                 arg.texts
                     .iter()
-                    .filter(|_| postgres && !param.cast && kind == Some("str"))
+                    .filter(|_| postgres && !param.cast && !encoded && kind == Some("str"))
                     .find_map(|text| rejected_text(param, text))
             });
             found.extend(

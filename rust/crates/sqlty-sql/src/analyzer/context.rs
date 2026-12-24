@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
@@ -13,6 +14,7 @@ use super::dialect::SqlDialect;
 use super::facts::Facts;
 use super::foreign_keys::Enclosing;
 use super::inference::RuleRef;
+use super::misplaced_calls::Clause;
 use super::sources::Scope;
 use super::{Inferred, SchemaData};
 use crate::column::Column;
@@ -34,6 +36,8 @@ pub(super) struct Analyzer<'a> {
     pub(super) param_nulls: Rc<Cell<bool>>,
     pub(super) numbers: Rc<Numbers>,
     pub(super) enclosing: Option<Rc<Enclosing<'a>>>,
+    pub(super) barring: Option<Clause>,
+    pub(super) barred: Option<Rc<Barred>>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -54,6 +58,8 @@ impl<'a> Analyzer<'a> {
             param_nulls: Rc::default(),
             numbers: Rc::default(),
             enclosing: None,
+            barring: None,
+            barred: None,
         }
     }
 
@@ -121,6 +127,7 @@ pub(super) struct Virtuals {
     tables: Rc<HashMap<String, Rc<[Column]>>>,
     names: Rc<HashMap<String, Rc<NameIndex>>>,
     keys: Rc<HashMap<String, Vec<String>>>,
+    single: Rc<HashSet<String>>,
     tenancy: Rc<HashMap<String, Rc<Carried>>>,
     pub(super) memo: SubqueryMemo,
 }
@@ -143,6 +150,7 @@ impl Virtuals {
 
     pub(super) fn insert(&mut self, table: String, columns: Vec<Column>) {
         self.set_key(&table, None);
+        self.set_single(&table, false);
         if self.tenancy.contains_key(&table) {
             Rc::make_mut(&mut self.tenancy).remove(&table);
         }
@@ -161,6 +169,26 @@ impl Virtuals {
 
     pub(super) fn key(&self, table: &str) -> Option<&[String]> {
         self.keys.get(table).map(Vec::as_slice)
+    }
+
+    pub(super) fn is_single(&self, table: &str) -> bool {
+        self.single.contains(table)
+    }
+
+    pub(super) fn any_single(&self) -> bool {
+        !self.single.is_empty()
+    }
+
+    pub(super) fn set_single(&mut self, table: &str, single: bool) {
+        match single {
+            true => {
+                Rc::make_mut(&mut self.single).insert(table.to_string());
+            }
+            false if self.single.contains(table) => {
+                Rc::make_mut(&mut self.single).remove(table);
+            }
+            false => {}
+        }
     }
 
     pub(super) fn carried(&self, table: &str) -> Option<&Carried> {
@@ -225,6 +253,7 @@ struct Entry {
     outer: Rc<Scope>,
     merged: Rc<[String]>,
     facts: Facts,
+    barred: Option<Rc<Barred>>,
     recorded: bool,
     explained: usize,
     columns: SubqueryColumns,
@@ -236,6 +265,13 @@ impl Entry {
             && self.merged == ctx.merged
             && (Rc::ptr_eq(&self.outer, &ctx.outer) || self.outer == ctx.outer)
             && self.facts == ctx.facts
+    }
+
+    fn judged(&self, ctx: &Analyzer<'_>) -> bool {
+        let levels = std::iter::successors(self.barred.as_ref(), |barred| barred.parent.as_ref());
+        let wanted = ctx.barred.as_ref();
+        self.recorded
+            && wanted.is_none_or(|wanted| levels.into_iter().any(|barred| barred == wanted))
     }
 }
 
@@ -253,7 +289,7 @@ impl SubqueryMemo {
         let map = self.0.borrow();
         map.get(&key)?
             .iter()
-            .find(|entry| (entry.recorded || !wants_record) && entry.same_context(query, ctx))
+            .find(|entry| (!wants_record || entry.judged(ctx)) && entry.same_context(query, ctx))
             .map(|entry| (Rc::clone(&entry.columns), entry.explained))
     }
 
@@ -272,6 +308,7 @@ impl SubqueryMemo {
             outer: Rc::clone(&ctx.outer),
             merged: Rc::clone(&ctx.merged),
             facts: ctx.facts.clone(),
+            barred: ctx.barred.clone(),
             recorded: ctx.diag.enabled(),
             explained: found.1,
             columns: found.0,
@@ -290,6 +327,21 @@ pub(super) struct Unpinned<N> {
     pub(super) message: String,
     pub(super) span: Span,
     pub(super) alternatives: Vec<Vec<Vec<N>>>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct Barred {
+    pub(super) parent: Option<Rc<Barred>>,
+    pub(super) sources: Range<usize>,
+    pub(super) clause: Clause,
+}
+
+impl Barred {
+    pub(super) fn clause(innermost: Option<&Self>, source: usize) -> Option<Clause> {
+        std::iter::successors(innermost, |barred| barred.parent.as_deref())
+            .find(|barred| barred.sources.contains(&source))
+            .map(|barred| barred.clause)
+    }
 }
 
 pub(super) struct TenantSink {

@@ -424,6 +424,9 @@ fn checks_only_the_sql_files_queries_names() {
         .check(Path::new("/repo/queries.sql"), text)
         .expect("checks");
     assert_eq!(rules(&found), ["unknown-column"]);
+    let star = "-- name: one\nSELECT * FROM users;\n";
+    let fixed = named.fix(Path::new("/repo/queries.sql"), star);
+    assert_eq!(fixed, Ok(star.replace('*', "id")));
 }
 
 #[test]
@@ -1351,6 +1354,29 @@ fn open_disk(root: &Path) -> Workspace {
         parse: true,
     };
     Workspace::open(&[root.to_path_buf()], Shared(Arc::new(Disk)), options).expect("opens")
+}
+
+#[test]
+fn a_dialect_flag_without_releases_rejects_a_configured_version() {
+    let root = disk_project("versioned-flag", &[("sqlty.toml", "version = \">=16\"\n")]);
+    let options = Options {
+        flags: Flags {
+            dialect: Some("mariadb".to_string()),
+            ..Flags::default()
+        },
+        discovery: Discovery::new(Box::new(Disk), &root),
+        version: (3, 14),
+        extra_roots: Vec::new(),
+        force_exclude: false,
+        parse: true,
+    };
+    let error = Workspace::open(std::slice::from_ref(&root), Shared(Arc::new(Disk)), options)
+        .and_then(|mut workspace| workspace.settings(&root.join("q.py")).map(|_| ()))
+        .err();
+    assert!(error.is_some_and(|error| {
+        error.contains("version is not supported with --dialect mariadb")
+    }));
+    fs::remove_dir_all(&root).expect("removes");
 }
 
 #[test]

@@ -89,6 +89,8 @@ pub enum Behaviour {
     SerializesBooleans,
     /// It reads a number sent as a date as milliseconds, refusing what `Date` cannot hold.
     SerializesDates,
+    /// A connection may set its own codec for JSON, so a `str` is a value it encodes.
+    JsonCodecs,
     /// It sends a JSON parameter as `JSON.stringify` writes it, refusing a `bigint`.
     SerializesJson,
     /// `None` for parameters sends the query without formatting it.
