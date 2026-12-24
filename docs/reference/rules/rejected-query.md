@@ -93,6 +93,22 @@ q = SQL[tuple[datetime.date]]("--sql\nSELECT coalesce(day, '2024-01-01') FROM ev
 r = SQL[tuple[str | None]]("--sql\nSELECT CASE WHEN id > %s THEN note ELSE %s END FROM events")
 ```
 
+psycopg sends a `UUID`, a `date` or a number with its PostgreSQL type, so where the call
+passes one, a cast converts the parameter instead of typing it for its other uses:
+
+```python
+import datetime
+
+import psycopg
+
+
+def find(conn: psycopg.Connection, day: datetime.date, text: str) -> None:
+    # error:
+    conn.execute("SELECT note FROM events WHERE note = %(x)s::text OR day = %(x)s", {"x": day})
+    # error: [rejected-query] "PostgreSQL cannot match parameter `x` types TEXT and DATE"
+    conn.execute("SELECT note FROM events WHERE note = %(x)s::text OR day = %(x)s", {"x": text})
+```
+
 ## Why is this bad?
 
 PostgreSQL rejects the query: `CASE types integer and date cannot be matched`,
