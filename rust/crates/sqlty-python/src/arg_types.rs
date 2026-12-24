@@ -14,6 +14,9 @@ pub trait ArgTypes {
     /// (`int`, `uuid.UUID`, `list[int]`, `None`); `None` when the source does not say.
     fn arg_type(&self, expr: &Expr, stack: &[Scope]) -> Option<String>;
 
+    /// Whether `expr` is a variable whose annotation excludes `None`, of a known type or not.
+    fn excludes_none(&self, expr: &Expr, stack: &[Scope]) -> bool;
+
     /// The class of `self`, or of a variable or `self` attribute with an evident type, spelled
     /// as the module spells it, which is how its helper methods are looked up.
     fn receiver_class(&self, receiver: &Expr, stack: &[Scope]) -> Option<String>;
@@ -43,12 +46,13 @@ pub trait ArgTypes {
             ),
             _ => None,
         };
+        let known = Param::of_kind(key, self.arg_type(expr, stack));
         Param {
-            key,
-            kind: self.arg_type(expr, stack),
+            non_null: known.non_null || known.kind.is_none() && self.excludes_none(expr, stack),
             texts: self.arg_texts(expr, stack),
             items,
             class: self.written_class(expr, stack),
+            ..known
         }
     }
 
