@@ -35,7 +35,9 @@ Only `%s` leaves its argument as it is, counted by position or named with `%n$s`
 -- error: [dynamic-execute] "its parameter `cond` unquoted"
 CREATE FUNCTION f(tab text, cond text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE format('DELETE FROM %I WHERE %s', tab, cond); END $$;
 -- error: [dynamic-execute] "its parameter `cond` unquoted"
-CREATE FUNCTION g(tab text, cond text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE format('SELECT 100 %% 7 FROM %1$I WHERE %2$s', tab, cond); END $$;
+CREATE FUNCTION g(tab text, cond text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE format('SELECT 100 %% 7 FROM %I WHERE %s', tab, cond); END $$;
+-- error: [dynamic-execute] "its parameter `cond` unquoted"
+CREATE FUNCTION numbered(cond text, tab text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE format('DELETE FROM %2$I WHERE %1$s', cond, tab); END $$;
 CREATE FUNCTION h(tab text, val text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE format('DELETE FROM %I WHERE email = %L', tab, val); END $$;
 ```
 
@@ -88,6 +90,28 @@ BEGIN
   IF raw THEN q := 'TABLE ' || t; ELSE q := format('TABLE %I', t); END IF;
   EXECUTE q;
 END $$;
+```
+
+Inside the branch, the quoted value is what runs.
+
+```sql migration
+CREATE FUNCTION in_branch(t text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN IF t <> '' THEN t := quote_ident(t); EXECUTE 'TABLE ' || t; END IF; END $$;
+```
+
+## A block ends its variables
+
+```sql migration
+-- error: [dynamic-execute] "its parameter `t` unquoted"
+CREATE FUNCTION shadowed(t text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN DECLARE t text := 'users'; BEGIN NULL; END; EXECUTE t; END $$;
+CREATE FUNCTION inner_only(t text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN DECLARE t text := 'SELECT 1'; BEGIN EXECUTE t; END; END $$;
+```
+
+## SELECT INTO
+
+```sql migration
+-- error: [dynamic-execute] "its parameter `t` unquoted"
+CREATE FUNCTION selected(t text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE q text; BEGIN SELECT 'TABLE ' || t INTO q; EXECUTE q; END $$;
+CREATE FUNCTION selected_quoted(t text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN SELECT quote_ident(t) INTO t; EXECUTE 'TABLE ' || t; END $$;
 ```
 
 ## Accepted

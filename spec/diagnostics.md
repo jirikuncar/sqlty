@@ -165,18 +165,27 @@ Verified by: tests/mdtest/check/migrations/default_volatility.md, docs/reference
 r[diagnostics.migrations.dynamic-execute]
 `dynamic-execute` MUST report a new `CREATE FUNCTION` or `CREATE PROCEDURE` in
 `LANGUAGE plpgsql`, once per input parameter (`IN`, `INOUT`, `VARIADIC`) of a text type
-(`text`, `varchar`, `char`, `bpchar`, `name`, `citext`, or an array of one) whose value can reach the
-SQL of an `EXECUTE` unquoted: `EXECUTE`, `RETURN QUERY EXECUTE`, `FOR ... IN EXECUTE` or `OPEN ... FOR
-EXECUTE`, never its `USING`. A value passes through `||`, a cast to a text type, the results
-of `CASE`, the format string of `format` and,
-when that is constant, its `%s` arguments, the text functions `concat`,
-`concat_ws`, `coalesce`, `lower`, `upper`, `trim`, `btrim`, `ltrim`, `rtrim`, `replace`, `substr`, `substring`, `left`,
-`right`, `nullif` and `array_to_string`, an assignment to a local variable (`:=`, `=`,
-`DEFAULT`), `ALIAS FOR` and `FOREACH ... IN ARRAY`. It ends at any other expression, so at `quote_ident`, `quote_literal`,
-`quote_nullable`, `%I`, `%L` and `::regclass`. An assignment outside every `IF`, `CASE`,
-loop and exception handler replaces what the variable held; one inside adds to it.
-`SELECT ... INTO`, checks that raise before the `EXECUTE`, and text SQLTy does not parse are
-not followed, so nothing is reported for them. The cost MUST be linear in the size of the function.
+(`text`, `varchar`, `char`, `bpchar`, `name`, `citext`, or an array of one) whose value can reach
+(`r[diagnostics.migrations.dynamic-execute.flow]`) the SQL of an `EXECUTE` unquoted: `EXECUTE`,
+`RETURN QUERY EXECUTE`, `FOR ... IN EXECUTE` or `OPEN ... FOR EXECUTE`, never its `USING`.
+Verified by: tests/mdtest/check/migrations/dynamic_execute.md, docs/reference/rules/dynamic-execute.md, rust/crates/sqlty-sql/tests/dynamic_execute.rs
+
+r[diagnostics.migrations.dynamic-execute.flow]
+A parameter's value MUST be followed through `||`, `COLLATE`, a cast to a text type, a
+subscript, `ARRAY[...]`, the results of `CASE`, the format string of `format` and, when that is
+constant, its `%s` arguments, `concat`, `concat_ws`, `coalesce`, `lower`, `upper`, `trim`,
+`btrim`, `ltrim`, `rtrim`, `substr`, `substring`, `left`, `right`, `array_to_string`, the first
+argument of `nullif`, the first and third of `replace`, and into a variable by `:=`, `=`,
+`DEFAULT`, `ALIAS FOR`, `FOREACH ... IN ARRAY` and a `SELECT ... INTO` of one value without a
+`FROM`. It ends at any other expression, so at `quote_ident`, `quote_literal`,
+`quote_nullable`, `%I`, `%L` and `::regclass`. An assignment, another `INTO` and a `FOR` target
+replace what the variable held. After an `IF`, `CASE`, loop or exception handler a variable
+holds what it held before or what any branch left in it; a declared variable ends with its
+block. Nothing is reported for what is not followed: a value one pass of a loop leaves for the
+next, a check that raises before the `EXECUTE`, a `VARIADIC` argument, an assignment to an
+element or a field, a body that is not `$$...$$` or `'...'`, an expression with more than 1,000
+punctuation characters, and what follows blocks nested over 100 deep. The cost MUST be linear
+in the size of the function.
 Verified by: tests/mdtest/check/migrations/dynamic_execute.md, docs/reference/rules/dynamic-execute.md, rust/crates/sqlty-sql/tests/dynamic_execute.rs
 
 r[diagnostics.migrations.locks]

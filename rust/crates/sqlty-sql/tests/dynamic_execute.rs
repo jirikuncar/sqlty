@@ -42,6 +42,12 @@ fn expressions_that_reach_execute() {
         ("CASE WHEN u = 'a' THEN 'b' ELSE t END", &["t"]),
         ("CASE u WHEN 'a' THEN 'b' END", &[]),
         ("(SELECT t)", &[]),
+        ("nullif(t, u)", &["t"]),
+        ("replace(t, u, '')", &["t"]),
+        ("replace('a', 'b', u)", &["u"]),
+        ("t COLLATE \"C\"", &["t"]),
+        ("array_to_string(ARRAY['a', t], ',')", &["t"]),
+        ("t::text_align", &[]),
         ("t || ) (", &[]),
         ("", &[]),
         ("*", &[]),
@@ -74,6 +80,11 @@ fn only_raw_format_arguments_reach_execute() {
         ),
         ("format(1, t)", &[]),
         ("format(*)", &[]),
+        ("format('100%% %s %I', t, u)", &["t"]),
+        ("'a' UNION SELECT t", &[]),
+        ("format('%1$*2$s', t, n)", &["t"]),
+        ("format('%*2$s', u, n, t)", &["t"]),
+        ("format('%*z')", &[]),
     ] {
         assert_eq!(executes(expression), expected, "{expression}");
     }
@@ -88,6 +99,10 @@ fn text_parameters_are_followed() {
         ("IN OUT t text = 'x'", &["t"]),
         ("VARIADIC t text[]", &["t"]),
         ("OUT t text", &[]),
+        ("t OUT text", &[]),
+        ("t IN text", &["t"]),
+        ("t INOUT text", &["t"]),
+        ("t text_align", &[]),
         ("t int", &[]),
         ("t json", &[]),
         ("\"t\" name", &["t"]),
@@ -154,7 +169,7 @@ fn variables_carry_parameters() {
         ("BEGIN q := t; BEGIN q := ''; END; EXECUTE q; END", false),
         (
             "BEGIN q := t; EXCEPTION WHEN OTHERS THEN q := ''; EXECUTE q; END",
-            true,
+            false,
         ),
         (
             "BEGIN FOREACH q SLICE 1 IN ARRAY t LOOP EXECUTE q; END LOOP; END",
@@ -162,7 +177,34 @@ fn variables_carry_parameters() {
         ),
         ("BEGIN FOREACH q IN t LOOP EXECUTE q; END LOOP; END", false),
         ("BEGIN q := CASE WHEN a THEN t END; EXECUTE q; END", true),
-        ("BEGIN SELECT t INTO q; EXECUTE q; END", false),
+        ("BEGIN SELECT 'a' || t INTO q; EXECUTE q; END", true),
+        ("BEGIN SELECT t INTO STRICT q; EXECUTE q; END", true),
+        ("BEGIN SELECT quote_ident(t) INTO t; EXECUTE t; END", false),
+        ("BEGIN SELECT a, b INTO q, t FROM c; EXECUTE t; END", false),
+        ("BEGIN SELECT t INTO q FROM c; EXECUTE q; END", false),
+        ("BEGIN EXECUTE 'a' INTO t USING t; EXECUTE t; END", false),
+        ("BEGIN INSERT INTO t VALUES (1); EXECUTE t; END", true),
+        ("BEGIN SELECT 1 INTO; EXECUTE t; END", true),
+        ("BEGIN FOR t IN SELECT 'a' LOOP EXECUTE t; END LOOP; END", false),
+        ("BEGIN FOR r IN EXECUTE 'a' LOOP EXECUTE t; END LOOP; END", true),
+        ("BEGIN FOR r IN EXECUTE t LOOP NULL; END LOOP; END", true),
+        ("BEGIN EXECUTE t[1]; END", true),
+        ("BEGIN BEGIN DECLARE t text := 'x'; BEGIN t := 'y'; END; END; EXECUTE t; END", true),
+        ("BEGIN LOOP DECLARE t text := 'x'; BEGIN EXECUTE t; END; END LOOP; END", false),
+        ("DECLARE a int; DECLARE t text; BEGIN EXECUTE t; END", false),
+        ("#variable_conflict use_variable\nDECLARE q text := t; BEGIN EXECUTE q; END", true),
+        ("<<b>> DECLARE q text; BEGIN b.q := t; EXECUTE b.q; END", true),
+        ("BEGIN IF a THEN t := quote_ident(t); EXECUTE t; END IF; END", false),
+        ("BEGIN IF a THEN t := quote_ident(t); END IF; EXECUTE t; END", true),
+        ("BEGIN IF a THEN q := t; ELSE EXECUTE q; END IF; END", false),
+        ("BEGIN IF a THEN q := ''; ELSE EXECUTE t; END IF; END", true),
+        ("BEGIN q := t; q := ''; BEGIN q := t; q := ''; END; EXECUTE q; END", false),
+        ("BEGIN q := t; EXCEPTION WHEN a THEN EXECUTE q; END", true),
+        ("BEGIN BEGIN q := ''; EXCEPTION WHEN a THEN q := t; WHEN b THEN q := ''; END; EXECUTE q; END", true),
+        ("BEGIN LOOP EXECUTE q; q := t; END LOOP; END", false),
+        ("DECLARE", false),
+        ("EXCEPTION WHEN a THEN EXECUTE t", true),
+        ("ELSE EXECUTE t", true),
         ("<", false),
         ("", false),
         ("END; END; EXECUTE t", true),
@@ -181,6 +223,8 @@ fn only_plpgsql_routines_with_a_body_are_read() {
         ("CREATE FUNCTION p(t text) RETURNS int LANGUAGE plpgsql", 0),
         ("CREATE FUNCTION p(t text) LANGUAGE plpgsql AS body", 0),
         ("CREATE FUNCTION p(t text", 0),
+        ("CREATE FUNCTION )(", 0),
+        ("CREATE FUNCTION p(t text) RETURNS TABLE (language text, \"as\" int) LANGUAGE plpgsql AS $$BEGIN EXECUTE t; END$$", 1),
         ("CREATE FUNCTION", 0),
         ("CREATE", 0),
         ("CREATE TABLE p (t text)", 0),
@@ -198,4 +242,24 @@ fn long_expressions_are_not_read() {
     let nested = format!("{}t{}", "(".repeat(100_000), ")".repeat(100_000));
     assert!(executes(&nested).is_empty());
     assert_eq!(executes(&format!("{}t", "'a' || ".repeat(400))), ["t"]);
+    assert_eq!(
+        plpgsql(
+            "t text",
+            &format!("{}EXECUTE t;", "IF a THEN NULL; ".repeat(90))
+        ),
+        ["t"]
+    );
+    assert!(plpgsql(
+        "t text",
+        &format!("{}EXECUTE t;", "IF a THEN NULL; ".repeat(200))
+    )
+    .is_empty());
+}
+
+#[test]
+fn an_argument_used_many_times_is_read_once() {
+    let nested = (0..30).fold("t".to_string(), |inner, _| {
+        format!("format('%1$s %1$s', {inner})")
+    });
+    assert_eq!(executes(&nested), ["t"]);
 }

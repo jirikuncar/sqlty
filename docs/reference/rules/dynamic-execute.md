@@ -60,7 +60,8 @@ becomes text, so it is not reported.
 ## Configuration
 
 Off by default: a function that only trusted code calls may join its SQL on purpose, and
-SQLTy does not see a check that comes before, such as `IF target NOT IN (...) THEN RAISE`.
+SQLTy does not see a check that comes before, such as `IF target NOT IN (...) THEN RAISE`,
+or that every branch of an `IF` quotes the value.
 A team turns it on alone, or with every
 [security](../../migration-safety.md#security) rule:
 
