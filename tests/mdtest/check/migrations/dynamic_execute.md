@@ -114,6 +114,14 @@ CREATE FUNCTION selected(t text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE q t
 CREATE FUNCTION selected_quoted(t text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN SELECT quote_ident(t) INTO t; EXECUTE 'TABLE ' || t; END $$;
 ```
 
+## The type of a variable
+
+Text that is not a table fails when it is assigned to a `regclass`.
+
+```sql migration
+CREATE FUNCTION resolved(t text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE rel regclass := t; BEGIN EXECUTE 'TABLE ' || rel; END $$;
+```
+
 ## Accepted
 
 ```sql migration

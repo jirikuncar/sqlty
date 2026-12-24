@@ -177,12 +177,13 @@ constant, its `%s` arguments, `concat`, `concat_ws`, `coalesce`, `lower`, `upper
 `btrim`, `ltrim`, `rtrim`, `substr`, `substring`, `left`, `right`, `array_to_string`, the first
 argument of `nullif`, the first and third of `replace`, and into a variable by `:=`, `=`,
 `DEFAULT`, `ALIAS FOR`, `FOREACH ... IN ARRAY` and a `SELECT ... INTO` of one value without a
-`FROM`. It ends at any other expression, so at `quote_ident`, `quote_literal`,
+`FROM`. It ends at a variable or parameter declared of another type, `%TYPE` included, and at
+any other expression, so at `quote_ident`, `quote_literal`,
 `quote_nullable`, `%I`, `%L` and `::regclass`. An assignment, another `INTO` and a `FOR` target
 replace what the variable held. After an `IF`, `CASE`, loop or exception handler a variable
 holds what it held before or what any branch left in it; a declared variable ends with its
 block. Nothing is reported for what is not followed: a value one pass of a loop leaves for the
-next, a check that raises before the `EXECUTE`, a `VARIADIC` argument, an assignment to an
+next, one overwritten later in the branch that an `EXIT` or an exception leaves early, a check that raises before the `EXECUTE`, a `VARIADIC` argument, an assignment to an
 element or a field, a body that is not `$$...$$` or `'...'`, an expression with more than 1,000
 punctuation characters, and what follows blocks nested over 100 deep. The cost MUST be linear
 in the size of the function.
