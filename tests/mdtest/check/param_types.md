@@ -165,10 +165,24 @@ def replaced() -> None:
 class Db:
     def run(self, query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
 
+    @staticmethod
+    def once(query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+def extended() -> None:
+    v = "abc"
+    def more() -> None:
+        nonlocal v
+        v += "1"
+    more()
+    execute("DELETE FROM users WHERE id = %s", (v,))
+
 def receivers(db: Db, others: list[object]) -> None:
     [db.run("DELETE FROM users WHERE id = %s", (b"1",)) for db in others]
     # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     [db.run("DELETE FROM users WHERE id = %s", (b"1",)) for _ in others]
+    [Db.once("DELETE FROM users WHERE id = %s", (b"1",)) for Db in others]
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    Db.once("DELETE FROM users WHERE id = %s", (b"1",))
 
 def lazy() -> None:
     db = None
@@ -207,10 +221,25 @@ def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...], /)
 class Bad(NamedTuple):
     street: int
 
+class Good(NamedTuple):
+    street: str
+
 def composites(kinds: list[type[object]]) -> None:
     [execute("UPDATE homes SET addr = %s WHERE id = 1", (Bad(1),)) for Bad in kinds]
     # error: [param-type-mismatch] "Bad.street is int but composite address field 'street' expects str"
     [execute("UPDATE homes SET addr = %s WHERE id = 1", (Bad(1),)) for _ in kinds]
+
+def replaced_class() -> None:
+    addr = Bad(1)
+    kept = Bad(1)
+    def fix() -> None:
+        nonlocal addr
+        addr = Good("x")
+        execute("UPDATE homes SET addr = %s WHERE id = 1", (addr,))
+    fix()
+    execute("UPDATE homes SET addr = %s WHERE id = 1", (addr,))
+    # error: [param-type-mismatch] "Bad.street is int but composite address field 'street' expects str"
+    execute("UPDATE homes SET addr = %s WHERE id = 1", (kept,))
 ```
 
 ### MySQL and SQLite take either

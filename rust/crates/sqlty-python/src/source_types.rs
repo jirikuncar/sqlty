@@ -410,6 +410,18 @@ impl ArgTypes for SourceTypes<'_, '_> {
         None
     }
 
+    fn variable_class(&self, variable: &Expr, stack: &[Scope]) -> Option<String> {
+        let class = self.receiver_class(variable, stack)?;
+        let name = variable.as_name_expr()?.id.as_str();
+        let (scopes, kind, _) = self.variable(stack, name)?;
+        let owner = scopes.last().copied().unwrap_or(0);
+        if self.scan.receivers.contains_key(&(owner, name)) {
+            kind
+        } else {
+            Some(class)
+        }
+    }
+
     fn receiver_class(&self, receiver: &Expr, stack: &[Scope]) -> Option<String> {
         let base = match receiver {
             Expr::Attribute(attr) => attr.value.as_ref(),

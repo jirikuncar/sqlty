@@ -273,6 +273,7 @@ impl<'a> Scan<'a> {
             let Some((owner, owned)) = owner else {
                 continue;
             };
+            self.texts.remove(&owner);
             if let Some(kind) = self.types.remove(&(scope, name)) {
                 self.receivers
                     .entry((scope, name))
@@ -280,7 +281,6 @@ impl<'a> Scan<'a> {
                 self.receivers.entry(owner).or_insert(owned);
                 self.parameters.remove(&owner);
                 self.annotations.remove(&owner);
-                self.texts.remove(&owner);
                 note(&mut self.types, owner, kind);
             }
         }

@@ -24,6 +24,10 @@ pub trait ArgTypes {
     /// as the module spells it, which is how its helper methods are looked up.
     fn receiver_class(&self, receiver: &Expr, stack: &[Scope]) -> Option<String>;
 
+    /// The class of `variable` as an argument: unlike for a receiver, a `nonlocal`
+    /// binding of another class makes it unknown.
+    fn variable_class(&self, variable: &Expr, stack: &[Scope]) -> Option<String>;
+
     /// The dotted name the name or attribute `expr` stands for through the module's imports:
     /// `psycopg.Connection` for `Connection` after `from psycopg import Connection`.
     fn qualified(&self, expr: &Expr) -> Option<String>;
@@ -64,7 +68,7 @@ pub trait ArgTypes {
     fn written_class(&self, expr: &Expr, stack: &[Scope]) -> Option<String> {
         match expr {
             Expr::Call(call) if !self.hides(expr) => dotted(&call.func),
-            Expr::Name(_) => self.receiver_class(expr, stack),
+            Expr::Name(_) => self.variable_class(expr, stack),
             Expr::List(list) => {
                 let mut classes = list.elts.iter().map(|item| self.written_class(item, stack));
                 let first = classes.next()??;
