@@ -17,6 +17,9 @@ pub trait ArgTypes {
     /// Whether `expr` is a variable whose annotation excludes `None`, of a known type or not.
     fn excludes_none(&self, expr: &Expr, stack: &[Scope]) -> bool;
 
+    /// Whether a comprehension or `lambda` around `expr` binds the name it starts with.
+    fn hides(&self, expr: &Expr) -> bool;
+
     /// The class of `self`, or of a variable or `self` attribute with an evident type, spelled
     /// as the module spells it, which is how its helper methods are looked up.
     fn receiver_class(&self, receiver: &Expr, stack: &[Scope]) -> Option<String>;
@@ -60,7 +63,7 @@ pub trait ArgTypes {
     /// variable annotated or assigned one, or `list[...]` of it for a list literal of one.
     fn written_class(&self, expr: &Expr, stack: &[Scope]) -> Option<String> {
         match expr {
-            Expr::Call(call) => dotted(&call.func),
+            Expr::Call(call) if !self.hides(expr) => dotted(&call.func),
             Expr::Name(_) => self.receiver_class(expr, stack),
             Expr::List(list) => {
                 let mut classes = list.elts.iter().map(|item| self.written_class(item, stack));

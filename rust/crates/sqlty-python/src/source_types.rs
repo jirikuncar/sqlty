@@ -128,20 +128,17 @@ impl<'a, 's> SourceTypes<'a, 's> {
         }
     }
 
-    fn hides(&self, expr: &Expr) -> bool {
-        let mut root = expr;
-        loop {
-            root = match root {
-                Expr::Attribute(attr) => &attr.value,
-                Expr::Call(call) => &call.func,
-                Expr::Name(name) => return self.scan.hides(name.id.as_str(), name.start()),
-                _ => return false,
-            }
-        }
-    }
-
     fn type_of(&self, stack: &[Scope], name: &str) -> Option<String> {
-        self.variable(stack, name).and_then(|(_, kind, _)| kind)
+        let scopes = stack
+            .iter()
+            .rev()
+            .filter(|&&scope| !self.scan.is_class(scope));
+        scopes
+            .chain(std::iter::once(&0))
+            .map(|&scope| (scope, name))
+            .find_map(|key| (self.scan.receivers.get(&key)).or_else(|| self.scan.types.get(&key)))
+            .cloned()
+            .flatten()
     }
 
     fn variable<'t>(
@@ -290,6 +287,18 @@ impl<'a, 's> SourceTypes<'a, 's> {
 }
 
 impl ArgTypes for SourceTypes<'_, '_> {
+    fn hides(&self, expr: &Expr) -> bool {
+        let mut root = expr;
+        loop {
+            root = match root {
+                Expr::Attribute(attr) => &attr.value,
+                Expr::Call(call) => &call.func,
+                Expr::Name(name) => return self.scan.hides(name.id.as_str(), name.start()),
+                _ => return false,
+            }
+        }
+    }
+
     fn arg_texts(&self, expr: &Expr, stack: &[Scope]) -> Vec<String> {
         if self.hides(expr) {
             return Vec::new();

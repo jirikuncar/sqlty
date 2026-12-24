@@ -100,6 +100,7 @@ pub struct Scan<'a> {
     pub(crate) annotations: HashMap<(Scope, &'a str), &'a Expr>,
     hidden: BTreeMap<&'a str, Vec<TextRange>>,
     nonlocals: Vec<(Scope, &'a str)>,
+    pub(crate) receivers: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) generics: HashSet<(Scope, &'a str)>,
     pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) texts: HashMap<(Scope, &'a str), &'a ast::ExprStringLiteral>,
@@ -129,6 +130,7 @@ impl<'a> Scan<'a> {
                 annotations: HashMap::new(),
                 hidden: BTreeMap::new(),
                 nonlocals: Vec::new(),
+                receivers: HashMap::new(),
                 generics: HashSet::new(),
                 attributes: HashMap::new(),
                 texts: HashMap::new(),
@@ -229,6 +231,12 @@ impl<'a> Scan<'a> {
             }
             note(&mut self.types, key, class_name(annotation));
         }
+        for variadic in [&parameters.vararg, &parameters.kwarg]
+            .into_iter()
+            .flatten()
+        {
+            self.types.insert((scope, variadic.name.as_str()), None);
+        }
     }
 
     fn hide(&mut self, names: &[&'a str], range: TextRange) {
@@ -239,12 +247,17 @@ impl<'a> Scan<'a> {
 
     fn comprehension(&mut self, range: TextRange, generators: &'a [ast::Comprehension]) {
         self.iterated.extend(generators.iter().map(|g| &g.iter));
-        let Some(first) = generators.first() else {
-            return;
-        };
         let names: Vec<&str> = generators.iter().flat_map(|g| stored(&g.target)).collect();
-        self.hide(&names, TextRange::new(range.start(), first.iter.start()));
-        self.hide(&names, TextRange::new(first.iter.end(), range.end()));
+        let outside = generators.first().map(|first| first.iter.range());
+        let parts = outside.map(|iter| {
+            [
+                TextRange::new(range.start(), iter.start()),
+                TextRange::new(iter.end(), range.end()),
+            ]
+        });
+        for part in parts.into_iter().flatten() {
+            self.hide(&names, part);
+        }
     }
 
     fn bind_nonlocals(&mut self) {
@@ -255,11 +268,16 @@ impl<'a> Scan<'a> {
                 .rev()
                 .skip(1)
                 .map(|&outer| (outer, name))
-                .find(|key| !self.is_class(key.0) && self.types.contains_key(key));
-            let Some(owner) = owner else {
+                .filter(|key| !self.is_class(key.0))
+                .find_map(|key| Some((key, self.types.get(&key)?.clone())));
+            let Some((owner, owned)) = owner else {
                 continue;
             };
             if let Some(kind) = self.types.remove(&(scope, name)) {
+                self.receivers
+                    .entry((scope, name))
+                    .or_insert_with(|| kind.clone());
+                self.receivers.entry(owner).or_insert(owned);
                 self.parameters.remove(&owner);
                 self.annotations.remove(&owner);
                 self.texts.remove(&owner);
