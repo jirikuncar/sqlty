@@ -171,12 +171,13 @@ or that a tuple target binds too ([adr/0011](../../adr/0011-nullability-and-narr
 Verified by: tests/mdtest/nullability/check.md
 
 r[hosts.python.sql.argument-scope]
-An argument, and the object a helper method is called on, MUST be read with the binding its
-name has where it is used. A name that a `for` target of a comprehension binds has no known type or
-value in the comprehension, except in its first iterable, which Python evaluates outside;
-nor has a parameter of a `lambda` in its body, its defaults being outside. Elsewhere the
-same name MUST keep its type. A binding of a name declared `nonlocal` MUST count as one in
-the function that owns the name.
+A name that a `for` target of a comprehension binds has no known type or value in the
+comprehension, except in its first iterable, which Python evaluates outside; nor has a
+parameter of a `lambda` in its body, its defaults being outside. This holds for the
+argument a placeholder binds and for the object a helper method is called on. Elsewhere the
+same name MUST keep its type. For an argument, a binding of a name declared `nonlocal` MUST
+count as one in the function that owns the name; the object a helper method is called on
+keeps the class each function gives it, as a call on `None` fails before it runs a query.
 Verified by: tests/mdtest/nullability/check.md, tests/mdtest/check/param_types.md, rust/crates/sqlty-python/tests/api/scopes.rs
 
 r[hosts.python.types.static]

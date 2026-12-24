@@ -886,6 +886,17 @@ def own_name(v: int) -> None:
     middle(v)
     fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
 
+def variadic(v: int) -> None:
+    def middle(*v: int) -> None:
+        def clear() -> None:
+            nonlocal v
+            v = None
+        clear()
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    middle(v)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
 def late() -> None:
     def clear() -> None:
         nonlocal v

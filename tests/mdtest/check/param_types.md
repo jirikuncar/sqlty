@@ -169,6 +169,48 @@ def receivers(db: Db, others: list[object]) -> None:
     [db.run("DELETE FROM users WHERE id = %s", (b"1",)) for db in others]
     # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     [db.run("DELETE FROM users WHERE id = %s", (b"1",)) for _ in others]
+
+def lazy() -> None:
+    db = None
+    def connect() -> None:
+        nonlocal db
+        db = Db()
+        # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+        db.run("DELETE FROM users WHERE id = %s", (b"1",))
+    connect()
+
+def reconnected(db: Db, connect: type[object]) -> None:
+    def reconnect() -> None:
+        nonlocal db
+        db = connect()
+    reconnect()
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    db.run("DELETE FROM users WHERE id = %s", (b"1",))
+```
+
+#### The class of a composite
+
+`schema.sql`:
+
+```sql
+CREATE TYPE address AS (street text);
+CREATE TABLE homes (id INTEGER PRIMARY KEY, addr address);
+```
+
+```python
+from typing import Annotated, LiteralString, NamedTuple
+
+from sqlty import SQL
+
+def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+class Bad(NamedTuple):
+    street: int
+
+def composites(kinds: list[type[object]]) -> None:
+    [execute("UPDATE homes SET addr = %s WHERE id = 1", (Bad(1),)) for Bad in kinds]
+    # error: [param-type-mismatch] "Bad.street is int but composite address field 'street' expects str"
+    [execute("UPDATE homes SET addr = %s WHERE id = 1", (Bad(1),)) for _ in kinds]
 ```
 
 ### MySQL and SQLite take either
