@@ -121,13 +121,13 @@ impl Analyzer<'_> {
         }
         let (l, r) = (type_name(left.1), type_name(right.1));
         for (sql, (other, _)) in [(l, right), (r, left)] {
-            let temporal = sql.and_then(category).is_some_and(|category| {
+            let coerced = sql.and_then(category).is_some_and(|category| {
                 matches!(
                     category,
-                    Category::Date | Category::Time | Category::Interval
+                    Category::Number | Category::String | Category::Boolean | Category::Uuid
                 )
             });
-            if is_arithmetic(op) && temporal {
+            if is_arithmetic(op) && !coerced {
                 continue;
             }
             if let (Some(sql), Some(text)) = (sql, untyped_string(other)) {
@@ -180,6 +180,21 @@ impl Analyzer<'_> {
         };
         match expr {
             Expr::BinaryOp { left, op, right } if is_comparison(op) => compared(left, right, op),
+            Expr::Cast {
+                expr, data_type, ..
+            } => {
+                if let Some(text) = untyped_string(expr) {
+                    self.check_input(&self.schema.resolve_type(data_type, self.dialect).0, text);
+                }
+            }
+            Expr::TypedString(typed) => {
+                if let Value::SingleQuotedString(text) = &typed.value.value {
+                    self.check_input(
+                        &self.schema.resolve_type(&typed.data_type, self.dialect).0,
+                        text,
+                    );
+                }
+            }
             Expr::In {
                 expr,
                 target: InTarget::List(list),

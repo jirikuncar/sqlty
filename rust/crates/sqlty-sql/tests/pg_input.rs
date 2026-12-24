@@ -3,6 +3,23 @@
 
 use sqlty_sql::pg_input::{problem, rejected};
 
+fn accepts(cases: &[(&str, &[&str])]) {
+    for (sql_type, texts) in cases {
+        for text in *texts {
+            assert_eq!(rejected(sql_type, text), None, "{sql_type} {text:?}");
+        }
+    }
+}
+
+fn rejects(cases: &[(&str, &str, &[&str])]) {
+    for (sql_type, name, texts) in cases {
+        for text in *texts {
+            let found = rejected(sql_type, text);
+            assert_eq!(found.as_deref(), Some(*name), "{sql_type} {text:?}");
+        }
+    }
+}
+
 #[test]
 fn accepted() {
     let cases = [
@@ -119,11 +136,7 @@ fn accepted() {
         ),
         ("TEXT", &["anything"]),
     ];
-    for (sql_type, texts) in cases {
-        for text in texts {
-            assert_eq!(rejected(sql_type, text), None, "{sql_type} {text:?}");
-        }
-    }
+    accepts(&cases);
     assert_eq!(rejected("INT", "a\0"), None, "PostgreSQL text holds no NUL");
     assert_eq!(problem("JSON", "\0"), None, "PostgreSQL text holds no NUL");
 }
@@ -219,11 +232,102 @@ fn rejected_texts() {
         ("TIMESTAMPTZ", "timestamp with time zone", &["forever"]),
         ("INTERVAL", "interval", &["", "forever", "ago"]),
     ];
-    for (sql_type, name, texts) in cases {
-        for text in texts {
-            assert_eq!(rejected(sql_type, text), Some(name), "{sql_type} {text:?}");
-        }
-    }
+    rejects(&cases);
+}
+
+#[test]
+fn accepted_containers() {
+    accepts(&[
+        ("JSON", &["null", "{\"a\": [1]}"][..]),
+        (
+            "VARBINARY",
+            &["", "\\x", "\\xab cd ", "a\\\\b", "a\\101", "é"],
+        ),
+        ("BIT(3)", &["", "101", "b11", "B", "xF"]),
+        ("VARBIT", &["XfF"]),
+        (
+            "INT4RANGE",
+            &[
+                "empty",
+                " EMPTY ",
+                "[1,5)",
+                "(1,1)",
+                "(,)",
+                "[1,]",
+                "[\"1\",\\2]",
+                "[1,2) ",
+            ],
+        ),
+        ("INT8RANGE", &["[2147483648,]"]),
+        ("NUMRANGE", &["[1.5,2]", "[0x10,20]"]),
+        (
+            "DATERANGE",
+            &["[2025-01-01,2025-02-01)", "[2025-01-01,today]"],
+        ),
+        ("TSRANGE", &["[\"2025-01-01 10:00\",]"]),
+        ("TSTZRANGE", &["(,2025-01-01]"]),
+        (
+            "ARRAY<INT>",
+            &[
+                "{}",
+                " { } ",
+                "{ 1 , 2 }",
+                "{null,1}",
+                "{\"1\",2}",
+                "[1:2]={1,2}",
+                "{{1},{2}}",
+                "{\\1}",
+            ],
+        ),
+        ("ARRAY<TEXT>", &["{\"\"}", "{\"a}\\\"\"}", "{a b,c}"]),
+        ("ARRAY<HSTORE>", &["{a}"]),
+    ]);
+}
+
+#[test]
+fn rejected_containers() {
+    rejects(&[
+        ("JSONB", "jsonb", &["", "{a}", "[1,]"][..]),
+        (
+            "VARBINARY",
+            "bytea",
+            &["\\xzz", "\\xabc", "\\xa b", "\\Xab", "a\\b", "a\\401"],
+        ),
+        ("BIT(3)", "bit", &["102", "xFg", " 1"]),
+        ("VARBIT", "bit varying", &["2"]),
+        (
+            "INT4RANGE",
+            "int4range",
+            &[
+                "",
+                "junk",
+                "[5,1]",
+                "[1,5",
+                "[1]",
+                "[1,2,3]",
+                "[1,2]x",
+                "[a,2]",
+                "[\"1,2]",
+                "[2147483648,]",
+                "[1,\\",
+            ],
+        ),
+        ("NUMRANGE", "numrange", &["[2.5,1]"]),
+        (
+            "DATERANGE",
+            "daterange",
+            &["[2025-02-01,2025-01-01)", "[2025-13-01,)"],
+        ),
+        (
+            "ARRAY<INT>",
+            "integer[]",
+            &[
+                "", "1,2", "}", "{1", "{1,}", "{,}", "{1}}", "{1}x", "{1 2}", "{1\"2\"}",
+                "{\"1\"2}", "{\"1", "{\\", "[1:2]1", "[1:2]", "{\"\"}", "{1{2}}",
+            ],
+        ),
+        ("ARRAY<HSTORE>", "hstore[]", &["{a,b"]),
+    ]);
 }
 
 #[test]
