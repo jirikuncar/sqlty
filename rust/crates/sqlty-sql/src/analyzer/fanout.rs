@@ -192,10 +192,8 @@ impl Analyzer<'_> {
     }
 
     fn add_value(&self, column: (usize, String), value: &Expr, scope: &Scope, graph: &mut Graph) {
-        let Some(source) = scope.get(column.0) else {
-            return;
-        };
-        if pins(value, &source.reference) {
+        let source = scope.get(column.0);
+        if source.is_some_and(|source| pins(value, &source.reference)) {
             graph.fixed.push(column);
         } else if let Some(sources) = self.sources_of(value, column.0, scope) {
             graph.computed.push((sources, column));
@@ -478,10 +476,9 @@ impl<'a> Joins<'a> {
     }
 
     fn add(&mut self, sources: &'a [usize], (node, column): &'a (usize, String)) {
+        let at = self.matches.len();
         for &source in sources {
-            if let Some(readers) = self.readers.get_mut(source) {
-                readers.push(self.matches.len());
-            }
+            (self.readers.get_mut(source).into_iter()).for_each(|readers| readers.push(at));
         }
         self.matches.push(Match {
             sources,
