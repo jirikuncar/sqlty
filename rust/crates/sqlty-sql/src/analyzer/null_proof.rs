@@ -75,7 +75,7 @@ fn in_each<'e, R: Ord>(
 ) -> Vec<R> {
     let mut found = branches
         .iter()
-        .map(|branch| BTreeSet::from_iter(rejecting(is, *branch, row)));
+        .map(|branch| BTreeSet::from_iter(rejecting(is, branch, row)));
     let mut shared = found.next().unwrap_or_default();
     while !shared.is_empty() {
         let Some(other) = found.next() else {

@@ -94,7 +94,7 @@ where
     fn of(&mut self, path: &Path, shared: &Shared) -> Option<&mut W> {
         let root = self.root(path)?;
         if !self.loaded.contains_key(&root) {
-            self.load(root.clone(), shared);
+            self.load(&root, shared);
         }
         self.loaded.get_mut(&root)?.as_mut().ok()
     }
@@ -124,14 +124,14 @@ where
         }
     }
 
-    fn load(&mut self, root: PathBuf, shared: &Shared) {
-        let mut loaded = (self.open)(&root, self.settings);
+    fn load(&mut self, root: &Path, shared: &Shared) {
+        let mut loaded = (self.open)(root, self.settings);
         match &mut loaded {
             Err(message) => shared.message(MessageType::ERROR, format!("sqlty: {message}")),
             Ok(workspace) => publish_breaking(workspace, shared),
         }
-        self.loaded.insert(root.clone(), loaded);
-        self.read_buffers(&root, shared);
+        self.loaded.insert(root.to_path_buf(), loaded);
+        self.read_buffers(root, shared);
     }
 
     fn reload(&mut self, shared: &Shared) {
@@ -146,7 +146,7 @@ where
                     publish_breaking(workspace, shared);
                     self.read_buffers(&root, shared);
                 }
-                _ => self.load(root, shared),
+                _ => self.load(&root, shared),
             }
         }
         for uri in stale {
