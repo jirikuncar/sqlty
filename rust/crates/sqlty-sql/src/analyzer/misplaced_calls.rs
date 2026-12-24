@@ -181,7 +181,8 @@ impl Analyzer<'_> {
                 _ if !func.within_group.is_empty() => Some("with aggregate functions"),
                 Some(Call::Aggregate) => Some("with aggregate functions"),
                 Some(Call::Window | Call::WindowWithoutOver) => Some("with window functions"),
-                None => None,
+                None => (self.is_set_returning(func))
+                    .then_some("with set-returning functions in the select list"),
             };
             found = found.or(kind);
             false

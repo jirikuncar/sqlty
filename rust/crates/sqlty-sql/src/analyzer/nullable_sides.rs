@@ -1,12 +1,16 @@
 use std::ops::ControlFlow;
 
 use rustc_hash::FxHashMap;
-use sqlparser::ast::{visit_expressions, Expr, JoinConstraint, JoinOperator, Select, TableFactor};
+use sqlparser::ast::{
+    visit_expressions, Expr, FunctionArg, FunctionArgExpr, JoinConstraint, JoinOperator, Select,
+    TableFactor,
+};
 
 use crate::catalog::fold;
 
 use super::ast::conjuncts;
 use super::context::Analyzer;
+use super::functions::arg_list;
 use super::names::table_key;
 use super::sources::{join_constraint, relation_name};
 
@@ -25,6 +29,10 @@ impl LastReads {
                 Expr::Identifier(column) => {
                     self.columns.insert(fold(column, analyzer.dialect), at);
                     self.any_column = at;
+                }
+                Expr::QualifiedWildcard(..) => self.every_table = at,
+                Expr::Function(func) if arg_list(&func.args).iter().any(is_star) => {
+                    self.every_table = at;
                 }
                 Expr::CompoundIdentifier(parts) => {
                     if let [.., table, _] = parts.as_slice() {
@@ -112,6 +120,13 @@ impl Analyzer<'_> {
         let columns = self.schema.table(&table_key(name, self.dialect))?;
         Some(columns.iter().map(|column| column.name.as_str()))
     }
+}
+
+fn is_star(arg: &FunctionArg) -> bool {
+    matches!(
+        arg,
+        FunctionArg::Unnamed(FunctionArgExpr::QualifiedWildcard(_))
+    )
 }
 
 fn nullable(operator: &JoinOperator) -> (bool, bool) {

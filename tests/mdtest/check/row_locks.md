@@ -53,6 +53,10 @@ l = SQL("--sql\nDELETE FROM jobs WHERE queue IN (SELECT queue FROM jobs GROUP BY
 n = SQL("--sql\n(VALUES (1)) FOR UPDATE")
 # error: [rejected-query] "PostgreSQL rejects row locks with aggregate functions"
 o = SQL("--sql\nSELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY id) AS n FROM jobs FOR UPDATE")
+# error: [rejected-query] "PostgreSQL rejects row locks with set-returning functions in the select list"
+q = SQL("--sql\nSELECT ARRAY[generate_series(1, 2)] AS a FROM jobs FOR UPDATE")
+# error: [rejected-query] "PostgreSQL rejects row locks with window functions"
+r = SQL("--sql\n(SELECT id FROM jobs) ORDER BY row_number() OVER () FOR UPDATE")
 # error: [rejected-query] "PostgreSQL rejects row locks with UNION, INTERSECT or EXCEPT"
 p = SQL("--sql\n((SELECT id FROM jobs FOR UPDATE)) UNION ALL SELECT 1 AS id")
 
@@ -111,5 +115,8 @@ e5 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner JO
 e6 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN generate_series(1, 2) AS n ON n = j.id FOR UPDATE")
 e7 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o(k, m) ON k = j.owner WHERE m = 'a' FOR UPDATE")
 e8 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN numbers n ON n.id = j.owner FOR UPDATE")
+e9 = SQL("--sql\nSELECT q.id FROM (SELECT j.id, o.name FROM jobs j LEFT JOIN owners o ON o.id = j.owner) q WHERE q.name = 'a' FOR UPDATE")
+f1 = SQL("--sql\nSELECT q.id FROM (SELECT j.id, o.name FROM jobs j LEFT JOIN owners o ON o.id = j.owner FOR UPDATE) q WHERE q.name = 'a'")
+f2 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WHERE to_jsonb(o.*) ->> 'name' = 'a' FOR UPDATE")
 # error:
 ```
