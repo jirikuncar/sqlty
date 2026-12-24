@@ -143,7 +143,12 @@ impl Analyzer<'_> {
             return;
         };
         if !has_operator(op, lc, rc) {
-            self.no_operator(l, op, r);
+            return self.no_operator(l, op, r);
+        }
+        let compares = !is_arithmetic(op) && lc == rc;
+        if let Some(accepted) = self.accepted.as_ref().filter(|_| compares) {
+            accepted.operand(left.0);
+            accepted.operand(right.0);
         }
     }
 

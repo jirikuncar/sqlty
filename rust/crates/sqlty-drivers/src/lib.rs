@@ -219,6 +219,8 @@ pub struct Sends {
     pub id: &'static str,
     /// Host types a parameter is encoded as, so a text value is refused for them.
     pub strict: &'static [&'static str],
+    /// The SQL type a value of a host type is sent with, whatever the query says.
+    pub types: &'static [(&'static str, &'static str)],
 }
 
 /// The definitions of the Go drivers as the analyzer reads them: JSON with a `drivers` list,
@@ -418,6 +420,20 @@ impl Driver {
         self.sends
             .iter()
             .any(|sends| sends.strict.contains(&expected) || sends.strict.contains(&generic))
+    }
+
+    /// Whether it encodes parameters as the type the server inferred for them.
+    pub fn encodes_inferred(&self) -> bool {
+        self.sends.iter().any(|sends| !sends.strict.is_empty())
+    }
+
+    /// The SQL type it sends a value of the host type `host` with, when it sends one.
+    pub fn sent_type(&self, host: &str) -> Option<&'static str> {
+        self.sends
+            .iter()
+            .flat_map(|sends| sends.types)
+            .find(|(known, _)| *known == host)
+            .map(|(_, sql)| *sql)
     }
 }
 

@@ -59,7 +59,9 @@ one nullable. Where the context says nothing (a bare `SELECT %s`, an unknown
 table) the parameter stays untyped. A named parameter, or `$1`, used more than once
 takes the type of its first typed use; in PostgreSQL a later comparison with another type,
 such as `id = %(x)s OR name = %(x)s`, is reported as
-[`rejected-query`](../reference/rules/rejected-query.md).
+[`rejected-query`](../reference/rules/rejected-query.md). psycopg sends a `UUID`, a date or
+time and a number with a type of their own, so where a call passes one,
+`%(x)s::text = name OR id = %(x)s` and `day > %(d)s - 7` are read with that type.
 
 `sqlty.core.analyze_params` returns them:
 

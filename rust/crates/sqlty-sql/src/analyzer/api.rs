@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
@@ -530,6 +530,34 @@ impl Parsed {
             && text_source(&self.input.source, self.dialect).is_none()
     }
 
+    fn analyzer<'s>(&self, schema: Option<&'s SchemaData>) -> Analyzer<'s> {
+        let schema = schema.unwrap_or_else(|| empty(self.dialect));
+        let mut analyzer = Analyzer::new(schema, self.dialect);
+        analyzer.diag = Diagnostics::collecting();
+        analyzer.source = text_source(&self.input.source, self.dialect);
+        analyzer
+    }
+
+    /// The ids of the [`sent_value`](super::sent_value)s in the query that PostgreSQL accepts
+    /// wherever they stand: cast to text, tested for `NULL`, or, alone or in arithmetic,
+    /// selected or compared with a value of a type it has the operator for. A value with any
+    /// other use is left out.
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::{parse, sent_value};
+    ///
+    /// let (day, id) = (sent_value(1, "DATE"), sent_value(2, "UUID"));
+    /// let sql = format!("SELECT {day} - 7, {id}::text WHERE {id} = 5");
+    /// let accepted = parse(&sql, "postgres").accepted_values(None);
+    /// assert_eq!(accepted.into_iter().collect::<Vec<_>>(), [1]);
+    /// ```
+    pub fn accepted_values(&self, schema: Option<&SchemaData>) -> BTreeSet<usize> {
+        match self.stmts.as_deref() {
+            Some([stmt]) => self.analyzer(schema).accepted_values(stmt),
+            _ => BTreeSet::new(),
+        }
+    }
+
     fn analyzed(
         &self,
         schema: Option<&SchemaData>,
@@ -538,10 +566,7 @@ impl Parsed {
         let Some(stmt) = self.first() else {
             return (None, Vec::new(), false);
         };
-        let schema = schema.unwrap_or_else(|| empty(self.dialect));
-        let mut analyzer = Analyzer::new(schema, self.dialect);
-        analyzer.diag = Diagnostics::collecting();
-        analyzer.source = text_source(&self.input.source, self.dialect);
+        let mut analyzer = self.analyzer(schema);
         let collector = collecting.map(|(collector, numbers)| {
             analyzer.numbers = Rc::new(numbers);
             collector
