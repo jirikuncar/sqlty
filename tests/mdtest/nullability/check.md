@@ -768,6 +768,149 @@ def run(conn: psycopg.Connection[Any], names: list[str], maybe: list[str] | None
     conn.execute(SQL[Ok]("--sql\nSELECT NOT flags <@ %s::text[] AS ok FROM users"), (maybe,))
 ```
 
+### A name bound again in a comprehension, a `lambda` or a nested function
+
+A comprehension or a `lambda` that binds the name of a parameter hides it: inside, the value
+can be `None`; outside, the parameter keeps its type.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[[tool.sqlty.functions]]
+import-path = "db.fetch_all"
+query-param = "query"
+return-type-param = "row"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id int PRIMARY KEY);
+```
+
+`db.py`:
+
+```python
+from typing import Any
+
+def fetch_all[T](query: str, row: type[T], /, **params: Any) -> list[T]: ...
+```
+
+```python
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+def comprehensions(v: int, values: list[int | None]) -> None:
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for v in values]
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    {len(fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)) for _, v in enumerate(values)}
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    {0: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for v in values}
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    list(fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for v in values)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [0 for v in values if fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)]
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [row for v in values for row in fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)]
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [[fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for _ in values] for v in values]
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [lambda: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for v in values]
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def lambdas(v: int) -> None:
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    (lambda v: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v))(None)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    (lambda *v: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v))(None)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    (lambda v: [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for _ in v])(None)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def outside(v: int, values: list[int | None]) -> None:
+    [v for v in fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)]
+    [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for other in values]
+    [v for v in [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for other in values]]
+    (lambda v=fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v): v)()
+    (lambda other: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v))(None)
+```
+
+An assignment to a `nonlocal` name binds the name of the function that owns it, for every
+function that reads it.
+
+```python
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+def cleared(v: int) -> None:
+    def clear() -> None:
+        nonlocal v
+        v = None
+    clear()
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def two_levels(v: int) -> None:
+    def middle() -> None:
+        nonlocal v
+        def clear() -> None:
+            nonlocal v
+            for v in [None]:
+                pass
+        clear()
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    middle()
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def own_name(v: int) -> None:
+    def middle(v: int) -> None:
+        def clear() -> None:
+            nonlocal v
+            v = None
+        clear()
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    middle(v)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def late() -> None:
+    def clear() -> None:
+        nonlocal v
+        v = None
+    v = 1
+    clear()
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def unchanged(v: int, w: int) -> None:
+    def count() -> None:
+        nonlocal v, w
+        v = 1
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    count()
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=w)
+
+def shadowed(v: int) -> None:
+    def inner() -> None:
+        v = None
+    inner()
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+```
+
 ### A `NewType` argument
 
 An argument annotated with a `NewType`, or a constant made by one, has the type of its

@@ -122,6 +122,55 @@ def f(x, y: "list[int]", *rest):
 execute_default("DELETE FROM users WHERE id = %s")
 ```
 
+### A name bound again
+
+A comprehension or a `lambda` that binds a name hides its type and value, and so the class
+of the object a helper method is called on. Outside, and in the first iterable, the name keeps both. A
+text a nested function replaces through `nonlocal` is no longer known.
+
+```python
+from typing import Annotated, LiteralString
+
+from sqlty import SQL
+
+def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+def typed(v: bytes, ids: list[int]) -> None:
+    [execute("DELETE FROM users WHERE id = %s", (v,)) for v in ids]
+    (lambda v: execute("DELETE FROM users WHERE id = %s", (v,)))(1)
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    [v for v in execute("DELETE FROM users WHERE id = %s", (v,))]
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    execute("DELETE FROM users WHERE id = %s", (v,))
+
+def called(ids: list[int]) -> None:
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    [execute("DELETE FROM users WHERE id = %s", (bytes(v),)) for v in ids]
+    [execute("DELETE FROM users WHERE id = %s", (bytes(1),)) for bytes in [int]]
+
+def texts() -> None:
+    v = "abc"
+    (lambda v: execute("DELETE FROM users WHERE id = %s", (v,)))("1")
+    # error: [param-type-mismatch] "parameter 1 is 'abc', which is not valid input for integer"
+    execute("DELETE FROM users WHERE id = %s", (v,))
+
+def replaced() -> None:
+    v = "abc"
+    def fix() -> None:
+        nonlocal v
+        v = "1"
+    fix()
+    execute("DELETE FROM users WHERE id = %s", (v,))
+
+class Db:
+    def run(self, query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+def receivers(db: Db, others: list[object]) -> None:
+    [db.run("DELETE FROM users WHERE id = %s", (b"1",)) for db in others]
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    [db.run("DELETE FROM users WHERE id = %s", (b"1",)) for _ in others]
+```
+
 ### MySQL and SQLite take either
 
 They read `TRUE` as `1`.
