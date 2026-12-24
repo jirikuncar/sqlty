@@ -96,7 +96,8 @@ pub struct Options {
     pub extra_roots: Vec<PathBuf>,
     /// `--force-exclude`: the excludes apply to the paths named too.
     pub force_exclude: bool,
-    /// Whether the modules are parsed for checks; a rewrite reads only their text.
+    /// Whether the modules are parsed for checks; a rewrite parses them only when one
+    /// marks a t-string.
     pub parse: bool,
 }
 

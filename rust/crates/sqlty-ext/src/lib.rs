@@ -614,6 +614,14 @@ fn returns_rows(py: Python<'_>, sql: &str, dialect: DialectArg) -> bool {
     detach(py, || analyzer::returns_rows(sql, dialect))
 }
 
+#[derive(FromPyObject, Default)]
+#[pyo3(from_item_all)]
+struct Reading {
+    keep_lines: bool,
+    index: Option<Py<ModuleIndex>>,
+    module: Option<String>,
+}
+
 fn written(
     py: Python<'_>,
     source: &str,
@@ -637,14 +645,15 @@ fn written(
 ///
 /// Adds necessary imports (SQL, datetime, uuid) at the top.
 /// Never modifies string content — only adds the SQL[T]() wrapper.
-/// `reading` is `(keep_lines, index)`. With keep_lines, the imports are joined with "; " onto
+/// With `keep_lines` in `reading`, the imports are joined with "; " onto
 /// existing lines so line numbers stay the same (used by the `sqlty` codec). The fields of
-/// t-strings are typed by the modules of index too.
+/// t-strings are typed by the modules of its `index` too, relative imports starting at its
+/// `module`.
 ///
 /// Raises:
 ///     ValueError: unsupported import_style
 #[pyfunction]
-#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, untyped = false, reading = (false, None)))]
+#[pyo3(signature = (source, *, dialect = DialectArg::POSTGRES, schema_sql = None, import_style = None, untyped = false, reading = None))]
 fn rewrite_source(
     py: Python<'_>,
     source: &str,
@@ -652,13 +661,14 @@ fn rewrite_source(
     schema_sql: Option<SchemaArg>,
     import_style: Option<&str>,
     untyped: bool,
-    reading: (bool, Option<Py<ModuleIndex>>),
+    reading: Option<Reading>,
 ) -> Result<String, Error> {
-    let (version, (keep_lines, index)) = (running(py), reading);
+    let (version, reading) = (running(py), reading.unwrap_or_default());
     let (schema, style) = ((dialect, schema_sql), (import_style, untyped));
     written(py, source, schema, style, |options| {
-        let helpers = index.as_ref().map(|index| &*index.get().0);
-        let fields = FieldReader::new(version, helpers, None).read(source);
+        let helpers = reading.index.as_ref().map(|index| &*index.get().0);
+        let fields = FieldReader::new(version, helpers, reading.module.as_deref()).read(source);
+        let keep_lines = reading.keep_lines;
         Ok(rewriter::rewrite_module(
             source, options, keep_lines, &fields,
         ))

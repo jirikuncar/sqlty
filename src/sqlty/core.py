@@ -231,7 +231,9 @@ def schema_skipped_objects(
     return _schema_skipped_objects(schema_sql, dialect=dialect)
 
 
-def rewrite_source(source: str, settings: Settings = DEFAULT, *, keep_lines: bool = False) -> str:
+def rewrite_source(
+    source: str | ParsedSource, settings: Settings = DEFAULT, *, keep_lines: bool = False
+) -> str:
     r"""Wrap each ``--sql`` string in ``SQL[T](...)``, ``T`` the row type it infers.
 
     With ``json_types="typing.TypedDict"``, a JSON column of known shape gets a generated
@@ -240,7 +242,8 @@ def rewrite_source(source: str, settings: Settings = DEFAULT, *, keep_lines: boo
     ``sqlty.drivers`` helpers run gets a generated row class instead of ``tuple[...]``. With
     ``param_types``, each ``SQL[R]`` call gets the
     type of its parameters, ``SQL[R, P]``: a ``tuple``, or a generated ``TypedDict`` for named
-    parameters, ``closed=True`` with ``closed_params`` (Python 3.15).
+    parameters, ``closed=True`` with ``closed_params`` (Python 3.15). ``helpers`` and the
+    module of ``source`` type the fields of a t-string as for ``check_source``.
 
     Example:
         >>> print(rewrite_source('q = "--sql\\nSELECT 1::INTEGER AS n"'))
@@ -250,15 +253,20 @@ def rewrite_source(source: str, settings: Settings = DEFAULT, *, keep_lines: boo
     Raises:
         ValueError: unsupported ``import_style``
     """
+    parsed = ParsedSource.of(source)
     rewritten = _rewrite_source(
-        source,
+        parsed.text,
         dialect=settings.dialect,
         schema_sql=settings.schema_sql,
         import_style=settings.import_style,
         untyped=settings.untyped,
-        reading=(keep_lines, _index(settings)),
+        reading={
+            "keep_lines": keep_lines,
+            "index": _index(settings),
+            "module": parsed.module,
+        },
     )
-    return _typed(rewritten, source, settings)
+    return _typed(rewritten, parsed.text, settings)
 
 
 def strip_source(source: str, settings: Settings = DEFAULT) -> str:
