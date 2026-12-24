@@ -1181,6 +1181,10 @@ fn path_list(text: &str) -> Vec<String> {
         .collect()
 }
 
+pub(crate) fn name_path(text: &str) -> Vec<String> {
+    text.split('.').map(unquote).collect()
+}
+
 fn unquote(text: &str) -> String {
     let text = text.trim();
     for quote in ['"', '`', '\''] {

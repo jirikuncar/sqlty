@@ -10,7 +10,11 @@ use crate::diagnostics::Rule;
 impl Analyzer<'_> {
     pub(super) fn check_conflict_target(&self, table: &ObjectName, conflict: &OnConflict) {
         match (&conflict.conflict_target, &conflict.action, self.dialect) {
-            (Some(ConflictTarget::Columns { columns, predicate }), ..) => {
+            (
+                Some(ConflictTarget::Columns { columns, predicate }),
+                _,
+                SqlDialect::Postgres(_) | SqlDialect::Sqlite,
+            ) => {
                 self.check_conflict_columns(table, columns, predicate.is_some());
             }
             (None, OnConflictAction::DoUpdate(update), SqlDialect::Postgres(_))

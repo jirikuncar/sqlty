@@ -104,7 +104,8 @@ f = SQL("--sql\nINSERT INTO dumped (id, sku) VALUES (1, 'a') ON CONFLICT (tag) D
 ## Tables whose keys are not all known
 
 A partition has the unique indexes of its parent, a `LIKE` copy those of its source with
-`INCLUDING INDEXES`, and `DROP CONSTRAINT` names a key the schema left unnamed.
+`INCLUDING INDEXES`, `DROP CONSTRAINT` names a key the schema left unnamed, and a `DO` block may add one to any table
+it names.
 
 `schema.sql`:
 
@@ -120,6 +121,8 @@ CREATE TABLE only_index (id INT);
 CREATE UNIQUE INDEX only_index_id ON ONLY only_index (id);
 CREATE TABLE attached (id INT, day DATE);
 ALTER TABLE parent ATTACH PARTITION attached FOR VALUES FROM ('2027-01-01') TO ('2028-01-01');
+CREATE TABLE blocked (id INT, day DATE);
+DO $$ BEGIN ALTER TABLE blocked ADD CONSTRAINT blocked_id UNIQUE (id); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 CREATE TABLE excluded_range (id INT UNIQUE, during TSRANGE, EXCLUDE USING gist (during WITH &&) WHERE (id > 0));
 CREATE TABLE altered (id INT);
 ALTER TABLE altered ADD CONSTRAINT altered_id UNIQUE (id) USING INDEX TABLESPACE fast;
@@ -138,6 +141,7 @@ g = SQL("--sql\nINSERT INTO only_index (id) VALUES (1) ON CONFLICT (id) DO NOTHI
 h = SQL("--sql\nINSERT INTO attached (id) VALUES (1) ON CONFLICT (id, day) DO NOTHING")
 i = SQL("--sql\nINSERT INTO excluded_range (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
 j = SQL("--sql\nINSERT INTO altered (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
+k = SQL("--sql\nINSERT INTO blocked (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
 # error: [unknown-table]
 f = SQL("--sql\nINSERT INTO elsewhere (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
 # error:
@@ -156,8 +160,9 @@ dialect = "sqlite"
 `schema.sql`:
 
 ```sql
-CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT, slug TEXT);
+CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT, slug TEXT, code TEXT);
 CREATE UNIQUE INDEX users_slug ON users (slug) WHERE name IS NULL;
+CREATE UNIQUE INDEX users_code ON users ('code');
 ```
 
 ```python
@@ -172,5 +177,29 @@ d = SQL("--sql\nINSERT INTO users (id) VALUES (1) ON CONFLICT (email) DO NOTHING
 e = SQL("--sql\nINSERT INTO users (id) VALUES (1) ON CONFLICT (slug) WHERE name IS NULL DO NOTHING")
 f = SQL("--sql\nINSERT INTO users (id) VALUES (1) ON CONFLICT DO UPDATE SET name = 'b'")
 g = SQL("--sql\nINSERT INTO users (id) VALUES (1) ON CONFLICT (rowid) DO NOTHING")
+h = SQL("--sql\nINSERT INTO users (id) VALUES (1) ON CONFLICT (code) DO NOTHING")
+# error:
+```
+
+## Other databases
+
+SQLTy does not follow `ALTER TABLE` in their schemas, so it does not know every key.
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (id INT, a INT);
+ALTER TABLE t ADD PRIMARY KEY (id);
+```
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nINSERT INTO t (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
 # error:
 ```

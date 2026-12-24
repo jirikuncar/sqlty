@@ -705,7 +705,7 @@ fn keys(table: &RawTable) -> impl Iterator<Item = Index> + '_ {
         columns: columns.into_iter().map(Some).collect(),
         reads: Vec::new(),
         method: IndexMethod::BTree,
-        partial_key: None,
+        conflict_key: None,
     })
 }
 

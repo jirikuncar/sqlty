@@ -129,10 +129,16 @@ pub(crate) struct Index {
     pub columns: Vec<Option<String>>,
     pub reads: Vec<String>,
     pub method: IndexMethod,
-    pub partial_key: Option<Vec<String>>,
+    pub conflict_key: Option<ConflictKey>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ConflictKey {
+    pub columns: Vec<String>,
+    pub arbiter: Arbiter,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Arbiter {
     Key,
     PartialKey,
@@ -780,12 +786,17 @@ impl Catalog {
         if self.unique_keys(name)?.iter().any(|key| covers(key)) {
             return Some(Arbiter::Key);
         }
-        let mut keys = table.indexes.iter().flat_map(|index| &index.partial_key);
-        let partial = keys.any(|key| covers(&key.iter().map(String::as_str).collect::<Vec<_>>()));
-        Some(match partial {
-            true => Arbiter::PartialKey,
-            false => Arbiter::Missing,
-        })
+        let keys = table.indexes.iter().flat_map(|index| &index.conflict_key);
+        let covering = keys.filter(|key| {
+            let columns: Vec<&str> = key.columns.iter().map(String::as_str).collect();
+            covers(&columns)
+        });
+        Some(
+            covering
+                .map(|key| key.arbiter)
+                .min()
+                .unwrap_or(Arbiter::Missing),
+        )
     }
 
     pub(crate) fn indexes(&self, name: &str) -> &[Index] {

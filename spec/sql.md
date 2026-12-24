@@ -279,8 +279,8 @@ target has no `WHERE`, the message says so; a target with a `WHERE` MUST NOT be 
 such an index exists. A target column the table lacks is `unknown-column`. A PostgreSQL
 `ON CONFLICT DO UPDATE` with no target MUST be reported with or without a schema. A table whose
 keys SQLTy cannot list (a partition, a child, a `LIKE` copy, one with a unique index that does
-not parse, or an unnamed key a `DROP CONSTRAINT` may have dropped), a view and `ON CONSTRAINT`
-MUST NOT be reported.
+not parse, an unnamed key a `DROP CONSTRAINT` may have dropped, or a `DO` block that names it and
+adds a key), a view and `ON CONSTRAINT` MUST NOT be reported. Other databases are not judged.
 Verified by: tests/mdtest/check/conflict_targets.md
 
 r[sql.writes.always-true]

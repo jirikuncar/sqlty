@@ -714,15 +714,11 @@ pub(super) fn unique_key(
     columns: &[IndexColumn],
     dialect: SqlDialect,
 ) -> Option<RawUnique> {
-    let plain = |expr: &Expr| match expr {
-        Expr::Identifier(ident) => Some(fold(ident, dialect)),
-        _ => None,
-    };
     let columns = columns
         .iter()
         .map(|column| match &column.column.expr {
-            Expr::Collate { expr, .. } => plain(expr),
-            expr => plain(expr),
+            Expr::Identifier(ident) => Some(fold(ident, dialect)),
+            _ => None,
         })
         .collect::<Option<Vec<String>>>()?;
     Some(RawUnique {
