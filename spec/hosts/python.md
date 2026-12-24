@@ -175,8 +175,8 @@ A field of a marked t-string MUST be read as an argument (`r[hosts.python.sql.ar
 wherever its row type is: `check` of a `SQLTemplate[tuple[...]]` and of a named row type,
 `check --fix` and `rewrite`. The three MUST agree on the type, so `rewrite` reads the names a
 module imports from the project's modules too, and only for a module with a marked t-string. Every field MUST stay nullable
-in a t-string with a field that is not a value (`:i`, `:l`, `:q`) and in a module SQLTy does
-not parse.
+in a t-string with a field that is not a value (`:i`, `:l`, `:q`) or that stands in a comment
+or a quoted string, and in a module SQLTy does not parse.
 Verified by: tests/mdtest/check/templates.md, tests/mdtest/rewrite/templates.md, rust/crates/sqlty-cli/tests/cli/rewrite-fields.md
 
 r[hosts.python.types.static]

@@ -107,6 +107,23 @@ some = t"id < {limit}"
 def spliced(n: int) -> None:
     # error: [narrow-type] "SQLTemplate[tuple[int]] should be SQLTemplate[tuple[int | None]]"
     SQLTemplate[tuple[int]](t"--sql\nSELECT {n}::int AS n FROM users WHERE {some:q}")
+    # error: [tstring-skipped]
+    SQLTemplate[tuple[int]](t"--sql\nSELECT {n}::int AS n FROM users ORDER BY {'id':i}")
+    # error: [narrow-type] "SQLTemplate[tuple[int]] should be SQLTemplate[tuple[int | None]]"
+    SQLTemplate[tuple[int]](t"--sql\nSELECT {n}::int AS n FROM users LIMIT {limit:l}")
+```
+
+A field in a comment or a quoted string has no placeholder, so no field of the t-string is
+read.
+
+```python
+from sqlty import SQLTemplate
+
+def commented(a: int, b: int | None) -> None:
+    # error: [param-count-mismatch]
+    SQLTemplate[tuple[int | None]](t"--sql\nSELECT -- {a}\n {b}::int AS n")
+    # error: [param-count-mismatch]
+    SQLTemplate[tuple[str, int | None]](t"--sql\nSELECT '{a}' AS s, {b}::int AS n")
 ```
 
 ## check --fix of fields that exclude `None`

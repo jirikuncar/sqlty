@@ -14,7 +14,7 @@ use sqlty_sql::json::{JsonShape, JsonValue};
 use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::options::Options;
-use crate::scopes::Key;
+use crate::scopes::{self, Key};
 use crate::templates::Fields;
 
 pub(crate) struct Analysis {
@@ -140,7 +140,7 @@ impl<'a> Analyses<'a> {
     pub(crate) fn bind(
         &self,
         query: Option<&str>,
-        params: Option<&[crate::scopes::Param]>,
+        params: Option<&[scopes::Param]>,
     ) -> Option<String> {
         let bound = bind(query, params, self.options.dialect.name())?;
         if let Some(query) = query.filter(|query| *query != bound) {
@@ -209,26 +209,29 @@ impl<'a> Analyses<'a> {
 
 pub(crate) fn bind(
     query: Option<&str>,
-    params: Option<&[crate::scopes::Param]>,
+    params: Option<&[scopes::Param]>,
     dialect: &str,
 ) -> Option<String> {
     let query = query?;
-    let non_null: HashSet<&Key> = params
-        .unwrap_or_default()
-        .iter()
-        .filter(|param| param.non_null)
-        .map(|param| &param.key)
-        .collect();
-    if non_null.is_empty() {
+    let params = params.unwrap_or_default();
+    if !params.iter().any(|param| param.non_null) {
         return Some(query.to_string());
     }
+    let placeholders = percent_placeholders(query);
+    let is_index = |param: &&scopes::Param| matches!(param.key, Key::Index(_));
+    let counted = params.iter().filter(is_index).count() == placeholders.len();
+    let non_null: HashSet<&Key> = params
+        .iter()
+        .filter(|param| param.non_null && (counted || !is_index(param)))
+        .map(|param| &param.key)
+        .collect();
     let marker = if matches!(dialect.parse(), Ok(sqlty_sql::Dialect::Postgres(_))) {
         "$0"
     } else {
         "?0"
     };
     let (mut bound, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
-    for range in percent_placeholders(query) {
+    for range in placeholders {
         let key = match query[range.clone()].strip_prefix("%(") {
             Some(named) => Key::Name(named[..named.len() - 2].to_string()),
             None => {
