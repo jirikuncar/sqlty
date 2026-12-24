@@ -189,8 +189,7 @@ rust/crates/sqlty-sql/rules/compile.rs clippy::indexing_slicing 6
 rust/crates/sqlty-sql/rules/compile.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/api.rs clippy::indexing_slicing 1
 rust/crates/sqlty-sql/src/analyzer/arguments.rs clippy::indexing_slicing 2
-rust/crates/sqlty-sql/src/analyzer/cardinality.rs clippy::excessive_nesting 3
-rust/crates/sqlty-sql/src/analyzer/cardinality.rs clippy::indexing_slicing 7
+rust/crates/sqlty-sql/src/analyzer/cardinality.rs clippy::indexing_slicing 6
 rust/crates/sqlty-sql/src/analyzer/complete.rs clippy::indexing_slicing 24
 rust/crates/sqlty-sql/src/analyzer/complete.rs clippy::string_slice 9
 rust/crates/sqlty-sql/src/analyzer/complete.rs clippy::too_many_arguments 1

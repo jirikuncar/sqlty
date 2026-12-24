@@ -12,7 +12,7 @@ id: int | INT | NonNull
 id: int | INT | NonNull
 id: int | INT | Nullable
 [cross-join] `b` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
-[cross-join] `c` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
+[cross-join] `c` is joined by no condition, so each of its rows pairs with every row of the other tables: add one
 
 SELECT a.id, b.id, c.id FROM (a JOIN b ON true) JOIN c ON true
 id: int | INT | NonNull
