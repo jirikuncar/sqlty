@@ -228,6 +228,18 @@ fn outer_joins(n: usize) -> Measured {
         .collect()
 }
 
+fn outer_join_alternatives(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(KEYED, "postgres");
+    let any = |row: &str| {
+        let ids: Vec<String> = (0..n).map(|i| format!("{row}.id = {i}")).collect();
+        ids.join(" OR ")
+    };
+    checked(
+        &format!("SELECT p.id FROM projects p LEFT JOIN tasks t ON t.project_id = p.id WHERE ({}) AND ({})", any("t"), any("p")),
+        &schema,
+    )
+}
+
 fn joined_tables(n: usize) -> Measured {
     let (schema, _) = load_schema_with_skipped(
         "CREATE TABLE t (id INT PRIMARY KEY, next INT NOT NULL)",
@@ -278,7 +290,7 @@ fn nested_composites(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 15] = [
+const CASES: [Case; 16] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -289,6 +301,7 @@ const CASES: [Case; 15] = [
     Case { name: "enum labels narrowed", small: 1024, large: 16384, measure: enum_narrowing },
     Case { name: "or chains in where", small: 48, large: 768, measure: or_chains },
     Case { name: "correlated partial keys", small: 16, large: 256, measure: correlated_keys },
+    Case { name: "outer join alternatives", small: 32, large: 512, measure: outer_join_alternatives },
     Case { name: "outer joins", small: 32, large: 512, measure: outer_joins },
     Case { name: "joined tables", small: 64, large: 1024, measure: joined_tables },
     Case { name: "check arms", small: 16, large: 256, measure: check_arms },

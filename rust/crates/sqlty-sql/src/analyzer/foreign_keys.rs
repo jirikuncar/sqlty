@@ -19,7 +19,7 @@ use super::fanout::{inner_ons, join_conditions};
 use super::null_proof::rejecting_null;
 use super::outer_ons::{OuterOns, Reach};
 use super::sources::{relation_name, Scope};
-use crate::catalog::ForeignKey;
+use crate::catalog::{lowercase, ForeignKey};
 use crate::diagnostics::{Diagnostics, Rule};
 
 type Name<'n> = Cow<'n, str>;
@@ -381,6 +381,17 @@ impl<'s> Analyzer<'s> {
             name: &column.name,
             foreign_key: column.foreign_key,
         })
+    }
+
+    fn row_of<'r>(&'r self, column: &'r Expr, scope: &'r Scope) -> Option<Name<'r>> {
+        match column {
+            Expr::CompoundIdentifier(parts) => {
+                let (_, qualifiers) = parts.split_last()?;
+                let source = scope.find(&lowercase(&qualifiers.last()?.value))?;
+                Some(Cow::Borrowed(&source.reference))
+            }
+            column => Some(self.resolve_reference(column, scope)?.reference),
+        }
     }
 
     fn compared<'n>(
@@ -906,13 +917,16 @@ impl<'r, 's> Reader<'r, 's> {
     fn conjunction(&mut self, terms: Vec<(On, &'r Expr)>, group: &mut Group<'s, 'r>) {
         let (mut branches, mut lists) = (Vec::new(), Vec::new());
         let mut alternatives = Vec::new();
+        let sole = terms.len() == 1;
         for (on, term) in terms {
             group.on = on;
-            if !self.outer.is_empty() {
-                let present = rejecting_null(term).into_iter();
-                let present = present
-                    .filter_map(|expr| Some((on, self.analyzer.locate(expr, self.scope, "")?.row)));
-                group.present.extend(present);
+            let split = matches!(term, Expr::BinaryOp { op, .. } if *op == BinaryOperator::Or);
+            if !self.outer.is_empty() && !(sole && split) {
+                let (analyzer, scope) = (self.analyzer, self.scope);
+                let present = rejecting_null(term, &|column| analyzer.row_of(column, scope));
+                group
+                    .present
+                    .extend(present.into_iter().map(|row| (on, row)));
             }
             match term {
                 Expr::BinaryOp {

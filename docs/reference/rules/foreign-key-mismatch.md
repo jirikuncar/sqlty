@@ -74,8 +74,9 @@ that subquery. A correlated subquery also counts up to 64 `=` terms `AND` joins 
 the top of the enclosing queries' `WHERE`, `HAVING` and inner joins' `ON`; a
 `LATERAL` one, those of the inner joins' `ON` before it. The `ON` of an outer join does
 not hold for the rows it leaves unmatched, so its terms count only for the comparisons in
-it, for those of a row it joins, and where a term such as `t.id IS NOT NULL` proves the
-match. `IS NOT DISTINCT FROM` reads as `=` and a cast column as the column;
+it, for those of a row it joins, and where a term such as `t.id IS NOT NULL` or
+`t.id = 1` in `ON`, `WHERE` or `HAVING` proves the match. A subquery or an aggregate such as
+`count(t.id) > 0` proves none. `IS NOT DISTINCT FROM` reads as `=` and a cast column as the column;
 `= ANY (...)` is not read.
 
 ## Why is this bad?

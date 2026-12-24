@@ -351,6 +351,17 @@ r7 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = 
 r8 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id NOT IN (1, 2)")
 r9 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE (t.id, t.tenant_id) IN ((1, 2))")
 r10 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE abs(-t.id) = 1")
+r11 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE (t.id = 1 OR t.id = 2) AND (p.id = 1 OR p.id = 2)")
+r12 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE NOT (t.id > 1 AND t.tenant_id > 1) AND (p.id = 1 OR p.id = 2)")
+r13 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id IS DISTINCT FROM NULL")
+r14 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id IS NOT DISTINCT FROM 1")
+r15 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE (t.id = 1) IS NOT UNKNOWN")
+r16 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id::text SIMILAR TO '1'")
+
+# The row may be of a derived table, a CTE or a function:
+v1 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN (SELECT id FROM tasks) s ON u.tenant_id = p.tenant_id WHERE s.id IS NOT NULL")
+v2 = SQL[tuple[int]]("--sql\nWITH s AS (SELECT id FROM tasks) SELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN s ON u.tenant_id = p.tenant_id JOIN tasks w ON w.id = s.id")
+v3 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN generate_series(1, 2) AS g(n) ON u.tenant_id = p.tenant_id WHERE g.n = 1")
 
 # These pass for a row without a match:
 # error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
@@ -361,6 +372,12 @@ s2 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = 
 s3 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE coalesce(t.id, 1) = 1")
 # error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
 s4 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE 5 NOT BETWEEN t.id AND 1")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
+s5 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE (t.id = 1 OR p.id = 1) AND (p.id = 1 OR p.id = 2)")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
+s6 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE string_to_array(t.id::text, ',')::int[] || ARRAY[1] = ARRAY[1]")
+# error: [foreign-key-mismatch] "projects (tenant_id, owner_id) references users (tenant_id, id), compared with u on owner_id only"
+s7 = SQL[tuple[int]]("--sql\nSELECT p.id FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON u.tenant_id = p.tenant_id WHERE t.id IS NOT DISTINCT FROM NULL")
 ```
 
 ### Equalities of the enclosing query

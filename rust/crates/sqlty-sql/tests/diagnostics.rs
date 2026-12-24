@@ -35,6 +35,17 @@ type Case = (&'static str, &'static str, &'static [&'static str]);
 
 #[rustfmt::skip]
 const CASES: &[Case] = &[
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE t.order_id IS DISTINCT FROM NULL", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE t.order_id IS NOT DISTINCT FROM 1", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE t.order_id IS NOT DISTINCT FROM NULL", &["[foreign-key-mismatch] pair_notes (a, b) references pairs (a, b), compared with p on a only"]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE (t.order_id = 1) IS NOT UNKNOWN", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE t.label SIMILAR TO 'a'", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE t.label || 'a' = 'ba'", &["[foreign-key-mismatch] pair_notes (a, b) references pairs (a, b), compared with p on a only"]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE (t.order_id = 1 OR t.label = 'a') AND (n.a = 1 OR n.a = 2)", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE (t.order_id = 1 OR n.b = 1 OR t.label = 'a') AND (n.a = 1 OR n.a = 2)", &["[foreign-key-mismatch] pair_notes (a, b) references pairs (a, b), compared with p on a only"]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE NOT (t.order_id = 1 AND t.label = 'a')", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN (SELECT order_id FROM tags) t ON t.order_id > n.a AND p.b = n.b WHERE t.order_id IS NOT NULL", &[]),
+    ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN (SELECT order_id FROM tags) t ON t.order_id > n.a AND p.b = n.b WHERE order_id IS NOT NULL", &[]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE (NOT (t.order_id = 1))", &[]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE NOT (NOT (t.order_id > 1))", &[]),
     ("postgres", "SELECT 1 FROM pair_notes n JOIN pairs p ON p.a = n.a LEFT JOIN tags t ON t.order_id > n.a AND p.b = n.b WHERE (t.order_id > 1) IS TRUE", &[]),
