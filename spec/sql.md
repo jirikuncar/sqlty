@@ -271,6 +271,18 @@ to any view without an `INSTEAD OF` trigger for it. A PostgreSQL view of a view 
 materialized, and a write SQLTy cannot attribute to one view, MUST NOT be reported.
 Verified by: tests/mdtest/postgres/view_writes.md, tests/mdtest/sqlite/view_writes.md
 
+r[sql.writes.conflict-target]
+In PostgreSQL and SQLite, an `ON CONFLICT` target whose columns are not exactly those of a
+primary key, a unique constraint or a unique index of the table MUST be reported as
+`rejected-query`, naming the table. Where only a partial unique index covers them and the
+target has no `WHERE`, the message says so; a target with a `WHERE` MUST NOT be reported when
+such an index exists. A target column the table lacks is `unknown-column`. A PostgreSQL
+`ON CONFLICT DO UPDATE` with no target MUST be reported with or without a schema. A table whose
+keys SQLTy cannot list (a partition, a child, a `LIKE` copy, one with a unique index that does
+not parse, or an unnamed key a `DROP CONSTRAINT` may have dropped), a view and `ON CONSTRAINT`
+MUST NOT be reported.
+Verified by: tests/mdtest/check/conflict_targets.md
+
 r[sql.writes.always-true]
 An `UPDATE` or `DELETE` whose `WHERE` holds for every row by its literals alone (an
 equality of two equal literals that are not null, such as `1 = 1` or `'a' = 'a'`, or an
