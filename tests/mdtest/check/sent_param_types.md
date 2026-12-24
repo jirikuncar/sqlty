@@ -175,6 +175,8 @@ async def f(conn: psycopg.Connection, pg: asyncpg.Connection, u: UUID, d: date) 
     conn.execute("SELECT id FROM events WHERE day > %s - 7", (d,))
     conn.execute("--sql\nSELECT id FROM events WHERE %(u)s::text = name OR user_id = %(u)s", {"u": u})
     run("--sql\nSELECT id FROM events WHERE %(u)s::text = name OR user_id = %(u)s", u=u)
+    # error: [rejected-query] "PostgreSQL cannot match parameter `u` types TEXT and UUID"
+    conn.execute("SELECT id FROM events WHERE %(u)s::text = name OR user_id = %(u)s", {"u": u, "u": b"x"})
     # error: [rejected-query] "PostgreSQL cannot match parameter 1 types TEXT and UUID"
     await pg.fetch("SELECT id FROM events WHERE $1::text = name OR user_id = $1", u)
     # error: [param-type-mismatch] "parameter 1 expects int, got datetime.date"

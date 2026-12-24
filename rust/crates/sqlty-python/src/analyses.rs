@@ -180,14 +180,14 @@ impl<'a> Analyses<'a> {
         passed: &[crate::scopes::Param],
     ) -> HashSet<Key> {
         let driver = by_dialect(Language::Python, self.options.dialect.name());
-        let sent: HashMap<&Key, String> = passed
-            .iter()
-            .enumerate()
-            .filter_map(|(id, arg)| {
-                let sql_type = driver?.sent_type(arg.kind.as_deref()?)?;
-                Some((&arg.key, sent_value(id, sql_type)))
-            })
-            .collect();
+        let mut sent: HashMap<&Key, String> = HashMap::default();
+        for (id, arg) in passed.iter().enumerate() {
+            let kind = driver.zip(arg.kind.as_deref());
+            sent.remove(&arg.key);
+            if let Some(sql_type) = kind.and_then(|(driver, kind)| driver.sent_type(kind)) {
+                sent.insert(&arg.key, sent_value(id, sql_type));
+            }
+        }
         if sent.is_empty() {
             return HashSet::default();
         }
