@@ -797,6 +797,15 @@ fn tree(files: &[(&str, &'static [u8])]) -> Shared {
 }
 
 fn command(files: &Shared, paths: &[&str], flags: Flags) -> Result<Workspace, String> {
+    command_reading(files, paths, flags, true)
+}
+
+fn command_reading(
+    files: &Shared,
+    paths: &[&str],
+    flags: Flags,
+    parse: bool,
+) -> Result<Workspace, String> {
     let mut discovery = Discovery::new(Box::new(files.clone()), &flags.cwd);
     if let Some(fixed) = flags.fixed_discovery() {
         discovery = discovery.fixed(fixed);
@@ -810,7 +819,7 @@ fn command(files: &Shared, paths: &[&str], flags: Flags) -> Result<Workspace, St
         version: (3, 14),
         extra_roots: Vec::new(),
         force_exclude: true,
-        parse: true,
+        parse,
     };
     let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
     Workspace::open(&paths, files.clone(), options)
@@ -999,6 +1008,36 @@ fn writes_a_module_as_the_commands_do() {
     assert_eq!(
         workspace.query_files().expect("lists"),
         Vec::<PathBuf>::new()
+    );
+}
+
+#[test]
+fn a_rewrite_reads_the_imports_that_type_a_field() {
+    const APP: &str =
+        "from app.ids import Id\ndef by(id: Id):\n    return t\"--sql\\nSELECT {id}::int\"\n";
+    const PLAIN: &str = "q = \"--sql\\nSELECT 1\"\n";
+    let files = tree(&[
+        ("/repo/app/__init__.py", b""),
+        ("/repo/app/ids.py", b"type Id = int\n"),
+        ("/repo/app/by.py", APP.as_bytes()),
+        ("/repo/app/plain.py", PLAIN.as_bytes()),
+    ]);
+    let expected = "SQLTemplate[tuple[int]](t\"";
+    for parse in [false, true] {
+        let flags = flags(&files, None, &[]);
+        let mut workspace = command_reading(&files, &["app/by.py"], flags, parse).expect("opens");
+        let all = workspace.rewrite_all().expect("rewrites");
+        assert!(all.iter().any(|text| text.contains(expected)), "{all:?}");
+        let buffer = (workspace.rewrite(Path::new("app/by.py"), APP)).expect("rewrites");
+        assert!(buffer.contains(expected), "{buffer}");
+    }
+
+    let mut workspace =
+        command(&files, &["app/plain.py"], flags(&files, None, &[])).expect("opens");
+    let all = workspace.rewrite_all().expect("rewrites");
+    assert!(
+        all.iter().any(|text| text.contains("SQL[tuple[int]](")),
+        "{all:?}"
     );
 }
 
