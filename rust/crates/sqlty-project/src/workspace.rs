@@ -571,7 +571,7 @@ impl Workspace {
             .clear();
         self.schemas.age();
         self.discovery.forget();
-        self.packages.forget();
+        let told = self.packages.forget();
         let collected = self.collect(self.force_exclude)?;
         let this = &*self;
         let read: Vec<_> = pool().install(|| {
@@ -589,6 +589,7 @@ impl Workspace {
                 })
                 .collect()
         });
+        let same_packages = self.packages.tell(&told);
         self.unreadable.clear();
         let mut order = Vec::new();
         let mut stale = false;
@@ -612,10 +613,14 @@ impl Workspace {
             self.forget_index();
             self.configured.clear();
         }
+        if !same_packages {
+            self.forget_index();
+            self.configured.clear();
+        }
         self.checked.clear();
         self.order = order;
         let followed = self.refollow();
-        Ok(moved || followed)
+        Ok(moved || followed || !same_packages)
     }
 
     fn refollow(&mut self) -> bool {
@@ -639,7 +644,8 @@ impl Workspace {
 
     fn imports(&self, path: &Path) -> Option<Vec<String>> {
         let module = self.modules.get(path)?;
-        Some(imported(&module.source))
+        let parts: Vec<_> = (module.resolved.iter().map(|part| part.to_string_lossy())).collect();
+        Some(imported(&module.source.renamed(&parts.join("."))))
     }
 
     fn follow(&mut self) {
@@ -780,8 +786,8 @@ impl Workspace {
             let named = match self.packages.package_root(&resolved) == Some(folder) {
                 true => self.packages.names(&resolved, &[]).into_iter().next(),
                 false => {
-                    let version = search.version;
-                    (self.packages).namespaced(folder, &resolved, search.path(), version)
+                    let mut script = self.packages.script(folder, search.path(), search.version);
+                    script.name(&resolved)
                 }
             };
             (named.as_deref() == Some(name)).then_some(found)
@@ -1217,8 +1223,13 @@ impl Workspace {
         let modules: Vec<(&PathBuf, &Module)> = (self.order.iter().chain(&self.followed))
             .filter_map(|path| Some((path, self.modules.get(path)?)))
             .collect();
+        let mut scripts: HashMap<&Path, project::Script> = HashMap::new();
         for (path, module) in &modules {
             if let (Some(folder), Some(name)) = (self.folder(module), module.names.first()) {
+                scripts.entry(folder).or_insert_with(|| {
+                    let version = module.source.version();
+                    (self.packages).script(folder, &self.search_path(module), version)
+                });
                 folders
                     .entry(folder.to_path_buf())
                     .or_default()
@@ -1226,17 +1237,13 @@ impl Workspace {
             }
         }
         for (path, module) in modules {
-            let search_path = self.search_path(module);
-            let above = parent(&module.resolved).ancestors().skip(1);
-            for folder in above.take_while(|folder| !search_path.iter().any(|root| root == folder))
-            {
-                let Some(found) = folders.get_mut(folder) else {
+            for folder in parent(&module.resolved).ancestors().skip(1) {
+                let Some(script) = scripts.get_mut(folder) else {
                     continue;
                 };
-                let version = module.source.version();
-                let name =
-                    (self.packages).namespaced(folder, &module.resolved, &search_path, version);
-                found.extend(name.map(|name| (name, path.clone())));
+                let name = script.name(&module.resolved);
+                let named = folders.entry(folder.to_path_buf()).or_default();
+                named.extend(name.map(|name| (name, path.clone())));
             }
         }
         folders

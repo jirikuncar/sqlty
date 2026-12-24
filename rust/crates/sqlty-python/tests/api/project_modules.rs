@@ -79,6 +79,16 @@ fn a_file_of_a_namespace_folder_is_named_from_the_script_folder() {
         "/w/scripts/taken/rows.py",
         "/w/scripts/module/rows.py",
         "/w/scripts/not-a-name/rows.py",
+        "/w/scripts/spread/rows.py",
+        "/w/scripts/spread/taken/rows.py",
+        "/w/scripts/spread/module/rows.py",
+        "/w/scripts/spread/package/rows.py",
+        "/w/scripts/spread/both.py",
+        "/w/scripts/spread/both/__init__.py",
+        "/w/src/spread/rows.py",
+        "/w/src/spread/taken/__init__.py",
+        "/w/src/spread/module.py",
+        "/w/src/spread/package/rows/__init__.py",
         "/w/src/taken/__init__.py",
         "/w/src/module.py",
     ])));
@@ -95,12 +105,21 @@ fn a_file_of_a_namespace_folder_is_named_from_the_script_folder() {
         ("taken/rows.py", None),
         ("module/rows.py", None),
         ("not-a-name/rows.py", None),
+        ("spread/rows.py", Some("spread.rows")),
+        ("spread/taken/rows.py", None),
+        ("spread/module/rows.py", None),
+        ("spread/package/rows.py", Some("spread.package.rows")),
+        ("spread/both.py", None),
+        ("spread/both/__init__.py", Some("spread.both")),
+        ("spread/unsaved.py", Some("spread.unsaved")),
     ] {
-        let name = packages.namespaced(folder, &folder.join(path), &roots, (3, 14));
+        let name = packages
+            .script(folder, &roots, (3, 14))
+            .name(&folder.join(path));
         assert_eq!(name.as_deref(), expected, "{path}");
     }
     assert_eq!(
-        packages.namespaced(folder, Path::new("/w/src/module.py"), &roots, (3, 14)),
+        (packages.script(folder, &roots, (3, 14))).name(Path::new("/w/src/module.py")),
         None
     );
     for (path, expected) in [
@@ -137,14 +156,18 @@ fn a_file_another_process_adds_is_seen_once_the_answers_are_forgotten() {
     let (path, roots) = (Path::new("/s/lib/rows.py"), [PathBuf::from("/src")]);
     let hidden = |packages: &Packages| {
         packages
-            .namespaced(Path::new("/s"), path, &roots, (3, 14))
+            .script(Path::new("/s"), &roots, (3, 14))
+            .name(path)
             .is_none()
     };
     assert!(!hidden(&packages));
     added.store(true, Ordering::Relaxed);
     assert!(!hidden(&packages));
-    packages.forget();
+    let told = packages.forget();
     assert!(hidden(&packages));
+    assert!(!packages.tell(&told));
+    let told = packages.forget();
+    assert!(packages.tell(&told));
 }
 
 #[test]

@@ -6,10 +6,24 @@ use super::files::{normalized, Files, Listing, Read};
 use crate::params::is_field;
 use crate::types::stdlib::{self, Version};
 
-/// What the host's files tell of packages, each directory asked once.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Directory {
+    Missing,
+    Plain,
+    Package,
+}
+
+/// What the host's files told of packages.
+#[derive(Default)]
+pub struct Answers {
+    directories: HashMap<PathBuf, Directory>,
+    files: HashMap<PathBuf, bool>,
+}
+
+/// What the host's files tell of packages, each path asked once.
 pub struct Packages {
     files: Box<dyn Files + Send + Sync>,
-    known: RwLock<HashMap<PathBuf, bool>>,
+    known: RwLock<Answers>,
 }
 
 impl Packages {
@@ -21,61 +35,66 @@ impl Packages {
         }
     }
 
-    fn is_package(&self, directory: &Path) -> bool {
-        self.asked(directory, || match self.files.list(directory) {
-            Listing::Entries(entries) => entries.iter().any(|(name, _)| name == "__init__.py"),
-            Listing::Missing | Listing::Unread => false,
-        })
-    }
-
-    fn asked(&self, path: &Path, ask: impl FnOnce() -> bool) -> bool {
+    fn directory(&self, path: &Path) -> Directory {
         let known = self.known.read().unwrap_or_else(PoisonError::into_inner);
-        if let Some(&known) = known.get(path) {
+        if let Some(&known) = known.directories.get(path) {
             return known;
         }
         drop(known);
-        let found = ask();
+        let found = match self.files.list(path) {
+            Listing::Entries(entries) if entries.iter().any(|(name, _)| name == "__init__.py") => {
+                Directory::Package
+            }
+            Listing::Entries(_) => Directory::Plain,
+            Listing::Missing | Listing::Unread => Directory::Missing,
+        };
         let mut known = self.known.write().unwrap_or_else(PoisonError::into_inner);
-        known.insert(path.to_path_buf(), found);
+        known.directories.insert(path.to_path_buf(), found);
         found
     }
 
-    /// Forgets what the files told, which another process may have changed.
-    pub fn forget(&mut self) {
-        self.known
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+    fn is_package(&self, directory: &Path) -> bool {
+        self.directory(directory) == Directory::Package
     }
 
     fn is_file(&self, path: &Path) -> bool {
-        self.asked(path, || matches!(self.files.read(path), Read::Text(_)))
+        let known = self.known.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some(&known) = known.files.get(path) {
+            return known;
+        }
+        drop(known);
+        let found = matches!(self.files.read(path), Read::Text(_));
+        let mut known = self.known.write().unwrap_or_else(PoisonError::into_inner);
+        known.files.insert(path.to_path_buf(), found);
+        found
     }
 
-    /// The name the scripts of `folder` import `path` by, below it, as a module of a
-    /// namespace package: `lib.rows` for `lib/rows.py`; `None` when only regular packages hold
-    /// it, or when Python `version` prefers another `lib`: a module beside it, or a package or
-    /// module of one of `roots` or the standard library.
-    pub fn namespaced(
-        &self,
-        folder: &Path,
-        path: &Path,
-        roots: &[PathBuf],
-        version: Version,
-    ) -> Option<String> {
-        let name = nested_name(folder, path)?;
-        let top = name.split('.').next()?;
-        let below = || path.ancestors().skip(1).take_while(|at| *at != folder);
-        let hidden = |at: &Path| !self.is_package(at) && self.is_file(&at.with_extension("py"));
-        if below().all(|at| self.is_package(at)) || below().any(hidden) {
-            return None;
-        }
-        let elsewhere = || {
-            stdlib::is_module(top, version)
-                || (roots.iter().map(|root| root.join(top)))
-                    .any(|at| self.is_package(&at) || self.is_file(&at.with_extension("py")))
+    /// Forgets what the files told, which another process may have changed, and returns it.
+    pub fn forget(&mut self) -> Answers {
+        std::mem::take(self.known.get_mut().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Whether the files tell what they told `before`.
+    pub fn tell(&self, before: &Answers) -> bool {
+        (before.directories.iter()).all(|(path, told)| self.directory(path) == *told)
+            && (before.files.iter()).all(|(path, told)| self.is_file(path) == *told)
+    }
+
+    /// The names the scripts of `folder` import the modules below it by, under Python
+    /// `version`, when the project's `roots` come after `folder` on the import path.
+    pub fn script(&self, folder: &Path, roots: &[PathBuf], version: Version) -> Script<'_> {
+        let portions = std::iter::once(folder.to_path_buf()).chain(roots.iter().cloned());
+        let own = Portions {
+            name: String::new(),
+            directories: portions.collect(),
+            regular: true,
         };
-        (self.is_package(&folder.join(top)) || !elsewhere()).then_some(name)
+        Script {
+            packages: self,
+            folder: folder.to_path_buf(),
+            version,
+            below: HashMap::from_iter([(folder.to_path_buf(), Some(own))]),
+        }
     }
 
     /// The directory the packages that hold `path` are in.
@@ -183,6 +202,83 @@ impl Packages {
     }
 }
 
+struct Portions {
+    name: String,
+    directories: Vec<PathBuf>,
+    regular: bool,
+}
+
+/// The names the scripts of one folder import the modules below it by.
+pub struct Script<'p> {
+    packages: &'p Packages,
+    folder: PathBuf,
+    version: Version,
+    below: HashMap<PathBuf, Option<Portions>>,
+}
+
+impl Script<'_> {
+    /// The name `path` is imported by as a module of a namespace package: `lib.rows` for
+    /// `lib/rows.py`; `None` when only regular packages hold it, or when Python finds another
+    /// module by that name.
+    pub fn name(&mut self, path: &Path) -> Option<String> {
+        let directory = path.parent()?;
+        if !directory.starts_with(&self.folder) {
+            return None;
+        }
+        let unread: Vec<&Path> = (directory.ancestors())
+            .take_while(|at| !self.below.contains_key(*at))
+            .collect();
+        for at in unread.into_iter().rev() {
+            let above = at
+                .parent()
+                .and_then(|above| self.below.get(above)?.as_ref());
+            let found = above.and_then(|above| self.enter(above, at));
+            self.below.insert(at.to_path_buf(), found);
+        }
+        let portions = self.below.get(directory)?.as_ref()?;
+        let stem = stem(path);
+        match stem.as_str() {
+            _ if portions.regular => None,
+            "__init__" => Some(portions.name.clone()),
+            _ => (!self.packages.is_package(&directory.join(&stem)))
+                .then(|| format!("{}.{stem}", portions.name)),
+        }
+    }
+
+    fn enter(&self, above: &Portions, directory: &Path) -> Option<Portions> {
+        let part = directory
+            .file_name()?
+            .to_str()
+            .filter(|part| is_field(part))?;
+        let first = above.name.is_empty();
+        let name = match first {
+            true => part.to_string(),
+            false => format!("{}.{part}", above.name),
+        };
+        let mut directories = Vec::new();
+        for portion in &above.directories {
+            let at = portion.join(part);
+            let kind = self.packages.directory(&at);
+            if kind == Directory::Package {
+                return (at == directory).then(|| Portions {
+                    name,
+                    directories: vec![at],
+                    regular: above.regular,
+                });
+            }
+            if self.packages.is_file(&portion.join(format!("{part}.py"))) {
+                return None;
+            }
+            directories.extend((at == directory || kind == Directory::Plain).then_some(at));
+        }
+        (!first || !stdlib::is_module(part, self.version)).then_some(Portions {
+            name,
+            directories,
+            regular: false,
+        })
+    }
+}
+
 /// Where `[[tool.sqlty.functions]]` modules are read from, the likeliest first:
 /// `config_dir/src`, `config_dir`, the `checked` roots inside it, then `extra` (such as the
 /// host's `sys.path`).
@@ -214,16 +310,6 @@ pub fn module_files(root: &Path, module: &str) -> [(PathBuf, String); 2] {
         (file, module.to_string()),
         (init, format!("{module}.__init__")),
     ]
-}
-
-fn nested_name(folder: &Path, path: &Path) -> Option<String> {
-    let directory = path.strip_prefix(folder).ok()?.parent()?;
-    let mut parts: Vec<String> = (directory.components())
-        .map(|part| part.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    let nested = !parts.is_empty() && parts.iter().all(|part| is_field(part));
-    parts.extend(Some(stem(path)).filter(|stem| stem != "__init__"));
-    nested.then(|| parts.join("."))
 }
 
 fn unique(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {

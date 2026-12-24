@@ -172,12 +172,14 @@ module of the same stem; each importer MUST bind its own folder's module, and an
 elsewhere neither. A folder without `__init__.py` nested in such a folder MUST be importable
 from it by its dotted path (`lib.rows` for `scripts/lib/rows.py` in `scripts/run.py`), as a
 namespace package, and a relative import in it starts from that path, unless Python prefers
-another module of the same name: a module beside the folder, or, for a first name that is no
-package in the script's folder, one of the standard library (as typeshed lists it for the
-project's Python version), the project's directory or its `src`. What such a module imports
+another module for the path or a prefix of it: a module beside the folder, or, where the
+folder is no package, a package or module of that name in the project's directory or its
+`src`, or for a first name in the standard library (as typeshed lists it for the project's
+Python version). The project and the Python version are the script's, also when a folder
+below it has its own configuration. What such a module imports
 resolves from the script's folder as well. The cost is linear in the modules times their
 depth: each folder's own modules are seen over the shared index, never copied per folder.
-Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlty-project/tests/workspace.rs::a_script_folder_binds_its_own_module_of_a_shared_stem, rust/crates/sqlty-project/tests/workspace.rs::an_edit_below_a_script_folder_reaches_the_scripts_that_import_it, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_script_folder_module_for_its_own_folder, rust/crates/sqlty-project/tests/workspace.rs::a_module_added_at_the_root_hides_the_script_folder_of_its_name, rust/crates/sqlty-project/tests/workspace.rs::the_standard_library_of_the_project_version_hides_a_folder_of_its_name, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_namespace_package_nested_in_a_script_folder, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_reads_nested_script_folders_from_the_project_that_holds_them
+Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlty-project/tests/workspace.rs::a_script_folder_binds_its_own_module_of_a_shared_stem, rust/crates/sqlty-project/tests/workspace.rs::an_edit_below_a_script_folder_reaches_the_scripts_that_import_it, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_script_folder_module_for_its_own_folder, rust/crates/sqlty-python/tests/api/project_modules.rs::a_file_of_a_namespace_folder_is_named_from_the_script_folder, rust/crates/sqlty-project/tests/workspace.rs::a_folder_with_its_own_configuration_is_imported_from_the_script_above_it, rust/crates/sqlty-project/tests/workspace.rs::a_module_that_starts_to_hide_a_script_folder_is_seen_without_being_checked, rust/crates/sqlty-project/tests/workspace.rs::an_edited_parent_relative_import_below_a_script_folder_is_followed, rust/crates/sqlty-project/tests/workspace.rs::a_module_added_at_the_root_hides_the_script_folder_of_its_name, rust/crates/sqlty-project/tests/workspace.rs::the_standard_library_of_the_project_version_hides_a_folder_of_its_name, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_namespace_package_nested_in_a_script_folder, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_reads_nested_script_folders_from_the_project_that_holds_them
 
 r[hosts.python.types.drivers]
 The Python type of a column MUST be what the dialect's reference driver returns with
