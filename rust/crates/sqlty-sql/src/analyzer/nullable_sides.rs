@@ -1,9 +1,7 @@
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{
-    visit_expressions, Expr, Ident, Join, JoinConstraint, JoinOperator, Select, TableFactor,
-    TableWithJoins,
-};
+use rustc_hash::FxHashMap;
+use sqlparser::ast::{visit_expressions, Expr, JoinConstraint, JoinOperator, Select, TableFactor};
 
 use crate::catalog::fold;
 
@@ -12,87 +10,115 @@ use super::context::Analyzer;
 use super::names::table_key;
 use super::sources::{join_constraint, relation_name};
 
-impl Analyzer<'_> {
-    pub(super) fn restores_rows(&self, side: &NullableSide<'_>, select: &Select) -> bool {
-        let reads = |qualifier: Option<&Ident>, column: &Ident| {
-            side.tables
-                .iter()
-                .any(|table| self.may_read(table, qualifier, column))
-        };
-        let read = |expr: &Expr| {
-            visit_expressions(expr, |expr| {
-                let found = match expr {
-                    Expr::Identifier(column) => reads(None, column),
-                    Expr::CompoundIdentifier(parts) => match parts.as_slice() {
-                        [.., table, column] => reads(Some(table), column),
-                        _ => false,
-                    },
-                    _ => false,
-                };
-                match found {
-                    true => ControlFlow::Break(()),
-                    false => ControlFlow::Continue(()),
+#[derive(Default)]
+struct LastReads {
+    tables: FxHashMap<String, usize>,
+    columns: FxHashMap<String, usize>,
+    any_column: usize,
+    every_table: usize,
+}
+
+impl LastReads {
+    fn record(&mut self, filter: &Expr, at: usize, analyzer: &Analyzer<'_>) {
+        let _ = visit_expressions(filter, |expr| {
+            match expr {
+                Expr::Identifier(column) => {
+                    self.columns.insert(fold(column, analyzer.dialect), at);
+                    self.any_column = at;
                 }
-            })
-            .is_break()
-        };
+                Expr::CompoundIdentifier(parts) => {
+                    if let [.., table, _] = parts.as_slice() {
+                        self.tables.insert(table.value.to_lowercase(), at);
+                    }
+                }
+                _ => {}
+            }
+            ControlFlow::<()>::Continue(())
+        });
+    }
+}
+
+impl Analyzer<'_> {
+    pub(super) fn locked_nullable_table<'s>(
+        &self,
+        select: &'s Select,
+        locked: impl Fn(&TableFactor) -> bool,
+    ) -> Option<&'s TableFactor> {
+        let joins = || select.from.iter().flat_map(|table| &table.joins);
+        if !joins().any(|join| nullable(&join.join_operator) != (false, false)) {
+            return None;
+        }
+        let mut reads = LastReads::default();
+        for (at, join) in joins().enumerate() {
+            match join_constraint(join) {
+                Some(JoinConstraint::On(on)) => reads.record(on, at + 1, self),
+                Some(JoinConstraint::None) | None => {}
+                Some(_) => reads.every_table = at + 1,
+            }
+        }
         let filters = select.selection.iter().flat_map(conjuncts);
-        filters
-            .filter(|filter| !matches!(filter, Expr::IsNull(_)))
-            .any(read)
-            || side.later.iter().any(|join| match join_constraint(join) {
-                Some(JoinConstraint::On(on)) => read(on),
-                Some(JoinConstraint::None) | None => false,
-                Some(_) => true,
-            })
+        for filter in filters.filter(|filter| !matches!(filter, Expr::IsNull(_))) {
+            reads.record(filter, usize::MAX, self);
+        }
+        let mut at = 0;
+        for table in &select.from {
+            let mut left_read = self.last_read(&table.relation, &reads);
+            let mut left_locked = Some(&table.relation).filter(|table| locked(table));
+            for join in &table.joins {
+                at += 1;
+                let (left, right) = nullable(&join.join_operator);
+                let read = self.last_read(&join.relation, &reads);
+                let right_locked = Some(&join.relation).filter(|table| locked(table));
+                let found = left_locked
+                    .filter(|_| left && left_read <= at)
+                    .or(right_locked.filter(|_| right && read <= at));
+                if found.is_some() {
+                    return found;
+                }
+                left_read = left_read.max(read);
+                left_locked = left_locked.or(right_locked);
+            }
+        }
+        None
     }
 
-    fn may_read(&self, table: &TableFactor, qualifier: Option<&Ident>, column: &Ident) -> bool {
-        let name = relation_name(table);
-        if let Some(qualifier) = qualifier {
-            return name.is_none_or(|name| name.eq_ignore_ascii_case(&qualifier.value));
-        }
-        let column = fold(column, self.dialect);
-        let TableFactor::Table { name: written, .. } = table else {
-            return true;
+    fn last_read(&self, factor: &TableFactor, reads: &LastReads) -> usize {
+        let named = relation_name(factor).map_or(usize::MAX, |name| {
+            let whole_row = reads.columns.get(&name);
+            let qualified = reads.tables.get(&name);
+            whole_row.max(qualified).copied().unwrap_or(0)
+        });
+        let unqualified = match self.listed_columns(factor) {
+            _ if reads.any_column == 0 => 0,
+            Some(columns) => columns
+                .filter_map(|column| reads.columns.get(column).copied())
+                .max()
+                .unwrap_or(0),
+            None => reads.any_column,
         };
-        let key = table_key(written, self.dialect);
-        name.as_ref() == Some(&column)
-            || self.schema.table(&key).is_none()
-            || self.schema.column(&key, &column).flatten().is_some()
+        named.max(unqualified).max(reads.every_table)
     }
-}
 
-pub(super) struct NullableSide<'a> {
-    pub(super) tables: Vec<&'a TableFactor>,
-    later: Vec<&'a Join>,
-}
-
-pub(super) fn nullable_sides(from: &[TableWithJoins]) -> Vec<NullableSide<'_>> {
-    let mut sides = Vec::new();
-    for table in from {
-        for (at, join) in table.joins.iter().enumerate() {
-            let later = || table.joins.iter().skip(at + 1).collect();
-            let (left, right) = match join.join_operator {
-                JoinOperator::Left(_) | JoinOperator::LeftOuter(_) => (false, true),
-                JoinOperator::Right(_) | JoinOperator::RightOuter(_) => (true, false),
-                JoinOperator::FullOuter(_) => (true, true),
-                _ => continue,
-            };
-            if left {
-                let joined = table.joins.iter().take(at).map(|join| &join.relation);
-                sides.push(NullableSide {
-                    tables: std::iter::once(&table.relation).chain(joined).collect(),
-                    later: later(),
-                });
-            }
-            if right {
-                sides.push(NullableSide {
-                    tables: vec![&join.relation],
-                    later: later(),
-                });
-            }
+    fn listed_columns(&self, factor: &TableFactor) -> Option<impl Iterator<Item = &str>> {
+        let TableFactor::Table { name, alias, .. } = factor else {
+            return None;
+        };
+        if alias
+            .as_ref()
+            .is_some_and(|alias| !alias.columns.is_empty())
+        {
+            return None;
         }
+        let columns = self.schema.table(&table_key(name, self.dialect))?;
+        Some(columns.iter().map(|column| column.name.as_str()))
     }
-    sides
+}
+
+fn nullable(operator: &JoinOperator) -> (bool, bool) {
+    match operator {
+        JoinOperator::Left(_) | JoinOperator::LeftOuter(_) => (false, true),
+        JoinOperator::Right(_) | JoinOperator::RightOuter(_) => (true, false),
+        JoinOperator::FullOuter(_) => (true, true),
+        _ => (false, false),
+    }
 }

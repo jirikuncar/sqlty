@@ -17,6 +17,7 @@ stale-rewrite = "ignore"
 ```sql
 CREATE TABLE jobs (id INT PRIMARY KEY, queue TEXT, owner INT);
 CREATE TABLE owners (id INT PRIMARY KEY, name TEXT);
+CREATE VIEW numbers AS SELECT 1 AS id;
 ```
 
 ## Result rows that are not table rows
@@ -48,6 +49,12 @@ j = SQL("--sql\nSELECT q.queue FROM (SELECT queue FROM jobs GROUP BY queue) q FO
 k = SQL("--sql\nSELECT id FROM (SELECT id FROM (SELECT max(id) AS id FROM jobs) a) b FOR UPDATE")
 # error: [rejected-query] "PostgreSQL rejects row locks with GROUP BY"
 l = SQL("--sql\nDELETE FROM jobs WHERE queue IN (SELECT queue FROM jobs GROUP BY queue FOR UPDATE)")
+# error: [rejected-query] "PostgreSQL rejects row locks on VALUES"
+n = SQL("--sql\n(VALUES (1)) FOR UPDATE")
+# error: [rejected-query] "PostgreSQL rejects row locks with aggregate functions"
+o = SQL("--sql\nSELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY id) AS n FROM jobs FOR UPDATE")
+# error: [rejected-query] "PostgreSQL rejects row locks with UNION, INTERSECT or EXCEPT"
+p = SQL("--sql\n((SELECT id FROM jobs FOR UPDATE)) UNION ALL SELECT 1 AS id")
 
 m1 = SQL("--sql\nSELECT id FROM jobs WHERE queue IN (SELECT queue FROM jobs GROUP BY queue) LIMIT 1 FOR UPDATE SKIP LOCKED")
 m2 = SQL("--sql\nSELECT count(*) FROM (SELECT id FROM jobs FOR UPDATE) locked")
@@ -93,6 +100,8 @@ b = SQL("--sql\nSELECT o.id FROM jobs j RIGHT JOIN owners o ON o.id = j.owner FO
 c = SQL("--sql\nSELECT o.id FROM jobs j FULL JOIN owners o ON o.id = j.owner FOR UPDATE OF j")
 # error: [rejected-query] "PostgreSQL rejects row locks of `o`, on the nullable side of an outer join"
 d = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WHERE queue = 'a' AND o.id IS NULL FOR UPDATE")
+# error: [rejected-query] "PostgreSQL rejects row locks of `o`, on the nullable side of an outer join"
+f = SQL("--sql\nSELECT q.id FROM (SELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner) q FOR UPDATE")
 
 e1 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner FOR UPDATE OF j")
 e2 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WHERE o.name = 'a' FOR UPDATE")
@@ -100,5 +109,7 @@ e3 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WH
 e4 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner JOIN owners p ON p.id = o.id FOR UPDATE")
 e5 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner JOIN owners p USING (name) FOR UPDATE")
 e6 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN generate_series(1, 2) AS n ON n = j.id FOR UPDATE")
+e7 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o(k, m) ON k = j.owner WHERE m = 'a' FOR UPDATE")
+e8 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN numbers n ON n.id = j.owner FOR UPDATE")
 # error:
 ```

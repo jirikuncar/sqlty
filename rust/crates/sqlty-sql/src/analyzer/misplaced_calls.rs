@@ -178,6 +178,7 @@ impl Analyzer<'_> {
         let mut found = None;
         let _ = node.visit(&mut Calls::new(|call, func| {
             let kind = match self.call_kind(call, func) {
+                _ if !func.within_group.is_empty() => Some("with aggregate functions"),
                 Some(Call::Aggregate) => Some("with aggregate functions"),
                 Some(Call::Window | Call::WindowWithoutOver) => Some("with window functions"),
                 None => None,

@@ -1,14 +1,13 @@
-use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
-    Distinct, GroupByExpr, LockClause, Query, Select, SetExpr, Statement, TableFactor, Visit,
+    Distinct, GroupByExpr, ObjectName, Query, Select, SetExpr, Statement, TableFactor, Visit,
     Visitor,
 };
 
 use super::context::Analyzer;
-use super::names::object_name;
-use super::nullable_sides::nullable_sides;
+use super::names::{object_name, table_key};
 use super::query::order_keys;
 use super::sources::{relation_name, relations};
 use crate::diagnostics::Rule;
@@ -21,13 +20,10 @@ impl Analyzer<'_> {
         let _ = stmt.visit(&mut queries);
         if queries.united {
             self.reject_locks(UNITED);
+            return;
         }
         for query in &queries.locked {
-            let found = query
-                .locks
-                .iter()
-                .find_map(|lock| self.lock_problem(query, lock, &queries.ctes));
-            if let Some(problem) = found {
+            if let Some(problem) = self.lock_problem(query, &queries.ctes) {
                 self.reject_locks(&problem);
             }
         }
@@ -38,75 +34,71 @@ impl Analyzer<'_> {
         self.diag.record(Rule::RejectedQuery, message);
     }
 
-    fn lock_problem(
-        &self,
-        query: &Query,
-        lock: &LockClause,
-        ctes: &BTreeSet<String>,
-    ) -> Option<String> {
-        if let SetExpr::Values(_) = query.body.as_ref() {
+    fn lock_problem(&self, query: &Query, ctes: &FxHashSet<String>) -> Option<String> {
+        if let SetExpr::Values(_) = unwrapped(query).body.as_ref() {
             return Some("on VALUES".to_string());
         }
-        let name = match &lock.of {
-            Some(of) if of.0.len() > 1 => {
-                return Some(format!("of `{of}`: name the table without its schema"));
-            }
-            of => of.as_ref().map(object_name),
-        };
-        let named = |factor: &TableFactor| match &name {
-            Some(name) => relation_name(factor).as_deref() == Some(name.as_str()),
-            None => true,
-        };
-        if let Some(problem) = self.unlockable(query) {
-            return Some(problem.to_string());
+        let names: Vec<&ObjectName> = query.locks.iter().filter_map(|l| l.of.as_ref()).collect();
+        if let Some(name) = names.iter().find(|name| name.0.len() > 1) {
+            return Some(format!("of `{name}`: name the table without its schema"));
         }
-        let select = own_select(query)?;
-        let target = || relations(&select.from).find(|factor| named(factor));
-        if let Some(name) = &name {
-            match target() {
-                None if relations(&select.from).all(|factor| relation_name(factor).is_some()) => {
-                    return Some(format!("of `{name}`, which is not in FROM"));
-                }
-                Some(factor) if is_function(factor) => {
-                    return Some(format!("of `{name}`, a function"));
-                }
-                _ => {}
-            }
-        }
+        let all = names.len() < query.locks.len();
+        let names: Vec<String> = names.into_iter().map(object_name).collect();
+        self.unlockable(query).map(str::to_string).or_else(|| {
+            let select = own_select(query)?;
+            let misnamed = || misnamed(&names, select);
+            let named: FxHashSet<&str> = names.iter().map(String::as_str).collect();
+            let locks = |factor: &TableFactor| {
+                all || relation_name(factor).is_some_and(|name| named.contains(name.as_str()))
+            };
+            misnamed().or_else(|| self.source_problem(select, ctes, &locks))
+        })
+    }
+
+    fn source_problem(
+        &self,
+        select: &Select,
+        ctes: &FxHashSet<String>,
+        locks: &dyn Fn(&TableFactor) -> bool,
+    ) -> Option<String> {
         let derived = relations(&select.from)
-            .filter(|factor| named(factor))
-            .find_map(|factor| self.derived_problem(factor));
+            .filter(|factor| locks(factor))
+            .find_map(|factor| {
+                let TableFactor::Derived { subquery, .. } = factor else {
+                    return None;
+                };
+                self.unlockable(subquery).map(str::to_string).or_else(|| {
+                    let inner = own_select(subquery)?;
+                    self.source_problem(inner, ctes, &|_| true)
+                })
+            });
         derived.or_else(|| {
-            let sides = nullable_sides(&select.from);
-            let table = sides.iter().find_map(|side| {
-                let table = side
-                    .tables
-                    .iter()
-                    .find(|table| named(table) && is_table(table, ctes))?;
-                (!self.restores_rows(side, select)).then(|| relation_name(table))?
+            let table = self.locked_nullable_table(select, |factor| {
+                locks(factor) && self.is_table(factor, ctes)
             })?;
+            let name = relation_name(table)?;
             Some(format!(
-                "of `{table}`, on the nullable side of an outer join"
+                "of `{name}`, on the nullable side of an outer join"
             ))
         })
     }
 
-    fn derived_problem(&self, factor: &TableFactor) -> Option<String> {
-        let TableFactor::Derived { subquery, .. } = factor else {
-            return None;
+    fn is_table(&self, factor: &TableFactor, ctes: &FxHashSet<String>) -> bool {
+        let TableFactor::Table {
+            name, args: None, ..
+        } = factor
+        else {
+            return false;
         };
-        if let Some(problem) = self.unlockable(subquery) {
-            return Some(problem.to_string());
-        }
-        relations(&own_select(subquery)?.from).find_map(|factor| self.derived_problem(factor))
+        let key = table_key(name, self.dialect);
+        let listed = self.schema.is_empty() || self.schema.unique_keys(&key).is_some();
+        listed && !ctes.contains(&object_name(name))
     }
 
     fn unlockable(&self, query: &Query) -> Option<&'static str> {
+        let query = unwrapped(query);
         if let SetExpr::SetOperation { .. } = query.body.as_ref() {
             return Some(UNITED);
-        }
-        if let SetExpr::Query(inner) = query.body.as_ref() {
-            return self.unlockable(inner);
         }
         let select = own_select(query)?;
         let grouped = !matches!(
@@ -147,18 +139,40 @@ fn locks_an_operand(query: &Query) -> bool {
         match body.as_ref() {
             SetExpr::SetOperation { left, right, .. } => bodies.extend([left, right]),
             SetExpr::Query(operand) if !operand.locks.is_empty() => return true,
+            SetExpr::Query(operand) => bodies.push(&operand.body),
             _ => {}
         }
     }
     false
 }
 
+fn unwrapped(mut query: &Query) -> &Query {
+    while let SetExpr::Query(inner) = query.body.as_ref() {
+        query = inner;
+    }
+    query
+}
+
 fn own_select(query: &Query) -> Option<&Select> {
-    match query.body.as_ref() {
+    match unwrapped(query).body.as_ref() {
         SetExpr::Select(select) => Some(select),
-        SetExpr::Query(inner) => own_select(inner),
         _ => None,
     }
+}
+
+fn misnamed(names: &[String], select: &Select) -> Option<String> {
+    let mut sources: FxHashMap<Option<String>, bool> = FxHashMap::default();
+    if !names.is_empty() {
+        sources.extend(relations(&select.from).map(|f| (relation_name(f), is_function(f))));
+    }
+    let hidden = sources.contains_key(&None);
+    names
+        .iter()
+        .find_map(|name| match sources.get(&Some(name.clone())) {
+            Some(true) => Some(format!("of `{name}`, a function")),
+            None if !hidden => Some(format!("of `{name}`, which is not in FROM")),
+            _ => None,
+        })
 }
 
 fn is_function(factor: &TableFactor) -> bool {
@@ -171,14 +185,10 @@ fn is_function(factor: &TableFactor) -> bool {
     )
 }
 
-fn is_table(factor: &TableFactor, ctes: &BTreeSet<String>) -> bool {
-    matches!(factor, TableFactor::Table { name, args: None, .. } if !ctes.contains(&object_name(name)))
-}
-
 #[derive(Default)]
 struct Queries {
     locked: Vec<Query>,
-    ctes: BTreeSet<String>,
+    ctes: FxHashSet<String>,
     united: bool,
 }
 
