@@ -101,10 +101,10 @@ impl Analyzer<'_> {
         if !self.judges_postgres() || !JSON_BUILDERS.contains(&name.as_str()) {
             return;
         }
-        let Some(sql) = type_name(returned) else {
-            return;
+        let other = |sql: &&str| {
+            category(sql).is_some_and(|c| !matches!(c, Category::String | Category::Json))
         };
-        if category(sql).is_some_and(|c| !matches!(c, Category::String | Category::Json)) {
+        if let Some(sql) = type_name(returned).filter(other) {
             let problem = format!("cannot return JSON from `{}` as {sql}", func.name);
             self.reject(&func.name, &problem);
         }
