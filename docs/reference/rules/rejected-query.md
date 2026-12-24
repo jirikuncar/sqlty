@@ -128,8 +128,9 @@ are judged in the `postgres` dialect, by PostgreSQL's type categories: numbers, 
 and times, booleans and intervals. Operators are judged in the `postgres` dialect too, for
 numbers, strings, booleans, dates, times, UUIDs, JSON and arrays; arithmetic with a date, a
 time, an interval or JSON is not judged, nor is a string literal in an `IN` list that also
-holds other values. MySQL and SQLite convert
-operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
+holds other values. String
+literals are judged in the `postgres` dialect, unless they hold a `%s` or `%(name)s` the driver
+may fill in. MySQL and SQLite convert operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:
 sqlite3 binds `NULL` to a skipped `?n`. Aggregate and window functions are judged in the

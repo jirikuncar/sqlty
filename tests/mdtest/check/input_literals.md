@@ -41,6 +41,15 @@ g = SQL("--sql\nSELECT id FROM files WHERE tags = '{a,b'::text[]")
 h = SQL("--sql\nUPDATE files SET sizes = '{1,a}'::int[] WHERE id = 1")
 # error: [rejected-query] "`'one'` is not valid input for PostgreSQL `integer`"
 i = SQL("--sql\nWITH one AS (SELECT id FROM files WHERE id = 'one'::int) SELECT id FROM one")
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `integer`"
+j = SQL("--sql\nINSERT INTO files (id) VALUES ('x'::int)")
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `integer`"
+k = SQL("--sql\nSELECT id FROM files LIMIT 'x'::int")
+# error: [rejected-query] "`'x'` is not valid input for PostgreSQL `integer`"
+l = SQL("--sql\nSELECT g FROM generate_series(1, 'x'::int) AS g")
+# error: [rejected-query] "`'{a}'` is not valid input for PostgreSQL `jsonb`"
+# error: [rejected-query] "`'{b}'` is not valid input for PostgreSQL `jsonb`"
+m = SQL("--sql\nSELECT $${a}$$::jsonb AS a, E'{b}'::jsonb AS b")
 
 j1 = SQL("--sql\nSELECT '{1,2}'::int[] AS b, JSONB '{}' AS d FROM files WHERE during && '[2025-01-01,)'::tstzrange AND flags = 'b101'::bit(3)")
 j2 = SQL("--sql\nSELECT 'today'::date AS a, 'infinity'::timestamptz AS b, 'anything'::text AS c, '12.5'::varchar(2) AS d")
@@ -57,6 +66,19 @@ a = SQL("--sql\nSELECT id FROM files WHERE doc = '[1,]'")
 # error: [rejected-query] "`'{1'` is not valid input for PostgreSQL `integer[]`"
 b = SQL("--sql\nINSERT INTO files (id, sizes) VALUES (1, '{1')")
 c = SQL("--sql\nSELECT doc - 'key' AS a, doc -> 'key' AS b FROM files WHERE doc ? 'key'")
+# error:
+```
+
+## Text the client changes first
+
+psycopg2 puts a parameter inside the quotes, and SQLAlchemy's `text()` reads `\:` as a colon.
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT now() - '%s days'::interval AS a")
+b = SQL("--sql\nSELECT id FROM files WHERE sizes = '{%s}'")
+c = SQL("--sql\nSELECT '{\"a\"\\:1}'::jsonb AS a")
 # error:
 ```
 

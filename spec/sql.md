@@ -257,7 +257,8 @@ In PostgreSQL, a string literal cast to a type (`'x'::type`, `CAST('x' AS type)`
 compared with a value of it or written to a column of it, MUST be reported as `rejected-query`
 when the type's input function rejects the text: numbers, booleans, `uuid`, `json`, `jsonb`,
 `bytea`, `bit`, dates, times, intervals, the built-in ranges and arrays of these. Text the server
-accepts MUST NOT be reported, so text whose validity needs more than its syntax is left alone. The
+accepts MUST NOT be reported, so text whose validity needs more than its syntax is left alone, and
+so is text holding a placeholder or an escaped colon the client replaces before it sends it. The
 operand of an arithmetic operator is not judged for a type whose operator may take another one.
 Verified by: tests/mdtest/check/input_literals.md
 

@@ -10,7 +10,8 @@ use std::borrow::Cow;
 use std::str::FromStr;
 
 use jiter::JsonErrorType::{
-    self, LoneLeadingSurrogateInHexEscape, RecursionLimitExceeded, UnexpectedEndOfHexEscape,
+    self, LoneLeadingSurrogateInHexEscape, NumberOutOfRange, RecursionLimitExceeded,
+    UnexpectedEndOfHexEscape,
 };
 use jiter::{Jiter, JiterErrorType};
 
@@ -22,7 +23,8 @@ pub fn problem(sql_type: &str, text: &str) -> Option<String> {
     }
     match sql_type {
         "JSON" => (!json(text, &UNREAD)).then(|| "not valid JSON".to_string()),
-        "JSONB" => (!json(text, &[RecursionLimitExceeded])).then(|| "not valid JSON".to_string()),
+        "JSONB" => (!json(text, &[NumberOutOfRange, RecursionLimitExceeded]))
+            .then(|| "not valid JSON".to_string()),
         _ if sql_type.starts_with("ARRAY<") => {
             (!array_literal(text)).then(|| "no array literal".to_string())
         }
@@ -30,7 +32,8 @@ pub fn problem(sql_type: &str, text: &str) -> Option<String> {
     }
 }
 
-const UNREAD: [JsonErrorType; 3] = [
+const UNREAD: [JsonErrorType; 4] = [
+    NumberOutOfRange,
     RecursionLimitExceeded,
     LoneLeadingSurrogateInHexEscape,
     UnexpectedEndOfHexEscape,
@@ -91,7 +94,10 @@ fn scalar(sql_type: &str, text: &str) -> Option<(&'static str, bool)> {
         "TIMESTAMPTZ" => ("timestamp with time zone", datetime(text, timestamp)),
         "INTERVAL" => ("interval", interval(text)),
         "JSON" => ("json", json(text, &UNREAD)),
-        "JSONB" => ("jsonb", json(text, &[RecursionLimitExceeded])),
+        "JSONB" => (
+            "jsonb",
+            json(text, &[NumberOutOfRange, RecursionLimitExceeded]),
+        ),
         "VARBINARY" => ("bytea", containers::bytea(text)),
         "BIT" => ("bit", containers::bits(text)),
         "VARBIT" => ("bit varying", containers::bits(text)),

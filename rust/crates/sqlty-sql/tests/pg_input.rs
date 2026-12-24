@@ -333,7 +333,9 @@ fn rejected_containers() {
 #[test]
 fn json_documents() {
     let deep = format!("{}{}", "[".repeat(5000), "]".repeat(5000));
+    let long = "9".repeat(5000);
     for text in [
+        &long,
         "null",
         " {\"a\": [1, -2.5e3, \"\\u00e9\"]}\n",
         "\"text\"",

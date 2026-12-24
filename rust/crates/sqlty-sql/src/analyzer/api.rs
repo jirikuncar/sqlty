@@ -552,6 +552,7 @@ impl Parsed {
         }
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
+        analyzer.check_cast_literals(stmt, self.input.text());
         let words = keywords_in(self.input.text());
         if words.with {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
