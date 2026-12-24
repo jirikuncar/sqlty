@@ -17,6 +17,9 @@ pub trait ArgTypes {
     /// Whether `expr` is a variable whose annotation excludes `None`, of a known type or not.
     fn excludes_none(&self, expr: &Expr, stack: &[Scope]) -> bool;
 
+    /// Whether `expr` is a parameter whose default is `None`, whatever its annotation.
+    fn defaults_to_none(&self, expr: &Expr, stack: &[Scope]) -> bool;
+
     /// The class of `self`, or of a variable or `self` attribute with an evident type, spelled
     /// as the module spells it, which is how its helper methods are looked up.
     fn receiver_class(&self, receiver: &Expr, stack: &[Scope]) -> Option<String>;
@@ -57,8 +60,9 @@ pub trait ArgTypes {
     /// [`ArgTypes::param`] with only the type of `expr` and whether it excludes `None`.
     fn typed_param(&self, key: Key, expr: &Expr, stack: &[Scope]) -> Param {
         let known = Param::of_kind(key, self.arg_type(expr, stack));
+        let typed = known.non_null || known.kind.is_none() && self.excludes_none(expr, stack);
         Param {
-            non_null: known.non_null || known.kind.is_none() && self.excludes_none(expr, stack),
+            non_null: typed && !self.defaults_to_none(expr, stack),
             ..known
         }
     }

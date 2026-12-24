@@ -719,6 +719,11 @@ def default(a: list[str] = None) -> None:
     # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
 
+def known_default(a: int = None, b: int = 1) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT %(v)s::int > 1 AS ok", Row, v=a)
+    fetch_all("SELECT %(v)s::int > 1 AS ok", Row, v=b)
+
 def hidden() -> None:
     Sequence = Optional
     a: Sequence[str] = None

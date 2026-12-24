@@ -100,6 +100,7 @@ pub struct Scan<'a> {
     pub(crate) types: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) parameters: HashSet<(Scope, &'a str)>,
     pub(crate) annotations: HashMap<(Scope, &'a str), &'a Expr>,
+    pub(crate) none_defaults: HashSet<(Scope, &'a str)>,
     pub(crate) inner: HashSet<(Scope, &'a str)>,
     pub(crate) generics: HashSet<(Scope, &'a str)>,
     pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
@@ -128,6 +129,7 @@ impl<'a> Scan<'a> {
                 types: HashMap::new(),
                 parameters: HashSet::new(),
                 annotations: HashMap::new(),
+                none_defaults: HashSet::new(),
                 inner: HashSet::new(),
                 generics: HashSet::new(),
                 attributes: HashMap::new(),
@@ -210,9 +212,9 @@ impl<'a> Scan<'a> {
             let default = parameter.default.as_deref();
             let key = (scope, parameter.parameter.name.as_str());
             self.parameters.insert(key);
-            if let Some(annotation) =
-                annotation.filter(|_| !default.is_some_and(Expr::is_none_literal_expr))
-            {
+            if default.is_some_and(Expr::is_none_literal_expr) {
+                self.none_defaults.insert(key);
+            } else if let Some(annotation) = annotation {
                 self.annotations.insert(key, annotation);
             }
             note(&mut self.types, key, class_name(annotation));
