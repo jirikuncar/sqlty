@@ -15,6 +15,7 @@ use sqlty_python::project::{
 };
 use sqlty_python::queries;
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::templates::may_mark;
 use sqlty_python::types::info::Dict;
 use sqlty_python::types::stdlib::Version;
 use sqlty_python::types::symbols::Source;
@@ -24,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::files::Shared;
 use crate::flags::Flags;
 use crate::module::{self, check_module, Checker};
-use crate::pool::{pool, STACK_RED_ZONE, STACK_SEGMENT};
+use crate::pool::{par_map, pool, STACK_RED_ZONE, STACK_SEGMENT};
 use crate::settings::{Directory, FileSettings, Function, Schemas};
 
 const READER_ROUNDS: usize = 4;
@@ -135,7 +136,8 @@ pub struct Options {
     pub extra_roots: Vec<PathBuf>,
     /// `--force-exclude`: the excludes apply to the paths named too.
     pub force_exclude: bool,
-    /// Whether the modules are parsed for checks; a rewrite reads only their text.
+    /// Whether the modules are parsed for checks; a rewrite parses them only when one
+    /// marks a t-string.
     pub parse: bool,
 }
 
@@ -1575,6 +1577,37 @@ impl Workspace {
         })
     }
 
+    /// The text `sqlty rewrite` writes of every module, in order, on all cores. The modules a
+    /// module imports are read only when one marks a t-string, whose fields they may type.
+    pub fn rewrite_all(&mut self) -> Result<Vec<String>, String> {
+        let mut modules = self.order.iter().filter_map(|path| self.modules.get(path));
+        let helpers = match modules.any(|module| may_mark(&module.text)) {
+            true => self.type_helpers()?,
+            false => vec![None; self.order.len()],
+        };
+        let mut work = Vec::with_capacity(helpers.len());
+        for (path, helpers) in self.order.clone().into_iter().zip(helpers) {
+            let settings = self.settings(&path)?;
+            work.push((path, settings, helpers));
+        }
+        let rewritten = par_map(&work, |(path, settings, helpers)| {
+            let module = (self.modules.get(path)).ok_or_else(|| path.display().to_string())?;
+            let checker = Checker::of(settings, helpers.as_deref());
+            let name = Some(module.source.name());
+            Ok(module::rewrite(&module.text, &checker, settings, name))
+        });
+        rewritten.into_iter().collect()
+    }
+
+    fn type_helpers(&mut self) -> Result<Vec<Option<Arc<HelperIndex>>>, String> {
+        if !self.parse {
+            self.parse = true;
+            self.refollow();
+        }
+        let prepared = self.prepared()?.into_iter();
+        Ok(prepared.map(|(.., helpers)| Some(helpers)).collect())
+    }
+
     /// [`module::statistics`] of every module, in order, on all cores.
     pub fn statistics_all(
         &mut self,
@@ -1836,11 +1869,14 @@ impl Workspace {
     /// `text` as `sqlty rewrite` writes it.
     pub fn rewrite(&mut self, path: &Path, text: &str) -> Result<String, String> {
         let settings = self.settings(path)?;
-        Ok(module::rewrite(
-            text,
-            &Checker::of(&settings, None),
-            &settings,
-        ))
+        if !may_mark(text) {
+            let checker = Checker::of(&settings, None);
+            return Ok(module::rewrite(text, &checker, &settings, None));
+        }
+        let (helpers, parsed) = self.updated(path, text, &settings);
+        let name = parsed.as_ref().and_then(|parsed| parsed.module.as_deref());
+        let checker = Checker::of(&settings, Some(&helpers));
+        Ok(module::rewrite(text, &checker, &settings, name))
     }
 
     /// `text` as `sqlty strip` writes it.

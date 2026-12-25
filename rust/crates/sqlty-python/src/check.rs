@@ -36,6 +36,7 @@ use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::scopes::{class_of, dotted, is_scalar, Key, Lines, Node, Param, Scope};
 use crate::source_types::Project;
+use crate::templates::{marked_in, Fields, Template};
 use crate::types::compat::{column_literal_values, extra_literals};
 use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
@@ -44,7 +45,7 @@ use crate::types::symbols::{bound_names, Source};
 use crate::types::ty::{Lit, Ty};
 use crate::unparse::unparse;
 use crate::variants::Line;
-use crate::{drivers, module, templates};
+use crate::{drivers, module};
 
 /// A finding of the SQL linter, which the caller runs.
 pub struct Lint {
@@ -1497,7 +1498,7 @@ pub fn query_calls(
         module,
         variants,
     };
-    let found = driver_calls_in(source, &facts, &types, reading);
+    let found = driver_calls_in(source, &facts, &types, marked_in(&facts, &types), reading);
     let mut seen: HashSet<Option<Span>> = calls.iter().map(|call| call.query_span).collect();
     calls.extend(
         found
@@ -1641,12 +1642,6 @@ fn named_as_wrapper(calls: Vec<(usize, String)>, wrapper: &str) -> Vec<usize> {
         .collect()
 }
 
-static MARKED_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(
-        r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#,
-    )
-});
-
 type TupleRow = (usize, String, &'static str, Span);
 type NoRows = (usize, &'static str, String, Span);
 
@@ -1711,6 +1706,7 @@ fn driver_calls_in<'a, 't>(
     source: &'a Source,
     facts: &ModuleFacts<'a>,
     types: &dyn Fn() -> &'t dyn crate::arg_types::ArgTypes,
+    templates: Vec<Template>,
     reading: Reading<'a, '_>,
 ) -> DriverCalls<'a> {
     let text = &*source.text;
@@ -1765,48 +1761,26 @@ fn driver_calls_in<'a, 't>(
             driver_calls.push(Call {
                 line: call.line,
                 query: Some(call.query),
-                row: None,
                 params: call.params,
-                end_line: None,
                 driver: Some(call.driver),
                 single: call.single,
-                dynamic: false,
-                reason: None,
-                variants: Vec::new(),
-                declared: None,
-                configured: false,
                 query_span: Some(call.query_span),
-                literal: false,
+                ..Call::default()
             });
         }
     }
-    if MARKED_TEMPLATE.is_match(text) {
-        for template in templates::of_in(text, facts.scan(), types()) {
-            let Some(query) = template.query.filter(|query| is_marked(query)) else {
-                continue;
-            };
-            let params = template.params.into_iter().enumerate();
-            driver_calls.push(Call {
-                line: template.line,
-                query: Some(query),
-                row: None,
-                params: Some(
-                    params
-                        .map(|(i, kind)| Param::of_kind(Key::Index(i + 1), kind))
-                        .collect(),
-                ),
-                end_line: None,
-                driver: compose::composer().map(|driver| driver.name),
-                single: None,
-                dynamic: false,
-                reason: None,
-                variants: Vec::new(),
-                declared: None,
-                configured: false,
-                query_span: Some(template.span),
-                literal: false,
-            });
-        }
+    for template in templates {
+        let Some(query) = template.query.filter(|query| is_marked(query)) else {
+            continue;
+        };
+        driver_calls.push(Call {
+            line: template.line,
+            query: Some(query),
+            params: Some(template.params),
+            driver: compose::composer().map(|driver| driver.name),
+            query_span: Some(template.span),
+            ..Call::default()
+        });
     }
     DriverCalls {
         read: driver_calls,
@@ -1905,7 +1879,6 @@ fn check_module(mut module: Module<'_, '_>) -> Found {
 /// line.
 pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     let settings = run.settings;
-    let analyses = Analyses::new(settings.options);
     let (options, rules) = (settings.options, settings.rules);
     let facts = ModuleFacts::new(source);
     let text = &*source.text;
@@ -1913,13 +1886,6 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     let import_line = options.style.import_line.as_str();
     let scan = std::cell::OnceCell::new();
     let scanned = || scan.get_or_init(|| Scan::new(text, wrapper));
-
-    let mut base = Vec::new();
-    if may_need_lexing(text, wrapper) {
-        let any_calls = any_calls_in(&facts, &options.style);
-        base = checker::check_source_with(scanned(), options, rules, &any_calls, &analyses);
-        checker::add_fix_imports(scanned(), text, options, &mut base);
-    }
 
     let types = std::cell::OnceCell::new();
     let types = || -> &dyn crate::arg_types::ArgTypes {
@@ -1930,6 +1896,16 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
             }))
         })
     };
+    let templates = marked_in(&facts, &types);
+    let analyses = Analyses::with_fields(options, Fields::of(&templates));
+
+    let mut base = Vec::new();
+    if may_need_lexing(text, wrapper) {
+        let any_calls = any_calls_in(&facts, &options.style);
+        base = checker::check_source_with(scanned(), options, rules, &any_calls, &analyses);
+        checker::add_fix_imports(scanned(), text, options, &mut base);
+    }
+
     let mut found = helper_calls_in(
         &facts,
         run.helpers,
@@ -1946,6 +1922,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         source,
         &facts,
         &types,
+        templates,
         Reading {
             helpers: run.helpers,
             module: run.settings.module,
@@ -1967,7 +1944,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
     });
     push_sqruff(&mut base, source, run);
     let queries: Vec<RowQuery> = if may_wrap(text, import_line) {
-        row_queries(scanned())
+        row_queries(scanned(), &analyses)
     } else {
         Vec::new()
     };

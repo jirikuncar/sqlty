@@ -627,28 +627,34 @@ fn transform(
     for path in &files {
         settings.push(workspace.settings(path)?);
     }
+    let rewritten = match kind {
+        Transform::Rewrite => workspace.rewrite_all()?,
+        Transform::Strip | Transform::Format => Vec::new(),
+    };
     let work: Vec<(&str, &FileSettings)> = files
         .iter()
         .zip(&settings)
         .map(|(path, settings)| (workspace.text(path).unwrap_or(""), &**settings))
         .collect();
-    let quiet = common.quiet;
-    let results = sqlty_project::par_map(&work, |(text, settings)| -> (String, Vec<Diagnostic>) {
-        match kind {
-            Transform::Rewrite => {
-                let warnings = match quiet {
-                    true => Vec::new(),
-                    false => sqlty_project::skipped_strings(text, settings),
-                };
-                (sqlty_project::rewritten(text, settings), warnings)
-            }
-            Transform::Strip => (sqlty_project::stripped(text, settings), Vec::new()),
-            Transform::Format => (sqlty_project::formatted(text, settings), Vec::new()),
-        }
-    });
+    let results = match kind {
+        Transform::Rewrite => rewritten,
+        Transform::Strip => sqlty_project::par_map(&work, |(text, settings)| {
+            sqlty_project::stripped(text, settings)
+        }),
+        Transform::Format => sqlty_project::par_map(&work, |(text, settings)| {
+            sqlty_project::formatted(text, settings)
+        }),
+    };
+    let warnings = match kind == Transform::Rewrite && !common.quiet {
+        true => sqlty_project::par_map(&work, |(text, settings)| {
+            sqlty_project::skipped_strings(text, settings)
+        }),
+        false => vec![Vec::new(); work.len()],
+    };
     let mut changed = 0;
-    for ((path, (original, settings)), result) in files.iter().zip(&work).zip(results) {
-        let (result, warnings) = result;
+    for (((path, (original, settings)), result), warnings) in
+        files.iter().zip(&work).zip(results).zip(warnings)
+    {
         for diag in warnings {
             let (rule, message) = (diag.rule.name(), &diag.message);
             host.err(&format!(

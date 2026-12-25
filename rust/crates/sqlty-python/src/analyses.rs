@@ -1,4 +1,6 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 
 use foldhash::{HashMap, HashSet};
@@ -14,7 +16,8 @@ use sqlty_sql::json::{JsonShape, JsonValue};
 use sqlty_sql::placeholders::percent_placeholders;
 
 use crate::options::Options;
-use crate::scopes::Key;
+use crate::scopes::{self, Key};
+use crate::templates::Fields;
 
 pub(crate) struct Analysis {
     pub(crate) parsed: Rc<Parsed>,
@@ -62,6 +65,7 @@ pub(crate) struct Analyses<'a> {
     options: &'a Options<'a>,
     known: RefCell<HashMap<String, Slot>>,
     unbound: RefCell<HashMap<String, String>>,
+    fields: Fields,
 }
 
 #[cfg(test)]
@@ -72,10 +76,15 @@ thread_local! {
 
 impl<'a> Analyses<'a> {
     pub(crate) fn new(options: &'a Options<'a>) -> Self {
+        Self::with_fields(options, Fields::default())
+    }
+
+    pub(crate) fn with_fields(options: &'a Options<'a>, fields: Fields) -> Self {
         Self {
             options,
             known: RefCell::default(),
             unbound: RefCell::default(),
+            fields,
         }
     }
 
@@ -124,10 +133,16 @@ impl<'a> Analyses<'a> {
         analysis
     }
 
+    pub(crate) fn sent<'q>(&self, query: &'q str, start: usize) -> Cow<'q, str> {
+        (self.fields.at(start))
+            .and_then(|fields| self.bind(Some(query), Some(fields)))
+            .map_or(Cow::Borrowed(query), Cow::Owned)
+    }
+
     pub(crate) fn bind(
         &self,
         query: Option<&str>,
-        params: Option<&[crate::scopes::Param]>,
+        params: Option<&[scopes::Param]>,
     ) -> Option<String> {
         let bound = bind(query, params, self.options.dialect.name())?;
         if let Some(query) = query.filter(|query| *query != bound) {
@@ -174,11 +189,7 @@ impl<'a> Analyses<'a> {
         params
     }
 
-    pub(crate) fn accepted_as_sent(
-        &self,
-        query: &str,
-        passed: &[crate::scopes::Param],
-    ) -> HashSet<Key> {
+    pub(crate) fn accepted_as_sent(&self, query: &str, passed: &[scopes::Param]) -> HashSet<Key> {
         let driver = by_dialect(Language::Python, self.options.dialect.name());
         let mut sent: HashMap<&Key, String> = HashMap::default();
         for (id, arg) in passed.iter().enumerate() {
@@ -191,7 +202,9 @@ impl<'a> Analyses<'a> {
         if sent.is_empty() {
             return HashSet::default();
         }
-        let filled = fill(query, |key| sent.get(key).map(String::as_str));
+        let filled = fill(query, percent_placeholders(query), |key| {
+            sent.get(key).map(String::as_str)
+        });
         let (dialect, schema) = self.routed(query);
         self.parse(&filled, dialect)
             .accepted_values(schema)
@@ -200,11 +213,7 @@ impl<'a> Analyses<'a> {
             .collect()
     }
 
-    pub(crate) fn conflicts(
-        &self,
-        query: &str,
-        passed: &[crate::scopes::Param],
-    ) -> [Vec<String>; 2] {
+    pub(crate) fn conflicts(&self, query: &str, passed: &[scopes::Param]) -> [Vec<String>; 2] {
         let mut params = self.params(query).unwrap_or_default();
         params.retain(|param| param.conflict.is_some());
         if params.is_empty() {
@@ -242,32 +251,41 @@ impl<'a> Analyses<'a> {
     }
 }
 
-fn bind(
+pub(crate) fn bind(
     query: Option<&str>,
-    params: Option<&[crate::scopes::Param]>,
+    params: Option<&[scopes::Param]>,
     dialect: &str,
 ) -> Option<String> {
     let query = query?;
-    let non_null: HashSet<&Key> = params
-        .unwrap_or_default()
-        .iter()
-        .filter(|param| param.non_null)
-        .map(|param| &param.key)
-        .collect();
-    if non_null.is_empty() {
+    let params = params.unwrap_or_default();
+    if !params.iter().any(|param| param.non_null) {
         return Some(query.to_string());
     }
+    let placeholders = percent_placeholders(query);
+    let is_index = |param: &&scopes::Param| matches!(param.key, Key::Index(_));
+    let counted = params.iter().filter(is_index).count() == placeholders.len();
+    let non_null: HashSet<&Key> = params
+        .iter()
+        .filter(|param| param.non_null && (counted || !is_index(param)))
+        .map(|param| &param.key)
+        .collect();
     let marker = if matches!(dialect.parse(), Ok(sqlty_sql::Dialect::Postgres(_))) {
         "$0"
     } else {
         "?0"
     };
-    Some(fill(query, |key| non_null.contains(key).then_some(marker)))
+    Some(fill(query, placeholders, |key| {
+        non_null.contains(key).then_some(marker)
+    }))
 }
 
-fn fill<'v>(query: &str, value: impl Fn(&Key) -> Option<&'v str>) -> String {
+fn fill<'v>(
+    query: &str,
+    placeholders: Vec<Range<usize>>,
+    value: impl Fn(&Key) -> Option<&'v str>,
+) -> String {
     let (mut filled, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
-    for range in percent_placeholders(query) {
+    for range in placeholders {
         let key = match query[range.clone()].strip_prefix("%(") {
             Some(named) => Key::Name(named[..named.len() - 2].to_string()),
             None => {

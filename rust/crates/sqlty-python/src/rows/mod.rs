@@ -238,11 +238,11 @@ pub fn check(source: &Arc<Source>, settings: &Settings<'_>) -> Found {
         return Found::default();
     }
     let scan = Scan::new(&*source.text, &settings.options.style.wrapper_name);
-    let queries = row_queries(&scan);
+    let analyses = Analyses::new(settings.options);
+    let queries = row_queries(&scan, &analyses);
     if queries.is_empty() {
         return Found::default();
     }
-    let analyses = Analyses::new(settings.options);
     let mut ctx = Check::new(source, settings, queries, Vec::new(), &[], analyses);
     ctx.typeddict_inheritance();
     ctx.structural(&HashMap::new());
@@ -250,8 +250,8 @@ pub fn check(source: &Arc<Source>, settings: &Settings<'_>) -> Found {
     ctx.finish()
 }
 
-pub(crate) fn row_queries(scan: &Scan<'_>) -> Vec<RowQuery> {
-    wrapped_queries(scan)
+pub(crate) fn row_queries(scan: &Scan<'_>, analyses: &Analyses<'_>) -> Vec<RowQuery> {
+    wrapped_queries(scan, analyses)
         .into_iter()
         .filter(|(_, name, _, _)| !name.starts_with("tuple[") || !tuple_classes(name).is_empty())
         .collect()
