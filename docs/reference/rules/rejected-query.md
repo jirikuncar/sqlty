@@ -38,6 +38,9 @@ In PostgreSQL it also reports a constant such as `'name'` or `1.5` in `ORDER BY`
 `DISTINCT ON`, a column in `LIMIT` or `OFFSET`, a set-returning function such as `unnest` in
 `WHERE`, `JOIN ... ON`, `HAVING`, `FILTER` or an aggregate, `array_append` and its kin on
 elements of another type, and `json_object(... RETURNING integer)`.
+In PostgreSQL it reports a row lock (`FOR UPDATE`, `FOR SHARE`) on rows that are not rows of a
+table: with `DISTINCT`, `GROUP BY`, `HAVING`, `UNION`, an aggregate, a window or set-returning
+function, on the nullable side of an outer join, or `OF` a name that `FROM` does not have.
 
 It also reports what one database rejects though a close one takes it: `RETURNING` in
 MySQL, and in MariaDB `UPDATE ... RETURNING`, the `->` and `->>` operators, `CAST(... AS
@@ -145,6 +148,8 @@ decimal. In SQLite, read a date part with `strftime`: `strftime('%Y', day)`. Fil
 aggregate in `HAVING`, on a window function in an outer query, and add `OVER (...)` to a window
 function. Sort by the column, not its quoted name, and call a set-returning function in `FROM`
 or in the select list of a subquery.
+Lock the rows in a subquery or a CTE and aggregate outside it; under an outer join, name the
+table to lock with `OF`.
 Write a view through its base table, or give it an `INSTEAD OF` trigger for the statement.
 Name the columns of a primary key, unique constraint or unique index in `ON CONFLICT`, and repeat
 the `WHERE` of a partial index.
