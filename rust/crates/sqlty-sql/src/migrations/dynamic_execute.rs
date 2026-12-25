@@ -369,26 +369,25 @@ impl<'a> Body<'a> {
     }
 
     fn carried_by(&self, pieces: &[Piece]) -> Parameters {
-        self.expression(pieces)
-            .map_or(0, |expr| self.reaches(&expr) & !NOT_TEXT)
+        let parsed = self.parsed(pieces).unwrap_or_default();
+        let select = match parsed.as_slice() {
+            [Statement::Query(query)] => query.body.as_select(),
+            _ => None,
+        };
+        match select.and_then(|select| select.projection.first()) {
+            Some(SelectItem::UnnamedExpr(expr)) => self.reaches(expr) & !NOT_TEXT,
+            _ => 0,
+        }
     }
 
-    fn expression(&self, pieces: &[Piece]) -> Option<Expr> {
+    fn parsed(&self, pieces: &[Piece]) -> Option<Vec<Statement>> {
         let (first, last) = (pieces.first()?, pieces.last()?);
         if pieces.iter().filter(|p| p.0 == Kind::Punct).count() > MAX_OPERATORS {
             return None;
         }
         let at = |text: &str| text.as_ptr() as usize - self.source.as_ptr() as usize;
         let text = self.source.get(at(first.1)..at(last.1) + last.1.len())?;
-        let parsed = parse_ddl(&format!("SELECT {text}"), SqlDialect::POSTGRES);
-        let projection = match parsed.unwrap_or_default().as_slice() {
-            [Statement::Query(query)] => query.body.as_select()?.projection.first()?.clone(),
-            _ => return None,
-        };
-        match projection {
-            SelectItem::UnnamedExpr(expr) => Some(expr),
-            _ => None,
-        }
+        parse_ddl(&format!("SELECT {text}"), SqlDialect::POSTGRES)
     }
 
     #[recursive::recursive]

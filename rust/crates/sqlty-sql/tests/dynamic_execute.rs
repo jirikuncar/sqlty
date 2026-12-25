@@ -203,6 +203,7 @@ fn variables_carry_parameters() {
         ("BEGIN BEGIN q := ''; EXCEPTION WHEN a THEN q := t; WHEN b THEN q := ''; END; EXECUTE q; END", true),
         ("BEGIN LOOP EXECUTE q; q := t; END LOOP; END", false),
         ("DECLARE", false),
+        ("DECLARE END; q text := t; BEGIN EXECUTE q; END", true),
         ("DECLARE q regclass := t; BEGIN EXECUTE q; END", false),
         ("DECLARE q CONSTANT pg_catalog.text := t; BEGIN EXECUTE q; END", true),
         ("DECLARE q int; BEGIN IF a THEN q := t; END IF; SELECT t INTO q; EXECUTE q; END", false),
@@ -265,6 +266,14 @@ fn long_expressions_are_not_read() {
         &format!("{}EXECUTE t;", "IF a THEN NULL; ".repeat(200))
     )
     .is_empty());
+}
+
+#[test]
+fn a_long_expression_needs_little_stack() {
+    let long = format!("{}t", "'a' || ".repeat(400));
+    let small = std::thread::Builder::new().stack_size(512 << 10);
+    let found = small.spawn(move || executes(&long)).unwrap().join();
+    assert_eq!(found.unwrap(), ["t"]);
 }
 
 #[test]
