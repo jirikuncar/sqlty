@@ -94,6 +94,22 @@ q = SQL[tuple[datetime.date]]("--sql\nSELECT coalesce(day, '2024-01-01') FROM ev
 r = SQL[tuple[str | None]]("--sql\nSELECT CASE WHEN id > %s THEN note ELSE %s END FROM events")
 ```
 
+psycopg sends a `UUID`, a `date` or a number with its PostgreSQL type, so where the call
+passes one, a cast converts the parameter instead of typing it for its other uses:
+
+```python
+import datetime
+
+import psycopg
+
+
+def find(conn: psycopg.Connection, day: datetime.date, text: str) -> None:
+    # error:
+    conn.execute("SELECT note FROM events WHERE note = %(x)s::text OR day = %(x)s", {"x": day})
+    # error: [rejected-query] "PostgreSQL cannot match parameter `x` types TEXT and DATE"
+    conn.execute("SELECT note FROM events WHERE note = %(x)s::text OR day = %(x)s", {"x": text})
+```
+
 ## Why is this bad?
 
 PostgreSQL rejects the query: `CASE types integer and date cannot be matched`,
@@ -132,6 +148,11 @@ operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:
 sqlite3 binds `NULL` to a skipped `?n`. Aggregate and window functions are judged in the
-`postgres` and `sqlite` dialects; an aggregate in a subquery that reads only outer columns
-belongs to the outer query, and is not judged. PostgreSQL also judges the windows a `WINDOW`
+`postgres` and `sqlite` dialects. An aggregate in a subquery that reads only outer columns
+belongs to the query those columns come from: PostgreSQL rejects it where that query holds the
+subquery in `WHERE`, `JOIN ... ON` or `GROUP BY`. SQLite does too, and also rejects it in the
+`WHERE` of a subquery with no `GROUP BY` and no aggregate in its select list. In the `sqlite`
+dialect it is not judged in a subquery's select list, which SQLite drops under `EXISTS`, nor in
+the `HAVING` of a subquery that reads a view, a CTE or a derived table, which some versions accept. One whose columns can't be placed, for want of a schema, is not judged.
+PostgreSQL also judges the windows a `WINDOW`
 definition names; SQLite only those a call uses.

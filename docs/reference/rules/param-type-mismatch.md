@@ -71,7 +71,8 @@ interchangeable. On PostgreSQL a `bool` is not a number and an `int` is not a
 `boolean`, since the server has no implicit cast between them; MySQL takes
 either. asyncpg encodes each argument as its parameter's type: it takes a
 `bool` for a number, but not a `str` for a number, a date or time, `bytes` or a list. A parameter with an explicit cast (`%s::text`) takes
-anything. `None` is reported only for a parameter stored in a `NOT NULL`
+anything. The other operand of an operator says what an untyped value would be, but psycopg
+sends a `date` as a date, so `day > %s - 7` takes one as well as an `int`. `None` is reported only for a parameter stored in a `NOT NULL`
 column. SQLite is dynamically typed: with `dialect = "sqlite"` only `None` is
 checked.
 

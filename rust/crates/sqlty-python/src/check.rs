@@ -4,7 +4,8 @@
 //!
 //! A module that does not parse gets what its strings alone tell ([`unparsed`]).
 
-use std::collections::{HashMap, HashSet};
+use std::cell::LazyCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -363,7 +364,7 @@ pub fn mismatch(
         return (nullable == Some(false)).then(|| "is not nullable, got None".to_string());
     }
     let expected = expected?;
-    let binary = driver.is_some_and(|driver| !driver.sends.is_empty());
+    let binary = driver.is_some_and(sqlty_drivers::Driver::encodes_inferred);
     if actual == "str" && !driver.is_some_and(|driver| driver.refuses_text_for(expected)) {
         return None;
     }
@@ -520,6 +521,25 @@ struct Module<'a, 'r> {
     literals: Option<HashSet<String>>,
 }
 
+#[derive(Default)]
+struct Conflicts {
+    settled: HashMap<String, BTreeSet<(Span, usize)>>,
+    open: HashMap<String, HashSet<usize>>,
+}
+
+impl Conflicts {
+    fn covers(&self, message: &str, span: Range<usize>) -> bool {
+        self.settled
+            .get(message)
+            .and_then(|calls| {
+                calls
+                    .range(..=((span.start, usize::MAX), usize::MAX))
+                    .next_back()
+            })
+            .is_some_and(|((_, end), _)| span.end <= *end)
+    }
+}
+
 impl<'a> Module<'a, '_> {
     fn dialect(&self) -> &'static str {
         self.run.settings.options.dialect.name()
@@ -579,6 +599,10 @@ impl<'a> Module<'a, '_> {
             };
             reports.push((rule, message, call.line, call.query_span));
         }
+        self.report_all(reports);
+    }
+
+    fn report_all(&mut self, reports: Vec<(Rule, String, usize, Option<Span>)>) {
         for (rule, message, line, span) in reports {
             self.ctx.report(rule, message, line, span);
         }
@@ -634,9 +658,7 @@ impl<'a> Module<'a, '_> {
                 }
             }
         }
-        for (rule, message, line, span) in reports {
-            self.ctx.report(rule, message, line, span);
-        }
+        self.report_all(reports);
     }
 
     fn param_diagnostics(
@@ -772,6 +794,7 @@ impl<'a> Module<'a, '_> {
             .is_some_and(|driver| driver.does(sqlty_drivers::Behaviour::UntypedParameters, None));
         let json_codecs =
             driver.is_some_and(|driver| driver.does(sqlty_drivers::Behaviour::JsonCodecs, None));
+        let accepted = LazyCell::new(|| self.ctx.analyses.accepted_as_sent(query, passed));
         for arg in &args {
             let Some(param) = find(&arg.key) else {
                 continue;
@@ -822,6 +845,7 @@ impl<'a> Module<'a, '_> {
                 postgres,
                 driver,
             )
+            .filter(|_| !accepted.contains(&arg.key))
             .or_else(|| {
                 arg.texts
                     .iter()
@@ -1154,9 +1178,7 @@ impl<'a> Module<'a, '_> {
                 reports.push((rule, message, call.line, call.query_span));
             }
         }
-        for (rule, message, line, span) in reports {
-            self.ctx.report(rule, message, line, span);
-        }
+        self.report_all(reports);
     }
 
     fn unread(&mut self) -> Vec<Unread> {
@@ -1207,16 +1229,63 @@ impl<'a> Module<'a, '_> {
         if !self.run.settings.rules.enabled().intersects(SQL_RULES) {
             return;
         }
+        let mut reports = Vec::new();
         for (query, line, span) in self.unread() {
             let analysis = self.ctx.analyses.of(&query);
-            for diagnostic in &analysis.diagnostics {
-                if !self.run.settings.rules.shows(diagnostic) {
-                    continue;
-                }
-                self.ctx
-                    .report(diagnostic.rule, diagnostic.message.clone(), line, span);
+            let shown = analysis.diagnostics.iter();
+            reports.extend(
+                shown
+                    .filter(|diagnostic| self.run.settings.rules.shows(diagnostic))
+                    .map(|found| (found.rule, found.message.clone(), line, span)),
+            );
+        }
+        if reports.iter().any(|report| report.0 == Rule::RejectedQuery) {
+            let conflicts = self.conflicts();
+            reports.retain(|(_, message, line, span)| {
+                let calls = conflicts.settled.get(message);
+                !span.is_some_and(|span| calls.is_some_and(|calls| calls.contains(&(span, *line))))
+            });
+        }
+        self.report_all(reports);
+    }
+
+    fn conflicts(&self) -> Conflicts {
+        let mut conflicts = Conflicts::default();
+        let calls = self.calls().map(|(call, _)| call).chain(&self.driver_calls);
+        let read = calls.filter_map(|call| Some((call, call.query.as_ref()?, call.query_span?)));
+        for (call, query, span) in read {
+            let passed = call.params.as_deref().unwrap_or_default();
+            let [settled, open] = self.ctx.analyses.conflicts(query, passed);
+            for message in settled {
+                conflicts
+                    .settled
+                    .entry(message)
+                    .or_default()
+                    .insert((span, call.line));
+            }
+            let lines = self.source.lines.line(span.0)..=self.source.lines.line(span.1);
+            for message in open {
+                conflicts
+                    .open
+                    .entry(message)
+                    .or_default()
+                    .extend(lines.clone());
             }
         }
+        conflicts
+    }
+
+    fn settle_marked(&self, reported: &mut Vec<Reported>) {
+        let rejected = |reported: &Reported| reported.diagnostic.rule == Rule::RejectedQuery;
+        if !reported.iter().any(rejected) {
+            return;
+        }
+        let conflicts = self.conflicts();
+        reported.retain(|Reported { diagnostic, .. }| {
+            let open = conflicts.open.get(&diagnostic.message);
+            open.is_some_and(|lines| lines.contains(&diagnostic.line))
+                || !conflicts.covers(&diagnostic.message, diagnostic.span.clone())
+        });
     }
 
     fn row_type_in(
@@ -1326,13 +1395,7 @@ impl<'a> Module<'a, '_> {
                         1 => types.into_iter().next().flatten(),
                         _ => None,
                     };
-                    Param {
-                        key,
-                        kind,
-                        texts: Vec::new(),
-                        items: None,
-                        class: None,
-                    }
+                    Param::of_kind(key, kind)
                 })
                 .collect();
             bindings.push((call.span, params));
@@ -1668,7 +1731,7 @@ fn driver_calls_in<'a, 't>(
         let mut reader = Reader::new(source, helpers, module, variants);
         let lines = Lines::new(text);
         let project = helpers.map(|helpers| (helpers, module));
-        let markers = std::cell::LazyCell::new(|| crate::helper_defs::marker_names(source));
+        let markers = LazyCell::new(|| crate::helper_defs::marker_names(source));
         for unread in unread {
             if runs_helper_query(unread.query, &unread.stack, scan, &markers, project) {
                 continue;
@@ -1729,13 +1792,7 @@ fn driver_calls_in<'a, 't>(
                 row: None,
                 params: Some(
                     params
-                        .map(|(i, kind)| Param {
-                            key: Key::Index(i + 1),
-                            kind,
-                            texts: Vec::new(),
-                            items: None,
-                            class: None,
-                        })
+                        .map(|(i, kind)| Param::of_kind(Key::Index(i + 1), kind))
                         .collect(),
                 ),
                 end_line: None,
@@ -1947,7 +2004,7 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         .filter(|call| matches!(call.params, Expr::Name(_) | Expr::Attribute(_)))
         .map(|call| unparse(call.params, text))
         .collect();
-    let passes = check_module(Module {
+    let module = Module {
         run,
         ctx: Check::new(source, settings, queries, named, &names, analyses),
         source,
@@ -1957,7 +2014,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         declared,
         rows,
         literals: None,
-    });
+    };
+    module.settle_marked(&mut out.diagnostics);
+    let passes = check_module(module);
     out.diagnostics.extend(passes.diagnostics);
     out.diagnostics.extend(tuple_rows);
     if !branched.is_empty() {

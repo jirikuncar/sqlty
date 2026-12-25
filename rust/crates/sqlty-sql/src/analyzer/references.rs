@@ -25,6 +25,13 @@ impl Analyzer<'_> {
             .retain_since(mark, |rule| rule != Rule::DeprecatedColumn);
     }
 
+    pub(super) fn check_rejected(&self, expr: &Expr, scope: &Scope) {
+        let mark = self.diag.mark();
+        self.check_references(expr, scope);
+        self.diag
+            .retain_since(mark, |rule| rule == Rule::RejectedQuery);
+    }
+
     pub(super) fn check_assigned(&self, assignment: &Assignment, scope: &Scope) {
         let (AssignmentTarget::Tuple(columns), Expr::Subquery(query)) =
             (&assignment.target, &assignment.value)
