@@ -6,6 +6,7 @@ import pytest
 
 from sqlty import SQLTemplate
 from sqlty._core import template_strings
+from sqlty.core import HelperIndex, ParsedSource, Settings, check_source, fix_source, rewrite_source
 
 MARKER = re.compile(r"\s*--\s?sql(?:\s|$)")
 
@@ -52,3 +53,19 @@ def test_repr_shows_the_template() -> None:
     user_id = 1
     query = SQLTemplate[tuple[int]](t"--sql\nSELECT {user_id}")
     assert repr(query) == f"SQLTemplate({query.template!r})"
+
+
+def test_rewrite_source_types_a_field_by_a_relative_import():
+    index = HelperIndex()
+    index.add("pkg.ids", 'from typing import NewType\nUserId = NewType("UserId", int)\n')
+    settings = Settings(helpers=index)
+    source = ParsedSource(
+        "from .ids import UserId\n"
+        "def f(user: UserId):\n"
+        '    return t"--sql\\nSELECT {user}::int AS n"\n',
+        "pkg.app",
+    )
+    rewritten = rewrite_source(source, settings)
+    assert "SQLTemplate[tuple[int]](" in rewritten
+    assert rewritten == fix_source(source, settings)
+    assert check_source(ParsedSource(rewritten, "pkg.app"), settings) == []

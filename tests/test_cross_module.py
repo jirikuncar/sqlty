@@ -5,7 +5,7 @@ import contextlib
 
 import pytest
 
-from sqlty.core import HelperIndex, ParsedSource, Settings, check_source, fix_source, rewrite_source
+from sqlty.core import HelperIndex, ParsedSource, Settings, check_source
 from tests._core_views import main
 
 SCHEMA = """\
@@ -156,22 +156,6 @@ def test_modules_are_parsed_once_and_only_when_referenced(monkeypatch):
     assert [d["rule"] for d in diagnostics] == ["column-type-mismatch"]
     assert IDS not in parses
     assert not any("not_parsed_unless_referenced" in p for p in parses)
-
-
-def test_rewrite_source_types_a_field_by_a_relative_import():
-    index = HelperIndex()
-    index.add("pkg.ids", IDS)
-    settings = Settings(helpers=index)
-    source = ParsedSource(
-        "from .ids import UserId\n"
-        "def f(user: UserId):\n"
-        '    return t"--sql\\nSELECT {user}::int AS n"\n',
-        "pkg.app",
-    )
-    rewritten = rewrite_source(source, settings)
-    assert "SQLTemplate[tuple[int]](" in rewritten
-    assert rewritten == fix_source(source, settings)
-    assert check_source(ParsedSource(rewritten, "pkg.app"), settings) == []
 
 
 def test_without_index_unresolved_names_are_not_reported():
