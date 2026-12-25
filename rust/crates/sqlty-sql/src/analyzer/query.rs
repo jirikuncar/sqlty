@@ -210,15 +210,7 @@ impl<'a> Analyzer<'a> {
             | SetExpr::Delete(stmt)
             | SetExpr::Merge(stmt) => self.statement_columns(stmt, collector),
             body => {
-                let keys = match &query.order_by {
-                    Some(order_by) => match &order_by.kind {
-                        OrderByKind::Expressions(keys) => {
-                            keys.iter().map(|key| &key.expr).collect()
-                        }
-                        OrderByKind::All(_) => Vec::new(),
-                    },
-                    None => Vec::new(),
-                };
+                let keys = order_keys(query);
                 if let (SetExpr::Select(select), false) = (body, keys.is_empty()) {
                     self.check_clause_names(select, &keys)?;
                     self.check_distinct_on(select, &keys);
@@ -228,8 +220,9 @@ impl<'a> Analyzer<'a> {
                 }
                 let columns = self.set_columns(body, collector.as_deref_mut())?;
                 if let Some(columns) = &columns {
-                    self.check_positions("ORDER BY", keys, columns);
+                    self.check_positions("ORDER BY", keys.iter().copied(), columns);
                 }
+                self.check_constant_keys("ORDER BY", &keys);
                 self.check_limit(query, &Scope::new());
                 if let Some(collector) = collector {
                     collector.collect(self, |plain, out| plain.limit_params(query, out));
@@ -353,6 +346,7 @@ impl<'a> Analyzer<'a> {
                 }
             }
             analyzer.check_grouping(select, &scope);
+            analyzer.check_grouped_constants(select);
             analyzer.check_misplaced_calls(select, &scope);
             analyzer.check_fanout(select, &scope);
             analyzer.check_cross_join(select, &scope);
@@ -416,6 +410,9 @@ impl<'a> Analyzer<'a> {
     ) -> Inferred<Option<Vec<Column>>> {
         let mut branches = Vec::new();
         for (branch, closed) in set_leaves(body) {
+            if let SetExpr::Values(values) = branch {
+                self.check_row_lengths(values);
+            }
             if let (SetExpr::Values(values), Some(collector)) = (branch, collector.as_deref_mut()) {
                 collector.collect(self, |plain, out| plain.values_params(values, out));
             }
@@ -1016,6 +1013,13 @@ pub(super) fn shorten(text: &str) -> String {
     match text.char_indices().nth(MAX) {
         Some((end, _)) => format!("{}...", &text[..end]),
         None => text.to_string(),
+    }
+}
+
+pub(super) fn order_keys(query: &Query) -> Vec<&Expr> {
+    match query.order_by.as_ref().map(|order_by| &order_by.kind) {
+        Some(OrderByKind::Expressions(keys)) => keys.iter().map(|key| &key.expr).collect(),
+        _ => Vec::new(),
     }
 }
 

@@ -577,6 +577,7 @@ impl Parsed {
         }
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
+        analyzer.check_cast_literals(stmt, self.input.text());
         let words = keywords_in(self.input.text());
         if words.with {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
@@ -594,6 +595,9 @@ impl Parsed {
                     .diag
                     .warn(NameDiagnostic::new(Rule::MissingWhere, message));
             }
+        }
+        if self.dialect == SqlDialect::POSTGRES && words.locks {
+            analyzer.check_row_locks(stmt);
         }
         if matches!(self.dialect, SqlDialect::Postgres(_)) && words.guards {
             for (rule, message, span) in super::security::findings(stmt) {
@@ -861,9 +865,11 @@ struct Keywords {
     with: bool,
     writes: bool,
     guards: bool,
+    locks: bool,
 }
 
 const WRITES: [&str; 2] = ["update", "delete"];
+const LOCKS: [&str; 1] = ["for"];
 
 static KEYWORD_SEARCH: LazyLock<AhoCorasick> = LazyLock::new(keyword_search);
 
@@ -872,6 +878,7 @@ fn keyword_search() -> AhoCorasick {
     let words = ["with"]
         .iter()
         .chain(&WRITES)
+        .chain(&LOCKS)
         .chain(&super::security::GUARDS);
     AhoCorasick::builder()
         .ascii_case_insensitive(true)
@@ -885,6 +892,7 @@ fn keywords_in(text: &str) -> Keywords {
         match word.pattern().as_usize() {
             0 => found.with = true,
             n if n <= WRITES.len() => found.writes = true,
+            n if n <= WRITES.len() + LOCKS.len() => found.locks = true,
             _ => found.guards = true,
         }
     }

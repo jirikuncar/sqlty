@@ -301,18 +301,14 @@ fn row_lock(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
         }
         Some(j)
     };
-    let Some(first) = name_end(mode + 2) else {
-        return;
-    };
-    let mut last = first;
-    while tokens.get(last + 1).is_some_and(|t| t.kind == Kind::Comma) {
-        match name_end(last + 2) {
-            Some(end) => last = end,
-            None => break,
-        }
-    }
-    if last > first {
-        edits.push((tokens[first].end, tokens[last].end, String::new()));
+    let next = format!(" FOR {} OF", text(mode));
+    let mut last = name_end(mode + 2);
+    while let Some(comma) = last
+        .and_then(|last| tokens.get(last + 1))
+        .filter(|token| token.kind == Kind::Comma)
+    {
+        edits.push((comma.start, comma.end, next.clone()));
+        last = last.and_then(|last| name_end(last + 2));
     }
 }
 

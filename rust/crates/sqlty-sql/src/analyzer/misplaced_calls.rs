@@ -19,12 +19,14 @@ enum Call {
     Aggregate,
     Window,
     WindowWithoutOver,
+    SetReturning,
 }
 
 #[derive(Clone, Copy)]
 struct Allows {
     aggregates: bool,
     windows: bool,
+    sets: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -60,6 +62,7 @@ impl fmt::Display for Clause {
 const NOTHING: Allows = Allows {
     aggregates: false,
     windows: false,
+    sets: false,
 };
 
 impl Analyzer<'_> {
@@ -73,6 +76,7 @@ impl Analyzer<'_> {
         let everything = Allows {
             aggregates: true,
             windows: true,
+            sets: true,
         };
         for item in &select.projection {
             if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
@@ -109,16 +113,25 @@ impl Analyzer<'_> {
                 check(
                     self.aliased(key, select, scope).unwrap_or(key),
                     Clause::GroupBy,
-                    NOTHING,
+                    Allows {
+                        sets: true,
+                        ..NOTHING
+                    },
                 );
             }
         }
         if let Some(having) = &select.having {
             let aggregates = Allows {
                 aggregates: true,
-                windows: false,
+                ..NOTHING
             };
             check(having, Clause::Having, aggregates);
+        }
+    }
+
+    pub(super) fn check_written_rows(&self, selection: &Expr, scope: &Scope) {
+        if let Some(database) = self.placing_database() {
+            self.check_calls(selection, scope, database, Clause::Where, NOTHING);
         }
     }
 
@@ -174,6 +187,22 @@ impl Analyzer<'_> {
         found || !matches!(&select.group_by, GroupByExpr::Expressions(keys, _) if keys.is_empty())
     }
 
+    pub(super) fn placed_call(&self, node: &impl Visit) -> Option<&'static str> {
+        let mut found = None;
+        let _ = node.visit(&mut Calls::new(|call, func| {
+            let kind = match self.call_kind(call, func) {
+                _ if !func.within_group.is_empty() => Some("with aggregate functions"),
+                Some(Call::Aggregate) => Some("with aggregate functions"),
+                Some(Call::Window | Call::WindowWithoutOver) => Some("with window functions"),
+                _ => (self.is_set_returning(func))
+                    .then_some("with set-returning functions in the select list"),
+            };
+            found = found.or(kind);
+            false
+        }));
+        found
+    }
+
     fn reads_tables_only(&self, scope: &Scope) -> bool {
         (scope.iter().filter_map(|source| source.table.named()))
             .all(|table| self.virtual_columns(table).is_none())
@@ -223,6 +252,13 @@ impl Analyzer<'_> {
                         self.check_calls(&func.filter, scope, database, Clause::Filter, NOTHING);
                     }
                 }
+                Some(Call::SetReturning) if !allows.sets => {
+                    self.record_misplaced(
+                        call,
+                        format!("{database} rejects set-returning functions in {place}"),
+                    );
+                }
+                Some(Call::SetReturning) => return false,
                 Some(Call::Window) | None => {}
             }
             kind.is_some()
@@ -253,7 +289,7 @@ impl Analyzer<'_> {
 
     fn call_kind(&self, call: &Expr, func: &Function) -> Option<Call> {
         let [name] = func.name.0.as_slice() else {
-            return None;
+            return self.returns_set(func).then_some(Call::SetReturning);
         };
         let name = name.as_ident()?;
         let count = match &func.args {
@@ -274,8 +310,13 @@ impl Analyzer<'_> {
             (Some(_), ..) => Some(Call::Window),
             (None, true, _) if func.within_group.is_empty() => Some(Call::WindowWithoutOver),
             (None, _, true) => Some(Call::Aggregate),
+            _ if self.returns_set(func) => Some(Call::SetReturning),
             _ => None,
         }
+    }
+
+    fn returns_set(&self, func: &Function) -> bool {
+        matches!(self.dialect, SqlDialect::Postgres(_)) && self.is_set_returning(func)
     }
 
     fn aggregate_barred(

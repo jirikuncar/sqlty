@@ -718,6 +718,7 @@ impl Statement<'_> {
         {
             at += 3;
         }
+        at += usize::from(pieces.get(at).is_some_and(|p| is_word(p, "only")));
         name_parts(&pieces[at..]).0
     }
 
@@ -1178,6 +1179,10 @@ fn path_list(text: &str) -> Vec<String> {
         .map(unquote)
         .filter(|name| !name.is_empty())
         .collect()
+}
+
+pub(crate) fn name_path(text: &str) -> Vec<String> {
+    text.split('.').map(unquote).collect()
 }
 
 fn unquote(text: &str) -> String {
