@@ -1,0 +1,4 @@
+[[pattern]]
+match = ["column __name timestamp", "column __name timestamp without time zone"]
+message = "`{name}` is `{type}`, a time without its zone that each session reads in its own: declare it `TIMESTAMPTZ`"
+fix.type = "TIMESTAMPTZ"

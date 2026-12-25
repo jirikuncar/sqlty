@@ -30,7 +30,7 @@ GRANT SELECT ON users TO PUBLIC;
 -- error: [broad-grant] "`GRANT ALL` also gives `TRUNCATE`, `REFERENCES` and `TRIGGER`: grant only the privileges the role uses, such as `SELECT, INSERT, UPDATE`"
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO app;
 GRANT SELECT ON users TO app;
--- error: [privileged-role] "gives the role `CREATEROLE`, `REPLICATION`, which skip privileges or row-level security that guard the data: grant an application role only what it uses"
+-- error: [privileged-role] "gives the role `CREATEROLE`, `REPLICATION`: this skips privileges or row-level security that guard the data: grant an application role only what it uses"
 -- error: [role-password] "a password in a schema file is in the repository and every copy of it: set it outside the migrations, with `\password` or from a secret store"
 CREATE USER ops CREATEROLE REPLICATION ENCRYPTED PASSWORD 'SCRAM-SHA-256$4096:abc';
 CREATE ROLE app NOSUPERUSER PASSWORD NULL;

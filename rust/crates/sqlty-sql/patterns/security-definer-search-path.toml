@@ -1,0 +1,6 @@
+[[pattern]]
+match = ["CREATE __kind __name __rest", "CREATE OR REPLACE __kind __name __rest"]
+where.kind = ["FUNCTION", "PROCEDURE"]
+contains = ["SECURITY DEFINER"]
+lacks = ["SET search_path"]
+message = "{kind} `{name}` runs `SECURITY DEFINER` with the caller's `search_path`, so a caller who can create objects in a schema on it runs their own code as the owner: add `SET search_path = pg_catalog, pg_temp`"

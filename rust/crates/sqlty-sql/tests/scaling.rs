@@ -10,6 +10,7 @@ use sqlty_sql::analyzer::{
     signature_help, SchemaData,
 };
 use sqlty_sql::highlight::highlight;
+use sqlty_sql::migrations;
 
 fn schema() -> String {
     let columns: Vec<String> = (0..2048).map(|i| format!("c{i} INT")).collect();
@@ -100,6 +101,34 @@ fn checked(sql: &str, schema: &SchemaData) -> Measured {
 
 fn loaded(ddl: &str) -> Measured {
     vec![("load", best(|| load_schema_with_skipped(ddl, "postgres")))]
+}
+
+fn migrated(n: usize) -> Measured {
+    let columns: Vec<String> = (0..n)
+        .map(|i| format!("c{i} TIMESTAMP(3) CHECK (true)"))
+        .collect();
+    let options = "SECURITY INVOKER ".repeat(n);
+    let grantees: Vec<String> = (0..n).map(|i| format!("r{i}")).collect();
+    let statements = [
+        (
+            "columns",
+            format!("CREATE TABLE t ({})", columns.join(", ")),
+        ),
+        (
+            "words",
+            format!("CREATE FUNCTION f() {options} SECURITY DEFINER"),
+        ),
+        (
+            "privileges",
+            format!("CREATE ROLE r {}", "SUPERUSER ".repeat(n)),
+        ),
+        (
+            "grantees",
+            format!("GRANT ALL ON t TO {}", grantees.join(", ")),
+        ),
+    ];
+    let time = |sql: &str| best(|| migrations::check("", &[sql]));
+    statements.map(|(name, sql)| (name, time(&sql))).to_vec()
 }
 
 fn within_linear(small: Duration, large: Duration) -> bool {
@@ -290,7 +319,7 @@ fn nested_composites(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 16] = [
+const CASES: [Case; 17] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -307,6 +336,7 @@ const CASES: [Case; 16] = [
     Case { name: "check arms", small: 16, large: 256, measure: check_arms },
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
     Case { name: "nested composites", small: 128, large: 2048, measure: nested_composites },
+    Case { name: "migrated", small: 1000, large: 16_000, measure: migrated },
 ];
 
 #[test]

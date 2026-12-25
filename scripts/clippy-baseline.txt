@@ -323,9 +323,6 @@ rust/crates/sqlty-sql/src/migrations.rs clippy::indexing_slicing 18
 rust/crates/sqlty-sql/src/migrations.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-sql/src/migrations.rs clippy::string_slice 2
 rust/crates/sqlty-sql/src/migrations.rs clippy::too_many_lines 5
-rust/crates/sqlty-sql/src/migrations/security.rs clippy::indexing_slicing 2
-rust/crates/sqlty-sql/src/migrations/security.rs clippy::too_many_lines 1
-rust/crates/sqlty-sql/src/migrations/style.rs clippy::indexing_slicing 2
 rust/crates/sqlty-sql/src/pg_input.rs clippy::indexing_slicing 4
 rust/crates/sqlty-sql/src/pg_input.rs clippy::string_slice 15
 rust/crates/sqlty-sql/src/placeholders.rs clippy::indexing_slicing 12

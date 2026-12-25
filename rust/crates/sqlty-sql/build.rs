@@ -1,8 +1,6 @@
-//! Compiles the inference rules in `rules/**/*.inference.toml` into
-//! `$OUT_DIR/inference_rules.rs`, which `src/analyzer/inference.rs` includes.
-//!
-//! The rules become static data and one `match` on the operator, so the analyzer reads
-//! no file and parses nothing at run time. See `rules/README.md` for the format.
+//! Compiles the inference rules (`rules/README.md`), the rule patterns
+//! (`patterns/README.md`) and the function catalogs into static data in `$OUT_DIR`, so
+//! nothing is read or parsed at run time.
 
 #![expect(
     clippy::disallowed_methods,
@@ -18,6 +16,8 @@ use std::{env, fs};
 mod functions;
 #[path = "rules/compile.rs"]
 mod inference;
+#[path = "patterns/compile.rs"]
+mod patterns;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -43,6 +43,11 @@ fn main() {
         function_catalog(&crate_dir),
     )
     .unwrap();
+    fs::write(
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join("rule_patterns.rs"),
+        rule_patterns(&crate_dir),
+    )
+    .unwrap();
     let volatility = crate_dir.join("functions/postgres-volatility.txt");
     println!("cargo:rerun-if-changed={}", volatility.display());
     let text = fs::read_to_string(&volatility).unwrap();
@@ -52,6 +57,25 @@ fn main() {
             .unwrap_or_else(|e| panic!("volatility: {e}")),
     )
     .unwrap();
+}
+
+fn rule_patterns(crate_dir: &Path) -> String {
+    let dir = crate_dir.join("patterns");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files: Vec<(String, String)> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "toml")
+        })
+        .map(|path| {
+            let text = fs::read_to_string(&path).unwrap();
+            (path.display().to_string().replace('\\', "/"), text)
+        })
+        .collect();
+    files.sort();
+    patterns::compile(&files).unwrap_or_else(|e| panic!("rule patterns: {e}"))
 }
 
 const CATALOGS: &[&str] = &["postgres", "duckdb", "mysql", "mariadb", "sqlite"];

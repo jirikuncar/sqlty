@@ -1,0 +1,4 @@
+[[pattern]]
+match = "column __name __type"
+where.type = ["regcollation", "regconfig", "regdictionary", "regnamespace", "regoper", "regoperator", "regproc", "regprocedure"]
+message = "`{name}` is `{type}`, whose stored OIDs `pg_upgrade` cannot carry over, so it refuses the database: store an `oid` or the object's name"

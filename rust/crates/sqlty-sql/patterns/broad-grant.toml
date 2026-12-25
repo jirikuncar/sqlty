@@ -1,0 +1,11 @@
+[[pattern]]
+match = "GRANT __privileges ON __objects TO PUBLIC"
+message = "grants to `PUBLIC`, every role of the cluster, present and future: grant to the role that needs it"
+
+[[pattern]]
+match = ["GRANT ALL ON TABLE __objects TO __roles", "GRANT ALL ON ALL TABLES IN SCHEMA __objects TO __roles"]
+message = "`GRANT ALL` also gives `TRUNCATE`, `REFERENCES` and `TRIGGER`: grant only the privileges the role uses, such as `SELECT, INSERT, UPDATE`"
+
+[[pattern]]
+match = "GRANT ALL ON __objects TO __roles"
+message = "`GRANT ALL` gives every privilege of the object, present and future: grant only the privileges the role uses"

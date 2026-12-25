@@ -1,0 +1,4 @@
+[[pattern]]
+match = "DROP __kind __rest"
+where.kind = ["SCHEMA", "DATABASE"]
+message = "`DROP {KIND}` deletes everything in it at once: run it as a separate, reviewed step, not in a migration"

@@ -40,16 +40,17 @@ has no page, an unknown key or named condition, a wildcard that `match` does not
 `fix` on a rule whose page is not `fixable`, and a pattern that an earlier one of its rule
 always precedes. No pattern is read at run time, and none comes from a project's
 configuration.
-Status: planned (plans/2026-12-25-migration-rule-patterns.md)
+Verified by: rust/crates/sqlty-sql/tests/pattern_compiler.rs
 
 r[diagnostics.rules.patterns.match]
 A pattern MUST match one of four subjects, named by how `match` starts: `column`, each
 column that `CREATE TABLE` or `ADD COLUMN` defines and the new type of `ALTER COLUMN ...
-TYPE`; `CHECK`, each `CHECK` constraint of a table; `GRANT`, each grant, a listed role or
-privilege matching when any of the list does; anything else, the words of a statement,
+TYPE`; `CHECK`, each `CHECK` constraint of a table; `GRANT`, each grant, one whose roles
+include `PUBLIC` being a grant to `PUBLIC`; anything else, the words of a statement,
 whether or not SQLTy can parse the rest of it. Comments and the case of keywords MUST NOT
-matter, and a word in a string or a quoted name MUST NOT match a keyword. `__name` matches
-one name with its schema, any other `__x` one part, `__rest` the remaining words. A column
+matter, and a word in a string or a quoted name MUST NOT match a keyword. `__x` matches
+the words up to the word that follows it in the pattern, else one name with its schema;
+`__rest` matches the remaining words. A column
 type matches without its schema, by the innermost element of an array, and with any modifier
 unless the pattern has one. For each subject the first pattern of a rule that matches
 reports, once; the patterns of different rules never hide each other. A `fix` replaces the
@@ -60,7 +61,7 @@ r[diagnostics.rules.patterns.cost]
 Matching MUST read each statement once for all patterns: its time grows at most linearly
 with the words of the statement and does not grow with the number of patterns that share no
 word with it.
-Status: planned (plans/2026-12-25-migration-rule-patterns.md)
+Verified by: rust/crates/sqlty-sql/tests/scaling.rs
 
 r[diagnostics.rules.groups]
 Every rule MUST belong to one group: `row-type`, `query`, `names`, `rewrite`, `params`,

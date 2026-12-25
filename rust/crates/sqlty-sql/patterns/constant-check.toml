@@ -1,0 +1,4 @@
+[[pattern]]
+match = "CHECK (__expr)"
+where.expr = "always-true"
+message = "`CHECK ({expr})` is true or null for every row, so it rejects nothing: drop the part that always holds"

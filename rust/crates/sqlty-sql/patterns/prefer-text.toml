@@ -1,0 +1,3 @@
+[[pattern]]
+match = ["column __name varchar(__n)", "column __name character varying(__n)"]
+message = "`{name}` is `{type}`: raising the limit later changes the column type; declare it `TEXT` with a `CHECK (char_length({name}) <= n)`"

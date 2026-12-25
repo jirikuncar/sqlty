@@ -17,8 +17,7 @@
 //! a statement takes that blocks writes is named with its mode and what that mode blocks.
 
 mod locks;
-mod security;
-mod style;
+mod patterns;
 pub(crate) mod volatility;
 
 use std::cell::LazyCell;
@@ -222,8 +221,7 @@ impl Model {
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
             if new {
-                found.extend(style::judge(&stmt, parsed.as_ref(), sql, &span, &tokens));
-                found.extend(security::judge(parsed.as_ref(), &tokens, &span));
+                found.extend(patterns::judge(&stmt, parsed.as_ref(), sql, &span, &tokens));
                 let mut report = |rule: Rule, message: String| {
                     found.push(Finding {
                         rule,

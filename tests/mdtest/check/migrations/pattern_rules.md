@@ -54,7 +54,7 @@ security = "warn"
 -- error: [broad-grant] "grants to `PUBLIC`, every role of the cluster, present and future: grant to the role that needs it"
 GRANT ALL ON users TO app, PUBLIC;
 -- error: [broad-grant] "`GRANT ALL` gives every privilege of the object, present and future: grant only the privileges the role uses"
-GRANT ALL ON SCHEMA public TO app;
+GRANT ALL ON SCHEMA public TO app, "public";
 ```
 
 ## Column patterns
@@ -76,4 +76,20 @@ CREATE TABLE teams (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY);
 ```sql migration
 -- error: [prefer-text] "`tags` is `varchar(20)[]`: raising the limit later changes the column type; declare it `TEXT` with a `CHECK (char_length(tags) <= n)`"
 CREATE TABLE notes (title VARCHAR, tags VARCHAR(20)[]);
+```
+
+### A column named like its type
+
+```sql migration
+-- error: [prefer-timestamptz] "`timestamp` is `timestamp`, a time without its zone that each session reads in its own: declare it `TIMESTAMPTZ`"
+-- error: [prefer-text] "`character` is `character varying(20)`: raising the limit later changes the column type; declare it `TEXT` with a `CHECK (char_length(character) <= n)`"
+CREATE TABLE marks (timestamp timestamp, "character" character varying(20));
+```
+
+### An array is no key, a type is found behind its schema
+
+```sql migration
+CREATE TABLE sets (ids INT[] PRIMARY KEY, more SERIAL[]);
+-- error: [prefer-identity] "key `id` is `int4`, which runs out at 2147483647: declare it `BIGINT GENERATED ALWAYS AS IDENTITY` (PostgreSQL 10 or later)"
+CREATE TABLE parts (id pg_catalog.int4 PRIMARY KEY);
 ```
