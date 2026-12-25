@@ -158,6 +158,23 @@ interval text that may hold a value, what `json` and `jsonb` reject beyond the s
 JSON, and `json` text after a lone surrogate escape.
 Verified by: tests/mdtest/check/param_text.md, tests/mdtest/check/typed_params.md, tests/mdtest/check/param_counts.md, tests/mdtest/check/param_types.md, tests/mdtest/check/repeated_params.md
 
+r[hosts.python.sql.sent-types]
+In PostgreSQL, an argument for a `%s` or `%(name)s` placeholder whose type psycopg sends with
+the value (`UUID`, `date`, `datetime`, `time`, `timedelta`, `Decimal`, `int`, `float`,
+`bool`) gives its parameter that type before the query does. A finding that rests on the
+type the query alone gives the parameter (`rejected-query` for uses that do not match,
+`param-type-mismatch`) MUST NOT be reported when each use of the parameter is one PostgreSQL
+is known to accept for the sent type: a cast to text, `IS [NOT] NULL`, or, alone or in
+arithmetic SQLTy types, a comparison with a type of the same category (a time and an
+interval are not) or an item of the outermost select list. Any other use (another cast, a
+function argument, a stored value, a JSON or array operator) MUST keep the finding, and so
+MUST another query on the line that has it. A `str`, `None`, a type that may be `None`
+and an unknown type are sent as unknown, so the query types them, as it does every parameter
+of a driver that sends them untyped. A `--sql` string is judged with the arguments of the
+call it is written in. Go and TypeScript drivers send no type of their own, so this holds
+for Python only.
+Verified by: tests/mdtest/check/sent_param_types.md
+
 r[hosts.python.sql.argument-none]
 A placeholder MUST be non-null for a call when the argument it binds excludes `None`: its
 type is known and not `None`, or its annotation, that of a parameter or variable bound once,
@@ -167,7 +184,7 @@ an undecorated class of the checked modules whose bases are all such classes, a 
 and a union or alias of only these exclude `None`; a type without a spelling the parameter checks compare gets no `param-type-mismatch`. `None`,
 `Optional`, a union with `None`, `Any`, `object`, a type variable, a protocol and an
 annotation SQLTy cannot resolve MUST keep it nullable, as MUST a name that starts as `None`
-or that a tuple target, `nonlocal`, a comprehension or a `lambda` binds too ([adr/0011](../../adr/0011-nullability-and-narrowing.md)).
+or that a tuple target binds too ([adr/0011](../../adr/0011-nullability-and-narrowing.md)).
 Verified by: tests/mdtest/nullability/check.md
 
 r[hosts.python.sql.field-none]
@@ -178,6 +195,16 @@ module imports from the project's modules too, and only for a module with a mark
 in a t-string with a field that is not a value (`:i`, `:l`, `:q`) or that stands in a comment
 or a quoted string, and in a module SQLTy does not parse.
 Verified by: tests/mdtest/check/templates.md, tests/mdtest/rewrite/templates.md, rust/crates/sqlty-cli/tests/cli/rewrite-fields.md
+
+r[hosts.python.sql.argument-scope]
+A name that a `for` target of a comprehension binds has no known type or value in the
+comprehension, except in its first iterable, which Python evaluates outside; nor has a
+parameter of a `lambda` in its body, its defaults being outside. This holds for the
+argument a placeholder binds and for the object a helper method is called on. Elsewhere the
+same name MUST keep its type. For an argument, a binding of a name declared `nonlocal` MUST
+count as one in the function that owns the name; the object a helper method is called on
+keeps the class each function gives it, as a call on `None` fails before it runs a query.
+Verified by: tests/mdtest/nullability/check.md, tests/mdtest/check/param_types.md, rust/crates/sqlty-python/tests/api/scopes.rs
 
 r[hosts.python.types.static]
 Row and field types MUST be resolved from source: local and imported classes, aliases,
@@ -190,9 +217,17 @@ A module in a folder without `__init__.py`, other than the project's directory o
 `src`, MUST be importable by its bare stem only from modules of that same folder, as
 CPython puts a script's own folder first on `sys.path`. Two such folders may each hold a
 module of the same stem; each importer MUST bind its own folder's module, and an importer
-elsewhere neither. The cost is linear in the modules: each folder's own modules are seen
-over the shared index, never copied per folder.
-Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlty-project/tests/workspace.rs::a_script_folder_binds_its_own_module_of_a_shared_stem, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_script_folder_module_for_its_own_folder
+elsewhere neither. A folder without `__init__.py` nested in such a folder MUST be importable
+from it by its dotted path (`lib.rows` for `scripts/lib/rows.py` in `scripts/run.py`), as a
+namespace package, and a relative import in it starts from that path, unless Python prefers
+another module for the path or a prefix of it: a module beside the folder, or, where the
+folder is no package, a package or module of that name in the project's directory or its
+`src`, or for a first name in the standard library (as typeshed lists it for the project's
+Python version). The project and the Python version are the script's, also when a folder
+below it has its own configuration. What such a module imports
+resolves from the script's folder as well. The cost is linear in the modules times their
+depth: each folder's own modules are seen over the shared index, never copied per folder.
+Verified by: rust/crates/sqlty-cli/tests/cli/script-folders.md, rust/crates/sqlty-project/tests/workspace.rs::a_script_folder_binds_its_own_module_of_a_shared_stem, rust/crates/sqlty-project/tests/workspace.rs::an_edit_below_a_script_folder_reaches_the_scripts_that_import_it, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_script_folder_module_for_its_own_folder, rust/crates/sqlty-python/tests/api/project_modules.rs::a_file_of_a_namespace_folder_is_named_from_the_script_folder, rust/crates/sqlty-project/tests/workspace.rs::a_folder_with_its_own_configuration_is_imported_from_the_script_above_it, rust/crates/sqlty-project/tests/workspace.rs::a_module_that_starts_to_hide_a_script_folder_is_seen_without_being_checked, rust/crates/sqlty-project/tests/workspace.rs::an_edited_parent_relative_import_below_a_script_folder_is_followed, rust/crates/sqlty-project/tests/workspace.rs::a_module_added_at_the_root_hides_the_script_folder_of_its_name, rust/crates/sqlty-project/tests/workspace.rs::the_standard_library_of_the_project_version_hides_a_folder_of_its_name, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_binds_a_namespace_package_nested_in_a_script_folder, rust/crates/sqlty-cli/tests/native.rs::a_snapshot_reads_nested_script_folders_from_the_project_that_holds_them
 
 r[hosts.python.types.drivers]
 The Python type of a column MUST be what the dialect's reference driver returns with

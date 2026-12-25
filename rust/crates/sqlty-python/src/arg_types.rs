@@ -20,9 +20,16 @@ pub trait ArgTypes {
     /// Whether `expr` is a parameter whose default is `None`, whatever its annotation.
     fn defaults_to_none(&self, expr: &Expr, stack: &[Scope]) -> bool;
 
+    /// Whether a comprehension or `lambda` around `expr` binds the name it starts with.
+    fn hides(&self, expr: &Expr) -> bool;
+
     /// The class of `self`, or of a variable or `self` attribute with an evident type, spelled
     /// as the module spells it, which is how its helper methods are looked up.
     fn receiver_class(&self, receiver: &Expr, stack: &[Scope]) -> Option<String>;
+
+    /// The class of `variable` as an argument: unlike for a receiver, a `nonlocal`
+    /// binding of another class makes it unknown.
+    fn variable_class(&self, variable: &Expr, stack: &[Scope]) -> Option<String>;
 
     /// The dotted name the name or attribute `expr` stands for through the module's imports:
     /// `psycopg.Connection` for `Connection` after `from psycopg import Connection`.
@@ -71,8 +78,8 @@ pub trait ArgTypes {
     /// variable annotated or assigned one, or `list[...]` of it for a list literal of one.
     fn written_class(&self, expr: &Expr, stack: &[Scope]) -> Option<String> {
         match expr {
-            Expr::Call(call) => dotted(&call.func),
-            Expr::Name(_) => self.receiver_class(expr, stack),
+            Expr::Call(call) if !self.hides(expr) => dotted(&call.func),
+            Expr::Name(_) => self.variable_class(expr, stack),
             Expr::List(list) => {
                 let mut classes = list.elts.iter().map(|item| self.written_class(item, stack));
                 let first = classes.next()??;

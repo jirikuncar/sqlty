@@ -1,13 +1,15 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 
 use foldhash::{HashMap, HashSet};
 
+use sqlty_drivers::{by_dialect, Language};
 use sqlty_sql::analyzer::SchemaData;
 use sqlty_sql::analyzer::{
-    analyze_params, database_name, param_conflicts, parse, route, row_type, Column, Nullability,
-    Param, Parsed, QueryAnalysis, Rows,
+    analyze_params, database_name, param_conflicts, parse, route, row_type, sent_value, Column,
+    Nullability, Param, Parsed, QueryAnalysis, Rows,
 };
 use sqlty_sql::diagnostics::NameDiagnostic;
 use sqlty_sql::json::{JsonShape, JsonValue};
@@ -187,6 +189,48 @@ impl<'a> Analyses<'a> {
         params
     }
 
+    pub(crate) fn accepted_as_sent(&self, query: &str, passed: &[scopes::Param]) -> HashSet<Key> {
+        let driver = by_dialect(Language::Python, self.options.dialect.name());
+        let mut sent: HashMap<&Key, String> = HashMap::default();
+        for (id, arg) in passed.iter().enumerate() {
+            let kind = driver.zip(arg.kind.as_deref());
+            sent.remove(&arg.key);
+            if let Some(sql_type) = kind.and_then(|(driver, kind)| driver.sent_type(kind)) {
+                sent.insert(&arg.key, sent_value(id, sql_type));
+            }
+        }
+        if sent.is_empty() {
+            return HashSet::default();
+        }
+        let filled = fill(query, percent_placeholders(query), |key| {
+            sent.get(key).map(String::as_str)
+        });
+        let (dialect, schema) = self.routed(query);
+        self.parse(&filled, dialect)
+            .accepted_values(schema)
+            .into_iter()
+            .filter_map(|id| Some(passed.get(id)?.key.clone()))
+            .collect()
+    }
+
+    pub(crate) fn conflicts(&self, query: &str, passed: &[scopes::Param]) -> [Vec<String>; 2] {
+        let mut params = self.params(query).unwrap_or_default();
+        params.retain(|param| param.conflict.is_some());
+        if params.is_empty() {
+            return [Vec::new(), Vec::new()];
+        }
+        let accepted = self.accepted_as_sent(query, passed);
+        let (settled, open): (Vec<Param>, Vec<Param>) = params
+            .into_iter()
+            .partition(|param| accepted.contains(&Key::of(param)));
+        let dialect = self.of(query).parsed.dialect();
+        let messages = |params: &[Param]| {
+            let found = param_conflicts(params, dialect).into_iter();
+            found.map(|found| found.message).collect()
+        };
+        [messages(&settled), messages(&open)]
+    }
+
     pub(crate) fn rows(&self, query: &str) -> Rows {
         self.of(query).parsed.rows(self.routed(query).1)
     }
@@ -230,7 +274,17 @@ pub(crate) fn bind(
     } else {
         "?0"
     };
-    let (mut bound, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
+    Some(fill(query, placeholders, |key| {
+        non_null.contains(key).then_some(marker)
+    }))
+}
+
+fn fill<'v>(
+    query: &str,
+    placeholders: Vec<Range<usize>>,
+    value: impl Fn(&Key) -> Option<&'v str>,
+) -> String {
+    let (mut filled, mut last, mut position) = (String::with_capacity(query.len()), 0, 0);
     for range in placeholders {
         let key = match query[range.clone()].strip_prefix("%(") {
             Some(named) => Key::Name(named[..named.len() - 2].to_string()),
@@ -239,12 +293,12 @@ pub(crate) fn bind(
                 Key::Index(position)
             }
         };
-        if non_null.contains(&key) {
-            bound.push_str(&query[last..range.start]);
-            bound.push_str(marker);
+        if let Some(value) = value(&key) {
+            filled.push_str(&query[last..range.start]);
+            filled.push_str(value);
             last = range.end;
         }
     }
-    bound.push_str(&query[last..]);
-    Some(bound)
+    filled.push_str(&query[last..]);
+    filled
 }

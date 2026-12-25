@@ -47,7 +47,41 @@ type Projects = (Vec<PathBuf>, ProjectPaths);
 
 type Place = (Version, Option<PathBuf>);
 
-type Folders = HashMap<PathBuf, Vec<PathBuf>>;
+type Folders = BTreeMap<PathBuf, Vec<(String, PathBuf)>>;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Search {
+    roots: Vec<PathBuf>,
+    own: Option<PathBuf>,
+    version: Version,
+}
+
+impl Search {
+    fn path(&self) -> &[PathBuf] {
+        self.roots.get(..2).unwrap_or_default()
+    }
+}
+
+#[derive(Default)]
+struct Scripts {
+    folders: BTreeMap<PathBuf, Search>,
+    holding: HashMap<String, Vec<PathBuf>>,
+}
+
+impl Scripts {
+    fn with(&self, name: &str) -> impl Iterator<Item = (&PathBuf, &Search)> {
+        let top = name.split('.').next().unwrap_or(name);
+        let holding = self.holding.get(top).into_iter().flatten();
+        holding.filter_map(|folder| self.folders.get_key_value(folder))
+    }
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Followed {
+    path: PathBuf,
+    text: String,
+    below: Option<(PathBuf, String)>,
+}
 
 type Overlay = (Arc<HelperIndex>, Arc<HelperIndex>);
 
@@ -458,10 +492,9 @@ impl Workspace {
         let mut changed = false;
         let mut imports_moved = false;
         for (path, text) in texts {
-            let before = (!self.whole).then(|| self.modules.get(&path).map(imported));
+            let before = (!self.whole).then(|| self.imports(&path));
             changed |= self.update(&path, &text);
-            imports_moved |=
-                before.is_some_and(|before| before != self.modules.get(&path).map(imported));
+            imports_moved |= before.is_some_and(|before| before != self.imports(&path));
         }
         Some(changed | (imports_moved && self.refollow()))
     }
@@ -540,6 +573,7 @@ impl Workspace {
             .clear();
         self.schemas.age();
         self.discovery.forget();
+        let told = self.packages.forget();
         let collected = self.collect(self.force_exclude)?;
         let this = &*self;
         let read: Vec<_> = pool().install(|| {
@@ -548,12 +582,16 @@ impl Workspace {
                 .map(|path| {
                     let text = this.decoded(path)?;
                     let known = this.modules.get(path);
+                    let named = |module: &Module| {
+                        module.names == this.packages.names(&module.resolved, &this.roots)
+                    };
                     Ok(known
-                        .is_none_or(|module| *module.text != *text)
+                        .is_none_or(|module| *module.text != *text || !named(module))
                         .then(|| this.module(path, Arc::from(text), this.parse)))
                 })
                 .collect()
         });
+        let same_packages = self.packages.tell(told);
         self.unreadable.clear();
         let mut order = Vec::new();
         let mut stale = false;
@@ -577,10 +615,14 @@ impl Workspace {
             self.forget_index();
             self.configured.clear();
         }
+        if !same_packages {
+            self.forget_index();
+            self.configured.clear();
+        }
         self.checked.clear();
         self.order = order;
         let followed = self.refollow();
-        Ok(moved || followed)
+        Ok(moved || followed || !same_packages)
     }
 
     fn refollow(&mut self) -> bool {
@@ -602,6 +644,12 @@ impl Workspace {
         !same
     }
 
+    fn imports(&self, path: &Path) -> Option<Vec<String>> {
+        let module = self.modules.get(path)?;
+        let parts: Vec<_> = (module.resolved.iter().map(|part| part.to_string_lossy())).collect();
+        Some(imported(&module.source.renamed(&parts.join("."))))
+    }
+
     fn follow(&mut self) {
         if !self.parse {
             return;
@@ -610,44 +658,81 @@ impl Workspace {
         let mut frontier: Vec<(PathBuf, Vec<String>)> = (self.order.iter())
             .filter(|path| named.contains(path))
             .filter_map(|path| self.modules.get(path))
-            .map(|module| (module.resolved.clone(), imported(module)))
+            .map(|module| (module.resolved.clone(), imported(&module.source)))
             .collect();
         if frontier.is_empty() {
             return;
         }
-        let read: Vec<&Module> = (self.order.iter())
-            .filter_map(|path| self.modules.get(path))
+        let mut seen: HashSet<PathBuf> = (self.order.iter())
+            .filter_map(|path| Some(self.modules.get(path)?.resolved.clone()))
             .collect();
-        let mut known: HashSet<(String, Vec<PathBuf>)> = HashSet::new();
-        let mut seen: HashSet<PathBuf> =
-            read.iter().map(|module| module.resolved.clone()).collect();
+        let scripts = self.scripts(frontier.iter().map(|(resolved, _)| resolved));
+        let mut known: HashSet<(String, Search)> = HashSet::new();
+        let mut tried: HashSet<String> = HashSet::new();
+        let mut below: HashSet<(PathBuf, PathBuf)> = HashSet::new();
         while !frontier.is_empty() {
-            let mut wanted: Vec<(String, Vec<PathBuf>)> = Vec::new();
+            let mut found: Vec<Followed> = Vec::new();
             for (resolved, names) in frontier {
-                let roots = self.import_roots(&resolved);
+                let search = self.search(&resolved);
                 for name in names {
-                    if known.insert((name.clone(), roots.clone())) {
-                        wanted.push((name, roots.clone()));
+                    if tried.insert(name.clone()) {
+                        found.extend(
+                            (scripts.with(&name))
+                                .filter_map(|(folder, search)| self.below(&name, folder, search)),
+                        );
+                    }
+                    if known.insert((name.clone(), search.clone())) {
+                        found.extend(self.rooted(&name, &search.roots));
+                        found.extend(self.rooted(&name, search.own.as_slice()));
                     }
                 }
             }
-            let mut found: Vec<(PathBuf, String)> = (wanted.iter())
-                .filter_map(|(name, roots)| self.module_file(name, roots))
-                .collect();
             found.sort();
             frontier = Vec::new();
-            for (path, text) in found {
-                let module = self.module(&path, Arc::from(text), true);
-                if !seen.insert(module.resolved.clone()) {
+            for found in found {
+                let module = self.module(&found.path, Arc::from(found.text), true);
+                let resolved = module.resolved.clone();
+                let unread = seen.insert(resolved.clone());
+                let at =
+                    (found.below).filter(|(at, _)| below.insert((at.clone(), resolved.clone())));
+                if let Some((_, name)) = at {
+                    let names = imported(&module.source.renamed(&name));
+                    frontier.push((resolved.clone(), names));
+                }
+                if !unread {
                     continue;
                 }
+                frontier.push((resolved, imported(&module.source)));
                 let place = self.place_at(&module.resolved);
                 let module = module.read_as(place, true);
-                frontier.push((module.resolved.clone(), imported(&module)));
-                self.modules.insert(path.clone(), module);
-                self.followed.push(path);
+                self.modules.insert(found.path.clone(), module);
+                self.followed.push(found.path);
             }
         }
+    }
+
+    fn scripts<'m>(&mut self, named: impl Iterator<Item = &'m PathBuf>) -> Scripts {
+        let mut scripts = Scripts::default();
+        let mut named: Vec<(PathBuf, &PathBuf)> = named
+            .filter_map(|path| Some((self.packages.package_root(path)?.to_path_buf(), path)))
+            .collect();
+        named.sort_by(|a, b| a.0.cmp(&b.0));
+        named.dedup_by(|a, b| a.0 == b.0);
+        for (folder, resolved) in named {
+            let search = self.search(resolved);
+            scripts.folders.insert(folder, search);
+        }
+        for folder in scripts.folders.keys() {
+            let Listing::Entries(entries) = self.files.list(folder) else {
+                continue;
+            };
+            for (name, _) in entries {
+                let top = name.strip_suffix(".py").unwrap_or(&name).to_string();
+                let holding = scripts.holding.entry(top).or_default();
+                holding.push(folder.clone());
+            }
+        }
+        scripts
     }
 
     fn project_roots(&mut self, resolved: &Path) -> Vec<PathBuf> {
@@ -666,7 +751,7 @@ impl Workspace {
         }
     }
 
-    fn import_roots(&mut self, resolved: &Path) -> Vec<PathBuf> {
+    fn search(&mut self, resolved: &Path) -> Search {
         let projects = self.project_roots(resolved);
         let mut roots: Vec<PathBuf> = (projects.into_iter())
             .flat_map(|project| {
@@ -674,22 +759,46 @@ impl Workspace {
                 [project.join("src"), project, above]
             })
             .collect();
-        let directory = parent(resolved);
-        let depth = self.packages.package_path(directory).len();
-        roots.extend(directory.ancestors().nth(depth).map(Path::to_path_buf));
         roots.dedup();
-        roots
+        let own = self.packages.package_root(resolved);
+        Search {
+            own: (own.filter(|own| !roots.iter().any(|root| root == own))).map(Path::to_path_buf),
+            roots,
+            version: self.place_at(resolved).0,
+        }
     }
 
-    fn module_file(&self, name: &str, roots: &[PathBuf]) -> Option<(PathBuf, String)> {
+    fn rooted(&self, name: &str, roots: &[PathBuf]) -> Option<Followed> {
         (roots.iter())
             .flat_map(|root| project::module_files(root, name))
             .find_map(|(path, _)| {
-                let text = self.decoded(&path).ok()?;
-                let names = self.packages.names(&self.resolved(&path), &self.roots);
-                let named = names.iter().any(|known| known == name);
-                (named && !self.discovery.skips(&path).unwrap_or(false)).then_some((path, text))
+                let found = self.found(path, None)?;
+                let names = self
+                    .packages
+                    .names(&self.resolved(&found.path), &self.roots);
+                names.iter().any(|known| known == name).then_some(found)
             })
+    }
+
+    fn below(&self, name: &str, folder: &Path, search: &Search) -> Option<Followed> {
+        (project::module_files(folder, name).into_iter()).find_map(|(path, _)| {
+            let at = (folder.to_path_buf(), name.to_string());
+            let found = self.found(path, Some(at))?;
+            let resolved = self.resolved(&found.path);
+            let named = match self.packages.package_root(&resolved) == Some(folder) {
+                true => self.packages.names(&resolved, &[]).into_iter().next(),
+                false => {
+                    let mut script = self.packages.script(folder, search.path(), search.version);
+                    script.name(&resolved)
+                }
+            };
+            (named.as_deref() == Some(name)).then_some(found)
+        })
+    }
+
+    fn found(&self, path: PathBuf, below: Option<(PathBuf, String)>) -> Option<Followed> {
+        let text = self.decoded(&path).ok()?;
+        (!self.discovery.skips(&path).unwrap_or(false)).then_some(Followed { path, text, below })
     }
 
     fn module(&self, path: &Path, text: Arc<str>, parse: bool) -> Module {
@@ -1096,11 +1205,14 @@ impl Workspace {
 
     fn folder<'m>(&self, module: &'m Module) -> Option<&'m Path> {
         let folder = parent(&module.resolved);
-        let home = module.project.as_deref().unwrap_or(&self.home);
-        let shared = folder == home
-            || folder == home.join("src")
+        let shared = self.search_path(module).iter().any(|root| root == folder)
             || !self.packages.package_path(folder).is_empty();
         (!shared).then_some(folder)
+    }
+
+    fn search_path(&self, module: &Module) -> [PathBuf; 2] {
+        let home = module.project.as_deref().unwrap_or(&self.home);
+        [home.to_path_buf(), home.join("src")]
     }
 
     fn shared_names<'m>(&self, module: &'m Module) -> &'m [String] {
@@ -1110,13 +1222,30 @@ impl Workspace {
 
     fn folders(&self) -> Folders {
         let mut folders = Folders::new();
-        for path in self.order.iter().chain(&self.followed) {
-            let module = self.modules.get(path);
-            if let Some(folder) = module.and_then(|module| self.folder(module)) {
+        let modules: Vec<(&PathBuf, &Module)> = (self.order.iter().chain(&self.followed))
+            .filter_map(|path| Some((path, self.modules.get(path)?)))
+            .collect();
+        let mut scripts: HashMap<&Path, project::Script> = HashMap::new();
+        for (path, module) in &modules {
+            if let (Some(folder), Some(name)) = (self.folder(module), module.names.first()) {
+                scripts.entry(folder).or_insert_with(|| {
+                    let version = module.source.version();
+                    (self.packages).script(folder, &self.search_path(module), version)
+                });
                 folders
                     .entry(folder.to_path_buf())
                     .or_default()
-                    .push(path.clone());
+                    .push((name.clone(), (*path).clone()));
+            }
+        }
+        for (path, module) in modules {
+            for folder in parent(&module.resolved).ancestors().skip(1) {
+                let Some(script) = scripts.get_mut(folder) else {
+                    continue;
+                };
+                let name = script.name(&module.resolved);
+                let named = folders.entry(folder.to_path_buf()).or_default();
+                named.extend(name.map(|name| (name, path.clone())));
             }
         }
         folders
@@ -1140,8 +1269,27 @@ impl Workspace {
         Some(self.shared_names(self.modules.get(path)?))
     }
 
+    /// The dotted path each script folder above a module imports it by, by module and folder,
+    /// written like the module's own path.
+    pub fn nested_names(&self) -> BTreeMap<PathBuf, BTreeMap<PathBuf, String>> {
+        let mut found: BTreeMap<PathBuf, BTreeMap<PathBuf, String>> = BTreeMap::new();
+        for (folder, named) in self.folders() {
+            for (name, path) in named {
+                let resolved = self.modules.get(&path).map(|module| &module.resolved);
+                let up = resolved.and_then(|path| path.ancestors().position(|at| at == folder));
+                let up = up.filter(|up| *up > 1);
+                if let Some(above) = up.and_then(|up| path.ancestors().nth(up)) {
+                    let above = above.to_path_buf();
+                    found.entry(path).or_default().insert(above, name);
+                }
+            }
+        }
+        found
+    }
+
     /// [`Workspace::helpers`] as the module at `path` sees them: with the modules of its
-    /// folder by bare stem when it is in a folder without `__init__.py`.
+    /// folder by bare stem, and those below it by dotted path, when it is in a folder without
+    /// `__init__.py`.
     pub fn module_helpers(&mut self, path: &Path, settings: &FileSettings) -> Arc<HelperIndex> {
         let index = self.helpers(settings);
         self.folder_helpers(path, index)
@@ -1159,10 +1307,10 @@ impl Workspace {
         }
         let folders = self.folders.take().unwrap_or_else(|| self.folders());
         let mut builder = index.overlay();
-        let paths = folders.get(&folder).into_iter().flatten();
-        let modules = paths.filter_map(|path| self.modules.get(path));
-        for (name, module) in modules.filter_map(|module| Some((module.names.first()?, module))) {
-            builder.add_found(name, Arc::clone(&module.source), &module.helpers);
+        let named = folders.get(&folder).into_iter().flatten();
+        for (name, module) in named.filter_map(|(name, path)| Some((name, self.modules.get(path)?)))
+        {
+            builder.add_found(name, module.source.renamed(name), &module.helpers);
         }
         self.folders = Some(folders);
         let overlay = builder.build();
@@ -1753,8 +1901,8 @@ fn place(directory: &Directory) -> Place {
     (directory.version(), project)
 }
 
-fn imported(module: &Module) -> Vec<String> {
-    let Some(source) = module.source.source() else {
+fn imported(module: &Indexed) -> Vec<String> {
+    let Some(source) = module.source() else {
         return Vec::new();
     };
     let (functions, modules) = source.targets();
