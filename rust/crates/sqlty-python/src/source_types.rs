@@ -372,6 +372,15 @@ impl ArgTypes for SourceTypes<'_, '_> {
             .unwrap_or(false)
     }
 
+    fn defaults_to_none(&self, expr: &Expr, stack: &[Scope]) -> bool {
+        let name = expr.as_name_expr().map(|name| name.id.as_str());
+        name.and_then(|name| Some((self.variable(stack, name)?.0, name)))
+            .is_some_and(|(scopes, name)| {
+                let scope = scopes.last().copied().unwrap_or(0);
+                self.scan.none_defaults.contains(&(scope, name))
+            })
+    }
+
     fn qualified(&self, expr: &Expr) -> Option<String> {
         qualified(dotted(expr), self.imported)
     }

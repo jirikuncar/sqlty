@@ -1,5 +1,7 @@
+use std::borrow::Cow;
 use std::ops::Range;
 
+use crate::analyses::Analyses;
 use crate::options::template_wrapper;
 use crate::template::template_content;
 use crate::tokens::{Kind, Token};
@@ -159,6 +161,11 @@ pub(crate) struct Call {
 impl Call {
     pub(crate) fn content(&self, source: &str) -> Option<String> {
         self.plain.then(|| content(source, &self.strings))
+    }
+
+    pub(crate) fn sent<'q>(&self, query: &'q str, analyses: &Analyses<'_>) -> Cow<'q, str> {
+        let start = self.strings.first().map_or(self.open, |span| span.start);
+        analyses.sent(query, start)
     }
 
     pub(crate) fn is_any(&self, any_calls: &[usize]) -> bool {
