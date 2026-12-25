@@ -10,7 +10,7 @@ use crate::analyzer::SqlDialect;
 
 use super::columns::{
     apply_check, check_narrows, discriminating, mark_primary_key, nonnull_groups, raw_column,
-    unique_key,
+    unique_columns, unique_key,
 };
 use super::names::{fold, parts};
 use super::policies;
@@ -488,6 +488,7 @@ pub(super) fn alter_op(
                     column_position.as_ref(),
                 )?;
                 named_not_null(table, column_def, dialect);
+                table.unique.extend(unique_columns(column_def, dialect));
             }
         }
         AlterTableOperation::ModifyColumn {
@@ -797,6 +798,7 @@ pub(super) fn drop_unique(table: &mut RawTable, name: &str) {
         .unique
         .iter()
         .any(|key| key.name.as_deref() == Some(name));
+    table.unread_keys |= !named && table.unique.iter().any(|key| key.name.is_none());
     table.unique.retain(|key| match &key.name {
         Some(own) => own != name,
         None => named,

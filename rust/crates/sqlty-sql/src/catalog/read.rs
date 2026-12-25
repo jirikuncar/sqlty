@@ -1,11 +1,12 @@
+use std::collections::BTreeSet;
 use std::ops::{ControlFlow, Range};
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
     visit_expressions, AlterIndexOperation, AlterTable, AlterTableOperation, CheckConstraint,
-    ColumnDef, ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Expr, Ident, IndexColumn,
-    IndexType, Statement, TableConstraint, UserDefinedTypeRepresentation,
+    ColumnDef, ColumnOption, ColumnOptionDef, CommentObject, CreateIndex, CreateTable, Expr, Ident,
+    IndexColumn, IndexType, Statement, TableConstraint, UserDefinedTypeRepresentation, Value,
 };
 use sqlparser::parser::Parser;
 
@@ -14,12 +15,12 @@ use crate::ddl;
 use crate::values::{self};
 
 use super::alter::changes_columns;
-use super::columns::{add_values, unique_key};
+use super::columns::{add_values, is_key, unique_key};
 use super::names::{fold, parts};
 use super::policies::Change;
 use super::state::{Commented, Loader, Op, OpKind, RawIndex, Taint, TypeDef, ViewTyper};
 use super::TypeOverrides;
-use super::{Catalog, Index, IndexMethod, NameIndex, SkippedObject};
+use super::{Arbiter, Catalog, ConflictKey, Index, IndexMethod, NameIndex, SkippedObject};
 
 pub(super) static COLLATE: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#));
@@ -286,6 +287,14 @@ fn read_statement(
         Some("policy") if postgres => read_policy(stmt, dialect, push, skipped),
         _ if commented && stmt.target("comment").is_some() => read_comment(stmt, dialect, push),
         Some("index") => read_index(stmt, dialect, push),
+        None if postgres
+            && stmt
+                .tokens()
+                .first()
+                .is_some_and(|w| w.eq_ignore_ascii_case("do")) =>
+        {
+            read_block(stmt, push);
+        }
         Some("sequence") if dialect == SqlDialect::MARIADB => read_sequence(stmt, dialect, push),
         _ if let Some(instead) = stmt
             .instead_of()
@@ -357,11 +366,28 @@ fn read_create_table(
                 || create.like.is_some()
                 || !likes.is_empty() =>
         {
+            let unread = (unread_keys(stmt, &create)).then(|| parts(&create.name, dialect));
             push(OpKind::Table(Box::new(enforced_checks(create)), likes));
+            unread.map(OpKind::UnreadKey).into_iter().for_each(push);
         }
         Some(_) => {}
         None => skipped.push(("table", stmt.table_name())),
     }
+}
+
+fn unread_keys(stmt: &ddl::Statement, create: &CreateTable) -> bool {
+    let written = stmt.tokens().into_iter().filter(|token| {
+        token.eq_ignore_ascii_case("unique") || token.eq_ignore_ascii_case("primary")
+    });
+    let options = create.columns.iter().flat_map(|column| &column.options);
+    let inline = options.filter(|option| is_key(option));
+    let listed = create.constraints.iter().filter(|constraint| {
+        matches!(
+            constraint,
+            TableConstraint::Unique(_) | TableConstraint::PrimaryKey(_)
+        )
+    });
+    written.count() > inline.count() + listed.count()
 }
 
 fn read_sequence(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
@@ -590,10 +616,48 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
                         columns: columns.collect(),
                         reads,
                         method,
+                        conflict_key: conflict_key(&index, dialect),
                     },
                 },
             ),
         });
+    } else if stmt.has_word("unique") {
+        push(OpKind::UnreadKey(stmt.name_parts_after("on")));
+    }
+}
+
+fn conflict_key(index: &CreateIndex, dialect: SqlDialect) -> Option<ConflictKey> {
+    let columns = index.columns.iter().map(|column| {
+        let expr = match &column.column.expr {
+            Expr::Collate { expr, .. } => expr,
+            expr => expr,
+        };
+        match expr {
+            Expr::Identifier(ident) => Some(fold(ident, dialect)),
+            Expr::Value(value) => match &value.value {
+                Value::SingleQuotedString(name) => Some(name.to_lowercase()),
+                _ => None,
+            },
+            _ => None,
+        }
+    });
+    let arbiter = match index.predicate {
+        Some(_) => Arbiter::PartialKey,
+        None => Arbiter::Key,
+    };
+    let columns = columns.collect::<Option<_>>().filter(|_| index.unique)?;
+    Some(ConflictKey { columns, arbiter })
+}
+
+fn read_block(stmt: &ddl::Statement, push: &mut impl FnMut(OpKind)) {
+    let text = stmt.sql();
+    let words = text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '"')));
+    let adds_key =
+        |word: &str| word.eq_ignore_ascii_case("unique") || word.eq_ignore_ascii_case("primary");
+    if words.clone().any(adds_key) {
+        for name in words.collect::<BTreeSet<&str>>() {
+            push(OpKind::UnreadKey(ddl::name_path(name)));
+        }
     }
 }
 
@@ -663,6 +727,9 @@ pub(super) fn read_alter_or_drop(
         return;
     }
     if let Some((kind, name, action)) = stmt.target_and_action("alter") {
+        if action.first().is_some_and(|word| word == "attach") {
+            push(OpKind::UnreadKey(stmt.name_parts_after("partition")));
+        }
         match (kind.as_str(), parsed()) {
             ("table", Some(Statement::AlterTable(mut alter))) => {
                 alter.operations.retain(|op| {
@@ -693,6 +760,7 @@ pub(super) fn read_alter_or_drop(
                 push(OpKind::Taint(Taint::Relation, name));
             }
             ("table", _) if KEYS_AND_NULLS.iter().any(|word| stmt.has_word(word)) => {
+                push(OpKind::UnreadKey(name));
                 skipped.push(("statement", statement_text(stmt)));
             }
             ("table", _) => {}

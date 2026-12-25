@@ -31,6 +31,8 @@ function there or in `HAVING`, a window function such as `row_number` without `O
 write: in PostgreSQL a materialized view, a view that is not automatically updatable or a
 view column that is an expression, with no `INSTEAD OF` trigger or `DO INSTEAD` rule for
 the statement; in SQLite any view without an `INSTEAD OF` trigger.
+In PostgreSQL and SQLite it reports an `ON CONFLICT` target with no unique index on exactly its
+columns, and in PostgreSQL an `ON CONFLICT DO UPDATE` with no target.
 
 In PostgreSQL it also reports a constant such as `'name'` or `1.5` in `ORDER BY`, `GROUP BY` or
 `DISTINCT ON`, a column in `LIMIT` or `OFFSET`, a set-returning function such as `unnest` in
@@ -90,6 +92,8 @@ k = SQL("--sql\nSELECT note FROM events ORDER BY 'day'")
 c = SQL("--sql\nSELECT note FROM events LIMIT id")
 # error: [rejected-query] "PostgreSQL rejects set-returning functions in WHERE"
 f = SQL("--sql\nSELECT note FROM events WHERE generate_series(1, 2) = id")
+# error: [rejected-query] "PostgreSQL rejects `ON CONFLICT (day)`: `events` has no unique index on exactly these columns"
+e = SQL("--sql\nINSERT INTO events (id, day) VALUES (1, '2026-01-01') ON CONFLICT (day) DO NOTHING")
 ```
 
 A string literal or a parameter takes the type of the other results, so it
@@ -125,7 +129,8 @@ def find(conn: psycopg.Connection, day: datetime.date, text: str) -> None:
 
 PostgreSQL rejects the query: `CASE types integer and date cannot be matched`,
 `operator does not exist: date = integer`, `invalid input syntax for type date: "soon"`, `could not determine data type of parameter
-$2`, `SELECT * with no tables specified is not valid`, `aggregate functions are not allowed in WHERE`. SQLite says `no tables specified`,
+$2`, `SELECT * with no tables specified is not valid`, `aggregate functions are not allowed in WHERE`,
+`there is no unique or exclusion constraint matching the ON CONFLICT specification`. SQLite says `no tables specified`,
 `hex literal too big` and, for `EXTRACT`, `near "FROM": syntax error`. MySQL `No tables
 used`, DuckDB `* expression without FROM clause` and, for a skipped `$n`, `Parameter
 argument/count mismatch`. The column has no type to infer.
@@ -139,6 +144,8 @@ aggregate in `HAVING`, on a window function in an outer query, and add `OVER (..
 function. Sort by the column, not its quoted name, and call a set-returning function in `FROM`
 or in the select list of a subquery.
 Write a view through its base table, or give it an `INSTEAD OF` trigger for the statement.
+Name the columns of a primary key, unique constraint or unique index in `ON CONFLICT`, and repeat
+the `WHERE` of a partial index.
 
 ## Configuration
 
@@ -149,7 +156,7 @@ An error by default: the database rejects such SQL. Lower or turn it off:
 rejected-query = "warn"
 ```
 
-Needs no schema, except for the values `INSERT` and `UPDATE` write and writes to views, judged
+Needs no schema, except for the values `INSERT` and `UPDATE` write, `ON CONFLICT` targets and writes to views, judged
 in the `postgres` and `sqlite` dialects. Results of different types
 are judged in the `postgres` dialect, by PostgreSQL's type categories: numbers, strings, dates
 and times, booleans and intervals. Operators are judged in the `postgres` dialect too, for

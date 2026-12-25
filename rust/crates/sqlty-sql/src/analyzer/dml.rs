@@ -550,6 +550,9 @@ impl Analyzer<'_> {
                             self.check_value_count(name, columns.len(), widths.as_deref());
                         }
                     }
+                    if let Some(OnInsert::OnConflict(on_conflict)) = &insert.on {
+                        self.check_conflict_target(name, on_conflict);
+                    }
                     if let (Some(OnInsert::OnConflict(on_conflict)), SqlDialect::Postgres(_)) =
                         (&insert.on, self.dialect)
                     {
@@ -818,6 +821,19 @@ impl Analyzer<'_> {
 
     fn check_target_columns(&self, table: &ObjectName, columns: &[ObjectName]) {
         self.check_repeated_targets(columns);
+        self.check_columns_exist(
+            table,
+            columns
+                .iter()
+                .filter_map(|column| column.0.last().and_then(|part| part.as_ident())),
+        );
+    }
+
+    pub(super) fn check_columns_exist<'i>(
+        &self,
+        table: &ObjectName,
+        idents: impl Iterator<Item = &'i Ident>,
+    ) {
         if !self.judges_names() {
             return;
         }
@@ -825,9 +841,6 @@ impl Analyzer<'_> {
         if self.schema.table(&key).is_none() {
             return;
         }
-        let idents = columns
-            .iter()
-            .filter_map(|column| column.0.last().and_then(|part| part.as_ident()));
         for ident in idents {
             let name = fold(ident, self.dialect);
             if self.schema.column(&key, &name).flatten().is_none() {

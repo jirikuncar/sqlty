@@ -14,6 +14,7 @@ pub(crate) mod ast;
 mod cardinality;
 mod column_rules;
 mod complete;
+mod conflict_target;
 mod context;
 mod cross_join;
 mod ctes;
