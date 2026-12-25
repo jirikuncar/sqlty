@@ -30,6 +30,38 @@ engine's and Python's rule lists from the pages, and the page is what `sqlty rul
 prints. Each page is normative: it states what the rule reports, with mdtest examples.
 Verified by: tests/test_docs.py, rust/crates/sqlty-rules/tests
 
+r[diagnostics.rules.patterns]
+A rule that looks at one migration statement MAY be written as patterns in
+`rust/crates/sqlty-sql/patterns/<rule>.toml` instead of code: `match`, the conditions
+`where`, `except`, `contains` and `lacks`, `message` and `fix`. Name, group, severity,
+fixability and summary stay on the rule's page (`r[diagnostics.rules.pages]`). The build
+MUST compile the patterns of every rule into one matcher and MUST fail on a file whose rule
+has no page, an unknown key or named condition, a wildcard that `match` does not bind, a
+`fix` on a rule whose page is not `fixable`, and a pattern that an earlier one of its rule
+always precedes. No pattern is read at run time, and none comes from a project's
+configuration.
+Status: planned (plans/2026-12-25-migration-rule-patterns.md)
+
+r[diagnostics.rules.patterns.match]
+A pattern MUST match one of four subjects, named by how `match` starts: `column`, each
+column that `CREATE TABLE` or `ADD COLUMN` defines and the new type of `ALTER COLUMN ...
+TYPE`; `CHECK`, each `CHECK` constraint of a table; `GRANT`, each grant, a listed role or
+privilege matching when any of the list does; anything else, the words of a statement,
+whether or not SQLTy can parse the rest of it. Comments and the case of keywords MUST NOT
+matter, and a word in a string or a quoted name MUST NOT match a keyword. `__name` matches
+one name with its schema, any other `__x` one part, `__rest` the remaining words. A column
+type matches without its schema, by the innermost element of an array, and with any modifier
+unless the pattern has one. For each subject the first pattern of a rule that matches
+reports, once; the patterns of different rules never hide each other. A `fix` replaces the
+words the pattern names and keeps the rest of the column, in the case the source uses.
+Verified by: tests/mdtest/check/migrations/pattern_rules.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/schema_style.md
+
+r[diagnostics.rules.patterns.cost]
+Matching MUST read each statement once for all patterns: its time grows at most linearly
+with the words of the statement and does not grow with the number of patterns that share no
+word with it.
+Status: planned (plans/2026-12-25-migration-rule-patterns.md)
+
 r[diagnostics.rules.groups]
 Every rule MUST belong to one group: `row-type`, `query`, `names`, `rewrite`, `params`,
 `migration`, `schema-style`, `security`, `suppression` or `internal`
