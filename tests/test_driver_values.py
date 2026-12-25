@@ -203,6 +203,8 @@ PARAM_TYPES = {
     "json": "JSON",
     "jsonb": "JSONB",
     "integer[]": "INTEGER[]",
+    "bytea": "BYTEA",
+    "varbit": "VARBIT",
 }
 
 # fmt: off
@@ -272,6 +274,8 @@ def test_reported_text_counts() -> None:
             "json": 75,
             "jsonb": 75,
             "integer[]": 82,
+            "bytea": 2,
+            "varbit": 90,
         }
     )
 

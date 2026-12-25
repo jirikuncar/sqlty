@@ -17,7 +17,7 @@ Reports a query the database rejects for a reason no other rule names: a
 `CASE`, `COALESCE`, `GREATEST` or `LEAST` whose results have no common type, a
 comparison, `IN`, `BETWEEN`, `LIKE`, `= ANY(array)` or arithmetic operator with no operator
 for its operand types, a `LIMIT` or `OFFSET` that is not a `bigint`, or
-a string literal that is not valid input for the type it is compared with or written to, a
+a string literal that is not valid input for the type it is cast to, compared with or written to, a
 parameter used where its types have none, a `$n` the query skips below its highest,
 a `SELECT *` with no `FROM`, a SQLite hex literal that does not fit 64 bits, `EXTRACT`
 in SQLite, in PostgreSQL a column an `INSERT` or `UPDATE` sets twice and a `DISTINCT ON`
@@ -84,6 +84,8 @@ w = SQL("--sql\nSELECT note FROM events WHERE id = 'a'")
 x = SQL("--sql\nSELECT note FROM events WHERE day IN ('2026-01-01', '2026-13-45')")
 # error: [rejected-query] "`'soon'` is not valid input for PostgreSQL `date`"
 y = SQL("--sql\nINSERT INTO events (id, day) VALUES (1, 'soon')")
+# error: [rejected-query] "`'{a}'` is not valid input for PostgreSQL `jsonb`"
+j = SQL("--sql\nSELECT '{a}'::jsonb AS document")
 # error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
 z = SQL("--sql\nSELECT note FROM events WHERE count(*) > 1")
 # error: [rejected-query] "PostgreSQL rejects a constant in ORDER BY"
@@ -162,8 +164,9 @@ are judged in the `postgres` dialect, by PostgreSQL's type categories: numbers, 
 and times, booleans and intervals. Operators are judged in the `postgres` dialect too, for
 numbers, strings, booleans, dates, times, UUIDs, JSON and arrays; arithmetic with a date, a
 time, an interval or JSON is not judged, nor is a string literal in an `IN` list that also
-holds other values. MySQL and SQLite convert
-operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
+holds other values. String
+literals are judged in the `postgres` dialect, unless they hold a `%s` or `%(name)s` the driver
+may fill in. MySQL and SQLite convert operands, so they report no operator. `SELECT *` with no `FROM` is judged in the
 `postgres`, `mysql`, `sqlite` and `duckdb` dialects; ClickHouse reads its
 `system.one` table. Skipped parameters are judged in the `postgres` and `duckdb` dialects:
 sqlite3 binds `NULL` to a skipped `?n`. Aggregate and window functions are judged in the
