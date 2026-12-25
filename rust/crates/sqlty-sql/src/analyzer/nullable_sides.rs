@@ -35,9 +35,9 @@ impl LastReads {
                     self.every_table = at;
                 }
                 Expr::CompoundIdentifier(parts) => {
-                    if let [.., table, _] = parts.as_slice() {
-                        self.tables.insert(table.value.to_lowercase(), at);
-                    }
+                    let table = parts.iter().nth_back(1);
+                    self.tables
+                        .extend(table.map(|table| (table.value.to_lowercase(), at)));
                 }
                 _ => {}
             }
