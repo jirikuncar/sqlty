@@ -15,6 +15,7 @@ CREATE INDEX users_name ON users (name);
 
 const SCHEMA_1: &str = r#"
 CREATE TABLE t (id INT);
+DO $$ BEGIN ALTER TABLE t ADD COLUMN note TEXT; END $$;
 "#;
 
 const SCHEMA_2: &str = r#"
@@ -81,6 +82,7 @@ const GROUPS: &[(&str, &str, &[Case])] = &[
         ("INSERT INTO users (id) VALUES (1) ON CONFLICT DO NOTHING", &[]),
     ]),
     ("postgres", SCHEMA_1, &[
+        ("INSERT INTO t (id) VALUES (1) ON CONFLICT (id) DO NOTHING", &["PostgreSQL rejects `ON CONFLICT (id)`: `t` has no unique index on exactly these columns"]),
         ("INSERT INTO t (id) VALUES (1) ON CONFLICT DO UPDATE SET id = 2", &["PostgreSQL rejects `ON CONFLICT DO UPDATE` without the columns or constraint that conflict"]),
     ]),
     ("postgres", SCHEMA_2, &[
