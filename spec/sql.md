@@ -212,6 +212,20 @@ set operations) and operator selection MUST match what PostgreSQL 17 describes f
 query in `tests/fixtures/pg_common_types.toml`, with no known gaps.
 Verified by: tests/test_pg_common_types.py, tests/test_pg_operators.py, tests/mdtest/postgres/union_types.md
 
+r[sql.types.rejected-clauses]
+In PostgreSQL these MUST be reported as `rejected-query`: a constant other than an `integer`
+position in `ORDER BY`, `GROUP BY` or `DISTINCT ON` of a query; a column in `LIMIT` or `OFFSET`
+that does not belong to an enclosing query; a set-returning function in `WHERE`,
+`JOIN ... ON`, `HAVING`, `FILTER` or the arguments of an aggregate without `OVER`; `array_append`, `array_prepend`,
+`array_remove`, `array_replace`, `array_position`, `array_positions` and `array_cat` on elements
+of another type category, whatever the dimensions; and `JSON_OBJECT`, `JSON_ARRAY` or their aggregates `RETURNING` a
+number, boolean, date, time, interval, UUID or array. In PostgreSQL and SQLite so MUST `VALUES`
+rows of different lengths, once with `insert-value-count`, and an aggregate or window function
+directly in the `WHERE` of an `UPDATE` or `DELETE`. A boolean constant, which releases judge
+differently, an unqualified `LIMIT` column of a subquery, `VALUES` rows with a star, and joins in
+parentheses or in an `UPDATE` are not judged.
+Verified by: tests/mdtest/check/rejected_clauses.md
+
 r[sql.types.star]
 `*` and `t.*` MUST expand to the columns of the relations they name, in the dialect's
 order, merging `USING` and `NATURAL` columns.
@@ -271,6 +285,18 @@ statement (only a trigger for `MERGE`, judged as PostgreSQL 17 does); SQLite rej
 to any view without an `INSTEAD OF` trigger for it. A PostgreSQL view of a view that is not
 materialized, and a write SQLTy cannot attribute to one view, MUST NOT be reported.
 Verified by: tests/mdtest/postgres/view_writes.md, tests/mdtest/sqlite/view_writes.md
+
+r[sql.writes.conflict-target]
+In PostgreSQL and SQLite, an `ON CONFLICT` target whose columns are not exactly those of a
+primary key, a unique constraint or a unique index of the table MUST be reported as
+`rejected-query`, naming the table. Where only a partial unique index covers them and the
+target has no `WHERE`, the message says so; a target with a `WHERE` MUST NOT be reported when
+such an index exists. A target column the table lacks is `unknown-column`. A PostgreSQL
+`ON CONFLICT DO UPDATE` with no target MUST be reported with or without a schema. A table whose
+keys SQLTy cannot list (a partition, a child, a `LIKE` copy, one with a unique index that does
+not parse, an unnamed key a `DROP CONSTRAINT` may have dropped, or a `DO` block that names it and
+adds a key), a view and `ON CONSTRAINT` MUST NOT be reported. Other databases are not judged.
+Verified by: tests/mdtest/check/conflict_targets.md
 
 r[sql.writes.always-true]
 An `UPDATE` or `DELETE` whose `WHERE` holds for every row by its literals alone (an

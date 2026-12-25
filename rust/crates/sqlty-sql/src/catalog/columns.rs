@@ -1,9 +1,9 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, CaseWhen, ColumnDef, ColumnOption, DataType, Expr,
-    FunctionArg, FunctionArgExpr, FunctionArguments, GeneratedAs, Ident, InTarget, IndexColumn,
-    ObjectName, Value as SqlValue, ValueWithSpan,
+    visit_expressions, BinaryOperator, CaseWhen, ColumnDef, ColumnOption, ColumnOptionDef,
+    DataType, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, GeneratedAs, Ident, InTarget,
+    IndexColumn, ObjectName, Value as SqlValue, ValueWithSpan,
 };
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -686,6 +686,27 @@ pub(super) fn mark_loose_primary_key(
 
 fn is_named(column: &RawColumn, expr: &Expr, dialect: SqlDialect) -> bool {
     matches!(expr, Expr::Identifier(i) if column.name == fold(i, dialect))
+}
+
+pub(crate) fn is_key(option: &ColumnOptionDef) -> bool {
+    matches!(
+        option.option,
+        ColumnOption::Unique(_) | ColumnOption::PrimaryKey(_)
+    )
+}
+
+pub(super) fn unique_columns(
+    def: &ColumnDef,
+    dialect: SqlDialect,
+) -> impl Iterator<Item = RawUnique> + '_ {
+    let unique = |option: &&ColumnOptionDef| matches!(option.option, ColumnOption::Unique(_));
+    def.options
+        .iter()
+        .filter(unique)
+        .map(move |option| RawUnique {
+            name: option.name.as_ref().map(|name| fold(name, dialect)),
+            columns: vec![fold(&def.name, dialect)],
+        })
 }
 
 pub(super) fn unique_key(

@@ -184,8 +184,18 @@ an undecorated class of the checked modules whose bases are all such classes, a 
 and a union or alias of only these exclude `None`; a type without a spelling the parameter checks compare gets no `param-type-mismatch`. `None`,
 `Optional`, a union with `None`, `Any`, `object`, a type variable, a protocol and an
 annotation SQLTy cannot resolve MUST keep it nullable, as MUST a name that starts as `None`
-or that a tuple target, `nonlocal`, a comprehension or a `lambda` binds too ([adr/0011](../../adr/0011-nullability-and-narrowing.md)).
+or that a tuple target binds too ([adr/0011](../../adr/0011-nullability-and-narrowing.md)).
 Verified by: tests/mdtest/nullability/check.md
+
+r[hosts.python.sql.argument-scope]
+A name that a `for` target of a comprehension binds has no known type or value in the
+comprehension, except in its first iterable, which Python evaluates outside; nor has a
+parameter of a `lambda` in its body, its defaults being outside. This holds for the
+argument a placeholder binds and for the object a helper method is called on. Elsewhere the
+same name MUST keep its type. For an argument, a binding of a name declared `nonlocal` MUST
+count as one in the function that owns the name; the object a helper method is called on
+keeps the class each function gives it, as a call on `None` fails before it runs a query.
+Verified by: tests/mdtest/nullability/check.md, tests/mdtest/check/param_types.md, rust/crates/sqlty-python/tests/api/scopes.rs
 
 r[hosts.python.types.static]
 Row and field types MUST be resolved from source: local and imported classes, aliases,
