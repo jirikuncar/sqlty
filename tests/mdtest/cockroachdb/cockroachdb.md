@@ -117,6 +117,16 @@ SELECT EXTRACT(YEAR FROM created) AS y FROM users
 -- columns: y: float (DOUBLE)
 ```
 
+The hidden `rowid` is the primary key, so `ON CONFLICT` may name it.
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nINSERT INTO named (rowid) VALUES ('a') ON CONFLICT (rowid_1) DO NOTHING")
+# error: [rejected-query] "CockroachDB rejects `ON CONFLICT (rowid)`: `named` has no unique index on exactly these columns"
+b = SQL("--sql\nINSERT INTO named (rowid) VALUES ('a') ON CONFLICT (rowid) DO NOTHING")
+```
+
 ## `CREATE TABLE`
 
 A table reads as `SHOW CREATE TABLE` prints it: indexes and column families are no columns.

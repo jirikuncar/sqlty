@@ -592,7 +592,9 @@ impl<'a> Analyzer<'a> {
                 _ => None,
             });
             if let Some(data_type) = returning {
-                return Ok(self.cast_typed(data_type));
+                let typed = self.cast_typed(data_type);
+                self.check_json_returning(func, &typed);
+                return Ok(typed);
             }
         }
         let args = positional_args(&func.args);
@@ -608,6 +610,7 @@ impl<'a> Analyzer<'a> {
                 });
             }
             self.check_argument_types(func, &typed);
+            self.check_elements(func, &args, &typed);
         }
         if self.dialect == SqlDialect::Sqlite
             && matches!(name.as_str(), "MIN" | "MAX")

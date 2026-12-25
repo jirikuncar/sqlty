@@ -264,7 +264,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn system_column(&self, column: &str) -> Option<Typed> {
+    pub(super) fn system_column(&self, column: &str) -> Option<Typed> {
         let typed = |python: &str, sql: &str| Typed {
             python: Some(Rc::from(python)),
             sql: Some(Rc::from(sql)),

@@ -228,8 +228,9 @@ impl<'a> Analyzer<'a> {
                 }
                 let columns = self.set_columns(body, collector.as_deref_mut())?;
                 if let Some(columns) = &columns {
-                    self.check_positions("ORDER BY", keys, columns);
+                    self.check_positions("ORDER BY", keys.iter().copied(), columns);
                 }
+                self.check_constant_keys("ORDER BY", &keys);
                 self.check_limit(query, &Scope::new());
                 if let Some(collector) = collector {
                     collector.collect(self, |plain, out| plain.limit_params(query, out));
@@ -353,6 +354,7 @@ impl<'a> Analyzer<'a> {
                 }
             }
             analyzer.check_grouping(select, &scope);
+            analyzer.check_grouped_constants(select);
             analyzer.check_misplaced_calls(select, &scope);
             analyzer.check_fanout(select, &scope);
             analyzer.check_cross_join(select, &scope);
@@ -416,6 +418,9 @@ impl<'a> Analyzer<'a> {
     ) -> Inferred<Option<Vec<Column>>> {
         let mut branches = Vec::new();
         for (branch, closed) in set_leaves(body) {
+            if let SetExpr::Values(values) = branch {
+                self.check_row_lengths(values);
+            }
             if let (SetExpr::Values(values), Some(collector)) = (branch, collector.as_deref_mut()) {
                 collector.collect(self, |plain, out| plain.values_params(values, out));
             }
