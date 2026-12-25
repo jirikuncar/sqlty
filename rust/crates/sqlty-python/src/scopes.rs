@@ -2,18 +2,16 @@
 //! [`crate::arg_types`] reads argument types from.
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::frozen::Table;
 pub use crate::lines::Lines;
-use ruff_python_ast::visitor::{
-    walk_comprehension, walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor,
-};
+use ruff_python_ast::visitor::{walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor};
 use ruff_python_ast::{
     self as ast, Expr, ExprCall, ExprTString, Number, Operator, Stmt, StmtClassDef,
     StmtFunctionDef, UnaryOp,
 };
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange, TextSize};
 
 const BUILTINS: [&str; 5] = ["int", "str", "float", "bool", "bytes"];
 const SEQUENCES: [&str; 4] = ["list", "tuple", "set", "frozenset"];
@@ -109,7 +107,9 @@ pub struct Scan<'a> {
     pub(crate) types: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) parameters: HashSet<(Scope, &'a str)>,
     pub(crate) annotations: HashMap<(Scope, &'a str), &'a Expr>,
-    pub(crate) inner: HashSet<(Scope, &'a str)>,
+    hidden: BTreeMap<&'a str, Vec<TextRange>>,
+    nonlocals: Vec<(Scope, &'a str)>,
+    pub(crate) receivers: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) generics: HashSet<(Scope, &'a str)>,
     pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) texts: HashMap<(Scope, &'a str), &'a ast::ExprStringLiteral>,
@@ -137,7 +137,9 @@ impl<'a> Scan<'a> {
                 types: HashMap::new(),
                 parameters: HashSet::new(),
                 annotations: HashMap::new(),
-                inner: HashSet::new(),
+                hidden: BTreeMap::new(),
+                nonlocals: Vec::new(),
+                receivers: HashMap::new(),
                 generics: HashSet::new(),
                 attributes: HashMap::new(),
                 texts: HashMap::new(),
@@ -149,7 +151,19 @@ impl<'a> Scan<'a> {
             },
         };
         walker.visit_body(body);
+        walker.scan.bind_nonlocals();
+        walker.scan.hidden.values_mut().for_each(outermost);
         walker.scan
+    }
+
+    /// Whether a comprehension or `lambda` around the offset `at` binds `name` for itself.
+    pub fn hides(&self, name: &str, at: TextSize) -> bool {
+        self.hidden.get(name).is_some_and(|ranges| {
+            let next = ranges.partition_point(|range| range.start() <= at);
+            next.checked_sub(1)
+                .and_then(|last| ranges.get(last))
+                .is_some_and(|range| range.contains(at))
+        })
     }
 
     /// The scopes inside `scope`, outermost first, `scope` last; empty for the module.
@@ -226,12 +240,59 @@ impl<'a> Scan<'a> {
             }
             note(&mut self.types, key, class_name(annotation));
         }
+        for variadic in [&parameters.vararg, &parameters.kwarg]
+            .into_iter()
+            .flatten()
+        {
+            self.types.insert((scope, variadic.name.as_str()), None);
+        }
     }
 
-    fn bind_inner(&mut self, names: impl IntoIterator<Item = &'a str>) {
-        let scope = self.stack.last().copied().unwrap_or(0);
-        self.inner
-            .extend(names.into_iter().map(|name| (scope, name)));
+    fn hide(&mut self, names: &[&'a str], range: TextRange) {
+        for name in names {
+            self.hidden.entry(name).or_default().push(range);
+        }
+    }
+
+    fn comprehension(&mut self, range: TextRange, generators: &'a [ast::Comprehension]) {
+        self.iterated.extend(generators.iter().map(|g| &g.iter));
+        let names: Vec<&str> = generators.iter().flat_map(|g| stored(&g.target)).collect();
+        let outside = generators.first().map(|first| first.iter.range());
+        let parts = outside.map(|iter| {
+            [
+                TextRange::new(range.start(), iter.start()),
+                TextRange::new(iter.end(), range.end()),
+            ]
+        });
+        for part in parts.into_iter().flatten() {
+            self.hide(&names, part);
+        }
+    }
+
+    fn bind_nonlocals(&mut self) {
+        for (scope, name) in std::mem::take(&mut self.nonlocals).into_iter().rev() {
+            let owner = self
+                .stack(scope)
+                .iter()
+                .rev()
+                .skip(1)
+                .map(|&outer| (outer, name))
+                .filter(|key| !self.is_class(key.0))
+                .find_map(|key| Some((key, self.types.get(&key)?.clone())));
+            let Some((owner, owned)) = owner else {
+                continue;
+            };
+            self.texts.remove(&owner);
+            if let Some(kind) = self.types.remove(&(scope, name)) {
+                self.receivers
+                    .entry((scope, name))
+                    .or_insert_with(|| kind.clone());
+                self.receivers.entry(owner).or_insert(owned);
+                self.parameters.remove(&owner);
+                self.annotations.remove(&owner);
+                note(&mut self.types, owner, kind);
+            }
+        }
     }
 
     fn annotated(&mut self, node: &'a ast::StmtAnnAssign, kind: &Option<String>) {
@@ -330,12 +391,9 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 self.scan.typed(&targets, &kind);
             }
             Stmt::Nonlocal(node) => {
-                let names = node.names.iter().map(ast::Identifier::as_str);
-                for &scope in &self.scan.stack {
-                    self.scan
-                        .inner
-                        .extend(names.clone().map(|name| (scope, name)));
-                }
+                let scope = self.scan.stack.last().copied().unwrap_or(0);
+                let names = node.names.iter().map(|name| (scope, name.as_str()));
+                self.scan.nonlocals.extend(names);
             }
             Stmt::Import(node) => self.scan.bind_unknown(node.names.iter().map(|alias| {
                 let name = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
@@ -424,32 +482,29 @@ impl<'a> Visitor<'a> for Walker<'a> {
             Expr::StringLiteral(_) | Expr::FString(_) => self.string(expr),
             Expr::Lambda(ast::ExprLambda {
                 parameters: Some(parameters),
+                body,
                 ..
             }) => {
-                let names = parameters.iter().map(|parameter| parameter.name().as_str());
-                self.scan.bind_inner(names);
+                let names: Vec<&str> = parameters.iter().map(|p| p.name().as_str()).collect();
+                self.scan.hide(&names, body.range());
             }
             Expr::ListComp(ast::ExprListComp { generators, .. })
             | Expr::SetComp(ast::ExprSetComp { generators, .. })
             | Expr::Generator(ast::ExprGenerator { generators, .. }) => {
-                self.scan
-                    .iterated
-                    .extend(generators.iter().map(|g| &g.iter));
+                self.scan.comprehension(expr.range(), generators);
             }
             Expr::DictComp(ast::ExprDictComp { generators, .. }) => {
-                self.scan
-                    .iterated
-                    .extend(generators.iter().map(|g| &g.iter));
+                self.scan.comprehension(expr.range(), generators);
             }
             _ => {}
         }
         walk_expr(self, expr);
     }
+}
 
-    fn visit_comprehension(&mut self, comprehension: &'a ast::Comprehension) {
-        self.scan.bind_inner(stored(&comprehension.target));
-        walk_comprehension(self, comprehension);
-    }
+fn outermost(ranges: &mut Vec<TextRange>) {
+    ranges.sort_unstable_by_key(|range| (range.start(), std::cmp::Reverse(range.end())));
+    ranges.dedup_by(|inner, outer| outer.contains_range(*inner));
 }
 
 fn stored(target: &Expr) -> Vec<&str> {
