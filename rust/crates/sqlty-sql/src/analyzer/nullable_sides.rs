@@ -26,6 +26,11 @@ impl LastReads {
     fn record(&mut self, filter: &Expr, at: usize, analyzer: &Analyzer<'_>) {
         let _ = visit_expressions(filter, |expr| {
             match expr {
+                Expr::CompoundIdentifier(parts) => {
+                    let table = parts.iter().nth_back(1);
+                    self.tables
+                        .extend(table.map(|table| (table.value.to_lowercase(), at)));
+                }
                 Expr::Identifier(column) => {
                     self.columns.insert(fold(column, analyzer.dialect), at);
                     self.any_column = at;
@@ -33,11 +38,6 @@ impl LastReads {
                 Expr::QualifiedWildcard(..) => self.every_table = at,
                 Expr::Function(func) if arg_list(&func.args).iter().any(is_star) => {
                     self.every_table = at;
-                }
-                Expr::CompoundIdentifier(parts) => {
-                    let table = parts.iter().nth_back(1);
-                    self.tables
-                        .extend(table.map(|table| (table.value.to_lowercase(), at)));
                 }
                 _ => {}
             }
