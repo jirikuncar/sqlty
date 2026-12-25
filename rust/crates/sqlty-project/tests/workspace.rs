@@ -1953,6 +1953,142 @@ fn an_edit_checks_again_the_modules_that_read_it() {
     assert_eq!(redefined["relative"], ["column-type-mismatch"]);
 }
 
+const OPTIONAL: &[(&str, &str)] = &[
+    (
+        "/repo/pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\nrules = { redundant-optional = \"warn\" }\n",
+    ),
+    (
+        "/repo/schema.sql",
+        "CREATE TABLE users (id INTEGER NOT NULL, name TEXT NOT NULL, bio TEXT);",
+    ),
+    ("/repo/app/__init__.py", "from .models import User\n"),
+    (
+        "/repo/app/models.py",
+        "from typing import TypedDict\n\n\nclass User(TypedDict):\n    id: int | None\n    name: str | None\n",
+    ),
+    ("/repo/app/named.py", NAMED),
+    (
+        "/repo/app/maybe.py",
+        "from app import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, bio AS name FROM users\")\n",
+    ),
+];
+
+const NAMED: &str = "from app.models import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, name FROM users\")\n";
+
+fn messages(found: &[Diagnostic]) -> Vec<&str> {
+    found.iter().map(|d| d.message.as_str()).collect()
+}
+
+#[test]
+fn a_buffer_leaves_out_the_optional_fields_another_module_needs() {
+    let mut workspace = opened(OPTIONAL);
+    let named = Path::new("/repo/app/named.py");
+    let maybe = Path::new("/repo/app/maybe.py");
+    let id = "User.id is int | None but query column 'id' is never NULL";
+    let name = "User.name is str | None but query column 'name' is never NULL";
+    let buffer = workspace.check(named, NAMED).expect("checks");
+    assert_eq!(messages(&buffer), [id]);
+    let edited = format!("{NAMED}\n");
+    let buffer = workspace.check(named, &edited).expect("checks");
+    assert_eq!(messages(&buffer), [id]);
+    let at = (workspace.files().iter())
+        .position(|path| path == named)
+        .expect("walked");
+    assert_eq!(messages(&workspace.check_all().expect("checks")[at]), [id]);
+
+    let narrowed = workspace
+        .text(maybe)
+        .expect("read")
+        .replace("bio AS name", "name");
+    assert_eq!(
+        messages(&workspace.check(maybe, &narrowed).expect("checks")),
+        [id, name]
+    );
+    assert_eq!(
+        messages(&workspace.check(named, NAMED).expect("checks")),
+        [id, name]
+    );
+    let both = narrowed.replace("SELECT id", "SELECT NULL AS id");
+    workspace.check(maybe, &both).expect("checks");
+    assert_eq!(
+        messages(&workspace.check(named, NAMED).expect("checks")),
+        [name]
+    );
+}
+
+#[test]
+fn a_buffer_reads_what_the_module_of_the_row_type_and_a_long_import_chain_need() {
+    let models = "from typing import TypedDict\n\nfrom sqlty import SQL\n\n\nclass User(TypedDict):\n    id: int | None\n    name: str | None\n\n\nq = SQL[User](\"--sql\\nSELECT id, bio AS name FROM users\")\n";
+    let end = "from c5 import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT NULL AS id, name FROM users\")\n";
+    let mut files = OPTIONAL.to_vec();
+    files.retain(|(path, _)| !path.ends_with("maybe.py"));
+    files.extend([
+        ("/repo/c1.py", "from app.models import User as User\n"),
+        ("/repo/c2.py", "from c1 import User as User\n"),
+        ("/repo/c3.py", "from c2 import User as User\n"),
+        ("/repo/c4.py", "from c3 import User as User\n"),
+        ("/repo/c5.py", "from c4 import User as User\n"),
+        ("/repo/end.py", end),
+    ]);
+    let mut workspace = opened(&files);
+    let named = Path::new("/repo/app/named.py");
+    assert_eq!(
+        messages(&workspace.check(named, NAMED).expect("checks")),
+        ["User.name is str | None but query column 'name' is never NULL"]
+    );
+    workspace
+        .check(Path::new("/repo/app/models.py"), models)
+        .expect("checks");
+    assert_eq!(
+        messages(&workspace.check(named, NAMED).expect("checks")),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn an_open_excluded_file_needs_no_optional_field() {
+    let mut files = OPTIONAL.to_vec();
+    files.retain(|(path, _)| !path.ends_with("maybe.py") && !path.ends_with("pyproject.toml"));
+    files.push((
+        "/repo/pyproject.toml",
+        "[tool.sqlty]\nschema = \"schema.sql\"\nextend-exclude = [\"gen\"]\nrules = { redundant-optional = \"warn\" }\n",
+    ));
+    let generated = "from app import User\nfrom sqlty import SQL\n\nq = SQL[User](\"--sql\\nSELECT id, bio AS name FROM users\")\n";
+    let mut workspace = opened(&files);
+    let named = Path::new("/repo/app/named.py");
+    let before = workspace.check(named, NAMED).expect("checks");
+    workspace
+        .check(Path::new("/repo/gen/x.py"), generated)
+        .expect("checks");
+    let after = workspace.check(named, NAMED).expect("checks");
+    assert_eq!(messages(&before).len(), 2);
+    assert_eq!(messages(&after), messages(&before));
+}
+
+#[test]
+fn a_buffer_keeps_an_optional_field_only_its_own_module_loads() {
+    let mut workspace = opened(OPTIONAL);
+    let own = "from typing import TypedDict\n\nfrom sqlty import SQL\n\n\nclass Row(TypedDict):\n    id: int | None\n\n\nq = SQL[Row](\"--sql\\nSELECT id FROM users\")\n";
+    let found = workspace
+        .check(Path::new("/repo/app/own.py"), own)
+        .expect("checks");
+    assert_eq!(
+        messages(&found),
+        ["Row.id is int | None but query column 'id' is never NULL"]
+    );
+}
+
+#[test]
+fn a_buffer_leaves_out_the_optional_fields_its_own_other_query_needs() {
+    let mut workspace = opened(OPTIONAL);
+    let both = format!("{NAMED}r = SQL[User](\"--sql\\nSELECT NULL AS id, name FROM users\")\n");
+    let found = workspace
+        .check(Path::new("/repo/app/alone.py"), &both)
+        .expect("checks");
+    assert_eq!(messages(&found), Vec::<&str>::new());
+}
+
 #[test]
 fn reports_only_what_another_schema_breaks_and_rejects_bad_type_overrides() {
     let files = tree(COMMAND);
@@ -2233,6 +2369,49 @@ fn a_folder_with_its_own_configuration_is_imported_from_the_script_above_it() {
             "{path}"
         );
     }
+    fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_buffer_agrees_with_check_on_a_row_type_nested_below_a_script_folder() {
+    for (file, module) in [("rows.py", "lib.rows"), ("deep/__init__.py", "lib.deep")] {
+        agrees_on_a_nested_row_type(file, module);
+    }
+}
+
+fn agrees_on_a_nested_row_type(file: &str, module: &str) {
+    let selecting = |columns: &str| importing(module).replace("SELECT id", columns);
+    let (named, maybe) = (
+        selecting("SELECT id"),
+        selecting("SELECT NULL::INTEGER AS id"),
+    );
+    let root = disk_project(
+        "nested-optional",
+        &[
+            (
+                "pyproject.toml",
+                "[tool.sqlty]\nschema = \"schema.sql\"\nrules = { redundant-optional = \"warn\" }\n",
+            ),
+            SCRIPT_SCHEMA,
+            (&format!("scripts/lib/{file}"), &INT_ROW.replace("id: int", "id: int | None")),
+            ("scripts/named.py", &named),
+            ("scripts/maybe.py", &maybe),
+        ],
+    );
+    let mut workspace = open_named(&root, ".", true);
+    let at = |workspace: &Workspace, name: &str| {
+        let mut files = workspace.files().iter();
+        files
+            .find(|path| path.ends_with(name))
+            .expect("walked")
+            .clone()
+    };
+    let (path, other) = (at(&workspace, "named.py"), at(&workspace, "maybe.py"));
+    assert_eq!(reported(&mut workspace), 0);
+    assert_eq!(workspace.check(&path, &named).expect("checks").len(), 0);
+    workspace.check(&other, &named).expect("checks");
+    assert_eq!(workspace.check(&path, &named).expect("checks").len(), 1);
+    assert_eq!(reported(&mut workspace), 2);
     fs::remove_dir_all(&root).expect("removes");
 }
 
