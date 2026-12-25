@@ -27,12 +27,18 @@ subquery whose number of columns its place does not take: one for a scalar subqu
 left side's for `IN`, `= ANY` and a row. In PostgreSQL and SQLite it also reports an
 aggregate in `WHERE`, `JOIN ... ON`, `GROUP BY`, `FILTER` or another aggregate, a window
 function there or in `HAVING`, a window function such as `row_number` without `OVER`, and an
-`OVER w` whose query has no `WINDOW w`. It reports a write to a view the database cannot
+`OVER w` whose query has no `WINDOW w`, and `VALUES` rows of different lengths. It reports a write to a view the database cannot
 write: in PostgreSQL a materialized view, a view that is not automatically updatable or a
 view column that is an expression, with no `INSTEAD OF` trigger or `DO INSTEAD` rule for
 the statement; in SQLite any view without an `INSTEAD OF` trigger.
 In PostgreSQL and SQLite it reports an `ON CONFLICT` target with no unique index on exactly its
 columns, and in PostgreSQL an `ON CONFLICT DO UPDATE` with no target.
+
+In PostgreSQL it also reports a constant such as `'name'` or `1.5` in `ORDER BY`, `GROUP BY` or
+`DISTINCT ON`, a column in `LIMIT` or `OFFSET`, a set-returning function such as `unnest` in
+`WHERE`, `JOIN ... ON`, `HAVING`, `FILTER` or an aggregate, `array_append` and its kin on
+elements of another type, and `json_object(... RETURNING integer)`.
+
 It also reports what one database rejects though a close one takes it: `RETURNING` in
 MySQL, and in MariaDB `UPDATE ... RETURNING`, the `->` and `->>` operators, `CAST(... AS
 JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(... RETURNING type)`.
@@ -80,8 +86,14 @@ x = SQL("--sql\nSELECT note FROM events WHERE day IN ('2026-01-01', '2026-13-45'
 y = SQL("--sql\nINSERT INTO events (id, day) VALUES (1, 'soon')")
 # error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
 z = SQL("--sql\nSELECT note FROM events WHERE count(*) > 1")
+# error: [rejected-query] "PostgreSQL rejects a constant in ORDER BY"
+k = SQL("--sql\nSELECT note FROM events ORDER BY 'day'")
+# error: [rejected-query] "PostgreSQL rejects column `id` in LIMIT"
+c = SQL("--sql\nSELECT note FROM events LIMIT id")
+# error: [rejected-query] "PostgreSQL rejects set-returning functions in WHERE"
+f = SQL("--sql\nSELECT note FROM events WHERE generate_series(1, 2) = id")
 # error: [rejected-query] "PostgreSQL rejects `ON CONFLICT (day)`: `events` has no unique index on exactly these columns"
-c = SQL("--sql\nINSERT INTO events (id, day) VALUES (1, '2026-01-01') ON CONFLICT (day) DO NOTHING")
+e = SQL("--sql\nINSERT INTO events (id, day) VALUES (1, '2026-01-01') ON CONFLICT (day) DO NOTHING")
 ```
 
 A string literal or a parameter takes the type of the other results, so it
@@ -95,6 +107,22 @@ from sqlty import SQL
 # error:
 q = SQL[tuple[datetime.date]]("--sql\nSELECT coalesce(day, '2024-01-01') FROM events")
 r = SQL[tuple[str | None]]("--sql\nSELECT CASE WHEN id > %s THEN note ELSE %s END FROM events")
+```
+
+psycopg sends a `UUID`, a `date` or a number with its PostgreSQL type, so where the call
+passes one, a cast converts the parameter instead of typing it for its other uses:
+
+```python
+import datetime
+
+import psycopg
+
+
+def find(conn: psycopg.Connection, day: datetime.date, text: str) -> None:
+    # error:
+    conn.execute("SELECT note FROM events WHERE note = %(x)s::text OR day = %(x)s", {"x": day})
+    # error: [rejected-query] "PostgreSQL cannot match parameter `x` types TEXT and DATE"
+    conn.execute("SELECT note FROM events WHERE note = %(x)s::text OR day = %(x)s", {"x": text})
 ```
 
 ## Why is this bad?
@@ -113,7 +141,8 @@ Cast the results or operands to one type (`day::text`), pass a parameter for eac
 parameters from `$1` without gaps, select the columns by name, or spell the number in
 decimal. In SQLite, read a date part with `strftime`: `strftime('%Y', day)`. Filter on an
 aggregate in `HAVING`, on a window function in an outer query, and add `OVER (...)` to a window
-function.
+function. Sort by the column, not its quoted name, and call a set-returning function in `FROM`
+or in the select list of a subquery.
 Write a view through its base table, or give it an `INSTEAD OF` trigger for the statement.
 Name the columns of a primary key, unique constraint or unique index in `ON CONFLICT`, and repeat
 the `WHERE` of a partial index.

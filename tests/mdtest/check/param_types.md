@@ -122,6 +122,126 @@ def f(x, y: "list[int]", *rest):
 execute_default("DELETE FROM users WHERE id = %s")
 ```
 
+### A name bound again
+
+A comprehension or a `lambda` that binds a name hides its type and value, and so the class
+of the object a helper method is called on. Outside, and in the first iterable, the name keeps both. A
+text a nested function replaces through `nonlocal` is no longer known.
+
+```python
+from typing import Annotated, LiteralString
+
+from sqlty import SQL
+
+def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+def typed(v: bytes, ids: list[int]) -> None:
+    [execute("DELETE FROM users WHERE id = %s", (v,)) for v in ids]
+    (lambda v: execute("DELETE FROM users WHERE id = %s", (v,)))(1)
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    [v for v in execute("DELETE FROM users WHERE id = %s", (v,))]
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    execute("DELETE FROM users WHERE id = %s", (v,))
+
+def called(ids: list[int]) -> None:
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    [execute("DELETE FROM users WHERE id = %s", (bytes(v),)) for v in ids]
+    [execute("DELETE FROM users WHERE id = %s", (bytes(1),)) for bytes in [int]]
+
+def texts() -> None:
+    v = "abc"
+    (lambda v: execute("DELETE FROM users WHERE id = %s", (v,)))("1")
+    # error: [param-type-mismatch] "parameter 1 is 'abc', which is not valid input for integer"
+    execute("DELETE FROM users WHERE id = %s", (v,))
+
+def replaced() -> None:
+    v = "abc"
+    def fix() -> None:
+        nonlocal v
+        v = "1"
+    fix()
+    execute("DELETE FROM users WHERE id = %s", (v,))
+
+class Db:
+    def run(self, query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+    @staticmethod
+    def once(query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+def extended() -> None:
+    v = "abc"
+    def more() -> None:
+        nonlocal v
+        v += "1"
+    more()
+    execute("DELETE FROM users WHERE id = %s", (v,))
+
+def receivers(db: Db, others: list[object]) -> None:
+    [db.run("DELETE FROM users WHERE id = %s", (b"1",)) for db in others]
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    [db.run("DELETE FROM users WHERE id = %s", (b"1",)) for _ in others]
+    [Db.once("DELETE FROM users WHERE id = %s", (b"1",)) for Db in others]
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    Db.once("DELETE FROM users WHERE id = %s", (b"1",))
+
+def lazy() -> None:
+    db = None
+    def connect() -> None:
+        nonlocal db
+        db = Db()
+        # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+        db.run("DELETE FROM users WHERE id = %s", (b"1",))
+    connect()
+
+def reconnected(db: Db, connect: type[object]) -> None:
+    def reconnect() -> None:
+        nonlocal db
+        db = connect()
+    reconnect()
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    db.run("DELETE FROM users WHERE id = %s", (b"1",))
+```
+
+#### The class of a composite
+
+`schema.sql`:
+
+```sql
+CREATE TYPE address AS (street text);
+CREATE TABLE homes (id INTEGER PRIMARY KEY, addr address);
+```
+
+```python
+from typing import Annotated, LiteralString, NamedTuple
+
+from sqlty import SQL
+
+def execute(query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+class Bad(NamedTuple):
+    street: int
+
+class Good(NamedTuple):
+    street: str
+
+def composites(kinds: list[type[object]]) -> None:
+    [execute("UPDATE homes SET addr = %s WHERE id = 1", (Bad(1),)) for Bad in kinds]
+    # error: [param-type-mismatch] "Bad.street is int but composite address field 'street' expects str"
+    [execute("UPDATE homes SET addr = %s WHERE id = 1", (Bad(1),)) for _ in kinds]
+
+def replaced_class() -> None:
+    addr = Bad(1)
+    kept = Bad(1)
+    def fix() -> None:
+        nonlocal addr
+        addr = Good("x")
+        execute("UPDATE homes SET addr = %s WHERE id = 1", (addr,))
+    fix()
+    execute("UPDATE homes SET addr = %s WHERE id = 1", (addr,))
+    # error: [param-type-mismatch] "Bad.street is int but composite address field 'street' expects str"
+    execute("UPDATE homes SET addr = %s WHERE id = 1", (kept,))
+```
+
 ### MySQL and SQLite take either
 
 They read `TRUE` as `1`.

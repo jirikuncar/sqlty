@@ -72,6 +72,7 @@ JSONB = "str"
 | | `classes`, `otherwise` | TypeScript: the type by the storage class's Python type (`int`, `str`), for a driver that loads by what is stored, and the type when nothing matches |
 | `[[sends]]` | `id` | `<driver id>.<name>` |
 | | `strict` | Host types the driver encodes a parameter as, refusing text for them; a name also covers its generics (`list` covers `list[int]`) |
+| | `types` | Host types the driver sends with a SQL type of their own, whatever the query says, to that type |
 
 Behaviours: `dialect-bound` (parameters checked only in its `dialects`), `lone-value` (a value
 that is not a sequence or mapping binds one `%s`), `none-is-no-params` (`None` sends the query
@@ -97,7 +98,8 @@ key, language or dialect, an id outside its driver, or an id used twice.
 - `tests/test_core_invariants.py::test_every_driver_entry_is_asserted`: each Python
   `[[values]]` entry has an mdtest that configures the driver and asserts one of its columns
   (`-- columns:`), each TypeScript and Go one a `sqlty-wasm` test that names its id, each
-  `[[sends]]` entry one whose `param-type-mismatch` names a strict type, and each Python
+  `[[sends]]` entry one whose `param-type-mismatch` names a strict type or that sends each of
+  its `types` (`sent_param_types.md`), and each Python
   `[[calls]]` entry a `# drivers:` assertion naming it.
 - `go/analyzer` `TestAnalyzer`: its test data runs each Go `[[calls]]` entry.
 - `scripts/check_driver_names.py` (prek `check-driver-names`): no string in engine or host
@@ -123,7 +125,7 @@ code. Open an issue first only when the driver needs a behaviour the list above 
    |-------|--------|------------|----|
    | `[[calls]]` | a `# drivers: <line> <id>` line in `tests/mdtest/check/driver_entries.md` | | a call in `go/analyzer/testdata` that `TestAnalyzer` runs |
    | `[[values]]` | an mdtest under `tests/mdtest/<dialect>/` that sets `driver = "<package>"` and asserts a column (`-- columns:`) | a case naming the id in `sqlty-wasm/tests/query.rs` | as TypeScript |
-   | `[[sends]]` | an mdtest whose `param-type-mismatch` names a strict type | | |
+   | `[[sends]]` | an mdtest whose `param-type-mismatch` names a strict type; an argument of each of `types` in `tests/mdtest/check/sent_param_types.md` | | |
 
    Each check has a case it reports and one it accepts, as everywhere in SQLTy.
 4. **Run.**

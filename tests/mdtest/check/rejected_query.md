@@ -122,8 +122,7 @@ k = SQL("--sql\nSELECT name || name AS x, active AND true AS y FROM users WHERE 
 
 `LIKE` and `ILIKE` take strings on both sides, even an untyped string literal on the left;
 `= ANY(array)` and `= ALL(array)` compare with the array's element type; `LIMIT`, `OFFSET` and
-`FETCH FIRST` take a `bigint`, so a string literal must be valid `bigint` input. A column there
-is rejected for naming a variable, which sqlty does not judge:
+`FETCH FIRST` take a `bigint`, so a string literal must be valid `bigint` input:
 
 ```python
 from sqlty import SQL

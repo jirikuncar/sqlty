@@ -491,6 +491,12 @@ impl Analyzer<'_> {
                     SqlDialect::MySql(_) => self.correlated(&scope),
                     _ => self.clone(),
                 };
+                if let (Some(SetExpr::Values(rows)), false) = (
+                    insert.source.as_ref().map(|source| source.body.as_ref()),
+                    insert.columns.is_empty() && self.dialect != SqlDialect::Sqlite,
+                ) {
+                    self.check_counted_rows(rows);
+                }
                 let source_columns = (insert.source.as_deref())
                     .filter(|s| self.types_values() || !values(s))
                     .map(|source| match values(source) {
@@ -610,6 +616,8 @@ impl Analyzer<'_> {
                 let assigned = |a| analyzer.check_assigned(a, &scope);
                 update.assignments.iter().for_each(assigned);
                 update.selection.iter().for_each(check);
+                let written = |selection| analyzer.check_written_rows(selection, &scope);
+                update.selection.iter().for_each(written);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 update.selection.iter().for_each(unmatched);
             }
@@ -621,6 +629,8 @@ impl Analyzer<'_> {
             ) => self.check_merge_nulls(merge, name),
             Statement::Delete(delete) => {
                 delete.selection.iter().for_each(check);
+                let written = |selection| analyzer.check_written_rows(selection, &scope);
+                delete.selection.iter().for_each(written);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 delete.selection.iter().for_each(unmatched);
             }
