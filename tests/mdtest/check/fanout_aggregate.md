@@ -158,7 +158,7 @@ f = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT DIS
 g = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT order_id FROM payments GROUP BY ROLLUP (order_id)) p ON p.order_id = o.id")
 h = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT a.order_id FROM payments a, tags b) p ON p.order_id = o.id")
 i = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT p.order_id FROM payments p GROUP BY order_id) q ON q.order_id = o.id")
-j = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT order_id FROM payments GROUP BY 'x', order_id) p ON p.order_id = o.id")
+j = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT order_id FROM payments GROUP BY 'x'::text, order_id) p ON p.order_id = o.id")
 k = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN codes c ON c.code = upper('x')")
 # error: [fanout-aggregate] "SUM(o.total + (SELECT max(amount) FROM payments)) aggregates orders, whose rows repeat once per order_items row"
 l = SQL[tuple[float]]("--sql\nSELECT SUM(o.total + (SELECT max(amount) FROM payments)) FROM orders o JOIN order_items i ON i.order_id = o.id")

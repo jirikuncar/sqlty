@@ -122,8 +122,7 @@ k = SQL("--sql\nSELECT name || name AS x, active AND true AS y FROM users WHERE 
 
 `LIKE` and `ILIKE` take strings on both sides, even an untyped string literal on the left;
 `= ANY(array)` and `= ALL(array)` compare with the array's element type; `LIMIT`, `OFFSET` and
-`FETCH FIRST` take a `bigint`, so a string literal must be valid `bigint` input. A column there
-is rejected for naming a variable, which sqlty does not judge:
+`FETCH FIRST` take a `bigint`, so a string literal must be valid `bigint` input:
 
 ```python
 from sqlty import SQL
@@ -236,7 +235,7 @@ b = SQL("--sql\nUPDATE t SET i = i, i = 2 WHERE i = 1")
 # error: [rejected-query] "PostgreSQL rejects column `tx` set more than once"
 c = SQL("--sql\nUPDATE t SET (tx, i) = ('a', 1), tx = 'b' WHERE i = 1")
 # error: [rejected-query] "PostgreSQL rejects column `tx` set more than once"
-d = SQL("--sql\nINSERT INTO t (i, b) VALUES (1, true) ON CONFLICT (i) DO UPDATE SET tx = 'a', tx = 'b'")
+d = SQL("--sql\nINSERT INTO t (i, b) VALUES (1, true) ON CONFLICT ON CONSTRAINT t_i DO UPDATE SET tx = 'a', tx = 'b'")
 ```
 
 `SELECT DISTINCT ON (...)` with an `ORDER BY` must start the `ORDER BY` with the `DISTINCT ON`

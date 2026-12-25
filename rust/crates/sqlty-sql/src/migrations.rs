@@ -38,7 +38,7 @@ use sqlparser::ast::{
 
 use crate::analyzer::ast::conjuncts;
 use crate::analyzer::{parse_ddl, SqlDialect};
-use crate::catalog::fold;
+use crate::catalog::{fold, is_key};
 use crate::ddl::{self, RowEvents, Statement as Raw};
 use locks::{Lazy, Locks, Mode, On};
 use volatility::Volatility;
@@ -1158,13 +1158,7 @@ impl Model {
             self.required
                 .insert((table.to_string(), name(&column.name)));
         }
-        let unique = column.options.iter().any(|option| {
-            matches!(
-                option.option,
-                ColumnOption::Unique(_) | ColumnOption::PrimaryKey(_)
-            )
-        });
-        if unique {
+        if column.options.iter().any(is_key) {
             self.keys.insert((table.to_string(), name(&column.name)));
         }
     }

@@ -15,6 +15,7 @@ column1: typing.Literal[1] | ? | Nullable
 
 VALUES (1), (1, 2)
 column1: typing.Literal[1] | ? | NonNull
+[rejected-query] PostgreSQL rejects VALUES rows of different lengths
 
 SELECT * FROM (VALUES (1, 'a')) AS v(n, s)
 n: typing.Literal[1] | ? | NonNull

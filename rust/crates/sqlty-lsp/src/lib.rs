@@ -208,8 +208,11 @@ impl Shared {
                 let mut documents = self.documents();
                 if let Some(document) = documents.remove(&uri) {
                     let background = self.background().get(&uri).cloned();
-                    self.publish(uri, background.unwrap_or_default(), None);
+                    self.publish(uri.clone(), background.unwrap_or_default(), None);
                     drop(documents);
+                    if document.python() {
+                        let _ = jobs.send(Job::Close(uri));
+                    }
                     for request in document.waiting.into_iter().flatten() {
                         self.read(request);
                     }

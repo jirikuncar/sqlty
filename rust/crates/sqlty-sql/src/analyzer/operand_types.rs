@@ -13,7 +13,7 @@ use crate::diagnostics::Rule;
 use crate::pg_input::rejected;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Category {
+pub(super) enum Category {
     Number,
     String,
     Boolean,
@@ -25,7 +25,7 @@ enum Category {
     Array,
 }
 
-fn type_name(typed: &Typed) -> Option<&str> {
+pub(super) fn type_name(typed: &Typed) -> Option<&str> {
     match typed.sql() {
         Some(sql) => Some(sql),
         None if python_kind(typed) == Some("bool") => Some("BOOLEAN"),
@@ -33,7 +33,7 @@ fn type_name(typed: &Typed) -> Option<&str> {
     }
 }
 
-fn category(name: &str) -> Option<Category> {
+pub(super) fn category(name: &str) -> Option<Category> {
     if name.starts_with("ARRAY") || name.ends_with("[]") {
         return Some(Category::Array);
     }
@@ -67,7 +67,7 @@ fn is_comparison(op: &BinaryOperator) -> bool {
     matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq)
 }
 
-fn reads_unknown(expr: &Expr) -> bool {
+pub(super) fn reads_unknown(expr: &Expr) -> bool {
     let mut found = false;
     let _ = expr.visit(&mut UnknownFinder(&mut found));
     found
@@ -97,12 +97,21 @@ impl Visitor for UnknownFinder<'_> {
 pub(super) fn untyped_string(expr: &Expr) -> Option<&str> {
     match expr {
         Expr::Nested(inner) => untyped_string(inner),
-        Expr::Value(value) => match &value.value {
-            Value::SingleQuotedString(text) => Some(text),
-            _ => None,
-        },
+        Expr::Value(value) => string_text(&value.value),
         _ => None,
     }
+}
+
+pub(super) fn string_text(value: &Value) -> Option<&str> {
+    match value {
+        Value::SingleQuotedString(text) | Value::EscapedStringLiteral(text) => Some(text),
+        Value::DollarQuotedString(quoted) => Some(&quoted.value),
+        _ => None,
+    }
+}
+
+fn holds_client_syntax(text: &str) -> bool {
+    ["%s", "%(", "\\:"].iter().any(|mark| text.contains(mark))
 }
 
 impl Analyzer<'_> {
@@ -121,13 +130,13 @@ impl Analyzer<'_> {
         }
         let (l, r) = (type_name(left.1), type_name(right.1));
         for (sql, (other, _)) in [(l, right), (r, left)] {
-            let temporal = sql.and_then(category).is_some_and(|category| {
+            let coerced = sql.and_then(category).is_some_and(|category| {
                 matches!(
                     category,
-                    Category::Date | Category::Time | Category::Interval
+                    Category::Number | Category::String | Category::Boolean | Category::Uuid
                 )
             });
-            if is_arithmetic(op) && temporal {
+            if is_arithmetic(op) && !coerced {
                 continue;
             }
             if let (Some(sql), Some(text)) = (sql, untyped_string(other)) {
@@ -158,7 +167,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn check_input(&self, sql: &str, text: &str) -> bool {
-        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) || holds_client_syntax(text) {
             return false;
         }
         let Some(name) = rejected(sql, text) else {
@@ -289,6 +298,9 @@ impl Analyzer<'_> {
         for (clause, count) in counts.into_iter().chain(fetched.map(|q| ("FETCH", q))) {
             if let Some(text) = untyped_string(count) {
                 self.check_input("BIGINT", text);
+                continue;
+            }
+            if self.check_counted_columns(clause, count) {
                 continue;
             }
             if !matches!(count, Expr::Subquery(_)) && reads_unknown(count) {
