@@ -129,7 +129,16 @@ impl<'a, 's> SourceTypes<'a, 's> {
     }
 
     fn type_of(&self, stack: &[Scope], name: &str) -> Option<String> {
-        self.variable(stack, name).and_then(|(_, kind, _)| kind)
+        let scopes = stack
+            .iter()
+            .rev()
+            .filter(|&&scope| !self.scan.is_class(scope));
+        scopes
+            .chain(std::iter::once(&0))
+            .map(|&scope| (scope, name))
+            .find_map(|key| (self.scan.receivers.get(&key)).or_else(|| self.scan.types.get(&key)))
+            .cloned()
+            .flatten()
     }
 
     fn variable<'t>(
@@ -203,9 +212,6 @@ impl<'a, 's> SourceTypes<'a, 's> {
         let (scopes, _, parameter) = self.variable(stack, name)?;
         let scope = scopes.last().copied().unwrap_or(0);
         let annotation = *self.scan.annotations.get(&(scope, name))?;
-        if (stack.iter().chain([&0])).any(|&scope| self.scan.inner.contains(&(scope, name))) {
-            return None;
-        }
         if let Some(&found) = self.without_none.borrow().get(&annotation.start()) {
             return Some(found);
         }
@@ -281,7 +287,22 @@ impl<'a, 's> SourceTypes<'a, 's> {
 }
 
 impl ArgTypes for SourceTypes<'_, '_> {
+    fn hides(&self, expr: &Expr) -> bool {
+        let mut root = expr;
+        loop {
+            root = match root {
+                Expr::Attribute(attr) => &attr.value,
+                Expr::Call(call) => &call.func,
+                Expr::Name(name) => return self.scan.hides(name.id.as_str(), name.start()),
+                _ => return false,
+            }
+        }
+    }
+
     fn arg_texts(&self, expr: &Expr, stack: &[Scope]) -> Vec<String> {
+        if self.hides(expr) {
+            return Vec::new();
+        }
         if let Some(texts) = self.enum_texts(expr, stack) {
             return texts;
         }
@@ -301,6 +322,9 @@ impl ArgTypes for SourceTypes<'_, '_> {
     }
 
     fn arg_type(&self, expr: &Expr, stack: &[Scope]) -> Option<String> {
+        if self.hides(expr) {
+            return None;
+        }
         if self.enum_texts(expr, stack).is_some() {
             return Some("str".to_string());
         }
@@ -343,6 +367,7 @@ impl ArgTypes for SourceTypes<'_, '_> {
 
     fn excludes_none(&self, expr: &Expr, stack: &[Scope]) -> bool {
         expr.as_name_expr()
+            .filter(|_| !self.hides(expr))
             .and_then(|name| self.annotated_without_none(name.id.as_str(), stack))
             .unwrap_or(false)
     }
@@ -385,6 +410,18 @@ impl ArgTypes for SourceTypes<'_, '_> {
         None
     }
 
+    fn variable_class(&self, variable: &Expr, stack: &[Scope]) -> Option<String> {
+        let class = self.receiver_class(variable, stack)?;
+        let name = variable.as_name_expr()?.id.as_str();
+        let (scopes, kind, _) = self.variable(stack, name)?;
+        let owner = scopes.last().copied().unwrap_or(0);
+        if self.scan.receivers.contains_key(&(owner, name)) {
+            kind
+        } else {
+            Some(class)
+        }
+    }
+
     fn receiver_class(&self, receiver: &Expr, stack: &[Scope]) -> Option<String> {
         let base = match receiver {
             Expr::Attribute(attr) => attr.value.as_ref(),
@@ -393,6 +430,9 @@ impl ArgTypes for SourceTypes<'_, '_> {
         let Expr::Name(base_name) = base else {
             return None;
         };
+        if self.hides(base) {
+            return None;
+        }
         for pair in stack.windows(2).rev() {
             let (Node::Class(class), Node::Function(method)) =
                 (self.scan.local(pair[0]), self.scan.local(pair[1]))

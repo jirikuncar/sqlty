@@ -276,3 +276,20 @@ fn calls_and_behaviours_are_checked() {
         "{path}: [driver] placeholders: \"dollar\" is not one of"
     )));
 }
+
+#[test]
+fn sent_types_are_strict_or_typed() {
+    let path = "drivers/python/demo.driver.toml";
+    let sends = VALUES
+        .replace("[[values]]", "[[sends]]")
+        .replace(r#"reads = { JSON = "str" }"#, "");
+    assert_eq!(
+        error(path, &format!("{HEAD}{sends}")),
+        "drivers/python/demo.driver.toml: python.demo.json: declares no strict or types"
+    );
+    let typed = format!("{HEAD}{sends}types = {{ int = \"INT\" }}\n");
+    let code = compile(&[(path.into(), typed)]).unwrap_or_else(|error| error);
+    assert!(
+        code.contains(r#"Sends { id: "python.demo.json", strict: &[], types: &[("int", "INT")] }"#)
+    );
+}
