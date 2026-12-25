@@ -61,6 +61,7 @@ pub(super) fn subjects<'s>(
                 match op {
                     AlterTableOperation::AddColumn { column_def, .. } => {
                         found.push(column(column_def, false, &mut definitions));
+                        found.extend(inline_checks(column_def));
                     }
                     AlterTableOperation::AlterColumn {
                         column_name,

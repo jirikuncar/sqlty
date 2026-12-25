@@ -57,6 +57,20 @@ GRANT ALL ON users TO app, PUBLIC;
 GRANT ALL ON SCHEMA public TO app, "public";
 ```
 
+### A check in a new column
+
+```toml
+[tool.sqlty.rules]
+constant-check = "warn"
+constraint-scan = "ignore"
+```
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [constant-check] "`CHECK (true)` is true or null for every row, so it rejects nothing: drop the part that always holds"
+ALTER TABLE users ADD COLUMN a INT CHECK (true), ADD COLUMN b INT CHECK (b > 0);
+```
+
 ## Column patterns
 
 ```toml
