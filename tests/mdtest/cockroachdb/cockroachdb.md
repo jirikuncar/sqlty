@@ -133,6 +133,7 @@ CockroachDB takes a row lock in an operand of `UNION`, which PostgreSQL rejects.
 from sqlty import SQL
 
 a = SQL("--sql\n(SELECT id FROM users FOR UPDATE) UNION ALL SELECT 1 AS id")
+# error:
 ```
 
 ## `CREATE TABLE`
