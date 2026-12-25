@@ -127,6 +127,14 @@ a = SQL("--sql\nINSERT INTO named (rowid) VALUES ('a') ON CONFLICT (rowid_1) DO 
 b = SQL("--sql\nINSERT INTO named (rowid) VALUES ('a') ON CONFLICT (rowid) DO NOTHING")
 ```
 
+CockroachDB takes a row lock in an operand of `UNION`, which PostgreSQL rejects.
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\n(SELECT id FROM users FOR UPDATE) UNION ALL SELECT 1 AS id")
+```
+
 ## `CREATE TABLE`
 
 A table reads as `SHOW CREATE TABLE` prints it: indexes and column families are no columns.

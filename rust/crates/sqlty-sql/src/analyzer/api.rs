@@ -596,7 +596,7 @@ impl Parsed {
                     .warn(NameDiagnostic::new(Rule::MissingWhere, message));
             }
         }
-        if matches!(self.dialect, SqlDialect::Postgres(_)) && words.locks {
+        if self.dialect == SqlDialect::POSTGRES && words.locks {
             analyzer.check_row_locks(stmt);
         }
         if matches!(self.dialect, SqlDialect::Postgres(_)) && words.guards {
