@@ -188,13 +188,12 @@ fn or_chains(n: usize) -> Measured {
     checked(&sql, &schema)
 }
 
+const KEYED: &str = "CREATE TABLE projects (tenant_id INT, id INT, PRIMARY KEY (tenant_id, id));
+    CREATE TABLE tasks (tenant_id INT, id INT, project_id INT,
+        FOREIGN KEY (tenant_id, project_id) REFERENCES projects (tenant_id, id));";
+
 fn correlated_keys(n: usize) -> Measured {
-    let (schema, _) = load_schema_with_skipped(
-        "CREATE TABLE projects (tenant_id INT, id INT, PRIMARY KEY (tenant_id, id));
-         CREATE TABLE tasks (tenant_id INT, project_id INT,
-             FOREIGN KEY (tenant_id, project_id) REFERENCES projects (tenant_id, id));",
-        "postgres",
-    );
+    let (schema, _) = load_schema_with_skipped(KEYED, "postgres");
     let pins =
         |count: usize| -> String { (0..count).map(|i| format!(" AND p.id = {i}")).collect() };
     let branches: Vec<String> = (0..n).map(|i| format!("t.tenant_id = {i}")).collect();
@@ -205,6 +204,56 @@ fn correlated_keys(n: usize) -> Measured {
         branches.join(" OR ")
     );
     checked(&sql, &schema)
+}
+
+fn outer_joins(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(KEYED, "postgres");
+    let chain = |join: &str| {
+        let joins: Vec<String> = (1..n)
+            .map(|i| {
+                format!(
+                    "{join} JOIN tasks t{i} ON t{i}.project_id = p.id AND t{i}.id = t{}.id",
+                    i - 1
+                )
+            })
+            .collect();
+        format!(
+            "SELECT p.id FROM projects p JOIN tasks t0 ON t0.tenant_id = p.tenant_id {}",
+            joins.join(" ")
+        )
+    };
+    ["LEFT", "RIGHT", "FULL"]
+        .into_iter()
+        .flat_map(|join| checked(&chain(join), &schema))
+        .collect()
+}
+
+fn outer_join_alternatives(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(KEYED, "postgres");
+    let any = |row: &str| {
+        let ids: Vec<String> = (0..n).map(|i| format!("{row}.id = {i}")).collect();
+        ids.join(" OR ")
+    };
+    checked(
+        &format!("SELECT p.id FROM projects p LEFT JOIN tasks t ON t.project_id = p.id WHERE ({}) AND ({})", any("t"), any("p")),
+        &schema,
+    )
+}
+
+fn joined_tables(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(
+        "CREATE TABLE t (id INT PRIMARY KEY, next INT NOT NULL)",
+        "postgres",
+    );
+    let chain = |on: fn(usize) -> String| {
+        let joins: String = (1..n)
+            .map(|i| format!(" JOIN t t{i} ON t{i}.id = {}", on(i - 1)))
+            .collect();
+        checked(&format!("SELECT sum(t0.next) FROM t t0{joins}"), &schema)
+    };
+    let mut measured = chain(|i| format!("t{i}.next"));
+    measured.extend(chain(|i| format!("abs(t{i}.next)")));
+    measured
 }
 
 fn check_arms(n: usize) -> Measured {
@@ -241,7 +290,7 @@ fn nested_composites(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 13] = [
+const CASES: [Case; 16] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -252,6 +301,9 @@ const CASES: [Case; 13] = [
     Case { name: "enum labels narrowed", small: 1024, large: 16384, measure: enum_narrowing },
     Case { name: "or chains in where", small: 48, large: 768, measure: or_chains },
     Case { name: "correlated partial keys", small: 16, large: 256, measure: correlated_keys },
+    Case { name: "outer join alternatives", small: 32, large: 512, measure: outer_join_alternatives },
+    Case { name: "outer joins", small: 32, large: 512, measure: outer_joins },
+    Case { name: "joined tables", small: 64, large: 1024, measure: joined_tables },
     Case { name: "check arms", small: 16, large: 256, measure: check_arms },
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
     Case { name: "nested composites", small: 128, large: 2048, measure: nested_composites },

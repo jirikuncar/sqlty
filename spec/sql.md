@@ -213,7 +213,8 @@ another type category after the first use, and a function argument or comparison
 deduces another type category for a parameter only stored so far, which PostgreSQL types
 last (`INSERT INTO foo (id, value) VALUES ($1, coalesce($1, ''))`). A use of the same
 category, a later cast, and a value stored after a `FROM`, `JOIN` or an `UPDATE`'s
-`WHERE` typed it MUST stay accepted.
+`WHERE` typed it MUST stay accepted. A driver may send the type itself
+(`r[hosts.python.sql.sent-types]`).
 Verified by: tests/mdtest/check/repeated_params.md
 
 ## Result types

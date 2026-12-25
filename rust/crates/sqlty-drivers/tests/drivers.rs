@@ -35,6 +35,17 @@ fn text_is_refused_for_strict_types_and_their_generics() {
 }
 
 #[test]
+fn a_driver_sends_a_type_of_its_own_or_encodes_the_inferred_one() {
+    let psycopg = find(Language::Python, "psycopg").expect("psycopg is defined");
+    assert_eq!(psycopg.sent_type("uuid.UUID"), Some("UUID"));
+    assert_eq!(psycopg.sent_type("str"), None);
+    assert!(!psycopg.encodes_inferred());
+    let asyncpg = find(Language::Python, "asyncpg").expect("asyncpg is defined");
+    assert_eq!(asyncpg.sent_type("uuid.UUID"), None);
+    assert!(asyncpg.encodes_inferred());
+}
+
+#[test]
 fn placeholders_and_dialects_are_read_in_any_spelling() {
     let django = find(Language::Python, "django").expect("django is defined");
     assert_eq!(django.placeholders("SQLite"), Placeholders::PercentOrNative);

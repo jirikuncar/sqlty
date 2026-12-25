@@ -335,6 +335,28 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn outer_position(
+        &self,
+        (qualifier, column): &(Option<Ident>, Ident),
+        scope: &Scope,
+    ) -> Option<usize> {
+        if let Some(qualifier) = qualifier {
+            return self.outer.position(&lowercase(&qualifier.value));
+        }
+        let column = folded(column, self.dialect);
+        let at =
+            (self.outer.iter()).position(|source| self.source_column(source, &column).is_some())?;
+        sources(scope, &self.outer)
+            .take(scope.len() + at)
+            .all(|source| self.reads_columns(source))
+            .then_some(at)
+    }
+
+    fn reads_columns(&self, source: &Source) -> bool {
+        (source.table.named())
+            .is_some_and(|table| self.knows_table(table) && !self.has_unknown_star(table))
+    }
+
     fn find_reference<'r>(&'r self, expr: &'r Expr, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
         let (source, column, parts, (table, original, found)) = match expr {
             Expr::Identifier(ident) => {
@@ -669,12 +691,7 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
-        let unreadable = candidates.iter().any(|source| {
-            source
-                .table
-                .named()
-                .is_none_or(|table| !self.knows_table(table) || self.has_unknown_star(table))
-        });
+        let unreadable = candidates.iter().any(|source| !self.reads_columns(source));
         if unreadable {
             return self.diag.explain_silently();
         }

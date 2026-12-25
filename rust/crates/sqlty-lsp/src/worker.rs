@@ -44,6 +44,11 @@ pub(crate) fn work<W, F>(
                     checks.retain(|queued| *queued != uri);
                     checks.push(uri);
                 }
+                Job::Close(uri) => {
+                    if workspaces.closed(&uri, shared) {
+                        checks = shared.documents().keys().cloned().collect();
+                    }
+                }
             }
         }
         for uri in checks.into_iter().rev() {
@@ -77,27 +82,56 @@ where
     W: Workspace,
     F: FnMut(&Path, &Settings) -> Result<W, String>,
 {
-    fn of(&mut self, path: &Path, shared: &Shared) -> Option<&mut W> {
-        let root = self
-            .roots
+    fn root(&self, path: &Path) -> Option<PathBuf> {
+        self.roots
             .iter()
             .filter(|root| path.starts_with(root))
             .max_by_key(|root| root.components().count())
             .cloned()
-            .or_else(|| path.parent().map(Path::to_path_buf))?;
+            .or_else(|| path.parent().map(Path::to_path_buf))
+    }
+
+    fn of(&mut self, path: &Path, shared: &Shared) -> Option<&mut W> {
+        let root = self.root(path)?;
         if !self.loaded.contains_key(&root) {
-            self.load(root.clone(), shared);
+            self.load(&root, shared);
         }
         self.loaded.get_mut(&root)?.as_mut().ok()
     }
 
-    fn load(&mut self, root: PathBuf, shared: &Shared) {
-        let mut loaded = (self.open)(&root, self.settings);
+    fn closed(&mut self, uri: &Uri, shared: &Shared) -> bool {
+        let reopened = shared.documents().contains_key(uri);
+        let path = crate::uri::to_path(uri).filter(|_| !reopened);
+        let changed = (path.as_ref())
+            .and_then(|path| Some(self.of(path, shared)?.closed(path)))
+            .unwrap_or_default();
+        if let Some(root) = path.filter(|_| changed).and_then(|path| self.root(&path)) {
+            self.read_buffers(&root, shared);
+        }
+        changed
+    }
+
+    fn read_buffers(&mut self, root: &Path, shared: &Shared) {
+        let open: Vec<(PathBuf, String)> = (shared.documents().iter())
+            .filter(|(_, document)| document.python())
+            .filter_map(|(uri, document)| Some((crate::uri::to_path(uri)?, document.text.clone())))
+            .filter(|(path, _)| self.root(path).as_deref() == Some(root))
+            .collect();
+        if let Some(Ok(workspace)) = self.loaded.get_mut(root) {
+            for (path, text) in open {
+                workspace.buffer(&path, &text);
+            }
+        }
+    }
+
+    fn load(&mut self, root: &Path, shared: &Shared) {
+        let mut loaded = (self.open)(root, self.settings);
         match &mut loaded {
             Err(message) => shared.message(MessageType::ERROR, format!("sqlty: {message}")),
             Ok(workspace) => publish_breaking(workspace, shared),
         }
-        self.loaded.insert(root, loaded);
+        self.loaded.insert(root.to_path_buf(), loaded);
+        self.read_buffers(root, shared);
     }
 
     fn reload(&mut self, shared: &Shared) {
@@ -108,8 +142,11 @@ where
                 .and_then(|loaded| loaded.as_mut().ok())
                 .is_some_and(Workspace::changed);
             match self.loaded.get_mut(&root) {
-                Some(Ok(workspace)) if kept => publish_breaking(workspace, shared),
-                _ => self.load(root, shared),
+                Some(Ok(workspace)) if kept => {
+                    publish_breaking(workspace, shared);
+                    self.read_buffers(&root, shared);
+                }
+                _ => self.load(&root, shared),
             }
         }
         for uri in stale {

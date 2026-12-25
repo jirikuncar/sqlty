@@ -413,6 +413,16 @@ impl Ty {
         }
     }
 
+    /// Whether no value of the type is `None`; `Any` and `object` hold it.
+    pub fn excludes_none(&self) -> bool {
+        match self.base() {
+            Ty::Class(_) => !self.base().is_none() && !self.base().is_top(),
+            Ty::Generic(..) | Ty::Literal(_) => true,
+            Ty::Union(members) => members.iter().all(Ty::excludes_none),
+            Ty::Never | Ty::NewType(_) | Ty::Ellipsis => false,
+        }
+    }
+
     /// The type a chain of `NewType`s ends in: `self` when it is not one.
     pub fn base(&self) -> &Ty {
         let mut tp = self;
