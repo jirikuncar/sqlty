@@ -319,6 +319,18 @@ Verified by: tests/mdtest/check/missing_where.md
 
 ## Limits
 
+r[sql.row-locks]
+In PostgreSQL, `FOR UPDATE`, `FOR SHARE` and their `KEY` forms MUST be reported as
+`rejected-query` on `VALUES`, on a set operation or an operand of one, with `DISTINCT`,
+`GROUP BY`, `HAVING`, an aggregate, a window function or a set-returning function in the select
+list or `ORDER BY`, in the query or a derived table it locks; and when `OF` names a function, a
+qualified table or something the query's own `FROM` does not name, compared without case. In the
+statement's outermost query, or a derived table that is its only source with no `WHERE` around it,
+a locked table on the nullable side of an outer join MUST be reported unless `WHERE` or a later
+join reads it, as PostgreSQL may then read the join as an inner one. CTEs, views, joins in
+parentheses and derived tables on a nullable side are not judged.
+Verified by: tests/mdtest/check/row_locks.md
+
 r[sql.limits]
 Analysis MUST stop at the database limits and leave the result unknown: 4096 columns per
 relation, 65535 parameters, `MAX_DEPTH` (1000) nested expressions or set operations, 64

@@ -217,6 +217,20 @@ fn or_chains(n: usize) -> Measured {
     checked(&sql, &schema)
 }
 
+fn row_locks(n: usize) -> Measured {
+    let each =
+        |part: &dyn Fn(usize) -> String, by: &str| (0..n).map(part).collect::<Vec<_>>().join(by);
+    checked(
+        &format!(
+            "SELECT u.id FROM users u {} WHERE {} FOR UPDATE OF u, {}",
+            each(&|i| format!("LEFT JOIN users j{i} ON j{i}.id = u.id"), " "),
+            each(&|i| format!("j{i}.id = {i}"), " AND "),
+            each(&|i| format!("j{i}"), ", ")
+        ),
+        &EDITOR_SCHEMA,
+    )
+}
+
 const KEYED: &str = "CREATE TABLE projects (tenant_id INT, id INT, PRIMARY KEY (tenant_id, id));
     CREATE TABLE tasks (tenant_id INT, id INT, project_id INT,
         FOREIGN KEY (tenant_id, project_id) REFERENCES projects (tenant_id, id));";
@@ -319,7 +333,7 @@ fn nested_composites(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 17] = [
+const CASES: [Case; 18] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -329,6 +343,7 @@ const CASES: [Case; 17] = [
     Case { name: "boolean chains", small: 16, large: 256, measure: boolean_chains },
     Case { name: "enum labels narrowed", small: 1024, large: 16384, measure: enum_narrowing },
     Case { name: "or chains in where", small: 48, large: 768, measure: or_chains },
+    Case { name: "row locks on outer joins", small: 64, large: 1024, measure: row_locks },
     Case { name: "correlated partial keys", small: 16, large: 256, measure: correlated_keys },
     Case { name: "outer join alternatives", small: 32, large: 512, measure: outer_join_alternatives },
     Case { name: "outer joins", small: 32, large: 512, measure: outer_joins },
