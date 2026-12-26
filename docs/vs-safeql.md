@@ -56,8 +56,8 @@ should need no database, you use MySQL or SQLite, or Python or Go code shares th
 ## What SQLTy is missing
 
 - Slonik, Sequelize and Prisma raw-query tags as targets with their own driver types.
-- Row types for templates that interpolate a fragment or a `sql(list)` helper; their names are
-  still checked.
+- Row types for templates that interpolate a fragment or a `sql(...)` helper other than
+  `IN ${sql(ids)}`; their names are still checked.
 
 ## Common questions
 

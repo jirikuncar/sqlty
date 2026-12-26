@@ -30,7 +30,7 @@ The rows below are the same 12 queries on one schema, with node-postgres.
 | Column from the outer side of a `LEFT JOIN` | `string`, though the join makes it nullable | `string \| null` |
 | `count(...)`, `coalesce(name, '')` | `string \| null`, `string \| null` | `string`, `string` |
 | `1 + 1`, `now()` | `number \| null`, `Date \| null` | `number`, `Date` |
-| Lists | `@param ids -> (...)` expands `IN :ids` | `= ANY(${ids})` with an array |
+| Lists | `@param ids -> (...)` expands `IN :ids` | `= ANY(${ids})` with an array, or `IN ${sql(ids)}` with postgres.js |
 | Rules beyond types | Errors PostgreSQL reports on `PREPARE` | Over 80, such as chasm joins and joins on the wrong key |
 
 ## Where SQLTy is stronger
@@ -61,7 +61,8 @@ joins and expressions, or one checker for TypeScript, Python and Go.
 
 ## What SQLTy is missing
 
-- List expansion (`IN ${ids}`) in TypeScript templates; `.sql` files expand `IN :ids`.
+- List expansion in TypeScript templates outside postgres.js, whose `IN ${sql(ids)}` is checked;
+  `.sql` files expand `IN :ids`.
 
 ## Common questions
 

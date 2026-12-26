@@ -63,8 +63,6 @@ and `[tool.sqlty.rules] sqruff = "warn"` reports sqruff's other core rules in Py
 ## What SQLTy is missing
 
 - Quick fixes for `sqruff` findings: sqruff has fixes for 55 rules, but SQLTy only reports them.
-- Incremental `sqruff` linting in the editor: with the rule on, every edit re-lints every
-  query in the file (203 ms on 100 queries, instead of 28 ms).
 
 ## Common questions
 
