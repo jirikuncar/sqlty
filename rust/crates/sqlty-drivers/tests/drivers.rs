@@ -159,3 +159,47 @@ fn only_an_attribute_call_names_its_attribute() {
         (None, None)
     );
 }
+
+#[test]
+fn a_dialect_and_a_computed_value_change_what_a_type_loads_as() {
+    let prisma = find(Language::TypeScript, "prisma").expect("it is defined");
+    let mixed: &[&str] = &["number | bigint"];
+    for (dialect, sql, kind, read, computed) in [
+        ("postgres", "BOOLEAN", "bool", "boolean", None),
+        ("mysql", "BOOLEAN", "bool", "number", Some(mixed)),
+        ("mysql", "INT", "int32", "number", Some(mixed)),
+        ("mysql", "BIGINT", "int64", "bigint", None),
+    ] {
+        let found = prisma.read(dialect, sql, Some(kind));
+        assert_eq!(found, Some(&[read][..]), "{dialect} {sql}");
+        assert_eq!(prisma.computed(dialect, &[sql, kind]), computed, "{sql}");
+    }
+}
+
+#[test]
+fn a_type_is_unreadable_by_its_name_or_its_elements() {
+    let prisma = find(Language::TypeScript, "prisma").expect("it is defined");
+    for (dialect, sql, expected) in [
+        ("postgres", "INTERVAL", true),
+        ("postgres", "ARRAY<INTERVAL>", true),
+        ("postgres", "ARRAY<ARRAY<INT>>", true),
+        ("postgres", "ARRAY<TIMETZ>", true),
+        ("postgres", "TIMETZ", false),
+        ("mysql", "INTERVAL", false),
+    ] {
+        assert_eq!(prisma.unreadable(dialect, sql), expected, "{dialect} {sql}");
+    }
+}
+
+#[test]
+fn a_codec_decodes_the_types_its_table_names() {
+    let prisma = find(Language::TypeScript, "prisma-8").expect("it is defined");
+    assert_eq!(prisma.codec("BIGINT", Some("int64")), Some("pg/int8@1"));
+    assert_eq!(prisma.codec("JSON", Some("json")), Some("pg/json@1"));
+    assert_eq!(prisma.codec("HSTORE", None), None);
+    let decodes = |name: &str, sql: &str, kind| prisma.decodes(name, sql, Some(kind));
+    assert_eq!(decodes("pg/int4@1", "INT", "int32"), Some(true));
+    assert_eq!(decodes("pg/int4@1", "BIGINT", "int64"), Some(false));
+    assert_eq!(decodes("pg/timetz@1", "TIMETZ", "time"), Some(true));
+    assert_eq!(decodes("app/own@1", "INT", "int32"), None);
+}
