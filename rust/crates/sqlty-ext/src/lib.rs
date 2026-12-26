@@ -668,6 +668,10 @@ fn rewrite_source(
     written(py, source, schema, style, |options| {
         let helpers = reading.index.as_ref().map(|index| &*index.get().0);
         let fields = FieldReader::new(version, helpers, reading.module.as_deref()).read(source);
+        let types = helpers.map(sqlty_python::index::HelperIndex::types);
+        let module = reading.module.as_deref();
+        let options =
+            &*sqlty_python::check::in_text(options, (source, version), types.as_ref(), module);
         let keep_lines = reading.keep_lines;
         Ok(rewriter::rewrite_module(
             source, options, keep_lines, &fields,
@@ -857,6 +861,8 @@ fn fix_module(
         let rules = RuleConfig::from_overrides(rules).map_err(ConfigError::from)?;
         let parsed = parsed_module(source, version, name, helpers.as_deref());
         let (parsed, helpers) = (parsed.as_deref(), helpers.as_deref());
+        let types = helpers.map(sqlty_python::index::HelperIndex::types);
+        let options = &*sqlty_python::check::in_module(options, parsed, types.as_ref(), module);
         Ok(fixer::fix_module(
             source, parsed, options, &rules, helpers, module,
         ))

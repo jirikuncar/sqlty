@@ -21,7 +21,7 @@ use crate::types::info::{Dict, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::stdlib::Version;
 use crate::types::symbols::{Index, ModuleTypes, RowType, Source};
-use crate::types::ty::Ty;
+use crate::types::ty::{NewType, Ty};
 
 fn target(source: &Source, dotted: &str) -> Option<(String, String)> {
     let (functions, modules) = source.targets();
@@ -850,6 +850,14 @@ impl Index for Tree {
     fn type_of(&self, source: &Source, dotted: &str) -> Option<Ty> {
         let (module, name) = target(source, dotted)?;
         self.typed(&module, &name, 8)?.0
+    }
+
+    fn new_type(&self, dotted: &str) -> Option<Arc<NewType>> {
+        let (module, name) = dotted.rsplit_once('.')?;
+        match self.typed(module, name, 8)?.0? {
+            Ty::NewType(ty) => Some(ty),
+            _ => None,
+        }
     }
 
     fn row_type(&self, source: &Source, dotted: &str) -> Option<RowType> {

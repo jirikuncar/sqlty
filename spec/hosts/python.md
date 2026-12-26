@@ -151,11 +151,11 @@ that entry (`r[config.types.foreign-keys]`): an item of a `SQL[tuple[...]]` or a
 class of that `NewType` MUST be accepted for those columns and for expressions that keep their
 type, and reported for any other column whose type is known (`narrow-type`,
 `column-type-mismatch`). The `NewType` is the one the name resolves to in the module or the
-checked modules, whichever path or alias either side names it by, and a fix in the module that
-defines it MUST write its bare name and import nothing. A tuple item of a `NewType` no entry
-names is `narrow-type`; a row class field of one is checked as its supertype. A field or an
-argument of any other type MUST be checked against a tied column as against the supertype, so
-tying a column loses no report. A name is resolved only when the text does not already match,
+checked modules, whichever path or alias either side names it by, and a fix or `rewrite` in the
+module that defines it MUST write its bare name and import nothing. A tuple item of a `NewType` no entry
+names is `narrow-type`; a row class field of one is checked as its supertype, but does not fit a
+tied column. A field or an argument of any other type MUST be checked against a tied column as
+against the supertype, so tying a column loses no report. A name is resolved only when the text does not already match,
 once per module.
 Verified by: tests/mdtest/check/tied_newtypes.md
 

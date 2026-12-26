@@ -309,6 +309,8 @@ fn collect_classes<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, &'a
 pub trait Index: Send + Sync {
     /// The type `NAME` or `module.NAME` that `source` imports from a checked module.
     fn type_of(&self, source: &Source, dotted: &str) -> Option<Ty>;
+    /// The `NewType` that the checked module of `module.NAME` defines or imports.
+    fn new_type(&self, dotted: &str) -> Option<Arc<NewType>>;
     /// The row type `NAME` or `module.NAME` that `source` imports from a checked module.
     fn row_type(&self, source: &Source, dotted: &str) -> Option<RowType>;
     /// The type the alias `NAME` or `module.NAME` that `source` imports from a checked
@@ -568,6 +570,10 @@ impl<S: std::ops::Deref<Target = Source>> ModuleTypes<S> {
             built: Mutex::default(),
             imported: Mutex::default(),
         }
+    }
+
+    pub(crate) fn module(&self) -> &str {
+        &self.module
     }
 
     /// Whether `name` is an alias, `NewType` or plain class of the module.

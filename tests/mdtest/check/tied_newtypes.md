@@ -143,7 +143,7 @@ def fetch[T](query: Annotated[LiteralString, SQL], params: tuple[object, ...], f
 def run(plain: int, tied: CustomerId, raw: bytes) -> None:
     fetch("SELECT id FROM orders WHERE customer_id = %s", (plain,), int)
     fetch("SELECT id FROM orders WHERE customer_id = %s", (tied,), int)
-    # error: [param-type-mismatch] "parameter 1 expects app.ids.CustomerId, got bytes"
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     fetch("SELECT id FROM orders WHERE customer_id = %s", (raw,), int)
 ```
 
@@ -165,4 +165,125 @@ b = SQL[tuple[int]]("--sql\nSELECT id FROM products")
 ```toml
 [tool.sqlty.types]
 "products.id" = "app.keys.ProductId"
+```
+
+## Several entries, one through a re-export
+
+`vips.id` has an entry of its own, so it keeps `VipId` although it references `customers`. A
+`VipId` is a `CustomerId`, but not the reverse.
+
+`app/keys.py`:
+
+```python
+from typing import NewType
+
+from app.ids import CustomerId
+
+VipId = NewType("VipId", CustomerId)
+Email = NewType("Email", str)
+
+class Name(str): ...
+```
+
+`app/public.py`:
+
+```python
+from app.keys import Email as Address
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT, name TEXT);
+CREATE TABLE vips (id INTEGER PRIMARY KEY REFERENCES customers, email TEXT NOT NULL);
+CREATE TABLE contacts (
+    kind TEXT NOT NULL,
+    email TEXT,
+    vip_id INTEGER REFERENCES vips,
+    CHECK ((kind = 'email' AND email IS NOT NULL AND vip_id IS NULL)
+        OR (kind = 'vip' AND email IS NULL AND vip_id IS NOT NULL))
+);
+```
+
+```toml
+[tool.sqlty.types]
+"contacts.email" = "app.public.Address"
+"vips.id" = "app.keys.VipId"
+"customers.email" = "app.public.Address"
+"customers.name" = "app.keys.Name"
+"vips.email" = "app.keys.Email"
+```
+
+```python
+from typing import Literal, NamedTuple, NewType
+
+from app.ids import CustomerId
+from app.keys import Email, Name, VipId
+from sqlty import SQL
+
+Local = NewType("Local", CustomerId)
+
+class Customer(NamedTuple):
+    id: CustomerId
+    email: Email | None
+
+class Vip(NamedTuple):
+    id: VipId
+    email: Email
+
+class Either(NamedTuple):
+    id: VipId | str
+
+class Sub(NamedTuple):
+    id: Local
+
+class Named(NamedTuple):
+    name: Name | None
+
+a = SQL[tuple[VipId, Email]]("--sql\nSELECT id, email FROM vips")
+b = SQL[tuple[Email | None]]("--sql\nSELECT email FROM customers")
+c = SQL[Customer]("--sql\nSELECT id, email FROM customers")
+d = SQL[Customer]("--sql\nSELECT id, email FROM vips")
+e = SQL[Vip]("--sql\nSELECT id, email FROM vips")
+f = SQL[Either]("--sql\nSELECT name AS id FROM customers WHERE name IS NOT NULL")
+g = SQL[Sub]("--sql\nSELECT id FROM customers")
+h = SQL[tuple[Literal["email"], Email, None] | tuple[Literal["vip"], None, VipId]]("--sql\nSELECT kind, email, vip_id FROM contacts")
+i = SQL[Named]("--sql\nSELECT name FROM customers")
+# error: [column-type-mismatch] "Vip.id is VipId but query column 'id' infers app.ids.CustomerId"
+j = SQL[Vip]("--sql\nSELECT c.id, v.email FROM customers c JOIN vips v ON v.id = c.id")
+# error: [column-type-mismatch] "Either.id is VipId | str but query column 'id' infers int"
+k = SQL[Either]("--sql\nSELECT length(name) AS id FROM customers WHERE name IS NOT NULL")
+```
+
+## Writing in the module that defines the type
+
+```toml
+[tool.sqlty.types]
+"products.id" = "app.keys.ProductId"
+
+[tool.sqlty]
+param-types = true
+```
+
+`app/keys.py`:
+
+```python
+from typing import NewType
+from sqlty import SQL
+
+ProductId = NewType("ProductId", int)
+
+# error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
+a = "--sql\nSELECT id FROM products WHERE id = %s"
+# rewritten: from typing import NewType
+# rewritten:
+# rewritten: ProductId = NewType("ProductId", int)
+# rewritten:
+# rewritten: a = SQL[tuple[ProductId], tuple[ProductId | None]]("--sql\nSELECT id FROM products WHERE id = %s")
+# fixed: from typing import NewType
+# fixed: from sqlty import SQL
+# fixed:
+# fixed: ProductId = NewType("ProductId", int)
+# fixed:
+# fixed: a = SQL[tuple[ProductId], tuple[ProductId | None]]("--sql\nSELECT id FROM products WHERE id = %s")
 ```

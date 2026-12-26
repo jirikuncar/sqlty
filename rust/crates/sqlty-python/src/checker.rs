@@ -497,7 +497,8 @@ impl Checker<'_> {
     }
 
     fn infer(&self, query: &str) -> Option<String> {
-        self.analyses.of_bound(query).row_type.clone()
+        let row_type = self.analyses.of_bound(query).row_type.clone()?;
+        Some(self.options.local(row_type))
     }
 
     fn untyped_cause(&self, query: &str) -> String {
@@ -557,7 +558,7 @@ impl Checker<'_> {
         };
         let Some(arms) = arms
             .iter()
-            .map(|columns| sqlty_sql::analyzer::row_type(columns))
+            .map(|columns| Some(self.options.local(sqlty_sql::analyzer::row_type(columns)?)))
             .collect::<Option<Vec<String>>>()
         else {
             return false;
@@ -590,7 +591,11 @@ impl Checker<'_> {
             seen.push(arm.clone());
             let current = self.spell(arm.clone());
             let covered = spelled.iter().any(|member| accepts(member, &current))
-                || qualified.iter().any(|member| accepts(member, &arm));
+                || qualified.iter().any(|member| accepts(member, &arm))
+                || members.iter().any(|member| {
+                    (self.canonical(member, &arm))
+                        .is_some_and(|(member, arm)| accepts(&member, &arm))
+                });
             if !covered {
                 uncovered.push(current);
             }
@@ -719,9 +724,19 @@ impl Checker<'_> {
             let current = self.spell(inferred.clone());
             let spelled = spell_unions(annotated);
             let qualified = spell_unions(&qualify(annotated, &self.imported));
-            if !refines_tuple(&spelled, &current) && !refines_tuple(&qualified, &inferred) {
+            let fits = refines_tuple(&spelled, &current) || refines_tuple(&qualified, &inferred);
+            let tied = (!fits)
+                .then(|| self.canonical(annotated, &inferred))
+                .flatten();
+            let tied = |fits: fn(&str, &str) -> bool| {
+                (tied.as_ref()).is_some_and(|(annotated, inferred)| fits(annotated, inferred))
+            };
+            if !fits && !tied(refines_tuple) {
                 self.report_fix(
-                    if admits_tuple(&spelled, &current) || admits_tuple(&qualified, &inferred) {
+                    if admits_tuple(&spelled, &current)
+                        || admits_tuple(&qualified, &inferred)
+                        || tied(admits_tuple)
+                    {
                         Rule::StaleType
                     } else {
                         Rule::NarrowType
@@ -739,6 +754,17 @@ impl Checker<'_> {
                 self.report(rule, message, at);
             }
         }
+    }
+
+    fn canonical(&self, annotated: &str, inferred: &str) -> Option<(String, String)> {
+        let tied = self.analyses.tied();
+        let canonical = |text: &str| tied.canonical(text);
+        let (ours, theirs) = (canonical(annotated), canonical(inferred));
+        (ours.is_some() || theirs.is_some()).then(|| {
+            let ours = ours.unwrap_or_else(|| annotated.to_string());
+            let ours = spell_unions(&qualify(&ours, &self.imported));
+            (ours, theirs.unwrap_or_else(|| inferred.to_string()))
+        })
     }
 
     fn finish(mut self) -> Vec<Diagnostic> {
@@ -1083,7 +1109,7 @@ fn unqualify(row_type: &str, imported: &[(String, String)]) -> String {
     })
 }
 
-fn rename(text: &str, renamed: impl Fn(&str) -> Option<String>) -> String {
+pub(crate) fn rename(text: &str, renamed: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.char_indices().peekable();
     while let Some((start, c)) = chars.next() {
@@ -1511,6 +1537,7 @@ mod tests {
             schema,
             style: ImportStyle::parse(style).unwrap_or_default(),
             untyped,
+            own: Vec::new(),
         };
         super::check_source(source, &options, rules, any_calls)
     }
