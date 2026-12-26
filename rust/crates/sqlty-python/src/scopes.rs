@@ -263,6 +263,12 @@ impl<'a> Scan<'a> {
         }
     }
 
+    fn capture(&mut self, name: Option<&'a ast::Identifier>) {
+        if let Some(name) = name {
+            self.bind_unknown([name.as_str()], name.end());
+        }
+    }
+
     fn bind_unknown(&mut self, names: impl IntoIterator<Item = &'a str>, at: TextSize) {
         let Some(&scope) = self.stack.last() else {
             return;
@@ -534,16 +540,12 @@ impl<'a> Visitor<'a> for Walker<'a> {
 
     fn visit_except_handler(&mut self, handler: &'a ast::ExceptHandler) {
         let ast::ExceptHandler::ExceptHandler(node) = handler;
-        if let Some(name) = &node.name {
-            self.scan.bind_unknown([name.as_str()], name.end());
-        }
+        self.scan.capture(node.name.as_ref());
         walk_except_handler(self, handler);
     }
 
     fn visit_pattern(&mut self, pattern: &'a ast::Pattern) {
-        if let Some(name) = pattern.capture_name() {
-            self.scan.bind_unknown([name.as_str()], name.end());
-        }
+        self.scan.capture(pattern.capture_name());
         walk_pattern(self, pattern);
     }
 

@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
-use ruff_text_size::Ranged;
 use sqlty_project::{check_module, Checker};
 use sqlty_python::index::{defines_helpers, helpers_of, Builder, HelperIndex, Module, Roots};
 use sqlty_python::options::Options;
@@ -11,7 +10,7 @@ use sqlty_python::rows::{self, Found};
 use sqlty_python::rules::RuleConfig;
 use sqlty_python::scopes::Scan;
 use sqlty_python::types::symbols::Source;
-use sqlty_python::variants::Variants;
+use sqlty_python::variants::{Argument, Variants};
 use sqlty_sql::analyzer::Schema;
 
 use crate::definitions::{self, CLASS_NAMES, IMPORTS};
@@ -1035,7 +1034,8 @@ fn call_variants(source: &str, limit: usize) {
             continue;
         }
         let stack: Vec<_> = scan.stack(scope).iter().map(|s| scan.local(*s)).collect();
-        variants.of(&stack, call.range(), &call.arguments.args[0], limit, None);
+        let argument = Argument::new(&scan, call, &call.arguments.args[0]);
+        variants.of(&stack, argument, limit, None);
     }
 }
 
