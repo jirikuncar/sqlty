@@ -90,6 +90,8 @@ tenant keys is pinned, and a column is pinned when:
 
 - `WHERE`, or the `ON` of an inner join, compares it with a parameter: `= %s`,
   `IN (%s, %s)` or `= ANY(%s)`, cast or not;
+- it is compared with `=` to a [session value](#row-level-security), such as
+  `current_setting('app.org_id')::int`;
 - it equals a pinned tenant key of another table, through `=` or `USING`;
 - it is a tenant key of an enclosing query's row, which is judged on its own.
 
@@ -109,6 +111,26 @@ leaked = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM projects) S
 A CTE whose rows depend on other tenants' rows is judged by its body: one with a window,
 `DISTINCT ON`, `LIMIT`, or a grouping that is not by the tenant key.
 
+A view is read like a CTE. When it returns the tenant key, each query that reads it, or
+updates or deletes through it, pins that column. When it does not, or its rows depend on other
+tenants' rows, no query can pin the key, so `sqlty check` reports the view in the schema file,
+once, and not the queries:
+
+```sql schema
+CREATE TABLE orgs (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+CREATE VIEW all_projects AS SELECT id, org_id, name FROM projects;
+CREATE VIEW my_projects AS SELECT id, name FROM projects WHERE org_id = current_setting('app.org_id')::int;
+-- error: [tenant-scope] "view `project_names` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE VIEW project_names AS SELECT id, name FROM projects;
+```
+
+`SELECT name FROM all_projects` is reported where it is written, and
+`SELECT name FROM all_projects WHERE org_id = %s` is not. A session value pins the key of
+`my_projects`, but not of a materialized view, whose rows are those of the session that
+refreshed it. For a view that spans tenants on purpose, write
+`-- sqlty: ignore[tenant-scope]` on the line above it.
+
 A `LEFT JOIN`'s `ON` pins the joined table only, since every row of the left side is
 kept; a `RIGHT JOIN`'s pins the others, and a `FULL JOIN`'s none. A table with two
 tenant keys, such as `transfers (from_org, to_org)`, is pinned by either.
@@ -116,7 +138,7 @@ tenant keys, such as `transfers (from_org, to_org)`, is pinned by either.
 A write must not move a row to another tenant either: an `INSERT` sets each tenant
 key column from a parameter (or, in `INSERT ... SELECT`, from a column of the query,
 which is judged itself), and an `UPDATE` or `ON CONFLICT DO UPDATE` that sets one
-sets it from a parameter or `EXCLUDED`.
+sets it from a parameter or `EXCLUDED`. A session value counts as a parameter.
 
 A `MERGE` is judged as a join of its target and source on its `ON`, except that
 `WHEN NOT MATCHED` keeps every source row and `WHEN NOT MATCHED BY SOURCE` every target
@@ -135,6 +157,7 @@ accepts an invoice of one tenant on a project of another, and `leaky` above retu
 
 Compare the tenant key of every tenant table with the tenant parameter, or with a
 pinned tenant key of a table joined to it: `DELETE FROM events WHERE org = %s AND id < %s`.
+Add the tenant key to the columns of a reported view, or compare it with a session value there.
 
 ## Configuration
 
@@ -145,7 +168,7 @@ pinned tenant key of a table joined to it: `DELETE FROM events WHERE org = %s AN
 | `table` | The tenant table, whose primary key is the tenant id |
 | `exclude` | `table.column` tenant keys of data shared across tenants, such as an audit log |
 | `columns` | `table.column` tenant ids that have no foreign key, such as those of a partitioned or external table |
-| `session-functions` | Functions a row-level security policy reads the session's tenant from, such as `auth.uid` |
+| `session-functions` | Functions that return the session's tenant in policies, views and queries, such as `auth.uid` |
 
 ## Row-level security
 
@@ -195,5 +218,9 @@ still skip the policy: connect as a role that has neither.
 An `INSERT ... SELECT` is judged as the query it runs, and the tenant table itself may be
 inserted into freely. A recursive CTE is judged by its own body: a pin in the query that
 reads it does not reach it, so pin the key inside the CTE. The `AND` condition of a
-`MERGE` clause does not pin a key. Views are not judged.
+`MERGE` clause does not pin a key. A write that sets the tenant key through a view is not
+judged, nor is a table created from a query. A view of `SELECT *` over a `USING` or `NATURAL`
+join counts as not returning the key: list its columns. A view changed by `ALTER VIEW` is not
+judged. SQLTy can't see whether the
+application sets a session value to the current tenant.
 The rule runs for PostgreSQL, MySQL and SQLite, the dialects whose names SQLTy checks.

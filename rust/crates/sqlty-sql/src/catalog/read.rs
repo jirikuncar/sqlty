@@ -5,8 +5,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use rayon::prelude::*;
 use sqlparser::ast::{
     visit_expressions, AlterIndexOperation, AlterTable, AlterTableOperation, CheckConstraint,
-    ColumnDef, ColumnOption, ColumnOptionDef, CommentObject, CreateIndex, CreateTable, Expr, Ident,
-    IndexColumn, IndexType, Statement, TableConstraint, UserDefinedTypeRepresentation, Value,
+    ColumnDef, ColumnOption, ColumnOptionDef, CommentObject, CreateIndex, CreateTable, CreateView,
+    Expr, Ident, IndexColumn, IndexType, Statement, TableConstraint, UserDefinedTypeRepresentation,
+    Value,
 };
 use sqlparser::parser::Parser;
 
@@ -185,7 +186,7 @@ impl Reading {
         Some(self)
     }
 
-    fn finish(self) -> (Catalog, Vec<SkippedObject>) {
+    fn finish(self, schema_sql: &str) -> (Catalog, Vec<SkippedObject>) {
         let Reading {
             mut loader,
             pending,
@@ -202,6 +203,7 @@ impl Reading {
             catalog.search_path.push("public".to_string());
         }
         catalog.index = NameIndex::new(&catalog);
+        catalog.judge_views(&loader, schema_sql);
         (catalog, skipped)
     }
 }
@@ -476,17 +478,29 @@ fn read_type(
     }
 }
 
+pub(super) fn view_at(text: &str, dialect: SqlDialect) -> Option<CreateView> {
+    let stmt = ddl::statements(text, matches!(dialect, SqlDialect::MySql(_))).next()?;
+    parse_view(&stmt, dialect)
+}
+
+fn parse_view(stmt: &ddl::Statement, dialect: SqlDialect) -> Option<CreateView> {
+    let parsed = parse_ddl(&stmt.sql(), dialect)
+        .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect));
+    match parsed.and_then(|stmts| stmts.into_iter().next()) {
+        Some(Statement::CreateView(view)) => Some(view),
+        _ => None,
+    }
+}
+
 fn read_view(
     stmt: &ddl::Statement,
     dialect: SqlDialect,
     push: &mut impl FnMut(OpKind),
     skipped: &mut Vec<SkippedObject>,
 ) {
-    let parsed = parse_ddl(&stmt.sql(), dialect)
-        .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect));
-    match parsed.and_then(|stmts| stmts.into_iter().next()) {
-        Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), false)),
-        _ => {
+    match parse_view(stmt, dialect) {
+        Some(view) => push(OpKind::View(Box::new(view), false)),
+        None => {
             skipped.push(("view", stmt.view_name()));
             if matches!(dialect, SqlDialect::Postgres(_)) {
                 push(OpKind::Taint(
@@ -849,7 +863,7 @@ pub(crate) fn load_with(
     view_typer: ViewTyper,
 ) -> (Catalog, Vec<SkippedObject>) {
     let dialect = SqlDialect::from_name(dialect);
-    fresh(schema_sql, dialect, overrides, parallel, view_typer).finish()
+    fresh(schema_sql, dialect, overrides, parallel, view_typer).finish(schema_sql)
 }
 
 fn fresh(
@@ -958,7 +972,7 @@ impl<'a> Family<'a> {
             let base = reading.clone();
             scope.spawn(move |scope| self.load(scope, next, Some(base)));
         }
-        let _ = self.loaded[at].set(reading.finish());
+        let _ = self.loaded[at].set(reading.finish(schema));
     }
 }
 

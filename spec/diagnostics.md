@@ -72,12 +72,12 @@ r[diagnostics.tenant-scope.views]
 `tenant-scope` MUST judge a view's body as it judges a CTE's, and report a tenant table the
 body leaves unpinned where it can be fixed. When the view returns the tenant key, each
 `SELECT`, `UPDATE`, `DELETE` or `MERGE` that uses the view without pinning that column MUST be
-reported, naming the table, the view and the view's column. When no query can pin the key
+reported once per key it leaves unpinned, naming a table, the view and the view's column. When no query can pin the key
 through the view (it does not return the key, or its rows depend on other tenants' rows, as
 for a CTE), the view's `CREATE VIEW` in the schema MUST be reported once and the queries that
 use it MUST NOT be. A view of a view carries what the inner one leaves unpinned. Every host
 MUST report the queries; the view's own finding is reported where `tenant-policy` is.
-Status: planned (plans/2026-12-26-tenant-scope-views.md)
+Verified by: tests/mdtest/check/tenant_scope.md, docs/reference/rules/tenant-scope.md
 
 r[diagnostics.tenant-scope.session]
 `tenant-scope` MUST read a session value (`current_setting(...)`, `current_user`, `session_user`
@@ -85,13 +85,13 @@ or a function of `session-functions`, as `tenant-policy` reads one) as it reads 
 compared with a tenant key it pins the key, in a query and in a view's body, and a write may
 set the key from it. In the body of a materialized view it MUST NOT pin, because the rows are
 those of the session that refreshed the view.
-Status: planned (plans/2026-12-26-tenant-scope-views.md)
+Verified by: tests/mdtest/check/tenant_scope.md, docs/reference/rules/tenant-scope.md
 
 r[diagnostics.tenant-scope.views.cost]
 Each view's body MUST be judged at most once per schema load, and not at all without a tenant
 key, so a query pays for a view what it pays for a CTE already judged (`r[perf.sql]`), and
 load time stays linear in the number of views (`r[perf.linear]`).
-Status: planned (plans/2026-12-26-tenant-scope-views.md)
+Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_the_parts_of_a_query
 
 ## Suppression and baselines
 

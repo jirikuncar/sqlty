@@ -1482,6 +1482,23 @@ fn a_schema_buffer_has_its_tenant_policies_while_it_matches_the_file() {
 }
 
 #[test]
+fn a_mysql_schema_reports_the_views_no_query_can_scope() {
+    let schema = "CREATE TABLE orgs (id INT PRIMARY KEY);\nCREATE TABLE notes (org_id INT, body TEXT, FOREIGN KEY (org_id) REFERENCES orgs (id));\nCREATE VIEW bodies AS SELECT body FROM notes;\n";
+    let config = "schema = \"schema.sql\"\ndialect = \"mysql\"\n\n[tenancy]\ntable = \"orgs\"\n";
+    let root = disk_project(
+        "mysql-views",
+        &[("sqlty.toml", config), ("schema.sql", schema)],
+    );
+    let found = open_disk(&root).schema_diagnostics().expect("checks");
+    fs::remove_dir_all(&root).expect("removes");
+    let found: Vec<_> = (found.iter())
+        .flat_map(|(_, diagnostics, _)| diagnostics)
+        .map(|found| (found.rule.name(), found.line))
+        .collect();
+    assert_eq!(found, [("tenant-scope", 3)]);
+}
+
+#[test]
 fn schema_diagnostics_are_those_of_the_schema_files_under_the_paths() {
     let rls = "ALTER TABLE notes ENABLE ROW LEVEL SECURITY;\nCREATE POLICY t ON notes USING (org_id = current_setting('app.org')::int);\n";
     let root = disk_project(

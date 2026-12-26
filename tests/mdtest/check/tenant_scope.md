@@ -626,3 +626,261 @@ ALTER TABLE events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE events FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON events USING (org_id = current_setting('app.org_id')::int);
 ```
+
+## Views
+
+A view that returns the tenant key leaves it to the query that reads it, as a CTE does. One
+that does not is reported in the schema, once, and its readers are not.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+
+[tool.sqlty.tenancy]
+table = "orgs"
+exclude = ["audit_log.org_id"]
+session-functions = ["app.tenant"]
+
+[tool.sqlty.rules]
+cross-join = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE orgs (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+CREATE TABLE audit_log (id SERIAL PRIMARY KEY, org_id INTEGER REFERENCES orgs, message TEXT NOT NULL);
+CREATE TABLE late (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL);
+CREATE TABLE stays (id SERIAL PRIMARY KEY, from_org INTEGER NOT NULL REFERENCES orgs, to_org INTEGER NOT NULL REFERENCES orgs);
+
+CREATE VIEW nested AS SELECT tenant, label FROM renamed;
+CREATE VIEW renamed (label, tenant) AS SELECT name, org_id FROM projects;
+CREATE VIEW all_projects AS SELECT id, org_id, name FROM projects;
+CREATE VIEW project_names AS SELECT id, name FROM projects;
+CREATE VIEW names_of_names AS SELECT name FROM project_names;
+CREATE VIEW my_projects AS SELECT id, name FROM projects WHERE org_id = current_setting('app.org_id')::int;
+CREATE VIEW both_kinds AS SELECT org_id, name FROM projects UNION ALL SELECT org_id, id::text FROM late;
+CREATE VIEW logged AS SELECT message FROM audit_log;
+CREATE VIEW late_ids AS SELECT id, org_id FROM late;
+CREATE VIEW all_stays AS SELECT id, from_org, to_org FROM stays;
+CREATE VIEW counted AS SELECT org_id, count(*) AS n FROM projects GROUP BY org_id;
+ALTER TABLE late ADD FOREIGN KEY (org_id) REFERENCES orgs;
+CREATE VIEW replaced AS SELECT name FROM projects;
+CREATE OR REPLACE VIEW replaced AS SELECT name, org_id FROM projects;
+CREATE VIEW dropped AS SELECT name FROM projects;
+DROP VIEW dropped;
+CREATE FUNCTION app.tenant() RETURNS int LANGUAGE sql STABLE AS $$ SELECT current_setting('app.org_id')::int $$;
+SET search_path = app;
+CREATE TABLE app.notes (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES public.orgs, body TEXT NOT NULL);
+CREATE VIEW app.all_notes AS SELECT org_id, body FROM notes;
+SET search_path = public;
+```
+
+```python
+from sqlty import SQL
+
+# Queries that can pin the key
+# error: [tenant-scope] "`projects` is read through `all_projects` without `all_projects.org_id = <parameter>`"
+leaked = SQL[tuple[str]]("--sql\nSELECT name FROM all_projects")
+
+# error:
+pinned = SQL[tuple[str]]("--sql\nSELECT name FROM all_projects WHERE org_id = %s")
+
+# error:
+aliased = SQL[tuple[str]]("--sql\nSELECT p.name FROM all_projects p JOIN orgs o ON o.id = p.org_id WHERE o.id = %s")
+
+# error: [tenant-scope] "`projects` is read through `all_projects` without `all_projects.org_id = <parameter>`"
+joined = SQL[tuple[str]]("--sql\nSELECT p.name FROM all_projects p JOIN orgs o ON o.id = p.id WHERE o.id = %s")
+
+# error: [tenant-scope] "`projects` is read through `renamed` without `renamed.tenant = <parameter>`"
+renamed = SQL[tuple[str]]("--sql\nSELECT label FROM renamed")
+
+# error: [tenant-scope] "`projects` is read through `nested` without `nested.tenant = <parameter>`"
+nested = SQL[tuple[str]]("--sql\nSELECT label FROM nested")
+
+# error:
+nested_pinned = SQL[tuple[str]]("--sql\nSELECT label FROM nested WHERE tenant = %s")
+
+# error: [tenant-scope] "`projects` is read through `counted` without `counted.org_id = <parameter>`"
+counted = SQL[tuple[int]]("--sql\nSELECT n FROM counted")
+
+# error: [tenant-scope] "`projects` is read through `replaced` without `replaced.org_id = <parameter>`"
+replaced = SQL[tuple[str]]("--sql\nSELECT name FROM replaced")
+
+# Either of two tenant keys pins the view.
+# error: [tenant-scope] "`stays` is read through `all_stays` without `all_stays.from_org = <parameter>` or `all_stays.to_org = <parameter>`"
+stays = SQL[tuple[int]]("--sql\nSELECT id FROM all_stays")
+
+# error:
+stays_pinned = SQL[tuple[int]]("--sql\nSELECT id FROM all_stays WHERE to_org = %s")
+
+# A foreign key added after the view makes its table a tenant table.
+# error: [tenant-scope] "`late` is read through `late_ids` without `late_ids.org_id = <parameter>`"
+late = SQL[tuple[int]]("--sql\nSELECT id FROM late_ids")
+
+# A view resolves its tables in the search path it was created under.
+# error: [tenant-scope] "`notes` is read through `all_notes` without `all_notes.org_id = <parameter>`"
+notes = SQL[tuple[str]]("--sql\nSELECT body FROM app.all_notes")
+
+# Tables the same column pins are reported once.
+# error: [tenant-scope] "`projects` is read through `both_kinds` without `both_kinds.org_id = <parameter>`"
+both = SQL[tuple[str]]("--sql\nSELECT name FROM both_kinds")
+
+# A CTE that reads a view leaves the key to its reader, and one named as a view hides it.
+# error:
+through_cte = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM all_projects) SELECT name FROM p WHERE org_id = %s")
+
+# error: [tenant-scope] "`projects` is read through `all_projects` without `all_projects.org_id = <parameter>`"
+leaked_cte = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM all_projects) SELECT name FROM p")
+
+# error:
+hidden = SQL[tuple[int]]("--sql\nWITH all_projects AS (SELECT 1 AS id) SELECT id FROM all_projects")
+
+# Writes through a view
+# error: [tenant-scope] "`projects` is updated through `all_projects` without `all_projects.org_id = <parameter>`"
+update = SQL("--sql\nUPDATE all_projects SET name = %s WHERE id = %s")
+
+# error:
+delete = SQL("--sql\nDELETE FROM all_projects WHERE org_id = %s AND id = %s")
+
+# Queries of a view that is reported in the schema, or that needs no pin
+# error:
+names = SQL[tuple[str]]("--sql\nSELECT name FROM project_names")
+
+# error:
+names_of_names = SQL[tuple[str]]("--sql\nSELECT name FROM names_of_names")
+
+# error:
+mine = SQL[tuple[str]]("--sql\nSELECT name FROM my_projects")
+
+# error:
+logged = SQL[tuple[str]]("--sql\nSELECT message FROM logged")
+
+# Suppressed
+# error:
+report = SQL[tuple[str]]("--sql\nSELECT name FROM all_projects")  # sqlty: ignore[tenant-scope]
+```
+
+A view that hides the key, or whose rows depend on other tenants' rows, is reported where it
+is created. A view of it adds nothing to fix.
+
+```sql schema
+CREATE TABLE orgs (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+CREATE TABLE sites (org_id INTEGER REFERENCES orgs, region INTEGER);
+CREATE VIEW all_projects AS SELECT id, org_id, name FROM projects;
+-- error: [tenant-scope] "view `project_names` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE VIEW project_names AS SELECT id, name FROM projects;
+CREATE VIEW names_of_names AS SELECT name FROM project_names;
+-- error: [tenant-scope] "view `without_key` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE VIEW without_key AS SELECT name FROM all_projects;
+-- error: [tenant-scope] "view `newest` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE VIEW newest AS SELECT org_id, name FROM projects ORDER BY id DESC LIMIT 10;
+-- error: [tenant-scope] "view `ranked` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE VIEW ranked AS SELECT org_id, row_number() OVER (ORDER BY id) AS place FROM projects;
+-- error: [tenant-scope] "view `busy` reads every tenant's `sites`, and no query can pin `sites.org_id` through it"
+CREATE VIEW busy AS SELECT name FROM orgs WHERE id = current_setting('app.org_id')::int AND EXISTS (SELECT 1 FROM sites);
+-- error: [tenant-scope] "view `fixed` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE VIEW fixed AS SELECT name FROM projects WHERE org_id = 1;
+-- sqlty: ignore[tenant-scope]
+CREATE VIEW admin_names AS SELECT name FROM projects;
+```
+
+A session value pins the key of a view, but not of a materialized one, whose rows are those of
+the session that refreshed it.
+
+```sql schema
+CREATE TABLE orgs (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+CREATE VIEW my_projects AS SELECT name FROM projects WHERE org_id = current_setting('app.org_id')::int;
+CREATE VIEW tenant_projects AS SELECT name FROM projects WHERE org_id = (SELECT app.tenant());
+CREATE MATERIALIZED VIEW stored_projects AS SELECT org_id, name FROM projects;
+-- error: [tenant-scope] "view `refreshed` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE MATERIALIZED VIEW refreshed AS SELECT name FROM projects WHERE org_id = current_setting('app.org_id')::int;
+```
+
+Views that read each other, which no database accepts, are each judged once.
+
+```sql schema
+CREATE TABLE orgs (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+CREATE VIEW a AS SELECT name FROM projects;
+CREATE VIEW b AS SELECT name FROM a;
+-- error: [tenant-scope] "view `a` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE OR REPLACE VIEW a AS SELECT b.name FROM b, projects;
+```
+
+### Session values
+
+A query may compare the key with a session value, and write it.
+
+```python
+from sqlty import SQL
+
+# error:
+setting = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE org_id = current_setting('app.org_id')::int")
+
+# error:
+function = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE (SELECT app.tenant()) = org_id")
+
+# error:
+through_view = SQL[tuple[str]]("--sql\nSELECT name FROM all_projects WHERE org_id = app.tenant()")
+
+# error:
+create = SQL("--sql\nINSERT INTO projects (org_id, name) VALUES (current_setting('app.org_id')::int, %s)")
+
+# error: [tenant-scope] "`projects` is read without `projects.org_id = <parameter>`"
+other = SQL[tuple[str]]("--sql\nSELECT name FROM projects WHERE org_id = length('abc')")
+```
+
+### MySQL
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE orgs (id INT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id INT PRIMARY KEY, org_id INT NOT NULL, name TEXT NOT NULL, FOREIGN KEY (org_id) REFERENCES orgs (id));
+CREATE VIEW all_projects AS SELECT id, org_id, name FROM projects;
+```
+
+```python
+from sqlty import SQL
+
+# error: [tenant-scope] "`projects` is read through `all_projects` without `all_projects.org_id = <parameter>`"
+leaked = SQL[tuple[str]]("-- sql\nSELECT name FROM all_projects")
+```
+
+```sql schema
+CREATE TABLE orgs (id INT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id INT PRIMARY KEY, org_id INT NOT NULL, name TEXT NOT NULL, FOREIGN KEY (org_id) REFERENCES orgs (id));
+-- error: [tenant-scope] "view `project_names` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE VIEW project_names AS SELECT name FROM projects;
+```
+
+### SQLite
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE orgs (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+CREATE VIEW all_projects AS SELECT id, org_id, name FROM projects;
+```
+
+```python
+from sqlty import SQL
+
+# error: [tenant-scope] "`projects` is read through `all_projects` without `all_projects.org_id = <parameter>`"
+leaked = SQL[tuple[str]]("--sql\nSELECT name FROM all_projects")
+```

@@ -33,6 +33,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) source: Option<Rc<str>>,
     pub(super) view_names: Rc<RefCell<HashMap<String, Rc<NameIndex>>>>,
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
+    pub(super) view: Option<Rc<JudgedView>>,
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
     pub(super) numbers: Rc<Numbers>,
@@ -57,6 +58,7 @@ impl<'a> Analyzer<'a> {
             view_names: Rc::default(),
             cte_orders: CteOrders::default(),
             tenant_sink: None,
+            view: None,
             param_nulls: Rc::default(),
             numbers: Rc::default(),
             enclosing: None,
@@ -320,14 +322,16 @@ impl SubqueryMemo {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Carried {
+pub(crate) struct Carried {
     pub(super) pinned: Vec<String>,
     pub(super) unpinned: Vec<Unpinned<(String, String)>>,
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Unpinned<N> {
+pub(crate) struct Unpinned<N> {
     pub(super) message: String,
+    pub(super) table: String,
+    pub(super) key: String,
     pub(super) span: Span,
     pub(super) alternatives: Vec<Vec<Vec<N>>>,
 }
@@ -345,6 +349,11 @@ impl Barred {
             .find(|barred| barred.sources.contains(&source))
             .map(|barred| barred.clause)
     }
+}
+
+pub(super) struct JudgedView {
+    pub(super) name: String,
+    pub(super) materialized: bool,
 }
 
 pub(super) struct TenantSink {

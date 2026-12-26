@@ -68,7 +68,7 @@ impl Loader {
     }
 
     pub(super) fn view_writes(&self) -> FxHashMap<String, ViewWrites> {
-        let views = self.views.iter().map(|(key, kind)| {
+        let views = self.views.iter().map(|(key, view)| {
             let (mut triggers, mut rules) = (ViewEvents::default(), ViewEvents::default());
             for entry in self.instead.get(key).into_iter().flatten() {
                 let events = if entry.rule {
@@ -81,7 +81,7 @@ impl Loader {
                 events.delete |= entry.events.delete;
             }
             let writes = ViewWrites {
-                kind: kind.clone(),
+                kind: view.kind.clone(),
                 triggers,
                 rules,
             };
@@ -176,6 +176,7 @@ impl Loader {
             tenants: OnceLock::new(),
             sources: FxHashMap::default(),
             view_writes: FxHashMap::default(),
+            tenant_views: super::tenant_views::TenantViews::default(),
         };
         Catalog {
             data: Arc::new(data),

@@ -471,6 +471,14 @@ impl Catalog {
         })
     }
 
+    pub(crate) fn is_session_value(&self, expr: &Expr) -> bool {
+        let functions = self.overrides.tenancy.as_ref();
+        is_session(
+            expr,
+            functions.map_or(&[], |tenancy| &tenancy.session_functions),
+        )
+    }
+
     pub(crate) fn has_tenancy(&self) -> bool {
         !self.tenants().is_empty()
     }

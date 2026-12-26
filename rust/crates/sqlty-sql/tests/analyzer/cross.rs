@@ -1167,6 +1167,82 @@ fn tenant_scope_reports_statements_that_do_not_pin_the_tenant_key() {
 }
 
 #[test]
+fn tenant_scope_reports_a_view_where_its_key_can_be_pinned() {
+    let sql = "CREATE TABLE orgs (id SERIAL PRIMARY KEY);
+        CREATE TABLE projects (org_id INT NOT NULL REFERENCES orgs, name TEXT);
+        CREATE TABLE sites (org_id INT NOT NULL REFERENCES orgs, name TEXT);
+        CREATE VIEW nested AS SELECT tenant FROM renamed;
+        CREATE VIEW renamed (label, tenant) AS SELECT name, org_id FROM projects;
+        CREATE VIEW united AS SELECT org_id FROM projects UNION ALL SELECT org_id FROM sites;
+        CREATE VIEW names AS SELECT name FROM projects;
+        CREATE VIEW newest AS SELECT org_id FROM projects LIMIT 1;
+        CREATE VIEW mine AS SELECT name FROM projects WHERE org_id = current_setting('app.org')::int;
+        CREATE MATERIALIZED VIEW stored AS SELECT name FROM projects WHERE org_id = current_setting('app.org')::int;
+        CREATE TABLE copied AS SELECT name FROM projects;
+        CREATE VIEW written AS INSERT INTO projects VALUES (1, 'a');
+        CREATE VIEW listed AS TABLE projects;
+        CREATE VIEW altered AS SELECT org_id FROM projects;
+        ALTER VIEW altered RENAME COLUMN org_id TO tenant;
+        CREATE VIEW looped AS SELECT 1 AS org_id;
+        CREATE VIEW looping AS SELECT org_id FROM looped;
+        CREATE OR REPLACE VIEW looped AS SELECT org_id FROM looping;";
+    let types = [tenancy_type("orgs", &[], &[], &[])];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap();
+    let (schema, _) = load_schema_with_overrides(sql, "postgres", overrides);
+    let views: Vec<(&str, &str)> = (schema.tenant_views().iter())
+        .map(|found| (sql.get(found.span.clone()).unwrap(), found.message.as_str()))
+        .map(|(view, message)| (view.split(" AS ").next().unwrap(), message))
+        .collect();
+    assert_eq!(
+        views,
+        [
+            ("CREATE VIEW names", "view `names` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"),
+            ("CREATE VIEW newest", "view `newest` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"),
+            ("CREATE MATERIALIZED VIEW stored", "view `stored` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"),
+        ]
+    );
+    let found = |sql: &str| -> Vec<String> {
+        let (_, found) = analyze_with_diagnostics(sql, "postgres", Some(&schema));
+        (found.into_iter())
+            .filter(|found| found.rule == sqlty_sql::diagnostics::Rule::TenantScope)
+            .map(|found| found.message)
+            .collect()
+    };
+    let through = |verb: &str, view: &str, column: &str| {
+        [format!(
+            "`projects` is {verb} through `{view}` without `{view}.{column} = <parameter>`"
+        )]
+    };
+    assert_eq!(
+        found("SELECT 1 FROM renamed r"),
+        through("read", "renamed", "tenant")
+    );
+    assert_eq!(
+        found("SELECT 1 FROM nested"),
+        through("read", "nested", "tenant")
+    );
+    assert_eq!(
+        found("SELECT 1 FROM united"),
+        through("read", "united", "org_id")
+    );
+    assert_eq!(
+        found("DELETE FROM renamed WHERE label = $1"),
+        through("deleted from", "renamed", "tenant")
+    );
+    for sql in [
+        "SELECT 1 FROM renamed r WHERE r.tenant = $1",
+        "SELECT 1 FROM names",
+        "SELECT 1 FROM mine",
+        "SELECT 1 FROM looping",
+        "SELECT 1 FROM altered",
+        "SELECT 1 FROM projects WHERE org_id IN (current_setting('app.org')::int)",
+        "WITH renamed AS (SELECT 1) SELECT 1 FROM renamed",
+    ] {
+        assert_eq!(found(sql), [""; 0], "{sql}");
+    }
+}
+
+#[test]
 fn tenant_scope_reads_row_level_security_policies() {
     let rls = |name: &str, policies: &str| {
         format!(

@@ -109,6 +109,7 @@ pub use api::{
 };
 pub use cardinality::Rows;
 pub use complete::{complete, Completions};
+pub(crate) use context::Carried;
 pub use databases::{database_name, route, route_named, unknown_database, unknown_named, DEFAULT};
 pub use definition::{definition, Definition};
 pub use dialect::{SqlDialect, UnknownDialect};
@@ -134,9 +135,9 @@ pub use tables::{query_tables, TableRef};
 pub(crate) use text_names::Offsets;
 use typed::Inferred;
 pub use versions::{InvalidVersions, Versions};
-pub(crate) use views::empty;
 #[cfg(test)]
 pub(crate) use views::view_columns;
+pub(crate) use views::{empty, judge_view, TenantView};
 
 pub use crate::catalog::{
     deprecated_type, tenancy_type, Catalog as SchemaData, ColumnOf, Columns, Databases, Join,

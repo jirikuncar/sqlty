@@ -1035,7 +1035,8 @@ impl Workspace {
                 let mut files = settings.schema_files.iter();
                 files.any(|path| self.files.canonical(path) == only)
             };
-            if settings.dialect != "postgres"
+            let views = settings.schema.as_ref().map(|schema| schema.tenant_views());
+            if (settings.dialect != "postgres" && views.is_none_or(<[_]>::is_empty))
                 || only.is_some_and(|only| !loads(only))
                 || !seen.insert(settings.schema_files.clone())
             {
@@ -1062,7 +1063,7 @@ impl Workspace {
         Ok(found)
     }
 
-    /// The schema checks of the PostgreSQL schema files under the paths, relative to the
+    /// The schema checks of the schema files under the paths, relative to the
     /// current directory when under it, sorted: `(path, diagnostics, text)`.
     pub fn schema_diagnostics(&mut self) -> Result<Vec<CheckedSchema>, String> {
         let roots: Vec<PathBuf> = self.paths.iter().map(|path| self.resolved(path)).collect();

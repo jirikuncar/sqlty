@@ -30,18 +30,26 @@ struct Pins {
 }
 
 impl<N> Unpinned<N> {
-    fn map<M>(self, f: impl Fn(N) -> M) -> Unpinned<M> {
+    fn with<M>(self, alternatives: Vec<Vec<Vec<M>>>) -> Unpinned<M> {
         Unpinned {
             message: self.message,
+            table: self.table,
+            key: self.key,
             span: self.span,
-            alternatives: (self.alternatives.into_iter())
-                .map(|key| {
-                    key.into_iter()
-                        .map(|options| options.into_iter().map(&f).collect())
-                        .collect()
-                })
-                .collect(),
+            alternatives,
         }
+    }
+
+    fn map<M>(mut self, f: impl Fn(N) -> M) -> Unpinned<M> {
+        let alternatives = std::mem::take(&mut self.alternatives)
+            .into_iter()
+            .map(|key| {
+                key.into_iter()
+                    .map(|options| options.into_iter().map(&f).collect())
+                    .collect()
+            })
+            .collect();
+        self.with(alternatives)
     }
 
     fn reported(self) -> Unpinned<Node> {
@@ -184,11 +192,7 @@ impl Analyzer<'_> {
                 .collect();
             match alternatives.is_empty() {
                 true => lost.push(found),
-                false => carried.push(Unpinned {
-                    message: found.message,
-                    span: found.span,
-                    alternatives,
-                }),
+                false => carried.push(found.with(alternatives)),
             }
         }
         self.report(lost);
@@ -271,7 +275,7 @@ impl Analyzer<'_> {
             let carried = source
                 .table
                 .named()
-                .and_then(|table| self.virtuals.carried(table));
+                .and_then(|table| self.carried_by(table));
             for column in carried.iter().flat_map(|carried| &carried.pinned) {
                 pins.pinned.push((source.reference.clone(), column.clone()));
             }
@@ -281,7 +285,14 @@ impl Analyzer<'_> {
     fn report(&self, unpinned: Vec<Unpinned<Node>>) {
         for found in unpinned {
             let _at = self.diag.at(found.span);
-            self.diag.record(Rule::TenantScope, found.message);
+            let message = match &self.view {
+                Some(view) => format!(
+                    "view `{}` reads every tenant's `{}`, and no query can pin {} through it",
+                    view.name, found.table, found.key
+                ),
+                None => found.message,
+            };
+            self.diag.record(Rule::TenantScope, message);
         }
     }
 
@@ -530,7 +541,7 @@ impl Analyzer<'_> {
             let from_parameter = at.is_some_and(|at| {
                 rows.iter().all(|row| {
                     row.get(at)
-                        .is_some_and(|value| is_parameter(value) || also(value))
+                        .is_some_and(|value| self.names_tenant(value) || also(value))
                 })
             });
             if !from_parameter {
@@ -573,7 +584,7 @@ impl Analyzer<'_> {
                 .iter()
                 .find(|key| key.eq_ignore_ascii_case(&column));
             if let Some(tenant) = tenant {
-                if !is_parameter(&assignment.value) && !also(&assignment.value) {
+                if !self.names_tenant(&assignment.value) && !also(&assignment.value) {
                     let _at = self.diag.at(name.span());
                     self.diag.record(
                         Rule::TenantScope,
@@ -652,16 +663,14 @@ impl Analyzer<'_> {
                 compare_op: BinaryOperator::Eq,
                 right,
                 ..
-            } if is_parameter(right) => (left, right),
+            } if self.names_tenant(right) => (left, right),
             Expr::In {
-                expr,
                 target: InTarget::List(list),
+                expr,
                 negated: false,
                 ..
             } => match list.as_slice() {
-                [first, rest @ ..] if is_parameter(first) && rest.iter().all(is_parameter) => {
-                    (expr, first)
-                }
+                [first, ..] if list.iter().all(|value| self.names_tenant(value)) => (expr, first),
                 _ => return,
             },
             _ => return,
@@ -669,9 +678,21 @@ impl Analyzer<'_> {
         let node = |expr: &Expr| self.tenant_node(expr, scope);
         match (node(left), node(right)) {
             (Some(a), Some(b)) => pins.link(&a, &b, holds),
-            (Some(a), None) if is_parameter(right) => pins.pin(a, holds),
-            (None, Some(b)) if is_parameter(left) => pins.pin(b, holds),
+            (Some(a), None) if self.names_tenant(right) => pins.pin(a, holds),
+            (None, Some(b)) if self.names_tenant(left) => pins.pin(b, holds),
             _ => {}
+        }
+    }
+
+    fn names_tenant(&self, value: &Expr) -> bool {
+        let stored = self.view.as_ref().is_some_and(|view| view.materialized);
+        is_parameter(value) || !stored && self.schema.catalog().is_session_value(value)
+    }
+
+    fn carried_by(&self, table: &str) -> Option<&Carried> {
+        match self.virtuals.contains_key(table) {
+            true => self.virtuals.carried(table),
+            false => self.schema.catalog().tenant_view(table),
         }
     }
 
@@ -682,7 +703,7 @@ impl Analyzer<'_> {
         };
         let (reference, table, column) = self.locate_column(expr, scope)?;
         let outer = !scope.reads(&reference);
-        let (column, keyed) = match self.virtuals.carried(&table) {
+        let (column, keyed) = match self.carried_by(&table) {
             Some(carried) => {
                 let column = self.column_key(&column);
                 let keyed = carried.pinned.contains(&column)
@@ -719,31 +740,43 @@ impl Analyzer<'_> {
                 || object_name(name),
                 |alias| alias.name.value.to_lowercase(),
             );
-            let keys = (scope.iter())
+            let table = (scope.iter())
                 .find(|source| source.reference == reference)
                 .and_then(|source| source.table.named())
-                .filter(|key| self.virtual_columns(key).is_none())
-                .and_then(|key| self.schema.catalog().tenant_keys(key));
-            let Some(keys) = keys else {
+                .filter(|table| !self.virtuals.contains_key(table));
+            let Some(table) = table else {
                 continue;
             };
-            let short = object_name(name);
-            let pinned: Vec<String> = keys
-                .iter()
-                .map(|key| {
-                    let pins: Vec<String> = key
-                        .iter()
-                        .map(|column| format!("`{short}.{column} = <parameter>`"))
-                        .collect();
-                    pins.join(" and ")
-                })
-                .collect();
+            let (short, verb) = (object_name(name), verb(&reference));
+            let catalog = self.schema.catalog();
+            for inner in catalog.tenant_view(table).iter().flat_map(|v| &v.unpinned) {
+                let keys = inner.alternatives.iter().map(|key| {
+                    let columns = key.iter().filter_map(|options| options.first());
+                    columns.map(|(_, column)| column.as_str())
+                });
+                let message = format!(
+                    "`{}` is {verb} through `{short}` without {}",
+                    inner.table,
+                    listed(&short, " = <parameter>", keys)
+                );
+                let inner = inner.clone().map(|(_, column)| (reference.clone(), column));
+                found.push(Unpinned {
+                    message,
+                    span: factor.span(),
+                    ..inner
+                });
+            }
+            let Some(keys) = catalog.tenant_keys(table) else {
+                continue;
+            };
+            let columns = || keys.iter().map(|key| key.iter().map(String::as_str));
             found.push(Unpinned {
                 message: format!(
-                    "`{short}` is {} without {}",
-                    verb(&reference),
-                    pinned.join(" or ")
+                    "`{short}` is {verb} without {}",
+                    listed(&short, " = <parameter>", columns())
                 ),
+                key: listed(&short, "", columns()),
+                table: short,
                 span: factor.span(),
                 alternatives: (keys.iter())
                     .map(|key| {
@@ -857,6 +890,22 @@ pub(super) fn has_window(expr: &Expr) -> bool {
         ControlFlow::<()>::Continue(())
     });
     found
+}
+
+fn listed<'k>(
+    table: &str,
+    pin: &str,
+    keys: impl Iterator<Item = impl Iterator<Item = &'k str>>,
+) -> String {
+    let keys: Vec<String> = keys
+        .map(|key| {
+            let columns: Vec<String> = key
+                .map(|column| format!("`{table}.{column}{pin}`"))
+                .collect();
+            columns.join(" and ")
+        })
+        .collect();
+    keys.join(" or ")
 }
 
 fn is_parameter(expr: &Expr) -> bool {

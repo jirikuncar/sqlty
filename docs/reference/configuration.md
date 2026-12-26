@@ -594,7 +594,7 @@ session-functions = ["auth.uid"]
 | `table` | The tenant table |
 | `exclude` | `table.column` keys of data shared across tenants |
 | `columns` | `table.column` tenant ids without a foreign key to `table` |
-| `session-functions` | Functions a PostgreSQL row-level security policy reads the session's tenant from |
+| `session-functions` | Functions that return the session's tenant in policies, views and queries |
 
 The tenant keys are the primary key of `table` and each foreign key to it, less
 those with a column in `exclude`, plus each column of `columns` and each column a

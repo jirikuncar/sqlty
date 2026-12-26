@@ -21,8 +21,8 @@ use super::columns::{
 use super::names::{fold, key_of, parts, type_key};
 use super::policies;
 use super::state::{
-    forget_values, name_check, primary_key, Commented, Loader, Op, OpKind, RawForeignKey,
-    RawFunction, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
+    forget_values, name_check, primary_key, Commented, LoadedView, Loader, Op, OpKind,
+    RawForeignKey, RawFunction, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
 };
 use super::view_writes::{self, Shape, ViewKind};
 use crate::column::{Column, Nullability, MAX_COLUMNS};
@@ -717,7 +717,7 @@ impl Loader {
         &mut self,
         view: &CreateView,
         table: bool,
-        path: &[String],
+        path: &Arc<Vec<String>>,
         force: bool,
     ) -> bool {
         if view.if_not_exists && self.relations.contains_key(&self.new_key(&view.name, path)) {
@@ -756,7 +756,8 @@ impl Loader {
             true => self.views.remove(&key),
             false => {
                 let kind = self.view_kind(view, &columns, path);
-                self.views.insert(key.clone(), kind)
+                let path = Arc::clone(path);
+                self.views.insert(key.clone(), LoadedView { kind, path })
             }
         };
         self.define(&key, None, true);
@@ -772,10 +773,10 @@ impl Loader {
             Shape::OneSource(base, expressions) => (base, expressions),
         };
         let found = self.lookup(&self.relations, &parts(base, self.dialect), path);
-        match found
-            .as_ref()
-            .map(|key| (key, self.relations.get(key), self.views.get(key)))
-        {
+        match found.as_ref().map(|key| {
+            let kind = self.views.get(key).map(|view| &view.kind);
+            (key, self.relations.get(key), kind)
+        }) {
             Some((key, Some(Rel::Table(_)), _)) => ViewKind::Updatable {
                 base: key.rsplit('.').next().unwrap_or(key).to_string(),
                 expressions,

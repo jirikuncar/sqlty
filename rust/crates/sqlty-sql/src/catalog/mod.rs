@@ -11,6 +11,7 @@ mod policies;
 mod read;
 mod resolve;
 mod state;
+mod tenant_views;
 #[cfg(test)]
 mod test_support;
 mod view_writes;
@@ -398,6 +399,7 @@ pub struct CatalogData {
     tenants: OnceLock<FxHashMap<Arc<str>, Vec<Vec<String>>>>,
     sources: FxHashMap<Arc<str>, Source>,
     view_writes: FxHashMap<String, ViewWrites>,
+    tenant_views: tenant_views::TenantViews,
 }
 
 #[derive(Clone, Debug, Default)]

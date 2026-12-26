@@ -197,6 +197,12 @@ pub(super) enum Commented {
     Column(Vec<String>, String),
 }
 
+#[derive(Clone)]
+pub(super) struct LoadedView {
+    pub(super) kind: ViewKind,
+    pub(super) path: Arc<Vec<String>>,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Defined {
     pub(super) at: Range<usize>,
@@ -249,7 +255,7 @@ pub(super) struct Loader {
     pub(super) written: usize,
     pub(super) at: Range<usize>,
     pub(super) defined: FxHashMap<String, Defined>,
-    pub(super) views: FxHashMap<String, ViewKind>,
+    pub(super) views: FxHashMap<String, LoadedView>,
     pub(super) instead: FxHashMap<String, Vec<InsteadOf>>,
 }
 

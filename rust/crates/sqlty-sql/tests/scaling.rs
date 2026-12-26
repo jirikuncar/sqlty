@@ -238,6 +238,23 @@ fn tenant_ctes_read_twice(n: usize) -> Measured {
     checked(&sql, &schema)
 }
 
+fn tenant_views(n: usize) -> Measured {
+    let views: Vec<String> = (1..n)
+        .map(|i| {
+            let before = i - 1;
+            format!(
+                "CREATE VIEW v{i} AS {}; CREATE VIEW w{i} AS SELECT v.tenant_id FROM w{before} v JOIN projects p USING (tenant_id);",
+                doubled(&format!("v{before}"))
+            )
+        })
+        .collect();
+    let first = "SELECT tenant_id FROM projects";
+    loaded(&format!(
+        "{TENANTS} CREATE VIEW v0 AS {first}; CREATE VIEW w0 AS {first}; {}",
+        views.join(" ")
+    ))
+}
+
 fn outer_joins(n: usize) -> Measured {
     let (schema, _) = load_schema_with_skipped(KEYED, "postgres");
     let chain = |join: &str| {
@@ -322,7 +339,7 @@ fn nested_composites(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 18] = [
+const CASES: [Case; 19] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -337,6 +354,7 @@ const CASES: [Case; 18] = [
     Case { name: "outer join alternatives", small: 32, large: 512, measure: outer_join_alternatives },
     Case { name: "outer joins", small: 32, large: 512, measure: outer_joins },
     Case { name: "tenant ctes read twice", small: 32, large: 512, measure: tenant_ctes_read_twice },
+    Case { name: "tenant views", small: 32, large: 512, measure: tenant_views },
     Case { name: "joined tables", small: 64, large: 1024, measure: joined_tables },
     Case { name: "check arms", small: 16, large: 256, measure: check_arms },
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
