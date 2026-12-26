@@ -369,6 +369,7 @@ fn a_fix_replaces_only_the_words_of_the_type() {
     ] {
         for (before, after) in [
             ("CREATE TABLE t (", ")"),
+            ("ALTER TABLE t ADD ", ""),
             ("ALTER TABLE t ADD COLUMN IF NOT EXISTS ", ", DROP COLUMN x"),
         ] {
             let sql = fixes(format!("{before}{column}{after}"));

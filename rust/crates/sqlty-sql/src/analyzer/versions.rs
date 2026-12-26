@@ -7,7 +7,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::is_do_select;
+use super::ast::{called, is_do_select};
 use super::dml::row_versions;
 use super::names::table_key;
 use super::SqlDialect;
@@ -326,15 +326,11 @@ impl Visitor for Gates<'_> {
     }
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
-        match factor {
-            TableFactor::JsonTable { .. } => self.postgres("`JSON_TABLE`", 17, Span::empty()),
-            TableFactor::Table {
-                name,
-                args: Some(_),
-                ..
-            }
-            | TableFactor::Function { name, .. } => self.function(name),
-            _ => {}
+        if matches!(factor, TableFactor::JsonTable { .. }) {
+            self.postgres("`JSON_TABLE`", 17, Span::empty());
+        }
+        if let Some((name, _)) = called(factor) {
+            self.function(name);
         }
         ControlFlow::Continue(())
     }

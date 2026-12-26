@@ -1,7 +1,8 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SetExpr, Value, Visit,
+    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, FunctionArg, ObjectName, Select,
+    SetExpr, TableFactor, Value, Visit,
 };
 
 pub(crate) fn is_do_select(update: &DoUpdate) -> bool {
@@ -29,6 +30,14 @@ pub(crate) fn case_results<'a>(
     otherwise: Option<&'a Expr>,
 ) -> impl Iterator<Item = &'a Expr> {
     conditions.iter().map(|when| &when.result).chain(otherwise)
+}
+
+pub(super) fn called(factor: &TableFactor) -> Option<(&ObjectName, &[FunctionArg])> {
+    match factor {
+        TableFactor::Table { name, args, .. } => Some((name, &args.as_ref()?.args)),
+        TableFactor::Function { name, args, .. } => Some((name, args)),
+        _ => None,
+    }
 }
 
 pub(crate) fn always_holds(expr: &Expr, null: bool) -> bool {

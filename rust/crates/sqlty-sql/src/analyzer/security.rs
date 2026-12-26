@@ -8,6 +8,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
+use super::ast::called;
 use crate::ddl;
 use crate::diagnostics::Rule;
 use crate::rule_patterns::{matches, wanted, Candidate, Subject};
@@ -86,14 +87,8 @@ impl Visitor for Found {
     }
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
-        match factor {
-            TableFactor::Table {
-                name,
-                args: Some(args),
-                ..
-            } => self.call(name, &args.args, name.span()),
-            TableFactor::Function { name, args, .. } => self.call(name, args, name.span()),
-            _ => {}
+        if let Some((name, args)) = called(factor) {
+            self.call(name, args, name.span());
         }
         ControlFlow::Continue(())
     }
