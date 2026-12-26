@@ -940,7 +940,7 @@ def test_format_and_check_read_the_projects_sqruff_configuration(
     _project(
         tmp_path,
         'rules = { sqruff = "warn" }\n'
-        '[tool.sqruff]\ndialect = "mysql"\nrules = "ST02"\n'
+        '[tool.sqruff.core]\ndialect = "mysql"\nrules = "ST02"\n'
         "[tool.sqruff.indentation]\ntab_space_size = 2\n",
     )
     (tmp_path / "app").mkdir()

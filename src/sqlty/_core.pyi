@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from pathlib import Path
-from typing import final
+from typing import TypedDict, final
 
 from sqlty._lint import Diagnostic
 
@@ -65,6 +65,12 @@ def rules() -> list[tuple[str, str, bool, str, str]]: ...
 def python_types() -> list[str]: ...
 def checks_names(dialect: str) -> bool: ...
 def returns_rows(sql: str, *, dialect: str = "postgres") -> bool: ...
+
+class _Reading(TypedDict):
+    keep_lines: bool
+    index: ModuleIndex | None
+    module: str | None
+
 def rewrite_source(
     source: str,
     *,
@@ -72,7 +78,7 @@ def rewrite_source(
     schema_sql: str | Schema | None = None,
     import_style: str | None = None,
     untyped: bool = False,
-    keep_lines: bool = False,
+    reading: _Reading | None = None,
 ) -> str: ...
 def add_param_types(
     source: str,
