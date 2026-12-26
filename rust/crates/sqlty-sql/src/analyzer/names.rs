@@ -2,7 +2,8 @@ use std::borrow::Cow;
 
 use sqlparser::ast::TrimWhereField;
 use sqlparser::ast::{
-    AccessExpr, DataType, Expr, Ident, ObjectName, Query, SelectItem, TableAlias,
+    AccessExpr, DataType, Expr, FunctionArg, Ident, ObjectName, Query, SelectItem, TableAlias,
+    TableFactor,
 };
 
 use crate::catalog::folded;
@@ -18,6 +19,14 @@ pub(super) fn object_name(name: &ObjectName) -> String {
         .and_then(|part| part.as_ident())
         .map(|ident| ident.value.to_lowercase())
         .unwrap_or_default()
+}
+
+pub(super) fn called(factor: &TableFactor) -> Option<(&ObjectName, &[FunctionArg])> {
+    match factor {
+        TableFactor::Table { name, args, .. } => Some((name, &args.as_ref()?.args)),
+        TableFactor::Function { name, args, .. } => Some((name, args)),
+        _ => None,
+    }
 }
 
 pub(super) fn table_key(name: &ObjectName, dialect: SqlDialect) -> Cow<'_, str> {

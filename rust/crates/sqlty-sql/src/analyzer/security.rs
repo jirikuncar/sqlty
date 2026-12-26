@@ -8,7 +8,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::called;
+use super::names::{called, object_name};
 use crate::ddl;
 use crate::diagnostics::Rule;
 use crate::rule_patterns::{matches, wanted, Candidate, Subject};
@@ -76,19 +76,12 @@ impl Visitor for Found {
                 {
                     for row in &values.rows {
                         for (column, value) in insert.columns.iter().zip(&row.content) {
-                            self.written(&last(column), value);
+                            self.written(&object_name(column), value);
                         }
                     }
                 }
             }
             _ => {}
-        }
-        ControlFlow::Continue(())
-    }
-
-    fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
-        if let Some((name, args)) = called(factor) {
-            self.call(name, args, name.span());
         }
         ControlFlow::Continue(())
     }
@@ -122,6 +115,13 @@ impl Visitor for Found {
         }
         ControlFlow::Continue(())
     }
+
+    fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
+        if let Some((name, args)) = called(factor) {
+            self.call(name, args, name.span());
+        }
+        ControlFlow::Continue(())
+    }
 }
 
 const WEAK: &str = "which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt";
@@ -134,7 +134,7 @@ impl Found {
     }
 
     fn call(&mut self, name: &ObjectName, args: &[FunctionArg], span: Span) {
-        let name = last(name);
+        let name = object_name(name);
         if !wanted(Subject::Function, &name) {
             return;
         }
@@ -158,14 +158,6 @@ impl Found {
     }
 }
 
-fn last(name: &ObjectName) -> String {
-    name.0
-        .last()
-        .and_then(|part| part.as_ident())
-        .map(|ident| ident.value.to_lowercase())
-        .unwrap_or_default()
-}
-
 fn credential(expr: &Expr) -> bool {
     match expr {
         Expr::Identifier(ident) => credential_name(&ident.value),
@@ -185,7 +177,7 @@ fn weak_hash(expr: &Expr) -> Option<String> {
     let mut hash = None;
     let _ = visit_expressions(expr, |expr| {
         if let Expr::Function(function) = expr {
-            let name = last(&function.name);
+            let name = object_name(&function.name);
             if WEAK_HASHES.contains(&name.as_str()) {
                 hash = Some(format!("{name}()"));
                 return ControlFlow::Break(());

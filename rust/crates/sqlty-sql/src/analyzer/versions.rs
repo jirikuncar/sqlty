@@ -7,9 +7,9 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::{called, is_do_select};
+use super::ast::is_do_select;
 use super::dml::row_versions;
-use super::names::table_key;
+use super::names::{called, table_key};
 use super::SqlDialect;
 use crate::catalog::{folded, Catalog};
 use crate::diagnostics::Rule;
