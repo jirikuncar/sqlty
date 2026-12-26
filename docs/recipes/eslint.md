@@ -144,8 +144,8 @@ type information nothing is. Set `param-type-mismatch` in `rules` to change the 
 | `schema` | a `.sql` file, or a list of them, with the `CREATE TABLE` statements, relative to the working directory |
 | `migrationsDir` | a directory whose `.sql` files, in name order, make the schema |
 | `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect SQLTy knows, such as `duckdb`, gets the PostgreSQL row types |
-| `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/)) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3)) for `sqlite`; the dialect's by default; another name, or one of another dialect, is a configuration error |
-| `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
+| `driver` | `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/)) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3)) for `sqlite`; `prisma`, `prisma-8` or `slonik` ([below](#prisma-and-slonik)); the dialect's by default; another name, or one of another dialect, is a configuration error |
+| `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/`; a tag that is a call, such as `sql.type(User)`, is `sql.type()` |
 | `overrides.types` | the TypeScript type of a SQL type or a `table.column`, such as `{ "BIGINT": "bigint", "person.address": "Address" }` |
 | `rules` | sqlty rule severities, such as `{ "unknown-column": "warn" }` |
 | `enforceType` | `fix` (default) or `suggest` |
@@ -157,6 +157,59 @@ A repository that also checks Python configures SQLTy once: the plugin reads the
 `sqlty.toml` or `pyproject.toml` that `sqlty check` finds for each file, its `schema`,
 `dialect` and `rules` included. The ESLint options win: `schema` or `migrationsDir`
 replaces the configured schema, and `rules` the severities it names.
+
+## Prisma and Slonik
+
+### Prisma 7: `$queryRaw`
+
+```js
+{ migrationsDir: "prisma/migrations", driver: "prisma", targets: [{ tag: "prisma.$queryRaw" }, { tag: "prisma.$executeRaw", skipTypeAnnotations: true }] }
+```
+
+`eslint --fix` writes the row type as the array `$queryRaw` returns:
+
+```ts
+prisma.$queryRaw<{ id: bigint; total: import("@prisma/client/runtime/client").Decimal }[]>`SELECT id, total FROM orders`;
+```
+
+`driver: "prisma"` serves PostgreSQL, CockroachDB, MySQL and MariaDB. A type Prisma fails to
+read, such as `interval` or a range, is [`unknown-type`](../reference/rules/unknown-type.md):
+cast it to `text`. Without migrations, print the schema with
+`prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`.
+
+### Prisma 8: `db.raw.sql`
+
+Prisma 8 takes the columns by hand and compares them with nothing until the query runs. With
+`{ driver: "prisma-8", targets: [{ tag: "db.raw.sql" }] }` they are checked against the query:
+
+```ts
+db.raw.sql`SELECT id, note FROM orders`.returnsRow({ id: "pg/int4@1", note: "pg/text@1" }).build();
+//                                                   ^^ column `id` is BIGINT, which `pg/int4@1` does not decode: declare `pg/int8@1`
+//                                                                    ^^^^ column `note` can be NULL: declare `nullable: true`
+```
+
+`eslint --fix` rewrites the entry. Only entries written out as literals are judged.
+
+### Slonik
+
+```js
+{ schema: "schema.sql", driver: "slonik", targets: [{ tag: "sql.type()" }, { tag: "sql.typeAlias()" }, { tag: "sql.unsafe" }] }
+```
+
+```ts
+sql.type(Order)`SELECT id, totl FROM orders`;
+//                         ^^^^ column `totl` does not exist in `orders`; did you mean `total`?
+```
+
+Slonik types rows by the schema you pass, so SQLTy checks the SQL only and does not compare
+the schema with it. A `sql.fragment` is spliced into the query that interpolates it, a value
+token such as `sql.uuid(id)` is its cast, and a query with another token, such as
+`sql.identifier([...])`, is skipped.
+
+### Sequelize
+
+Sequelize has no tag of its own. Tag the string you pass to `sequelize.query` with any `sql`
+tag that returns it, and make that tag a target with `skipTypeAnnotations: true`.
 
 ## Drivers
 
@@ -193,8 +246,20 @@ returns by default:
 | `bit` | `Buffer` | `string` |
 | a column with no declared type | | `unknown` |
 
-A `bigint` past `Number.MAX_SAFE_INTEGER` loses precision in both, as the drivers return
-it.
+Prisma 7 keeps every digit, whatever the database:
+
+| SQL type | Prisma 7 |
+|----------|----------|
+| `smallint`, `int`, `real`, `double precision` | `number` |
+| `bigint`, `oid`, MySQL `int unsigned` | `bigint` |
+| `numeric`, `money` | `Decimal` |
+| `date`, `time`, `timestamp`, `timestamptz` | `Date` |
+| `boolean` | `boolean`, `number` in MySQL |
+| `bytea`, `blob`, MySQL `bit` and geometry | `Uint8Array` |
+| an integer MySQL computes, such as `a = b` or `id + 1` | `number \| bigint` |
+
+A `bigint` past `Number.MAX_SAFE_INTEGER` loses precision in mysql2 and better-sqlite3,
+as the drivers return it.
 
 `overrides.types` changes one, such as `bigint` for a postgres.js client created with
 `types: { bigint: postgres.BigInt }`. A `table.column` key, such as `"person.address": "Address"`

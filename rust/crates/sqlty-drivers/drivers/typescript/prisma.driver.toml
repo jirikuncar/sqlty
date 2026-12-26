@@ -1,0 +1,95 @@
+[driver]
+id = "typescript.prisma"
+language = "typescript"
+package = "@prisma/client"
+title = "Prisma"
+dialects = ["postgres", "cockroachdb", "mysql", "mariadb"]
+behaviours = ["dates-with-offset", "flat-arrays", "sends-text", "undefined-is-null", "unknown-arrays-as-text"]
+reference = "Prisma ORM 7.10 documentation, Raw queries: $queryRaw; @prisma/adapter-pg 7.10 and @prisma/adapter-mariadb 7.10 src/conversion.ts"
+docs = "https://www.prisma.io/docs/orm/v7/prisma-client/using-raw-sql/raw-queries"
+versions = ">=7"
+reasoning = "Prisma sends each value of $queryRaw as a parameter through a driver adapter, undefined as NULL, and converts each column by its database type."
+
+[templates]
+id = "typescript.prisma.templates"
+reference = "Prisma ORM 7.10 documentation, Raw queries: $queryRaw returns an array; Typing $queryRaw results; Tagged template helpers (Prisma.sql, Prisma.join, Prisma.raw, Prisma.empty)"
+docs = "https://www.prisma.io/docs/orm/v7/prisma-client/using-raw-sql/raw-queries#tagged-template-helpers"
+versions = ">=7"
+reasoning = "The type argument of $queryRaw is the type of its whole answer, an array, and the helpers interpolate SQL as an object of class Sql."
+transform = "{type}[]"
+fragments = ["Sql"]
+helpers = ["Prisma"]
+in-list = ["`IN (${Prisma.join(...)})`", "`NOT IN (${Prisma.join(...)})`"]
+
+[[values]]
+id = "typescript.prisma.reads"
+reference = "Prisma ORM 7.10 documentation, Raw queries: Raw query type mapping; @prisma/adapter-pg 7.10 src/conversion.ts fieldToColumnType; run against PostgreSQL 16 and MySQL 8.4"
+docs = "https://www.prisma.io/docs/orm/v7/prisma-client/using-raw-sql/raw-queries#raw-query-type-mapping"
+versions = ">=7"
+reasoning = "Prisma keeps every digit: a 64-bit integer is a bigint, a decimal a Decimal, and a date or time a Date."
+
+[values.reads]
+int8 = "number"
+int16 = "number"
+int24 = "number"
+int32 = "number"
+int64 = "bigint"
+uint8 = "number"
+uint16 = "number"
+uint24 = "number"
+uint32 = "bigint"
+uint64 = "bigint"
+oid = "bigint"
+float32 = "number"
+float64 = "number"
+decimal = "import(\"@prisma/client/runtime/client\").Decimal"
+MONEY = "import(\"@prisma/client/runtime/client\").Decimal"
+bool = "boolean"
+date = "Date"
+time = "Date"
+TIMETZ = "Date"
+timestamp = "Date"
+bytes = "Uint8Array"
+json = "unknown"
+
+[values.arrays]
+BIT = "string"
+BPCHAR = "string"
+CHAR = "string"
+CIDR = "string"
+INET = "string"
+TEXT = "string"
+UUID = "string"
+VARBIT = "string"
+VARCHAR = "string"
+XML = "string"
+
+[[values]]
+id = "typescript.prisma.mysql-reads"
+dialects = ["mysql", "mariadb"]
+reference = "@prisma/adapter-mariadb 7.10 src/conversion.ts mapColumnType; run against MySQL 8.4"
+docs = "https://github.com/prisma/prisma/blob/7.10.1/packages/adapter-mariadb/src/conversion.ts"
+versions = ">=7"
+reasoning = "MySQL has no boolean type: BOOLEAN is TINYINT(1), a number; the driver returns a SET as an array and a geometry as its bytes."
+
+[values.reads]
+BOOLEAN = "number"
+SET = "string[]"
+geometry = "Uint8Array"
+
+[[values]]
+id = "typescript.prisma.unreadable"
+dialects = ["postgres", "cockroachdb"]
+reference = "@prisma/adapter-pg 7.10 src/conversion.ts: fieldToColumnType throws UnsupportedNativeDataType for a built-in type it does not list; run against PostgreSQL 16"
+docs = "https://github.com/prisma/prisma/blob/7.10.1/packages/adapter-pg/src/conversion.ts"
+versions = ">=7"
+reasoning = "The query fails with P2010 when it returns a built-in type the adapter has no conversion for."
+unreadable = [
+    "VOID", "RECORD", "INTERVAL", '"CHAR"', "MACADDR", "MACADDR8", "POINT", "LINE", "LSEG",
+    "BOX", "PATH", "POLYGON", "CIRCLE", "TSVECTOR", "TSQUERY", "INT4RANGE", "INT8RANGE",
+    "NUMRANGE", "DATERANGE", "TSRANGE", "TSTZRANGE", "INT4MULTIRANGE", "INT8MULTIRANGE",
+    "NUMMULTIRANGE", "DATEMULTIRANGE", "TSMULTIRANGE", "TSTZMULTIRANGE", "JSONPATH", "PG_LSN",
+    "PG_SNAPSHOT", "TXID_SNAPSHOT", "XID", "XID8", "CID", "TID", "REGCLASS", "REGCOLLATION",
+    "REGCONFIG", "REGDICTIONARY", "REGNAMESPACE", "REGOPER", "REGOPERATOR", "REGPROC",
+    "REGPROCEDURE", "REGROLE", "REGTYPE", "ARRAY<NAME>", "ARRAY<TIMETZ>",
+]

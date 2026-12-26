@@ -70,6 +70,17 @@ JSONB = "str"
 | | `binds` | Go: types a parameter also binds from |
 | | `baseline` | How the dialect's reference (`default`) driver loads values where they differ from the dialect's own mapping, which every project of the dialect gets; other entries are what a `driver` setting adds |
 | | `classes`, `otherwise` | TypeScript: the type by the storage class's Python type (`int`, `str`), for a driver that loads by what is stored, and the type when nothing matches |
+| | `dialects` | The dialects the entry holds for, all of the driver's by default |
+| | `unreadable` | TypeScript: the SQL types, `ARRAY<...>` included, a query fails to return; an array of one is too |
+| `[templates]` | `transform` | TypeScript: what the row type is wrapped in unless a target sets it (`{type}[]`) |
+| | `fragments`, `interpolates` | Type names of interpolated SQL whose text is not known, and, where any other type is one, of the values |
+| | `helpers` | Objects whose calls and members are such SQL when type information is missing; `{tag}` is the tag's own |
+| | `fragment-tags` | Methods of the tag's object that write a fragment, which is spliced in and never checked alone |
+| | `tokens` | Type name to the SQL it is sent as, `{}` its placeholder |
+| | `in-list` | What to write in place of a value after `IN`, and after `NOT IN` |
+| | `declares`, `expressions` | The method called on a template whose object literal declares its columns, and the methods that make it an expression |
+| | `codecs` | SQL type or kind to the codec to declare its column with |
+| `[[codecs]]` | `names`, `decodes` | Codecs, and the SQL types and kinds they decode; a codec no entry names is not judged |
 | `[[sends]]` | `id` | `<driver id>.<name>` |
 | | `strict` | Host types the driver encodes a parameter as, refusing text for them; a name also covers its generics (`list` covers `list[int]`) |
 | | `types` | Host types the driver sends with a SQL type of their own, whatever the query says, to that type |
@@ -86,7 +97,9 @@ TypeScript: `list-helper` (a call of its tag with an array, after `IN`, is a lis
 elements), `sends-text` (parameters are checked as the text sent), `undefined-is-null`,
 `serializes-json` (`JSON.stringify`, refusing a `bigint`), `serializes-booleans` (any value),
 `serializes-dates` (a number is milliseconds), `dates-with-offset` (`+00:00`, not `Z`),
-`unknown-arrays-as-text` (an array of an unloaded type is its text).
+`unknown-arrays-as-text` (an array of an unloaded type is its text), `flat-arrays` (an array
+of arrays is unreadable), `refuses-dates` (a `Date` throws), `sql-only` (the tag takes no row
+type).
 
 Every table carries its provenance: `reference` (the documentation or source and the
 version it describes), `docs` (an `https://` link), `versions` (the driver versions it holds
@@ -97,7 +110,8 @@ key, language or dialect, an id outside its driver, or an id used twice.
 
 - `tests/test_core_invariants.py::test_every_driver_entry_is_asserted`: each Python
   `[[values]]` entry has an mdtest that configures the driver and asserts one of its columns
-  (`-- columns:`), each TypeScript and Go one a `sqlty-wasm` test that names its id, each
+  (`-- columns:`), each TypeScript and Go one, `[templates]` and
+  `[[codecs]]` a `sqlty-wasm` test that names its id, each
   `[[sends]]` entry one whose `param-type-mismatch` names a strict type or that sends each of
   its `types` (`sent_param_types.md`), and each Python
   `[[calls]]` entry a `# drivers:` assertion naming it.

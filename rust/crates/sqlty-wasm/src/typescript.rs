@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use sqlty_drivers::{by_dialect, find, valued, Behaviour, Language};
+use serde_json::{json, Value};
+use sqlty_drivers::{all, by_dialect, find, Behaviour, Language};
 use sqlty_sql::analyzer::{Column, Nullability, SqlDialect};
 use sqlty_sql::json::{JsonShape, JsonValue};
 
@@ -24,6 +25,19 @@ pub struct TypeScript {
 
 pub(crate) fn driver_of(dialect: &str) -> Result<Driver, String> {
     by_dialect(Language::TypeScript, dialect).ok_or_else(|| format!("no driver serves {dialect:?}"))
+}
+
+pub(crate) fn drivers() -> Value {
+    let found: Vec<Value> = defined()
+        .map(|driver| json!({ "name": driver.name, "fragment_tags": driver.templates.fragment_tags }))
+        .collect();
+    json!({ "drivers": found })
+}
+
+fn defined() -> impl Iterator<Item = Driver> {
+    all()
+        .iter()
+        .filter(|driver| driver.language == Language::TypeScript)
 }
 
 pub(crate) struct Types<'t> {
@@ -61,17 +75,19 @@ impl TypeScript {
 }
 
 fn named(name: &str) -> Result<Driver, String> {
-    find(Language::TypeScript, name)
-        .filter(|driver| !driver.values.is_empty())
-        .ok_or_else(|| {
-            let known: Vec<&str> = valued(Language::TypeScript).map(|d| d.name).collect();
-            format!("driver {name:?} is not one of: {}", known.join(", "))
-        })
+    find(Language::TypeScript, name).ok_or_else(|| {
+        let known: Vec<&str> = defined().map(|driver| driver.name).collect();
+        format!("driver {name:?} is not one of: {}", known.join(", "))
+    })
 }
 
 impl Types<'_> {
     pub(crate) fn driver(&self) -> Driver {
         self.driver
+    }
+
+    pub(crate) fn types_rows(&self) -> bool {
+        !self.driver.does(Behaviour::SqlOnly, None)
     }
 
     pub(crate) fn column(&self, column: &Column, sql: Option<&str>) -> String {
@@ -85,11 +101,33 @@ impl Types<'_> {
             (None, Some(shape)) if !sql.is_some_and(|sql| self.types.contains_key(sql)) => {
                 json_type(shape)
             }
-            _ => self.sql(sql, python),
+            _ => self.widened(column, sql, self.sql(sql, python)),
         };
         match column.nullability {
             Nullability::Nullable => format!("{ts} | null"),
             _ => ts,
+        }
+    }
+
+    pub(crate) fn unreadable(&self, sql: &str) -> bool {
+        let name = unsized_name(sql);
+        !self.types.contains_key(name) && self.driver.unreadable(self.dialect_name(), name)
+    }
+
+    fn dialect_name(&self) -> &'static str {
+        self.dialect.map_or("postgres", SqlDialect::name)
+    }
+
+    fn widened(&self, column: &Column, sql: Option<&str>, ts: String) -> String {
+        let name = unsized_name(sql.unwrap_or_default());
+        let integer = matches!(
+            kind(self.dialect, name),
+            Some("bool" | "int8" | "int16" | "int24" | "int32" | "uint8" | "uint16" | "uint24")
+        );
+        let wide = self.scalar("BIGINT", None).unwrap_or(&ts);
+        match column.computed && integer && !self.types.contains_key(name) && wide != ts {
+            true => format!("{ts} | {wide}"),
+            false => ts,
         }
     }
 
@@ -100,6 +138,9 @@ impl Types<'_> {
         let name = unsized_name(sql);
         if let Some(ts) = self.types.get(name) {
             return ts.clone();
+        }
+        if self.unreadable(name) {
+            return "unknown".to_string();
         }
         let Some(element) = name
             .strip_prefix("ARRAY<")
@@ -123,13 +164,16 @@ impl Types<'_> {
     }
 
     fn scalar(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
-        first(self.driver.read(name, kind(self.dialect, name)))
-            .or_else(|| self.driver.class(stored(python?)))
-            .or_else(|| self.driver.otherwise())
+        first(
+            self.driver
+                .read(self.dialect_name(), name, kind(self.dialect, name)),
+        )
+        .or_else(|| self.driver.class(stored(python?)))
+        .or_else(|| self.driver.otherwise())
     }
 
     fn array(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
-        first(self.driver.array(name, None)).or_else(|| self.scalar(name, python))
+        first(self.driver.array(self.dialect_name(), name)).or_else(|| self.scalar(name, python))
     }
 }
 

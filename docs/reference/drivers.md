@@ -39,6 +39,9 @@ Queries outside these calls are checked by their `--sql` marker or a
 | [mysql2](https://sidorares.github.io/node-mysql2/docs/api-and-configurations) | `mysql2` | `mysql`, `mariadb` |  | yes | `mariadb`, `mysql` |
 | [node-postgres](https://node-postgres.com/features/queries#parameterized-query) | `pg` | `postgres`, `cockroachdb` |  | yes |  |
 | [postgres.js](https://github.com/porsager/postgres) | `postgres` | `postgres`, `cockroachdb` |  | yes | `cockroachdb`, `postgres` |
+| [Prisma 8](https://www.npmjs.com/package/@prisma/orm-postgres/v/8.0.1) | `@prisma/orm-postgres` | `postgres` |  |  |  |
+| [Prisma](https://www.prisma.io/docs/orm/v7/prisma-client/using-raw-sql/raw-queries) | `@prisma/client` | `postgres`, `cockroachdb`, `mysql`, `mariadb` |  | yes |  |
+| [Slonik](https://github.com/gajus/slonik#value-placeholders) | `slonik` | `postgres`, `cockroachdb` |  |  |  |
 <!-- /generated:drivers-typescript -->
 
 The [ESLint plugin](../recipes/eslint.md) finds queries by their tag or `targets`, so no

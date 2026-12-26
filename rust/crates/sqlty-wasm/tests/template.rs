@@ -682,7 +682,7 @@ fn a_list_helper_elsewhere_or_with_another_driver_leaves_the_query_unchecked() {
 
 #[test]
 fn a_typed_value_after_in_is_rejected_with_the_form_that_works() {
-    let typed = json!([{"typed": true}, {"typed": true}, {}]);
+    let typed = json!([{"types": ["number"]}, {"types": ["number"]}, {}]);
     let sql = [
         "SELECT id FROM users WHERE id IN ",
         " OR name not\n In ",
@@ -718,13 +718,13 @@ fn a_typed_value_after_in_is_rejected_with_the_form_that_works() {
     assert!(quiet.get("type").is_none());
     let ignored = check(
         "",
-        &json!({"quasis": [{"raw": "SELECT id FROM users WHERE id IN ", "start": 0}, {"raw": "", "start": 100}], "expressions": [{"start": 90, "end": 95, "typed": true}]}),
+        &json!({"quasis": [{"raw": "SELECT id FROM users WHERE id IN ", "start": 0}, {"raw": "", "start": 100}], "expressions": [{"start": 90, "end": 95, "types": ["number"]}]}),
         &json!({"typescript": {"driver": "postgres"}, "config": "[rules]\n\"rejected-query\" = \"ignore\"\n"}),
     );
     assert_eq!(ignored["problems"][0]["rule"], "stale-rewrite");
     let sqlite = check(
         "",
-        &json!({"quasis": [{"raw": "SELECT id FROM users WHERE id IN ", "start": 0}, {"raw": "", "start": 100}], "expressions": [{"start": 90, "end": 95, "typed": true}]}),
+        &json!({"quasis": [{"raw": "SELECT id FROM users WHERE id IN ", "start": 0}, {"raw": "", "start": 100}], "expressions": [{"start": 90, "end": 95, "types": ["number"]}]}),
         &json!({"dialect": "sqlite", "typescript": {"driver": "better-sqlite3"}}),
     );
     assert_eq!(sqlite["problems"][0]["rule"], "stale-rewrite");
@@ -732,7 +732,7 @@ fn a_typed_value_after_in_is_rejected_with_the_form_that_works() {
 
 #[test]
 fn only_a_value_right_after_the_in_of_a_list_is_judged() {
-    let typed = json!([{"typed": true}, {"typed": true}]);
+    let typed = json!([{"types": ["number"]}, {"types": ["number"]}]);
     for sql in [
         [
             "SELECT id FROM users WHERE position('a' IN ",

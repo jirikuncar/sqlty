@@ -412,6 +412,20 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn computed(&self, mut expr: &Expr, scope: &Scope) -> bool {
+        if !matches!(self.dialect, SqlDialect::MySql(_)) {
+            return false;
+        }
+        while let Expr::Nested(inner) = expr {
+            expr = inner;
+        }
+        match self.find_reference(expr, scope).map(|found| found.found) {
+            Some(ColumnRef::Virtual { column, .. }) => column.computed,
+            Some(_) => false,
+            None => true,
+        }
+    }
+
     pub(super) fn locate_column(
         &self,
         expr: &Expr,

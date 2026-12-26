@@ -7,6 +7,7 @@ use sqlty_drivers::Behaviour;
 use sqlty_sql::analyzer::placeholders_after_in;
 use sqlty_sql::Dialect;
 
+use crate::returns_row::Call;
 use crate::typescript::Driver;
 
 #[derive(Deserialize)]
@@ -16,7 +17,9 @@ pub struct Template {
     #[serde(default)]
     type_arguments: Option<TypeArguments>,
     #[serde(default)]
-    tag: Span,
+    tag: Tag,
+    #[serde(default)]
+    call: Option<Call>,
     #[serde(default)]
     target: Target,
     #[serde(default)]
@@ -67,13 +70,17 @@ struct Expression {
     #[serde(default)]
     list: bool,
     #[serde(default)]
-    typed: bool,
+    types: Vec<String>,
+    #[serde(default)]
+    name: Option<String>,
 }
 
-#[derive(Clone, Copy, Default, Deserialize)]
-struct Span {
+#[derive(Default, Deserialize)]
+struct Tag {
     start: usize,
     end: usize,
+    #[serde(default)]
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -120,7 +127,10 @@ pub(crate) struct Composed {
     segments: Vec<Segment>,
     placeholders: Vec<usize>,
     before: Vec<Before>,
+    mysql: bool,
 }
+
+type Tokens = &'static [(&'static str, &'static str)];
 
 pub(crate) fn cook(raw: &[u16]) -> (Vec<u16>, Vec<usize>) {
     let mut text = Vec::new();
@@ -197,10 +207,46 @@ impl Variants {
     }
 }
 
+impl Expression {
+    fn token(&self, tokens: Tokens) -> Option<&'static str> {
+        tokens
+            .iter()
+            .find(|(name, _)| self.types.iter().any(|ty| ty == name))
+            .map(|(_, sql)| *sql)
+    }
+
+    fn unknown_sql(&self, driver: Driver, tag: &Tag) -> bool {
+        let templates = &driver.templates;
+        let object = |name: &Option<String>| Some(name.as_deref()?.rsplit_once('.')?.0.to_string());
+        let helper = || {
+            let own = object(&self.name);
+            own.is_some()
+                && templates.helpers.iter().any(|helper| match *helper {
+                    "{tag}" => own == object(&tag.name),
+                    helper => own.as_deref() == Some(helper),
+                })
+        };
+        let fragment = |ty: &String| {
+            let ty = ty.as_str();
+            templates.fragments.contains(&ty)
+                || !templates.interpolates.is_empty() && !templates.interpolates.contains(&ty)
+        };
+        !self.list
+            && match self.types.is_empty() {
+                true => helper(),
+                false => self.types.iter().any(fragment),
+            }
+    }
+}
+
 impl Variant {
-    fn compose(&self, dialect: &str) -> Composed {
-        let plain = self.render(dialect, Vec::new());
-        if !self.expressions.iter().any(|e| e.list || e.typed) {
+    fn compose(&self, dialect: &str, tokens: Tokens) -> Composed {
+        let plain = self.render(dialect, tokens, Vec::new());
+        if !self
+            .expressions
+            .iter()
+            .any(|e| e.list || !e.types.is_empty())
+        {
             return plain;
         }
         let found = placeholders_after_in(&plain.sql, Dialect::POSTGRES);
@@ -213,10 +259,11 @@ impl Variant {
                 None => Before::Other,
             }
         });
-        self.render(dialect, before.collect())
+        self.render(dialect, tokens, before.collect())
     }
 
-    fn render(&self, dialect: &str, before: Vec<Before>) -> Composed {
+    fn render(&self, dialect: &str, tokens: Tokens, before: Vec<Before>) -> Composed {
+        let mysql = matches!(dialect.parse(), Ok(Dialect::MySql(_)));
         let mut sql = Vec::new();
         let mut segments = Vec::new();
         let mut placeholders = Vec::new();
@@ -241,9 +288,13 @@ impl Variant {
                 sql.extend(text);
             }
             if let Some(expression) = self.expressions.get(i) {
-                let placeholder = match dialect.parse() {
-                    Ok(Dialect::MySql(_)) => "?".to_string(),
-                    _ => format!("${}", i + 1),
+                let placeholder = match mysql {
+                    true => "?".to_string(),
+                    false => format!("${}", i + 1),
+                };
+                let placeholder = match expression.token(tokens) {
+                    Some(sql) => sql.replace("{}", &placeholder),
+                    None => placeholder,
                 };
                 let listed = before.get(i).is_some_and(|found| *found != Before::Other);
                 let placeholder = match expression.list && listed {
@@ -268,17 +319,21 @@ impl Variant {
             segments,
             placeholders,
             before,
+            mysql,
         }
     }
 
-    fn checkable(&self, composed: &Composed, driver: Driver) -> bool {
-        self.expressions
-            .iter()
-            .zip(&composed.before)
-            .all(|(expression, found)| {
-                !expression.list
-                    || *found != Before::Other && driver.does(Behaviour::ListHelper, None)
-            })
+    fn checkable(&self, composed: &Composed, driver: Driver, tag: &Tag) -> bool {
+        let known = |expression: &Expression| !expression.unknown_sql(driver, tag);
+        self.expressions.iter().all(known)
+            && self
+                .expressions
+                .iter()
+                .zip(&composed.before)
+                .all(|(expression, found)| {
+                    !expression.list
+                        || *found != Before::Other && driver.does(Behaviour::ListHelper, None)
+                })
     }
 }
 
@@ -297,9 +352,15 @@ impl Template {
                 segments: Vec::new(),
                 placeholders: Vec::new(),
                 before: Vec::new(),
+                mysql: false,
             },
-            |variant| variant.compose(dialect),
+            |variant| variant.compose(dialect, &[]),
         )
+    }
+
+    pub(crate) fn settle(&mut self, driver: Driver) {
+        let transform = driver.templates.transform.map(String::from);
+        self.target.transform = self.target.transform.take().or(transform);
     }
 
     pub(crate) fn check(
@@ -313,12 +374,17 @@ impl Template {
         let variants = self.variants.all();
         let composed: Vec<Composed> = variants
             .iter()
-            .map(|variant| variant.compose(dialect))
+            .map(|variant| variant.compose(dialect, driver.templates.tokens))
             .collect();
-        if variants
-            .iter()
-            .zip(&composed)
-            .any(|(variant, composed)| !variant.checkable(composed, driver))
+        let expression = self
+            .call
+            .as_ref()
+            .is_some_and(|call| driver.templates.expressions.contains(&call.name.as_str()));
+        if expression
+            || variants
+                .iter()
+                .zip(&composed)
+                .any(|(variant, composed)| !variant.checkable(composed, driver, &self.tag))
         {
             return json!({ "problems": [] });
         }
@@ -386,7 +452,7 @@ impl Template {
                 let each: Vec<Sent> = expression
                     .members
                     .iter()
-                    .filter_map(|member| sent(member, sql_type, driver))
+                    .filter_map(|member| sent(member, sql_type, driver, composed))
                     .collect();
                 let error = each.iter().find_map(|value| match value {
                     Sent::Error(error) => Some(error),
@@ -427,7 +493,14 @@ impl Template {
             ));
         }
         let columns = answer["columns"].as_array().cloned();
-        if let Some(columns) = columns.filter(|_| returns_rows && problems.is_empty()) {
+        if let (Some(call), Some(columns), true) = (&self.call, &columns, problems.is_empty()) {
+            problems.extend(call.judge(columns, driver).into_iter().filter_map(|found| {
+                self.annotation(rules, found.rule, &found.message, found.span, &found.fix)
+            }));
+        }
+        if let Some(columns) = columns.filter(|_| {
+            returns_rows && problems.is_empty() && !driver.does(Behaviour::SqlOnly, None)
+        }) {
             let arms = || arms(&composed.sql);
             if let Some(typed) = self.row_type(&columns, arms, rules, &mut row) {
                 answer["type"] = json!(typed);
@@ -445,23 +518,26 @@ impl Template {
         driver: Driver,
         rules: &RuleConfig,
     ) -> Vec<Value> {
-        if !driver.serves("postgres") {
+        let templates = &driver.templates;
+        let Some([within, without]) = templates.in_list.filter(|_| !composed.mysql) else {
             return Vec::new();
-        }
-        let expands = driver.does(Behaviour::ListHelper, None);
-        let form = |found| match (expands, found) {
-            (true, Before::In) => ("IN", "`IN ${sql(...)}`"),
-            (true, _) => ("NOT IN", "`NOT IN ${sql(...)}`"),
-            (false, Before::In) => ("IN", "`= ANY(${...})`"),
-            (false, _) => ("NOT IN", "`<> ALL(${...})`"),
+        };
+        let value = |expression: &Expression| {
+            !expression.types.is_empty()
+                && !expression.list
+                && expression.token(templates.tokens).is_none()
         };
         variant
             .expressions
             .iter()
             .zip(&composed.before)
-            .filter(|(expression, found)| **found != Before::Other && expression.typed && !expression.list)
+            .filter(|(expression, _)| value(expression))
             .filter_map(|(expression, found)| {
-                let (keyword, form) = form(*found);
+                let (keyword, form) = match found {
+                    Before::In => ("IN", within),
+                    Before::NotIn => ("NOT IN", without),
+                    Before::Other => return None,
+                };
                 let message = format!("the driver sends this as one parameter, which PostgreSQL does not parse after `{keyword}`: use {form}");
                 self.annotation(rules, Rule::RejectedQuery, &message, (expression.start, expression.end), &json!([]))
             })
@@ -964,7 +1040,12 @@ impl Sent {
 
 const AT: &str = "2024-01-02T03:04:05.000Z";
 
-fn sent(member: &Member, sql_type: Option<&str>, driver: Driver) -> Option<Sent> {
+fn sent(
+    member: &Member,
+    sql_type: Option<&str>,
+    driver: Driver,
+    composed: &Composed,
+) -> Option<Sent> {
     let spelled = sql_type.unwrap_or_default();
     let spelled = match spelled.ends_with(')') {
         true => spelled.split_once('(').map_or(spelled, |(name, _)| name),
@@ -976,7 +1057,12 @@ fn sent(member: &Member, sql_type: Option<&str>, driver: Driver) -> Option<Sent>
     let value = match member {
         Member::Null(_) => return Some(Sent::Null),
         Member::Undefined(_) if does(Behaviour::UndefinedIsNull) => return Some(Sent::Null),
-        _ if !does(Behaviour::SendsText) => return None,
+        _ if composed.mysql || !does(Behaviour::SendsText) => return None,
+        Member::Date(_) if does(Behaviour::RefusesDates) => {
+            return Some(Sent::Error(format!(
+                "is a Date, which {title} does not send"
+            )))
+        }
         Member::Undefined(_) => {
             return Some(Sent::Error(format!(
                 "is undefined, which {title} does not send"
@@ -1016,7 +1102,7 @@ fn sent(member: &Member, sql_type: Option<&str>, driver: Driver) -> Option<Sent>
     })))
 }
 
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     let mut chars = name.chars();
     let identifier = chars
         .next()

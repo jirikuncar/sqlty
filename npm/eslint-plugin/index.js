@@ -5,6 +5,7 @@ import { check, OPTIONS, settingsOf } from "./core.js";
 import metadata from "./package.json" with { type: "json" };
 
 const engine = await load();
+const drivers = new Map(engine({ op: "drivers", language: "typescript" }).drivers.map((driver) => [driver.name, driver]));
 const texts = new Map();
 
 function read(file, mtimeMs) {
@@ -78,6 +79,13 @@ function tagName(node) {
     return object && `${object}.${node.property.name}`;
   }
   return node.type === "ThisExpression" ? "this" : undefined;
+}
+
+/** The name `targets` know the tag `node` by: a call such as `sql.type(schema)` is `sql.type()`. */
+function targetName(node) {
+  if (node.type !== "CallExpression") return tagName(node);
+  const callee = tagName(node.callee);
+  return callee && `${callee}()`;
 }
 
 const VALUES = new Set(["CatchClause", "FunctionName", "Parameter", "Variable"]);
@@ -167,10 +175,13 @@ function elementsOf(node, sourceCode) {
   return checker.isArrayType(type) || checker.isTupleType(type) ? valuesOf(checker.getTypeArguments(type), checker) : undefined;
 }
 
-/** Whether type information says what `node` holds: not `any`, `unknown` or a type parameter. */
-function known(node, sourceCode) {
+/** The names of the types `node` may hold; `[]` for `any`, `unknown`, a type parameter or without type information. */
+function typeNames(node, sourceCode) {
   const found = typeOf(node, sourceCode);
-  return !!found && !found.type.isTypeParameter() && !["any", "unknown"].includes(found.checker.typeToString(found.type));
+  if (!found || found.type.isTypeParameter()) return [];
+  const { checker, type } = found;
+  const names = (type.isUnion() ? type.types : [type]).map((member) => (member.aliasSymbol ?? member.getSymbol())?.getName() ?? checker.typeToString(checker.getBaseTypeOfLiteralType(member)));
+  return names.filter((name) => name !== "any" && name !== "unknown");
 }
 
 /** The one `const` declaration of the variable `name` refers to, if it is one. */
@@ -181,21 +192,41 @@ function constant(name, sourceCode) {
   }
 }
 
-const FRAGMENT_TYPES = new Set(["PendingQuery", "Helper", "Fragment"]);
 const MAX_VARIANTS = 16;
-
-/** Whether type information says `node` holds a postgres.js fragment or helper. */
-function fragmentTyped(node, sourceCode) {
-  const services = sourceCode.parserServices;
-  if (!services?.program) return false;
-  const type = services.program.getTypeChecker().getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(node));
-  return (type.isUnion() ? type.types : [type]).some((member) => FRAGMENT_TYPES.has((member.aliasSymbol ?? member.getSymbol())?.getName()));
-}
 
 /** What the one `const` declaration of `name` binds it to. */
 function constInit(name, sourceCode) {
   const bound = constant(name, sourceCode);
   return bound && bound.node.id === bound.name ? bound.node.init : undefined;
+}
+
+/** The name of what `node` calls, tags or reads, through a `const`: `Prisma.join()` for `Prisma.join(ids)`. */
+function writtenName(node, sourceCode) {
+  const written = (node.type === "Identifier" && constInit(node, sourceCode)) || node;
+  return targetName(written.type === "TaggedTemplateExpression" ? written.tag : written);
+}
+
+/** What a string, a boolean or an object literal of them holds; `undefined` for another expression. */
+function literal(node) {
+  if (node.type === "Literal") return ["string", "boolean"].includes(typeof node.value) ? node.value : undefined;
+  if (node.type !== "ObjectExpression" || !node.properties.every((property) => property.type === "Property" && !property.computed)) return undefined;
+  return Object.fromEntries(node.properties.map((property) => [keyOf(property), literal(property.value)]));
+}
+
+function keyOf(property) {
+  return property.key.name ?? String(property.key.value);
+}
+
+/** The method called on the template `node` and the `entries` of its object literal that no later spread replaces. */
+function callOn(node) {
+  const { parent } = node;
+  if (parent.type !== "MemberExpression" || parent.computed || parent.parent.type !== "CallExpression" || parent.parent.callee !== parent) return undefined;
+  const properties = parent.parent.arguments[0]?.properties ?? [];
+  const written = properties.slice(properties.findLastIndex((property) => property.type === "SpreadElement") + 1).filter((property) => !property.computed);
+  return {
+    name: parent.property.name,
+    entries: written.map((property) => ({ key: keyOf(property), start: property.range[0], end: property.range[1], value: literal(property.value) })),
+  };
 }
 
 /** The source of `sourceCode` with its comments as spaces, so offsets stay. */
@@ -229,11 +260,13 @@ const checkSql = {
     const kept = new Set(Object.values(options.overrides?.types ?? {}).flatMap((type) => type.match(/[A-Za-z_$][\w$]*/g) ?? []));
     const typed = !/\.[cm]?jsx?$/.test(context.filename);
     const judging = options.rules?.["param-type-mismatch"] !== "ignore";
+    const fragmentTags = drivers.get(options.driver)?.fragment_tags ?? [];
+    const isFragment = (tag) => fragmentTags.some((name) => tagName(tag)?.endsWith(`.${name}`));
     const targeted = (node) => {
-      const name = tagName(node);
+      const name = targetName(node);
       return name && targets.find((target) => target.matches(name));
     };
-    const isTemplate = (node) => node?.type === "TaggedTemplateExpression" && targeted(node.tag);
+    const isTemplate = (node) => node?.type === "TaggedTemplateExpression" && (targeted(node.tag) || isFragment(node.tag));
     const isHelper = (node) => node.type === "CallExpression" && targeted(node.callee);
     const listed = (node) => (isHelper(node) && node.arguments.length === 1 ? elementsOf(node.arguments[0], sourceCode) : undefined);
 
@@ -267,7 +300,7 @@ const checkSql = {
         const init = node.callee.type === "Identifier" ? constInit(node.callee, sourceCode) : undefined;
         if (init?.type === "ArrowFunctionExpression" && init.body.type !== "BlockStatement") return spliceable(alternatives(init.body, depth + 1));
       }
-      return fragmentTyped(node, sourceCode) ? null : value;
+      return value;
     };
 
     /**
@@ -314,7 +347,7 @@ const checkSql = {
           continue;
         }
         const elements = listed(token);
-        expressions.push({ start: token.range[0], end: token.range[1], members: judging ? (elements ?? membersOf(token, sourceCode)) : [], list: elements !== undefined, typed: known(token, sourceCode) });
+        expressions.push({ start: token.range[0], end: token.range[1], members: judging ? (elements ?? membersOf(token, sourceCode)) : [], list: elements !== undefined, types: typeNames(token, sourceCode), name: writtenName(token, sourceCode) });
         quasis.push({ pieces: [] });
       }
       return { quasis, expressions };
@@ -326,7 +359,7 @@ const checkSql = {
     return {
       TaggedTemplateExpression(node) {
         const target = targeted(node.tag);
-        if (!target || spliced(node)) return;
+        if (!target || isFragment(node.tag) || spliced(node)) return;
         const variants = expand(node, 0);
         if (!variants) return;
         if (!schema) {
@@ -340,7 +373,8 @@ const checkSql = {
         const written = node.typeArguments ?? node.typeParameters;
         const shared = {
           typeArguments: written && { start: written.range[0], end: written.range[1], inner: expandType(written.params[0], sourceCode, (source ??= uncommented(sourceCode)), kept) },
-          tag: { start: node.tag.range[0], end: node.tag.range[1] },
+          tag: { start: node.tag.range[0], end: node.tag.range[1], name: targetName(node.tag) },
+          call: callOn(node),
         };
         const checkSettings = {
           ...settings,

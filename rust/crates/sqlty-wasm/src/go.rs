@@ -6,7 +6,11 @@ use crate::kind::kind;
 const TEXT: &[&str] = &["string", "[]byte"];
 
 fn driver(dialect: Option<SqlDialect>) -> Option<&'static Driver> {
-    by_dialect(Language::Go, dialect.map_or("postgres", SqlDialect::name))
+    by_dialect(Language::Go, name(dialect))
+}
+
+fn name(dialect: Option<SqlDialect>) -> &'static str {
+    dialect.map_or("postgres", SqlDialect::name)
 }
 
 fn by_sql_type(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String>> {
@@ -18,7 +22,7 @@ fn by_sql_type(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String
         return Some(elements.iter().map(|e| format!("[]{e}")).collect());
     }
     driver(dialect)?
-        .read(sql_type, kind(dialect, sql_type))
+        .read(name(dialect), sql_type, kind(dialect, sql_type))
         .map(owned)
 }
 
@@ -42,7 +46,7 @@ pub(crate) fn scans(
 
 pub(crate) fn binds(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String>> {
     let mut found = by_sql_type(dialect, sql_type)?;
-    let extra = driver(dialect).and_then(|driver| driver.binds(sql_type, None));
+    let extra = driver(dialect).and_then(|driver| driver.binds(name(dialect), sql_type));
     found.extend(extra.map(owned).unwrap_or_default());
     Some(found)
 }

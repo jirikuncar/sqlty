@@ -42,8 +42,8 @@ export default [
 | `migrationsDir` | a directory whose `.sql` files, in name order, make the schema |
 | `dialect` | `postgres` (default), `mysql` or `sqlite`; another dialect SQLTy knows, such as `duckdb`, gets the PostgreSQL row types |
 | `version` | the server versions the database runs on, such as `">=16"`, as `version` in `sqlty.toml`: syntax and functions the oldest lacks are reported |
-| `driver` | what JavaScript type each SQL type arrives as: `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/), default) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3), default) for `sqlite`; one of another dialect is a configuration error |
-| `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/` |
+| `driver` | what JavaScript type each SQL type arrives as: `postgres` ([postgres.js](https://github.com/porsager/postgres), default) or `pg` ([node-postgres](https://node-postgres.com/)) for `postgres`, `mysql2` ([mysql2](https://sidorares.github.io/node-mysql2/), default) for `mysql`, `better-sqlite3` ([better-sqlite3](https://github.com/WiseLibs/better-sqlite3), default) for `sqlite`; `prisma` (Prisma 7 `$queryRaw`), `prisma-8` (`db.raw.sql`) or `slonik`, see [Prisma and Slonik](https://sqlty.kuncar.dev/recipes/eslint/#prisma-and-slonik); one of another dialect is a configuration error |
+| `targets` | `[{ tag, transform, fieldTransform, skipTypeAnnotations }]`: `tag` is a name such as `sql` or `db.query`, or a `/regex/`; the call `sql.type(User)` is `sql.type()` |
 | `overrides.types` | TypeScript type per SQL type or `table.column`, such as `{ "BIGINT": "bigint", "person.address": "Address" }` |
 | `rules` | sqlty rule severities, such as `{ "unknown-column": "warn" }` |
 | `enforceType` | `fix` (default) or `suggest` |

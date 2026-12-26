@@ -10,6 +10,14 @@ docs = "https://node-postgres.com/features/queries#parameterized-query"
 versions = ">=8"
 reasoning = "node-postgres sends every parameter as text, undefined as NULL and a Date with its UTC offset; pg-types 2 loads the values."
 
+[templates]
+id = "typescript.pg.templates"
+reference = "node-postgres FAQ: How do I build a WHERE foo IN (...) query to find rows matching an array of values?"
+docs = "https://github.com/brianc/node-postgres/wiki/FAQ"
+versions = ">=8"
+reasoning = "node-postgres sends an array as one parameter, which ANY reads."
+in-list = ["`= ANY(${...})`", "`<> ALL(${...})`"]
+
 [[values]]
 id = "typescript.pg.reads"
 reference = "pg-types 2.2 lib/textParsers.js: register(20, parseBigInteger) returns the text; 21, 23, 26, 700, 701 parseInteger or parseFloat; 16 parseBool; 1082, 1114, 1184 parseDate; 17 parseByteA; 114, 3802 JSON.parse; 1186 parseInterval"

@@ -97,6 +97,7 @@ impl Column {
             sql_type,
             nullability,
             json: None,
+            computed: false,
             values,
             null: false,
         }

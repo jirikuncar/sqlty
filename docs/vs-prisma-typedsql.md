@@ -53,7 +53,8 @@ database is a burden.
 ## What SQLTy is missing
 
 - A reader for `schema.prisma`. SQLTy needs SQL DDL, which `prisma migrate diff --script` prints.
-- Checks of `$queryRaw` and `$queryRawTyped` calls.
+- Checks of `$queryRaw` templates, before the next release (`driver: "prisma"`), and of `$queryRawTyped`
+  calls.
 
 ## Common questions
 

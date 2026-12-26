@@ -24,7 +24,7 @@ never connects. Its options follow SafeQL's, so a configuration moves over with 
 |---|---|---|
 | Types come from | A live PostgreSQL, or a shadow database built from `migrationsDir` | `CREATE TABLE` files or a migrations directory; no database |
 | Databases | PostgreSQL | PostgreSQL, MySQL, SQLite |
-| Drivers | postgres.js, node-postgres, Slonik, Sequelize, Kysely, Prisma, Vercel Postgres | postgres.js, node-postgres, mysql2, better-sqlite3 |
+| Drivers | postgres.js, node-postgres, Slonik, Sequelize, Kysely, Prisma, Vercel Postgres | postgres.js, node-postgres, mysql2, better-sqlite3; Prisma and Slonik (next release) |
 | Enum columns | A union of the labels | A union of the labels (next release; `string` in 0.10) |
 | `json_build_object(...)` | The object's shape | The object's shape (next release; `unknown` in 0.10) |
 | `${'abc'}` for an integer | Error | `param-type-mismatch`, with type information (next release) |
@@ -55,7 +55,7 @@ should need no database, you use MySQL or SQLite, or Python or Go code shares th
 
 ## What SQLTy is missing
 
-- Slonik, Sequelize and Prisma raw-query tags as targets with their own driver types.
+- Sequelize and Kysely as drivers of their own; a check of the row schema given to Slonik's `sql.type`.
 - Row types for templates that interpolate a fragment or a `sql(list)` helper; their names are
   still checked.
 

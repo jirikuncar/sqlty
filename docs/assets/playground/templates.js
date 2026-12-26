@@ -8,6 +8,11 @@ self.customTSWorkerFactory = (TypeScriptWorker, { typescript: ts }) => {
       return object && `${object}.${node.name.text}`;
     }
   };
+  const target = (node) => {
+    if (!ts.isCallExpression(node) || ts.isOptionalChain(node)) return name(node);
+    const callee = name(node.expression);
+    return callee && `${callee}()`;
+  };
   const fragment = (node) => {
     while (ts.isParenthesizedExpression(node)) node = node.expression;
     if (ts.isTaggedTemplateExpression(node)) return name(node.tag);
@@ -17,7 +22,7 @@ self.customTSWorkerFactory = (TypeScriptWorker, { typescript: ts }) => {
     const file = ts.createSourceFile("queries.ts", source, ts.ScriptTarget.Latest);
     const found = [];
     const visit = (node) => {
-      const tagged = ts.isTaggedTemplateExpression(node) && name(node.tag);
+      const tagged = ts.isTaggedTemplateExpression(node) && target(node.tag);
       if (tagged) {
         const { template, typeArguments } = node;
         const spans = ts.isNoSubstitutionTemplateLiteral(template) ? [] : template.templateSpans;

@@ -1,0 +1,35 @@
+[driver]
+id = "typescript.slonik"
+language = "typescript"
+package = "slonik"
+title = "Slonik"
+dialects = ["postgres", "cockroachdb"]
+behaviours = ["refuses-dates", "sends-text", "sql-only"]
+reference = "Slonik 49.18 README, Value placeholders and Runtime validation; @slonik/sql-tag createSqlTag"
+docs = "https://github.com/gajus/slonik#value-placeholders"
+versions = ">=49"
+reasoning = "Slonik types rows by the schema given to sql.type, sends a string, number, bigint, boolean or null as a parameter and throws on any other value."
+
+[templates]
+id = "typescript.slonik.templates"
+reference = "Slonik 49.18 README, Query building; @slonik/sql-tag createSqlTokenSqlFragment"
+docs = "https://github.com/gajus/slonik#query-building"
+versions = ">=49"
+reasoning = "Each token has a type of its own: a value token is sent as one parameter with a cast, the others are SQL whose text the token holds."
+fragments = [
+    "BooleanExpressionSqlToken", "FragmentSqlToken", "IdentifierSqlToken", "ListSqlToken",
+    "QuerySqlToken", "UnnestSqlToken",
+]
+fragment-tags = ["fragment"]
+helpers = ["{tag}"]
+in-list = ["`= ANY(${sql.array(...)})`", "`<> ALL(${sql.array(...)})`"]
+
+[templates.tokens]
+ArraySqlToken = "{}"
+BinarySqlToken = "{}"
+DateSqlToken = "{}::date"
+IntervalSqlToken = "{}::interval"
+JsonBinarySqlToken = "{}::jsonb"
+JsonSqlToken = "{}::json"
+TimestampSqlToken = "{}::timestamptz"
+UuidSqlToken = "{}::uuid"

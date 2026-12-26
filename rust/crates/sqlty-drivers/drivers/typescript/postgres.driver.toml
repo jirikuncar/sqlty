@@ -11,6 +11,15 @@ docs = "https://github.com/porsager/postgres"
 versions = ">=3.4"
 reasoning = "postgres.js infers how to serialize each parameter from its JavaScript value and throws UNDEFINED_VALUE for undefined; it returns int8 and numeric as strings."
 
+[templates]
+id = "typescript.postgres.templates"
+reference = "postgres.js 3.4 README, Building queries; types/index.d.ts PendingQuery, Helper, Fragment"
+docs = "https://github.com/porsager/postgres#building-queries"
+versions = ">=3.4"
+reasoning = "A call of the tag builds a helper, and an interpolated query is spliced in as a fragment."
+fragments = ["Fragment", "Helper", "PendingQuery"]
+in-list = ["`IN ${sql(...)}`", "`NOT IN ${sql(...)}`"]
+
 [[values]]
 id = "typescript.postgres.reads"
 reference = "postgres.js 3.4 src/types.js: parsers for int2, int4, oid, float4, float8, bool, date, timestamp, timestamptz, bytea, json, jsonb"

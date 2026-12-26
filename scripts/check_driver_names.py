@@ -33,7 +33,7 @@ def names() -> set[str]:
         hosts = [
             host
             for values in definition.get("values", [])
-            for read in values["reads"].values()
+            for read in values.get("reads", {}).values()
             for host in ([read] if isinstance(read, str) else read)
         ]
         hosts += [host for sends in definition.get("sends", []) for host in sends.get("strict", [])]

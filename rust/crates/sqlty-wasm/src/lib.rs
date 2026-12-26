@@ -57,6 +57,7 @@ pub use typescript::TypeScript;
 pub mod declared;
 mod go;
 mod kind;
+mod returns_row;
 mod template;
 mod typescript;
 
@@ -281,7 +282,9 @@ fn postgres() -> String {
 ///   UTF-16 offsets into the source, as `Diagnostic`s of `uri`, and the quick fix of each
 ///   (`null` for none) as `actions`.
 /// - `legend`: the `SemanticTokensLegend` of `tokens`.
-/// - `drivers`: the Go driver definitions, as `sqlty_drivers::go_json` spells them.
+/// - `drivers`: the Go driver definitions, as `sqlty_drivers::go_json` spells them; for
+///   `typescript`, each driver's `name` and `fragment_tags`, the tag methods that write a
+///   fragment.
 ///
 /// A request that `crashed` gets the `internal-error` of `sqlty check` in place of a check.
 ///
@@ -309,7 +312,12 @@ pub fn run(request: &str) -> String {
         Op::Schema => return schema(&request).to_string(),
         Op::Legend => return json!(sqlty_lsp::editor::legend()).to_string(),
         Op::Compose => return composed(&request).to_string(),
-        Op::Drivers => return sqlty_drivers::go_json().to_string(),
+        Op::Drivers => {
+            return match request.asked.language {
+                Some(Language::TypeScript) => typescript::drivers().to_string(),
+                _ => sqlty_drivers::go_json().to_string(),
+            }
+        }
     };
     let settings = match &request.settings {
         Some(table) => Ok(resolved(table)),
@@ -513,7 +521,7 @@ pub fn run(request: &str) -> String {
         SourceOp::Format => {
             json!({ "formatted": sqlty_format::format_source(source, dialect, &options.style, None) })
         }
-        SourceOp::Query => match &request.template {
+        SourceOp::Query => match request.template.take() {
             None => {
                 let mut answer =
                     declared::ask(&request.declared, sql, dialect, options.schema, |sql| {
@@ -525,7 +533,7 @@ pub fn run(request: &str) -> String {
                 declared::judge(&mut answer, &request.declared, schema, sql);
                 answer
             }
-            Some(template) => {
+            Some(mut template) => {
                 let asked = &request.asked;
                 let driver = match asked.typescript.as_ref() {
                     Some(ts) => ts.for_dialect(dialect).map(|types| types.driver()),
@@ -535,6 +543,7 @@ pub fn run(request: &str) -> String {
                     Ok(driver) => driver,
                     Err(found) => return error(found),
                 };
+                template.settle(driver);
                 let ask = |sql: &str, values| {
                     let asked = Asked {
                         typescript: asked.typescript.clone(),
@@ -929,6 +938,19 @@ pub fn query(
             }
         }
     }
+    if let (Some(typescript), Some(columns)) = (&typescript, &columns) {
+        diagnostics.extend(columns.iter().filter_map(|column| {
+            let sql_type = column.sql_type.as_deref()?;
+            let message = format!(
+                "column `{}` is {sql_type}, which {} cannot read: cast it to text",
+                column.name,
+                typescript.driver().title
+            );
+            typescript
+                .unreadable(sql_type)
+                .then(|| diagnostic(Rule::UnknownType, message, 0..sql.len(), None))?
+        }));
+    }
     if let Some(columns) = &columns {
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         diagnostics.extend(
@@ -950,7 +972,7 @@ pub fn query(
                 "nullable": nullable(column.nullability),
                 "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
             });
-            if let Some(typescript) = &typescript {
+            if let Some(typescript) = typescript.as_ref().filter(|types| types.types_rows()) {
                 found["type"] = json!(typescript.column(column, sql_type));
             } else if language == Language::Python {
                 found["type"] = json!(python.filter(|python| !python.starts_with(typescript::COLUMN)));

@@ -1,0 +1,198 @@
+[driver]
+id = "typescript.prisma-8"
+language = "typescript"
+package = "@prisma/orm-postgres"
+title = "Prisma 8"
+dialects = ["postgres"]
+behaviours = ["sql-only"]
+reference = "Prisma ORM 8.0 @prisma/orm-postgres: db.raw.sql, ContractRawBuilder"
+docs = "https://www.npmjs.com/package/@prisma/orm-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "db.raw.sql takes no type argument: the row is what returnsRow declares."
+
+[templates]
+id = "typescript.prisma-8.templates"
+reference = "@prisma/orm-family-sql 8.0.1 ContractRawBuilder: returns, returnsRow, affectedCount; @prisma/orm-target-postgres 8.0.1 postgresRawCodecInferer"
+docs = "https://www.npmjs.com/package/@prisma/orm-family-sql/v/8.0.1"
+versions = ">=8"
+reasoning = "A string, number, bigint, boolean, Uint8Array or param() is a parameter, returns() makes the template an expression, and returnsRow() names the codec of each column, which nothing compares with the query."
+helpers = ["fns"]
+interpolates = ["string", "number", "bigint", "boolean", "Uint8Array", "Buffer", "ParamRef"]
+expressions = ["returns"]
+declares = "returnsRow"
+
+[templates.codecs]
+bool = "pg/bool@1"
+int16 = "pg/int2@1"
+int32 = "pg/int4@1"
+int64 = "pg/int8@1"
+oid = "pg/oid@1"
+float32 = "pg/float4@1"
+float64 = "pg/float8@1"
+decimal = "pg/numeric@1"
+MONEY = "pg/money@1"
+text = "pg/text@1"
+bytes = "pg/bytea@1"
+json = "pg/jsonb@1"
+JSON = "pg/json@1"
+date = "pg/date-string@1"
+time = "pg/time-string@1"
+TIMETZ = "pg/timetz@1"
+TIMESTAMP = "pg/timestamp-date@1"
+TIMESTAMPTZ = "pg/timestamptz-date@1"
+interval = "pg/interval@1"
+uuid = "pg/uuid@1"
+network = "pg/inet@1"
+
+[[codecs]]
+id = "typescript.prisma-8.codec-bool"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codec reads PostgreSQL's t and f and throws on anything else."
+names = ["pg/bool@1"]
+decodes = ["bool"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-int32"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codecs read the text as a number, which loses the digits of a 64-bit integer, gives a fraction for a decimal and NaN for the rest."
+names = ["pg/int2@1", "pg/int4@1", "pg/int@1", "pg/oid@1", "sql/int@1"]
+decodes = ["int16", "int32", "oid"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-int64"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codecs read an integer and throw on anything else."
+names = ["pg/int8@1", "pg/int8number@1", "pg/unboundedint@1"]
+decodes = ["int16", "int32", "int64", "oid"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-float"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codecs read the text as a number, NaN for anything else."
+names = ["pg/float4@1", "pg/float8@1", "pg/float@1", "sql/float@1"]
+decodes = ["int16", "int32", "int64", "oid", "float32", "float64", "decimal"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-bignumber"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codec reads any number and throws on anything else."
+names = ["pg/numeric-bignumber@1"]
+decodes = ["int16", "int32", "int64", "oid", "float32", "float64", "decimal"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-money"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codec reads an amount and throws on anything else."
+names = ["pg/money@1"]
+decodes = ["int16", "int32", "int64", "oid", "float32", "float64", "decimal", "MONEY"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-bytea"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codec gives the bytes of the text of any other type."
+names = ["pg/bytea@1"]
+decodes = ["bytes"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-json"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codecs parse JSON text, which only a json or jsonb column holds for sure."
+names = ["pg/json@1", "pg/jsonb@1"]
+decodes = ["json"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-date"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codec refuses anything but a date."
+names = ["pg/date-string@1"]
+decodes = ["date"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-date-temporal"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "Temporal.PlainDate reads the date of a timestamp too."
+names = ["pg/date-temporal@1"]
+decodes = ["date", "timestamp"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-time"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codec refuses anything but a time without a zone."
+names = ["pg/time-string@1"]
+decodes = ["time"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-time-temporal"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "Temporal.PlainTime reads the time of a timestamp too."
+names = ["pg/time-temporal@1"]
+decodes = ["time", "TIMETZ", "timestamp"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-timetz"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codec refuses anything but a time with a zone."
+names = ["pg/timetz@1"]
+decodes = ["TIMETZ"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-timestamp"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codecs refuse the text of a timestamp with a zone."
+names = ["pg/timestamp-date@1", "pg/timestamp-instant@1", "pg/timestamp-string@1"]
+decodes = ["TIMESTAMP", "date"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-timestamp-temporal"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "Temporal.PlainDateTime reads a date and drops a zone."
+names = ["pg/timestamp-temporal@1"]
+decodes = ["timestamp", "date"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-timestamptz"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codecs refuse the text of a timestamp without a zone."
+names = ["pg/timestamptz-date@1", "pg/timestamptz-string@1", "pg/timestamptz-temporal@1"]
+decodes = ["TIMESTAMPTZ"]
+
+[[codecs]]
+id = "typescript.prisma-8.codec-interval"
+reference = "@prisma/orm-target-postgres 8.0.1 codec descriptors; run against PostgreSQL 16"
+docs = "https://www.npmjs.com/package/@prisma/orm-target-postgres/v/8.0.1"
+versions = ">=8"
+reasoning = "The codecs read an interval, and a time as one."
+names = ["pg/interval@1", "pg/interval-string@1"]
+decodes = ["interval", "time"]

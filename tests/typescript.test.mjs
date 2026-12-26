@@ -32,18 +32,23 @@ test("tagged templates are read from the TypeScript syntax tree, outside comment
     "/* unterminated",
   ].join("\n");
   const found = await templates(source);
-  assert.deepEqual(found.map(({ name }) => name), ["other", "this.db.sql", "sql", "sql", "sql"]);
-  const typed = found[2];
+  assert.deepEqual(found.map(({ name }) => name), ["other", "f()", "this.db.sql", "sql", "sql", "sql"]);
+  const typed = found[3];
   assert.deepEqual(typed.typeArguments, { start: source.indexOf("<{"), end: source.indexOf("`SELECT ${f"), inner: "{ a: Map<string, number> }" });
   assert.deepEqual(typed.quasis.map(({ raw }) => raw), ["SELECT ", " ", " 9"]);
   assert.deepEqual(
     typed.expressions.map(({ start, end, tag }) => [source.slice(start, end), tag]),
     [["f({ a: '}' })", "f"], ["`n${1}`", undefined]],
   );
-  assert.deepEqual(found[3].expressions.map(({ tag }) => tag), ["sql", "db.sql", undefined, undefined]);
-  assert.equal(source.slice(found[3].tag.start, found[3].tag.end), "(sql)");
+  assert.deepEqual(found[4].expressions.map(({ tag }) => tag), ["sql", "db.sql", undefined, undefined]);
+  assert.equal(source.slice(found[4].tag.start, found[4].tag.end), "(sql)");
   assert.deepEqual(await templates("x > y`z`"), [{ name: "y", tag: { start: 4, end: 5 }, typeArguments: undefined, quasis: [{ raw: "z", start: 6 }], expressions: [] }]);
   assert.deepEqual((await templates("sql`SELECT ${unclosed"))[0].expressions, [{ start: 13, end: 21, tag: undefined }]);
+});
+
+test("a tag that is a call is named by its callee", async () => {
+  const names = async (source) => (await templates(source)).map((template) => template.name);
+  assert.deepEqual(await names('sql.type(User)`a`; sql.typeAlias("x")`b`; sql?.type(User)(1); sql.type(User)(1)`c`; sql["type"](User)`d`;'), ["sql.type()", "sql.typeAlias()"]);
 });
 
 test("a template holding a query fragment is left to the fragment", async () => {

@@ -90,14 +90,17 @@ fn go_definitions_are_json_for_the_analyzer() {
 #[test]
 fn values_are_found_by_sql_name_before_kind() {
     let pg = find(Language::TypeScript, "pg").expect("pg is defined");
-    assert_eq!(pg.read("INT8", Some("int64")), None);
-    assert_eq!(pg.read("INT4", Some("int32")), Some(&["number"][..]));
-    assert_eq!(pg.array("NUMERIC", Some("decimal")), Some(&["number"][..]));
-    assert_eq!(pg.binds("INT4", Some("int32")), None);
+    assert_eq!(pg.read("postgres", "INT8", Some("int64")), None);
+    assert_eq!(
+        pg.read("postgres", "INT4", Some("int32")),
+        Some(&["number"][..])
+    );
+    assert_eq!(pg.array("postgres", "NUMERIC"), Some(&["number"][..]));
+    assert_eq!(pg.binds("postgres", "INT4"), None);
     assert_eq!((pg.class("int"), pg.otherwise()), (None, None));
     let sqlite = find(Language::Go, "sqlite3").expect("sqlite3 is defined");
     assert_eq!(
-        sqlite.binds("BOOLEAN", Some("bool")),
+        sqlite.binds("sqlite", "BOOLEAN"),
         Some(&["int64", "int"][..])
     );
     let better = find(Language::TypeScript, "better-sqlite3").expect("defined");

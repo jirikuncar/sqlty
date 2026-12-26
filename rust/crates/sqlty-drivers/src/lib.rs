@@ -52,6 +52,49 @@ pub struct Driver {
     pub values: &'static [Values],
     /// The host types it sends typed, so it refuses text for them.
     pub sends: &'static [Sends],
+    /// How it reads a tagged template.
+    pub templates: Templates,
+    /// The SQL types the codecs a user declares a column with decode.
+    pub codecs: &'static [Codecs],
+}
+
+/// How a TypeScript driver reads the tagged templates it runs.
+#[derive(Debug)]
+pub struct Templates {
+    /// What a target without a `transform` wraps the row type in, `{type}` its place.
+    pub transform: Option<&'static str>,
+    /// The type names of interpolated SQL whose text is not known.
+    pub fragments: &'static [&'static str],
+    /// The methods of the tag's object that write a fragment, which cannot run alone.
+    pub fragment_tags: &'static [&'static str],
+    /// The objects whose calls and members are SQL whose text is not known when type
+    /// information is missing; `{tag}` is the tag's own object.
+    pub helpers: &'static [&'static str],
+    /// The SQL each token type is sent as, `{}` the place of its placeholder.
+    pub tokens: &'static [(&'static str, &'static str)],
+    /// What to write in place of a value after `IN`, and after `NOT IN`, which PostgreSQL
+    /// refuses.
+    pub in_list: Option<[&'static str; 2]>,
+    /// The type names of the values it takes, any other being SQL whose text is not known;
+    /// any type but `fragments` when empty.
+    pub interpolates: &'static [&'static str],
+    /// The methods called on a template that make it an expression, not a statement.
+    pub expressions: &'static [&'static str],
+    /// The method called on a template with an object literal that declares its columns.
+    pub declares: Option<&'static str>,
+    /// The codec to declare a column of a SQL type name or kind with.
+    pub codecs: &'static [(&'static str, &'static str)],
+}
+
+/// Codecs that decode the same SQL types, with one source.
+#[derive(Debug)]
+pub struct Codecs {
+    /// The entry's id.
+    pub id: &'static str,
+    /// The codecs' own ids (`pg/int4@1`).
+    pub names: &'static [&'static str],
+    /// The SQL type names and kinds they decode.
+    pub decodes: &'static [&'static str],
 }
 
 /// The placeholders a driver binds.
@@ -76,14 +119,19 @@ pub enum Behaviour {
     ListHelper,
     /// A lone value that is not a sequence or mapping binds to one `%s`.
     LoneValue,
+    /// It cannot read an array of arrays.
+    FlatArrays,
     /// It binds `:name` placeholders from the fields of a struct or the keys of a map, and
     /// reads `::` as an escaped `:`.
     NamedParams,
     /// It returns a statement that runs the query later.
     Prepares,
+    /// It throws on a `Date` parameter.
+    RefusesDates,
     /// It runs the query of the statement it is called on.
     RunsPrepared,
-    /// It sends parameter values as text, which the engine checks against their SQL type.
+    /// It sends parameter values to PostgreSQL as text, which the engine checks against their
+    /// SQL type.
     SendsText,
     /// It serializes a boolean parameter by its own rules, so any value is accepted.
     SerializesBooleans,
@@ -95,6 +143,8 @@ pub enum Behaviour {
     SerializesJson,
     /// `None` for parameters sends the query without formatting it.
     NoneIsNoParams,
+    /// Its tag takes no row type, so only the SQL is checked.
+    SqlOnly,
     /// A `str` or `bytes` passed as parameters is a sequence of them, not one value.
     TextIsSequence,
     /// An optional type form comes between the query and its parameters.
@@ -196,6 +246,8 @@ pub type Table = &'static [(&'static str, &'static [&'static str])];
 pub struct Values {
     /// The entry's id.
     pub id: &'static str,
+    /// The dialects it holds for, all of the driver's when empty.
+    pub dialects: &'static [&'static str],
     /// The host types each SQL type loads as, the best first; one in Python and TypeScript.
     pub reads: Table,
     /// The host type of an array's elements, where it differs from `reads`.
@@ -207,6 +259,8 @@ pub struct Values {
     pub classes: &'static [(&'static str, &'static str)],
     /// The host type of a value none of the tables names.
     pub otherwise: Option<&'static str>,
+    /// The SQL types, `ARRAY<...>` included, it fails to read.
+    pub unreadable: &'static [&'static str],
     /// Whether these are how the reference driver of its dialects loads values, which the
     /// dialect gets without a `driver` setting, rather than what a `driver` setting adds.
     pub baseline: bool,
@@ -368,19 +422,68 @@ impl Driver {
             })
     }
 
-    /// The host types the SQL type `sql`, of kind `kind`, loads as: by its name, else its kind.
-    pub fn read(&self, sql: &str, kind: Option<&str>) -> Option<&'static [&'static str]> {
-        self.lookup(|values| values.reads, sql, kind)
+    /// The host types the SQL type `sql`, of kind `kind`, loads as in `dialect`: by its name,
+    /// else its kind.
+    pub fn read(
+        &self,
+        dialect: &str,
+        sql: &str,
+        kind: Option<&str>,
+    ) -> Option<&'static [&'static str]> {
+        let keys = std::iter::once(sql).chain(kind);
+        self.lookup(|values| values.reads, dialect, keys)
+    }
+
+    /// Whether it fails to read a value of the SQL type `sql` in `dialect`, spelled without
+    /// sizes; an array of a type it cannot read is one.
+    ///
+    /// ```
+    /// use sqlty_drivers::{find, Language};
+    /// let prisma = find(Language::TypeScript, "prisma").unwrap();
+    /// assert!(prisma.unreadable("postgres", "ARRAY<INTERVAL>"));
+    /// assert!(!prisma.unreadable("postgres", "ARRAY<TEXT>"));
+    /// ```
+    pub fn unreadable(&self, dialect: &str, sql: &str) -> bool {
+        let element = sql
+            .strip_prefix("ARRAY<")
+            .and_then(|rest| rest.strip_suffix('>'));
+        let nested = element.is_some_and(|element| element.starts_with("ARRAY<"));
+        nested && self.does(Behaviour::FlatArrays, None)
+            || self
+                .values_in(dialect)
+                .flat_map(|values| values.unreadable)
+                .any(|known| *known == sql || Some(*known) == element)
     }
 
     /// The host type of an element of an array of `sql`, where it differs from [`Self::read`].
-    pub fn array(&self, sql: &str, kind: Option<&str>) -> Option<&'static [&'static str]> {
-        self.lookup(|values| values.arrays, sql, kind)
+    pub fn array(&self, dialect: &str, sql: &str) -> Option<&'static [&'static str]> {
+        self.lookup(|values| values.arrays, dialect, [sql])
     }
 
     /// Host types a parameter of `sql` also binds from.
-    pub fn binds(&self, sql: &str, kind: Option<&str>) -> Option<&'static [&'static str]> {
-        self.lookup(|values| values.binds, sql, kind)
+    pub fn binds(&self, dialect: &str, sql: &str) -> Option<&'static [&'static str]> {
+        self.lookup(|values| values.binds, dialect, [sql])
+    }
+
+    /// Whether its codec `name` decodes the SQL type `sql`, of kind `kind`; `None` for a codec
+    /// no table names.
+    pub fn decodes(&self, name: &str, sql: &str, kind: Option<&str>) -> Option<bool> {
+        let codecs = self.codecs.iter().find(|c| c.names.contains(&name))?;
+        Some(
+            codecs
+                .decodes
+                .iter()
+                .any(|known| *known == sql || Some(*known) == kind),
+        )
+    }
+
+    /// The codec to declare a column of the SQL type `sql`, of kind `kind`, with.
+    pub fn codec(&self, sql: &str, kind: Option<&str>) -> Option<&'static str> {
+        let find = |key: &str| {
+            let mut codecs = self.templates.codecs.iter();
+            codecs.find(|(known, _)| *known == key).map(|(_, id)| *id)
+        };
+        find(sql).or_else(|| find(kind?))
     }
 
     /// The host type of a value stored as the Python type `class`.
@@ -397,20 +500,30 @@ impl Driver {
         self.values.iter().find_map(|values| values.otherwise)
     }
 
-    fn lookup(
+    fn values_in<'d>(&self, dialect: &'d str) -> impl Iterator<Item = &'static Values> + 'd {
+        let dialect = canonical(dialect);
+        self.values.iter().filter(move |values| {
+            values.dialects.is_empty()
+                || values
+                    .dialects
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(dialect))
+        })
+    }
+
+    fn lookup<'k>(
         &self,
         table: impl Fn(&Values) -> Table,
-        sql: &str,
-        kind: Option<&str>,
+        dialect: &str,
+        keys: impl IntoIterator<Item = &'k str>,
     ) -> Option<&'static [&'static str]> {
         let find = |key: &str| {
-            self.values
-                .iter()
+            self.values_in(dialect)
                 .flat_map(&table)
                 .find(|(known, _)| *known == key)
                 .map(|(_, host)| *host)
         };
-        find(sql).or_else(|| find(kind?))
+        keys.into_iter().find_map(find)
     }
 
     /// Whether it refuses a text value for a parameter of host type `expected`, a strict type

@@ -1,20 +1,9 @@
-import { describe, it } from "node:test";
-import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RuleTester } from "eslint";
-import parser from "@typescript-eslint/parser";
-import plugin from "../index.js";
+import { file, rule, schema, tester, typed } from "./lint.js";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
-RuleTester.itOnly = it.only;
-
-const schema = fileURLToPath(new URL("./fixtures/schema.sql", import.meta.url));
 const empty = fileURLToPath(new URL("./fixtures/empty.sql", import.meta.url));
 const plain = fileURLToPath(new URL("./fixtures/plain.sql", import.meta.url));
 const arms = fileURLToPath(new URL("./fixtures/arms.sql", import.meta.url));
-const tester = new RuleTester({ languageOptions: { parser } });
-const rule = plugin.rules["check-sql"];
 const options = (more = {}) => [{ schema, ...more }];
 const user = "{ id: string; name: string; email: string | null }";
 
@@ -359,10 +348,6 @@ export const ternary = (age) => sql\`SELECT id FROM users \${age ? sql\`WHERE no
   ],
 });
 
-const typed = new RuleTester({
-  languageOptions: { parser, parserOptions: { project: "tsconfig.json", tsconfigRootDir: dirname(schema), disallowAutomaticSingleRunInference: true } },
-});
-const file = fileURLToPath(new URL("./fixtures/file.ts", import.meta.url));
 const values = "declare const sql: any; declare const n: number; declare const s: string; declare const maybe: number | null;";
 
 typed.run("check-sql with type information", rule, {

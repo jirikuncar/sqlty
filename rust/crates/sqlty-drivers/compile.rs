@@ -15,20 +15,23 @@ const PLACEHOLDERS: [(&str, &str); 3] = [
     ("percent-or-native", "PercentOrNative"),
 ];
 
-const BEHAVIOURS: [(&str, &str); 18] = [
+const BEHAVIOURS: [(&str, &str); 21] = [
     ("dates-with-offset", "DatesWithOffset"),
     ("dialect-bound", "DialectBound"),
+    ("flat-arrays", "FlatArrays"),
     ("json-codecs", "JsonCodecs"),
     ("list-helper", "ListHelper"),
     ("lone-value", "LoneValue"),
     ("named-params", "NamedParams"),
     ("none-is-no-params", "NoneIsNoParams"),
     ("prepares", "Prepares"),
+    ("refuses-dates", "RefusesDates"),
     ("runs-prepared", "RunsPrepared"),
     ("sends-text", "SendsText"),
     ("serializes-booleans", "SerializesBooleans"),
     ("serializes-dates", "SerializesDates"),
     ("serializes-json", "SerializesJson"),
+    ("sql-only", "SqlOnly"),
     ("text-is-sequence", "TextIsSequence"),
     ("type-form", "TypeForm"),
     ("undefined-is-null", "UndefinedIsNull"),
@@ -85,6 +88,9 @@ struct File {
     values: Vec<Entry<Values>>,
     #[serde(default)]
     sends: Vec<Entry<Sends>>,
+    templates: Option<Entry<Templates>>,
+    #[serde(default)]
+    codecs: Vec<Entry<Codecs>>,
 }
 
 struct Source {
@@ -218,6 +224,9 @@ fn yes() -> bool {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Values {
+    #[serde(default)]
+    dialects: Vec<String>,
+    #[serde(default)]
     reads: toml::Table,
     #[serde(default)]
     arrays: toml::Table,
@@ -227,7 +236,31 @@ struct Values {
     classes: toml::Table,
     otherwise: Option<String>,
     #[serde(default)]
+    unreadable: Vec<String>,
+    #[serde(default)]
     baseline: bool,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+struct Templates {
+    transform: Option<String>,
+    fragments: Vec<String>,
+    fragment_tags: Vec<String>,
+    helpers: Vec<String>,
+    tokens: std::collections::BTreeMap<String, String>,
+    in_list: Option<[String; 2]>,
+    interpolates: Vec<String>,
+    expressions: Vec<String>,
+    declares: Option<String>,
+    codecs: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Codecs {
+    names: Vec<String>,
+    decodes: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -303,6 +336,12 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     }
     for values in &file.values {
         check_values(values, language == "go")?;
+        if let Some(dialect) = values.dialects.iter().find(|d| !head.dialects.contains(d)) {
+            return Err(format!(
+                "{}: dialects {dialect:?} is not one of the driver's",
+                values.source.id
+            ));
+        }
         if values.baseline && !head.default {
             return Err(format!(
                 "{}: baseline needs a default driver",
@@ -323,6 +362,12 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     }
     for behaviour in &head.behaviours {
         variant_of(&BEHAVIOURS, behaviour, "[driver] behaviours")?;
+    }
+    if let Some(templates) = &file.templates {
+        check_templates(templates)?;
+    }
+    for codecs in &file.codecs {
+        check_types(&codecs.source.id, "decodes", codecs.decodes.iter())?;
     }
     for receiver in &file.receivers {
         if receiver.classes.is_empty()
@@ -347,8 +392,8 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
 
 fn check_values(values: &Entry<Values>, lists: bool) -> Result<(), String> {
     let id = &values.source.id;
-    if values.reads.is_empty() {
-        return Err(format!("{id}: reads is empty"));
+    if values.reads.is_empty() && values.unreadable.is_empty() {
+        return Err(format!("{id}: declares no reads or unreadable"));
     }
     let shape = if lists { "a list of types" } else { "a string" };
     for (table, entries) in [
@@ -356,13 +401,8 @@ fn check_values(values: &Entry<Values>, lists: bool) -> Result<(), String> {
         ("arrays", &values.arrays),
         ("binds", &values.binds),
     ] {
+        check_types(id, table, entries.keys())?;
         for (key, host) in entries {
-            if !KINDS.contains(&key.as_str()) && key.chars().any(char::is_lowercase) {
-                return Err(format!(
-                    "{id}: {table}.{key} is neither a SQL type name nor one of {}",
-                    KINDS.join(", ")
-                ));
-            }
             if host_types(host, lists).is_none() {
                 return Err(format!("{id}: {table}.{key} is not {shape}"));
             }
@@ -372,6 +412,38 @@ fn check_values(values: &Entry<Values>, lists: bool) -> Result<(), String> {
         return Err(format!("{id}: classes.{class} is not a string"));
     }
     Ok(())
+}
+
+fn check_types<'k>(
+    id: &str,
+    table: &str,
+    mut names: impl Iterator<Item = &'k String>,
+) -> Result<(), String> {
+    match names.find(|name| !KINDS.contains(&name.as_str()) && name.chars().any(char::is_lowercase))
+    {
+        Some(name) => Err(format!(
+            "{id}: {table}.{name} is neither a SQL type name nor one of {}",
+            KINDS.join(", ")
+        )),
+        None => Ok(()),
+    }
+}
+
+fn check_templates(templates: &Entry<Templates>) -> Result<(), String> {
+    let id = &templates.source.id;
+    check_types(id, "codecs", templates.codecs.keys())?;
+    let holds = |text: &str, slot: &str| text.matches(slot).count() == 1;
+    if let Some(transform) = templates
+        .transform
+        .as_deref()
+        .filter(|transform| !holds(transform, "{type}"))
+    {
+        return Err(format!("{id}: transform {transform:?} has no one {{type}}"));
+    }
+    match templates.tokens.iter().find(|(_, sql)| !holds(sql, "{}")) {
+        Some((token, _)) => Err(format!("{id}: tokens.{token} has no one {{}}")),
+        None => Ok(()),
+    }
 }
 
 fn host_types(host: &toml::Value, lists: bool) -> Option<Vec<&str>> {
@@ -477,6 +549,8 @@ fn sources(file: &File) -> impl Iterator<Item = &Source> {
         .chain(file.calls.iter().map(|c| &c.source))
         .chain(file.values.iter().map(|v| &v.source))
         .chain(file.sends.iter().map(|s| &s.source))
+        .chain(file.templates.iter().map(|t| &t.source))
+        .chain(file.codecs.iter().map(|c| &c.source))
 }
 
 fn check(entry: &Source, driver: &str) -> Result<(), String> {
@@ -585,12 +659,14 @@ fn generate(drivers: &[Parsed]) -> String {
                 .collect();
             let _ = writeln!(
                 out,
-                "            Values {{ id: {:?}, reads: &{}, arrays: &{}, binds: &{}, classes: &{classes:?}, otherwise: {:?}, baseline: {} }},",
+                "            Values {{ id: {:?}, dialects: &{:?}, reads: &{}, arrays: &{}, binds: &{}, classes: &{classes:?}, otherwise: {:?}, unreadable: &{:?}, baseline: {} }},",
                 values.source.id,
+                values.dialects,
                 slices(&table(&values.reads)),
                 slices(&table(&values.arrays)),
                 slices(&table(&values.binds)),
                 values.otherwise,
+                values.unreadable,
                 values.baseline,
             );
         }
@@ -603,10 +679,44 @@ fn generate(drivers: &[Parsed]) -> String {
                 sends.source.id, sends.strict
             );
         }
-        out.push_str("        ],\n    },\n");
+        out.push_str("        ],\n");
+        templates(&mut out, driver.file.templates.as_deref());
+        codecs(&mut out, &driver.file.codecs);
+        out.push_str("    },\n");
     }
     out.push_str("];\n");
     out
+}
+
+fn templates(out: &mut String, declared: Option<&Templates>) {
+    let empty = Templates::default();
+    let found = declared.unwrap_or(&empty);
+    let tokens: Vec<(&String, &String)> = found.tokens.iter().collect();
+    let codecs: Vec<(&String, &String)> = found.codecs.iter().collect();
+    let _ = writeln!(
+        out,
+        "        templates: Templates {{ transform: {:?}, fragments: &{:?}, fragment_tags: &{:?}, helpers: &{:?}, tokens: &{tokens:?}, in_list: {:?}, interpolates: &{:?}, expressions: &{:?}, declares: {:?}, codecs: &{codecs:?} }},",
+        found.transform,
+        found.fragments,
+        found.fragment_tags,
+        found.helpers,
+        found.in_list,
+        found.interpolates,
+        found.expressions,
+        found.declares,
+    );
+}
+
+fn codecs(out: &mut String, codecs: &[Entry<Codecs>]) {
+    out.push_str("        codecs: &[\n");
+    for found in codecs {
+        let _ = writeln!(
+            out,
+            "            Codecs {{ id: {:?}, names: &{:?}, decodes: &{:?} }},",
+            found.source.id, found.names, found.decodes
+        );
+    }
+    out.push_str("        ],\n");
 }
 
 fn slices(entries: &[(String, Vec<String>)]) -> String {

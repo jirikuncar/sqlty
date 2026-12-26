@@ -39,7 +39,7 @@ fn a_definition_compiles_into_a_table() {
         format!("{HEAD}{VALUES}"),
     )])
     .unwrap_or_else(|error| error);
-    assert!(code.contains(r#"Values { id: "python.demo.json", reads: &[("JSON", &["str"])], arrays: &[], binds: &[], classes: &[], otherwise: None, baseline: false }"#));
+    assert!(code.contains(r#"Values { id: "python.demo.json", dialects: &[], reads: &[("JSON", &["str"])], arrays: &[], binds: &[], classes: &[], otherwise: None, unreadable: &[], baseline: false }"#));
     assert!(code.contains(r#"title: "demo","#));
 }
 
@@ -292,4 +292,67 @@ fn sent_types_are_strict_or_typed() {
     assert!(
         code.contains(r#"Sends { id: "python.demo.json", strict: &[], types: &[("int", "INT")] }"#)
     );
+}
+
+#[test]
+fn templates_and_codecs_are_checked() {
+    let path = "drivers/python/demo.driver.toml";
+    let source = |table: &str, id: &str| {
+        format!("\n{table}\nid = \"python.demo.{id}\"\nreference = \"demo\"\ndocs = \"https://example.com\"\nversions = \">=1.0\"\nreasoning = \"Demo.\"\n")
+    };
+    let templates = |keys: &str| format!("{HEAD}{}{keys}", source("[templates]", "templates"));
+    let codecs = |types: &str| {
+        let keys = format!("names = [\"int@1\"]\ndecodes = [{types}]\n");
+        format!("{HEAD}{}{keys}", source("[[codecs]]", "codecs"))
+    };
+    let code = compile(&[(
+        path.into(),
+        templates("transform = \"{type}[]\"\ntokens = { Uuid = \"{}::uuid\" }\nin-list = [\"a\", \"b\"]\ncodecs = { int32 = \"int@1\" }\n"),
+    )])
+    .unwrap_or_else(|error| error);
+    assert!(code.contains(r#"transform: Some("{type}[]"), fragments: &[], fragment_tags: &[], helpers: &[], tokens: &[("Uuid", "{}::uuid")], in_list: Some(["a", "b"])"#));
+    let code = compile(&[(path.into(), codecs("\"int32\""))]).unwrap_or_else(|error| error);
+    assert!(code.contains(
+        r#"Codecs { id: "python.demo.codecs", names: &["int@1"], decodes: &["int32"] }"#
+    ));
+    for (text, expected) in [
+        (
+            templates("transform = \"[]\"\n"),
+            "python.demo.templates: transform \"[]\" has no one {type}",
+        ),
+        (
+            templates("tokens = { Uuid = \"uuid\" }\n"),
+            "python.demo.templates: tokens.Uuid has no one {}",
+        ),
+        (
+            templates("codecs = { int = \"int@1\" }\n"),
+            "python.demo.templates: codecs.int is neither a SQL type name nor one of bool, ",
+        ),
+        (
+            codecs("\"int\""),
+            "python.demo.codecs: decodes.int is neither a SQL type name nor one of bool, ",
+        ),
+    ] {
+        assert!(
+            error(path, &text).starts_with(&format!("{path}: {expected}")),
+            "{expected}"
+        );
+    }
+}
+
+#[test]
+fn values_hold_for_dialects_of_the_driver_and_name_a_type() {
+    let path = "drivers/python/demo.driver.toml";
+    let of = |dialect: &str| format!("{HEAD}{VALUES}dialects = [\"{dialect}\"]\n");
+    assert_eq!(error(path, &of("postgres")), "");
+    assert_eq!(
+        error(path, &of("mysql")),
+        format!("{path}: python.demo.json: dialects \"mysql\" is not one of the driver's")
+    );
+    let bare = format!("{HEAD}{VALUES}").replace("reads = { JSON = \"str\" }\n", "");
+    assert_eq!(
+        error(path, &bare),
+        format!("{path}: python.demo.json: declares no reads or unreadable")
+    );
+    assert_eq!(error(path, &format!("{bare}unreadable = [\"JSON\"]\n")), "");
 }

@@ -12,7 +12,7 @@ named by its callee followed by `()` (`sql.type()`, `sql.typeAlias()`) when matc
 `targets`, whatever its arguments, and its arguments MUST NOT be checked or rewritten. Only
 the outermost tag may be a call, its callee a name or member access; an optional or computed
 call MUST NOT match any target.
-Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
+Verified by: npm/eslint-plugin/test/raw-tags.test.js, tests/typescript.test.mjs
 
 r[hosts.typescript.slonik]
 With `driver: "slonik"` a template MUST be checked for its SQL only: no row type is written,
@@ -23,13 +23,13 @@ interpolation typed as a Slonik token MUST be read as the SQL Slonik 49.18 rende
 `timestamptz`; `IntervalSqlToken` an `interval`; `ArraySqlToken` an array value. Any other
 token (`FragmentSqlToken`, `IdentifierSqlToken`, `ListSqlToken`, `UnnestSqlToken`,
 `BooleanExpressionSqlToken`, `QuerySqlToken`), and without type information a call on the
-tag's object (`sql.identifier(...)`), MUST leave the template unchecked, except a
+tag's object (`sql.identifier(...)`, also through a `const`), MUST leave the template unchecked, except a
 `sql.fragment` template or a target template, which `r[hosts.typescript.fragments]` splices
 in. A `sql.fragment` template MUST NOT be checked alone, wherever it is used
 (`sql.and([...])`), since Slonik cannot run one. A string, number, `bigint`, boolean or
 `null` MUST be judged as for `pg`; a `Date` or `undefined`, which Slonik throws on, MUST be
 reported as `param-type-mismatch`.
-Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
+Verified by: rust/crates/sqlty-wasm/tests/raw_tags.rs, npm/eslint-plugin/test/raw-tags.test.js, npm/eslint-plugin/drivers/drivers.test.js
 
 r[hosts.typescript.row-type]
 A query without its row type MUST be reported as `stale-rewrite`. Each key of a written row
@@ -86,9 +86,12 @@ and `@prisma/adapter-mariadb` (`mysql`, `mariadb`), write row types with `transf
 it: integers up to 32 bits signed (24 bits unsigned) `number`, 32-bit unsigned and 64-bit
 integers and `OID` `bigint`, floats `number`, decimals and `MONEY`
 `import("@prisma/client/runtime/client").Decimal`, bytes and MySQL geometry `Uint8Array`,
-dates, times and timestamps `Date`, booleans `boolean` (`number` on MySQL and MariaDB), JSON
-its shape when known, else `unknown`, a user-defined type (enum, composite, extension type)
-or an array of one `string`, any other array an array of its element's type. A type the
+dates, times and timestamps `Date`, booleans `boolean` (`number` on MySQL and MariaDB),
+a MySQL `SET` `string[]`, JSON its shape when known, else `unknown`, an enum the union of its
+labels, any other user-defined type (composite, extension type) or an array of one `string`,
+any other array an array of its element's type. An integer or boolean of at most 32 bits that
+MySQL or MariaDB computes (`1`, `a = b`, `id + 1`), in the query or in a subquery it reads,
+MUST be `number | bigint`, since the server sends most of them as `BIGINT`. A type the
 adapter cannot read (on PostgreSQL `INTERVAL`, ranges, geometric types, `MACADDR`,
 `TSVECTOR`, `"char"`, an array of one of them, `TIMETZ[]` and multidimensional arrays) MUST be
 reported as `unknown-type` and typed `unknown`, as Prisma types its `Unsupported` fields.
@@ -96,14 +99,14 @@ Interpolated values MUST be judged as for `pg` on `postgres` and `cockroachdb` a
 `mysql2` on `mysql` and `mariadb`. An interpolation typed as Prisma's `Sql` (`Prisma.sql`,
 `Prisma.join`, `Prisma.raw`, `Prisma.empty`) MUST leave the template unchecked, except a
 target template, which `r[hosts.typescript.fragments]` splices in.
-Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
+Verified by: rust/crates/sqlty-wasm/tests/raw_tags.rs, npm/eslint-plugin/test/raw-tags.test.js, npm/eslint-plugin/drivers/drivers.test.js
 
 r[hosts.typescript.raw-in-value]
 `r[hosts.typescript.in-value]` MUST hold for `prisma` on `postgres` and `cockroachdb`, naming
 `IN (${Prisma.join(...)})` and `NOT IN (${Prisma.join(...)})`, and for `slonik`, naming
 `= ANY(${sql.array(...)})` and `<> ALL(${sql.array(...)})`: Slonik binds an array only through
 `sql.array`. A Slonik token there is read by `r[hosts.typescript.slonik]`.
-Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
+Verified by: rust/crates/sqlty-wasm/tests/raw_tags.rs
 
 r[hosts.typescript.prisma-8]
 Driver `prisma-8` (`@prisma/orm-postgres` 8, dialect `postgres`) MUST check the statements of
@@ -112,11 +115,13 @@ Driver `prisma-8` (`@prisma/orm-postgres` 8, dialect `postgres`) MUST check the 
 query runs. A key the query does not return MUST be `column-name-mismatch`; a codec
 (`"pg/int4@1"` or `{ codecId, nullable }`) that does not decode its column's SQL type
 `column-type-mismatch`; a nullable column without `nullable: true` `nullable-mismatch`; and
-`nullable: true` on a column that is never null `redundant-optional`, each at its entry with
-the fix that rewrites it. Which SQL types a codec decodes MUST come from the driver
-definition. A column the object leaves out, a codec the definition does not name and a
-computed, spread or non-literal entry MUST NOT be reported. No row type is written after the
+`nullable: true` on a column that is never null `redundant-optional`, each at its entry, with
+the fix that rewrites it unless the query returns no such column. Which SQL types a codec decodes MUST come from the driver
+definition. A column the object leaves out, a codec the definition does not name, a
+user-defined type, a computed, spread or non-literal entry and an entry before a spread MUST
+NOT be reported. A template followed by `.returns(...)` is an expression and MUST NOT be
+checked. No row type is written after the
 tag. An interpolated string, number, `bigint`, boolean or `Uint8Array` is a value, and so is
-`param(...)`; any other interpolation, except a target template spliced in, MUST leave the
-template unchecked.
-Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
+`param(...)`; an interpolation of any other known type, or without type information a call or member
+of `fns`, MUST leave the template unchecked, except a target template spliced in.
+Verified by: rust/crates/sqlty-wasm/tests/raw_tags.rs, npm/eslint-plugin/test/raw-tags.test.js, npm/eslint-plugin/drivers/drivers.test.js

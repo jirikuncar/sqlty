@@ -58,10 +58,12 @@ function matcher(tag) {
 /**
  * Check one template: `quasis` its texts as written, each with the source offset of its start,
  * or `pieces` of them where a fragment was spliced in, and `expressions` the source ranges of
- * its interpolations with the `members` their values may be; or `variants` of both, one per
+ * its interpolations with the `members` their values may be, the names of their `types` and
+ * the `name` of what they call; or `variants` of both, one per
  * combination of spliced fragments. `typeArguments` is the source range and `inner` text of
  * its `<...>` if written (`inner` undefined when it cannot be read, which leaves it unjudged),
- * `tag` the source range of its tag.
+ * `tag` the source range and `name` of its tag, and `call` the `name` of the method called on
+ * it with the `entries` of its object literal.
  * `settings` has the engine, `schema` (`key` and `text()`), `dialect`, `config` (or `project`,
  * the `sqlty.toml` table the file reads, in its place), `driver`, `enforce`, `overrides` and
  * `target`.
@@ -70,7 +72,7 @@ function matcher(tag) {
  * with a `title`, and `autofix` when the first edit applies without asking. `sql`, `columns`,
  * `params` and `type` are what the engine read; `error` says why it could not.
  */
-export function check({ quasis, expressions, variants, typeArguments, tag }, settings) {
+export function check({ quasis, expressions, variants, typeArguments, tag, call }, settings) {
   const { engine, schema, target = {} } = settings;
   const request = {
     op: "query",
@@ -79,7 +81,7 @@ export function check({ quasis, expressions, variants, typeArguments, tag }, set
     config: settings.config ?? "",
     typescript: { driver: settings.driver, types: settings.overrides },
     settings: settings.project,
-    template: { quasis, expressions, variants, type_arguments: typeArguments, tag, target, enforce: settings.enforce },
+    template: { quasis, expressions, variants, type_arguments: typeArguments, tag, call, target, enforce: settings.enforce },
   };
   let answer = engine(request);
   if (answer.need === "schema") {

@@ -476,6 +476,7 @@ impl<'a> Analyzer<'a> {
                 .zip(columns.iter_mut())
             {
                 kept.null &= col.null;
+                kept.computed |= col.computed;
                 *shape = shape.take().zip(col.json.clone()).map(|(a, b)| a.unify(&b));
                 *common = common
                     .take()
@@ -825,6 +826,7 @@ impl<'a> Analyzer<'a> {
             sql_type: sql_type.map(|ty| ty.to_string()),
             nullability,
             json,
+            computed: self.computed(expr, scope),
             values,
             null,
         })

@@ -133,6 +133,12 @@ def test_every_driver_entry_is_asserted() -> None:
                 )
             )
         ]
+        templates = [definition["templates"]] if "templates" in definition else []
+        unasserted += [
+            entry["id"]
+            for entry in [*templates, *definition.get("codecs", [])]
+            if f'"{entry["id"]}"' not in engine_tests
+        ]
         unasserted += [
             sends["id"]
             for sends in definition.get("sends", [])

@@ -410,8 +410,8 @@ fn query_rejects_a_typescript_driver_of_another_dialect() {
         ),
         (
             "postgres",
-            "slonik",
-            "driver \"slonik\" is not one of: better-sqlite3, mysql2, pg, postgres",
+            "knex",
+            "driver \"knex\" is not one of: better-sqlite3, mysql2, pg, postgres, prisma-8, prisma, slonik",
         ),
         (
             "mariadb",
@@ -1060,6 +1060,27 @@ fn every_typescript_and_go_value_entry_types_a_column() {
             json!({"typescript": {}}),
             "SELECT json_object('a', 1) AS v",
             json!("string"),
+        ),
+        (
+            "typescript.prisma.reads",
+            "postgres",
+            json!({"typescript": {"driver": "prisma"}}),
+            "SELECT CAST(1 AS BIGINT) AS v",
+            json!("bigint"),
+        ),
+        (
+            "typescript.prisma.mysql-reads",
+            "mysql",
+            json!({"typescript": {"driver": "prisma"}}),
+            "SELECT TRUE AS v",
+            json!("number | bigint"),
+        ),
+        (
+            "typescript.prisma.unreadable",
+            "postgres",
+            json!({"typescript": {"driver": "prisma"}}),
+            "SELECT CAST('1 day' AS INTERVAL) AS v",
+            json!("unknown"),
         ),
         (
             "go.pgx.scans",
