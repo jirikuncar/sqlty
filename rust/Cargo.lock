@@ -397,7 +397,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tinytemplate",
- "walkdir",
+ "walkdir 2.5.0",
 ]
 
 [[package]]
@@ -550,9 +550,9 @@ dependencies = [
 
 [[package]]
 name = "fancy-regex"
-version = "0.19.2"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d301f5bf187b3c295fce6468d3875037a0bccc5f6b151c63cac2f85babf21912"
+checksum = "f4c0c707940e9d2a4b631e00c38ca68e562893adadfb411ec81e4dad22e052f2"
 dependencies = [
  "bit-set",
  "regex-automata",
@@ -885,7 +885,7 @@ dependencies = [
  "memchr",
  "regex-automata",
  "same-file",
- "walkdir",
+ "walkdir 2.5.0",
  "winapi-util",
 ]
 
@@ -1191,7 +1191,7 @@ dependencies = [
  "notify-types",
  "objc2-core-foundation",
  "objc2-core-services",
- "walkdir",
+ "walkdir 2.5.0",
  "windows-sys",
  "xxhash-rust",
 ]
@@ -1847,7 +1847,7 @@ dependencies = [
  "snapbox-macros",
  "tempfile",
  "wait-timeout",
- "walkdir",
+ "walkdir 2.5.0",
  "windows-sys",
 ]
 
@@ -2093,9 +2093,9 @@ dependencies = [
 
 [[package]]
 name = "sqruff-lib"
-version = "0.44.0"
+version = "0.45.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc423da810879204e0c96912ea2364373f3b47922c30d505ecea817c02453661"
+checksum = "d4ddb579a9a100161b33d7d19e4e58bed7d70ce2e3eadb17e68c93d11405f141"
 dependencies = [
  "common-path",
  "configparser",
@@ -2121,14 +2121,14 @@ dependencies = [
  "strum",
  "strum_macros",
  "toml",
- "walkdir",
+ "walkdir 3.1.1",
 ]
 
 [[package]]
 name = "sqruff-lib-core"
-version = "0.44.0"
+version = "0.45.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "794da13e9757404d68d45367b10838417ea179949d3cee31d5a784140bf5e6c7"
+checksum = "415e825df5edb8c0800fe7158e568f5ad096585d941a5d65c92db8413375df13"
 dependencies = [
  "enum_dispatch",
  "fancy-regex",
@@ -2150,9 +2150,9 @@ dependencies = [
 
 [[package]]
 name = "sqruff-lib-dialects"
-version = "0.44.0"
+version = "0.45.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7512ae76f95acfce25f5661186f1d62258299c0c87cf445ab75805a888c8fb66"
+checksum = "93afc89f4d52396a5bb318e00c33651314117edde935014c56abe2508f8e3b13"
 dependencies = [
  "hashbrown",
  "itertools 0.15.0",
@@ -2448,6 +2448,18 @@ checksum = "29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "walkdir"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d99cfc326f8bdfc7d9b8db9c2f02873a493eb56853f75a568893b4a9eaa843c2"
+dependencies = [
+ "cc",
+ "libc",
+ "same-file",
+ "windows-sys",
 ]
 
 [[package]]
