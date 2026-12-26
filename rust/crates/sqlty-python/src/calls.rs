@@ -22,7 +22,7 @@ use crate::helpers::{mentions, region};
 use crate::scopes::{dotted, Key, Lines, Node, Param, Scan, Scope};
 use crate::types::info::Dict;
 use crate::types::symbols::Source;
-use crate::variants::{Found, Variant, Variants};
+use crate::variants::{Argument, Found, Variant, Variants};
 
 /// Whether `query` opens with the `--sql` marker, which the engine reads by itself.
 pub fn is_marked(query: &str) -> bool {
@@ -427,8 +427,9 @@ impl<'a, 'h> Reader<'a, 'h> {
         }
         let around = || -> Vec<Node<'a>> { stack.iter().map(|s| scan.local(*s)).collect() };
         let shared = &self.shared;
+        let argument = Argument::new(scan, call, query);
         if let (Some(limit), None) = (self.variants, &built.query) {
-            match shared.of(&around(), call.range(), query, limit, Some(&resolve)) {
+            match shared.of(&around(), argument, limit, Some(&resolve)) {
                 None => {}
                 Some(Found::Unchecked { composed, reason }) => {
                     built.reason = reason;
@@ -442,7 +443,7 @@ impl<'a, 'h> Reader<'a, 'h> {
                 }
             }
         } else if built.dynamic && matches!(query, Expr::Name(_) | Expr::Attribute(_)) {
-            let found = shared.of(&around(), call.range(), query, 1, Some(&resolve));
+            let found = shared.of(&around(), argument, 1, Some(&resolve));
             if let Some(Found::Variants(found)) = found {
                 if let Some(declared) = found.into_iter().next().and_then(|v| v.declared) {
                     built.query = Some(declared.query.clone());
@@ -462,7 +463,7 @@ fn forwarded(
     annotated: &HashSet<String>,
     marker: &HashSet<String>,
 ) -> bool {
-    let Expr::Name(query) = query else {
+    let Some(query) = scan.free_name(query) else {
         return false;
     };
     for &scope in stack.iter().rev() {
@@ -485,7 +486,7 @@ pub(crate) fn runs_helper_query(
     (annotated, marker): &(HashSet<String>, HashSet<String>),
     project: Option<(&HelperIndex, Option<&str>)>,
 ) -> bool {
-    let Expr::Name(name) = query else {
+    let Some(name) = scan.free_name(query) else {
         return false;
     };
     if forwarded(query, stack, scan, annotated, marker) {

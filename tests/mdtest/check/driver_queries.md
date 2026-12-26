@@ -133,7 +133,8 @@ def find(conn: psycopg.Connection[Any], column: str) -> Any:
 ## A name bound again in a comprehension, a `lambda` or a class body
 
 A name a comprehension or a `lambda` binds is neither the query nor the connection around it.
-A class body reads the names it binds, and its comprehensions and `lambda`s do not.
+A class body reads the names it binds, and its comprehensions and `lambda`s do not. A name
+declared `global` is the module's.
 
 ```python
 from sqlite3 import Connection
@@ -166,6 +167,15 @@ def class_body(conn: Connection) -> None:
         def method(self) -> None:
             # error: [unknown-column] "column `missing` does not exist in `users`"
             conn.execute(q)
+
+q = "SELECT absent FROM users"
+
+def module_name(conn: Connection) -> None:
+    q = "SELECT missing FROM users"
+    def nested() -> None:
+        global q
+        # error: [unknown-column] "column `absent` does not exist in `users`"
+        conn.execute(q)
 ```
 
 ## Every driver

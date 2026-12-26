@@ -202,6 +202,49 @@ def reconnected(db: Db, connect: type[object]) -> None:
     db.run("DELETE FROM users WHERE id = %s", (b"1",))
 ```
 
+The same holds for a name a function declares `global`, and a class body calls methods on the
+object it binds.
+
+```python
+from typing import Annotated, LiteralString
+
+from sqlty import SQL
+
+class Db:
+    def run(self, query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+db: Db = Db()
+lazy = None
+v = "abc"
+
+def connect(lazy: list[object]) -> None:
+    def nested() -> None:
+        global lazy
+        lazy = Db()
+        # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+        lazy.run("DELETE FROM users WHERE id = %s", (b"1",))
+
+def close() -> None:
+    global db, v
+    db = None
+    v = "1"
+
+def read(db: list[object]) -> None:
+    def nested() -> None:
+        global db
+        # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+        db.run("DELETE FROM users WHERE id = %s", (b"1",))
+        db.run("DELETE FROM users WHERE id = %s", (v,))
+    db.run("DELETE FROM users WHERE id = %s", (b"1",))
+    lazy.run("DELETE FROM users WHERE id = %s", (b"1",))
+
+class Holder:
+    held = Db()
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    rows = held.run("DELETE FROM users WHERE id = %s", (b"1",))
+    rest = [held.run("DELETE FROM users WHERE id = %s", (b"1",)) for _ in range(2)]
+```
+
 #### The class of a composite
 
 `schema.sql`:

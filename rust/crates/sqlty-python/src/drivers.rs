@@ -10,7 +10,7 @@ use memchr::memmem;
 use ruff_python_ast::visitor::{
     walk_comprehension, walk_except_handler, walk_expr, walk_stmt, Visitor,
 };
-use ruff_python_ast::{Comprehension, ExceptHandler, Expr, ExprCall, ExprContext, Stmt};
+use ruff_python_ast::{Comprehension, ExceptHandler, Expr, ExprCall, ExprContext, ExprName, Stmt};
 use ruff_text_size::Ranged;
 
 use crate::arg_types::ArgTypes;
@@ -289,9 +289,9 @@ impl<'a> Finder<'a, '_> {
         self.row_class = None;
         let range = (call.start().to_usize(), call.end().to_usize());
         self.reads_rows = self.chained.get(&range).copied();
-        let chain: Vec<Scope> = std::iter::once(0)
-            .chain(stack.iter().copied().filter(|&s| !self.scan.is_class(s)))
-            .collect();
+        let visible = self.scan.visible(stack).map(|(_, scope)| scope);
+        let mut chain: Vec<Scope> = visible.chain([0]).collect();
+        chain.reverse();
         let function = self
             .helpers
             .then(|| self.types.qualified(&call.func))
@@ -333,7 +333,7 @@ impl<'a> Finder<'a, '_> {
                 return;
             }
         }
-        let Some(driver) = self.driver(receiver.id.as_str(), &chain) else {
+        let Some(driver) = self.driver(receiver, &chain) else {
             return;
         };
         let Some(entry) = driver
@@ -483,7 +483,7 @@ impl<'a> Finder<'a, '_> {
 
     fn wrapped(&mut self, first: &'a Expr, wraps: &[&str], chain: &[Scope]) -> Option<Query<'a>> {
         let first = match first {
-            Expr::Name(name) => self.bound(name.id.as_str(), chain)?,
+            Expr::Name(name) => self.bound(name, chain)?,
             first => first,
         };
         let text = first.as_call_expr()?;
@@ -497,7 +497,7 @@ impl<'a> Finder<'a, '_> {
     fn query_of(&mut self, first: &'a Expr, chain: &[Scope]) -> Query<'a> {
         literal(Some(first), self.source)
             .or_else(|| match first {
-                Expr::Name(name) => self.query(name.id.as_str(), chain),
+                Expr::Name(name) => self.query(name, chain),
                 _ => None,
             })
             .ok_or(first)
@@ -608,7 +608,8 @@ impl<'a> Finder<'a, '_> {
         if !self.bindings.contains_key(&scope) {
             let mut binder = Binder::default();
             match self.scan.node(scope) {
-                None | Some(Node::Class(_)) => binder.visit_body(self.body),
+                None => binder.visit_body(self.body),
+                Some(Node::Class(class)) => binder.visit_body(&class.body),
                 Some(Node::Function(function)) => {
                     let parameters = &function.parameters;
                     let all = parameters
@@ -654,17 +655,24 @@ impl<'a> Finder<'a, '_> {
         None
     }
 
-    fn lookup(&mut self, name: &str, chain: &[Scope]) -> Option<Vec<Binding<'a>>> {
+    fn lookup(&mut self, name: &ExprName, chain: &[Scope]) -> Option<Vec<Binding<'a>>> {
+        let (name, at) = (name.id.as_str(), name.start());
+        if self.scan.hides(name, at) {
+            return None;
+        }
         for &scope in chain.iter().rev() {
             if let Some(found) = self.of(scope).get(name) {
                 return Some(found.clone());
+            }
+            if self.scan.is_global(scope, name) {
+                return self.of(0).get(name).cloned();
             }
         }
         None
     }
 
-    fn driver(&mut self, name: &str, chain: &[Scope]) -> Option<&'static Driver> {
-        let key = (*chain.last()?, name.to_string());
+    fn driver(&mut self, name: &ExprName, chain: &[Scope]) -> Option<&'static Driver> {
+        let key = (*chain.last()?, name.id.to_string());
         if self.resolving.contains(&key) {
             return None;
         }
@@ -693,8 +701,7 @@ impl<'a> Finder<'a, '_> {
             let Expr::Name(name) = expr else {
                 return self.known_class(expr);
             };
-            let name = name.id.as_str();
-            if !seen.insert(name) {
+            if !seen.insert(name.id.as_str()) {
                 return None;
             }
             let value = match self.lookup(name, chain).as_deref() {
@@ -707,7 +714,7 @@ impl<'a> Finder<'a, '_> {
                 {
                     value
                 }
-                Some(&[(None, None)]) => match self.alias(name, chain) {
+                Some(&[(None, None)]) => match self.alias(name.id.as_str(), chain) {
                     Some(value) => value,
                     None => return self.known_class(expr),
                 },
@@ -770,7 +777,7 @@ impl<'a> Finder<'a, '_> {
         let attr = call.func.as_attribute_expr()?;
         let via = |driver: &&'static Driver| driver.via.contains(&attr.attr.as_str());
         if let Expr::Name(base) = attr.value.as_ref() {
-            if let Some(driver) = self.driver(base.id.as_str(), chain).filter(via) {
+            if let Some(driver) = self.driver(base, chain).filter(via) {
                 return Some(driver);
             }
         }
@@ -786,7 +793,7 @@ impl<'a> Finder<'a, '_> {
 
     fn row_class(&mut self, first: &'a Expr, chain: &[Scope]) -> Option<String> {
         let wrapped = match first {
-            Expr::Name(name) => self.bound(name.id.as_str(), chain)?,
+            Expr::Name(name) => self.bound(name, chain)?,
             first => first,
         };
         let func = wrapped.as_call_expr()?.func.as_subscript_expr()?;
@@ -800,7 +807,7 @@ impl<'a> Finder<'a, '_> {
         while let Expr::Name(alias) = target {
             let found = self
                 .alias(alias.id.as_str(), chain)
-                .or_else(|| self.bound(alias.id.as_str(), chain));
+                .or_else(|| self.bound(alias, chain));
             match found.filter(|_| seen.insert(alias.id.as_str())) {
                 Some(value @ (Expr::Name(_) | Expr::Attribute(_) | Expr::Subscript(_))) => {
                     target = value;
@@ -822,14 +829,14 @@ impl<'a> Finder<'a, '_> {
         (!builtin && !typing).then_some(name)
     }
 
-    fn bound(&mut self, name: &str, chain: &[Scope]) -> Option<&'a Expr> {
+    fn bound(&mut self, name: &ExprName, chain: &[Scope]) -> Option<&'a Expr> {
         match self.lookup(name, chain)?.as_slice() {
             [(value, _)] => *value,
             _ => None,
         }
     }
 
-    fn query(&mut self, name: &str, chain: &[Scope]) -> Option<String> {
+    fn query(&mut self, name: &ExprName, chain: &[Scope]) -> Option<String> {
         literal(self.bound(name, chain), self.source)
     }
 }

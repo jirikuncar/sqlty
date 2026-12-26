@@ -17,7 +17,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use crate::compose::{self, Declared, Resolver, Run, Stop, Value};
 use crate::index::HelperIndex;
-use crate::scopes::{dotted, Node as Scope};
+use crate::scopes::{dotted, Node as Scope, Scan};
 use crate::types::info::Dict;
 use crate::types::symbols::Source;
 use crate::unparse::unparse;
@@ -36,6 +36,25 @@ pub struct Variant<'a> {
     pub declared: Option<Declared<'a>>,
     /// The lines of the bindings that tell it from the other variants.
     pub lines: Vec<Line<'a>>,
+}
+
+/// The query argument of a call.
+pub struct Argument<'a> {
+    call: TextRange,
+    query: &'a Expr,
+    hidden: BTreeSet<String>,
+}
+
+impl<'a> Argument<'a> {
+    /// `query`, an argument of the `call` in the module walked as `scan`.
+    pub fn new(scan: &Scan<'a>, call: &ExprCall, query: &'a Expr) -> Self {
+        let hidden = |name: &String| scan.hides(name, query.start());
+        Argument {
+            call: call.range(),
+            query,
+            hidden: names(query).into_iter().filter(hidden).collect(),
+        }
+    }
 }
 
 /// What [`Variants::of`] finds.
@@ -80,7 +99,7 @@ pub struct Line<'a> {
     pub line: usize,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Bound<'a> {
     value: Option<Value<'a>>,
     lines: Lines<'a>,
@@ -636,6 +655,7 @@ struct Frame<'a> {
     source: &'a Source,
     body: &'a [Stmt],
     names: Rc<ScopeNames<'a>>,
+    hidden: BTreeSet<String>,
     relevant: Rc<HashSet<String>>,
 }
 
@@ -691,6 +711,7 @@ impl<'a> Frame<'a> {
             source,
             body,
             names: known,
+            hidden: BTreeSet::new(),
             relevant,
         })
     }
@@ -862,6 +883,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 source,
                 body: &[],
                 names: Rc::default(),
+                hidden: BTreeSet::new(),
                 relevant: Rc::default(),
             })),
         });
@@ -1457,7 +1479,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         frame: &Frame<'a>,
     ) -> Walked<'a, Vec<Taken<'a>>> {
         let param = frame.names.params.get(name).copied();
-        if frame.names.local.contains(name) || param.is_some() {
+        if frame.names.local.contains(name) || param.is_some() || frame.hidden.contains(name) {
             if let Some(bound) = path.env.get(name) {
                 let value = bound.value.clone().ok_or(Halt::Dynamic)?;
                 return Ok(vec![(value, bound.lines.clone(), path.clone())]);
@@ -1527,6 +1549,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             || names.params.get(head).is_some()
             || names.outer.contains(head)
             || names.shadowed.contains(head)
+            || frame.hidden.contains(head)
         {
             return None;
         }
@@ -2010,26 +2033,27 @@ impl<'a> Variants<'a> {
         found
     }
 
-    /// The queries `query`, an argument of the call at `call`, takes on the paths reaching
-    /// it; `stack` are the functions and classes around the call, outermost first. `None`
+    /// The queries `argument` takes on the paths reaching its call; `stack` are the functions and classes around the call, outermost first. `None`
     /// where Python computes something the model of [`compose`] does not.
     pub fn of(
         &self,
         stack: &[Scope<'a>],
-        call: TextRange,
-        query: &'a Expr,
+        argument: Argument<'a>,
         limit: usize,
         resolve: Option<Resolver<'a, '_>>,
     ) -> Option<Found<'a>> {
-        query_variants(self, stack, call, query, limit, resolve)
+        query_variants(self, stack, argument, limit, resolve)
     }
 }
 
 fn query_variants<'a>(
     variants: &Variants<'a>,
     stack: &[Scope<'a>],
-    call: TextRange,
-    query: &'a Expr,
+    Argument {
+        call,
+        query,
+        hidden,
+    }: Argument<'a>,
     limit: usize,
     resolve: Option<Resolver<'a, '_>>,
 ) -> Option<Found<'a>> {
@@ -2062,6 +2086,7 @@ fn query_variants<'a>(
     let Some(frame) = Frame::new(source, scope, &[query], outer, variants) else {
         return unchecked(&walk, None);
     };
+    let frame = Frame { hidden, ..frame };
     let mut found: Vec<(String, Option<Declared<'a>>, Lines<'a>)> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let walked: Walked<'a, ()> = (|| {
@@ -2071,6 +2096,8 @@ fn query_variants<'a>(
             walked => return walked.map(drop),
         };
         for path in paths {
+            let hidden = frame.hidden.iter();
+            let path = hidden.fold(path, |path, name| path.bind(name, Bound::default()));
             for (value, lines, _) in walk.values(Operand::Expr(query), &path, &frame)? {
                 let (text, declared) = match value {
                     Value::Declared(declared) => (declared.query.clone(), Some(declared)),

@@ -1,11 +1,13 @@
 //! The scopes of a module and the classes its names and `self` attributes hold, which
 //! [`crate::arg_types`] reads argument types from.
 
+use std::cell::LazyCell;
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::frozen::Table;
 pub use crate::lines::Lines;
+use crate::types::symbols::bound_names;
 use ruff_python_ast::visitor::{walk_except_handler, walk_expr, walk_pattern, walk_stmt, Visitor};
 use ruff_python_ast::{
     self as ast, Expr, ExprCall, ExprTString, Number, Operator, Stmt, StmtClassDef,
@@ -110,6 +112,7 @@ pub struct Scan<'a> {
     pub(crate) none_defaults: HashSet<(Scope, &'a str)>,
     hidden: BTreeMap<&'a str, Vec<TextRange>>,
     nonlocals: Vec<(Scope, &'a str)>,
+    globals: BTreeSet<(Scope, &'a str)>,
     pub(crate) receivers: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) generics: HashSet<(Scope, &'a str)>,
     pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
@@ -141,6 +144,7 @@ impl<'a> Scan<'a> {
                 none_defaults: HashSet::new(),
                 hidden: BTreeMap::new(),
                 nonlocals: Vec::new(),
+                globals: BTreeSet::new(),
                 receivers: HashMap::new(),
                 generics: HashSet::new(),
                 attributes: HashMap::new(),
@@ -154,6 +158,7 @@ impl<'a> Scan<'a> {
         };
         walker.visit_body(body);
         walker.scan.bind_nonlocals();
+        walker.scan.bind_globals(body);
         walker.scan.hidden.values_mut().for_each(outermost);
         walker.scan
     }
@@ -166,6 +171,34 @@ impl<'a> Scan<'a> {
                 .and_then(|last| ranges.get(last))
                 .is_some_and(|range| range.contains(at))
         })
+    }
+
+    pub(crate) fn free_name<'e>(&self, expr: &'e Expr) -> Option<&'e ast::ExprName> {
+        expr.as_name_expr()
+            .filter(|name| !self.hides(name.id.as_str(), name.start()))
+    }
+
+    pub(crate) fn visible<'s>(
+        &'s self,
+        stack: &'s [Scope],
+    ) -> impl Iterator<Item = (usize, Scope)> + 's {
+        let scopes = stack.iter().copied().enumerate().rev();
+        scopes.filter(|&(at, scope)| at + 1 == stack.len() || !self.is_class(scope))
+    }
+
+    pub(crate) fn is_global(&self, scope: Scope, name: &str) -> bool {
+        self.globals.contains(&(scope, name))
+    }
+
+    pub(crate) fn owner<'s>(&self, stack: &'s [Scope], name: &str) -> (&'s [Scope], Scope) {
+        self.visible(stack)
+            .find(|&(_, scope)| {
+                self.is_global(scope, name) || self.types.contains_key(&(scope, name))
+            })
+            .filter(|&(_, scope)| !self.is_global(scope, name))
+            .map_or((&[], 0), |(at, scope)| {
+                (stack.get(..=at).unwrap_or(stack), scope)
+            })
     }
 
     /// The scopes inside `scope`, outermost first, `scope` last; empty for the module.
@@ -273,28 +306,40 @@ impl<'a> Scan<'a> {
 
     fn bind_nonlocals(&mut self) {
         for (scope, name) in std::mem::take(&mut self.nonlocals).into_iter().rev() {
-            let owner = self
-                .stack(scope)
-                .iter()
-                .rev()
-                .skip(1)
+            let around = self.stack(scope).iter().rev().skip(1);
+            let owner = around
                 .map(|&outer| (outer, name))
-                .filter(|key| !self.is_class(key.0))
-                .find_map(|key| Some((key, self.types.get(&key)?.clone())));
-            let Some((owner, owned)) = owner else {
-                continue;
-            };
-            self.texts.remove(&owner);
-            if let Some(kind) = self.types.remove(&(scope, name)) {
-                self.receivers
-                    .entry((scope, name))
-                    .or_insert_with(|| kind.clone());
-                self.receivers.entry(owner).or_insert(owned);
-                self.parameters.remove(&owner);
-                self.annotations.remove(&owner);
-                note(&mut self.types, owner, kind);
+                .find(|key| !self.is_class(key.0) && self.types.contains_key(key));
+            if let Some(owner) = owner {
+                self.rebind((scope, name), owner);
             }
         }
+    }
+
+    fn bind_globals(&mut self, body: &'a [Stmt]) {
+        let bound = LazyCell::new(|| bound_names(body));
+        let declared: Vec<_> = self.globals.iter().copied().collect();
+        for key @ (_, name) in declared {
+            let owner = (0, name);
+            let untyped = self.types.contains_key(&key) && !self.types.contains_key(&owner);
+            if untyped && bound.contains_key(name) {
+                self.types.insert(owner, None);
+            }
+            self.rebind(key, owner);
+        }
+    }
+
+    fn rebind(&mut self, key: (Scope, &'a str), owner: (Scope, &'a str)) {
+        self.texts.remove(&owner);
+        let Some(kind) = self.types.remove(&key) else {
+            return;
+        };
+        let owned = self.types.get(&owner).cloned().flatten();
+        self.receivers.entry(owner).or_insert(owned);
+        self.receivers.entry(key).or_insert_with(|| kind.clone());
+        self.parameters.remove(&owner);
+        self.annotations.remove(&owner);
+        note(&mut self.types, owner, kind);
     }
 
     fn annotated(&mut self, node: &'a ast::StmtAnnAssign, kind: &Option<String>) {
@@ -368,12 +413,22 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 self.scan.nodes.push(Node::Function(node));
                 let scope = self.scan.nodes.len();
                 self.scan.declare(scope, &node.parameters);
-                return self.enter(scope, stmt, node.type_params.as_deref());
+                self.outside(&node.decorator_list, node.type_params.as_deref());
+                self.visit_parameters(&node.parameters);
+                if let Some(returns) = &node.returns {
+                    self.visit_annotation(returns);
+                }
+                return self.enter(scope, &node.body, node.type_params.as_deref());
             }
             Stmt::ClassDef(node) => {
                 self.scan.bind_unknown([node.name.as_str()]);
                 self.scan.nodes.push(Node::Class(node));
-                return self.enter(self.scan.nodes.len(), stmt, node.type_params.as_deref());
+                self.outside(&node.decorator_list, node.type_params.as_deref());
+                if let Some(arguments) = &node.arguments {
+                    self.visit_arguments(arguments);
+                }
+                let scope = self.scan.nodes.len();
+                return self.enter(scope, &node.body, node.type_params.as_deref());
             }
             Stmt::Assign(node) => {
                 let kind = match node.value.as_ref() {
@@ -396,6 +451,12 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 let scope = self.scan.stack.last().copied().unwrap_or(0);
                 let names = node.names.iter().map(|name| (scope, name.as_str()));
                 self.scan.nonlocals.extend(names);
+            }
+            Stmt::Global(node) => {
+                if let Some(&scope) = self.scan.stack.last() {
+                    let names = node.names.iter().map(|name| (scope, name.as_str()));
+                    self.scan.globals.extend(names);
+                }
             }
             Stmt::Import(node) => self.scan.bind_unknown(node.names.iter().map(|alias| {
                 let name = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
@@ -483,20 +544,34 @@ impl<'a> Visitor<'a> for Walker<'a> {
             }
             Expr::StringLiteral(_) | Expr::FString(_) => self.string(expr),
             Expr::Lambda(ast::ExprLambda {
-                parameters: Some(parameters),
-                body,
+                parameters, body, ..
+            }) => {
+                if let Some(parameters) = parameters {
+                    let names: Vec<&str> = parameters.iter().map(|p| p.name().as_str()).collect();
+                    self.scan.hide(&names, body.range());
+                    self.visit_parameters(parameters);
+                }
+                return self.leave_classes(|walker| walker.visit_expr(body));
+            }
+            Expr::ListComp(ast::ExprListComp {
+                generators, elt, ..
+            })
+            | Expr::SetComp(ast::ExprSetComp {
+                generators, elt, ..
+            })
+            | Expr::Generator(ast::ExprGenerator {
+                generators, elt, ..
+            }) => {
+                return self.comprehension(expr.range(), generators, [None, Some(elt)]);
+            }
+            Expr::DictComp(ast::ExprDictComp {
+                generators,
+                key,
+                value,
                 ..
             }) => {
-                let names: Vec<&str> = parameters.iter().map(|p| p.name().as_str()).collect();
-                self.scan.hide(&names, body.range());
-            }
-            Expr::ListComp(ast::ExprListComp { generators, .. })
-            | Expr::SetComp(ast::ExprSetComp { generators, .. })
-            | Expr::Generator(ast::ExprGenerator { generators, .. }) => {
-                self.scan.comprehension(expr.range(), generators);
-            }
-            Expr::DictComp(ast::ExprDictComp { generators, .. }) => {
-                self.scan.comprehension(expr.range(), generators);
+                let items = [key.as_deref(), Some(value)];
+                return self.comprehension(expr.range(), generators, items);
             }
             _ => {}
         }
@@ -521,11 +596,51 @@ fn stored(target: &Expr) -> Vec<&str> {
 }
 
 impl<'a> Walker<'a> {
-    fn enter(&mut self, scope: Scope, stmt: &'a Stmt, generics: Option<&'a ast::TypeParams>) {
+    fn outside(&mut self, decorators: &'a [ast::Decorator], generics: Option<&'a ast::TypeParams>) {
+        for decorator in decorators {
+            self.visit_decorator(decorator);
+        }
+        if let Some(generics) = generics {
+            self.visit_type_params(generics);
+        }
+    }
+
+    fn leave_classes(&mut self, visit: impl FnOnce(&mut Self)) {
+        let stack = &self.scan.stack;
+        let around = stack.iter().rposition(|&scope| !self.scan.is_class(scope));
+        let classes = self.scan.stack.split_off(around.map_or(0, |at| at + 1));
+        visit(self);
+        self.scan.stack.extend(classes);
+    }
+
+    fn comprehension(
+        &mut self,
+        range: TextRange,
+        generators: &'a [ast::Comprehension],
+        items: [Option<&'a Expr>; 2],
+    ) {
+        self.scan.comprehension(range, generators);
+        let Some((first, rest)) = generators.split_first() else {
+            return;
+        };
+        self.visit_expr(&first.iter);
+        self.leave_classes(|walker| {
+            walker.visit_expr(&first.target);
+            first.ifs.iter().for_each(|test| walker.visit_expr(test));
+            rest.iter()
+                .for_each(|next| walker.visit_comprehension(next));
+            items
+                .into_iter()
+                .flatten()
+                .for_each(|item| walker.visit_expr(item));
+        });
+    }
+
+    fn enter(&mut self, scope: Scope, body: &'a [Stmt], generics: Option<&'a ast::TypeParams>) {
         self.scan.generic(scope, generics);
         self.scan.stack.push(scope);
         self.scan.paths.push(self.scan.stack.clone());
-        walk_stmt(self, stmt);
+        self.visit_body(body);
         self.scan.stack.pop();
     }
 

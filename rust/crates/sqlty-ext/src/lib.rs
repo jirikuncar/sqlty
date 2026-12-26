@@ -1854,10 +1854,9 @@ fn call_variants(
     limit: usize,
 ) -> Option<Vec<CallVariants>> {
     use ruff_python_ast::Expr;
-    use ruff_text_size::Ranged;
     use sqlty_python::scopes::Scan;
     use sqlty_python::types::symbols::Source;
-    use sqlty_python::variants::{Found, Variants};
+    use sqlty_python::variants::{Argument, Found, Variants};
 
     detach(py, || {
         let source = Source::new(source, version)?;
@@ -1871,7 +1870,7 @@ fn call_variants(
                 let query: &Expr = &call.arguments.args[0];
                 let at = sqlty_python::calls::query_span(call, query).0;
                 let stack: Vec<_> = scan.stack(scope).iter().map(|s| scan.local(*s)).collect();
-                match shared.of(&stack, call.range(), query, limit, None) {
+                match shared.of(&stack, Argument::new(&scan, call, query), limit, None) {
                     None => (at, false, None, false, None),
                     Some(Found::Unchecked { composed, reason }) => {
                         (at, true, None, composed, reason)

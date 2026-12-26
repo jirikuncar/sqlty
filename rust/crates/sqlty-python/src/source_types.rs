@@ -107,11 +107,8 @@ impl<'a, 's> SourceTypes<'a, 's> {
     }
 
     fn binds(&self, stack: &[Scope], name: &str) -> bool {
-        stack
-            .iter()
-            .filter(|&&scope| !self.scan.is_class(scope))
-            .chain(std::iter::once(&0))
-            .any(|&scope| self.scan.types.contains_key(&(scope, name)))
+        let (_, owner) = self.scan.owner(stack, name);
+        self.scan.types.contains_key(&(owner, name))
     }
 
     fn bound_once(&self, scope: Scope, name: &str) -> bool {
@@ -129,16 +126,14 @@ impl<'a, 's> SourceTypes<'a, 's> {
     }
 
     fn type_of(&self, stack: &[Scope], name: &str) -> Option<String> {
-        let scopes = stack
-            .iter()
-            .rev()
-            .filter(|&&scope| !self.scan.is_class(scope));
-        scopes
-            .chain(std::iter::once(&0))
-            .map(|&scope| (scope, name))
-            .find_map(|key| (self.scan.receivers.get(&key)).or_else(|| self.scan.types.get(&key)))
-            .cloned()
-            .flatten()
+        let held = |scope| {
+            let key = (scope, name);
+            (self.scan.receivers.get(&key)).or_else(|| self.scan.types.get(&key))
+        };
+        let mut visible = self.scan.visible(stack).map(|(_, scope)| scope);
+        let scope =
+            visible.find(|&scope| held(scope).is_some() || self.scan.is_global(scope, name));
+        scope.and_then(held).or_else(|| held(0)).cloned().flatten()
     }
 
     fn variable<'t>(
@@ -146,18 +141,10 @@ impl<'a, 's> SourceTypes<'a, 's> {
         stack: &'t [Scope],
         name: &str,
     ) -> Option<(&'t [Scope], Option<String>, bool)> {
-        let found = stack
-            .iter()
-            .enumerate()
-            .rev()
-            .filter(|&(_, &scope)| !self.scan.is_class(scope))
-            .find_map(|(at, &scope)| Some((at + 1, scope, self.scan.types.get(&(scope, name))?)));
-        let (end, scope, kind) = match found {
-            Some(found) => found,
-            None => (0, 0, self.scan.types.get(&(0, name))?),
-        };
-        let parameter = self.scan.parameters.contains(&(scope, name));
-        Some((&stack[..end], kind.clone(), parameter))
+        let (scopes, owner) = self.scan.owner(stack, name);
+        let kind = self.scan.types.get(&(owner, name))?;
+        let parameter = self.scan.parameters.contains(&(owner, name));
+        Some((scopes, kind.clone(), parameter))
     }
 
     fn attribute_type(&self, stack: &[Scope], name: &str) -> Option<String> {
