@@ -134,7 +134,7 @@ A directory with more than one file reads the first of `sqlty.toml`,
 ## `dialect`
 
 SQL dialect for queries and the schema: `"postgres"` (default), `"sqlite"`,
-`"mysql"`, `"mariadb"`, or another [dialect](engine.md#dialects) sqlparser-rs knows. CLI:
+`"mysql"`, `"mariadb"`, `"cockroachdb"`, or another [dialect](engine.md#dialects) sqlparser-rs knows. CLI:
 `--dialect`, which overrides this key. See
 [Dialects](../guide/schema-inference.md#dialects).
 
@@ -147,8 +147,8 @@ joined by commas. Syntax the oldest allowed version lacks is
 [`unknown-function`](rules/unknown-function.md), each naming the version that adds it. A
 built-in function a later allowed version removed is `unknown-function` too, naming the
 version that removed it. Without a lower bound any version is allowed, so only removed
-functions are reported; without `version` nothing is. With `dialect = "mariadb"`,
-`version` is a configuration error: its function catalog names no release.
+functions are reported; without `version` nothing is. With `dialect = "mariadb"` or
+`"cockroachdb"`, `version` is a configuration error: their function catalogs name no release.
 
 ```toml
 [tool.sqlty]

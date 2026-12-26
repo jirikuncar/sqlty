@@ -17,7 +17,7 @@ impl Analyzer<'_> {
             ) => {
                 self.check_conflict_columns(table, columns, predicate.is_some());
             }
-            (None, OnConflictAction::DoUpdate(update), SqlDialect::Postgres(_))
+            (None, OnConflictAction::DoUpdate(update), SqlDialect::POSTGRES)
                 if !is_do_select(update) =>
             {
                 self.rejects(

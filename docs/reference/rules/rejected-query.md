@@ -44,7 +44,8 @@ function, on the nullable side of an outer join, or `OF` a name that `FROM` does
 
 It also reports what one database rejects though a close one takes it: `RETURNING` in
 MySQL, and in MariaDB `UPDATE ... RETURNING`, the `->` and `->>` operators, `CAST(... AS
-JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(... RETURNING type)`.
+JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(... RETURNING type)`; in CockroachDB
+`MERGE`, `JSON_TABLE`, `TABLESAMPLE` and `AS OF SYSTEM TIME` below the top-level statement.
 
 In a TypeScript template checked by the ESLint plugin with node-postgres or postgres.js, it
 reports a value right after `IN`, which the driver sends as one parameter that PostgreSQL does

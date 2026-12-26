@@ -274,7 +274,9 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
         .get("dialect")
         .and_then(Value::as_str)
         .map(str::parse::<Dialect>);
-    if let (Some(_), Some(Ok(dialect @ Dialect::MARIADB))) = (table.get("version"), dialect) {
+    if let (Some(_), Some(Ok(dialect @ (Dialect::MARIADB | Dialect::COCKROACHDB)))) =
+        (table.get("version"), dialect)
+    {
         return fail(format!(
             "[tool.sqlty] version is not supported with dialect {}: its function catalog names no release",
             dialect.name()

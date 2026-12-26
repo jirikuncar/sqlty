@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::dialect::SqlDialect;
-use super::flavors::Tokens;
+use super::flavors::{flavored, Tokens};
 use super::respell::{respell, respell_words};
 use super::tokens::{apply, tokens, Edit, Kind, Token};
 
@@ -21,16 +21,17 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
     let mut edits = Vec::new();
     let mut respelling = Vec::new();
     fixes(sql, &tokens, dialect, &mut edits);
-    if dialect == SqlDialect::MARIADB {
-        let query = Tokens {
+    let rejected = flavored(
+        &Tokens {
             sql,
             tokens: &tokens,
-        };
-        for i in 0..tokens.len() {
-            respelling.extend(query.sequence_value(i).into_iter().flatten());
-            respelling.extend(query.column_get(i).into_iter().flatten());
-        }
-    }
+        },
+        dialect,
+        match dialect {
+            SqlDialect::MARIADB => &mut respelling,
+            _ => &mut edits,
+        },
+    );
     placeholders(sql, &tokens, dialect, &mut edits);
     in_lists(sql, &tokens, &mut edits);
     respell(sql, &tokens, dialect, &mut respelling);
@@ -57,6 +58,7 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
         source: apply(sql, edits),
         marker,
         moves,
+        rejected,
     }
 }
 
@@ -71,6 +73,7 @@ pub(super) struct Input<'a> {
     respelled: Option<String>,
     marker: usize,
     moves: Vec<(usize, usize, usize)>,
+    pub(super) rejected: Option<&'static str>,
 }
 
 impl Input<'_> {
@@ -121,6 +124,7 @@ impl Input<'_> {
             respelled: self.respelled,
             marker: self.marker,
             moves: self.moves,
+            rejected: self.rejected,
         }
     }
 }

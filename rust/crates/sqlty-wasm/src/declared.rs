@@ -124,7 +124,7 @@ struct Judge {
 
 /// The answer `query` gives for `sql`, read as pgx sends it when `declared` runs it with pgx's
 /// named arguments, or declares parameters for a query that names its placeholders `@name`
-/// and numbers none (`r[hosts.go.placeholders.pgx]`, PostgreSQL only): offsets stay in `sql`,
+/// and numbers none (`r[hosts.go.placeholders.pgx]`, PostgreSQL and CockroachDB only): offsets stay in `sql`,
 /// each parameter answers its `name`, and `pgx` says whether `sql` also numbers placeholders.
 pub fn ask(
     declared: &Declared,

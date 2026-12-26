@@ -111,6 +111,7 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
     let ty = match (&serial, dialect) {
         (_, SqlDialect::Sqlite) | (None, _) => column.data_type.clone(),
         (Some(_), SqlDialect::MySql(_)) => DataType::BigIntUnsigned(None),
+        (Some(_), SqlDialect::COCKROACHDB) => DataType::BigInt(None),
         (Some(integer), _) => integer.clone(),
     };
     let serial = serial.is_some();

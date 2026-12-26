@@ -9,3 +9,7 @@ reasoning = "Generic SQL has no vendor of its own. It reads PostgreSQL's rules, 
 [mariadb]
 extends = ["mysql"]
 reasoning = "MariaDB forked from MySQL and keeps its functions and operators; it has rules of its own only where it differs, such as `NVL` and `SYS_GUID`, which MySQL lacks."
+
+[cockroachdb]
+extends = ["postgres"]
+reasoning = "CockroachDB implements PostgreSQL's SQL; it has rules of its own where its result types differ, such as `/` of two integers giving a DECIMAL, and PostgreSQL's apply otherwise."

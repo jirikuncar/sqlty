@@ -680,7 +680,7 @@ fn settings(
     };
     let version = explicit.unwrap_or(config::supported_python(environment));
     let flagged = dialect_flag.and_then(|name| name.parse::<sqlty_sql::Dialect>().ok());
-    if let (Some(dialect @ sqlty_sql::Dialect::MARIADB), true) =
+    if let (Some(dialect @ (sqlty_sql::Dialect::MARIADB | sqlty_sql::Dialect::COCKROACHDB)), true) =
         (flagged, table.contains_key("version"))
     {
         return Err(format!(

@@ -596,7 +596,7 @@ impl Parsed {
                     .warn(NameDiagnostic::new(Rule::MissingWhere, message));
             }
         }
-        if matches!(self.dialect, SqlDialect::Postgres(_)) && words.locks {
+        if self.dialect == SqlDialect::POSTGRES && words.locks {
             analyzer.check_row_locks(stmt);
         }
         if matches!(self.dialect, SqlDialect::Postgres(_)) && words.guards {
@@ -606,6 +606,7 @@ impl Parsed {
             }
         }
         if let Some(message) = skipped(stmt, &self.placeholders, self.dialect)
+            .or_else(|| self.input.rejected.map(String::from))
             .or_else(|| vendor_syntax::rejected(stmt, self.dialect))
         {
             analyzer.diag.record(Rule::RejectedQuery, message);

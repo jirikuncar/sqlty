@@ -27,6 +27,11 @@ const MARIADB: Manual = Manual {
     published: &[],
 };
 
+const COCKROACHDB: Manual = Manual {
+    base: "https://docs.cockroachlabs.com/docs/v26.4/",
+    published: &[],
+};
+
 const DUCKDB: Manual = Manual {
     base: "https://duckdb.org/docs/{}/sql/functions/",
     published: &[("2.0", 2_000_000)],
@@ -45,6 +50,7 @@ const CLICKHOUSE: Manual = Manual {
 fn manual(dialect: SqlDialect) -> &'static Manual {
     match dialect {
         SqlDialect::POSTGRES => &POSTGRES,
+        SqlDialect::COCKROACHDB => &COCKROACHDB,
         SqlDialect::MYSQL => &MYSQL,
         SqlDialect::MARIADB => &MARIADB,
         SqlDialect::Sqlite => &SQLITE,

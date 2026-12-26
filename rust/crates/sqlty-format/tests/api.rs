@@ -71,17 +71,25 @@ fn every_dialect_is_one_sqruff_knows() {
 }
 
 #[test]
-fn mariadb_is_linted_with_its_own_syntax() {
-    let found = |sql: &str| -> Vec<String> {
+fn mariadb_and_cockroachdb_are_linted_with_their_own_syntax() {
+    let found = |dialect: &str, sql: &str| -> Vec<String> {
         let source = format!("q = \"--sql\\n{sql}\"\n");
-        lint_source(&source, "mariadb", &style(), None)
+        lint_source(&source, dialect, &style(), None)
             .into_iter()
             .map(|found| found.code.to_string())
             .collect()
     };
-    let returning = "INSERT INTO t (a) VALUES (1) RETURNING a";
-    assert_eq!(found(returning), Vec::<String>::new());
-    assert_eq!(found("SELECT DISTINCT(a) FROM t"), ["ST08"]);
+    for (dialect, sql) in [
+        ("mariadb", "INSERT INTO t (a) VALUES (1) RETURNING a"),
+        ("cockroachdb", "SELECT a::INT FROM t"),
+    ] {
+        assert_eq!(found(dialect, sql), Vec::<String>::new(), "{dialect}");
+        assert_eq!(
+            found(dialect, "SELECT DISTINCT(a) FROM t"),
+            ["ST08"],
+            "{dialect}"
+        );
+    }
 }
 
 #[test]

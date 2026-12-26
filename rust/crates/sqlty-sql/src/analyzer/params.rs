@@ -19,6 +19,7 @@ use crate::catalog::fold;
 use crate::diagnostics::Diagnostics;
 use crate::placeholders::Styles;
 
+use super::ast::case_results;
 use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
@@ -141,7 +142,7 @@ impl Hints {
         }
     }
 
-    fn add_shifted(&mut self, index: usize, typed: Typed) {
+    fn add_shifted(&mut self, index: usize, typed: Typed, untyped: Option<&'static str>) {
         if !is_typed(&typed) {
             return;
         }
@@ -160,7 +161,7 @@ impl Hints {
             .is_some_and(|hint| hint.typed.python.is_some());
         self.add(index, typed, Nullability::Unknown);
         if !typed_before {
-            self.0.entry(index).or_default().untyped = Some("INTERVAL");
+            self.0.entry(index).or_default().untyped = untyped;
         }
     }
 
@@ -761,7 +762,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn hint_untyped_text(&self, value: &Expr, table: &str, column: &str, out: &mut Hints) {
-        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
+        if self.dialect != SqlDialect::POSTGRES {
             return;
         }
         let Some(index) = self.param_index(value) else {
@@ -787,7 +788,11 @@ impl<'a> Analyzer<'a> {
             return;
         };
         if let Some(col) = self.schema.column(table, column).flatten() {
-            out.add_shifted(index, col.typed(self.dialect));
+            let untyped = match self.dialect {
+                SqlDialect::COCKROACHDB => None,
+                _ => Some("INTERVAL"),
+            };
+            out.add_shifted(index, col.typed(self.dialect), untyped);
         }
     }
 
@@ -857,7 +862,7 @@ impl<'a> Analyzer<'a> {
             return;
         };
         let Ok(typed) = self.expr(other, scope);
-        out.add_shifted(index, typed);
+        out.add_shifted(index, typed, Some("INTERVAL"));
     }
 
     fn shifted_placeholder(&self, shifted: &Expr, scope: &Scope) -> Option<usize> {
@@ -1042,10 +1047,7 @@ impl<'a> Analyzer<'a> {
                 else_result,
                 ..
             } => {
-                let results = conditions
-                    .iter()
-                    .map(|when| &when.result)
-                    .chain(else_result.as_deref());
+                let results = case_results(conditions, else_result.as_deref());
                 let mut placeholders = BTreeSet::new();
                 let mut others = Vec::new();
                 for result in results {

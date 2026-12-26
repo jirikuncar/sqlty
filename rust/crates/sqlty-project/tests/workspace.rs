@@ -1361,7 +1361,7 @@ fn a_dialect_flag_without_releases_rejects_a_configured_version() {
     let root = disk_project("versioned-flag", &[("sqlty.toml", "version = \">=16\"\n")]);
     let options = Options {
         flags: Flags {
-            dialect: Some("mariadb".to_string()),
+            dialect: Some("cockroachdb".to_string()),
             ..Flags::default()
         },
         discovery: Discovery::new(Box::new(Disk), &root),
@@ -1374,7 +1374,7 @@ fn a_dialect_flag_without_releases_rejects_a_configured_version() {
         .and_then(|mut workspace| workspace.settings(&root.join("q.py")).map(|_| ()))
         .err();
     assert!(error.is_some_and(|error| {
-        error.contains("version is not supported with --dialect mariadb")
+        error.contains("version is not supported with --dialect cockroachdb")
     }));
     fs::remove_dir_all(&root).expect("removes");
 }

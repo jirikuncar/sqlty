@@ -375,6 +375,12 @@ fn query_answers_typescript_types_by_the_driver_of_the_dialect() {
             ]
             .as_slice(),
         ),
+        (
+            "cockroachdb",
+            "CREATE TABLE t (n INT NOT NULL, small INT4 NOT NULL, name STRING NOT NULL, doc JSONB NOT NULL, at TIMESTAMPTZ NOT NULL, u UUID NOT NULL);",
+            "SELECT n, small, name, doc, at, u FROM t",
+            ["string", "number", "string", "unknown", "Date", "string"].as_slice(),
+        ),
     ];
     for (dialect, schema, sql, expected) in cases {
         let request = json!({"op": "query", "sql": sql, "schema": schema, "dialect": dialect, "typescript": {}});
@@ -411,6 +417,11 @@ fn query_rejects_a_typescript_driver_of_another_dialect() {
             "mariadb",
             "pg",
             "driver \"pg\" does not fit dialect \"mariadb\"; use \"mysql2\"",
+        ),
+        (
+            "cockroachdb",
+            "mysql2",
+            "driver \"mysql2\" does not fit dialect \"cockroachdb\"; use \"postgres\"",
         ),
     ];
     for (dialect, driver, error) in cases {
@@ -758,6 +769,13 @@ fn go_types_are_those_the_driver_of_the_dialect_uses() {
     let mariadb = go("mariadb", "SELECT ok FROM t WHERE ok = ?");
     assert_eq!(mariadb["database"], "MariaDB");
     assert_eq!(mariadb["params"][0]["placeholder"], "1");
+    let cockroachdb = go("cockroachdb", "SELECT price FROM t WHERE id = $1");
+    assert_eq!(cockroachdb["database"], "CockroachDB");
+    assert_eq!(cockroachdb["params"][0]["placeholder"], "$1");
+    assert_eq!(
+        cockroachdb["columns"][0]["types"],
+        json!(["pgtype.Numeric", "float64", "string"])
+    );
     assert_eq!(
         ask(&json!({"op": "query", "sql": "SELECT 1"})).get("database"),
         None

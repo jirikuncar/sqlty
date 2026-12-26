@@ -16,6 +16,7 @@
 //! and [explicit locking](https://www.postgresql.org/docs/17/explicit-locking.html). Every lock
 //! a statement takes that blocks writes is named with its mode and what that mode blocks.
 
+mod dynamic_execute;
 mod locks;
 mod subjects;
 pub(crate) mod volatility;
@@ -224,6 +225,7 @@ impl Model {
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
             if new {
+                found.extend(dynamic_execute::judge(&stmt, &span));
                 found.extend(subjects::judge(
                     &stmt,
                     parsed.as_ref(),

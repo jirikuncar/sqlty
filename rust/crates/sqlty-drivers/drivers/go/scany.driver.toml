@@ -2,7 +2,7 @@
 id = "go.scany"
 language = "go"
 package = "github.com/georgysavva/scany/v2"
-dialects = ["postgres", "mysql", "sqlite", "mariadb"]
+dialects = ["postgres", "mysql", "sqlite", "mariadb", "cockroachdb"]
 reference = "scany v2 documentation, packages pgxscan and sqlscan"
 docs = "https://pkg.go.dev/github.com/georgysavva/scany/v2"
 versions = ">=2.0"

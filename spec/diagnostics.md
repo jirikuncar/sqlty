@@ -85,8 +85,8 @@ Verified by: tests/test_docs.py::test_a_rule_that_ships_off_says_why
 r[diagnostics.rules.schema-needed]
 Name rules other than `unsupported-syntax`, `duplicate-alias` and `rejected-query` MUST be
 judged only when a schema is configured, and tables, columns and ambiguity only in the
-`postgres`, `mysql`, `sqlite` and `mariadb` dialects.
-Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/mdtest/mariadb/mariadb.md
+`postgres`, `mysql`, `sqlite`, `mariadb` and `cockroachdb` dialects.
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[diagnostics.rules.no-guess]
 A suggestion or fix MUST be offered only when it is unambiguous: a tie between candidate
@@ -165,9 +165,10 @@ Each statement is judged against the baseline's `migrations` with the earlier st
 applied, never against `schema`; a table they never create counts as existing. A baseline
 without `migrations` judges nothing. Without `migrations` no statement is judged, and
 `breaking` MUST say so once for a PostgreSQL schema unless `--quiet`. The rules state
-PostgreSQL's locks, so migrations of another dialect MUST NOT be judged. `breaking --fix` MUST
+PostgreSQL's locks, so migrations of another dialect, `cockroachdb` included, MUST NOT be
+judged. `breaking --fix` MUST
 apply only their fixes.
-Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-cli/tests/native.rs::migrations_of_another_dialect_are_not_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, docs/migration-safety.md
+Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-cli/tests/native.rs::migrations_of_another_dialect_are_not_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/dynamic_execute.md, docs/migration-safety.md
 
 r[diagnostics.migrations.default-volatility]
 When a migration adds a column with a `DEFAULT` to a table that has rows, each function the
@@ -198,6 +199,33 @@ report one that calls an unclassified function, naming the first in source order
 whose functions are all non-volatile, `ALTER COLUMN ... SET DEFAULT`, and a column added to a
 table created earlier in the migrations MUST NOT be reported.
 Verified by: tests/mdtest/check/migrations/default_volatility.md, docs/reference/rules/unknown-default-volatility.md, docs/reference/rules/table-rewrite.md
+
+r[diagnostics.migrations.dynamic-execute]
+`dynamic-execute` MUST report a new `CREATE FUNCTION` or `CREATE PROCEDURE` in
+`LANGUAGE plpgsql`, once per input parameter (`IN`, `INOUT`, `VARIADIC`) of a text type
+(`text`, `varchar`, `char`, `bpchar`, `name`, `citext`, or an array of one) whose value can reach
+(`r[diagnostics.migrations.dynamic-execute.flow]`) the SQL of an `EXECUTE` unquoted: `EXECUTE`,
+`RETURN QUERY EXECUTE`, `FOR ... IN EXECUTE` or `OPEN ... FOR EXECUTE`, never its `USING`.
+Verified by: tests/mdtest/check/migrations/dynamic_execute.md, docs/reference/rules/dynamic-execute.md, rust/crates/sqlty-sql/tests/dynamic_execute.rs
+
+r[diagnostics.migrations.dynamic-execute.flow]
+A parameter's value MUST be followed through `||`, `COLLATE`, a cast to a text type, a
+subscript, `ARRAY[...]`, the results of `CASE`, the format string of `format` and, when that is
+constant, its `%s` arguments, `concat`, `concat_ws`, `coalesce`, `lower`, `upper`, `trim`,
+`btrim`, `ltrim`, `rtrim`, `substr`, `substring`, `left`, `right`, `array_to_string`, the first
+argument of `nullif`, the first and third of `replace`, and into a variable by `:=`, `=`,
+`DEFAULT`, `ALIAS FOR`, `FOREACH ... IN ARRAY` and a `SELECT ... INTO` of one value without a
+`FROM`. It ends at a variable or parameter declared of another type, `%TYPE` included, and at
+any other expression, so at `quote_ident`, `quote_literal`,
+`quote_nullable`, `%I`, `%L` and `::regclass`. An assignment, another `INTO` and a `FOR` target
+replace what the variable held. After an `IF`, `CASE`, loop or exception handler a variable
+holds what it held before or what any branch left in it; a declared variable ends with its
+block. Nothing is reported for what is not followed: a value one pass of a loop leaves for the
+next, one overwritten later in the branch that an `EXIT` or an exception leaves early, a check that raises before the `EXECUTE`, a `VARIADIC` argument, an assignment to an
+element or a field, a body that is not `$$...$$` or `'...'`, an expression with more than 1,000
+punctuation characters, and what follows blocks nested over 100 deep. The cost MUST be linear
+in the size of the function.
+Verified by: tests/mdtest/check/migrations/dynamic_execute.md, docs/reference/rules/dynamic-execute.md, rust/crates/sqlty-sql/tests/dynamic_execute.rs
 
 r[diagnostics.migrations.locks]
 A diagnostic of `missing-concurrently`, `table-rewrite`, `constraint-scan`,
