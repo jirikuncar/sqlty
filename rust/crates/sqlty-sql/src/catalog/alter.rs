@@ -114,6 +114,18 @@ impl Loader {
                 changed.push((child, table));
             }
         }
+        let renames = |op: &AlterTableOperation| {
+            matches!(
+                op,
+                AlterTableOperation::RenameColumn { .. } | AlterTableOperation::ChangeColumn { .. }
+            )
+        };
+        if alter.operations.iter().any(renames) {
+            let names = changed
+                .iter()
+                .map(|(name, _)| (name.clone(), self.at.start));
+            self.renamed.extend(names);
+        }
         for (name, mut table) in changed {
             table.unknown |= unsupported;
             if matches!(self.relations.get(&name), Some(Rel::Table(old)) if **old == table) {

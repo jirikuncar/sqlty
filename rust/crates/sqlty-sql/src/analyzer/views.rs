@@ -1,12 +1,13 @@
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use crate::column::Column;
-use crate::diagnostics::{Diagnostics, Rule};
+use crate::diagnostics::Diagnostics;
 
-use super::context::{Analyzer, Carried, JudgedView};
-use super::names::{alias_name, object_name};
+use super::context::{Analyzer, Carried, Hidden, JudgedView};
+use super::names::alias_name;
 use super::{SchemaData, SqlDialect};
 
 pub(crate) fn empty(dialect: SqlDialect) -> &'static SchemaData {
@@ -46,37 +47,36 @@ fn rename(columns: &mut [Column], view: &sqlparser::ast::CreateView, dialect: Sq
 
 #[derive(Default)]
 pub(crate) struct TenantView {
-    pub(crate) carried: Option<Carried>,
-    pub(crate) unpinned: Vec<String>,
+    pub(crate) carried: Carried,
+    pub(crate) hidden: Hidden,
 }
 
 pub(crate) fn judge_view(
     catalog: &SchemaData,
     dialect: SqlDialect,
     view: &sqlparser::ast::CreateView,
+    returned: &[String],
+    stored: bool,
 ) -> TenantView {
+    let judged = Rc::new(JudgedView {
+        stored,
+        hidden: RefCell::default(),
+    });
     let mut analyzer = Analyzer::new(catalog, dialect);
     analyzer.diag = Diagnostics::collecting();
-    analyzer.view = Some(Rc::new(JudgedView {
-        name: object_name(&view.name),
-        materialized: view.materialized,
-    }));
+    analyzer.view = Some(Rc::clone(&judged));
     analyzer.tenant_sink = analyzer.tenant_sink(&view.query);
     let Ok(Some(mut columns)) = analyzer.query_columns(&view.query, None) else {
         return TenantView::default();
     };
     rename(&mut columns, view, dialect);
-    let mut carried = analyzer.carried(&columns);
-    if let Some(carried) = &mut carried {
-        let mut met = HashSet::new();
-        (carried.unpinned).retain(|found| met.insert(found.alternatives.clone()));
-    }
-    let found = analyzer.diag.located().into_iter();
-    TenantView {
-        carried,
-        unpinned: found
-            .filter(|(found, _)| found.rule == Rule::TenantScope)
-            .map(|(found, _)| found.message)
-            .collect(),
-    }
+    let mut carried = analyzer.carried(&columns).unwrap_or_default();
+    let mut met = HashSet::new();
+    (carried.unpinned).retain(|found| met.insert(found.alternatives.clone()));
+    let names: HashSet<String> = (returned.iter())
+        .map(|name| analyzer.column_key(name))
+        .collect();
+    let mut hidden = carried.returned_by(|column| names.contains("*") || names.contains(column));
+    hidden.append(&mut judged.hidden.borrow_mut());
+    TenantView { carried, hidden }
 }

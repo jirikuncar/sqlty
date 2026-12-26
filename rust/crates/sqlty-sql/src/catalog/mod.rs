@@ -225,6 +225,15 @@ enum Relation {
     Unknown,
 }
 
+impl Relation {
+    fn view(&self) -> Option<&[Column]> {
+        match self {
+            Relation::View(columns) => Some(columns),
+            _ => None,
+        }
+    }
+}
+
 /// The resolved schema the analyzer reads, built by
 /// [`load_schema_with_skipped`](crate::analyzer::load_schema_with_skipped); cloning it is
 /// cheap. Each named database shares the data of a schema it loads with another.

@@ -13,7 +13,7 @@ use sqlparser::ast::{
 };
 
 use super::ast::{conjuncts, strip};
-use super::context::{Analyzer, Branch, Carried, TenantSink, Unpinned};
+use super::context::{Analyzer, Branch, Carried, Hidden, TenantSink, Unpinned};
 use super::grouping::has_aggregate;
 use super::names::{object_name, table_key};
 use super::sources::{any_merging_join, relation_name, Scope};
@@ -27,6 +27,34 @@ type Node = (String, String);
 struct Pins {
     pinned: Vec<Node>,
     arcs: HashMap<Node, Vec<Node>>,
+}
+
+impl Carried {
+    pub(crate) fn hiding(mut self, hidden: impl Iterator<Item = (String, String)>) -> Self {
+        self.unpinned.extend(hidden.map(|(table, key)| Unpinned {
+            message: String::new(),
+            table,
+            key,
+            span: sqlparser::tokenizer::Span::empty(),
+            alternatives: Vec::new(),
+        }));
+        self
+    }
+
+    pub(super) fn returned_by(&mut self, returns: impl Fn(&str) -> bool) -> Hidden {
+        let mut hidden = Hidden::new();
+        self.unpinned.retain_mut(|found| {
+            for options in found.alternatives.iter_mut().flatten() {
+                options.retain(|(_, column)| returns(column));
+            }
+            (found.alternatives).retain(|key| key.iter().all(|options| !options.is_empty()));
+            if found.alternatives.is_empty() {
+                hidden.insert((found.table.clone(), found.key.clone()));
+            }
+            !found.alternatives.is_empty()
+        });
+        hidden
+    }
 }
 
 impl<N> Unpinned<N> {
@@ -283,16 +311,14 @@ impl Analyzer<'_> {
     }
 
     fn report(&self, unpinned: Vec<Unpinned<Node>>) {
+        if let Some(view) = &self.view {
+            let hidden = unpinned.into_iter().map(|found| (found.table, found.key));
+            view.hidden.borrow_mut().extend(hidden);
+            return;
+        }
         for found in unpinned {
             let _at = self.diag.at(found.span);
-            let message = match &self.view {
-                Some(view) => format!(
-                    "view `{}` reads every tenant's `{}`, and no query can pin {} through it",
-                    view.name, found.table, found.key
-                ),
-                None => found.message,
-            };
-            self.diag.record(Rule::TenantScope, message);
+            self.diag.record(Rule::TenantScope, found.message);
         }
     }
 
@@ -685,14 +711,17 @@ impl Analyzer<'_> {
     }
 
     fn names_tenant(&self, value: &Expr) -> bool {
-        let stored = self.view.as_ref().is_some_and(|view| view.materialized);
-        is_parameter(value) || !stored && self.schema.catalog().is_session_value(value)
+        is_parameter(value) || !self.stored() && self.schema.catalog().is_session_value(value)
+    }
+
+    fn stored(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| view.stored)
     }
 
     fn carried_by(&self, table: &str) -> Option<&Carried> {
         match self.virtuals.contains_key(table) {
             true => self.virtuals.carried(table),
-            false => self.schema.catalog().tenant_view(table),
+            false => self.schema.catalog().tenant_view(table, self.stored()),
         }
     }
 
@@ -749,7 +778,8 @@ impl Analyzer<'_> {
             };
             let (short, verb) = (object_name(name), verb(&reference));
             let catalog = self.schema.catalog();
-            for inner in catalog.tenant_view(table).iter().flat_map(|v| &v.unpinned) {
+            let carried = catalog.tenant_view(table, self.stored());
+            for inner in carried.iter().flat_map(|view| &view.unpinned) {
                 let keys = inner.alternatives.iter().map(|key| {
                     let columns = key.iter().filter_map(|options| options.first());
                     columns.map(|(_, column)| column.as_str())

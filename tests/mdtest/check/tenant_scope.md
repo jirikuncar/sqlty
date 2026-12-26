@@ -666,6 +666,8 @@ CREATE VIEW late_ids AS SELECT id, org_id FROM late;
 CREATE VIEW all_stays AS SELECT id, from_org, to_org FROM stays;
 CREATE VIEW counted AS SELECT org_id, count(*) AS n FROM projects GROUP BY org_id;
 ALTER TABLE late ADD FOREIGN KEY (org_id) REFERENCES orgs;
+CREATE VIEW mine AS SELECT org_id, name FROM projects WHERE org_id = current_setting('app.org_id')::int;
+CREATE MATERIALIZED VIEW stored_mine AS SELECT org_id, name FROM mine;
 CREATE VIEW replaced AS SELECT name FROM projects;
 CREATE OR REPLACE VIEW replaced AS SELECT name, org_id FROM projects;
 CREATE VIEW dropped AS SELECT name FROM projects;
@@ -737,6 +739,13 @@ leaked_cte = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM all_pro
 # error:
 hidden = SQL[tuple[int]]("--sql\nWITH all_projects AS (SELECT 1 AS id) SELECT id FROM all_projects")
 
+# A session value in a view does not pin the key of a materialized view that reads it.
+# error: [tenant-scope] "`projects` is read through `stored_mine` without `stored_mine.org_id = <parameter>`"
+stored = SQL[tuple[str]]("--sql\nSELECT name FROM stored_mine")
+
+# error:
+session_view = SQL[tuple[str]]("--sql\nSELECT name FROM mine")
+
 # Writes through a view
 # error: [tenant-scope] "`projects` is updated through `all_projects` without `all_projects.org_id = <parameter>`"
 update = SQL("--sql\nUPDATE all_projects SET name = %s WHERE id = %s")
@@ -798,6 +807,50 @@ CREATE VIEW tenant_projects AS SELECT name FROM projects WHERE org_id = (SELECT 
 CREATE MATERIALIZED VIEW stored_projects AS SELECT org_id, name FROM projects;
 -- error: [tenant-scope] "view `refreshed` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
 CREATE MATERIALIZED VIEW refreshed AS SELECT name FROM projects WHERE org_id = current_setting('app.org_id')::int;
+```
+
+Nor does it when the materialized view reads a view that pins the key with one.
+
+```sql schema
+CREATE TABLE orgs (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+CREATE VIEW mine AS SELECT org_id, name FROM projects WHERE org_id = current_setting('app.org_id')::int;
+CREATE VIEW my_names AS SELECT name FROM mine;
+-- error: [tenant-scope] "view `refreshed` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE MATERIALIZED VIEW refreshed AS SELECT name FROM mine;
+-- error: [tenant-scope] "view `refreshed_names` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE MATERIALIZED VIEW refreshed_names AS SELECT name FROM my_names;
+CREATE MATERIALIZED VIEW refreshed_projects AS SELECT org_id, name FROM mine;
+```
+
+A view is reported once per table it hides.
+
+```sql schema
+CREATE TABLE orgs (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+CREATE TABLE sites (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs);
+-- error: [tenant-scope] "view `both` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+-- error: [tenant-scope] "view `both` reads every tenant's `sites`, and no query can pin `sites.org_id` through it"
+CREATE VIEW both AS SELECT p.name FROM projects p JOIN sites s ON s.id = p.id;
+```
+
+A view keeps the columns its table had when it was created, so a key added later is hidden. A
+view whose table or its column was renamed since is not judged.
+
+```sql schema
+CREATE TABLE orgs (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE late (id SERIAL PRIMARY KEY, name TEXT NOT NULL);
+-- error: [tenant-scope] "view `starred` reads every tenant's `late`, and no query can pin `late.org_id` through it"
+CREATE VIEW starred AS SELECT * FROM late;
+ALTER TABLE late ADD COLUMN org_id INTEGER REFERENCES orgs;
+CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+CREATE VIEW by_column AS SELECT org_id, name FROM projects;
+ALTER TABLE projects RENAME COLUMN org_id TO tenant_id;
+CREATE VIEW by_table AS SELECT name FROM projects;
+ALTER TABLE projects RENAME TO old_projects;
+CREATE TABLE projects (id SERIAL PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs, name TEXT NOT NULL);
+-- error: [tenant-scope] "view `after` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"
+CREATE VIEW after AS SELECT name FROM projects;
 ```
 
 Views that read each other, which no database accepts, are each judged once.

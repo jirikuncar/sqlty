@@ -74,10 +74,7 @@ impl<'a> Lookup<'a> {
     }
 
     pub(crate) fn view(&self, name: &str) -> Option<&'a [Column]> {
-        match self.find(name)? {
-            Relation::View(columns) => Some(columns),
-            _ => None,
-        }
+        self.find(name)?.view()
     }
 
     pub(crate) fn defines(&self, name: &str) -> bool {

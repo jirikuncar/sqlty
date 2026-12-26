@@ -256,6 +256,7 @@ pub(super) struct Loader {
     pub(super) at: Range<usize>,
     pub(super) defined: FxHashMap<String, Defined>,
     pub(super) views: FxHashMap<String, LoadedView>,
+    pub(super) renamed: FxHashMap<String, usize>,
     pub(super) instead: FxHashMap<String, Vec<InsteadOf>>,
 }
 
@@ -294,6 +295,7 @@ impl Loader {
             at: 0..0,
             defined: FxHashMap::default(),
             views: FxHashMap::default(),
+            renamed: FxHashMap::default(),
             instead: FxHashMap::default(),
         }
     }
@@ -324,6 +326,7 @@ impl Loader {
             at: 0..0,
             defined: FxHashMap::default(),
             views: self.views.clone(),
+            renamed: FxHashMap::default(),
             instead: self.instead.clone(),
         }
     }
@@ -422,6 +425,7 @@ impl Loader {
     }
 
     pub(super) fn move_relation(&mut self, from: &str, to: String) {
+        self.renamed.insert(from.to_string(), self.at.start);
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
             defined

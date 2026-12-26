@@ -12,11 +12,12 @@ use crate::finding::Finding;
 use super::names::{lookup_key, name_key};
 use super::read::view_at;
 use super::state::Loader;
-use super::{Catalog, Relation};
+use super::{short_name, Catalog};
 
 #[derive(Clone, Default)]
 pub(crate) struct TenantViews {
     carried: FxHashMap<Arc<str>, Carried>,
+    stored: FxHashMap<Arc<str>, Carried>,
     findings: Vec<Finding>,
 }
 
@@ -25,16 +26,18 @@ struct Defined {
     at: ops::Range<usize>,
     path: Arc<Vec<String>>,
     view: ast::CreateView,
+    returned: Vec<String>,
 }
 
 impl Catalog {
-    pub(crate) fn tenant_view(&self, name: &str) -> Option<&Carried> {
-        let views = &self.tenant_views.carried;
-        if views.is_empty() {
+    pub(crate) fn tenant_view(&self, name: &str, stored: bool) -> Option<&Carried> {
+        let views = &self.tenant_views;
+        if views.carried.is_empty() {
             return None;
         }
         let key = lookup_key(&self.relations, &self.search_path, self.norm(name))?;
-        views.get(key)
+        let refreshed = stored.then(|| views.stored.get(key)).flatten();
+        refreshed.or_else(|| views.carried.get(key))
     }
 
     /// The views that read a tenant table of every tenant and leave no query a way to pin
@@ -48,17 +51,28 @@ impl Catalog {
             return;
         }
         let views = self.defined_views(loader, schema_sql);
+        let refreshed = views.iter().any(|defined| defined.view.materialized);
         let own_path = self.search_path.clone();
         for defined in self.reading_order(&views, loader.dialect) {
             self.search_path.clone_from(&defined.path);
-            let TenantView { carried, unpinned } = judge_view(self, loader.dialect, &defined.view);
-            if let Some(carried) = carried {
-                let key = Arc::clone(&defined.key);
-                self.tenant_views.carried.insert(key, carried);
+            if self.renamed_since(defined, loader) {
+                continue;
             }
-            let found = unpinned.into_iter().map(|message| Finding {
+            let stored = defined.view.materialized;
+            let TenantView { carried, hidden } = self.judge(defined, loader.dialect, stored);
+            if refreshed && !stored {
+                let view = self.judge(defined, loader.dialect, true);
+                let by_session = view.hidden.difference(&hidden).cloned();
+                let carried = view.carried.hiding(by_session);
+                (self.tenant_views.stored).insert(Arc::clone(&defined.key), carried);
+            }
+            (self.tenant_views.carried).insert(Arc::clone(&defined.key), carried);
+            let name = short_name(&defined.key);
+            let found = hidden.into_iter().map(|(table, key)| Finding {
                 rule: Rule::TenantScope,
-                message,
+                message: format!(
+                    "view `{name}` reads every tenant's `{table}`, and no query can pin {key} through it"
+                ),
                 span: defined.at.clone(),
                 fix: Vec::new(),
             });
@@ -69,11 +83,31 @@ impl Catalog {
         self.tenant_views.findings.sort_by_key(start);
     }
 
+    fn judge(&self, defined: &Defined, dialect: SqlDialect, stored: bool) -> TenantView {
+        judge_view(self, dialect, &defined.view, &defined.returned, stored)
+    }
+
+    fn renamed_since(&self, defined: &Defined, loader: &Loader) -> bool {
+        if loader.renamed.is_empty() {
+            return false;
+        }
+        let renamed = |name: &ast::ObjectName| {
+            let name = name_key(name, loader.dialect);
+            let key = lookup_key(&self.relations, &defined.path, self.norm(&name));
+            key.and_then(|key| loader.renamed.get(key))
+                .is_some_and(|at| *at > defined.at.start)
+        };
+        let found = ast::visit_relations(&defined.view.query, |name| match renamed(name) {
+            true => ControlFlow::Break(()),
+            false => ControlFlow::Continue(()),
+        });
+        found.is_break()
+    }
+
     fn defined_views(&self, loader: &Loader, schema_sql: &str) -> Vec<Defined> {
-        let known = |key: &&Arc<str>| matches!(self.relations.get(*key), Some(Relation::View(_)));
         let mut views: Vec<Defined> = (self.index.relations.by_key.iter())
-            .filter(known)
             .filter_map(|key| {
+                let columns = self.relations.get(key)?.view()?;
                 let loaded = loader.views.get(&**key)?;
                 let at = loader.defined.get(&**key)?.at.clone();
                 let text = schema_sql.get(at.clone())?;
@@ -81,6 +115,7 @@ impl Catalog {
                     key: Arc::clone(key),
                     view: view_at(text, loader.dialect)?,
                     path: Arc::clone(&loaded.path),
+                    returned: columns.iter().map(|column| column.name.clone()).collect(),
                     at,
                 })
             })

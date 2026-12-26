@@ -127,8 +127,8 @@ CREATE VIEW project_names AS SELECT id, name FROM projects;
 
 `SELECT name FROM all_projects` is reported where it is written, and
 `SELECT name FROM all_projects WHERE org_id = %s` is not. A session value pins the key of
-`my_projects`, but not of a materialized view, whose rows are those of the session that
-refreshed it. For a view that spans tenants on purpose, write
+`my_projects`, but not of a materialized view, nor of one that reads `my_projects`, whose rows
+are those of the session that refreshed it. For a view that spans tenants on purpose, write
 `-- sqlty: ignore[tenant-scope]` on the line above it.
 
 A `LEFT JOIN`'s `ON` pins the joined table only, since every row of the left side is
@@ -221,6 +221,6 @@ reads it does not reach it, so pin the key inside the CTE. The `AND` condition o
 `MERGE` clause does not pin a key. A write that sets the tenant key through a view is not
 judged, nor is a table created from a query. A view of `SELECT *` over a `USING` or `NATURAL`
 join counts as not returning the key: list its columns. A view changed by `ALTER VIEW` is not
-judged. SQLTy can't see whether the
+judged, nor is one whose table, or a column of it, was renamed after it. SQLTy can't see whether the
 application sets a session value to the current tenant.
 The rule runs for PostgreSQL, MySQL and SQLite, the dialects whose names SQLTy checks.

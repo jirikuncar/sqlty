@@ -1178,6 +1178,13 @@ fn tenant_scope_reports_a_view_where_its_key_can_be_pinned() {
         CREATE VIEW newest AS SELECT org_id FROM projects LIMIT 1;
         CREATE VIEW mine AS SELECT name FROM projects WHERE org_id = current_setting('app.org')::int;
         CREATE MATERIALIZED VIEW stored AS SELECT name FROM projects WHERE org_id = current_setting('app.org')::int;
+        CREATE MATERIALIZED VIEW stored_mine AS SELECT name FROM mine;
+        CREATE TABLE late (name TEXT);
+        CREATE VIEW starred AS SELECT * FROM late;
+        ALTER TABLE late ADD COLUMN org_id INT REFERENCES orgs;
+        CREATE TABLE old (org_id INT REFERENCES orgs, name TEXT);
+        CREATE VIEW kept AS SELECT name FROM old;
+        ALTER TABLE old RENAME COLUMN name TO title;
         CREATE TABLE copied AS SELECT name FROM projects;
         CREATE VIEW written AS INSERT INTO projects VALUES (1, 'a');
         CREATE VIEW listed AS TABLE projects;
@@ -1199,6 +1206,8 @@ fn tenant_scope_reports_a_view_where_its_key_can_be_pinned() {
             ("CREATE VIEW names", "view `names` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"),
             ("CREATE VIEW newest", "view `newest` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"),
             ("CREATE MATERIALIZED VIEW stored", "view `stored` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"),
+            ("CREATE MATERIALIZED VIEW stored_mine", "view `stored_mine` reads every tenant's `projects`, and no query can pin `projects.org_id` through it"),
+            ("CREATE VIEW starred", "view `starred` reads every tenant's `late`, and no query can pin `late.org_id` through it"),
         ]
     );
     let found = |sql: &str| -> Vec<String> {

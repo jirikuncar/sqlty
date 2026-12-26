@@ -77,7 +77,7 @@ before `V10__`). Types MUST come from `schema` when it is set, else from `migrat
 replayed in order, in every host; the two are not compared. Only `migrations` is judged by
 the Migration, Schema style and Security rules (`r[diagnostics.migrations]`); `schema` never
 is, whatever its first lines say. `sqlty check` judges the state (`tenant-policy`,
-`permissive-policy`, `user-editable-policy`), so it keeps reading `schema`. Down migrations
+`permissive-policy`, `user-editable-policy`, and `tenant-scope` of its views), so it keeps reading `schema`. Down migrations
 are left out by the paths the user writes (`db/migrations/*.up.sql`); a file that holds
 both up and down sections is read whole. A file of either, named on the command line,
 checks the project that configures it.

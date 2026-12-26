@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -321,7 +321,7 @@ impl SubqueryMemo {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Carried {
     pub(super) pinned: Vec<String>,
     pub(super) unpinned: Vec<Unpinned<(String, String)>>,
@@ -351,9 +351,11 @@ impl Barred {
     }
 }
 
+pub(crate) type Hidden = BTreeSet<(String, String)>;
+
 pub(super) struct JudgedView {
-    pub(super) name: String,
-    pub(super) materialized: bool,
+    pub(super) stored: bool,
+    pub(super) hidden: RefCell<Hidden>,
 }
 
 pub(super) struct TenantSink {
