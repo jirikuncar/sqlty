@@ -2,8 +2,8 @@
 id = "python.asyncpg"
 language = "python"
 package = "asyncpg"
-dialects = ["postgres"]
-behaviours = ["untyped-parameters"]
+dialects = ["postgres", "cockroachdb"]
+behaviours = ["json-codecs", "untyped-parameters"]
 via = ["acquire"]
 rows = "`asyncpg.Record`s"
 typed-rows = "`sqlty.drivers.asyncpg.fetch`"

@@ -10,7 +10,7 @@ use crate::analyzer::SqlDialect;
 
 use super::columns::{
     apply_check, check_narrows, discriminating, mark_primary_key, nonnull_groups, raw_column,
-    unique_key,
+    unique_columns, unique_key,
 };
 use super::names::{fold, parts};
 use super::policies;
@@ -488,6 +488,7 @@ pub(super) fn alter_op(
                     column_position.as_ref(),
                 )?;
                 named_not_null(table, column_def, dialect);
+                table.unique.extend(unique_columns(column_def, dialect));
             }
         }
         AlterTableOperation::ModifyColumn {
@@ -571,7 +572,7 @@ pub(super) fn alter_op(
                 column.at = 0..0;
                 column.ident = match new_column_name.quote_style {
                     Some(_) => new_column_name.to_string(),
-                    None if dialect == SqlDialect::Postgres => column.name.clone(),
+                    None if matches!(dialect, SqlDialect::Postgres(_)) => column.name.clone(),
                     None => new_column_name.value.clone(),
                 };
             }
@@ -766,7 +767,7 @@ fn drop_not_null(table: &mut RawTable, key: &str, name: &str) {
 }
 
 pub(super) fn named_not_null(table: &mut RawTable, column: &ColumnDef, dialect: SqlDialect) {
-    if dialect != SqlDialect::Postgres {
+    if !matches!(dialect, SqlDialect::Postgres(_)) {
         return;
     }
     for option in &column.options {
@@ -797,6 +798,7 @@ pub(super) fn drop_unique(table: &mut RawTable, name: &str) {
         .unique
         .iter()
         .any(|key| key.name.as_deref() == Some(name));
+    table.unread_keys |= !named && table.unique.iter().any(|key| key.name.is_none());
     table.unique.retain(|key| match &key.name {
         Some(own) => own != name,
         None => named,

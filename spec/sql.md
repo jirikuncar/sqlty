@@ -8,17 +8,19 @@ to a host's types only through a type map ([hosts/README.md](hosts/README.md)).
 ## Dialects
 
 r[sql.dialect.names]
-`dialect` MUST accept `postgres` (the default), `mysql`, `sqlite` and every other name
-sqlparser-rs knows (`duckdb`, `clickhouse`, `bigquery`, `snowflake`, `mssql`, ... and
+`dialect` MUST accept `postgres` (the default), `mysql`, `sqlite`, `mariadb`, `cockroachdb`
+and every other name sqlparser-rs knows (`duckdb`, `clickhouse`, `bigquery`, `snowflake`, `mssql`, ... and
 `generic`). An unknown name MUST be a configuration error listing the valid ones.
-Verified by: tests/mdtest/type_inference/dialects.md, tests/test_config.py
+Verified by: tests/mdtest/type_inference/dialects.md, tests/test_config.py, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.tiers]
 Support comes in tiers. PostgreSQL 17, MySQL 8.4 and SQLite 3 are specified by the test
-suite: types, nullability, names and rejected SQL. DuckDB has a specified type mapping and
-function catalog. Every other dialect is best effort: it is parsed and typed, its names
+suite: types, nullability, names and rejected SQL. MariaDB 12.3 and CockroachDB 26.4 are
+specified as their differences from MySQL and PostgreSQL (`r[sql.dialect.mariadb]`,
+`r[sql.dialect.cockroachdb]` and the requirements under them). DuckDB has a specified type mapping and function catalog.
+Every other dialect is best effort: it is parsed and typed, its names
 are not checked, and `check` prints a note when a schema is configured.
-Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/test_duckdb_types.py, docs/guide/name-diagnostics.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.dialect.generic]
 `generic` MUST type functions and operators as PostgreSQL does, and those PostgreSQL lacks
@@ -43,6 +45,107 @@ functions and types of every release up to PostgreSQL 19, such as `error_on_null
 `random(date, date)`, `oid8` and `regdatabase`. The function catalog MUST come from the
 newest release's documentation and name the release that added each function after 14.
 Verified by: tests/mdtest/postgres/postgresql_19.md, tests/mdtest/check/database_versions.md
+
+r[sql.dialect.mariadb]
+`mariadb` MUST parse, check names, read placeholders, report `mysql-sql-marker` and type
+as `mysql` does, with PyMySQL's Python types, except where the requirements below say
+MariaDB 12.3 differs from MySQL 8.4.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.returning]
+In `mariadb`, `INSERT`, `REPLACE` and `DELETE ... RETURNING` MUST return rows, and
+`UPDATE ... RETURNING` MUST be `rejected-query`.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.sequences]
+In `mariadb`, `CREATE SEQUENCE` MUST be part of the schema and a sequence MUST be named by
+`NEXT VALUE FOR s`, `PREVIOUS VALUE FOR s`, `NEXTVAL(s)`, `LASTVAL(s)` and `SETVAL(s, n)`;
+a name no `CREATE SEQUENCE` defines is `unknown-table`. They are `BIGINT` (`BIGINT
+UNSIGNED` for an unsigned sequence): `NEXT VALUE FOR` and `NEXTVAL` never NULL, `PREVIOUS
+VALUE FOR` and `LASTVAL` NULL before the session's first `NEXTVAL`, `SETVAL` NULL when it
+does not move the sequence. A result column without an alias keeps the text as written.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.schema]
+In `mariadb`, a `CREATE TABLE` with `DEFAULT NEXT VALUE FOR s`, `PERSISTENT` columns, vector
+indexes, `IGNORED` indexes or `SYSTEM VERSIONING` MUST be read; a `ROW START` or `ROW END`
+column is never NULL.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.mariadb.types]
+In `mariadb`, `UUID`, `INET4` and `INET6` columns MUST be `str` and `VECTOR(n)` `bytes`, as
+PyMySQL returns them; text and bytes in Go and TypeScript too, as go-sql-driver/mysql and
+mysql2 return them.
+Verified by: tests/mdtest/mariadb/mariadb.md, rust/crates/sqlty-wasm/tests/query.rs::mariadb_types_are_text_and_bytes_in_go_and_typescript
+
+r[sql.dialect.mariadb.functions]
+The `mariadb` function catalog MUST come from the help tables of a MariaDB 12.3 server: a
+MySQL function MariaDB lacks is `unknown-function`, and every function of the catalog MUST
+be typed, by MySQL's rule where MySQL has the function, else by a rule citing MariaDB's
+documentation.
+Verified by: tests/mdtest/mariadb/mariadb.md, tests/mdtest/type_inference/rule_coverage.md
+
+r[sql.dialect.mariadb.rejected]
+In `mariadb`, MySQL syntax MariaDB rejects MUST be `rejected-query`: the `->` and `->>`
+JSON operators, `CAST(... AS JSON)`, `LATERAL`, `VALUES ROW(...)` and `JSON_VALUE(...
+RETURNING type)`.
+Verified by: tests/mdtest/mariadb/mariadb.md
+
+r[sql.dialect.cockroachdb]
+`cockroachdb` MUST parse, check names, read placeholders and type as `postgres` does, with
+psycopg's Python types and `json-types`, except where the requirements below say
+CockroachDB 26.4 differs from PostgreSQL.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.upsert]
+In `cockroachdb`, `UPSERT INTO t (cols) ...` MUST be read as `INSERT INTO t (cols) ... ON
+CONFLICT (primary key) DO UPDATE SET` each listed column to its new value: a column it
+leaves out keeps the stored value of a conflicting row, so its default proves nothing.
+`RETURNING NOTHING` of any write returns no rows.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.historical]
+In `cockroachdb`, `AS OF SYSTEM TIME expr` after the `FROM` list of a top-level `SELECT`
+MUST be accepted and change no type; in a subquery, a CTE or a branch of a set operation
+it MUST be `rejected-query`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.types]
+In `cockroachdb`, `INT`, `INTEGER`, `SERIAL` and `SERIAL4` MUST be `BIGINT`, `STRING`
+`TEXT`, an integer literal `BIGINT`, and `/` of two integers `DECIMAL`. Other arithmetic of
+integers of any width, `^` included, MUST be `BIGINT`, arithmetic of floats of any width
+`DOUBLE`, a `DATE` moved by an integer of any width `DATE`, and `b'...'` and `x'...'` bytes, while `B'...'` is a bit string. A table without a
+primary key MUST have a hidden, unique `rowid BIGINT NOT NULL` column that `*` leaves out, `rowid_1`
+where the table names a column `rowid`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.schema]
+In `cockroachdb`, a `CREATE TABLE` as `SHOW CREATE TABLE` prints it MUST be read: index and
+column family entries, `STORING`, `USING HASH`, computed columns, `ON UPDATE` expressions and
+storage parameters declare no column, and a `NOT VISIBLE` column is left out of `*`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.untyped]
+In `cockroachdb`, a parameter sent untyped, as asyncpg sends it, MUST take the type of the
+column it is stored in: through `$1 + INTERVAL ...`, a set operation, `SET (a, b) = (SELECT
+...)` and `VALUES` after `WITH`, where PostgreSQL makes it an `interval` or `text`.
+Compared with a timestamp, `$1 + INTERVAL ...` makes it an `interval`, as in PostgreSQL.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.cockroachdb.rejected]
+In `cockroachdb`, PostgreSQL syntax CockroachDB rejects MUST be `rejected-query`: `MERGE`,
+`JSON_TABLE` and `TABLESAMPLE`.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
+r[sql.dialect.vendor-version]
+`version` MUST be a configuration error with `mariadb` and `cockroachdb`: their catalogs
+name no release, and MySQL's and PostgreSQL's version ranges do not apply to them.
+Verified by: rust/crates/sqlty-cli/tests/cli/config.md
+
+r[sql.dialect.mysql-returning]
+In `mysql`, a `RETURNING` clause of `INSERT`, `REPLACE`, `UPDATE` or `DELETE` MUST be
+`rejected-query`, naming `dialect = "mariadb"` for MariaDB: MySQL has none.
+Verified by: tests/mdtest/mysql/returning.md
 
 ## Schemas
 
@@ -78,10 +181,10 @@ Verified by: tests/mdtest/type_inference/contract.md, tests/mdtest/check/names/s
 
 r[sql.placeholders.styles]
 `%s`, `%b`, `%t`, `%(name)s`, `%%`, `$1`, `?` and `:name` MUST be read as placeholders in
-the PostgreSQL, MySQL and SQLite dialects, and `@name` and `$name` in SQLite; Go reads
-pgx's `@name` in PostgreSQL where `r[hosts.go.placeholders.pgx]` says. A PostgreSQL query that uses both a JSONB `?`
+the PostgreSQL, MySQL, SQLite, MariaDB and CockroachDB dialects, and `@name` and `$name` in SQLite; Go reads
+pgx's `@name` in PostgreSQL and CockroachDB where `r[hosts.go.placeholders.pgx]` says. A PostgreSQL query that uses both a JSONB `?`
 operator and a `?` placeholder MUST stay uninferred rather than guess which is which. `%` forms are replaced before parsing, as psycopg does.
-Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md
+Verified by: tests/mdtest/type_inference/placeholders.md, tests/mdtest/postgres/params.md, tests/mdtest/corpus/params.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[sql.placeholders.unknown-type]
 A placeholder MUST be read as a value of unknown type, so it never stops inference, and as
@@ -102,7 +205,8 @@ another type category after the first use, and a function argument or comparison
 deduces another type category for a parameter only stored so far, which PostgreSQL types
 last (`INSERT INTO foo (id, value) VALUES ($1, coalesce($1, ''))`). A use of the same
 category, a later cast, and a value stored after a `FROM`, `JOIN` or an `UPDATE`'s
-`WHERE` typed it MUST stay accepted.
+`WHERE` typed it MUST stay accepted. A driver may send the type itself
+(`r[hosts.python.sql.sent-types]`).
 Verified by: tests/mdtest/check/repeated_params.md
 
 ## Result types
@@ -154,6 +258,20 @@ set operations) and operator selection MUST match what PostgreSQL 17 describes f
 query in `tests/fixtures/pg_common_types.toml`, with no known gaps.
 Verified by: tests/test_pg_common_types.py, tests/test_pg_operators.py, tests/mdtest/postgres/union_types.md
 
+r[sql.types.rejected-clauses]
+In PostgreSQL these MUST be reported as `rejected-query`: a constant other than an `integer`
+position in `ORDER BY`, `GROUP BY` or `DISTINCT ON` of a query; a column in `LIMIT` or `OFFSET`
+that does not belong to an enclosing query; a set-returning function in `WHERE`,
+`JOIN ... ON`, `HAVING`, `FILTER` or the arguments of an aggregate without `OVER`; `array_append`, `array_prepend`,
+`array_remove`, `array_replace`, `array_position`, `array_positions` and `array_cat` on elements
+of another type category, whatever the dimensions; and `JSON_OBJECT`, `JSON_ARRAY` or their aggregates `RETURNING` a
+number, boolean, date, time, interval, UUID or array. In PostgreSQL and SQLite so MUST `VALUES`
+rows of different lengths, once with `insert-value-count`, and an aggregate or window function
+directly in the `WHERE` of an `UPDATE` or `DELETE`. A boolean constant, which releases judge
+differently, an unqualified `LIMIT` column of a subquery, `VALUES` rows with a star, and joins in
+parentheses or in an `UPDATE` are not judged.
+Verified by: tests/mdtest/check/rejected_clauses.md
+
 r[sql.types.star]
 `*` and `t.*` MUST expand to the columns of the relations they name, in the dialect's
 order, merging `USING` and `NATURAL` columns.
@@ -195,6 +313,16 @@ set, except where the database does not enforce it (MySQL `CHECK` before 8.0.16,
 with a collation, a PostgreSQL `CHECK` that is `NOT ENFORCED`).
 Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgres/check_literals.md, tests/mdtest/type_inference/sqlite_check_literals.md
 
+r[sql.values.input]
+In PostgreSQL, a string literal cast to a type (`'x'::type`, `CAST('x' AS type)`, `type 'x'`),
+compared with a value of it or written to a column of it, MUST be reported as `rejected-query`
+when the type's input function rejects the text: numbers, booleans, `uuid`, `json`, `jsonb`,
+`bytea`, `bit`, dates, times, intervals, the built-in ranges and arrays of these. Text the server
+accepts MUST NOT be reported, so text whose validity needs more than its syntax is left alone, and
+so is text holding a placeholder or an escaped colon the client replaces before it sends it. The
+operand of an arithmetic operator is not judged for a type whose operator may take another one.
+Verified by: tests/mdtest/check/input_literals.md
+
 r[sql.values.json-shape]
 `json_build_object`, `json_agg`, the `jsonb_*` builders and their MySQL counterparts
 MUST give a column a JSON shape; JSON of unknown shape stays unknown.
@@ -214,6 +342,18 @@ to any view without an `INSTEAD OF` trigger for it. A PostgreSQL view of a view 
 materialized, and a write SQLTy cannot attribute to one view, MUST NOT be reported.
 Verified by: tests/mdtest/postgres/view_writes.md, tests/mdtest/sqlite/view_writes.md
 
+r[sql.writes.conflict-target]
+In PostgreSQL and SQLite, an `ON CONFLICT` target whose columns are not exactly those of a
+primary key, a unique constraint or a unique index of the table MUST be reported as
+`rejected-query`, naming the table. Where only a partial unique index covers them and the
+target has no `WHERE`, the message says so; a target with a `WHERE` MUST NOT be reported when
+such an index exists. A target column the table lacks is `unknown-column`. A PostgreSQL
+`ON CONFLICT DO UPDATE` with no target MUST be reported with or without a schema. A table whose
+keys SQLTy cannot list (a partition, a child, a `LIKE` copy, one with a unique index that does
+not parse, an unnamed key a `DROP CONSTRAINT` may have dropped, or a `DO` block that names it and
+adds a key), a view and `ON CONSTRAINT` MUST NOT be reported. Other databases are not judged.
+Verified by: tests/mdtest/check/conflict_targets.md
+
 r[sql.writes.always-true]
 An `UPDATE` or `DELETE` whose `WHERE` holds for every row by its literals alone (an
 equality of two equal literals that are not null, such as `1 = 1` or `'a' = 'a'`, or an
@@ -224,6 +364,18 @@ condition whose truth depends on a column or a parameter. The judgment is the on
 Verified by: tests/mdtest/check/missing_where.md
 
 ## Limits
+
+r[sql.row-locks]
+In PostgreSQL, `FOR UPDATE`, `FOR SHARE` and their `KEY` forms MUST be reported as
+`rejected-query` on `VALUES`, on a set operation or an operand of one, with `DISTINCT`,
+`GROUP BY`, `HAVING`, an aggregate, a window function or a set-returning function in the select
+list or `ORDER BY`, in the query or a derived table it locks; and when `OF` names a function, a
+qualified table or something the query's own `FROM` does not name, compared without case. In the
+statement's outermost query, or a derived table that is its only source with no `WHERE` around it,
+a locked table on the nullable side of an outer join MUST be reported unless `WHERE` or a later
+join reads it, as PostgreSQL may then read the join as an inner one. CTEs, views, joins in
+parentheses and derived tables on a nullable side are not judged.
+Verified by: tests/mdtest/check/row_locks.md
 
 r[sql.limits]
 Analysis MUST stop at the database limits and leave the result unknown: 4096 columns per

@@ -141,7 +141,7 @@ impl Hints {
         }
     }
 
-    fn add_shifted(&mut self, index: usize, typed: Typed) {
+    fn add_shifted(&mut self, index: usize, typed: Typed, untyped: Option<&'static str>) {
         if !is_typed(&typed) {
             return;
         }
@@ -160,7 +160,7 @@ impl Hints {
             .is_some_and(|hint| hint.typed.python.is_some());
         self.add(index, typed, Nullability::Unknown);
         if !typed_before {
-            self.0.entry(index).or_default().untyped = Some("INTERVAL");
+            self.0.entry(index).or_default().untyped = untyped;
         }
     }
 
@@ -302,7 +302,9 @@ pub(super) fn params_from(
                     .values
                     .flatten()
                     .and_then(|set| crate::values::render(&set)),
-                conflict: hint.conflict.filter(|_| dialect == SqlDialect::Postgres),
+                conflict: hint
+                    .conflict
+                    .filter(|_| matches!(dialect, SqlDialect::Postgres(_))),
             }
         })
         .collect()
@@ -318,27 +320,31 @@ pub(super) fn placeholder_hints(placeholders: &[(Location, String)], numbers: &N
 
 pub(super) fn styles(dialect: SqlDialect) -> Styles {
     Styles {
-        question_marks: dialect != SqlDialect::Postgres,
+        question_marks: !matches!(dialect, SqlDialect::Postgres(_)),
         colon_names: matches!(
             dialect,
-            SqlDialect::Sqlite | SqlDialect::Postgres | SqlDialect::MySql
+            SqlDialect::Sqlite | SqlDialect::Postgres(_) | SqlDialect::MySql(_)
         ),
         sigil_names: dialect == SqlDialect::Sqlite,
         pgx_names: false,
-        dollar_numbers: dialect == SqlDialect::Postgres,
-        backslash_escapes: dialect == SqlDialect::MySql,
+        dollar_numbers: matches!(dialect, SqlDialect::Postgres(_)),
+        backslash_escapes: matches!(dialect, SqlDialect::MySql(_)),
     }
 }
 
-pub(super) fn conflicts(params: &[Param]) -> impl Iterator<Item = String> + '_ {
-    params.iter().filter_map(|param| {
+pub(super) fn conflicts(
+    params: &[Param],
+    dialect: SqlDialect,
+) -> impl Iterator<Item = String> + '_ {
+    params.iter().filter_map(move |param| {
         let (a, b) = param.conflict.as_ref()?;
         let label = match &param.name {
             Some(name) => format!("`{name}`"),
             None => param.index.to_string(),
         };
         Some(format!(
-            "PostgreSQL cannot match parameter {label} types {a} and {b}"
+            "{} cannot match parameter {label} types {a} and {b}",
+            dialect.database()
         ))
     })
 }
@@ -353,8 +359,7 @@ pub(super) fn skipped(
         Statement::Query(_) | Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_)
     );
     let database = match dialect {
-        SqlDialect::Postgres => "PostgreSQL",
-        SqlDialect::Other("duckdb") => "DuckDB",
+        SqlDialect::Postgres(_) | SqlDialect::Other("duckdb") => dialect.database(),
         _ => return None,
     };
     if !parameterized {
@@ -756,7 +761,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn hint_untyped_text(&self, value: &Expr, table: &str, column: &str, out: &mut Hints) {
-        if self.dialect != SqlDialect::Postgres {
+        if self.dialect != SqlDialect::POSTGRES {
             return;
         }
         let Some(index) = self.param_index(value) else {
@@ -782,7 +787,11 @@ impl<'a> Analyzer<'a> {
             return;
         };
         if let Some(col) = self.schema.column(table, column).flatten() {
-            out.add_shifted(index, col.typed(self.dialect));
+            let untyped = match self.dialect {
+                SqlDialect::COCKROACHDB => None,
+                _ => Some("INTERVAL"),
+            };
+            out.add_shifted(index, col.typed(self.dialect), untyped);
         }
     }
 
@@ -798,7 +807,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn hint_condition(&self, expr: &Expr, out: &mut Hints) {
-        if let (SqlDialect::Postgres, Some(index)) = (self.dialect, self.param_index(expr)) {
+        if let (SqlDialect::Postgres(_), Some(index)) = (self.dialect, self.param_index(expr)) {
             out.add(index, self.param_typed("BOOLEAN"), Nullability::Unknown);
         }
     }
@@ -852,7 +861,7 @@ impl<'a> Analyzer<'a> {
             return;
         };
         let Ok(typed) = self.expr(other, scope);
-        out.add_shifted(index, typed);
+        out.add_shifted(index, typed, Some("INTERVAL"));
     }
 
     fn shifted_placeholder(&self, shifted: &Expr, scope: &Scope) -> Option<usize> {
@@ -875,7 +884,9 @@ impl<'a> Analyzer<'a> {
 
     fn hint_like(&self, expr: &Expr, pattern: &Expr, any: bool, out: &mut Hints) {
         let patterns = match pattern {
-            Expr::Nested(inner) if any && self.dialect == SqlDialect::Postgres => Some(&**inner),
+            Expr::Nested(inner) if any && matches!(self.dialect, SqlDialect::Postgres(_)) => {
+                Some(&**inner)
+            }
             Expr::Nested(_) | Expr::Tuple(_) if any => None,
             _ => any_argument(pattern),
         };
@@ -1018,7 +1029,9 @@ impl<'a> Analyzer<'a> {
                 op: UnaryOperator::Not,
                 expr,
             } => self.hint_condition(expr, out),
-            Expr::BinaryOp { left, op, right } if self.dialect == SqlDialect::Postgres => {
+            Expr::BinaryOp { left, op, right }
+                if matches!(self.dialect, SqlDialect::Postgres(_)) =>
+            {
                 self.hint_operand(left, op, right, true, scope, out);
                 self.hint_operand(right, op, left, false, scope, out);
             }

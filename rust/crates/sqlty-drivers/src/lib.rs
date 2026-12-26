@@ -72,6 +72,8 @@ pub enum Behaviour {
     DatesWithOffset,
     /// Its parameters are checked only in the dialects it lists.
     DialectBound,
+    /// A call of its tag with an array, after `IN`, is a list of one parameter per element.
+    ListHelper,
     /// A lone value that is not a sequence or mapping binds to one `%s`.
     LoneValue,
     /// It binds `:name` placeholders from the fields of a struct or the keys of a map, and
@@ -87,6 +89,8 @@ pub enum Behaviour {
     SerializesBooleans,
     /// It reads a number sent as a date as milliseconds, refusing what `Date` cannot hold.
     SerializesDates,
+    /// A connection may set its own codec for JSON, so a `str` is a value it encodes.
+    JsonCodecs,
     /// It sends a JSON parameter as `JSON.stringify` writes it, refusing a `bigint`.
     SerializesJson,
     /// `None` for parameters sends the query without formatting it.
@@ -215,6 +219,8 @@ pub struct Sends {
     pub id: &'static str,
     /// Host types a parameter is encoded as, so a text value is refused for them.
     pub strict: &'static [&'static str],
+    /// The SQL type a value of a host type is sent with, whatever the query says.
+    pub types: &'static [(&'static str, &'static str)],
 }
 
 /// The definitions of the Go drivers as the analyzer reads them: JSON with a `drivers` list,
@@ -414,6 +420,20 @@ impl Driver {
         self.sends
             .iter()
             .any(|sends| sends.strict.contains(&expected) || sends.strict.contains(&generic))
+    }
+
+    /// Whether it encodes parameters as the type the server inferred for them.
+    pub fn encodes_inferred(&self) -> bool {
+        self.sends.iter().any(|sends| !sends.strict.is_empty())
+    }
+
+    /// The SQL type it sends a value of the host type `host` with, when it sends one.
+    pub fn sent_type(&self, host: &str) -> Option<&'static str> {
+        self.sends
+            .iter()
+            .flat_map(|sends| sends.types)
+            .find(|(known, _)| *known == host)
+            .map(|(_, sql)| *sql)
     }
 }
 

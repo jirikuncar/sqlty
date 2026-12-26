@@ -2,7 +2,7 @@
 id = "go.pgx"
 language = "go"
 package = "github.com/jackc/pgx/v5"
-dialects = ["postgres"]
+dialects = ["postgres", "cockroachdb"]
 default = true
 options = ["github.com/jackc/pgx/v5.*"]
 rewriters = ["github.com/jackc/pgx/v5.NamedArgs", "github.com/jackc/pgx/v5.StrictNamedArgs", "github.com/jackc/pgx/v5.QueryRewriter"]

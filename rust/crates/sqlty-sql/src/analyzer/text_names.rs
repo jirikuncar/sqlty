@@ -27,7 +27,7 @@ pub(super) fn text_column_name(expr: &Expr, text: &str, dialect: SqlDialect) -> 
         Expr::Prefixed { value, .. } => value,
         literal => literal,
     };
-    if let (SqlDialect::MySql, Expr::Value(value)) = (dialect, literal) {
+    if let (SqlDialect::MySql(_), Expr::Value(value)) = (dialect, literal) {
         if let Value::SingleQuotedString(s)
         | Value::DoubleQuotedString(s)
         | Value::NationalStringLiteral(s) = &value.value
@@ -69,18 +69,19 @@ pub(super) fn item_texts(source: &str, start: usize, dialect: SqlDialect) -> Opt
             }
             word if depth == 0
                 && is_word(word, CLAUSES)
-                && !(is_word(word, &["FROM"]) && previous == Some("DISTINCT")) =>
+                && !(is_word(word, &["FROM"]) && previous == Some("DISTINCT"))
+                && !(dialect == SqlDialect::MARIADB
+                    && is_word(word, &["FOR"])
+                    && previous == Some("VALUE")) =>
             {
                 break
             }
             _ => {}
         }
         previous = match &token.token {
-            Token::Word(word) => Some(if word.value.eq_ignore_ascii_case("DISTINCT") {
-                "DISTINCT"
-            } else {
-                ""
-            }),
+            Token::Word(word) => ["DISTINCT", "VALUE"]
+                .into_iter()
+                .find(|before| word.value.eq_ignore_ascii_case(before)),
             _ => None,
         };
         first = first.or_else(|| offset(rest, &lines, token.span.start));

@@ -59,7 +59,9 @@ one nullable. Where the context says nothing (a bare `SELECT %s`, an unknown
 table) the parameter stays untyped. A named parameter, or `$1`, used more than once
 takes the type of its first typed use; in PostgreSQL a later comparison with another type,
 such as `id = %(x)s OR name = %(x)s`, is reported as
-[`rejected-query`](../reference/rules/rejected-query.md).
+[`rejected-query`](../reference/rules/rejected-query.md). psycopg sends a `UUID`, a date or
+time and a number with a type of their own, so where a call passes one,
+`%(x)s::text = name OR id = %(x)s` and `day > %(d)s - 7` are read with that type.
 
 `sqlty.core.analyze_params` returns them:
 
@@ -161,7 +163,8 @@ read is [`dynamic-query`](../reference/rules/dynamic-query.md) or
 parameter of the helper the call is in. `rewrite` leaves it as written.
 A Django cursor of `connection` or `connections[...]` is checked like a psycopg one, and so is
 `Model.objects.raw(query, params)`.
-SQLAlchemy's `execute(text(query))` on a receiver named by a variable is checked too; its
+SQLAlchemy's `execute(text(query))`, and `scalar`, `scalars`, `stream` and `stream_scalars`
+with `text()`, on a receiver named by a variable are checked too; their
 parameters when they are a dict literal and the dialect reads `:name` (`postgres`, `sqlite`,
 `mysql`).
 A call with no parameters is a `param-count-mismatch` when the query has

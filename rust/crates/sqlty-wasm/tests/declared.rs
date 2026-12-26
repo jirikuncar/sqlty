@@ -491,8 +491,18 @@ fn pgx_named_arguments_read_at_placeholders() {
         json!({"error": "no schema", "pgx": {"numbered": false}})
     );
     let declared: Declared = serde_json::from_value(pgx).expect("declared");
-    let mysql = sqlty_wasm::declared::ask(&declared, "SELECT @a", "mysql", None, |sql| json!(sql));
-    assert_eq!(mysql, json!("SELECT @a"));
+    let sent = |dialect: &str| {
+        let mut sent = String::new();
+        sqlty_wasm::declared::ask(&declared, "SELECT @a", dialect, None, |sql| {
+            sent = sql.to_string();
+            answered.clone()
+        });
+        sent
+    };
+    assert_eq!(
+        ["mysql", "mariadb", "cockroachdb"].map(sent),
+        ["SELECT @a", "SELECT @a", "SELECT $1"]
+    );
 }
 
 #[test]
@@ -564,7 +574,31 @@ fn sql_named_arguments_bind_as_the_driver_does() {
         ["[param-count-mismatch] go-sql-driver/mysql rejects sql.Named arguments"]
     );
     assert_eq!(
+        messages(&query("MySQL", json!([])), &call(json!(["a"]))),
+        ["[param-count-mismatch] go-sql-driver/mysql rejects sql.Named arguments"]
+    );
+    assert_eq!(
+        messages(
+            &query("postgresql", json!([{"index": 1}])),
+            &call(json!(["a", "b"]))
+        ),
+        ["[param-count-mismatch] query takes 1 parameters, 2 given"]
+    );
+    assert_eq!(
         messages(&query("duckdb", json!([])), &call(json!(["a"]))),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        messages(&query("mariadb", json!([])), &call(json!(["a"]))),
+        ["[param-count-mismatch] go-sql-driver/mysql rejects sql.Named arguments"]
+    );
+    let cockroachdb = query("cockroachdb", json!([{"index": 1}]));
+    assert_eq!(
+        messages(&cockroachdb, &call(json!(["a", "b"]))),
+        ["[param-count-mismatch] query takes 1 parameters, 2 given"]
+    );
+    assert_eq!(
+        messages(&cockroachdb, &call(json!(["a"]))),
         Vec::<String>::new()
     );
 }

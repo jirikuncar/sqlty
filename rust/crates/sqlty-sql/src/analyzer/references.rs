@@ -25,6 +25,13 @@ impl Analyzer<'_> {
             .retain_since(mark, |rule| rule != Rule::DeprecatedColumn);
     }
 
+    pub(super) fn check_rejected(&self, expr: &Expr, scope: &Scope) {
+        let mark = self.diag.mark();
+        self.check_references(expr, scope);
+        self.diag
+            .retain_since(mark, |rule| rule == Rule::RejectedQuery);
+    }
+
     pub(super) fn check_assigned(&self, assignment: &Assignment, scope: &Scope) {
         let (AssignmentTarget::Tuple(columns), Expr::Subquery(query)) =
             (&assignment.target, &assignment.value)
@@ -124,6 +131,8 @@ impl Visitor for References<'_, '_> {
                             FunctionArg::ExprNamed { name, .. } => Some(std::ptr::from_ref(name)),
                             _ => None,
                         }));
+                    self.not_columns
+                        .extend(self.analyzer.sequence_argument(function, &list.args));
                 }
             }
             Expr::CompoundFieldAccess { access_chain, .. } => {
@@ -147,7 +156,7 @@ impl Visitor for References<'_, '_> {
             let unknown = !function_rules(&analyzer.builtin_name(&function.name))
                 .iter()
                 .any(|rule| {
-                    rule.extension == 0
+                    (rule.extension == 0 && !rule.flavored())
                         || rule.available(analyzer.dialect, analyzer.schema.server())
                 })
                 && !analyzer.schema.is_empty()

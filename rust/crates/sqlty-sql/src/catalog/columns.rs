@@ -1,9 +1,9 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, CaseWhen, ColumnDef, ColumnOption, DataType, Expr,
-    FunctionArg, FunctionArgExpr, FunctionArguments, GeneratedAs, Ident, InTarget, IndexColumn,
-    ObjectName, Value as SqlValue, ValueWithSpan,
+    visit_expressions, BinaryOperator, CaseWhen, ColumnDef, ColumnOption, ColumnOptionDef,
+    DataType, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, GeneratedAs, Ident, InTarget,
+    IndexColumn, ObjectName, Value as SqlValue, ValueWithSpan,
 };
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -110,7 +110,8 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
     };
     let ty = match (&serial, dialect) {
         (_, SqlDialect::Sqlite) | (None, _) => column.data_type.clone(),
-        (Some(_), SqlDialect::MySql) => DataType::BigIntUnsigned(None),
+        (Some(_), SqlDialect::MySql(_)) => DataType::BigIntUnsigned(None),
+        (Some(_), SqlDialect::COCKROACHDB) => DataType::BigInt(None),
         (Some(integer), _) => integer.clone(),
     };
     let serial = serial.is_some();
@@ -156,7 +157,7 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
         .iter()
         .filter(|_| !collated)
         .filter_map(|option| match &option.option {
-            ColumnOption::Check(check) if dialect != SqlDialect::MySql => {
+            ColumnOption::Check(check) if !matches!(dialect, SqlDialect::MySql(_)) => {
                 values::check_values(&check.expr, &|ident| fold(ident, dialect) == name)
             }
             _ => None,
@@ -166,7 +167,7 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
         name,
         ident: match column.name.quote_style {
             Some(_) => column.name.to_string(),
-            None if dialect == SqlDialect::Postgres => column.name.value.to_lowercase(),
+            None if matches!(dialect, SqlDialect::Postgres(_)) => column.name.value.to_lowercase(),
             None => column.name.value.clone(),
         },
         ty,
@@ -183,10 +184,15 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
         key_position: 0,
         values,
         collated,
-        invisible: column
-            .options
-            .iter()
-            .any(|option| matches!(option.option, ColumnOption::Invisible)),
+        invisible: column.options.iter().any(|option| {
+            matches!(
+                option.option,
+                ColumnOption::Invisible
+                    | ColumnOption::Materialized(_)
+                    | ColumnOption::Ephemeral(_)
+                    | ColumnOption::Alias(_)
+            )
+        }),
         at: 0..0,
         rare: None,
     };
@@ -231,7 +237,7 @@ pub(super) fn check_narrows(columns: &[RawColumn], expr: &Expr, dialect: SqlDial
 }
 
 fn checked(columns: &[RawColumn], expr: &Expr, dialect: SqlDialect) -> Vec<(usize, Vec<Value>)> {
-    if dialect == SqlDialect::MySql {
+    if matches!(dialect, SqlDialect::MySql(_)) {
         return Vec::new();
     }
     let mut named = FxHashSet::default();
@@ -475,7 +481,7 @@ fn in_list(column: &Expr, list: Vec<Expr>, negated: bool) -> Expr {
 pub(super) fn nonnull_groups(expr: &Expr, dialect: SqlDialect) -> Vec<Vec<String>> {
     use sqlparser::ast::BinaryOperator::{And, Eq, Gt, GtEq, Lt, LtEq, Or};
 
-    if dialect == SqlDialect::MySql {
+    if matches!(dialect, SqlDialect::MySql(_)) {
         return Vec::new();
     }
     let column = |expr: &Expr| match expr {
@@ -681,6 +687,27 @@ pub(super) fn mark_loose_primary_key(
 
 fn is_named(column: &RawColumn, expr: &Expr, dialect: SqlDialect) -> bool {
     matches!(expr, Expr::Identifier(i) if column.name == fold(i, dialect))
+}
+
+pub(crate) fn is_key(option: &ColumnOptionDef) -> bool {
+    matches!(
+        option.option,
+        ColumnOption::Unique(_) | ColumnOption::PrimaryKey(_)
+    )
+}
+
+pub(super) fn unique_columns(
+    def: &ColumnDef,
+    dialect: SqlDialect,
+) -> impl Iterator<Item = RawUnique> + '_ {
+    let unique = |option: &&ColumnOptionDef| matches!(option.option, ColumnOption::Unique(_));
+    def.options
+        .iter()
+        .filter(unique)
+        .map(move |option| RawUnique {
+            name: option.name.as_ref().map(|name| fold(name, dialect)),
+            columns: vec![fold(&def.name, dialect)],
+        })
 }
 
 pub(super) fn unique_key(

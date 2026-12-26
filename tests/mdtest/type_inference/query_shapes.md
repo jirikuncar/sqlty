@@ -1264,7 +1264,7 @@ schema = "schema.sql"
 `schema.sql`:
 
 ```sql
-CREATE TABLE t (a INT NOT NULL, b TEXT, c INT NOT NULL DEFAULT 1);
+CREATE TABLE t (a INT NOT NULL, b TEXT, c INT NOT NULL DEFAULT 1, UNIQUE (a));
 CREATE TABLE u (a INT, b TEXT);
 CREATE FUNCTION f() RETURNS TRIGGER AS $$ BEGIN RETURN NEW;
 END $$ LANGUAGE plpgsql;
@@ -1371,6 +1371,7 @@ Name rules:
 ```python
 # error: [unparsed-query] "query does not parse: unsupported in this dialect"
 q1 = "--sql\nUPDATE t JOIN u ON t.a = u.a SET (t.a, u.b) = (1, 'x')"
+# error: [rejected-query] "MySQL has no `RETURNING`; MariaDB has it with dialect = "mariadb""
 q2 = "--sql\nINSERT INTO t VALUES (1, 'x', 2) ON DUPLICATE KEY UPDATE a = 1 RETURNING a"
 # error: [unparsed-query] "query does not parse: unsupported in this dialect"
 q3 = "--sql\nINSERT INTO t SET (a, b) = (1, 'x')"

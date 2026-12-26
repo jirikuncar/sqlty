@@ -19,7 +19,7 @@ so the checks work offline, in an editor and in CI.
 | [`entity-mismatch`](../reference/rules/entity-mismatch.md) | ignore | A comparison between keys of different tables |
 
 All five need a [schema](schema-inference.md) with keys and are judged in the
-`postgres`, `mysql` and `sqlite` dialects.
+`postgres`, `mysql`, `sqlite`, `mariadb` and `cockroachdb` dialects.
 
 ## Totals a join inflates
 

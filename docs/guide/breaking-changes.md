@@ -249,7 +249,8 @@ statement of the schema files that the baseline does not have, in the order the
 files are read: what it locks on a table that already has rows, and what fails.
 A table the new statements create is empty, so it is not reported until rows
 are copied into it: `INSERT ... SELECT`, `COPY ... FROM`, `MERGE` or
-`CREATE TABLE ... AS` without `WITH NO DATA`.
+`CREATE TABLE ... AS` without `WITH NO DATA`. Migrations of other dialects are not judged,
+`cockroachdb` included: it builds every index online.
 
 [Zero-downtime PostgreSQL migrations](../migration-safety.md) lists every
 migration rule, grouped by what it prevents, and compares them with Squawk.

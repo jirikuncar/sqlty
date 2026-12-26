@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -113,10 +113,12 @@ pub fn save<W: std::borrow::BorrowMut<Workspace>>(
         .iter()
         .zip(entries)
         .map(|(file, settings)| {
+            let nested = file.nested.iter().map(|(at, name)| (posix(at), name));
             let entry = json!({
                 "source": &*file.text,
                 "module": file.module.as_deref().unwrap_or(""),
                 "names": file.names,
+                "nested": nested.collect::<BTreeMap<_, _>>(),
                 "settings": settings,
             });
             (posix(&file.relative), entry)
@@ -338,6 +340,9 @@ impl Snapshot {
             snapshot.files.push(File {
                 relative,
                 text: Arc::from(text_of(file, "source").unwrap_or("")),
+                nested: (pairs(file.get("nested")).into_iter())
+                    .map(|(folder, name)| (PathBuf::from(folder), name))
+                    .collect(),
                 module: (!module.is_empty()).then(|| module.to_string()),
                 names,
                 settings: Arc::clone(&settings[at]),
@@ -401,6 +406,7 @@ impl Queries for Snapshot {
                 text: Arc::clone(&file.text),
                 module: file.module.clone(),
                 names: file.names.clone(),
+                nested: file.nested.clone(),
                 settings: Arc::clone(&file.settings),
             })
             .collect())

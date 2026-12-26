@@ -1,11 +1,11 @@
 use std::sync::{LazyLock, Mutex};
 
 use proptest::prelude::*;
-use sqlty_sql::pg_input::rejected;
+use sqlty_sql::pg_input::problem;
 
 use crate::draw::{check, Draw};
 
-const TYPES: [(&str, &str, bool); 14] = [
+const TYPES: [(&str, &str, bool); 17] = [
     ("SMALLINT", "smallint", true),
     ("INT", "integer", true),
     ("BIGINT", "bigint", true),
@@ -20,6 +20,9 @@ const TYPES: [(&str, &str, bool); 14] = [
     ("TIMESTAMP", "timestamp", false),
     ("TIMESTAMPTZ", "timestamptz", false),
     ("INTERVAL", "interval", false),
+    ("JSON", "json", false),
+    ("JSONB", "jsonb", false),
+    ("ARRAY<INT>", "integer[]", false),
 ];
 
 const SPACES: [&str; 5] = ["", "", " ", "\t", "\n "];
@@ -151,11 +154,43 @@ fn datetime(d: &mut Draw<'_>) -> String {
     }
 }
 
+const TOKENS: [&str; 18] = [
+    "{",
+    "}",
+    "[",
+    "]",
+    ",",
+    ":",
+    "=",
+    "1",
+    "-2.5e3",
+    "null",
+    "true",
+    "\"a\"",
+    "\"\\ud800\"",
+    "\"\\ud83d\\ude00\"",
+    "\"\\x\"",
+    "'a'",
+    " ",
+    "NaN",
+];
+
+fn tokens(d: &mut Draw<'_>) -> String {
+    let inner = |d: &mut Draw<'_>| d.list(0, 5, |d| d.pick(&TOKENS)).concat();
+    match d.int(0, 3) {
+        0 => format!("{{{}}}", inner(d)),
+        1 => format!("[{}]", inner(d)),
+        2 => format!("{{\"a\": {}}}", d.pick(&TOKENS)),
+        _ => inner(d),
+    }
+}
+
 fn text(d: &mut Draw<'_>) -> String {
-    let body = match d.int(0, 4) {
+    let body = match d.int(0, 6) {
         0 | 1 => format!("{}{}", d.pick(&SIGNS), number(d)),
         2 => word(d),
         3 => uuid(d),
+        5 | 6 => tokens(d),
         _ => datetime(d),
     };
     let mut body: Vec<char> = body.chars().collect();
@@ -184,8 +219,8 @@ fn a_verdict_is_stable_and_text_with_a_nul_is_never_rejected() {
         |texts| {
             for text in &texts {
                 for (sqlty, _, _) in TYPES {
-                    let verdict = rejected(sqlty, text);
-                    prop_assert_eq!(verdict, rejected(sqlty, text), "{} {:?}", sqlty, text);
+                    let verdict = problem(sqlty, text);
+                    prop_assert_eq!(&verdict, &problem(sqlty, text), "{} {:?}", sqlty, text);
                     prop_assert!(!text.contains('\0') || verdict.is_none(), "{sqlty}");
                 }
             }
@@ -229,7 +264,7 @@ fn rejected_text_is_what_postgres_rejects() {
                     .iter()
                     .find(|(_, name, _)| *name == pg)
                     .expect("a type");
-                let ours = rejected(sqlty, &text).is_some();
+                let ours = problem(sqlty, &text).is_some();
                 prop_assert!(
                     !(ours && valid),
                     "sqlty rejects {text:?} as {pg}, PostgreSQL takes it"

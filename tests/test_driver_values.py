@@ -200,6 +200,11 @@ PARAM_TYPES = {
     "timestamp": "TIMESTAMP",
     "timestamptz": "TIMESTAMPTZ",
     "interval": "INTERVAL",
+    "json": "JSON",
+    "jsonb": "JSONB",
+    "integer[]": "INTEGER[]",
+    "bytea": "BYTEA",
+    "varbit": "VARBIT",
 }
 
 # fmt: off
@@ -217,6 +222,8 @@ PARAM_TEXTS = [
     "today.", "infinity/", "2025-02-29 BC", "12:30", "12", "2026", "20261204", "J2451187",
     "1999.008", "2026-12-04 10:00",
     "abcé",
+    "{}", " {1,2} ", "{1,2", "[1]", "[0:1]={1,2}", "[0:1] = {1,2}", '{"a": 1}', '{"a": 1,}',
+    '{"a": NaN}', "{'a': 1}", '"\\u00e9"', '"\\x"', "null",
 ]
 # fmt: on
 
@@ -250,20 +257,25 @@ def test_reported_text_counts() -> None:
         name: len(reported_texts(sql_type)) for name, sql_type in PARAM_TYPES.items()
     } == snapshot(
         {
-            "smallint": 70,
-            "integer": 68,
-            "bigint": 67,
-            "numeric": 56,
-            "real": 59,
-            "double precision": 59,
-            "boolean": 73,
-            "uuid": 77,
-            "date": 36,
-            "time": 24,
-            "timetz": 22,
-            "timestamp": 25,
-            "timestamptz": 25,
-            "interval": 25,
+            "smallint": 83,
+            "integer": 81,
+            "bigint": 80,
+            "numeric": 69,
+            "real": 72,
+            "double precision": 72,
+            "boolean": 86,
+            "uuid": 90,
+            "date": 40,
+            "time": 28,
+            "timetz": 26,
+            "timestamp": 29,
+            "timestamptz": 29,
+            "interval": 29,
+            "json": 75,
+            "jsonb": 75,
+            "integer[]": 82,
+            "bytea": 2,
+            "varbit": 90,
         }
     )
 

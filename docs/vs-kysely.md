@@ -26,7 +26,7 @@ schema files. Nothing is built at runtime.
 | Checked by | `tsc`, against a hand-written or generated `Database` interface | ESLint, against `CREATE TABLE` files |
 | Runtime cost | Builds the query on each `execute()`: 2.2 µs for a basic select, 13.9 µs with function calls | None: the string goes to the driver as is |
 | Dynamic queries | First class: conditional `where`, reusable fragments | Row types for fixed templates only |
-| Dialects | PostgreSQL, MySQL, SQLite, MSSQL, PGlite and community dialects | PostgreSQL, MySQL, SQLite |
+| Dialects | PostgreSQL, MySQL, SQLite, MSSQL, PGlite and community dialects | PostgreSQL, MySQL, SQLite, MariaDB, CockroachDB |
 | Schema | Your interface, or `kysely-codegen` against a live database | A schema dump or migrations |
 | Rules beyond types | What the type system expresses | Over 80, such as joins on the wrong key and fan-out aggregates |
 

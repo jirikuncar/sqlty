@@ -130,6 +130,18 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn unknown_sequence(&self, sequence: &str) {
+        if self.diag.enabled() && self.judges_names() {
+            self.diag.push(NameDiagnostic {
+                table: Some(sequence.to_string()),
+                ..NameDiagnostic::new(
+                    Rule::UnknownTable,
+                    format!("sequence `{sequence}` is not defined in the schema"),
+                )
+            });
+        }
+    }
+
     pub(super) fn check_table_function(&self, factor: &TableFactor) -> bool {
         let (TableFactor::Table {
             name,
@@ -175,7 +187,8 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn check_duplicate_names(&self, from: &[TableWithJoins]) {
-        if !self.diag.enabled() || !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::MySql)
+        if !self.diag.enabled()
+            || !matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::MySql(_))
         {
             return;
         }
@@ -251,7 +264,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn system_column(&self, column: &str) -> Option<Typed> {
+    pub(super) fn system_column(&self, column: &str) -> Option<Typed> {
         let typed = |python: &str, sql: &str| Typed {
             python: Some(Rc::from(python)),
             sql: Some(Rc::from(sql)),
@@ -259,10 +272,10 @@ impl<'a> Analyzer<'a> {
         };
         match (self.dialect, column) {
             (SqlDialect::Sqlite, "rowid" | "oid" | "_rowid_") => Some(typed("int", "INT")),
-            (SqlDialect::Postgres, "tableoid") => Some(typed("int", "OID")),
-            (SqlDialect::Postgres, "ctid") => Some(typed("str", "TID")),
-            (SqlDialect::Postgres, "xmin" | "xmax") => Some(typed("str", "XID")),
-            (SqlDialect::Postgres, "cmin" | "cmax") => Some(typed("str", "CID")),
+            (SqlDialect::Postgres(_), "tableoid") => Some(typed("int", "OID")),
+            (SqlDialect::Postgres(_), "ctid") => Some(typed("str", "TID")),
+            (SqlDialect::Postgres(_), "xmin" | "xmax") => Some(typed("str", "XID")),
+            (SqlDialect::Postgres(_), "cmin" | "cmax") => Some(typed("str", "CID")),
             _ => None,
         }
     }
@@ -320,6 +333,28 @@ impl<'a> Analyzer<'a> {
                     .any(|source| self.source_column(source, &column).is_some())
             }
         }
+    }
+
+    pub(super) fn outer_position(
+        &self,
+        (qualifier, column): &(Option<Ident>, Ident),
+        scope: &Scope,
+    ) -> Option<usize> {
+        if let Some(qualifier) = qualifier {
+            return self.outer.position(&lowercase(&qualifier.value));
+        }
+        let column = folded(column, self.dialect);
+        let at =
+            (self.outer.iter()).position(|source| self.source_column(source, &column).is_some())?;
+        sources(scope, &self.outer)
+            .take(scope.len() + at)
+            .all(|source| self.reads_columns(source))
+            .then_some(at)
+    }
+
+    fn reads_columns(&self, source: &Source) -> bool {
+        (source.table.named())
+            .is_some_and(|table| self.knows_table(table) && !self.has_unknown_star(table))
     }
 
     fn find_reference<'r>(&'r self, expr: &'r Expr, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
@@ -504,10 +539,10 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn whole_row_table<'s>(&self, expr: &Expr, scope: &'s Scope) -> Option<&'s str> {
-        let Expr::Identifier(ident) = expr else {
+        let (SqlDialect::Postgres(_), Expr::Identifier(ident)) = (self.dialect, expr) else {
             return None;
         };
-        if self.dialect != SqlDialect::Postgres || ident.quote_style.is_some() {
+        if ident.quote_style.is_some() {
             return None;
         }
         let name = fold(ident, self.dialect);
@@ -584,7 +619,10 @@ impl<'a> Analyzer<'a> {
         let name = fold(column, self.dialect);
         let unqualified = qualifier.is_none();
         let all: Vec<&Source> = sources(scope, &self.outer).collect();
-        if unqualified && column.quote_style == Some('"') && self.dialect != SqlDialect::Postgres {
+        if unqualified
+            && column.quote_style == Some('"')
+            && !matches!(self.dialect, SqlDialect::Postgres(_))
+        {
             return self.diag.explain_silently();
         }
         if unqualified && all.iter().any(|source| source.reference == name) {
@@ -653,12 +691,7 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
-        let unreadable = candidates.iter().any(|source| {
-            source
-                .table
-                .named()
-                .is_none_or(|table| !self.knows_table(table) || self.has_unknown_star(table))
-        });
+        let unreadable = candidates.iter().any(|source| !self.reads_columns(source));
         if unreadable {
             return self.diag.explain_silently();
         }
@@ -733,7 +766,7 @@ impl<'a> Analyzer<'a> {
                 c.is_ascii_digit()
                     || c == '_'
                     || c.is_ascii_lowercase()
-                    || (c.is_ascii_uppercase() && self.dialect != SqlDialect::Postgres)
+                    || (c.is_ascii_uppercase() && !matches!(self.dialect, SqlDialect::Postgres(_)))
             })
     }
 

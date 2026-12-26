@@ -1,11 +1,12 @@
+use std::collections::BTreeSet;
 use std::ops::{ControlFlow, Range};
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
     visit_expressions, AlterIndexOperation, AlterTable, AlterTableOperation, CheckConstraint,
-    ColumnDef, ColumnOption, ColumnOptionDef, CommentObject, CreateTable, Expr, Ident, IndexColumn,
-    IndexType, Statement, TableConstraint, UserDefinedTypeRepresentation,
+    ColumnDef, ColumnOption, ColumnOptionDef, CommentObject, CreateIndex, CreateTable, Expr, Ident,
+    IndexColumn, IndexType, Statement, TableConstraint, UserDefinedTypeRepresentation, Value,
 };
 use sqlparser::parser::Parser;
 
@@ -14,12 +15,12 @@ use crate::ddl;
 use crate::values::{self};
 
 use super::alter::changes_columns;
-use super::columns::{add_values, unique_key};
+use super::columns::{add_values, is_key, unique_key};
 use super::names::{fold, parts};
 use super::policies::Change;
 use super::state::{Commented, Loader, Op, OpKind, RawIndex, Taint, TypeDef, ViewTyper};
 use super::TypeOverrides;
-use super::{Catalog, Index, IndexMethod, NameIndex, SkippedObject};
+use super::{Arbiter, Catalog, ConflictKey, Index, IndexMethod, NameIndex, SkippedObject};
 
 pub(super) static COLLATE: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#));
@@ -167,7 +168,7 @@ impl Reading {
         if skipped.any(|(kind, _)| *kind == "limit") {
             return None;
         }
-        let mut statements = ddl::statements(text, dialect == SqlDialect::MySql);
+        let mut statements = ddl::statements(text, matches!(dialect, SqlDialect::MySql(_)));
         if let Some((range, size)) = &self.last {
             let same = statements
                 .by_ref()
@@ -228,7 +229,7 @@ fn read_statement(
     push: &mut impl FnMut(OpKind),
     skipped: &mut Vec<SkippedObject>,
 ) -> Option<Vec<String>> {
-    let postgres = dialect == SqlDialect::Postgres;
+    let postgres = matches!(dialect, SqlDialect::Postgres(_));
     if postgres {
         if let Some(schemas) = stmt.search_path() {
             return Some(schemas);
@@ -276,7 +277,7 @@ fn read_statement(
         return None;
     }
     let commented = postgres || dialect == SqlDialect::Other("duckdb");
-    let triggered = matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql);
+    let triggered = matches!(dialect, SqlDialect::Postgres(_) | SqlDialect::MySql(_));
     match stmt.created().map(str::to_ascii_lowercase).as_deref() {
         Some("domain") => read_domain(stmt, dialect, push),
         Some("type") => read_type(stmt, dialect, push, skipped),
@@ -286,6 +287,15 @@ fn read_statement(
         Some("policy") if postgres => read_policy(stmt, dialect, push, skipped),
         _ if commented && stmt.target("comment").is_some() => read_comment(stmt, dialect, push),
         Some("index") => read_index(stmt, dialect, push),
+        None if postgres
+            && stmt
+                .tokens()
+                .first()
+                .is_some_and(|w| w.eq_ignore_ascii_case("do")) =>
+        {
+            read_block(stmt, push);
+        }
+        Some("sequence") if dialect == SqlDialect::MARIADB => read_sequence(stmt, dialect, push),
         _ if let Some(instead) = stmt
             .instead_of()
             .filter(|instead| postgres || (dialect == SqlDialect::Sqlite && !instead.rule)) =>
@@ -309,8 +319,8 @@ fn read_create_table(
     push: &mut impl FnMut(OpKind),
     skipped: &mut Vec<SkippedObject>,
 ) {
-    let postgres = dialect == SqlDialect::Postgres;
-    let reads_like = postgres || dialect == SqlDialect::MySql;
+    let postgres = matches!(dialect, SqlDialect::Postgres(_));
+    let reads_like = postgres || matches!(dialect, SqlDialect::MySql(_));
     let (likes, text) = match reads_like.then(|| stmt.without_like(true)).flatten() {
         Some((text, likes)) => (likes, Some(text)),
         None => (Vec::new(), None),
@@ -356,11 +366,55 @@ fn read_create_table(
                 || create.like.is_some()
                 || !likes.is_empty() =>
         {
+            let unread = (unread_keys(stmt, &create)).then(|| parts(&create.name, dialect));
+            let create = match dialect {
+                SqlDialect::COCKROACHDB => with_rowid(create),
+                _ => create,
+            };
             push(OpKind::Table(Box::new(enforced_checks(create)), likes));
+            unread.map(OpKind::UnreadKey).into_iter().for_each(push);
         }
         Some(_) => {}
         None => skipped.push(("table", stmt.table_name())),
     }
+}
+
+fn unread_keys(stmt: &ddl::Statement, create: &CreateTable) -> bool {
+    let written = stmt.tokens().into_iter().filter(|token| {
+        token.eq_ignore_ascii_case("unique") || token.eq_ignore_ascii_case("primary")
+    });
+    let options = create.columns.iter().flat_map(|column| &column.options);
+    let inline = options.filter(|option| is_key(option));
+    let listed = create.constraints.iter().filter(|constraint| {
+        matches!(
+            constraint,
+            TableConstraint::Unique(_) | TableConstraint::PrimaryKey(_)
+        )
+    });
+    written.count() > inline.count() + listed.count()
+}
+
+fn read_sequence(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
+    let name = stmt
+        .name_parts_after("sequence")
+        .iter()
+        .map(|part| format!("`{}`", part.replace('`', "``")))
+        .collect::<Vec<_>>()
+        .join(".");
+    let value = if stmt.has_word("unsigned") {
+        "BIGINT UNSIGNED NOT NULL"
+    } else {
+        "BIGINT NOT NULL"
+    };
+    let sql = format!(
+        "CREATE TABLE {name} (next_not_cached_value {value}, minimum_value {value}, \
+         maximum_value {value}, start_value {value}, increment BIGINT NOT NULL, \
+         cache_size BIGINT UNSIGNED NOT NULL, cycle_option TINYINT UNSIGNED NOT NULL, \
+         cycle_count BIGINT NOT NULL)"
+    );
+    created(&sql, dialect)
+        .into_iter()
+        .for_each(|create| push(OpKind::Table(Box::new(create), Vec::new())));
 }
 
 fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
@@ -428,14 +482,13 @@ fn read_view(
     push: &mut impl FnMut(OpKind),
     skipped: &mut Vec<SkippedObject>,
 ) {
-    let postgres = dialect == SqlDialect::Postgres;
     let parsed = parse_ddl(&stmt.sql(), dialect)
         .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect));
     match parsed.and_then(|stmts| stmts.into_iter().next()) {
         Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), false)),
         _ => {
             skipped.push(("view", stmt.view_name()));
-            if postgres {
+            if matches!(dialect, SqlDialect::Postgres(_)) {
                 push(OpKind::Taint(
                     Taint::Relation,
                     stmt.name_parts_after("view"),
@@ -479,12 +532,18 @@ fn read_policy(
             let table = parts(&create.table_name, dialect);
             push(OpKind::Policy(table, Box::new(Change::Create(create))));
         }
-        _ => {
-            skipped.push(("statement", statement_text(stmt)));
-            let table = stmt.name_parts_after("on");
-            push(OpKind::Policy(table, Box::new(Change::Unknown)));
-        }
+        _ => unread_policy(stmt, push, skipped),
     }
+}
+
+fn unread_policy(
+    stmt: &ddl::Statement,
+    push: &mut impl FnMut(OpKind),
+    skipped: &mut Vec<SkippedObject>,
+) {
+    skipped.push(("statement", statement_text(stmt)));
+    let table = stmt.name_parts_after("on");
+    push(OpKind::Policy(table, Box::new(Change::Unknown)));
 }
 
 fn read_comment(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
@@ -493,7 +552,7 @@ fn read_comment(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMu
         object_name,
         comment,
         ..
-    }) = parse_ddl(&stmt.sql(), SqlDialect::Postgres).and_then(|stmts| stmts.into_iter().next())
+    }) = parse_ddl(&stmt.sql(), SqlDialect::POSTGRES).and_then(|stmts| stmts.into_iter().next())
     {
         let mut name = parts(&object_name, dialect);
         let target = match object_type {
@@ -561,10 +620,48 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
                         columns: columns.collect(),
                         reads,
                         method,
+                        conflict_key: conflict_key(&index, dialect),
                     },
                 },
             ),
         });
+    } else if stmt.has_word("unique") {
+        push(OpKind::UnreadKey(stmt.name_parts_after("on")));
+    }
+}
+
+fn conflict_key(index: &CreateIndex, dialect: SqlDialect) -> Option<ConflictKey> {
+    let columns = index.columns.iter().map(|column| {
+        let expr = match &column.column.expr {
+            Expr::Collate { expr, .. } => expr,
+            expr => expr,
+        };
+        match expr {
+            Expr::Identifier(ident) => Some(fold(ident, dialect)),
+            Expr::Value(value) => match &value.value {
+                Value::SingleQuotedString(name) => Some(name.to_lowercase()),
+                _ => None,
+            },
+            _ => None,
+        }
+    });
+    let arbiter = match index.predicate {
+        Some(_) => Arbiter::PartialKey,
+        None => Arbiter::Key,
+    };
+    let columns = columns.collect::<Option<_>>().filter(|_| index.unique)?;
+    Some(ConflictKey { columns, arbiter })
+}
+
+fn read_block(stmt: &ddl::Statement, push: &mut impl FnMut(OpKind)) {
+    let text = stmt.sql();
+    let words = text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '"')));
+    let adds_key =
+        |word: &str| word.eq_ignore_ascii_case("unique") || word.eq_ignore_ascii_case("primary");
+    if words.clone().any(adds_key) {
+        for name in words.collect::<BTreeSet<&str>>() {
+            push(OpKind::UnreadKey(ddl::name_path(name)));
+        }
     }
 }
 
@@ -610,18 +707,18 @@ pub(super) fn read_alter_or_drop(
             .or_else(|| {
                 let unstarred = stmt
                     .without_inherited_star()
-                    .filter(|_| dialect == SqlDialect::Postgres);
+                    .filter(|_| matches!(dialect, SqlDialect::Postgres(_)));
                 unstarred.and_then(|sql| parse_ddl(&sql, dialect))
             })
             .or_else(|| {
                 let listed = stmt
                     .respelled_mysql_alter()
-                    .filter(|_| dialect == SqlDialect::MySql);
+                    .filter(|_| matches!(dialect, SqlDialect::MySql(_)));
                 listed.and_then(|sql| parse_ddl(&sql, dialect))
             })
             .and_then(|stmts| stmts.into_iter().next())
     };
-    if let (SqlDialect::MySql, Some(_)) = (dialect, stmt.target("rename")) {
+    if let (SqlDialect::MySql(_), Some(_)) = (dialect, stmt.target("rename")) {
         if let Some(Statement::RenameTable(renames)) = parsed() {
             let sql: String = renames
                 .iter()
@@ -634,6 +731,9 @@ pub(super) fn read_alter_or_drop(
         return;
     }
     if let Some((kind, name, action)) = stmt.target_and_action("alter") {
+        if action.first().is_some_and(|word| word == "attach") {
+            push(OpKind::UnreadKey(stmt.name_parts_after("partition")));
+        }
         match (kind.as_str(), parsed()) {
             ("table", Some(Statement::AlterTable(mut alter))) => {
                 alter.operations.retain(|op| {
@@ -652,7 +752,7 @@ pub(super) fn read_alter_or_drop(
                 }
             }
             ("table", _)
-                if dialect == SqlDialect::MySql
+                if matches!(dialect, SqlDialect::MySql(_))
                     && action.first().is_some_and(|w| w == "comment") =>
             {
                 if let Some(text) = stmt.tokens().last().and_then(|quoted| mysql_string(quoted)) {
@@ -664,6 +764,7 @@ pub(super) fn read_alter_or_drop(
                 push(OpKind::Taint(Taint::Relation, name));
             }
             ("table", _) if KEYS_AND_NULLS.iter().any(|word| stmt.has_word(word)) => {
+                push(OpKind::UnreadKey(name));
                 skipped.push(("statement", statement_text(stmt)));
             }
             ("table", _) => {}
@@ -678,14 +779,14 @@ pub(super) fn read_alter_or_drop(
                 parts(&name, dialect),
                 parts(&index_name, dialect).pop().unwrap_or_default(),
             )),
-            ("policy", Some(Statement::AlterPolicy(alter))) if dialect == SqlDialect::Postgres => {
+            ("policy", Some(Statement::AlterPolicy(alter)))
+                if matches!(dialect, SqlDialect::Postgres(_)) =>
+            {
                 let table = parts(&alter.table_name, dialect);
                 push(OpKind::Policy(table, Box::new(Change::Alter(alter))));
             }
-            ("policy", _) if dialect == SqlDialect::Postgres => {
-                skipped.push(("statement", statement_text(stmt)));
-                let table = stmt.name_parts_after("on");
-                push(OpKind::Policy(table, Box::new(Change::Unknown)));
+            ("policy", _) if matches!(dialect, SqlDialect::Postgres(_)) => {
+                unread_policy(stmt, push, skipped);
             }
             ("domain", _) if action.iter().any(|w| w == "constraint") => {
                 push(OpKind::Taint(Taint::Type, name));
@@ -714,7 +815,7 @@ pub(super) fn read_alter_or_drop(
             ) => {
                 push(OpKind::Drop(Box::new(drop)));
             }
-            Some(Statement::DropPolicy(drop)) if dialect == SqlDialect::Postgres => {
+            Some(Statement::DropPolicy(drop)) if matches!(dialect, SqlDialect::Postgres(_)) => {
                 let table = parts(&drop.table_name, dialect);
                 push(OpKind::Policy(table, Box::new(Change::Drop(drop.name))));
             }
@@ -759,7 +860,7 @@ fn fresh(
     view_typer: ViewTyper,
 ) -> Reading {
     let mut reading = begin(schema_sql, dialect, overrides, view_typer);
-    let statements = ddl::statements(schema_sql, dialect == SqlDialect::MySql);
+    let statements = ddl::statements(schema_sql, matches!(dialect, SqlDialect::MySql(_)));
     reading.read(schema_sql, statements, dialect, parallel);
     reading
 }
@@ -772,20 +873,21 @@ fn begin(
 ) -> Reading {
     static BUILTIN: OnceLock<Loader> = OnceLock::new();
     let builtin = || {
-        let mut reading = Reading::new(Loader::new(SqlDialect::Postgres, view_typer));
+        let mut reading = Reading::new(Loader::new(SqlDialect::POSTGRES, view_typer));
         let builtin = ddl::statements(BUILTIN_SQL, false);
-        reading.read(BUILTIN_SQL, builtin, SqlDialect::Postgres, false);
+        reading.read(BUILTIN_SQL, builtin, SqlDialect::POSTGRES, false);
         let mut loader = reading.loader;
         loader.run(reading.pending);
         loader.search_path = vec!["public".to_string()];
         loader.defined.clear();
         loader
     };
-    let mut loader = if dialect == SqlDialect::Postgres {
+    let mut loader = if matches!(dialect, SqlDialect::Postgres(_)) {
         BUILTIN.get_or_init(builtin).fork()
     } else {
         Loader::new(dialect, view_typer)
     };
+    loader.dialect = dialect;
     loader.overrides = overrides;
     loader.allow(schema_sql);
     Reading::new(loader)
@@ -902,11 +1004,7 @@ fn virtual_table(name: &str, module: &str, args: &[Vec<String>]) -> Option<Creat
         _ => return None,
     };
     let sql = format!("CREATE TABLE {name} ({})", columns.join(", "));
-    let Some(Statement::CreateTable(mut create)) =
-        parse_ddl(&sql, SqlDialect::Sqlite).and_then(|stmts| stmts.into_iter().next())
-    else {
-        return None;
-    };
+    let mut create = created(&sql, SqlDialect::Sqlite)?;
     for column in &mut create.columns {
         if hidden.is_some_and(|hidden| column.name.value.eq_ignore_ascii_case(hidden)) {
             column.options.push(ColumnOptionDef {
@@ -915,6 +1013,15 @@ fn virtual_table(name: &str, module: &str, args: &[Vec<String>]) -> Option<Creat
             });
         }
     }
+    Some(create)
+}
+
+fn created(sql: &str, dialect: SqlDialect) -> Option<CreateTable> {
+    let Some(Statement::CreateTable(create)) =
+        parse_ddl(sql, dialect).and_then(|stmts| stmts.into_iter().next())
+    else {
+        return None;
+    };
     Some(create)
 }
 
@@ -935,6 +1042,42 @@ fn mysql_string(quoted: &str) -> Option<String> {
 
 fn unenforced(check: &CheckConstraint) -> bool {
     check.enforced == Some(false)
+}
+
+fn with_rowid(mut create: CreateTable) -> CreateTable {
+    let keyed = create
+        .columns
+        .iter()
+        .flat_map(|column| &column.options)
+        .any(|option| matches!(option.option, ColumnOption::PrimaryKey(_)))
+        || create
+            .constraints
+            .iter()
+            .any(|constraint| matches!(constraint, TableConstraint::PrimaryKey(_)));
+    let rowid = created(
+        "CREATE TABLE t (rowid INT8 NOT NULL UNIQUE DEFAULT unique_rowid())",
+        SqlDialect::COCKROACHDB,
+    )
+    .and_then(|table| table.columns.into_iter().next());
+    if let Some(mut rowid) = rowid.filter(|_| !keyed) {
+        let taken = |name: &str| {
+            create
+                .columns
+                .iter()
+                .any(|column| column.name.value == name)
+        };
+        let numbered = (1..).map(|n| format!("rowid_{n}"));
+        rowid.name.value = std::iter::once("rowid".to_string())
+            .chain(numbered)
+            .find(|name| !taken(name))
+            .unwrap_or_default();
+        rowid.options.push(ColumnOptionDef {
+            name: None,
+            option: ColumnOption::Invisible,
+        });
+        create.columns.push(rowid);
+    }
+    create
 }
 
 fn enforced_checks(mut create: CreateTable) -> CreateTable {
