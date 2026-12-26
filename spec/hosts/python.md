@@ -210,7 +210,9 @@ needs a name without a known value is one SQLTy cannot read, and so is a helper'
 a class body reads from a variable. Elsewhere the
 same name MUST keep its type and value, except the text of an argument that a nested function
 declares `nonlocal` or any function `global`, which is unknown. For an argument, a binding of a name declared
-`nonlocal` or `global` MUST count as one in the function or module that owns the name; the
+`nonlocal` or `global` MUST count as one in the function or module that owns the name, and a
+name assigned from another name (`limit = value`) MUST keep a type and a declaration without
+`None` that both have, so a typed setter leaves a typed variable as it is; the
 object a helper method is called on keeps the class each function gives it, as a call on
 `None` fails before it runs a query.
 Verified by: tests/mdtest/nullability/check.md, tests/mdtest/check/param_types.md, tests/mdtest/check/helper_call_scopes.md, tests/mdtest/check/driver_queries.md, rust/crates/sqlty-python/tests/api/scopes.rs

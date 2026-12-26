@@ -254,6 +254,17 @@ def owned(lazy: Db) -> None:
         # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
         rows = lazy.run("DELETE FROM users WHERE id = %s", (b"1",))
         lazy = None
+
+def replaced(first: Db, other: Db) -> None:
+    db = first
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    db.run("DELETE FROM users WHERE id = %s", (b"1",))
+    kept = other
+    def drop() -> None:
+        nonlocal kept
+        kept = other
+        kept.run("DELETE FROM users WHERE id = %s", (b"1",))
+    other = object()
 ```
 
 #### The class of a composite
