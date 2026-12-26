@@ -105,8 +105,6 @@ struct Copied<'a> {
     at: TextSize,
 }
 
-/// `owner` takes the value of `source`, read by `value` in `scope`; `sure` when nothing
-/// unknown binds either.
 pub(crate) struct Copy<'a> {
     pub(crate) owner: (Scope, &'a str),
     pub(crate) source: (Scope, &'a str),
