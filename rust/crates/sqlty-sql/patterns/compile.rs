@@ -4,11 +4,14 @@ use std::fmt::Write as _;
 use serde::Deserialize;
 use sqlty_rules::Rule;
 
-const CONDITIONS: [(Subject, &str, &str, &str); 4] = [
+const CONDITIONS: [(Subject, &str, &str, &str); 7] = [
     (Subject::Column, "name", "primary-key", "PrimaryKey"),
     (Subject::Column, "name", "identity", "Identity"),
     (Subject::Column, "name", "scalar", "Scalar"),
     (Subject::Check, "expr", "always-true", "AlwaysTrue"),
+    (Subject::Statement, "table", "existing", "Existing"),
+    (Subject::Statement, "table", "referencing", "Referencing"),
+    (Subject::Statement, "tables", "referenced", "Referenced"),
 ];
 
 #[derive(Deserialize)]
@@ -55,30 +58,25 @@ struct Fix {
     data_type: String,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Subject {
     Statement,
+    Query,
     Column,
     Check,
     Grant,
+    Function,
 }
 
 impl Subject {
     fn of(head: &str) -> Subject {
         match head {
+            "copy" | "set" => Subject::Query,
             "column" => Subject::Column,
             "check" => Subject::Check,
             "grant" => Subject::Grant,
+            "function" => Subject::Function,
             _ => Subject::Statement,
-        }
-    }
-
-    fn variant(self) -> &'static str {
-        match self {
-            Subject::Statement => "Statement",
-            Subject::Column => "Column",
-            Subject::Check => "Check",
-            Subject::Grant => "Grant",
         }
     }
 }
@@ -180,6 +178,7 @@ impl Entry {
         let message = message(&self.message, |name| match name {
             "type" => subject == Subject::Column,
             "found" => !contains.is_empty(),
+            "statement" => subject == Subject::Query,
             _ => bound.contains(name),
         })?;
         let pattern = Pattern {
@@ -193,13 +192,18 @@ impl Entry {
             parts,
         };
         if pattern.keys().is_empty() {
-            return Err("a column pattern names its types".to_string());
+            return Err(
+                "a column pattern names its types, a function pattern its names".to_string(),
+            );
         }
         Ok(pattern)
     }
 
     fn parts(&self, shape: &str) -> Vec<Part> {
-        let spaced = shape.to_lowercase().replace('(', " ( ").replace(')', " ) ");
+        let mut spaced = shape.to_lowercase().replace("__rest)", "__rest");
+        for mark in ["(", ",", ")"] {
+            spaced = spaced.replace(mark, &format!(" {mark} "));
+        }
         spaced
             .split_whitespace()
             .map(|word| match word.strip_prefix("__") {
@@ -256,7 +260,10 @@ impl Pattern {
     fn keys(&self) -> &[String] {
         let key = match self.subject {
             Subject::Column => self.parts.get(2),
-            Subject::Statement | Subject::Check | Subject::Grant => self.parts.first(),
+            Subject::Function => self.parts.get(1),
+            Subject::Statement | Subject::Query | Subject::Check | Subject::Grant => {
+                self.parts.first()
+            }
         };
         match key {
             Some(Part::Word(word)) => std::slice::from_ref(word),
@@ -402,7 +409,7 @@ fn generate(patterns: &[Pattern]) -> Result<String, String> {
         )
         .map_err(|e| e.to_string())?;
         for key in pattern.keys() {
-            let arm = format!("(Subject::{}, {key:?})", pattern.subject.variant());
+            let arm = format!("(Subject::{:?}, {key:?})", pattern.subject);
             keyed.entry(arm).or_default().push(at);
         }
     }

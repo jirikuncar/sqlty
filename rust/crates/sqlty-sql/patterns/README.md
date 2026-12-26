@@ -1,6 +1,6 @@
 # Rule patterns
 
-Migration rules that look at one statement, one file per rule, named after its page in
+Rules that look at one statement of a migration or a query, one file per rule, named after its page in
 `docs/reference/rules/`. `build.rs` compiles them into one matcher
 (`$OUT_DIR/rule_patterns.rs`). What matches: `r[diagnostics.rules.patterns.match]` in
 [spec/diagnostics.md](../../../../spec/diagnostics.md).
@@ -20,15 +20,25 @@ message = "gives the role `{FOUND}`"
 | `where.<wildcard>` | The values the wildcard may have, or a named condition |
 | `except.<wildcard>` | The values it may not have |
 | `contains`, `lacks` | Word sequences of which `__rest` has at least one, or none |
-| `message` | `{x}` is what `__x` matched, `{X}` the same in capitals, `{found}` what `contains` found, `{type}` a column's type |
+| `message` | `{x}` is what `__x` matched, `{X}` the same in capitals, `{found}` what `contains` found, `{type}` a column's type, `{statement}` a query's `COPY` or `SET` |
 | `fix.type` | The type that replaces a column's |
 
 `lacks = ["FOR"]` above tells a role from a `USER MAPPING FOR`: `FOR` is reserved, so no role
 option is called that.
+
+`function __name(__rest)` matches a call; `__rest` includes the closing parenthesis, so
+`lacks = [", true)"]` looks at the last argument.
+
+The tables of a statement are known for `TRUNCATE __tables CASCADE`, `ALTER TABLE __table
+DISABLE TRIGGER __trigger` and `CREATE INDEX CONCURRENTLY IF NOT EXISTS ON __table`, which
+leave out the options and the index name.
 
 | Condition | Wildcard | Holds for |
 |-----------|----------|-----------|
 | `primary-key` | `__name` of a `column` | A single-column primary key that references no table and is no array |
 | `identity` | `__name` of a `column` | A `GENERATED ... AS IDENTITY` column that is no array |
 | `scalar` | `__name` of a `column` | A column that is no array |
+| `existing` | `__table` of a statement | A table these migrations do not create |
+| `referencing` | `__table` of a statement | One that has a foreign key, or that SQLTy does not know, and is not new |
+| `referenced` | `__tables` of a statement | One of them is the target of a foreign key, or unknown, and not all are new |
 | `always-true` | `__expr` of a `CHECK` | An expression that is true or null for every row |

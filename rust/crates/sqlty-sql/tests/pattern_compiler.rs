@@ -46,6 +46,21 @@ message = \"{TYPE}\"",
 }
 
 #[test]
+fn a_function_is_found_by_its_name_and_rest_takes_the_closing_parenthesis() {
+    let text =
+        pattern("match = \"function f(__a, __rest)\"\nlacks = [\", TRUE)\"]\nmessage = \"\"");
+    let code = compile_one("set-role", &text).expect("a valid pattern");
+    assert!(
+        code.contains(r#"(Subject::Function, "f") => &[0]"#),
+        "{code}"
+    );
+    assert!(
+        code.contains(r#"[Part::Word(","), Part::Word("true"), Part::Word(")")]"#),
+        "{code}"
+    );
+}
+
+#[test]
 fn each_error_names_the_file_the_pattern_and_what_is_wrong() {
     #[rustfmt::skip]
     let cases = [
@@ -68,6 +83,8 @@ fn each_error_names_the_file_the_pattern_and_what_is_wrong() {
         ("prefer-text", "match = \"column __x money\"\nmessage = \"\"\nfix.type = \"TEXT\"", "the rule's page is not `fixable`"),
         ("prefer-identity", "match = \"DROP __x\"\nmessage = \"\"\nfix.type = \"TEXT\"", "only a column has a type to fix"),
         ("prefer-text", "match = \"column __x __type\"\nmessage = \"\"", "a column pattern names its types"),
+        ("set-role", "match = \"function __f(__rest)\"\nmessage = \"\"", "a function pattern its names"),
+        ("prefer-text", "match = \"column __x money\"\nmessage = \"{statement}\"", "nothing binds `{statement}`"),
         ("prefer-text", "match = \"column __x\"\nmessage = \"\"", "a column pattern names its types"),
     ];
     for (rule, keys, expected) in cases {

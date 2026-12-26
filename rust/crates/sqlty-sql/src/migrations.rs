@@ -17,9 +17,10 @@
 //! a statement takes that blocks writes is named with its mode and what that mode blocks.
 
 mod locks;
-mod patterns;
+mod subjects;
 pub(crate) mod volatility;
 
+use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::ops::ControlFlow;
 
@@ -39,6 +40,7 @@ use crate::analyzer::ast::conjuncts;
 use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::{fold, is_key};
 use crate::ddl::{self, RowEvents, Statement as Raw};
+use crate::rule_patterns::{self, Candidate, Condition, Subject};
 use locks::{Lazy, Locks, Mode, On};
 use volatility::Volatility;
 
@@ -195,7 +197,8 @@ impl Model {
         let mut dropped_actions = Vec::new();
         let spanned = ddl::statements(sql, false);
         for (span, stmt) in spanned.filter_map(|s| Some((s.range_in(sql)?, s))) {
-            let tokens: Vec<String> = stmt.tokens().iter().map(|t| t.to_lowercase()).collect();
+            let written = stmt.tokens();
+            let tokens: Vec<String> = written.iter().map(|t| t.to_lowercase()).collect();
             let open = session.transaction;
             if session.track(&tokens) {
                 if open && !session.transaction {
@@ -221,7 +224,13 @@ impl Model {
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
             if new {
-                found.extend(patterns::judge(&stmt, parsed.as_ref(), sql, &span, &tokens));
+                found.extend(subjects::judge(
+                    &stmt,
+                    parsed.as_ref(),
+                    sql,
+                    &span,
+                    &written,
+                ));
                 let mut report = |rule: Rule, message: String| {
                     found.push(Finding {
                         rule,
@@ -1548,12 +1557,21 @@ impl Model {
         report: &mut impl FnMut(Rule, String),
     ) -> Judged {
         let new = self.created.contains(&index.table);
-        if index.concurrently && index.if_not_exists && !new {
-            report(
-                Rule::ConcurrentIndexIfNotExists,
-                format!(
-                    "a failed `CREATE INDEX CONCURRENTLY` leaves an invalid index on `{written}`, and `IF NOT EXISTS` then skips building it again: `DROP INDEX CONCURRENTLY IF EXISTS` first and create it without `IF NOT EXISTS`"
-                ),
+        if index.concurrently && index.if_not_exists {
+            let words = [
+                "create",
+                "index",
+                "concurrently",
+                "if",
+                "not",
+                "exists",
+                "on",
+                written,
+            ];
+            let words = words.map(Cow::Borrowed).to_vec();
+            matched(
+                &Candidate::new(Subject::Statement, words).when(Condition::Existing, !new),
+                report,
             );
         }
         let waits = !index.concurrently && !new;
@@ -1655,19 +1673,17 @@ impl Model {
                     let table = key(&target.name);
                     self.referenced.contains(&table) || !self.tables.contains(&table)
                 });
-                if !created && referenced && truncate.cascade == Some(CascadeOption::Cascade) {
-                    let names: Vec<String> = truncate
+                if truncate.cascade == Some(CascadeOption::Cascade) {
+                    let names: Vec<&ObjectName> = truncate
                         .table_names
                         .iter()
-                        .map(|target| format!("`{}`", target.name))
+                        .map(|target| &target.name)
                         .collect();
-                    report(
-                        Rule::TruncateCascade,
-                        format!(
-                            "`TRUNCATE ... CASCADE` also empties every table with a foreign key to {}, and the tables that reference those: truncate the tables by name",
-                            names.join(", ")
-                        ),
-                    );
+                    let tables = subjects::listed(&names, "`, `");
+                    let words = vec!["truncate".into(), tables.into(), "cascade".into()];
+                    let candidate = Candidate::new(Subject::Statement, words)
+                        .when(Condition::Referenced, !created && referenced);
+                    matched(&candidate, report);
                 }
                 Judged::strong_unless(created)
             }
@@ -1828,16 +1844,21 @@ impl Model {
                     ),
                 );
             }
-            AlterTableOperation::DisableTrigger { name }
-                if name.value.eq_ignore_ascii_case("all")
-                    && (self.referencing.contains(table) || !self.tables.contains(table)) =>
-            {
-                report(
-                    Rule::DisableTriggerAll,
-                    format!(
-                        "`DISABLE TRIGGER ALL` also turns off the foreign key checks of `{written}`: rows written meanwhile are never checked; disable `USER` triggers or name them"
-                    ),
-                );
+            AlterTableOperation::DisableTrigger { name } => {
+                let (table_name, trigger) = (written.to_string(), name.to_string());
+                let words = [
+                    "alter",
+                    "table",
+                    &table_name,
+                    "disable",
+                    "trigger",
+                    &trigger,
+                ];
+                let referencing = self.referencing.contains(table) || !self.tables.contains(table);
+                let candidate =
+                    Candidate::new(Subject::Statement, words.map(Cow::Borrowed).to_vec())
+                        .when(Condition::Referencing, referencing);
+                matched(&candidate, report);
             }
             _ => {}
         }
@@ -1935,6 +1956,12 @@ impl Model {
             }
             _ => Judged::default(),
         }
+    }
+}
+
+fn matched(candidate: &Candidate, report: &mut impl FnMut(Rule, String)) {
+    for found in rule_patterns::matches(candidate) {
+        report(found.rule, found.message);
     }
 }
 

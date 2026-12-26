@@ -362,7 +362,7 @@ rust/
 └── crates/
     ├── sqlty-sql/       # No PyO3, no I/O: analyzer/ (type inference, nullability,
     │   │                # completion, hover), catalog/ (schemas, name index), ddl.rs
-    │   ├── patterns/    # Migration rules written as SQL patterns, compiled by build.rs
+    │   ├── patterns/    # Rules written as SQL patterns, compiled by build.rs
     │   └── rules/       # Inference rules (*.inference.toml), compiled by build.rs
     ├── sqlty-rules/     # Lint rule registry, generated from docs/reference/rules/*.md
     ├── sqlty-config/    # The sqlty table, read and validated without a Python parser

@@ -1,0 +1,9 @@
+[[pattern]]
+match = ["SET ROLE __role", "SET SESSION ROLE __role", "SET SESSION AUTHORIZATION __role", "SET role = __role", "SET SESSION role = __role", 'SET "role" = __role', 'SET SESSION "role" = __role']
+except.role = ["NONE", "'none'", "DEFAULT"]
+message = "`{statement}` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or `SET LOCAL ROLE` inside a transaction"
+
+[[pattern]]
+match = "function set_config('role', __rest)"
+lacks = [", true)"]
+message = "`set_config('role', ..., false)` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or pass `true` to scope it to the transaction"

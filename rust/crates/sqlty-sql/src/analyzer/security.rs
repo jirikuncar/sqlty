@@ -1,29 +1,16 @@
+use std::borrow::Cow;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, ContextModifier, CopyTarget, Expr, Function, FunctionArg,
-    FunctionArgExpr, FunctionArguments, ObjectName, Set, SetExpr, SetSessionAuthorizationParamKind,
-    Spanned, Statement, TableFactor, Value, Visit, Visitor,
+    visit_expressions, BinaryOperator, CopySource, CopyTarget, Expr, Function, FunctionArg,
+    FunctionArgExpr, FunctionArguments, ObjectName, SetExpr, Spanned, Statement, TableFactor,
+    Value, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
+use crate::ddl;
 use crate::diagnostics::Rule;
-
-const SERVER_FUNCTIONS: [&str; 13] = [
-    "dblink",
-    "dblink_exec",
-    "dblink_open",
-    "dblink_send_query",
-    "lo_export",
-    "lo_import",
-    "pg_file_rename",
-    "pg_file_unlink",
-    "pg_file_write",
-    "pg_ls_dir",
-    "pg_read_binary_file",
-    "pg_read_file",
-    "pg_stat_file",
-];
+use crate::rule_patterns::{matches, wanted, Candidate, Subject};
 
 const WEAK_HASHES: [&str; 2] = ["md5", "sha1"];
 
@@ -53,31 +40,29 @@ impl Visitor for Found {
 
     fn pre_visit_statement(&mut self, stmt: &Statement) -> ControlFlow<()> {
         match stmt {
-            Statement::Copy { target, .. } => {
-                let how = match target {
-                    CopyTarget::Program { .. } => "runs a program on the database server",
-                    CopyTarget::File { .. } => "reads or writes a file on the database server",
-                    CopyTarget::Stdin | CopyTarget::Stdout => return ControlFlow::Continue(()),
+            Statement::Copy {
+                source, to, target, ..
+            } => {
+                let source = match source {
+                    CopySource::Table { table_name, .. } => table_name.to_string(),
+                    CopySource::Query(query) => query.to_string(),
                 };
-                self.0.push((
-                    Rule::ServerAccess,
-                    format!("`COPY` {how}, with the privileges of the database: copy `FROM STDIN` or `TO STDOUT` through the driver"),
-                    stmt.span(),
-                ));
+                let mut words = vec!["copy".into(), source.into()];
+                words.push(if *to { "to" } else { "from" }.into());
+                match target {
+                    CopyTarget::Program { command } => {
+                        words.extend(["program".into(), command.into()]);
+                    }
+                    target => words.push(target.to_string().into()),
+                }
+                self.matched(Subject::Query, words, stmt.span());
             }
-            Statement::Set(Set::SetRole {
-                role_name: Some(_),
-                context_modifier,
-            }) if *context_modifier != Some(ContextModifier::Local) => self.role(stmt),
-            Statement::Set(Set::SingleAssignment {
-                scope, variable, ..
-            }) if *scope != Some(ContextModifier::Local) && last(variable) == "role" => {
-                self.role(stmt);
-            }
-            Statement::Set(Set::SetSessionAuthorization(param))
-                if param.kind != SetSessionAuthorizationParamKind::Default =>
-            {
-                self.role(stmt);
+            Statement::Set(_) => {
+                let text = stmt.to_string();
+                for set in ddl::statements(&text, false) {
+                    let words = set.tokens().into_iter().map(Cow::Borrowed).collect();
+                    self.matched(Subject::Query, words, stmt.span());
+                }
             }
             Statement::Update(update) => {
                 for assignment in &update.assignments {
@@ -101,13 +86,14 @@ impl Visitor for Found {
     }
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
-        if let TableFactor::Table {
-            name,
-            args: Some(_),
-            ..
-        } = factor
-        {
-            self.server_function(&last(name), name.span());
+        match factor {
+            TableFactor::Table {
+                name,
+                args: Some(args),
+                ..
+            } => self.call(name, &args.args, name.span()),
+            TableFactor::Function { name, args, .. } => self.call(name, args, name.span()),
+            _ => {}
         }
         ControlFlow::Continue(())
     }
@@ -115,18 +101,11 @@ impl Visitor for Found {
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
         match expr {
             Expr::Function(function) => {
-                let name = last(&function.name);
-                self.server_function(&name, expr.span());
-                if name == "set_config"
-                    && string_arg(function, 0).as_deref() == Some("role")
-                    && !matches!(arg(function, 2), Some(Expr::Value(value)) if value.value == Value::Boolean(true))
-                {
-                    self.0.push((
-                        Rule::SetRole,
-                        "`set_config('role', ..., false)` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or pass `true` to scope it to the transaction".to_string(),
-                        expr.span(),
-                    ));
-                }
+                let args = match &function.args {
+                    FunctionArguments::List(list) => list.args.as_slice(),
+                    _ => &[],
+                };
+                self.call(&function.name, args, expr.span());
             }
             Expr::BinaryOp {
                 left,
@@ -153,22 +132,24 @@ impl Visitor for Found {
 const WEAK: &str = "which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt";
 
 impl Found {
-    fn role(&mut self, stmt: &Statement) {
-        self.0.push((
-            Rule::SetRole,
-            format!("`{stmt}` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or `SET LOCAL ROLE` inside a transaction"),
-            stmt.span(),
-        ));
+    fn matched(&mut self, subject: Subject, words: Vec<Cow<str>>, span: Span) {
+        let found = matches(&Candidate::new(subject, words)).into_iter();
+        self.0
+            .extend(found.map(|found| (found.rule, found.message, span)));
     }
 
-    fn server_function(&mut self, name: &str, span: Span) {
-        if SERVER_FUNCTIONS.contains(&name) {
-            self.0.push((
-                Rule::ServerAccess,
-                format!("`{name}` reaches the server's files or other databases with the privileges of the database: do it in the application, which the database's privileges do not cover"),
-                span,
-            ));
+    fn call(&mut self, name: &ObjectName, args: &[FunctionArg], span: Span) {
+        let name = last(name);
+        if !wanted(Subject::Function, &name) {
+            return;
         }
+        let mut words = vec!["function".into(), name.into(), "(".into()];
+        for (at, arg) in args.iter().enumerate() {
+            words.extend((at > 0).then_some(",".into()));
+            words.push(arg.to_string().into());
+        }
+        words.push(")".into());
+        self.matched(Subject::Function, words, span);
     }
 
     fn written(&mut self, column: &str, value: &Expr) {
