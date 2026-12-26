@@ -109,6 +109,15 @@ fn blank_lines_stay_blank_and_an_empty_query_stays() {
 }
 
 #[test]
+fn a_long_single_column_query_settles() {
+    let once = format(
+        "q = \"\"\"--sql\nSELECT 'a fat cat sat on a mat and ate a fat rat'::tsvector @@ \
+         'cat & rat'::tsquery\"\"\"\n",
+    );
+    assert_eq!(format(&once), once);
+}
+
+#[test]
 fn a_query_of_concatenated_literals_is_not_formatted() {
     let source = "q = (\"--sql\\nselect a \" \"from t where b=%s\")\n";
     assert_eq!(format(source), source);
@@ -268,6 +277,16 @@ fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
 }
 
 #[test]
+fn toml_rules_outside_the_core_table_are_warned_about() {
+    let files = [("sqruff.toml", "[sqruff]\nrules = \"ST02\"\n")];
+    assert_eq!(lint_in(&files, UNUSED_ALIAS), lint_in(&[], UNUSED_ALIAS));
+    let [warning] = &sqlty_format::warnings("postgres", &project_of(&files))[..] else {
+        panic!("one warning")
+    };
+    assert!(warning.contains("sqruff cannot read it, so its defaults apply"));
+}
+
+#[test]
 fn the_configuration_names_its_files_and_rules_and_what_it_ignores() {
     let project =
         std::env::temp_dir().join(format!("sqlty-sqruff-described-{}", std::process::id()));
@@ -275,7 +294,7 @@ fn the_configuration_names_its_files_and_rules_and_what_it_ignores() {
     std::fs::write(project.join(".sqlfluff"), "[sqlfluff:rules]\nx = 1\n").expect("written");
     std::fs::write(
         project.join("sqruff.toml"),
-        "[sqruff]\ndialect = \"mysql\"\nrules = \"core,ST02\"\nexclude_rules = \"AL05\"\n",
+        "[sqruff.core]\ndialect = \"mysql\"\nrules = \"core,ST02\"\nexclude_rules = \"AL05\"\n",
     )
     .expect("written");
     let found = configuration("postgres", Some(&project));
