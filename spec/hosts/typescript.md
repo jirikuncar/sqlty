@@ -15,16 +15,20 @@ call MUST NOT match any target.
 Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
 
 r[hosts.typescript.slonik]
-With `driver: "slonik"` (dialect `postgres`) a template MUST be checked for its SQL only: no
-row type is written, judged or reported as `stale-rewrite`, since Slonik tags take no type
-argument. An interpolation typed as a Slonik token MUST be read as the SQL Slonik renders
-for it: `BinarySqlToken` a value; `DateSqlToken`, `UuidSqlToken`, `JsonSqlToken` and
+With `driver: "slonik"` a template MUST be checked for its SQL only: no row type is written,
+judged or reported as `stale-rewrite`, since Slonik tags take no type argument. An
+interpolation typed as a Slonik token MUST be read as the SQL Slonik 49.18 renders for it:
+`BinarySqlToken` a value; `DateSqlToken`, `UuidSqlToken`, `JsonSqlToken` and
 `JsonBinarySqlToken` a value cast to `date`, `uuid`, `json` and `jsonb`; `TimestampSqlToken` a
 `timestamptz`; `IntervalSqlToken` an `interval`; `ArraySqlToken` an array value. Any other
 token (`FragmentSqlToken`, `IdentifierSqlToken`, `ListSqlToken`, `UnnestSqlToken`,
 `BooleanExpressionSqlToken`, `QuerySqlToken`), and without type information a call on the
-tag's object (`sql.identifier(...)`), MUST leave the template unchecked unless it is a
-targeted template spliced in. Other interpolated values MUST be judged as for `pg`.
+tag's object (`sql.identifier(...)`), MUST leave the template unchecked, except a
+`sql.fragment` template or a target template, which `r[hosts.typescript.fragments]` splices
+in. A `sql.fragment` template MUST NOT be checked alone, wherever it is used
+(`sql.and([...])`), since Slonik cannot run one. A string, number, `bigint`, boolean or
+`null` MUST be judged as for `pg`; a `Date` or `undefined`, which Slonik throws on, MUST be
+reported as `param-type-mismatch`.
 Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
 
 r[hosts.typescript.row-type]
@@ -76,20 +80,43 @@ Each column's TypeScript type MUST be what the configured driver returns
 Verified by: tests/typescript.test.mjs
 
 r[hosts.typescript.prisma]
-Driver `prisma` MUST fit dialects `postgres` (with `@prisma/adapter-pg`) and `mysql` (with
-`@prisma/adapter-mariadb`), write row types with `transform` `{type}[]` unless a target sets
-one, and type each column as Prisma 7.10's raw queries return it: integers up to 32 bits
-signed (24 bits unsigned) `number`, 32-bit unsigned and 64-bit integers and `OID` `bigint`,
-floats `number`, decimals and `MONEY` `import("@prisma/client/runtime/client").Decimal`, bytes
-and MySQL geometry `Uint8Array`, dates, times and timestamps `Date`, booleans `boolean`
-(`number` on MySQL), JSON its shape when known, else `unknown`, a user-defined type (enum,
-composite, extension type) or an array of one `string`, any other array an array of its
-element's type. A type the adapter cannot read (on PostgreSQL `INTERVAL`, ranges, geometric
-types, `MACADDR`, `TSVECTOR`, an array of one of them, `TIMETZ[]` and multidimensional arrays)
-MUST be reported as `unknown-type` and typed `unknown`, as Prisma types its `Unsupported`
-fields. Interpolated values MUST be judged as for `pg` on
-`postgres` and as for `mysql2` on `mysql`, and an interpolation typed as Prisma's `Sql`
-(`Prisma.sql`, `Prisma.join`, `Prisma.raw`, `Prisma.empty`) MUST leave the template unchecked.
-With `prisma` on another dialect the configuration MUST be the error `driver "prisma" does
-not fit dialect "<dialect>"; use "postgres" or "mysql"`.
+Driver `prisma` MUST serve the dialects of `@prisma/adapter-pg` (`postgres`, `cockroachdb`)
+and `@prisma/adapter-mariadb` (`mysql`, `mariadb`), write row types with `transform`
+`{type}[]` unless a target sets one, and type each column as Prisma 7.10's raw queries return
+it: integers up to 32 bits signed (24 bits unsigned) `number`, 32-bit unsigned and 64-bit
+integers and `OID` `bigint`, floats `number`, decimals and `MONEY`
+`import("@prisma/client/runtime/client").Decimal`, bytes and MySQL geometry `Uint8Array`,
+dates, times and timestamps `Date`, booleans `boolean` (`number` on MySQL and MariaDB), JSON
+its shape when known, else `unknown`, a user-defined type (enum, composite, extension type)
+or an array of one `string`, any other array an array of its element's type. A type the
+adapter cannot read (on PostgreSQL `INTERVAL`, ranges, geometric types, `MACADDR`,
+`TSVECTOR`, `"char"`, an array of one of them, `TIMETZ[]` and multidimensional arrays) MUST be
+reported as `unknown-type` and typed `unknown`, as Prisma types its `Unsupported` fields.
+Interpolated values MUST be judged as for `pg` on `postgres` and `cockroachdb` and as for
+`mysql2` on `mysql` and `mariadb`. An interpolation typed as Prisma's `Sql` (`Prisma.sql`,
+`Prisma.join`, `Prisma.raw`, `Prisma.empty`) MUST leave the template unchecked, except a
+target template, which `r[hosts.typescript.fragments]` splices in.
+Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
+
+r[hosts.typescript.raw-in-value]
+`r[hosts.typescript.in-value]` MUST hold for `prisma` on `postgres` and `cockroachdb`, naming
+`IN (${Prisma.join(...)})` and `NOT IN (${Prisma.join(...)})`, and for `slonik`, naming
+`= ANY(${sql.array(...)})` and `<> ALL(${sql.array(...)})`: Slonik binds an array only through
+`sql.array`. A Slonik token there is read by `r[hosts.typescript.slonik]`.
+Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
+
+r[hosts.typescript.prisma-8]
+Driver `prisma-8` (`@prisma/orm-postgres` 8, dialect `postgres`) MUST check the statements of
+`db.raw.sql` and judge the columns a user declares by hand in the object literal of the
+`.returnsRow({ ... })` called on the template, which Prisma compares with nothing before the
+query runs. A key the query does not return MUST be `column-name-mismatch`; a codec
+(`"pg/int4@1"` or `{ codecId, nullable }`) that does not decode its column's SQL type
+`column-type-mismatch`; a nullable column without `nullable: true` `nullable-mismatch`; and
+`nullable: true` on a column that is never null `redundant-optional`, each at its entry with
+the fix that rewrites it. Which SQL types a codec decodes MUST come from the driver
+definition. A column the object leaves out, a codec the definition does not name and a
+computed, spread or non-literal entry MUST NOT be reported. No row type is written after the
+tag. An interpolated string, number, `bigint`, boolean or `Uint8Array` is a value, and so is
+`param(...)`; any other interpolation, except a target template spliced in, MUST leave the
+template unchecked.
 Status: planned ([plan](../../plans/2026-12-11-typescript-raw-query-tags.md))
