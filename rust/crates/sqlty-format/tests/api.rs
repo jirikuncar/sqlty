@@ -109,6 +109,15 @@ fn blank_lines_stay_blank_and_an_empty_query_stays() {
 }
 
 #[test]
+fn a_long_single_column_query_settles() {
+    let once = format(
+        "q = \"\"\"--sql\nSELECT 'a fat cat sat on a mat and ate a fat rat'::tsvector @@ \
+         'cat & rat'::tsquery\"\"\"\n",
+    );
+    assert_eq!(format(&once), once);
+}
+
+#[test]
 fn a_query_of_concatenated_literals_is_not_formatted() {
     let source = "q = (\"--sql\\nselect a \" \"from t where b=%s\")\n";
     assert_eq!(format(source), source);
