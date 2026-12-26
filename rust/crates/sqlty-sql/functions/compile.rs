@@ -33,6 +33,7 @@ pub fn compile(file: &str, name: &str, text: &str) -> Result<String, String> {
         "POSTGRES" => "SqlDialect::POSTGRES",
         "MYSQL" => "SqlDialect::MYSQL",
         "MARIADB" => "SqlDialect::MARIADB",
+        "COCKROACHDB" => "SqlDialect::COCKROACHDB",
         "SQLITE" => "SqlDialect::Sqlite",
         other => &format!("SqlDialect::Other({:?})", other.to_lowercase()),
     };

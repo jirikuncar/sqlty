@@ -289,7 +289,7 @@ fn a_rule_links_its_page_in_the_manual_or_its_own_url() {
         ),
         (
             "cockroachdb",
-            "SELECT a / a AS h FROM t",
+            "SELECT fnv32('a') AS h",
             "https://docs.cockroachlabs.com/docs/v26.4/",
         ),
     ] {

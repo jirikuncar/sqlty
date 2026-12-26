@@ -2,7 +2,7 @@
 
 `cockroachdb` reads queries as `postgres` does and differs where CockroachDB 26.4 differs
 from PostgreSQL: `UPSERT`, `AS OF SYSTEM TIME`, integer width and division, the hidden
-`rowid` and PostgreSQL syntax it rejects.
+`rowid`, its own functions and PostgreSQL syntax it rejects.
 
 `schema.sql`:
 
@@ -253,6 +253,104 @@ from sqlty import SQL
 a = SQL("--sql\nSELECT n FROM (SELECT id AS n FROM users AS OF SYSTEM TIME '-10s') AS t")
 # error: [rejected-query] "CockroachDB takes `AS OF SYSTEM TIME` only on a top-level statement"
 b = SQL("--sql\nSELECT id FROM users UNION ALL SELECT id FROM users AS OF SYSTEM TIME '-10s'")
+```
+
+## Functions
+
+A function is typed by CockroachDB's catalog: `length` is `BIGINT` and `extract` a `float`,
+where PostgreSQL gives `INT` and `NUMERIC`. A function only CockroachDB has is typed; one
+only PostgreSQL has is unknown.
+
+```sql
+SELECT length(name) AS len, extract(year FROM created) AS y, unique_rowid() AS a, cluster_logical_timestamp() AS b, to_english(id) AS c, gen_random_uuid() AS d, coalesce(nick, name) AS e FROM users
+-- columns: len: int (BIGINT)
+-- columns: y: float (DOUBLE)
+-- columns: a: int (BIGINT)
+-- columns: b: decimal.Decimal (DECIMAL)
+-- columns: c: str (TEXT)
+-- columns: d: uuid.UUID (UUID)
+-- columns: e: str (TEXT)
+```
+
+`IF`, `IFNULL`, `IFERROR` and `ISERROR` are expressions of CockroachDB's own.
+
+```sql
+SELECT if(id > 1, name, nick) AS a, ifnull(nick, name) AS b, iferror(id / score, 0) AS c, iserror(id / 0) AS d FROM users
+-- columns: a: str | None (TEXT)
+-- columns: b: str (TEXT)
+-- columns: c: decimal.Decimal | None (DECIMAL)
+-- columns: d: bool (BOOLEAN)
+-- rules: a: cockroachdb.conditional.branches / cockroachdb.conditional.branches
+-- rules: b: cockroachdb.conditional.common / cockroachdb.conditional.common
+-- rules: c: cockroachdb.conditional.error / cockroachdb.conditional.error
+-- rules: d: cockroachdb.catalog.iserror / cockroachdb.catalog.iserror
+```
+
+An overload is chosen by the argument types, also where PostgreSQL has one result for all.
+
+```sql
+SELECT power(a, b) AS i, power(f, f) AS f, power(d, d) AS d, ln(a) AS l, sign(f) AS s, round(f, 1) AS r, round(d, 1) AS e, left(x, 1) AS x, abs(a) AS n, mod(f, f) AS m, abs(d) AS k, power(a, 0.5) AS w FROM widths
+-- columns: i: int (BIGINT)
+-- columns: f: float (DOUBLE)
+-- columns: d: decimal.Decimal (DECIMAL)
+-- columns: l: decimal.Decimal (DECIMAL)
+-- columns: s: float (DOUBLE)
+-- columns: r: float (DOUBLE)
+-- columns: e: decimal.Decimal (DECIMAL)
+-- columns: x: bytes (BINARY)
+-- columns: n: int (BIGINT)
+-- columns: m: float (DOUBLE)
+-- columns: k: decimal.Decimal (DECIMAL)
+-- columns: w: decimal.Decimal (DECIMAL)
+-- rules: i: cockroachdb.math.integers / cockroachdb.math.integers
+-- rules: f: cockroachdb.math.floats / cockroachdb.math.floats
+-- rules: d: cockroachdb.math.mixed / cockroachdb.math.mixed
+-- rules: l: cockroachdb.math.logarithm-integers / cockroachdb.math.logarithm-integers
+-- rules: s: cockroachdb.math.floats / cockroachdb.math.floats
+-- rules: r: cockroachdb.math.floats / cockroachdb.math.floats
+-- rules: e: cockroachdb.math.decimals / cockroachdb.math.decimals
+-- rules: x: cockroachdb.strings.ends / cockroachdb.strings.ends
+-- rules: n: cockroachdb.math.small-integers / cockroachdb.math.small-integers
+-- rules: m: cockroachdb.math.small-floats / cockroachdb.math.small-floats
+-- rules: k: cockroachdb.math.exact / cockroachdb.math.exact
+-- rules: w: cockroachdb.math.mixed / cockroachdb.math.mixed
+
+SELECT sum(a) AS i, sum(f) AS f, sqrdiff(f) AS q, sqrdiff(a) AS r, bit_and(b) AS b, xor_agg(x) AS x, concat_agg(x) AS c FROM widths
+-- columns: i: decimal.Decimal | None (DECIMAL)
+-- columns: f: float | None (DOUBLE)
+-- columns: q: float | None (DOUBLE)
+-- columns: r: decimal.Decimal | None (DECIMAL)
+-- columns: b: int | None (BIGINT)
+-- columns: x: bytes | None (BINARY)
+-- columns: c: bytes | None (BINARY)
+-- rules: i: cockroachdb.aggregates.sum-exact / cockroachdb.aggregates.sum-exact
+-- rules: f: cockroachdb.aggregates.sum-floats / cockroachdb.aggregates.sum-floats
+-- rules: q: cockroachdb.aggregates.squares-floats / cockroachdb.aggregates.squares-floats
+-- rules: r: cockroachdb.aggregates.squares / cockroachdb.aggregates.squares
+-- rules: b: cockroachdb.aggregates.integers / cockroachdb.aggregates.integers
+-- rules: x: cockroachdb.aggregates.strings / cockroachdb.aggregates.strings
+-- rules: c: cockroachdb.aggregates.strings / cockroachdb.aggregates.strings
+
+SELECT sum_int(a) AS s, count_rows() AS n FROM widths
+-- columns: s: int | None (BIGINT)
+-- columns: n: int (BIGINT)
+
+SELECT a:::INT8 AS a FROM widths
+-- columns: a: int (BIGINT)
+
+SELECT ntile(2) OVER (ORDER BY a) AS n FROM widths
+-- columns: n: int (BIGINT)
+-- rules: n: cockroachdb.window.ntile / cockroachdb.window.ntile
+```
+
+```python
+from sqlty import SQL
+
+# error: [unknown-function] "function `regexp_count` is not known to sqlty, so its result is untyped"
+a = SQL("--sql\nSELECT regexp_count(name, 'a') AS x FROM users")
+# error: [unknown-function] "function `date_bin` is not known to sqlty, so its result is untyped"
+b = SQL("--sql\nSELECT date_bin('1 hour', created, now()) AS x FROM users")
+c = SQL("--sql\nSELECT concat(name, 'a', 'b') AS a, greatest(1, 2, 3) AS b, num_nulls() AS c, json_build_object('a', 1, 'b', id) AS d FROM users")
 ```
 
 ## PostgreSQL syntax CockroachDB rejects

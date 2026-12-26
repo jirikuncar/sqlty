@@ -12,4 +12,4 @@ reasoning = "MariaDB forked from MySQL and keeps its functions and operators; it
 
 [cockroachdb]
 extends = ["postgres"]
-reasoning = "CockroachDB implements PostgreSQL's SQL; it has rules of its own where its result types differ, such as `/` of two integers giving a DECIMAL, and PostgreSQL's apply otherwise."
+reasoning = "CockroachDB implements PostgreSQL's SQL; its rules come from its own catalog where its result types differ, such as `length` giving INT8, and PostgreSQL's apply otherwise."
