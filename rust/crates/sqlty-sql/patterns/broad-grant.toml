@@ -1,5 +1,5 @@
 [[pattern]]
-match = "GRANT __privileges ON __objects TO PUBLIC"
+match = ["GRANT __privileges ON TABLE __objects TO PUBLIC", "GRANT __privileges ON ALL TABLES IN SCHEMA __objects TO PUBLIC", "GRANT __privileges ON __objects TO PUBLIC"]
 message = "grants to `PUBLIC`, every role of the cluster, present and future: grant to the role that needs it"
 
 [[pattern]]

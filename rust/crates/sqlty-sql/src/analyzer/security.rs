@@ -3,18 +3,16 @@ use std::ops::ControlFlow;
 
 use sqlparser::ast::{
     visit_expressions, BinaryOperator, CopySource, CopyTarget, Expr, Function, FunctionArg,
-    FunctionArgExpr, FunctionArguments, ObjectName, Set, SetExpr, Spanned, Statement, TableFactor,
-    Value, Visit, Visitor,
+    FunctionArguments, ObjectName, Set, SetExpr, Spanned, Statement, TableFactor, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
 use super::names::{called, object_name};
 use crate::diagnostics::Rule;
-use crate::rule_patterns::{listed, matches, wanted, Candidate, Subject};
-
-const WEAK_HASHES: [&str; 2] = ["md5", "sha1"];
-
-const CREDENTIALS: [&str; 2] = ["password", "passwd"];
+use crate::rule_patterns::{
+    class, follow, given, glob, listed, scan_subject, Candidate, Conditions, Match, State, Word,
+    NESTED,
+};
 
 pub(super) const GUARDS: [&str; 8] = [
     "pg_",
@@ -27,13 +25,27 @@ pub(super) const GUARDS: [&str; 8] = [
     "sha1",
 ];
 
-pub(super) fn findings(stmt: &Statement) -> Vec<(Rule, String, Span)> {
-    let mut found = Found(Vec::new());
+type Finding = (Rule, String, Span);
+
+pub(super) fn findings(stmt: &Statement) -> Vec<Finding> {
+    let mut found = Found::default();
     let _ = stmt.visit(&mut found);
-    found.0
+    found.found
 }
 
-struct Found(Vec<(Rule, String, Span)>);
+#[derive(Default)]
+struct Found {
+    found: Vec<Finding>,
+    compared: Vec<Compared>,
+}
+
+struct Compared {
+    expr: *const Expr,
+    of_left: bool,
+    state: &'static State,
+    slot: usize,
+    calls: Vec<Match>,
+}
 
 impl Visitor for Found {
     type Break = ();
@@ -45,7 +57,7 @@ impl Visitor for Found {
             } => {
                 let source = match source {
                     CopySource::Table { table_name, .. } => table_name.to_string(),
-                    CopySource::Query(query) => query.to_string(),
+                    CopySource::Query(_) => "(...)".to_string(),
                 };
                 let mut words = vec!["copy".into(), source.into()];
                 words.push(if *to { "to" } else { "from" }.into());
@@ -55,7 +67,7 @@ impl Visitor for Found {
                     }
                     target => words.push(target.to_string().into()),
                 }
-                self.matched(Subject::Query, words, stmt.span());
+                self.matched(words, stmt.span());
             }
             Statement::Set(set) => {
                 let text = stmt.to_string();
@@ -65,20 +77,25 @@ impl Visitor for Found {
                     .unwrap_or(&text)
                     .split_whitespace();
                 let words = words.chain([value.as_str()]).map(Cow::Borrowed);
-                self.matched(Subject::Query, words.collect(), stmt.span());
+                self.matched(words.collect(), stmt.span());
             }
             Statement::Update(update) => {
                 for assignment in &update.assignments {
-                    self.written(&assignment.target.to_string(), &assignment.value);
+                    let column = assignment.target.to_string();
+                    self.assigned(&column, &assignment.value);
                 }
             }
             Statement::Insert(insert) => {
                 if let Some(SetExpr::Values(values)) =
                     insert.source.as_deref().map(|query| &*query.body)
                 {
+                    let columns = insert.columns.iter().map(object_name).enumerate();
+                    let columns = columns.filter(|(_, column)| !glob(column).is_empty());
+                    let columns: Vec<(usize, String)> = columns.collect();
                     for row in &values.rows {
-                        for (column, value) in insert.columns.iter().zip(&row.content) {
-                            self.written(&object_name(column), value);
+                        for (at, column) in &columns {
+                            let value = row.content.get(*at).into_iter();
+                            value.for_each(|value| self.assigned(column, value));
                         }
                     }
                 }
@@ -89,75 +106,174 @@ impl Visitor for Found {
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        match expr {
-            Expr::Function(function) => {
-                let args = match &function.args {
-                    FunctionArguments::List(list) => list.args.as_slice(),
-                    _ => &[],
-                };
-                self.call(&function.name, args, expr.span());
-            }
-            Expr::BinaryOp {
-                left,
-                op: BinaryOperator::Eq | BinaryOperator::NotEq,
-                right,
-            } => {
-                for (column, value) in [(left, right), (right, left)] {
-                    if let Some(hash) = credential(column).then(|| weak_hash(value)).flatten() {
-                        self.0.push((
-                            Rule::WeakCredentialHash,
-                            format!("`{column}` is compared with `{hash}`, {WEAK}"),
-                            expr.span(),
-                        ));
-                        break;
-                    }
-                }
-            }
-            _ => {}
+        if let Expr::Function(function) = expr {
+            let have = given(NESTED, !self.compared.is_empty());
+            self.call(&function.name, arguments(function), have, expr.span());
         }
+        self.open(expr);
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        self.close(expr);
         ControlFlow::Continue(())
     }
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
         if let Some((name, args)) = called(factor) {
-            self.call(name, args, name.span());
+            self.call(name, args, 0, name.span());
         }
         ControlFlow::Continue(())
     }
 }
 
-const WEAK: &str = "which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt";
-
 impl Found {
-    fn matched(&mut self, subject: Subject, words: Vec<Cow<str>>, span: Span) {
-        let found = matches(&Candidate::new(subject, words)).into_iter();
-        self.0
+    fn open(&mut self, expr: &Expr) {
+        if let Some((state, of_left)) = compared(expr) {
+            self.compared.push(Compared {
+                expr,
+                of_left,
+                state,
+                slot: self.found.len(),
+                calls: Vec::new(),
+            });
+        }
+    }
+
+    fn close(&mut self, expr: &Expr) {
+        let done = self.compared.pop_if(|open| std::ptr::eq(open.expr, expr));
+        let done = done.filter(|done| !done.calls.is_empty());
+        if let (Some(done), Expr::BinaryOp { left, right, .. }) = (done, expr) {
+            if let Some(outer) = self.compared.last_mut() {
+                merge(&mut outer.calls, done.calls.clone());
+            }
+            let column = if done.of_left { left } else { right }.to_string();
+            let found = completed(done.state, ["compare", &column, "", ""], done.calls);
+            let found = found.map(|found| (found.rule, found.message, expr.span()));
+            self.found.splice(done.slot..done.slot, found);
+        }
+    }
+
+    fn matched(&mut self, words: Vec<Cow<str>>, span: Span) {
+        let state = scan_subject(words.iter().map(|word| &**word));
+        let candidate = Candidate::new(words, 0);
+        self.report(state.matches(&candidate), span);
+    }
+
+    fn report(&mut self, found: impl IntoIterator<Item = Match>, span: Span) {
+        let found = found.into_iter();
+        self.found
             .extend(found.map(|found| (found.rule, found.message, span)));
     }
 
-    fn call(&mut self, name: &ObjectName, args: &[FunctionArg], span: Span) {
-        let name = object_name(name);
-        if !wanted(Subject::Function, &name) {
-            return;
+    fn call(&mut self, name: &ObjectName, args: &[FunctionArg], have: Conditions, span: Span) {
+        let (nested, found): (Vec<Match>, Vec<Match>) = calls(name, args, have)
+            .into_iter()
+            .partition(|found| found.nested);
+        if let Some(open) = self.compared.last_mut() {
+            merge(&mut open.calls, nested);
         }
-        let mut words = vec!["function".into(), name.into(), "(".into()];
-        for (at, arg) in args.iter().enumerate() {
-            words.extend((at > 0).then_some(",".into()));
-            words.push(arg.to_string().into());
-        }
-        words.push(")".into());
-        self.matched(Subject::Function, words, span);
+        self.report(found, span);
     }
 
-    fn written(&mut self, column: &str, value: &Expr) {
-        if let Some(hash) = credential_name(column).then(|| weak_hash(value)).flatten() {
-            self.0.push((
-                Rule::WeakCredentialHash,
-                format!("`{column}` is written as `{hash}`, {WEAK}"),
-                value.span(),
-            ));
+    fn assigned(&mut self, column: &str, value: &Expr) {
+        let state = follow([class("assign"), class(glob(column)), class("="), 0]);
+        if !state.matched(0) {
+            return;
+        }
+        let mut nested = Vec::new();
+        let _ = visit_expressions(value, |expr| {
+            if let Expr::Function(function) = expr {
+                let mut found = calls(&function.name, arguments(function), NESTED);
+                found.retain(|found| found.nested);
+                merge(&mut nested, found);
+            }
+            ControlFlow::<()>::Continue(())
+        });
+        self.report(
+            completed(state, ["assign", column, "=", ""], nested),
+            value.span(),
+        );
+    }
+}
+
+fn arguments(function: &Function) -> &[FunctionArg] {
+    match &function.args {
+        FunctionArguments::List(list) => &list.args,
+        _ => &[],
+    }
+}
+
+fn calls(name: &ObjectName, args: &[FunctionArg], have: Conditions) -> Vec<Match> {
+    let ident = name.0.last().and_then(|part| part.as_ident());
+    let name = ident.map_or("", |ident| &ident.value);
+    const OPEN: usize = class("(");
+    const COMMA: usize = class(",");
+    let mut state = follow([class("function"), class(name)]);
+    if !state.may_match(have) {
+        return Vec::new();
+    }
+    for (at, arg) in args.iter().enumerate() {
+        state = state.after(if at == 0 { OPEN } else { COMMA });
+        state = state.after(Word::of(arg).class());
+    }
+    state = args.first().map_or(state.after(OPEN), |_| state);
+    state = state.after(class(")"));
+    if !state.matched(have) {
+        return Vec::new();
+    }
+    let reads = state.reads(have);
+    let mut words: Vec<Cow<str>> = vec!["function".into(), name.into()];
+    for (at, arg) in args.iter().enumerate() {
+        words.push(if at == 0 { "(" } else { "," }.into());
+        let text = (words.len() < reads).then(|| arg.to_string());
+        words.push(text.unwrap_or_default().into());
+    }
+    words.push(")".into());
+    state.matches(&Candidate::new(words, have)).collect()
+}
+
+fn merge(calls: &mut Vec<Match>, later: Vec<Match>) {
+    for call in later {
+        if calls.iter().all(|known| known.rule != call.rule) {
+            calls.push(call);
         }
     }
+}
+
+fn compared(expr: &Expr) -> Option<(&'static State, bool)> {
+    let Expr::BinaryOp { left, op, right } = expr else {
+        return None;
+    };
+    let operator = match op {
+        BinaryOperator::Eq => "=",
+        BinaryOperator::NotEq => "<>",
+        _ => return None,
+    };
+    [(left, true), (right, false)]
+        .into_iter()
+        .find_map(|(side, of_left)| {
+            let name = match &**side {
+                Expr::Identifier(ident) => &ident.value,
+                Expr::CompoundIdentifier(parts) => &parts.last()?.value,
+                _ => return None,
+            };
+            let state = follow([class("compare"), class(glob(name)), class(operator), 0]);
+            state.matched(0).then_some((state, of_left))
+        })
+}
+
+fn completed<'w>(
+    state: &'static State,
+    words: [&'w str; 4],
+    calls: Vec<Match>,
+) -> impl Iterator<Item = Match> + 'w {
+    calls.into_iter().filter_map(move |call| {
+        let mut candidate = Candidate::new(words.map(Cow::Borrowed).to_vec(), 0);
+        candidate.given = call.message.into();
+        let mut found = state.matches(&candidate);
+        found.find(|found| found.rule == call.rule)
+    })
 }
 
 fn set_value(set: &Set) -> String {
@@ -169,62 +285,5 @@ fn set_value(set: &Set) -> String {
         Set::SingleAssignment { values, .. } => listed(values, ", "),
         Set::SetSessionAuthorization(param) => param.to_string(),
         _ => "NONE".to_string(),
-    }
-}
-
-fn credential(expr: &Expr) -> bool {
-    match expr {
-        Expr::Identifier(ident) => credential_name(&ident.value),
-        Expr::CompoundIdentifier(parts) => parts
-            .last()
-            .is_some_and(|part| credential_name(&part.value)),
-        _ => false,
-    }
-}
-
-fn credential_name(name: &str) -> bool {
-    let name = name.to_lowercase();
-    CREDENTIALS.iter().any(|word| name.contains(word))
-}
-
-fn weak_hash(expr: &Expr) -> Option<String> {
-    let mut hash = None;
-    let _ = visit_expressions(expr, |expr| {
-        if let Expr::Function(function) = expr {
-            let name = object_name(&function.name);
-            if WEAK_HASHES.contains(&name.as_str()) {
-                hash = Some(format!("{name}()"));
-                return ControlFlow::Break(());
-            }
-            let algorithm = string_arg(function, 1).map(|algorithm| algorithm.to_lowercase());
-            if let Some(algorithm) =
-                algorithm.filter(|a| name == "digest" && WEAK_HASHES.contains(&a.as_str()))
-            {
-                hash = Some(format!("digest(..., '{algorithm}')"));
-                return ControlFlow::Break(());
-            }
-        }
-        ControlFlow::Continue(())
-    });
-    hash
-}
-
-fn arg(function: &Function, at: usize) -> Option<&Expr> {
-    let FunctionArguments::List(list) = &function.args else {
-        return None;
-    };
-    match list.args.get(at)? {
-        FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) => Some(expr),
-        _ => None,
-    }
-}
-
-fn string_arg(function: &Function, at: usize) -> Option<String> {
-    match arg(function, at)? {
-        Expr::Value(value) => match &value.value {
-            Value::SingleQuotedString(text) => Some(text.to_lowercase()),
-            _ => None,
-        },
-        _ => None,
     }
 }

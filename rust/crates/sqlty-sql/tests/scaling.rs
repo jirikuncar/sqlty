@@ -332,8 +332,16 @@ fn nested_composites(n: usize) -> Measured {
     loaded(&format!("CREATE TYPE t0 AS (x INT); {}", types.join(" ")))
 }
 
+fn nested_hashes(n: usize) -> Measured {
+    let literal = "x".repeat(10_000);
+    let value = format!("{}'{literal}'{}", "md5(".repeat(n), ")".repeat(n));
+    let sql = format!("SELECT id FROM users WHERE password = {value}");
+    let time = best(|| analyze_with_diagnostics(&sql, "postgres", None));
+    vec![("check", time)]
+}
+
 #[rustfmt::skip]
-const CASES: [Case; 18] = [
+const CASES: [Case; 19] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -352,6 +360,7 @@ const CASES: [Case; 18] = [
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
     Case { name: "nested composites", small: 128, large: 2048, measure: nested_composites },
     Case { name: "migrated", small: 1000, large: 16_000, measure: migrated },
+    Case { name: "nested hashes", small: 2, large: 32, measure: nested_hashes },
 ];
 
 #[test]

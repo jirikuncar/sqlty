@@ -1,8 +1,9 @@
 # Rule patterns
 
 Rules that look at one statement of a migration or a query, one file per rule, named after its page in
-`docs/reference/rules/`. `build.rs` compiles them into one matcher
-(`$OUT_DIR/rule_patterns.rs`). What matches: `r[diagnostics.rules.patterns.match]` in
+`docs/reference/rules/`. `build.rs` compiles them into one
+deterministic automaton over the words of a statement (`automaton.rs`, written to
+`$OUT_DIR/rule_patterns.rs`), so matching costs the same with one rule or all. What matches: `r[diagnostics.rules.patterns.match]` in
 [spec/diagnostics.md](../../../../spec/diagnostics.md).
 
 ```toml
@@ -19,7 +20,7 @@ message = "gives the role `{FOUND}`"
 | `match` | A pattern, or a list of alternatives, tried in order |
 | `where.<wildcard>` | The values the wildcard may have, or a named condition |
 | `except.<wildcard>` | The values it may not have |
-| `contains`, `lacks` | Word sequences of which `__rest` has at least one, or none |
+| `contains`, `lacks` | Word sequences of which `__rest` has at least one, or none; only the last word of `contains` may be a wildcard |
 | `message` | `{x}` is what `__x` matched, `{X}` the same in capitals, `{found}` what `contains` found, `{type}` a column's type, `{statement}` a query's `COPY` or `SET` |
 | `fix.type` | The type that replaces a column's |
 
@@ -28,6 +29,11 @@ option is called that.
 
 `function __name(__rest)` matches a call; `__rest` includes the closing parenthesis, so
 `lacks = [", true)"]` looks at the last argument.
+
+`compare __column = __value` matches a comparison of a query and `assign __column = __value` a
+column it writes. There `where.column = ["*password*"]` lists parts of a name, and `contains`
+lists calls, as `md5(__rest)`, found at any depth of the value: each is a pattern of its own,
+which counts only inside such an expression.
 
 The tables of a statement are known for `TRUNCATE __tables CASCADE`, `ALTER TABLE __table
 DISABLE TRIGGER __trigger` and `CREATE INDEX CONCURRENTLY IF NOT EXISTS ON __table`, which

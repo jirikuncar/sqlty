@@ -318,8 +318,15 @@ pub(super) mod tests {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
 
+    use sqlparser::ast::Statement;
+    use sqlparser::dialect::PostgreSqlDialect;
+    use sqlparser::parser::Parser;
+
     use super::*;
+    use crate::analyzer::security;
     use crate::catalog::Extensions;
+    use crate::migrations::subjects;
+    use crate::rule_patterns::Conditions;
 
     struct CountingAllocator;
 
@@ -419,5 +426,42 @@ pub(super) mod tests {
         drop(std::hint::black_box(vec![matched]));
         COUNTING.with(|counting| counting.set(false));
         assert_eq!(ALLOCATIONS.with(Cell::get), 1);
+    }
+
+    fn parsed(sql: &str) -> Vec<Statement> {
+        Parser::parse_sql(&PostgreSqlDialect {}, sql).expect("valid SQL")
+    }
+
+    #[test]
+    fn a_call_or_comparison_no_pattern_accepts_does_not_allocate() {
+        let sql = "SELECT set_config('app.role', $1, true), upper(md5(name)) FROM t
+            WHERE name = md5($1) AND password = $2 AND password = digest($1, 'sha256')";
+        let parsed = parsed(sql);
+        for statement in &parsed {
+            assert_eq!(
+                allocations(|| assert!(security::findings(statement).is_empty())),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn a_column_type_is_matched_to_its_end_without_allocating() {
+        let sql = "CREATE TABLE t (a timestamp with time zone, b varchar, c pg_catalog.int8,
+            d numeric(10, 2), e app.serial, f timestamp(3) without time zone, g varchar(9)[])";
+        let parsed = parsed(sql);
+        let Some(Statement::CreateTable(table)) = parsed.first() else {
+            panic!("a table");
+        };
+        let mut matched = Vec::new();
+        for column in &table.columns {
+            let mut accepted = false;
+            let run =
+                || accepted = subjects::type_state(&column.data_type).matched(Conditions::MAX);
+            let allocated = allocations(run);
+            assert!(accepted || allocated == 0, "{column}: {allocated}");
+            matched.extend(accepted.then_some(column.name.value.as_str()));
+        }
+        assert_eq!(matched, ["f", "g"]);
     }
 }

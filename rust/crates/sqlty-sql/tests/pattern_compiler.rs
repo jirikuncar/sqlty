@@ -14,15 +14,15 @@ fn pattern(keys: &str) -> String {
 }
 
 #[test]
-fn a_pattern_is_found_by_its_first_word_and_a_column_by_its_type() {
+fn words_are_lowercase_and_a_message_is_split_at_its_wildcards() {
     let drop = pattern("match = \"DROP TABLE __name\"\nmessage = \"drops {name}\"");
     let code = compile_one("drop-schema-or-database", &drop).expect("a valid pattern");
     assert!(
-        code.contains(r#"(Subject::Statement, "drop") => &[0]"#),
+        code.contains(r#"[Part::Word("drop"), Part::Word("table"), Part::Any"#),
         "{code}"
     );
     assert!(
-        code.contains(r#"&[Piece::Text("drops "), Piece::Value("name")]"#),
+        code.contains(r#"&[Piece::Text("drops "), Piece::Value(Value::Part(2, &[]))]"#),
         "{code}"
     );
     let columns = pattern(
@@ -34,30 +34,58 @@ where.type = [\"JSON\"]
 message = \"{TYPE}\"",
     );
     let code = compile_one("prefer-text", &columns).expect("a valid pattern");
+    assert!(code.contains(r#"among: &["json"]"#), "{code}");
     assert!(
-        code.contains(r#"(Subject::Column, "json") => &[1]"#),
+        code.contains(r#"Piece::Capitals(Value::Part(2, &["json"]))"#),
         "{code}"
     );
-    assert!(
-        code.contains(r#"(Subject::Column, "money") => &[0]"#),
-        "{code}"
-    );
-    assert!(code.contains(r#"Piece::Capitals("type")"#), "{code}");
 }
 
 #[test]
-fn a_function_is_found_by_its_name_and_rest_takes_the_closing_parenthesis() {
+fn rest_takes_the_closing_parenthesis_and_the_automaton_leaves_the_words_it_lacks() {
     let text =
         pattern("match = \"function f(__a, __rest)\"\nlacks = [\", TRUE)\"]\nmessage = \"\"");
     let code = compile_one("set-role", &text).expect("a valid pattern");
     assert!(
-        code.contains(r#"(Subject::Function, "f") => &[0]"#),
+        code.contains(r#"Part::Word("f"), Part::Word("("), Part::Any { among: &[], except: &[] }, Part::Word(","), Part::Rest]"#),
         "{code}"
     );
     assert!(
-        code.contains(r#"[Part::Word(","), Part::Word("true"), Part::Word(")")]"#),
+        ["true", ","]
+            .iter()
+            .all(|word| code.contains(&format!("({word:?}, "))),
         "{code}"
     );
+}
+
+#[test]
+fn a_call_in_an_expression_is_a_pattern_of_its_own() {
+    let text = pattern(
+        "match = \"compare __column = __value\"
+where.column = [\"*pin*\"]
+contains = [\"f(__data, 'x', __rest)\"]
+message = \"{found}\"",
+    );
+    let code = compile_one("weak-credential-hash", &text).expect("a valid pattern");
+    assert!(
+        code.contains(r#"needs: NESTED, contains: &[], message: &[Piece::Text("f(..., 'x', )")]"#),
+        "{code}"
+    );
+    assert!(code.contains(r#"[("*pin*", "pin")]"#), "{code}");
+}
+
+#[test]
+fn every_expression_lists_the_same_parts_of_a_name() {
+    let file = |rule: &str, part: &str| {
+        let keys = format!(
+            "match = \"assign __x = __y\"\nwhere.x = [\"*{part}*\"]\ncontains = [\"f(__rest)\"]\nmessage = \"\""
+        );
+        (format!("patterns/{rule}.toml"), pattern(&keys))
+    };
+    let first = file("weak-credential-hash", "password");
+    assert!(compile(&[first.clone(), file("set-role", "password")]).is_ok());
+    let error = compile(&[first, file("set-role", "pass")]).expect_err("two lists");
+    assert!(error.contains("the same parts of a name"), "{error}");
 }
 
 #[test]
@@ -69,8 +97,12 @@ fn each_error_names_the_file_the_pattern_and_what_is_wrong() {
         ("prefer-text", "match = \"__x DROP\"\nmessage = \"\"", "`__x DROP`: a pattern starts with a word"),
         ("prefer-text", "match = \"DROP __rest TABLE\"\nmessage = \"\"", "`__rest` comes last"),
         ("prefer-text", "match = \"DROP __x\"\ncontains = [\"A\"]\nmessage = \"\"", "`contains` and `lacks` search `__rest`"),
-        ("prefer-text", "match = \"DROP __rest\"\nlacks = [\"__x A\"]\nmessage = \"\"", "start with a word"),
-        ("prefer-text", "match = \"DROP __rest\"\ncontains = [\"A __rest\"]\nmessage = \"\"", "have no `__rest`"),
+        ("prefer-text", "match = \"DROP __rest\"\nlacks = [\"__x A\"]\nmessage = \"\"", "are words, the last"),
+        ("prefer-text", "match = \"DROP __rest\"\ncontains = [\"A __rest\"]\nmessage = \"\"", "are words, the last"),
+        ("prefer-text", "match = \"DROP __rest\"\ncontains = [\"IS __x NOW\"]\nmessage = \"\"", "are words, the last"),
+        ("prefer-text", "match = \"DROP __rest\"\ncontains = [\"\"]\nmessage = \"\"", "are words, the last"),
+        ("prefer-text", "match = \"DROP __x\"\nwhere.x = [\"A B\"]\nmessage = \"\"", "`A B`: a wildcard matches one word"),
+        ("prefer-text", "match = \"DROP __x\"\nexcept.x = [\"A B\"]\nmessage = \"\"", "`A B`: a wildcard matches one word"),
         ("prefer-text", "match = \"DROP __x\"\nwhere.y = [\"A\"]\nmessage = \"\"", "`match` has no `__y`"),
         ("prefer-text", "match = \"DROP __x\"\nexcept.y = [\"A\"]\nmessage = \"\"", "`match` has no `__y`"),
         ("prefer-text", "match = \"DROP __x\"\nwhere.x = \"identity\"\nmessage = \"\"", "unknown condition `identity` of `__x`"),
@@ -87,6 +119,12 @@ fn each_error_names_the_file_the_pattern_and_what_is_wrong() {
         ("prefer-text", "match = \"column __x __type\"\nmessage = \"\"", "a column pattern names its types"),
         ("set-role", "match = \"function __f(__rest)\"\nmessage = \"\"", "a function pattern its names"),
         ("prefer-text", "match = \"column __x money\"\nmessage = \"{statement}\"", "nothing binds `{statement}`"),
+        ("prefer-text", "match = \"DROP __rest\"\nlacks = [\"A __x\"]\nmessage = \"\"", "`lacks` has no wildcard"),
+        ("prefer-text", "match = \"DROP __x\"\nwhere.x = [\"*A*\"]\nmessage = \"\"", "in `compare` and `assign` only"),
+        ("prefer-text", "match = \"assign __x = __y\"\nwhere.x = [\"A\"]\nmessage = \"\"", "in `compare` and `assign` only"),
+        ("prefer-text", "match = \"assign __x = __y\"\nmessage = \"\"", "an expression `contains` calls"),
+        ("prefer-text", "match = \"assign __x = __y\"\ncontains = [\"__f(__rest)\"]\nmessage = \"\"", "an expression `contains` calls"),
+        ("prefer-text", "match = \"assign __x = __y\"\ncontains = [\"f(__rest)\"]\nmessage = \"\"\n[[pattern]]\nmatch = \"compare __x = __y\"\ncontains = [\"g(__rest)\"]\nmessage = \"\"", "have the same `contains`"),
         ("prefer-text", "match = \"column __x\"\nmessage = \"\"", "a column pattern names its types"),
     ];
     for (rule, keys, expected) in cases {
@@ -106,7 +144,7 @@ fn a_pattern_an_earlier_one_always_precedes_is_an_error() {
         ("match = \"DROP __x\"", "match = \"DROP __y\"", true),
         ("match = \"DROP __rest\"", "match = \"DROP TABLE __y\"", true),
         ("match = \"DROP TABLE __y\"", "match = \"DROP __rest\"", false),
-        ("match = \"GRANT ALL ON __o TO __r\"", "match = \"GRANT ALL ON TABLE __o TO __r\"", true),
+        ("match = \"GRANT ALL ON __o TO __r\"", "match = \"GRANT ALL ON TABLE __o TO __r\"", false),
         ("match = \"GRANT ALL ON TABLE __o TO __r\"", "match = \"GRANT ALL ON __o TO __r\"", false),
         ("match = \"column __n money\"", "match = \"column __n money(__p)\"", true),
         ("match = \"column __n money(__p)\"", "match = \"column __n money\"", false),
@@ -125,7 +163,7 @@ fn a_pattern_an_earlier_one_always_precedes_is_an_error() {
         ("match = \"DROP __rest\"\nlacks = [\"A B\"]", "match = \"DROP __rest\"\nlacks = [\"A\"]", true),
         ("match = \"DROP __rest\"\nlacks = [\"A\"]", "match = \"DROP __rest\"\nlacks = [\"A B\"]", false),
         ("match = \"DROP __x TO\"", "match = \"DROP __y TO __z TO\"", false),
-        ("match = \"DROP __a __b\"", "match = \"DROP __c TO\"", false),
+        ("match = \"DROP __a __b\"", "match = \"DROP __c TO\"", true),
         ("match = \"CHECK (__expr)\"\nwhere.expr = \"always-true\"", "match = \"CHECK (__expr)\"", false),
         ("match = \"CHECK (__expr)\"", "match = \"CHECK (__expr)\"\nwhere.expr = \"always-true\"", true),
     ];

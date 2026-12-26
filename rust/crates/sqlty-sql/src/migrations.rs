@@ -18,7 +18,7 @@
 
 mod dynamic_execute;
 mod locks;
-mod subjects;
+pub(crate) mod subjects;
 pub(crate) mod volatility;
 
 use std::borrow::Cow;
@@ -41,7 +41,7 @@ use crate::analyzer::ast::conjuncts;
 use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::{fold, is_key};
 use crate::ddl::{self, RowEvents, Statement as Raw};
-use crate::rule_patterns::{self, Candidate, Condition, Subject};
+use crate::rule_patterns::{self, given, Candidate, Conditions};
 use locks::{Lazy, Locks, Mode, On};
 use volatility::Volatility;
 
@@ -1570,11 +1570,8 @@ impl Model {
                 "on",
                 written,
             ];
-            let words = words.map(Cow::Borrowed).to_vec();
-            matched(
-                &Candidate::new(Subject::Statement, words).when(Condition::Existing, !new),
-                report,
-            );
+            let have = given(rule_patterns::EXISTING, !new);
+            matched(words.map(Cow::Borrowed).to_vec(), have, report);
         }
         let waits = !index.concurrently && !new;
         if waits && !self.partition_keys.contains_key(&index.table) {
@@ -1683,9 +1680,8 @@ impl Model {
                         .collect();
                     let tables = rule_patterns::listed(&names, "`, `");
                     let words = vec!["truncate".into(), tables.into(), "cascade".into()];
-                    let candidate = Candidate::new(Subject::Statement, words)
-                        .when(Condition::Referenced, !created && referenced);
-                    matched(&candidate, report);
+                    let have = given(rule_patterns::REFERENCED, !created && referenced);
+                    matched(words, have, report);
                 }
                 Judged::strong_unless(created)
             }
@@ -1857,10 +1853,8 @@ impl Model {
                     &trigger,
                 ];
                 let referencing = self.referencing.contains(table) || !self.tables.contains(table);
-                let candidate =
-                    Candidate::new(Subject::Statement, words.map(Cow::Borrowed).to_vec())
-                        .when(Condition::Referencing, referencing);
-                matched(&candidate, report);
+                let have = given(rule_patterns::REFERENCING, referencing);
+                matched(words.map(Cow::Borrowed).to_vec(), have, report);
             }
             _ => {}
         }
@@ -1961,8 +1955,9 @@ impl Model {
     }
 }
 
-fn matched(candidate: &Candidate, report: &mut impl FnMut(Rule, String)) {
-    for found in rule_patterns::matches(candidate) {
+fn matched(words: Vec<Cow<str>>, have: Conditions, report: &mut impl FnMut(Rule, String)) {
+    let state = rule_patterns::scan_statement(words.iter().map(|word| &**word));
+    for found in state.matches(&Candidate::new(words, have)) {
         report(found.rule, found.message);
     }
 }

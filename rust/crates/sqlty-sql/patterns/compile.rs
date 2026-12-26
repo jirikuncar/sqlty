@@ -1,18 +1,21 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 use serde::Deserialize;
 use sqlty_rules::Rule;
 
-const CONDITIONS: [(Subject, &str, &str, &str); 7] = [
-    (Subject::Column, "name", "primary-key", "PrimaryKey"),
-    (Subject::Column, "name", "identity", "Identity"),
-    (Subject::Column, "name", "scalar", "Scalar"),
-    (Subject::Check, "expr", "always-true", "AlwaysTrue"),
-    (Subject::Statement, "table", "existing", "Existing"),
-    (Subject::Statement, "table", "referencing", "Referencing"),
-    (Subject::Statement, "tables", "referenced", "Referenced"),
+mod automaton;
+
+const CONDITIONS: [(Subject, &str, &str); 7] = [
+    (Subject::Column, "name", "primary-key"),
+    (Subject::Column, "name", "identity"),
+    (Subject::Column, "name", "scalar"),
+    (Subject::Check, "expr", "always-true"),
+    (Subject::Statement, "table", "existing"),
+    (Subject::Statement, "table", "referencing"),
+    (Subject::Statement, "tables", "referenced"),
 ];
+
+const NESTED: &str = "nested";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,7 +61,7 @@ struct Fix {
     data_type: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Subject {
     Statement,
     Query,
@@ -66,6 +69,7 @@ enum Subject {
     Check,
     Grant,
     Function,
+    Expression,
 }
 
 impl Subject {
@@ -76,6 +80,7 @@ impl Subject {
             "check" => Subject::Check,
             "grant" => Subject::Grant,
             "function" => Subject::Function,
+            "compare" | "assign" => Subject::Expression,
             _ => Subject::Statement,
         }
     }
@@ -92,6 +97,7 @@ enum Part {
     Rest,
 }
 
+#[derive(Clone, PartialEq)]
 struct Pattern {
     rule: Rule,
     subject: Subject,
@@ -109,7 +115,11 @@ pub fn compile(files: &[(String, String)]) -> Result<String, String> {
         let found = read(path, text).map_err(|e| format!("{path}: {e}"))?;
         patterns.extend(found);
     }
-    generate(&patterns)
+    let globs = patterns.iter().filter_map(Pattern::globs);
+    if globs.collect::<BTreeSet<_>>().len() > 1 {
+        return Err("every `compare` and `assign` lists the same parts of a name".to_string());
+    }
+    Ok(generate(&patterns))
 }
 
 fn read(path: &str, text: &str) -> Result<Vec<Pattern>, String> {
@@ -122,6 +132,7 @@ fn read(path: &str, text: &str) -> Result<Vec<Pattern>, String> {
         .ok_or("no rule page has this name")?;
     let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
     let mut patterns: Vec<Pattern> = Vec::new();
+    let mut nested: Vec<Pattern> = Vec::new();
     for entry in &file.pattern {
         let shapes = match &entry.shapes {
             Shapes::One(shape) => std::slice::from_ref(shape),
@@ -136,21 +147,57 @@ fn read(path: &str, text: &str) -> Result<Vec<Pattern>, String> {
                     "`{shape}`: an earlier pattern always matches first"
                 ));
             }
+            if pattern.subject == Subject::Expression {
+                let calls = entry.nested(rule)?;
+                if !nested.is_empty() && nested != calls {
+                    return Err(format!(
+                        "`{shape}`: the expressions of a rule have the same `contains`"
+                    ));
+                }
+                nested = calls;
+            }
             patterns.push(pattern);
         }
     }
+    patterns.extend(nested);
     Ok(patterns)
 }
 
 impl Entry {
+    fn nested(&self, rule: Rule) -> Result<Vec<Pattern>, String> {
+        let call = |text: &String| Pattern {
+            rule,
+            subject: Subject::Function,
+            parts: self.parts(&format!("function {text}")),
+            conditions: BTreeSet::from([NESTED]),
+            contains: Vec::new(),
+            lacks: Vec::new(),
+            message: format!("&[Piece::Text({:?})]", labelled(text)),
+            fix: None,
+        };
+        let calls: Vec<Pattern> = self.contains.iter().map(call).collect();
+        let named = |call: &Pattern| matches!(call.parts.as_slice(), [_, Part::Word(_), Part::Word(open), ..] if open == "(");
+        match !calls.is_empty() && calls.iter().all(named) {
+            true => Ok(calls),
+            false => Err("an expression `contains` calls, as `f(__rest)`".to_string()),
+        }
+    }
+
     fn compile(&self, rule: Rule, shape: &str) -> Result<Pattern, String> {
         let parts = self.parts(shape);
         let Some(Part::Word(head)) = parts.first() else {
             return Err("a pattern starts with a word".to_string());
         };
         let subject = Subject::of(head);
-        let contains = self.sequences(&self.contains)?;
+        let calls = subject == Subject::Expression;
+        let contains = match calls {
+            true => Vec::new(),
+            false => self.sequences(&self.contains)?,
+        };
         let lacks = self.sequences(&self.lacks)?;
+        if lacks.iter().any(|parts| names(parts).next().is_some()) {
+            return Err("`lacks` has no wildcard".to_string());
+        }
         if parts.iter().rev().skip(1).any(|part| *part == Part::Rest) {
             return Err("`__rest` comes last".to_string());
         }
@@ -169,6 +216,24 @@ impl Entry {
         {
             return Err(format!("`match` has no `__{name}`"));
         }
+        let values = self.among.values().filter_map(|filter| match filter {
+            Filter::Values(values) => Some(values),
+            Filter::Named(_) => None,
+        });
+        if values.flatten().any(|value| value.contains('*') != calls) {
+            return Err(
+                "`where` lists parts of a name, as `*x*`, in `compare` and `assign` only"
+                    .to_string(),
+            );
+        }
+        let listed = self.among.values().filter_map(|filter| match filter {
+            Filter::Values(values) => Some(values),
+            Filter::Named(_) => None,
+        });
+        let mut listed = listed.chain(self.except.values()).flatten();
+        if let Some(value) = listed.find(|value| value.contains(char::is_whitespace)) {
+            return Err(format!("`{value}`: a wildcard matches one word"));
+        }
         let empty = |filter: &Filter| matches!(filter, Filter::Values(values) if values.is_empty());
         if let Some((name, _)) = self.among.iter().find(|(_, filter)| empty(filter)) {
             return Err(format!("`where.{name}` lists no value"));
@@ -185,11 +250,18 @@ impl Entry {
         if self.fix.is_some() && subject != Subject::Column {
             return Err("only a column has a type to fix".to_string());
         }
-        let message = message(&self.message, |name| match name {
-            "type" => subject == Subject::Column,
-            "found" => !contains.is_empty(),
-            "statement" => subject == Subject::Query,
-            _ => bound.contains(name),
+        let bound = |wanted: &str| {
+            let named = |part: &Part| matches!(part, Part::Any { name, .. } if name == wanted);
+            let at = parts.iter().position(named)?;
+            Some((at, listed_values(self.among.get(wanted))))
+        };
+        let message = message(&self.message, |name| match (name, bound(name)) {
+            (_, Some((at, values))) => Some(format!("Value::Part({at}, &{values:?})")),
+            ("type", _) if subject == Subject::Column => Some("Value::Given".to_string()),
+            ("found", _) if calls => Some("Value::Given".to_string()),
+            ("found", _) if !contains.is_empty() => Some("Value::Found".to_string()),
+            ("statement", _) if subject == Subject::Query => Some("Value::Statement".to_string()),
+            _ => None,
         })?;
         let pattern = Pattern {
             rule,
@@ -201,7 +273,12 @@ impl Entry {
             fix: self.fix.as_ref().map(|fix| fix.data_type.clone()),
             parts,
         };
-        if pattern.keys().is_empty() {
+        let named = match subject {
+            Subject::Column => pattern.parts.get(2),
+            Subject::Function => pattern.parts.get(1),
+            _ => pattern.parts.first(),
+        };
+        if named.is_none_or(|part| *part == Part::Rest || part.is_open()) {
             return Err(
                 "a column pattern names its types, a function pattern its names".to_string(),
             );
@@ -221,10 +298,7 @@ impl Entry {
                 Some("rest") => Part::Rest,
                 Some(name) => Part::Any {
                     name: name.to_string(),
-                    among: match self.among.get(name) {
-                        Some(Filter::Values(values)) => lowercase(values),
-                        _ => Vec::new(),
-                    },
+                    among: listed_values(self.among.get(name)),
                     except: self
                         .except
                         .get(name)
@@ -237,13 +311,17 @@ impl Entry {
 
     fn sequences(&self, texts: &[String]) -> Result<Vec<Vec<Part>>, String> {
         let sequences: Vec<Vec<Part>> = texts.iter().map(|text| self.parts(text)).collect();
-        match sequences.iter().all(|parts| {
-            matches!(parts.first(), Some(Part::Word(_))) && !parts.contains(&Part::Rest)
-        }) {
+        let word = |part: &Part| matches!(part, Part::Word(_));
+        let valid = |parts: &Vec<Part>| match parts.as_slice() {
+            [only] => word(only),
+            [before @ .., last] => before.iter().all(word) && *last != Part::Rest,
+            [] => false,
+        };
+        match sequences.iter().all(valid) {
             true => Ok(sequences),
-            false => {
-                Err("`contains` and `lacks` start with a word and have no `__rest`".to_string())
-            }
+            false => Err(
+                "`contains` and `lacks` are words, the last of which may be a wildcard".to_string(),
+            ),
         }
     }
 
@@ -256,10 +334,8 @@ impl Entry {
             .map(|(on, name)| {
                 CONDITIONS
                     .iter()
-                    .find(|(of, wildcard, known, _)| {
-                        *of == subject && wildcard == on && known == name
-                    })
-                    .map(|(.., variant)| *variant)
+                    .find(|(of, wildcard, known)| *of == subject && wildcard == on && known == name)
+                    .map(|(.., known)| *known)
                     .ok_or_else(|| format!("unknown condition `{name}` of `__{on}`"))
             })
             .collect()
@@ -267,19 +343,24 @@ impl Entry {
 }
 
 impl Pattern {
-    fn keys(&self) -> &[String] {
-        let key = match self.subject {
-            Subject::Column => self.parts.get(2),
-            Subject::Function => self.parts.get(1),
-            Subject::Statement | Subject::Query | Subject::Check | Subject::Grant => {
-                self.parts.first()
-            }
-        };
-        match key {
-            Some(Part::Word(word)) => std::slice::from_ref(word),
-            Some(Part::Any { among, .. }) => among,
-            Some(Part::Rest) | None => &[],
+    fn globs(&self) -> Option<BTreeSet<&String>> {
+        let listed = self.parts.iter().find_map(|part| match part {
+            Part::Any { among, .. } if among.iter().any(|name| name.contains('*')) => Some(among),
+            _ => None,
+        });
+        listed.map(|names| names.iter().collect())
+    }
+
+    fn reads(&self) -> String {
+        let excepts = |part: &Part| matches!(part, Part::Any { except, .. } if !except.is_empty());
+        let mut parts = self.parts.iter().chain(self.contains.iter().flatten());
+        let whole = ["Value::Found", "Value::Statement"];
+        if whole.iter().any(|value| self.message.contains(value)) || parts.any(excepts) {
+            return "usize::MAX".to_string();
         }
+        let named = |at: &usize| self.message.contains(&format!("Value::Part({at},"));
+        let last = (0..self.parts.len()).rev().find(named);
+        last.map_or(0, |at| at + 1).to_string()
     }
 
     fn precedes(&self, later: &Pattern) -> bool {
@@ -304,23 +385,9 @@ fn covers(earlier: &[Part], later: &[Part]) -> bool {
     match (earlier, later) {
         ([Part::Rest, ..], _) | ([], []) => true,
         ([], [Part::Word(open), ..]) => open == "(",
-        ([first, rest @ ..], [part, others @ ..]) => {
-            let word_follows = |parts: &[Part]| matches!(parts.first(), Some(Part::Word(_)));
-            let spans = word_follows(rest);
-            let wider = matches!(part, Part::Any { .. }) && word_follows(others) && !spans;
-            let start = match spans && open(first) {
-                true => others.iter().position(|part| Some(part) == rest.first()),
-                false => (!wider && admits(first, part)).then_some(0),
-            };
-            let left = start.and_then(|start| others.get(start..));
-            left.is_some_and(|left| covers(rest, left))
-        }
+        ([first, rest @ ..], [part, others @ ..]) => admits(first, part) && covers(rest, others),
         _ => false,
     }
-}
-
-fn open(part: &Part) -> bool {
-    matches!(part, Part::Any { among, except, .. } if among.is_empty() && except.is_empty())
 }
 
 fn admits(earlier: &Part, later: &Part) -> bool {
@@ -353,11 +420,18 @@ fn names(parts: &[Part]) -> impl Iterator<Item = &str> {
     })
 }
 
+fn listed_values(filter: Option<&Filter>) -> Vec<String> {
+    match filter {
+        Some(Filter::Values(values)) => lowercase(values),
+        _ => Vec::new(),
+    }
+}
+
 fn lowercase(words: &[String]) -> Vec<String> {
     words.iter().map(|word| word.to_lowercase()).collect()
 }
 
-fn message(text: &str, bound: impl Fn(&str) -> bool) -> Result<String, String> {
+fn message(text: &str, value: impl Fn(&str) -> Option<String>) -> Result<String, String> {
     let mut chunks = text.split('{');
     let mut pieces: Vec<String> = chunks
         .next()
@@ -368,11 +442,9 @@ fn message(text: &str, bound: impl Fn(&str) -> bool) -> Result<String, String> {
     for chunk in chunks {
         let (name, rest) = chunk.split_once('}').ok_or("a `{` without a `}`")?;
         let lower = name.to_lowercase();
-        if !bound(&lower) {
-            return Err(format!("nothing binds `{{{name}}}`"));
-        }
+        let value = value(&lower).ok_or_else(|| format!("nothing binds `{{{name}}}`"))?;
         let kind = if lower == name { "Value" } else { "Capitals" };
-        pieces.push(format!("Piece::{kind}({lower:?})"));
+        pieces.push(format!("Piece::{kind}({value})"));
         if !rest.is_empty() {
             pieces.push(format!("Piece::Text({rest:?})"));
         }
@@ -388,69 +460,58 @@ fn list<T>(items: &[T], render: impl Fn(&T) -> String) -> String {
 fn render(parts: &[Part]) -> String {
     list(parts, |part| match part {
         Part::Word(word) => format!("Part::Word({word:?})"),
-        Part::Any {
-            name,
-            among,
-            except,
-        } => format!("Part::Any {{ name: {name:?}, among: &{among:?}, except: &{except:?} }}"),
+        Part::Any { among, except, .. } => {
+            format!("Part::Any {{ among: &{among:?}, except: &{except:?} }}")
+        }
         Part::Rest => "Part::Rest".to_string(),
     })
 }
 
-fn generate(patterns: &[Pattern]) -> Result<String, String> {
-    let sequences: BTreeSet<&Vec<Part>> = patterns
-        .iter()
-        .flat_map(|pattern| pattern.contains.iter().chain(&pattern.lacks))
-        .collect();
-    let sequences: Vec<&Vec<Part>> = sequences.into_iter().collect();
-    let ids = |wanted: &[Vec<Part>]| {
-        list(wanted, |parts| {
-            let at = sequences.iter().position(|known| *known == parts);
-            at.unwrap_or_default().to_string()
-        })
-    };
-    let mut code = "static PATTERNS: &[Pattern] = &[\n".to_string();
-    let mut keyed: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for (at, pattern) in patterns.iter().enumerate() {
-        writeln!(
-            code,
-            "    Pattern {{ rule: Rule::{:?}, parts: {}, conditions: {}, contains: {}, lacks: {}, message: {}, fix: {:?} }},",
-            pattern.rule,
-            render(&pattern.parts),
-            list(&Vec::from_iter(&pattern.conditions), |name| format!("Condition::{name}")),
-            ids(&pattern.contains),
-            ids(&pattern.lacks),
-            pattern.message,
-            pattern.fix,
-        )
-        .map_err(|e| e.to_string())?;
-        for key in pattern.keys() {
-            let arm = format!("(Subject::{:?}, {key:?})", pattern.subject);
-            keyed.entry(arm).or_default().push(at);
+fn labelled(call: &str) -> String {
+    let words = call.replace("__rest", "");
+    let words = words.split_inclusive(['(', ',', ' ']).map(|word| {
+        let end = word
+            .trim_start_matches("__")
+            .trim_start_matches(char::is_alphanumeric);
+        match word.starts_with("__") {
+            true => format!("...{end}"),
+            false => word.to_string(),
         }
-    }
-    code += "];\n\nstatic SEQUENCES: &[&[Part]] = &[";
-    let mut starts: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for (at, parts) in sequences.iter().enumerate() {
-        code += &format!("{}, ", render(parts));
-        if let Some(Part::Word(word)) = parts.first() {
-            starts.entry(format!("{word:?}")).or_default().push(at);
-        }
-    }
-    code += "];\n\n";
-    code += &lookup(
-        "candidates(subject: Subject, key: &str)",
-        "(subject, key)",
-        &keyed,
-    );
-    code += &lookup("sequences(word: &str)", "word", &starts);
-    Ok(code)
+    });
+    words.collect()
 }
 
-fn lookup(signature: &str, on: &str, arms: &BTreeMap<String, Vec<usize>>) -> String {
-    let arms: String = arms
-        .iter()
-        .map(|(key, ids)| format!("        {key} => &{ids:?},\n"))
+fn generate(patterns: &[Pattern]) -> String {
+    let mut code = String::new();
+    let conditions = CONDITIONS.iter().map(|(.., name)| *name).chain([NESTED]);
+    let conditions: Vec<String> = conditions
+        .map(|name| name.replace('-', "_").to_uppercase())
         .collect();
-    format!("fn {signature} -> &'static [usize] {{\n    match {on} {{\n{arms}        _ => &[],\n    }}\n}}\n\n")
+    for (bit, name) in conditions.iter().enumerate() {
+        code += &format!("pub(crate) const {name}: Conditions = {};\n", 1 << bit);
+    }
+    let mut globs = BTreeSet::new();
+    code += "\nstatic PATTERNS: &[Pattern] = &[\n";
+    for pattern in patterns {
+        let needs = pattern.conditions.iter();
+        let needs = needs.map(|name| name.replace('-', "_").to_uppercase());
+        let needs = needs.reduce(|needs, name| needs + " | " + &name);
+        code += &format!(
+            "    Pattern {{ rule: Rule::{:?}, parts: {}, reads: {}, needs: {}, contains: {}, message: {}, fix: {:?} }},\n",
+            pattern.rule,
+            render(&pattern.parts),
+            pattern.reads(),
+            needs.unwrap_or_else(|| "0".to_string()),
+            list(&pattern.contains, |parts| render(parts)),
+            pattern.message,
+            pattern.fix,
+        );
+        globs.extend(pattern.globs().into_iter().flatten());
+    }
+    let globs: Vec<(&String, &str)> = globs
+        .into_iter()
+        .map(|glob: &String| (glob, glob.trim_matches('*')))
+        .collect();
+    code += &format!("];\n\nstatic GLOBS: &[(&str, &str)] = &{globs:?};\n\n");
+    code + &automaton::generate(patterns)
 }
