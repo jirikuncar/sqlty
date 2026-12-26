@@ -243,6 +243,10 @@ class Holder:
     # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     rows = held.run("DELETE FROM users WHERE id = %s", (b"1",))
     rest = [held.run("DELETE FROM users WHERE id = %s", (b"1",)) for _ in range(2)]
+
+class Same:
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    db = db.run("DELETE FROM users WHERE id = %s", (b"1",))
 ```
 
 #### The class of a composite

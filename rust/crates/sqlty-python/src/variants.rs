@@ -274,6 +274,7 @@ fn assignments(stmt: &Stmt) -> Vec<(&ExprName, &Expr)> {
 struct Own<'a> {
     assigned: Vec<(&'a Stmt, bool)>,
     stores: Vec<(&'a str, Option<*const ExprName>)>,
+    globals: Vec<&'a str>,
     defined: Vec<&'a str>,
     mutated: Vec<&'a str>,
     returns: Vec<(&'a StmtReturn, bool)>,
@@ -369,8 +370,7 @@ impl<'a> Visitor<'a> for Own<'a> {
                 local.split('.').next().unwrap_or(local)
             })),
             Stmt::Global(node) => {
-                self.stores
-                    .extend(node.names.iter().map(|name| (name.as_str(), None)));
+                (self.globals).extend(node.names.iter().map(ruff_python_ast::Identifier::as_str));
             }
             Stmt::Nonlocal(node) => {
                 self.stores
@@ -725,16 +725,25 @@ impl<'a> ScopeNames<'a> {
                 params.insert(parameter.name().as_str(), parameter.as_parameter());
             }
         }
-        let mut enclosing = HashSet::new();
+        let nodes: Vec<Node<'a>> = body.iter().map(Node::Stmt).collect();
+        let own = Own::of(&nodes);
+        let mut enclosing: HashSet<String> = HashSet::new();
         for scope in outer {
             if let Scope::Function(function) = scope {
                 let nodes: Vec<Node<'_>> = function.body.iter().map(Node::Stmt).collect();
-                enclosing.extend(Own::of(&nodes).bound_names());
+                let around = Own::of(&nodes);
+                around.globals.iter().for_each(|name| {
+                    enclosing.remove(*name);
+                });
+                enclosing.extend(around.bound_names());
                 argument_names(&function.parameters, &mut enclosing);
             }
         }
-        let nodes: Vec<Node<'a>> = body.iter().map(Node::Stmt).collect();
-        let own = Own::of(&nodes);
+        own.globals.iter().for_each(|name| {
+            enclosing.remove(*name);
+        });
+        let assigned = own.bound_names();
+        let rebound = own.globals.iter().filter(|name| assigned.contains(**name));
         let mut values: HashMap<&str, Vec<&Expr>> = HashMap::new();
         let mut followed: HashSet<*const ExprName> = HashSet::new();
         for (stmt, guarded) in &own.assigned {
@@ -756,6 +765,7 @@ impl<'a> ScopeNames<'a> {
             .iter()
             .filter(|(_, store)| store.is_none_or(|store| !followed.contains(&store)))
             .map(|(name, _)| *name)
+            .chain(rebound.copied())
             .collect();
         ScopeNames {
             params,
@@ -2033,8 +2043,8 @@ impl<'a> Variants<'a> {
         found
     }
 
-    /// The queries `argument` takes on the paths reaching its call; `stack` are the functions and classes around the call, outermost first. `None`
-    /// where Python computes something the model of [`compose`] does not.
+    /// The queries `argument` takes on the paths reaching its call; `stack` are the functions
+    /// and classes around the call, outermost first. `None` where Python computes something the model of [`compose`] does not.
     pub fn of(
         &self,
         stack: &[Scope<'a>],

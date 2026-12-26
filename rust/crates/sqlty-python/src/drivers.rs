@@ -7,10 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use memchr::memmem;
-use ruff_python_ast::visitor::{
-    walk_comprehension, walk_except_handler, walk_expr, walk_stmt, Visitor,
-};
-use ruff_python_ast::{Comprehension, ExceptHandler, Expr, ExprCall, ExprContext, ExprName, Stmt};
+use ruff_python_ast::visitor::{walk_except_handler, walk_expr, walk_stmt, Visitor};
+use ruff_python_ast::{Alias, ExceptHandler, Expr, ExprCall, ExprContext, ExprName, Stmt};
 use ruff_text_size::Ranged;
 
 use crate::arg_types::ArgTypes;
@@ -655,28 +653,32 @@ impl<'a> Finder<'a, '_> {
         None
     }
 
-    fn lookup(&mut self, name: &ExprName, chain: &[Scope]) -> Option<Vec<Binding<'a>>> {
+    fn lookup(&mut self, name: &ExprName, chain: &[Scope]) -> Option<(Scope, Vec<Binding<'a>>)> {
         let (name, at) = (name.id.as_str(), name.start());
         if self.scan.hides(name, at) {
             return None;
         }
         for &scope in chain.iter().rev() {
+            if self.scan.binds_later(scope, name, at) {
+                break;
+            }
             if let Some(found) = self.of(scope).get(name) {
-                return Some(found.clone());
+                return Some((scope, found.clone()));
             }
             if self.scan.is_global(scope, name) {
-                return self.of(0).get(name).cloned();
+                break;
             }
         }
-        None
+        let found = self.of(0).get(name)?;
+        Some((0, found.clone()))
     }
 
     fn driver(&mut self, name: &ExprName, chain: &[Scope]) -> Option<&'static Driver> {
-        let key = (*chain.last()?, name.id.to_string());
+        let (scope, bindings) = self.lookup(name, chain)?;
+        let key = (scope, name.id.to_string());
         if self.resolving.contains(&key) {
             return None;
         }
-        let bindings = self.lookup(name, chain)?;
         self.resolving.insert(key.clone());
         let drivers: Vec<Option<&'static Driver>> = bindings
             .iter()
@@ -704,7 +706,8 @@ impl<'a> Finder<'a, '_> {
             if !seen.insert(name.id.as_str()) {
                 return None;
             }
-            let value = match self.lookup(name, chain).as_deref() {
+            let found = self.lookup(name, chain).map(|(_, found)| found);
+            let value = match found.as_deref() {
                 Some(&[(Some(value), None)]) => value,
                 Some(&[(Some(value), Some(annotation))])
                     if matches!(
@@ -830,7 +833,7 @@ impl<'a> Finder<'a, '_> {
     }
 
     fn bound(&mut self, name: &ExprName, chain: &[Scope]) -> Option<&'a Expr> {
-        match self.lookup(name, chain)?.as_slice() {
+        match self.lookup(name, chain)?.1.as_slice() {
             [(value, _)] => *value,
             _ => None,
         }
@@ -899,6 +902,17 @@ struct Binder<'a> {
 }
 
 impl<'a> Binder<'a> {
+    fn unknown(&mut self, name: &'a str) {
+        self.names.entry(name).or_default().push((None, None));
+    }
+
+    fn imports(&mut self, names: &'a [Alias]) {
+        for alias in names {
+            let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
+            self.unknown(local.split('.').next().unwrap_or(local));
+        }
+    }
+
     fn bind(&mut self, target: &'a Expr, binding: Binding<'a>) {
         if let Expr::Name(name) = target {
             self.names
@@ -909,7 +923,7 @@ impl<'a> Binder<'a> {
             let mut stores = Stores(Vec::new());
             stores.visit_expr(target);
             for name in stores.0 {
-                self.names.entry(name).or_default().push((None, None));
+                self.unknown(name);
             }
         }
     }
@@ -919,17 +933,11 @@ impl<'a> Visitor<'a> for Binder<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
             Stmt::FunctionDef(node) => {
-                self.names
-                    .entry(node.name.as_str())
-                    .or_default()
-                    .push((None, None));
+                self.unknown(node.name.as_str());
                 return;
             }
             Stmt::ClassDef(node) => {
-                self.names
-                    .entry(node.name.as_str())
-                    .or_default()
-                    .push((None, None));
+                self.unknown(node.name.as_str());
                 return;
             }
             Stmt::Assign(node) => {
@@ -963,23 +971,18 @@ impl<'a> Visitor<'a> for Binder<'a> {
             }
             Stmt::For(node) => self.bind(&node.target, (None, None)),
             Stmt::AugAssign(node) => self.bind(&node.target, (None, None)),
-            Stmt::Import(node) => {
-                for alias in &node.names {
-                    let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
-                    let head = local.split('.').next().unwrap_or(local);
-                    self.names.entry(head).or_default().push((None, None));
-                }
-            }
-            Stmt::ImportFrom(node) => {
-                for alias in &node.names {
-                    let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
-                    let head = local.split('.').next().unwrap_or(local);
-                    self.names.entry(head).or_default().push((None, None));
-                }
-            }
+            Stmt::Import(node) => self.imports(&node.names),
+            Stmt::ImportFrom(node) => self.imports(&node.names),
             _ => {}
         }
         walk_stmt(self, stmt);
+    }
+
+    fn visit_except_handler(&mut self, handler: &'a ExceptHandler) {
+        let ExceptHandler::ExceptHandler(node) = handler;
+        let name = node.name.as_deref();
+        name.into_iter().for_each(|name| self.unknown(name));
+        walk_except_handler(self, handler);
     }
 
     #[recursive::recursive]
@@ -990,22 +993,6 @@ impl<'a> Visitor<'a> for Binder<'a> {
             _ => {}
         }
         walk_expr(self, expr);
-    }
-
-    fn visit_comprehension(&mut self, comprehension: &'a Comprehension) {
-        self.bind(&comprehension.target, (None, None));
-        walk_comprehension(self, comprehension);
-    }
-
-    fn visit_except_handler(&mut self, handler: &'a ExceptHandler) {
-        let ExceptHandler::ExceptHandler(node) = handler;
-        if let Some(name) = &node.name {
-            self.names
-                .entry(name.as_str())
-                .or_default()
-                .push((None, None));
-        }
-        walk_except_handler(self, handler);
     }
 }
 

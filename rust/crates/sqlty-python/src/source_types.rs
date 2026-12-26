@@ -73,9 +73,14 @@ impl<'a, 's> SourceTypes<'a, 's> {
         SourceTypes::new(None, imported, scan, None)
     }
 
-    fn imported_constant(&self, dotted: &str, head: &str, stack: &[Scope]) -> Option<String> {
+    fn imported_constant(
+        &self,
+        dotted: &str,
+        head: &ast::ExprName,
+        stack: &[Scope],
+    ) -> Option<String> {
         let project = self.project?;
-        if self.binds(stack, head) {
+        if self.binds(stack, head.id.as_str(), head.start()) {
             return None;
         }
         if let Some(found) = self.constants.borrow().get(dotted) {
@@ -106,8 +111,8 @@ impl<'a, 's> SourceTypes<'a, 's> {
         })
     }
 
-    fn binds(&self, stack: &[Scope], name: &str) -> bool {
-        let (_, owner) = self.scan.owner(stack, name);
+    fn binds(&self, stack: &[Scope], name: &str, at: TextSize) -> bool {
+        let (_, owner) = self.scan.owner(stack, name, at);
         self.scan.types.contains_key(&(owner, name))
     }
 
@@ -125,7 +130,8 @@ impl<'a, 's> SourceTypes<'a, 's> {
         }
     }
 
-    fn type_of(&self, stack: &[Scope], name: &str) -> Option<String> {
+    fn type_of(&self, stack: &[Scope], name: &ast::ExprName) -> Option<String> {
+        let (name, at) = (name.id.as_str(), name.start());
         let held = |scope| {
             let key = (scope, name);
             (self.scan.receivers.get(&key)).or_else(|| self.scan.types.get(&key))
@@ -133,15 +139,21 @@ impl<'a, 's> SourceTypes<'a, 's> {
         let mut visible = self.scan.visible(stack).map(|(_, scope)| scope);
         let scope =
             visible.find(|&scope| held(scope).is_some() || self.scan.is_global(scope, name));
-        scope.and_then(held).or_else(|| held(0)).cloned().flatten()
+        scope
+            .filter(|&scope| !self.scan.binds_later(scope, name, at))
+            .and_then(held)
+            .or_else(|| held(0))
+            .cloned()
+            .flatten()
     }
 
     fn variable<'t>(
         &self,
         stack: &'t [Scope],
-        name: &str,
+        name: &ast::ExprName,
     ) -> Option<(&'t [Scope], Option<String>, bool)> {
-        let (scopes, owner) = self.scan.owner(stack, name);
+        let (name, at) = (name.id.as_str(), name.start());
+        let (scopes, owner) = self.scan.owner(stack, name, at);
         let kind = self.scan.types.get(&(owner, name))?;
         let parameter = self.scan.parameters.contains(&(owner, name));
         Some((scopes, kind.clone(), parameter))
@@ -195,8 +207,9 @@ impl<'a, 's> SourceTypes<'a, 's> {
         names.as_ref()
     }
 
-    fn annotated_without_none(&self, name: &str, stack: &[Scope]) -> Option<bool> {
+    fn annotated_without_none(&self, name: &ast::ExprName, stack: &[Scope]) -> Option<bool> {
         let (scopes, _, parameter) = self.variable(stack, name)?;
+        let name = name.id.as_str();
         let scope = scopes.last().copied().unwrap_or(0);
         let annotation = *self.scan.annotations.get(&(scope, name))?;
         if let Some(&found) = self.without_none.borrow().get(&annotation.start()) {
@@ -225,9 +238,10 @@ impl<'a, 's> SourceTypes<'a, 's> {
         &self,
         class: &str,
         stack: &[Scope],
+        at: TextSize,
     ) -> Option<&crate::types::symbols::StrEnum<'s>> {
         let source = self.source?;
-        if self.binds(stack, class)
+        if self.binds(stack, class, at)
             || source.rebound(class)
             || stack
                 .iter()
@@ -254,15 +268,15 @@ impl<'a, 's> SourceTypes<'a, 's> {
     fn enum_texts(&self, expr: &Expr, stack: &[Scope]) -> Option<Vec<String>> {
         match expr {
             Expr::Name(name) => {
-                let (scopes, kind, _) = self.variable(stack, name.id.as_str())?;
-                let members = self.str_enum(&kind?, scopes)?;
+                let (scopes, kind, _) = self.variable(stack, name)?;
+                let members = self.str_enum(&kind?, scopes, name.start())?;
                 Some(members.iter().map(|(_, value)| value.clone()).collect())
             }
             Expr::Attribute(attr) => {
                 let Expr::Name(class) = attr.value.as_ref() else {
                     return None;
                 };
-                let members = self.str_enum(class.id.as_str(), stack)?;
+                let members = self.str_enum(class.id.as_str(), stack, class.start())?;
                 let (_, value) = members
                     .iter()
                     .find(|(member, _)| *member == attr.attr.as_str())?;
@@ -275,15 +289,7 @@ impl<'a, 's> SourceTypes<'a, 's> {
 
 impl ArgTypes for SourceTypes<'_, '_> {
     fn hides(&self, expr: &Expr) -> bool {
-        let mut root = expr;
-        loop {
-            root = match root {
-                Expr::Attribute(attr) => &attr.value,
-                Expr::Call(call) => &call.func,
-                Expr::Name(name) => return self.scan.hides(name.id.as_str(), name.start()),
-                _ => return false,
-            }
-        }
+        root(expr).is_some_and(|name| self.scan.hides(name.id.as_str(), name.start()))
     }
 
     fn arg_texts(&self, expr: &Expr, stack: &[Scope]) -> Vec<String> {
@@ -295,12 +301,13 @@ impl ArgTypes for SourceTypes<'_, '_> {
         }
         let name = match expr {
             Expr::StringLiteral(text) => return vec![text.value.to_str().to_string()],
-            Expr::Name(name) => name.id.as_str(),
+            Expr::Name(name) => name,
             _ => return Vec::new(),
         };
         let Some((scopes, _, _)) = self.variable(stack, name) else {
             return Vec::new();
         };
+        let name = name.id.as_str();
         let scope = scopes.last().copied().unwrap_or(0);
         match self.scan.texts.get(&(scope, name)) {
             Some(text) if self.bound_once(scope, name) => vec![text.value.to_str().to_string()],
@@ -335,15 +342,14 @@ impl ArgTypes for SourceTypes<'_, '_> {
                 "list"
             }
             Expr::Name(name) => {
-                let name = name.id.as_str();
                 return self
                     .variable(stack, name)
                     .and_then(|(scopes, kind, parameter)| self.class(kind, scopes, parameter))
-                    .or_else(|| self.imported_constant(name, name, stack));
+                    .or_else(|| self.imported_constant(name.id.as_str(), name, stack));
             }
             Expr::Attribute(_) => {
                 let dotted = dotted(expr)?;
-                let head = dotted.split('.').next().unwrap_or_default();
+                let head = root(expr)?;
                 return self.imported_constant(&dotted, head, stack);
             }
             Expr::Call(call) => return self.class(dotted(&call.func), stack, false),
@@ -355,13 +361,13 @@ impl ArgTypes for SourceTypes<'_, '_> {
     fn excludes_none(&self, expr: &Expr, stack: &[Scope]) -> bool {
         expr.as_name_expr()
             .filter(|_| !self.hides(expr))
-            .and_then(|name| self.annotated_without_none(name.id.as_str(), stack))
+            .and_then(|name| self.annotated_without_none(name, stack))
             .unwrap_or(false)
     }
 
     fn defaults_to_none(&self, expr: &Expr, stack: &[Scope]) -> bool {
-        let name = expr.as_name_expr().map(|name| name.id.as_str());
-        name.and_then(|name| Some((self.variable(stack, name)?.0, name)))
+        let name = expr.as_name_expr();
+        name.and_then(|name| Some((self.variable(stack, name)?.0, name.id.as_str())))
             .is_some_and(|(scopes, name)| {
                 let scope = scopes.last().copied().unwrap_or(0);
                 self.scan.none_defaults.contains(&(scope, name))
@@ -408,8 +414,9 @@ impl ArgTypes for SourceTypes<'_, '_> {
 
     fn variable_class(&self, variable: &Expr, stack: &[Scope]) -> Option<String> {
         let class = self.receiver_class(variable, stack)?;
-        let name = variable.as_name_expr()?.id.as_str();
+        let name = variable.as_name_expr()?;
         let (scopes, kind, _) = self.variable(stack, name)?;
+        let name = name.id.as_str();
         let owner = scopes.last().copied().unwrap_or(0);
         if self.scan.receivers.contains_key(&(owner, name)) {
             kind
@@ -452,8 +459,18 @@ impl ArgTypes for SourceTypes<'_, '_> {
             }
         }
         match receiver {
-            Expr::Name(name) => self.type_of(stack, name.id.as_str()),
+            Expr::Name(name) => self.type_of(stack, name),
             _ => None,
+        }
+    }
+}
+
+fn root(mut expr: &Expr) -> Option<&ast::ExprName> {
+    loop {
+        expr = match expr {
+            Expr::Attribute(attr) => &attr.value,
+            Expr::Call(call) => &call.func,
+            expr => return expr.as_name_expr(),
         }
     }
 }

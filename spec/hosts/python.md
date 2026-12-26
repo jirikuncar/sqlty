@@ -201,12 +201,15 @@ A name that a `for` target of a comprehension binds has no known type or value i
 comprehension, except in its first iterable, which Python evaluates outside; nor has a
 parameter of a `lambda` in its body, its defaults being outside. A decorator, a default, an
 annotation or a base class belongs to the scope around its function or class. A class body
-sees the names it binds; its methods, `lambda`s and comprehensions, first iterables aside,
-do not. A name declared `global` is the module's. This holds for the argument a placeholder
+sees the names it binds, before that the module's of the same name; its methods, `lambda`s and
+comprehensions, first iterables aside, do not see its names. A name declared `global` is the
+module's. This holds for the argument a placeholder
 binds, for the object a helper or driver method is called on and for the names a query is
 read from (`r[hosts.python.marker.helpers]`, `r[hosts.python.marker.drivers]`): a query that
-needs a name without a known value is one SQLTy cannot read. Elsewhere the
-same name MUST keep its type and value. For an argument, a binding of a name declared
+needs a name without a known value is one SQLTy cannot read, and so is a helper's query that
+a class body reads from a variable. Elsewhere the
+same name MUST keep its type and value, except the text of an argument that a nested function
+declares `nonlocal` or any function `global`, which is unknown. For an argument, a binding of a name declared
 `nonlocal` or `global` MUST count as one in the function or module that owns the name; the
 object a helper method is called on keeps the class each function gives it, as a call on
 `None` fails before it runs a query.

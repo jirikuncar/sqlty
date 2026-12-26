@@ -135,8 +135,8 @@ def forwards(query: Annotated[LiteralString, SQL], queries: list[LiteralString])
 
 ## A query variable in a class body or a default
 
-A class body reads the query it binds, which a comprehension or a `lambda` in it does not
-see. A default is read outside its function.
+A comprehension or a `lambda` in a class body does not see the query the body binds. A query
+the body itself reads from a variable is not followed. A default is read outside its function.
 
 ```toml
 [tool.sqlty.rules]
@@ -164,6 +164,69 @@ def default() -> None:
     q = "SELECT missing FROM users"
     # error: [unknown-column]
     def inner(q: LiteralString = str(fetch_all(q, int))) -> None: ...
+```
+
+## A query variable declared `global`
+
+A function that declares the name `global` reads the module's text, not that of a function
+around it. One that also assigns it is not followed.
+
+```toml
+[tool.sqlty.rules]
+dynamic-query = "warn"
+```
+
+```python
+from typing import Annotated, LiteralString
+from sqlty import SQL
+
+def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
+
+q = "SELECT missing FROM users"
+
+def around(q: Annotated[LiteralString, SQL]) -> None:
+    fetch_all(q, int)
+    def module_name() -> None:
+        global q
+        # error: [unknown-column]
+        fetch_all(q, int)
+        def nested() -> None:
+            # error: [unknown-column]
+            fetch_all(q, int)
+
+def assigned() -> None:
+    global q
+    q = "SELECT id FROM users"
+    # error: [dynamic-query]
+    fetch_all(q, int)
+```
+
+### A composition
+
+```python
+from typing import Annotated
+from psycopg import sql
+from sqlty import SQL
+
+def run(query: Annotated[sql.Composable, SQL]) -> None: ...
+
+q = sql.SQL("SELECT missing FROM users")
+p = sql.SQL("SELECT id FROM users")
+
+def around() -> None:
+    q = sql.SQL("SELECT id FROM users")
+    def module_name() -> None:
+        global q
+        # error: [unknown-column]
+        run(q)
+    run(q)
+
+def assigned() -> None:
+    global p
+    p = sql.SQL("SELECT missing FROM users")
+
+def read() -> None:
+    run(p)
 ```
 
 ## Helpers re-exported under another name

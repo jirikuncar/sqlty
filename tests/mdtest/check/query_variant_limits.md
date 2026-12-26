@@ -260,6 +260,7 @@ def captured(value: object) -> list[tuple[int]]:
 
 def declared() -> list[tuple[int]]:
     global ORDER
+    ORDER = {"asc": "DESC"}
     # error: [dynamic-query]
     return fetch_all("SELECT id FROM foos ORDER BY id " + ORDER["asc"], tuple[int])
 

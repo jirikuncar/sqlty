@@ -427,9 +427,9 @@ impl<'a, 'h> Reader<'a, 'h> {
         }
         let around = || -> Vec<Node<'a>> { stack.iter().map(|s| scan.local(*s)).collect() };
         let shared = &self.shared;
-        let argument = Argument::new(scan, call, query);
+        let argument = || Argument::new(scan, call, query);
         if let (Some(limit), None) = (self.variants, &built.query) {
-            match shared.of(&around(), argument, limit, Some(&resolve)) {
+            match shared.of(&around(), argument(), limit, Some(&resolve)) {
                 None => {}
                 Some(Found::Unchecked { composed, reason }) => {
                     built.reason = reason;
@@ -443,7 +443,7 @@ impl<'a, 'h> Reader<'a, 'h> {
                 }
             }
         } else if built.dynamic && matches!(query, Expr::Name(_) | Expr::Attribute(_)) {
-            let found = shared.of(&around(), argument, 1, Some(&resolve));
+            let found = shared.of(&around(), argument(), 1, Some(&resolve));
             if let Some(Found::Variants(found)) = found {
                 if let Some(declared) = found.into_iter().next().and_then(|v| v.declared) {
                     built.query = Some(declared.query.clone());
@@ -466,17 +466,15 @@ fn forwarded(
     let Some(query) = scan.free_name(query) else {
         return false;
     };
-    for &scope in stack.iter().rev() {
-        let Node::Function(function) = scan.local(scope) else {
-            continue;
-        };
-        if let Some(parameter) = named_parameters(&function.parameters)
-            .find(|parameter| parameter.name.as_str() == query.id.as_str())
-        {
-            return annotation_is_marked(parameter.annotation.as_deref(), annotated, marker);
-        }
-    }
-    false
+    let name = query.id.as_str();
+    let (_, owner) = scan.owner(stack, name, query.start());
+    let Some(Node::Function(function)) = scan.node(owner) else {
+        return false;
+    };
+    let parameter = named_parameters(&function.parameters).find(|p| p.name.as_str() == name);
+    parameter.is_some_and(|parameter| {
+        annotation_is_marked(parameter.annotation.as_deref(), annotated, marker)
+    })
 }
 
 pub(crate) fn runs_helper_query(

@@ -994,8 +994,11 @@ class Row(NamedTuple):
     n: int
 
 global v
-v: int = 1
+v = 1
 fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+w = None
+# error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=w)
 ```
 
 ### An argument in a class body, a default or a decorator
@@ -1077,6 +1080,48 @@ def default(v: int | None) -> None:
 
 def known(v: int) -> None:
     def inner(v: int | None = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)[0].n) -> None: ...
+```
+
+A name the class body binds only later is still the module's, even inside a function that
+binds it, also in the value it is bound to.
+
+```python
+from contextlib import nullcontext
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+v: int = 1
+w: int | None = None
+
+class Same:
+    v = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    after = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def inside(v: int | None, w: int) -> None:
+    class Later:
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        for v in fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v):
+            # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+            fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    class Managed:
+        with nullcontext(fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)) as v:
+            # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+            fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    class Declared:
+        v: int
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        other = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=w)
+        w: int = 1
+        again = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=w)
+    class Unbound:
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
 ```
 
 ### A `NewType` argument

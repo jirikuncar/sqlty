@@ -176,6 +176,37 @@ def module_name(conn: Connection) -> None:
         global q
         # error: [unknown-column] "column `absent` does not exist in `users`"
         conn.execute(q)
+
+def reused(conn: Connection, conns: list[object]) -> None:
+    p = "SELECT missing FROM users"
+    names = [0 for conn in conns for p in conns]
+    # error: [unknown-column]
+    conn.execute(p)
+    class Holder:
+        names = [0 for conn in conns for p in conns]
+        # error: [unknown-column]
+        conn.execute(p)
+```
+
+A name the class body binds only later is still the module's.
+
+```python
+import sqlite3
+
+conn = sqlite3.connect("")
+q = "SELECT missing FROM users"
+
+class Later:
+    # error: [unknown-column] "column `missing` does not exist in `users`"
+    rows = conn.execute(q)
+    q = "SELECT absent FROM users"
+    # error: [unknown-column] "column `absent` does not exist in `users`"
+    conn = conn.execute(q)
+
+class Cursor:
+    conn = conn.cursor()
+    # error: [unknown-column] "column `missing` does not exist in `users`"
+    q = conn.execute(q)
 ```
 
 ## Every driver
