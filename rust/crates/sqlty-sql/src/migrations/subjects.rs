@@ -4,7 +4,7 @@ use std::ops::Range;
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{
     AlterColumnOperation, AlterTableOperation, ArrayElemTypeDef, ColumnDef, ColumnOption,
-    CreateTable, DataType, Expr, Grant, GrantObjects, Grantee, GranteesType, Privileges, Statement,
+    CreateTable, DataType, Expr, Grant, GrantObjects, GranteesType, Privileges, Statement,
     TableConstraint,
 };
 
@@ -183,12 +183,14 @@ fn grant(grant: &Grant) -> Candidate<'static> {
         Privileges::All { .. } => "all".into(),
         Privileges::Actions(_) => grant.privileges.to_string().into(),
     };
-    let public = |grantee: &Grantee| {
-        grantee.grantee_type == GranteesType::Public || grantee.to_string() == "\"public\""
-    };
-    let roles = match grant.grantees.iter().any(public) {
-        true => "public".into(),
-        false => listed(&grant.grantees, ", ").into(),
+    let roles = listed(&grant.grantees, ", ");
+    let mut grantees = grant.grantees.iter();
+    let public = grantees.any(|grantee| grantee.grantee_type == GranteesType::Public)
+        || roles.split(", ").any(|role| role == "\"public\"");
+    let roles = if public {
+        "public".into()
+    } else {
+        roles.into()
     };
     let mut words = vec!["grant".into(), privileges];
     if let Some(objects) = &grant.objects {
