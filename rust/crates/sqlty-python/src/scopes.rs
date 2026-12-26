@@ -473,7 +473,7 @@ impl<'a> Scan<'a> {
                 stale.push(reader);
             }
             readers.entry(source).or_default().push(reader);
-            if source != owner {
+            if source != owner || !sure {
                 self.copy_owners.insert(owner);
                 self.copies.push(Copy {
                     owner,

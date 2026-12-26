@@ -1119,6 +1119,11 @@ again = taken
 # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
 fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=again)
 
+unpacked, rest = None, 1
+unpacked = unpacked
+# error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=unpacked)
+
 key = one
 key, rest = "x,y".split(",")
 fetch_all("SELECT id AS n FROM users WHERE id::text = %(v)s", Row, v=key)
