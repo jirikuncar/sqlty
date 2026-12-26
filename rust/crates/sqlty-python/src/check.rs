@@ -886,7 +886,8 @@ impl<'a> Module<'a, '_> {
 
     fn supertypes<'p>(&self, param: &'p analyzer::Param) -> Option<Cow<'p, str>> {
         let tied = self.ctx.analyses.tied();
-        Some(tied.supertypes(param.python_type.as_deref()?))
+        let expected = param.python_type.as_deref()?.trim_end_matches(" | None");
+        Some(tied.supertypes(expected))
     }
 
     fn composite_arg(

@@ -197,6 +197,7 @@ impl Reading {
                 ..(*loader.overrides).clone()
             });
             if loader.has_views() {
+                drop((loader, skipped));
                 (loader, skipped) = again(overrides).applied();
             } else {
                 loader.overrides = overrides;

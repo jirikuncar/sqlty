@@ -3,13 +3,14 @@
 //! module is read from its source, never imported.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use rayon::prelude::*;
 use regex::Regex;
 use ruff_python_ast::{Expr, StmtFunctionDef};
+use sqlty_sql::analyzer::TypeOverrides;
 
 use crate::frozen::Table;
 use crate::helper_defs::{
@@ -20,8 +21,8 @@ use crate::types::extract::extract_type_definitions;
 use crate::types::info::{Dict, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::stdlib::Version;
-use crate::types::symbols::{Index, ModuleTypes, RowType, Source};
-use crate::types::ty::{NewType, Ty};
+use crate::types::symbols::{Index, ModuleTypes, NewTypes, RowType, Source};
+use crate::types::ty::Ty;
 
 fn target(source: &Source, dotted: &str) -> Option<(String, String)> {
     let (functions, modules) = source.targets();
@@ -150,6 +151,7 @@ pub struct Tree {
     types: Mutex<HashMap<(String, String), Typed>>,
     names_of: Mutex<HashMap<String, Arc<ModuleTypes>>>,
     reading: Mutex<()>,
+    new_types: Mutex<Vec<(Arc<TypeOverrides>, Arc<NewTypes>)>>,
 }
 
 impl Tree {
@@ -163,6 +165,7 @@ impl Tree {
             types: Mutex::default(),
             names_of: Mutex::default(),
             reading: Mutex::default(),
+            new_types: Mutex::default(),
         })
     }
 }
@@ -852,12 +855,23 @@ impl Index for Tree {
         self.typed(&module, &name, 8)?.0
     }
 
-    fn new_type(&self, dotted: &str) -> Option<Arc<NewType>> {
-        let (module, name) = dotted.rsplit_once('.')?;
-        match self.typed(module, name, 8)?.0? {
-            Ty::NewType(ty) => Some(ty),
-            _ => None,
+    fn new_types(&self, overrides: &Arc<TypeOverrides>) -> Arc<NewTypes> {
+        let known = lock(&self.new_types);
+        if let Some((_, found)) = known.iter().find(|(key, _)| Arc::ptr_eq(key, overrides)) {
+            return Arc::clone(found);
         }
+        drop(known);
+        let mut found = NewTypes::default();
+        for path in overrides.column_types().collect::<BTreeSet<&str>>() {
+            let typed =
+                (path.rsplit_once('.')).and_then(|(module, name)| self.typed(module, name, 8)?.0);
+            if let Some(Ty::NewType(ty)) = typed {
+                found.insert(path, ty);
+            }
+        }
+        let found = Arc::new(found);
+        lock(&self.new_types).push((Arc::clone(overrides), Arc::clone(&found)));
+        found
     }
 
     fn row_type(&self, source: &Source, dotted: &str) -> Option<RowType> {

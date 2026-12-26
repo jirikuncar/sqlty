@@ -95,8 +95,8 @@ fn type_overrides_name_their_modules() {
         analyzer::load_schema_with_overrides("CREATE TABLE t (a INT)", "postgres", overrides).0;
     assert_eq!(schema.type_modules(), ["money.types", "pendulum"]);
     assert!(schema.types_columns());
-    let columns: Vec<&str> = schema.column_types().collect();
-    assert_eq!(columns, ["money.types.Money | None"]);
+    let columns: Vec<&str> = schema.type_overrides().column_types().collect();
+    assert_eq!(columns, ["money.types.Money"]);
     let bad = [("NOT A TYPE(".to_string(), "int".to_string())];
     let error = TypeOverrides::new(&bad, "postgres")
         .err()

@@ -86,6 +86,19 @@ a = SQL[tuple[int, int]]("--sql\nSELECT id, customer_id FROM orders")
 # fixed: a = SQL[tuple[int, CustomerId]]("--sql\nSELECT id, customer_id FROM orders")
 ```
 
+The path is the same under any import, a plain one of another module included.
+
+```python
+import app.api
+import app.ids
+from app.api import CustomerId
+from sqlty import SQL
+
+a = SQL[tuple[CustomerId]]("--sql\nSELECT id FROM customers")
+b = SQL[tuple[app.ids.CustomerId]]("--sql\nSELECT id FROM customers")
+c = SQL[tuple[app.api.CustomerId]]("--sql\nSELECT id FROM customers")
+```
+
 ## Row classes
 
 A tied `NewType` is told from its supertype. A plain `int` field takes the id, as a type
@@ -286,4 +299,36 @@ a = "--sql\nSELECT id FROM products WHERE id = %s"
 # fixed: ProductId = NewType("ProductId", int)
 # fixed:
 # fixed: a = SQL[tuple[ProductId], tuple[ProductId | None]]("--sql\nSELECT id FROM products WHERE id = %s")
+```
+
+## An entry that takes `None`
+
+```toml
+[tool.sqlty.types]
+"customers.id" = "app.ids.CustomerId | None"
+```
+
+```python
+from typing import Annotated, LiteralString, NamedTuple
+
+from app.ids import CustomerId
+from sqlty import SQL
+
+class Text(NamedTuple):
+    id: str
+
+class Customer(NamedTuple):
+    id: CustomerId | None
+
+a = SQL[Customer]("--sql\nSELECT customer_id AS id FROM orders")
+# error: [column-type-mismatch] "Text.id is str but query column 'id' infers app.ids.CustomerId | None"
+b = SQL[Text]("--sql\nSELECT customer_id AS id FROM orders")
+# error: [column-type-mismatch] "Customer.id is CustomerId but query column 'id' infers int"
+c = SQL[Customer]("--sql\nSELECT id FROM products")
+
+def fetch[T](query: Annotated[LiteralString, SQL], params: tuple[object, ...], form: type[T], /) -> list[T]: ...
+
+def run(raw: bytes) -> None:
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    fetch("SELECT id FROM orders WHERE customer_id = %s", (raw,), int)
 ```

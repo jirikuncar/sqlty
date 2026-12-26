@@ -1,7 +1,6 @@
 use foldhash::HashMap;
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use sqlty_sql::analyzer::SchemaData;
@@ -10,13 +9,13 @@ use crate::checker::rename;
 use crate::options::Options;
 use crate::source_types::{resolve, spell};
 use crate::types::compat::accepts;
-use crate::types::symbols::{Index, ModuleTypes, Source};
+use crate::types::symbols::{Index, ModuleTypes, NewTypes, Source};
 use crate::types::ty::{NewType, Promotions, Ty};
 
 #[derive(Default)]
 pub(crate) struct Tied<'a> {
     reader: Option<Reader<'a>>,
-    entries: OnceCell<BTreeMap<String, Arc<NewType>>>,
+    entries: OnceCell<Arc<NewTypes>>,
     canonical: RefCell<HashMap<String, Option<String>>>,
 }
 
@@ -49,62 +48,47 @@ impl<'a> Tied<'a> {
         }
     }
 
-    fn entries(&self) -> &BTreeMap<String, Arc<NewType>> {
+    fn entries(&self) -> &NewTypes {
         self.entries.get_or_init(|| {
-            let readers = self.reader.iter();
-            readers
-                .flat_map(|reader| {
-                    let paths = reader.schema.column_types();
-                    paths.filter_map(|path| Some((path.to_string(), reader.index.new_type(path)?)))
-                })
-                .collect()
+            let reader = self.reader.as_ref();
+            reader.map_or_else(Arc::default, |reader| {
+                reader.index.new_types(reader.schema.type_overrides())
+            })
         })
     }
 
     pub(crate) fn own(&self) -> Vec<(String, String)> {
-        let defines = |ty: &NewType| {
-            let names = self.reader.as_ref().map(|reader| &reader.names);
-            names.is_some_and(|names| ty.module == names.module() && names.is_local(&ty.name))
-        };
-        self.entries()
-            .iter()
-            .filter(|(_, ty)| defines(ty))
-            .map(|(path, ty)| (path.clone(), ty.name.clone()))
+        let names = self.reader.iter().map(|reader| &reader.names);
+        names
+            .filter_map(|names| Some((names, self.entries().defined_in(names.module())?)))
+            .flat_map(|(names, defined)| {
+                (defined.iter()).filter(move |(name, _)| names.is_local(name))
+            })
+            .flat_map(|(name, paths)| paths.iter().map(|path| (path.clone(), name.clone())))
             .collect()
     }
 
-    pub(crate) fn canonical(&self, text: &str) -> Option<String> {
+    pub(crate) fn canonical(&self, name: &str) -> Option<String> {
         let reader = self.reader.as_ref()?;
-        let named = std::cell::Cell::new(false);
-        let written = rename(text, |name| {
-            let mut known = self.canonical.borrow_mut();
-            let found = match known.get(name) {
-                Some(found) => found.clone(),
-                None => {
-                    let found = self.entry(reader, name);
-                    known.insert(name.to_string(), found.clone());
-                    found
-                }
-            };
-            named.set(named.get() || found.is_some());
-            found
-        });
-        named.get().then_some(written)
-    }
-
-    fn entry(&self, reader: &Reader<'_>, name: &str) -> Option<String> {
+        if let Some(found) = self.canonical.borrow().get(name) {
+            return found.clone();
+        }
         let shown = |ty: &NewType| format!("{}.{}", ty.module, ty.name);
-        if let Some(ty) = self.entries().get(name) {
-            return Some(shown(ty));
-        }
-        match resolve(&reader.names, name)? {
-            Ty::NewType(ty) if self.ties(&ty) => Some(shown(&ty)),
-            _ => None,
-        }
+        let found = match self.entries().at(name) {
+            Some(ty) => Some(shown(ty)),
+            None => match resolve(&reader.names, name) {
+                Some(Ty::NewType(ty)) if self.ties(&ty) => Some(shown(&ty)),
+                _ => None,
+            },
+        };
+        let mut known = self.canonical.borrow_mut();
+        known.insert(name.to_string(), found.clone());
+        found
     }
 
     fn ties(&self, ty: &NewType) -> bool {
-        self.entries().values().any(|tied| same(tied, ty))
+        let defined = self.entries().defined_in(&ty.module);
+        defined.is_some_and(|names| names.contains_key(&ty.name))
     }
 
     pub(crate) fn supertypes<'t>(&self, column: &'t str) -> Cow<'t, str> {
@@ -112,7 +96,7 @@ impl<'a> Tied<'a> {
             return Cow::Borrowed(column);
         }
         Cow::Owned(rename(column, |name| {
-            spell(&self.entries().get(name)?.supertype)
+            spell(&self.entries().at(name)?.supertype)
         }))
     }
 
@@ -128,7 +112,7 @@ impl<'a> Tied<'a> {
         let new_type = |member: &&Ty| matches!(member, Ty::NewType(_));
         let columns = || column.split(" | ").filter(|member| *member != "None");
         let relevant = field.members().iter().any(|member| new_type(&member))
-            || columns().any(|member| self.entries().contains_key(member));
+            || columns().any(|member| self.entries().at(member).is_some());
         if column.contains('[') || !relevant {
             return true;
         }
@@ -138,7 +122,7 @@ impl<'a> Tied<'a> {
         let (tied, plain): (Vec<&Ty>, Vec<&Ty>) =
             (field.members().iter()).partition(|member| self.anchor(member).is_some());
         columns().all(|column| {
-            let Some(ty) = self.entries().get(column) else {
+            let Some(ty) = self.entries().at(column) else {
                 return tied.is_empty()
                     || column == "typing.Any"
                     || plain.iter().any(|member| takes(member, column));

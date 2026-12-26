@@ -1,6 +1,8 @@
 //! The names the annotations of a module go through, read from source.
 
 use foldhash::{HashMap, HashMapExt, HashSet};
+use sqlty_sql::analyzer::TypeOverrides;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use ruff_python_ast::token::TokenKind;
@@ -309,13 +311,36 @@ fn collect_classes<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, &'a
 pub trait Index: Send + Sync {
     /// The type `NAME` or `module.NAME` that `source` imports from a checked module.
     fn type_of(&self, source: &Source, dotted: &str) -> Option<Ty>;
-    /// The `NewType` that the checked module of `module.NAME` defines or imports.
-    fn new_type(&self, dotted: &str) -> Option<Arc<NewType>>;
+    /// The `NewType`s of the checked modules that `table.column` entries name.
+    fn new_types(&self, overrides: &Arc<TypeOverrides>) -> Arc<NewTypes>;
     /// The row type `NAME` or `module.NAME` that `source` imports from a checked module.
     fn row_type(&self, source: &Source, dotted: &str) -> Option<RowType>;
     /// The type the alias `NAME` or `module.NAME` that `source` imports from a checked
     /// module declares, with the source it is an expression of.
     fn type_alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Expr)>;
+}
+
+#[derive(Default)]
+pub struct NewTypes {
+    paths: BTreeMap<String, Arc<NewType>>,
+    defined: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+}
+
+impl NewTypes {
+    pub fn insert(&mut self, path: &str, ty: Arc<NewType>) {
+        let names = self.defined.entry(ty.module.clone()).or_default();
+        let paths = names.entry(ty.name.clone()).or_default();
+        paths.push(path.to_string());
+        self.paths.insert(path.to_string(), ty);
+    }
+
+    pub fn at(&self, path: &str) -> Option<&Arc<NewType>> {
+        self.paths.get(path)
+    }
+
+    pub fn defined_in(&self, module: &str) -> Option<&BTreeMap<String, Vec<String>>> {
+        self.defined.get(module)
+    }
 }
 
 /// A row type of another module, with the row types of that module, which its nested types

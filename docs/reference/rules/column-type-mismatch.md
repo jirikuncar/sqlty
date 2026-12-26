@@ -63,7 +63,8 @@ class Row(NamedTuple):
 q = SQL[Row]("--sql\nSELECT id::INTEGER, total::INTEGER, active::INTEGER FROM orders")
 ```
 
-A `NewType` field is accepted wherever its supertype is, and a parametrised
+A `NewType` field is accepted wherever its supertype is, unless
+[`types`](../configuration.md#types) ties it to a column, and a parametrised
 generic such as `list[str]` or `dict[str, int]` for a column that infers `list`
 or `dict` (element types are not compared; a JSON column infers `Any`, which
 any field accepts):

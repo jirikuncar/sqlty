@@ -535,6 +535,9 @@ pub fn deprecated_type(
     (format!("{DEPRECATED}{column}"), value)
 }
 
+static DOTTED: LazyLock<regex::Regex> =
+    LazyLock::new(|| crate::regex(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+"));
+
 impl TypeOverrides {
     /// Overrides from `(key, python type)` pairs: a key with a dot is `table.column`, any
     /// other a SQL type name, read in `dialect` (`NUMERIC` sets `DECIMAL`). An error names
@@ -612,9 +615,13 @@ impl TypeOverrides {
             && self.tenancy.is_none()
     }
 
+    /// The dotted names in the Python types of the `table.column` entries.
+    pub fn column_types(&self) -> impl Iterator<Item = &str> {
+        let types = self.columns.values();
+        types.flat_map(|python| DOTTED.find_iter(python).map(|name| name.as_str()))
+    }
+
     fn modules(&self) -> Vec<String> {
-        static DOTTED: LazyLock<regex::Regex> =
-            LazyLock::new(|| crate::regex(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+"));
         let mut modules: Vec<String> = self
             .types
             .values()
@@ -927,9 +934,9 @@ impl Catalog {
         self.overrides.modules()
     }
 
-    /// The Python types that the `table.column` entries of `[tool.sqlty.types]` name.
-    pub fn column_types(&self) -> impl Iterator<Item = &str> {
-        self.overrides.columns.values().map(String::as_str)
+    /// The `[tool.sqlty.types]` the schema was loaded with.
+    pub fn type_overrides(&self) -> &Arc<TypeOverrides> {
+        &self.overrides
     }
 
     /// Whether `[tool.sqlty.types]` has a `table.column` entry.

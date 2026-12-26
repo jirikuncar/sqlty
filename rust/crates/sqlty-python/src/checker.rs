@@ -8,6 +8,7 @@
 //! one of `any_calls`), and what the analyzer finds in each query.
 
 use regex::Regex;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -758,13 +759,17 @@ impl Checker<'_> {
 
     fn canonical(&self, annotated: &str, inferred: &str) -> Option<(String, String)> {
         let tied = self.analyses.tied();
-        let canonical = |text: &str| tied.canonical(text);
-        let (ours, theirs) = (canonical(annotated), canonical(inferred));
-        (ours.is_some() || theirs.is_some()).then(|| {
-            let ours = ours.unwrap_or_else(|| annotated.to_string());
-            let ours = spell_unions(&qualify(&ours, &self.imported));
-            (ours, theirs.unwrap_or_else(|| inferred.to_string()))
-        })
+        let named = Cell::new(false);
+        let canonical = |name: &str| {
+            let found = tied.canonical(name);
+            named.set(named.get() || found.is_some());
+            found
+        };
+        let ours = rename(annotated, |name| {
+            canonical(name).or_else(|| qualified(name, &self.imported))
+        });
+        let theirs = rename(inferred, canonical);
+        named.get().then(|| (spell_unions(&ours), theirs))
     }
 
     fn finish(mut self) -> Vec<Diagnostic> {
@@ -1093,11 +1098,13 @@ impl Lit {
 }
 
 fn qualify(annotation: &str, imported: &[(String, String)]) -> String {
-    rename(annotation, |name| {
-        let (head, rest) = name.find('.').map_or((name, ""), |dot| name.split_at(dot));
-        let (_, qualified) = imported.iter().find(|(binding, _)| binding == head)?;
-        Some(format!("{qualified}{rest}"))
-    })
+    rename(annotation, |name| qualified(name, imported))
+}
+
+fn qualified(name: &str, imported: &[(String, String)]) -> Option<String> {
+    let (head, rest) = name.find('.').map_or((name, ""), |dot| name.split_at(dot));
+    let (_, qualified) = imported.iter().find(|(binding, _)| binding == head)?;
+    Some(format!("{qualified}{rest}"))
 }
 
 fn unqualify(row_type: &str, imported: &[(String, String)]) -> String {
@@ -1571,6 +1578,6 @@ mod tests {
         assert!(rules.contains(&Rule::SelectStar), "{rules:?}");
         assert!(rules.contains(&Rule::NarrowType), "{rules:?}");
         assert!(rules.contains(&Rule::UnparsedQuery), "{rules:?}");
-        assert_eq!(ANALYZED.with(std::cell::Cell::get), 3);
+        assert_eq!(ANALYZED.with(Cell::get), 3);
     }
 }
