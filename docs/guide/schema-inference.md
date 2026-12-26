@@ -153,7 +153,9 @@ What makes a column nullable or not:
   the module or a checked module, imported absolutely or relatively. An annotation that
   excludes `None` is enough: `list[str]`, `Sequence[str]`, `dict[str, int]`, a `Literal`, an
   enum, or a union of these. Where the argument is `None`, optional, `Any`, `object` or of
-  unknown type, and in `SQL[T]` strings, it stays nullable.
+  unknown type, and in `SQL[T]` strings, it stays nullable. A field of a `SQLTemplate[T]`
+  t-string is read like an argument, by `rewrite` too, unless another field changes the SQL
+  (`{table:i}`, `{where:q}`).
 
   A name the module binds more than once, anywhere at module level, or binds in a class
   or function around the argument, is of unknown type, and so is a `NewType` made with a

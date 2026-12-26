@@ -719,6 +719,11 @@ def default(a: list[str] = None) -> None:
     # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
     fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
 
+def known_default(a: int = None, b: int = 1) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT %(v)s::int > 1 AS ok", Row, v=a)
+    fetch_all("SELECT %(v)s::int > 1 AS ok", Row, v=b)
+
 def hidden() -> None:
     Sequence = Optional
     a: Sequence[str] = None
@@ -1422,6 +1427,24 @@ class Tagged(TypedDict):
 
 # error:
 tagged = fetch_one("SELECT '%s' AS tag, name FROM users WHERE id = %s", Tagged, 1)
+```
+
+An argument counted for a `%s` in a comment shifts those after it, so none makes a column
+non-null.
+
+```python
+from typing import Annotated, LiteralString, TypedDict
+from sqlty import SQL
+
+def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T], /, *params: object) -> T: ...
+
+class Row(TypedDict):
+    n: int
+
+def commented(a: int, b: int | None) -> None:
+    # error: [param-count-mismatch] "query has 1 parameter, the call passes 2"
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_one("SELECT -- %s\n %s::int AS n", Row, a, b)
 ```
 
 ## Arguments outside the columns
