@@ -21,14 +21,6 @@ pub(super) fn object_name(name: &ObjectName) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn called(factor: &TableFactor) -> Option<(&ObjectName, &[FunctionArg])> {
-    match factor {
-        TableFactor::Table { name, args, .. } => Some((name, &args.as_ref()?.args)),
-        TableFactor::Function { name, args, .. } => Some((name, args)),
-        _ => None,
-    }
-}
-
 pub(super) fn table_key(name: &ObjectName, dialect: SqlDialect) -> Cow<'_, str> {
     let idents = || name.0.iter().filter_map(|part| part.as_ident());
     let skip = idents().count().saturating_sub(2);
@@ -201,5 +193,13 @@ pub(super) fn split_access<'e>(
 pub(super) fn rename_columns(columns: &mut [Column], alias: &TableAlias, dialect: SqlDialect) {
     for (column, name) in columns.iter_mut().zip(&alias.columns) {
         column.name = alias_name(&name.name, dialect);
+    }
+}
+
+pub(super) fn called(factor: &TableFactor) -> Option<(&ObjectName, &[FunctionArg])> {
+    match factor {
+        TableFactor::Table { name, args, .. } => Some((name, &args.as_ref()?.args)),
+        TableFactor::Function { name, args, .. } => Some((name, args)),
+        _ => None,
     }
 }
