@@ -22,16 +22,18 @@ files), and `sqlty check` compares it with the row type you wrote.
 
 ## Quick comparison
 
-| | sqlc 1.31 with a Python plugin | SQLTy 0.10 |
+| | sqlc 1.32 with a Python plugin | SQLTy 0.10 |
 |-|--------------------------------|-----------|
 | Where queries live | Annotated `.sql` files (`-- name: GetUser :one`) | String literals in Python, or the same annotated `.sql` files |
 | Output | Generated Python modules, regenerated on every change | No generated code: `SQL[T]` annotations that `sqlty rewrite` writes into your source |
 | Row type | A generated dataclass, or a Pydantic, attrs or msgspec model | Your own tuple, `TypedDict`, `NamedTuple`, dataclass or Pydantic model, or one `rewrite` writes with `row-style` |
 | Driver | sqlc-gen-python: SQLAlchemy; sqlc-gen-better-python: asyncpg, psycopg, sqlite3, aiosqlite, asyncmy, PyMySQL | Any driver that takes a `str`: sqlite3, psycopg, rustmy, SQLAlchemy `text()`, Django; asyncpg through `sqlty.drivers.asyncpg` |
 | Types come from | `CREATE TABLE`; optionally a PostgreSQL database for harder queries | `CREATE TABLE`, migrations and casts; never a database |
-| Engines typed | sqlc-gen-python types PostgreSQL only (other engines give `Any`) | PostgreSQL, MySQL, SQLite; DuckDB best effort |
+| Nullability, without a database | `LEFT JOIN` columns are nullable; `sum(score)` and `lower(bio)` of a nullable `bio` are not | All three are nullable |
+| Engines typed | sqlc-gen-python types PostgreSQL only (other engines give `Any`); the Go generator also types MySQL and SQLite, and ClickHouse, DuckDB, Spanner and SQL Server in beta | PostgreSQL, MySQL, SQLite; DuckDB best effort; MariaDB and CockroachDB (next release) |
 | Dynamic SQL | One query per annotation; `sqlc.slice`, `sqlc.narg` | Strings built in `if`/`else` branches, one check per [variant](guide/query-variants.md) (preview) |
 | Lint | `sqlc vet`: rules you write in CEL | Over 80 built-in rules, many with fixes |
+| Formatting | `sqlc fmt` for `.sql` query files (beta) | `sqlty format`, for SQL strings in Python too |
 | Breaking changes | `sqlc verify`, against queries pushed to sqlc's hosted service | `sqlty breaking`, against a git revision or a snapshot, locally |
 | Other languages | Go natively; Kotlin, TypeScript and more through plugins | Python; Go in preview, as a [`go vet` analyzer](recipes/go.md) for pgx v5 and `database/sql`; TypeScript and JavaScript templates, as an [ESLint plugin](recipes/eslint.md) |
 | Editor | Generated code is plain Python | Language server, VS Code extension, playground |
@@ -96,6 +98,7 @@ GET_USER = SQL[User]("--sql\nSELECT id, name, email FROM users WHERE id = %s")
 - **Generated call signatures.** The compiler checks arguments without a separate checker.
 - **Maturity.** sqlc has been around since 2019, is widely adopted in Go, and features on the
   Thoughtworks Technology Radar.
+- **More engines in Go.** ClickHouse, Spanner and SQL Server, in beta since 1.32.
 - **Batch and COPY helpers** (`:batchexec`, `:copyfrom`) in Go.
 
 ## Which should you choose?
@@ -121,6 +124,7 @@ them with pgx v5 through `pgxq`, or with `database/sql` on PostgreSQL, MySQL and
 
 ## What SQLTy is missing
 
+- ClickHouse, Spanner and SQL Server typing.
 - Code generation: there is no function to call, so you pass the query to your driver.
 - Named row classes for every query: `rewrite` writes one only for a module-level query that
   `sqlty.drivers` helpers alone run ([`row-style`](reference/configuration.md#row-style)); for
@@ -156,11 +160,14 @@ SELECT id, name, emial FROM users WHERE id = $1;
 
 ### Does either need a database?
 
-No. sqlc can use one for harder queries and for `vet` rules that prepare statements. SQLTy never
+No. sqlc can use one for harder queries and for `vet` rules that prepare statements. Its
+`sqlc analyze` (beta, 1.32) prints a query's columns and parameters as JSON from a schema file
+alone; it reports the `LEFT JOIN` column above as non-null, unlike `sqlc generate`. SQLTy never
 connects to one.
 
 ## Sources
 
-- [sqlc docs](https://docs.sqlc.dev): generate, language support, `vet`, `verify`, macros (sqlc 1.31.1)
+- [sqlc docs](https://docs.sqlc.dev): generate, language support, `vet`, `verify`, macros, `fmt`,
+  `analyze`; `generate` and `analyze` run with sqlc 1.32.0 on PostgreSQL queries (2026-12-26)
 - [sqlc-gen-python](https://github.com/sqlc-dev/sqlc-gen-python), [sqlc-gen-better-python](https://github.com/rayakame/sqlc-gen-better-python)
 - [sqlc on the Technology Radar](https://www.thoughtworks.com/en-au/radar/languages-and-frameworks/sqlc)
