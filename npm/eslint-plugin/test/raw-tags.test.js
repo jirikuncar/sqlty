@@ -29,6 +29,23 @@ tester.run("raw tags", rule, {
       code: "const where = Prisma.sql`WHERE nope`; prisma.$queryRaw`SELECT nope FROM users ${where}`; prisma.$queryRaw`SELECT nope FROM users ${Prisma.empty}`; prisma.$queryRaw`SELECT nope FROM users WHERE id IN (${Prisma.join(ids)})`;",
     },
     {
+      name: "Prisma helpers behind a condition, a cast or an arrow function leave the query unchecked",
+      options: prisma,
+      code: `const cond = id ? Prisma.sql\`WHERE nope\` : Prisma.empty; const make = () => Prisma.sql\`WHERE nope\`; const loop = a ? loop : loop;
+prisma.$queryRaw\`SELECT nope FROM users \${id ? Prisma.sql\`WHERE nope\` : Prisma.empty}\`; prisma.$queryRaw\`SELECT nope FROM users \${cond}\`;
+prisma.$queryRaw\`SELECT nope FROM users \${where ?? Prisma.empty}\`; prisma.$queryRaw\`SELECT nope FROM users \${make()}\`; prisma.$queryRaw\`SELECT nope FROM users \${(Prisma.empty as any)!}\`;`,
+    },
+    {
+      name: "$executeRaw answers a count, whatever type its columns have",
+      options: options("prisma", ["prisma.$executeRaw"]),
+      code: "prisma.$executeRaw`SELECT pg_advisory_xact_lock(1)`; prisma.$executeRaw`DELETE FROM users WHERE id = 1 RETURNING id`;",
+    },
+    {
+      name: "a Prisma 8 query with its columns is SQL inside another",
+      options: prisma8,
+      code: 'db.raw.sql`SELECT nope FROM (${db.raw.sql`SELECT id FROM users`.returnsRow({ id: "pg/int8@1" })}) AS t`;',
+    },
+    {
       name: "a row declared as the query returns it",
       options: prisma8,
       code: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ id: "pg/int8@1", "email": { codecId: "pg/text@1", nullable: true } }).build();',
@@ -36,7 +53,7 @@ tester.run("raw tags", rule, {
     {
       name: "entries that are not literals, and those a spread may replace",
       options: prisma8,
-      code: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ id: "pg/int4@1", ...row, [key]: "pg/int4@1", email: codec, name() {} }); db.raw.sql`SELECT id FROM users`.returnsRow({ id: { codecId: "pg/int4@1", ...more } }); db.raw.sql`SELECT id FROM users`.returnsRow({ id: 1 }); db.raw.sql`SELECT id FROM users`.returnsRow(row); db.raw.sql`SELECT id FROM users`.returnsRow(); db.raw.sql`SELECT id FROM users`[returnsRow]({ id: "pg/int4@1" }); run(db.raw.sql`SELECT id FROM users`); db.raw.sql`SELECT id FROM users`.build;',
+      code: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ id: "pg/int4@1", ...row, [key]: "pg/int4@1", email: codec, name() {} }); db.raw.sql`SELECT id FROM users`.returnsRow({ id: { codecId: "pg/int4@1", ...more } }); db.raw.sql`SELECT id FROM users`.returnsRow({ id: 1 }); db.raw.sql`SELECT email FROM users`.returnsRow({ email: { codecId: "pg/text@1", nullable: maybe } }); db.raw.sql`SELECT id FROM users`.returnsRow(row); db.raw.sql`SELECT id FROM users`.returnsRow(); db.raw.sql`SELECT id FROM users`[returnsRow]({ id: "pg/int4@1" }); run(db.raw.sql`SELECT id FROM users`); db.raw.sql`SELECT id FROM users`.build;',
     },
     {
       name: "an expression of raw SQL is not a statement",
@@ -67,8 +84,8 @@ tester.run("raw tags", rule, {
     {
       name: "a declared column is rewritten, one the query does not return is not",
       options: prisma8,
-      code: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ ...row, id: "pg/int4@1", "email": "pg/text@1", nope: "pg/text@1" }).build();',
-      output: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ ...row, id: "pg/int8@1", email: { codecId: "pg/text@1", nullable: true }, nope: "pg/text@1" }).build();',
+      code: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ ...row, id: /* key */ "pg/int4@1", "email": "pg/text@1", nope: "pg/text@1" }).build();',
+      output: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ ...row, id: /* key */ "pg/int8@1", "email": { codecId: "pg/text@1", nullable: true }, nope: "pg/text@1" }).build();',
       errors: [
         { message: "column `id` is BIGINT, which `pg/int4@1` does not decode: declare `pg/int8@1` [column-type-mismatch]", column: 62 },
         { message: "column `email` can be NULL: declare `nullable: true` [nullable-mismatch]" },

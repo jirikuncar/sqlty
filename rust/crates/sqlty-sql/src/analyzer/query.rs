@@ -476,7 +476,7 @@ impl<'a> Analyzer<'a> {
                 .zip(columns.iter_mut())
             {
                 kept.null &= col.null;
-                kept.computed |= col.computed;
+                kept.computed |= col.computed || self.restated(&col);
                 *shape = shape.take().zip(col.json.clone()).map(|(a, b)| a.unify(&b));
                 *common = common
                     .take()
@@ -566,16 +566,23 @@ impl<'a> Analyzer<'a> {
                     _ => Nullability::Unknown,
                 };
             }
-            columns.push(Column::from_typed(
+            let mut column = Column::from_typed(
                 match self.dialect {
                     SqlDialect::MySql(_) => format!("column_{index}"),
                     _ => format!("column{}", index + 1),
                 },
                 common_of(types, self.dialect).unwrap_or(Typed::UNKNOWN),
                 nullability,
-            ));
+            );
+            column.computed = matches!(self.dialect, SqlDialect::MySql(_));
+            columns.push(column);
         }
         Ok(columns)
+    }
+
+    fn restated(&self, column: &Column) -> bool {
+        let set = |ty: &String| ty == "SET" || ty.starts_with("SET(");
+        matches!(self.dialect, SqlDialect::MySql(_)) && column.sql_type.as_ref().is_some_and(set)
     }
 
     fn converted(&self, expr: &Expr, sql_type: Option<&str>) -> Option<String> {

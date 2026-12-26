@@ -163,7 +163,7 @@ replaces the configured schema, and `rules` the severities it names.
 ### Prisma 7: `$queryRaw`
 
 ```js
-{ migrationsDir: "prisma/migrations", driver: "prisma", targets: [{ tag: "prisma.$queryRaw" }, { tag: "prisma.$executeRaw", skipTypeAnnotations: true }] }
+{ migrationsDir: "prisma/migrations", driver: "prisma", targets: [{ tag: "prisma.$queryRaw" }, { tag: "prisma.$executeRaw" }] }
 ```
 
 `eslint --fix` writes the row type as the array `$queryRaw` returns:

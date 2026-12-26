@@ -308,6 +308,7 @@ test("the row types the plugin writes for Prisma 7 hold the values it returns fr
       const unread = `SELECT ${value} AS v`;
       await assert.rejects(client.$queryRawUnsafe(unread), undefined, unread);
       assert.throws(() => rowTypes("postgres", "", unread, "prisma"), undefined, unread);
+      assert.equal(await client.$executeRawUnsafe(unread), 1, unread);
     }
   } finally {
     await setup.query("DROP TYPE species");
@@ -320,7 +321,7 @@ test("the row types the plugin writes for Prisma 7 hold the values it returns fr
   id INT PRIMARY KEY, active TINYINT(1) NOT NULL, ok BOOLEAN NOT NULL, balance DECIMAL(10, 2), big BIGINT, small SMALLINT UNSIGNED, wide INT UNSIGNED,
   score DOUBLE, born DATETIME, day DATE, t TIME, y YEAR, kind ENUM('a', 'b') NOT NULL, tags SET('x', 'y'), doc JSON, raw BLOB, bits BIT(3), place POINT
 );`;
-  const query = "SELECT id, active, ok, balance, big, small, wide, score, born, day, t, y, kind, tags, doc, raw, bits, place, id = 1 AS same, id + 1 AS next, 1 AS one, COALESCE(id, 0) AS some, COUNT(*) OVER () AS total, MAX(id) OVER () AS top FROM prisma_row";
+  const query = "SELECT id, active, ok, balance, big, small, wide, score, born, day, t, y, kind, tags, doc, raw, bits, place, id = 1 AS same, id + 1 AS next, 1 AS one, COALESCE(id, 0) AS some, COUNT(*) OVER () AS total, MAX(id) OVER () AS top, (SELECT MAX(tags) FROM prisma_row) AS most, COALESCE(tags, 'x') AS other FROM prisma_row";
   const connection = await mysql.createConnection(mysqlDsn);
   const { hostname, port, username, password, pathname } = new URL(mysqlDsn);
   const adapter = new PrismaMariaDb({ host: hostname, port: Number(port), user: username, password, database: pathname.slice(1), allowPublicKeyRetrieval: true });

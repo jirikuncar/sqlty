@@ -23,7 +23,7 @@ interpolation typed as a Slonik token MUST be read as the SQL Slonik 49.18 rende
 `timestamptz`; `IntervalSqlToken` an `interval`; `ArraySqlToken` an array value. Any other
 token (`FragmentSqlToken`, `IdentifierSqlToken`, `ListSqlToken`, `UnnestSqlToken`,
 `BooleanExpressionSqlToken`, `QuerySqlToken`), and without type information a call on the
-tag's object (`sql.identifier(...)`, also through a `const`), MUST leave the template unchecked, except a
+tag's object (`sql.identifier(...)`), found as for `prisma`, MUST leave the template unchecked, except a
 `sql.fragment` template or a target template, which `r[hosts.typescript.fragments]` splices
 in. A `sql.fragment` template MUST NOT be checked alone, wherever it is used
 (`sql.and([...])`), since Slonik cannot run one. A string, number, `bigint`, boolean or
@@ -91,13 +91,17 @@ a MySQL `SET` `string[]`, JSON its shape when known, else `unknown`, an enum the
 labels, any other user-defined type (composite, extension type) or an array of one `string`,
 any other array an array of its element's type. An integer or boolean of at most 32 bits that
 MySQL or MariaDB computes (`1`, `a = b`, `id + 1`), in the query or in a subquery it reads,
-MUST be `number | bigint`, since the server sends most of them as `BIGINT`. A type the
+MUST be `number | bigint`, since the server sends most of them as `BIGINT`, and a computed
+`SET`, or one of a `UNION`, `string | string[]`. A tag named `$executeRaw` answers the number
+of rows, so its columns MUST NOT be typed or judged. A type the
 adapter cannot read (on PostgreSQL `INTERVAL`, ranges, geometric types, `MACADDR`,
 `TSVECTOR`, `"char"`, an array of one of them, `TIMETZ[]` and multidimensional arrays) MUST be
 reported as `unknown-type` and typed `unknown`, as Prisma types its `Unsupported` fields.
 Interpolated values MUST be judged as for `pg` on `postgres` and `cockroachdb` and as for
 `mysql2` on `mysql` and `mariadb`. An interpolation typed as Prisma's `Sql` (`Prisma.sql`,
-`Prisma.join`, `Prisma.raw`, `Prisma.empty`) MUST leave the template unchecked, except a
+`Prisma.join`, `Prisma.raw`, `Prisma.empty`), or without type information a call or member of
+`Prisma`, also as a branch of `?:` or `??`, in a cast, through a `const` or the body of a
+`const` arrow function, MUST leave the template unchecked, except a
 target template, which `r[hosts.typescript.fragments]` splices in.
 Verified by: rust/crates/sqlty-wasm/tests/raw_tags.rs, npm/eslint-plugin/test/raw-tags.test.js, npm/eslint-plugin/drivers/drivers.test.js
 
@@ -123,5 +127,6 @@ NOT be reported. A template followed by `.returns(...)` is an expression and MUS
 checked. No row type is written after the
 tag. An interpolated string, number, `bigint`, boolean or `Uint8Array` is a value, and so is
 `param(...)`; an interpolation of any other known type, or without type information a call or member
-of `fns`, MUST leave the template unchecked, except a target template spliced in.
+of `fns` or a method called on a target template (`.returnsRow(...)`), found as for `prisma`,
+MUST leave the template unchecked, except a target template spliced in.
 Verified by: rust/crates/sqlty-wasm/tests/raw_tags.rs, npm/eslint-plugin/test/raw-tags.test.js, npm/eslint-plugin/drivers/drivers.test.js

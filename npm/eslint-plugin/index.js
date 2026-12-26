@@ -200,17 +200,37 @@ function constInit(name, sourceCode) {
   return bound && bound.node.id === bound.name ? bound.node.init : undefined;
 }
 
-/** The name of what `node` calls, tags or reads, through a `const`: `Prisma.join()` for `Prisma.join(ids)`. */
-function writtenName(node, sourceCode) {
-  const written = (node.type === "Identifier" && constInit(node, sourceCode)) || node;
-  return targetName(written.type === "TaggedTemplateExpression" ? written.tag : written);
+/**
+ * The names of what `node` may call, tag or read, through `?:`, `??`, a cast, a `const` or a `const` arrow
+ * function: `Prisma.join()` for `Prisma.join(ids)`, the tag of a template for a method called on it.
+ */
+function writtenNames(node, sourceCode, depth = 0) {
+  if (depth > 8) return [];
+  const names = (...nodes) => nodes.flatMap((inner) => writtenNames(inner, sourceCode, depth + 1));
+  const init = node.type === "Identifier" ? constInit(node, sourceCode) : undefined;
+  if (init) return names(init);
+  if (node.type === "ConditionalExpression") return names(node.consequent, node.alternate);
+  if (node.type === "LogicalExpression") return names(node.left, node.right);
+  if (node.type.startsWith("TS") && node.expression) return names(node.expression);
+  const called = node.type === "CallExpression" && node.callee.type === "Identifier" ? constInit(node.callee, sourceCode) : undefined;
+  if (called?.type === "ArrowFunctionExpression") return names(called.body);
+  const name = node.type === "TaggedTemplateExpression" ? targetName(node.tag) : (targetName(node) ?? chainedOn(node));
+  return name ? [name] : [];
+}
+
+/** The tag of the template that `node` calls methods on: `db.raw.sql` for ``db.raw.sql`...`.returnsRow({})``. */
+function chainedOn(node) {
+  let object = node;
+  while (object.type === "CallExpression" || object.type === "MemberExpression") object = object.callee ?? object.object;
+  return object.type === "TaggedTemplateExpression" ? targetName(object.tag) : undefined;
 }
 
 /** What a string, a boolean or an object literal of them holds; `undefined` for another expression. */
 function literal(node) {
   if (node.type === "Literal") return ["string", "boolean"].includes(typeof node.value) ? node.value : undefined;
   if (node.type !== "ObjectExpression" || !node.properties.every((property) => property.type === "Property" && !property.computed)) return undefined;
-  return Object.fromEntries(node.properties.map((property) => [keyOf(property), literal(property.value)]));
+  const entries = node.properties.map((property) => [keyOf(property), literal(property.value)]);
+  return entries.some(([, value]) => value === undefined) ? undefined : Object.fromEntries(entries);
 }
 
 function keyOf(property) {
@@ -225,7 +245,7 @@ function callOn(node) {
   const written = properties.slice(properties.findLastIndex((property) => property.type === "SpreadElement") + 1).filter((property) => !property.computed);
   return {
     name: parent.property.name,
-    entries: written.map((property) => ({ key: keyOf(property), start: property.range[0], end: property.range[1], value: literal(property.value) })),
+    entries: written.map((property) => ({ key: keyOf(property), start: property.range[0], end: property.range[1], value_start: property.value.range[0], value: literal(property.value) })),
   };
 }
 
@@ -347,7 +367,7 @@ const checkSql = {
           continue;
         }
         const elements = listed(token);
-        expressions.push({ start: token.range[0], end: token.range[1], members: judging ? (elements ?? membersOf(token, sourceCode)) : [], list: elements !== undefined, types: typeNames(token, sourceCode), name: writtenName(token, sourceCode) });
+        expressions.push({ start: token.range[0], end: token.range[1], members: judging ? (elements ?? membersOf(token, sourceCode)) : [], list: elements !== undefined, types: typeNames(token, sourceCode), names: writtenNames(token, sourceCode) });
         quasis.push({ pieces: [] });
       }
       return { quasis, expressions };

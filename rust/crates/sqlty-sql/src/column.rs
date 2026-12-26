@@ -43,8 +43,8 @@ pub struct Column {
     pub nullability: Nullability,
     /// The shape of the JSON value the column holds, when the query spells it out.
     pub json: Option<JsonShape>,
-    /// Whether MySQL computes the value, so an integer may arrive as a `BIGINT` whatever
-    /// `sql_type` says.
+    /// Whether MySQL computes the value, so it may arrive as another type than `sql_type`: an
+    /// integer as a `BIGINT`, a `SET` as text.
     pub computed: bool,
     pub(crate) values: Option<Arc<[values::Value]>>,
     pub(crate) null: bool,

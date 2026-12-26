@@ -197,6 +197,37 @@ fn an_integer_mysql_computes_may_be_a_bigint() {
 }
 
 #[test]
+fn a_set_mysql_computes_may_be_text() {
+    assert_eq!(PRISMA_MYSQL.typed("MAX(picks)"), "string | string[] | null");
+    for (sql, expected) in [
+        (
+            "SELECT picks AS v FROM orders UNION SELECT picks FROM orders",
+            "{ v: string | string[] }[]",
+        ),
+        (
+            "SELECT v FROM (VALUES ROW(1), ROW(2)) AS t(v)",
+            "{ v: number | bigint }[]",
+        ),
+    ] {
+        let found = PRISMA_MYSQL.request(sql, &[], &json!({}));
+        assert_eq!(text(&found, "/type"), expected, "{sql}");
+    }
+}
+
+#[test]
+fn a_tag_that_answers_a_count_has_no_columns_to_judge() {
+    let execute = Ask {
+        tag: "prisma.$executeRaw",
+        ..PRISMA
+    };
+    let sql = "SELECT pg_advisory_lock(1)";
+    assert_eq!(execute.problems(sql, &[]), []);
+    assert_ne!(PRISMA.problems(sql, &[]), []);
+    let unknown = execute.problems("SELECT nope FROM orders", &[]);
+    assert_eq!(unknown[0].0, "unknown-column");
+}
+
+#[test]
 fn a_column_prisma_cannot_read_is_an_unknown_type() {
     for (sql, spelled) in [
         ("took", "INTERVAL"),
@@ -293,22 +324,24 @@ fn sql_of_unknown_text_leaves_the_template_unchecked() {
     for expression in [
         json!({"types": ["Sql"]}),
         json!({"types": ["undefined", "Sql"]}),
-        json!({"name": "Prisma.join()"}),
-        json!({"name": "Prisma.empty"}),
+        json!({"names": ["Prisma.join()"]}),
+        json!({"names": ["Prisma.empty"]}),
+        json!({"names": ["id", "Prisma.empty"]}),
+        json!({"names": [PRISMA.tag]}),
     ] {
         assert!(unchecked(&PRISMA, &expression), "{expression}");
     }
     for expression in [
         json!({"types": ["FragmentSqlToken"]}),
         json!({"types": ["ListSqlToken"]}),
-        json!({"name": "sql.identifier()"}),
+        json!({"names": ["sql.identifier()"]}),
     ] {
         assert!(unchecked(&SLONIK, &expression), "{expression}");
     }
     for expression in [
-        json!({"types": ["string"], "name": "Prisma.join()"}),
-        json!({"name": "db.join()"}),
-        json!({"name": "join"}),
+        json!({"types": ["string"], "names": ["Prisma.join()"]}),
+        json!({"names": ["db.join()"]}),
+        json!({"names": ["join"]}),
         json!({}),
     ] {
         assert!(!unchecked(&PRISMA, &expression), "{expression}");
@@ -447,7 +480,8 @@ const PRISMA_8: Ask = Ask {
 };
 
 fn declared(sql: &str, name: &str, value: &Value) -> Value {
-    let entries = json!([{"key": name, "start": 500, "end": 520, "value": value}]);
+    let entries =
+        json!([{"key": name, "start": 500, "end": 520, "value_start": 503, "value": value}]);
     let call = json!({"name": "returnsRow", "entries": entries});
     let config = "[rules]\nredundant-optional = \"warn\"\n";
     PRISMA_8.request(sql, &[], &json!({"call": call, "config": config}))
@@ -462,7 +496,11 @@ fn judged(sql: &str, value: &Value) -> Vec<(String, String, String)> {
         .map(|p| {
             assert_eq!(p.get("start"), Some(&json!(500)));
             assert_eq!(p.get("end"), Some(&json!(520)));
-            let fix = text(p, "/fix/0/replacement");
+            let fix = p.pointer("/fix/0").map(|fix| {
+                assert_eq!(fix.get("start"), Some(&json!(503)));
+                format!("v: {}", text(fix, "/replacement"))
+            });
+            let fix = fix.unwrap_or_default();
             (text(p, "/rule"), text(p, "/message"), fix)
         })
         .collect()
@@ -672,7 +710,7 @@ fn prisma_8_takes_values_and_leaves_other_sql_unchecked() {
     for expression in [
         json!({"types": ["number"]}),
         json!({"types": ["string", "ParamRef"]}),
-        json!({"name": "param()"}),
+        json!({"names": ["param()"]}),
         json!({}),
     ] {
         assert_eq!(PRISMA_8.problems(sql, &[expression])[0].0, "unknown-column");
@@ -680,7 +718,7 @@ fn prisma_8_takes_values_and_leaves_other_sql_unchecked() {
     for expression in [
         json!({"types": ["Expression"]}),
         json!({"types": ["null"]}),
-        json!({"name": "fns.raw"}),
+        json!({"names": ["fns.raw"]}),
     ] {
         assert_eq!(PRISMA_8.problems(sql, &[expression]), []);
     }

@@ -15,9 +15,10 @@ id = "typescript.prisma.templates"
 reference = "Prisma ORM 7.10 documentation, Raw queries: $queryRaw returns an array; Typing $queryRaw results; Tagged template helpers (Prisma.sql, Prisma.join, Prisma.raw, Prisma.empty)"
 docs = "https://www.prisma.io/docs/orm/v7/prisma-client/using-raw-sql/raw-queries#tagged-template-helpers"
 versions = ">=7"
-reasoning = "The type argument of $queryRaw is the type of its whole answer, an array, and the helpers interpolate SQL as an object of class Sql."
+reasoning = "The type argument of $queryRaw is the type of its whole answer, an array, $executeRaw answers the number of rows, and the helpers interpolate SQL as an object of class Sql."
 transform = "{type}[]"
 fragments = ["Sql"]
+counts = ["$executeRaw"]
 helpers = ["Prisma"]
 in-list = ["`IN (${Prisma.join(...)})`", "`NOT IN (${Prisma.join(...)})`"]
 
@@ -70,12 +71,23 @@ dialects = ["mysql", "mariadb"]
 reference = "@prisma/adapter-mariadb 7.10 src/conversion.ts mapColumnType; run against MySQL 8.4"
 docs = "https://github.com/prisma/prisma/blob/7.10.1/packages/adapter-mariadb/src/conversion.ts"
 versions = ">=7"
-reasoning = "MySQL has no boolean type: BOOLEAN is TINYINT(1), a number; the driver returns a SET as an array and a geometry as its bytes."
+reasoning = "MySQL has no boolean type: BOOLEAN is TINYINT(1), a number; the driver returns a SET as an array and a geometry as its bytes. MySQL sends most integers it computes as BIGINT and a SET it computes as text."
 
 [values.reads]
 BOOLEAN = "number"
 SET = "string[]"
 geometry = "Uint8Array"
+
+[values.computed]
+bool = "number | bigint"
+int8 = "number | bigint"
+int16 = "number | bigint"
+int24 = "number | bigint"
+int32 = "number | bigint"
+uint8 = "number | bigint"
+uint16 = "number | bigint"
+uint24 = "number | bigint"
+SET = "string | string[]"
 
 [[values]]
 id = "typescript.prisma.unreadable"

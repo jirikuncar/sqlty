@@ -67,6 +67,8 @@ pub struct Templates {
     pub fragments: &'static [&'static str],
     /// The methods of the tag's object that write a fragment, which cannot run alone.
     pub fragment_tags: &'static [&'static str],
+    /// Methods of the tag's object that answer a count, whatever the statement returns.
+    pub counts: &'static [&'static str],
     /// The objects whose calls and members are SQL whose text is not known when type
     /// information is missing; `{tag}` is the tag's own object.
     pub helpers: &'static [&'static str],
@@ -254,6 +256,8 @@ pub struct Values {
     pub arrays: Table,
     /// Host types a parameter of a SQL type also binds from, besides `reads`.
     pub binds: Table,
+    /// The host types of values MySQL computes, where they differ from `reads`.
+    pub computed: Table,
     /// The host type of a value by the Python type of its storage class (`int`, `str`), for a
     /// driver that loads values by what is stored rather than by the declared type.
     pub classes: &'static [(&'static str, &'static str)],
@@ -463,6 +467,12 @@ impl Driver {
     /// Host types a parameter of `sql` also binds from.
     pub fn binds(&self, dialect: &str, sql: &str) -> Option<&'static [&'static str]> {
         self.lookup(|values| values.binds, dialect, [sql])
+    }
+
+    /// The host type of a value that MySQL computes, where it differs from [`Self::read`], by
+    /// the first of `keys`, a SQL type or its kind, that a table names.
+    pub fn computed(&self, dialect: &str, keys: &[&str]) -> Option<&'static [&'static str]> {
+        self.lookup(|values| values.computed, dialect, keys.iter().copied())
     }
 
     /// Whether its codec `name` decodes the SQL type `sql`, of kind `kind`; `None` for a codec

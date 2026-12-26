@@ -39,7 +39,7 @@ fn a_definition_compiles_into_a_table() {
         format!("{HEAD}{VALUES}"),
     )])
     .unwrap_or_else(|error| error);
-    assert!(code.contains(r#"Values { id: "python.demo.json", dialects: &[], reads: &[("JSON", &["str"])], arrays: &[], binds: &[], classes: &[], otherwise: None, unreadable: &[], baseline: false }"#));
+    assert!(code.contains(r#"Values { id: "python.demo.json", dialects: &[], reads: &[("JSON", &["str"])], arrays: &[], binds: &[], computed: &[], classes: &[], otherwise: None, unreadable: &[], baseline: false }"#));
     assert!(code.contains(r#"title: "demo","#));
 }
 
@@ -310,7 +310,7 @@ fn templates_and_codecs_are_checked() {
         templates("transform = \"{type}[]\"\ntokens = { Uuid = \"{}::uuid\" }\nin-list = [\"a\", \"b\"]\ncodecs = { int32 = \"int@1\" }\n"),
     )])
     .unwrap_or_else(|error| error);
-    assert!(code.contains(r#"transform: Some("{type}[]"), fragments: &[], fragment_tags: &[], helpers: &[], tokens: &[("Uuid", "{}::uuid")], in_list: Some(["a", "b"])"#));
+    assert!(code.contains(r#"transform: Some("{type}[]"), fragments: &[], fragment_tags: &[], counts: &[], helpers: &[], tokens: &[("Uuid", "{}::uuid")], in_list: Some(["a", "b"])"#));
     let code = compile(&[(path.into(), codecs("\"int32\""))]).unwrap_or_else(|error| error);
     assert!(code.contains(
         r#"Codecs { id: "python.demo.codecs", names: &["int@1"], decodes: &["int32"] }"#

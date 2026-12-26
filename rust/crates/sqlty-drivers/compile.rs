@@ -233,6 +233,8 @@ struct Values {
     #[serde(default)]
     binds: toml::Table,
     #[serde(default)]
+    computed: toml::Table,
+    #[serde(default)]
     classes: toml::Table,
     otherwise: Option<String>,
     #[serde(default)]
@@ -247,6 +249,7 @@ struct Templates {
     transform: Option<String>,
     fragments: Vec<String>,
     fragment_tags: Vec<String>,
+    counts: Vec<String>,
     helpers: Vec<String>,
     tokens: std::collections::BTreeMap<String, String>,
     in_list: Option<[String; 2]>,
@@ -400,6 +403,7 @@ fn check_values(values: &Entry<Values>, lists: bool) -> Result<(), String> {
         ("reads", &values.reads),
         ("arrays", &values.arrays),
         ("binds", &values.binds),
+        ("computed", &values.computed),
     ] {
         check_types(id, table, entries.keys())?;
         for (key, host) in entries {
@@ -659,12 +663,13 @@ fn generate(drivers: &[Parsed]) -> String {
                 .collect();
             let _ = writeln!(
                 out,
-                "            Values {{ id: {:?}, dialects: &{:?}, reads: &{}, arrays: &{}, binds: &{}, classes: &{classes:?}, otherwise: {:?}, unreadable: &{:?}, baseline: {} }},",
+                "            Values {{ id: {:?}, dialects: &{:?}, reads: &{}, arrays: &{}, binds: &{}, computed: &{}, classes: &{classes:?}, otherwise: {:?}, unreadable: &{:?}, baseline: {} }},",
                 values.source.id,
                 values.dialects,
                 slices(&table(&values.reads)),
                 slices(&table(&values.arrays)),
                 slices(&table(&values.binds)),
+                slices(&table(&values.computed)),
                 values.otherwise,
                 values.unreadable,
                 values.baseline,
@@ -695,10 +700,11 @@ fn templates(out: &mut String, declared: Option<&Templates>) {
     let codecs: Vec<(&String, &String)> = found.codecs.iter().collect();
     let _ = writeln!(
         out,
-        "        templates: Templates {{ transform: {:?}, fragments: &{:?}, fragment_tags: &{:?}, helpers: &{:?}, tokens: &{tokens:?}, in_list: {:?}, interpolates: &{:?}, expressions: &{:?}, declares: {:?}, codecs: &{codecs:?} }},",
+        "        templates: Templates {{ transform: {:?}, fragments: &{:?}, fragment_tags: &{:?}, counts: &{:?}, helpers: &{:?}, tokens: &{tokens:?}, in_list: {:?}, interpolates: &{:?}, expressions: &{:?}, declares: {:?}, codecs: &{codecs:?} }},",
         found.transform,
         found.fragments,
         found.fragment_tags,
+        found.counts,
         found.helpers,
         found.in_list,
         found.interpolates,

@@ -72,7 +72,7 @@ struct Expression {
     #[serde(default)]
     types: Vec<String>,
     #[serde(default)]
-    name: Option<String>,
+    names: Vec<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -217,14 +217,16 @@ impl Expression {
 
     fn unknown_sql(&self, driver: Driver, tag: &Tag) -> bool {
         let templates = &driver.templates;
-        let object = |name: &Option<String>| Some(name.as_deref()?.rsplit_once('.')?.0.to_string());
-        let helper = || {
-            let own = object(&self.name);
-            own.is_some()
-                && templates.helpers.iter().any(|helper| match *helper {
-                    "{tag}" => own == object(&tag.name),
-                    helper => own.as_deref() == Some(helper),
-                })
+        let object = |name: &str| Some(name.rsplit_once('.')?.0.to_string());
+        let target = tag.name.as_deref();
+        let helper = |name: &String| {
+            let own = object(name);
+            target == Some(name.as_str())
+                || own.is_some()
+                    && templates.helpers.iter().any(|helper| match *helper {
+                        "{tag}" => own == target.and_then(object),
+                        helper => own.as_deref() == Some(helper),
+                    })
         };
         let fragment = |ty: &String| {
             let ty = ty.as_str();
@@ -233,7 +235,7 @@ impl Expression {
         };
         !self.list
             && match self.types.is_empty() {
-                true => helper(),
+                true => self.names.iter().any(helper),
                 false => self.types.iter().any(fragment),
             }
     }
@@ -358,9 +360,15 @@ impl Template {
         )
     }
 
-    pub(crate) fn settle(&mut self, driver: Driver) {
+    pub(crate) fn settle(&mut self, driver: Driver) -> bool {
+        let method = self.tag.name.as_deref().unwrap_or_default().rsplit('.');
+        let counts = method
+            .take(1)
+            .any(|method| driver.templates.counts.contains(&method));
+        self.target.skip_type_annotations |= counts;
         let transform = driver.templates.transform.map(String::from);
         self.target.transform = self.target.transform.take().or(transform);
+        counts
     }
 
     pub(crate) fn check(
@@ -1102,7 +1110,7 @@ fn sent(
     })))
 }
 
-pub(crate) fn key(name: &str) -> String {
+fn key(name: &str) -> String {
     let mut chars = name.chars();
     let identifier = chars
         .next()

@@ -545,10 +545,11 @@ pub fn run(request: &str) -> String {
                     Ok(driver) => driver,
                     Err(found) => return error(found),
                 };
-                template.settle(driver);
+                let counts = template.settle(driver);
+                let typescript = asked.typescript.as_ref().map(|ts| ts.counting(counts));
                 let ask = |sql: &str, values| {
                     let asked = Asked {
-                        typescript: asked.typescript.clone(),
+                        typescript: typescript.clone(),
                         values,
                         language: asked.language,
                         overrides: None,

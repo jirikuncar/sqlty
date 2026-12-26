@@ -4,7 +4,6 @@ use sqlty_python::rules::Rule;
 use sqlty_sql::analyzer::SqlDialect;
 
 use crate::kind::kind;
-use crate::template::key;
 use crate::typescript::Driver;
 
 #[derive(Deserialize)]
@@ -19,6 +18,8 @@ struct Entry {
     key: String,
     start: usize,
     end: usize,
+    #[serde(default)]
+    value_start: usize,
     #[serde(default)]
     value: Value,
 }
@@ -130,11 +131,11 @@ impl Entry {
     }
 
     fn rewritten(&self, codec: &str, nullable: bool) -> Value {
-        let (name, codec) = (key(&self.key), json!(codec));
-        let entry = match nullable {
-            true => format!("{name}: {{ codecId: {codec}, nullable: true }}"),
-            false => format!("{name}: {codec}"),
+        let codec = json!(codec);
+        let value = match nullable {
+            true => format!("{{ codecId: {codec}, nullable: true }}"),
+            false => codec.to_string(),
         };
-        json!([{"start": self.start, "end": self.end, "title": format!("Declare `{entry}`"), "replacement": entry}])
+        json!([{"start": self.value_start, "end": self.end, "title": format!("Declare `{value}`"), "replacement": value}])
     }
 }
