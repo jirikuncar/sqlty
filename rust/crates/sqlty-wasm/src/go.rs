@@ -57,16 +57,16 @@ pub(crate) fn field(best: &str, nullable: bool) -> String {
 
 pub(crate) fn placeholder(dialect: Option<SqlDialect>, index: usize) -> String {
     match dialect {
-        Some(SqlDialect::MySql | SqlDialect::Sqlite) => index.to_string(),
+        Some(SqlDialect::MySql(_) | SqlDialect::Sqlite) => index.to_string(),
         _ => format!("${index}"),
     }
 }
 
 pub(crate) fn database(dialect: Option<SqlDialect>, named: &str) -> &str {
     match dialect {
-        Some(SqlDialect::Postgres) => "PostgreSQL",
-        Some(SqlDialect::MySql) => "MySQL",
-        Some(SqlDialect::Sqlite) => "SQLite",
+        Some(dialect @ (SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite)) => {
+            dialect.database()
+        }
         _ => named,
     }
 }

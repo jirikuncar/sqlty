@@ -1,7 +1,13 @@
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
-use sqlparser::ast::{Query, SelectItem, SetExpr, Statement, TableFactor};
+use sqlparser::ast::{
+    Expr, ObjectName, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr,
+    Statement, TableFactor, WildcardAdditionalOptions,
+};
+use sqlparser::keywords::ALL_KEYWORDS;
+use sqlparser::tokenizer::Location;
 
 use super::ast::leftmost_select;
 use super::context::Analyzer;
@@ -24,30 +30,7 @@ pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Opt
     let dialect = SqlDialect::from_name(dialect);
     let stmt = parse_first(sql, dialect)?;
     let analyzer = Analyzer::new(schema, dialect);
-    let Statement::Query(query) = &stmt else {
-        return None;
-    };
-    let select = leftmost_select(&query.body)?;
-    let sources: Vec<&TableFactor> = relations(&select.from).collect();
-    let ctes: Vec<&str> = query
-        .with
-        .iter()
-        .flat_map(|with| &with.cte_tables)
-        .map(|cte| cte.alias.name.value.as_str())
-        .collect();
-    let scope: Scope = sources
-        .iter()
-        .map(|factor| {
-            let mut source = table_source(factor, dialect);
-            if let TableFactor::Table {
-                alias: Some(alias), ..
-            } = factor
-            {
-                analyzer.rename_schema_table(alias, &mut source);
-            }
-            source
-        })
-        .collect();
+    let stars = Stars::of(&analyzer, &stmt)?;
 
     let upper = sql.to_ascii_uppercase();
     let select_idx = top_level(&upper, "SELECT", 0)?;
@@ -60,49 +43,11 @@ pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Opt
             items.push(item.to_string());
             continue;
         };
-        let reference = star.get(1).map(|m| m.as_str());
-        if reference.is_none() && sources.len() > 1 {
-            let qualifiers = sources
-                .iter()
-                .copied()
-                .map(unquoted_reference)
-                .collect::<Option<Vec<_>>>()?;
-            if !analyzer.star_resolvable(&select.from, None) {
-                return None;
-            }
-            for qualifier in qualifiers {
-                if ctes.iter().any(|cte| cte.eq_ignore_ascii_case(&qualifier)) {
-                    return None;
-                }
-                let columns = analyzer.schema_star_columns(Some(&qualifier), &scope)?;
-                items.extend(
-                    columns
-                        .iter()
-                        .map(|col| cast_column(&qualifier, col, dialect)),
-                );
-            }
-            has_star = true;
-            continue;
-        }
-        let shadowed_by_cte = sources.iter().any(|factor| {
-            let TableFactor::Table { name, .. } = factor else {
-                return false;
-            };
-            reference.is_none_or(|reference| {
-                relation_name(factor).is_some_and(|read| read.eq_ignore_ascii_case(reference))
-            }) && ctes
-                .iter()
-                .any(|cte| cte.eq_ignore_ascii_case(&object_name(name)))
-        });
-        if shadowed_by_cte || !analyzer.star_resolvable(&select.from, reference) {
-            return None;
-        }
-        let columns = analyzer.schema_star_columns(reference, &scope)?;
-        let qualifier = reference.unwrap_or_default();
+        let columns = stars.columns(star.get(1).map(|m| m.as_str()))?;
         items.extend(
             columns
                 .iter()
-                .map(|col| cast_column(qualifier, col, dialect)),
+                .map(|(qualifier, col)| cast_column(qualifier, col, dialect)),
         );
         has_star = true;
     }
@@ -116,12 +61,175 @@ pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Opt
     })
 }
 
-fn cast_column(qualifier: &str, col: &SchemaColumn, dialect: SqlDialect) -> String {
-    let name = if qualifier.is_empty() {
-        col.ident.clone()
-    } else {
-        format!("{qualifier}.{}", col.ident)
+pub(super) fn star_columns<'s>(
+    stmt: &'s Statement,
+    analyzer: &Analyzer<'s>,
+) -> Option<Vec<(Location, String)>> {
+    let stars = Stars::of(analyzer, stmt)?;
+    let mut found = Vec::new();
+    for item in &stars.select.projection {
+        let (reference, options) = match item {
+            SelectItem::Wildcard(options) => (None, options),
+            SelectItem::QualifiedWildcard(
+                SelectItemQualifiedWildcardKind::ObjectName(name),
+                options,
+            ) => (Some(unquoted_name(name)?), options),
+            SelectItem::QualifiedWildcard(..) => return None,
+            _ => continue,
+        };
+        if *options != WildcardAdditionalOptions::default() {
+            return None;
+        }
+        let columns = stars.columns(reference)?;
+        let mut names: Vec<String> = (columns.iter())
+            .map(|(qualifier, col)| qualified(qualifier, col))
+            .collect();
+        if let (Some(_), Some(first), Some((_, col))) =
+            (reference, names.first_mut(), columns.first())
+        {
+            first.clone_from(&col.ident);
+        }
+        let names = names.join(", ");
+        if !read_as_columns(&columns, analyzer.dialect) {
+            return None;
+        }
+        found.push((options.wildcard_token.0.span.start, names));
+    }
+    Some(found)
+}
+
+fn read_as_columns(columns: &[(String, SchemaColumn)], dialect: SqlDialect) -> bool {
+    let keyword = |name: &str| {
+        let upper = name.to_ascii_uppercase();
+        ALL_KEYWORDS.binary_search(&upper.as_str()).is_ok()
     };
+    let mut names: Vec<&str> = columns.iter().map(|(_, col)| col.ident.as_str()).collect();
+    let last = names.pop();
+    names.retain(|name| keyword(name));
+    if names.is_empty() && !last.is_some_and(keyword) {
+        return true;
+    }
+    names.extend(last);
+    let sql = format!("SELECT {} FROM t", names.join(", "));
+    let Some(Statement::Query(query)) = parse_first(&sql, dialect) else {
+        return false;
+    };
+    leftmost_select(&query.body).is_some_and(|select| {
+        let named = (select.projection.iter())
+            .filter(|item| matches!(item, SelectItem::UnnamedExpr(Expr::Identifier(_))));
+        named.count() == names.len()
+    })
+}
+
+fn leading_queries(query: &Query) -> impl Iterator<Item = &Query> {
+    std::iter::successors(Some(query), |query| {
+        let mut body = &query.body;
+        while let SetExpr::SetOperation { left, .. } = body.as_ref() {
+            body = left;
+        }
+        match body.as_ref() {
+            SetExpr::Query(query) => Some(query),
+            _ => None,
+        }
+    })
+}
+
+fn unquoted_name(name: &ObjectName) -> Option<&str> {
+    let [part] = name.0.as_slice() else {
+        return None;
+    };
+    let ident = part.as_ident()?;
+    (ident.quote_style.is_none()).then_some(ident.value.as_str())
+}
+
+struct Stars<'a, 's> {
+    analyzer: &'a Analyzer<'s>,
+    select: &'s Select,
+    sources: Vec<&'s TableFactor>,
+    ctes: Vec<&'s str>,
+    scope: Scope,
+}
+
+impl<'a, 's> Stars<'a, 's> {
+    fn of(analyzer: &'a Analyzer<'s>, stmt: &'s Statement) -> Option<Self> {
+        let Statement::Query(query) = stmt else {
+            return None;
+        };
+        let select = leftmost_select(&query.body)?;
+        let sources: Vec<&TableFactor> = relations(&select.from).collect();
+        let mut names = HashSet::new();
+        let mut named = sources.iter().filter_map(|factor| relation_name(factor));
+        if !named.all(|name| names.insert(name.to_lowercase())) {
+            return None;
+        }
+        let ctes = leading_queries(query)
+            .filter_map(|query| query.with.as_ref())
+            .flat_map(|with| &with.cte_tables)
+            .map(|cte| cte.alias.name.value.as_str())
+            .collect();
+        let scope = sources
+            .iter()
+            .map(|factor| {
+                let mut source = table_source(factor, analyzer.dialect);
+                if let TableFactor::Table {
+                    alias: Some(alias), ..
+                } = factor
+                {
+                    analyzer.rename_schema_table(alias, &mut source);
+                }
+                source
+            })
+            .collect();
+        Some(Self {
+            analyzer,
+            select,
+            sources,
+            ctes,
+            scope,
+        })
+    }
+
+    fn columns(&self, reference: Option<&str>) -> Option<Vec<(String, SchemaColumn)>> {
+        let qualifiers = match reference {
+            None if self.sources.len() > 1 => (self.sources.iter().copied())
+                .map(unquoted_reference)
+                .collect::<Option<Vec<_>>>()?,
+            _ => vec![reference.unwrap_or_default().to_string()],
+        };
+        if self.shadowed(reference) || !self.analyzer.star_resolvable(&self.select.from, reference)
+        {
+            return None;
+        }
+        let mut found = Vec::new();
+        for qualifier in qualifiers {
+            let reference = Some(qualifier.as_str()).filter(|name| !name.is_empty());
+            let columns = self.analyzer.schema_star_columns(reference, &self.scope)?;
+            found.extend(columns.into_iter().map(|col| (qualifier.clone(), col)));
+        }
+        Some(found)
+    }
+
+    fn shadowed(&self, reference: Option<&str>) -> bool {
+        self.sources.iter().any(|factor| {
+            let TableFactor::Table { name, .. } = factor else {
+                return false;
+            };
+            reference.is_none_or(|reference| {
+                relation_name(factor).is_some_and(|read| read.eq_ignore_ascii_case(reference))
+            }) && (self.ctes.iter()).any(|cte| cte.eq_ignore_ascii_case(&object_name(name)))
+        })
+    }
+}
+
+fn qualified(qualifier: &str, col: &SchemaColumn) -> String {
+    match qualifier {
+        "" => col.ident.clone(),
+        _ => format!("{qualifier}.{}", col.ident),
+    }
+}
+
+fn cast_column(qualifier: &str, col: &SchemaColumn, dialect: SqlDialect) -> String {
+    let name = qualified(qualifier, col);
     if dialect.has_cast_operator() && !col.sql_type.is_empty() {
         format!("{name}::{}", col.sql_type)
     } else {

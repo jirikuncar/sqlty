@@ -18,7 +18,7 @@ use crate::diagnostics::{NameDiagnostic, Rule};
 
 impl Analyzer<'_> {
     pub(super) fn null_checked(&self, table: &ObjectName) -> RowEvents {
-        if self.dialect != SqlDialect::Postgres || !self.judges_names() {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) || !self.judges_names() {
             return RowEvents::default();
         }
         let triggers = self.schema.row_triggers(&table_key(table, self.dialect));

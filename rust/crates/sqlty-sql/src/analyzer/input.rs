@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::dialect::SqlDialect;
+use super::flavors::{flavored, Tokens};
 use super::respell::{respell, respell_words};
 use super::tokens::{apply, tokens, Edit, Kind, Token};
 
@@ -18,10 +19,21 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
     let sql = &sql[marker..];
     let tokens = tokens(sql, dialect);
     let mut edits = Vec::new();
+    let mut respelling = Vec::new();
     fixes(sql, &tokens, dialect, &mut edits);
+    let rejected = flavored(
+        &Tokens {
+            sql,
+            tokens: &tokens,
+        },
+        dialect,
+        match dialect {
+            SqlDialect::MARIADB => &mut respelling,
+            _ => &mut edits,
+        },
+    );
     placeholders(sql, &tokens, dialect, &mut edits);
     in_lists(sql, &tokens, &mut edits);
-    let mut respelling = Vec::new();
     respell(sql, &tokens, dialect, &mut respelling);
     let respelled = (!respelling.is_empty()).then(|| {
         respelling.extend(edits.iter().cloned());
@@ -46,6 +58,7 @@ pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
         source: apply(sql, edits),
         marker,
         moves,
+        rejected,
     }
 }
 
@@ -60,6 +73,7 @@ pub(super) struct Input<'a> {
     respelled: Option<String>,
     marker: usize,
     moves: Vec<(usize, usize, usize)>,
+    pub(super) rejected: Option<&'static str>,
 }
 
 impl Input<'_> {
@@ -110,6 +124,7 @@ impl Input<'_> {
             respelled: self.respelled,
             marker: self.marker,
             moves: self.moves,
+            rejected: self.rejected,
         }
     }
 }
@@ -168,12 +183,15 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
         }
         iso_type(sql, tokens, i, edits);
         on_conflict |= word(i, "ON") && word(i + 1, "CONFLICT");
-        if dialect == SqlDialect::Postgres && on_conflict && word(i, "DO") && word(i + 1, "SELECT")
+        if matches!(dialect, SqlDialect::Postgres(_))
+            && on_conflict
+            && word(i, "DO")
+            && word(i + 1, "SELECT")
         {
             skipped = do_select(sql, tokens, i + 1, edits);
             continue;
         }
-        if dialect == SqlDialect::Postgres && word(i, "FOR") {
+        if matches!(dialect, SqlDialect::Postgres(_)) && word(i, "FOR") {
             row_lock(sql, tokens, i, edits);
         }
         let set_operator = |j: usize| {
@@ -181,7 +199,7 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
                 .iter()
                 .any(|op| word(j, op))
         };
-        if matches!(dialect, SqlDialect::Postgres | SqlDialect::MySql)
+        if matches!(dialect, SqlDialect::Postgres(_) | SqlDialect::MySql(_))
             && word(i, "TABLE")
             && is_name(text(i + 1))
             && (i == 0
@@ -283,48 +301,87 @@ fn row_lock(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
         }
         Some(j)
     };
-    let Some(first) = name_end(mode + 2) else {
-        return;
-    };
-    let mut last = first;
-    while tokens.get(last + 1).is_some_and(|t| t.kind == Kind::Comma) {
-        match name_end(last + 2) {
-            Some(end) => last = end,
-            None => break,
-        }
-    }
-    if last > first {
-        edits.push((tokens[first].end, tokens[last].end, String::new()));
+    let next = format!(" FOR {} OF", text(mode));
+    let mut last = name_end(mode + 2);
+    while let Some(comma) = last
+        .and_then(|last| tokens.get(last + 1))
+        .filter(|token| token.kind == Kind::Comma)
+    {
+        edits.push((comma.start, comma.end, next.clone()));
+        last = last.and_then(|last| name_end(last + 2));
     }
 }
 
-fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
-    let word = |j: usize, name: &str| {
-        tokens.get(j).is_some_and(|t| t.kind == Kind::Word)
-            && sql[tokens[j].start..tokens[j].end].eq_ignore_ascii_case(name)
+struct ValueAfterIn {
+    start: usize,
+    end: usize,
+    keyword: (usize, usize),
+    negated: bool,
+}
+
+fn values_after_in(sql: &str, tokens: &[Token]) -> Vec<ValueAfterIn> {
+    let text = |t: &Token| sql.get(t.start..t.end).unwrap_or_default();
+    let named = |token: Option<&Token>, name: &str| {
+        token.is_some_and(|t| t.kind == Kind::Word && text(t).eq_ignore_ascii_case(name))
     };
-    for (i, sigil) in tokens.iter().enumerate().skip(1) {
-        let placeholder = matches!(&sql[sigil.start..sigil.end], "$" | "?" | ":")
-            && word(i - 1, "IN")
-            && tokens
-                .get(i + 1)
-                .is_some_and(|name| name.kind == Kind::Word && name.start == sigil.end);
-        if !placeholder {
+    let mut positions = Vec::new();
+    let mut found = Vec::new();
+    let mut last = [None, None];
+    for (i, token) in tokens.iter().enumerate() {
+        let [before, previous] = last;
+        last = [previous, Some(token)];
+        match token.kind {
+            Kind::Open => positions.push(named(previous, "POSITION")),
+            Kind::Close => {
+                positions.pop();
+            }
+            _ => {}
+        }
+        let (Some(keyword), Some(name)) = (previous, tokens.get(i + 1)) else {
+            continue;
+        };
+        let bound = matches!(text(token), "$" | "?" | ":")
+            && name.kind == Kind::Word
+            && name.start == token.end;
+        if !bound || !named(previous, "IN") || positions.last() == Some(&true) {
             continue;
         }
-        let negated = i >= 2 && word(i - 2, "NOT");
-        let (start, any) = if negated {
-            (tokens[i - 2].start, "<> ALL(")
-        } else {
-            (tokens[i - 1].start, "= ANY(")
+        let not = before.filter(|_| named(before, "NOT"));
+        found.push(ValueAfterIn {
+            start: token.start,
+            end: name.end,
+            keyword: (not.unwrap_or(keyword).start, keyword.end),
+            negated: not.is_some(),
+        });
+    }
+    found
+}
+
+/// The byte offset of each placeholder of `sql` right after `IN` with only whitespace
+/// between, and whether that is `NOT IN`; not the `IN` of `position(... IN ...)`, nor one in a
+/// comment or a string.
+pub fn placeholders_after_in(sql: &str, dialect: SqlDialect) -> Vec<(usize, bool)> {
+    let gap = |value: &ValueAfterIn| sql.get(value.keyword.1..value.start).unwrap_or_default();
+    values_after_in(sql, &tokens(sql, dialect))
+        .iter()
+        .filter(|value| gap(value).bytes().all(|b| b.is_ascii_whitespace()))
+        .map(|value| (value.start, value.negated))
+        .collect()
+}
+
+fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
+    for value in values_after_in(sql, tokens) {
+        let any = match value.negated {
+            true => "<> ALL(",
+            false => "= ANY(",
         };
-        edits.push((start, tokens[i - 1].end, any.to_string()));
-        edits.push((tokens[i + 1].end, tokens[i + 1].end, ")".to_string()));
+        edits.push((value.keyword.0, value.keyword.1, any.to_string()));
+        edits.push((value.end, value.end, ")".to_string()));
     }
 }
 
 fn placeholders(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>) {
-    let placeholder = PSYCOPG[usize::from(dialect != SqlDialect::Postgres)];
+    let placeholder = PSYCOPG[usize::from(!matches!(dialect, SqlDialect::Postgres(_)))];
     let bytes = sql.as_bytes();
     let mut quoted = tokens
         .iter()

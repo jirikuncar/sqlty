@@ -60,6 +60,7 @@ migrations/0042_index.sql:2: [missing-concurrently] SHARE lock on `users` blocks
 | `concurrently-in-transaction` | move the statement out of `BEGIN` ... `COMMIT` (Django `atomic = False`, Alembic `autocommit_block()`) |
 | `constraint-scan` | add the constraint `NOT VALID`, then `VALIDATE CONSTRAINT` after `COMMIT`; for `SET NOT NULL`, validate a `CHECK (col IS NOT NULL)` first; before `ATTACH PARTITION`, make the key `NOT NULL` and validate a `CHECK` matching the bounds |
 | `table-rewrite` | add the column without a volatile default and backfill; change a type through a new column |
+| `unknown-default-volatility` | create the function in a migration with its volatility (`IMMUTABLE` or `STABLE`), or add the column without the default and backfill |
 | `add-required-column` | add the column nullable or with a constant `DEFAULT` |
 | `missing-lock-timeout` | start the migration with `SET lock_timeout = '2s';`, under 1 s when it takes several locks (see below); with `max` configured, a longer timeout counts as unset |
 | `truncate-cascade` | name every table to empty: `TRUNCATE a, b;` |
@@ -78,7 +79,7 @@ The `schema-style` rules (`prefer-identity`, `prefer-text`, `prefer-timestamptz`
 `domain-check`, `reg-type-column`, `drop-schema-or-database`) are off unless
 `schema-style = "warn"` or the rule is set in `rules`; follow the fix their message names.
 The `security` rules (`broad-grant`, `privileged-role`, `role-password`,
-`security-definer-search-path`, `constant-check`) are off unless `security = "warn"`.
+`security-definer-search-path`, `constant-check`, `dynamic-execute`) are off unless `security = "warn"`.
 `sqlty breaking --against <rev> --fix` writes the `prefer-identity` and `prefer-timestamptz`
 fixes into the new statements of the working tree, then reports what remains.
 

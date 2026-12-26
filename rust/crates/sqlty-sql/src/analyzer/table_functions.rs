@@ -150,7 +150,7 @@ impl Analyzer<'_> {
                 _ => None,
             });
         }
-        if self.dialect != SqlDialect::Postgres {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return Ok(None);
         }
         Ok(match name {

@@ -90,7 +90,7 @@ impl<'a> Respell<'a> {
     fn new(sql: &'a str, tokens: &'a [Token], dialect: SqlDialect) -> Option<Self> {
         matches!(
             dialect,
-            SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
+            SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
         )
         .then_some(Respell {
             sql,
@@ -103,7 +103,7 @@ impl<'a> Respell<'a> {
         let (sql, tokens) = (self.sql, self.tokens);
         for (i, token) in tokens.iter().enumerate() {
             let starts_statement = i == 0 || self.symbol(i - 1, ";");
-            if self.dialect == SqlDialect::Postgres && starts_statement {
+            if matches!(self.dialect, SqlDialect::Postgres(_)) && starts_statement {
                 if let Some(edit) =
                     set_constraints(sql, tokens, i).or_else(|| do_block(sql, tokens, i))
                 {
@@ -158,14 +158,14 @@ impl<'a> Respell<'a> {
 
     fn operator(&self, text: &str, i: usize, edits: &mut Vec<Edit>) {
         match self.dialect {
-            SqlDialect::Postgres
+            SqlDialect::Postgres(_)
                 if text == "^"
                     || text == "?"
                     || (text == "<" && self.sql[self.tokens[i].end..].starts_with('+')) =>
             {
                 edits.extend(split_operator(self.sql, self.tokens, i));
             }
-            SqlDialect::MySql if bang(self.sql, self.tokens, i) => {
+            SqlDialect::MySql(_) if bang(self.sql, self.tokens, i) => {
                 if let Some(end) = operand_end(self.sql, self.tokens, i + 1) {
                     self.replace(i, i, "(NOT ", edits);
                     insert(self.tokens[end].end, ")", edits);
@@ -176,7 +176,7 @@ impl<'a> Respell<'a> {
     }
 
     fn star(&self, i: usize, edits: &mut Vec<Edit>) {
-        if self.dialect == SqlDialect::Postgres
+        if matches!(self.dialect, SqlDialect::Postgres(_))
             && self.symbol(i + 1, ".")
             && self.symbol(i + 2, "*")
         {
@@ -187,7 +187,7 @@ impl<'a> Respell<'a> {
     fn keyword(&self, keyword: Keyword, i: usize, edits: &mut Vec<Edit>) {
         let (sql, tokens, dialect) = (self.sql, self.tokens, self.dialect);
         let call = self.is(i + 1, Kind::Open);
-        let mysql = dialect == SqlDialect::MySql;
+        let mysql = matches!(dialect, SqlDialect::MySql(_));
         match keyword {
             Keyword::Exclude if !mysql => self.exclude(i, edits),
             Keyword::Isnull if !mysql && !call && i > 0 && ends_operand(sql, &tokens[i - 1]) => {

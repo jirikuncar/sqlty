@@ -4,15 +4,81 @@
 //! when it cannot hold a value at all, or is an ISO date or time out of range, and a date
 //! when it is a time or a number with no year, month and day in any `DateStyle`.
 
+mod containers;
+
+use std::borrow::Cow;
 use std::str::FromStr;
 
-/// The name PostgreSQL gives `sql_type` in its error, when it rejects `text` as one.
-pub fn rejected(sql_type: &str, text: &str) -> Option<&'static str> {
+use jiter::JsonErrorType::{
+    self, LoneLeadingSurrogateInHexEscape, NumberOutOfRange, RecursionLimitExceeded,
+    UnexpectedEndOfHexEscape,
+};
+use jiter::{Jiter, JiterErrorType};
+
+/// What is wrong with `text` sent for a parameter of `sql_type`, when PostgreSQL rejects it:
+/// a type [`rejected`] names, a `json` document or an array literal.
+pub fn problem(sql_type: &str, text: &str) -> Option<String> {
     if text.contains('\0') {
         return None;
     }
+    match sql_type {
+        "JSON" => (!json(text, &UNREAD)).then(|| "not valid JSON".to_string()),
+        "JSONB" => (!json(text, &[NumberOutOfRange, RecursionLimitExceeded]))
+            .then(|| "not valid JSON".to_string()),
+        _ if sql_type.starts_with("ARRAY<") => {
+            (!array_literal(text)).then(|| "no array literal".to_string())
+        }
+        _ => rejected(sql_type, text).map(|name| format!("not valid input for {name}")),
+    }
+}
+
+const UNREAD: [JsonErrorType; 4] = [
+    NumberOutOfRange,
+    RecursionLimitExceeded,
+    LoneLeadingSurrogateInHexEscape,
+    UnexpectedEndOfHexEscape,
+];
+
+fn json(text: &str, unread: &[JsonErrorType]) -> bool {
+    let mut document = Jiter::new(text.as_bytes());
+    match document.next_skip().and_then(|()| document.finish()) {
+        Ok(()) => true,
+        Err(error) => {
+            matches!(error.error_type, JiterErrorType::JsonError(kind) if unread.contains(&kind))
+        }
+    }
+}
+
+fn array_literal(text: &str) -> bool {
+    let literal = trim(text);
+    let items = match literal.split_once('=') {
+        Some((ranges, items)) if ranges.starts_with('[') && trim(ranges).ends_with(']') => {
+            trim(items)
+        }
+        _ => literal,
+    };
+    items.starts_with('{')
+}
+
+/// The name PostgreSQL gives `sql_type` in its error, when it rejects `text` as one.
+pub fn rejected(sql_type: &str, text: &str) -> Option<Cow<'static, str>> {
+    if text.contains('\0') {
+        return None;
+    }
+    if sql_type.starts_with("ARRAY<") {
+        let element = sql_type.trim_start_matches("ARRAY<").trim_end_matches('>');
+        return (!containers::array(element, text)).then(|| match scalar(element, "") {
+            Some((name, _)) => format!("{name}[]").into(),
+            None => format!("{}[]", element.to_lowercase()).into(),
+        });
+    }
+    let (name, valid) = scalar(sql_type, text)?;
+    (!valid).then_some(name.into())
+}
+
+fn scalar(sql_type: &str, text: &str) -> Option<(&'static str, bool)> {
     let base = sql_type.split('(').next().unwrap_or(sql_type).trim_end();
-    let (name, valid) = match base {
+    Some(match base {
         "SMALLINT" => ("smallint", integer(text, i16::MIN.into(), i16::MAX.into())),
         "INT" => ("integer", integer(text, i32::MIN.into(), i32::MAX.into())),
         "BIGINT" => ("bigint", integer(text, i64::MIN.into(), i64::MAX.into())),
@@ -27,9 +93,22 @@ pub fn rejected(sql_type: &str, text: &str) -> Option<&'static str> {
         "TIMESTAMP" => ("timestamp", datetime(text, timestamp)),
         "TIMESTAMPTZ" => ("timestamp with time zone", datetime(text, timestamp)),
         "INTERVAL" => ("interval", interval(text)),
+        "JSON" => ("json", json(text, &UNREAD)),
+        "JSONB" => (
+            "jsonb",
+            json(text, &[NumberOutOfRange, RecursionLimitExceeded]),
+        ),
+        "VARBINARY" => ("bytea", containers::bytea(text)),
+        "BIT" => ("bit", containers::bits(text)),
+        "VARBIT" => ("bit varying", containers::bits(text)),
+        "INT4RANGE" => ("int4range", containers::range("INT", text)),
+        "INT8RANGE" => ("int8range", containers::range("BIGINT", text)),
+        "NUMRANGE" => ("numrange", containers::range("DECIMAL", text)),
+        "DATERANGE" => ("daterange", containers::range("DATE", text)),
+        "TSRANGE" => ("tsrange", containers::range("TIMESTAMP", text)),
+        "TSTZRANGE" => ("tstzrange", containers::range("TIMESTAMPTZ", text)),
         _ => return None,
-    };
-    (!valid).then_some(name)
+    })
 }
 
 fn trim(text: &str) -> &str {

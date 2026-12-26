@@ -40,7 +40,7 @@ pub(super) fn table_key(name: &ObjectName, dialect: SqlDialect) -> Cow<'_, str> 
 }
 
 pub(super) fn alias_name(ident: &Ident, dialect: SqlDialect) -> String {
-    if dialect == SqlDialect::Postgres {
+    if matches!(dialect, SqlDialect::Postgres(_)) {
         ident_name(ident)
     } else {
         ident.value.clone()

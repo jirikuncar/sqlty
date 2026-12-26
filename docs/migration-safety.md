@@ -60,6 +60,7 @@ as long as it runs:
 |------|---------|
 | [`missing-concurrently`](reference/rules/missing-concurrently.md) | an index built or dropped without `CONCURRENTLY` |
 | [`table-rewrite`](reference/rules/table-rewrite.md) | a statement that rewrites the table: a volatile default, a type change that is not binary coercible, `VACUUM FULL` |
+| [`unknown-default-volatility`](reference/rules/unknown-default-volatility.md) | a new column's default that calls a function SQLTy cannot tell is not volatile |
 | [`constraint-scan`](reference/rules/constraint-scan.md) | a constraint, `SET NOT NULL` or a new partition that checks every row while it holds its lock |
 | [`missing-lock-timeout`](reference/rules/missing-lock-timeout.md) | a lock that blocks writes taken before `SET lock_timeout` |
 | [`multi-table-lock`](reference/rules/multi-table-lock.md) | a transaction that locks several tables against writes |
@@ -122,6 +123,7 @@ statements that hand out more access than intended. Each page cites its
 | [`role-password`](reference/rules/role-password.md) | a role password in a schema file |
 | [`security-definer-search-path`](reference/rules/security-definer-search-path.md) | a `SECURITY DEFINER` function without `SET search_path` |
 | [`constant-check`](reference/rules/constant-check.md) | a `CHECK` that every row passes |
+| [`dynamic-execute`](reference/rules/dynamic-execute.md) | a PL/pgSQL `EXECUTE` of SQL that contains a text parameter unquoted |
 
 Three more judge the queries themselves, in `sqlty check`, the ESLint plugin and
 `sqlty-vet`: [`server-access`](reference/rules/server-access.md) for `pg_read_file`,

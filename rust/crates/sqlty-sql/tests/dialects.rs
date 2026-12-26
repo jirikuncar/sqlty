@@ -9,17 +9,23 @@
 use sqlty_sql::Dialect;
 
 #[test]
-fn extending_dialects_are_sqlparser_dialects() {
+fn extending_dialects_are_flavors_or_sqlparser_dialects() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/rules/dialects.toml"))
         .unwrap();
     let dialects: toml::Table = text.parse().unwrap();
-    let sqlparser_only = |name: &str| matches!(name.parse::<Dialect>(), Ok(dialect @ Dialect::Other(_)) if dialect.name() == name);
+    let extending = |name: &str| {
+        matches!(
+            name.parse::<Dialect>(),
+            Ok(dialect @ (Dialect::Other(_) | Dialect::MARIADB | Dialect::COCKROACHDB))
+                if dialect.name() == name
+        )
+    };
     assert!(!dialects.is_empty());
     for name in dialects.keys() {
-        assert!(sqlparser_only(name), "{name}");
+        assert!(extending(name), "{name}");
     }
     for name in ["postgres", "tsql", "Generic", "nope"] {
-        assert!(!sqlparser_only(name), "{name}");
+        assert!(!extending(name), "{name}");
     }
 }
 

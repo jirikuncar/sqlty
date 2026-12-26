@@ -121,7 +121,7 @@ impl<'s> Queries<'s> {
         Queries {
             source,
             sites,
-            question: dialect == "mysql",
+            question: matches!(dialect.parse(), Ok(sqlty_sql::Dialect::MySql(_))),
         }
     }
 

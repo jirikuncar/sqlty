@@ -150,8 +150,10 @@ What makes a column nullable or not:
   one, an annotated variable, a constant imported from a checked module), it is not: the
   column, or the JSON member it fills, follows the argument. An annotation is read as row
   types read one, so a type alias or `NewType` of a known type counts as that type, from
-  the module or a checked module, imported absolutely or relatively. Where the argument
-  is `None`, optional or of unknown type, and in `SQL[T]` strings, it stays nullable.
+  the module or a checked module, imported absolutely or relatively. An annotation that
+  excludes `None` is enough: `list[str]`, `Sequence[str]`, `dict[str, int]`, a `Literal`, an
+  enum, or a union of these. Where the argument is `None`, optional, `Any`, `object` or of
+  unknown type, and in `SQL[T]` strings, it stays nullable.
 
   A name the module binds more than once, anywhere at module level, or binds in a class
   or function around the argument, is of unknown type, and so is a `NewType` made with a

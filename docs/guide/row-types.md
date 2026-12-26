@@ -245,7 +245,9 @@ one: `from pkg.models import User [as U]`, `import pkg.models as m`
 The module is read from its source, never imported. As in Python, a module in
 a folder without `__init__.py` (other than the project directory or its `src`)
 is importable by its bare name only from modules of that folder, so
-`scripts/helpers.py` and `tools/helpers.py` each serve their own folder.
+`scripts/helpers.py` and `tools/helpers.py` each serve their own folder. A
+folder without `__init__.py` below it is imported by its dotted path:
+`scripts/lib/rows.py` is `lib.rows` for `scripts/run.py`.
 
 ```text
 # pkg/models.py

@@ -30,8 +30,9 @@ pub fn compile(file: &str, name: &str, text: &str) -> Result<String, String> {
     }
     signatures.sort_by(|a, b| a.name.cmp(&b.name));
     let dialect = match name {
-        "POSTGRES" => "SqlDialect::Postgres",
-        "MYSQL" => "SqlDialect::MySql",
+        "POSTGRES" => "SqlDialect::POSTGRES",
+        "MYSQL" => "SqlDialect::MYSQL",
+        "MARIADB" => "SqlDialect::MARIADB",
         "SQLITE" => "SqlDialect::Sqlite",
         other => &format!("SqlDialect::Other({:?})", other.to_lowercase()),
     };
@@ -161,4 +162,27 @@ fn signature(line: &str) -> Result<Signature, String> {
         page: page.to_string(),
         since,
     })
+}
+
+pub fn volatility(file: &str, text: &str) -> Result<String, String> {
+    let mut code = String::from("static BUILTINS: &[(&str, Volatile)] = &[\n");
+    let mut last = "";
+    for (number, line) in text.lines().enumerate() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (name, arities) = line.split_once('\t').unwrap_or((line, ""));
+        if name <= last {
+            return Err(format!("{file}:{}: `{name}` is not sorted", number + 1));
+        }
+        last = name;
+        let volatile = match arities {
+            "" => "Volatile::Never".to_string(),
+            "*" => "Volatile::Always".to_string(),
+            counts => format!("Volatile::Arities(&[{counts}])"),
+        };
+        writeln!(code, "    ({name:?}, {volatile}),").unwrap();
+    }
+    code.push_str("];\n");
+    Ok(code)
 }

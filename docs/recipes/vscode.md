@@ -5,8 +5,8 @@ description: How to use the SQLTy VS Code extension to see SQL diagnostics in Py
 # VS Code
 
 The SQLTy extension shows what `sqlty check` reports while you type, each diagnostic
-under the name, row type or query it is about, with the fix of `sqlty check --fix` as a
-quick fix.
+under the name, row type or query it is about, with the fix of `sqlty check --fix` and
+`# sqlty: ignore[rule]` for its line as quick fixes.
 
 `schema.sql`:
 
@@ -436,7 +436,7 @@ with `extend` applied, so each project of a monorepo gets its own. The engine re
     The checks that read row types from Python source (`column-type-mismatch` of a
     `TypedDict`, ...), the parameters of driver calls (`param-count-mismatch`), helpers
     registered in `functions`, named `databases`, `overrides`, `queries` files, the
-    commands that run `sqlty` (Check Workspace and Check Breaking Changes Against) and
+    `# sqlty: ignore[rule]` quick fix, the commands that run `sqlty` (Check Workspace and Check Breaking Changes Against) and
     breaking changes need `sqlty server`, on the desktop.
 
 ## Other editors

@@ -75,3 +75,26 @@ fn an_annotation_without_a_class_takes_the_class_its_value_calls() {
     let date = Some("datetime.date".to_string());
     assert_eq!(found, [date.clone(), date, Some("int".to_string())]);
 }
+
+fn first_argument_type(text: &str) -> Option<String> {
+    let source = Source::new(text, (3, 14)).unwrap();
+    let facts = sqlty_python::facts::ModuleFacts::new(&source);
+    let types = facts.arg_types(None);
+    let (call, scope) = facts.scan().calls.first().copied().unwrap();
+    types.arg_type(&call.arguments.args[0], facts.scan().stack(scope))
+}
+
+#[test]
+fn a_comprehension_nested_in_the_first_iterable_hides_only_its_own_part() {
+    let int = Some("int".to_string());
+    let nested = |inner: &str| format!("def g(v: int):\n    [v for v in [{inner}]]\n");
+    assert_eq!(first_argument_type(&nested("h(v) for w in []")), int);
+    assert_eq!(first_argument_type(&nested("h(v) for v in []")), None);
+    assert_eq!(first_argument_type(&nested("0 for v in h(v)")), int);
+}
+
+#[test]
+fn a_nonlocal_without_an_owner_keeps_its_own_binding() {
+    let text = "def f():\n    def g():\n        nonlocal v\n        v = 1\n        h(v)\n";
+    assert_eq!(first_argument_type(text), Some("int".to_string()));
+}

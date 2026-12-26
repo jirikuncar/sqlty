@@ -260,6 +260,7 @@ pub fn helper_calls_in<'a, 't>(
                         }
                     })
             }
+            func if types.hides(func) => None,
             func => func.as_attribute_expr().and_then(|attr| {
                 let prefix = dotted(&attr.value).unwrap_or_default();
                 let name = attr.attr.as_str();

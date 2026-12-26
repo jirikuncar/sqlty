@@ -37,6 +37,25 @@ cur.execute("SELECT name FROM users WHERE team_id = %s", (1,)).fetchall()
 cur.execute("SELECT name FROM users").fetchone()  # sqlty: ignore[first-row-of-many]
 ```
 
+## A unique column added later
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id BIGINT PRIMARY KEY, name TEXT NOT NULL);
+ALTER TABLE users ADD COLUMN email TEXT UNIQUE;
+```
+
+```python
+import psycopg
+
+conn = psycopg.connect("")
+cur = conn.cursor()
+cur.execute("SELECT name FROM users WHERE email = %s", ("a",)).fetchone()
+# error: [first-row-of-many] "`fetchone` reads the first row of a query that can return many"
+cur.execute("SELECT name FROM users WHERE name = %s", ("a",)).fetchone()
+```
+
 ## sqlite3
 
 ```toml
@@ -51,6 +70,30 @@ conn = sqlite3.connect("app.db")
 # error: [first-row-of-many] "`fetchone` reads the first row of a query that can return many"
 conn.execute("SELECT name FROM users WHERE name = ?", ("a",)).fetchone()
 conn.execute("SELECT name FROM users WHERE email = ?", ("a",)).fetchone()
+```
+
+## A unique index of another collation
+
+SQLite: `a` and `A` are two values of the index and one of the comparison.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT COLLATE NOCASE);
+CREATE UNIQUE INDEX users_name ON users (name COLLATE BINARY);
+```
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```python
+import sqlite3
+
+conn = sqlite3.connect("app.db")
+# error: [first-row-of-many] "`fetchone` reads the first row of a query that can return many"
+conn.execute("SELECT id FROM users WHERE name = ?", ("a",)).fetchone()
 ```
 
 ## Bundled scalar

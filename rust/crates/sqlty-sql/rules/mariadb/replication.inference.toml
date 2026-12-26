@@ -1,0 +1,23 @@
+# MariaDB replication and Galera functions.
+
+[[function]]
+id = "mariadb.replication.text"
+functions = ["BINLOG_GTID_POS", "WSREP_LAST_SEEN_GTID", "WSREP_LAST_WRITTEN_GTID"]
+dialects = ["mariadb"]
+type = "TEXT"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Galera functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/secondary-functions/information-functions/binlog_gtid_pos"
+reasoning = "A GTID position, NULL without binary logging or Galera."
+
+[[function]]
+id = "mariadb.replication.wait"
+functions = ["MASTER_GTID_WAIT", "WSREP_SYNC_WAIT_UPTO_GTID"]
+dialects = ["mariadb"]
+type = "INT"
+nullability = "strict"
+reference.mariadb = "MariaDB Server 12.3 documentation, Galera functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/secondary-functions/miscellaneous-functions/master_gtid_wait"
+reasoning = "0 when the position was reached, -1 on timeout."

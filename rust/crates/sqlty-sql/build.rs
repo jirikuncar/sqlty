@@ -20,6 +20,7 @@ mod functions;
 mod inference;
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
     let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = crate_dir.join("rules");
     println!("cargo:rerun-if-changed={}", root.display());
@@ -42,9 +43,18 @@ fn main() {
         function_catalog(&crate_dir),
     )
     .unwrap();
+    let volatility = crate_dir.join("functions/postgres-volatility.txt");
+    println!("cargo:rerun-if-changed={}", volatility.display());
+    let text = fs::read_to_string(&volatility).unwrap();
+    fs::write(
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join("pg_volatility.rs"),
+        functions::volatility("functions/postgres-volatility.txt", &text)
+            .unwrap_or_else(|e| panic!("volatility: {e}")),
+    )
+    .unwrap();
 }
 
-const CATALOGS: &[&str] = &["postgres", "duckdb", "mysql", "sqlite"];
+const CATALOGS: &[&str] = &["postgres", "duckdb", "mysql", "mariadb", "sqlite"];
 
 fn function_catalog(crate_dir: &Path) -> String {
     let dir = crate_dir.join("functions");

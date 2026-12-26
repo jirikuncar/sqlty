@@ -7,7 +7,7 @@ description: Run SQLTy in an editor with sqlty server, the language server, and 
 
 `sqlty server` is a language server on standard input and output. It reports what
 `sqlty check` reports while you type, each diagnostic under the name, row type or
-query it is about, with the fix of `sqlty check --fix` as a quick fix. In a query
+query it is about, with the fix of `sqlty check --fix` and `# sqlty: ignore[rule]` as quick fixes. In a query
 string it completes table, column and function names, and hover shows a column's type, a table's
 columns or a result column's inference rule.
 

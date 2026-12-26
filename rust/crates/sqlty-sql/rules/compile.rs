@@ -3,9 +3,11 @@ use std::fmt::Write as _;
 
 use serde::Deserialize;
 
-const DIALECTS: [(&str, &str); 5] = [
-    ("postgres", "SqlDialect::Postgres"),
-    ("mysql", "SqlDialect::MySql"),
+const DIALECTS: [(&str, &str); 7] = [
+    ("postgres", "SqlDialect::POSTGRES"),
+    ("mysql", "SqlDialect::MYSQL"),
+    ("mariadb", "SqlDialect::MARIADB"),
+    ("cockroachdb", "SqlDialect::COCKROACHDB"),
     ("sqlite", "SqlDialect::Sqlite"),
     ("clickhouse", "SqlDialect::ClickHouse"),
     ("duckdb", "SqlDialect::Other(\"duckdb\")"),
@@ -24,7 +26,17 @@ const PG_EXTENSIONS: [&str; 8] = [
 
 const EXTENSIONS_DIR: &str = "rules/postgres/extensions/";
 
-const DOCUMENTED: [&str; 5] = ["postgres", "mysql", "sqlite", "duckdb", "clickhouse"];
+const FLAVORS: [&str; 2] = ["mariadb", "cockroachdb"];
+
+const DOCUMENTED: [&str; 7] = [
+    "postgres",
+    "mysql",
+    "mariadb",
+    "cockroachdb",
+    "sqlite",
+    "duckdb",
+    "clickhouse",
+];
 
 const SQL_TYPES: [&str; 102] = [
     "UDECIMAL",
@@ -207,7 +219,7 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-const FUNCTION_RESULTS: [(&str, &str); 28] = [
+const FUNCTION_RESULTS: [(&str, &str); 29] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
     ("@code", "FunctionType::Code"),
@@ -250,6 +262,10 @@ const FUNCTION_RESULTS: [(&str, &str); 28] = [
         "FunctionType::Returns(Returns::DatePart({}))",
     ),
     ("@range(k)", "FunctionType::Returns(Returns::Range({}))"),
+    (
+        "@sequence(k)",
+        "FunctionType::Returns(Returns::Sequence({}))",
+    ),
     (
         "@multirange(k)",
         "FunctionType::Returns(Returns::Multirange({}))",
@@ -537,8 +553,9 @@ fn extensions(text: &str) -> Result<Vec<Extension>, String> {
         .into_iter()
         .map(|(name, def)| {
             let fail = |message: &str| Err(format!("{DIALECTS_FILE}: [{name}] {message}"));
-            if DIALECTS.iter().any(|(known, _)| *known == name) {
-                return fail("has rules of its own, so it extends no dialect");
+            if DIALECTS.iter().any(|(known, _)| *known == name) && !FLAVORS.contains(&name.as_str())
+            {
+                return fail("is no flavor of another dialect, so it extends none");
             }
             if name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase()) {
                 return fail("is not a lower-case dialect name");
@@ -553,7 +570,14 @@ fn extensions(text: &str) -> Result<Vec<Extension>, String> {
                     None => return fail(&format!("extends unknown dialect {dialect:?}")),
                 }
             }
-            Ok((format!("SqlDialect::Other({name:?})"), extends))
+            let rust = DIALECTS
+                .iter()
+                .find(|(known, _)| *known == name)
+                .map_or_else(
+                    || format!("SqlDialect::Other({name:?})"),
+                    |(_, path)| path.to_string(),
+                );
+            Ok((rust, extends))
         })
         .collect()
 }
@@ -613,14 +637,18 @@ fn documentation(page: &str) -> bool {
 
 fn applies_to(name: &str, rule: &Rule, rules: &[&Rule], extensions: &[Extension]) -> String {
     let mut dialects: Vec<&str> = rule.dialects.clone();
+    let names = |dialect: &str| {
+        rules.iter().any(|other| {
+            other.extension == 0
+                && other.dialects.contains(&dialect)
+                && other.operators.iter().any(|n| n == name)
+        })
+    };
     for (dialect, extends) in extensions {
-        let first = extends.iter().find(|extended| {
-            rules.iter().any(|other| {
-                other.extension == 0
-                    && other.dialects.contains(extended)
-                    && other.operators.iter().any(|n| n == name)
-            })
-        });
+        if rule.function && names(dialect) {
+            continue;
+        }
+        let first = extends.iter().find(|extended| names(extended));
         if rule.extension == 0 && first.is_some_and(|extended| rule.dialects.contains(extended)) {
             dialects.push(dialect);
         }

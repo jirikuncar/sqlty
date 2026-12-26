@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::cell::LazyCell;
+use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
@@ -15,8 +16,10 @@ use super::ast::{conjuncts, equal_sides, strip};
 use super::context::Analyzer;
 use super::entities::Side;
 use super::fanout::{inner_ons, join_conditions};
+use super::null_proof::rejecting_null;
+use super::outer_ons::{OuterOns, Reach};
 use super::sources::{relation_name, Scope};
-use crate::catalog::ForeignKey;
+use crate::catalog::{lowercase, ForeignKey};
 use crate::diagnostics::{Diagnostics, Rule};
 
 type Name<'n> = Cow<'n, str>;
@@ -93,6 +96,7 @@ struct Compared<'s, 'n> {
     keys: Option<Pair<'s, 'n>>,
     entities: Option<(Side<'s>, Side<'s>)>,
     span: Span,
+    on: On,
 }
 
 impl<'s> Compared<'s, '_> {
@@ -105,21 +109,26 @@ impl<'s> Compared<'s, '_> {
             }),
             entities: self.entities,
             span: self.span,
+            on: self.on,
         }
     }
 }
 
 type RowColumn<'n> = (Name<'n>, Name<'n>);
 
+type On = Option<usize>;
+
 #[derive(Default)]
 struct Group<'s, 'r> {
     pairs: Vec<Compared<'s, 'r>>,
     seeded: usize,
-    pinned: Vec<(Name<'r>, Name<'r>, String)>,
-    nulls: Vec<RowColumn<'r>>,
-    equal: Vec<[RowColumn<'r>; 2]>,
+    pinned: Vec<(On, RowColumn<'r>, String)>,
+    nulls: Vec<(On, RowColumn<'r>)>,
+    equal: Vec<(On, [RowColumn<'r>; 2])>,
+    present: Vec<(On, Name<'r>)>,
     unread: Vec<Vec<Name<'r>>>,
     split: bool,
+    on: On,
 }
 
 impl<'s, 'r> Group<'s, 'r> {
@@ -130,8 +139,10 @@ impl<'s, 'r> Group<'s, 'r> {
             pinned: self.pinned.clone(),
             nulls: self.nulls.clone(),
             equal: self.equal.clone(),
+            present: self.present.clone(),
             unread: self.unread.clone(),
             split: false,
+            on: self.on,
         }
     }
 
@@ -143,32 +154,44 @@ impl<'s, 'r> Group<'s, 'r> {
             pinned: self
                 .pinned
                 .into_iter()
-                .map(|(row, column, value)| (owned(row), owned(column), value))
+                .map(|(on, column, value)| (on, pair(column), value))
                 .collect(),
-            nulls: self.nulls.into_iter().map(pair).collect(),
+            nulls: (self.nulls.into_iter())
+                .map(|(on, column)| (on, pair(column)))
+                .collect(),
             equal: self
                 .equal
                 .into_iter()
-                .map(|[a, b]| [pair(a), pair(b)])
+                .map(|(on, [a, b])| (on, [pair(a), pair(b)]))
                 .collect(),
+            present: Vec::new(),
             unread: self
                 .unread
                 .into_iter()
                 .map(|rows| rows.into_iter().map(owned).collect())
                 .collect(),
             split: self.split,
+            on: self.on,
         }
     }
 
-    fn classes(&self) -> Classes<'_> {
-        let mut classes = Classes::default();
-        for [a, b] in &self.equal {
-            classes.union(Node::Column(&a.0, &a.1), Node::Column(&b.0, &b.1));
-        }
-        for (row, column, value) in &self.pinned {
-            classes.union(Node::Column(row, column), Node::Value(value));
-        }
-        classes
+    fn compare(&mut self, compared: Option<Compared<'s, 'r>>) {
+        let on = self.on;
+        self.pairs
+            .extend(compared.map(|compared| Compared { on, ..compared }));
+    }
+
+    fn equalities<'g>(
+        &'g self,
+        node: impl Fn(&'g str, &'g str) -> Node<'g>,
+    ) -> Vec<(On, [Node<'g>; 2])> {
+        let node = |(row, column): &'g RowColumn<'r>| node(row, column);
+        let equal = self.equal.iter();
+        let pinned = self.pinned.iter();
+        equal
+            .map(|(on, [a, b])| (*on, [node(a), node(b)]))
+            .chain(pinned.map(|(on, column, value)| (*on, [node(column), Node::Value(value)])))
+            .collect()
     }
 }
 
@@ -199,14 +222,39 @@ impl<'g> Classes<'g> {
         }
     }
 
-    fn equal(&self, a: Node<'_>, b: Node<'_>) -> bool {
-        fn find<'x>(parent: &FxHashMap<Node<'x>, Node<'x>>, mut node: Node<'x>) -> Node<'x> {
-            while let Some(&next) = parent.get(&node) {
-                node = next;
-            }
-            node
+    fn find<'x>(&'x self, mut node: Node<'x>) -> Node<'x> {
+        let parent: &'x FxHashMap<Node<'x>, Node<'x>> = &self.parent;
+        while let Some(&next) = parent.get(&node) {
+            node = next;
         }
-        find(&self.parent, a) == find(&self.parent, b)
+        node
+    }
+}
+
+#[derive(Default)]
+struct Held<'g> {
+    everywhere: Classes<'g>,
+    joined: FxHashMap<usize, Vec<[Node<'g>; 2]>>,
+}
+
+impl<'g> Held<'g> {
+    fn of(equalities: Vec<(On, [Node<'g>; 2])>, reach: &Reach) -> Self {
+        let mut held = Self::default();
+        for (on, [a, b]) in equalities {
+            match on.filter(|on| !reach.everywhere(*on)) {
+                Some(on) => held.joined.entry(on).or_default().push([a, b]),
+                None => held.everywhere.union(a, b),
+            }
+        }
+        held
+    }
+
+    fn with<'h>(&'h self, ons: &BTreeSet<usize>) -> impl Fn(Node<'h>, Node<'h>) -> bool + 'h {
+        let mut joined = Classes::default();
+        for [a, b] in ons.iter().filter_map(|on| self.joined.get(on)).flatten() {
+            joined.union(self.everywhere.root(*a), self.everywhere.root(*b));
+        }
+        move |a, b| joined.find(self.everywhere.find(a)) == joined.find(self.everywhere.find(b))
     }
 }
 
@@ -215,16 +263,18 @@ impl<'s> Analyzer<'s> {
         if !self.diag.enabled() || !self.judges_names() {
             return;
         }
+        let outer = OuterOns::of(&select.from);
         let mut conditions = Vec::new();
         let mut usings = Vec::new();
         join_conditions(&select.from, &mut conditions, &mut |using, right| {
-            usings.push((using.to_vec(), right.clone()));
+            usings.push((using.to_vec(), right.clone(), outer.using(right)));
         });
         conditions.extend(&select.selection);
         conditions.extend(&select.having);
         let mut reader = Reader {
             analyzer: self,
             scope,
+            outer: &outer,
             subqueries: 0,
             groups: Vec::new(),
             or_spans: FxHashMap::default(),
@@ -243,10 +293,16 @@ impl<'s> Analyzer<'s> {
                 .collect::<Vec<_>>()
         });
         let mut all = Group::default();
-        for (using, right) in &usings {
+        for (using, right, on) in &usings {
+            all.on = *on;
             self.using_comparisons(using, right, scope, &mut all);
         }
-        let terms = conditions.into_iter().flat_map(conjuncts).collect();
+        let terms = (conditions.into_iter())
+            .flat_map(|condition| {
+                let on = outer.position(condition);
+                conjuncts(condition).into_iter().map(move |term| (on, term))
+            })
+            .collect();
         reader.conjunction(terms, &mut all);
         reader.groups.push(all);
         for group in &reader.groups {
@@ -261,7 +317,7 @@ impl<'s> Analyzer<'s> {
                 }
             }
             if !group.split {
-                self.judge_composites(group, scope, &projected);
+                self.judge_composites(group, scope, &outer, &projected);
             }
         }
     }
@@ -290,7 +346,9 @@ impl<'s> Analyzer<'s> {
                 .find(|column| self.resolves(column, scope))
                 .and_then(|column| self.locate(&column, scope, "").map(Located::into_owned));
             if let (Some(left), Some(right)) = (left, right) {
-                into.pairs.extend(self.compared(left, right, ident.span));
+                let rows = [left.row.clone(), right.row.clone()];
+                into.present.extend(rows.map(|row| (into.on, row)));
+                into.compare(self.compared(left, right, ident.span));
             }
         }
     }
@@ -325,6 +383,17 @@ impl<'s> Analyzer<'s> {
         })
     }
 
+    fn row_of<'r>(&'r self, column: &'r Expr, scope: &'r Scope) -> Option<Name<'r>> {
+        match column {
+            Expr::CompoundIdentifier(parts) => {
+                let (_, qualifiers) = parts.split_last()?;
+                let source = scope.find(&lowercase(&qualifiers.last()?.value))?;
+                Some(Cow::Borrowed(&source.reference))
+            }
+            column => Some(self.resolve_reference(column, scope)?.reference),
+        }
+    }
+
     fn compared<'n>(
         &self,
         left: Located<'s, 'n>,
@@ -339,6 +408,7 @@ impl<'s> Analyzer<'s> {
             keys,
             entities,
             span,
+            on: None,
         })
     }
 
@@ -419,6 +489,7 @@ impl<'s> Analyzer<'s> {
         &self,
         group: &Group<'s, 'r>,
         scope: &Scope,
+        outer: &OuterOns,
         projected: &LazyCell<Vec<RowColumn<'r>>, impl FnOnce() -> Vec<RowColumn<'r>>>,
     ) {
         let mut matches: Vec<Match> = Vec::new();
@@ -455,18 +526,26 @@ impl<'s> Analyzer<'s> {
                 }
             }
         }
-        let classes = group.classes();
-        let enclosed = LazyCell::new(|| self.enclosed(group, scope));
-        let complete: Vec<bool> = matches
-            .iter()
-            .map(|m| {
-                m.complete(group, |(row, column), (other, referred)| {
-                    classes.equal(Node::Column(row, column), Node::Column(other, referred))
-                }) || m.outer
-                    && self.enclosing.is_some()
-                    && m.complete(group, |a, b| enclosed.equal(a, b))
+        if matches.is_empty() {
+            return;
+        }
+        let present = group.present.iter().map(|(on, row)| (*on, &**row));
+        let reach = Reach::of(outer, present);
+        let held = Held::of(group.equalities(Node::Column), &reach);
+        let enclosed = LazyCell::new(|| self.enclosed(group, scope, &reach));
+        let (matches, complete): (Vec<Match>, Vec<bool>) = (matches.iter())
+            .flat_map(|m| {
+                m.judged(group, &reach, |m, ons| {
+                    let holds = |on: On| reach.holds(on, ons);
+                    let equal = held.with(ons);
+                    m.complete(group, holds, |(row, column), (other, referred)| {
+                        equal(Node::Column(row, column), Node::Column(other, referred))
+                    }) || m.outer
+                        && self.enclosing.is_some()
+                        && m.complete(group, holds, enclosed.with(ons))
+                })
             })
-            .collect();
+            .unzip();
         let partial: Vec<&Match> =
             matches
                 .iter()
@@ -495,12 +574,16 @@ impl<'s> Analyzer<'s> {
             if reported[i] {
                 continue;
             }
-            let mixed: Vec<usize> = (i..partial.len())
+            let mut mixed: Vec<usize> = (i..partial.len())
                 .filter(|&j| {
                     let other = partial[j];
                     other.row == m.row && other.fk.table == m.fk.table && other.rows() == m.rows()
                 })
                 .collect();
+            for &j in &mixed {
+                reported[j] = true;
+            }
+            mixed.dedup_by_key(|j| partial.get(*j).map(|m| std::ptr::from_ref(m.fk)));
             let _at = self.diag.at(m.span);
             if mixed.len() > 1 {
                 let keys: Vec<String> = mixed
@@ -525,9 +608,6 @@ impl<'s> Analyzer<'s> {
                         compared.join(", ")
                     ),
                 );
-                for j in mixed {
-                    reported[j] = true;
-                }
                 continue;
             }
             let mut compared: Vec<&str> = m
@@ -585,14 +665,17 @@ pub(super) struct Enclosing<'a> {
 const ENCLOSED: usize = 64;
 
 struct Enclosed<'g> {
-    classes: Classes<'g>,
+    held: Held<'g>,
     scope: Rc<Scope>,
 }
 
 impl Enclosed<'_> {
-    fn equal(&self, a: (&str, &str), b: (&str, &str)) -> bool {
-        self.classes
-            .equal(node(&self.scope, a), node(&self.scope, b))
+    fn with<'h>(
+        &'h self,
+        ons: &BTreeSet<usize>,
+    ) -> impl Fn((&'h str, &'h str), (&'h str, &'h str)) -> bool + 'h {
+        let equal = self.held.with(ons);
+        move |a, b| equal(node(&self.scope, a), node(&self.scope, b))
     }
 }
 
@@ -649,16 +732,16 @@ impl<'s> Analyzer<'s> {
         }))
     }
 
-    fn enclosed<'g>(&'g self, group: &'g Group<'s, '_>, scope: &Scope) -> Enclosed<'g> {
+    fn enclosed<'g>(
+        &'g self,
+        group: &'g Group<'s, '_>,
+        scope: &Scope,
+        reach: &Reach,
+    ) -> Enclosed<'g> {
         let scope = scope.with_outer(&self.outer);
         let node = |row: &'g str, column: &'g str| node(&scope, (row, column));
-        let mut classes = Classes::default();
-        for [a, b] in &group.equal {
-            classes.union(node(&a.0, &a.1), node(&b.0, &b.1));
-        }
-        for (row, column, value) in &group.pinned {
-            classes.union(node(row, column), Node::Value(value));
-        }
+        let mut held = Held::of(group.equalities(node), reach);
+        let classes = &mut held.everywhere;
         let mut budget = ENCLOSED;
         let mut level = self.enclosing.as_deref();
         while let Some(enclosing) = level {
@@ -675,10 +758,11 @@ impl<'s> Analyzer<'s> {
             }
             level = enclosing.parent.as_deref();
         }
-        Enclosed { classes, scope }
+        Enclosed { held, scope }
     }
 }
 
+#[derive(Clone)]
 struct Match<'s, 'n, 'g> {
     row: Name<'n>,
     table: &'s str,
@@ -689,7 +773,7 @@ struct Match<'s, 'n, 'g> {
     span: Span,
 }
 
-impl Match<'_, '_, '_> {
+impl<'s, 'n, 'g> Match<'s, 'n, 'g> {
     fn rows(&self) -> Vec<&str> {
         let mut rows: Vec<&str> = self.columns.iter().map(|(_, c, _)| &*c.row).collect();
         rows.sort_unstable();
@@ -697,13 +781,66 @@ impl Match<'_, '_, '_> {
         rows
     }
 
-    fn complete(&self, group: &Group, equal: impl Fn((&str, &str), (&str, &str)) -> bool) -> bool {
+    fn judged(
+        &self,
+        group: &'g Group<'s, 'n>,
+        reach: &Reach<'g>,
+        complete: impl Fn(&Self, &BTreeSet<usize>) -> bool,
+    ) -> Vec<(Self, bool)> {
+        let mut homes = std::collections::BTreeMap::<On, Vec<_>>::new();
+        let compared =
+            (self.columns.iter()).filter_map(|column| Some((column, group.pairs.get(column.2)?)));
+        for (column, pair) in compared {
+            let home = pair.on.filter(|on| !reach.everywhere(*on));
+            homes.entry(home).or_default().push((column, pair));
+        }
+        let mut judged = Vec::new();
+        for (home, compared) in &homes {
+            let rows = (compared.iter().filter_map(|(_, pair)| pair.keys.as_ref()))
+                .flat_map(|pair| [&*pair.left.row, &*pair.right.row])
+                .collect();
+            let Some(ons) = reach.ons(rows, *home) else {
+                continue;
+            };
+            let held = std::iter::once(None).chain(ons.iter().copied().map(Some));
+            let held: Vec<_> = held.filter_map(|on| homes.get(&on)).flatten().collect();
+            let mut found = self.clone();
+            found.columns = held.iter().map(|(column, _)| **column).collect();
+            found.columns.sort_by_key(|(_, _, index)| *index);
+            let first = found.columns.first().and_then(|c| group.pairs.get(c.2));
+            found.span = first.map_or(found.span, |first| first.span);
+            let whole = complete(&found, &ons);
+            let faulty = !whole || found.rows().len() > 1;
+            judged.push((*home, ons, faulty, (found, whole)));
+            if home.is_none() && faulty {
+                break;
+            }
+        }
+        let faulty: BTreeSet<usize> = (judged.iter())
+            .filter_map(|(home, _, faulty, _)| home.filter(|_| *faulty))
+            .collect();
+        judged
+            .into_iter()
+            .filter(|(home, ons, ..)| {
+                ons.iter()
+                    .all(|on| Some(*on) == *home || !faulty.contains(on))
+            })
+            .map(|(.., judged)| judged)
+            .collect()
+    }
+
+    fn complete<'m>(
+        &'m self,
+        group: &Group,
+        holds: impl Fn(On) -> bool,
+        equal: impl Fn((&'m str, &'m str), (&'m str, &'m str)) -> bool,
+    ) -> bool {
         let other = &*self.columns[0].1.row;
         let null = |column: &String| {
             group
                 .nulls
                 .iter()
-                .any(|(r, c)| *r == self.row && **c == **column)
+                .any(|(on, (r, c))| *r == self.row && **c == **column && holds(*on))
         };
         self.fk.columns.iter().any(null)
             || self.fk.columns.iter().enumerate().all(|(at, column)| {
@@ -747,6 +884,7 @@ fn list(columns: &[String]) -> String {
 struct Reader<'r, 's> {
     analyzer: &'r Analyzer<'s>,
     scope: &'r Scope,
+    outer: &'r OuterOns,
     subqueries: usize,
     groups: Vec<Group<'s, 'r>>,
     or_spans: FxHashMap<*const Expr, Span>,
@@ -776,21 +914,31 @@ impl<'r, 's> Reader<'r, 's> {
         span
     }
 
-    fn conjunction(&mut self, terms: Vec<&'r Expr>, group: &mut Group<'s, 'r>) {
+    fn conjunction(&mut self, terms: Vec<(On, &'r Expr)>, group: &mut Group<'s, 'r>) {
         let (mut branches, mut lists) = (Vec::new(), Vec::new());
         let mut alternatives = Vec::new();
-        for term in terms {
+        let sole = terms.len() == 1;
+        for (on, term) in terms {
+            group.on = on;
+            let split = matches!(term, Expr::BinaryOp { op, .. } if *op == BinaryOperator::Or);
+            if !self.outer.is_empty() && !(sole && split) {
+                let (analyzer, scope) = (self.analyzer, self.scope);
+                let present = rejecting_null(term, &|column| analyzer.row_of(column, scope));
+                group
+                    .present
+                    .extend(present.into_iter().map(|row| (on, row)));
+            }
             match term {
                 Expr::BinaryOp {
                     left,
                     op: BinaryOperator::Or,
                     right,
-                } => branches.extend([left, right]),
+                } => branches.extend([(on, left), (on, right)]),
                 Expr::In {
                     expr,
                     target: InTarget::List(list),
                     ..
-                } if list.len() != 1 => lists.push((expr, list, term.span())),
+                } if list.len() != 1 => lists.push((on, (expr, list, term.span()))),
                 _ if self.comparison(term, group, &mut alternatives) => {
                     self.groups.append(&mut alternatives);
                 }
@@ -803,14 +951,18 @@ impl<'r, 's> Reader<'r, 's> {
                 }
             }
         }
-        group.split |= !branches.is_empty() || lists.iter().any(|(_, list, _)| !list.is_empty());
-        for branch in branches {
+        group.split |=
+            !branches.is_empty() || lists.iter().any(|(_, (_, list, _))| !list.is_empty());
+        for (on, branch) in branches {
+            group.on = on;
             let _at = self.analyzer.diag.at(self.span(branch));
             let mut alternative = group.alternative();
-            self.conjunction(conjuncts(branch), &mut alternative);
+            let terms = conjuncts(branch).into_iter().map(|term| (on, term));
+            self.conjunction(terms.collect(), &mut alternative);
             self.groups.push(alternative);
         }
-        for (expr, list, span) in lists {
+        for (on, (expr, list, span)) in lists {
+            group.on = on;
             let _at = self.analyzer.diag.at(span);
             self.in_list(expr, list, group, &mut alternatives);
             self.groups.append(&mut alternatives);
@@ -855,7 +1007,9 @@ impl<'r, 's> Reader<'r, 's> {
             } => self.subquery(left, subquery, group),
             Expr::IsNull(column) => {
                 if let Some(column) = self.analyzer.locate(column, self.scope, "") {
-                    group.nulls.push((column.row, Cow::Borrowed(column.name)));
+                    group
+                        .nulls
+                        .push((group.on, (column.row, Cow::Borrowed(column.name))));
                 }
             }
             _ => return false,
@@ -908,16 +1062,16 @@ impl<'r, 's> Reader<'r, 's> {
         ) {
             (Some(left), Some(right)) => {
                 if pin {
-                    group.equal.push([
-                        (left.row.clone(), Cow::Borrowed(left.name)),
-                        (right.row.clone(), Cow::Borrowed(right.name)),
-                    ]);
+                    let left = (left.row.clone(), Cow::Borrowed(left.name));
+                    let right = (right.row.clone(), Cow::Borrowed(right.name));
+                    group.equal.push((group.on, [left, right]));
                 }
-                group.pairs.extend(analyzer.compared(left, right, span));
+                group.compare(analyzer.compared(left, right, span));
             }
             (a, b) => match constant_of(a, right).or_else(|| constant_of(b, left)) {
                 Some((column, value)) => group.pinned.extend(
-                    pinned(pin, value).map(|v| (column.row, Cow::Borrowed(column.name), v)),
+                    pinned(pin, value)
+                        .map(|v| (group.on, (column.row, Cow::Borrowed(column.name)), v)),
                 ),
                 None => group.unread.push(self.rows(&[left, right])),
             },
@@ -975,9 +1129,7 @@ impl<'r, 's> Reader<'r, 's> {
                     .locate(right, &inner_scope, &row)
                     .map(Located::into_owned),
             ) {
-                group
-                    .pairs
-                    .extend(self.analyzer.compared(left, right, span));
+                group.compare(self.analyzer.compared(left, right, span));
             }
         }
         let located = |expr: &Expr| {
@@ -986,9 +1138,9 @@ impl<'r, 's> Reader<'r, 's> {
         };
         for term in inner.selection.iter().flat_map(conjuncts) {
             match equality(term, located) {
-                Some(Equality::Columns(a, b)) => group.equal.push([a, b]),
-                Some(Equality::Pinned((row, column), value)) => {
-                    group.pinned.push((row, column, value));
+                Some(Equality::Columns(a, b)) => group.equal.push((group.on, [a, b])),
+                Some(Equality::Pinned(column, value)) => {
+                    group.pinned.push((group.on, column, value));
                 }
                 None => {}
             }

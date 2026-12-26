@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
@@ -26,10 +26,10 @@ use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, parse_sql, too_deep, Renumbered,
     TooDeep, MAX_DEPTH,
 };
-use super::star_expand::statement_stars;
+use super::star_expand::{star_columns, statement_stars};
 use super::text_names::Offsets;
 use super::views::{empty, view_columns};
-use super::{Schema, SchemaData, SkippedObject, ANY};
+use super::{vendor_syntax, Schema, SchemaData, SkippedObject, ANY};
 use crate::column::{Column, Nullability};
 
 /// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
@@ -160,20 +160,13 @@ pub fn analyze_select(
     analyze_with_diagnostics(sql, dialect, schema).0
 }
 
-/// `rejected-query` for each of `params` that PostgreSQL types twice without a common type,
+/// `rejected-query` for each of `params` that the database types twice without a common type,
 /// what [`Parsed::param_conflicts`] reports from [`Parsed::params`].
-pub fn param_conflicts(params: &[Param]) -> Vec<NameDiagnostic> {
-    let found = conflicts(params).map(|message| NameDiagnostic {
-        rule: Rule::RejectedQuery,
-        message,
-        span: None,
-        replacement: None,
-        table: None,
-        column: None,
-        shadowed_by: None,
-        related: Vec::new(),
-    });
-    found.collect()
+pub fn param_conflicts(params: &[Param], dialect: SqlDialect) -> Vec<NameDiagnostic> {
+    let found = conflicts(params, dialect);
+    found
+        .map(|message| NameDiagnostic::new(Rule::RejectedQuery, message))
+        .collect()
 }
 
 /// [`analyze_select`], and why columns are untyped: unknown or ambiguous names, unknown
@@ -221,7 +214,10 @@ pub fn analyze_query(
 /// assert_eq!(ranges.iter().map(|r| &sql[r.clone()]).collect::<Vec<_>>(), ["SELECT 1", "SELECT 'a;b'"]);
 /// ```
 pub fn statement_ranges(sql: &str, dialect: &str) -> Vec<std::ops::Range<usize>> {
-    crate::ddl::statement_ranges(sql, SqlDialect::from_name(dialect) == SqlDialect::MySql)
+    crate::ddl::statement_ranges(
+        sql,
+        matches!(SqlDialect::from_name(dialect), SqlDialect::MySql(_)),
+    )
 }
 
 /// Why `sql` does not parse in `dialect`, as sqlparser words it; `None` when it parses
@@ -534,6 +530,34 @@ impl Parsed {
             && text_source(&self.input.source, self.dialect).is_none()
     }
 
+    fn analyzer<'s>(&self, schema: Option<&'s SchemaData>) -> Analyzer<'s> {
+        let schema = schema.unwrap_or_else(|| empty(self.dialect));
+        let mut analyzer = Analyzer::new(schema, self.dialect);
+        analyzer.diag = Diagnostics::collecting();
+        analyzer.source = text_source(&self.input.source, self.dialect);
+        analyzer
+    }
+
+    /// The ids of the [`sent_value`](super::sent_value)s in the query that PostgreSQL accepts
+    /// wherever they stand: cast to text, tested for `NULL`, or, alone or in arithmetic,
+    /// selected or compared with a value of a type it has the operator for. A value with any
+    /// other use is left out.
+    ///
+    /// ```
+    /// use sqlty_sql::analyzer::{parse, sent_value};
+    ///
+    /// let (day, id) = (sent_value(1, "DATE"), sent_value(2, "UUID"));
+    /// let sql = format!("SELECT {day} - 7, {id}::text WHERE {id} = 5");
+    /// let accepted = parse(&sql, "postgres").accepted_values(None);
+    /// assert_eq!(accepted.into_iter().collect::<Vec<_>>(), [1]);
+    /// ```
+    pub fn accepted_values(&self, schema: Option<&SchemaData>) -> BTreeSet<usize> {
+        match self.stmts.as_deref() {
+            Some([stmt]) => self.analyzer(schema).accepted_values(stmt),
+            _ => BTreeSet::new(),
+        }
+    }
+
     fn analyzed(
         &self,
         schema: Option<&SchemaData>,
@@ -542,10 +566,7 @@ impl Parsed {
         let Some(stmt) = self.first() else {
             return (None, Vec::new(), false);
         };
-        let schema = schema.unwrap_or_else(|| empty(self.dialect));
-        let mut analyzer = Analyzer::new(schema, self.dialect);
-        analyzer.diag = Diagnostics::collecting();
-        analyzer.source = text_source(&self.input.source, self.dialect);
+        let mut analyzer = self.analyzer(schema);
         let collector = collecting.map(|(collector, numbers)| {
             analyzer.numbers = Rc::new(numbers);
             collector
@@ -556,53 +577,38 @@ impl Parsed {
         }
         let param_nulls = analyzer.param_nulls.get();
         analyzer.check_argument_counts(stmt, self.input.text());
+        analyzer.check_cast_literals(stmt, self.input.text());
         let words = keywords_in(self.input.text());
         if words.with {
             for (name, span) in super::ctes::unused_ctes(stmt, self.dialect) {
                 let _at = analyzer.diag.at(span);
-                analyzer.diag.warn(NameDiagnostic {
-                    rule: Rule::UnusedCte,
-                    message: format!("CTE `{name}` is never read"),
-                    span: None,
-                    replacement: None,
-                    table: None,
-                    column: None,
-                    shadowed_by: None,
-                    related: Vec::new(),
-                });
+                analyzer.diag.warn(NameDiagnostic::new(
+                    Rule::UnusedCte,
+                    format!("CTE `{name}` is never read"),
+                ));
             }
         }
         if words.writes {
             for (message, span) in super::writes::missing_where(stmt) {
                 let _at = analyzer.diag.at(span);
-                analyzer.diag.warn(NameDiagnostic {
-                    rule: Rule::MissingWhere,
-                    message,
-                    span: None,
-                    replacement: None,
-                    table: None,
-                    column: None,
-                    shadowed_by: None,
-                    related: Vec::new(),
-                });
+                analyzer
+                    .diag
+                    .warn(NameDiagnostic::new(Rule::MissingWhere, message));
             }
         }
-        if self.dialect == SqlDialect::Postgres && words.guards {
+        if self.dialect == SqlDialect::POSTGRES && words.locks {
+            analyzer.check_row_locks(stmt);
+        }
+        if matches!(self.dialect, SqlDialect::Postgres(_)) && words.guards {
             for (rule, message, span) in super::security::findings(stmt) {
                 let _at = analyzer.diag.at(span);
-                analyzer.diag.warn(NameDiagnostic {
-                    rule,
-                    message,
-                    span: None,
-                    replacement: None,
-                    table: None,
-                    column: None,
-                    shadowed_by: None,
-                    related: Vec::new(),
-                });
+                analyzer.diag.warn(NameDiagnostic::new(rule, message));
             }
         }
-        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect) {
+        if let Some(message) = skipped(stmt, &self.placeholders, self.dialect)
+            .or_else(|| self.input.rejected.map(String::from))
+            .or_else(|| vendor_syntax::rejected(stmt, self.dialect))
+        {
             analyzer.diag.record(Rule::RejectedQuery, message);
         }
         let mut found = analyzer.diag.located();
@@ -666,14 +672,8 @@ impl Parsed {
         gaps.into_iter()
             .zip(self.bytes(&spans))
             .map(|((rule, message, _), span)| NameDiagnostic {
-                rule,
-                message,
                 span,
-                replacement: None,
-                table: None,
-                column: None,
-                shadowed_by: None,
-                related: Vec::new(),
+                ..NameDiagnostic::new(rule, message)
             })
             .collect()
     }
@@ -692,13 +692,18 @@ impl Parsed {
         if !self.repeats_param(sql) {
             return Vec::new();
         }
-        param_conflicts(&self.params(sql, schema).unwrap_or_default())
+        param_conflicts(&self.params(sql, schema).unwrap_or_default(), self.dialect)
+    }
+
+    /// The dialect the query was parsed in.
+    pub fn dialect(&self) -> SqlDialect {
+        self.dialect
     }
 
     /// Whether a PostgreSQL query `sql`, the text given to [`parse`], uses a placeholder
     /// twice: [`Parsed::param_conflicts`] is empty otherwise.
     pub fn repeats_param(&self, sql: &str) -> bool {
-        self.dialect == SqlDialect::Postgres && repeats_param(self, sql)
+        matches!(self.dialect, SqlDialect::Postgres(_)) && repeats_param(self, sql)
     }
 
     /// What the names of the query's statements stand for, as byte ranges of the
@@ -801,6 +806,20 @@ impl Parsed {
         Some(stars)
     }
 
+    /// Where the `*`s of the SELECT list are, each with the columns `check --fix` writes in its
+    /// place in a `.sql` file; empty when one cannot be expanded. `schema` is as
+    /// [`route`](super::route) chose it.
+    pub fn star_columns(&self, schema: &SchemaData) -> Vec<(usize, String)> {
+        let analyzer = Analyzer::new(schema, self.dialect);
+        let expanded = || {
+            let stars = star_columns(self.first()?, &analyzer)?;
+            let (locations, columns): (Vec<Location>, Vec<String>) = stars.into_iter().unzip();
+            let offsets = self.offsets(&locations)?;
+            Some(offsets.into_iter().zip(columns).collect())
+        };
+        expanded().unwrap_or_default()
+    }
+
     fn shared(&self, sql: &str) -> Option<Shared> {
         let rewritten = placeholders::rewrite(sql, styles(self.dialect));
         let numbered = rewritten.text == sql;
@@ -838,7 +857,7 @@ pub fn returns_rows(sql: &str, dialect: &str) -> bool {
 }
 
 pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
-    matches!(dialect, SqlDialect::MySql | SqlDialect::Sqlite).then(|| Rc::from(input))
+    matches!(dialect, SqlDialect::MySql(_) | SqlDialect::Sqlite).then(|| Rc::from(input))
 }
 
 #[derive(Default)]
@@ -846,9 +865,11 @@ struct Keywords {
     with: bool,
     writes: bool,
     guards: bool,
+    locks: bool,
 }
 
 const WRITES: [&str; 2] = ["update", "delete"];
+const LOCKS: [&str; 1] = ["for"];
 
 static KEYWORD_SEARCH: LazyLock<AhoCorasick> = LazyLock::new(keyword_search);
 
@@ -857,6 +878,7 @@ fn keyword_search() -> AhoCorasick {
     let words = ["with"]
         .iter()
         .chain(&WRITES)
+        .chain(&LOCKS)
         .chain(&super::security::GUARDS);
     AhoCorasick::builder()
         .ascii_case_insensitive(true)
@@ -870,6 +892,7 @@ fn keywords_in(text: &str) -> Keywords {
         match word.pattern().as_usize() {
             0 => found.with = true,
             n if n <= WRITES.len() => found.writes = true,
+            n if n <= WRITES.len() + LOCKS.len() => found.locks = true,
             _ => found.guards = true,
         }
     }
@@ -917,7 +940,7 @@ pub(super) fn params_of(
                 Some((stmt, read.placeholders, rewritten.names))
             };
             let (stmt, placeholders, names) = read(rewritten).or_else(|| {
-                (dialect == SqlDialect::Postgres && sql.contains('?')).then(|| {
+                (matches!(dialect, SqlDialect::Postgres(_)) && sql.contains('?')).then(|| {
                     read(placeholders::rewrite(
                         sql,
                         Styles {
@@ -961,7 +984,7 @@ pub(super) fn repeats_param(parsed: &Parsed, sql: &str) -> bool {
         .filter(|&(at, _)| sql.as_bytes().get(at + 1) == Some(&b'('));
     twice('$') && repeats_number(parsed)
         || (named.nth(1).is_some() || twice(':'))
-            && placeholders::repeats_name(sql, styles(SqlDialect::Postgres))
+            && placeholders::repeats_name(sql, styles(SqlDialect::POSTGRES))
 }
 
 fn repeats_number(parsed: &Parsed) -> bool {

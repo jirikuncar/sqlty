@@ -11,6 +11,17 @@ completion (with resolve), hover, signature help, go to definition and semantic 
 (requested for `.sql` files only).
 Verified by: rust/crates/sqlty-lsp/tests/server.rs, rust/crates/sqlty-lsp/tests/completion.rs, rust/crates/sqlty-lsp/tests/definition.rs, rust/crates/sqlty-lsp/tests/highlighting.rs, tests/test_lsp.py
 
+r[editor.lsp.ignore]
+For each diagnostic of a Python or `.sql` buffer on the requested range, `sqlty server` MUST
+offer the quick fix `Ignore <rule> on this line`, after the rule's own fix and once per rule
+and line. It writes the comment `--add-ignore` writes for that rule on the line
+`sqlty check` reports it on, merged into one that is there (`r[diagnostics.suppression]`),
+and is never the preferred action. The engine the web hosts run does not offer it. Where
+`--add-ignore` skips the line, because it ends inside a string, continues, has a `# type:`
+comment or spells an ignore comment in its SQL, and for `internal-error` and `unused-ignore`, nothing is offered. The edit is made from the buffer's
+text and the diagnostics already published: a request never starts a check.
+Verified by: rust/crates/sqlty-lsp/tests/server.rs::a_quick_fix_ignores_the_rule_on_its_line, rust/crates/sqlty-lsp/tests/server.rs::a_line_offers_to_ignore_a_rule_once, rust/crates/sqlty-lsp/tests/server.rs::an_ignore_joins_the_comment_that_is_there, rust/crates/sqlty-lsp/tests/server.rs::no_ignore_lands_inside_a_string, rust/crates/sqlty-lsp/tests/server.rs::a_sql_file_ignores_with_a_sql_comment
+
 r[editor.lsp.stale]
 A check result for an older version of a document MUST be dropped; completion and hover
 MUST NOT wait for a check other than a buffer's first.
@@ -29,8 +40,10 @@ Verified by: rust/crates/sqlty-lsp/tests/server.rs
 r[editor.lsp.redundant-optional]
 `sqlty server` MUST report `redundant-optional` on a buffer as `check` of its workspace
 root reports it on the saved file: a field some query of another module needs `| None` for
-is not reported.
-Status: planned (plans/2026-12-21-named-files-follow-imports.md)
+is not reported. It MUST read each other module from its buffer while one is open, else from
+the disk as it was at the start, when the buffer closed or when a configuration or `.sql` file
+last changed. An edit checks the edited buffer only.
+Verified by: rust/crates/sqlty-cli/tests/server.rs::a_closed_buffer_is_read_from_the_disk_again, rust/crates/sqlty-lsp/tests/server.rs::open_buffers_are_read_before_any_is_checked, rust/crates/sqlty-project/tests/workspace.rs::a_buffer_leaves_out_the_optional_fields_another_module_needs, rust/crates/sqlty-project/tests/workspace.rs::a_buffer_agrees_with_check_on_a_row_type_nested_below_a_script_folder, rust/crates/sqlty-project/tests/workspace.rs::a_buffer_reads_what_the_module_of_the_row_type_and_a_long_import_chain_need, rust/crates/sqlty-project/tests/workspace.rs::an_open_excluded_file_needs_no_optional_field, rust/crates/sqlty-project/tests/workspace.rs::a_buffer_keeps_an_optional_field_only_its_own_module_loads
 
 r[editor.lsp.legend]
 The semantic token legend MUST only grow and keep its order

@@ -24,6 +24,8 @@ queries as you type. It runs in your browser. The engine is compiled to
         <option value="postgres">PostgreSQL</option>
         <option value="mysql">MySQL</option>
         <option value="sqlite">SQLite</option>
+        <option value="mariadb">MariaDB</option>
+        <option value="cockroachdb">CockroachDB</option>
       </select>
     </label>
     <label><span class="sqlty-label">Version</span>

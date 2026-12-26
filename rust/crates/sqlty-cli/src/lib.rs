@@ -699,18 +699,20 @@ fn write_source(host: &mut dyn Host, path: &Path, text: &str) -> Result<(), Stri
         Read::Text(raw) => raw,
         Read::Missing | Read::Unread => Vec::new(),
     };
-    let bom = raw.starts_with(b"\xef\xbb\xbf");
     let first = raw.split(|byte| *byte == b'\n').next().unwrap_or(&[]);
     let crlf = raw.contains(&b'\n') && first.ends_with(b"\r");
-    let mut data = Vec::with_capacity(text.len() + 3);
-    if bom {
-        data.extend_from_slice(b"\xef\xbb\xbf");
-    }
     match crlf {
-        true => data.extend_from_slice(text.replace('\n', "\r\n").as_bytes()),
-        false => data.extend_from_slice(text.as_bytes()),
+        true => write_text(host, path, &text.replace('\n', "\r\n")),
+        false => write_text(host, path, text),
     }
-    host.write(&absolute, &data)
+}
+
+fn write_text(host: &mut dyn Host, path: &Path, text: &str) -> Result<(), String> {
+    const BOM: &[u8] = b"\xef\xbb\xbf";
+    let absolute = host.cwd().join(path);
+    let marked = matches!(host.files().read(&absolute), Read::Text(raw) if raw.starts_with(BOM));
+    let bom = if marked { BOM } else { &[] };
+    host.write(&absolute, &[bom, text.as_bytes()].concat())
 }
 
 fn format_command(host: &mut dyn Host, path: &Path, command: &[String]) -> bool {
@@ -851,7 +853,7 @@ fn fix_files(
     host: &mut dyn Host,
     workspace: &mut Workspace,
     files: &[PathBuf],
-    announce: Option<fn(&mut dyn Host, &str)>,
+    announce: impl Fn(&mut dyn Host, &Path),
 ) -> Result<usize, String> {
     let mut fixed_files = 0;
     for (path, fixed) in files.iter().zip(workspace.fix_all()?) {
@@ -862,17 +864,41 @@ fn fix_files(
         let settings = workspace.settings(path)?;
         let mut fixed = fixed;
         if format_command(host, path, &settings.format_command) {
-            let absolute = host.cwd().join(path);
-            let text = Shared(host.files()).text(&absolute);
-            fixed = text.map_or(fixed, |text| text.replace("\r\n", "\n"));
+            fixed = unix_text(host, path).unwrap_or(fixed);
         }
         workspace.update(path, &fixed);
         fixed_files += 1;
-        if let Some(announce) = announce {
-            announce(host, &format!("Fixed {}\n", path.display()));
+        announce(host, path);
+    }
+    Ok(fixed_files)
+}
+
+fn fix_query_files(
+    host: &mut dyn Host,
+    workspace: &mut Workspace,
+    query_files: &[PathBuf],
+    announce: impl Fn(&mut dyn Host, &Path),
+) -> Result<usize, String> {
+    let mut fixed_files = 0;
+    for path in query_files {
+        let absolute = host.cwd().join(path);
+        let Some(text) = Shared(host.files()).text(&absolute) else {
+            continue;
+        };
+        let fixed = workspace.fix(path, &text)?;
+        if fixed != text {
+            write_text(host, path, &fixed)?;
+            fixed_files += 1;
+            announce(host, path);
         }
     }
     Ok(fixed_files)
+}
+
+fn unix_text(host: &mut dyn Host, path: &Path) -> Option<String> {
+    let absolute = host.cwd().join(path);
+    let text = Shared(host.files()).text(&absolute)?;
+    Some(text.replace("\r\n", "\n"))
 }
 
 fn module_reports(workspace: &mut Workspace, files: &[PathBuf]) -> Result<Vec<Report>, String> {
@@ -894,13 +920,10 @@ fn query_file_reports(
     let mut types = Vec::new();
     let mut unreadable = false;
     for path in query_files {
-        let text = match Shared(host.files()).text(&host.cwd().join(path)) {
-            Some(text) => text.replace("\r\n", "\n"),
-            None => {
-                host.error(&format!("{}: not UTF-8; skipped", path.display()));
-                unreadable = true;
-                continue;
-            }
+        let Some(text) = unix_text(host, path) else {
+            host.error(&format!("{}: not UTF-8; skipped", path.display()));
+            unreadable = true;
+            continue;
         };
         let found = workspace.check_queries(path, &text)?;
         if show_types {
@@ -1114,16 +1137,16 @@ fn check_workspace_kept(
     let text_output = args.output_format.for_reader();
     let fixed_files = match args.fix {
         true => {
-            let stream: fn(&mut dyn Host, &str) = match text_output {
-                true => |host, text| host.out(text),
-                false => |host, text| host.err(text),
+            let announce = |host: &mut dyn Host, path: &Path| {
+                let line = format!("Fixed {}\n", path.display());
+                match (common.verbose > 0, text_output) {
+                    (false, _) => {}
+                    (true, true) => host.out(&line),
+                    (true, false) => host.err(&line),
+                }
             };
-            fix_files(
-                host,
-                workspace,
-                &files,
-                (common.verbose > 0).then_some(stream),
-            )?
+            fix_files(host, workspace, &files, announce)?
+                + fix_query_files(host, workspace, &query_files, announce)?
         }
         false => 0,
     };

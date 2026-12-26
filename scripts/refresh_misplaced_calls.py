@@ -104,6 +104,10 @@ QUERIES = [
     "SELECT id FROM users u WHERE EXISTS (SELECT sum(o.id) OVER w FROM orgs o WINDOW w AS (PARTITION BY u.org_id))",
     "SELECT id FROM users ORDER BY sum(id) OVER w",
     "SELECT (SELECT sum(o.id) OVER w FROM orgs o LIMIT 1) AS a FROM users WINDOW w AS (ORDER BY id)",
+    "SELECT o.id, (SELECT count(*) FROM users u WHERE u.id < max(o.id)) AS n FROM orgs o GROUP BY o.id",
+    "SELECT o.id FROM orgs o GROUP BY o.id HAVING EXISTS (SELECT 1 FROM users u WHERE u.id = max(o.id) GROUP BY u.id)",
+    "SELECT o.id FROM orgs o WHERE EXISTS (SELECT count(*) FROM users u WHERE u.id = max(o.id))",
+    "SELECT o.id FROM orgs o WHERE EXISTS (SELECT 1 FROM (SELECT id FROM users) u GROUP BY u.id HAVING count(o.id) = 1)",
 ]
 
 

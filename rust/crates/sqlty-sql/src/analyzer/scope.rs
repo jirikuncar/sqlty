@@ -1,9 +1,12 @@
+use std::rc::Rc;
+
 use sqlparser::ast::{ObjectName, TableFactor, TableWithJoins};
 
 use crate::catalog::FunctionReturn;
 use crate::column::MAX_COLUMNS;
 
-use super::context::Analyzer;
+use super::context::{Analyzer, Barred};
+use super::dialect::SqlDialect;
 use super::names::{object_name, table_key};
 use super::sources::{any_merging_join, derived_table, relation_name, relations, Scope, Source};
 use super::typed::Typed;
@@ -50,6 +53,15 @@ impl<'a> Analyzer<'a> {
     pub(super) fn correlated(&self, scope: &Scope) -> Analyzer<'a> {
         let mut inner = self.clone();
         inner.outer = scope.with_outer(&self.outer);
+        if let Some(clause) = inner.barring.take() {
+            inner.barred = Some(Rc::new(Barred {
+                parent: inner.barred,
+                sources: self.outer.len()..inner.outer.len(),
+                clause,
+            }));
+        } else if self.dialect == SqlDialect::Sqlite {
+            inner.barred = None;
+        }
         inner
     }
 

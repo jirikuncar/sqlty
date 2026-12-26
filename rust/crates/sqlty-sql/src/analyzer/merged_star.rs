@@ -184,9 +184,9 @@ impl Analyzer<'_> {
                 columns
             }
             _ => {
-                let swap = self.dialect == SqlDialect::MySql && side == Side::Right;
+                let swap = matches!(self.dialect, SqlDialect::MySql(_)) && side == Side::Right;
                 let mut ordered = pairs;
-                if self.dialect == SqlDialect::MySql {
+                if matches!(self.dialect, SqlDialect::MySql(_)) {
                     ordered.sort_by_key(|&(l, r)| if swap { r } else { l });
                 }
                 let (first, second) = if swap {

@@ -105,6 +105,7 @@ stale-type = "error"
 | [`rerun-backfill`](rules/rerun-backfill.md) | Migration | warn | no | Migration copies rows in a way that fails or duplicates when run again |
 | [`dropped-delete-action`](rules/dropped-delete-action.md) | Migration | warn | no | Migration drops a foreign key with an ON DELETE or ON UPDATE action |
 | [`backfill-without-writer`](rules/backfill-without-writer.md) | Migration | warn | no | Migration backfills a column that the new code does not write |
+| [`unknown-default-volatility`](rules/unknown-default-volatility.md) | Migration | warn | no | Migration adds a column whose default may rewrite the table |
 | [`prefer-identity`](rules/prefer-identity.md) | Schema style | ignore | yes | Migration declares a serial column or a key narrower than `bigint` |
 | [`prefer-text`](rules/prefer-text.md) | Schema style | ignore | no | Migration declares a `varchar` column with a length |
 | [`prefer-timestamptz`](rules/prefer-timestamptz.md) | Schema style | ignore | yes | Migration declares a timestamp column without a time zone |
@@ -116,6 +117,7 @@ stale-type = "error"
 | [`role-password`](rules/role-password.md) | Security | ignore | no | Migration sets a role password in a schema file |
 | [`security-definer-search-path`](rules/security-definer-search-path.md) | Security | ignore | no | SECURITY DEFINER function does not set its `search_path` |
 | [`constant-check`](rules/constant-check.md) | Security | ignore | no | Migration adds a CHECK constraint that every row passes |
+| [`dynamic-execute`](rules/dynamic-execute.md) | Security | ignore | no | PL/pgSQL `EXECUTE` runs SQL that joins in a text parameter unquoted |
 | [`server-access`](rules/server-access.md) | Security | ignore | no | Query reads server files, runs programs or reaches other databases |
 | [`set-role`](rules/set-role.md) | Security | ignore | no | Query changes the role or the user of the session |
 | [`weak-credential-hash`](rules/weak-credential-hash.md) | Security | ignore | no | Query hashes a credential column with md5 or sha1 |

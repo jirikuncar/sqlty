@@ -36,7 +36,7 @@ def names() -> set[str]:
             for read in values["reads"].values()
             for host in ([read] if isinstance(read, str) else read)
         ]
-        hosts += [host for sends in definition.get("sends", []) for host in sends["strict"]]
+        hosts += [host for sends in definition.get("sends", []) for host in sends.get("strict", [])]
         for receiver in definition.get("receivers", []):
             hosts += receiver.get("classes", []) + receiver.get("constructors", [])
             hosts += receiver.get("objects", [])

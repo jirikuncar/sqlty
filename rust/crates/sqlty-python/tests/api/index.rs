@@ -32,6 +32,17 @@ fn a_source_imports_relative_to_the_module_it_is_read_as() {
 }
 
 #[test]
+fn a_module_is_renamed_for_an_importer_of_another_folder() {
+    let module = |name: &str| Arc::new(Module::new(Arc::from("x = 1\n"), name, (3, 14)));
+    let rows = module("rows");
+    assert_eq!(rows.renamed("lib.rows").name(), "lib.rows");
+    assert!(Arc::ptr_eq(&rows.renamed("rows"), &rows));
+    let package = module("lib.__init__");
+    assert_eq!(package.renamed("tools.lib").name(), "tools.lib.__init__");
+    assert!(Arc::ptr_eq(&package.renamed("lib"), &package));
+}
+
+#[test]
 fn a_top_level_module_imports_relative_to_the_root() {
     let source = Source::new(
         "from . import a\nfrom .. import b\nfrom .c import d\n",

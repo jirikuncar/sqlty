@@ -3,9 +3,9 @@ id = "typescript.postgres"
 language = "typescript"
 package = "postgres"
 title = "postgres.js"
-dialects = ["postgres"]
+dialects = ["postgres", "cockroachdb"]
 default = true
-behaviours = ["sends-text", "serializes-booleans", "serializes-dates", "serializes-json"]
+behaviours = ["list-helper", "sends-text", "serializes-booleans", "serializes-dates", "serializes-json"]
 reference = "postgres.js 3.4 README, Data Types and Custom Types; src/types.js serializers"
 docs = "https://github.com/porsager/postgres"
 versions = ">=3.4"

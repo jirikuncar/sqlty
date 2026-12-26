@@ -2,7 +2,7 @@
 id = "python.psycopg"
 language = "python"
 package = "psycopg"
-dialects = ["postgres"]
+dialects = ["postgres", "cockroachdb"]
 default = true
 placeholders = { default = "percent" }
 via = ["cursor"]
@@ -106,3 +106,21 @@ BOX = "str"
 PATH = "str"
 POLYGON = "str"
 CIRCLE = "str"
+
+[[sends]]
+id = "python.psycopg.typed-params"
+reference = "psycopg 3.3 documentation, Adapting basic Python types, and psycopg/types/{datetime,numeric,uuid}.py: each dumper's oid"
+docs = "https://www.psycopg.org/psycopg3/docs/basic/adapt.html"
+versions = ">=3.1"
+reasoning = "psycopg sends these values with the OID of their PostgreSQL type, and a str or None as unknown; an int has the smallest type that holds it, and a datetime or time without a time zone the type without one."
+
+[sends.types]
+bool = "BOOLEAN"
+int = "INT"
+float = "DOUBLE"
+"decimal.Decimal" = "DECIMAL"
+"datetime.date" = "DATE"
+"datetime.datetime" = "TIMESTAMPTZ"
+"datetime.time" = "TIME"
+"datetime.timedelta" = "INTERVAL"
+"uuid.UUID" = "UUID"

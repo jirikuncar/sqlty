@@ -31,6 +31,7 @@ use sqlty_sql::analyzer::{
 
 use crate::checker::{star_finding, unparsed_message};
 use crate::diagnostic::{Diagnostic, Related};
+use crate::edit::Edit;
 use crate::lines::Lines;
 pub use crate::options::Format;
 use crate::options::Options;
@@ -436,6 +437,18 @@ fn detect(source: &str) -> Format {
         .map_or(Format::File, |(_, format)| format)
 }
 
+fn spaced(source: &str, star: &Range<usize>, columns: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let space = |glued: bool| if glued { " " } else { "" };
+    let before = source
+        .get(..star.start)
+        .is_some_and(|text| text.ends_with(word));
+    let after = source
+        .get(star.end..)
+        .is_some_and(|text| text.starts_with(word));
+    format!("{}{columns}{}", space(before), space(after))
+}
+
 fn is_sqlc(rest: &str) -> bool {
     rest.trim_start().starts_with(':')
 }
@@ -493,6 +506,7 @@ pub fn check_queries(
     }
     let names = rules.enabled().intersects(SQL_RULES);
     let mut statements = Vec::new();
+    let mut star_edits: Vec<Vec<Edit>> = Vec::new();
     for query in split(source, format, stem) {
         let body = query.sql.as_str();
         for statement in statement_ranges(body, dialect) {
@@ -529,6 +543,18 @@ pub fn check_queries(
                 schema.is_some_and(|s| !s.absent()),
             ) {
                 report(rule, message, at.clone(), Vec::new());
+                let columns = (schema.filter(|_| embeds.is_empty()))
+                    .map(|schema| parsed.star_columns(schema))
+                    .unwrap_or_default();
+                let edits = (columns.into_iter())
+                    .map(|(star, columns)| {
+                        let star = statement.start + star;
+                        let span = query.file_span(star..star + 1);
+                        Edit::new(span.clone(), spaced(source, &span, &columns))
+                    })
+                    .filter(|edit| source.get(edit.range.clone()) == Some("*"))
+                    .collect();
+                star_edits.push(edits);
             }
             for slice in &query.slices {
                 if !slice.in_list && statement.contains(&slice.span.start) {
@@ -583,6 +609,10 @@ pub fn check_queries(
                 report(diagnostic.rule, message, span, related);
             }
         }
+    }
+    let starred = |found: &&mut Diagnostic| found.rule == Rule::SelectStar;
+    for (diagnostic, edits) in found.iter_mut().filter(starred).zip(star_edits) {
+        diagnostic.fix = edits;
     }
     found.sort_by_key(|diagnostic| diagnostic.span.start);
     apply_sql(&sql_ignores(source, &statements), found, rules)

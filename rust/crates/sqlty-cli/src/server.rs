@@ -116,6 +116,14 @@ impl Workspace for RustWorkspace {
         self.baseline.is_none() && self.workspace.changed().is_ok()
     }
 
+    fn buffer(&mut self, path: &Path, text: &str) {
+        self.workspace.update(path, text);
+    }
+
+    fn closed(&mut self, path: &Path) -> bool {
+        self.workspace.reread(&[path.to_path_buf()]).is_none() && self.workspace.changed().is_ok()
+    }
+
     fn completion(&mut self, path: &Path) -> Option<CompletionContext> {
         let found = self.workspace.completion(path)?;
         Some(CompletionContext {
@@ -206,6 +214,7 @@ impl Baseline {
                 text: Arc::from(text),
                 module: None,
                 names: Vec::new(),
+                nested: Default::default(),
                 settings: workspace.settings(path)?,
             },
             workspace,
@@ -298,6 +307,7 @@ impl Baseline {
                     severity: severity(found.severity),
                     start: if same { found.span.start } else { 0 },
                     end: if same { found.span.end } else { 0 },
+                    line: found.line,
                     fix: Vec::new(),
                     source: Some("sqlty breaking (backward)".to_string()),
                     related: Vec::new(),
@@ -320,6 +330,7 @@ impl breaking::Queries for Buffer<'_> {
             text: Arc::clone(&self.file.text),
             module: self.file.module.clone(),
             names: self.file.names.clone(),
+            nested: Default::default(),
             settings: Arc::clone(&self.file.settings),
         }])
     }
@@ -343,6 +354,7 @@ fn diagnostic(found: sqlty_python::checker::Diagnostic) -> Diagnostic {
         severity: severity(found.severity),
         start: found.span.start,
         end: found.span.end,
+        line: found.line,
         fix: found
             .fix
             .into_iter()

@@ -10,7 +10,7 @@ fn every_name_round_trips() {
 
 #[test]
 fn names_are_case_insensitive_with_aliases() {
-    assert_eq!("PostgreSQL".parse(), Ok(SqlDialect::Postgres));
+    assert_eq!("PostgreSQL".parse(), Ok(SqlDialect::POSTGRES));
     assert_eq!("TSQL".parse(), Ok(SqlDialect::Other("mssql")));
 }
 

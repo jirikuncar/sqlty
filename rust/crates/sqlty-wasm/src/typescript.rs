@@ -28,6 +28,7 @@ pub(crate) fn driver_of(dialect: &str) -> Result<Driver, String> {
 
 pub(crate) struct Types<'t> {
     driver: Driver,
+    dialect: Option<SqlDialect>,
     types: &'t BTreeMap<String, String>,
 }
 
@@ -53,6 +54,7 @@ impl TypeScript {
         }
         Ok(Types {
             driver,
+            dialect: dialect.parse().ok(),
             types: &self.types,
         })
     }
@@ -121,12 +123,7 @@ impl Types<'_> {
     }
 
     fn scalar(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
-        let dialect = self
-            .driver
-            .dialects
-            .first()
-            .and_then(|d| d.parse::<SqlDialect>().ok());
-        first(self.driver.read(name, kind(dialect, name)))
+        first(self.driver.read(name, kind(self.dialect, name)))
             .or_else(|| self.driver.class(stored(python?)))
             .or_else(|| self.driver.otherwise())
     }

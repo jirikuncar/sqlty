@@ -91,7 +91,10 @@ impl Analyzer<'_> {
     }
 
     fn grouped(&self, select: &Select, scope: &Scope) -> Option<Grouped> {
-        if !self.diag.enabled() || self.dialect != SqlDialect::Postgres || !self.judges_names() {
+        if !self.diag.enabled()
+            || !matches!(self.dialect, SqlDialect::Postgres(_))
+            || !self.judges_names()
+        {
             return None;
         }
         let GroupByExpr::Expressions(keys, _) = &select.group_by else {

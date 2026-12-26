@@ -366,11 +366,13 @@ def test_server_checks_and_fixes_a_buffer(tmp_path: Path, baseline: str | None) 
         }
 
         here = {"textDocument": {"uri": uri}, "range": diagnostic["range"]}
-        [quick_fix] = server.request(
+        [quick_fix, ignore] = server.request(
             "textDocument/codeAction", {**here, "context": {"diagnostics": []}}
         )
         [edit] = quick_fix["edit"]["documentChanges"][0]["edits"]
         assert edit["newText"] == "tuple[float | None]"
+        [edit] = ignore["edit"]["documentChanges"][0]["edits"]
+        assert edit["newText"] == "  # sqlty: ignore[narrow-type]"
 
         fix_all = {**here, "context": {"diagnostics": [], "only": ["source.fixAll"]}}
         [action] = server.request("textDocument/codeAction", fix_all)

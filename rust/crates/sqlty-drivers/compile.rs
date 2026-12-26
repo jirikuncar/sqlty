@@ -15,9 +15,11 @@ const PLACEHOLDERS: [(&str, &str); 3] = [
     ("percent-or-native", "PercentOrNative"),
 ];
 
-const BEHAVIOURS: [(&str, &str); 16] = [
+const BEHAVIOURS: [(&str, &str); 18] = [
     ("dates-with-offset", "DatesWithOffset"),
     ("dialect-bound", "DialectBound"),
+    ("json-codecs", "JsonCodecs"),
+    ("list-helper", "ListHelper"),
     ("lone-value", "LoneValue"),
     ("named-params", "NamedParams"),
     ("none-is-no-params", "NoneIsNoParams"),
@@ -231,7 +233,10 @@ struct Values {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Sends {
+    #[serde(default)]
     strict: Vec<String>,
+    #[serde(default)]
+    types: std::collections::BTreeMap<String, String>,
 }
 
 struct Parsed {
@@ -305,8 +310,12 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
             ));
         }
     }
-    if let Some(sends) = file.sends.iter().find(|sends| sends.strict.is_empty()) {
-        return Err(format!("{}: strict is empty", sends.source.id));
+    if let Some(sends) = file
+        .sends
+        .iter()
+        .find(|sends| sends.strict.is_empty() && sends.types.is_empty())
+    {
+        return Err(format!("{}: declares no strict or types", sends.source.id));
     }
     for style in head.placeholders.values() {
         let style = style.as_str().unwrap_or_default();
@@ -587,9 +596,10 @@ fn generate(drivers: &[Parsed]) -> String {
         }
         out.push_str("        ],\n        sends: &[\n");
         for sends in &driver.file.sends {
+            let types: Vec<(&String, &String)> = sends.types.iter().collect();
             let _ = writeln!(
                 out,
-                "            Sends {{ id: {:?}, strict: &{:?} }},",
+                "            Sends {{ id: {:?}, strict: &{:?}, types: &{types:?} }},",
                 sends.source.id, sends.strict
             );
         }

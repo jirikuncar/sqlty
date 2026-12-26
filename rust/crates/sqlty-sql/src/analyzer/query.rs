@@ -21,7 +21,7 @@ use super::expr::is_field_star;
 use super::facts::Facts;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
-use super::misplaced_calls::window_definitions;
+use super::misplaced_calls::{window_definitions, Clause};
 use super::names::{alias_name, column_name, object_name, rename_columns};
 use super::params::Collector;
 use super::sources::{any_merging_join, Scope, Table};
@@ -57,7 +57,7 @@ impl<'a> Analyzer<'a> {
                         let merged = merge_source(stmt);
                         let joined = joined_tables(stmt)
                             .or(merged.as_deref())
-                            .filter(|_| self.dialect == SqlDialect::Postgres)
+                            .filter(|_| matches!(self.dialect, SqlDialect::Postgres(_)))
                             .and_then(|from| Some((from, self.scope_of(from).ok()?)));
                         let (analyzer, scope) = match joined {
                             Some((from, (mut analyzer, sources))) => {
@@ -131,6 +131,10 @@ impl<'a> Analyzer<'a> {
             }
             each(&inner, cte);
             let columns_of = |inner: &Self, collector| -> Inferred<Vec<Column>> {
+                let mut inner = inner.clone();
+                if self.dialect == SqlDialect::Sqlite {
+                    inner.barred = None;
+                }
                 let mut columns = inner
                     .query_columns(&cte.query, collector)?
                     .unwrap_or_else(|| vec![Column::unknown("*")]);
@@ -167,9 +171,11 @@ impl<'a> Analyzer<'a> {
             let key = (!recursive)
                 .then(|| inner.output_key(&cte.query, &columns))
                 .flatten();
+            let single = !recursive && inner.diag.enabled() && inner.at_most_one(&cte.query);
             inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
             inner.virtuals.insert(name.clone(), columns);
             inner.virtuals.set_key(&name, key);
+            inner.virtuals.set_single(&name, single);
             inner.virtuals.set_carried(&name, carried);
         }
         Ok(inner)
@@ -204,15 +210,7 @@ impl<'a> Analyzer<'a> {
             | SetExpr::Delete(stmt)
             | SetExpr::Merge(stmt) => self.statement_columns(stmt, collector),
             body => {
-                let keys = match &query.order_by {
-                    Some(order_by) => match &order_by.kind {
-                        OrderByKind::Expressions(keys) => {
-                            keys.iter().map(|key| &key.expr).collect()
-                        }
-                        OrderByKind::All(_) => Vec::new(),
-                    },
-                    None => Vec::new(),
-                };
+                let keys = order_keys(query);
                 if let (SetExpr::Select(select), false) = (body, keys.is_empty()) {
                     self.check_clause_names(select, &keys)?;
                     self.check_distinct_on(select, &keys);
@@ -222,8 +220,9 @@ impl<'a> Analyzer<'a> {
                 }
                 let columns = self.set_columns(body, collector.as_deref_mut())?;
                 if let Some(columns) = &columns {
-                    self.check_positions("ORDER BY", keys, columns);
+                    self.check_positions("ORDER BY", keys.iter().copied(), columns);
                 }
+                self.check_constant_keys("ORDER BY", &keys);
                 self.check_limit(query, &Scope::new());
                 if let Some(collector) = collector {
                     collector.collect(self, |plain, out| plain.limit_params(query, out));
@@ -266,7 +265,7 @@ impl<'a> Analyzer<'a> {
 
     fn aliases_in_keys<'s>(&self, aliases: &'s [&'s str]) -> &'s [&'s str] {
         match self.dialect {
-            SqlDialect::Sqlite | SqlDialect::MySql => aliases,
+            SqlDialect::Sqlite | SqlDialect::MySql(_) => aliases,
             _ => &[],
         }
     }
@@ -319,19 +318,23 @@ impl<'a> Analyzer<'a> {
             } else {
                 &[]
             };
+            analyzer.barring = Some(Clause::Joins);
             for condition in conditions {
                 analyzer.check_references(condition, &scope);
             }
+            analyzer.barring = Some(Clause::Where);
             if let Some(condition) = &select.selection {
                 analyzer.check_references_besides(condition, &scope, in_where);
             }
+            analyzer.barring = Some(Clause::GroupBy);
             for key in keys {
                 analyzer.check_references_besides(key, &scope, in_keys);
             }
-            if let (Some(having), SqlDialect::Postgres) = (&select.having, self.dialect) {
+            analyzer.barring = None;
+            if let (Some(having), SqlDialect::Postgres(_)) = (&select.having, self.dialect) {
                 analyzer.check_references(having, &scope);
             }
-            if self.dialect == SqlDialect::Postgres {
+            if matches!(self.dialect, SqlDialect::Postgres(_)) {
                 for spec in window_definitions(select).filter_map(|(spec, _)| spec) {
                     for expr in spec
                         .partition_by
@@ -343,6 +346,7 @@ impl<'a> Analyzer<'a> {
                 }
             }
             analyzer.check_grouping(select, &scope);
+            analyzer.check_grouped_constants(select);
             analyzer.check_misplaced_calls(select, &scope);
             analyzer.check_fanout(select, &scope);
             analyzer.check_cross_join(select, &scope);
@@ -361,6 +365,9 @@ impl<'a> Analyzer<'a> {
             Some(&select.from),
             Some(keyword),
         )?;
+        if let (Some(having), SqlDialect::Sqlite) = (&select.having, self.dialect) {
+            analyzer.check_rejected(having, &scope);
+        }
         if let GroupByExpr::Expressions(keys, _) = &select.group_by {
             self.check_positions("GROUP BY", grouping_keys(keys), &columns);
         }
@@ -376,7 +383,7 @@ impl<'a> Analyzer<'a> {
         if !self.diag.enabled() || columns.iter().any(Column::is_unknown_star) {
             return;
         }
-        let negative = self.dialect != SqlDialect::MySql;
+        let negative = !matches!(self.dialect, SqlDialect::MySql(_));
         for key in keys {
             let Some(n) = position(key, self.dialect) else {
                 continue;
@@ -403,6 +410,9 @@ impl<'a> Analyzer<'a> {
     ) -> Inferred<Option<Vec<Column>>> {
         let mut branches = Vec::new();
         for (branch, closed) in set_leaves(body) {
+            if let SetExpr::Values(values) = branch {
+                self.check_row_lengths(values);
+            }
             if let (SetExpr::Values(values), Some(collector)) = (branch, collector.as_deref_mut()) {
                 collector.collect(self, |plain, out| plain.values_params(values, out));
             }
@@ -527,7 +537,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn types_values(&self) -> bool {
         matches!(
             self.dialect,
-            SqlDialect::Postgres | SqlDialect::MySql | SqlDialect::Sqlite
+            SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
         )
     }
 
@@ -557,7 +567,7 @@ impl<'a> Analyzer<'a> {
             }
             columns.push(Column::from_typed(
                 match self.dialect {
-                    SqlDialect::MySql => format!("column_{index}"),
+                    SqlDialect::MySql(_) => format!("column_{index}"),
                     _ => format!("column{}", index + 1),
                 },
                 common_of(types, self.dialect).unwrap_or(Typed::UNKNOWN),
@@ -604,7 +614,7 @@ impl<'a> Analyzer<'a> {
         let source = self.source.clone().filter(|_| {
             items.iter().any(|item| {
                 matches!(item, SelectItem::UnnamedExpr(expr)
-                    if self.dialect == SqlDialect::MySql
+                    if matches!(self.dialect, SqlDialect::MySql(_))
                         || !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)))
             })
         });
@@ -618,7 +628,9 @@ impl<'a> Analyzer<'a> {
         let mut columns = Vec::new();
         let mut rules = self.explain.as_ref().map(|_| Vec::new());
         let mut lockstep_facts;
-        let facts = if self.dialect == SqlDialect::Postgres && self.set_returning_items(items) > 1 {
+        let facts = if matches!(self.dialect, SqlDialect::Postgres(_))
+            && self.set_returning_items(items) > 1
+        {
             lockstep_facts = self.facts.clone();
             lockstep_facts.lockstep = true;
             &lockstep_facts
@@ -738,10 +750,10 @@ impl<'a> Analyzer<'a> {
 
     fn warn_empty_star(&self, from: Option<&[TableWithJoins]>) {
         let database = match self.dialect {
-            SqlDialect::Postgres => "PostgreSQL",
-            SqlDialect::MySql => "MySQL",
-            SqlDialect::Sqlite => "SQLite",
-            SqlDialect::Other("duckdb") => "DuckDB",
+            SqlDialect::Postgres(_)
+            | SqlDialect::MySql(_)
+            | SqlDialect::Sqlite
+            | SqlDialect::Other("duckdb") => self.dialect.database(),
             _ => return,
         };
         if from.is_some_and(<[_]>::is_empty) {
@@ -1001,6 +1013,13 @@ pub(super) fn shorten(text: &str) -> String {
     match text.char_indices().nth(MAX) {
         Some((end, _)) => format!("{}...", &text[..end]),
         None => text.to_string(),
+    }
+}
+
+pub(super) fn order_keys(query: &Query) -> Vec<&Expr> {
+    match query.order_by.as_ref().map(|order_by| &order_by.kind) {
+        Some(OrderByKind::Expressions(keys)) => keys.iter().map(|key| &key.expr).collect(),
+        _ => Vec::new(),
     }
 }
 

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use lsp_types::{
     CodeActionOrCommand, CodeActionParams, CompletionParams, GotoDefinitionParams,
     GotoDefinitionResponse, Hover, HoverParams, PositionEncodingKind, SignatureHelp,
@@ -7,9 +9,10 @@ use serde_json::Value;
 use sqlty_python::locate::{self, Queries};
 use sqlty_python::queries;
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_python::suppress::IgnoreLines;
 use sqlty_python::tagged::Tags;
 
-use crate::editor::LineIndex;
+use crate::editor::{self, LineIndex};
 use crate::model::CompletionContext;
 use crate::session::Document;
 
@@ -71,7 +74,7 @@ pub(crate) fn complete(
     let at = At::new(document, tags, &params.text_document_position, encoding)?;
     let (context, schema) = (at.context, at.context.schema.as_deref());
     let found = locate::complete(&at.queries()?, at.offset, &context.dialect, schema, LIMIT)?;
-    Some(crate::editor::completion(found, &at.index, edit_range))
+    Some(editor::completion(found, &at.index, edit_range))
 }
 
 pub(crate) fn hover(
@@ -88,7 +91,7 @@ pub(crate) fn hover(
     )?;
     let (context, schema) = (at.context, at.context.schema.as_deref());
     let found = locate::hover(&at.queries()?, at.offset, &context.dialect, schema)?;
-    Some(crate::editor::hover(found, &at.index))
+    Some(editor::hover(found, &at.index))
 }
 
 pub(crate) fn signature_help(
@@ -105,7 +108,7 @@ pub(crate) fn signature_help(
     )?;
     let (context, schema) = (at.context, at.context.schema.as_deref());
     let found = locate::signature_help(&at.queries()?, at.offset, &context.dialect, schema)?;
-    Some(crate::editor::signature_help(&found))
+    Some(editor::signature_help(&found))
 }
 
 pub(crate) fn definition(
@@ -136,7 +139,7 @@ pub(crate) fn definition(
             schema_sql,
         ),
     }?;
-    crate::editor::location(
+    editor::location(
         found,
         &position.text_document.uri,
         &at.index,
@@ -166,11 +169,25 @@ pub(crate) fn quick_fixes(
         index.offset(params.range.start),
         index.offset(params.range.end),
     );
-    diagnostics
+    let found: Vec<_> = diagnostics
         .iter()
         .filter(|d| d.start <= end && start <= d.end)
-        .filter_map(|d| {
-            crate::editor::quick_fix(d, &params.text_document.uri, Some(*version), &index)
+        .collect();
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let (uri, version) = (&params.text_document.uri, Some(*version));
+    let sql = uri.path().as_str().ends_with(".sql");
+    let lines = IgnoreLines::new(&document.text, sql);
+    let mut ignored = BTreeSet::new();
+    found
+        .into_iter()
+        .flat_map(|d| {
+            let fix = editor::quick_fix(d, uri, version, &index);
+            let ignore = (ignored.insert((d.line, &d.rule)))
+                .then(|| editor::ignore_fix(d, uri, version, &index, &lines))
+                .flatten();
+            fix.into_iter().chain(ignore)
         })
         .map(CodeActionOrCommand::CodeAction)
         .collect()

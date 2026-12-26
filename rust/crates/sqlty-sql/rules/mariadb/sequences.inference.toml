@@ -1,0 +1,23 @@
+# MariaDB sequence functions. NEXT VALUE FOR and PREVIOUS VALUE FOR are read as NEXTVAL and LASTVAL.
+
+[[function]]
+id = "mariadb.sequences.nextval"
+function = "NEXTVAL"
+dialects = ["mariadb"]
+type = "@sequence(0)"
+nullability = "non-null"
+reference.mariadb = "MariaDB Server 12.3 documentation, Sequences, NEXT VALUE for sequence_name"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-structure/sequences/sequence-functions/next-value-for-sequence_name"
+reasoning = "The next value of the sequence: BIGINT, or BIGINT UNSIGNED for an unsigned sequence, never NULL."
+
+[[function]]
+id = "mariadb.sequences.lastval"
+functions = ["LASTVAL", "SETVAL"]
+dialects = ["mariadb"]
+type = "@sequence(0)"
+nullability = "nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Sequences, PREVIOUS VALUE FOR sequence_name and SETVAL"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-structure/sequences/sequence-functions/previous-value-for-sequence_name"
+reasoning = "LASTVAL is NULL before the session's first NEXTVAL of the sequence, and SETVAL is NULL when it does not move the sequence."

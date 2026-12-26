@@ -31,7 +31,7 @@ connection, when the file binds the receiver to `psycopg.connect(...)`,
 `rustmy.aio.create_pool(...)`, `<connection>.cursor()`, `<pool>.acquire()` or a
 driver class annotation, the `execute` and
 `scalar` helpers of `sqlty.drivers.psycopg`, a Django cursor and `Model.objects.raw`, and
-SQLAlchemy's `execute(text(query))`, with its parameters when they are a dict literal. The query is read as a helper's is, each
+SQLAlchemy's `execute`, `scalar`, `scalars`, `stream` and `stream_scalars` of `text(query)`, with its parameters when they are a dict literal. The query is read as a helper's is, each
 variant of one built in branches on its own. A single value passed
 as a driver call's parameters, `execute(query, user_id)`, is reported too: the
 driver raises `TypeError` and wants a sequence, `(user_id,)`. sqlite3 (and so
@@ -57,7 +57,11 @@ from a checked module, a call of a known class (`date(...)`, `UUID(...)`). An ar
 text the server reads as the parameter's type, so on PostgreSQL a `str` literal, or a name
 bound once to one, is checked as the server reads it: text an integer, `numeric`, `real`,
 `double precision`, `boolean`, `uuid`, date, time or `interval` parameter rejects, such as
-`"abc"` for an integer, and a value outside an enum or `CHECK (col IN (...))`. A member of
+`"abc"` for an integer, text that is no JSON for a `json` or `jsonb` parameter
+(`"{not json"`, `'{"a": NaN}'`), text that is no array literal for an array one (`"[1,2]"`,
+where PostgreSQL reads `"{1,2}"`), and a value outside an enum or `CHECK (col IN (...))`.
+The items of an array literal are not read, nor is JSON text passed to asyncpg, which a
+codec set with `set_type_codec` may encode. A member of
 a `str` enum the module defines is checked as its value, and a name annotated with the
 class as each of its members' values. Date, time
 and interval text is reported only when it holds no value at all (`"not a date"`) or is an
@@ -67,7 +71,8 @@ interchangeable. On PostgreSQL a `bool` is not a number and an `int` is not a
 `boolean`, since the server has no implicit cast between them; MySQL takes
 either. asyncpg encodes each argument as its parameter's type: it takes a
 `bool` for a number, but not a `str` for a number, a date or time, `bytes` or a list. A parameter with an explicit cast (`%s::text`) takes
-anything. `None` is reported only for a parameter stored in a `NOT NULL`
+anything. The other operand of an operator says what an untyped value would be, but psycopg
+sends a `date` as a date, so `day > %s - 7` takes one as well as an `int`. `None` is reported only for a parameter stored in a `NOT NULL`
 column. SQLite is dynamically typed: with `dialect = "sqlite"` only `None` is
 checked.
 

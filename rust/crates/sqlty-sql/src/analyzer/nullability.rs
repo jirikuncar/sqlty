@@ -387,7 +387,7 @@ fn contains_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
             let name = function_name(func);
             let args = positional_args(&func.args);
             let scalar_min_max = matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2;
-            let mysql_any_value = dialect == SqlDialect::MySql && name == "ANY_VALUE";
+            let mysql_any_value = matches!(dialect, SqlDialect::MySql(_)) && name == "ANY_VALUE";
             (func.over.is_none()
                 && !scalar_min_max
                 && !mysql_any_value
@@ -720,7 +720,7 @@ impl<'a> Analyzer<'a> {
         let Some(resolved) = self.resolve_reference(expr, scope) else {
             return false;
         };
-        if self.dialect == SqlDialect::MySql
+        if matches!(self.dialect, SqlDialect::MySql(_))
             && self.declared_nullability(&resolved) == Nullability::NonNull
         {
             return false;
@@ -785,7 +785,7 @@ impl<'a> Analyzer<'a> {
         let temporal = target.starts_with("DATE") || target.starts_with("TIME") || target == "YEAR";
         let text = (target.starts_with("CHAR") || target.starts_with("NCHAR"))
             && !target.contains("BINARY");
-        self.dialect == SqlDialect::MySql
+        matches!(self.dialect, SqlDialect::MySql(_))
             && (temporal || text)
             && self.expr(inner, scope).is_ok_and(|typed| {
                 if temporal {
@@ -925,7 +925,7 @@ impl<'a> Analyzer<'a> {
             _ => self.operand_nullability(inner, scope, facts),
         };
         let typed = |operand: &Expr| Ok(self.operand_typed(spine, levels, at, operand, scope));
-        if self.dialect == SqlDialect::MySql
+        if matches!(self.dialect, SqlDialect::MySql(_))
             && matches!(op, Plus | Minus)
             && [left, right]
                 .iter()
@@ -1049,7 +1049,7 @@ impl<'a> Analyzer<'a> {
         facts: &Facts,
     ) -> Nullability {
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
-        let by_pattern = self.dialect == SqlDialect::Postgres
+        let by_pattern = matches!(self.dialect, SqlDialect::Postgres(_))
             && from.is_some_and(|from| {
                 !matches!(self.expr(from, scope), Ok(typed) if python_kind(&typed) == Some("int"))
             });
@@ -1194,7 +1194,7 @@ impl<'a> Analyzer<'a> {
         let all_positional = arg_list(&func.args).len() == args.len();
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
         let first = || args.first().map_or(Nullability::Unknown, |arg| of(arg));
-        let postgres = self.dialect == SqlDialect::Postgres;
+        let postgres = matches!(self.dialect, SqlDialect::Postgres(_));
 
         let declared = |nullability| {
             !matches!(
@@ -1230,7 +1230,7 @@ impl<'a> Analyzer<'a> {
         if name == "ARRAY" && matches!(func.args, FunctionArguments::Subquery(_)) {
             return Nullability::NonNull;
         }
-        if self.dialect == SqlDialect::MySql
+        if matches!(self.dialect, SqlDialect::MySql(_))
             && matches!(name.as_str(), "BIT_AND" | "BIT_OR" | "BIT_XOR")
         {
             return Nullability::NonNull;
@@ -1250,7 +1250,7 @@ impl<'a> Analyzer<'a> {
         if matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2 {
             return any_nullable(args.iter().map(|arg| of(arg)));
         }
-        if self.dialect == SqlDialect::MySql && name == "ANY_VALUE" && !facts.one_group {
+        if matches!(self.dialect, SqlDialect::MySql(_)) && name == "ANY_VALUE" && !facts.one_group {
             let rows = facts.ungrouped_rows();
             return args.first().map_or(Nullability::Unknown, |arg| {
                 self.nullability(arg, scope, &rows)
@@ -1294,7 +1294,7 @@ impl<'a> Analyzer<'a> {
         match name.as_str() {
             "NVL" if self.coalesces_checked_group(&args, scope, facts) => Nullability::NonNull,
             "NVL" => all_nullable(args.iter().map(|arg| of(arg))),
-            "IF" | "IIF" if args.len() == 3 => any_nullable([of(args[1]), of(args[2])]),
+            "IF" | "IIF" | "NVL2" if args.len() == 3 => any_nullable([of(args[1]), of(args[2])]),
             "LAG" | "LEAD" => match args.as_slice() {
                 [value, _, default] => any_nullable([of(value), of(default)]),
                 _ => Nullability::Nullable,

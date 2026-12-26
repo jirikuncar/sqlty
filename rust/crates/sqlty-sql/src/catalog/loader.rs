@@ -15,13 +15,14 @@ use crate::values::{self, Value};
 use super::alter::named_not_null;
 use super::columns::{
     apply_check, column_named, discriminating, is_rowid_type, mark_loose_primary_key,
-    mark_primary_key, merge_columns, nonnull_groups, raw_column, unique_key, RawColumn,
+    mark_primary_key, merge_columns, nonnull_groups, raw_column, unique_columns, unique_key,
+    RawColumn,
 };
 use super::names::{fold, key_of, parts, type_key};
 use super::policies;
 use super::state::{
     forget_values, name_check, primary_key, Commented, Loader, Op, OpKind, RawForeignKey,
-    RawFunction, RawReturn, RawTable, RawUnique, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
+    RawFunction, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
 };
 use super::view_writes::{self, Shape, ViewKind};
 use crate::column::{Column, Nullability, MAX_COLUMNS};
@@ -151,6 +152,13 @@ impl Loader {
                     return false;
                 };
                 self.change_table(key, |table| table.unique.push(unique.clone()));
+                false
+            }
+            OpKind::UnreadKey(name) => {
+                let Some(key) = self.table_key(name, &path) else {
+                    return false;
+                };
+                self.change_table(key, |table| table.unread_keys = true);
                 false
             }
             OpKind::Index(name, index) => {
@@ -317,6 +325,7 @@ impl Loader {
             return Some(true);
         }
         table.unknown |= from_table.unknown;
+        table.unread_keys = true;
         let copied = from_table.columns.iter().map(|column| RawColumn {
             at: 0..0,
             ..column.clone()
@@ -399,6 +408,7 @@ impl Loader {
                 return Some(true);
             }
             table.unknown |= parent_table.unknown;
+            table.unread_keys = true;
             merge_columns(&mut table.columns, parent_table.columns.clone());
             for constraint in &parent_table.not_null {
                 if constraint.inherit {
@@ -429,7 +439,7 @@ impl Loader {
             true,
             Some(CreateTableLikeKind::Parenthesized(like) | CreateTableLikeKind::Plain(like)),
         ) = (
-            self.postgres || self.dialect == SqlDialect::MySql,
+            self.postgres || matches!(self.dialect, SqlDialect::MySql(_)),
             &create.like,
         ) {
             let source = parts(&like.name, self.dialect);
@@ -569,14 +579,7 @@ impl Loader {
 
     fn collect_unique(&self, table: &mut RawTable, create: &CreateTable) {
         for def in &create.columns {
-            for option in &def.options {
-                if let ColumnOption::Unique(_) = option.option {
-                    table.unique.push(RawUnique {
-                        name: option.name.as_ref().map(|name| fold(name, self.dialect)),
-                        columns: vec![fold(&def.name, self.dialect)],
-                    });
-                }
-            }
+            table.unique.extend(unique_columns(def, self.dialect));
         }
         for constraint in &create.constraints {
             if let TableConstraint::Unique(unique) = constraint {
@@ -741,7 +744,7 @@ impl Loader {
                     };
                     (column.python_type, column.sql_type) = typed(sql.to_string(), None, dialect);
                 }
-                if dialect != SqlDialect::MySql {
+                if !matches!(dialect, SqlDialect::MySql(_)) {
                     column.nullability = Nullability::Nullable;
                 }
             }

@@ -102,6 +102,20 @@ impl Module {
         &self.name
     }
 
+    /// The module as an importer of another folder reads it, by the dotted path `name`, which
+    /// its relative imports start from.
+    pub fn renamed(self: &Arc<Self>, name: &str) -> Arc<Self> {
+        let (own, init) = match self.name.strip_suffix(".__init__") {
+            Some(own) => (own, ".__init__"),
+            None => (&*self.name, ""),
+        };
+        if own == name {
+            return Arc::clone(self);
+        }
+        let name = format!("{name}{init}");
+        Arc::new(Module::new(Arc::clone(&self.text), &name, self.version))
+    }
+
     /// Whether the module imports a name `as` another, which may alias a helper.
     pub fn imports_as(&self) -> bool {
         *self

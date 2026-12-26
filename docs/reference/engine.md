@@ -24,15 +24,17 @@ Wheels include the compiled extension; building from source needs a
 ## Dialects
 
 `dialect` picks the sqlparser-rs dialect that reads queries and schemas:
-`postgres` (default), `mysql`, `sqlite`, and any other name sqlparser-rs
+`postgres` (default), `mysql`, `sqlite`, `mariadb`, `cockroachdb`, and any other name sqlparser-rs
 knows (`bigquery`, `snowflake`, `duckdb`, `clickhouse`, `mssql` or `tsql`,
 `redshift`, `oracle`, ..., and `generic` for generic SQL). An unknown name is an
 error that lists the valid ones: a typo such as `postgress` would otherwise read
 queries as generic SQL. Type names are
 spelled the PostgreSQL way, so `INT64` expands to `BIGINT` and `NUMBER` to
 `DECIMAL`. PostgreSQL, MySQL and SQLite are specified by the test suite; so are
-DuckDB's type mapping and function catalog; the others work on a best-effort
-basis. `generic` types functions and operators as
+DuckDB's type mapping and function catalog. `mariadb` reads queries as `mysql` and
+`cockroachdb` as `postgres`, with their own functions, types and syntax (`RETURNING` and
+sequences; `UPSERT`, `AS OF SYSTEM TIME` and eight-byte `INT`), and are specified by the
+test suite too; the others work on a best-effort basis. `generic` types functions and operators as
 PostgreSQL does, and the ones PostgreSQL lacks, such as `IF` and `IIF`, as MySQL
 or SQLite does.
 

@@ -12,6 +12,17 @@ use crate::frozen::Table;
 
 pub use super::aliases::TypingAliases;
 pub use crate::imports::TYPING_MODULES;
+const CONTAINERS: [&str; 9] = [
+    "AbstractSet",
+    "Collection",
+    "Iterable",
+    "Mapping",
+    "MutableMapping",
+    "MutableSequence",
+    "MutableSet",
+    "Sequence",
+    "Set",
+];
 pub const QUALIFIERS: [&str; 3] = ["ReadOnly", "Required", "NotRequired"];
 
 /// What a name stands for: the value of an alias, read in `source`, or a type.
@@ -302,6 +313,50 @@ impl<'a> Resolver<'a> {
             }
             _ => None,
         }
+    }
+
+    /// Whether no value of the annotation `node` is `None`; false if unknown. Unlike
+    /// [`Resolver::resolve`], it reads the abstract containers, which are no row types.
+    #[recursive::recursive]
+    pub fn excludes_none(&self, node: &Expr, source: &str, names: &dyn Names) -> bool {
+        let all = |members: &[Expr]| {
+            !members.is_empty()
+                && (members.iter()).all(|member| self.excludes_none(member, source, names))
+        };
+        match node {
+            Expr::StringLiteral(text) => {
+                let value = crate::parse::text(text, source);
+                let inner = py_strip(&value);
+                crate::parse::expression(inner)
+                    .is_some_and(|parsed| self.excludes_none(&parsed.syntax().body, inner, names))
+            }
+            Expr::BinOp(op) if op.op == Operator::BitOr => {
+                self.excludes_none(&op.left, source, names)
+                    && self.excludes_none(&op.right, source, names)
+            }
+            Expr::Subscript(sub) if is_name(&sub.value, "Annotated", self.aliases) => {
+                all(slice_items(&sub.slice).get(..1).unwrap_or_default())
+            }
+            Expr::Subscript(sub) if is_name(&sub.value, "Union", self.aliases) => {
+                all(slice_items(&sub.slice))
+            }
+            Expr::Subscript(sub) if self.is_container(&sub.value) => true,
+            _ => {
+                self.is_container(node)
+                    || self
+                        .resolve(node, source, names)
+                        .is_some_and(|ty| ty.excludes_none())
+            }
+        }
+    }
+
+    fn is_container(&self, node: &Expr) -> bool {
+        qualname(node, self.imports).is_some_and(|name| {
+            name.rsplit_once('.').is_some_and(|(module, class)| {
+                (module == "collections.abc" || TYPING_MODULES.contains(&module))
+                    && CONTAINERS.contains(&class)
+            })
+        })
     }
 
     fn union<'e>(

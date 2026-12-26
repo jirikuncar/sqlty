@@ -1,4 +1,5 @@
 use std::borrow::BorrowMut;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,6 +19,8 @@ pub struct File {
     pub module: Option<String>,
     /// The module names its helpers are imported by.
     pub names: Vec<String>,
+    /// The dotted path the scripts of each folder above it import it by.
+    pub nested: BTreeMap<PathBuf, String>,
     /// What it is checked with.
     pub settings: Arc<FileSettings>,
 }
@@ -141,7 +144,9 @@ impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
     fn files(&mut self) -> Result<Vec<File>, String> {
         let mut found = Vec::new();
         let workspace: &mut Workspace = self.workspace.borrow_mut();
+        let mut nested = workspace.nested_names();
         for path in workspace.files().to_vec() {
+            let nested = nested.remove(&path).unwrap_or_default();
             let names = workspace.names(&path).unwrap_or_default();
             let init = path.file_name().is_some_and(|name| name == "__init__.py");
             let module = format!("{}{}", names[0], if init { ".__init__" } else { "" });
@@ -154,6 +159,9 @@ impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
                 text: Arc::from(workspace.text(&path).unwrap_or("")),
                 module: Some(module),
                 names,
+                nested: (nested.into_iter())
+                    .map(|(folder, name)| (relative(&self.root, &folder), name))
+                    .collect(),
                 settings: workspace.settings(&path)?,
             });
         }
@@ -165,6 +173,7 @@ impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
                 text: Arc::from(text.replace("\r\n", "\n")),
                 module: None,
                 names: Vec::new(),
+                nested: BTreeMap::new(),
                 settings: workspace.settings(&path)?,
             });
         }
@@ -199,7 +208,9 @@ impl<W: BorrowMut<Workspace>> Schemas for Revision<W> {
 pub(super) fn index_of(files: &[File], version: Version) -> Arc<HelperIndex> {
     let mut builder = Builder::new(version);
     for file in files {
-        add(&mut builder, file, &file.names, version);
+        if let Some(source) = module(file, version) {
+            add(&mut builder, &source, &file.names);
+        }
     }
     builder.build()
 }
@@ -218,28 +229,34 @@ pub(super) fn folder_index(
     version: Version,
 ) -> Arc<HelperIndex> {
     let mut builder = index.overlay();
-    for file in files
-        .iter()
-        .filter(|file| self::folder(file) == Some(folder))
-    {
-        add(&mut builder, file, file.module.as_slice(), version);
+    for file in files {
+        let own = self::folder(file) == Some(folder);
+        let named = file.nested.get(folder);
+        let named = named.or(file.module.as_ref().filter(|_| own));
+        if let Some((name, source)) = named.zip(module(file, version)) {
+            add(
+                &mut builder,
+                &source.renamed(name),
+                std::slice::from_ref(name),
+            );
+        }
     }
     builder.build()
 }
 
-fn add(builder: &mut Builder, file: &File, names: &[String], version: Version) {
-    let Some(module) = &file.module else { return };
-    let source = Arc::new(Module::new(Arc::clone(&file.text), module, version));
-    let helpers = match defines_helpers(&file.text) {
+fn module(file: &File, version: Version) -> Option<Arc<Module>> {
+    let name = file.module.as_deref()?;
+    Some(Arc::new(Module::new(Arc::clone(&file.text), name, version)))
+}
+
+fn add(builder: &mut Builder, source: &Arc<Module>, names: &[String]) {
+    let helpers = match defines_helpers(&source.text) {
         true => source.source().map(|parsed| helpers_of(parsed)),
         false => None,
     };
+    let helpers = helpers.unwrap_or_default();
     for name in names {
-        builder.add_found(
-            name,
-            Arc::clone(&source),
-            &helpers.clone().unwrap_or_default(),
-        );
+        builder.add_found(name, Arc::clone(source), &helpers);
     }
 }
 

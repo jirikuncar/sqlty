@@ -167,8 +167,10 @@ impl<'a> Analyzer<'a> {
                     let carried = inner.carried(&columns);
                     let table = derived_table(factor);
                     let key = analyzer.output_key(subquery, &columns);
+                    let single = analyzer.diag.enabled() && analyzer.at_most_one(subquery);
                     analyzer.virtuals.insert(table.clone(), columns);
                     analyzer.virtuals.set_key(&table, key);
+                    analyzer.virtuals.set_single(&table, single);
                     analyzer.virtuals.set_carried(&table, carried);
                     let reference = alias
                         .as_ref()

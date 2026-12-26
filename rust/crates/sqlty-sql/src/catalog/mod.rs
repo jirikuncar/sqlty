@@ -16,6 +16,7 @@ mod test_support;
 mod view_writes;
 
 pub use column_index::{ColumnOf, NamedColumn};
+pub(crate) use columns::is_key;
 pub use joins::Join;
 pub use keys::{Columns, NameRef, RelationKind, RelationRef};
 pub(crate) use lookup::Lookup;
@@ -128,6 +129,20 @@ pub(crate) struct Index {
     pub columns: Vec<Option<String>>,
     pub reads: Vec<String>,
     pub method: IndexMethod,
+    pub conflict_key: Option<ConflictKey>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ConflictKey {
+    pub columns: Vec<String>,
+    pub arbiter: Arbiter,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Arbiter {
+    Key,
+    PartialKey,
+    Missing,
 }
 
 impl Index {
@@ -162,6 +177,7 @@ struct TableRelation {
     foreign_keys: Vec<ForeignKey>,
     declared_foreign_keys: Vec<ForeignKey>,
     unique: Vec<Vec<String>>,
+    unread_keys: bool,
     indexes: Vec<Index>,
     row_security: bool,
     force_row_security: bool,
@@ -758,6 +774,28 @@ impl Catalog {
                 .into_iter()
                 .chain(unique)
                 .collect(),
+        )
+    }
+
+    pub(crate) fn conflict_arbiter(&self, name: &str, target: &[String]) -> Option<Arbiter> {
+        let (_, table) = self.table_entry(name).filter(|(_, t)| !t.unread_keys)?;
+        let covers = |key: &[&str]| {
+            key.iter().all(|column| target.iter().any(|t| t == column))
+                && target.iter().all(|column| key.contains(&column.as_str()))
+        };
+        if self.unique_keys(name)?.iter().any(|key| covers(key)) {
+            return Some(Arbiter::Key);
+        }
+        let keys = table.indexes.iter().flat_map(|index| &index.conflict_key);
+        let covering = keys.filter(|key| {
+            let columns: Vec<&str> = key.columns.iter().map(String::as_str).collect();
+            covers(&columns)
+        });
+        Some(
+            covering
+                .map(|key| key.arbiter)
+                .min()
+                .unwrap_or(Arbiter::Missing),
         )
     }
 

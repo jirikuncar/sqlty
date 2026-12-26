@@ -62,7 +62,7 @@ pub(super) fn row_versions(
     stmt: &Statement,
     dialect: SqlDialect,
 ) -> Vec<(&'static str, bool, Span)> {
-    let Some(items) = returning(stmt).filter(|_| dialect == SqlDialect::Postgres) else {
+    let Some(items) = returning(stmt).filter(|_| matches!(dialect, SqlDialect::Postgres(_))) else {
         return Vec::new();
     };
     let read: Vec<(&str, Span)> = ["old", "new"]
@@ -488,9 +488,15 @@ impl Analyzer<'_> {
                         && matches!(source.body.as_ref(), SetExpr::Values(_))
                 };
                 let reader = match self.dialect {
-                    SqlDialect::MySql => self.correlated(&scope),
+                    SqlDialect::MySql(_) => self.correlated(&scope),
                     _ => self.clone(),
                 };
+                if let (Some(SetExpr::Values(rows)), false) = (
+                    insert.source.as_ref().map(|source| source.body.as_ref()),
+                    insert.columns.is_empty() && self.dialect != SqlDialect::Sqlite,
+                ) {
+                    self.check_counted_rows(rows);
+                }
                 let source_columns = (insert.source.as_deref())
                     .filter(|s| self.types_values() || !values(s))
                     .map(|source| match values(source) {
@@ -544,7 +550,10 @@ impl Analyzer<'_> {
                             self.check_value_count(name, columns.len(), widths.as_deref());
                         }
                     }
-                    if let (Some(OnInsert::OnConflict(on_conflict)), SqlDialect::Postgres) =
+                    if let Some(OnInsert::OnConflict(on_conflict)) = &insert.on {
+                        self.check_conflict_target(name, on_conflict);
+                    }
+                    if let (Some(OnInsert::OnConflict(on_conflict)), SqlDialect::Postgres(_)) =
                         (&insert.on, self.dialect)
                     {
                         if let OnConflictAction::DoUpdate(update) = &on_conflict.action {
@@ -607,6 +616,8 @@ impl Analyzer<'_> {
                 let assigned = |a| analyzer.check_assigned(a, &scope);
                 update.assignments.iter().for_each(assigned);
                 update.selection.iter().for_each(check);
+                let written = |selection| analyzer.check_written_rows(selection, &scope);
+                update.selection.iter().for_each(written);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 update.selection.iter().for_each(unmatched);
             }
@@ -618,6 +629,8 @@ impl Analyzer<'_> {
             ) => self.check_merge_nulls(merge, name),
             Statement::Delete(delete) => {
                 delete.selection.iter().for_each(check);
+                let written = |selection| analyzer.check_written_rows(selection, &scope);
+                delete.selection.iter().for_each(written);
                 let unmatched = |selection| analyzer.check_unmatched(selection, &scope);
                 delete.selection.iter().for_each(unmatched);
             }
@@ -651,7 +664,7 @@ impl Analyzer<'_> {
         let fits = |width: usize| {
             width == visible.len()
                 || width == 0
-                || (self.dialect == SqlDialect::Postgres && width < visible.len())
+                || (matches!(self.dialect, SqlDialect::Postgres(_)) && width < visible.len())
         };
         match widths.iter().find(|&&width| !fits(width)) {
             Some(&width) => self.record_value_count(table, width, visible.len()),
@@ -742,7 +755,7 @@ impl Analyzer<'_> {
 
     fn check_written_value(&self, table: &ObjectName, column: Option<&str>, value: &Expr) {
         if !self.judges_names()
-            || !matches!(self.dialect, SqlDialect::Postgres | SqlDialect::Sqlite)
+            || !matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::Sqlite)
         {
             return;
         }
@@ -775,7 +788,7 @@ impl Analyzer<'_> {
     }
 
     fn check_repeated_targets(&self, columns: &[ObjectName]) {
-        if self.dialect != SqlDialect::Postgres || !self.diag.enabled() {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) || !self.diag.enabled() {
             return;
         }
         let mut seen = FxHashMap::default();
@@ -792,7 +805,8 @@ impl Analyzer<'_> {
                 self.diag.record_related(
                     Rule::RejectedQuery,
                     format!(
-                        "PostgreSQL rejects column `{}` set more than once",
+                        "{} rejects column `{}` set more than once",
+                        self.dialect.database(),
                         ident.value
                     ),
                     None,
@@ -807,6 +821,19 @@ impl Analyzer<'_> {
 
     fn check_target_columns(&self, table: &ObjectName, columns: &[ObjectName]) {
         self.check_repeated_targets(columns);
+        self.check_columns_exist(
+            table,
+            columns
+                .iter()
+                .filter_map(|column| column.0.last().and_then(|part| part.as_ident())),
+        );
+    }
+
+    pub(super) fn check_columns_exist<'i>(
+        &self,
+        table: &ObjectName,
+        idents: impl Iterator<Item = &'i Ident>,
+    ) {
         if !self.judges_names() {
             return;
         }
@@ -814,9 +841,6 @@ impl Analyzer<'_> {
         if self.schema.table(&key).is_none() {
             return;
         }
-        let idents = columns
-            .iter()
-            .filter_map(|column| column.0.last().and_then(|part| part.as_ident()));
         for ident in idents {
             let name = fold(ident, self.dialect);
             if self.schema.column(&key, &name).flatten().is_none() {

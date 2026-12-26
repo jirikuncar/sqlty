@@ -2,7 +2,7 @@
 id = "go.mysql"
 language = "go"
 package = "github.com/go-sql-driver/mysql"
-dialects = ["mysql"]
+dialects = ["mysql", "mariadb"]
 reference = "go-sql-driver/mysql 1.9 README, DSN parameters parseTime and tinyInt1IsBool"
 docs = "https://github.com/go-sql-driver/mysql"
 versions = ">=1.8"

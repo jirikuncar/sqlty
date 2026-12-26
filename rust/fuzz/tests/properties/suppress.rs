@@ -1,14 +1,15 @@
 use proptest::prelude::*;
 use sqlty_python::checker::Diagnostic;
 use sqlty_python::rules::{Rule, RuleConfig, Severity};
-use sqlty_python::suppress::{apply_sql, sql_ignores};
+use sqlty_python::suppress::{add_ignores, apply_sql, sql_ignores};
+use sqlty_sql::highlight::{highlight, Highlight};
 
 use crate::draw::{check, Draw};
 
 type Ignore = Option<(Option<&'static [&'static str]>, bool)>;
 
 #[rustfmt::skip]
-const LINES: [(&str, Ignore); 24] = [
+const LINES: [(&str, Ignore); 25] = [
     ("", None),
     ("  \t", None),
     ("-- note", None),
@@ -29,6 +30,7 @@ const LINES: [(&str, Ignore); 24] = [
     ("  -- sqlty: ignore[]", Some((Some(&[]), true))),
     ("-- sqlty: ignore[select-star", Some((None, true))),
     ("\x0b-- sqlty: ignore", Some((None, false))),
+    ("SELECT 1 AS \"-- sqlty: ignore\";", Some((None, false))),
     ("SELECT id", None),
     ("FROM t;", None),
     ("/* why */", None),
@@ -49,7 +51,14 @@ fn case(d: &mut Draw<'_>) -> Case {
     for at in 0..count {
         let line = d.int(0, LINES.len() - 1);
         let ending = d.pick(&ENDINGS);
-        lines.push((line, if at + 1 == count && d.bool() { "" } else { ending }));
+        lines.push((
+            line,
+            if at + 1 == count && d.bool() {
+                ""
+            } else {
+                ending
+            },
+        ));
     }
     let diagnostics = d.list(0, 6, |d| (d.int(1, count + 1), d.pick(&RULES)));
     Case { lines, diagnostics }
@@ -232,6 +241,54 @@ fn sql_ignores_cover_the_line_the_model_says() {
         kept.sort();
         want.sort();
         prop_assert_eq!(kept, want, "{:?}", text);
+        Ok(())
+    });
+}
+
+fn code(text: &str) -> String {
+    let mut found = text.to_string();
+    for (range, kind) in highlight(text, "postgres", None).into_iter().rev() {
+        if kind == Highlight::Comment {
+            found.replace_range(range, "");
+        }
+    }
+    found.split_whitespace().collect()
+}
+
+#[test]
+fn an_added_ignore_silences_its_rule_and_leaves_the_sql() {
+    check(case, |case| {
+        let text: String = (case.lines.iter())
+            .flat_map(|&(index, ending)| [LINES[index].0, ending])
+            .collect();
+        if text.matches("$$").count() % 2 == 1 {
+            return Ok(());
+        }
+        let mut rules = std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
+        let lines = joined(&case.lines);
+        for &(line, rule) in &case.diagnostics {
+            let parts = lines.get(line - 1).into_iter().flatten();
+            let written: String = parts.map(|&index| LINES[index].0).collect();
+            if class(&written) == Class::Other {
+                rules.entry(line).or_default().insert(rule.name());
+            }
+        }
+        let (added, skipped) = add_ignores(&text, &rules, true);
+        prop_assert_eq!(code(&added), code(&text), "{:?}", text);
+        rules.retain(|line, _| !skipped.contains(line));
+        prop_assert_eq!(&add_ignores(&added, &rules, true).0, &added, "{:?}", text);
+        let statements = sqlty_sql::analyzer::statement_ranges(&added, "postgres");
+        let found = sql_ignores(&added, &statements);
+        for (line, names) in &rules {
+            for name in names {
+                let silenced = found.iter().any(|ignore| {
+                    let named = ignore.rules.as_ref();
+                    (ignore.covers..=ignore.through).contains(line)
+                        && named.is_none_or(|rules| rules.iter().any(|rule| rule == name))
+                });
+                prop_assert!(silenced, "{name} on line {line} of {added:?}");
+            }
+        }
         Ok(())
     });
 }

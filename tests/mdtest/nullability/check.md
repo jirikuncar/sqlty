@@ -520,6 +520,408 @@ def insert(owner_id: int, maybe: int | None) -> None:
     fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=maybe)
 ```
 
+### An annotation that excludes `None`
+
+An argument is non-null when its annotation excludes `None`, also where sqlty has no type
+to compare with the parameter's: a container, a `Literal`, an enum or another class it can
+resolve, and a union or alias of these.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[[tool.sqlty.functions]]
+import-path = "db.fetch_all"
+query-param = "query"
+return-type-param = "row"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id uuid PRIMARY KEY, flags text[] NOT NULL);
+```
+
+`db.py`:
+
+```python
+from typing import Any
+
+def fetch_all[T](query: str, row: type[T], /, **params: Any) -> list[T]: ...
+```
+
+`kinds.py`:
+
+```python
+Scopes = list[str]
+MaybeScopes = list[str] | None
+```
+
+```python
+import collections.abc
+import typing as t
+from collections.abc import Sequence
+from enum import Enum
+from typing import Annotated, Literal, NamedTuple, NewType, Union
+
+import kinds
+from db import fetch_all
+from kinds import Scopes
+
+class Color(Enum):
+    RED = "red"
+
+class Row(NamedTuple):
+    ok: bool
+
+again = 1
+again = 2
+Names = list[str]
+Listed = NewType("Listed", list[str])
+
+def containers(a: list[str], b: tuple[str, ...], c: "list[str]", d: Sequence[str], e: t.Sequence[str], f: collections.abc.Set[str], g: Annotated[list[str], "again"], h: Sequence) -> None:
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=b)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=c)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=d)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=e)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=f)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=g)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=h)
+
+def named(a: Names, b: Listed, c: Scopes, d: kinds.Scopes, e: list[str] | set[str], f: Union[list[str], Sequence[str]]) -> None:
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=b)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=c)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=d)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=e)
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=f)
+
+def values(a: Literal["x", "y"], b: Color, c: dict[str, int], d: Literal["x"] | Color) -> None:
+    fetch_all("SELECT %(v)s::text = 'x' AS ok FROM users", Row, v=a)
+    fetch_all("SELECT %(v)s::text = 'x' AS ok FROM users", Row, v=b)
+    fetch_all("SELECT %(v)s::text = 'x' AS ok FROM users", Row, v=c)
+    fetch_all("SELECT %(v)s::text = 'x' AS ok FROM users", Row, v=d)
+
+def around(x: str) -> None:
+    def inside(a: Literal["x"]) -> None:
+        fetch_all("SELECT %(v)s::text = 'x' AS ok FROM users", Row, v=a)
+
+def variable() -> None:
+    names: list[str] = ["a", *"bc"]
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=names)
+```
+
+Every other annotation keeps it nullable, and so does a name bound again.
+
+```python
+import typing as t
+from collections.abc import Hashable, Sequence
+from typing import Any, Literal, NamedTuple, Optional, Protocol, Union
+
+import kinds
+from db import fetch_all
+from missing import Unknown
+
+class Row(NamedTuple):
+    ok: bool
+
+class Sized(Protocol):
+    def __bool__(self) -> bool: ...
+
+Maybe = Sequence[str] | None
+
+def optional(a: list[str] | None, b: Optional[list[str]], c: Union[list[str], None], d: "list[str] | None", e: Maybe, f: kinds.MaybeScopes, g: Literal["x", None], h: Sequence[str] | None) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=b)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=c)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=d)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=e)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=f)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=g)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=h)
+
+def unknown[T](a: Any, b: object, c: T, d: Sized, e: Hashable, f: Unknown, g: list[str] | Unknown, h: t.Any, i: "not a type", j, k: Row, l: Union[()], m: t.Never) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=b)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=c)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=d)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=e)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=f)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=g)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=h)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=i)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=j)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=k)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=l)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=m)
+
+def rebound(a: list[str], b: list[str], c: list[str], rows: list[None]) -> None:
+    a = None
+    for b in rows:
+        pass
+    (c := None)
+    d = None
+    d: list[str] = []
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=b)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=c)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=d)
+
+def unpacked(a: list[str]) -> None:
+    a, n = None, 0
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+
+def comprehension(a: list[str], rows: list[None]) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    [fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a) for a in rows]
+
+def lambdas(a: list[str]) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    (lambda a: fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a))(None)
+
+def closure(a: list[str]) -> None:
+    def clear() -> None:
+        nonlocal a
+        a = None
+    clear()
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+
+def default(a: list[str] = None) -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+
+def hidden() -> None:
+    Sequence = Optional
+    a: Sequence[str] = None
+    b: "Sequence[str]" = None
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=a)
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=b)
+
+names: list[str] = []
+for names in [None]:
+    pass
+
+def module_level() -> None:
+    # error: [nullable-mismatch] "Row.ok is bool but query column 'ok' can be NULL"
+    fetch_all("SELECT NOT flags <@ %(v)s::text[] AS ok FROM users", Row, v=names)
+```
+
+#### JSON and the driver call
+
+```python
+from typing import Any, NamedTuple, TypedDict
+
+import psycopg
+
+from db import fetch_all
+from sqlty import SQL
+
+class Ok(NamedTuple):
+    ok: bool
+
+class Doc(TypedDict):
+    names: list[str]
+
+class Row(NamedTuple):
+    doc: Doc
+
+class Flags(NamedTuple):
+    flags: list[str]
+
+def run(conn: psycopg.Connection[Any], names: list[str], maybe: list[str] | None) -> None:
+    fetch_all("SELECT jsonb_build_object('names', %(v)s::text[]) AS doc FROM users", Row, v=names)
+    fetch_all("SELECT %(v)s::text[] AS flags FROM users", Flags, v=names)
+    conn.execute(SQL[Ok]("--sql\nSELECT NOT flags <@ %(v)s::text[] AS ok FROM users"), {"v": names})
+    conn.execute(SQL[Ok]("--sql\nSELECT NOT flags <@ %s::text[] AS ok FROM users"), (names,))
+    # error: [nullable-mismatch] "Ok.ok is bool but query column 'ok' can be NULL"
+    conn.execute(SQL[Ok]("--sql\nSELECT NOT flags <@ %s::text[] AS ok FROM users"), (maybe,))
+```
+
+### A name bound again in a comprehension, a `lambda` or a nested function
+
+A comprehension or a `lambda` that binds the name of a parameter hides it: inside, the value
+can be `None`; outside, the parameter keeps its type.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[[tool.sqlty.functions]]
+import-path = "db.fetch_all"
+query-param = "query"
+return-type-param = "row"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id int PRIMARY KEY);
+```
+
+`db.py`:
+
+```python
+from typing import Any
+
+def fetch_all[T](query: str, row: type[T], /, **params: Any) -> list[T]: ...
+```
+
+```python
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+def comprehensions(v: int, values: list[int | None]) -> None:
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for v in values]
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    {len(fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)) for _, v in enumerate(values)}
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    {0: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for v in values}
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    list(fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for v in values)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [0 for v in values if fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)]
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [row for v in values for row in fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)]
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [[fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for _ in values] for v in values]
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    [lambda: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for v in values]
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def lambdas(v: int) -> None:
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    (lambda v: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v))(None)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    (lambda *v: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v))(None)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    (lambda v: [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for _ in v])(None)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def outside(v: int, values: list[int | None]) -> None:
+    [v for v in fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)]
+    [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for other in values]
+    [v for v in [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for other in values]]
+    (lambda v=fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v): v)()
+    (lambda other: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v))(None)
+```
+
+An assignment to a `nonlocal` name binds the name of the function that owns it, for every
+function that reads it.
+
+```python
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+def cleared(v: int) -> None:
+    def clear() -> None:
+        nonlocal v
+        v = None
+    clear()
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def two_levels(v: int) -> None:
+    def middle() -> None:
+        nonlocal v
+        def clear() -> None:
+            nonlocal v
+            for v in [None]:
+                pass
+        clear()
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    middle()
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def own_name(v: int) -> None:
+    def middle(v: int) -> None:
+        def clear() -> None:
+            nonlocal v
+            v = None
+        clear()
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    middle(v)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def variadic(v: int) -> None:
+    def middle(*v: int) -> None:
+        def clear() -> None:
+            nonlocal v
+            v = None
+        clear()
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    middle(v)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def late() -> None:
+    def clear() -> None:
+        nonlocal v
+        v = None
+    v = 1
+    clear()
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def unchanged(v: int, w: int) -> None:
+    def count() -> None:
+        nonlocal v, w
+        v = 1
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    count()
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=w)
+
+def shadowed(v: int) -> None:
+    def inner() -> None:
+        v = None
+    inner()
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+```
+
 ### A `NewType` argument
 
 An argument annotated with a `NewType`, or a constant made by one, has the type of its
@@ -630,8 +1032,8 @@ def aliased(user: UserId, typed: Typed, stated: Stated, wrapped: Wrapped, maybe:
 #### What is not a `NewType`
 
 A name that is not bound once to a `NewType` call, or one made of itself, keeps the
-argument of unknown type, as does a `NewType` of a type that is not a class and an
-imported one the module binds again.
+argument of unknown type, as does an imported one the module binds again. A `NewType` of
+`list[int]` has no type to compare with the parameter's, but excludes `None`.
 
 `kinds.py`:
 
@@ -674,7 +1076,6 @@ def insert(plain: Plain, twice: Twice, keyword: Keyword, loop: Loop, listed: kin
     fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=keyword)
     # error: [nullable-mismatch] "Row.owner_id is int but query column 'owner_id' can be NULL"
     fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=loop)
-    # error: [nullable-mismatch] "Row.owner_id is int but query column 'owner_id' can be NULL"
     fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=listed)
     # error: [nullable-mismatch] "Row.owner_id is int but query column 'owner_id' can be NULL"
     fetch_all("INSERT INTO items (id, owner_id) VALUES (1, %(owner_id)s) RETURNING id, owner_id", Row, owner_id=rebound)

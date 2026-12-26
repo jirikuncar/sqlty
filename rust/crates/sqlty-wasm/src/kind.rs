@@ -1,9 +1,10 @@
 use sqlty_sql::analyzer::SqlDialect;
 
 pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<&'static str> {
-    if dialect == Some(SqlDialect::MySql) && sql_type == "TINYINT(1)" {
+    if matches!(dialect, Some(SqlDialect::MySql(_))) && sql_type == "TINYINT(1)" {
         return Some("bool");
     }
+    let mariadb = dialect == Some(SqlDialect::MARIADB);
     let name = sql_type.split_once('(').map_or(sql_type, |(name, _)| name);
     Some(match name {
         "BOOLEAN" => "bool",
@@ -24,13 +25,15 @@ pub(crate) fn kind(dialect: Option<SqlDialect>, sql_type: &str) -> Option<&'stat
         "DOUBLE" | "DOUBLE_PRECISION" | "UDOUBLE" => "float64",
         "DECIMAL" => "decimal",
         "CHAR" | "VARCHAR" | "TEXT" | "CITEXT" | "NAME" | "ENUM" | "SET" => "text",
-        "BIT" if dialect == Some(SqlDialect::MySql) => "bytes",
+        "BIT" if matches!(dialect, Some(SqlDialect::MySql(_))) => "bytes",
         "BINARY" | "VARBINARY" | "BLOB" => "bytes",
         "JSONB" if dialect == Some(SqlDialect::Sqlite) => "bytes",
         "JSON" | "JSONB" => "json",
         "DATE" => "date",
         "TIME" => "time",
         "DATETIME" | "TIMESTAMP" | "TIMESTAMPTZ" => "timestamp",
+        "UUID" | "INET4" | "INET6" if mariadb => "text",
+        "VECTOR" if mariadb => "bytes",
         "UUID" => "uuid",
         "INTERVAL" => "interval",
         "INET" | "CIDR" => "network",

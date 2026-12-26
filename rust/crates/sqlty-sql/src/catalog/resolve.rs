@@ -525,7 +525,9 @@ impl<'a> Resolver<'a> {
                 values: None,
             };
         }
-        if let (DataType::Enum(members, _), false) = (dt, dialect == SqlDialect::Postgres) {
+        if let (DataType::Enum(members, _), false) =
+            (dt, matches!(dialect, SqlDialect::Postgres(_)))
+        {
             let labels: Vec<String> = members
                 .iter()
                 .map(|member| match member {
@@ -672,6 +674,7 @@ impl<'a> Resolver<'a> {
                         })
                         .map(|key| key.columns.clone())
                         .collect(),
+                    unread_keys: table.unread_keys,
                     indexes: keys(table)
                         .chain(table.indexes.iter().map(|raw| raw.index.clone()))
                         .filter(|index| {
@@ -702,6 +705,7 @@ fn keys(table: &RawTable) -> impl Iterator<Item = Index> + '_ {
         columns: columns.into_iter().map(Some).collect(),
         reads: Vec::new(),
         method: IndexMethod::BTree,
+        conflict_key: None,
     })
 }
 
