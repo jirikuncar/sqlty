@@ -371,7 +371,7 @@ the schema:
 | `checks_names(dialect)` | Whether the dialect checks a schema's tables and columns against queries: `postgres`, `mysql`, `sqlite`, `mariadb` and `cockroachdb` do |
 | `returns_rows(sql, *, dialect="postgres")` | Whether the statement yields rows (unparseable SQL counts) |
 | `expand_star(sql, *, dialect="postgres", schema_sql=None)` | Query with `*` replaced by cast columns, or `None` |
-| `rewrite_source(source, settings=Settings(), *, keep_lines=False)` | Rewritten source; `json_types="typing.TypedDict"` generates `TypedDict`s for JSON columns |
+| `rewrite_source(source, settings=Settings(), *, keep_lines=False)` | Rewritten source; `json_types="typing.TypedDict"` generates `TypedDict`s for JSON columns; `settings.helpers` types t-string fields as for `check_source` |
 | `format_source(source, settings=Settings())` | Source with the query strings laid out by sqruff; only whitespace changes |
 | `strip_source(source, settings=Settings())` | Stripped source, without generated `TypedDict`s |
 | `fix_source(source, settings=Settings())` | Source with `sqlty check --fix` applied |
