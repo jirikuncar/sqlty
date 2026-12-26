@@ -66,6 +66,25 @@ fn a_composite_type_lists_its_fields() {
 }
 
 #[test]
+fn an_entry_types_a_long_chain_of_foreign_keys() {
+    let types = [("t0.id".to_string(), "app.Id".to_string())];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
+    let tables: String = (1..2000)
+        .rev()
+        .map(|n| {
+            format!(
+                "CREATE TABLE t{n} (id INT PRIMARY KEY REFERENCES t{});",
+                n - 1
+            )
+        })
+        .chain(["CREATE TABLE t0 (id INT PRIMARY KEY);".to_string()])
+        .collect();
+    let schema = analyzer::load_schema_with_overrides(&tables, "postgres", overrides).0;
+    let found = analyzer::infer_type("--sql\nSELECT id FROM t1999", "postgres", Some(&schema));
+    assert_eq!(found.as_deref(), Some("tuple[app.Id]"));
+}
+
+#[test]
 fn type_overrides_name_their_modules() {
     let types = [
         ("DATE".to_string(), "pendulum.Date".to_string()),
@@ -75,6 +94,9 @@ fn type_overrides_name_their_modules() {
     let schema =
         analyzer::load_schema_with_overrides("CREATE TABLE t (a INT)", "postgres", overrides).0;
     assert_eq!(schema.type_modules(), ["money.types", "pendulum"]);
+    assert!(schema.types_columns());
+    let columns: Vec<&str> = schema.column_types().collect();
+    assert_eq!(columns, ["money.types.Money | None"]);
     let bad = [("NOT A TYPE(".to_string(), "int".to_string())];
     let error = TypeOverrides::new(&bad, "postgres")
         .err()

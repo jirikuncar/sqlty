@@ -185,15 +185,24 @@ impl Reading {
         Some(self)
     }
 
-    fn finish(self) -> (Catalog, Vec<SkippedObject>) {
-        let Reading {
-            mut loader,
-            pending,
-            mut skipped,
-            ..
-        } = self;
-        loader.run(pending);
-        loader.resolve_foreign_keys();
+    fn finish(
+        self,
+        again: impl FnOnce(Arc<TypeOverrides>) -> Self,
+    ) -> (Catalog, Vec<SkippedObject>) {
+        let (mut loader, mut skipped) = self.applied();
+        let linked = loader.linked_types();
+        if linked != loader.overrides.linked {
+            let overrides = Arc::new(TypeOverrides {
+                linked,
+                ..(*loader.overrides).clone()
+            });
+            if loader.has_views() {
+                (loader, skipped) = again(overrides).applied();
+            } else {
+                loader.overrides = overrides;
+                loader.cache = None;
+            }
+        }
         skipped.append(&mut loader.skipped);
         let mut catalog = loader.build();
         catalog.sources = loader.sources(&catalog);
@@ -203,6 +212,18 @@ impl Reading {
         }
         catalog.index = NameIndex::new(&catalog);
         (catalog, skipped)
+    }
+
+    fn applied(self) -> (Loader, Vec<SkippedObject>) {
+        let Reading {
+            mut loader,
+            pending,
+            skipped,
+            ..
+        } = self;
+        loader.run(pending);
+        loader.resolve_foreign_keys();
+        (loader, skipped)
     }
 }
 
@@ -849,7 +870,8 @@ pub(crate) fn load_with(
     view_typer: ViewTyper,
 ) -> (Catalog, Vec<SkippedObject>) {
     let dialect = SqlDialect::from_name(dialect);
-    fresh(schema_sql, dialect, overrides, parallel, view_typer).finish()
+    let read = |overrides| fresh(schema_sql, dialect, overrides, parallel, view_typer);
+    read(overrides).finish(read)
 }
 
 fn fresh(
@@ -943,22 +965,15 @@ struct Family<'a> {
 impl<'a> Family<'a> {
     fn load<'s>(&'s self, scope: &rayon::Scope<'s>, at: usize, base: Option<Reading>) {
         let schema = self.schemas[at];
+        let read = |overrides| fresh(schema, self.dialect, overrides, true, self.view_typer);
         let reading = base
             .and_then(|base| base.extended(schema, self.dialect))
-            .unwrap_or_else(|| {
-                fresh(
-                    schema,
-                    self.dialect,
-                    Arc::clone(&self.overrides),
-                    true,
-                    self.view_typer,
-                )
-            });
+            .unwrap_or_else(|| read(Arc::clone(&self.overrides)));
         for &next in &self.extended_by[at] {
             let base = reading.clone();
             scope.spawn(move |scope| self.load(scope, next, Some(base)));
         }
-        let _ = self.loaded[at].set(reading.finish());
+        let _ = self.loaded[at].set(reading.finish(read));
     }
 }
 

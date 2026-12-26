@@ -177,6 +177,12 @@ CREATE TABLE shops (
     FOREIGN KEY (country, region) REFERENCES regions (country, code)
 );
 CREATE VIEW buyers AS SELECT customer_id AS buyer FROM orders;
+CREATE TABLE gifts (customer_id INTEGER NOT NULL);
+CREATE VIEW gifted AS SELECT customer_id FROM gifts;
+ALTER TABLE gifts ADD FOREIGN KEY (customer_id) REFERENCES customers;
+CREATE TABLE a (id INTEGER PRIMARY KEY);
+CREATE TABLE b (id INTEGER PRIMARY KEY REFERENCES a);
+ALTER TABLE a ADD FOREIGN KEY (id) REFERENCES b;
 ```
 
 ```sql
@@ -198,6 +204,10 @@ SELECT buyer, MAX(buyer) AS last, COUNT(buyer) AS n FROM buyers GROUP BY buyer
 -- columns: buyer: app.ids.CustomerId (INT)
 -- columns: last: app.ids.CustomerId (INT)
 -- columns: n: int (BIGINT)
+
+SELECT gifted.customer_id, a.id FROM gifted JOIN a ON true
+-- columns: customer_id: app.ids.CustomerId (INT)
+-- columns: id: int (INT)
 ```
 
 ## A CHECK constraint no longer narrows
