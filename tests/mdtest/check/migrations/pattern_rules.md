@@ -91,7 +91,9 @@ security = "warn"
 -- error: [broad-grant] "grants to `PUBLIC`, every role of the cluster, present and future: grant to the role that needs it"
 GRANT ALL ON users TO app, PUBLIC;
 -- error: [broad-grant] "`GRANT ALL` gives every privilege of the object, present and future: grant only the privileges the role uses"
-GRANT ALL ON SCHEMA public TO app, "public";
+GRANT ALL ON SCHEMA public TO app, "Public";
+-- error: [broad-grant] "grants to `PUBLIC`"
+GRANT SELECT ON users TO "public";
 ```
 
 ### A check in a new column
@@ -143,4 +145,5 @@ CREATE TABLE marks (timestamp timestamp, "character" character varying(20));
 CREATE TABLE sets (ids INT[] PRIMARY KEY, more SERIAL[]);
 -- error: [prefer-identity] "key `id` is `int4`, which runs out at 2147483647: declare it `BIGINT GENERATED ALWAYS AS IDENTITY` (PostgreSQL 10 or later)"
 CREATE TABLE parts (id pg_catalog.int4 PRIMARY KEY);
+CREATE TABLE own (id app.int4 PRIMARY KEY, at app.timestamp, code "app"."varchar"(20), n app.serial);
 ```

@@ -55,6 +55,12 @@ j = SQL("--sql\nSELECT set_config('role', %s, true)")
 k = SQL("--sql\nSELECT set_config('app.user', %s, false)")
 m = SQL("--sql\nSET role = NONE")
 o = SQL("--sql\nSET role = DEFAULT")
+# error: [set-role]
+s = SQL("--sql\nSET role = %s")
+# error: [set-role]
+t = SQL("--sql\nSET role = E'admin'")
+# error: [set-role]
+u = SQL("--sql\nSET ROLE \"My Role\"")
 p = SQL("--sql\nSET app.role = 'admin'")
 # error: [set-role]
 r = SQL("--sql\nSET SESSION \"role\" = 'My Role'")
