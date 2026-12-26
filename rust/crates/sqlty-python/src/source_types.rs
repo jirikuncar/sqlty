@@ -138,8 +138,7 @@ impl<'a, 's> SourceTypes<'a, 's> {
         };
         let visible = self.scan.visible(stack).map(|(_, scope)| scope);
         let mut inner = visible.filter(|&scope| !self.scan.reads_outer(scope, name, at));
-        let scope =
-            inner.find(|&scope| held(scope).is_some() || self.scan.is_global(scope, name));
+        let scope = inner.find(|&scope| held(scope).is_some() || self.scan.is_global(scope, name));
         scope
             .filter(|&scope| !self.scan.binds_later(scope, name, at))
             .and_then(held)
