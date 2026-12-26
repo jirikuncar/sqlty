@@ -92,7 +92,7 @@ pub(super) fn sections(sql: &str, up: &str, tool: Option<MigrationTool>) -> Vec<
             Section {
                 start,
                 transaction,
-                remedy: transaction.then(|| remedy(runner, way)).flatten(),
+                remedy: transaction.then(|| remedy(runner, way)),
                 one_query,
                 sent_together: runner == Runner::Goose && way == Way::OneQuery,
             }
@@ -100,31 +100,30 @@ pub(super) fn sections(sql: &str, up: &str, tool: Option<MigrationTool>) -> Vec<
         .collect()
 }
 
-fn remedy(runner: Runner, way: Way) -> Option<&'static str> {
-    Some(match (runner, way) {
+fn remedy(runner: Runner, way: Way) -> &'static str {
+    match (runner, way) {
         (Runner::Goose, Way::Transaction) => {
             "goose runs this file in a transaction: add `-- +goose NO TRANSACTION`"
         }
-        (Runner::Goose, Way::OneQuery) => {
+        (Runner::Goose, _) => {
             "goose sends these statements as one query, which runs as a transaction: end each with `;` at the end of its line, outside `StatementBegin`"
         }
         (Runner::Dbmate, Way::Transaction) => {
             "dbmate runs this section in a transaction: move the statement to a file of its own marked `-- migrate:up transaction:false`"
         }
-        (Runner::Dbmate, Way::OneQuery) => {
+        (Runner::Dbmate, _) => {
             "dbmate sends this section as one query, which runs as a transaction: keep the statement alone in its file"
         }
         (Runner::Sqlx, Way::Transaction) => {
             "sqlx runs this file in a transaction: move the statement to a file of its own that starts with `-- no-transaction`"
         }
-        (Runner::Sqlx, Way::OneQuery) => {
+        (Runner::Sqlx, _) => {
             "sqlx sends this file as one query, which runs as a transaction: keep the statement alone in its file"
         }
-        (Runner::GolangMigrate, Way::OneQuery) => {
+        (Runner::GolangMigrate, _) => {
             "golang-migrate sends this file as one query, which runs as a transaction: keep the statement alone in its file"
         }
-        _ => return None,
-    })
+    }
 }
 
 fn marked(sql: &str) -> Vec<(usize, Runner, Way)> {

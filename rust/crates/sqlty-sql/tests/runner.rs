@@ -130,3 +130,41 @@ fn a_key_dropped_in_a_tool_transaction_is_reported_at_its_end() {
     let sections = format!("-- migrate:up\n{drop}\n-- migrate:down\n-- migrate:up\n{add}");
     assert_eq!(rules(&sections), [Rule::DropPrimaryKey]);
 }
+
+#[test]
+fn a_tool_transaction_is_split_at_the_next_migration() {
+    let baseline = "CREATE TABLE users (id BIGINT PRIMARY KEY, team_id BIGINT);
+        CREATE TABLE teams (id BIGINT PRIMARY KEY);
+        CREATE TYPE mood AS ENUM ('ok');
+        CREATE TABLE moods (mood mood);";
+    let sql = "SET lock_timeout = '1s';
+        ALTER TYPE mood ADD VALUE 'sad';
+        INSERT INTO moods (mood) VALUES ('sad') ON CONFLICT DO NOTHING;
+        ALTER TABLE moods ADD COLUMN note TEXT;
+        ALTER TABLE users ADD CONSTRAINT team FOREIGN KEY (team_id) REFERENCES teams (id) NOT VALID;
+        ALTER TABLE users VALIDATE CONSTRAINT team;
+        UPDATE users SET team_id = 1;";
+    let advice = |tool| -> Vec<(Rule, bool)> {
+        let file = Migration {
+            tool,
+            ..Migration::new(sql)
+        };
+        check_with(baseline, &[file], &[])
+            .remove(0)
+            .into_iter()
+            .filter(|found| found.rule != Rule::UnbatchedBackfill)
+            .map(|found| (found.rule, found.message.contains("COMMIT")))
+            .collect()
+    };
+    let rules = [
+        Rule::EnumValueInTransaction,
+        Rule::MultiTableLock,
+        Rule::ConstraintScan,
+        Rule::LockedBackfill,
+    ];
+    assert_eq!(advice(None), []);
+    for tool in MigrationTool::NAMES.map(MigrationTool::parse) {
+        assert_eq!(advice(tool), rules.map(|rule| (rule, false)));
+    }
+    assert_eq!(MigrationTool::parse("goose"), None);
+}
