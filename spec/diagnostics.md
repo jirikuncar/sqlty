@@ -79,10 +79,12 @@ use it MUST NOT be. A view of a view carries what the inner one leaves unpinned.
 MUST report the queries; the view's own finding is reported where `tenant-policy` is.
 Status: planned (plans/2026-12-26-tenant-scope-views.md)
 
-r[diagnostics.tenant-scope.views.session]
-In a view's body, `=` with a session value, as `tenant-policy` reads one, MUST pin a tenant key.
-In a materialized view it MUST NOT, because the rows are those of the session that refreshed
-it. In a query it MUST NOT, as today.
+r[diagnostics.tenant-scope.session]
+`tenant-scope` MUST read a session value (`current_setting(...)`, `current_user`, `session_user`
+or a function of `session-functions`, as `tenant-policy` reads one) as it reads a parameter:
+compared with a tenant key it pins the key, in a query and in a view's body, and a write may
+set the key from it. In the body of a materialized view it MUST NOT pin, because the rows are
+those of the session that refreshed the view.
 Status: planned (plans/2026-12-26-tenant-scope-views.md)
 
 r[diagnostics.tenant-scope.views.cost]

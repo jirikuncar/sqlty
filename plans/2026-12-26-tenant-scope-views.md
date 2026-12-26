@@ -1,7 +1,8 @@
 # Tenant reads through a view
 
 Tracks [#1196](https://github.com/jirikuncar/sqlty/issues/1196). Requirements:
-`r[diagnostics.tenant-scope.views]`, `.session` and `.cost` (new); `r[diagnostics.shape]`,
+`r[diagnostics.tenant-scope.views]`, `r[diagnostics.tenant-scope.views.cost]` and
+`r[diagnostics.tenant-scope.session]` (new); `r[diagnostics.shape]`,
 `r[diagnostics.suppression]`, `r[sql.types.views-ctes]`, `r[config.migrations]`, `r[perf.sql]`,
 `r[perf.linear]` and `r[hosts.parity]` (read, unchanged).
 
@@ -28,8 +29,7 @@ CREATE VIEW my_projects AS
 | `SELECT name FROM project_names` | every tenant | `CREATE VIEW project_names`, once | every query, none of which can fix it | `CREATE VIEW project_names` |
 | `SELECT name FROM my_projects` | one tenant | nothing | nothing | nothing |
 
-The delta is written for A. The last row assumes a session value pins a key in a view; if it
-does not, A and C report `CREATE VIEW my_projects`, and B every query of it.
+Decided 2026-12-26: A, and a session value pins a key in views and in queries.
 
 A materialized `my_projects` returns the tenant of the session that refreshed it, whoever
 reads it (checked on PostgreSQL 16), so there a session value does not pin.
@@ -65,13 +65,15 @@ added after the view; a table forced to one tenant by its policies; an excluded 
 
 ## Design
 
-- The views are judged once, at the end of the schema load and in definition order. Tenant
+- The views are judged once, at the end of the schema load. Tenant
   keys from policies and later foreign keys are known only then, and asking for the keys while
   views load would rebuild them for every view.
 - Each view keeps the `Carried` a CTE leaves its reader (`analyzer/context.rs`); a query
   that reads the view replays it. The findings that no reader can pin go to the schema
   findings, next to `tenant_policies`.
-- The body is kept until then, only while views are loaded.
+- With a tenant key, the view statements are parsed again from the schema text, so a schema
+  without one keeps no body.
+- Views are judged after the views they read, whatever order the schema defines them in.
 - The rule page drops "Views are not judged" and gains a section on views.
 
 ## Budget
@@ -83,16 +85,12 @@ of each view's body, only with a tenant key. Measured with `make bench-ab` with 
 ## Out of scope
 
 - `INSERT` into a view, and an `UPDATE` through one that sets the tenant key.
-- A session value as a pin in queries.
 - A materialized view of a table left to the database by its policies.
 - Per-database `tenancy`, and `PARTITION BY` the tenant key: separate issues.
 
 ## Risks
 
+- A query that compares the key with a session value is no longer reported; it leaks when the
+  application never sets the value to the current tenant, which SQLTy can't see.
 - A project with views gets new errors on upgrade; the release notes must say so.
 - A view meant to span tenants needs an ignore comment, on the view or on its queries.
-
-## Open questions
-
-1. Where to report: A, B or C.
-2. Whether a session value pins a key in a view.
