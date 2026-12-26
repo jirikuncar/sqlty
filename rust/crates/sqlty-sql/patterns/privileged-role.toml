@@ -3,4 +3,4 @@ match = ["CREATE __kind __role __rest", "ALTER __kind __role __rest"]
 where.kind = ["ROLE", "USER", "GROUP"]
 contains = ["SUPERUSER", "BYPASSRLS", "CREATEROLE", "REPLICATION"]
 lacks = ["FOR"]
-message = "gives the role `{FOUND}`: this skips privileges or row-level security that guard the data: grant an application role only what it uses"
+message = "gives the role `{FOUND}`, skipping privileges or row-level security that guard the data: grant an application role only what it uses"

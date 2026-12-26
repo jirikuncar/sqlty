@@ -3,15 +3,14 @@ use std::ops::ControlFlow;
 
 use sqlparser::ast::{
     visit_expressions, BinaryOperator, CopySource, CopyTarget, Expr, Function, FunctionArg,
-    FunctionArgExpr, FunctionArguments, ObjectName, SetExpr, Spanned, Statement, TableFactor,
+    FunctionArgExpr, FunctionArguments, ObjectName, Set, SetExpr, Spanned, Statement, TableFactor,
     Value, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
 use super::names::{called, object_name};
-use crate::ddl;
 use crate::diagnostics::Rule;
-use crate::rule_patterns::{matches, wanted, Candidate, Subject};
+use crate::rule_patterns::{listed, matches, wanted, Candidate, Subject};
 
 const WEAK_HASHES: [&str; 2] = ["md5", "sha1"];
 
@@ -58,12 +57,15 @@ impl Visitor for Found {
                 }
                 self.matched(Subject::Query, words, stmt.span());
             }
-            Statement::Set(_) => {
+            Statement::Set(set) => {
                 let text = stmt.to_string();
-                for set in ddl::statements(&text, false) {
-                    let words = set.tokens().into_iter().map(Cow::Borrowed).collect();
-                    self.matched(Subject::Query, words, stmt.span());
-                }
+                let value = set_value(set);
+                let words = text
+                    .strip_suffix(&value)
+                    .unwrap_or(&text)
+                    .split_whitespace();
+                let words = words.chain([value.as_str()]).map(Cow::Borrowed);
+                self.matched(Subject::Query, words.collect(), stmt.span());
             }
             Statement::Update(update) => {
                 for assignment in &update.assignments {
@@ -155,6 +157,18 @@ impl Found {
                 value.span(),
             ));
         }
+    }
+}
+
+fn set_value(set: &Set) -> String {
+    match set {
+        Set::SetRole {
+            role_name: Some(role),
+            ..
+        } => role.to_string(),
+        Set::SingleAssignment { values, .. } => listed(values, ", "),
+        Set::SetSessionAuthorization(param) => param.to_string(),
+        _ => "NONE".to_string(),
     }
 }
 

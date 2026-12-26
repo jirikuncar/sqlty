@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::cell::LazyCell;
+use std::fmt::{Display, Write as _};
 use std::ops::Range;
 
 use sqlty_rules::Rule;
@@ -251,4 +252,15 @@ fn written<'w>(words: &'w Words) -> Cow<'w, str> {
         text.push_str(word);
     }
     text.into()
+}
+
+pub(crate) fn listed(items: &[impl Display], separator: &str) -> String {
+    let mut text = String::new();
+    for item in items {
+        if !text.is_empty() {
+            text.push_str(separator);
+        }
+        let _ = write!(text, "{item}");
+    }
+    text
 }

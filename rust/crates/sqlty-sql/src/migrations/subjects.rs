@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::fmt::{Display, Write as _};
 use std::ops::Range;
 
 use rustc_hash::FxHashMap;
@@ -11,7 +10,7 @@ use sqlparser::ast::{
 
 use super::{column_name, name, Finding, Raw};
 use crate::analyzer::ast::always_holds;
-use crate::rule_patterns::{matches, wanted, Candidate, Condition, Subject};
+use crate::rule_patterns::{listed, matches, wanted, Candidate, Condition, Subject};
 
 type Definitions<'s> = FxHashMap<String, Vec<(usize, &'s str)>>;
 
@@ -184,7 +183,9 @@ fn grant(grant: &Grant) -> Candidate<'static> {
         Privileges::All { .. } => "all".into(),
         Privileges::Actions(_) => grant.privileges.to_string().into(),
     };
-    let public = |grantee: &Grantee| grantee.grantee_type == GranteesType::Public;
+    let public = |grantee: &Grantee| {
+        grantee.grantee_type == GranteesType::Public || grantee.to_string() == "\"public\""
+    };
     let roles = match grant.grantees.iter().any(public) {
         true => "public".into(),
         false => listed(&grant.grantees, ", ").into(),
@@ -204,17 +205,6 @@ fn grant(grant: &Grant) -> Candidate<'static> {
     }
     words.extend(["to".into(), roles]);
     Candidate::new(Subject::Grant, words)
-}
-
-pub(super) fn listed(items: &[impl Display], separator: &str) -> String {
-    let mut text = String::new();
-    for item in items {
-        if !text.is_empty() {
-            text.push_str(separator);
-        }
-        let _ = write!(text, "{item}");
-    }
-    text
 }
 
 fn described<'s>(candidate: Candidate<'s>, def: &ColumnDef, keyed: bool) -> Candidate<'s> {
@@ -272,16 +262,13 @@ fn typed(column: String, data_type: &DataType) -> Option<Candidate<'static>> {
 
 fn unqualified(ty: &DataType) -> String {
     let spelled = ty.to_string();
-    match ty {
-        DataType::Custom(custom, _) => {
-            let last = custom.0.last().and_then(|part| part.as_ident());
-            let modifier = spelled
-                .strip_prefix(&custom.to_string())
-                .unwrap_or_default();
-            format!("{}{modifier}", last.map(name).unwrap_or_default())
-        }
-        _ => spelled.to_lowercase(),
-    }
+    let DataType::Custom(custom, _) = ty else {
+        return spelled.to_lowercase();
+    };
+    let parts = custom.0.iter().filter_map(|part| part.as_ident()).map(name);
+    let parts: Vec<String> = parts.skip_while(|part| part == "pg_catalog").collect();
+    let modifier = spelled.strip_prefix(&custom.to_string());
+    format!("{}{}", parts.join("."), modifier.unwrap_or_default())
 }
 
 fn element(data_type: &DataType) -> &DataType {

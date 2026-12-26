@@ -169,6 +169,16 @@ impl Entry {
         {
             return Err(format!("`match` has no `__{name}`"));
         }
+        let empty = |filter: &Filter| matches!(filter, Filter::Values(values) if values.is_empty());
+        if let Some((name, _)) = self.among.iter().find(|(_, filter)| empty(filter)) {
+            return Err(format!("`where.{name}` lists no value"));
+        }
+        let listed = |name: &&String| matches!(self.among.get(*name), Some(Filter::Values(_)));
+        if let Some(name) = self.except.keys().find(listed) {
+            return Err(format!(
+                "`where.{name}` already lists the values of `except.{name}`"
+            ));
+        }
         if self.fix.is_some() && !rule.fixable() {
             return Err("the rule's page is not `fixable`".to_string());
         }
@@ -273,16 +283,19 @@ impl Pattern {
     }
 
     fn precedes(&self, later: &Pattern) -> bool {
+        let begins = |long: &[Part], starts: &[Vec<Part>]| {
+            starts.iter().any(|start| long.starts_with(start))
+        };
         let contains = self.contains.is_empty()
             || !later.contains.is_empty()
                 && later
                     .contains
                     .iter()
-                    .all(|found| self.contains.contains(found));
+                    .all(|found| begins(found, &self.contains));
         contains
             && self.conditions.is_subset(&later.conditions)
             && (self.lacks.is_empty() || self.parts.len() == later.parts.len())
-            && self.lacks.iter().all(|lacked| later.lacks.contains(lacked))
+            && self.lacks.iter().all(|lacked| begins(lacked, &later.lacks))
             && covers(&self.parts, &later.parts)
     }
 }
@@ -295,11 +308,12 @@ fn covers(earlier: &[Part], later: &[Part]) -> bool {
             let word_follows = |parts: &[Part]| matches!(parts.first(), Some(Part::Word(_)));
             let spans = word_follows(rest);
             let wider = matches!(part, Part::Any { .. }) && word_follows(others) && !spans;
-            !wider && admits(first, part) && covers(rest, others)
-                || spans
-                    && open(first)
-                    && (1..others.len())
-                        .any(|n| others.get(n..).is_some_and(|left| covers(rest, left)))
+            let start = match spans && open(first) {
+                true => others.iter().position(|part| Some(part) == rest.first()),
+                false => (!wider && admits(first, part)).then_some(0),
+            };
+            let left = start.and_then(|start| others.get(start..));
+            left.is_some_and(|left| covers(rest, left))
         }
         _ => false,
     }
@@ -324,7 +338,9 @@ fn admits(earlier: &Part, later: &Part) -> bool {
         ) => {
             let allowed = among.is_empty()
                 || !narrower.is_empty() && narrower.iter().all(|word| among.contains(word));
-            allowed && except.iter().all(|word| excluded.contains(word))
+            let ruled_out =
+                |word| excluded.contains(word) || !narrower.is_empty() && !narrower.contains(word);
+            allowed && except.iter().all(ruled_out)
         }
         (Part::Word(_) | Part::Rest, _) | (_, Part::Rest) => earlier == later,
     }

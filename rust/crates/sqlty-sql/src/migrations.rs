@@ -1681,7 +1681,7 @@ impl Model {
                         .iter()
                         .map(|target| &target.name)
                         .collect();
-                    let tables = subjects::listed(&names, "`, `");
+                    let tables = rule_patterns::listed(&names, "`, `");
                     let words = vec!["truncate".into(), tables.into(), "cascade".into()];
                     let candidate = Candidate::new(Subject::Statement, words)
                         .when(Condition::Referenced, !created && referenced);
