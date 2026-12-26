@@ -25,6 +25,13 @@ create /* note */ or replace procedure app.purge() language sql security /* note
 drop schema if exists app cascade;
 ```
 
+### A name is reported as it is written
+
+```sql migration
+-- error: [security-definer-search-path] "function `App."Purge"` runs `SECURITY DEFINER` with the caller's `search_path`, so a caller who can create objects in a schema on it runs their own code as the owner: add `SET search_path = pg_catalog, pg_temp`"
+CREATE FUNCTION App."Purge"() RETURNS int LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$;
+```
+
 ### Words inside a string or a quoted name are not keywords
 
 ```sql migration
@@ -39,6 +46,36 @@ CREATE ROLE "superuser" NOLOGIN;
 ```sql migration
 -- error:
 CREATE USER MAPPING FOR app SERVER files OPTIONS (user 'app', password 'x');
+```
+
+## Patterns on a table of an earlier migration
+
+`against.sql`:
+
+```sql
+CREATE TABLE teams (id BIGINT PRIMARY KEY);
+CREATE TABLE users (id BIGINT PRIMARY KEY, team_id BIGINT REFERENCES teams);
+CREATE TABLE notes (id BIGINT PRIMARY KEY);
+```
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [truncate-cascade] "`TRUNCATE ... CASCADE` also empties every table with a foreign key to `teams`, `public.other`, and the tables that reference those: truncate the tables by name"
+TRUNCATE TABLE teams, public.other RESTART IDENTITY CASCADE;
+TRUNCATE notes CASCADE;
+TRUNCATE teams;
+-- error: [disable-trigger-all] "`DISABLE TRIGGER ALL` also turns off the foreign key checks of `Users`: rows written meanwhile are never checked; disable `USER` triggers or name them"
+ALTER TABLE IF EXISTS ONLY Users ALTER COLUMN team_id DROP DEFAULT, DISABLE TRIGGER ALL;
+ALTER TABLE users DISABLE TRIGGER USER;
+ALTER TABLE notes DISABLE TRIGGER ALL;
+-- error: [concurrent-index-if-not-exists] "a failed `CREATE INDEX CONCURRENTLY` leaves an invalid index on `public.users`, and `IF NOT EXISTS` then skips building it again: `DROP INDEX CONCURRENTLY IF EXISTS` first and create it without `IF NOT EXISTS`"
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS users_team ON public.users (team_id);
+-- error: [concurrent-index-if-not-exists] "invalid index on `users`"
+CREATE INDEX CONCURRENTLY IF NOT EXISTS users_fast ON public.users (team_id) TABLESPACE fast;
+CREATE TABLE fresh (id BIGINT PRIMARY KEY REFERENCES teams);
+TRUNCATE fresh CASCADE;
+ALTER TABLE fresh DISABLE TRIGGER ALL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS fresh_id ON fresh (id);
 ```
 
 ## Clause patterns

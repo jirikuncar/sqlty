@@ -20,13 +20,17 @@ a = SQL("--sql\nSELECT public.dblink_exec('host=x', 'DELETE FROM t')")
 b = SQL("--sql\nSELECT lo_export(42, '/tmp/out')")
 # error: [server-access] "`COPY` reads or writes a file on the database server, with the privileges of the database: copy `FROM STDIN` or `TO STDOUT` through the driver"
 c = SQL("--sql\nCOPY (SELECT 1) TO '/tmp/out.csv'")
-d = SQL("--sql\nCOPY users TO STDOUT")
+d = SQL("--sql\nCOPY (SELECT id FROM users) TO STDOUT")
 e = SQL("--sql\nSELECT pg_sleep(1)")
 f = SQL("--sql\nSELECT program FROM copies")
 # error: [server-access] "`dblink` reaches the server's files or other databases with the privileges of the database: do it in the application, which the database's privileges do not cover"
 g = SQL("--sql\nSELECT * FROM dblink('dbname=x', 'SELECT id FROM t') AS t(id int)")
 # error: [server-access] "`pg_ls_dir` reaches the server's files or other databases with the privileges of the database: do it in the application, which the database's privileges do not cover"
 h = SQL("--sql\nSELECT name FROM pg_ls_dir('.') AS name")
+# error: [server-access]
+i = SQL("--sql\nSELECT name FROM users, LATERAL pg_catalog.pg_ls_dir(home) AS name")
+# error: [server-access] "`COPY` runs a program on the database server, with the privileges of the database: copy `FROM STDIN` or `TO STDOUT` through the driver"
+j = SQL("--sql\nCOPY users FROM PROGRAM 'cat /tmp/x' WITH (FORMAT csv)")
 ```
 
 ## Role changes
@@ -49,6 +53,13 @@ h = SQL("--sql\nSET LOCAL role = admin")
 i = SQL("--sql\nSELECT set_config('role', %s, false)")
 j = SQL("--sql\nSELECT set_config('role', %s, true)")
 k = SQL("--sql\nSELECT set_config('app.user', %s, false)")
+m = SQL("--sql\nSET role = NONE")
+o = SQL("--sql\nSET role = DEFAULT")
+p = SQL("--sql\nSET app.role = 'admin'")
+# error: [set-role]
+r = SQL("--sql\nSET SESSION \"role\" = 'My Role'")
+# error: [set-role] "`set_config('role', ..., false)` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or pass `true` to scope it to the transaction"
+n = SQL("--sql\nSELECT * FROM set_config('role', concat('a', 'b'), false)")
 ```
 
 ## Weak hashes of credentials

@@ -31,7 +31,7 @@ prints. Each page is normative: it states what the rule reports, with mdtest exa
 Verified by: tests/test_docs.py, rust/crates/sqlty-rules/tests
 
 r[diagnostics.rules.patterns]
-A rule that looks at one migration statement MAY be written as patterns in
+A rule that looks at one statement, of a migration or a query, MAY be written as patterns in
 `rust/crates/sqlty-sql/patterns/<rule>.toml` instead of code: `match`, the conditions
 `where`, `except`, `contains` and `lacks`, `message` and `fix`. Name, group, severity,
 fixability and summary stay on the rule's page (`r[diagnostics.rules.pages]`). The build
@@ -43,19 +43,23 @@ configuration.
 Verified by: rust/crates/sqlty-sql/tests/pattern_compiler.rs
 
 r[diagnostics.rules.patterns.match]
-A pattern MUST match one of four subjects, named by how `match` starts: `column`, each
-column that `CREATE TABLE` or `ADD COLUMN` defines and the new type of `ALTER COLUMN ...
-TYPE`; `CHECK`, each `CHECK` constraint of a table; `GRANT`, each grant, one whose roles
-include `PUBLIC` being a grant to `PUBLIC`; anything else, the words of a statement,
-whether or not SQLTy can parse the rest of it. Comments and the case of keywords MUST NOT
-matter, and a word in a string or a quoted name MUST NOT match a keyword. `__x` matches
-the words up to the word that follows it in the pattern, else one name with its schema;
-`__rest` matches the remaining words. A column
-type matches without its schema, by the innermost element of an array, and with any modifier
-unless the pattern has one. For each subject the first pattern of a rule that matches
-reports, once; the patterns of different rules never hide each other. A `fix` replaces the
-words the pattern names and keeps the rest of the column, in the case the source uses.
-Verified by: tests/mdtest/check/migrations/pattern_rules.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/schema_style.md
+A pattern MUST match one of six subjects, named by how `match` starts: `column`, each column
+that `CREATE TABLE` or `ADD COLUMN` defines and the new type of `ALTER COLUMN ... TYPE`;
+`CHECK`, each `CHECK` constraint of a table; `GRANT`, each grant, one whose roles include
+`PUBLIC` being a grant to `PUBLIC`; `function`, each function call of a query, in an
+expression or `FROM`, without its schema; `COPY` or `SET`, each such statement of a query;
+anything else, the words of a migration statement, whether or not SQLTy can parse the rest
+of it. Comments and the case of keywords MUST NOT matter, and a word in a string or a quoted
+name MUST NOT match a keyword. `__x` matches the words up to the word that follows it in the
+pattern, else one name with its schema; `__rest` matches the remaining words. A message MUST
+name what `__x` matched as the source writes it, except a keyword the pattern lists, a
+column, and the table of an index SQLTy cannot parse: the last two are folded as the
+database does. A column type matches without its schema, by the innermost element of an
+array, and with any modifier unless the pattern has one. For each subject the first pattern
+of a rule that matches reports, once; the patterns of different rules never hide each other.
+A `fix` replaces the words the pattern names and keeps the rest of the column, in the case
+the source uses.
+Verified by: tests/mdtest/check/migrations/pattern_rules.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/security_queries.md
 
 r[diagnostics.rules.patterns.cost]
 Matching MUST read each statement once for all patterns: its time grows at most linearly
