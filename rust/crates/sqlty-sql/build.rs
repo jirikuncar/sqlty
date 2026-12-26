@@ -54,7 +54,14 @@ fn main() {
     .unwrap();
 }
 
-const CATALOGS: &[&str] = &["postgres", "duckdb", "mysql", "mariadb", "sqlite"];
+const CATALOGS: &[&str] = &[
+    "postgres",
+    "duckdb",
+    "mysql",
+    "mariadb",
+    "cockroachdb",
+    "sqlite",
+];
 
 fn function_catalog(crate_dir: &Path) -> String {
     let dir = crate_dir.join("functions");
