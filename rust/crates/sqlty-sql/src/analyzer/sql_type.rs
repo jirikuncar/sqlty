@@ -577,6 +577,9 @@ static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyL
 
 fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
     let common = match dt {
+        DataType::Integer(None) | DataType::Int(None) if dialect == SqlDialect::COCKROACHDB => {
+            Some("BIGINT")
+        }
         DataType::Integer(None) | DataType::Int(None) | DataType::Int4(None) => Some("INT"),
         DataType::BigInt(None) => Some("BIGINT"),
         DataType::SmallInt(None) => Some("SMALLINT"),

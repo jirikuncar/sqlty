@@ -30,6 +30,8 @@ pub enum SqlDialect {
 pub enum PostgresFlavor {
     /// PostgreSQL.
     Postgres,
+    /// CockroachDB.
+    CockroachDb,
 }
 
 /// The database a [`SqlDialect::MySql`] query runs on.
@@ -87,13 +89,16 @@ impl SqlDialect {
     pub const MYSQL: Self = Self::MySql(MySqlFlavor::MySql);
     /// MariaDB.
     pub const MARIADB: Self = Self::MySql(MySqlFlavor::MariaDb);
+    /// CockroachDB.
+    pub const COCKROACHDB: Self = Self::Postgres(PostgresFlavor::CockroachDb);
 
     /// Every dialect name [`str::parse`] accepts, besides the aliases `postgresql` and `tsql`.
-    pub const NAMES: [&'static str; 18] = [
+    pub const NAMES: [&'static str; 19] = [
         "postgres",
         "mysql",
         "sqlite",
         "mariadb",
+        "cockroachdb",
         "clickhouse",
         "generic",
         "ansi",
@@ -116,18 +121,20 @@ impl SqlDialect {
             Self::POSTGRES => "postgres",
             Self::MYSQL => "mysql",
             Self::MARIADB => "mariadb",
+            Self::COCKROACHDB => "cockroachdb",
             Self::Sqlite => "sqlite",
             Self::ClickHouse => "clickhouse",
             Self::Other(name) => name,
         }
     }
 
-    /// The database as messages name it: `MariaDB` for `mariadb`.
+    /// The database as messages name it: `CockroachDB` for `cockroachdb`.
     pub fn database(self) -> &'static str {
         match self {
             Self::POSTGRES => "PostgreSQL",
             Self::MYSQL => "MySQL",
             Self::MARIADB => "MariaDB",
+            Self::COCKROACHDB => "CockroachDB",
             Self::Sqlite => "SQLite",
             Self::ClickHouse => "ClickHouse",
             Self::Other("duckdb") => "DuckDB",
@@ -140,6 +147,7 @@ impl SqlDialect {
             "postgres" | "postgresql" => Self::POSTGRES,
             "mysql" => Self::MYSQL,
             "mariadb" => Self::MARIADB,
+            "cockroachdb" => Self::COCKROACHDB,
             "sqlite" => Self::Sqlite,
             "clickhouse" => Self::ClickHouse,
             "tsql" => Self::Other("mssql"),

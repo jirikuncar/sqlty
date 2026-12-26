@@ -3,10 +3,11 @@ use std::fmt::Write as _;
 
 use serde::Deserialize;
 
-const DIALECTS: [(&str, &str); 6] = [
+const DIALECTS: [(&str, &str); 7] = [
     ("postgres", "SqlDialect::POSTGRES"),
     ("mysql", "SqlDialect::MYSQL"),
     ("mariadb", "SqlDialect::MARIADB"),
+    ("cockroachdb", "SqlDialect::COCKROACHDB"),
     ("sqlite", "SqlDialect::Sqlite"),
     ("clickhouse", "SqlDialect::ClickHouse"),
     ("duckdb", "SqlDialect::Other(\"duckdb\")"),
@@ -25,12 +26,13 @@ const PG_EXTENSIONS: [&str; 8] = [
 
 const EXTENSIONS_DIR: &str = "rules/postgres/extensions/";
 
-const FLAVORS: [&str; 1] = ["mariadb"];
+const FLAVORS: [&str; 2] = ["mariadb", "cockroachdb"];
 
-const DOCUMENTED: [&str; 6] = [
+const DOCUMENTED: [&str; 7] = [
     "postgres",
     "mysql",
     "mariadb",
+    "cockroachdb",
     "sqlite",
     "duckdb",
     "clickhouse",

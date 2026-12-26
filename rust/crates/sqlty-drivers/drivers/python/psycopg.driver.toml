@@ -2,7 +2,7 @@
 id = "python.psycopg"
 language = "python"
 package = "psycopg"
-dialects = ["postgres"]
+dialects = ["postgres", "cockroachdb"]
 default = true
 placeholders = { default = "percent" }
 via = ["cursor"]

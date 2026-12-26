@@ -23,7 +23,7 @@ the constant, the number of arguments and the names they give.
 Verified by: go/analyzer/testdata/plain/plain.go, rust/crates/sqlty-wasm/tests/declared.rs
 
 r[hosts.go.placeholders.pgx]
-A Go query on PostgreSQL MUST read `@name` as a named placeholder, as pgx's `NamedArgs`
+A Go query on PostgreSQL or CockroachDB MUST read `@name` as a named placeholder, as pgx's `NamedArgs`
 rewrite reads it (`@`, then an ASCII letter or `_`, then ASCII letters, digits or `_`,
 outside strings, quoted identifiers, dollar quotes and comments), when it is the query of a
 call given a pgx rewriter (`r[hosts.go.drivers.named]`), or of a `SQL[R, P]` whose `P`
@@ -59,7 +59,7 @@ A `database/sql` call whose arguments after the query are all `sql.Named` values
 checked as its driver binds them. On SQLite by name: each `:name`, `@name` or `$name`
 placeholder no argument names, and any `?` placeholder (mattn/go-sqlite3 leaves it NULL),
 is `param-count-mismatch`, and with `SQL[R, P]` each value fits its parameter
-(`param-type-mismatch`). On PostgreSQL by position, as pgx's and lib/pq's `database/sql`
+(`param-type-mismatch`). On PostgreSQL and CockroachDB by position, as pgx's and lib/pq's `database/sql`
 drivers drop the names, so the values are checked as other arguments are (a query read
 with pgx's `@name`s is `r[hosts.go.drivers.named]`). On MySQL and MariaDB the
 call is `param-count-mismatch`, since go-sql-driver/mysql rejects named arguments. Other

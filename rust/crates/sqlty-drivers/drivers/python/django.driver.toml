@@ -3,7 +3,7 @@ id = "python.django"
 language = "python"
 package = "django"
 title = "Django"
-dialects = ["postgres", "mysql", "sqlite", "oracle", "mariadb"]
+dialects = ["postgres", "mysql", "sqlite", "oracle", "mariadb", "cockroachdb"]
 placeholders = { default = "percent", sqlite = "percent-or-native" }
 via = ["cursor"]
 reference = "Django 6.1 documentation, Performing raw SQL queries"

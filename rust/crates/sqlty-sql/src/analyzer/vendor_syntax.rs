@@ -8,7 +8,10 @@ use sqlparser::ast::{
 use super::dialect::SqlDialect;
 
 pub(super) fn rejected(stmt: &Statement, dialect: SqlDialect) -> Option<String> {
-    if !matches!(dialect, SqlDialect::MySql(_)) {
+    if !matches!(
+        dialect,
+        SqlDialect::MYSQL | SqlDialect::MARIADB | SqlDialect::COCKROACHDB
+    ) {
         return None;
     }
     match stmt.visit(&mut Rejections { dialect }) {
@@ -58,6 +61,9 @@ fn statement(stmt: &Statement, dialect: SqlDialect) -> Option<&'static str> {
                 _ => None,
             };
         }
+        Statement::Merge(_) if dialect == SqlDialect::COCKROACHDB => {
+            return Some("CockroachDB has no `MERGE`; use UPSERT or INSERT ... ON CONFLICT");
+        }
         _ => false,
     };
     (returns && dialect == SqlDialect::MYSQL).then_some(MYSQL_RETURNING)
@@ -82,6 +88,15 @@ fn table_factor(factor: &TableFactor, dialect: SqlDialect) -> Option<&'static st
             TableFactor::Derived { lateral: true, .. }
             | TableFactor::Function { lateral: true, .. },
         ) => Some("MariaDB has no `LATERAL`"),
+        (SqlDialect::COCKROACHDB, TableFactor::JsonTable { .. }) => {
+            Some("CockroachDB has no `JSON_TABLE`")
+        }
+        (
+            SqlDialect::COCKROACHDB,
+            TableFactor::Table {
+                sample: Some(_), ..
+            },
+        ) => Some("CockroachDB has no `TABLESAMPLE`"),
         _ => None,
     }
 }

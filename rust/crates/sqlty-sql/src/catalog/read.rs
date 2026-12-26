@@ -367,6 +367,10 @@ fn read_create_table(
                 || !likes.is_empty() =>
         {
             let unread = (unread_keys(stmt, &create)).then(|| parts(&create.name, dialect));
+            let create = match dialect {
+                SqlDialect::COCKROACHDB => with_rowid(create),
+                _ => create,
+            };
             push(OpKind::Table(Box::new(enforced_checks(create)), likes));
             unread.map(OpKind::UnreadKey).into_iter().for_each(push);
         }
@@ -883,6 +887,7 @@ fn begin(
     } else {
         Loader::new(dialect, view_typer)
     };
+    loader.dialect = dialect;
     loader.overrides = overrides;
     loader.allow(schema_sql);
     Reading::new(loader)
@@ -1037,6 +1042,42 @@ fn mysql_string(quoted: &str) -> Option<String> {
 
 fn unenforced(check: &CheckConstraint) -> bool {
     check.enforced == Some(false)
+}
+
+fn with_rowid(mut create: CreateTable) -> CreateTable {
+    let keyed = create
+        .columns
+        .iter()
+        .flat_map(|column| &column.options)
+        .any(|option| matches!(option.option, ColumnOption::PrimaryKey(_)))
+        || create
+            .constraints
+            .iter()
+            .any(|constraint| matches!(constraint, TableConstraint::PrimaryKey(_)));
+    let rowid = created(
+        "CREATE TABLE t (rowid INT8 NOT NULL UNIQUE DEFAULT unique_rowid())",
+        SqlDialect::COCKROACHDB,
+    )
+    .and_then(|table| table.columns.into_iter().next());
+    if let Some(mut rowid) = rowid.filter(|_| !keyed) {
+        let taken = |name: &str| {
+            create
+                .columns
+                .iter()
+                .any(|column| column.name.value == name)
+        };
+        let numbered = (1..).map(|n| format!("rowid_{n}"));
+        rowid.name.value = std::iter::once("rowid".to_string())
+            .chain(numbered)
+            .find(|name| !taken(name))
+            .unwrap_or_default();
+        rowid.options.push(ColumnOptionDef {
+            name: None,
+            option: ColumnOption::Invisible,
+        });
+        create.columns.push(rowid);
+    }
+    create
 }
 
 fn enforced_checks(mut create: CreateTable) -> CreateTable {

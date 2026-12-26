@@ -500,7 +500,7 @@ fn pgx_named_arguments_read_at_placeholders() {
         sent
     };
     assert_eq!(
-        ["mysql", "mariadb", "postgres"].map(sent),
+        ["mysql", "mariadb", "cockroachdb"].map(sent),
         ["SELECT @a", "SELECT @a", "SELECT $1"]
     );
 }
@@ -591,6 +591,15 @@ fn sql_named_arguments_bind_as_the_driver_does() {
     assert_eq!(
         messages(&query("mariadb", json!([])), &call(json!(["a"]))),
         ["[param-count-mismatch] go-sql-driver/mysql rejects sql.Named arguments"]
+    );
+    let cockroachdb = query("cockroachdb", json!([{"index": 1}]));
+    assert_eq!(
+        messages(&cockroachdb, &call(json!(["a", "b"]))),
+        ["[param-count-mismatch] query takes 1 parameters, 2 given"]
+    );
+    assert_eq!(
+        messages(&cockroachdb, &call(json!(["a"]))),
+        Vec::<String>::new()
     );
 }
 
