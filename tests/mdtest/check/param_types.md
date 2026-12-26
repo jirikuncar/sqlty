@@ -265,6 +265,18 @@ def replaced(first: Db, other: Db) -> None:
         kept = other
         kept.run("DELETE FROM users WHERE id = %s", (b"1",))
     other = object()
+
+looped = db
+for looped in [object()]:
+    pass
+looped.run("DELETE FROM users WHERE id = %s", (b"1",))
+
+def own_class(value: Db) -> None:
+    def setter(value: Db) -> None:
+        global held
+        held = value
+    from other import Db
+    held.run("DELETE FROM users WHERE id = %s", (b"1",))
 ```
 
 #### The class of a composite

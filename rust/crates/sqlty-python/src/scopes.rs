@@ -4,6 +4,7 @@
 use std::cell::LazyCell;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::frozen::Table;
 pub use crate::lines::Lines;
@@ -100,9 +101,21 @@ struct Copied<'a> {
     name: &'a str,
     value: &'a Expr,
     source: &'a ast::ExprName,
-    kind: Option<String>,
+    kind: Kind,
     at: TextSize,
 }
+
+/// `owner` takes the value of `source`, read by `value` in `scope`; `sure` when nothing
+/// unknown binds either.
+pub(crate) struct Copy<'a> {
+    pub(crate) owner: (Scope, &'a str),
+    pub(crate) source: (Scope, &'a str),
+    pub(crate) value: &'a Expr,
+    pub(crate) scope: Scope,
+    pub(crate) sure: bool,
+}
+
+pub(crate) type Kind = Option<Arc<str>>;
 
 #[cfg(test)]
 thread_local! {
@@ -115,7 +128,7 @@ pub struct Scan<'a> {
     nodes: Vec<Node<'a>>,
     paths: Vec<Vec<Scope>>,
     stack: Vec<Scope>,
-    pub(crate) types: HashMap<(Scope, &'a str), Option<String>>,
+    pub(crate) types: HashMap<(Scope, &'a str), Kind>,
     pub(crate) parameters: HashSet<(Scope, &'a str)>,
     pub(crate) annotations: HashMap<(Scope, &'a str), &'a Expr>,
     pub(crate) none_defaults: HashSet<(Scope, &'a str)>,
@@ -123,12 +136,14 @@ pub struct Scan<'a> {
     nonlocals: BTreeSet<(Scope, &'a str)>,
     globals: BTreeSet<(Scope, &'a str)>,
     class_bindings: HashMap<(Scope, &'a str), TextSize>,
-    pub(crate) receivers: HashMap<(Scope, &'a str), Option<String>>,
-    copies: Vec<Copied<'a>>,
+    pub(crate) receivers: HashMap<(Scope, &'a str), Kind>,
+    copied: Vec<Copied<'a>>,
+    pub(crate) copies: Vec<Copy<'a>>,
+    pub(crate) copy_owners: HashSet<(Scope, &'a str)>,
+    module_unknown: HashSet<&'a str>,
     only_copied: HashSet<(Scope, &'a str)>,
-    sources: HashMap<(Scope, &'a str), Vec<(Scope, &'a Expr)>>,
     pub(crate) generics: HashSet<(Scope, &'a str)>,
-    pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
+    pub(crate) attributes: HashMap<(Scope, &'a str), Kind>,
     pub(crate) texts: HashMap<(Scope, &'a str), &'a ast::ExprStringLiteral>,
     operands: HashSet<usize>,
     /// Every call, in visit order, with its innermost scope.
@@ -160,9 +175,11 @@ impl<'a> Scan<'a> {
                 globals: BTreeSet::new(),
                 class_bindings: HashMap::new(),
                 receivers: HashMap::new(),
+                copied: Vec::new(),
                 copies: Vec::new(),
+                copy_owners: HashSet::new(),
+                module_unknown: HashSet::new(),
                 only_copied: HashSet::new(),
-                sources: HashMap::new(),
                 generics: HashSet::new(),
                 attributes: HashMap::new(),
                 texts: HashMap::new(),
@@ -240,11 +257,6 @@ impl<'a> Scan<'a> {
         self.only_copied.contains(&(scope, name))
     }
 
-    pub(crate) fn sources(&self, scope: Scope, name: &str) -> Vec<(Scope, &'a Expr)> {
-        let sources = self.sources.get(&(scope, name));
-        sources.cloned().unwrap_or_default()
-    }
-
     /// The scopes inside `scope`, outermost first, `scope` last; empty for the module.
     pub fn stack(&self, scope: Scope) -> &[Scope] {
         &self.paths[scope]
@@ -271,11 +283,7 @@ impl<'a> Scan<'a> {
     }
 }
 
-fn note<'a>(
-    types: &mut HashMap<(Scope, &'a str), Option<String>>,
-    key: (Scope, &'a str),
-    kind: Option<String>,
-) {
+fn note<'a>(types: &mut HashMap<(Scope, &'a str), Kind>, key: (Scope, &'a str), kind: Kind) {
     match types.entry(key) {
         Entry::Vacant(entry) => {
             entry.insert(kind);
@@ -304,6 +312,7 @@ impl<'a> Scan<'a> {
 
     fn bind_unknown(&mut self, names: impl IntoIterator<Item = &'a str>, at: TextSize) {
         let Some(&scope) = self.stack.last() else {
+            self.module_unknown.extend(names);
             return;
         };
         for name in names {
@@ -332,7 +341,7 @@ impl<'a> Scan<'a> {
             } else if let Some(annotation) = annotation {
                 self.annotations.insert(key, annotation);
             }
-            note(&mut self.types, key, class_name(annotation));
+            note(&mut self.types, key, class_name(annotation).map(Arc::from));
         }
         for variadic in [&parameters.vararg, &parameters.kwarg]
             .into_iter()
@@ -408,29 +417,23 @@ impl<'a> Scan<'a> {
         note(&mut self.types, owner, kind);
     }
 
-    fn known(&self, source: &ast::ExprName) -> Option<String> {
-        let (_, owner) = self.owner(&self.stack, source.id.as_str(), source.start());
-        let key = (owner, source.id.as_str());
-        let kind = self.types.get(&key)?.as_deref()?;
-        let head = kind.split('.').next().unwrap_or(kind);
-        let local = |&scope: &Scope| {
-            self.types.contains_key(&(scope, head)) || self.generics.contains(&(scope, head))
-        };
-        let known = !self.none_defaults.contains(&key) && !self.stack.iter().any(local);
-        known.then(|| kind.to_string())
-    }
-
     fn copied(&mut self, name: &'a str, value: &'a Expr, source: &'a ast::ExprName, at: TextSize) {
         let scope = self.stack.last().copied().unwrap_or(0);
         let key = (scope, name);
-        let kind = self.known(source);
+        let name_read = source.id.as_str();
+        let read = (
+            self.owner(&self.stack, name_read, source.start()).1,
+            name_read,
+        );
+        let known = self.types.get(&read).cloned().flatten();
+        let kind = known.filter(|_| !self.none_defaults.contains(&read));
         if !self.types.contains_key(&key) {
             self.only_copied.insert(key);
         }
         self.parameters.remove(&key);
         note(&mut self.types, key, kind.clone());
         self.start(key, at);
-        self.copies.push(Copied {
+        self.copied.push(Copied {
             scope,
             name,
             value,
@@ -440,25 +443,47 @@ impl<'a> Scan<'a> {
         });
     }
 
+    fn is_unsure(&self, (scope, name): (Scope, &str)) -> bool {
+        let unknown = |name| self.module_unknown.contains(name);
+        scope == 0 && (unknown(name) || unknown("*"))
+    }
+
+    fn is_local(&self, scope: Scope, kind: &str) -> bool {
+        let head = kind.split('.').next().unwrap_or(kind);
+        self.stack(scope).iter().any(|&scope| {
+            self.types.contains_key(&(scope, head)) || self.generics.contains(&(scope, head))
+        })
+    }
+
     fn check_copies(&mut self) {
         let mut readers: HashMap<_, Vec<_>> = HashMap::new();
         let mut stale = Vec::new();
-        for copy in std::mem::take(&mut self.copies) {
+        let mut locals = HashMap::new();
+        for copy in std::mem::take(&mut self.copied) {
             let (stack, name) = (self.stack(copy.scope), copy.source.id.as_str());
             let source = (self.owner(stack, name, copy.source.start()).1, name);
             let owner = (self.owner(stack, copy.name, copy.at).1, copy.name);
             let reader = (owner, (copy.scope, copy.name));
-            if self
-                .types
-                .get(&source)
-                .is_none_or(|kind| *kind != copy.kind)
-            {
+            let sure = !self.is_unsure(source) && !self.is_unsure(owner);
+            let moved = copy.kind.as_ref().filter(|_| owner.0 != copy.scope);
+            let local = moved.is_some_and(|kind| {
+                let local = locals.entry((copy.scope, kind.as_ptr()));
+                *local.or_insert_with(|| self.is_local(copy.scope, kind))
+            });
+            let same = self.types.get(&source) == Some(&copy.kind);
+            if !same || !sure || local {
                 stale.push(reader);
             }
             readers.entry(source).or_default().push(reader);
             if source != owner {
-                let sources = self.sources.entry(owner).or_default();
-                sources.push((copy.scope, copy.value));
+                self.copy_owners.insert(owner);
+                self.copies.push(Copy {
+                    owner,
+                    source,
+                    value: copy.value,
+                    scope: copy.scope,
+                    sure,
+                });
             }
         }
         while let Some((owner, written)) = stale.pop() {
@@ -475,7 +500,8 @@ impl<'a> Scan<'a> {
         let kind = match node.value.as_ref() {
             Expr::Call(call) => class_name(Some(&call.func)),
             value => literal_type(value).map(ToString::to_string),
-        };
+        }
+        .map(Arc::from);
         if let ([Expr::Name(name)], Expr::StringLiteral(text)) =
             (node.targets.as_slice(), node.value.as_ref())
         {
@@ -492,7 +518,7 @@ impl<'a> Scan<'a> {
         }
     }
 
-    fn annotated(&mut self, node: &'a ast::StmtAnnAssign, kind: &Option<String>) {
+    fn annotated(&mut self, node: &'a ast::StmtAnnAssign, kind: &Kind) {
         let scope = self.stack.last().copied().unwrap_or(0);
         let first = node
             .target
@@ -513,7 +539,7 @@ impl<'a> Scan<'a> {
         }
     }
 
-    fn typed(&mut self, target: &'a Expr, kind: &Option<String>, at: TextSize) {
+    fn typed(&mut self, target: &'a Expr, kind: &Kind, at: TextSize) {
         let scope = self.stack.last().copied().unwrap_or(0);
         match target {
             Expr::Name(name) => {
@@ -529,7 +555,7 @@ impl<'a> Scan<'a> {
         }
     }
 
-    fn attribute(&mut self, attr: &'a ast::ExprAttribute, kind: &Option<String>) {
+    fn attribute(&mut self, attr: &'a ast::ExprAttribute, kind: &Kind) {
         let Expr::Name(base) = attr.value.as_ref() else {
             return;
         };
@@ -640,7 +666,8 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 .or_else(|| match node.value.as_deref() {
                     Some(Expr::Call(call)) => class_name(Some(&call.func)),
                     _ => None,
-                });
+                })
+                .map(Arc::from);
                 self.scan.annotated(node, &kind);
             }
             _ => {}
