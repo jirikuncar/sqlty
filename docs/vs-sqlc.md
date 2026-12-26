@@ -29,7 +29,7 @@ files), and `sqlty check` compares it with the row type you wrote.
 | Row type | A generated dataclass, or a Pydantic, attrs or msgspec model | Your own tuple, `TypedDict`, `NamedTuple`, dataclass or Pydantic model, or one `rewrite` writes with `row-style` |
 | Driver | sqlc-gen-python: SQLAlchemy; sqlc-gen-better-python: asyncpg, psycopg, sqlite3, aiosqlite, asyncmy, PyMySQL | Any driver that takes a `str`: sqlite3, psycopg, rustmy, SQLAlchemy `text()`, Django; asyncpg through `sqlty.drivers.asyncpg` |
 | Types come from | `CREATE TABLE`; optionally a PostgreSQL database for harder queries | `CREATE TABLE`, migrations and casts; never a database |
-| Nullability, without a database | `LEFT JOIN` columns are nullable; `sum(score)` and `lower(bio)` of a nullable `bio` are not | All three are nullable |
+| Nullability on PostgreSQL, without a database | `LEFT JOIN` columns are nullable; `sum(score)` and `lower(bio)` of a nullable `bio` are not | All three are nullable |
 | Engines typed | sqlc-gen-python types PostgreSQL only (other engines give `Any`); the Go generator also types MySQL and SQLite, and ClickHouse, DuckDB, Spanner and SQL Server in beta | PostgreSQL, MySQL, SQLite; DuckDB best effort; MariaDB and CockroachDB (next release) |
 | Dynamic SQL | One query per annotation; `sqlc.slice`, `sqlc.narg` | Strings built in `if`/`else` branches, one check per [variant](guide/query-variants.md) (preview) |
 | Lint | `sqlc vet`: rules you write in CEL | Over 80 built-in rules, many with fixes |
@@ -162,7 +162,7 @@ SELECT id, name, emial FROM users WHERE id = $1;
 
 No. sqlc can use one for harder queries and for `vet` rules that prepare statements. Its
 `sqlc analyze` (beta, 1.32) prints a query's columns and parameters as JSON from a schema file
-alone; it reports the `LEFT JOIN` column above as non-null, unlike `sqlc generate`. SQLTy never
+alone; it reports a column from the outer side of a `LEFT JOIN` as non-null, unlike `sqlc generate`. SQLTy never
 connects to one.
 
 ## Sources

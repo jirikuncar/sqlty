@@ -27,7 +27,7 @@ migration runs.
 | Type changes | Flags every `ALTER COLUMN ... TYPE` | Only those that rewrite the table, from the column's current type |
 | Dropped columns | Flags every drop | Flags a drop only when a query of the other revision still reads it |
 | Rules | 79, including schema style (`prefer-text-field`, `prefer-bigint-over-int`) | 17 migration rules, plus the query and row type rules; the next release has 18, with 6 opt-in schema style and 11 opt-in security rules |
-| Queries PostgreSQL rejects | In the language server, not the CLI: 37 of 43, when the tables are created in the same file | `sqlty check` and the editor: all 43 in the next release |
+| Queries PostgreSQL rejects | 37 of 43 in the language server, when the tables are created in the same file; 3 in the CLI | 8 of 43; all 43 in the next release, whose checks were extended with this list |
 | Transactions | Follows `BEGIN` and `COMMIT`; `assume_in_transaction` for files a tool wraps in one | Follows `BEGIN` and `COMMIT` |
 | Suppression | `-- squawk-ignore rule` | `-- sqlty: ignore[rule]` on or above the statement |
 | PostgreSQL version | `--pg-version` | [`version`](reference/configuration.md#version) for queries (next release); the migration rules ignore it |
@@ -75,6 +75,6 @@ No. It replays the migrations at the baseline revision and at your working tree.
 
 - [Squawk rules](https://squawkhq.com/docs/rules), [CLI and `.squawk.toml`](https://squawkhq.com/docs/cli)
   and [Alembic usage](https://squawkhq.com/docs/web-frameworks), Squawk 2.77.0
-- 43 invalid PostgreSQL queries written from the checks in Squawk's source, so they favour Squawk,
-  run through the Squawk 2.77.0 language server and SQLTy built from main (2026-12-26)
+- 43 invalid PostgreSQL queries written from the checks in Squawk's source, run through
+  Squawk 2.77.0, SQLTy 0.10.0 and SQLTy built from main (2026-12-26)
 - [MigrationPilot](https://github.com/mickelsamuel/migrationpilot) `bench/corpus` at 157bcc5: 56 labelled files. SQLTy was measured on the rule branches released in 0.9.0 (2026-11-20); Squawk 2.62.0's score comes from the benchmark's own table.
