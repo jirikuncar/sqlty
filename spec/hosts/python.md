@@ -145,19 +145,19 @@ widening a type checker allows (`int` for `float`); Pydantic rows with their lax
 types.
 Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
 
-r[hosts.python.sql.named-items]
-An item of a `SQL[tuple[...]]` row type that names a module-level alias or `NewType` of the
-module, or of a checked module it imports, MUST be compared with its column as what the name
-stands for: an alias as its value, a `NewType` as itself or any type of its chain, alone or in
-a union with `None`. So `OrderId` over `int` is accepted where `int` is inferred, and where
-`[types]` gives the column `OrderId` a different `NewType` over `int` is not. A name bound more
-than once, bound by a function around the query, or that no checked module defines is reported
-as a type that does not fit. When `narrow-type` or `stale-type` reports the tuple for another
-item or for `None`, the type it proposes MUST keep the name of each item that fits its column
-apart from `None`, with `| None` when the column can be NULL; an alias that itself admits `None`
-is written as inferred where the column cannot be. A name is resolved only when the text of the
-tuple does not already match, once per module, so an unnamed row type costs nothing more.
-Verified by: tests/mdtest/check/named_tuple_items.md
+r[hosts.python.sql.tied-newtypes]
+A `NewType` that a `table.column` entry of `[types]` names is tied to the columns that take
+that entry (`r[config.types.foreign-keys]`): an item of a `SQL[tuple[...]]` or a field of a row
+class of that `NewType` MUST be accepted for those columns and for expressions that keep their
+type, and reported for any other column whose type is known (`narrow-type`,
+`column-type-mismatch`). The `NewType` is the one the name resolves to in the module or the
+checked modules, whichever path or alias either side names it by, and a fix in the module that
+defines it MUST write its bare name and import nothing. A tuple item of a `NewType` no entry
+names is `narrow-type`; a row class field of one is checked as its supertype. A field or an
+argument of any other type MUST be checked against a tied column as against the supertype, so
+tying a column loses no report. A name is resolved only when the text does not already match,
+once per module.
+Verified by: tests/mdtest/check/tied_newtypes.md
 
 r[hosts.python.sql.params]
 `P` MUST be checked against the query's parameters (`params-type-mismatch`), and the
