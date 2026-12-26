@@ -68,6 +68,29 @@ and `--error`/`--warn`/`--ignore`. Overrides change severities only. An unknown 
 severity is a configuration error (exit 2) that suggests the closest name.
 Verified by: tests/test_rule_overrides.py, tests/mdtest/check/lint_rules.md, rust/crates/sqlty-project/tests/flags.rs
 
+r[diagnostics.tenant-scope.views]
+`tenant-scope` MUST judge a view's body as it judges a CTE's, and report a tenant table the
+body leaves unpinned where it can be fixed. When the view returns the tenant key, each
+`SELECT`, `UPDATE`, `DELETE` or `MERGE` that uses the view without pinning that column MUST be
+reported, naming the table, the view and the view's column. When no query can pin the key
+through the view (it does not return the key, or its rows depend on other tenants' rows, as
+for a CTE), the view's `CREATE VIEW` in the schema MUST be reported once and the queries that
+use it MUST NOT be. A view of a view carries what the inner one leaves unpinned. Every host
+MUST report the queries; the view's own finding is reported where `tenant-policy` is.
+Status: planned (plans/2026-12-26-tenant-scope-views.md)
+
+r[diagnostics.tenant-scope.views.session]
+In a view's body, `=` with a session value, as `tenant-policy` reads one, MUST pin a tenant key.
+In a materialized view it MUST NOT, because the rows are those of the session that refreshed
+it. In a query it MUST NOT, as today.
+Status: planned (plans/2026-12-26-tenant-scope-views.md)
+
+r[diagnostics.tenant-scope.views.cost]
+Each view's body MUST be judged at most once per schema load, and not at all without a tenant
+key, so a query pays for a view what it pays for a CTE already judged (`r[perf.sql]`), and
+load time stays linear in the number of views (`r[perf.linear]`).
+Status: planned (plans/2026-12-26-tenant-scope-views.md)
+
 ## Suppression and baselines
 
 r[diagnostics.suppression]
