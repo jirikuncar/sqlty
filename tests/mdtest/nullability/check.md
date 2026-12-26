@@ -931,6 +931,14 @@ def shadowed(v: int) -> None:
         v = None
     inner()
     fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+v: int | None = None
+
+def class_body(v: int) -> None:
+    class Holder:
+        nonlocal v
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        v = 2
 ```
 
 An assignment to a `global` name binds the module's, for every function that reads it. A

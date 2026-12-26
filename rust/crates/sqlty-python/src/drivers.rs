@@ -658,7 +658,8 @@ impl<'a> Finder<'a, '_> {
         if self.scan.hides(name, at) {
             return None;
         }
-        for &scope in chain.iter().rev() {
+        let scopes = chain.iter().rev();
+        for &scope in scopes.filter(|&&scope| !self.scan.reads_outer(scope, name, at)) {
             if self.scan.binds_later(scope, name, at) {
                 break;
             }
@@ -680,6 +681,8 @@ impl<'a> Finder<'a, '_> {
             return None;
         }
         self.resolving.insert(key.clone());
+        let owner = chain.iter().position(|&around| around == scope);
+        let chain = owner.and_then(|at| chain.get(..=at)).unwrap_or(chain);
         let drivers: Vec<Option<&'static Driver>> = bindings
             .iter()
             .map(|&(value, annotation)| self.kind(value, annotation, chain))

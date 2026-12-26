@@ -111,7 +111,7 @@ pub struct Scan<'a> {
     pub(crate) annotations: HashMap<(Scope, &'a str), &'a Expr>,
     pub(crate) none_defaults: HashSet<(Scope, &'a str)>,
     hidden: BTreeMap<&'a str, Vec<TextRange>>,
-    nonlocals: Vec<(Scope, &'a str)>,
+    nonlocals: BTreeSet<(Scope, &'a str)>,
     globals: BTreeSet<(Scope, &'a str)>,
     class_bindings: HashMap<(Scope, &'a str), TextSize>,
     pub(crate) receivers: HashMap<(Scope, &'a str), Option<String>>,
@@ -144,7 +144,7 @@ impl<'a> Scan<'a> {
                 annotations: HashMap::new(),
                 none_defaults: HashSet::new(),
                 hidden: BTreeMap::new(),
-                nonlocals: Vec::new(),
+                nonlocals: BTreeSet::new(),
                 globals: BTreeSet::new(),
                 class_bindings: HashMap::new(),
                 receivers: HashMap::new(),
@@ -192,9 +192,17 @@ impl<'a> Scan<'a> {
         self.globals.contains(&(scope, name))
     }
 
-    pub(crate) fn binds_later(&self, scope: Scope, name: &str, at: TextSize) -> bool {
+    fn precedes(&self, scope: Scope, name: &str, at: TextSize) -> bool {
         let start = self.class_bindings.get(&(scope, name));
         start.is_some_and(|&start| at < start)
+    }
+
+    pub(crate) fn binds_later(&self, scope: Scope, name: &str, at: TextSize) -> bool {
+        self.precedes(scope, name, at) && !self.nonlocals.contains(&(scope, name))
+    }
+
+    pub(crate) fn reads_outer(&self, scope: Scope, name: &str, at: TextSize) -> bool {
+        self.precedes(scope, name, at) && self.nonlocals.contains(&(scope, name))
     }
 
     pub(crate) fn owner<'s>(
@@ -330,7 +338,8 @@ impl<'a> Scan<'a> {
     }
 
     fn bind_nonlocals(&mut self) {
-        for (scope, name) in std::mem::take(&mut self.nonlocals).into_iter().rev() {
+        let declared: Vec<_> = self.nonlocals.iter().rev().copied().collect();
+        for (scope, name) in declared {
             let around = self.stack(scope).iter().rev().skip(1);
             let owner = around
                 .map(|&outer| (outer, name))
@@ -474,6 +483,12 @@ impl<'a> Visitor<'a> for Walker<'a> {
                 return self.enter(scope, &node.body, node.type_params.as_deref());
             }
             Stmt::Assign(node) => self.scan.assigned(node),
+            Stmt::AugAssign(node) => {
+                let scope = self.scan.stack.last().copied().unwrap_or(0);
+                for name in stored(&node.target) {
+                    self.scan.start((scope, name), node.end());
+                }
+            }
             Stmt::Nonlocal(node) => {
                 let scope = self.scan.stack.last().copied().unwrap_or(0);
                 let names = node.names.iter().map(|name| (scope, name.as_str()));

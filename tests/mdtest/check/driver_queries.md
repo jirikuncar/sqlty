@@ -207,6 +207,50 @@ class Cursor:
     conn = conn.cursor()
     # error: [unknown-column] "column `missing` does not exist in `users`"
     q = conn.execute(q)
+
+class Extended:
+    # error: [unknown-column] "column `missing` does not exist in `users`"
+    rows = conn.execute(q)
+    q += " WHERE id = 1"
+
+def owned(conn: sqlite3.Connection) -> None:
+    q = "SELECT absent FROM users"
+    class Holder:
+        nonlocal q
+        # error: [unknown-column] "column `absent` does not exist in `users`"
+        rows = conn.execute(q)
+        q = "SELECT id FROM users"
+        more = conn.execute(q)
+```
+
+A cursor keeps the connection of the scope that made it.
+
+```python
+import sqlite3
+
+conn = sqlite3.connect("")
+
+def class_body(db: sqlite3.Connection) -> None:
+    cur = db.cursor()
+    class Holder:
+        db = db
+        # error: [unknown-column]
+        rows = cur.execute("SELECT missing FROM users")
+
+def nested(conn: sqlite3.Connection) -> None:
+    cur = conn.cursor()
+    def parameter(conn: object) -> None:
+        # error: [unknown-column]
+        cur.execute("SELECT missing FROM users")
+
+def untyped(conn) -> None:
+    cur = conn.cursor()
+    class Holder:
+        conn = None
+        rows = cur.execute("SELECT missing FROM users")
+    def inner() -> None:
+        global conn
+        cur.execute("SELECT missing FROM users")
 ```
 
 ## Every driver

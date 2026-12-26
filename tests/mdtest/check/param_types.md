@@ -247,6 +247,13 @@ class Holder:
 class Same:
     # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
     db = db.run("DELETE FROM users WHERE id = %s", (b"1",))
+
+def owned(lazy: Db) -> None:
+    class Holder:
+        nonlocal lazy
+        # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+        rows = lazy.run("DELETE FROM users WHERE id = %s", (b"1",))
+        lazy = None
 ```
 
 #### The class of a composite
