@@ -253,9 +253,9 @@ impl Model {
                     Some(parsed) => self.judge(parsed, &locks, &mut report),
                     None => self.judge_tokens(&stmt, &tokens, &locks, &mut report),
                 };
-                let used = stmt
-                    .tokens()
-                    .into_iter()
+                let used = written
+                    .iter()
+                    .copied()
                     .filter_map(|value| Some((value, session.added_values.get(value)?)))
                     .flat_map(|(value, added)| added.iter().map(move |(at, ty)| (*at, value, ty)))
                     .filter(|(_, value, ty)| self.uses_value(&stmt, value, ty))
@@ -2199,7 +2199,10 @@ fn parse(stmt: &Raw) -> Option<(Statement, Vec<String>)> {
         .is_create_table()
         .then(|| stmt.without_like(false))
         .flatten()
-        .unwrap_or_else(|| (stmt.sql(), Vec::new()));
+        .map_or_else(
+            || (stmt.sql(), Vec::new()),
+            |(sql, likes)| (Cow::Owned(sql), likes),
+        );
     let parsed = parse_ddl(&sql, SqlDialect::POSTGRES)?.into_iter().next()?;
     let likes = likes.iter().map(|(_, parts)| unqualified(parts)).collect();
     Some((parsed, likes))

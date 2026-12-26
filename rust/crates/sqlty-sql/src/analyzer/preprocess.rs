@@ -16,6 +16,7 @@ use super::dialect::SqlDialect;
 use super::flavor_ddl::flavored_ddl;
 use super::input::{iso_types, parser_input, respelled_words, DO_SELECT};
 use super::text_names::{line_starts, offset};
+use super::tokens::has_pair;
 
 pub(super) static QMARK: LazyLock<Regex> = LazyLock::new(|| {
     crate::regex(r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|(?s:/\*.*?\*/)|\?[|&]|(\?)"#)
@@ -217,7 +218,11 @@ fn aliased_join(factor: &mut TableFactor) {
 }
 
 fn spells_integers(sql: &str) -> bool {
-    sql.as_bytes().windows(3).any(|w| {
+    has_pair(sql, |digit, next| {
+        let lower = next | 0x20;
+        digit.is_ascii_digit()
+            & ((next == b'_') | (lower == b'x') | (lower == b'o') | (lower == b'b'))
+    }) && sql.as_bytes().windows(3).any(|w| {
         (w[0] == b'0' && matches!(w[1], b'x' | b'X' | b'o' | b'O' | b'b' | b'B'))
             || (w[0].is_ascii_digit() && w[1] == b'_' && w[2].is_ascii_digit())
     })
@@ -279,7 +284,12 @@ fn radix(digits: &str) -> Option<(u32, &str)> {
 }
 
 fn names_bare_function(sql: &str) -> bool {
-    sql.as_bytes()
+    let current = |first, second| (first | 0x20 == b'c') & (second | 0x20 == b'u');
+    let system = |first, second| (first | 0x20 == b's') & (second | 0x20 == b'y');
+    has_pair(sql, |first, second| {
+        current(first, second) | system(first, second)
+    }) && sql
+        .as_bytes()
         .windows(7)
         .any(|w| w.eq_ignore_ascii_case(b"current") || w.eq_ignore_ascii_case(b"system_"))
 }

@@ -1,4 +1,5 @@
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -12,8 +13,39 @@ pub(crate) enum Kind {
 
 pub(crate) type Piece<'a> = (Kind, &'a str);
 
-fn is_word_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Class {
+    Word,
+    Dollar,
+    Space,
+    Punct,
+    Opening,
+}
+
+static CLASSES: [Class; 256] = {
+    let mut classes = [Class::Punct; 256];
+    let mut byte = 0u8;
+    loop {
+        classes[byte as usize] = match byte {
+            b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' => Class::Space,
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | 0x80.. => Class::Word,
+            b'/' | b'*' | b'-' | b'#' | b'\'' | b'"' | b'`' => Class::Opening,
+            b'$' => Class::Dollar,
+            _ => Class::Punct,
+        };
+        if byte == u8::MAX {
+            break classes;
+        }
+        byte += 1;
+    }
+};
+
+pub(crate) fn class(byte: u8) -> Class {
+    CLASSES[usize::from(byte)]
+}
+
+pub(crate) fn run(bytes: &[u8], within: impl Fn(u8) -> bool) -> usize {
+    bytes.iter().take_while(|&&b| within(b)).count()
 }
 
 fn quoted_end(bytes: &[u8], start: usize, quote: u8, backslash: bool) -> usize {
@@ -76,48 +108,43 @@ fn scan(sql: &str, mysql: bool) -> impl Iterator<Item = Piece<'_>> {
     let mut executable = false;
     std::iter::from_fn(move || {
         let b = *bytes.get(i)?;
-        let (kind, end) = match b {
-            b'/' if mysql && bytes[i..].starts_with(b"/*!") => {
-                executable = true;
-                let digits = bytes[i + 3..]
-                    .iter()
-                    .take_while(|b| b.is_ascii_digit())
-                    .count();
-                (Kind::Comment, i + 3 + digits)
+        let (kind, end) = match class(b) {
+            Class::Word => {
+                let within = |b| class(b) <= Class::Dollar;
+                (Kind::Word, i + run(&bytes[i..], within))
             }
-            b'*' if executable && bytes.get(i + 1) == Some(&b'/') => {
-                executable = false;
-                (Kind::Comment, i + 2)
-            }
-            _ if b.is_ascii_whitespace() => {
-                let len = bytes[i..]
-                    .iter()
-                    .take_while(|b| b.is_ascii_whitespace())
-                    .count();
-                (Kind::Space, i + len)
-            }
-            b'-' if bytes.get(i + 1) == Some(&b'-') => (Kind::Comment, line_end(bytes, i)),
-            b'#' if mysql => (Kind::Comment, line_end(bytes, i)),
-            b'/' if bytes.get(i + 1) == Some(&b'*') => (Kind::Comment, block_comment_end(bytes, i)),
-            b'\'' => {
-                let escaped =
-                    mysql || matches!(last, Some((Kind::Word, w)) if w.eq_ignore_ascii_case("e"));
-                (Kind::Quoted, quoted_end(bytes, i, b'\'', escaped))
-            }
-            b'"' => (Kind::Quoted, quoted_end(bytes, i, b'"', false)),
-            b'`' => (Kind::Quoted, quoted_end(bytes, i, b'`', false)),
-            b'$' => match dollar_end(sql, i) {
+            Class::Dollar => match dollar_end(sql, i) {
                 Some(end) => (Kind::Quoted, end),
                 None => (Kind::Punct, i + 1),
             },
-            _ if is_word_byte(b) => {
-                let len = bytes[i..]
-                    .iter()
-                    .take_while(|&&b| is_word_byte(b) || b == b'$')
-                    .count();
-                (Kind::Word, i + len)
+            Class::Space => {
+                let within = |b| class(b) == Class::Space;
+                (Kind::Space, i + run(&bytes[i..], within))
             }
-            _ => (Kind::Punct, i + 1),
+            Class::Punct => (Kind::Punct, i + 1),
+            Class::Opening => match b {
+                b'/' if mysql && bytes[i..].starts_with(b"/*!") => {
+                    executable = true;
+                    let digits = run(&bytes[i + 3..], |b| b.is_ascii_digit());
+                    (Kind::Comment, i + 3 + digits)
+                }
+                b'*' if executable && bytes.get(i + 1) == Some(&b'/') => {
+                    executable = false;
+                    (Kind::Comment, i + 2)
+                }
+                b'-' if bytes.get(i + 1) == Some(&b'-') => (Kind::Comment, line_end(bytes, i)),
+                b'#' if mysql => (Kind::Comment, line_end(bytes, i)),
+                b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                    (Kind::Comment, block_comment_end(bytes, i))
+                }
+                b'\'' => {
+                    let escaped = mysql
+                        || matches!(last, Some((Kind::Word, w)) if w.eq_ignore_ascii_case("e"));
+                    (Kind::Quoted, quoted_end(bytes, i, b'\'', escaped))
+                }
+                b'"' | b'`' => (Kind::Quoted, quoted_end(bytes, i, b, false)),
+                _ => (Kind::Punct, i + 1),
+            },
         };
         let end = end.min(bytes.len());
         let piece = (kind, &sql[i..end]);
@@ -146,7 +173,10 @@ fn significant(piece: &Piece) -> bool {
     !matches!(piece.0, Kind::Space | Kind::Comment)
 }
 
-pub(crate) struct Statement<'a>(Vec<Piece<'a>>);
+pub(crate) struct Statement<'a> {
+    pieces: Vec<Piece<'a>>,
+    text: &'a str,
+}
 
 pub(crate) struct CreatedFunction {
     pub name: Vec<String>,
@@ -219,17 +249,25 @@ pub(crate) struct NotNulls {
 
 impl<'a> Statement<'a> {
     pub(crate) fn pieces(&self) -> Vec<Piece<'a>> {
-        self.0.iter().copied().filter(significant).collect()
+        self.pieces.iter().copied().filter(significant).collect()
     }
 }
 
 impl Statement<'_> {
-    pub(crate) fn sql(&self) -> String {
-        render(&self.0).trim().to_string()
+    pub(crate) fn sql(&self) -> Cow<'_, str> {
+        if self.pieces.iter().any(|piece| piece.0 == Kind::Comment) {
+            return Cow::Owned(render(&self.pieces).trim().to_string());
+        }
+        Cow::Borrowed(self.text.trim())
     }
 
     pub(crate) fn size(&self) -> usize {
-        self.0.iter().map(|piece| piece.1.len()).sum()
+        self.text.len()
+    }
+
+    fn starts_with(&self, word: &str) -> bool {
+        let mut significant = self.pieces.iter().filter(|p| significant(p));
+        significant.next().is_some_and(|p| is_word(p, word))
     }
 
     pub(crate) fn created(&self) -> Option<&str> {
@@ -243,7 +281,7 @@ impl Statement<'_> {
             "recursive",
             "secure",
         ];
-        let words: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        let words: Vec<&Piece> = self.pieces.iter().filter(|p| significant(p)).collect();
         if !words.first().is_some_and(|p| is_word(p, "create")) {
             return None;
         }
@@ -269,15 +307,15 @@ impl Statement<'_> {
     }
 
     pub(crate) fn without_check_option(&self) -> Option<String> {
-        let sig: Vec<usize> = (0..self.0.len())
-            .filter(|&at| significant(&self.0[at]))
+        let sig: Vec<usize> = (0..self.pieces.len())
+            .filter(|&at| significant(&self.pieces[at]))
             .collect();
         let words = |from: usize, expected: &[&str]| {
             sig.len() >= from + expected.len()
                 && expected
                     .iter()
                     .zip(&sig[sig.len() - from - expected.len()..])
-                    .all(|(w, &at)| is_word(&self.0[at], w))
+                    .all(|(w, &at)| is_word(&self.pieces[at], w))
         };
         let start = [
             &["with", "check", "option"][..],
@@ -287,12 +325,12 @@ impl Statement<'_> {
         .iter()
         .find(|clause| words(0, clause))
         .map(|clause| sig[sig.len() - clause.len()])?;
-        Some(render(&self.0[..start]).trim_end().to_string())
+        Some(render(&self.pieces[..start]).trim_end().to_string())
     }
 
     pub(crate) fn domain(&self) -> Option<(String, String)> {
         const CLAUSES: [&str; 6] = ["collate", "default", "constraint", "check", "not", "null"];
-        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        let pieces: Vec<&Piece> = self.pieces.iter().filter(|p| significant(p)).collect();
         let name_at = pieces.iter().position(|p| is_word(p, "domain"))? + 1;
         let name_len = pieces[name_at..]
             .iter()
@@ -330,7 +368,7 @@ impl Statement<'_> {
 
     pub(crate) fn domain_not_null(&self) -> bool {
         let mut depth = 0usize;
-        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        let pieces: Vec<&Piece> = self.pieces.iter().filter(|p| significant(p)).collect();
         pieces.windows(2).any(|pair| {
             if is_punct(pair[0], "(") {
                 depth += 1;
@@ -342,10 +380,10 @@ impl Statement<'_> {
     }
 
     pub(crate) fn domain_checks(&self) -> Vec<String> {
-        let spots: Vec<usize> = (0..self.0.len())
-            .filter(|&at| significant(&self.0[at]))
+        let spots: Vec<usize> = (0..self.pieces.len())
+            .filter(|&at| significant(&self.pieces[at]))
             .collect();
-        let pieces: Vec<&Piece> = spots.iter().map(|&at| &self.0[at]).collect();
+        let pieces: Vec<&Piece> = spots.iter().map(|&at| &self.pieces[at]).collect();
         let mut checks = Vec::new();
         let mut at = 0;
         while at + 1 < pieces.len() {
@@ -367,30 +405,28 @@ impl Statement<'_> {
                 }
             }
             let Some(end) = end else { break };
-            checks.push(render(&self.0[spots[at + 1] + 1..spots[end]]));
+            checks.push(render(&self.pieces[spots[at + 1] + 1..spots[end]]));
             at = end + 1;
         }
         checks
     }
 
     pub(crate) fn normalized(&self) -> String {
-        let word = |t: &str| t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-        let tokens: Vec<String> = self
-            .tokens()
-            .into_iter()
-            .map(|t| {
-                if word(t) {
-                    t.to_ascii_lowercase()
-                } else {
-                    t.to_string()
-                }
-            })
-            .collect();
-        tokens.join(" ")
+        let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        let mut text = String::with_capacity(self.size() + self.pieces.len());
+        for token in self.tokens() {
+            let start = text.len();
+            text.push_str(token);
+            if token.bytes().all(word) {
+                text.get_mut(start..).map(str::make_ascii_lowercase);
+            }
+            text.push(' ');
+        }
+        text
     }
 
     pub(crate) fn tokens(&self) -> Vec<&str> {
-        self.0
+        self.pieces
             .iter()
             .filter(|p| significant(p))
             .map(|p| p.1)
@@ -399,8 +435,8 @@ impl Statement<'_> {
 
     pub(crate) fn range_in(&self, sql: &str) -> Option<std::ops::Range<usize>> {
         let at = |piece: &Piece| piece.1.as_ptr() as usize - sql.as_ptr() as usize;
-        let first = self.0.iter().find(|p| significant(p))?;
-        let last = self.0.iter().rfind(|p| significant(p))?;
+        let first = self.pieces.iter().find(|p| significant(p))?;
+        let last = self.pieces.iter().rfind(|p| significant(p))?;
         Some(at(first)..at(last) + last.1.len())
     }
 
@@ -410,7 +446,7 @@ impl Statement<'_> {
     ) -> Vec<(String, Vec<(usize, &'s str)>)> {
         let at = |piece: &Piece| piece.1.as_ptr() as usize - sql.as_ptr() as usize;
         let sig: Vec<(usize, Kind, &'s str)> = self
-            .0
+            .pieces
             .iter()
             .filter(|p| significant(p))
             .map(|p| {
@@ -487,11 +523,11 @@ impl Statement<'_> {
     }
 
     pub(crate) fn has_word(&self, word: &str) -> bool {
-        self.0.iter().any(|p| is_word(p, word))
+        self.pieces.iter().any(|p| is_word(p, word))
     }
 
     pub(crate) fn virtual_table(&self) -> Option<(String, String, Vec<Vec<String>>)> {
-        let pieces = &self.0;
+        let pieces = &self.pieces;
         let sig: Vec<usize> = (0..pieces.len())
             .filter(|&at| significant(&pieces[at]))
             .collect();
@@ -529,7 +565,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn is_create_table(&self) -> bool {
-        let mut sig = self.0.iter().filter(|p| significant(p));
+        let mut sig = self.pieces.iter().filter(|p| significant(p));
         sig.next().is_some_and(|p| is_word(p, "create"))
             && sig
                 .take_while(|p| p.0 == Kind::Word)
@@ -545,10 +581,10 @@ impl Statement<'_> {
         &self,
         verb: &str,
     ) -> Option<(String, Vec<String>, Vec<String>)> {
-        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
-        if !pieces.first().is_some_and(|p| is_word(p, verb)) {
+        if !self.starts_with(verb) {
             return None;
         }
+        let pieces: Vec<&Piece> = self.pieces.iter().filter(|p| significant(p)).collect();
         let mut at = 1;
         let mut kind = pieces.get(at)?.1.to_lowercase();
         at += 1;
@@ -575,7 +611,10 @@ impl Statement<'_> {
     }
 
     pub(crate) fn before_row_trigger(&self) -> Option<RowTrigger> {
-        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        if !self.has_word("trigger") {
+            return None;
+        }
+        let pieces: Vec<&Piece> = self.pieces.iter().filter(|p| significant(p)).collect();
         let mut at = pieces.iter().position(|p| is_word(p, "trigger"))? + 1;
         if !pieces[..at].iter().any(|p| is_word(p, "create")) {
             return None;
@@ -611,7 +650,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn instead_of(&self) -> Option<InsteadOf> {
-        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        let pieces: Vec<&Piece> = self.pieces.iter().filter(|p| significant(p)).collect();
         let word = |at: usize, w: &str| pieces.get(at).is_some_and(|p| is_word(p, w));
         if !word(0, "create") {
             return None;
@@ -669,7 +708,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn created_function(&self) -> Option<CreatedFunction> {
-        let mut sig = self.0.iter().filter(|p| significant(p));
+        let mut sig = self.pieces.iter().filter(|p| significant(p));
         let [first, second, third, fourth] = [sig.next(), sig.next(), sig.next(), sig.next()];
         let word = |found: Option<&Piece>, w: &str| found.is_some_and(|p| is_word(p, w));
         let replace = word(second, "or") && word(third, "replace") && word(fourth, "function");
@@ -678,7 +717,7 @@ impl Statement<'_> {
             (true, false, true) => 2,
             _ => return None,
         };
-        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        let pieces: Vec<&Piece> = self.pieces.iter().filter(|p| significant(p)).collect();
         let (name, used) = name_parts(pieces.get(at..).unwrap_or_default());
         at += used;
         let mut depth = 0usize;
@@ -704,7 +743,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn plpgsql_routine(&self) -> Option<Routine> {
-        let first = self.0.iter().find(|p| significant(p))?;
+        let first = self.pieces.iter().find(|p| significant(p))?;
         if !is_word(first, "create") {
             return None;
         }
@@ -742,10 +781,10 @@ impl Statement<'_> {
     }
 
     pub(crate) fn without_inherited_star(&self) -> Option<String> {
-        let sig: Vec<usize> = (0..self.0.len())
-            .filter(|&at| significant(&self.0[at]))
+        let sig: Vec<usize> = (0..self.pieces.len())
+            .filter(|&at| significant(&self.pieces[at]))
             .collect();
-        let word = |i: usize, w: &str| sig.get(i).is_some_and(|&at| is_word(&self.0[at], w));
+        let word = |i: usize, w: &str| sig.get(i).is_some_and(|&at| is_word(&self.pieces[at], w));
         if !word(0, "alter") || !word(1, "table") {
             return None;
         }
@@ -753,13 +792,14 @@ impl Statement<'_> {
         if word(at, "if") && word(at + 1, "exists") {
             at += 2;
         }
-        let names: Vec<&Piece> = sig[at..].iter().map(|&i| &self.0[i]).collect();
+        let names: Vec<&Piece> = sig[at..].iter().map(|&i| &self.pieces[i]).collect();
         let star = sig[at + name_parts(&names).1..].first().copied()?;
-        is_punct(&self.0[star], "*").then(|| render(&self.0[..star]) + &render(&self.0[star + 1..]))
+        is_punct(&self.pieces[star], "*")
+            .then(|| render(&self.pieces[..star]) + &render(&self.pieces[star + 1..]))
     }
 
     pub(crate) fn name_parts_after(&self, keyword: &str) -> Vec<String> {
-        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
+        let pieces: Vec<&Piece> = self.pieces.iter().filter(|p| significant(p)).collect();
         let Some(at) = pieces.iter().position(|p| is_word(p, keyword)) else {
             return Vec::new();
         };
@@ -775,16 +815,15 @@ impl Statement<'_> {
     }
 
     pub(crate) fn search_path(&self) -> Option<Vec<String>> {
-        let pieces: Vec<&Piece> = self.0.iter().filter(|p| significant(p)).collect();
-        let first = pieces.first()?;
-        if is_word(first, "select") {
+        if self.starts_with("select") {
             let text = self.sql();
             let caps = SET_CONFIG.captures(&text)?;
             return Some(path_list(&caps[1]));
         }
-        if !is_word(first, "set") {
+        if !self.starts_with("set") {
             return None;
         }
+        let pieces: Vec<&Piece> = self.pieces.iter().filter(|p| significant(p)).collect();
         let mut at = 1;
         if pieces
             .get(at)
@@ -825,17 +864,17 @@ impl Statement<'_> {
 
     fn name_after(&self, keyword: &str, ends: impl Fn(&Piece) -> bool) -> String {
         let start = self
-            .0
+            .pieces
             .iter()
             .position(|p| is_word(p, keyword))
             .map_or(0, |at| at + 1);
         let end = self
-            .0
+            .pieces
             .iter()
             .skip(start)
             .position(ends)
-            .map_or(self.0.len(), |at| start + at);
-        let name = render(&self.0[start..end]);
+            .map_or(self.pieces.len(), |at| start + at);
+        let name = render(&self.pieces[start..end]);
         let name = name.trim();
         let prefix = "if not exists";
         match name.get(..prefix.len()) {
@@ -849,7 +888,7 @@ impl Statement<'_> {
         if !self.has_word("overlaps") && !self.has_word("period") {
             return None;
         }
-        let pieces = &self.0;
+        let pieces = &self.pieces;
         let sig: Vec<usize> = (0..pieces.len())
             .filter(|&at| significant(&pieces[at]))
             .collect();
@@ -898,7 +937,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn without_like(&self, placeholders: bool) -> Option<(String, Vec<Like>)> {
-        let pieces = &self.0;
+        let pieces = &self.pieces;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
         let close = matching_paren(pieces, open)?;
         let items = split_top_level(&pieces[open + 1..close], ",");
@@ -943,7 +982,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn without_partitioning(&self) -> Option<String> {
-        let pieces = &self.0;
+        let pieces = &self.pieces;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
         let close = matching_paren(pieces, open)?;
         let sig: Vec<usize> = (close + 1..pieces.len())
@@ -957,7 +996,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn respelled_mysql_alter(&self) -> Option<String> {
-        let pieces = &self.0;
+        let pieces = &self.pieces;
         let sig: Vec<usize> = (0..pieces.len())
             .filter(|&at| significant(&pieces[at]))
             .collect();
@@ -1014,7 +1053,7 @@ impl Statement<'_> {
 
     pub(crate) fn composite_as_table(&self) -> String {
         let mut nth = 0;
-        self.0
+        self.pieces
             .iter()
             .map(|piece| {
                 nth += usize::from(significant(piece));
@@ -1035,7 +1074,7 @@ impl Statement<'_> {
             return None;
         }
         let mut names = Vec::new();
-        for action in split_top_level(&self.0, ",") {
+        for action in split_top_level(&self.pieces, ",") {
             let words: Vec<&Piece> = action.iter().filter(|p| significant(p)).collect();
             let at = words
                 .windows(2)
@@ -1051,7 +1090,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn not_null_constraints(&self) -> Option<NotNulls> {
-        let mut sig = self.0.iter().filter(|p| significant(p));
+        let mut sig = self.pieces.iter().filter(|p| significant(p));
         let mut lead = sig.next()?;
         if !is_word(lead, "create") && !is_word(lead, "alter") {
             return None;
@@ -1064,7 +1103,7 @@ impl Statement<'_> {
         if !starts_item {
             return None;
         }
-        let pieces = &self.0;
+        let pieces = &self.pieces;
         if self.is_create_table() {
             let open = pieces.iter().position(|p| is_punct(p, "("))?;
             let close = matching_paren(pieces, open)?;
@@ -1184,7 +1223,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn without_constraints(&self) -> Option<String> {
-        let pieces = &self.0;
+        let pieces = &self.pieces;
         let open = pieces.iter().position(|p| is_punct(p, "("))?;
         let close = matching_paren(pieces, open)?;
         let mut items = Vec::new();
@@ -1334,15 +1373,17 @@ pub(crate) fn split_statements(sql: &str, mysql: bool) -> Vec<Statement<'_>> {
 }
 
 pub(crate) fn statements(sql: &str, mysql: bool) -> impl Iterator<Item = Statement<'_>> {
-    let mut pieces = scan(sql, mysql).peekable();
+    let mut scanned = scan(sql, mysql).peekable();
+    let mut start = 0;
     std::iter::from_fn(move || loop {
-        pieces.peek()?;
-        let part: Vec<Piece> = pieces
-            .by_ref()
-            .take_while(|piece| !is_punct(piece, ";"))
-            .collect();
-        if part.iter().any(significant) {
-            return Some(Statement(part));
+        scanned.peek()?;
+        let mut pieces: Vec<Piece> = Vec::with_capacity(32);
+        pieces.extend(scanned.by_ref().take_while(|piece| !is_punct(piece, ";")));
+        let end = start + pieces.iter().map(|piece| piece.1.len()).sum::<usize>();
+        let text = sql.get(start..end).unwrap_or_default();
+        start = end + 1;
+        if pieces.iter().any(significant) {
+            return Some(Statement { pieces, text });
         }
     })
 }

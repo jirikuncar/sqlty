@@ -2,9 +2,16 @@ use std::borrow::Cow;
 
 use super::dialect::SqlDialect;
 use super::preprocess::quoted_end;
+use crate::ddl::{class, run, Class};
 
 pub(super) fn is_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
+    class(byte) == Class::Word
+}
+
+pub(super) fn has_pair(sql: &str, hit: impl Fn(u8, u8) -> bool) -> bool {
+    sql.as_bytes()
+        .array_windows()
+        .fold(false, |found, &[first, second]| found | hit(first, second))
 }
 
 pub(super) type Edit = (usize, usize, String);
@@ -82,12 +89,16 @@ pub(super) fn dollar_tag(sql: &str) -> Option<&str> {
 
 pub(super) fn tokens(sql: &str, dialect: SqlDialect) -> Vec<Token> {
     let bytes = sql.as_bytes();
-    let mut tokens = Vec::new();
+    let mut tokens = Vec::with_capacity(sql.len() / 4);
     let mut i = 0;
     while i < bytes.len() {
         let start = i;
         let kind = match bytes[i] {
-            b if b.is_ascii_whitespace() => {
+            b if is_word(b) => {
+                i += run(&bytes[i..], is_word);
+                Kind::Word
+            }
+            b if class(b) == Class::Space => {
                 i += 1;
                 continue;
             }
@@ -135,14 +146,8 @@ pub(super) fn tokens(sql: &str, dialect: SqlDialect) -> Vec<Token> {
                 i += 1;
                 Kind::Comma
             }
-            b if is_word(b) => {
-                while i < bytes.len() && is_word(bytes[i]) {
-                    i += 1;
-                }
-                Kind::Word
-            }
             _ => {
-                i += sql[i..].chars().next().map_or(1, char::len_utf8);
+                i += 1;
                 Kind::Other
             }
         };
