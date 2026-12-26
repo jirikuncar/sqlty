@@ -11,7 +11,7 @@ does an alias of a row class. The parameters of `class Row[V]` or of a
 
 ```python
 from dataclasses import dataclass
-from typing import Generic, TypeAlias, TypedDict, TypeVar
+from typing import Generic, NewType, TypeAlias, TypedDict, TypeVar
 
 from sqlty import SQL
 
@@ -31,6 +31,13 @@ d = SQL[Plain]("--sql\nSELECT 'x'::TEXT, 'y'::TEXT")
 # error: [row-type-without-rows] "SQL[Pair] should be SQL: the statement returns no rows"
 e = SQL[Pair]("--sql\nDELETE FROM nope")
 f = SQL[Many]("--sql\nSELECT 'x'::TEXT")
+
+Name = NewType("Name", str)
+type Named = tuple[Name]
+
+g = SQL[Named]("--sql\nSELECT 'x'::TEXT")
+# error: [column-type-mismatch] "Named item 0 is Name but query column 'int4' infers int"
+h = SQL[Named]("--sql\nSELECT 1::INTEGER")
 
 class User(TypedDict):
     id: int

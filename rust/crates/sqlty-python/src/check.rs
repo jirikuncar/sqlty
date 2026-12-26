@@ -1414,6 +1414,7 @@ impl<'a> Module<'a, '_> {
 
     fn values(&mut self) {
         let aliases = self.source.type_aliases();
+        let names = self.ctx.names();
         let mut shapes: HashMap<String, Option<RowShape>> = HashMap::new();
         let mut reports = Vec::new();
         for (call, row) in self.calls() {
@@ -1434,7 +1435,7 @@ impl<'a> Module<'a, '_> {
             };
             let shape = shapes
                 .entry(row.clone())
-                .or_insert_with(|| row_shape(node, row, self.source));
+                .or_insert_with(|| row_shape(node, row, self.source, &names));
             let span = (node.start().to_usize(), node.end().to_usize());
             let rules = self.run.settings.rules;
             for (rule, message) in

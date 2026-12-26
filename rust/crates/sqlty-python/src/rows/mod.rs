@@ -32,7 +32,7 @@ use crate::types::generic::specialize;
 use crate::types::info::{Annotation, Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::TypingAliases;
-use crate::types::resolve::{slice_items, NoNames, Resolver};
+use crate::types::resolve::{slice_items, Found as Named, Names, NoNames, Resolver};
 use crate::types::symbols::{Index, ModuleTypes, Source};
 use crate::types::ty::{builtins, Lit, Promotions, Ty};
 use crate::unparse::unparse;
@@ -201,6 +201,14 @@ impl Check<'_> {
             .collect()
     }
 
+    pub(crate) fn names(&self) -> ModuleTypes {
+        ModuleTypes::new(
+            Arc::clone(self.source),
+            self.settings.index,
+            self.settings.module,
+        )
+    }
+
     fn specialize(&mut self, name: &str) {
         let Some(parsed) = crate::parse::expression(name) else {
             return;
@@ -221,11 +229,7 @@ impl Check<'_> {
             return;
         };
         let params = crate::types::extract::type_params(node, source);
-        let names = ModuleTypes::new(
-            Arc::clone(self.source),
-            self.settings.index,
-            self.settings.module,
-        );
+        let names = self.names();
         if let Some(generic) = specialize(info, &params, slice_items(&row.slice), name, &names) {
             self.type_defs.insert(name, Arc::new(generic));
         }
@@ -752,6 +756,7 @@ fn keep_last(columns: &mut Vec<RowColumn>) {
 }
 
 fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
+    let names = ctx.names();
     let mut shapes: HashMap<&str, Option<RowShape>> = HashMap::new();
     for ((line, name, query, span), target) in aliased {
         let written = unparse(target, &ctx.source.text);
@@ -765,7 +770,7 @@ fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
         };
         let shape = shapes
             .entry(name.as_str())
-            .or_insert_with(|| row_shape(target, name, ctx.source));
+            .or_insert_with(|| row_shape(target, name, ctx.source, &names));
         let found = value_diagnostics(shape.as_ref(), &columns, ctx.settings.rules, &ctx.type_defs);
         for (rule, message) in found {
             ctx.report(rule, message, *line, Some(*span));
@@ -1210,7 +1215,21 @@ pub(crate) struct RowShape {
     aliases: Arc<TypingAliases>,
 }
 
-pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowShape> {
+struct NewTypes<'a>(&'a ModuleTypes);
+
+impl Names for NewTypes<'_> {
+    fn get(&self, name: &str) -> Option<Named<'_>> {
+        let found = self.0.get(name)?;
+        (!matches!(found, Named::Type(Ty::Class(_)))).then_some(found)
+    }
+}
+
+pub(crate) fn row_shape(
+    row: &Expr,
+    text: &str,
+    source: &Source,
+    names: &ModuleTypes,
+) -> Option<RowShape> {
     let b = builtins();
     let resolver = Resolver {
         aliases: &source.aliases,
@@ -1236,7 +1255,7 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
                     let spelled = unparse(item, &source.text);
                     (
                         format!("{text} item {i} is {spelled}"),
-                        resolve(item),
+                        resolver.resolve(item, &source.text, &NewTypes(names)),
                         annotation(item),
                     )
                 })
