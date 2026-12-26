@@ -95,6 +95,15 @@ pub enum Node<'a> {
     Class(&'a StmtClassDef),
 }
 
+struct Copied<'a> {
+    scope: Scope,
+    name: &'a str,
+    value: &'a Expr,
+    source: &'a ast::ExprName,
+    kind: Option<String>,
+    at: TextSize,
+}
+
 #[cfg(test)]
 thread_local! {
     pub(crate) static WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -115,6 +124,9 @@ pub struct Scan<'a> {
     globals: BTreeSet<(Scope, &'a str)>,
     class_bindings: HashMap<(Scope, &'a str), TextSize>,
     pub(crate) receivers: HashMap<(Scope, &'a str), Option<String>>,
+    copies: Vec<Copied<'a>>,
+    only_copied: HashSet<(Scope, &'a str)>,
+    sources: HashMap<(Scope, &'a str), Vec<(Scope, &'a Expr)>>,
     pub(crate) generics: HashSet<(Scope, &'a str)>,
     pub(crate) attributes: HashMap<(Scope, &'a str), Option<String>>,
     pub(crate) texts: HashMap<(Scope, &'a str), &'a ast::ExprStringLiteral>,
@@ -148,6 +160,9 @@ impl<'a> Scan<'a> {
                 globals: BTreeSet::new(),
                 class_bindings: HashMap::new(),
                 receivers: HashMap::new(),
+                copies: Vec::new(),
+                only_copied: HashSet::new(),
+                sources: HashMap::new(),
                 generics: HashSet::new(),
                 attributes: HashMap::new(),
                 texts: HashMap::new(),
@@ -161,6 +176,7 @@ impl<'a> Scan<'a> {
         walker.visit_body(body);
         walker.scan.bind_nonlocals();
         walker.scan.bind_globals(body);
+        walker.scan.check_copies();
         walker.scan.hidden.values_mut().for_each(outermost);
         walker.scan
     }
@@ -218,6 +234,15 @@ impl<'a> Scan<'a> {
             .map_or((&[], 0), |(at, scope)| {
                 (stack.get(..=at).unwrap_or(stack), scope)
             })
+    }
+
+    pub(crate) fn is_only_copied(&self, scope: Scope, name: &str) -> bool {
+        self.only_copied.contains(&(scope, name))
+    }
+
+    pub(crate) fn sources(&self, scope: Scope, name: &str) -> Vec<(Scope, &'a Expr)> {
+        let sources = self.sources.get(&(scope, name));
+        sources.cloned().unwrap_or_default()
     }
 
     /// The scopes inside `scope`, outermost first, `scope` last; empty for the module.
@@ -284,6 +309,7 @@ impl<'a> Scan<'a> {
         for name in names {
             self.parameters.remove(&(scope, name));
             self.annotations.remove(&(scope, name));
+            self.only_copied.remove(&(scope, name));
             self.types.insert((scope, name), None);
             self.start((scope, name), at);
         }
@@ -372,8 +398,77 @@ impl<'a> Scan<'a> {
         self.receivers.entry(owner).or_insert(owned);
         self.receivers.entry(key).or_insert_with(|| kind.clone());
         self.parameters.remove(&owner);
-        self.annotations.remove(&owner);
+        let copied = self.only_copied.contains(&key);
+        if !copied {
+            self.annotations.remove(&owner);
+            self.only_copied.remove(&owner);
+        } else if !self.types.contains_key(&owner) {
+            self.only_copied.insert(owner);
+        }
         note(&mut self.types, owner, kind);
+    }
+
+    fn known(&self, source: &ast::ExprName) -> Option<String> {
+        let (_, owner) = self.owner(&self.stack, source.id.as_str(), source.start());
+        let key = (owner, source.id.as_str());
+        let kind = self.types.get(&key)?.as_deref()?;
+        let head = kind.split('.').next().unwrap_or(kind);
+        let local = |&scope: &Scope| {
+            self.types.contains_key(&(scope, head)) || self.generics.contains(&(scope, head))
+        };
+        let known = !self.none_defaults.contains(&key) && !self.stack.iter().any(local);
+        known.then(|| kind.to_string())
+    }
+
+    fn copied(&mut self, name: &'a str, value: &'a Expr, source: &'a ast::ExprName, at: TextSize) {
+        let scope = self.stack.last().copied().unwrap_or(0);
+        let key = (scope, name);
+        let kind = self.known(source);
+        if !self.types.contains_key(&key) {
+            self.only_copied.insert(key);
+        }
+        self.parameters.remove(&key);
+        note(&mut self.types, key, kind.clone());
+        self.start(key, at);
+        self.copies.push(Copied {
+            scope,
+            name,
+            value,
+            source,
+            kind,
+            at,
+        });
+    }
+
+    fn check_copies(&mut self) {
+        let mut readers: HashMap<_, Vec<_>> = HashMap::new();
+        let mut stale = Vec::new();
+        for copy in std::mem::take(&mut self.copies) {
+            let (stack, name) = (self.stack(copy.scope), copy.source.id.as_str());
+            let source = (self.owner(stack, name, copy.source.start()).1, name);
+            let owner = (self.owner(stack, copy.name, copy.at).1, copy.name);
+            let reader = (owner, (copy.scope, copy.name));
+            if self
+                .types
+                .get(&source)
+                .is_none_or(|kind| *kind != copy.kind)
+            {
+                stale.push(reader);
+            }
+            readers.entry(source).or_default().push(reader);
+            if source != owner {
+                let sources = self.sources.entry(owner).or_default();
+                sources.push((copy.scope, copy.value));
+            }
+        }
+        while let Some((owner, written)) = stale.pop() {
+            if let Some(class) = self.receivers.get_mut(&written) {
+                *class = None;
+            }
+            if self.types.insert(owner, None).flatten().is_some() {
+                stale.extend(readers.remove(&owner).unwrap_or_default());
+            }
+        }
     }
 
     fn assigned(&mut self, node: &'a ast::StmtAssign) {
@@ -387,8 +482,14 @@ impl<'a> Scan<'a> {
             let scope = self.stack.last().copied().unwrap_or(0);
             self.texts.entry((scope, name.id.as_str())).or_insert(text);
         }
-        let targets: Vec<&Expr> = node.targets.iter().collect();
-        self.typed(&targets, &kind, node.end());
+        for target in &node.targets {
+            match (target, node.value.as_ref()) {
+                (Expr::Name(name), value @ Expr::Name(source)) => {
+                    self.copied(name.id.as_str(), value, source, node.end());
+                }
+                _ => self.typed(target, &kind, node.end()),
+            }
+        }
     }
 
     fn annotated(&mut self, node: &'a ast::StmtAnnAssign, kind: &Option<String>) {
@@ -406,49 +507,43 @@ impl<'a> Scan<'a> {
             });
         let never = TextSize::new(u32::MAX);
         let at = node.value.as_ref().map_or(never, |_| node.end());
-        self.typed(&[&node.target], kind, at);
+        self.typed(&node.target, kind, at);
         if let Some(key) = first {
             self.annotations.insert(key, &node.annotation);
         }
     }
 
-    fn typed(&mut self, targets: &[&'a Expr], kind: &Option<String>, at: TextSize) {
+    fn typed(&mut self, target: &'a Expr, kind: &Option<String>, at: TextSize) {
         let scope = self.stack.last().copied().unwrap_or(0);
-        for target in targets {
-            match target {
-                Expr::Name(name) => {
-                    let key = (scope, name.id.as_str());
-                    self.parameters.remove(&key);
-                    self.annotations.remove(&key);
-                    note(&mut self.types, key, kind.clone());
-                    self.start(key, at);
-                }
-                Expr::Attribute(attr) => {
-                    let Expr::Name(base) = attr.value.as_ref() else {
-                        continue;
-                    };
-                    let [.., class, method] = self.stack[..] else {
-                        continue;
-                    };
-                    if let (Node::Class(_), Node::Function(function)) =
-                        (self.local(class), self.local(method))
-                    {
-                        if function
-                            .parameters
-                            .args
-                            .first()
-                            .is_some_and(|first| first.parameter.name.as_str() == base.id.as_str())
-                        {
-                            note(
-                                &mut self.attributes,
-                                (class, attr.attr.as_str()),
-                                kind.clone(),
-                            );
-                        }
-                    }
-                }
-                target => self.bind_unknown(stored(target), at),
+        match target {
+            Expr::Name(name) => {
+                let key = (scope, name.id.as_str());
+                self.parameters.remove(&key);
+                self.annotations.remove(&key);
+                self.only_copied.remove(&key);
+                note(&mut self.types, key, kind.clone());
+                self.start(key, at);
             }
+            Expr::Attribute(attr) => self.attribute(attr, kind),
+            target => self.bind_unknown(stored(target), at),
+        }
+    }
+
+    fn attribute(&mut self, attr: &'a ast::ExprAttribute, kind: &Option<String>) {
+        let Expr::Name(base) = attr.value.as_ref() else {
+            return;
+        };
+        let [.., class, method] = self.stack[..] else {
+            return;
+        };
+        let (Node::Class(_), Node::Function(function)) = (self.local(class), self.local(method))
+        else {
+            return;
+        };
+        let first = function.parameters.args.first();
+        if first.is_some_and(|first| first.parameter.name.as_str() == base.id.as_str()) {
+            let key = (class, attr.attr.as_str());
+            note(&mut self.attributes, key, kind.clone());
         }
     }
 }

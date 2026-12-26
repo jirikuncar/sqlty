@@ -13,7 +13,7 @@ use ruff_text_size::{Ranged, TextSize};
 use crate::arg_types::ArgTypes;
 use crate::frozen::Table;
 use crate::index::HelperIndex;
-use crate::scopes::{class_of, dotted, literal_type, qualified, Node, Scan, Scope, IMPORTED};
+use crate::scopes::{class_of, dotted, literal_type, qualified, Key, Node, Scan, Scope, IMPORTED};
 use crate::types::pydantic::Known;
 use crate::types::resolve::{is_name, slice_items, TypingAliases};
 use crate::types::symbols::{bound_names, Index, ModuleTypes, Source};
@@ -39,7 +39,7 @@ pub struct SourceTypes<'a, 's> {
     names: OnceCell<Option<ModuleTypes<&'s Source>>>,
     classes: RefCell<HashMap<String, Option<String>>>,
     constants: RefCell<HashMap<String, Option<String>>>,
-    without_none: RefCell<HashMap<TextSize, bool>>,
+    without_none: RefCell<HashMap<(Scope, String), bool>>,
     enums: OnceCell<HashMap<&'s str, crate::types::symbols::StrEnum<'s>>>,
     bound: RefCell<HashMap<Scope, HashMap<&'a str, usize>>>,
 }
@@ -207,14 +207,39 @@ impl<'a, 's> SourceTypes<'a, 's> {
         names.as_ref()
     }
 
-    fn annotated_without_none(&self, name: &ast::ExprName, stack: &[Scope]) -> Option<bool> {
+    #[recursive::recursive]
+    fn never_none(&self, name: &ast::ExprName, stack: &[Scope]) -> Option<bool> {
         let (scopes, _, parameter) = self.variable(stack, name)?;
         let name = name.id.as_str();
         let scope = scopes.last().copied().unwrap_or(0);
-        let annotation = *self.scan.annotations.get(&(scope, name))?;
-        if let Some(&found) = self.without_none.borrow().get(&annotation.start()) {
+        let key = (scope, name.to_string());
+        if let Some(&found) = self.without_none.borrow().get(&key) {
             return Some(found);
         }
+        self.without_none.borrow_mut().insert(key.clone(), false);
+        let declared = match self.scan.annotations.get(&(scope, name)) {
+            Some(annotation) => {
+                let once = scope != 0 || self.names()?.source.bound_once(name);
+                once && self.annotation_excludes_none(annotation, scopes, parameter)?
+            }
+            None => self.scan.is_only_copied(scope, name),
+        };
+        let mut sources = self.scan.sources(scope, name).into_iter();
+        let found = declared
+            && sources.all(|(scope, value)| {
+                let stack = self.scan.stack(scope);
+                self.typed_param(Key::Index(0), value, stack).non_null
+            });
+        self.without_none.borrow_mut().insert(key, found);
+        Some(found)
+    }
+
+    fn annotation_excludes_none(
+        &self,
+        annotation: &Expr,
+        scopes: &[Scope],
+        parameter: bool,
+    ) -> Option<bool> {
         let names = self.names()?;
         let source = names.source;
         let mut read = Mentions {
@@ -222,16 +247,10 @@ impl<'a, 's> SourceTypes<'a, 's> {
             names: BTreeSet::new(),
         };
         read.visit_expr(annotation);
-        let found = !(scope == 0 && source.rebound(name))
-            && !read
-                .names
-                .iter()
-                .any(|head| self.hidden(head, scopes, parameter))
-            && (source.resolver(Known::Imported)).excludes_none(annotation, &source.text, names);
-        self.without_none
-            .borrow_mut()
-            .insert(annotation.start(), found);
-        Some(found)
+        let mut heads = read.names.iter();
+        let hidden = heads.any(|head| self.hidden(head, scopes, parameter));
+        let resolver = source.resolver(Known::Imported);
+        Some(!hidden && resolver.excludes_none(annotation, &source.text, names))
     }
 
     fn str_enum(
@@ -361,7 +380,7 @@ impl ArgTypes for SourceTypes<'_, '_> {
     fn excludes_none(&self, expr: &Expr, stack: &[Scope]) -> bool {
         expr.as_name_expr()
             .filter(|_| !self.hides(expr))
-            .and_then(|name| self.annotated_without_none(name, stack))
+            .and_then(|name| self.never_none(name, stack))
             .unwrap_or(false)
     }
 
