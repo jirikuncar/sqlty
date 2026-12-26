@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, DoUpdate, Expr, Select, SetExpr, Value, Visit,
+    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SetExpr, Value, Visit,
 };
 
 pub(crate) fn is_do_select(update: &DoUpdate) -> bool {
@@ -22,6 +22,13 @@ pub(crate) fn conjuncts(expr: &Expr) -> Vec<&Expr> {
         Expr::Nested(inner) => conjuncts(inner),
         other => vec![other],
     }
+}
+
+pub(crate) fn case_results<'a>(
+    conditions: &'a [CaseWhen],
+    otherwise: Option<&'a Expr>,
+) -> impl Iterator<Item = &'a Expr> {
+    conditions.iter().map(|when| &when.result).chain(otherwise)
 }
 
 pub(crate) fn always_holds(expr: &Expr, null: bool) -> bool {

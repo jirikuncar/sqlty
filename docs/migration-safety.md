@@ -123,6 +123,7 @@ statements that hand out more access than intended. Each page cites its
 | [`role-password`](reference/rules/role-password.md) | a role password in a schema file |
 | [`security-definer-search-path`](reference/rules/security-definer-search-path.md) | a `SECURITY DEFINER` function without `SET search_path` |
 | [`constant-check`](reference/rules/constant-check.md) | a `CHECK` that every row passes |
+| [`dynamic-execute`](reference/rules/dynamic-execute.md) | a PL/pgSQL `EXECUTE` of SQL that contains a text parameter unquoted |
 
 Three more judge the queries themselves, in `sqlty check`, the ESLint plugin and
 `sqlty-vet`: [`server-access`](reference/rules/server-access.md) for `pg_read_file`,
