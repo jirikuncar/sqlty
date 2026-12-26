@@ -14,8 +14,8 @@ use super::context::Analyzer;
 use super::fanout::inner_ons;
 use super::names::{alias_name, object_name, rename_columns, table_key};
 use super::sources::{
-    derived_table, function_name_of, merged_columns, opaque_source, relation_name, relations,
-    table_source, written_at, Renames, Scope, Source,
+    derived_table, merged_columns, opaque_source, relation_name, relations, table_source,
+    written_at, Renames, Scope, Source,
 };
 use super::table_functions::table_args;
 use super::Inferred;
@@ -51,7 +51,7 @@ impl<'a> Analyzer<'a> {
                     with_ordinality,
                     ..
                 } if analyzer.function_rows(name, args.args.len()).is_none() => {
-                    let function = function_name_of(name);
+                    let function = object_name(name);
                     analyzer
                         .builtin_rows(&function, &table_args(&args.args), &scope)?
                         .map(|rows| (function, alias, rows, *with_ordinality))
@@ -63,7 +63,7 @@ impl<'a> Analyzer<'a> {
                     with_ordinality,
                     ..
                 } if analyzer.function_rows(name, args.len()).is_none() => {
-                    let function = function_name_of(name);
+                    let function = object_name(name);
                     analyzer
                         .builtin_rows(&function, &table_args(args), &scope)?
                         .map(|rows| (function, alias, rows, *with_ordinality))

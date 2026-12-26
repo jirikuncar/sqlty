@@ -334,7 +334,7 @@ pub(super) fn relation_name(factor: &TableFactor) -> Option<String> {
         }
         TableFactor::Function { name, alias, .. } => {
             return Some(alias.as_ref().map_or_else(
-                || function_name_of(name),
+                || object_name(name),
                 |alias| alias.name.value.to_lowercase(),
             ))
         }
@@ -424,14 +424,6 @@ pub(super) fn resolve(reference: &str, scope: &Scope) -> Table {
     scope
         .find(&reference)
         .map_or(Table::Named(reference), |source| source.table.clone())
-}
-
-pub(super) fn function_name_of(name: &ObjectName) -> String {
-    name.0
-        .last()
-        .and_then(|part| part.as_ident())
-        .map(|ident| ident.value.to_lowercase())
-        .unwrap_or_default()
 }
 
 #[derive(Debug, PartialEq, Eq)]
