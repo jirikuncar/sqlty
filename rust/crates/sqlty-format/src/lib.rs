@@ -247,7 +247,13 @@ fn format_query(linter: &Linter, query: &str) -> Option<String> {
         values.push(found[0].to_string());
         format!("__sqlty_{}__", values.len() - 1)
     });
-    let fixed = sqruff(linter, &protected, true)?.fix_string();
+    let clean = sqruff(linter, &format!("{protected}\n"), false)
+        .is_some_and(|linted| linted.violations().is_empty());
+    let fixed = if clean {
+        protected.into_owned()
+    } else {
+        sqruff(linter, &protected, true)?.fix_string()
+    };
     let mut restored = fixed.trim_end().to_string();
     for (i, value) in values.iter().enumerate() {
         let name = format!("__sqlty_{i}__");
