@@ -258,6 +258,38 @@ set operations) and operator selection MUST match what PostgreSQL 17 describes f
 query in `tests/fixtures/pg_common_types.toml`, with no known gaps.
 Verified by: tests/test_pg_common_types.py, tests/test_pg_operators.py, tests/mdtest/postgres/union_types.md
 
+r[sql.types.core]
+Every expression and result column MUST carry the SQL type the server gives it, or be
+untyped; its value set, JSON shape and nullability are kept beside that type. An expression
+MUST be typed from the SQL types of its operands, never from a host language's type, and a
+host type MUST be derived from the result's SQL type, value set and shape, only when a host
+asks. So two SQL types that one host spells alike and another does not (`INT` and `BIGINT`)
+MUST stay apart in every operator, function, `CASE` and set operation. A type name outside
+SQLTy's type table stays as written, and its host type is unknown.
+Status: planned (plans/2026-12-26-typed-sql-core.md)
+
+r[sql.types.integer-literals]
+An integer literal MUST have the smallest type that holds it, its sign included in
+PostgreSQL: `INT` for 32 bits, `BIGINT` for 64, then `NUMERIC` in PostgreSQL, `HUGEINT` and
+`UHUGEINT` in DuckDB. In DuckDB the sign is not part of the literal, so `-2147483648` is
+`BIGINT`. In SQLite an integer literal is an integer up to 64 bits and `REAL` past them.
+CockroachDB keeps `r[sql.dialect.cockroachdb.types]`.
+Status: planned (plans/2026-12-26-typed-sql-core.md, stage 1)
+
+r[sql.types.untyped-null]
+In PostgreSQL a bare `NULL` or string literal MUST take the type of what it meets, and
+`CASE`, `COALESCE`, `NULLIF`, `GREATEST`, `LEAST`, `MAX`, `MIN` or a subquery over nothing but
+these MUST be `TEXT`. A set operation MUST be resolved pair by pair in the query's
+nesting, so `NULL UNION NULL UNION 1` is reported and `NULL UNION (NULL UNION 1)` is `INT`.
+Status: planned (plans/2026-12-26-typed-sql-core.md, stage 2)
+
+r[sql.types.server-agreement]
+Every comparison of SQLTy with a live PostgreSQL MUST compare SQL types: a column SQLTy types
+without a SQL type fails it, as does one whose Python type alone agrees. The generated queries
+MUST include integer literals past 32 and 64 bits, untyped `NULL`s and set operations of
+three branches.
+Status: planned (plans/2026-12-26-typed-sql-core.md, stages 1 and 2)
+
 r[sql.types.rejected-clauses]
 In PostgreSQL these MUST be reported as `rejected-query`: a constant other than an `integer`
 position in `ORDER BY`, `GROUP BY` or `DISTINCT ON` of a query; a column in `LIMIT` or `OFFSET`
@@ -285,10 +317,16 @@ Verified by: tests/mdtest/postgres/views.md, tests/mdtest/postgres/cte.md, tests
 ## Nullability
 
 r[sql.nullability.sound]
-A column MUST be typed nullable unless SQLTy proves it is not: `NOT NULL` columns,
-literals, outer-join sides, aggregates over empty input, and narrowing by `WHERE`, `ON`,
-`CASE` and `COALESCE` follow the database's semantics.
+A column that the schema or the query shows can be NULL MUST be typed nullable unless SQLTy
+proves it is not: `NOT NULL` columns, literals, outer-join sides, aggregates over empty input,
+and narrowing by `WHERE`, `ON`, `CASE` and `COALESCE` follow the database's semantics.
 Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/soundness.md, tests/mdtest/nullability/narrowing.md
+
+r[sql.nullability.unknown]
+A column whose nullability neither the schema nor the query decides (an unknown function, a
+cast of a column without a schema) MUST be of unknown nullability: it is typed `T`, and no
+rule reports it as nullable or as not.
+Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/check.md
 
 r[sql.nullability.unenforced]
 A PostgreSQL `CHECK` or foreign key that is `NOT ENFORCED`, declared so or turned off with

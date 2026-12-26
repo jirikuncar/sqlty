@@ -87,7 +87,7 @@ def _cases(path: Path, section: Section) -> Iterator[Case]:
     schema_sql = section.schema_sql
     if schema_sql is None or settings.get("dialect", "postgres") != "postgres":
         return
-    if "mdtest:skip" in section.directives or "skip" in section.directives:
+    if section.directives.keys() & {"mdtest:skip", "skip", "xfail"}:
         return
     for unit in section.units:
         if unit.lang != "sql" or not any(a.kind == "columns" for a in unit.assertions):

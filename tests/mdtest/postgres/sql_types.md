@@ -1,0 +1,120 @@
+# SQL types apart from Python types
+
+An expression keeps the type the server gives it even where Python spells two of them the same
+way: `INT` and `BIGINT` are both `int`, and different types in Go. Checked against PostgreSQL 16.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (n INTEGER NOT NULL, x TEXT NOT NULL);
+```
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
+## Integer literals
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
+
+An integer literal is `INT`, `BIGINT` past 32 bits and `NUMERIC` past 64, its sign included.
+
+```sql
+SELECT 2147483647 AS a, 2147483648 AS b, 9223372036854775807 AS c, 9223372036854775808 AS d
+-- columns: a: int (INT)
+-- columns: b: int (BIGINT)
+-- columns: c: int (BIGINT)
+-- columns: d: decimal.Decimal (DECIMAL)
+
+SELECT -2147483648 AS a, -2147483649 AS b, -9223372036854775808 AS c, 0x80000000 AS d
+-- columns: a: int (INT)
+-- columns: b: int (BIGINT)
+-- columns: c: int (BIGINT)
+-- columns: d: int (BIGINT)
+```
+
+## Expressions over a large literal
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
+
+`SUM` of a `BIGINT` is `NUMERIC`, so the literal's type decides the Python type too.
+
+```sql
+SELECT n + 3000000000 AS a, COALESCE(n, 3000000000) AS b, ARRAY[3000000000] AS c, SUM(3000000000) OVER () AS d FROM t
+-- columns: a: int (BIGINT)
+-- columns: b: int (BIGINT)
+-- columns: c: list[int] (ARRAY<BIGINT>)
+-- columns: d: decimal.Decimal (DECIMAL)
+```
+
+## An expression of untyped NULLs is text
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
+
+```sql
+SELECT COALESCE(NULL, NULL) AS a, CASE WHEN n > 0 THEN NULL END AS b, GREATEST(NULL, NULL) AS c, MAX(NULL) OVER () AS d FROM t
+-- columns: a: str | None (TEXT)
+-- columns: b: str | None (TEXT)
+-- columns: c: str | None (TEXT)
+-- columns: d: str | None (TEXT)
+```
+
+## A text NULL meets another type
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
+
+```python
+# error: [rejected-query] "PostgreSQL has no operator INT = TEXT"
+query = "--sql\nSELECT n = COALESCE(NULL, NULL) AS a FROM t"
+```
+
+## CASE with a text NULL
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
+
+```python
+# error: [rejected-query] "PostgreSQL cannot match CASE types INT and TEXT"
+query = "--sql\nSELECT CASE WHEN n > 0 THEN 1 ELSE COALESCE(NULL, NULL) END AS a FROM t"
+```
+
+## Set operations resolve in pairs
+
+`NULL UNION NULL` is text before the third branch is read, so an integer there does not match.
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
+
+```python
+# error: [unsupported-syntax] "set operation branches disagree on the type of column `a`"
+query = "--sql\nSELECT NULL AS a UNION SELECT NULL UNION SELECT 1"
+```
+
+## Set operations whose pairs match
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
+
+```sql
+SELECT 1 AS a UNION SELECT NULL UNION SELECT NULL
+-- columns: a: int | None (INT)
+
+SELECT NULL AS a UNION (SELECT NULL UNION SELECT 1)
+-- columns: a: int | None (INT)
+```
+
+## NAME among other strings
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
+
+`varchar` converts to `name` implicitly, and `name` to `text`, the preferred type.
+
+```sql
+SELECT x::name AS a FROM t UNION ALL SELECT x::varchar FROM t
+-- columns: a: str (NAME)
+
+SELECT x::name AS a FROM t UNION ALL SELECT x FROM t
+-- columns: a: str (TEXT)
+```

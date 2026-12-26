@@ -133,3 +133,36 @@ dialect = "generic"
 SELECT CAST(id AS INTEGER) FROM t
 -- inferred: tuple[int]
 ```
+
+## Integer literals past 32 bits in DuckDB
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+```sql
+SELECT 2147483647 AS a, 2147483648 AS b, 9223372036854775808 AS c
+-- columns: a: int (INT)
+-- columns: b: int (BIGINT)
+-- columns: c: int (INT128)
+```
+
+## Integer literals past 64 bits in SQLite
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
+
+SQLite reads an integer literal that does not fit 64 bits as `REAL`.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+```
+
+```sql
+SELECT 9223372036854775807 AS a, 9223372036854775808 AS b
+-- columns: a: int (BIGINT)
+-- columns: b: float (DOUBLE)
+```
