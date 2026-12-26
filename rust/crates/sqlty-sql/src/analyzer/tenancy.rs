@@ -133,6 +133,8 @@ impl Analyzer<'_> {
             pinned.retain(|at| branch.pinned.contains(at));
             unpinned.extend(branch.unpinned);
         }
+        let mut met = HashSet::new();
+        unpinned.retain(|found| met.insert((found.message.clone(), found.alternatives.clone())));
         Some(Carried {
             pinned: pinned.into_iter().map(name).collect(),
             unpinned: (unpinned.into_iter())

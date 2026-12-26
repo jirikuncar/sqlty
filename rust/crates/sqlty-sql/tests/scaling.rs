@@ -220,6 +220,24 @@ fn correlated_keys(n: usize) -> Measured {
     checked(&sql, &schema)
 }
 
+const TENANTS: &str = "CREATE TABLE projects (tenant_id INT);
+    ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY tenant ON projects USING (tenant_id = current_setting('app.tenant_id')::int);";
+
+fn doubled(name: &str) -> String {
+    format!("SELECT a.tenant_id FROM {name} a JOIN {name} b ON b.tenant_id = a.tenant_id")
+}
+
+fn tenant_ctes_read_twice(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(TENANTS, "postgres");
+    let ctes: Vec<String> = (1..n)
+        .map(|i| format!("c{i} AS ({})", doubled(&format!("c{}", i - 1))))
+        .collect();
+    let first = "WITH c0 AS (SELECT tenant_id FROM projects)";
+    let sql = format!("{first}, {} SELECT * FROM c{}", ctes.join(", "), n - 1);
+    checked(&sql, &schema)
+}
+
 fn outer_joins(n: usize) -> Measured {
     let (schema, _) = load_schema_with_skipped(KEYED, "postgres");
     let chain = |join: &str| {
@@ -304,7 +322,7 @@ fn nested_composites(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 17] = [
+const CASES: [Case; 18] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -318,6 +336,7 @@ const CASES: [Case; 17] = [
     Case { name: "correlated partial keys", small: 16, large: 256, measure: correlated_keys },
     Case { name: "outer join alternatives", small: 32, large: 512, measure: outer_join_alternatives },
     Case { name: "outer joins", small: 32, large: 512, measure: outer_joins },
+    Case { name: "tenant ctes read twice", small: 32, large: 512, measure: tenant_ctes_read_twice },
     Case { name: "joined tables", small: 64, large: 1024, measure: joined_tables },
     Case { name: "check arms", small: 16, large: 256, measure: check_arms },
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
