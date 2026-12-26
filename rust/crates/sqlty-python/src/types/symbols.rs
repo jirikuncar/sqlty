@@ -415,19 +415,8 @@ impl<'a> Visitor<'a> for Bound<'a> {
     }
 
     fn visit_pattern(&mut self, pattern: &'a ast::Pattern) {
-        match pattern {
-            ast::Pattern::MatchAs(ast::PatternMatchAs {
-                name: Some(name), ..
-            })
-            | ast::Pattern::MatchStar(ast::PatternMatchStar {
-                name: Some(name), ..
-            })
-            | ast::Pattern::MatchMapping(ast::PatternMatchMapping {
-                rest: Some(name), ..
-            }) => {
-                self.bind(name.as_str());
-            }
-            _ => {}
+        if let Some(name) = pattern.capture_name() {
+            self.bind(name.as_str());
         }
         walk_pattern(self, pattern);
     }

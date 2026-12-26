@@ -466,13 +466,7 @@ impl<'a> Visitor<'a> for Own<'a> {
     }
 
     fn visit_pattern(&mut self, pattern: &'a Pattern) {
-        let name = match pattern {
-            Pattern::MatchAs(node) => node.name.as_ref(),
-            Pattern::MatchStar(node) => node.name.as_ref(),
-            Pattern::MatchMapping(node) => node.rest.as_ref(),
-            _ => None,
-        };
-        if let Some(name) = name {
+        if let Some(name) = pattern.capture_name() {
             self.stores.push((name.as_str(), None));
         }
         visitor::walk_pattern(self, pattern);
