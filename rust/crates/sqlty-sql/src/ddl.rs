@@ -440,12 +440,7 @@ impl Statement<'_> {
             groups
         };
         let definitions: Vec<std::ops::Range<usize>> = if word(0, "create") {
-            let Some(open) = sig.iter().position(|(_, _, text)| *text == "(") else {
-                return Vec::new();
-            };
-            if (0..open).any(|i| word(i, "as") || word(i, "of")) {
-                return Vec::new();
-            }
+            let open = sig.iter().take_while(|(_, _, text)| *text != "(").count();
             let mut depth = 0usize;
             let close = (open..sig.len())
                 .find(|&i| {
