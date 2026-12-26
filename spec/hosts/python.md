@@ -145,6 +145,20 @@ widening a type checker allows (`int` for `float`); Pydantic rows with their lax
 types.
 Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
 
+r[hosts.python.sql.named-items]
+An item of a `SQL[tuple[...]]` row type that names a module-level alias or `NewType` of the
+module, or of a checked module it imports, MUST be compared with its column as what the name
+stands for: an alias as its value, a `NewType` as itself or any type of its chain, alone or in
+a union with `None`. So `OrderId` over `int` is accepted where `int` is inferred, and where
+`[types]` gives the column `OrderId` a different `NewType` over `int` is not. A name bound more
+than once, bound by a function around the query, or that no checked module defines is reported
+as a type that does not fit. When `narrow-type` or `stale-type` reports the tuple for another
+item or for `None`, the type it proposes MUST keep the name of each item that fits its column
+apart from `None`, with `| None` when the column can be NULL; an alias that itself admits `None`
+is written as inferred where the column cannot be. A name is resolved only when the text of the
+tuple does not already match, once per module, so an unnamed row type costs nothing more.
+Verified by: tests/mdtest/check/named_tuple_items.md
+
 r[hosts.python.sql.params]
 `P` MUST be checked against the query's parameters (`params-type-mismatch`), and the
 arguments of a call against `P` or the inferred parameter types (`param-count-mismatch`,
