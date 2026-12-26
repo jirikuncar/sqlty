@@ -199,12 +199,18 @@ Verified by: tests/mdtest/check/templates.md, tests/mdtest/rewrite/templates.md,
 r[hosts.python.sql.argument-scope]
 A name that a `for` target of a comprehension binds has no known type or value in the
 comprehension, except in its first iterable, which Python evaluates outside; nor has a
-parameter of a `lambda` in its body, its defaults being outside. This holds for the
-argument a placeholder binds and for the object a helper method is called on. Elsewhere the
-same name MUST keep its type. For an argument, a binding of a name declared `nonlocal` MUST
-count as one in the function that owns the name; the object a helper method is called on
-keeps the class each function gives it, as a call on `None` fails before it runs a query.
-Verified by: tests/mdtest/nullability/check.md, tests/mdtest/check/param_types.md, rust/crates/sqlty-python/tests/api/scopes.rs
+parameter of a `lambda` in its body, its defaults being outside. A decorator, a default, an
+annotation or a base class belongs to the scope around its function or class. A class body
+sees the names it binds; its methods, `lambda`s and comprehensions, first iterables aside,
+do not. A name declared `global` is the module's. This holds for the argument a placeholder
+binds, for the object a helper or driver method is called on and for the names a query is
+read from (`r[hosts.python.marker.helpers]`, `r[hosts.python.marker.drivers]`): a query that
+needs a name without a known value is one SQLTy cannot read. Elsewhere the
+same name MUST keep its type and value. For an argument, a binding of a name declared
+`nonlocal` or `global` MUST count as one in the function or module that owns the name; the
+object a helper method is called on keeps the class each function gives it, as a call on
+`None` fails before it runs a query.
+Verified by: tests/mdtest/nullability/check.md, tests/mdtest/check/param_types.md, tests/mdtest/check/helper_call_scopes.md, tests/mdtest/check/driver_queries.md, rust/crates/sqlty-python/tests/api/scopes.rs
 
 r[hosts.python.types.static]
 Row and field types MUST be resolved from source: local and imported classes, aliases,

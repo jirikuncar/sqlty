@@ -52,6 +52,120 @@ def outer(query: Annotated[LiteralString, SQL]) -> None:
             fetch_all(query, int)
 ```
 
+## A query variable hidden in a comprehension or a `lambda`
+
+A comprehension or a `lambda` that binds the name of a query variable hides its text, so the
+query is not known there. The first iterable of a comprehension and the defaults of a
+`lambda` still read the outer variable.
+
+```toml
+[tool.sqlty.rules]
+dynamic-query = "warn"
+```
+
+```python
+from typing import Annotated, LiteralString
+from sqlty import SQL
+
+def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
+
+q = "SELECT missing FROM users"
+
+def comprehensions(queries: list[LiteralString]) -> None:
+    q = "SELECT missing FROM users"
+    # error: [dynamic-query]
+    [fetch_all(q, int) for q in queries]
+    # error: [dynamic-query]
+    [fetch_all("SELECT id FROM users" + q, int) for q in queries]
+    # error: [dynamic-query]
+    {0: fetch_all(q, int) for _, q in enumerate(queries)}
+    # error: [unknown-column]
+    [q for q in fetch_all(q, int)]
+    # error: [unknown-column]
+    [fetch_all(q, int) for other in queries]
+    # error: [unknown-column]
+    fetch_all(q, int)
+
+def lambdas() -> None:
+    q = "SELECT missing FROM users"
+    # error: [dynamic-query]
+    (lambda q: fetch_all(q, int))("SELECT id FROM users")
+    # error: [unknown-column]
+    (lambda q=fetch_all(q, int): q)()
+    # error: [unknown-column]
+    (lambda other: fetch_all(q, int))(None)
+
+# error: [dynamic-query]
+module = [fetch_all(q, int) for q in ["SELECT id FROM users"]]
+# error: [unknown-column]
+module = fetch_all(q, int)
+```
+
+A name the query does not take its text from does not hide it, and a condition on a hidden
+name says nothing about the outer one.
+
+```python
+from typing import Annotated, LiteralString
+from sqlty import SQL
+
+def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
+
+def column(wide: bool) -> LiteralString:
+    return "missing" if wide else "id"
+
+def called(flags: list[bool]) -> None:
+    # error: [unknown-column]
+    [fetch_all("SELECT " + column(flag) + " FROM users", int) for flag in flags]
+
+def condition(flag: bool, flags: list[bool]) -> None:
+    if flag:
+        return
+    # error: [unknown-column]
+    [fetch_all("SELECT missing FROM users" if flag else "SELECT id FROM users", int) for flag in flags]
+
+def hidden_function(columns: list) -> None:
+    # error: [dynamic-query]
+    [fetch_all("SELECT " + column(True) + " FROM users", int) for column in columns]
+
+def forwards(query: Annotated[LiteralString, SQL], queries: list[LiteralString]) -> None:
+    fetch_all(query, int)
+    # error: [dynamic-query]
+    [fetch_all(query, int) for query in queries]
+```
+
+## A query variable in a class body or a default
+
+A class body reads the query it binds, which a comprehension or a `lambda` in it does not
+see. A default is read outside its function.
+
+```toml
+[tool.sqlty.rules]
+dynamic-query = "warn"
+```
+
+```python
+from typing import Annotated, LiteralString
+from sqlty import SQL
+
+def fetch_all[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
+
+def class_body() -> None:
+    q = "SELECT missing FROM users"
+    class Holder:
+        q = "SELECT id FROM users"
+        # error: [dynamic-query]
+        rows = fetch_all(q, int)
+        # error: [unknown-column]
+        rest = [fetch_all(q, int) for _ in range(2)]
+        # error: [unknown-column]
+        later = lambda: fetch_all(q, int)
+
+def default() -> None:
+    q = "SELECT missing FROM users"
+    # error: [unknown-column]
+    def inner(q: LiteralString = str(fetch_all(q, int))) -> None: ...
+```
+
 ## Helpers re-exported under another name
 
 A module that imports a helper `as` another name re-exports it under that name, and a

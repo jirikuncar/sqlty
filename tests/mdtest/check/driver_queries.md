@@ -130,6 +130,44 @@ def find(conn: psycopg.Connection[Any], column: str) -> Any:
     return conn.execute(sql.SQL("SELECT {} FROM users").format(sql.SQL(column))).fetchall()
 ```
 
+## A name bound again in a comprehension, a `lambda` or a class body
+
+A name a comprehension or a `lambda` binds is neither the query nor the connection around it.
+A class body reads the names it binds, and its comprehensions and `lambda`s do not.
+
+```python
+from sqlite3 import Connection
+
+def lambdas(conn: Connection) -> None:
+    q = "SELECT missing FROM users"
+    # error: [dynamic-query]
+    (lambda q: conn.execute(q))("SELECT id FROM users")
+    (lambda conn: conn.execute(q))(None)
+    # error: [unknown-column]
+    (lambda other: conn.execute(q))(None)
+    # error: [unknown-column]
+    (lambda q=conn.execute(q): q)()
+
+def comprehensions(conn: Connection, queries: list[str]) -> None:
+    q = "SELECT missing FROM users"
+    # error: [dynamic-query]
+    [conn.execute(q) for q in queries]
+    # error: [unknown-column]
+    [q for q in conn.execute(q)]
+
+def class_body(conn: Connection) -> None:
+    q = "SELECT missing FROM users"
+    class Holder:
+        q = "SELECT absent FROM users"
+        # error: [unknown-column] "column `absent` does not exist in `users`"
+        rows = conn.execute(q)
+        # error: [unknown-column] "column `missing` does not exist in `users`"
+        later = lambda: conn.execute(q)
+        def method(self) -> None:
+            # error: [unknown-column] "column `missing` does not exist in `users`"
+            conn.execute(q)
+```
+
 ## Every driver
 
 sqlite3, asyncpg, `executemany`, SQLAlchemy `text()` and a Django cursor read the query the
