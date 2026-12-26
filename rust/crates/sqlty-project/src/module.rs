@@ -9,6 +9,7 @@ use sqlty_python::options::ConfigError;
 use sqlty_python::options::Options;
 use sqlty_python::rows::{self, Found};
 use sqlty_python::rules::{Rule, RuleConfig};
+use sqlty_python::templates::FieldReader;
 use sqlty_python::types::symbols::{Index, Source};
 use sqlty_python::{fixer, json_types, params, queries, rewriter, row_types};
 use sqlty_sql::analyzer::{self, SchemaData};
@@ -183,8 +184,14 @@ pub fn fix(
 }
 
 /// `text` as `sqlty rewrite` writes it.
-pub fn rewrite(text: &str, checker: &Checker<'_>, settings: &FileSettings) -> String {
-    let rewritten = rewriter::rewrite_source_with(text, &checker.options, false);
+pub fn rewrite(
+    text: &str,
+    checker: &Checker<'_>,
+    settings: &FileSettings,
+    module: Option<&str>,
+) -> String {
+    let reader = FieldReader::new(settings.version, checker.helpers, module);
+    let rewritten = rewriter::rewrite_module(text, &checker.options, false, &reader.read(text));
     typed(text, rewritten, &checker.options, settings)
 }
 
@@ -375,11 +382,6 @@ pub fn skipped_strings(text: &str, settings: &FileSettings) -> Vec<Diagnostic> {
         .into_iter()
         .map(|reported| reported.diagnostic)
         .collect()
-}
-
-/// `text` as `sqlty rewrite` writes it with `settings`.
-pub fn rewritten(text: &str, settings: &FileSettings) -> String {
-    rewrite(text, &Checker::of(settings, None), settings)
 }
 
 /// `text` as `sqlty strip` writes it with `settings`.

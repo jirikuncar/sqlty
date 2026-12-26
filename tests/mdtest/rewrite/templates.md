@@ -54,3 +54,29 @@ r = "--sql\nSELECT 'x'::TEXT AS s"
 # rewritten-file: q = sqlty.SQLTemplate[tuple[int]](t"--sql\nSELECT 1::INTEGER AS n")
 # rewritten-file: r = sqlty.SQL[tuple[str]]("--sql\nSELECT 'x'::TEXT AS s")
 ```
+
+## Fields that exclude `None`
+
+`rewrite` writes the type `check` accepts ([check](../check/templates.md)), so a field is
+non-null when its annotation or value is, a name imported from a checked module included.
+
+`ids.py`:
+
+```python
+from typing import NewType
+
+UserId = NewType("UserId", int)
+```
+
+```python
+from ids import UserId
+
+def fetch(user_id: UserId, n: int | None, unknown) -> None:
+    t"--sql\nSELECT {user_id}::int AS id"
+    t"--sql\nSELECT {n}::int AS n, {unknown}::int AS m"
+# rewritten: from ids import UserId
+# rewritten:
+# rewritten: def fetch(user_id: UserId, n: int | None, unknown) -> None:
+# rewritten:     SQLTemplate[tuple[int]](t"--sql\nSELECT {user_id}::int AS id")
+# rewritten:     SQLTemplate[tuple[int | None, int | None]](t"--sql\nSELECT {n}::int AS n, {unknown}::int AS m")
+```

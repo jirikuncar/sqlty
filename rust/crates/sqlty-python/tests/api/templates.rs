@@ -13,8 +13,10 @@ fn queries_and_types() {
         [Some("--sql\nSELECT %s, %s, 5%%n=%s"), None, None, None]
     );
     assert_eq!(
-        found[0].params,
-        [Some("int".to_string()), None, Some("int".to_string())]
+        (found[0].params.iter())
+            .map(|param| (param.kind.as_deref(), param.non_null))
+            .collect::<Vec<_>>(),
+        [(Some("int"), true), (None, false), (Some("int"), true)]
     );
     assert_eq!((found[0].line, found[1].line), (2, 3));
 }
