@@ -117,6 +117,7 @@ stale-type = "error"
 | [`role-password`](rules/role-password.md) | Security | ignore | no | Migration sets a role password in a schema file |
 | [`security-definer-search-path`](rules/security-definer-search-path.md) | Security | ignore | no | SECURITY DEFINER function does not set its `search_path` |
 | [`constant-check`](rules/constant-check.md) | Security | ignore | no | Migration adds a CHECK constraint that every row passes |
+| [`dynamic-execute`](rules/dynamic-execute.md) | Security | ignore | no | PL/pgSQL `EXECUTE` runs SQL that joins in a text parameter unquoted |
 | [`server-access`](rules/server-access.md) | Security | ignore | no | Query reads server files, runs programs or reaches other databases |
 | [`set-role`](rules/set-role.md) | Security | ignore | no | Query changes the role or the user of the session |
 | [`weak-credential-hash`](rules/weak-credential-hash.md) | Security | ignore | no | Query hashes a credential column with md5 or sha1 |

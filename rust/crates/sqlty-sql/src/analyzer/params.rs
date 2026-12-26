@@ -19,6 +19,7 @@ use crate::catalog::fold;
 use crate::diagnostics::Diagnostics;
 use crate::placeholders::Styles;
 
+use super::ast::case_results;
 use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
@@ -1046,10 +1047,7 @@ impl<'a> Analyzer<'a> {
                 else_result,
                 ..
             } => {
-                let results = conditions
-                    .iter()
-                    .map(|when| &when.result)
-                    .chain(else_result.as_deref());
+                let results = case_results(conditions, else_result.as_deref());
                 let mut placeholders = BTreeSet::new();
                 let mut others = Vec::new();
                 for result in results {
