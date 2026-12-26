@@ -5,8 +5,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{
-    Join, JoinConstraint, JoinOperator, ObjectName, Spanned, TableAlias, TableFactor,
-    TableWithJoins,
+    Join, JoinConstraint, JoinOperator, Spanned, TableAlias, TableFactor, TableWithJoins,
 };
 use sqlparser::tokenizer::Span;
 
@@ -326,13 +325,7 @@ pub(super) fn any_merging_join(from: &[TableWithJoins]) -> bool {
 
 pub(super) fn relation_name(factor: &TableFactor) -> Option<String> {
     let alias = match factor {
-        TableFactor::Table { name, alias, .. } => {
-            return Some(alias.as_ref().map_or_else(
-                || object_name(name),
-                |alias| alias.name.value.to_lowercase(),
-            ))
-        }
-        TableFactor::Function { name, alias, .. } => {
+        TableFactor::Table { name, alias, .. } | TableFactor::Function { name, alias, .. } => {
             return Some(alias.as_ref().map_or_else(
                 || object_name(name),
                 |alias| alias.name.value.to_lowercase(),
