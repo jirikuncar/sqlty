@@ -22,30 +22,34 @@ pub(crate) enum Class {
     Opening,
 }
 
+const fn classify(byte: u8) -> Class {
+    match byte {
+        b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' => Class::Space,
+        b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | 0x80.. => Class::Word,
+        b'/' | b'*' | b'-' | b'#' | b'\'' | b'"' | b'`' => Class::Opening,
+        b'$' => Class::Dollar,
+        _ => Class::Punct,
+    }
+}
+
 static CLASSES: [Class; 256] = {
     let mut classes = [Class::Punct; 256];
+    let mut slots: &mut [Class] = &mut classes;
     let mut byte = 0u8;
-    loop {
-        classes[byte as usize] = match byte {
-            b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' => Class::Space,
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | 0x80.. => Class::Word,
-            b'/' | b'*' | b'-' | b'#' | b'\'' | b'"' | b'`' => Class::Opening,
-            b'$' => Class::Dollar,
-            _ => Class::Punct,
-        };
-        if byte == u8::MAX {
-            break classes;
-        }
-        byte += 1;
+    while let [slot, rest @ ..] = slots {
+        *slot = classify(byte);
+        slots = rest;
+        byte = byte.wrapping_add(1);
     }
+    classes
 };
 
 pub(crate) fn class(byte: u8) -> Class {
     CLASSES[usize::from(byte)]
 }
 
-pub(crate) fn run(bytes: &[u8], within: impl Fn(u8) -> bool) -> usize {
-    bytes.iter().take_while(|&&b| within(b)).count()
+pub(crate) fn run_end(bytes: &[u8], from: usize, within: impl Fn(u8) -> bool) -> usize {
+    from + bytes.iter().skip(from).take_while(|&&b| within(b)).count()
 }
 
 fn quoted_end(bytes: &[u8], start: usize, quote: u8, backslash: bool) -> usize {
@@ -111,7 +115,7 @@ fn scan(sql: &str, mysql: bool) -> impl Iterator<Item = Piece<'_>> {
         let (kind, end) = match class(b) {
             Class::Word => {
                 let within = |b| class(b) <= Class::Dollar;
-                (Kind::Word, i + run(&bytes[i..], within))
+                (Kind::Word, run_end(bytes, i, within))
             }
             Class::Dollar => match dollar_end(sql, i) {
                 Some(end) => (Kind::Quoted, end),
@@ -119,14 +123,14 @@ fn scan(sql: &str, mysql: bool) -> impl Iterator<Item = Piece<'_>> {
             },
             Class::Space => {
                 let within = |b| class(b) == Class::Space;
-                (Kind::Space, i + run(&bytes[i..], within))
+                (Kind::Space, run_end(bytes, i, within))
             }
             Class::Punct => (Kind::Punct, i + 1),
             Class::Opening => match b {
                 b'/' if mysql && bytes[i..].starts_with(b"/*!") => {
                     executable = true;
-                    let digits = run(&bytes[i + 3..], |b| b.is_ascii_digit());
-                    (Kind::Comment, i + 3 + digits)
+                    let digits = |b: u8| b.is_ascii_digit();
+                    (Kind::Comment, run_end(bytes, i + 3, digits))
                 }
                 b'*' if executable && bytes.get(i + 1) == Some(&b'/') => {
                     executable = false;
@@ -171,6 +175,14 @@ pub(crate) fn is_word(piece: &Piece, word: &str) -> bool {
 
 fn significant(piece: &Piece) -> bool {
     !matches!(piece.0, Kind::Space | Kind::Comment)
+}
+
+fn significant_at(pieces: &[Piece]) -> Vec<usize> {
+    let spots = pieces.iter().enumerate();
+    spots
+        .filter(|(_, piece)| significant(piece))
+        .map(|(at, _)| at)
+        .collect()
 }
 
 pub(crate) struct Statement<'a> {
@@ -307,9 +319,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn without_check_option(&self) -> Option<String> {
-        let sig: Vec<usize> = (0..self.pieces.len())
-            .filter(|&at| significant(&self.pieces[at]))
-            .collect();
+        let sig: Vec<usize> = significant_at(&self.pieces);
         let words = |from: usize, expected: &[&str]| {
             sig.len() >= from + expected.len()
                 && expected
@@ -380,9 +390,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn domain_checks(&self) -> Vec<String> {
-        let spots: Vec<usize> = (0..self.pieces.len())
-            .filter(|&at| significant(&self.pieces[at]))
-            .collect();
+        let spots: Vec<usize> = significant_at(&self.pieces);
         let pieces: Vec<&Piece> = spots.iter().map(|&at| &self.pieces[at]).collect();
         let mut checks = Vec::new();
         let mut at = 0;
@@ -528,9 +536,7 @@ impl Statement<'_> {
 
     pub(crate) fn virtual_table(&self) -> Option<(String, String, Vec<Vec<String>>)> {
         let pieces = &self.pieces;
-        let sig: Vec<usize> = (0..pieces.len())
-            .filter(|&at| significant(&pieces[at]))
-            .collect();
+        let sig: Vec<usize> = significant_at(pieces);
         let word = |n: usize, w: &str| sig.get(n).is_some_and(|&at| is_word(&pieces[at], w));
         if !(word(0, "create") && word(1, "virtual") && word(2, "table")) {
             return None;
@@ -781,9 +787,7 @@ impl Statement<'_> {
     }
 
     pub(crate) fn without_inherited_star(&self) -> Option<String> {
-        let sig: Vec<usize> = (0..self.pieces.len())
-            .filter(|&at| significant(&self.pieces[at]))
-            .collect();
+        let sig: Vec<usize> = significant_at(&self.pieces);
         let word = |i: usize, w: &str| sig.get(i).is_some_and(|&at| is_word(&self.pieces[at], w));
         if !word(0, "alter") || !word(1, "table") {
             return None;
@@ -889,9 +893,7 @@ impl Statement<'_> {
             return None;
         }
         let pieces = &self.pieces;
-        let sig: Vec<usize> = (0..pieces.len())
-            .filter(|&at| significant(&pieces[at]))
-            .collect();
+        let sig: Vec<usize> = significant_at(pieces);
         let mut cut = vec![false; pieces.len()];
         for pair in sig.windows(2) {
             if is_word(&pieces[pair[0]], "without") && is_word(&pieces[pair[1]], "overlaps") {
@@ -997,9 +999,7 @@ impl Statement<'_> {
 
     pub(crate) fn respelled_mysql_alter(&self) -> Option<String> {
         let pieces = &self.pieces;
-        let sig: Vec<usize> = (0..pieces.len())
-            .filter(|&at| significant(&pieces[at]))
-            .collect();
+        let sig: Vec<usize> = significant_at(pieces);
         let word = |i: usize, w: &str| sig.get(i).is_some_and(|&at| is_word(&pieces[at], w));
         let comma = |i: usize| sig.get(i).is_some_and(|&at| is_punct(&pieces[at], ","));
         let mut edits: Vec<(usize, usize, String)> = Vec::new();
@@ -1176,9 +1176,7 @@ impl Statement<'_> {
         if found.iter().all(Option::is_none) {
             return None;
         }
-        let sig: Vec<usize> = (0..pieces.len())
-            .filter(|&at| significant(&pieces[at]))
-            .collect();
+        let sig: Vec<usize> = significant_at(pieces);
         let word = |i: usize, w: &str| sig.get(i).is_some_and(|&at| is_word(&pieces[at], w));
         let mut at = 2;
         let exists = word(at, "if");

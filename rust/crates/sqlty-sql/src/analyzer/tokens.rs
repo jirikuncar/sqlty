@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use super::dialect::SqlDialect;
 use super::preprocess::quoted_end;
-use crate::ddl::{class, run, Class};
+use crate::ddl::{class, run_end, Class};
 
 pub(super) fn is_word(byte: u8) -> bool {
     class(byte) == Class::Word
@@ -95,7 +95,7 @@ pub(super) fn tokens(sql: &str, dialect: SqlDialect) -> Vec<Token> {
         let start = i;
         let kind = match bytes[i] {
             b if is_word(b) => {
-                i += run(&bytes[i..], is_word);
+                i = run_end(bytes, i, is_word);
                 Kind::Word
             }
             b if class(b) == Class::Space => {
