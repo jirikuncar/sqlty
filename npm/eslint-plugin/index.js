@@ -245,7 +245,7 @@ function callOn(node) {
   const written = properties.slice(properties.findLastIndex((property) => property.type === "SpreadElement") + 1).filter((property) => !property.computed);
   return {
     name: parent.property.name,
-    entries: written.map((property) => ({ key: keyOf(property), start: property.range[0], end: property.range[1], value_start: property.value.range[0], value: literal(property.value) })),
+    entries: written.map(({ key, range, value }) => ({ key: keyOf({ key }), start: range[0], end: range[1], value_start: value.range[0], value_end: value.range[1], value: literal(value) })),
   };
 }
 

@@ -366,8 +366,14 @@ impl Template {
             .take(1)
             .any(|method| driver.templates.counts.contains(&method));
         self.target.skip_type_annotations |= counts;
-        let transform = driver.templates.transform.map(String::from);
-        self.target.transform = self.target.transform.take().or(transform);
+        let own = driver.templates.transform;
+        let transform = self.target.transform.take();
+        self.target.transform = transform.or(own.map(String::from));
+        if let Some(written) = &mut self.type_arguments {
+            let list = own == Some("{type}[]") && self.target.transform.as_deref() == own;
+            let inner = written.inner.as_deref().filter(|_| list).and_then(listed);
+            written.inner = inner.or(written.inner.take());
+        }
         counts
     }
 
@@ -726,7 +732,7 @@ impl Template {
                 ));
                 continue;
             };
-            let (want, have) = (union(expected), union(wrote));
+            let (want, have) = (union(&unimported(expected)), union(&unimported(wrote)));
             match (want.types == have.types, want.null, have.null) {
                 (false, _, _) => found.push((
                     Rule::ColumnTypeMismatch,
@@ -751,6 +757,28 @@ impl Template {
         }
         found
     }
+}
+
+fn listed(written: &str) -> Option<String> {
+    let written = written.trim();
+    let element = written
+        .strip_prefix("Array<")
+        .or_else(|| written.strip_prefix("ReadonlyArray<"))?
+        .strip_suffix('>')?
+        .trim();
+    let one = |text: &str| split_top(text, &['|', '&']).len() == 1;
+    one(written).then(|| match one(element) {
+        true => format!("{element}[]"),
+        false => format!("({element})[]"),
+    })
+}
+
+fn unimported(ts: &str) -> String {
+    let mut parts = ts.split("import(\"");
+    let first = parts.next().unwrap_or_default().to_string();
+    parts.fold(first, |text, part| {
+        text + part.split_once("\").").map_or(part, |(_, name)| name)
+    })
 }
 
 fn object_type(keys: &[String], types: &[String]) -> String {

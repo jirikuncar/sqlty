@@ -480,8 +480,7 @@ const PRISMA_8: Ask = Ask {
 };
 
 fn declared(sql: &str, name: &str, value: &Value) -> Value {
-    let entries =
-        json!([{"key": name, "start": 500, "end": 520, "value_start": 503, "value": value}]);
+    let entries = json!([{"key": name, "start": 500, "end": 520, "value_start": 503, "value_end": 519, "value": value}]);
     let call = json!({"name": "returnsRow", "entries": entries});
     let config = "[rules]\nredundant-optional = \"warn\"\n";
     PRISMA_8.request(sql, &[], &json!({"call": call, "config": config}))
@@ -498,6 +497,7 @@ fn judged(sql: &str, value: &Value) -> Vec<(String, String, String)> {
             assert_eq!(p.get("end"), Some(&json!(520)));
             let fix = p.pointer("/fix/0").map(|fix| {
                 assert_eq!(fix.get("start"), Some(&json!(503)));
+                assert_eq!(fix.get("end"), Some(&json!(519)));
                 format!("v: {}", text(fix, "/replacement"))
             });
             let fix = fix.unwrap_or_default();
@@ -721,5 +721,31 @@ fn prisma_8_takes_values_and_leaves_other_sql_unchecked() {
         json!({"names": ["fns.raw"]}),
     ] {
         assert_eq!(PRISMA_8.problems(sql, &[expression]), []);
+    }
+}
+
+#[test]
+fn a_prisma_row_type_may_be_written_another_way() {
+    let written = |inner: &str| {
+        let sql = "SELECT id, d FROM orders";
+        let more = json!({"type_arguments": {"start": 3, "end": 9, "inner": inner}});
+        problems(&PRISMA_MYSQL.request(sql, &[], &more))
+    };
+    for inner in [
+        "Array<{ id: number; d: Decimal }>",
+        "ReadonlyArray<{ id: number; d: import(\"@prisma/client/runtime/client\").Decimal }>",
+        "{ id: number; d: Decimal }[]",
+    ] {
+        assert_eq!(written(inner), [], "{inner}");
+    }
+    let wrong = |inner: &str| written(inner).into_iter().map(|(rule, _)| rule);
+    let mismatch = ["column-type-mismatch"];
+    for inner in [
+        "Array<{ id: string; d: Decimal }>",
+        "Array<{ id: number; d: Decimal } | { id: string; d: Decimal }>",
+        "Array<{ id: number; d: Decimal }> | null",
+        "{ id: number; d: Decimal }",
+    ] {
+        assert!(wrong(inner).eq(mismatch), "{inner}");
     }
 }

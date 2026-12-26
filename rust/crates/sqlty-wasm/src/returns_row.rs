@@ -21,6 +21,8 @@ struct Entry {
     #[serde(default)]
     value_start: usize,
     #[serde(default)]
+    value_end: usize,
+    #[serde(default)]
     value: Value,
 }
 
@@ -136,6 +138,6 @@ impl Entry {
             true => format!("{{ codecId: {codec}, nullable: true }}"),
             false => codec.to_string(),
         };
-        json!([{"start": self.value_start, "end": self.end, "title": format!("Declare `{value}`"), "replacement": value}])
+        json!([{"start": self.value_start, "end": self.value_end, "title": format!("Declare `{value}`"), "replacement": value}])
     }
 }

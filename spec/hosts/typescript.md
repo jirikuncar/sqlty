@@ -88,12 +88,14 @@ integers and `OID` `bigint`, floats `number`, decimals and `MONEY`
 `import("@prisma/client/runtime/client").Decimal`, bytes and MySQL geometry `Uint8Array`,
 dates, times and timestamps `Date`, booleans `boolean` (`number` on MySQL and MariaDB),
 a MySQL `SET` `string[]`, JSON its shape when known, else `unknown`, an enum the union of its
-labels, any other user-defined type (composite, extension type) or an array of one `string`,
+labels, any other user-defined type (composite, extension type) or an array of one `string`
+(an array of a domain is typed as one of its base type),
 any other array an array of its element's type. An integer or boolean of at most 32 bits that
 MySQL or MariaDB computes (`1`, `a = b`, `id + 1`), in the query or in a subquery it reads,
 MUST be `number | bigint`, since the server sends most of them as `BIGINT`, and a computed
 `SET`, or one of a `UNION`, `string | string[]`. A tag named `$executeRaw` answers the number
-of rows, so its columns MUST NOT be typed or judged. A type the
+of rows, so its columns MUST NOT be typed or judged. A written `Array<T>` or `ReadonlyArray<T>` MUST be read as
+`T[]`, and `Decimal` as the imported type. A type the
 adapter cannot read (on PostgreSQL `INTERVAL`, ranges, geometric types, `MACADDR`,
 `TSVECTOR`, `"char"`, an array of one of them, `TIMETZ[]` and multidimensional arrays) MUST be
 reported as `unknown-type` and typed `unknown`, as Prisma types its `Unsupported` fields.

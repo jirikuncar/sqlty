@@ -41,6 +41,11 @@ prisma.$queryRaw\`SELECT nope FROM users \${where ?? Prisma.empty}\`; prisma.$qu
       code: "prisma.$executeRaw`SELECT pg_advisory_xact_lock(1)`; prisma.$executeRaw`DELETE FROM users WHERE id = 1 RETURNING id`;",
     },
     {
+      name: "a row type as an Array, and Decimal by its imported name",
+      options: prisma,
+      code: 'import { Decimal } from "@prisma/client/runtime/client"; prisma.$queryRaw<Array<{ id: bigint; balance: Decimal }>>`SELECT id, balance FROM users`;',
+    },
+    {
       name: "a Prisma 8 query with its columns is SQL inside another",
       options: prisma8,
       code: 'db.raw.sql`SELECT nope FROM (${db.raw.sql`SELECT id FROM users`.returnsRow({ id: "pg/int8@1" })}) AS t`;',
@@ -84,8 +89,8 @@ prisma.$queryRaw\`SELECT nope FROM users \${where ?? Prisma.empty}\`; prisma.$qu
     {
       name: "a declared column is rewritten, one the query does not return is not",
       options: prisma8,
-      code: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ ...row, id: /* key */ "pg/int4@1", "email": "pg/text@1", nope: "pg/text@1" }).build();',
-      output: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ ...row, id: /* key */ "pg/int8@1", "email": { codecId: "pg/text@1", nullable: true }, nope: "pg/text@1" }).build();',
+      code: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ ...row, id: /* key */ ("pg/int4@1"), "email": "pg/text@1", nope: "pg/text@1" }).build();',
+      output: 'db.raw.sql`SELECT id, email FROM users`.returnsRow({ ...row, id: /* key */ ("pg/int8@1"), "email": { codecId: "pg/text@1", nullable: true }, nope: "pg/text@1" }).build();',
       errors: [
         { message: "column `id` is BIGINT, which `pg/int4@1` does not decode: declare `pg/int8@1` [column-type-mismatch]", column: 62 },
         { message: "column `email` can be NULL: declare `nullable: true` [nullable-mismatch]" },
