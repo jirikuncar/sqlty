@@ -43,29 +43,35 @@ configuration.
 Verified by: rust/crates/sqlty-sql/tests/pattern_compiler.rs
 
 r[diagnostics.rules.patterns.match]
-A pattern MUST match one of six subjects, named by how `match` starts: `column`, each column
-that `CREATE TABLE` or `ADD COLUMN` defines and the new type of `ALTER COLUMN ... TYPE`;
-`CHECK`, each `CHECK` constraint of a table; `GRANT`, each grant, one whose roles include
-`PUBLIC`, quoted or not, being a grant to `PUBLIC`; `function`, each function call of a
-query, in an expression or `FROM`, without its schema; `COPY` or `SET`, each such statement
-of a query; anything else, the words of a migration statement, whether or not SQLTy can
-parse the rest of it. Comments and the case of keywords MUST NOT matter, and a word in a
-string or a quoted name MUST NOT match a keyword. `__x` matches the words up to the word
-that follows it in the pattern, else one name with its schema; `__rest` matches the
-remaining words. A message MUST name what `__x` matched as the source writes it, except a
-keyword the pattern lists, a column, and the table of an index SQLTy cannot parse: the last
-two are folded as the database does. A column type matches without the schema `pg_catalog`,
-never in another schema, by the innermost element of an array, and with any modifier unless
-the pattern has one. For each subject the first pattern of a rule that matches reports,
-once; the patterns of different rules never hide each other. A `fix` replaces the words the
-pattern names and keeps the rest of the column, in the case the source uses.
+A pattern MUST match one of eight subjects, named by how `match` starts: `column`, each
+column that `CREATE TABLE` or `ADD COLUMN` defines and the new type of `ALTER COLUMN ...
+TYPE`; `CHECK`, each `CHECK` constraint of a table; `GRANT`, each grant, one whose roles
+include `PUBLIC`, quoted or not, being a grant to `PUBLIC`; `function`, each function call
+of a query, in an expression or `FROM`, without its schema; `compare`, each `=` or `<>` of a
+query that has a column on one side, whichever it is; `assign`, each column that `UPDATE` or
+`INSERT ... VALUES` writes; `COPY` or `SET`, each such statement of a query; anything else,
+the words of a migration statement, whether or not SQLTy can parse the rest of it. Comments
+and the case of keywords MUST NOT matter, and a word in a string or a quoted name MUST NOT
+match a keyword. `__x` matches one name with its schema, one expression, or one list of a
+statement SQLTy parses; `__rest` matches the remaining words. In `compare` and `assign`,
+`contains` lists function calls, found at any depth of the value: the first in the text
+counts, and `where.column` MAY list parts of a name, as `*password*`. A message MUST name
+what `__x` matched as the source writes it, except a keyword the pattern lists, a column,
+and the table of an index SQLTy cannot parse: the last two are folded as the database does.
+A column type matches without the schema `pg_catalog`, never in another schema, by the
+innermost element of an array, and with any modifier unless the pattern has one. For each
+subject the first pattern of a rule that matches reports, once; the patterns of different
+rules never hide each other. A `fix` replaces the words the pattern names and keeps the rest
+of the column, in the case the source uses.
 Verified by: tests/mdtest/check/migrations/pattern_rules.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/security_queries.md
 
 r[diagnostics.rules.patterns.cost]
-Matching MUST read each statement once for all patterns: its time grows at most linearly
-with the words of the statement and does not grow with the number of patterns that share no
-word with it.
-Verified by: rust/crates/sqlty-sql/tests/scaling.rs
+The build MUST compile the patterns into one deterministic automaton. Matching MUST read
+each statement once for all patterns, nested expressions included, and stop at the first
+word after which no pattern can match: its time grows at most linearly with the words of the
+statement and does not grow with the number of patterns. It MUST NOT build the text of a
+column type, a call, a comparison or a grant that no pattern accepts.
+Verified by: rust/crates/sqlty-sql/tests/scaling.rs, rust/crates/sqlty-sql/src/analyzer/inference.rs
 
 r[diagnostics.rules.groups]
 Every rule MUST belong to one group: `row-type`, `query`, `names`, `rewrite`, `params`,

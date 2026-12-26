@@ -85,6 +85,23 @@ f = SQL("--sql\nINSERT INTO users SELECT md5(%s)")
 g = SQL("--sql\nUPDATE users SET secretary_id = md5(%s) WHERE id = %s")
 ```
 
+A hash is found at any depth, once for each comparison or written column.
+
+```python
+from sqlty import SQL
+
+# error: [weak-credential-hash] "`password` is compared with `md5()`, which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt"
+# error: [server-access]
+a = SQL("--sql\nSELECT id FROM users WHERE password = coalesce(pg_read_file('x'), upper(md5(sha1(%s))))")
+# error: [weak-credential-hash] "`passwd` is compared with `sha1()`, which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt"
+# error: [weak-credential-hash] "`old_password` is compared with `sha1()`, which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt"
+b = SQL("--sql\nSELECT id FROM users WHERE (old_password = sha1(%s)) = passwd")
+c = SQL("--sql\nSELECT md5(name) FROM users WHERE password = %s AND email <> md5(%s)")
+d = SQL("--sql\nSELECT id FROM password_resets AS p WHERE p.id = md5(%s)")
+# error: [weak-credential-hash]
+e = SQL("--sql\nWITH w AS (UPDATE users SET (name, password) = (%s, MD5(%s)) WHERE id = 1 RETURNING id) SELECT id FROM w")
+```
+
 ## Other dialects
 
 ```toml
