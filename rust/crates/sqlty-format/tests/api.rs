@@ -268,6 +268,16 @@ fn a_sqruff_configuration_sqruff_cannot_read_falls_back_to_the_defaults() {
 }
 
 #[test]
+fn toml_rules_outside_the_core_table_are_warned_about() {
+    let files = [("sqruff.toml", "[sqruff]\nrules = \"ST02\"\n")];
+    assert_eq!(lint_in(&files, UNUSED_ALIAS), lint_in(&[], UNUSED_ALIAS));
+    let [warning] = &sqlty_format::warnings("postgres", &project_of(&files))[..] else {
+        panic!("one warning")
+    };
+    assert!(warning.contains("sqruff cannot read it, so its defaults apply"));
+}
+
+#[test]
 fn the_configuration_names_its_files_and_rules_and_what_it_ignores() {
     let project =
         std::env::temp_dir().join(format!("sqlty-sqruff-described-{}", std::process::id()));
@@ -275,7 +285,7 @@ fn the_configuration_names_its_files_and_rules_and_what_it_ignores() {
     std::fs::write(project.join(".sqlfluff"), "[sqlfluff:rules]\nx = 1\n").expect("written");
     std::fs::write(
         project.join("sqruff.toml"),
-        "[sqruff]\ndialect = \"mysql\"\nrules = \"core,ST02\"\nexclude_rules = \"AL05\"\n",
+        "[sqruff.core]\ndialect = \"mysql\"\nrules = \"core,ST02\"\nexclude_rules = \"AL05\"\n",
     )
     .expect("written");
     let found = configuration("postgres", Some(&project));
