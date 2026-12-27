@@ -32,7 +32,7 @@ Each is one pull request, green alone.
 | Stage | Content |
 |-------|---------|
 | 1 | Literals carry a SQL type. `compare` in `tests/test_pg_describe.py` and `rust/fuzz/tests/properties/analyzer.rs` loses its Python fallback for them. |
-| 2 | Untyped `NULL` as a variant of the type, pairwise set operations, `NAME` in the string category. |
+| 2 | Untyped `NULL` as a variant of the type, pairwise set operations, `NAME` in the string category; `NULLIF` and `mod` over two numeric types (`nullif(1, n)` is `numeric`, `mod(1, 3000000000)` is `bigint`). |
 | 3 | `Typed` holds a `SqlType` instead of two strings; `type_algebra.rs` and `operators.rs` match on it. The Python string is made from it once per result column. |
 | 4 | `Column` hands the `SqlType` to the hosts; `sqlty-wasm` `kind.rs` stops parsing the type's text. |
 
