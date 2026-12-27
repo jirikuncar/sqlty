@@ -161,20 +161,15 @@ pub(crate) fn add_fix_imports(
                 .collect(),
             _ => continue,
         };
-        let mut imports: Vec<Edit> = Vec::new();
-        for head in heads {
-            let lines = missing.needed_by(&[&head]);
-            if lines.is_empty() {
-                continue;
-            }
-            let edit = by_lines
-                .entry(lines)
-                .or_insert_with_key(|lines| import_edit(source, lines));
-            if !imports.contains(edit) {
-                imports.push(edit.clone());
-            }
+        let heads: Vec<&str> = heads.iter().map(String::as_str).collect();
+        let lines = missing.needed_by(&heads);
+        if lines.is_empty() {
+            continue;
         }
-        diag.fix.splice(0..0, imports);
+        let edit = by_lines
+            .entry(lines)
+            .or_insert_with_key(|lines| import_edit(source, lines));
+        diag.fix.insert(0, edit.clone());
     }
 }
 
