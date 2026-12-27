@@ -90,6 +90,12 @@ rows = SQL(
     "--sql\nSELECT concat(id, name), length(name), abs(id), to_char(born, 'YYYY'), "
     "coalesce(name, 'x'), array_length(tags, 1), upper(id) FROM users WHERE lower(name) = %(name)s"
 )
+arrays = SQL(
+    "--sql\nSELECT array_fill(true, ARRAY[3]), array_fill(id, ARRAY[3], ARRAY[2]), json_object(tags), "
+    "jsonb_set(to_jsonb(id), tags, to_jsonb(id)), jsonb_extract_path(to_jsonb(id), name) FROM users"
+)
+# error: [rejected-query] "no PostgreSQL `json_object` takes (TEXT)"
+f = SQL("--sql\nSELECT json_object(name) AS a FROM users")
 ```
 
 ## A `substr` the schema defines
