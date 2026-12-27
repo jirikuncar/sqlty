@@ -411,3 +411,20 @@ fn a_quadratic_pass_is_over_the_bound_and_a_linear_one_is_not() {
     assert!(within_linear(small, small * 31));
     assert!(!within_linear(small, small * 256));
 }
+
+#[test]
+fn a_chain_of_comparisons_reads_its_first_value_once() {
+    let time = |comparisons: usize| {
+        let first = format!("md5(concat($1, {}))", vec!["a"; 20_000].join(", "));
+        let links = [" = password IS TRUE", " = password = ANY(b)"]
+            .iter()
+            .cycle();
+        let links: String = links.take(comparisons).copied().collect();
+        let sql = format!("SELECT {first}{links}");
+        let found = analyze_with_diagnostics(&sql, "postgres", None).1;
+        assert!(!found.is_empty());
+        best(|| analyze_with_diagnostics(&sql, "postgres", None))
+    };
+    let (one, many) = (time(1), time(200));
+    assert!(many < one * 5, "{one:?} for 1, {many:?} for 200");
+}
