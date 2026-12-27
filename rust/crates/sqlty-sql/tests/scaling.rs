@@ -425,6 +425,8 @@ fn a_chain_of_comparisons_reads_its_first_value_once() {
         assert!(!found.is_empty());
         best(|| analyze_with_diagnostics(&sql, "postgres", None))
     };
-    let (one, many) = (time(1), time(200));
-    assert!(many < one * 5, "{one:?} for 1, {many:?} for 200");
+    let segment = std::thread::Builder::new().stack_size(16 << 20);
+    let measured = segment.spawn(move || (time(1), time(400)));
+    let (one, many) = measured.expect("a thread").join().expect("a time");
+    assert!(many < one * 2, "{one:?} for 1, {many:?} for 400");
 }
