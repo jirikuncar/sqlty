@@ -231,7 +231,9 @@ fn inner(expr: &Expr) -> Option<(&Expr, Option<&Expr>)> {
     match expr {
         Expr::BinaryOp { left, right, .. }
         | Expr::IsDistinctFrom(left, right)
-        | Expr::IsNotDistinctFrom(left, right) => Some((left, Some(right))),
+        | Expr::IsNotDistinctFrom(left, right)
+        | Expr::AnyOp { left, right, .. }
+        | Expr::AllOp { left, right, .. } => Some((left, Some(right))),
         Expr::Nested(expr)
         | Expr::IsTrue(expr)
         | Expr::IsNotTrue(expr)

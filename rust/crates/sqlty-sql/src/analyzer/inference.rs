@@ -450,10 +450,11 @@ pub(super) mod tests {
     fn a_chain_of_comparisons_reads_its_first_value_once() {
         let time = |comparisons: usize| {
             let first = format!("md5(concat({}))", vec!["a"; 20_000].join(", "));
-            let sql = format!(
-                "SELECT {first}{}",
-                " = password IS TRUE".repeat(comparisons)
-            );
+            let links = [" = password IS TRUE", " = password = ANY(b)"]
+                .iter()
+                .cycle();
+            let links: String = links.take(comparisons).copied().collect();
+            let sql = format!("SELECT {first}{links}");
             let parsed = parsed(&sql);
             let runs = (0..3).map(|_| {
                 let start = Instant::now();
