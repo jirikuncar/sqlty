@@ -116,6 +116,11 @@ const AGGREGATES: &[&str] = &[
     "PERCENTILE",
     "JSONB_GROUP_ARRAY",
     "JSONB_GROUP_OBJECT",
+    "SUM_INT",
+    "XOR_AGG",
+    "SQRDIFF",
+    "CONCAT_AGG",
+    "ARRAY_CAT_AGG",
 ];
 
 const NULL_ON_FEW_ROWS: &[&str] = &[
@@ -162,6 +167,7 @@ const ALWAYS_VALUED_AGGREGATES: &[&str] = &[
     "JSON_GROUP_OBJECT",
     "JSONB_GROUP_ARRAY",
     "JSONB_GROUP_OBJECT",
+    "COUNT_ROWS",
 ];
 
 const SIGNATURES: &[(&[&str], &[&str])] = &[

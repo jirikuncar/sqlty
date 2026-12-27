@@ -105,6 +105,10 @@ exclude_rules = CP02
 tab_space_size = 2
 ```
 
+In TOML, list `rules` under `[tool.sqruff.core]` (`[sqruff.core]` in `sqruff.toml`). sqruff
+0.45 and later cannot read a file that has them directly under `[tool.sqruff]` or
+`[tool.sqlfluff]`.
+
 Its layout settings, such as `tab_space_size`, apply to `sqlty format`, and its `rules`,
 `exclude_rules` and rule options to the `sqruff` rule. SQLTy keeps three settings its own:
 

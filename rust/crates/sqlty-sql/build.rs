@@ -78,7 +78,14 @@ fn rule_patterns(crate_dir: &Path) -> String {
     patterns::compile(&files).unwrap_or_else(|e| panic!("rule patterns: {e}"))
 }
 
-const CATALOGS: &[&str] = &["postgres", "duckdb", "mysql", "mariadb", "sqlite"];
+const CATALOGS: &[&str] = &[
+    "postgres",
+    "duckdb",
+    "mysql",
+    "mariadb",
+    "cockroachdb",
+    "sqlite",
+];
 
 fn function_catalog(crate_dir: &Path) -> String {
     let dir = crate_dir.join("functions");
