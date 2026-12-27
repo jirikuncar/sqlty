@@ -61,7 +61,7 @@ pub(super) enum ColumnRef<'s, 'c> {
 }
 
 impl ColumnRef<'_, '_> {
-    fn typed(&self, dialect: SqlDialect) -> Typed {
+    pub(super) fn typed(&self, dialect: SqlDialect) -> Typed {
         match self {
             ColumnRef::Virtual { column, .. } => column.typed(),
             ColumnRef::Schema(column) => column.typed(dialect),

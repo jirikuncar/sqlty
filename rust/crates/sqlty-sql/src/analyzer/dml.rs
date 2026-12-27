@@ -16,7 +16,7 @@ use super::ast::{is_do_select, selects_into};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::sources::{relation_name, relations, table_scope, Scope, Source, Table};
-use super::writes::{assigned_values, written_rows};
+use super::writes::{assigned_values, written_rows, WRITE};
 
 use super::facts::Facts;
 use super::facts::Learned;
@@ -26,6 +26,7 @@ use crate::catalog::fold;
 use crate::column::Nullability;
 use crate::ddl::RowEvents;
 use crate::diagnostics::{Diagnostics, Related, Rule};
+use crate::rule_patterns::{judged, Given, UNLISTED};
 
 pub(super) fn statement_returns_rows(stmt: &Statement) -> bool {
     match stmt {
@@ -773,18 +774,20 @@ impl Analyzer<'_> {
         if !crate::values::excludes(allowed, &written) {
             return;
         }
-        self.diag.record_about(
-            Rule::LiteralWrite,
-            format!(
-                "`{}.{}` is {}, not {}",
-                object_name(table),
-                schema_column.ident,
-                crate::values::spell(allowed, "or"),
-                crate::values::spell(&written, "or")
-            ),
-            Some(&key),
-            Some(&schema_column.ident),
-        );
+        let named = || [format!("{}.{}", object_name(table), schema_column.ident)];
+        let given = |value, text: &mut String| {
+            let values = if value == Given::Listed {
+                allowed
+            } else {
+                &written
+            };
+            text.push_str(&crate::values::spell(values, "or"));
+        };
+        if let Some(found) = judged(&WRITE, UNLISTED, named, &given) {
+            let column = Some(&*schema_column.ident);
+            self.diag
+                .record_about(found.rule, found.message, Some(&key), column);
+        }
     }
 
     fn check_repeated_targets(&self, columns: &[ObjectName]) {

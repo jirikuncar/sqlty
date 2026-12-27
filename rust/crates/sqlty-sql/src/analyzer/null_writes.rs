@@ -11,10 +11,11 @@ use super::facts::Facts;
 use super::facts::Learned;
 use super::names::{object_name, table_key};
 use super::sources::{table_scope, Scope};
-use super::writes::{assigned_values, written_rows};
+use super::writes::{assigned_values, written_rows, WRITE};
 use crate::column::{Column, Nullability};
 use crate::ddl::RowEvents;
-use crate::diagnostics::{NameDiagnostic, Rule};
+use crate::diagnostics::NameDiagnostic;
+use crate::rule_patterns::{given, judged, NOT_NULL, NULL, NULLABLE};
 
 impl Analyzer<'_> {
     pub(super) fn null_checked(&self, table: &ObjectName) -> RowEvents {
@@ -161,34 +162,27 @@ impl Analyzer<'_> {
         } else {
             nullability()
         };
-        let Some(column) = column.filter(|column| column.not_null) else {
-            return nullability == Nullability::NonNull;
+        let written = nullability == Nullability::NonNull;
+        let Some(column) = column.filter(|column| column.not_null && !written) else {
+            return written;
         };
-        let target = format!("`{}.{}` is NOT NULL", object_name(table), column.ident);
-        let (rule, message) = if is_null(value) {
-            (
-                Rule::NullWrite,
-                format!("{target}, but NULL is written to it"),
-            )
-        } else if nullability == Nullability::Nullable {
-            (
-                Rule::NullableWrite,
-                format!("{target}, but `{value}` can be NULL"),
-            )
-        } else {
-            return nullability == Nullability::NonNull;
+        let null = is_null(value);
+        let have = NOT_NULL
+            | given(NULL, null)
+            | given(NULLABLE, !null && nullability == Nullability::Nullable);
+        let named = || {
+            let value = (!null).then(|| value.to_string());
+            let column = format!("{}.{}", object_name(table), column.ident);
+            [column, value.unwrap_or_default()]
         };
-        let _at = self.diag.at(value.span());
-        self.diag.warn(NameDiagnostic {
-            rule,
-            message,
-            span: None,
-            replacement: None,
-            table: Some(key.to_string()),
-            column: Some(column.ident.clone()),
-            shadowed_by: None,
-            related: Vec::new(),
-        });
+        if let Some(found) = judged(&WRITE, have, named, &|_, _| ()) {
+            let _at = self.diag.at(value.span());
+            self.diag.warn(NameDiagnostic {
+                table: Some(key.to_string()),
+                column: Some(column.ident.clone()),
+                ..NameDiagnostic::new(found.rule, found.message)
+            });
+        }
         false
     }
 }

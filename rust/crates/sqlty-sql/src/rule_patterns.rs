@@ -156,6 +156,38 @@ pub(crate) fn follow(classes: impl IntoIterator<Item = usize>) -> &'static State
     classes.into_iter().fold(subject, State::after)
 }
 
+pub(crate) type Known = (&'static str, usize);
+
+pub(crate) const ANY: Known = ("", 0);
+
+pub(crate) const fn known(word: &'static str) -> Known {
+    (word, class(word))
+}
+
+pub(crate) fn judged<const N: usize>(
+    shape: &[Known],
+    have: Conditions,
+    named: impl FnOnce() -> [String; N],
+    given: &dyn Fn(Given, &mut String),
+) -> Option<Match> {
+    let state = follow(shape.iter().map(|(_, class)| *class));
+    if !state.matched(have) {
+        return None;
+    }
+    let mut named = named().into_iter();
+    let words = shape.iter().map(|(word, _)| match *word {
+        "" => named.next().unwrap_or_default().into(),
+        word => word.into(),
+    });
+    let candidate = Candidate {
+        words: words.collect(),
+        have,
+        given,
+    };
+    let found = state.matches(&candidate).next();
+    found
+}
+
 pub(crate) fn scan<'w>(
     mut state: &'static State,
     words: impl IntoIterator<Item = &'w str>,

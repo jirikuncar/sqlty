@@ -1,5 +1,6 @@
 use sqlparser::ast::InTarget;
 use std::ops::ControlFlow;
+use std::sync::Arc;
 
 use sqlparser::ast::{
     visit_expressions_mut, BinaryOperator, Expr, Ident, Join, JoinConstraint, JoinOperator, Query,
@@ -19,7 +20,7 @@ use super::sources::Scope;
 use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
 use crate::column::{Column, Nullability};
-use crate::diagnostics::Rule;
+use crate::rule_patterns::{given, judged, known, Known, ANY, UNLISTED};
 use crate::values::Value;
 use rustc_hash::FxHashSet;
 
@@ -378,11 +379,11 @@ impl<'a> Analyzer<'a> {
                 let mut learned = self.proven(cond, scope);
                 restrict(
                     &mut learned.values,
-                    self.column_values(left, &[right.as_ref()], scope),
+                    self.column_values(left, std::slice::from_ref(right), scope),
                 );
                 restrict(
                     &mut learned.values,
-                    self.column_values(right, &[left.as_ref()], scope),
+                    self.column_values(right, std::slice::from_ref(left), scope),
                 );
                 learned
             }
@@ -393,8 +394,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } if truth => {
                 let mut learned = self.proven(cond, scope);
-                let list: Vec<&Expr> = list.iter().collect();
-                restrict(&mut learned.values, self.column_values(inner, &list, scope));
+                restrict(&mut learned.values, self.column_values(inner, list, scope));
                 learned
             }
             Expr::In {
@@ -404,11 +404,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } if truth => {
                 let mut learned = self.proven(cond, scope);
-                let list: Vec<&Expr> = list.iter().collect();
-                restrict(
-                    &mut learned.values,
-                    self.values_besides(inner, &list, scope),
-                );
+                restrict(&mut learned.values, self.values_besides(inner, list, scope));
                 learned
             }
             Expr::BinaryOp {
@@ -419,11 +415,11 @@ impl<'a> Analyzer<'a> {
                 let mut learned = self.proven(cond, scope);
                 restrict(
                     &mut learned.values,
-                    self.values_besides(left, &[right.as_ref()], scope),
+                    self.values_besides(left, std::slice::from_ref(right), scope),
                 );
                 restrict(
                     &mut learned.values,
-                    self.values_besides(right, &[left.as_ref()], scope),
+                    self.values_besides(right, std::slice::from_ref(left), scope),
                 );
                 learned
             }
@@ -448,30 +444,30 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn learn_skipped(&self, cond: &Expr, scope: &Scope) -> Learned {
-        let (column, constants): (&Expr, Vec<&Expr>) = match cond {
+        let (column, constants): (&Expr, &[Expr]) = match cond {
             Expr::Nested(inner) => return self.learn_skipped(inner, scope),
             Expr::BinaryOp {
                 left,
                 op: BinaryOperator::Eq,
                 right,
             } if matches!(**left, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) => {
-                (left, vec![right])
+                (left, std::slice::from_ref(right))
             }
             Expr::BinaryOp {
                 left,
                 op: BinaryOperator::Eq,
                 right,
-            } => (right, vec![left]),
+            } => (right, std::slice::from_ref(left)),
             Expr::In {
                 expr,
                 target: InTarget::List(list),
                 negated: false,
                 ..
-            } => (expr, list.iter().collect()),
+            } => (expr, list),
             _ => return Learned::default(),
         };
         Learned {
-            values: restricted(self.values_besides(column, &constants, scope)),
+            values: restricted(self.values_besides(column, constants, scope)),
             ..Learned::default()
         }
     }
@@ -479,14 +475,11 @@ impl<'a> Analyzer<'a> {
     fn values_besides(
         &self,
         column: &Expr,
-        constants: &[&Expr],
+        constants: &[Expr],
         scope: &Scope,
     ) -> Vec<ColumnValues> {
-        let known = self
-            .resolve_column(column, scope)
-            .and_then(|typed| typed.values);
-        let (Some((reference, name, excluded)), Some(known)) =
-            (self.column_values(column, constants, scope), known)
+        let Some(((reference, name, excluded), Some(known))) =
+            self.compared_values(column, constants, scope)
         else {
             return Vec::new();
         };
@@ -495,45 +488,52 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn check_unmatched(&self, selection: &Expr, scope: &Scope) {
+        const EQUAL: [Known; 4] = [known("condition"), ANY, known("="), ANY];
+        const LISTED: [Known; 6] = [
+            known("condition"),
+            ANY,
+            known("in"),
+            known("("),
+            ANY,
+            known(")"),
+        ];
         if !self.diag.enabled() || !self.judges_names() {
             return;
         }
         for term in super::ast::conjuncts(selection) {
-            let (column, constants): (&Expr, Vec<&Expr>) = match term {
+            let (shape, column, constants): (&[Known], &Expr, &[Expr]) = match term {
                 Expr::BinaryOp {
                     left,
                     op: BinaryOperator::Eq,
                     right,
-                } if crate::values::constant(right).is_some() => (left, vec![right]),
+                } if crate::values::constant(right).is_some() => {
+                    (&EQUAL, left, std::slice::from_ref(right))
+                }
                 Expr::BinaryOp {
                     left,
                     op: BinaryOperator::Eq,
                     right,
-                } => (right, vec![left]),
+                } => (&EQUAL, right, std::slice::from_ref(left)),
                 Expr::In {
                     expr,
                     target: InTarget::List(list),
                     negated: false,
                     ..
-                } => (expr, list.iter().collect()),
+                } => (&LISTED, expr, list),
                 _ => continue,
             };
-            let known = self
-                .resolve_column(column, scope)
-                .and_then(|typed| typed.values);
-            let (Some((reference, name, constants)), Some(known)) =
-                (self.column_values(column, &constants, scope), known)
+            let Some(((reference, name, constants), Some(known))) =
+                self.compared_values(column, constants, scope)
             else {
                 continue;
             };
-            if crate::values::excludes(&known, &constants) {
-                self.diag.record(
-                    Rule::UnmatchedLiteral,
-                    format!(
-                        "`{reference}.{name}` is never {}, so this WHERE matches no row",
-                        crate::values::spell(&constants, "or")
-                    ),
-                );
+            let have = given(UNLISTED, crate::values::excludes(&known, &constants));
+            let named = || [format!("{reference}.{name}")];
+            let given = |_, text: &mut String| {
+                text.push_str(&crate::values::spell(&constants, "or"));
+            };
+            if let Some(found) = judged(shape, have, named, &given) {
+                self.diag.record(found.rule, found.message);
             }
         }
     }
@@ -541,9 +541,19 @@ impl<'a> Analyzer<'a> {
     fn column_values(
         &self,
         column: &Expr,
-        constants: &[&Expr],
+        constants: &[Expr],
         scope: &Scope,
     ) -> Option<ColumnValues> {
+        let compared = self.compared_values(column, constants, scope);
+        compared.map(|(values, _)| values)
+    }
+
+    fn compared_values(
+        &self,
+        column: &Expr,
+        constants: &[Expr],
+        scope: &Scope,
+    ) -> Option<(ColumnValues, Option<Arc<[Value]>>)> {
         if !matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::Sqlite)
             || !matches!(column, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
         {
@@ -551,10 +561,10 @@ impl<'a> Analyzer<'a> {
         }
         let values = constants
             .iter()
-            .map(|expr| crate::values::constant(expr))
+            .map(crate::values::constant)
             .collect::<Option<Vec<_>>>()?;
-        let (reference, _, name) = self.locate_column(column, scope)?;
-        let typed = self.resolve_column(column, scope)?;
+        let resolved = self.resolve_reference(column, scope)?;
+        let typed = resolved.found.typed(self.dialect);
         if typed
             .sql()
             .is_some_and(|sql| sql.eq_ignore_ascii_case("CITEXT"))
@@ -573,7 +583,9 @@ impl<'a> Analyzer<'a> {
             Some(known) => self.as_compared(typed.sql(), known, values),
             None => values,
         };
-        Some((reference, name, values))
+        let reference = resolved.reference.into_owned();
+        let name = resolved.column.into_owned();
+        Some(((reference, name, values), typed.values))
     }
 
     pub(super) fn as_compared(

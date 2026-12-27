@@ -43,6 +43,14 @@ add = "--sql\nINSERT INTO orders (status) VALUES ('refunded')"
 cash = "--sql\nINSERT INTO orders (status, kind) VALUES ('paid', 'cash')"
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- a write `<column> = <value>`
+    - `<value>` is a constant, or a list of them, that is no value the schema allows the column
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 The database rejects the row: an enum has no such label, and the `CHECK` fails. It

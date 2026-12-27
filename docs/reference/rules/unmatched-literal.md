@@ -39,6 +39,14 @@ from sqlty import SQL
 refunded = SQL[tuple[int]]("--sql\nSELECT id FROM orders WHERE status = 'refunded'")
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- a condition `<column> = <value>` or `<column> IN (<value>)`
+    - `<value>` is a constant, or a list of them, that is no value the schema allows the column
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 The query runs, and returns, updates or deletes nothing: usually a typo, or a value a

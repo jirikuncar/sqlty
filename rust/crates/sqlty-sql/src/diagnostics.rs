@@ -4,10 +4,11 @@
 //! every untyped column has a reason; those of subqueries and CTEs join their query's.
 
 use std::cell::RefCell;
+use std::hash::BuildHasher as _;
 use std::ops::Range;
 use std::rc::Rc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use sqlparser::tokenizer::Span;
 
 pub use sqlty_rules::Rule;
@@ -64,13 +65,17 @@ impl NameDiagnostic {
     pub(crate) fn new(rule: Rule, message: impl Into<String>) -> Self {
         found(rule, message.into())
     }
+
+    fn key(&self) -> u64 {
+        FxBuildHasher.hash_one((self.rule, &self.message))
+    }
 }
 
 #[derive(Default)]
 struct Inner {
     enabled: bool,
     items: Vec<(NameDiagnostic, Span)>,
-    recorded: FxHashSet<(Rule, String)>,
+    recorded: FxHashMap<u64, usize>,
     at: Vec<Span>,
     explained: usize,
     probing: bool,
@@ -88,12 +93,27 @@ impl Inner {
             return;
         }
         for (item, span) in self.items.split_off(start) {
+            let key = item.key();
             if keep(item.rule) {
+                self.recorded.insert(key, self.items.len());
                 self.items.push((item, span));
             } else {
-                self.recorded.remove(&(item.rule, item.message));
+                self.recorded.remove(&key);
             }
         }
+    }
+
+    fn push_new(&mut self, item: NameDiagnostic) {
+        let key = item.key();
+        let known = self.recorded.get(&key).and_then(|&at| self.items.get(at));
+        if known
+            .is_some_and(|(known, _)| (known.rule, &known.message) == (item.rule, &item.message))
+        {
+            return;
+        }
+        let at = self.at.last().copied().unwrap_or(Span::empty());
+        self.recorded.insert(key, self.items.len());
+        self.items.push((item, at));
     }
 }
 
@@ -213,10 +233,7 @@ impl Diagnostics {
             return;
         }
         inner.explained += explains;
-        if inner.recorded.insert((item.rule, item.message.clone())) {
-            let at = inner.at.last().copied().unwrap_or(Span::empty());
-            inner.items.push((item, at));
-        }
+        inner.push_new(item);
     }
 
     pub(crate) fn at(&self, span: Span) -> Option<At> {
