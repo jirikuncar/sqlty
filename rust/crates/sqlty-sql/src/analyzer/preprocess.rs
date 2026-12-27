@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::ops::ControlFlow;
 use std::sync::LazyLock;
 
@@ -564,52 +565,47 @@ fn set_operations(body: &SetExpr) -> usize {
     count
 }
 
-enum Detached {
-    Expr(Expr),
-    Body(SetExpr),
-}
-
 #[derive(Default)]
 struct Detach {
     entered: bool,
-    pending: Vec<Detached>,
+    exprs: Vec<Expr>,
+    bodies: Vec<SetExpr>,
 }
 
 impl VisitorMut for Detach {
-    type Break = ();
+    type Break = Infallible;
 
-    fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
-        if !std::mem::take(&mut self.entered) {
-            let expr = std::mem::replace(expr, Expr::Tuple(Vec::new()));
-            self.pending.push(Detached::Expr(expr));
-        }
+    fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<Infallible> {
+        self.bodies
+            .push(std::mem::replace(&mut *query.body, empty()));
         ControlFlow::Continue(())
     }
 
-    fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
-        let body = std::mem::replace(&mut *query.body, empty());
-        self.pending.push(Detached::Body(body));
+    fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<Infallible> {
+        if !std::mem::take(&mut self.entered) {
+            self.exprs
+                .push(std::mem::replace(expr, Expr::Tuple(Vec::new())));
+        }
         ControlFlow::Continue(())
     }
 }
 
 fn discard(mut stmts: Vec<Statement>) {
     let mut detach = Detach::default();
-    for stmt in &mut stmts {
-        let _ = stmt.visit(&mut detach);
-    }
-    while let Some(detached) = detach.pending.pop() {
-        match detached {
-            Detached::Body(SetExpr::SetOperation { left, right, .. }) => detach
-                .pending
-                .extend([Detached::Body(*left), Detached::Body(*right)]),
-            Detached::Body(mut operand) => {
-                let _ = VisitMut::visit(&mut operand, &mut detach);
+    let _ = VisitMut::visit(&mut stmts, &mut detach);
+    loop {
+        if let Some(body) = detach.bodies.pop() {
+            match body {
+                SetExpr::SetOperation { left, right, .. } => detach.bodies.extend([*left, *right]),
+                mut operand => {
+                    let _ = VisitMut::visit(&mut operand, &mut detach);
+                }
             }
-            Detached::Expr(mut expr) => {
-                detach.entered = true;
-                let _ = VisitMut::visit(&mut expr, &mut detach);
-            }
+        } else if let Some(mut expr) = detach.exprs.pop() {
+            detach.entered = true;
+            let _ = VisitMut::visit(&mut expr, &mut detach);
+        } else {
+            return;
         }
     }
 }
