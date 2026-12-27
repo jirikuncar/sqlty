@@ -16,9 +16,8 @@ use super::state::{
 };
 use super::view_writes::ViewWrites;
 use super::{
-    Catalog, CatalogData, Comments, Extensions, Function, FunctionReturn, Index, IndexMethod,
-    NameIndex, Relation, SchemaColumn, Source, TableRelation, TypeOverrides, UserType,
-    BUILTIN_SCHEMAS,
+    is_builtin, Catalog, CatalogData, Comments, Extensions, Function, FunctionReturn, Index,
+    IndexMethod, NameIndex, Relation, SchemaColumn, Source, TableRelation, TypeOverrides, UserType,
 };
 
 type Keyed<T> = FxHashMap<Arc<str>, T>;
@@ -114,13 +113,11 @@ impl Loader {
         let mut relations = FxHashMap::default();
         let mut user_relations = 0;
         for (key, rel) in &self.relations {
-            if !BUILTIN_SCHEMAS
-                .iter()
-                .any(|s| key.starts_with(&format!("{s}.")))
-            {
-                user_relations += 1;
-            }
-            relations.insert(Arc::from(key.as_str()), resolver.relation(key, rel));
+            user_relations += usize::from(!is_builtin(key));
+            relations.insert(
+                Arc::from(key.as_str()),
+                resolver.declaring(key).relation(key, rel),
+            );
         }
         let mut composites: FxHashMap<String, Vec<SchemaColumn>> = self
             .types
@@ -218,14 +215,12 @@ impl Loader {
                     let relation = self
                         .relations
                         .get(&key)
-                        .map(|rel| resolver.relation(&key, rel));
+                        .map(|rel| resolver.declaring(&key).relation(&key, rel));
                     (key, relation)
                 })
                 .collect();
             for (key, relation) in resolved {
-                let user = !BUILTIN_SCHEMAS
-                    .iter()
-                    .any(|schema| key.starts_with(&format!("{schema}.")));
+                let user = !is_builtin(&key);
                 match relation {
                     Some(relation) => {
                         if cache.relations.insert(Arc::from(key), relation).is_none() && user {
@@ -594,6 +589,11 @@ impl<'a> Resolver<'a> {
             allowed_values: resolved.allowed_values.cloned(),
             invisible: false,
         }
+    }
+
+    fn declaring(&self, key: &str) -> Self {
+        let path = if is_builtin(key) { &[] } else { self.path };
+        Resolver { path, ..*self }
     }
 
     pub(super) fn relation(&self, key: &str, rel: &Rel) -> Relation {

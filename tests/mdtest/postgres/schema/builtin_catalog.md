@@ -124,6 +124,28 @@ SELECT id, total FROM pg_orders
 -- inferred: tuple[int | None, decimal.Decimal | None]
 ```
 
+## A user type named like a built-in one
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE DOMAIN name AS INTEGER;
+CREATE TABLE labels (id INTEGER PRIMARY KEY, label public.name NOT NULL);
+```
+
+PostgreSQL's own relations read `pg_catalog` types, never one of the schema's.
+
+```sql
+SELECT c.relname, l.label FROM pg_class c JOIN labels l ON l.id = c.relnatts
+-- inferred: tuple[str, int]
+```
+
 ## The same table in SQLite and MySQL
 
 ```toml

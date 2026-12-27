@@ -704,6 +704,11 @@ fn base_name(sql_type: &str) -> &str {
 
 const BUILTIN_SCHEMAS: [&str; 2] = ["pg_catalog", "information_schema"];
 
+fn is_builtin(key: &str) -> bool {
+    key.split_once('.')
+        .is_some_and(|(schema, _)| BUILTIN_SCHEMAS.contains(&schema))
+}
+
 impl Catalog {
     fn norm<'a>(&self, name: &'a str) -> &'a str {
         if self.postgres {
@@ -859,10 +864,7 @@ impl Catalog {
     pub(crate) fn is_unmodelled_system_relation(&self, name: &str) -> bool {
         self.postgres
             && self.find(name).is_none()
-            && match name.split_once('.') {
-                Some((schema, _)) => BUILTIN_SCHEMAS.contains(&schema),
-                None => name.starts_with("pg_"),
-            }
+            && (is_builtin(name) || !name.contains('.') && name.starts_with("pg_"))
     }
 
     pub(crate) fn user_type(&self, name: &str) -> Option<&UserType> {
