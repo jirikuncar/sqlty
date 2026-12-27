@@ -159,6 +159,31 @@ fn settings_of_a_file_take_its_database_and_overrides() {
 }
 
 #[test]
+fn the_first_entry_of_the_configuration_types_a_shared_column() {
+    let schema = "CREATE TABLE a (id INT PRIMARY KEY); CREATE TABLE b (a_id INT REFERENCES a); CREATE TABLE c (a_id INT REFERENCES a);";
+    let config =
+        "dialect = \"postgres\"\n\n[types]\n\"c.a_id\" = \"app.C\"\n\"b.a_id\" = \"app.B\"\n";
+    let settings = ask(&json!({
+        "op": "project", "path": "/w", "files": {"/w/sqlty.toml": config}, "file": "/w/q.py",
+    }));
+    let source = "q = \"--sql\\nSELECT id FROM a\"\n";
+    for read in [
+        json!({"config": config}),
+        json!({"settings": settings["config"]}),
+    ] {
+        let mut request = json!({"op": "analyze", "source": source, "schema": schema});
+        let given = read.as_object().unwrap().clone();
+        request.as_object_mut().unwrap().extend(given);
+        assert_eq!(ask(&request)["queries"][0]["row_type"], "tuple[app.C]");
+    }
+    let answer = ask(&json!({
+        "op": "query", "schema": schema, "sql": "SELECT id FROM a",
+        "typescript": {"types": {"c.a_id": "C", "b.a_id": "B"}},
+    }));
+    assert_eq!(answer["columns"][0]["type"], "C", "{answer}");
+}
+
+#[test]
 fn version_reports_what_the_oldest_allowed_server_lacks() {
     let source = "q = \"--sql\\nMERGE INTO t USING t s ON t.d = s.d WHEN MATCHED THEN DELETE\"\n";
     let gaps = |request: Value| -> Vec<String> {

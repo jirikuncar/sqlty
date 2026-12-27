@@ -111,7 +111,7 @@ column's own foreign key, and every other column that references one of these
 leaves without an entry; where several entries reach the same column, the first in the
 configuration wins. A column that is alone its table's primary key MUST NOT pass its type to the
 column it references: it names a narrower entity, as `employees.id` does for `persons.id`.
-Status: planned (plans/2026-12-27-types-both-ways.md)
+Verified by: tests/mdtest/type_inference/type_overrides.md
 
 r[config.files.selection]
 Walking a directory MUST skip the default excludes (`.venv`, `.git`, `node_modules`, ...),

@@ -300,7 +300,7 @@ impl Directory {
             .cloned()
             .unwrap_or_default();
         if databases.is_empty() && !table.contains_key("version") {
-            own.types = sorted(own_types(&table, own.dialect));
+            own.types = own_types(&table, own.dialect);
             own.schema = (schema_sql.schema.as_ref())
                 .map(|schema| schemas.load(&schema.text, own.dialect, &own.types))
                 .transpose()?;
@@ -401,7 +401,7 @@ impl Directory {
             };
             settings.schema = Some(SchemaData::with_databases(&loaded, databases));
             settings.set_sources(schema);
-            settings.types = sorted(types);
+            settings.types = types;
             settings.functions.extend(functions.iter().cloned());
             routed.push((name, Arc::new(settings)));
         }
@@ -519,11 +519,6 @@ impl FileSettings {
     pub fn schema_key(&self) -> SchemaKey<'_> {
         (self.schema_sql.as_deref(), self.dialect, &self.types)
     }
-}
-
-fn sorted(mut types: Vec<(String, String)>) -> Vec<(String, String)> {
-    types.sort();
-    types
 }
 
 /// The schema `text` defines in `dialect`, with the column types `types` overrides; fails

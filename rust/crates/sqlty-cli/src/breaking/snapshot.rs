@@ -385,14 +385,12 @@ fn position(value: &Value, count: usize) -> Option<usize> {
 }
 
 fn pairs(value: Option<&Value>) -> Vec<(String, String)> {
-    let mut found: Vec<(String, String)> = value
+    value
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
         .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
-        .collect();
-    found.sort();
-    found
+        .collect()
 }
 
 impl Queries for Snapshot {

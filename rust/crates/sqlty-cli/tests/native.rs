@@ -372,6 +372,37 @@ fn a_snapshot_reports_only_what_the_schema_of_the_working_tree_breaks() {
 }
 
 #[test]
+fn a_snapshot_keeps_the_order_of_the_types() {
+    let schema = "CREATE TABLE a (id INT PRIMARY KEY);\n\
+                  CREATE TABLE b (a_id INT REFERENCES a);\n\
+                  CREATE TABLE c (a_id INT REFERENCES a);\n";
+    let config = "[tool.sqlty]\nschema = \"schema.sql\"\n\n[tool.sqlty.types]\n\
+                  \"c.a_id\" = \"app.C\"\n\"b.a_id\" = \"app.B\"\n";
+    let code = "from sqlty import SQL\nimport app\n\n\
+                q = SQL[tuple[app.C]](\"--sql\\nSELECT id FROM a\")\n";
+    let files = [
+        ("pyproject.toml", config),
+        ("schema.sql", schema),
+        (
+            "app.py",
+            "from typing import NewType\n\nB = NewType(\"B\", int)\nC = NewType(\"C\", int)\n",
+        ),
+        ("q.py", code),
+    ];
+    let root = project("snapshot-types", &files);
+    assert_eq!(sqlty(&root, &["check"], &[]).0, 0);
+    save_snapshot(&root);
+    let saved = std::fs::read_to_string(root.join("snapshot.json")).expect("reads");
+    assert!(
+        saved.find("c.a_id\": \"app.C") < saved.find("b.a_id\": \"app.B"),
+        "{saved}"
+    );
+    let against = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(against.0, 0, "{}", against.1);
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_snapshot_binds_a_script_folder_module_for_its_own_folder() {
     let row =
         |kind| format!("from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: {kind}\n");
