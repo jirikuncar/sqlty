@@ -95,6 +95,15 @@ r[config.types]
 the driver produces, in `rewrite` and `check` alike.
 Verified by: tests/mdtest/type_inference/type_overrides.md
 
+r[config.types.foreign-keys]
+A `table.column` entry of `[types]` MUST also type each column whose foreign key references
+that column, through any number of foreign keys, a composite key column by column. A column's
+own entry wins, then the entry nearest along its foreign keys; a cycle ends the search. This
+holds for every type an entry can name and in every host that reads `[types]`. The entries are
+followed once, when the schema loads, in time linear in its foreign keys, and only when
+`[types]` has a `table.column` entry.
+Verified by: tests/mdtest/type_inference/type_overrides.md
+
 r[config.files.selection]
 Walking a directory MUST skip the default excludes (`.venv`, `.git`, `node_modules`, ...),
 `exclude` or its replacement, `extend-exclude`, and files `.gitignore` ignores unless

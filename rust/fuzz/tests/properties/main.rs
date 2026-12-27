@@ -1,3 +1,4 @@
+mod aliases;
 mod analyzer;
 mod bases;
 mod checks;

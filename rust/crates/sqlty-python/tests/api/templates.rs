@@ -35,6 +35,7 @@ fn a_debug_field_blocks_the_query_and_a_comparison_does_not() {
         schema: None,
         style: style_or_default(None),
         untyped: false,
+        own: Vec::new(),
     };
     let rewritten = |field: &str| {
         let source = format!("q = t\"--sql\\nSELECT {{{field}}}::INTEGER AS n\"\n");

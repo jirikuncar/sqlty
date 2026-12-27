@@ -16,7 +16,7 @@ const URLS: &str =
      CockroachDsn KafkaDsn MariaDBDsn MongoDsn MySQLDsn NatsDsn PostgresDsn RedisDsn SnowflakeDsn";
 
 /// `_IMPORTED_TYPES` and `pydantic_names`: the types qualified names resolve to.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Known {
     /// The `decimal`, `datetime` and `uuid` types and Pydantic's `Strict*` aliases.
     Imported,

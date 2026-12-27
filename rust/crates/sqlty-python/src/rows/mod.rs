@@ -23,16 +23,17 @@ use crate::options::Options;
 use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
 use crate::scopes::Param;
+use crate::tied::Tied;
 use crate::types::compat::{
     accepts, check_type_compatibility, column_literal_values, declared_literal_values,
-    extra_literals, field_type, set_member,
+    extra_literals, field_type, promotions, set_member,
 };
 use crate::types::extract::extract_type_definitions;
 use crate::types::generic::specialize;
 use crate::types::info::{Annotation, Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::TypingAliases;
-use crate::types::resolve::{slice_items, NoNames, Resolver};
+use crate::types::resolve::{slice_items, Found as Named, Names, NoNames, Resolved, Resolver};
 use crate::types::symbols::{Index, ModuleTypes, Source};
 use crate::types::ty::{builtins, Lit, Promotions, Ty};
 use crate::unparse::unparse;
@@ -192,6 +193,7 @@ impl Check<'_> {
             defs,
             composite: &|sql_type: &str| self.composite(sql_type),
             takes: Some(takes),
+            tied: self.analyses.tied(),
         };
         let composite = format!("composite {}", sql_type.to_lowercase());
         structural
@@ -199,6 +201,29 @@ impl Check<'_> {
             .into_iter()
             .map(|(_, message)| message)
             .collect()
+    }
+
+    fn structural_of<'s>(
+        &'s self,
+        name: &str,
+        rules: &'s RuleConfig,
+        composite: &'s dyn Fn(&str) -> Option<Vec<RowColumn>>,
+    ) -> Structural<'s> {
+        Structural {
+            rules,
+            defs: (self.imported_defs.get(name)).map_or(&self.type_defs, |defs| defs),
+            composite,
+            takes: None,
+            tied: self.analyses.tied(),
+        }
+    }
+
+    pub(crate) fn names(&self) -> ModuleTypes {
+        ModuleTypes::new(
+            Arc::clone(self.source),
+            self.settings.index,
+            self.settings.module,
+        )
     }
 
     fn specialize(&mut self, name: &str) {
@@ -221,11 +246,7 @@ impl Check<'_> {
             return;
         };
         let params = crate::types::extract::type_params(node, source);
-        let names = ModuleTypes::new(
-            Arc::clone(self.source),
-            self.settings.index,
-            self.settings.module,
-        );
+        let names = self.names();
         if let Some(generic) = specialize(info, &params, slice_items(&row.slice), name, &names) {
             self.type_defs.insert(name, Arc::new(generic));
         }
@@ -461,16 +482,8 @@ impl<'a> Check<'a> {
             let fits: Vec<(&Arc<TypeInfo>, Vec<Finding>)> = infos
                 .iter()
                 .map(|(name, info)| {
-                    let defs = self
-                        .imported_defs
-                        .get(*name)
-                        .map_or(&self.type_defs, |defs| defs);
-                    let structural = Structural {
-                        rules: &every_rule,
-                        defs,
-                        composite: &|sql_type: &str| self.composite(sql_type),
-                        takes: None,
-                    };
+                    let composite = |sql_type: &str| self.composite(sql_type);
+                    let structural = self.structural_of(name, &every_rule, &composite);
                     let errors = structural
                         .diagnostics(name, info, &columns, "query")
                         .into_iter()
@@ -554,16 +567,8 @@ impl<'a> Check<'a> {
             ) else {
                 continue;
             };
-            let defs = self
-                .imported_defs
-                .get(&class)
-                .map_or(&self.type_defs, |defs| defs);
-            let structural = Structural {
-                rules,
-                defs,
-                composite: &|sql_type: &str| self.composite(sql_type),
-                takes: None,
-            };
+            let composite = |sql_type: &str| self.composite(sql_type);
+            let structural = self.structural_of(&class, rules, &composite);
             let composite = format!("composite {}", sql_type.to_lowercase());
             found.extend(structural.diagnostics(&class, &info, &fields, &composite));
         }
@@ -661,16 +666,8 @@ fn check_structural(
         }
         need_nullable(ctx, &info, &columns);
         let found = {
-            let defs = ctx
-                .imported_defs
-                .get(name)
-                .map_or(&ctx.type_defs, |defs| defs);
-            let structural = Structural {
-                rules: ctx.settings.rules,
-                defs,
-                composite: &|sql_type: &str| ctx.composite(sql_type),
-                takes: None,
-            };
+            let composite = |sql_type: &str| ctx.composite(sql_type);
+            let structural = ctx.structural_of(name, ctx.settings.rules, &composite);
             structural.diagnostics(name, &info, &columns, "query")
         };
         for (rule, message) in found {
@@ -752,6 +749,7 @@ fn keep_last(columns: &mut Vec<RowColumn>) {
 }
 
 fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
+    let names = NewTypes::new(ctx.names());
     let mut shapes: HashMap<&str, Option<RowShape>> = HashMap::new();
     for ((line, name, query, span), target) in aliased {
         let written = unparse(target, &ctx.source.text);
@@ -765,8 +763,14 @@ fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
         };
         let shape = shapes
             .entry(name.as_str())
-            .or_insert_with(|| row_shape(target, name, ctx.source));
-        let found = value_diagnostics(shape.as_ref(), &columns, ctx.settings.rules, &ctx.type_defs);
+            .or_insert_with(|| row_shape(target, name, ctx.source, &names));
+        let found = value_diagnostics(
+            shape.as_ref(),
+            &columns,
+            ctx.settings.rules,
+            &ctx.type_defs,
+            ctx.analyses.tied(),
+        );
         for (rule, message) in found {
             ctx.report(rule, message, *line, Some(*span));
         }
@@ -977,6 +981,7 @@ struct Structural<'a> {
     defs: &'a Dict<Arc<TypeInfo>>,
     composite: &'a dyn Fn(&str) -> Option<Vec<RowColumn>>,
     takes: Option<&'a Takes<'a>>,
+    tied: &'a Tied<'a>,
 }
 
 impl Structural<'_> {
@@ -1154,7 +1159,12 @@ impl Structural<'_> {
         }
         if !column.only_null()
             && python_type.is_some()
-            && !check_type_compatibility(info, field, python_type)
+            && !(check_type_compatibility(info, field, python_type)
+                && self.tied.admits(
+                    field_type(info, field),
+                    python_type,
+                    promotions(info, field),
+                ))
         {
             let declared = info
                 .fields
@@ -1210,7 +1220,36 @@ pub(crate) struct RowShape {
     aliases: Arc<TypingAliases>,
 }
 
-pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowShape> {
+pub(crate) struct NewTypes {
+    names: ModuleTypes,
+    aliases: Resolved,
+}
+
+impl NewTypes {
+    pub(crate) fn new(names: ModuleTypes) -> Self {
+        NewTypes {
+            names,
+            aliases: Resolved::default(),
+        }
+    }
+}
+
+impl Names for NewTypes {
+    fn get(&self, name: &str) -> Option<Named<'_>> {
+        match self.names.get(name)? {
+            Named::Type(Ty::Class(_)) => None,
+            Named::Alias(value, source, _) => Some(Named::Alias(value, source, &self.aliases)),
+            found @ Named::Type(_) => Some(found),
+        }
+    }
+}
+
+pub(crate) fn row_shape(
+    row: &Expr,
+    text: &str,
+    source: &Source,
+    names: &NewTypes,
+) -> Option<RowShape> {
     let b = builtins();
     let resolver = Resolver {
         aliases: &source.aliases,
@@ -1236,7 +1275,7 @@ pub(crate) fn row_shape(row: &Expr, text: &str, source: &Source) -> Option<RowSh
                     let spelled = unparse(item, &source.text);
                     (
                         format!("{text} item {i} is {spelled}"),
-                        resolve(item),
+                        resolver.resolve(item, &source.text, names),
                         annotation(item),
                     )
                 })
@@ -1279,6 +1318,7 @@ pub(crate) fn value_diagnostics(
     columns: &[RowColumn],
     rules: &RuleConfig,
     defs: &Dict<Arc<TypeInfo>>,
+    tied: &Tied<'_>,
 ) -> Vec<Finding> {
     let Some(shape) = shape else {
         return Vec::new();
@@ -1322,7 +1362,11 @@ pub(crate) fn value_diagnostics(
         ) else {
             continue;
         };
-        if column.only_null() || accepts(Some(resolved), Some(python_type), Promotions::Numeric) {
+        let fits = || {
+            accepts(Some(resolved), Some(python_type), Promotions::Numeric)
+                && tied.admits(Some(resolved), Some(python_type), Promotions::Numeric)
+        };
+        if column.only_null() || fits() {
             found.extend(field_diagnostics(
                 &item,
                 Some(resolved),
