@@ -15,6 +15,7 @@ fn check_source(
         schema,
         style: style_or_default(style),
         untyped,
+        own: Vec::new(),
     };
     sqlty_python::checker::check_source(source, &options, rules, any_calls)
 }
@@ -54,6 +55,7 @@ fn test_stale_rewrite_fix_imports_the_wrapper() {
         schema: None,
         style: style_or_default(None),
         untyped: false,
+        own: Vec::new(),
     };
     let diags = sqlty_python::checker::check_source_with_imports(
         r#"q = "--sql\nSELECT 1::INTEGER""#,

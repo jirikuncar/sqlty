@@ -148,6 +148,7 @@ extend_pygments_lang = [
 ]
 [project.markdown_extensions.pymdownx.inlinehilite]
 [project.markdown_extensions.pymdownx.superfences]
+relaxed_headers = true
 
 [project.plugins.llmstxt]
 full_output = "llms-full.txt"

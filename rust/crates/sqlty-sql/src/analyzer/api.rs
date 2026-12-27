@@ -419,23 +419,21 @@ impl Parsed {
 
     fn offsets(&self, sorted: &[Location]) -> Option<Vec<usize>> {
         let text = self.input.text();
-        let mut wanted = sorted.iter().peekable();
-        let mut found = Vec::with_capacity(sorted.len());
+        let mut chars = text.char_indices().chain([(text.len(), '\n')]);
         let (mut line, mut column) = (1, 1);
-        for (i, c) in text.char_indices().chain([(text.len(), '\n')]) {
-            if wanted
-                .next_if(|at| (at.line, at.column) == (line, column))
-                .is_some()
-            {
-                found.push(i);
-            }
-            if c == '\n' {
-                (line, column) = (line + 1, 1);
-            } else {
-                column += 1;
-            }
-        }
-        (found.len() == sorted.len()).then(|| self.input.originals(&found))
+        let mut find = |wanted: &Location| {
+            let found = chars.find(|&(_, c)| {
+                let here = (line, column);
+                (line, column) = match c {
+                    '\n' => (line + 1, 1),
+                    _ => (line, column + 1),
+                };
+                here == (wanted.line, wanted.column)
+            });
+            found.map(|(at, _)| at)
+        };
+        let found: Vec<usize> = sorted.iter().map(&mut find).collect::<Option<_>>()?;
+        Some(self.input.originals(&found))
     }
 
     /// How many rows the query returns, against `schema` as [`route`](super::route) chose it.

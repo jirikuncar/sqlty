@@ -15,13 +15,13 @@ workspace = true
 sqlty-python.workspace = true
 sqlty-sql.workspace = true
 regex.workspace = true
-# On upgrade, check quarylabs/sqruff#5251: 0.44 lays out a query only up to an unparsable
+# On upgrade, check quarylabs/sqruff#5251: 0.45 lays out a query only up to an unparsable
 # `{name}` field. Once fixed, drop the `\{\w*\}` arm of `PLACEHOLDER` in src/lib.rs.
-sqruff-lib = "0.44"
+sqruff-lib = "0.45"
 
 [dev-dependencies]
 ruff_python_ast.workspace = true
 ruff_python_parser.workspace = true
 ruff_text_size.workspace = true
 toml.workspace = true
-sqruff-lib-core = "0.44"
+sqruff-lib-core = "0.45"

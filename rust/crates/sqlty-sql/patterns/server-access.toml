@@ -1,0 +1,13 @@
+[[pattern]]
+match = ["COPY __source FROM PROGRAM __command", "COPY __source TO PROGRAM __command"]
+message = "`COPY` runs a program on the database server, with the privileges of the database: copy `FROM STDIN` or `TO STDOUT` through the driver"
+
+[[pattern]]
+match = ["COPY __source FROM __file", "COPY __source TO __file"]
+except.file = ["STDIN", "STDOUT"]
+message = "`COPY` reads or writes a file on the database server, with the privileges of the database: copy `FROM STDIN` or `TO STDOUT` through the driver"
+
+[[pattern]]
+match = "function __name(__rest)"
+where.name = ["dblink", "dblink_exec", "dblink_open", "dblink_send_query", "lo_export", "lo_import", "pg_file_rename", "pg_file_unlink", "pg_file_write", "pg_ls_dir", "pg_read_binary_file", "pg_read_file", "pg_stat_file"]
+message = "`{name}` reaches the server's files or other databases with the privileges of the database: do it in the application, which the database's privileges do not cover"

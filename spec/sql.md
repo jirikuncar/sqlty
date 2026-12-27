@@ -132,6 +132,14 @@ column it is stored in: through `$1 + INTERVAL ...`, a set operation, `SET (a, b
 Compared with a timestamp, `$1 + INTERVAL ...` makes it an `interval`, as in PostgreSQL.
 Verified by: tests/mdtest/cockroachdb/cockroachdb.md
 
+r[sql.dialect.cockroachdb.functions]
+The `cockroachdb` function catalog MUST come from the built-in functions of a CockroachDB
+26.4 server, with their argument and result types: a PostgreSQL function CockroachDB lacks
+is `unknown-function`, and a function is typed by the result type of the catalog overload
+its arguments match. PostgreSQL's rule types it where that result depends on the arguments
+(`anyelement`), and gives its nullability.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
 r[sql.dialect.cockroachdb.rejected]
 In `cockroachdb`, PostgreSQL syntax CockroachDB rejects MUST be `rejected-query`: `MERGE`,
 `JSON_TABLE` and `TABLESAMPLE`.
@@ -418,8 +426,8 @@ Verified by: tests/mdtest/check/row_locks.md
 r[sql.limits]
 Analysis MUST stop at the database limits and leave the result unknown: 4096 columns per
 relation, 65535 parameters, `MAX_DEPTH` (1000) nested expressions or set operations, 64
-tables merged by a join ([adr/0003](../adr/0003-bounded-analysis-of-hostile-input.md)).
-Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_analyzed, tests/test_threads.py::test_long_chains_of_set_operations_are_not_analyzed
+tables merged by a join, 8 MiB of SQL parsed at once ([adr/0003](../adr/0003-bounded-analysis-of-hostile-input.md)).
+Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_analyzed, tests/test_threads.py::test_long_chains_of_set_operations_are_not_analyzed, rust/crates/sqlty-sql/tests/api.rs::sql_longer_than_the_limit_is_not_parsed
 
 r[sql.analyze-once]
 A query MUST be parsed once and analyzed once per check, its analysis shared by every

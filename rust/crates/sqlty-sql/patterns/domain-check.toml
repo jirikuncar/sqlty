@@ -1,0 +1,4 @@
+[[pattern]]
+match = "CREATE DOMAIN __rest"
+contains = ["CHECK"]
+message = "changing the `CHECK` of a domain checks every column of every table that uses it: put the `CHECK` on the table"

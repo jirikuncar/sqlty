@@ -25,6 +25,14 @@ domain-check = "warn"
 CREATE DOMAIN email AS TEXT CHECK (VALUE LIKE '%@%');
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `CREATE DOMAIN ...`
+    - `...` contains `CHECK`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 Adding or changing a domain's constraint checks every column of every table that

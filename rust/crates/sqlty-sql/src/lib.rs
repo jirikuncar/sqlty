@@ -48,6 +48,7 @@ pub mod migrations;
 mod pattern;
 pub mod pg_input;
 pub mod placeholders;
+mod rule_patterns;
 pub mod signatures;
 pub(crate) mod values;
 

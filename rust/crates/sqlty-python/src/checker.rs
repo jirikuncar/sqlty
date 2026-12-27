@@ -8,6 +8,7 @@
 //! one of `any_calls`), and what the analyzer finds in each query.
 
 use regex::Regex;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -247,8 +248,8 @@ impl Checker<'_> {
 
     fn stale_rewrites(&mut self) {
         let scan = self.scan;
-        let edits = wraps(scan, self.options, &|_| false, &|content| {
-            self.infer(content)
+        let edits = wraps(scan, self.options, &|content, start| {
+            self.infer(&self.analyses.sent(&marked_query(content)?, start))
         });
         for edit in edits {
             let at = At::new(scan, edit.range.clone());
@@ -361,7 +362,7 @@ impl Checker<'_> {
         let annotation = &scan.source()[call.annotation.clone()];
         let start = call.annotation.start + annotation.len() - annotation.trim_start().len();
         let end = call.annotation.start + annotation.trim_end().len();
-        self.annotation(call, &sql_content, &query, &At::at_line(line, start..end));
+        self.annotation(call, &query, &At::at_line(line, start..end));
     }
 
     fn marker_and_syntax(
@@ -496,8 +497,9 @@ impl Checker<'_> {
         self.report_fix(rule, message, at, fix.into_iter().collect());
     }
 
-    fn infer(&self, sql_content: &str) -> Option<String> {
-        self.analysis(&marked_query(sql_content)?).row_type.clone()
+    fn infer(&self, query: &str) -> Option<String> {
+        let row_type = self.analyses.of_bound(query).row_type.clone()?;
+        Some(self.options.local(row_type))
     }
 
     fn untyped_cause(&self, query: &str) -> String {
@@ -557,7 +559,7 @@ impl Checker<'_> {
         };
         let Some(arms) = arms
             .iter()
-            .map(|columns| sqlty_sql::analyzer::row_type(columns))
+            .map(|columns| Some(self.options.local(sqlty_sql::analyzer::row_type(columns)?)))
             .collect::<Option<Vec<String>>>()
         else {
             return false;
@@ -590,7 +592,11 @@ impl Checker<'_> {
             seen.push(arm.clone());
             let current = self.spell(arm.clone());
             let covered = spelled.iter().any(|member| accepts(member, &current))
-                || qualified.iter().any(|member| accepts(member, &arm));
+                || qualified.iter().any(|member| accepts(member, &arm))
+                || members.iter().any(|member| {
+                    (self.canonical(member, &arm))
+                        .is_some_and(|(member, arm)| accepts(&member, &arm))
+                });
             if !covered {
                 uncovered.push(current);
             }
@@ -609,7 +615,8 @@ impl Checker<'_> {
         true
     }
 
-    fn annotation(&mut self, call: &Call, sql_content: &str, query: &str, at: &At) {
+    fn annotation(&mut self, call: &Call, query: &str, at: &At) {
+        let sent = call.sent(query, self.analyses);
         let written = call.row_type(self.scan.source());
         let annotated = without_none(written).unwrap_or(written);
         let no_rows = self.rules.is_enabled(Rule::RowTypeWithoutRows)
@@ -658,7 +665,7 @@ impl Checker<'_> {
         }
         if annotated == untyped_name {
             let untyped = format!("{wrapper}[{untyped_name}]");
-            let current = self.infer(sql_content).map(|current| self.spell(current));
+            let current = self.infer(&sent).map(|current| self.spell(current));
             let message = match &current {
                 Some(current) => {
                     format!("{untyped} can now be {wrapper}[{current}]; run sqlty check --fix")
@@ -677,7 +684,7 @@ impl Checker<'_> {
             && (is_scalar(annotated) || is_scalar(&qualify(annotated, &self.imported)))
         {
             if let Some(current) = self
-                .infer(sql_content)
+                .infer(&sent)
                 .map(|current| self.spell(current))
                 .filter(|current| current.starts_with("tuple["))
             {
@@ -695,7 +702,7 @@ impl Checker<'_> {
             if class_members(annotated).is_some() {
                 return;
             }
-            if self.union_of_arms(annotated, query, call.annotation.clone(), at) {
+            if self.union_of_arms(annotated, &sent, call.annotation.clone(), at) {
                 return;
             }
             self.report(
@@ -714,13 +721,23 @@ impl Checker<'_> {
         {
             return;
         }
-        if let Some(inferred) = self.infer(sql_content) {
+        if let Some(inferred) = self.infer(&sent) {
             let current = self.spell(inferred.clone());
             let spelled = spell_unions(annotated);
             let qualified = spell_unions(&qualify(annotated, &self.imported));
-            if !refines_tuple(&spelled, &current) && !refines_tuple(&qualified, &inferred) {
+            let fits = refines_tuple(&spelled, &current) || refines_tuple(&qualified, &inferred);
+            let tied = (!fits)
+                .then(|| self.canonical(annotated, &inferred))
+                .flatten();
+            let tied = |fits: fn(&str, &str) -> bool| {
+                (tied.as_ref()).is_some_and(|(annotated, inferred)| fits(annotated, inferred))
+            };
+            if !fits && !tied(refines_tuple) {
                 self.report_fix(
-                    if admits_tuple(&spelled, &current) || admits_tuple(&qualified, &inferred) {
+                    if admits_tuple(&spelled, &current)
+                        || admits_tuple(&qualified, &inferred)
+                        || tied(admits_tuple)
+                    {
                         Rule::StaleType
                     } else {
                         Rule::NarrowType
@@ -738,6 +755,21 @@ impl Checker<'_> {
                 self.report(rule, message, at);
             }
         }
+    }
+
+    fn canonical(&self, annotated: &str, inferred: &str) -> Option<(String, String)> {
+        let tied = self.analyses.tied();
+        let named = Cell::new(false);
+        let canonical = |name: &str| {
+            let found = tied.canonical(name);
+            named.set(named.get() || found.is_some());
+            found
+        };
+        let ours = rename(annotated, |name| {
+            canonical(name).or_else(|| qualified(name, &self.imported))
+        });
+        let theirs = rename(inferred, canonical);
+        named.get().then(|| (spell_unions(&ours), theirs))
     }
 
     fn finish(mut self) -> Vec<Diagnostic> {
@@ -942,7 +974,7 @@ fn holds_start(starts: &[usize], span: &Range<usize>) -> bool {
 /// without `| None`, the query when its strings are literals, and the byte range of `T`.
 pub type WrappedQuery = (usize, String, Option<String>, (usize, usize));
 
-pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
+pub(crate) fn wrapped_queries(scan: &Scan<'_>, analyses: &Analyses<'_>) -> Vec<WrappedQuery> {
     let source = scan.source();
     scan.calls
         .iter()
@@ -955,6 +987,7 @@ pub(crate) fn wrapped_queries(scan: &Scan<'_>) -> Vec<WrappedQuery> {
                     None => rest.trim().to_string(),
                 })
             });
+            let query = query.map(|query| call.sent(&query, analyses).into_owned());
             (
                 scan.lines.line(call.span.start),
                 {
@@ -1065,11 +1098,13 @@ impl Lit {
 }
 
 fn qualify(annotation: &str, imported: &[(String, String)]) -> String {
-    rename(annotation, |name| {
-        let (head, rest) = name.find('.').map_or((name, ""), |dot| name.split_at(dot));
-        let (_, qualified) = imported.iter().find(|(binding, _)| binding == head)?;
-        Some(format!("{qualified}{rest}"))
-    })
+    rename(annotation, |name| qualified(name, imported))
+}
+
+fn qualified(name: &str, imported: &[(String, String)]) -> Option<String> {
+    let (head, rest) = name.find('.').map_or((name, ""), |dot| name.split_at(dot));
+    let (_, qualified) = imported.iter().find(|(binding, _)| binding == head)?;
+    Some(format!("{qualified}{rest}"))
 }
 
 fn unqualify(row_type: &str, imported: &[(String, String)]) -> String {
@@ -1081,7 +1116,7 @@ fn unqualify(row_type: &str, imported: &[(String, String)]) -> String {
     })
 }
 
-fn rename(text: &str, renamed: impl Fn(&str) -> Option<String>) -> String {
+pub(crate) fn rename(text: &str, renamed: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.char_indices().peekable();
     while let Some((start, c)) = chars.next() {
@@ -1509,6 +1544,7 @@ mod tests {
             schema,
             style: ImportStyle::parse(style).unwrap_or_default(),
             untyped,
+            own: Vec::new(),
         };
         super::check_source(source, &options, rules, any_calls)
     }
@@ -1542,6 +1578,6 @@ mod tests {
         assert!(rules.contains(&Rule::SelectStar), "{rules:?}");
         assert!(rules.contains(&Rule::NarrowType), "{rules:?}");
         assert!(rules.contains(&Rule::UnparsedQuery), "{rules:?}");
-        assert_eq!(ANALYZED.with(std::cell::Cell::get), 3);
+        assert_eq!(ANALYZED.with(Cell::get), 3);
     }
 }

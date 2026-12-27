@@ -40,8 +40,9 @@ sqlty strip .            # SQL[T]("--sql\n...") → "--sql\n..."
 
 - Show the problem first, then the solution, as complete working code.
 - `docs/reference/configuration.md`, `cli.md` and `rules.md` hold tables between
-  `<!-- generated:NAME -->` markers. Edit their sources (`KEY_DOCS` in
-  `scripts/generate_docs.py`, the clap commands of `sqlty-cli`, the rule pages), then run
+  `<!-- generated:NAME -->` markers, and rule pages the patterns they match. Edit their
+  sources (`KEY_DOCS` in `scripts/generate_docs.py`, the clap commands of `sqlty-cli`, the
+  rule pages, `sqlty-sql/patterns/*.toml`), then run
   `make generate-docs` (`test_generated_reference_is_current`).
 - `tests/test_docs.py` checks rule pages, relative links, `examples/` and the `>>>` examples
   of `docs/reference/python-api.md`.
