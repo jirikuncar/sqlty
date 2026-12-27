@@ -569,6 +569,7 @@ struct Function {
     start: usize,
     end: usize,
     params: HashSet<String>,
+    globals: HashSet<String>,
     parent: Option<usize>,
 }
 
@@ -625,6 +626,13 @@ impl<'a> Visitor<'a> for Collect<'a, '_> {
                     self.store(target, Some(&node.value));
                 }
             }
+            Stmt::Global(node) => {
+                let open = self.open.last().copied();
+                if let Some(function) = open.and_then(|at| self.scan.functions.get_mut(at)) {
+                    let names = node.names.iter().map(ToString::to_string);
+                    function.globals.extend(names);
+                }
+            }
             Stmt::AnnAssign(node) => {
                 if let (Expr::Name(target), Some(value)) = (node.target.as_ref(), &node.value) {
                     self.store(target, Some(value));
@@ -676,12 +684,15 @@ impl<'a> Collect<'a, '_> {
             start,
             end,
             params,
+            globals: HashSet::default(),
             parent: self.open.iter().rev().nth(1).copied(),
         });
     }
 
     fn store(&mut self, name: &'a ExprName, value: Option<&'a Expr>) {
-        let key = (name.id.as_str(), self.open.last().copied());
+        let open = self.open.last().copied();
+        let own = open.filter(|&at| !self.scan.is_global(at, name.id.as_str()));
+        let key = (name.id.as_str(), own);
         self.scan.stored.insert(name.id.as_str());
         self.scan
             .stores
@@ -749,7 +760,10 @@ impl<'a> Scan<'a> {
 
     fn binding(&self, name: &ExprName) -> Option<&'a Expr> {
         let id = name.id.as_str();
-        let scopes = self.enclosing(name.start().to_usize()).map(Some);
+        let scopes = self
+            .enclosing(name.start().to_usize())
+            .take_while(|&at| !self.is_global(at, id))
+            .map(Some);
         for scope in scopes.chain([None]) {
             if scope.is_some_and(|scope| self.functions[scope].params.contains(id)) {
                 return None;
@@ -763,6 +777,11 @@ impl<'a> Scan<'a> {
             }
         }
         None
+    }
+
+    fn is_global(&self, function: usize, name: &str) -> bool {
+        let function = self.functions.get(function);
+        function.is_some_and(|function| function.globals.contains(name))
     }
 
     fn enclosing(&self, at: usize) -> impl Iterator<Item = usize> + '_ {

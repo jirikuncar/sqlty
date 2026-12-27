@@ -130,6 +130,129 @@ def find(conn: psycopg.Connection[Any], column: str) -> Any:
     return conn.execute(sql.SQL("SELECT {} FROM users").format(sql.SQL(column))).fetchall()
 ```
 
+## A name bound again in a comprehension, a `lambda` or a class body
+
+A name a comprehension or a `lambda` binds is neither the query nor the connection around it.
+A class body reads the names it binds, and its comprehensions and `lambda`s do not. A name
+declared `global` is the module's.
+
+```python
+from sqlite3 import Connection
+
+def lambdas(conn: Connection) -> None:
+    q = "SELECT missing FROM users"
+    # error: [dynamic-query]
+    (lambda q: conn.execute(q))("SELECT id FROM users")
+    (lambda conn: conn.execute(q))(None)
+    # error: [unknown-column]
+    (lambda other: conn.execute(q))(None)
+    # error: [unknown-column]
+    (lambda q=conn.execute(q): q)()
+
+def comprehensions(conn: Connection, queries: list[str]) -> None:
+    q = "SELECT missing FROM users"
+    # error: [dynamic-query]
+    [conn.execute(q) for q in queries]
+    # error: [unknown-column]
+    [q for q in conn.execute(q)]
+
+def class_body(conn: Connection) -> None:
+    q = "SELECT missing FROM users"
+    class Holder:
+        q = "SELECT absent FROM users"
+        # error: [unknown-column] "column `absent` does not exist in `users`"
+        rows = conn.execute(q)
+        # error: [unknown-column] "column `missing` does not exist in `users`"
+        later = lambda: conn.execute(q)
+        def method(self) -> None:
+            # error: [unknown-column] "column `missing` does not exist in `users`"
+            conn.execute(q)
+
+q = "SELECT absent FROM users"
+
+def module_name(conn: Connection) -> None:
+    q = "SELECT missing FROM users"
+    def nested() -> None:
+        global q
+        # error: [unknown-column] "column `absent` does not exist in `users`"
+        conn.execute(q)
+
+def reused(conn: Connection, conns: list[object]) -> None:
+    p = "SELECT missing FROM users"
+    names = [0 for conn in conns for p in conns]
+    # error: [unknown-column]
+    conn.execute(p)
+    class Holder:
+        names = [0 for conn in conns for p in conns]
+        # error: [unknown-column]
+        conn.execute(p)
+```
+
+A name the class body binds only later is still the module's.
+
+```python
+import sqlite3
+
+conn = sqlite3.connect("")
+q = "SELECT missing FROM users"
+
+class Later:
+    # error: [unknown-column] "column `missing` does not exist in `users`"
+    rows = conn.execute(q)
+    q = "SELECT absent FROM users"
+    # error: [unknown-column] "column `absent` does not exist in `users`"
+    conn = conn.execute(q)
+
+class Cursor:
+    conn = conn.cursor()
+    # error: [unknown-column] "column `missing` does not exist in `users`"
+    q = conn.execute(q)
+
+class Extended:
+    # error: [unknown-column] "column `missing` does not exist in `users`"
+    rows = conn.execute(q)
+    q += " WHERE id = 1"
+
+def owned(conn: sqlite3.Connection) -> None:
+    q = "SELECT absent FROM users"
+    class Holder:
+        nonlocal q
+        # error: [unknown-column] "column `absent` does not exist in `users`"
+        rows = conn.execute(q)
+        q = "SELECT id FROM users"
+        more = conn.execute(q)
+```
+
+A cursor keeps the connection of the scope that made it.
+
+```python
+import sqlite3
+
+conn = sqlite3.connect("")
+
+def class_body(db: sqlite3.Connection) -> None:
+    cur = db.cursor()
+    class Holder:
+        db = db
+        # error: [unknown-column]
+        rows = cur.execute("SELECT missing FROM users")
+
+def nested(conn: sqlite3.Connection) -> None:
+    cur = conn.cursor()
+    def parameter(conn: object) -> None:
+        # error: [unknown-column]
+        cur.execute("SELECT missing FROM users")
+
+def untyped(conn) -> None:
+    cur = conn.cursor()
+    class Holder:
+        conn = None
+        rows = cur.execute("SELECT missing FROM users")
+    def inner() -> None:
+        global conn
+        cur.execute("SELECT missing FROM users")
+```
+
 ## Every driver
 
 sqlite3, asyncpg, `executemany`, SQLAlchemy `text()` and a Django cursor read the query the

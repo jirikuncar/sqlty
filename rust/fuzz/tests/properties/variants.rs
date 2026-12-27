@@ -1,10 +1,9 @@
 use std::collections::BTreeSet;
 
 use proptest::prelude::*;
-use ruff_text_size::Ranged;
 use sqlty_python::scopes::Scan;
 use sqlty_python::types::symbols::Source;
-use sqlty_python::variants::{Found, Variants};
+use sqlty_python::variants::{Argument, Found, Variants};
 
 use crate::draw::{check, Draw};
 use crate::engine::VERSION;
@@ -203,13 +202,8 @@ fn read(source: &str) -> (Option<BTreeSet<String>>, Option<String>) {
         .iter()
         .map(|scope| scan.local(*scope))
         .collect();
-    match Variants::new(&source).of(
-        &stack,
-        call.range(),
-        &call.arguments.args[0],
-        1_000_000,
-        None,
-    ) {
+    let argument = Argument::new(&scan, call, &call.arguments.args[0]);
+    match Variants::new(&source).of(&stack, argument, 1_000_000, None) {
         None => (None, None),
         Some(Found::Unchecked { reason, .. }) => (None, reason),
         Some(Found::Variants(variants)) => {

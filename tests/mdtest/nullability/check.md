@@ -803,6 +803,12 @@ from typing import Any
 def fetch_all[T](query: str, row: type[T], /, **params: Any) -> list[T]: ...
 ```
 
+`settings.py`:
+
+```python
+imported: int | None = None
+```
+
 ```python
 from typing import NamedTuple
 
@@ -925,6 +931,361 @@ def shadowed(v: int) -> None:
         v = None
     inner()
     fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+v: int | None = None
+
+def class_body(v: int) -> None:
+    class Holder:
+        nonlocal v
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        v = 2
+```
+
+An assignment to a `global` name binds the module's, for every function that reads it. A
+function that declares the name `global` reads the module's, not that of a function around it.
+
+```python
+from typing import NamedTuple
+
+from db import fetch_all
+from settings import imported
+
+class Row(NamedTuple):
+    n: int
+
+v: int = 1
+kept: int = 1
+names: list[int] = []
+
+def clear() -> None:
+    global v, imported
+    v = None
+    imported = 1
+
+def reset() -> None:
+    global kept, unbound
+    kept = 2
+    unbound = 3
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=kept)
+
+def read() -> None:
+    clear()
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=kept)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=unbound)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=imported)
+
+def own_name(v: int) -> None:
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    def module_name() -> None:
+        global v
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        def nested() -> None:
+            # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+            fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+# error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+```
+
+A name assigned from another name keeps the type both have, whatever later binds the other.
+
+```python
+from collections.abc import Sequence
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+limit: int = 1
+plain = 1
+names: list[int] = []
+cleared: int = 1
+defaulted: int = 1
+stale: int = 1
+listed: list[int] = []
+
+def configure(value: int, items: Sequence[int]) -> None:
+    global limit, plain, names, fresh
+    limit = value
+    plain = value
+    names = items
+    fresh = items
+
+def clear(value: int | None, default: int = None, items: list[int] | None = None) -> None:
+    global cleared, defaulted, listed
+    cleared = value
+    defaulted = default
+    listed = items
+
+def reuse(value: int) -> None:
+    global stale
+    for _ in range(2):
+        stale = value
+        value = None
+
+def read() -> None:
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=limit)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=plain)
+    fetch_all("SELECT cardinality(%(v)s::int[]) AS n FROM users", Row, v=names)
+    fetch_all("SELECT cardinality(%(v)s::int[]) AS n FROM users", Row, v=fresh)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=cleared)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=defaulted)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=stale)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT cardinality(%(v)s::int[]) AS n FROM users", Row, v=listed)
+
+def local(v: int, w: int, items: list[int]) -> None:
+    v = w
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    copied = items
+    fetch_all("SELECT cardinality(%(v)s::int[]) AS n FROM users", Row, v=copied)
+    copied = copied
+    a = w
+    b = a
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=b)
+
+def chained(v: int) -> None:
+    for _ in range(3):
+        a = v
+        b = a
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=b)
+        v = None
+
+def outer(v: int) -> None:
+    def replace(w: int) -> None:
+        nonlocal v
+        v = w
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def swapped(v: list[int], w: list[int]) -> None:
+    v = w
+    w = v
+    fetch_all("SELECT cardinality(%(v)s::int[]) AS n FROM users", Row, v=v)
+
+class Mode: ...
+
+def own_class(mode: Mode) -> None:
+    class Mode: ...
+    chosen = mode
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=chosen)
+
+def generic[T](value: T) -> None:
+    chosen = value
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=chosen)
+```
+
+A module name that a loop, an import or an unpacking binds as well has no known type.
+
+```python
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+default_ids: list[int] = [1]
+ids = default_ids
+try:
+    from settings import ids
+except ImportError:
+    pass
+# error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+fetch_all("SELECT cardinality(%(v)s::int[]) AS n FROM users", Row, v=ids)
+
+one: int = 1
+looped = one
+for looped in (None,):
+    pass
+# error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=looped)
+
+source: int = 1
+for source in (None,):
+    pass
+taken = source
+again = taken
+# error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=again)
+
+unpacked, rest = None, 1
+unpacked = unpacked
+# error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=unpacked)
+
+key = one
+key, rest = "x,y".split(",")
+fetch_all("SELECT id AS n FROM users WHERE id::text = %(v)s", Row, v=key)
+```
+
+```python
+from typing import NamedTuple
+
+from db import *
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+def configure(items: list[int]) -> None:
+    global ids
+    ids = items
+
+def read() -> None:
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    fetch_all("SELECT cardinality(%(v)s::int[]) AS n FROM users", Row, v=ids)
+```
+
+A module that declares its own name `global` changes nothing.
+
+```python
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+global v
+v = 1
+fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+w = None
+# error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=w)
+```
+
+### An argument in a class body, a default or a decorator
+
+A class body reads the names it binds, which its methods, `lambda`s and comprehensions do
+not see. Python evaluates a default, a decorator and a base class outside the function or
+class they belong to, and the first iterable of a comprehension outside the comprehension.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[[tool.sqlty.functions]]
+import-path = "db.fetch_all"
+query-param = "query"
+return-type-param = "row"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id int PRIMARY KEY);
+```
+
+`db.py`:
+
+```python
+from typing import Any
+
+def fetch_all[T](query: str, row: type[T], /, **params: Any) -> list[T]: ...
+```
+
+```python
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+def class_body(v: int) -> None:
+    class Holder:
+        v = None
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        first = [0 for _ in fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)]
+        rest = [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for _ in range(2)]
+        later = lambda: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        class Inner:
+            rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+            nested = [fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for _ in range(2)]
+        def method(self) -> None:
+            fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def class_type(v: int | None) -> None:
+    class Holder:
+        v: int = 1
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        rest = {fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)[0] for _ in range(2)}
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        pairs = {0: fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v) for _ in range(2) if v}
+        def method(self, w: int = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)[0].n) -> None: ...
+
+def default(v: int | None) -> None:
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    def inner(v: int = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)[0].n) -> None: ...
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    def keyword(*, v: int = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)[0].n) -> None: ...
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    @wraps(fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v))
+    def decorated(v: int) -> None: ...
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    class Holder(base(fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v))):
+        v: int = 1
+
+def known(v: int) -> None:
+    def inner(v: int | None = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)[0].n) -> None: ...
+```
+
+A name the class body binds only later is still the module's, even inside a function that
+binds it, also in the value it is bound to.
+
+```python
+from contextlib import nullcontext
+from typing import NamedTuple
+
+from db import fetch_all
+
+class Row(NamedTuple):
+    n: int
+
+v: int = 1
+w: int | None = None
+
+class Same:
+    v = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+    after = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+
+def inside(v: int | None, w: int) -> None:
+    class Later:
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        for v in fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v):
+            # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+            fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    class Managed:
+        with nullcontext(fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)) as v:
+            # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+            fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+    class Declared:
+        v: int
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        other = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=w)
+        w: int = 1
+        again = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=w)
+    class Unbound:
+        # error: [nullable-mismatch] "Row.n is int but query column 'n' can be NULL"
+        rows = fetch_all("SELECT %(v)s::int AS n FROM users", Row, v=v)
 ```
 
 ### A `NewType` argument

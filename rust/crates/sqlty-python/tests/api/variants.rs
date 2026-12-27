@@ -1,8 +1,7 @@
 use crate::common::*;
 use ruff_python_ast::Stmt;
-use ruff_text_size::Ranged;
 use sqlty_python::scopes::{Node, Scan};
-use sqlty_python::variants::{Found, Variants};
+use sqlty_python::variants::{Argument, Found, Variants};
 
 fn variants(module: &str) -> String {
     let other = Source::new("from psycopg import sql\nX = sql.SQL(\"b\")\n", (3, 14)).unwrap();
@@ -33,8 +32,7 @@ fn variants(module: &str) -> String {
     let shared = Variants::new(&source);
     match shared.of(
         &stack,
-        call.range(),
-        &call.arguments.args[0],
+        Argument::new(&scan, call, &call.arguments.args[0]),
         8,
         Some(&resolve),
     ) {
