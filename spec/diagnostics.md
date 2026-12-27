@@ -57,7 +57,8 @@ statement SQLTy parses; `__rest` matches the remaining words. In `compare` and `
 `contains` lists function calls, found at any depth of the value: the first in the text
 counts, and `where.column` MAY list parts of a name, as `*password*`. A message MUST name
 what `__x` matched as the source writes it, except a keyword the pattern lists, a column,
-and the table of an index SQLTy cannot parse: the last two are folded as the database does.
+and the table of an index SQLTy cannot parse: the last two are folded as the database does;
+`r[diagnostics.rules.patterns.cost]` says where a long one ends.
 A column type matches without the schema `pg_catalog`, never in another schema, by the
 innermost element of an array, and with any modifier unless the pattern has one. For each
 subject the first pattern of a rule that matches reports, once; the patterns of different
