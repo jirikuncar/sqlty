@@ -65,6 +65,29 @@ ALTER TABLE users VALIDATE CONSTRAINT users_team;
 COMMIT;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+Of those that fit the same part of the SQL, the first is reported:
+
+- `ALTER TABLE <table> ADD CHECK ...` or `ALTER TABLE <table> ADD FOREIGN KEY ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `...` does not contain `NOT VALID`
+- `ALTER TABLE <table> ADD EXCLUDE ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+- `ALTER TABLE <table> ALTER COLUMN <column> SET NOT NULL`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `<column>` is a column without a validated `CHECK (column IS NOT NULL)`
+- `ALTER TABLE <table> ATTACH PARTITION <partition> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `<partition>` is a table that can hold rows and has no validated `CHECK` of the bounds with a `NOT NULL` key
+- a new partition `OF <table> DEFAULT <default>`
+    - `<default>` is a default partition that can hold rows and has no validated `CHECK` on the partition key
+- `ALTER TABLE <table> VALIDATE CONSTRAINT <constraint>`
+    - the transaction already holds a lock on the table that blocks writes
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A validated foreign key locks both tables against writes while every row is

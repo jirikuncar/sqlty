@@ -78,6 +78,44 @@ ALTER TABLE users ALTER COLUMN n TYPE INT USING CAST(users.n AS INT4);
 ALTER TABLE users ALTER COLUMN email TYPE TEXT USING email::TEXT;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+Of those that fit the same part of the SQL, the first is reported:
+
+- `VACUUM ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+- `CLUSTER ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+- `REPACK ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `...` does not contain `CONCURRENTLY`
+- `ALTER TABLE <table> SET TABLESPACE ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+- `ALTER TABLE <table> SET <logged>`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `<logged>` is `LOGGED` or `UNLOGGED`
+- `ALTER TABLE <table> ALTER COLUMN <column> TYPE <new> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `<new>` is a type stored as the old one, with a `USING` that changes the values
+- `ALTER TABLE <table> ALTER COLUMN <column> TYPE <new> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `<new>` is a type stored differently from the old one, or whose old one SQLTy does not know
+- `ALTER TABLE <table> ADD COLUMN <column> <type> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `<type>` is `smallserial`, `serial2`, `serial`, `serial4`, `bigserial` or `serial8`
+- `ALTER TABLE <table> ADD COLUMN <column> <type> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `...` contains `AS IDENTITY`
+- `ALTER TABLE <table> ADD COLUMN <column> <type> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `...` contains `STORED`
+- `ALTER TABLE <table> ADD COLUMN <column> <type> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - the default calls a volatile function
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A rewrite copies every row to new storage, and rebuilds the indexes, while it

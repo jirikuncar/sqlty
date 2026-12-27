@@ -5,14 +5,44 @@ use sqlty_rules::Rule;
 
 mod automaton;
 
-const CONDITIONS: [(Subject, &str, &str); 7] = [
+const CONDITIONS: [(Subject, &str, &str); 12] = [
     (Subject::Column, "name", "primary-key"),
     (Subject::Column, "name", "identity"),
     (Subject::Column, "name", "scalar"),
     (Subject::Check, "expr", "always-true"),
     (Subject::Statement, "table", "existing"),
-    (Subject::Statement, "table", "referencing"),
+    (Subject::Action, "table", "referencing"),
     (Subject::Statement, "tables", "referenced"),
+    (Subject::Action, "column", "unproven"),
+    (Subject::Action, "partition", "unproven"),
+    (Subject::Partition, "default", "unproven"),
+    (Subject::Action, "new", "converted"),
+    (Subject::Action, "new", "stored-differently"),
+];
+
+const FACTS: [(Subject, &str); 9] = [
+    (Subject::Statement, "locking"),
+    (Subject::Action, "locking"),
+    (Subject::Statement, "in-transaction"),
+    (Subject::Action, "in-transaction"),
+    (Subject::Statement, "unpartitioned"),
+    (Subject::Statement, "every-table"),
+    (Subject::Action, "held"),
+    (Subject::Action, "volatile-default"),
+    (Subject::Action, "unclassified-default"),
+];
+
+const GIVEN: [(Subject, &str); 10] = [
+    (Subject::Column, "type"),
+    (Subject::Expression, "found"),
+    (Subject::Statement, "locks"),
+    (Subject::Statement, "them"),
+    (Subject::Action, "lock"),
+    (Subject::Partition, "lock"),
+    (Subject::Action, "held"),
+    (Subject::Action, "call"),
+    (Subject::Action, "type"),
+    (Subject::Action, "using"),
 ];
 
 const NESTED: &str = "nested";
@@ -32,6 +62,8 @@ struct Entry {
     among: BTreeMap<String, Filter>,
     #[serde(default)]
     except: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    when: Vec<String>,
     #[serde(default)]
     contains: Vec<String>,
     #[serde(default)]
@@ -70,11 +102,15 @@ enum Subject {
     Grant,
     Function,
     Expression,
+    Action,
+    Partition,
 }
 
 impl Subject {
-    fn of(head: &str) -> Subject {
+    fn of(head: &str, parts: &[Part]) -> Subject {
         match head {
+            "alter" if parts.get(1) == Some(&Part::Word("table".to_string())) => Subject::Action,
+            "partition" => Subject::Partition,
             "copy" | "set" => Subject::Query,
             "column" => Subject::Column,
             "check" => Subject::Check,
@@ -188,7 +224,7 @@ impl Entry {
         let Some(Part::Word(head)) = parts.first() else {
             return Err("a pattern starts with a word".to_string());
         };
-        let subject = Subject::of(head);
+        let subject = Subject::of(head, &parts);
         let calls = subject == Subject::Expression;
         let contains = match calls {
             true => Vec::new(),
@@ -257,8 +293,9 @@ impl Entry {
         };
         let message = message(&self.message, |name| match (name, bound(name)) {
             (_, Some((at, values))) => Some(format!("Value::Part({at}, &{values:?})")),
-            ("type", _) if subject == Subject::Column => Some("Value::Given".to_string()),
-            ("found", _) if calls => Some("Value::Given".to_string()),
+            (name, _) if GIVEN.contains(&(subject, name)) => {
+                Some(format!("Value::Given(Given::{})", capitalized(name)))
+            }
             ("found", _) if !contains.is_empty() => Some("Value::Found".to_string()),
             ("statement", _) if subject == Subject::Query => Some("Value::Statement".to_string()),
             _ => None,
@@ -330,6 +367,13 @@ impl Entry {
             Filter::Named(name) => Some((on, name)),
             Filter::Values(_) => None,
         });
+        let facts = self.when.iter().map(|name| {
+            let known = FACTS
+                .iter()
+                .find(|(of, known)| *of == subject && known == name);
+            let known = known.map(|(_, known)| *known);
+            known.ok_or_else(|| format!("unknown condition `{name}` in `when`"))
+        });
         named
             .map(|(on, name)| {
                 CONDITIONS
@@ -338,6 +382,7 @@ impl Entry {
                     .map(|(.., known)| *known)
                     .ok_or_else(|| format!("unknown condition `{name}` of `__{on}`"))
             })
+            .chain(facts)
             .collect()
     }
 }
@@ -352,10 +397,8 @@ impl Pattern {
     }
 
     fn reads(&self) -> String {
-        let excepts = |part: &Part| matches!(part, Part::Any { except, .. } if !except.is_empty());
-        let mut parts = self.parts.iter().chain(self.contains.iter().flatten());
         let whole = ["Value::Found", "Value::Statement"];
-        if whole.iter().any(|value| self.message.contains(value)) || parts.any(excepts) {
+        if whole.iter().any(|value| self.message.contains(value)) {
             return "usize::MAX".to_string();
         }
         let named = |at: &usize| self.message.contains(&format!("Value::Part({at},"));
@@ -481,10 +524,21 @@ fn labelled(call: &str) -> String {
     words.collect()
 }
 
+fn capitalized(name: &str) -> String {
+    let (initial, rest) = name.split_at(1);
+    initial.to_uppercase() + rest
+}
+
 fn generate(patterns: &[Pattern]) -> String {
-    let mut code = String::new();
-    let conditions = CONDITIONS.iter().map(|(.., name)| *name).chain([NESTED]);
-    let conditions: Vec<String> = conditions
+    let given: BTreeSet<String> = GIVEN.iter().map(|(_, name)| capitalized(name)).collect();
+    let given = given.into_iter().collect::<Vec<_>>().join(", ");
+    let mut code =
+        format!("#[derive(Clone, Copy, PartialEq)]\npub(crate) enum Given {{ {given} }}\n\n");
+    let conditions = CONDITIONS.iter().map(|(.., name)| *name);
+    let conditions = conditions
+        .chain(FACTS.iter().map(|(_, name)| *name))
+        .chain([NESTED]);
+    let conditions: BTreeSet<String> = conditions
         .map(|name| name.replace('-', "_").to_uppercase())
         .collect();
     for (bit, name) in conditions.iter().enumerate() {

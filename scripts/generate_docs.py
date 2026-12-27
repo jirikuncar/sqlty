@@ -430,6 +430,7 @@ Pattern = TypedDict(
         "except": dict[str, list[str]],
         "contains": list[str],
         "lacks": list[str],
+        "when": list[str],
         "message": str,
         "fix": dict[str, str],
     },
@@ -440,14 +441,17 @@ SUBJECTS = {
     "function": "a call",
     "compare": "a comparison",
     "assign": "a written column",
+    "partition": "a new partition",
 }
 
 
-def _conditions() -> dict[str, str]:
+def _conditions() -> dict[tuple[str, str], str]:
     rows = re.findall(
-        r"^\| `([\w-]+)` \| `__\w+` of .*? \| (.+) \|$", (PATTERNS / "README.md").read_text(), re.M
+        r"^\| `([\w-]+)` \| `(when|__\w+)`(?: of .*?)? \| (.+) \|$",
+        (PATTERNS / "README.md").read_text(),
+        re.M,
     )
-    return {name: text[0].lower() + text[1:] for name, text in rows}
+    return {(of, name): text[0].lower() + text[1:] for name, of, text in rows}
 
 
 def _sql(pattern: str) -> str:
@@ -470,9 +474,9 @@ def _or(items: list[str]) -> str:
     return " or ".join(filter(None, [", ".join(items[:-1]), items[-1]]))
 
 
-def _allowed(allowed: str | list[str]) -> str:
+def _allowed(name: str, allowed: str | list[str]) -> str:
     if isinstance(allowed, str):
-        return f"is {_conditions()[allowed]}"
+        return f"is {_conditions()[f'__{name}', allowed]}"
     verb = "contains" if allowed[0].startswith("*") else "is"
     return f"{verb} {_or([_sql(value.strip('*')) for value in allowed])}"
 
@@ -480,8 +484,9 @@ def _allowed(allowed: str | list[str]) -> str:
 def pattern_section(pattern: Pattern) -> str:
     match = pattern["match"]
     shapes = [match] if isinstance(match, str) else match
-    lines = [
-        f"{_sql(f'__{name}')} {_allowed(allowed)}"
+    lines = [_conditions()["when", name] for name in pattern.get("when", [])]
+    lines += [
+        f"{_sql(f'__{name}')} {_allowed(name, allowed)}"
         for name, allowed in pattern.get("where", {}).items()
     ]
     nested = shapes[0].startswith(("compare ", "assign "))

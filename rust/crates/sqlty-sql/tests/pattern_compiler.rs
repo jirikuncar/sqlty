@@ -93,7 +93,11 @@ fn each_error_names_the_file_the_pattern_and_what_is_wrong() {
     #[rustfmt::skip]
     let cases = [
         ("no-such-rule", "match = \"DROP __x\"\nmessage = \"\"", "no rule page has this name"),
-        ("prefer-text", "match = \"DROP __x\"\nmessage = \"\"\nwhen = 1", "unknown field `when`"),
+        ("prefer-text", "match = \"DROP __x\"\nmessage = \"\"\nwhen = 1", "expected a sequence"),
+        ("prefer-text", "match = \"DROP __x\"\nmessage = \"\"\nunless = []", "unknown field `unless`"),
+        ("prefer-text", "match = \"DROP __x\"\nwhen = [\"held\"]\nmessage = \"\"", "unknown condition `held` in `when`"),
+        ("prefer-text", "match = \"partition OF __x\"\nwhen = [\"locking\"]\nmessage = \"\"", "unknown condition `locking` in `when`"),
+        ("prefer-text", "match = \"ALTER ROLE __x\"\nmessage = \"{lock}\"", "nothing binds `{lock}`"),
         ("prefer-text", "match = \"__x DROP\"\nmessage = \"\"", "`__x DROP`: a pattern starts with a word"),
         ("prefer-text", "match = \"DROP __rest TABLE\"\nmessage = \"\"", "`__rest` comes last"),
         ("prefer-text", "match = \"DROP __x\"\ncontains = [\"A\"]\nmessage = \"\"", "`contains` and `lacks` search `__rest`"),
@@ -142,6 +146,8 @@ fn a_pattern_an_earlier_one_always_precedes_is_an_error() {
     #[rustfmt::skip]
     let cases = [
         ("match = \"DROP __x\"", "match = \"DROP __y\"", true),
+        ("match = \"DROP __x\"\nwhen = [\"locking\"]", "match = \"DROP __x\"", false),
+        ("match = \"DROP __x\"", "match = \"DROP __x\"\nwhen = [\"locking\"]", true),
         ("match = \"DROP __rest\"", "match = \"DROP TABLE __y\"", true),
         ("match = \"DROP TABLE __y\"", "match = \"DROP __rest\"", false),
         ("match = \"GRANT ALL ON __o TO __r\"", "match = \"GRANT ALL ON TABLE __o TO __r\"", false),

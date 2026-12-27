@@ -17,6 +17,7 @@
 //! a statement takes that blocks writes is named with its mode and what that mode blocks.
 
 mod dynamic_execute;
+mod facts;
 mod locks;
 pub(crate) mod subjects;
 pub(crate) mod volatility;
@@ -31,17 +32,17 @@ use sqlparser::ast::{
     AlterTableOperation, AlterType, AlterTypeOperation, Assignment, AssignmentTarget,
     BinaryOperator, CascadeOption, CharacterLength, CheckConstraint, ColumnDef, ColumnOption,
     CopySource, CreateTable, DataType, Delete, DetachPartitionMode, ExactNumberInfo, Expr,
-    ForValues, ForeignKeyConstraint, FromTable, GeneratedExpressionMode, Ident, InTarget, Insert,
-    Merge, ObjectName, ObjectType, OnConflict, OnConflictAction, OnInsert, Query,
-    ReferentialAction, RenameTableNameKind, ReplicaIdentity, SetExpr, Statement, TableConstraint,
-    TableFactor, TableObject,
+    ForValues, ForeignKeyConstraint, FromTable, Ident, InTarget, Insert, Merge, ObjectName,
+    ObjectType, OnConflict, OnConflictAction, OnInsert, Query, ReferentialAction,
+    RenameTableNameKind, ReplicaIdentity, SetExpr, Statement, TableConstraint, TableFactor,
+    TableObject,
 };
 
 use crate::analyzer::ast::conjuncts;
 use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::{fold, is_key};
 use crate::ddl::{self, RowEvents, Statement as Raw};
-use crate::rule_patterns::{self, given, Candidate, Conditions};
+use facts::Facts;
 use locks::{Lazy, Locks, Mode, On};
 use volatility::Volatility;
 
@@ -196,24 +197,22 @@ impl Model {
             ..Session::default()
         };
         let mut dropped_actions = Vec::new();
+        let mut normalized = String::new();
         let spanned = ddl::statements(sql, false);
         for (span, stmt) in spanned.filter_map(|s| Some((s.range_in(sql)?, s))) {
             let written = stmt.tokens();
-            let tokens: Vec<String> = written.iter().map(|t| t.to_lowercase()).collect();
             let open = session.transaction;
-            if session.track(&tokens) {
+            if session.track(&written) {
                 if open && !session.transaction {
                     let dropped = session.dropped_keys.drain(..).map(|(_, finding)| finding);
-                    if !matches!(
-                        tokens.first().map(String::as_str),
-                        Some("rollback" | "abort")
-                    ) {
+                    if !is_one_of(written.first(), &["rollback", "abort"]) {
                         found.extend(dropped);
                     }
                 }
                 continue;
             }
-            let new = match self.applied.get_mut(&stmt.normalized()) {
+            stmt.normalize_into(&mut normalized);
+            let new = match self.applied.get_mut(&normalized) {
                 Some(count) if *count > 0 => {
                     *count -= 1;
                     false
@@ -223,16 +222,10 @@ impl Model {
             self.record_trigger(&stmt);
             self.record_function(&stmt);
             let (parsed, likes) = parse(&stmt).unzip();
-            let dropped = dropped_indexes(parsed.as_ref(), &tokens);
+            let dropped = dropped_indexes(parsed.as_ref(), &written);
             if new {
                 found.extend(dynamic_execute::judge(&stmt, &span));
-                found.extend(subjects::judge(
-                    &stmt,
-                    parsed.as_ref(),
-                    sql,
-                    &span,
-                    &written,
-                ));
+                found.extend(subjects::judge(&stmt, parsed.as_ref(), sql, &span));
                 let mut report = |rule: Rule, message: String| {
                     found.push(Finding {
                         rule,
@@ -246,13 +239,18 @@ impl Model {
                 }
                 let take = || match &parsed {
                     Some(parsed) => self.locks(parsed),
-                    None => self.locks_tokens(&stmt, &tokens),
+                    None => self.locks_tokens(&written),
                 };
                 let locks: Lazy = LazyCell::new(&take);
-                let judged = match &parsed {
-                    Some(parsed) => self.judge(parsed, &locks, &mut report),
-                    None => self.judge_tokens(&stmt, &tokens, &locks, &mut report),
+                let facts = Facts {
+                    model: self,
+                    parsed: parsed.as_ref(),
+                    words: &written,
+                    locks: &locks,
+                    held: &session.held,
+                    transaction: session.transaction,
                 };
+                facts.judge(&mut |found| report(found.rule, found.message));
                 let used = written
                     .iter()
                     .copied()
@@ -271,37 +269,11 @@ impl Model {
                         ),
                     );
                 }
-                if let Some(command) = judged.refused.filter(|_| session.transaction) {
-                    report(
-                        Rule::ConcurrentlyInTransaction,
-                        format!(
-                            "PostgreSQL refuses `{command}` inside a transaction block: run it in a migration without one"
-                        ),
-                    );
-                }
-                if judged.strong_lock && !session.reported_timeout {
+                if !session.reported_timeout && self.waits(parsed.as_ref(), &written) {
                     if let Some(message) = session.missing_timeout(&locks) {
                         session.reported_timeout = true;
                         report(Rule::MissingLockTimeout, message);
                     }
-                }
-                if let Some((table, constraint)) = parsed
-                    .as_ref()
-                    .and_then(validated)
-                    .filter(|(table, _)| session.held.holds(table))
-                {
-                    let referenced = self.referenced_by(&table, &constraint);
-                    let about: Vec<&str> = [Some(table.as_str()), referenced]
-                        .into_iter()
-                        .flatten()
-                        .collect();
-                    report(
-                        Rule::ConstraintScan,
-                        format!(
-                            "{} until `COMMIT`, through the scan that validates `{constraint}`: `COMMIT` before `VALIDATE CONSTRAINT`",
-                            session.held.about(&about)
-                        ),
-                    );
                 }
                 if session.transaction {
                     let before = session.held.tables();
@@ -396,7 +368,7 @@ impl Model {
                 self.record_indexes(&stmt, parsed.as_ref());
                 let created = match &parsed {
                     Some(parsed) => created(parsed),
-                    None => created_by_tokens(&stmt.tokens()),
+                    None => created_by_tokens(&written),
                 };
                 if let Some(created) = created.filter(|c| !self.tables.contains(c)) {
                     if matches!(&parsed, Some(Statement::CreateTable(create)) if create.temporary) {
@@ -426,17 +398,9 @@ impl Model {
                         }
                     }
                 }
-                let actions = matches!(
-                    parsed,
-                    Statement::AlterTable(_)
-                        | Statement::Drop {
-                            object_type: ObjectType::Table,
-                            ..
-                        }
-                )
-                .then(|| self.delete_actions());
+                let actions = (new && may_drop_keys(parsed)).then(|| self.delete_actions());
                 self.apply(parsed, &likes.unwrap_or_default());
-                if let Some(before) = actions.filter(|_| new) {
+                if let Some(before) = actions {
                     let after = self.delete_actions();
                     let gone: Vec<String> = match parsed {
                         Statement::Drop { names, .. } => names.iter().map(key).collect(),
@@ -1381,22 +1345,23 @@ impl Model {
             .collect()
     }
 
-    fn locks_tokens(&self, stmt: &Raw, tokens: &[String]) -> Locks {
-        let original = stmt.tokens();
-        let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
+    fn locks_tokens(&self, words: &[&str]) -> Locks {
+        let [command, rest @ ..] = words else {
+            return Locks::default();
+        };
         let exclusive = |on: On| vec![(on, Mode::AccessExclusive)];
         let named = |name: String| match name.is_empty() {
             true => exclusive(On::Every),
             false => exclusive(On::Table(name)),
         };
-        let taken = match words.as_slice() {
-            ["create", "index" | "unique", ..] => create_index(&original)
+        let taken = match command.to_ascii_lowercase().as_str() {
+            "create" => create_index(words)
                 .filter(|index| !index.concurrently)
                 .map(|index| (On::Table(index.table), Mode::Share))
                 .into_iter()
                 .collect(),
-            ["reindex", ..] => {
-                let (options, rest) = split_options(&original[1..]);
+            "reindex" => {
+                let (options, rest) = split_options(rest);
                 let name = token_name(rest.get(1..).unwrap_or_default(), &["concurrently"], &[]);
                 match rest.first().map(|kind| kind.to_lowercase()).as_deref() {
                     _ if reindexes_concurrently(options, rest) => Vec::new(),
@@ -1410,10 +1375,10 @@ impl Model {
                     _ => exclusive(On::IndexesIn(None)),
                 }
             }
-            ["cluster", ..] => named(cluster_table(&original[1..])),
-            ["repack", ..] => named(repack(&original[1..]).1.unwrap_or_default()),
-            ["vacuum", ..] => {
-                let (options, rest) = split_options(&original[1..]);
+            "cluster" => named(cluster_table(rest)),
+            "repack" => named(repack(rest).1.unwrap_or_default()),
+            "vacuum" => {
+                let (options, rest) = split_options(rest);
                 match vacuum_full(options, rest) {
                     (true, tables) if tables.is_empty() => exclusive(On::Every),
                     (true, tables) => tables
@@ -1423,9 +1388,7 @@ impl Model {
                     (false, _) => Vec::new(),
                 }
             }
-            ["alter", "table", rest @ ..] if sets_tablespace(rest) => {
-                named(set_tablespace_table(&original))
-            }
+            "alter" if sets_tablespace(rest) => named(set_tablespace_table(words)),
             _ => Vec::new(),
         };
         self.without_created(taken)
@@ -1485,19 +1448,28 @@ impl Model {
             })
     }
 
-    fn default_scan(&self, parent: &str, locks: &Lazy, report: &mut impl FnMut(Rule, String)) {
-        let Some(default) = self.defaults.get(parent) else {
-            return;
-        };
-        if !self.created.contains(default) && self.bounds_checks(default, parent).next().is_none() {
-            report(
-                Rule::ConstraintScan,
-                format!(
-                    "{} while a new partition of `{parent}` scans it for rows that belong to the new one: move those rows out and add a validated `CHECK` to `{default}` that excludes the new bounds first",
-                    locks.about(&[default])
-                ),
-            );
-        }
+    fn unproven_default(&self, parent: &str) -> Option<&str> {
+        let default = self.defaults.get(parent)?;
+        let proven =
+            self.created.contains(default) || self.bounds_checks(default, parent).next().is_some();
+        (!proven).then_some(default)
+    }
+
+    fn proves_not_null(&self, table: &str, column: &str) -> bool {
+        self.checks.get(table).is_some_and(|checks| {
+            checks
+                .iter()
+                .any(|check| check.valid && check.not_null.as_deref() == Some(column))
+        })
+    }
+
+    fn may_reference(&self, table: &str) -> bool {
+        self.referencing.contains(table) || !self.tables.contains(table)
+    }
+
+    fn may_be_referenced(&self, name: &ObjectName) -> bool {
+        let table = key(name);
+        self.referenced.contains(&table) || !self.tables.contains(&table)
     }
 
     fn record_indexes(&mut self, stmt: &Raw, parsed: Option<&Statement>) {
@@ -1539,427 +1511,51 @@ impl Model {
         }
     }
 
-    fn is_new_target(&self, tokens: &[&str]) -> bool {
-        let name = token_name(tokens.get(1..).unwrap_or_default(), &["concurrently"], &[]);
-        match tokens.first().map(|kind| kind.to_lowercase()).as_deref() {
-            Some("table") => self.created.contains(&name),
-            Some("index") => self
-                .index_tables
-                .get(&name)
-                .is_some_and(|table| self.created.contains(table)),
-            _ => false,
-        }
-    }
-
-    fn judge_index(
-        &self,
-        index: &NewIndex,
-        written: &str,
-        locks: &Lazy,
-        report: &mut impl FnMut(Rule, String),
-    ) -> Judged {
-        let new = self.created.contains(&index.table);
-        if index.concurrently && index.if_not_exists {
-            let words = [
-                "create",
-                "index",
-                "concurrently",
-                "if",
-                "not",
-                "exists",
-                "on",
-                written,
-            ];
-            let have = given(rule_patterns::EXISTING, !new);
-            matched(words.map(Cow::Borrowed).to_vec(), have, report);
-        }
-        let waits = !index.concurrently && !new;
-        if waits && !self.partition_keys.contains_key(&index.table) {
-            report(
-                Rule::MissingConcurrently,
-                format!(
-                    "{} until the index is built: create it `CONCURRENTLY`",
-                    locks.describe()
-                ),
-            );
-        }
-        Judged {
-            refused: index.concurrently.then_some("CONCURRENTLY"),
-            ..Judged::strong_unless(!waits)
-        }
-    }
-
     fn is_new(&self, name: &ObjectName) -> bool {
         self.created.contains(&key(name))
     }
 
-    fn judge(
-        &self,
-        stmt: &Statement,
-        locks: &Lazy,
-        report: &mut impl FnMut(Rule, String),
-    ) -> Judged {
-        match stmt {
-            Statement::CreateIndex(index) => self.judge_index(
-                &NewIndex {
-                    name: None,
-                    table: key(&index.table_name),
-                    concurrently: index.concurrently,
-                    if_not_exists: index.if_not_exists,
-                },
-                &index.table_name.to_string(),
-                locks,
-                report,
-            ),
-            Statement::Drop {
-                object_type: ObjectType::Index,
-                names,
-                ..
-            } => {
-                let created = names.iter().all(|name| self.is_new(name));
-                if !created {
-                    report(
-                        Rule::MissingConcurrently,
-                        format!(
-                            "{}, and while `DROP INDEX` waits for it, every query of the table waits behind it: drop it `CONCURRENTLY`",
-                            locks.describe()
-                        ),
-                    );
-                }
-                Judged::strong_unless(created)
+    fn waits(&self, parsed: Option<&Statement>, words: &[&str]) -> bool {
+        let new = |name| self.is_new(name);
+        match parsed {
+            None => {
+                !(words
+                    .first()
+                    .is_some_and(|word| word.eq_ignore_ascii_case("vacuum"))
+                    && is_option_on(
+                        split_options(words.get(1..).unwrap_or_default()).0,
+                        "skip_locked",
+                    ))
             }
-            Statement::Drop {
-                object_type: ObjectType::Table,
-                names,
-                ..
-            } => Judged::strong_unless(names.iter().all(|name| self.is_new(name))),
-            Statement::RefreshMaterializedView(refresh) => {
-                let waits = !refresh.concurrently && !self.is_new(&refresh.name);
-                if waits {
-                    report(
-                        Rule::MissingConcurrently,
-                        format!(
-                            "{} until it finishes: refresh it `CONCURRENTLY`, which needs a unique index on the view",
-                            locks.describe()
-                        ),
-                    );
-                }
-                Judged::strong_unless(!waits)
+            Some(Statement::CreateTable(_)) => false,
+            Some(Statement::AlterTable(alter)) => {
+                !new(&alter.name) && !alter.operations.iter().all(keeps_writes)
             }
-            Statement::Vacuum(vacuum) => {
-                let rewrites =
-                    vacuum.full && !vacuum.table_name.as_ref().is_some_and(|t| self.is_new(t));
-                vacuum_full_judged(rewrites, false, locks, report)
+            Some(Statement::Truncate(truncate)) => {
+                !truncate.table_names.iter().all(|target| new(&target.name))
             }
-            Statement::Lock(lock) => Judged::strong_unless(
-                Mode::of(lock.lock_mode.as_ref()).is_none()
-                    || lock.tables.iter().all(|target| self.is_new(&target.name)),
-            ),
-            Statement::CreateTable(create) => {
-                if let (Some(parent), Some(bounds)) = (&create.partition_of, &create.for_values) {
-                    if *bounds != ForValues::Default {
-                        self.default_scan(&key(parent), locks, report);
-                    }
-                }
-                Judged::default()
-            }
-            Statement::Truncate(truncate) => {
-                let created = truncate
-                    .table_names
-                    .iter()
-                    .all(|target| self.is_new(&target.name));
-                let referenced = truncate.table_names.iter().any(|target| {
-                    let table = key(&target.name);
-                    self.referenced.contains(&table) || !self.tables.contains(&table)
-                });
-                if truncate.cascade == Some(CascadeOption::Cascade) {
-                    let names: Vec<&ObjectName> = truncate
-                        .table_names
-                        .iter()
-                        .map(|target| &target.name)
-                        .collect();
-                    let tables = rule_patterns::listed(&names, "`, `");
-                    let words = vec!["truncate".into(), tables.into(), "cascade".into()];
-                    let have = given(rule_patterns::REFERENCED, !created && referenced);
-                    matched(words, have, report);
-                }
-                Judged::strong_unless(created)
-            }
-            Statement::AlterTable(alter) => {
-                if self.is_new(&alter.name) {
-                    return Judged::default();
-                }
-                for op in &alter.operations {
-                    self.judge_op(&alter.name, op, locks, report);
-                }
-                let validates = alter.operations.iter().all(keeps_writes);
-                let concurrently = alter.operations.iter().any(|op| {
-                    matches!(
-                        op,
-                        AlterTableOperation::DetachPartitionOf {
-                            mode: Some(DetachPartitionMode::Concurrently),
-                            ..
-                        }
-                    )
-                });
-                Judged {
-                    refused: concurrently.then_some("CONCURRENTLY"),
-                    strong_lock: !validates && !concurrently,
-                }
-            }
-            _ => Judged::default(),
-        }
-    }
-
-    fn judge_op(
-        &self,
-        written: &ObjectName,
-        op: &AlterTableOperation,
-        locks: &Lazy,
-        report: &mut impl FnMut(Rule, String),
-    ) {
-        let table = &key(written);
-        let locked = || locks.about(&[table]);
-        match op {
-            AlterTableOperation::AddColumn { column_def, .. } => {
-                add_column(written, column_def, &self.functions, locked, report);
-            }
-            AlterTableOperation::AlterColumn {
-                column_name,
-                op: AlterColumnOperation::SetNotNull,
-            } => {
-                let column = name(column_name);
-                let checked = self.checks.get(table).is_some_and(|checks| {
-                    checks
-                        .iter()
-                        .any(|check| check.valid && check.not_null.as_ref() == Some(&column))
-                });
-                if !checked {
-                    report(
-                        Rule::ConstraintScan,
-                        format!(
-                            "{} while `SET NOT NULL` scans it for NULLs: add `CHECK ({column_name} IS NOT NULL) NOT VALID` and `VALIDATE` it first",
-                            locked()
-                        ),
-                    );
-                }
-            }
-            AlterTableOperation::AlterColumn {
-                column_name,
-                op:
-                    AlterColumnOperation::SetDataType {
-                        data_type, using, ..
-                    },
-            } => {
-                let column = name(column_name);
-                let old = self
-                    .types
-                    .get(table)
-                    .and_then(|columns| columns.get(&column));
-                let typed = old.is_some_and(|old| keeps_storage(old, data_type));
-                let kept = old.is_some_and(|old| {
-                    using.as_ref().map_or(typed, |using| {
-                        keeps_value(using, &column, old)
-                            .is_some_and(|ty| keeps_storage(ty, data_type))
-                    })
-                });
-                if !kept {
-                    let change = match using {
-                        Some(using) if typed => format!("`USING {using}` on `{column_name}`"),
-                        _ => format!("changing `{column_name}` to {data_type}"),
-                    };
-                    report(
-                        Rule::TableRewrite,
-                        format!(
-                            "{} while {change} rewrites it and its indexes: add a new column, backfill it and switch over",
-                            locked()
-                        ),
-                    );
-                }
-            }
-            AlterTableOperation::AttachPartitionOf {
-                partition,
-                for_values,
-            } => {
-                if !self.is_new(partition) && !self.proves_bounds(&key(partition), table) {
-                    report(
-                        Rule::ConstraintScan,
-                        format!(
-                            "{} while `ATTACH PARTITION` scans it for rows outside its bounds: `SET NOT NULL` on the partition key, add a `CHECK` that matches the bounds `NOT VALID` and `VALIDATE` it, then attach",
-                            locks.about(&[&key(partition)])
-                        ),
-                    );
-                }
-                if *for_values != ForValues::Default {
-                    self.default_scan(table, locks, report);
-                }
-            }
-            AlterTableOperation::DetachPartitionOf { partition, mode } => {
-                if *mode != Some(DetachPartitionMode::Concurrently) {
-                    report(
-                        Rule::MissingConcurrently,
-                        format!(
-                            "{} until `DETACH PARTITION` finishes: detach it `CONCURRENTLY`",
-                            locks.about(&[table, &key(partition)])
-                        ),
-                    );
-                }
-            }
-            AlterTableOperation::AddConstraint {
-                constraint,
-                not_valid,
-            } => match constraint {
-                TableConstraint::ForeignKey(fk) if !not_valid => {
-                    let referenced = key(&fk.foreign_table);
-                    report(
-                        Rule::ConstraintScan,
-                        scan_message(&locks.about(&[table, &referenced]), table),
-                    );
-                }
-                TableConstraint::Check(_) if !not_valid => {
-                    report(Rule::ConstraintScan, scan_message(&locked(), table));
-                }
-                TableConstraint::Unique(_) | TableConstraint::PrimaryKey(_) => {
-                    report(Rule::MissingConcurrently, unique_message(&locked()));
-                }
-                TableConstraint::Exclude(_) => {
-                    report(
-                        Rule::ConstraintScan,
-                        format!(
-                            "{} while the exclusion constraint builds its index over every row, and PostgreSQL has no `NOT VALID` or `CONCURRENTLY` for it: add it while the table is small",
-                            locked()
-                        ),
-                    );
-                }
-                _ => {}
-            },
-            AlterTableOperation::SetLogged | AlterTableOperation::SetUnlogged => {
-                report(
-                    Rule::TableRewrite,
-                    format!(
-                        "{} while `{op}` rewrites it: create the table that way, or copy the rows into a new one",
-                        locked()
-                    ),
-                );
-            }
-            AlterTableOperation::DisableTrigger { name } => {
-                let (table_name, trigger) = (written.to_string(), name.to_string());
-                let words = [
-                    "alter",
-                    "table",
-                    &table_name,
-                    "disable",
-                    "trigger",
-                    &trigger,
-                ];
-                let referencing = self.referencing.contains(table) || !self.tables.contains(table);
-                let have = given(rule_patterns::REFERENCING, referencing);
-                matched(words.map(Cow::Borrowed).to_vec(), have, report);
-            }
-            _ => {}
-        }
-    }
-
-    fn judge_tokens(
-        &self,
-        stmt: &Raw,
-        tokens: &[String],
-        locks: &Lazy,
-        report: &mut impl FnMut(Rule, String),
-    ) -> Judged {
-        let concurrently = stmt.has_word("concurrently");
-        let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
-        match words.as_slice() {
-            ["drop", "index", ..] if concurrently => Judged::concurrently(true),
-            ["create", "index" | "unique", ..] => match create_index(&stmt.tokens()) {
-                Some(index) => self.judge_index(&index, &index.table, locks, report),
-                None => Judged::default(),
-            },
-            ["reindex", ..] => {
-                let original = stmt.tokens();
-                let (options, rest) = split_options(&original[1..]);
-                let concurrently = reindexes_concurrently(options, rest);
-                let waits = !concurrently && !self.is_new_target(rest);
-                if waits {
-                    report(
-                        Rule::MissingConcurrently,
-                        format!(
-                            "{} until it finishes: reindex `CONCURRENTLY`",
-                            locks.describe()
-                        ),
-                    );
-                }
-                Judged {
-                    refused: concurrently.then_some("CONCURRENTLY"),
-                    ..Judged::strong_unless(!waits)
-                }
-            }
-            ["cluster", ..] => {
-                let rewrites = !self.created.contains(&cluster_table(&stmt.tokens()[1..]));
-                if rewrites {
-                    report(
-                        Rule::TableRewrite,
-                        rewrite_command_message(locks, "CLUSTER", PG_REPACK),
-                    );
-                }
-                Judged::strong_unless(!rewrites)
-            }
-            ["repack", ..] => {
-                let (concurrently, table) = repack(&stmt.tokens()[1..]);
-                let rewrites =
-                    !concurrently && !table.as_ref().is_some_and(|t| self.created.contains(t));
-                if rewrites {
-                    report(
-                        Rule::TableRewrite,
-                        rewrite_command_message(
-                            locks,
-                            "REPACK",
-                            "`REPACK (CONCURRENTLY)`, outside a transaction block",
-                        ),
-                    );
-                }
-                Judged {
-                    refused: match (concurrently, &table) {
-                        (true, _) => Some("REPACK (CONCURRENTLY)"),
-                        (false, None) => Some("REPACK"),
-                        (false, Some(_)) => None,
-                    },
-                    ..Judged::strong_unless(table.is_some_and(|t| self.created.contains(&t)))
-                }
-            }
-            ["vacuum", ..] => {
-                let original = stmt.tokens();
-                let (options, rest) = split_options(&original[1..]);
-                let (full, tables) = vacuum_full(options, rest);
-                let rewrites = full
-                    && !(!tables.is_empty() && tables.iter().all(|t| self.created.contains(t)));
-                let skips_locked = is_option_on(options, "skip_locked");
-                vacuum_full_judged(rewrites, skips_locked, locks, report)
-            }
-            ["alter", "table", rest @ ..] if sets_tablespace(rest) => {
-                let table = set_tablespace_table(&stmt.tokens());
-                let exempt = table.is_empty() || self.created.contains(&table);
-                if !exempt {
-                    report(
-                        Rule::TableRewrite,
-                        format!(
-                            "{} while `SET TABLESPACE` copies it: move it online with pg_repack, outside migrations",
-                            locks.describe()
-                        ),
-                    );
-                }
-                Judged::strong_unless(exempt)
-            }
-            _ => Judged::default(),
+            Some(Statement::Lock(lock)) => !lock.tables.iter().all(|target| new(&target.name)),
+            Some(Statement::Drop { names, .. }) => !names.iter().all(new),
+            Some(_) => true,
         }
     }
 }
 
-fn matched(words: Vec<Cow<str>>, have: Conditions, report: &mut impl FnMut(Rule, String)) {
-    let state = rule_patterns::scan_statement(words.iter().map(|word| &**word));
-    for found in state.matches(&Candidate::new(words, have)) {
-        report(found.rule, found.message);
-    }
+const CONTROL: [&str; 10] = [
+    "begin",
+    "start",
+    "rollback",
+    "release",
+    "savepoint",
+    "commit",
+    "end",
+    "abort",
+    "reset",
+    "set",
+];
+
+fn is_one_of(word: Option<&&str>, known: &[&str]) -> bool {
+    word.is_some_and(|word| known.iter().any(|known| word.eq_ignore_ascii_case(known)))
 }
 
 impl Session<'_> {
@@ -1981,9 +1577,13 @@ impl Session<'_> {
         })
     }
 
-    fn track(&mut self, tokens: &[String]) -> bool {
-        let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
-        match words.as_slice() {
+    fn track(&mut self, words: &[&str]) -> bool {
+        if !is_one_of(words.first(), &CONTROL) {
+            return false;
+        }
+        let lower: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
+        let lower: Vec<&str> = lower.iter().map(String::as_str).collect();
+        match lower.as_slice() {
             ["begin", ..] | ["start", "transaction", ..] => self.transaction = true,
             ["rollback", "to", ..] | ["release" | "savepoint", ..] => {}
             ["commit" | "end" | "rollback" | "abort", ..] => {
@@ -2002,103 +1602,6 @@ impl Session<'_> {
             _ => return false,
         }
         true
-    }
-}
-
-#[derive(Default)]
-struct Judged {
-    refused: Option<&'static str>,
-    strong_lock: bool,
-}
-
-impl Judged {
-    fn concurrently(concurrently: bool) -> Self {
-        Judged {
-            refused: concurrently.then_some("CONCURRENTLY"),
-            strong_lock: false,
-        }
-    }
-
-    fn strong_unless(exempt: bool) -> Self {
-        Judged {
-            refused: None,
-            strong_lock: !exempt,
-        }
-    }
-}
-
-fn add_column(
-    table: &ObjectName,
-    column: &ColumnDef,
-    functions: &FxHashMap<String, Volatility>,
-    locked: impl Fn() -> String,
-    report: &mut impl FnMut(Rule, String),
-) {
-    let ty = column.data_type.to_string().to_lowercase();
-    let mut default = None;
-    let (mut not_null, mut generated) = (false, false);
-    let mut why = SERIAL
-        .contains(&ty.as_str())
-        .then(|| format!("{ty} fills every existing row from a sequence"));
-    for option in &column.options {
-        match &option.option {
-            ColumnOption::NotNull => not_null = true,
-            ColumnOption::Default(expr) => default = Some(expr),
-            ColumnOption::PrimaryKey(_) | ColumnOption::Unique(_) => {
-                not_null |= matches!(option.option, ColumnOption::PrimaryKey(_));
-                report(Rule::MissingConcurrently, unique_message(&locked()));
-            }
-            ColumnOption::Generated {
-                generation_expr,
-                generation_expr_mode,
-                ..
-            } => {
-                generated = true;
-                why = why.or_else(|| match (generation_expr, generation_expr_mode) {
-                    (None, _) => Some("an identity column fills every existing row".to_string()),
-                    (Some(_), Some(GeneratedExpressionMode::Stored)) => Some(
-                        "a stored generated column is computed for every existing row".to_string(),
-                    ),
-                    (Some(_), _) => None,
-                });
-            }
-            _ => {}
-        }
-    }
-    let unstable = default.and_then(|default| volatility::unstable_call(default, functions));
-    why = why.or_else(|| match &unstable {
-        Some((Volatility::Volatile, f)) => Some(format!(
-            "its default calls {f}(), which is volatile, so each row gets its own value"
-        )),
-        _ => None,
-    });
-    if let (None, Some((Volatility::Unclassified, f))) = (&why, &unstable) {
-        report(
-            Rule::UnknownDefaultVolatility,
-            format!(
-                "{} while adding `{}` may rewrite it: its default calls {f}(), which SQLTy cannot classify; declare it IMMUTABLE or STABLE in a migration, or add the column without the default, backfill in batches, then set the default",
-                locked(),
-                column.name
-            ),
-        );
-    }
-    if let Some(why) = why {
-        report(
-            Rule::TableRewrite,
-            format!(
-                "{} while adding `{}` rewrites it: {why}; add it without the default, backfill in batches, then set the default",
-                locked(),
-                column.name
-            ),
-        );
-    } else if not_null && default.is_none() && !generated {
-        report(
-            Rule::AddRequiredColumn,
-            format!(
-                "adding `{}` as NOT NULL without a DEFAULT fails when `{table}` has rows: add it nullable or with a default",
-                column.name
-            ),
-        );
     }
 }
 
@@ -2381,60 +1884,38 @@ fn rerun_insert(stmt: &Statement) -> Option<String> {
     reads_target.is_continue().then_some(table)
 }
 
-fn unique_message(locked: &str) -> String {
-    format!(
-        "{locked} while the constraint builds its index: `CREATE UNIQUE INDEX CONCURRENTLY`, then add the constraint `USING INDEX`"
-    )
-}
-
-fn scan_message(locked: &str, table: &str) -> String {
-    format!(
-        "{locked} while the constraint checks every row of `{table}`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
-    )
-}
-
-const PG_REPACK: &str = "pg_repack or pg_squeeze, outside migrations";
-
-fn sets_tablespace(rest: &[&str]) -> bool {
-    rest.windows(2).any(|pair| pair == ["set", "tablespace"]) && !rest.starts_with(&["all", "in"])
-}
-
-fn vacuum_full_judged(
-    rewrites: bool,
-    skips_locked: bool,
-    locks: &Lazy,
-    report: &mut impl FnMut(Rule, String),
-) -> Judged {
-    if rewrites {
-        report(
-            Rule::TableRewrite,
-            rewrite_command_message(locks, "VACUUM FULL", PG_REPACK),
-        );
-    }
-    Judged {
-        refused: Some("VACUUM"),
-        ..Judged::strong_unless(!rewrites || skips_locked)
-    }
-}
-
-fn rewrite_command_message(locks: &Locks, command: &str, online: &str) -> String {
-    format!(
-        "{} while `{command}` rewrites {it}: rebuild {it} online with {online}",
-        locks.describe(),
-        it = if locks.is_one_table() { "it" } else { "them" },
-    )
-}
-
-fn validated(stmt: &Statement) -> Option<(String, String)> {
-    let Statement::AlterTable(alter) = stmt else {
-        return None;
+fn sets_tablespace(words: &[&str]) -> bool {
+    let starts = |words: &[&str], known: [&str; 2]| {
+        words.len() >= 2
+            && words
+                .iter()
+                .zip(known)
+                .all(|(word, known)| word.eq_ignore_ascii_case(known))
     };
-    alter.operations.iter().find_map(|op| match op {
-        AlterTableOperation::ValidateConstraint { name: validated } => {
-            Some((key(&alter.name), name(validated)))
-        }
-        _ => None,
-    })
+    let [table, rest @ ..] = words else {
+        return false;
+    };
+    table.eq_ignore_ascii_case("table")
+        && !starts(rest, ["all", "in"])
+        && rest
+            .windows(2)
+            .any(|pair| starts(pair, ["set", "tablespace"]))
+}
+
+fn may_drop_keys(stmt: &Statement) -> bool {
+    let adds = |op: &AlterTableOperation| {
+        matches!(
+            op,
+            AlterTableOperation::AddColumn { .. }
+                | AlterTableOperation::AddConstraint { .. }
+                | AlterTableOperation::AlterColumn { .. }
+        )
+    };
+    match stmt {
+        Statement::AlterTable(alter) => !alter.operations.iter().all(adds),
+        Statement::Drop { object_type, .. } => *object_type == ObjectType::Table,
+        _ => false,
+    }
 }
 
 fn keeps_writes(op: &AlterTableOperation) -> bool {
@@ -2533,14 +2014,16 @@ fn referenced_tables(stmt: &Statement) -> Vec<String> {
 
 fn added_foreign_keys(stmt: &Statement) -> Vec<ForeignKey> {
     let owner = match stmt {
-        Statement::CreateTable(create) => key(&create.name),
-        Statement::AlterTable(alter) => key(&alter.name),
-        _ => String::new(),
+        Statement::CreateTable(create) => &create.name,
+        Statement::AlterTable(alter) => &alter.name,
+        _ => return Vec::new(),
     };
-    let short = owner.rsplit('.').next().unwrap_or(&owner).to_string();
     let foreign_key =
         |name: Option<&Ident>, columns: Vec<String>, fk: &ForeignKeyConstraint| ForeignKey {
-            name: name.map_or_else(|| format!("{short}_{}_fkey", columns.join("_")), self::name),
+            name: name.map_or_else(
+                || format!("{}_{}_fkey", last_name(owner), columns.join("_")),
+                self::name,
+            ),
             columns,
             referenced: key(&fk.foreign_table),
             actions: [("DELETE", fk.on_delete), ("UPDATE", fk.on_update)]
@@ -2552,33 +2035,23 @@ fn added_foreign_keys(stmt: &Statement) -> Vec<ForeignKey> {
                 .collect::<Vec<_>>()
                 .join(" "),
         };
-    let (columns, constraints): (Vec<&ColumnDef>, Vec<&TableConstraint>) = match stmt {
-        Statement::CreateTable(create) => (
-            create.columns.iter().collect(),
-            create.constraints.iter().collect(),
-        ),
-        Statement::AlterTable(alter) => (
-            alter
-                .operations
-                .iter()
-                .filter_map(|op| match op {
-                    AlterTableOperation::AddColumn { column_def, .. } => Some(column_def),
-                    _ => None,
-                })
-                .collect(),
-            alter
-                .operations
-                .iter()
-                .filter_map(|op| match op {
-                    AlterTableOperation::AddConstraint { constraint, .. } => Some(constraint),
-                    _ => None,
-                })
-                .collect(),
-        ),
+    let (columns, constraints, operations) = match stmt {
+        Statement::CreateTable(create) => (&create.columns[..], &create.constraints[..], &[][..]),
+        Statement::AlterTable(alter) => (&[][..], &[][..], &alter.operations[..]),
         _ => return Vec::new(),
     };
+    let added = operations.iter().filter_map(|op| match op {
+        AlterTableOperation::AddColumn { column_def, .. } => Some(column_def),
+        _ => None,
+    });
+    let constrained = operations.iter().filter_map(|op| match op {
+        AlterTableOperation::AddConstraint { constraint, .. } => Some(constraint),
+        _ => None,
+    });
+    let constraints = constraints.iter().chain(constrained);
     let inline = columns
-        .into_iter()
+        .iter()
+        .chain(added)
         .flat_map(|column| column.options.iter().map(move |option| (column, option)));
     inline
         .filter_map(|(column, option)| match &option.option {
@@ -2626,7 +2099,7 @@ fn renamed_table(table: &str, renamed: &RenameTableNameKind) -> String {
     }
 }
 
-fn dropped_indexes(parsed: Option<&Statement>, tokens: &[String]) -> Vec<String> {
+fn dropped_indexes(parsed: Option<&Statement>, tokens: &[&str]) -> Vec<String> {
     match parsed {
         Some(Statement::Drop {
             object_type: ObjectType::Index,
@@ -2635,12 +2108,14 @@ fn dropped_indexes(parsed: Option<&Statement>, tokens: &[String]) -> Vec<String>
         }) => names.iter().map(key).collect(),
         Some(_) => Vec::new(),
         None => match tokens {
-            [drop, index, rest @ ..] if drop == "drop" && index == "index" => {
+            [drop, index, rest @ ..]
+                if drop.eq_ignore_ascii_case("drop") && index.eq_ignore_ascii_case("index") =>
+            {
                 let names: String = rest
                     .iter()
-                    .skip_while(|token| matches!(token.as_str(), "concurrently" | "if" | "exists"))
-                    .take_while(|token| !matches!(token.as_str(), "cascade" | "restrict" | ";"))
-                    .map(|token| token.trim_matches('"'))
+                    .skip_while(|token| is_one_of(Some(token), &["concurrently", "if", "exists"]))
+                    .take_while(|token| !is_one_of(Some(token), &["cascade", "restrict", ";"]))
+                    .map(|token| token.trim_matches('"').to_lowercase())
                     .collect();
                 names
                     .split(',')
@@ -2732,19 +2207,15 @@ fn create_index(tokens: &[&str]) -> Option<NewIndex> {
 }
 
 fn created_by_tokens(tokens: &[&str]) -> Option<String> {
-    let lower: Vec<String> = tokens.iter().take(3).map(|t| t.to_lowercase()).collect();
-    match lower
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        ["create", "materialized", "view"] => Some(token_name(
-            &tokens[3..],
-            &["if", "not", "exists"],
-            &["as", "(", "using", "with", "tablespace"],
-        ))
-        .filter(|name| !name.is_empty()),
+    match tokens {
+        [create, materialized, view, rest @ ..]
+            if create.eq_ignore_ascii_case("create")
+                && materialized.eq_ignore_ascii_case("materialized")
+                && view.eq_ignore_ascii_case("view") =>
+        {
+            let ends = ["as", "(", "using", "with", "tablespace"];
+            Some(token_name(rest, &["if", "not", "exists"], &ends)).filter(|name| !name.is_empty())
+        }
         _ => create_index(tokens).and_then(|index| index.name),
     }
 }
@@ -2839,14 +2310,15 @@ fn split_options<'a>(tokens: &'a [&'a str]) -> (&'a [&'a str], &'a [&'a str]) {
 
 fn is_option_on(options: &[&str], name: &str) -> bool {
     options.iter().enumerate().any(|(at, option)| {
-        option.eq_ignore_ascii_case(name)
-            && !options.get(at + 1).is_some_and(|value| {
-                let value = value.trim_matches(['\'', '"']);
-                ["false", "off", "0"]
-                    .iter()
-                    .any(|off| value.eq_ignore_ascii_case(off))
-            })
+        option.eq_ignore_ascii_case(name) && !options.get(at + 1).is_some_and(|value| is_off(value))
     })
+}
+
+fn is_off(value: &str) -> bool {
+    is_one_of(
+        Some(&value.trim_matches(['\'', '"'])),
+        &["false", "off", "0"],
+    )
 }
 
 fn is_vacuum_word(token: &str) -> bool {
@@ -2897,6 +2369,9 @@ fn fold_token(token: &str) -> String {
 }
 
 fn key(name: &ObjectName) -> String {
+    if let [only] = name.0.as_slice() {
+        return only.as_ident().map(self::name).unwrap_or_default();
+    }
     let parts: Vec<String> = name
         .0
         .iter()

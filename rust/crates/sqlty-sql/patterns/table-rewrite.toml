@@ -1,0 +1,61 @@
+[[pattern]]
+match = "VACUUM __rest"
+when = ["locking"]
+message = "{locks} while `VACUUM FULL` rewrites {them}: rebuild {them} online with pg_repack or pg_squeeze, outside migrations"
+
+[[pattern]]
+match = "CLUSTER __rest"
+when = ["locking"]
+message = "{locks} while `CLUSTER` rewrites {them}: rebuild {them} online with pg_repack or pg_squeeze, outside migrations"
+
+[[pattern]]
+match = "REPACK __rest"
+when = ["locking"]
+lacks = ["CONCURRENTLY"]
+message = "{locks} while `REPACK` rewrites {them}: rebuild {them} online with `REPACK (CONCURRENTLY)`, outside a transaction block"
+
+[[pattern]]
+match = "ALTER TABLE __table SET TABLESPACE __rest"
+when = ["locking"]
+message = "{lock} while `SET TABLESPACE` copies it: move it online with pg_repack, outside migrations"
+
+[[pattern]]
+match = "ALTER TABLE __table SET __logged"
+when = ["locking"]
+where.logged = ["LOGGED", "UNLOGGED"]
+message = "{lock} while `SET {LOGGED}` rewrites it: create the table that way, or copy the rows into a new one"
+
+[[pattern]]
+match = "ALTER TABLE __table ALTER COLUMN __column TYPE __new __rest"
+when = ["locking"]
+where.new = "converted"
+message = "{lock} while `USING {using}` on `{column}` rewrites it and its indexes: add a new column, backfill it and switch over"
+
+[[pattern]]
+match = "ALTER TABLE __table ALTER COLUMN __column TYPE __new __rest"
+when = ["locking"]
+where.new = "stored-differently"
+message = "{lock} while changing `{column}` to {type} rewrites it and its indexes: add a new column, backfill it and switch over"
+
+[[pattern]]
+match = "ALTER TABLE __table ADD COLUMN __column __type __rest"
+when = ["locking"]
+where.type = ["smallserial", "serial2", "serial", "serial4", "bigserial", "serial8"]
+message = "{lock} while adding `{column}` rewrites it: {type} fills every existing row from a sequence; add it without the default, backfill in batches, then set the default"
+
+[[pattern]]
+match = "ALTER TABLE __table ADD COLUMN __column __type __rest"
+when = ["locking"]
+contains = ["AS IDENTITY"]
+message = "{lock} while adding `{column}` rewrites it: an identity column fills every existing row; add it without the default, backfill in batches, then set the default"
+
+[[pattern]]
+match = "ALTER TABLE __table ADD COLUMN __column __type __rest"
+when = ["locking"]
+contains = ["STORED"]
+message = "{lock} while adding `{column}` rewrites it: a stored generated column is computed for every existing row; add it without the default, backfill in batches, then set the default"
+
+[[pattern]]
+match = "ALTER TABLE __table ADD COLUMN __column __type __rest"
+when = ["locking", "volatile-default"]
+message = "{lock} while adding `{column}` rewrites it: its default calls {call}(), which is volatile, so each row gets its own value; add it without the default, backfill in batches, then set the default"

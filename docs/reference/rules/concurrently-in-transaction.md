@@ -44,6 +44,27 @@ REPACK (CONCURRENTLY) users;
 COMMIT;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+Of those that fit the same part of the SQL, the first is reported:
+
+- `CREATE INDEX CONCURRENTLY ...`, `CREATE UNIQUE INDEX CONCURRENTLY ...` or `DROP INDEX CONCURRENTLY ...`
+    - a transaction block is open
+- `REINDEX ...` or `ALTER TABLE <table> DETACH PARTITION <partition> ...`
+    - a transaction block is open
+    - `...` contains `CONCURRENTLY`
+- `VACUUM ...`
+    - a transaction block is open
+- `REPACK ...`
+    - a transaction block is open
+    - `...` contains `CONCURRENTLY`
+- `REPACK ...`
+    - a transaction block is open
+    - the command names no table
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 PostgreSQL refuses `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`,
