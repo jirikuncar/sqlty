@@ -53,6 +53,18 @@ fn a_long_chain_of_set_operations_is_refused_without_overflowing() {
 }
 
 #[test]
+fn a_long_chain_of_operators_is_refused_without_overflowing() {
+    for next in [" + 1", "::int", " IS NULL", " IN (1)", " BETWEEN 1 AND 2"] {
+        let chain = format!("1{}", next.repeat(40_000));
+        let error = |sql: &str| analyzer::parse_error(sql, "postgres").unwrap_or_default();
+        let deep = error(&format!("SELECT * FROM (SELECT 1 WHERE f({chain})) t"));
+        assert!(deep.contains("nest"), "{next}: {deep}");
+        let broken = error(&format!("SELECT {chain} )"));
+        assert!(broken.starts_with("Expected"), "{next}: {broken}");
+    }
+}
+
+#[test]
 fn a_composite_type_lists_its_fields() {
     let schema =
         analyzer::load_schema_with_skipped("CREATE TYPE pair AS (a INT, b TEXT)", "postgres").0;

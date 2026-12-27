@@ -335,8 +335,7 @@ pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> 
         .ok()?;
     loop {
         let mut parser = Parser::new(dialect.as_ref()).with_tokens_with_locations(tokens.clone());
-        let stmt =
-            stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || parser.parse_statement()).ok()?;
+        let stmt = on_parse_stack(&sql, || parser.parse_statement()).ok()?;
         if matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
             return checked(vec![stmt], &sql, SqlDialect::POSTGRES).map(|read| read.stmts);
         }
@@ -475,12 +474,26 @@ pub(super) const MAX_DEPTH: usize = 1000;
 
 const PARSE_RED_ZONE: usize = 2 << 20;
 const PARSE_SEGMENT: usize = 8 << 20;
+const PARSE_STACK_PER_BYTE: usize = 64;
+const MAX_PARSE_STACK: usize = 512 << 20;
+
+fn on_parse_stack<T>(sql: &str, parse: impl FnOnce() -> T) -> T {
+    let dropped = sql
+        .len()
+        .saturating_mul(PARSE_STACK_PER_BYTE)
+        .min(MAX_PARSE_STACK);
+    stacker::maybe_grow(
+        PARSE_RED_ZONE.max(dropped),
+        PARSE_SEGMENT.max(dropped),
+        parse,
+    )
+}
 
 pub(super) fn parse_sql(
     dialect: SqlDialect,
     sql: &str,
 ) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
-    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
+    on_parse_stack(sql, || {
         Parser::parse_sql(dialect.parser_dialect().as_ref(), sql)
     })
 }
@@ -551,26 +564,53 @@ fn set_operations(body: &SetExpr) -> usize {
     count
 }
 
-fn discard(mut stmts: Vec<Statement>) {
-    struct Unchain;
-    impl VisitorMut for Unchain {
-        type Break = ();
+enum Detached {
+    Expr(Expr),
+    Body(SetExpr),
+}
 
-        fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
-            let mut pending = vec![std::mem::replace(&mut *query.body, empty())];
-            while let Some(body) = pending.pop() {
-                match body {
-                    SetExpr::SetOperation { left, right, .. } => pending.extend([*left, *right]),
-                    mut operand => {
-                        let _ = VisitMut::visit(&mut operand, self);
-                    }
-                }
-            }
-            ControlFlow::Continue(())
-        }
+#[derive(Default)]
+struct Detach {
+    entered: bool,
+    pending: Vec<Detached>,
+}
+
+impl VisitorMut for Detach {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
+        let body = std::mem::replace(&mut *query.body, empty());
+        self.pending.push(Detached::Body(body));
+        ControlFlow::Continue(())
     }
+
+    fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
+        if !std::mem::take(&mut self.entered) {
+            let expr = std::mem::replace(expr, Expr::Tuple(Vec::new()));
+            self.pending.push(Detached::Expr(expr));
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+fn discard(mut stmts: Vec<Statement>) {
+    let mut detach = Detach::default();
     for stmt in &mut stmts {
-        let _ = stmt.visit(&mut Unchain);
+        let _ = stmt.visit(&mut detach);
+    }
+    while let Some(detached) = detach.pending.pop() {
+        match detached {
+            Detached::Body(SetExpr::SetOperation { left, right, .. }) => detach
+                .pending
+                .extend([Detached::Body(*left), Detached::Body(*right)]),
+            Detached::Body(mut operand) => {
+                let _ = VisitMut::visit(&mut operand, &mut detach);
+            }
+            Detached::Expr(mut expr) => {
+                detach.entered = true;
+                let _ = VisitMut::visit(&mut expr, &mut detach);
+            }
+        }
     }
 }
 
