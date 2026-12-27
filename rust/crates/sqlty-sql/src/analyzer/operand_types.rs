@@ -1,5 +1,7 @@
+use std::cell::OnceCell;
 use std::ops::ControlFlow;
 
+use rustc_hash::FxHashSet;
 use sqlparser::ast::{BinaryOperator, Expr, InTarget, LimitClause, Query, Value, Visit, Visitor};
 
 use super::context::Analyzer;
@@ -84,14 +86,77 @@ impl Visitor for UnknownFinder<'_> {
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        if let Expr::Value(value) = expr {
-            if matches!(value.value, Value::Null | Value::Placeholder(_)) {
-                *self.0 = true;
-                return ControlFlow::Break(());
-            }
+        if is_unknown(expr) {
+            *self.0 = true;
+            return ControlFlow::Break(());
         }
         ControlFlow::Continue(())
     }
+}
+
+pub(super) struct Unknowns<'e> {
+    root: &'e Expr,
+    found: OnceCell<FxHashSet<*const Expr>>,
+}
+
+impl<'e> Unknowns<'e> {
+    pub(super) fn under(root: &'e Expr) -> Self {
+        let found = OnceCell::new();
+        Unknowns { root, found }
+    }
+
+    fn known(&self, left: &Expr, right: &Expr) -> bool {
+        let found = self.found.get_or_init(|| {
+            let mut marks = UnknownMarks::default();
+            let _ = self.root.visit(&mut marks);
+            marks.found
+        });
+        ![left, right]
+            .iter()
+            .any(|expr| found.contains(&std::ptr::from_ref(*expr)))
+    }
+}
+
+#[derive(Default)]
+struct UnknownMarks {
+    open: Vec<*const Expr>,
+    found: FxHashSet<*const Expr>,
+}
+
+impl UnknownMarks {
+    fn mark(&mut self) {
+        for &expr in self.open.iter().rev() {
+            if !self.found.insert(expr) {
+                break;
+            }
+        }
+    }
+}
+
+impl Visitor for UnknownMarks {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
+        self.mark();
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        self.open.push(expr);
+        if is_unknown(expr) {
+            self.mark();
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_expr(&mut self, _expr: &Expr) -> ControlFlow<()> {
+        self.open.pop();
+        ControlFlow::Continue(())
+    }
+}
+
+fn is_unknown(expr: &Expr) -> bool {
+    matches!(expr, Expr::Value(value) if matches!(value.value, Value::Null | Value::Placeholder(_)))
 }
 
 pub(super) fn untyped_string(expr: &Expr) -> Option<&str> {
@@ -120,12 +185,9 @@ impl Analyzer<'_> {
         left: (&Expr, &Typed),
         op: &BinaryOperator,
         right: (&Expr, &Typed),
+        known: impl Fn() -> bool,
     ) {
-        if !matches!(self.dialect, SqlDialect::Postgres(_))
-            || !self.diag.enabled()
-            || reads_unknown(left.0)
-            || reads_unknown(right.0)
-        {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) || !self.diag.enabled() {
             return;
         }
         let (l, r) = (type_name(left.1), type_name(right.1));
@@ -140,7 +202,7 @@ impl Analyzer<'_> {
                 continue;
             }
             if let (Some(sql), Some(text)) = (sql, untyped_string(other)) {
-                if self.check_input(sql, text) {
+                if !known() || self.check_input(sql, text) {
                     return;
                 }
             }
@@ -151,6 +213,9 @@ impl Analyzer<'_> {
         let (Some(lc), Some(rc)) = (category(l), category(r)) else {
             return;
         };
+        if !known() {
+            return;
+        }
         if !has_operator(op, lc, rc) {
             return self.no_operator(l, op, r);
         }
@@ -178,19 +243,19 @@ impl Analyzer<'_> {
         true
     }
 
-    pub(super) fn check_operator(&self, expr: &Expr, scope: &Scope) {
+    pub(super) fn check_operator(&self, expr: &Expr, scope: &Scope, unknowns: &Unknowns) {
         if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return;
         }
         let compared = |left: &Expr, right: &Expr, op: &BinaryOperator| {
-            if reads_unknown(left) || reads_unknown(right) {
+            if !unknowns.known(left, right) {
                 return;
             }
             let mark = self.diag.mark();
             let (Ok(l), Ok(r)) = (self.expr(left, scope), self.expr(right, scope));
             self.diag
                 .retain_since(mark, |rule| rule == Rule::RejectedQuery);
-            self.check_operands((left, &l), op, (right, &r));
+            self.check_operands((left, &l), op, (right, &r), || true);
         };
         match expr {
             Expr::BinaryOp { left, op, right } if is_comparison(op) => compared(left, right, op),
@@ -220,13 +285,13 @@ impl Analyzer<'_> {
                 pattern,
                 any: false,
                 ..
-            } => self.check_like(expr, pattern, "LIKE", scope),
+            } if unknowns.known(expr, pattern) => self.check_like(expr, pattern, "LIKE", scope),
             Expr::ILike {
                 expr,
                 pattern,
                 any: false,
                 ..
-            } => self.check_like(expr, pattern, "ILIKE", scope),
+            } if unknowns.known(expr, pattern) => self.check_like(expr, pattern, "ILIKE", scope),
             Expr::AnyOp {
                 left,
                 compare_op,
@@ -238,7 +303,7 @@ impl Analyzer<'_> {
                 compare_op,
                 right,
             } if is_comparison(compare_op) && !matches!(right.as_ref(), Expr::Subquery(_)) => {
-                if reads_unknown(left) || reads_unknown(right) {
+                if !unknowns.known(left, right) {
                     return;
                 }
                 let mark = self.diag.mark();
@@ -252,16 +317,13 @@ impl Analyzer<'_> {
                     return;
                 }
                 let element = from_sql_type(element, self.dialect);
-                self.check_operands((left, &l), compare_op, (right, &element));
+                self.check_operands((left, &l), compare_op, (right, &element), || true);
             }
             _ => {}
         }
     }
 
     fn check_like(&self, text: &Expr, pattern: &Expr, op: &str, scope: &Scope) {
-        if reads_unknown(text) || reads_unknown(pattern) {
-            return;
-        }
         let mark = self.diag.mark();
         let (Ok(l), Ok(r)) = (self.expr(text, scope), self.expr(pattern, scope));
         self.diag
