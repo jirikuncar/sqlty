@@ -202,6 +202,83 @@ def reconnected(db: Db, connect: type[object]) -> None:
     db.run("DELETE FROM users WHERE id = %s", (b"1",))
 ```
 
+The same holds for a name a function declares `global`, and a class body calls methods on the
+object it binds.
+
+```python
+from typing import Annotated, LiteralString
+
+from sqlty import SQL
+
+class Db:
+    def run(self, query: Annotated[LiteralString, SQL], params: tuple[object, ...], /) -> list[int]: ...
+
+db: Db = Db()
+lazy = None
+v = "abc"
+
+def connect(lazy: list[object]) -> None:
+    def nested() -> None:
+        global lazy
+        lazy = Db()
+        # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+        lazy.run("DELETE FROM users WHERE id = %s", (b"1",))
+
+def close() -> None:
+    global db, v
+    db = None
+    v = "1"
+
+def read(db: list[object]) -> None:
+    def nested() -> None:
+        global db
+        # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+        db.run("DELETE FROM users WHERE id = %s", (b"1",))
+        db.run("DELETE FROM users WHERE id = %s", (v,))
+    db.run("DELETE FROM users WHERE id = %s", (b"1",))
+    lazy.run("DELETE FROM users WHERE id = %s", (b"1",))
+
+class Holder:
+    held = Db()
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    rows = held.run("DELETE FROM users WHERE id = %s", (b"1",))
+    rest = [held.run("DELETE FROM users WHERE id = %s", (b"1",)) for _ in range(2)]
+
+class Same:
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    db = db.run("DELETE FROM users WHERE id = %s", (b"1",))
+
+def owned(lazy: Db) -> None:
+    class Holder:
+        nonlocal lazy
+        # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+        rows = lazy.run("DELETE FROM users WHERE id = %s", (b"1",))
+        lazy = None
+
+def replaced(first: Db, other: Db) -> None:
+    db = first
+    # error: [param-type-mismatch] "parameter 1 expects int, got bytes"
+    db.run("DELETE FROM users WHERE id = %s", (b"1",))
+    kept = other
+    def drop() -> None:
+        nonlocal kept
+        kept = other
+        kept.run("DELETE FROM users WHERE id = %s", (b"1",))
+    other = object()
+
+looped = db
+for looped in [object()]:
+    pass
+looped.run("DELETE FROM users WHERE id = %s", (b"1",))
+
+def own_class(value: Db) -> None:
+    def setter(value: Db) -> None:
+        global held
+        held = value
+    from other import Db
+    held.run("DELETE FROM users WHERE id = %s", (b"1",))
+```
+
 #### The class of a composite
 
 `schema.sql`:
