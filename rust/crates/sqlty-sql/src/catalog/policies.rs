@@ -203,15 +203,11 @@ impl Policy {
         self.at.clone()
     }
 
-    fn risks(&self, table: &str, found: &mut Vec<Finding>) {
-        const NAMED: [usize; 4] = [class("policy"), 0, class("on"), 0];
-        const USING: &[usize] = &[class("using"), class("("), 0, class(")")];
-        const CHECK: &[usize] = &[class("with"), class("check"), class("("), 0, class(")")];
+    fn risks(&self, table: &str, clauses: [&'static State; 2], found: &mut Vec<Finding>) {
         let known = found.len();
-        for (clause, expr) in [(USING, &self.using), (CHECK, &self.with_check)] {
+        for (clause, expr) in clauses.into_iter().zip([&self.using, &self.with_check]) {
             let Some(expr) = expr else { continue };
-            let clause = NAMED.iter().chain(clause).copied();
-            let state = after_names(follow(clause), expr);
+            let state = after_names(clause, expr);
             let have =
                 given(PERMISSIVE, !self.restrictive) | given(TRUE, always_holds(expr, false));
             if !state.matched(have) {
@@ -464,21 +460,24 @@ impl Catalog {
     /// Policies that let everyone through or trust what users can edit: `permissive-policy`
     /// and `user-editable-policy` findings, sorted by position.
     pub fn policy_risks(&self) -> Vec<Finding> {
+        const NAMED: [usize; 4] = [class("policy"), 0, class("on"), 0];
+        const USING: &[usize] = &[class("using"), class("("), 0, class(")")];
+        const CHECK: &[usize] = &[class("with"), class("check"), class("("), 0, class(")")];
+        let clauses = [USING, CHECK].map(|clause| follow(NAMED.iter().chain(clause).copied()));
         let mut found = Vec::new();
-        for (key, relation) in &self.relations {
-            let Relation::Table(table) = relation else {
-                continue;
-            };
-            if table.policies.is_empty() {
-                continue;
-            }
+        let tables = self
+            .relations
+            .iter()
+            .filter_map(|(key, relation)| match relation {
+                Relation::Table(table) if !table.policies.is_empty() => {
+                    Some((key, &table.policies))
+                }
+                _ => None,
+            });
+        for (key, policies) in tables {
             let name = short_name(key);
-            for policy in table
-                .policies
-                .iter()
-                .filter(|policy| !policy.name.is_empty())
-            {
-                policy.risks(&name, &mut found);
+            for policy in policies.iter().filter(|policy| !policy.name.is_empty()) {
+                policy.risks(&name, clauses, &mut found);
             }
         }
         found.sort_by(|a, b| (a.span.start, &a.message).cmp(&(b.span.start, &b.message)));
