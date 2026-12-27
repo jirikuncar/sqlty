@@ -76,10 +76,13 @@ that a statement creates or attaches, when its table has a default partition. `q
 and `query DELETE` match each such statement of a query, one in a CTE too, by its target and
 its `WHERE`. `policy` matches each `USING` and `WITH CHECK` of a policy as the last migration
 leaves it; `__rest` is then the names and strings its expression reads, and a rule reports a
-policy once, for the first clause that fits. An option of
+policy once, for the first clause that fits. `write __column = __value` matches each value that
+an `INSERT`, an `UPDATE` or a `MERGE` of a query puts in a column of the schema, and `condition`
+each `=`, `IN`, `NOT IN`, `LIKE` and `ILIKE` that a rule about values or indexes looks at; both
+name a column by the last name of its table, or by the name the query gives the table. An option of
 `REINDEX` or `REPACK` that is turned off counts as absent. An action is matched in a statement
 SQLTy cannot parse too, with the conditions its words decide.
-Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/missing_where.md, tests/mdtest/check/policies.md, tests/mdtest/check/migrations/backfills.md
+Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/missing_where.md, tests/mdtest/check/policies.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/null_writes.md, tests/mdtest/check/literal_write.md, tests/mdtest/check/unmatched_literal.md, tests/mdtest/check/nullable_not_in.md, tests/mdtest/check/index_rules.md
 
 r[diagnostics.rules.patterns.facts]
 `when` MUST list conditions of the statement or action, all of which hold, and a condition in
@@ -89,7 +92,8 @@ other way. The engine MUST look a fact up only for a statement whose words match
 needs it, at most once per statement or action, and at a cost
 `r[diagnostics.rules.patterns.cost]` allows. In a message `{locks}` names the locks of the
 statement, `{lock}` those on the tables the pattern names and `{held}` those the transaction
-holds on them, as `r[diagnostics.migrations.locks]` words them.
+holds on them, as `r[diagnostics.migrations.locks]` words them. `{listed}` names the values the
+schema allows a column and `{values}` the constants compared with it or written to it.
 Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/migrations/lock_modes.md, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/default_volatility.md
 
 r[diagnostics.rules.patterns.docs]
