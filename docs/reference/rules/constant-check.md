@@ -29,6 +29,14 @@ constant-check = "warn"
 CREATE TABLE orders (id BIGINT PRIMARY KEY, total NUMERIC CHECK (total > 0 OR TRUE));
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `CHECK (<expr>)`
+    - `<expr>` is an expression that is true or null for every row
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 The constraint looks like a guarantee but rejects nothing, often because a debugging

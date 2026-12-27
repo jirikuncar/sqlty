@@ -29,6 +29,14 @@ SET lock_timeout = '2s';
 TRUNCATE users CASCADE;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `TRUNCATE <tables> CASCADE`
+    - `<tables>` is a list with a table that a foreign key references, or that SQLTy does not know, unless these migrations create them all
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 `CASCADE` empties every table that references the truncated one, through

@@ -26,6 +26,14 @@ CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS users_email ON users (email);
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `CREATE INDEX CONCURRENTLY IF NOT EXISTS ON <table>`
+    - `<table>` is a table these migrations do not create
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A concurrent build that fails, on a deadlock or a duplicate key, [leaves the

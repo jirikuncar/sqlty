@@ -30,6 +30,16 @@ CREATE ROLE admin SUPERUSER;
 ALTER ROLE app BYPASSRLS;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `CREATE <kind> <role> ...` or `ALTER <kind> <role> ...`
+    - `<kind>` is `ROLE`, `USER` or `GROUP`
+    - `...` contains `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION`
+    - `...` does not contain `FOR`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A superuser skips every privilege check and can read files and run programs on the

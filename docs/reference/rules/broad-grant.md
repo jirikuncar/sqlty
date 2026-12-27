@@ -29,6 +29,17 @@ GRANT SELECT ON users TO PUBLIC;
 GRANT ALL ON users TO app;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+The first of these that fits is reported:
+
+- `GRANT <privileges> ON TABLE <objects> TO PUBLIC`, `GRANT <privileges> ON ALL TABLES IN SCHEMA <objects> TO PUBLIC` or `GRANT <privileges> ON <objects> TO PUBLIC`
+- `GRANT ALL ON TABLE <objects> TO <roles>` or `GRANT ALL ON ALL TABLES IN SCHEMA <objects> TO <roles>`
+- `GRANT ALL ON <objects> TO <roles>`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 `PUBLIC` is every role of the cluster, including the ones created later.

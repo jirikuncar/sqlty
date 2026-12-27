@@ -33,6 +33,18 @@ from sqlty import SQL
 q = SQL("--sql\nSET ROLE admin")
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+The first of these that fits is reported:
+
+- `SET ROLE <role>`, `SET SESSION ROLE <role>`, `SET SESSION AUTHORIZATION <role>`, `SET role = <role>`, `SET SESSION role = <role>`, `SET "role" = <role>` or `SET SESSION "role" = <role>`
+    - `<role>` is not `NONE`, `'none'` or `DEFAULT`
+- a call `set_config('role', ...)`
+    - `...` does not contain `, true)`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 The role stays on the connection after the query. A pool hands that connection to

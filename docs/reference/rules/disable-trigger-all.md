@@ -30,6 +30,14 @@ ALTER TABLE orders DISABLE TRIGGER ALL;
 ALTER TABLE orders ENABLE TRIGGER ALL;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `ALTER TABLE <table> DISABLE TRIGGER ALL`
+    - `<table>` is a table with a foreign key, or that SQLTy does not know, which these migrations do not create
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 `ALL` includes the [internal triggers that enforce foreign keys](https://www.postgresql.org/docs/17/sql-altertable.html#SQL-ALTERTABLE-DESC-DISABLE-ENABLE-TRIGGER).

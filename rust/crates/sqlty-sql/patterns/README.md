@@ -39,12 +39,16 @@ The tables of a statement are known for `TRUNCATE __tables CASCADE`, `ALTER TABL
 DISABLE TRIGGER __trigger` and `CREATE INDEX CONCURRENTLY IF NOT EXISTS ON __table`, which
 leave out the options and the index name.
 
+The rule's page lists its patterns in words, from the file and the last column below: put
+`<!-- generated:patterns -->` and `<!-- /generated:patterns -->` on the page and run
+`make generate-docs`.
+
 | Condition | Wildcard | Holds for |
 |-----------|----------|-----------|
 | `primary-key` | `__name` of a `column` | A single-column primary key that references no table and is no array |
 | `identity` | `__name` of a `column` | A `GENERATED ... AS IDENTITY` column that is no array |
 | `scalar` | `__name` of a `column` | A column that is no array |
 | `existing` | `__table` of a statement | A table these migrations do not create |
-| `referencing` | `__table` of a statement | One that has a foreign key, or that SQLTy does not know, and is not new |
-| `referenced` | `__tables` of a statement | One of them is the target of a foreign key, or unknown, and not all are new |
+| `referencing` | `__table` of a statement | A table with a foreign key, or that SQLTy does not know, which these migrations do not create |
+| `referenced` | `__tables` of a statement | A list with a table that a foreign key references, or that SQLTy does not know, unless these migrations create them all |
 | `always-true` | `__expr` of a `CHECK` | An expression that is true or null for every row |

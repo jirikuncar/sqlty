@@ -93,7 +93,11 @@ def test_generated_reference_is_current() -> None:
 def test_a_pattern_is_described_in_words() -> None:
     section = _script("generate_docs").pattern_section(
         {
-            "match": ["ALTER __kind __role __rest", "column __role varchar(__n)"],
+            "match": [
+                "ALTER __kind __role __rest",
+                "column __role varchar(__n)",
+                "column __role char(__n)",
+            ],
             "where": {"kind": ["ROLE", "USER"], "role": "scalar"},
             "except": {"n": ["1"]},
             "contains": ["SUPERUSER", "PASSWORD __value"],
@@ -103,11 +107,11 @@ def test_a_pattern_is_described_in_words() -> None:
         }
     )
     assert section.splitlines() == [
-        "- `ALTER <kind> <role> ...`, or a column `<role> varchar(<n>)`",
+        "- `ALTER <kind> <role> ...`, a column `<role> varchar(<n>)` or `<role> char(<n>)`",
         "    - `<kind>` is `ROLE` or `USER`",
         "    - `<role>` is a column that is no array",
-        "    - `<n>` is not `1`",
         "    - `...` contains `SUPERUSER` or `PASSWORD <value>`",
+        "    - `<n>` is not `1`",
         "    - `...` does not contain `FOR`",
         "    - `--fix` changes the type to `TEXT`",
     ]
