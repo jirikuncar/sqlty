@@ -606,7 +606,7 @@ impl Parsed {
         {
             analyzer.diag.record(Rule::RejectedQuery, message);
         }
-        let mut found = analyzer.diag.located();
+        let mut found = analyzer.diag.take_located();
         let spans: Vec<Span> = found
             .iter()
             .flat_map(|(found, at)| std::iter::once(*at).chain(found.related.iter().map(|r| r.at)))

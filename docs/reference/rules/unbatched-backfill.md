@@ -34,7 +34,7 @@ UPDATE orders SET region = 'eu' WHERE country_code = 'DE';
 ## What it matches
 
 - `UPDATE <table> ...` or `DELETE FROM <table> ...`
-    - `<table>` is a table that can hold rows, whose `WHERE` has no range, no `LIMIT` in a subquery and no listed key
+    - `<table>` is a table that can hold rows, whose `WHERE` has no `BETWEEN`, no `LIMIT` in a subquery and no listed key
 
 <!-- /generated:patterns -->
 

@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::fmt::Write;
 use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
 
@@ -16,7 +15,7 @@ use super::{short_name, Catalog, Policy, Relation, Tenancy};
 use crate::analyzer::ast::{always_holds, conjuncts, strip};
 use crate::analyzer::SqlDialect;
 use crate::finding::Finding;
-use crate::rule_patterns::{class, follow, given, scan, Candidate, State, Word, PERMISSIVE, TRUE};
+use crate::rule_patterns::{class, follow, given, scan, Candidate, State, PERMISSIVE, TRUE};
 
 #[derive(Clone)]
 pub(super) enum Change {
@@ -229,29 +228,19 @@ impl Policy {
     }
 }
 
-fn quoted(text: &str) -> usize {
-    let mut word = Word::default();
-    let fits = ["'", text, "'"]
-        .into_iter()
-        .all(|part| word.write_str(part).is_ok());
-    match fits && !text.bytes().any(|byte| byte.is_ascii_uppercase()) {
-        true => word.class(),
-        false => 0,
-    }
-}
-
 fn after_names(state: &'static State, expr: &Expr) -> &'static State {
     let mut state = state;
     let _ = visit_expressions(expr, |expr| {
-        match expr {
+        let named = match expr {
             Expr::Value(value) => match &value.value {
-                Value::SingleQuotedString(text) if state.wakes("'") => {
-                    state = state.after(quoted(text));
+                Value::SingleQuotedString(text) if state.wakes(text) => {
+                    Some(text).filter(|text| !text.bytes().any(|byte| byte.is_ascii_uppercase()))
                 }
-                _ => {}
+                _ => None,
             },
-            expr => state = scan(state, last_ident(expr).map(|ident| &*ident.value)),
-        }
+            expr => last_ident(expr).map(|ident| &ident.value),
+        };
+        state = scan(state, named.map(String::as_str));
         match state.last() {
             true => ControlFlow::Break(()),
             false => ControlFlow::Continue(()),

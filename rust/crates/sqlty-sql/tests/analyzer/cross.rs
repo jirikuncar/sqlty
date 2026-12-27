@@ -1377,6 +1377,7 @@ fn policies_that_open_a_table_or_trust_user_metadata_are_risks() {
         CREATE POLICY other ON t USING (owner = t.owner);
         CREATE POLICY both ON t USING (true) WITH CHECK (true);
         CREATE POLICY mixed ON t USING (true) WITH CHECK (owner = f() -> 'user_metadata');
+        CREATE POLICY odd ON t USING (\"'user_metadata'\" = owner);
         CREATE POLICY cased ON t USING (owner = f() -> 'User_Metadata');
         CREATE POLICY long ON t USING (owner = 'a string that is longer than every word of a pattern');
         CREATE VIEW v AS SELECT id FROM t;";

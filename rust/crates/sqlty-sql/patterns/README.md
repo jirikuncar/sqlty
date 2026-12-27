@@ -49,7 +49,8 @@ creates or attaches, when its table has a default partition.
 `query UPDATE __table` and `query DELETE FROM __table` match such a statement of a query without a
 `WHERE`, and `query UPDATE __table WHERE __expr` one with it.
 `policy __policy ON __table USING (__expr) __rest`, or `WITH CHECK (__expr)`, matches a clause of a
-policy; `__rest` is the names and the quoted strings its expression reads.
+policy; `__rest` is the names and the strings its expression reads, and `{policy}` and
+`{table}` are the names as PostgreSQL folds them, without a schema.
 `UPDATE __table __rest`, `DELETE FROM __table __rest` and `INSERT INTO __table __rest` match a
 migration statement SQLTy parses, with `{table}` as PostgreSQL folds it.
 
@@ -81,7 +82,7 @@ The rule's page lists its patterns in words, from the file and the last column b
 | `stored-differently` | `__new` of an `ALTER TABLE` action | A type stored differently from the old one, or whose old one SQLTy does not know |
 | `true-by-accident` | `__expr` of a query | An expression that is true for every row, other than a bare `true` |
 | `true` | `__expr` of a `policy` | An expression that is true for every row |
-| `unbatched` | `__table` of an `UPDATE` or `DELETE` | A table that can hold rows, whose `WHERE` has no range, no `LIMIT` in a subquery and no listed key |
+| `unbatched` | `__table` of an `UPDATE` or `DELETE` | A table that can hold rows, whose `WHERE` has no `BETWEEN`, no `LIMIT` in a subquery and no listed key |
 | `refilled` | `__table` of an `INSERT` | A table that can hold rows and that a `SELECT` which does not read it fills, without `ON CONFLICT` |
 
 | Condition | In | Holds when |

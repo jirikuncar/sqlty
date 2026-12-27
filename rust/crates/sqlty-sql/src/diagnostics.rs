@@ -257,7 +257,7 @@ impl Diagnostics {
         self.0.borrow_mut().drop_since(items, keep);
     }
 
-    pub(crate) fn located(&self) -> Vec<(NameDiagnostic, Span)> {
+    pub(crate) fn take_located(&self) -> Vec<(NameDiagnostic, Span)> {
         std::mem::take(&mut self.0.borrow_mut().items)
     }
 }

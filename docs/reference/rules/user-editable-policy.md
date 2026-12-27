@@ -34,7 +34,7 @@ CREATE POLICY by_org ON projects USING (org_id = current_setting('request.jwt.cl
 ## What it matches
 
 - a policy `<policy> ON <table> ...`
-    - `...` contains `user_metadata`, `'user_metadata'`, `raw_user_meta_data` or `'raw_user_meta_data'`
+    - `...` contains `user_metadata` or `raw_user_meta_data`
 
 <!-- /generated:patterns -->
 

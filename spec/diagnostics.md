@@ -58,8 +58,9 @@ match a keyword. `__x` matches one name with its schema, one expression, or one 
 statement SQLTy parses; `__rest` matches the remaining words. In `compare` and `assign`,
 `contains` lists function calls, found at any depth of the value: the first in the text
 counts, and `where.column` MAY list parts of a name, as `*password*`. A message MUST name
-what `__x` matched as the source writes it, except a keyword the pattern lists, a column,
-and the table of an index SQLTy cannot parse: the last two are folded as the database does;
+what `__x` matched as the source writes it, except a keyword the pattern lists, and names
+folded as the database does: a column, a policy and its table, the table of an `ALTER TABLE`
+action, an `UPDATE`, a `DELETE` or an `INSERT` of a migration, and of an index SQLTy cannot parse;
 `r[diagnostics.rules.patterns.cost]` says where a long one ends.
 A column type matches without the schema `pg_catalog`, never in another schema, by the
 innermost element of an array, and with any modifier unless the pattern has one. For each
@@ -74,7 +75,8 @@ r[diagnostics.rules.patterns.subjects]
 that a statement creates or attaches, when its table has a default partition. `query UPDATE`
 and `query DELETE` match each such statement of a query, one in a CTE too, by its target and
 its `WHERE`. `policy` matches each `USING` and `WITH CHECK` of a policy as the last migration
-leaves it; `__rest` is then the names and strings its expression reads. An option of
+leaves it; `__rest` is then the names and strings its expression reads, and a rule reports a
+policy once, for the first clause that fits. An option of
 `REINDEX` or `REPACK` that is turned off counts as absent. An action is matched in a statement
 SQLTy cannot parse too, with the conditions its words decide.
 Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/missing_where.md, tests/mdtest/check/policies.md, tests/mdtest/check/migrations/backfills.md
