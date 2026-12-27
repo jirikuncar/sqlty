@@ -13,7 +13,7 @@ pub(crate) enum Kind {
 
 pub(crate) type Piece<'a> = (Kind, &'a str);
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Class {
     Word,
     Dollar,
@@ -114,7 +114,7 @@ fn scan(sql: &str, mysql: bool) -> impl Iterator<Item = Piece<'_>> {
         let b = *bytes.get(i)?;
         let (kind, end) = match class(b) {
             Class::Word => {
-                let within = |b| class(b) <= Class::Dollar;
+                let within = |b| matches!(class(b), Class::Word | Class::Dollar);
                 (Kind::Word, run_end(bytes, i, within))
             }
             Class::Dollar => match dollar_end(sql, i) {
@@ -1375,8 +1375,10 @@ pub(crate) fn statements(sql: &str, mysql: bool) -> impl Iterator<Item = Stateme
     let mut start = 0;
     std::iter::from_fn(move || loop {
         scanned.peek()?;
-        let mut pieces: Vec<Piece> = Vec::with_capacity(32);
-        pieces.extend(scanned.by_ref().take_while(|piece| !is_punct(piece, ";")));
+        let pieces: Vec<Piece> = scanned
+            .by_ref()
+            .take_while(|piece| !is_punct(piece, ";"))
+            .collect();
         let end = start + pieces.iter().map(|piece| piece.1.len()).sum::<usize>();
         let text = sql.get(start..end).unwrap_or_default();
         start = end + 1;
