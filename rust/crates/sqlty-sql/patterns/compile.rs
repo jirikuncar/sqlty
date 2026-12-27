@@ -256,17 +256,17 @@ impl Entry {
             Filter::Values(values) => Some(values),
             Filter::Named(_) => None,
         });
-        if values.flatten().any(|value| value.contains('*') != calls) {
+        if values
+            .clone()
+            .flatten()
+            .any(|value| value.contains('*') != calls)
+        {
             return Err(
                 "`where` lists parts of a name, as `*x*`, in `compare` and `assign` only"
                     .to_string(),
             );
         }
-        let listed = self.among.values().filter_map(|filter| match filter {
-            Filter::Values(values) => Some(values),
-            Filter::Named(_) => None,
-        });
-        let mut listed = listed.chain(self.except.values()).flatten();
+        let mut listed = values.chain(self.except.values()).flatten();
         if let Some(value) = listed.find(|value| value.contains(char::is_whitespace)) {
             return Err(format!("`{value}`: a wildcard matches one word"));
         }
@@ -294,7 +294,7 @@ impl Entry {
         let message = message(&self.message, |name| match (name, bound(name)) {
             (_, Some((at, values))) => Some(format!("Value::Part({at}, &{values:?})")),
             (name, _) if GIVEN.contains(&(subject, name)) => {
-                Some(format!("Value::Given(Given::{})", capitalized(name)))
+                Some(format!("Given::{}", capitalized(name)))
             }
             ("found", _) if !contains.is_empty() => Some("Value::Found".to_string()),
             ("statement", _) if subject == Subject::Query => Some("Value::Statement".to_string()),
@@ -486,7 +486,12 @@ fn message(text: &str, value: impl Fn(&str) -> Option<String>) -> Result<String,
         let (name, rest) = chunk.split_once('}').ok_or("a `{` without a `}`")?;
         let lower = name.to_lowercase();
         let value = value(&lower).ok_or_else(|| format!("nothing binds `{{{name}}}`"))?;
-        let kind = if lower == name { "Value" } else { "Capitals" };
+        let kind = match (value.starts_with("Given::"), lower == name) {
+            (true, true) => "Given",
+            (true, false) => return Err(format!("`{{{name}}}` is not in capitals")),
+            (false, true) => "Value",
+            (false, false) => "Capitals",
+        };
         pieces.push(format!("Piece::{kind}({value})"));
         if !rest.is_empty() {
             pieces.push(format!("Piece::Text({rest:?})"));

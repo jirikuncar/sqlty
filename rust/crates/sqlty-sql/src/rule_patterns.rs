@@ -32,13 +32,13 @@ enum Piece {
     Text(&'static str),
     Value(Value),
     Capitals(Value),
+    Given(Given),
 }
 
 #[derive(Clone, Copy)]
 enum Value {
     Part(usize, &'static [&'static str]),
     Found,
-    Given(Given),
     Statement,
 }
 
@@ -319,7 +319,7 @@ impl Piece {
     fn size(&self) -> usize {
         match self {
             Piece::Text(text) => text.len(),
-            Piece::Value(_) | Piece::Capitals(_) => VALUE,
+            Piece::Value(_) | Piece::Capitals(_) | Piece::Given(_) => VALUE,
         }
     }
 
@@ -333,16 +333,11 @@ impl Piece {
         let value = |value| match value {
             Value::Part(at, listed) => pattern.part(at, listed, &candidate.words),
             Value::Found => found.into(),
-            Value::Given(given) => {
-                let mut text = String::new();
-                (candidate.given)(given, &mut text);
-                text.into()
-            }
             Value::Statement => written(&candidate.words),
         };
         match self {
             Piece::Text(text) => message.push_str(text),
-            Piece::Value(Value::Given(given)) => {
+            Piece::Given(given) => {
                 let start = message.len();
                 (candidate.given)(*given, message);
                 if !matches!(given, Given::Held | Given::Lock | Given::Locks) {

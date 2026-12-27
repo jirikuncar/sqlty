@@ -1648,3 +1648,44 @@ fn a_message_cuts_a_long_name() {
     let cut = message(&format!("{name}xyz")).unwrap_or_default();
     assert_eq!(cut, whole.replace(&name, &format!("{name}…")));
 }
+
+#[test]
+fn an_alter_table_sqlty_cannot_parse_is_judged_by_its_words() {
+    let baseline = "CREATE TABLE users (id bigint PRIMARY KEY, email varchar(9));";
+    let unread = "ALTER COLUMN email TYPE text COLLATE x";
+    let long = "x".repeat(300);
+    #[rustfmt::skip]
+    let cases = [
+        ("ALTER TABLE".to_string(), vec![]),
+        ("ALTER TABLE users".to_string(), vec![]),
+        ("SET ROLE admin".to_string(), vec![]),
+        (format!("ALTER TABLE users {unread}"), vec![]),
+        (format!("ALTER TABLE users {unread}, ADD COLUMN a float DEFAULT random()"), vec![]),
+        (format!("ALTER TABLE users {unread}, ATTACH PARTITION p DEFAULT"), vec![]),
+        (format!("ALTER TABLE users {unread}, ADD UNIQUE (email)"), vec!["ACCESS EXCLUSIVE lock on `users`"]),
+        (format!("ALTER TABLE users {unread}, ADD CONSTRAINT k FOREIGN KEY (id) REFERENCES t (id)"), vec!["SHARE ROW EXCLUSIVE lock on `users` blocks writes while"]),
+        (format!("BEGIN; LOCK TABLE users; ALTER TABLE users {unread}, VALIDATE CONSTRAINT k; COMMIT"), vec!["ACCESS EXCLUSIVE lock on `users` blocks reads and writes until `COMMIT`"]),
+        (format!("ALTER TABLE users ALTER COLUMN email TYPE text USING lower('{long}')"), vec!["while `USING lower('xxx"]),
+    ];
+    for (sql, expected) in cases {
+        let migration = format!("SET lock_timeout = '1s'; {sql};");
+        let found = check(baseline, &[&migration]).concat();
+        assert_eq!(found.len(), expected.len(), "{sql}\n{found:#?}");
+        for (found, expected) in found.iter().zip(expected) {
+            assert!(found.message.contains(expected), "{sql}\n{}", found.message);
+            assert!(found.message.len() < 420, "{}", found.message);
+        }
+    }
+}
+
+#[test]
+fn every_lock_of_a_long_list_is_named() {
+    let dropped: Vec<String> = (0..12).map(|i| format!("i{i}")).collect();
+    let found = check("", &[&format!("DROP INDEX {};", dropped.join(", "))]).concat();
+    let named = |message: &str| dropped.iter().all(|i| message.contains(&format!("`{i}`")));
+    assert!(
+        found.iter().all(|found| named(&found.message)),
+        "{found:#?}"
+    );
+    assert_eq!(found.len(), 2, "{found:#?}");
+}

@@ -1,16 +1,17 @@
 use std::borrow::Cow;
 use std::cell::{LazyCell, OnceCell};
-use std::fmt::Write;
 use std::iter::repeat;
 
 use sqlparser::ast::{
-    AlterColumnOperation, AlterTableOperation, CascadeOption, ColumnOption, ForValues, ObjectType,
-    Statement, TableConstraint,
+    AlterColumnOperation, AlterTableOperation, CascadeOption, ColumnOption, DataType, Expr,
+    ForValues, Ident, Statement, TableConstraint,
 };
 
 use super::locks::{Lazy, Locks, Mode, On};
 use super::volatility::{self, Volatility};
-use super::{create_index, is_off, keeps_storage, keeps_value, key, name, token_name, Model};
+use super::{
+    create_index, drop_index, is_off, keeps_storage, keeps_value, key, name, token_name, Model,
+};
 use crate::rule_patterns::{
     class, follow, given, listed, scan, scan_statement, Candidate, Conditions, Given, Match, State,
     CONVERTED, EVERY_TABLE, EXISTING, HELD, IN_TRANSACTION, LOCKING, REFERENCED, REFERENCING,
@@ -68,14 +69,8 @@ impl Facts<'_, '_> {
     }
 
     fn is_locking(&self) -> bool {
-        let created = match self.parsed {
-            Some(Statement::Drop {
-                object_type: ObjectType::Index,
-                names,
-                ..
-            }) => names.iter().all(|index| self.model.is_new(index)),
-            _ => false,
-        };
+        let mut indexes = drop_index(self.parsed).iter().peekable();
+        let created = indexes.peek().is_some() && indexes.all(|index| self.model.is_new(index));
         !created && !self.locks.is_empty()
     }
 
@@ -270,22 +265,28 @@ impl Action<'_, '_, '_> {
         }
     }
 
+    fn retyped(&self) -> Option<(&Ident, &DataType, Option<&Expr>)> {
+        match self.operation {
+            Some(AlterTableOperation::AlterColumn {
+                column_name,
+                op:
+                    AlterColumnOperation::SetDataType {
+                        data_type, using, ..
+                    },
+            }) => Some((column_name, data_type, using.as_ref())),
+            _ => None,
+        }
+    }
+
     fn rewritten_type(&self) -> Conditions {
-        let Some(AlterTableOperation::AlterColumn {
-            column_name,
-            op:
-                AlterColumnOperation::SetDataType {
-                    data_type, using, ..
-                },
-        }) = self.operation
-        else {
+        let Some((column, data_type, using)) = self.retyped() else {
             return 0;
         };
-        let column = name(column_name);
+        let column = name(column);
         let columns = self.facts.model.types.get(self.table());
         let old = columns.and_then(|columns| columns.get(&column));
         let typed = old.is_some_and(|old| keeps_storage(old, data_type));
-        let converted = using.as_ref().is_some_and(|using| {
+        let converted = using.is_some_and(|using| {
             let kept = old.and_then(|old| keeps_value(using, &column, old));
             !kept.is_some_and(|ty| keeps_storage(ty, data_type))
         });
@@ -299,7 +300,11 @@ impl Action<'_, '_, '_> {
     fn write(&self, value: Given, text: &mut String) {
         match value {
             Given::Held => self.held(text),
-            Given::Type | Given::Using => self.retyped(value, text),
+            Given::Type => text.extend(self.retyped().map(|(_, ty, _)| ty.to_string())),
+            Given::Using => {
+                let using = self.retyped().and_then(|(.., using)| using);
+                text.extend(using.map(Expr::to_string));
+            }
             _ => self.lock(text),
         }
     }
@@ -313,22 +318,6 @@ impl Action<'_, '_, '_> {
         let referenced = self.facts.model.referenced_by(table, &constraint);
         let tables = [table, referenced.unwrap_or(table)];
         self.facts.held.write_about(&tables, text);
-    }
-
-    fn retyped(&self, value: Given, text: &mut String) {
-        if let Some(AlterTableOperation::AlterColumn {
-            op:
-                AlterColumnOperation::SetDataType {
-                    data_type, using, ..
-                },
-            ..
-        }) = self.operation
-        {
-            let _ = match (value, using) {
-                (Given::Using, Some(using)) => write!(text, "{using}"),
-                _ => write!(text, "{data_type}"),
-            };
-        }
     }
 
     fn lock(&self, text: &mut String) {

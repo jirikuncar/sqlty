@@ -1346,9 +1346,7 @@ impl Model {
     }
 
     fn locks_tokens(&self, words: &[&str]) -> Locks {
-        let [command, rest @ ..] = words else {
-            return Locks::default();
-        };
+        let (command, rest) = words.split_first().unwrap_or((&"", &[]));
         let exclusive = |on: On| vec![(on, Mode::AccessExclusive)];
         let named = |name: String| match name.is_empty() {
             true => exclusive(On::Every),
@@ -1407,11 +1405,7 @@ impl Model {
     fn is_required(&self, table: &str, column: &str) -> bool {
         self.required
             .contains(&(table.to_string(), column.to_string()))
-            || self.checks.get(table).is_some_and(|checks| {
-                checks
-                    .iter()
-                    .any(|check| check.valid && check.not_null.as_deref() == Some(column))
-            })
+            || self.proves_not_null(table, column)
     }
 
     fn proves_bounds(&self, partition: &str, parent: &str) -> bool {
@@ -1892,9 +1886,7 @@ fn sets_tablespace(words: &[&str]) -> bool {
                 .zip(known)
                 .all(|(word, known)| word.eq_ignore_ascii_case(known))
     };
-    let [table, rest @ ..] = words else {
-        return false;
-    };
+    let (table, rest) = words.split_first().unwrap_or((&"", &[]));
     table.eq_ignore_ascii_case("table")
         && !starts(rest, ["all", "in"])
         && rest
@@ -2013,9 +2005,13 @@ fn referenced_tables(stmt: &Statement) -> Vec<String> {
 }
 
 fn added_foreign_keys(stmt: &Statement) -> Vec<ForeignKey> {
-    let owner = match stmt {
-        Statement::CreateTable(create) => &create.name,
-        Statement::AlterTable(alter) => &alter.name,
+    let none: (&[ColumnDef], &[TableConstraint]) = (&[], &[]);
+    let (owner, (columns, constraints), operations) = match stmt {
+        Statement::CreateTable(create) => {
+            let defined = (create.columns.as_slice(), create.constraints.as_slice());
+            (&create.name, defined, &[][..])
+        }
+        Statement::AlterTable(alter) => (&alter.name, none, alter.operations.as_slice()),
         _ => return Vec::new(),
     };
     let foreign_key =
@@ -2035,11 +2031,6 @@ fn added_foreign_keys(stmt: &Statement) -> Vec<ForeignKey> {
                 .collect::<Vec<_>>()
                 .join(" "),
         };
-    let (columns, constraints, operations) = match stmt {
-        Statement::CreateTable(create) => (&create.columns[..], &create.constraints[..], &[][..]),
-        Statement::AlterTable(alter) => (&[][..], &[][..], &alter.operations[..]),
-        _ => return Vec::new(),
-    };
     let added = operations.iter().filter_map(|op| match op {
         AlterTableOperation::AddColumn { column_def, .. } => Some(column_def),
         _ => None,
@@ -2099,14 +2090,20 @@ fn renamed_table(table: &str, renamed: &RenameTableNameKind) -> String {
     }
 }
 
-fn dropped_indexes(parsed: Option<&Statement>, tokens: &[&str]) -> Vec<String> {
+fn drop_index(parsed: Option<&Statement>) -> &[ObjectName] {
     match parsed {
         Some(Statement::Drop {
             object_type: ObjectType::Index,
             names,
             ..
-        }) => names.iter().map(key).collect(),
-        Some(_) => Vec::new(),
+        }) => names,
+        _ => &[],
+    }
+}
+
+fn dropped_indexes(parsed: Option<&Statement>, tokens: &[&str]) -> Vec<String> {
+    match parsed {
+        Some(_) => drop_index(parsed).iter().map(key).collect(),
         None => match tokens {
             [drop, index, rest @ ..]
                 if drop.eq_ignore_ascii_case("drop") && index.eq_ignore_ascii_case("index") =>
@@ -2372,13 +2369,8 @@ fn key(name: &ObjectName) -> String {
     if let [only] = name.0.as_slice() {
         return only.as_ident().map(self::name).unwrap_or_default();
     }
-    let parts: Vec<String> = name
-        .0
-        .iter()
-        .filter_map(|part| part.as_ident())
-        .map(|ident| fold(ident, SqlDialect::POSTGRES))
-        .collect();
-    unqualified(&parts)
+    let parts = name.0.iter().filter_map(|part| part.as_ident());
+    unqualified(&parts.map(self::name).collect::<Vec<_>>())
 }
 
 fn unqualified(parts: &[String]) -> String {

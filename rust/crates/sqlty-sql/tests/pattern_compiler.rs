@@ -98,6 +98,7 @@ fn each_error_names_the_file_the_pattern_and_what_is_wrong() {
         ("prefer-text", "match = \"DROP __x\"\nwhen = [\"held\"]\nmessage = \"\"", "unknown condition `held` in `when`"),
         ("prefer-text", "match = \"partition OF __x\"\nwhen = [\"locking\"]\nmessage = \"\"", "unknown condition `locking` in `when`"),
         ("prefer-text", "match = \"ALTER ROLE __x\"\nmessage = \"{lock}\"", "nothing binds `{lock}`"),
+        ("prefer-text", "match = \"DROP __x\"\nmessage = \"{LOCKS}\"", "`{LOCKS}` is not in capitals"),
         ("prefer-text", "match = \"__x DROP\"\nmessage = \"\"", "`__x DROP`: a pattern starts with a word"),
         ("prefer-text", "match = \"DROP __rest TABLE\"\nmessage = \"\"", "`__rest` comes last"),
         ("prefer-text", "match = \"DROP __x\"\ncontains = [\"A\"]\nmessage = \"\"", "`contains` and `lacks` search `__rest`"),
