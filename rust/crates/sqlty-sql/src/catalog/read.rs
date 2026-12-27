@@ -10,7 +10,7 @@ use sqlparser::ast::{
 };
 use sqlparser::parser::Parser;
 
-use crate::analyzer::{parse_ddl, parse_function_without_hints, SqlDialect};
+use crate::analyzer::{arrays_too_deep, parse_ddl, parse_function_without_hints, SqlDialect};
 use crate::ddl;
 use crate::values::{self};
 
@@ -420,7 +420,9 @@ fn read_sequence(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnM
 fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
     let parser_dialect = dialect.parser_dialect();
     let parse_part = |text: &str| Parser::new(parser_dialect.as_ref()).try_with_sql(text).ok();
-    let parsed = stmt.domain().and_then(|(name, base)| {
+    let domain = stmt.domain();
+    let domain = domain.filter(|(_, base)| !arrays_too_deep(base, dialect));
+    let parsed = domain.and_then(|(name, base)| {
         let name = parse_part(&name)?.parse_object_name(false).ok()?;
         let base = parse_part(&base)?.parse_data_type().ok()?;
         Some((name, base))

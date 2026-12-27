@@ -8,7 +8,7 @@ use sqlparser::ast::{
     Statement, TableFactor, Value, ValueWithSpan, Values, Visit, VisitMut, Visitor, VisitorMut,
 };
 use sqlparser::keywords::Keyword;
-use sqlparser::parser::Parser;
+use sqlparser::parser::{Parser, ParserError};
 use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::ast::selects_into;
@@ -339,6 +339,9 @@ pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>
 
 pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> {
     let sql = iso_types(sql, SqlDialect::POSTGRES);
+    if arrays_too_deep(&sql, SqlDialect::POSTGRES) {
+        return None;
+    }
     let dialect = SqlDialect::POSTGRES.parser_dialect();
     let mut tokens = Tokenizer::new(dialect.as_ref(), &sql)
         .tokenize_with_location()
@@ -486,12 +489,30 @@ pub(super) const MAX_DEPTH: usize = 1000;
 const PARSE_RED_ZONE: usize = 2 << 20;
 const PARSE_SEGMENT: usize = 8 << 20;
 
-pub(super) fn parse_sql(
-    dialect: SqlDialect,
-    sql: &str,
-) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
+pub(super) fn parse_sql(dialect: SqlDialect, sql: &str) -> Result<Vec<Statement>, ParserError> {
+    if arrays_too_deep(sql, dialect) {
+        let error = format!("array types nest more than {MAX_DEPTH} levels deep");
+        return Err(ParserError::ParserError(error));
+    }
     stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
         Parser::parse_sql(dialect.parser_dialect().as_ref(), sql)
+    })
+}
+
+pub(crate) fn arrays_too_deep(sql: &str, dialect: SqlDialect) -> bool {
+    let brackets = sql.bytes().filter(|byte| *byte == b'[').count();
+    let tokens = (brackets > MAX_DEPTH)
+        .then(|| Tokenizer::new(dialect.parser_dialect().as_ref(), sql).tokenize());
+    let (mut closed, mut dimensions) = (false, 0);
+    tokens.into_iter().flatten().flatten().any(|token| {
+        match token {
+            Token::Whitespace(_) => return false,
+            Token::LBracket if closed => dimensions += 1,
+            Token::LBracket => dimensions = 1,
+            _ => {}
+        }
+        closed = token == Token::RBracket;
+        dimensions > MAX_DEPTH
     })
 }
 

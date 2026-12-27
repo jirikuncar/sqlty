@@ -104,3 +104,29 @@ fn planner_hints_load_like_the_function_without_them() {
     let (_, skipped) = analyzer::load_schema_with_skipped(window, "postgres");
     assert_eq!(skipped.len(), 1);
 }
+
+#[test]
+fn arrays_nested_too_deep_are_not_loaded() {
+    let skipped = |before: &str, dimensions: usize, after: &str| {
+        let array = "[ ] /* */ ".repeat(dimensions);
+        let sql = format!("{before} int{array}{after}");
+        analyzer::load_schema_with_skipped(&sql, "postgres").1.len()
+    };
+    for (before, after, reported) in [
+        ("CREATE TABLE t (a", ")", 1),
+        ("CREATE DOMAIN d AS", "", 0),
+        ("CREATE FUNCTION f(a", ") RETURNS int AS 'x' ROWS 1", 1),
+    ] {
+        assert_eq!(skipped(before, 1000, after), 0, "{before}");
+        assert_eq!(skipped(before, 100_000, after), reported, "{before}");
+    }
+}
+
+#[test]
+fn an_array_literal_of_many_arrays_is_not_deep() {
+    let sql = format!("SELECT ARRAY[{}] AS a", ["ARRAY[1]"; 2000].join(", "));
+    assert_eq!(
+        analyzer::infer_type(&sql, "postgres", None).as_deref(),
+        Some("tuple[list[list[int]]]")
+    );
+}
