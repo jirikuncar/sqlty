@@ -280,12 +280,7 @@ impl Entry {
                 "`where.{name}` already lists the values of `except.{name}`"
             ));
         }
-        if self.fix.is_some() && !rule.fixable() {
-            return Err("the rule's page is not `fixable`".to_string());
-        }
-        if self.fix.is_some() && subject != Subject::Column {
-            return Err("only a column has a type to fix".to_string());
-        }
+        self.fixes(rule, subject)?;
         let bound = |wanted: &str| {
             let named = |part: &Part| matches!(part, Part::Any { name, .. } if name == wanted);
             let at = parts.iter().position(named)?;
@@ -321,6 +316,16 @@ impl Entry {
             );
         }
         Ok(pattern)
+    }
+
+    fn fixes(&self, rule: Rule, subject: Subject) -> Result<(), String> {
+        match self.fix {
+            Some(_) if !rule.fixable() => Err("the rule's page is not `fixable`".to_string()),
+            Some(_) if subject != Subject::Column => {
+                Err("only a column has a type to fix".to_string())
+            }
+            _ => Ok(()),
+        }
     }
 
     fn parts(&self, shape: &str) -> Vec<Part> {
