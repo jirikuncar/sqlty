@@ -52,7 +52,7 @@ message = "{lock} while adding `{column}` rewrites it: an identity column fills 
 [[pattern]]
 match = "ALTER TABLE __table ADD COLUMN __column __type __rest"
 when = ["locking"]
-contains = ["STORED"]
+contains = ["AS STORED"]
 message = "{lock} while adding `{column}` rewrites it: a stored generated column is computed for every existing row; add it without the default, backfill in batches, then set the default"
 
 [[pattern]]

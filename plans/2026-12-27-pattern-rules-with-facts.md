@@ -60,17 +60,20 @@ of the replaced branches test one by one.
 
 Instructions, allocations and allocated bytes of `migrations::check` and of the query analysis,
 per kind of statement, with and without findings, against main. A branch that is not lower in
-all of them does not ship.
+all of them does not ship, unless it reports more: 1,000 `VALIDATE CONSTRAINT` in one statement
+take 14% more instructions for 1,000 findings instead of one.
 
 ## Findings
 
 Compared with main on the generated statements of #2333, with more `ALTER TABLE` actions,
-index commands and transactions. One difference is meant:
+index commands and transactions. No finding is lost but the first of these:
 
-```sql
--- one `missing-concurrently`, today two: PostgreSQL builds one index for both
-ALTER TABLE users ADD COLUMN handle TEXT UNIQUE PRIMARY KEY;
-```
+- `ADD COLUMN handle TEXT UNIQUE PRIMARY KEY` reports `missing-concurrently` once, because
+  PostgreSQL builds one index for both. Today it reports two.
+- Each `VALIDATE CONSTRAINT` of a statement under a lock is reported, not only the first.
+- An `ALTER TABLE` that sqlparser cannot read, or that writes `users *`, is judged.
+- `add-required-column` and `disable-trigger-all` name a table as the schema does: `users` for
+  `public.users`.
 
 ## Hosts and inputs
 

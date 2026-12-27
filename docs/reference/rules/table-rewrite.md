@@ -109,7 +109,7 @@ Of those that fit the same part of the SQL, the first is reported:
     - `...` contains `AS IDENTITY`
 - `ALTER TABLE <table> ADD COLUMN <column> <type> ...`
     - the table can hold rows, and the statement takes a lock on it that blocks writes
-    - `...` contains `STORED`
+    - `...` contains `AS STORED`
 - `ALTER TABLE <table> ADD COLUMN <column> <type> ...`
     - the table can hold rows, and the statement takes a lock on it that blocks writes
     - the default calls a volatile function

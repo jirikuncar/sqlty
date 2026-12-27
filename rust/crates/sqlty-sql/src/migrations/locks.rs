@@ -5,6 +5,8 @@ use std::fmt::{self, Write};
 use rustc_hash::FxHashMap;
 use sqlparser::ast::LockTableMode;
 
+use crate::rule_patterns::cut;
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Mode {
     Share,
@@ -63,10 +65,12 @@ impl On {
 impl fmt::Display for On {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            On::Table(name) | On::Index(name, _) => write!(f, "`{name}`"),
-            On::Indexes(table) => write!(f, "the indexes of `{table}`"),
-            On::TableOf(index) => write!(f, "the table of `{index}`"),
-            On::IndexesIn(Some(schema)) => write!(f, "the indexes of every table in `{schema}`"),
+            On::Table(name) | On::Index(name, _) => write!(f, "`{}`", cut(name)),
+            On::Indexes(table) => write!(f, "the indexes of `{}`", cut(table)),
+            On::TableOf(index) => write!(f, "the table of `{}`", cut(index)),
+            On::IndexesIn(Some(schema)) => {
+                write!(f, "the indexes of every table in `{}`", cut(schema))
+            }
             On::IndexesIn(None) => f.write_str("the indexes of every table"),
             On::Every => f.write_str("every table"),
         }
@@ -192,7 +196,7 @@ fn describe<'a>(locks: impl IntoIterator<Item = &'a Lock>, text: &mut String) {
         }
         let _ = write!(text, " blocks {blocks}");
         let _ = match first.on.owner() {
-            Some(Some(table)) => write!(text, " of `{table}`"),
+            Some(Some(table)) => write!(text, " of `{}`", cut(table)),
             Some(None) => write!(text, " of its table"),
             None => Ok(()),
         };

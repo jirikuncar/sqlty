@@ -1651,9 +1651,9 @@ fn a_message_cuts_a_long_name() {
 
 #[test]
 fn an_alter_table_sqlty_cannot_parse_is_judged_by_its_words() {
-    let baseline = "CREATE TABLE users (id bigint PRIMARY KEY, email varchar(9));";
-    let unread = "ALTER COLUMN email TYPE text COLLATE x";
     let long = "x".repeat(300);
+    let baseline = format!("CREATE TABLE users (id bigint PRIMARY KEY, email varchar(9)); CREATE TABLE {long} (id bigint);");
+    let unread = "ALTER COLUMN email TYPE text COLLATE x";
     #[rustfmt::skip]
     let cases = [
         ("ALTER TABLE".to_string(), vec![]),
@@ -1666,10 +1666,11 @@ fn an_alter_table_sqlty_cannot_parse_is_judged_by_its_words() {
         (format!("ALTER TABLE users {unread}, ADD CONSTRAINT k FOREIGN KEY (id) REFERENCES t (id)"), vec!["SHARE ROW EXCLUSIVE lock on `users` blocks writes while"]),
         (format!("BEGIN; LOCK TABLE users; ALTER TABLE users {unread}, VALIDATE CONSTRAINT k; COMMIT"), vec!["ACCESS EXCLUSIVE lock on `users` blocks reads and writes until `COMMIT`"]),
         (format!("ALTER TABLE users ALTER COLUMN email TYPE text USING lower('{long}')"), vec!["while `USING lower('xxx"]),
+        (format!("ALTER TABLE {long} SET LOGGED"), vec!["…` blocks reads and writes while `SET LOGGED`"]),
     ];
     for (sql, expected) in cases {
         let migration = format!("SET lock_timeout = '1s'; {sql};");
-        let found = check(baseline, &[&migration]).concat();
+        let found = check(&baseline, &[&migration]).concat();
         assert_eq!(found.len(), expected.len(), "{sql}\n{found:#?}");
         for (found, expected) in found.iter().zip(expected) {
             assert!(found.message.contains(expected), "{sql}\n{}", found.message);
@@ -1688,4 +1689,51 @@ fn every_lock_of_a_long_list_is_named() {
         "{found:#?}"
     );
     assert_eq!(found.len(), 2, "{found:#?}");
+}
+
+#[test]
+fn a_name_that_is_a_word_of_a_pattern_is_a_name() {
+    let baseline = "CREATE TABLE users (id bigint PRIMARY KEY, exclude int);";
+    #[rustfmt::skip]
+    let cases = [
+        ("ALTER TABLE users ADD COLUMN c bigint REFERENCES stored (id)", None),
+        ("ALTER TABLE users ADD COLUMN c int CONSTRAINT stored CHECK (c > 0)", None),
+        ("ALTER TABLE users ADD COLUMN c text COLLATE stored", None),
+        ("ALTER TABLE users ADD COLUMN c bigint REFERENCES app.unique (id)", None),
+        ("ALTER TABLE users ADD COLUMN c bigint DEFAULT f() REFERENCES stored (id)", Some("SQLTy cannot classify")),
+        ("ALTER TABLE users ADD COLUMN c bigint NOT NULL REFERENCES generated (id)", Some("as NOT NULL without a DEFAULT")),
+        ("ALTER TABLE users ADD COLUMN c bigint NOT NULL REFERENCES app.default (id)", Some("as NOT NULL without a DEFAULT")),
+        ("ALTER TABLE users ADD COLUMN c int CONSTRAINT generated NOT NULL", Some("as NOT NULL without a DEFAULT")),
+        ("ALTER TABLE users ADD COLUMN c int CONSTRAINT set DEFAULT 5 NOT NULL", None),
+        ("ALTER TABLE users ADD exclude text", None),
+        ("ALTER TABLE users ADD exclude boolean NOT NULL", Some("adding `exclude` as NOT NULL")),
+        ("ALTER TABLE users ADD EXCLUDE USING gist (id WITH =)", Some("while the exclusion constraint builds its index")),
+        ("ALTER TABLE users ADD EXCLUDE (id WITH =)", Some("while the exclusion constraint builds its index")),
+        ("REPACK app.concurrently", Some("while `REPACK` rewrites it")),
+        ("BEGIN; REINDEX TABLE CONCURRENTLY \"off\"; COMMIT", Some("refuses `CONCURRENTLY` inside a transaction")),
+        ("ALTER TABLE users * ADD COLUMN c int NOT NULL", Some("as NOT NULL without a DEFAULT")),
+    ];
+    for (sql, expected) in cases {
+        let migration = format!("SET lock_timeout = '1s'; {sql};");
+        let found = check(baseline, &[&migration]).concat();
+        let messages: Vec<&str> = found.iter().map(|found| &*found.message).collect();
+        assert_eq!(
+            messages.len(),
+            usize::from(expected.is_some()),
+            "{sql}\n{messages:#?}"
+        );
+        let named = |expected| messages.iter().any(|message| message.contains(expected));
+        assert!(expected.is_none_or(named), "{sql}\n{messages:#?}");
+    }
+}
+
+#[test]
+fn every_constraint_validated_under_a_lock_is_reported() {
+    let baseline = "CREATE TABLE users (id bigint);";
+    let migration = "SET lock_timeout = '1s'; BEGIN; ALTER TABLE users ADD CONSTRAINT a CHECK (id > 0) NOT VALID, ADD CONSTRAINT b CHECK (id > 1) NOT VALID; ALTER TABLE users VALIDATE CONSTRAINT a, VALIDATE CONSTRAINT b; COMMIT;";
+    let found = check(baseline, &[migration]).concat();
+    let scans = found
+        .iter()
+        .filter(|found| found.rule == Rule::ConstraintScan);
+    assert_eq!(scans.count(), 2, "{found:#?}");
 }

@@ -46,7 +46,7 @@ ALTER TABLE users ADD COLUMN created_at TIMESTAMPTZ DEFAULT now();
     - the table can hold rows, and the statement takes a lock on it that blocks writes
     - the default calls a function whose volatility SQLTy does not know
     - `<type>` is not `smallserial`, `serial2`, `serial`, `serial4`, `bigserial` or `serial8`
-    - `...` does not contain `AS IDENTITY` or `STORED`
+    - `...` does not contain `AS IDENTITY` or `AS STORED`
 
 <!-- /generated:patterns -->
 

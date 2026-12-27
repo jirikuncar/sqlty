@@ -20,7 +20,7 @@ use crate::rule_patterns::{
 
 type Unstable = (Volatility, String);
 
-const CONSTRAINTS: [&str; 6] = ["check", "foreign", "primary", "unique", "exclude", "not"];
+const CONSTRAINTS: [&str; 5] = ["check", "foreign", "primary", "unique", "not"];
 
 pub(super) struct Facts<'s, 'l> {
     pub(super) model: &'s Model,
@@ -374,10 +374,18 @@ fn enabled<'w>(words: &'w [&'w str]) -> impl Iterator<Item = &'w str> + Clone {
     let optional = words
         .first()
         .is_some_and(|head| is(head, "reindex") || is(head, "repack"));
+    let options = match optional && starts(words.get(1..).unwrap_or_default(), &["("]) {
+        true => words.iter().position(|word| *word == ")").unwrap_or(0),
+        false => 0,
+    };
     let values = words.iter().skip(1).map(Some).chain([None]);
-    let on = move |(_, value): &(_, Option<&&str>)| !(optional && value.is_some_and(|v| is_off(v)));
-    let enabled = words.iter().zip(values).filter(on);
-    enabled.map(|(word, _)| *word)
+    let on = move |(at, (_, value)): &(usize, (_, Option<&&str>))| {
+        *at >= options || !value.is_some_and(|value| is_off(value))
+    };
+    let mut qualified = qualified();
+    let enabled = words.iter().zip(values).enumerate().filter(on);
+    let enabled = enabled.map(|(_, (word, _))| *word);
+    enabled.filter(move |word| !(optional && qualified(word)))
 }
 
 fn depth(word: &str) -> i32 {
@@ -396,14 +404,24 @@ fn split<'w, 's>(words: &'w [&'s str]) -> impl Iterator<Item = &'w [&'s str]> {
     })
 }
 
+fn qualified() -> impl FnMut(&str) -> bool + Clone {
+    let mut dot = false;
+    move |word| {
+        let named = std::mem::replace(&mut dot, word == ".");
+        named || dot
+    }
+}
+
 fn outermost() -> impl FnMut(&&str) -> bool + Clone {
-    let (mut open, mut sets) = (0, false);
+    let (mut open, mut changes, mut sets) = (0, false, false);
+    let mut qualified = qualified();
     move |word| {
         let change = depth(word);
         open += change;
         let default = sets && is(word, "default");
-        sets = is(word, "set");
-        open == 0 && change == 0 && !default
+        sets = changes && is(word, "set");
+        changes = is(word, "delete") || is(word, "update");
+        !qualified(word) && open == 0 && change == 0 && !default
     }
 }
 
@@ -422,7 +440,8 @@ fn canonical<'w>(words: &'w [&'w str]) -> [&'w [&'w str]; 4] {
     let skipped = if starts(rest, &["constraint"]) { 2 } else { 0 };
     let rest = rest.get(skipped..).unwrap_or_default();
     let constraint = |word: &&str| CONSTRAINTS.iter().any(|known| is(word, known));
-    match rest.first().is_some_and(constraint) {
+    let excludes = starts(rest, &["exclude", "("]) || starts(rest, &["exclude", "using"]);
+    match excludes || rest.first().is_some_and(constraint) {
         true => [verb, rest, &[], &[]],
         false => {
             let rest = after(rest, &["column"]);

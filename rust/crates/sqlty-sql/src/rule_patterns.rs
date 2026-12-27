@@ -358,7 +358,11 @@ fn shorten(message: &mut String, start: usize) {
     }
 }
 
-fn cut(text: Cow<str>) -> Cow<str> {
+pub(crate) fn cut<'t>(text: impl Into<Cow<'t, str>>) -> Cow<'t, str> {
+    let text = text.into();
+    if text.len() <= QUOTED {
+        return text;
+    }
     let end = text.char_indices().nth(QUOTED).map(|(end, _)| end);
     match end.and_then(|end| text.split_at_checked(end)) {
         Some((start, _)) => format!("{start}…").into(),
