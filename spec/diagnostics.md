@@ -71,10 +71,13 @@ Verified by: tests/mdtest/check/migrations/pattern_rules.md, tests/mdtest/check/
 r[diagnostics.rules.patterns.subjects]
 `ALTER TABLE __table ...` MUST match each action of the statement by itself, `IF EXISTS`,
 `ONLY` and the name of a constraint left out. `partition` matches each partition with bounds
-that a statement creates or attaches, when its table has a default partition. An option of
+that a statement creates or attaches, when its table has a default partition. `query UPDATE`
+and `query DELETE` match each such statement of a query, one in a CTE too, by its target and
+its `WHERE`. `policy` matches each `USING` and `WITH CHECK` of a policy as the last migration
+leaves it; `__rest` is then the names and strings its expression reads. An option of
 `REINDEX` or `REPACK` that is turned off counts as absent. An action is matched in a statement
 SQLTy cannot parse too, with the conditions its words decide.
-Verified by: tests/mdtest/check/migrations/pattern_facts.md
+Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/missing_where.md, tests/mdtest/check/policies.md, tests/mdtest/check/migrations/backfills.md
 
 r[diagnostics.rules.patterns.facts]
 `when` MUST list conditions of the statement or action, all of which hold, and a condition in
