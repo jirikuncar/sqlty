@@ -57,7 +57,7 @@ fn a_page_becomes_a_variant_and_its_tables() {
 fn a_page_is_kept_without_the_markers_of_its_generated_section() {
     let marked = PAGE.replace(
         "Something.\n",
-        "Something.\n\n<!-- generated:patterns -->\n## What it matches\n<!-- /generated:patterns -->\n",
+        "Something.\n\n<!-- generated:patterns -->\n## What it matches\n\n<!-- /generated:patterns -->\n",
     );
     let code = compile(&[page("chasm-join.md", &marked)]).expect("compiles");
     assert!(

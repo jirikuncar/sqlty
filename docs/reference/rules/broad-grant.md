@@ -32,7 +32,7 @@ GRANT ALL ON users TO app;
 <!-- generated:patterns -->
 ## What it matches
 
-The first of these that fits is reported:
+Of those that fit the same part of the SQL, the first is reported:
 
 - `GRANT <privileges> ON TABLE <objects> TO PUBLIC`, `GRANT <privileges> ON ALL TABLES IN SCHEMA <objects> TO PUBLIC` or `GRANT <privileges> ON <objects> TO PUBLIC`
 - `GRANT ALL ON TABLE <objects> TO <roles>` or `GRANT ALL ON ALL TABLES IN SCHEMA <objects> TO <roles>`

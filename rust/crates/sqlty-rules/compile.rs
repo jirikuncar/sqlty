@@ -74,11 +74,16 @@ pub fn compile(pages: &[(String, String)]) -> Result<String, String> {
 }
 
 fn without_markers(text: &str) -> String {
-    let marker =
-        |line: &&str| line.starts_with("<!-- generated:") || line.starts_with("<!-- /generated:");
-    text.split_inclusive('\n')
-        .filter(|line| !marker(line))
-        .collect()
+    let mut lines = text.split_inclusive('\n').peekable();
+    let mut kept = String::with_capacity(text.len());
+    while let Some(line) = lines.next() {
+        if line.starts_with("<!-- /generated:") {
+            lines.next_if_eq(&"\n");
+        } else if !line.starts_with("<!-- generated:") {
+            kept.push_str(line);
+        }
+    }
+    kept
 }
 
 fn parse<'a>(file: &'a str, text: &'a str) -> Result<Page<'a>, String> {

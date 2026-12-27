@@ -34,7 +34,7 @@ ALTER TABLE orders ENABLE TRIGGER ALL;
 ## What it matches
 
 - `ALTER TABLE <table> DISABLE TRIGGER ALL`
-    - `<table>` is a table with a foreign key, or that SQLTy does not know, which these migrations do not create
+    - `<table>` is a table that can hold rows (not one these migrations create and leave empty) with a foreign key to or from it, or that SQLTy does not know
 
 <!-- /generated:patterns -->
 

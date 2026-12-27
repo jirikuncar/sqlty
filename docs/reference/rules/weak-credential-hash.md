@@ -34,13 +34,13 @@ q = SQL("--sql\nSELECT id FROM users WHERE password_hash = md5(%s)")
 <!-- generated:patterns -->
 ## What it matches
 
-The first of these that fits is reported:
+Of those that fit the same part of the SQL, the first is reported:
 
 - a comparison `<column> = <value>` or `<column> <> <value>`
-    - `<column>` is `*password*` or `*passwd*`
+    - `<column>` contains `password` or `passwd`
     - `<value>` contains `md5(...)`, `sha1(...)`, `digest(<data>, 'md5')` or `digest(<data>, 'sha1')`, at any depth
 - a written column `<column> = <value>`
-    - `<column>` is `*password*` or `*passwd*`
+    - `<column>` contains `password` or `passwd`
     - `<value>` contains `md5(...)`, `sha1(...)`, `digest(<data>, 'md5')` or `digest(<data>, 'sha1')`, at any depth
 
 <!-- /generated:patterns -->

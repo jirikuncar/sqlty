@@ -48,7 +48,7 @@ The rule's page lists its patterns in words, from the file and the last column b
 | `primary-key` | `__name` of a `column` | A single-column primary key that references no table and is no array |
 | `identity` | `__name` of a `column` | A `GENERATED ... AS IDENTITY` column that is no array |
 | `scalar` | `__name` of a `column` | A column that is no array |
-| `existing` | `__table` of a statement | A table these migrations do not create |
-| `referencing` | `__table` of a statement | A table with a foreign key, or that SQLTy does not know, which these migrations do not create |
-| `referenced` | `__tables` of a statement | A list with a table that a foreign key references, or that SQLTy does not know, unless these migrations create them all |
+| `existing` | `__table` of a statement | A table that can hold rows: not one these migrations create and leave empty |
+| `referencing` | `__table` of a statement | A table that can hold rows (not one these migrations create and leave empty) with a foreign key to or from it, or that SQLTy does not know |
+| `referenced` | `__tables` of a statement | A list with a table that a foreign key references, or that SQLTy does not know, unless these migrations create them all and leave them empty |
 | `always-true` | `__expr` of a `CHECK` | An expression that is true or null for every row |

@@ -36,7 +36,7 @@ q = SQL("--sql\nSET ROLE admin")
 <!-- generated:patterns -->
 ## What it matches
 
-The first of these that fits is reported:
+Of those that fit the same part of the SQL, the first is reported:
 
 - `SET ROLE <role>`, `SET SESSION ROLE <role>`, `SET SESSION AUTHORIZATION <role>`, `SET role = <role>`, `SET SESSION role = <role>`, `SET "role" = <role>` or `SET SESSION "role" = <role>`
     - `<role>` is not `NONE`, `'none'` or `DEFAULT`

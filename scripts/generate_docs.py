@@ -21,7 +21,7 @@ import tomllib
 from collections.abc import Callable, Iterable
 from functools import partial
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import NamedTuple, TypedDict
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "docs" / "reference"
@@ -422,6 +422,19 @@ def drivers_blocks() -> dict[str, str]:
 
 
 PATTERNS = ROOT / "rust/crates/sqlty-sql/patterns"
+Pattern = TypedDict(
+    "Pattern",
+    {
+        "match": str | list[str],
+        "where": dict[str, str | list[str]],
+        "except": dict[str, list[str]],
+        "contains": list[str],
+        "lacks": list[str],
+        "message": str,
+        "fix": dict[str, str],
+    },
+    total=False,
+)
 SUBJECTS = {
     "column": "a column",
     "function": "a call",
@@ -457,13 +470,18 @@ def _or(items: list[str]) -> str:
     return " or ".join(filter(None, [", ".join(items[:-1]), items[-1]]))
 
 
-def pattern_section(pattern: dict[str, Any]) -> str:
+def _allowed(allowed: str | list[str]) -> str:
+    if isinstance(allowed, str):
+        return f"is {_conditions()[allowed]}"
+    verb = "contains" if allowed[0].startswith("*") else "is"
+    return f"{verb} {_or([_sql(value.strip('*')) for value in allowed])}"
+
+
+def pattern_section(pattern: Pattern) -> str:
     match = pattern["match"]
     shapes = [match] if isinstance(match, str) else match
-    conditions = _conditions()
     lines = [
-        f"{_sql(f'__{name}')} is "
-        + (conditions[allowed] if isinstance(allowed, str) else _or([_sql(v) for v in allowed]))
+        f"{_sql(f'__{name}')} {_allowed(allowed)}"
         for name, allowed in pattern.get("where", {}).items()
     ]
     nested = shapes[0].startswith(("compare ", "assign "))
@@ -482,9 +500,12 @@ def pattern_section(pattern: dict[str, Any]) -> str:
     return head + "".join(f"    - {line}\n" for line in lines)
 
 
+ORDER = "Of those that fit the same part of the SQL, the first is reported:\n\n"
+
+
 def pattern_blocks(path: Path) -> dict[str, str]:
     patterns = tomllib.loads(path.read_text())["pattern"]
-    order = "The first of these that fits is reported:\n\n" if len(patterns) > 1 else ""
+    order = ORDER if len(patterns) > 1 else ""
     sections = "".join(map(pattern_section, patterns))
     return {"patterns": f"## What it matches\n\n{order}{sections}\n"}
 

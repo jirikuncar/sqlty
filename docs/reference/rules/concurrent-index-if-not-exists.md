@@ -30,9 +30,12 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS users_email ON users (email);
 ## What it matches
 
 - `CREATE INDEX CONCURRENTLY IF NOT EXISTS ON <table>`
-    - `<table>` is a table these migrations do not create
+    - `<table>` is a table that can hold rows: not one these migrations create and leave empty
 
 <!-- /generated:patterns -->
+
+The pattern leaves out what makes no difference: `UNIQUE`, the name of the index and what
+follows the table.
 
 ## Why is this bad?
 

@@ -33,9 +33,11 @@ TRUNCATE users CASCADE;
 ## What it matches
 
 - `TRUNCATE <tables> CASCADE`
-    - `<tables>` is a list with a table that a foreign key references, or that SQLTy does not know, unless these migrations create them all
+    - `<tables>` is a list with a table that a foreign key references, or that SQLTy does not know, unless these migrations create them all and leave them empty
 
 <!-- /generated:patterns -->
+
+`ONLY` and `RESTART IDENTITY` make no difference.
 
 ## Why is this bad?
 

@@ -31,7 +31,7 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id BIGINT NOT NULL);
 <!-- generated:patterns -->
 ## What it matches
 
-The first of these that fits is reported:
+Of those that fit the same part of the SQL, the first is reported:
 
 - a column `<name> <type>`
     - `<type>` is `smallserial`, `serial2`, `serial`, `serial4`, `bigserial` or `serial8`

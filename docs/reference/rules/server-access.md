@@ -36,7 +36,7 @@ c = SQL("--sql\nCOPY users FROM PROGRAM 'curl https://example.com/users.csv'")
 <!-- generated:patterns -->
 ## What it matches
 
-The first of these that fits is reported:
+Of those that fit the same part of the SQL, the first is reported:
 
 - `COPY <source> FROM PROGRAM <command>` or `COPY <source> TO PROGRAM <command>`
 - `COPY <source> FROM <file>` or `COPY <source> TO <file>`

@@ -121,14 +121,14 @@ def test_a_pattern_of_an_expression_is_described_in_words() -> None:
     section = _script("generate_docs").pattern_section(
         {
             "match": "compare __column = __value",
-            "where": {"column": ["*password*"]},
+            "where": {"column": ["*password*", "*passwd*"]},
             "contains": ["md5(__rest)"],
             "message": "unused",
         }
     )
     assert section.splitlines() == [
         "- a comparison `<column> = <value>`",
-        "    - `<column>` is `*password*`",
+        "    - `<column>` contains `password` or `passwd`",
         "    - `<value>` contains `md5(...)`, at any depth",
     ]
 
