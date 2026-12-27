@@ -361,11 +361,15 @@ def scaling_queries(parts: int) -> dict[str, str]:
     columns = ", ".join(terms("c#", range(parts)))
     half = parts // 2
     where = terms("c# IS NULL", range(half)) + terms("c# = 1", range(half, parts))
+    compared = "c0 = 1" + " = true" * parts
+    proven = " + ".join(["c0"] * parts)
     joins = " ".join(f"JOIN chain t{i} ON t{i}.id = t{i - 1}.next" for i in range(1, parts))
     return {
         "joins": f"SELECT SUM(t0.next) FROM chain t0 {joins}",
         "facts": f"SELECT {columns} FROM wide WHERE {' AND '.join(where)}",
         "rollup": f"SELECT {columns} FROM wide GROUP BY ROLLUP ({columns})",
+        "compared": f"SELECT {compared} FROM wide WHERE ({compared}) IS NOT NULL",
+        "proven": f"SELECT {proven} FROM wide WHERE ({proven}) IS NOT NULL",
         "case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $#', range(1, parts)))} END FROM wide",
         "mixed_case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $# WHEN c# = 2 THEN c#', range(1, parts // 2)))} END FROM wide",
     }
