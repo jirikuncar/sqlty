@@ -153,6 +153,23 @@ SELECT legacy_ref FROM order_refs
 -- inferred: tuple[str | None]
 ```
 
+## A view written before its table
+
+The view is created with the table it waits for, after the `CASCADE`.
+
+`schema.sql`:
+
+```sql
+CREATE VIEW late_ids AS SELECT id FROM late;
+DROP TABLE IF EXISTS late CASCADE;
+CREATE TABLE late (id BIGINT PRIMARY KEY);
+```
+
+```sql
+SELECT id FROM late_ids
+-- inferred: tuple[int]
+```
+
 ## Other databases
 
 MySQL accepts `CASCADE` and ignores it.

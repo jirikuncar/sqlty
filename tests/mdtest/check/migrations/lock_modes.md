@@ -60,6 +60,7 @@ SET lock_timeout = '1s';
 ALTER TABLE users ADD CONSTRAINT users_email_set CHECK (email <> '');
 -- error: [constraint-scan] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while `SET NOT NULL` scans it for NULLs"
 ALTER TABLE users ALTER COLUMN email SET NOT NULL;
+-- error: [rejected-migration] "PostgreSQL refuses to change the type of `team_id` of `users`: materialized view `team_sizes` reads it"
 -- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while changing `team_id` to TEXT rewrites it"
 ALTER TABLE users ALTER COLUMN team_id TYPE TEXT;
 -- error: [missing-concurrently] "ACCESS EXCLUSIVE lock on `team_sizes` blocks reads and writes"

@@ -23,7 +23,7 @@ CREATE VIEW customer_count AS SELECT count(*) AS n FROM customers;
 
 ```sql migration
 SET lock_timeout = '1s';
--- error: [rejected-migration] "PostgreSQL refuses to drop `legacy_ref` of `orders`: view `order_refs` reads it; drop or replace the view first, or add `CASCADE` to drop it too"
+-- error: [rejected-migration] "PostgreSQL refuses to drop `legacy_ref` of `orders`: view `order_refs` reads it, and 1 more object depends on it; drop them first, or add `CASCADE` to drop them too"
 ALTER TABLE orders DROP COLUMN legacy_ref;
 ALTER TABLE orders DROP COLUMN note;
 ```
@@ -38,7 +38,7 @@ SET lock_timeout = '1s';
 -- error: [rejected-migration] "PostgreSQL refuses to drop `id` of `customers`: foreign key `orders_customer` of `orders` references it; drop the foreign key first, or add `CASCADE` to drop it too"
 -- error: [drop-primary-key] "`customers` is left without a replica identity"
 ALTER TABLE customers DROP COLUMN id;
--- error: [rejected-migration] "PostgreSQL refuses to drop `id` of `orders`: foreign key `orders_parent` of `orders` references it, and 1 more object depends on it"
+-- error: [rejected-migration] "PostgreSQL refuses to drop `id` of `orders`: foreign key `orders_parent` of `orders` references it, and 2 more objects depend on it"
 -- error: [drop-primary-key] "`orders` is left without a replica identity"
 ALTER TABLE orders DROP COLUMN id;
 ALTER TABLE orders DROP COLUMN parent_id;
@@ -52,9 +52,9 @@ ALTER TABLE orders DROP COLUMN parent_id;
 SET lock_timeout = '1s';
 -- error: [rejected-migration] "PostgreSQL refuses to drop `customers`: foreign key `orders_customer` of `orders` references it, and 1 more object depends on it; drop them first, or add `CASCADE` to drop them too"
 DROP TABLE customers;
--- error: [rejected-migration] "PostgreSQL refuses to drop `orders`: view `order_refs` reads it"
+-- error: [rejected-migration] "PostgreSQL refuses to drop `orders`: view `order_refs` reads it, and 1 more object depends on it"
 DROP TABLE IF EXISTS orders RESTRICT;
--- error: [rejected-migration] "PostgreSQL refuses to drop `order_refs`: view `ref_ids` reads it"
+-- error: [rejected-migration] "PostgreSQL refuses to drop `order_refs`: view `ref_ids` reads it; drop or replace the view first, or add `CASCADE` to drop it too"
 DROP VIEW order_refs;
 ```
 
@@ -85,6 +85,56 @@ ALTER TABLE orders DROP COLUMN legacy_ref CASCADE;
 ALTER TABLE orders DROP COLUMN code;
 ```
 
+## Several actions in one statement
+
+PostgreSQL runs them in written order, so a key dropped after the column still blocks it.
+
+```sql migration
+SET lock_timeout = '1s';
+DROP VIEW order_refs, ref_ids;
+-- error: [drop-primary-key] "`orders` is left without a replica identity"
+ALTER TABLE orders DROP CONSTRAINT orders_parent, DROP COLUMN id;
+```
+
+```sql migration
+SET lock_timeout = '1s';
+DROP VIEW order_refs, ref_ids;
+-- error: [rejected-migration] "PostgreSQL refuses to drop `id` of `orders`: foreign key `orders_parent` of `orders` references it; drop the foreign key first, or add `CASCADE` to drop it too"
+-- error: [drop-primary-key] "`orders` is left without a replica identity"
+ALTER TABLE orders DROP COLUMN id, DROP COLUMN parent_id;
+```
+
+## Dependents that went another way
+
+Dropping the referenced key with `CASCADE` drops the foreign key, a schema takes its views, and a
+`DO` block may have dropped anything created before it.
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [drop-primary-key] "`customers` is left without a replica identity"
+ALTER TABLE customers DROP CONSTRAINT customers_pkey CASCADE;
+ALTER TABLE customers DROP COLUMN id;
+```
+
+```sql migration
+SET lock_timeout = '1s';
+-- error:
+CREATE SCHEMA reports;
+CREATE VIEW reports.notes AS SELECT note FROM orders;
+DROP SCHEMA reports CASCADE;
+ALTER TABLE orders DROP COLUMN note;
+DO $$ BEGIN DROP VIEW order_refs CASCADE; END $$;
+ALTER TABLE orders DROP COLUMN legacy_ref;
+```
+
+```sql migration
+SET lock_timeout = '1s';
+DO $$ BEGIN NULL; END $$;
+CREATE VIEW notes AS SELECT note FROM orders;
+-- error: [rejected-migration] "PostgreSQL refuses to drop `note` of `orders`: view `notes` reads it"
+ALTER TABLE orders DROP COLUMN note;
+```
+
 ## Changing the type of a column a view reads
 
 `cannot alter type of a column used by a view or rule`, even for a change that rewrites nothing
@@ -92,7 +142,7 @@ and with `USING`.
 
 ```sql migration
 SET lock_timeout = '1s';
--- error: [rejected-migration] "PostgreSQL refuses to change the type of `code` of `orders`: view `order_refs` reads it; drop the view first and create it again after"
+-- error: [rejected-migration] "PostgreSQL refuses to change the type of `code` of `orders`: view `order_refs` reads it, and 1 more object depends on it; drop them first and create them again after"
 ALTER TABLE orders ALTER COLUMN code TYPE TEXT;
 -- error: [rejected-migration] "PostgreSQL refuses to change the type of `code` of `orders`: view `order_refs` reads it"
 ALTER TABLE orders ALTER COLUMN code TYPE TEXT USING code::text;
@@ -120,6 +170,29 @@ ALTER TABLE orders ALTER COLUMN paid TYPE INTEGER;
 ALTER TABLE orders ALTER COLUMN tags TYPE INTEGER[];
 ```
 
+## A conversion that does not exist
+
+PostgreSQL has no cast from `BOOLEAN` to `TIMESTAMP` at all, so `USING paid::TIMESTAMP` fails too.
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [rejected-migration] "PostgreSQL refuses to change `paid` of `orders` from BOOLEAN to TIMESTAMP: no cast does it; add a `USING` expression that converts it"
+-- error: [table-rewrite] "while changing `paid` to TIMESTAMP rewrites it"
+ALTER TABLE orders ALTER COLUMN paid TYPE TIMESTAMP;
+```
+
+## A view and a missing cast
+
+Either stops the migration, so both are reported.
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [rejected-migration] "PostgreSQL refuses to change the type of `legacy_ref` of `orders`: view `order_refs` reads it"
+-- error: [rejected-migration] "PostgreSQL refuses to change `legacy_ref` of `orders` from TEXT to INTEGER"
+-- error: [table-rewrite] "while changing `legacy_ref` to INTEGER rewrites it"
+ALTER TABLE orders ALTER COLUMN legacy_ref TYPE INTEGER;
+```
+
 ## A cast that exists
 
 Numbers convert to each other and every type converts to `TEXT`; whether the values fit is not
@@ -142,9 +215,23 @@ ALTER TABLE orders ALTER COLUMN note TYPE INTEGER USING note::integer;
 ```sql migration
 SET lock_timeout = '1s';
 CREATE TYPE feeling AS ENUM ('ok', 'sad');
--- error: [rejected-migration] "PostgreSQL refuses to change `mood` of `orders` from mood to feeling"
+-- error: [rejected-migration] "PostgreSQL refuses to change `mood` of `orders` from mood to feeling: no cast does it automatically; add `USING mood::TEXT::feeling`"
 -- error: [table-rewrite] "while changing `mood` to feeling rewrites it"
 ALTER TABLE orders ALTER COLUMN mood TYPE feeling;
+```
+
+## Replacing an enum
+
+A renamed enum is still the column's type; the new one of the old name is another.
+
+```sql migration
+SET lock_timeout = '1s';
+ALTER TYPE mood RENAME TO mood_old;
+ALTER TABLE orders ALTER COLUMN mood TYPE mood_old;
+CREATE TYPE mood AS ENUM ('ok', 'sad', 'calm');
+-- error: [rejected-migration] "add `USING mood::TEXT::mood`"
+-- error: [table-rewrite] "while changing `mood` to mood rewrites it"
+ALTER TABLE orders ALTER COLUMN mood TYPE mood;
 ```
 
 ## A type SQLTy does not judge

@@ -170,7 +170,7 @@ the rest of the schema loaded.
 Verified by: tests/mdtest/postgres/schema/alter_table.md, tests/mdtest/postgres/schema/functions.md, tests/mdtest/postgres/schema/inheritance.md, tests/mdtest/postgres/schema/search_path.md, tests/mdtest/postgres/schema/unsupported_syntax.md
 
 r[sql.schema.drop-index]
-`DROP INDEX` MUST remove the index it names, with or without `CONCURRENTLY` and `IF EXISTS`, so
+`DROP INDEX` MUST remove the index it names, unless a constraint owns it, with or without `CONCURRENTLY` and `IF EXISTS`, so
 that a query relying on it is judged as after a plain `DROP INDEX`
 (`r[sql.writes.conflict-target]`).
 Verified by: tests/mdtest/check/conflict_targets.md
@@ -179,18 +179,21 @@ r[sql.schema.drop-cascade]
 In `postgres` and `cockroachdb`, `DROP TABLE`, `DROP VIEW`, `DROP MATERIALIZED VIEW` and `ALTER
 TABLE ... DROP COLUMN` with `CASCADE` MUST also remove the views and materialized views that
 read (`r[sql.schema.view-reads]`) what is dropped, and in turn those that read a removed view. A
-view SQLTy cannot tell reads it stays, as it does without `CASCADE`. In other dialects
+view SQLTy cannot tell reads it stays, as it does without `CASCADE`, and so do inheritance
+children, partitions and the views that read only those. A view that waits for a table defined
+later is created with that table, so a `CASCADE` before then does not remove it. In other dialects
 `CASCADE` MUST NOT remove a view.
 Verified by: tests/mdtest/postgres/schema/drop_cascade.md
 
 r[sql.schema.view-reads]
 A view reads each table or view its query names, in any subquery or CTE, and each column of them
 that any clause names or joins on (`USING`, `NATURAL JOIN`), or that `*` expanded to when the
-view was created: a column added later is not read. `count(*)` and a whole-row reference (`SELECT
-u FROM users u`) read no column. A renamed table, column or view MUST stay read under its new
+view was created: a column added to the table after that is not read. `count(*)` and a whole-row reference (`SELECT
+u FROM users u`) read no column. A renamed table or column MUST stay read under its new
 name, and `CREATE OR REPLACE VIEW` replaces what the view reads. A view that does not parse
 reads nothing, and a name SQLTy cannot resolve to one column reads no column. Finding what a
-schema's views read MUST cost linear time in the size of the schema.
+schema's views read MUST cost linear time in the size of the schema with each `*` expanded,
+within the caps of `r[sql.schema.linear]`.
 Verified by: tests/mdtest/postgres/schema/drop_cascade.md, tests/mdtest/check/migrations/rejected.md
 
 r[sql.schema.builtin]

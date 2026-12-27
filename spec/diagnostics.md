@@ -197,24 +197,38 @@ Verified by: tests/mdtest/check/migrations/rejected.md, docs/reference/rules/rej
 
 r[diagnostics.migrations.rejected.dependents]
 Without `CASCADE`, `DROP TABLE`, `DROP VIEW` and `DROP MATERIALIZED VIEW` MUST be reported when a
-view reads (`r[sql.schema.view-reads]`) the relation, or a foreign key of another table references the table, unless
-the same statement drops that view or table too; `DROP COLUMN` when a view reads the column or a
-foreign key references it, one of the same table included. `ALTER COLUMN ... TYPE` MUST be
-reported when a view reads the column, whatever the new type and `USING`. One diagnostic is
-reported per dropped relation or changed column. It names the first dependent in the order the migrations created them, foreign keys before
-views, and counts the rest. A foreign key SQLTy cannot name is `a foreign key of` its table.
-With `CASCADE` nothing is reported, and the dependents are gone for later statements. Only
-dependents the migrations create are known: one defined only in `schema` MUST NOT be reported.
+view reads (`r[sql.schema.view-reads]`) the relation, or a foreign key of another table references
+the table, unless the same statement drops that view or table too; `DROP COLUMN` when a view reads
+the column or a foreign key references it, one of the same table included. `ALTER COLUMN ... TYPE`
+MUST be reported when a view reads the column, whatever the new type and `USING`. The actions of
+one `ALTER TABLE` are judged in written order, each after the earlier ones. One diagnostic is
+reported per dropped relation or column and per changed column. It names the first direct
+dependent in the order the migrations created them, foreign keys before views, a materialized view
+as such, and counts every other object that depends on it, through other views included. A foreign
+key SQLTy cannot name is `a foreign key of` its table.
+Verified by: tests/mdtest/check/migrations/rejected.md
+
+r[diagnostics.migrations.rejected.gone]
+A dependent an earlier statement dropped MUST NOT be reported: by name, by a `CASCADE` of what it
+depends on (a table, view, column or the key a foreign key references), or with its schema by
+`DROP SCHEMA ... CASCADE`. Nor MUST one created before a `DO` or `CALL`, which may have dropped it.
+Only dependents the migrations create are known: one defined only in `schema` MUST NOT be reported,
+nor an inheritance child or a partition of a dropped table, or a view that reads only that child or
+partition.
 Verified by: tests/mdtest/check/migrations/rejected.md
 
 r[diagnostics.migrations.rejected.cast]
 `ALTER COLUMN ... TYPE` without `USING` MUST be reported when PostgreSQL has no implicit or
 assignment cast from the column's type to the new one: none in `pg_cast.dat` of the newest
-release, and the new type is not a string type, to which every type converts. Arrays are
-judged by their element types, and an array and a scalar have no cast, except to a string type.
-An enum the migrations create has a cast only to itself and to a string type. A column whose
-type is unknown, a type that is neither built in nor such an enum (a domain, an extension's
-type), and any change after a `CREATE CAST` MUST NOT be reported.
+release, and the new type is not `text`, `varchar`, `char(n)`, `bpchar` or `name`, to which every
+type converts. Arrays are judged by their element types, and an array and a scalar have no cast,
+except to one of those string types. An enum the migrations create has a cast only to itself and
+to a string type; it stays the same type through a rename, and a later type of its old name is
+another. A column whose type is unknown, a type that is neither built in nor such an enum (a
+domain, an extension's type), and any change after a `CREATE CAST` MUST NOT be reported. The fix is
+`USING column::type` when that conversion exists (`pg_cast.dat` has an explicit cast, or the
+column's type is a string type), `USING column::TEXT::type` between enums, and otherwise a `USING`
+expression left to the author. A column that a view also reads gets both diagnostics.
 Verified by: tests/mdtest/check/migrations/rejected.md, docs/reference/rules/rejected-migration.md
 
 r[diagnostics.migrations.default-volatility]

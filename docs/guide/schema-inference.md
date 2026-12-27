@@ -457,7 +457,8 @@ triggers, partitions, tablespaces) never do this. `sqlty check` warns about each
 table or type it had to leave unknown, and about each statement it cannot read that
 would set a key, a check, `NOT NULL`, a default or a type: such a statement is
 ignored, so the columns keep what the earlier statements gave them.
-`ALTER VIEW`, `DROP ... CASCADE` of dependent views and
+In the `postgres` and `cockroachdb` dialects, `DROP ... CASCADE` of a table, view or
+column also drops the views that read it. `ALTER VIEW` and
 `ALTER SCHEMA ... RENAME` are not followed. Views are analyzed against the
 tables as they are where the view is created.
 

@@ -70,6 +70,6 @@ rejected-migration = "warn"
 
 Judged by [`sqlty breaking`](../../guide/breaking-changes.md#migrations-that-lock-tables)
 in the `postgres` dialect, on the statements of `migrations` that the `--against` baseline does
-not have. Only views and foreign keys the migrations create are known; a generated column, a
-policy, a trigger or a function that uses the column is not judged, nor is a `DEFAULT` that does
+not have. Only views and foreign keys the migrations create are known; a partition, an
+inheritance child, a generated column, a policy, a trigger or a function that uses the column is not judged, nor is a `DEFAULT` that does
 not convert to the new type. `-- sqlty: ignore[rejected-migration]` on the first line of a statement, or alone on its line above the statement, drops it.
