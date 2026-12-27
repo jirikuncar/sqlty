@@ -22,22 +22,18 @@ pub(crate) enum Class {
     Opening,
 }
 
-const fn classify(byte: u8) -> Class {
-    match byte {
-        b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' => Class::Space,
-        b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | 0x80.. => Class::Word,
-        b'/' | b'*' | b'-' | b'#' | b'\'' | b'"' | b'`' => Class::Opening,
-        b'$' => Class::Dollar,
-        _ => Class::Punct,
-    }
-}
-
 static CLASSES: [Class; 256] = {
     let mut classes = [Class::Punct; 256];
     let mut slots: &mut [Class] = &mut classes;
     let mut byte = 0u8;
     while let [slot, rest @ ..] = slots {
-        *slot = classify(byte);
+        *slot = match byte {
+            b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' => Class::Space,
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | 0x80.. => Class::Word,
+            b'/' | b'*' | b'-' | b'#' | b'\'' | b'"' | b'`' => Class::Opening,
+            b'$' => Class::Dollar,
+            _ => Class::Punct,
+        };
         slots = rest;
         byte = byte.wrapping_add(1);
     }
