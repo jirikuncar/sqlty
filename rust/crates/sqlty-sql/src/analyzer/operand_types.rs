@@ -70,28 +70,13 @@ fn is_comparison(op: &BinaryOperator) -> bool {
 }
 
 pub(super) fn reads_unknown(expr: &Expr) -> bool {
-    let mut found = false;
-    let _ = expr.visit(&mut UnknownFinder(&mut found));
-    found
+    !unknown_under(expr).is_empty()
 }
 
-struct UnknownFinder<'a>(&'a mut bool);
-
-impl Visitor for UnknownFinder<'_> {
-    type Break = ();
-
-    fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-        *self.0 = true;
-        ControlFlow::Break(())
-    }
-
-    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        if is_unknown(expr) {
-            *self.0 = true;
-            return ControlFlow::Break(());
-        }
-        ControlFlow::Continue(())
-    }
+fn unknown_under(root: &Expr) -> FxHashSet<*const Expr> {
+    let mut marks = UnknownMarks::default();
+    let _ = root.visit(&mut marks);
+    marks.found
 }
 
 pub(super) struct Unknowns<'e> {
@@ -106,11 +91,7 @@ impl<'e> Unknowns<'e> {
     }
 
     fn known(&self, left: &Expr, right: &Expr) -> bool {
-        let found = self.found.get_or_init(|| {
-            let mut marks = UnknownMarks::default();
-            let _ = self.root.visit(&mut marks);
-            marks.found
-        });
+        let found = self.found.get_or_init(|| unknown_under(self.root));
         ![left, right]
             .iter()
             .any(|expr| found.contains(&std::ptr::from_ref(*expr)))
