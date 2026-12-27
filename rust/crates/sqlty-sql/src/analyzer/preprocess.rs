@@ -9,7 +9,7 @@ use sqlparser::ast::{
     Statement, TableFactor, Value, ValueWithSpan, Values, Visit, VisitMut, Visitor, VisitorMut,
 };
 use sqlparser::keywords::Keyword;
-use sqlparser::parser::Parser;
+use sqlparser::parser::{Parser, ParserError};
 use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::ast::selects_into;
@@ -340,6 +340,7 @@ pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> 
         if matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
             return checked(vec![stmt], &sql, SqlDialect::POSTGRES).map(|read| read.stmts);
         }
+        discard(vec![stmt]);
         let at = parser.index();
         let mut hint =
             Parser::new(dialect.as_ref()).with_tokens_with_locations(tokens[at..].to_vec());
@@ -476,13 +477,17 @@ pub(super) const MAX_DEPTH: usize = 1000;
 const PARSE_RED_ZONE: usize = 2 << 20;
 const PARSE_SEGMENT: usize = 8 << 20;
 const PARSE_STACK_PER_BYTE: usize = 64;
-const MAX_PARSE_STACK: usize = 512 << 20;
+const MAX_PARSED: usize = 8 << 20;
 
-fn on_parse_stack<T>(sql: &str, parse: impl FnOnce() -> T) -> T {
-    let dropped = sql
-        .len()
-        .saturating_mul(PARSE_STACK_PER_BYTE)
-        .min(MAX_PARSE_STACK);
+fn on_parse_stack<T>(
+    sql: &str,
+    parse: impl FnOnce() -> Result<T, ParserError>,
+) -> Result<T, ParserError> {
+    if sql.len() > MAX_PARSED {
+        let limit = format!("SQL is longer than {} MiB", MAX_PARSED >> 20);
+        return Err(ParserError::ParserError(limit));
+    }
+    let dropped = sql.len() * PARSE_STACK_PER_BYTE;
     stacker::maybe_grow(
         PARSE_RED_ZONE.max(dropped),
         PARSE_SEGMENT.max(dropped),
@@ -490,10 +495,7 @@ fn on_parse_stack<T>(sql: &str, parse: impl FnOnce() -> T) -> T {
     )
 }
 
-pub(super) fn parse_sql(
-    dialect: SqlDialect,
-    sql: &str,
-) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
+pub(super) fn parse_sql(dialect: SqlDialect, sql: &str) -> Result<Vec<Statement>, ParserError> {
     on_parse_stack(sql, || {
         Parser::parse_sql(dialect.parser_dialect().as_ref(), sql)
     })
