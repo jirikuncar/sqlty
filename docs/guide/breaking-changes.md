@@ -348,17 +348,15 @@ statement that works in `psql`, and locks last to the end of the file.
 goose and dbmate files carry their markers, so they need no key. For sqlx and golang-migrate,
 set [`migration-tool`](../reference/configuration.md#migration-tool). PostgreSQL runs one
 query of several statements as a transaction, so a statement such as
-`CREATE INDEX CONCURRENTLY` works there only alone:
+`CREATE INDEX CONCURRENTLY` works there only alone, without a `SET lock_timeout` above it:
 
 ```toml
 [tool.sqlty]
 migration-tool = "golang-migrate"
 ```
 
-```sql migration
-SET lock_timeout = '1s';
--- error: [concurrently-in-transaction] "golang-migrate sends this file as one query, which runs as a transaction: keep the statement alone in its file"
-CREATE INDEX CONCURRENTLY users_email ON users (email);
+```text
+migrations/0042_index.sql:2: [concurrently-in-transaction] PostgreSQL refuses `CONCURRENTLY` inside a transaction block, and golang-migrate sends this file as one query, which runs as a transaction: keep the statement alone in its file (migration: a statement the working tree runs that origin/main does not have)
 ```
 
 With golang-migrate's `x-multi-statement=true`, each statement runs on its own: leave the key
