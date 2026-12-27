@@ -210,6 +210,97 @@ SELECT gifted.customer_id, a.id FROM gifted JOIN a ON true
 -- columns: id: int (INT)
 ```
 
+## A mapped foreign key types the column it references
+
+The referenced column's other foreign keys follow. Where two entries reach a column, the first
+in the configuration wins; an entry on the referenced column comes before both. A primary key
+that references another table's, such as `employees.id`, keeps its type to itself. A column
+without a foreign key takes the same type through an entry of its own.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.types]
+"orders.customer_id" = "app.ids.CustomerId"
+"events.customer_ref" = "app.ids.CustomerId"
+"tasks.team_slug" = "app.ids.TeamSlug"
+"shops.region" = "app.ids.RegionCode"
+"refunds.account_id" = "app.ids.RefundedId"
+"payments.account_id" = "app.ids.PaidId"
+"sales.store_id" = "app.ids.SaleStoreId"
+"stores.id" = "app.ids.StoreId"
+"employees.id" = "app.ids.EmployeeId"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE customers (id INTEGER PRIMARY KEY);
+CREATE TABLE orders (customer_id INTEGER NOT NULL REFERENCES customers);
+CREATE TABLE invoices (customer_id INTEGER NOT NULL REFERENCES customers);
+CREATE TABLE events (customer_ref INTEGER NOT NULL);
+CREATE VIEW buyers AS SELECT id AS buyer FROM customers;
+
+CREATE TABLE teams (slug TEXT PRIMARY KEY);
+CREATE TABLE projects (id INTEGER PRIMARY KEY, team_slug TEXT NOT NULL UNIQUE REFERENCES teams);
+CREATE TABLE tasks (team_slug TEXT NOT NULL REFERENCES projects (team_slug));
+
+CREATE TABLE regions (country INTEGER, code TEXT, PRIMARY KEY (country, code));
+CREATE TABLE shops (
+    country INTEGER NOT NULL,
+    region TEXT NOT NULL,
+    PRIMARY KEY (country, region),
+    FOREIGN KEY (country, region) REFERENCES regions (country, code)
+);
+
+CREATE TABLE accounts (id INTEGER PRIMARY KEY);
+CREATE TABLE payments (account_id INTEGER NOT NULL REFERENCES accounts);
+CREATE TABLE refunds (account_id INTEGER NOT NULL REFERENCES accounts);
+CREATE TABLE ledgers (account_id INTEGER NOT NULL REFERENCES accounts);
+
+CREATE TABLE stores (id INTEGER PRIMARY KEY);
+CREATE TABLE sales (store_id INTEGER NOT NULL REFERENCES stores);
+CREATE TABLE returns (store_id INTEGER NOT NULL REFERENCES stores);
+
+CREATE TABLE persons (id INTEGER PRIMARY KEY);
+CREATE TABLE employees (id INTEGER PRIMARY KEY REFERENCES persons);
+CREATE TABLE badges (employee_id INTEGER NOT NULL REFERENCES employees);
+```
+
+```sql
+SELECT c.id, i.customer_id, b.buyer, e.customer_ref
+FROM customers c, invoices i, buyers b, events e
+-- columns: id: app.ids.CustomerId (INT)
+-- columns: customer_id: app.ids.CustomerId (INT)
+-- columns: buyer: app.ids.CustomerId (INT)
+-- columns: customer_ref: app.ids.CustomerId (INT)
+
+SELECT p.id, p.team_slug, t.slug FROM projects p, teams t
+-- columns: id: int (INT)
+-- columns: team_slug: app.ids.TeamSlug (TEXT)
+-- columns: slug: app.ids.TeamSlug (TEXT)
+
+SELECT country, code FROM regions
+-- columns: country: int (INT)
+-- columns: code: app.ids.RegionCode (TEXT)
+
+SELECT a.id, p.account_id AS paid, l.account_id AS ledger FROM accounts a, payments p, ledgers l
+-- columns: id: app.ids.RefundedId (INT)
+-- columns: paid: app.ids.PaidId (INT)
+-- columns: ledger: app.ids.RefundedId (INT)
+
+SELECT s.id, r.store_id, a.store_id AS sold FROM stores s, returns r, sales a
+-- columns: id: app.ids.StoreId (INT)
+-- columns: store_id: app.ids.StoreId (INT)
+-- columns: sold: app.ids.SaleStoreId (INT)
+
+SELECT p.id, b.employee_id FROM persons p, badges b
+-- columns: id: int (INT)
+-- columns: employee_id: app.ids.EmployeeId (INT)
+```
+
 ## A CHECK constraint no longer narrows
 
 ```toml
