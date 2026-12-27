@@ -103,6 +103,125 @@ SELECT id FROM teams
 -- inferred: tuple[int]
 ```
 
+## Any clause can read the column
+
+The views named `by_*` read `x` of `items`, the others do not; PostgreSQL 16 drops the same ones.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE items (id BIGINT NOT NULL, x BIGINT, kept BIGINT);
+CREATE TABLE others (id BIGINT NOT NULL, x BIGINT);
+CREATE TABLE shared (x BIGINT);
+CREATE VIEW by_on AS SELECT a.id FROM items a JOIN others o ON o.id = a.x;
+CREATE VIEW by_using AS SELECT a.id FROM items a JOIN others o USING (x);
+CREATE VIEW by_natural AS SELECT o.id FROM shared s NATURAL JOIN items o;
+CREATE VIEW by_order AS SELECT id FROM items ORDER BY x;
+CREATE VIEW by_group AS SELECT count(*) AS n FROM items GROUP BY x;
+CREATE VIEW by_having AS SELECT id FROM items GROUP BY id HAVING max(x) > 1;
+CREATE VIEW by_window AS SELECT id, row_number() OVER (PARTITION BY x) AS n FROM items;
+CREATE VIEW by_named_window AS SELECT id, row_number() OVER w AS n FROM items WINDOW w AS (ORDER BY x);
+CREATE VIEW by_distinct AS SELECT DISTINCT ON (x) id FROM items ORDER BY x;
+CREATE VIEW by_union AS SELECT id FROM others UNION SELECT x FROM items;
+CREATE VIEW by_exists AS SELECT id FROM others o WHERE EXISTS (SELECT 1 FROM items i WHERE i.x = o.id);
+CREATE VIEW by_lateral AS SELECT o.id FROM others o, LATERAL (SELECT id FROM items i WHERE i.x = o.id) l;
+CREATE VIEW by_cte AS WITH c AS (SELECT * FROM items) SELECT id FROM c;
+CREATE VIEW by_derived AS SELECT d.id FROM (SELECT id, x AS y FROM items) d;
+CREATE VIEW by_renamed AS SELECT r.b FROM items r (a, b, c);
+CREATE VIEW by_qualified AS SELECT public.items.x FROM public.items;
+CREATE VIEW by_filter AS SELECT count(*) FILTER (WHERE x > 1) AS n FROM items;
+CREATE VIEW by_limit AS SELECT id FROM others LIMIT (SELECT max(x) FROM items);
+CREATE VIEW by_case AS SELECT CASE WHEN x > 1 THEN id END AS id FROM items;
+CREATE VIEW by_values AS SELECT id FROM others WHERE id IN (SELECT x FROM items);
+CREATE VIEW by_aggregate_order AS SELECT array_agg(id ORDER BY x) AS ids FROM items;
+CREATE VIEW keeps_using AS SELECT o.id FROM others o JOIN shared s USING (x);
+CREATE VIEW keeps_plain AS SELECT i.id, i.kept, o.x FROM items i JOIN others o ON o.id = i.id;
+CREATE VIEW keeps_count AS SELECT count(*) AS n FROM items;
+CREATE VIEW keeps_alias AS SELECT kept AS x FROM items ORDER BY x;
+CREATE VIEW keeps_row AS SELECT i AS whole FROM items i;
+ALTER TABLE items DROP COLUMN x CASCADE;
+```
+
+```sql
+SELECT * FROM by_on
+-- inferred: None
+
+SELECT * FROM by_using
+-- inferred: None
+
+SELECT * FROM by_natural
+-- inferred: None
+
+SELECT * FROM by_order
+-- inferred: None
+
+SELECT * FROM by_group
+-- inferred: None
+
+SELECT * FROM by_having
+-- inferred: None
+
+SELECT * FROM by_window
+-- inferred: None
+
+SELECT * FROM by_named_window
+-- inferred: None
+
+SELECT * FROM by_distinct
+-- inferred: None
+
+SELECT * FROM by_union
+-- inferred: None
+
+SELECT * FROM by_exists
+-- inferred: None
+
+SELECT * FROM by_lateral
+-- inferred: None
+
+SELECT * FROM by_cte
+-- inferred: None
+
+SELECT * FROM by_derived
+-- inferred: None
+
+SELECT * FROM by_renamed
+-- inferred: None
+
+SELECT * FROM by_qualified
+-- inferred: None
+
+SELECT * FROM by_filter
+-- inferred: None
+
+SELECT * FROM by_limit
+-- inferred: None
+
+SELECT * FROM by_case
+-- inferred: None
+
+SELECT * FROM by_values
+-- inferred: None
+
+SELECT * FROM by_aggregate_order
+-- inferred: None
+
+SELECT * FROM keeps_using
+-- inferred: tuple[int]
+
+SELECT * FROM keeps_plain
+-- inferred: tuple[int, int | None, int | None]
+
+SELECT * FROM keeps_count
+-- inferred: tuple[int]
+
+SELECT * FROM keeps_alias
+-- inferred: tuple[int | None]
+
+SELECT * FROM keeps_row
+-- inferred: None
+```
+
 ## A view follows renames, and what it no longer reads does not count
 
 `schema.sql`:

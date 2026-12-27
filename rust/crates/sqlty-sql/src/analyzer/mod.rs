@@ -91,6 +91,7 @@ mod type_algebra;
 mod typed;
 mod vendor_syntax;
 pub(crate) mod versions;
+mod view_reads;
 mod view_writes;
 mod views;
 mod writes;
@@ -136,6 +137,7 @@ pub use tables::{query_tables, TableRef};
 pub(crate) use text_names::Offsets;
 use typed::Inferred;
 pub use versions::{InvalidVersions, Versions};
+pub(crate) use view_reads::view_reads;
 pub(crate) use views::empty;
 #[cfg(test)]
 pub(crate) use views::view_columns;

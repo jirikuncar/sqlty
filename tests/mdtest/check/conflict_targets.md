@@ -104,12 +104,12 @@ f = SQL("--sql\nINSERT INTO dumped (id, sku) VALUES (1, 'a') ON CONFLICT (tag) D
 ## An index dropped concurrently is gone
 
 `DROP INDEX CONCURRENTLY` removes the index like a plain `DROP INDEX`, so a query that still
-relies on it fails once the migration has run.
+relies on it fails once the migration has run. PostgreSQL refuses to drop a constraint's index.
 
 `schema.sql`:
 
 ```sql
-CREATE TABLE customers (id BIGINT PRIMARY KEY, email TEXT, phone TEXT, code TEXT, slug TEXT);
+CREATE TABLE customers (id BIGINT PRIMARY KEY, email TEXT, phone TEXT, code TEXT, slug TEXT, vat TEXT);
 CREATE UNIQUE INDEX customers_email ON customers (email);
 CREATE UNIQUE INDEX customers_phone ON customers (phone);
 CREATE UNIQUE INDEX customers_code ON customers (code);
@@ -118,6 +118,8 @@ DROP INDEX CONCURRENTLY customers_email;
 DROP INDEX CONCURRENTLY IF EXISTS public."customers_phone" RESTRICT;
 DROP INDEX CONCURRENTLY IF EXISTS never_existed;
 DROP INDEX CONCURRENTLY customers_slug;
+ALTER TABLE customers ADD CONSTRAINT customers_vat UNIQUE (vat);
+DROP INDEX CONCURRENTLY customers_vat;
 CREATE UNIQUE INDEX CONCURRENTLY customers_slug ON customers (slug);
 ```
 
@@ -130,6 +132,7 @@ a = SQL("--sql\nINSERT INTO customers (id) VALUES (1) ON CONFLICT (email) DO NOT
 b = SQL("--sql\nINSERT INTO customers (id) VALUES (1) ON CONFLICT (phone) DO NOTHING")
 c = SQL("--sql\nINSERT INTO customers (id) VALUES (1) ON CONFLICT (code) DO NOTHING")
 d = SQL("--sql\nINSERT INTO customers (id) VALUES (1) ON CONFLICT (slug) DO NOTHING")
+e = SQL("--sql\nINSERT INTO customers (id) VALUES (1) ON CONFLICT (vat) DO NOTHING")
 # error:
 ```
 

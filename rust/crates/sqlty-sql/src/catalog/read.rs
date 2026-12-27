@@ -18,7 +18,7 @@ use super::alter::changes_columns;
 use super::columns::{add_values, is_key, unique_key};
 use super::names::{fold, parts};
 use super::policies::Change;
-use super::state::{Commented, Loader, Op, OpKind, RawIndex, Taint, TypeDef, ViewTyper};
+use super::state::{Commented, Loader, Op, OpKind, RawIndex, RawUnique, Taint, TypeDef, ViewTyper};
 use super::TypeOverrides;
 use super::{Arbiter, Catalog, ConflictKey, Index, IndexMethod, NameIndex, SkippedObject};
 
@@ -38,6 +38,11 @@ const KEYS_AND_NULLS: [&str; 7] = [
     "default",
 ];
 
+fn leaves_its_name(action: &[String]) -> bool {
+    let words: Vec<&str> = action.iter().map(String::as_str).collect();
+    matches!(words.as_slice(), ["rename", ..] | ["set", "schema"])
+}
+
 fn statement_text(stmt: &ddl::Statement) -> String {
     const WIDTH: usize = 80;
     let text = stmt.sql().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -52,6 +57,21 @@ static FK_ACTION_COLUMNS: LazyLock<regex::Regex> =
 
 static DROP_EXPRESSION: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bDROP\s+EXPRESSION(?:\s+IF\s+EXISTS)?\b"));
+
+static DROP_INDEX_CONCURRENTLY: LazyLock<regex::Regex> =
+    LazyLock::new(|| crate::regex(r"(?i)^\s*DROP\s+INDEX\s+CONCURRENTLY\b"));
+
+static CASCADE: LazyLock<regex::Regex> = LazyLock::new(|| crate::regex(r"(?i)\bCASCADE\b"));
+
+fn cascades(schema: &str) -> bool {
+    CASCADE.find_iter(schema).any(|found| {
+        let before = schema.get(..found.start()).unwrap_or_default();
+        let word = before.split_whitespace().next_back().unwrap_or_default();
+        !["delete", "update"]
+            .iter()
+            .any(|event| word.eq_ignore_ascii_case(event))
+    })
+}
 
 const BATCH_BYTES: usize = 1 << 14;
 
@@ -179,6 +199,9 @@ impl Reading {
             if !same {
                 return None;
             }
+        }
+        if self.loader.postgres && self.loader.dependents.is_none() && cascades(text) {
+            return None;
         }
         self.loader.allow(text);
         self.read(text, statements, dialect, true);
@@ -639,7 +662,13 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
         let predicate = identifiers(&mut index.predicate.iter());
         let table = parts(&index.table_name, dialect);
         push(match (index.unique, &index.predicate, key) {
-            (true, None, Some(key)) => OpKind::UniqueIndex(table, key),
+            (true, None, Some(key)) => OpKind::UniqueIndex(
+                table,
+                RawUnique {
+                    constraint: false,
+                    ..key
+                },
+            ),
             _ => OpKind::Index(
                 table,
                 RawIndex {
@@ -732,6 +761,12 @@ pub(super) fn read_alter_or_drop(
             .or_else(|| parse_ddl(&COLLATE.replace_all(&sql, ""), dialect))
             .or_else(|| parse_ddl(&without_fk_action_columns(&sql), dialect))
             .or_else(|| parse_ddl(&DROP_EXPRESSION.replace_all(&sql, "DROP DEFAULT"), dialect))
+            .or_else(|| {
+                parse_ddl(
+                    &DROP_INDEX_CONCURRENTLY.replace(&sql, "DROP INDEX"),
+                    dialect,
+                )
+            })
             .or_else(|| parse_ddl(&IDENTITY_OPTIONS.replace_all(&sql, "AS IDENTITY"), dialect))
             .or_else(|| {
                 let unstarred = stmt
@@ -826,7 +861,7 @@ pub(super) fn read_alter_or_drop(
                 None => push(OpKind::Taint(Taint::Type, name)),
             },
             ("type", _) => push(OpKind::Taint(Taint::Type, name)),
-            ("view", _) if action.first().is_some_and(|w| w == "rename") => {
+            ("view", _) if leaves_its_name(&action) => {
                 push(OpKind::Taint(Taint::Relation, name));
             }
             ("function", _) if action.first().is_some_and(|w| w == "rename") => {
@@ -920,6 +955,7 @@ fn begin(
     loader.dialect = dialect;
     loader.overrides = overrides;
     loader.allow(schema_sql);
+    loader.dependents = (loader.postgres && cascades(schema_sql)).then(Box::default);
     Reading::new(loader)
 }
 

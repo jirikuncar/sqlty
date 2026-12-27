@@ -3,7 +3,8 @@ use std::ops::ControlFlow;
 use sqlparser::ast::{
     visit_expressions, AlterColumnOperation, AlterTable, AlterTableOperation, AlterType,
     AlterTypeAddValuePosition, AlterTypeOperation, ColumnDef, ColumnOption, ColumnOptionDef,
-    DataType, Expr, Ident, MySQLColumnPosition, ObjectName, RenameTableNameKind, TableConstraint,
+    DataType, DropBehavior, Expr, Ident, MySQLColumnPosition, ObjectName, RenameTableNameKind,
+    TableConstraint,
 };
 
 use crate::analyzer::SqlDialect;
@@ -114,6 +115,7 @@ impl Loader {
                 changed.push((child, table));
             }
         }
+        let tables: Vec<String> = changed.iter().map(|(name, _)| name.clone()).collect();
         for (name, mut table) in changed {
             table.unknown |= unsupported;
             if matches!(self.relations.get(&name), Some(Rel::Table(old)) if **old == table) {
@@ -121,6 +123,7 @@ impl Loader {
             }
             self.set_relation(name, Some(Rel::Table(Box::new(table))));
         }
+        self.follow_columns(&key, &tables, &alter.operations);
         if alter
             .operations
             .iter()
@@ -150,6 +153,38 @@ impl Loader {
             }
         }
         true
+    }
+
+    fn follow_columns(&mut self, key: &str, tables: &[String], ops: &[AlterTableOperation]) {
+        let dialect = self.dialect;
+        for op in ops {
+            match op {
+                AlterTableOperation::RenameColumn {
+                    old_column_name,
+                    new_column_name,
+                } => {
+                    let (old, new) = (
+                        fold(old_column_name, dialect),
+                        fold(new_column_name, dialect),
+                    );
+                    if let Some(dependents) = &mut self.dependents {
+                        for table in tables {
+                            dependents.rename_column(table, &old, &new);
+                        }
+                    }
+                }
+                AlterTableOperation::DropColumn {
+                    column_names,
+                    drop_behavior: Some(DropBehavior::Cascade),
+                    ..
+                } => {
+                    for column in column_names {
+                        self.drop_readers(key, Some(&fold(column, dialect)));
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     pub(super) fn add_not_null(

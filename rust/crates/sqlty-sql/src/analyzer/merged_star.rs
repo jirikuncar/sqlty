@@ -284,7 +284,7 @@ fn position(positions: &FxHashMap<String, Option<usize>>, name: &str) -> Option<
     positions.get(&name.to_ascii_lowercase()).copied().flatten()
 }
 
-fn using_names(names: &[ObjectName], dialect: SqlDialect) -> Option<Vec<String>> {
+pub(super) fn using_names(names: &[ObjectName], dialect: SqlDialect) -> Option<Vec<String>> {
     names
         .iter()
         .map(|name| Some(fold(name.0.last()?.as_ident()?, dialect)))

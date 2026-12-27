@@ -8,7 +8,7 @@ use sqlparser::ast::{
     ObjectName, ObjectType, Query, Spanned, SqlOption, Statement, TableConstraint, Visit, Visitor,
 };
 
-use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
+use crate::analyzer::{canonical_type, extension_bit, typed, view_reads, SqlDialect};
 use crate::ddl::Like;
 use crate::values::{self, Value};
 
@@ -18,7 +18,8 @@ use super::columns::{
     mark_primary_key, merge_columns, nonnull_groups, raw_column, unique_columns, unique_key,
     RawColumn,
 };
-use super::names::{fold, key_of, parts, type_key};
+use super::dependents::Reads;
+use super::names::{fold, key_of, lookup_key, parts, type_key};
 use super::policies;
 use super::state::{
     forget_values, name_check, primary_key, Commented, Loader, Op, OpKind, RawForeignKey,
@@ -723,7 +724,8 @@ impl Loader {
         if view.if_not_exists && self.relations.contains_key(&self.new_key(&view.name, path)) {
             return true;
         }
-        let (relations_defined, undefined_calls) = self.view_sources(&view.query, path);
+        let sources = Sources::of(&view.query, self.dialect);
+        let (relations_defined, undefined_calls) = self.sources_defined(&sources, path);
         if !force && !relations_defined {
             return false;
         }
@@ -759,6 +761,11 @@ impl Loader {
                 self.views.insert(key.clone(), kind)
             }
         };
+        let tracks = self.dependents.is_some() && !table;
+        let reads = tracks.then(|| self.view_reads(view, &sources, path));
+        if let (Some(dependents), Some(reads)) = (&mut self.dependents, reads) {
+            dependents.record(&key, reads);
+        }
         self.define(&key, None, true);
         self.set_relation(key, Some(Rel::View(columns)));
         true
@@ -785,45 +792,9 @@ impl Loader {
         }
     }
 
-    pub(super) fn view_sources(&self, query: &Query, path: &[String]) -> (bool, bool) {
-        struct Sources {
-            relations: Vec<ObjectName>,
-            calls: Vec<ObjectName>,
-            ctes: FxHashSet<String>,
-            dialect: SqlDialect,
-        }
-        impl Visitor for Sources {
-            type Break = ();
-            fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
-                if let Some(with) = &query.with {
-                    for cte in &with.cte_tables {
-                        self.ctes.insert(fold(&cte.alias.name, self.dialect));
-                    }
-                }
-                ControlFlow::Continue(())
-            }
-            fn pre_visit_relation(&mut self, relation: &ObjectName) -> ControlFlow<()> {
-                self.relations.push(relation.clone());
-                ControlFlow::Continue(())
-            }
-            fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-                if let Expr::Function(func) = expr {
-                    self.calls.push(func.name.clone());
-                }
-                ControlFlow::Continue(())
-            }
-        }
-        let mut sources = Sources {
-            relations: Vec::new(),
-            calls: Vec::new(),
-            ctes: FxHashSet::default(),
-            dialect: self.dialect,
-        };
-        let _ = query.visit(&mut sources);
-        let relations_defined = sources.relations.iter().all(|name| {
-            let parts = parts(name, self.dialect);
-            (parts.len() == 1 && sources.ctes.contains(&parts[0]))
-                || self.lookup(&self.relations, &parts, path).is_some()
+    fn sources_defined(&self, sources: &Sources, path: &[String]) -> (bool, bool) {
+        let relations_defined = sources.relations().all(|parts| {
+            self.lookup(&self.relations, &parts, path).is_some()
                 || self.lookup(&self.functions, &parts, path).is_some()
         });
         let undefined_calls = sources.calls.iter().any(|name| {
@@ -831,6 +802,24 @@ impl Loader {
                 .is_none()
         });
         (relations_defined, undefined_calls)
+    }
+
+    fn view_reads(&mut self, view: &CreateView, sources: &Sources, path: &[String]) -> Reads {
+        let dialect = self.dialect;
+        let columns = view_reads(self.snapshot(), dialect, view);
+        let mut reads = Reads::new();
+        for parts in sources.relations() {
+            if let Some(relation) = self.lookup(&self.relations, &parts, path) {
+                reads.entry(relation).or_default();
+            }
+        }
+        for (relation, column) in columns {
+            if let Some(relation) = lookup_key(&self.relations, path, &relation) {
+                let read = reads.entry(relation.to_string()).or_default();
+                read.insert(column);
+            }
+        }
+        reads
     }
 
     pub(super) fn allow(&mut self, schema: &str) {
@@ -846,6 +835,16 @@ impl Loader {
         self.written > MAX_WRITTEN + self.allowance
     }
 
+    pub(super) fn drop_readers(&mut self, key: &str, column: Option<&str>) {
+        let dependents = self.dependents.iter();
+        let readers: Vec<String> = dependents
+            .flat_map(|d| d.all_readers(key, column))
+            .collect();
+        for view in readers {
+            self.set_relation(view, None);
+        }
+    }
+
     pub(super) fn drop_objects(&mut self, stmt: &Statement, path: &[String]) {
         if !matches!(
             stmt,
@@ -857,7 +856,10 @@ impl Loader {
             self.cache = None;
         }
         if let Statement::Drop {
-            object_type, names, ..
+            object_type,
+            names,
+            cascade,
+            ..
         } = stmt
         {
             for name in names {
@@ -865,14 +867,20 @@ impl Loader {
                 match object_type {
                     ObjectType::Table | ObjectType::View | ObjectType::MaterializedView => {
                         if let Some(key) = self.lookup(&self.relations, &name_parts, path) {
+                            if *cascade {
+                                self.drop_readers(&key, None);
+                            }
                             self.set_relation(key, None);
                         }
                     }
                     ObjectType::Index => {
                         let index = name_parts.last().cloned().unwrap_or_default();
                         let schema = name_parts.iter().rev().nth(1);
+                        let owned = self.postgres;
                         self.on_index(&index, schema, path, |table| {
-                            table.unique.retain(|key| key.name.as_ref() != Some(&index));
+                            table.unique.retain(|key| {
+                                (owned && key.constraint) || key.name.as_ref() != Some(&index)
+                            });
                             table
                                 .indexes
                                 .retain(|raw| raw.name.as_ref() != Some(&index));
@@ -1025,6 +1033,54 @@ impl Loader {
         overloads.retain(|f| signature(f) != wanted);
         overloads.push(function);
         self.refresh_function(key);
+    }
+}
+
+struct Sources {
+    relations: Vec<ObjectName>,
+    calls: Vec<ObjectName>,
+    ctes: FxHashSet<String>,
+    dialect: SqlDialect,
+}
+
+impl Sources {
+    fn of(query: &Query, dialect: SqlDialect) -> Self {
+        let mut sources = Sources {
+            relations: Vec::new(),
+            calls: Vec::new(),
+            ctes: FxHashSet::default(),
+            dialect,
+        };
+        let _ = query.visit(&mut sources);
+        sources
+    }
+
+    fn relations(&self) -> impl Iterator<Item = Vec<String>> + '_ {
+        let names = self.relations.iter().map(|name| parts(name, self.dialect));
+        names.filter(|parts| !matches!(parts.as_slice(), [only] if self.ctes.contains(only)))
+    }
+}
+
+impl Visitor for Sources {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
+        for cte in query.with.iter().flat_map(|with| &with.cte_tables) {
+            self.ctes.insert(fold(&cte.alias.name, self.dialect));
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_relation(&mut self, relation: &ObjectName) -> ControlFlow<()> {
+        self.relations.push(relation.clone());
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        if let Expr::Function(func) = expr {
+            self.calls.push(func.name.clone());
+        }
+        ControlFlow::Continue(())
     }
 }
 

@@ -345,6 +345,7 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
+            analyzer.read_merged(&select.from, &scope);
             analyzer.check_grouping(select, &scope);
             analyzer.check_grouped_constants(select);
             analyzer.check_misplaced_calls(select, &scope);
@@ -875,6 +876,7 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
         from: Option<&[TableWithJoins]>,
     ) -> Vec<Column> {
+        self.read_star(reference, scope);
         let merging = reference.is_none() && from.is_some_and(any_merging_join);
         let columns = match from {
             Some(from) if merging => self.merged_star(from, scope),

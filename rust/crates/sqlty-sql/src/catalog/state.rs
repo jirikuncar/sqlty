@@ -13,6 +13,7 @@ use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
 use crate::values::{self, Value};
 
 use super::columns::RawColumn;
+use super::dependents::Dependents;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
 use super::view_writes::ViewKind;
@@ -85,6 +86,7 @@ impl NamedChecks {
 #[derive(Clone, PartialEq)]
 pub(super) struct RawUnique {
     pub(super) name: Option<String>,
+    pub(super) constraint: bool,
     pub(super) columns: Vec<String>,
 }
 
@@ -251,6 +253,7 @@ pub(super) struct Loader {
     pub(super) defined: FxHashMap<String, Defined>,
     pub(super) views: FxHashMap<String, ViewKind>,
     pub(super) instead: FxHashMap<String, Vec<InsteadOf>>,
+    pub(super) dependents: Option<Box<Dependents>>,
 }
 
 pub(super) const MAX_SCHEMA_COLUMNS: usize = 1 << 21;
@@ -289,6 +292,7 @@ impl Loader {
             defined: FxHashMap::default(),
             views: FxHashMap::default(),
             instead: FxHashMap::default(),
+            dependents: None,
         }
     }
 
@@ -319,6 +323,7 @@ impl Loader {
             defined: FxHashMap::default(),
             views: self.views.clone(),
             instead: self.instead.clone(),
+            dependents: self.dependents.clone(),
         }
     }
 
@@ -416,6 +421,9 @@ impl Loader {
     }
 
     pub(super) fn move_relation(&mut self, from: &str, to: String) {
+        if let Some(dependents) = &mut self.dependents {
+            dependents.rename(from, &to);
+        }
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
             defined
@@ -490,6 +498,9 @@ impl Loader {
                 self.defined.remove(&key);
                 self.views.remove(&key);
                 self.instead.remove(&key);
+                if let Some(dependents) = &mut self.dependents {
+                    dependents.forget(&key);
+                }
             }
         }
         if self.cache.is_none() {
@@ -543,6 +554,9 @@ impl Loader {
                     };
                     self.skipped.push(("table", name.join(".")));
                     for name in std::iter::once(key.clone()).chain(self.descendants(&key)) {
+                        if let Some(dependents) = &mut self.dependents {
+                            dependents.lose(&name);
+                        }
                         self.set_relation(
                             name,
                             Some(Rel::Table(Box::new(RawTable {
