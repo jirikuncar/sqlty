@@ -258,7 +258,7 @@ impl Diagnostics {
     }
 
     pub(crate) fn located(&self) -> Vec<(NameDiagnostic, Span)> {
-        self.0.borrow().items.clone()
+        std::mem::take(&mut self.0.borrow_mut().items)
     }
 }
 

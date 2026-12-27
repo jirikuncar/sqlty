@@ -234,7 +234,12 @@ impl Model {
                         fix: Vec::new(),
                     });
                 };
-                if let Some(message) = parsed.as_ref().and_then(|parsed| self.unwritten(parsed)) {
+                let changed = parsed.as_ref().and_then(backfilled);
+                let changed = changed.filter(|(target, _)| !self.created.contains(&target.table));
+                let unwritten = parsed.as_ref().filter(|_| !self.writers.is_empty());
+                let unwritten =
+                    unwritten.and_then(|parsed| self.unwritten(parsed, changed.is_some()));
+                if let Some(message) = unwritten {
                     report(Rule::BackfillWithoutWriter, message);
                 }
                 let take = || match &parsed {
@@ -249,6 +254,7 @@ impl Model {
                     locks: &locks,
                     held: &session.held,
                     transaction: session.transaction,
+                    changed: changed.as_ref(),
                 };
                 facts.judge(&mut |found| report(found.rule, found.message));
                 let used = written
@@ -291,39 +297,14 @@ impl Model {
                         );
                     }
                 }
-                if let Some(table) = parsed
-                    .as_ref()
-                    .and_then(rerun_insert)
-                    .filter(|table| !self.created.contains(table))
-                {
-                    report(
-                        Rule::RerunBackfill,
-                        format!(
-                            "copies rows into `{table}` without `ON CONFLICT`: run again after a timeout or a restart, it fails on the key or adds the rows twice; add `ON CONFLICT (key) DO NOTHING`, or `DO UPDATE ... WHERE` to keep newer rows"
-                        ),
-                    );
-                }
-                if let Some((target, selection)) = parsed
-                    .as_ref()
-                    .and_then(backfilled)
-                    .filter(|(target, _)| !self.created.contains(&target.table))
-                {
-                    let table = target.table.clone();
-                    if !selection.is_some_and(|selection| self.batched(&target, selection)) {
-                        report(
-                            Rule::UnbatchedBackfill,
-                            format!(
-                                "changes every matching row of `{table}` in one statement: it holds their row locks and grows the WAL until it ends; change them in batches by key, `WHERE id IN (SELECT id ... LIMIT 5000)`"
-                            ),
-                        );
-                    }
-                    if session.held.holds(&table) && !session.reported_backfill {
+                if let Some((target, _)) = &changed {
+                    if session.held.holds(&target.table) && !session.reported_backfill {
                         session.reported_backfill = true;
                         report(
                             Rule::LockedBackfill,
                             format!(
                                 "{} until `COMMIT`, through the whole backfill: `COMMIT` the schema change first",
-                                session.held.about(&[&table])
+                                session.held.about(&[&target.table])
                             ),
                         );
                     }
@@ -615,13 +596,13 @@ impl Model {
         events.update |= trigger.events.update;
     }
 
-    fn unwritten(&self, stmt: &Statement) -> Option<String> {
+    fn unwritten(&self, stmt: &Statement, changed: bool) -> Option<String> {
         let write = written(stmt)?;
         let table = &write.table;
         let copies = filled(stmt).is_some_and(|filled| filled == *table);
         let fills = match self.created.contains(table) {
             true => copies,
-            false => !copies && backfilled(stmt).is_some(),
+            false => !copies && changed,
         };
         if !fills {
             return None;
@@ -1953,24 +1934,25 @@ fn op_mode(op: &AlterTableOperation) -> Mode {
 }
 
 struct Backfill {
+    words: &'static [&'static str],
     table: String,
     alias: Option<String>,
 }
 
 fn backfilled(stmt: &Statement) -> Option<(Backfill, Option<&Expr>)> {
-    let (relation, selection) = match stmt {
+    let (words, relation, selection): (&[&str], _, _) = match stmt {
         Statement::Query(query) => {
             return match &*query.body {
                 SetExpr::Update(stmt) | SetExpr::Delete(stmt) => backfilled(stmt),
                 _ => None,
             };
         }
-        Statement::Update(update) => (&update.table.relation, &update.selection),
+        Statement::Update(update) => (&["update"], &update.table.relation, &update.selection),
         Statement::Delete(Delete {
             from: FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from),
             selection,
             ..
-        }) => (&from.first()?.relation, selection),
+        }) => (&["delete", "from"], &from.first()?.relation, selection),
         _ => return None,
     };
     match relation {
@@ -1978,6 +1960,7 @@ fn backfilled(stmt: &Statement) -> Option<(Backfill, Option<&Expr>)> {
             name: table, alias, ..
         } => {
             let target = Backfill {
+                words,
                 table: key(table),
                 alias: alias.as_ref().map(|alias| name(&alias.name)),
             };

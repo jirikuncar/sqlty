@@ -30,6 +30,14 @@ CREATE TABLE orders (id BIGINT PRIMARY KEY, country_code TEXT, region TEXT);
 UPDATE orders SET region = 'eu' WHERE country_code = 'DE';
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `UPDATE <table> ...` or `DELETE FROM <table> ...`
+    - `<table>` is a table that can hold rows, whose `WHERE` has no range, no `LIMIT` in a subquery and no listed key
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 One statement changes every matching row in one transaction: it holds a row

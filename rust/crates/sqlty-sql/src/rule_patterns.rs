@@ -60,6 +60,11 @@ impl State {
             .unwrap_or(self)
     }
 
+    pub(crate) fn wakes(&self, word: &str) -> bool {
+        let initial = word.bytes().next().unwrap_or_default();
+        self.wakes >> (initial % 32) & 1 == 1
+    }
+
     pub(crate) fn may_match(&self, have: Conditions) -> bool {
         met(self.live, have).next().is_some()
     }
@@ -159,8 +164,7 @@ pub(crate) fn scan<'w>(
         if state.last {
             break;
         }
-        let initial = word.bytes().next().unwrap_or_default();
-        if state.wakes >> (initial % 32) & 1 == 1 {
+        if state.wakes(word) {
             state = state.after(class(word));
         }
     }
