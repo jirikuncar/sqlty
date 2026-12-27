@@ -85,7 +85,7 @@ m = SQL[Flat[int]]("--sql\nSELECT 'x'::TEXT AS id")
 ## Aliases that repeat or refer to themselves
 
 An alias is resolved once, however often it is named. In a recursive alias, a reference to
-itself inside `list[...]` or `dict[...]` is `Any`.
+itself inside `list[...]` or `dict[...]` is `Any`. A plain class as a tuple item is unknown.
 
 ```toml
 [tool.sqlty]
@@ -139,6 +139,10 @@ type Repeated = tuple[A32]
 type Lists = tuple[Nested]
 type Unknown = tuple[Loop]
 
+class Email(str): ...
+
+type Mail = tuple[Email]
+
 class Row(NamedTuple):
     id: A32
 
@@ -155,6 +159,7 @@ d = SQL[Lists]("--sql\nSELECT 'x'::TEXT AS id")
 # error: [column-type-mismatch] "ListRow.id is Same but query column 'id' infers str"
 e = SQL[ListRow]("--sql\nSELECT 'x'::TEXT AS id")
 f = SQL[Unknown]("--sql\nSELECT 'x'::TEXT AS id")
+g = SQL[Mail]("--sql\nSELECT 1::INTEGER AS id")
 ```
 
 ## Aliases passed to a helper
