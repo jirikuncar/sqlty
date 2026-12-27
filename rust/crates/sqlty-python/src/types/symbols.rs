@@ -101,6 +101,12 @@ impl Source {
         bound.get(name).copied().unwrap_or(0)
     }
 
+    /// Whether the module's own statements bind `name` at most once, a star import binding
+    /// any name.
+    pub fn bound_once(&self, name: &str) -> bool {
+        self.bound(name) + self.bound("*") <= 1
+    }
+
     /// Whether the module may bind `name` more than once: [`Source::bound`], with a star
     /// import binding any name, and a `global` in a function binding it again.
     pub fn rebound(&self, name: &str) -> bool {

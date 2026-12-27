@@ -36,6 +36,7 @@ fn rendered(module: &str) -> String {
 const RENDERED: &[(&str, &str)] = &[
     ("o.x[0] = 1\nq = sql.SQL(\"a\")", "a"),
     ("import other\nq = other.X", "b"),
+    ("global p\np = sql.SQL(\"a\")\nq = sql.Composed([p])", "a"),
     ("from other import X\nq = sql.Composed([X])", "b"),
     ("q = sql.Composed([Y])", "<unchecked>"),
     ("X = 1\nX = 2\nq = sql.Composed([X])", "<unchecked>"),
