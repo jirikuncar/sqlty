@@ -101,6 +101,38 @@ f = SQL("--sql\nINSERT INTO dumped (id, sku) VALUES (1, 'a') ON CONFLICT (tag) D
 # error:
 ```
 
+## An index dropped concurrently is gone
+
+`DROP INDEX CONCURRENTLY` removes the index like a plain `DROP INDEX`, so a query that still
+relies on it fails once the migration has run.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE customers (id BIGINT PRIMARY KEY, email TEXT, phone TEXT, code TEXT, slug TEXT);
+CREATE UNIQUE INDEX customers_email ON customers (email);
+CREATE UNIQUE INDEX customers_phone ON customers (phone);
+CREATE UNIQUE INDEX customers_code ON customers (code);
+CREATE UNIQUE INDEX customers_slug ON customers (slug);
+DROP INDEX CONCURRENTLY customers_email;
+DROP INDEX CONCURRENTLY IF EXISTS public."customers_phone" RESTRICT;
+DROP INDEX CONCURRENTLY IF EXISTS never_existed;
+DROP INDEX CONCURRENTLY customers_slug;
+CREATE UNIQUE INDEX CONCURRENTLY customers_slug ON customers (slug);
+```
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL rejects `ON CONFLICT (email)`: `customers` has no unique index on exactly these columns"
+a = SQL("--sql\nINSERT INTO customers (id) VALUES (1) ON CONFLICT (email) DO NOTHING")
+# error: [rejected-query] "PostgreSQL rejects `ON CONFLICT (phone)`: `customers` has no unique index on exactly these columns"
+b = SQL("--sql\nINSERT INTO customers (id) VALUES (1) ON CONFLICT (phone) DO NOTHING")
+c = SQL("--sql\nINSERT INTO customers (id) VALUES (1) ON CONFLICT (code) DO NOTHING")
+d = SQL("--sql\nINSERT INTO customers (id) VALUES (1) ON CONFLICT (slug) DO NOTHING")
+# error:
+```
+
 ## Tables whose keys are not all known
 
 A partition has the unique indexes of its parent, a `LIKE` copy those of its source with

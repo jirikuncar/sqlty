@@ -185,7 +185,37 @@ without `migrations` judges nothing. Without `migrations` no statement is judged
 PostgreSQL's locks, so migrations of another dialect, `cockroachdb` included, MUST NOT be
 judged. `breaking --fix` MUST
 apply only their fixes.
-Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-cli/tests/native.rs::migrations_of_another_dialect_are_not_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/dynamic_execute.md, docs/migration-safety.md
+Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-cli/tests/native.rs::migrations_of_another_dialect_are_not_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/dynamic_execute.md, tests/mdtest/check/migrations/rejected.md, docs/migration-safety.md
+
+r[diagnostics.migrations.rejected]
+`rejected-migration` MUST report a new statement PostgreSQL refuses whatever rows the tables
+hold, for the reasons of `r[diagnostics.migrations.rejected.dependents]` and
+`r[diagnostics.migrations.rejected.cast]`, naming what refuses it and the fix. A table or view the
+migrations created earlier is judged like any other. The other rules MUST judge the same
+statement as before, and later statements are judged as if it had run and left its dependents in place.
+Verified by: tests/mdtest/check/migrations/rejected.md, docs/reference/rules/rejected-migration.md
+
+r[diagnostics.migrations.rejected.dependents]
+Without `CASCADE`, `DROP TABLE`, `DROP VIEW` and `DROP MATERIALIZED VIEW` MUST be reported when a
+view reads (`r[sql.schema.view-reads]`) the relation, or a foreign key of another table references the table, unless
+the same statement drops that view or table too; `DROP COLUMN` when a view reads the column or a
+foreign key references it, one of the same table included. `ALTER COLUMN ... TYPE` MUST be
+reported when a view reads the column, whatever the new type and `USING`. One diagnostic is
+reported per dropped relation or changed column. It names the first dependent in the order the migrations created them, foreign keys before
+views, and counts the rest. A foreign key SQLTy cannot name is `a foreign key of` its table.
+With `CASCADE` nothing is reported, and the dependents are gone for later statements. Only
+dependents the migrations create are known: one defined only in `schema` MUST NOT be reported.
+Verified by: tests/mdtest/check/migrations/rejected.md
+
+r[diagnostics.migrations.rejected.cast]
+`ALTER COLUMN ... TYPE` without `USING` MUST be reported when PostgreSQL has no implicit or
+assignment cast from the column's type to the new one: none in `pg_cast.dat` of the newest
+release, and the new type is not a string type, to which every type converts. Arrays are
+judged by their element types, and an array and a scalar have no cast, except to a string type.
+An enum the migrations create has a cast only to itself and to a string type. A column whose
+type is unknown, a type that is neither built in nor such an enum (a domain, an extension's
+type), and any change after a `CREATE CAST` MUST NOT be reported.
+Verified by: tests/mdtest/check/migrations/rejected.md, docs/reference/rules/rejected-migration.md
 
 r[diagnostics.migrations.default-volatility]
 When a migration adds a column with a `DEFAULT` to a table that has rows, each function the
