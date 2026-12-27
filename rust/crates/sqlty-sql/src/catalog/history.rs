@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
@@ -8,6 +9,7 @@ use sqlparser::ast::{
 };
 
 use super::casts::{self, Cast};
+use super::columns::RawColumn;
 use super::names::{fold, parts};
 use super::read::{begin, read_ops};
 use super::state::{Loader, Op, OpKind, RawForeignKey, Rel, TypeDef};
@@ -23,6 +25,14 @@ pub(crate) struct History {
     casts_known: bool,
 }
 
+struct Target<'a> {
+    key: &'a str,
+    column: Option<&'a str>,
+    gone: &'a BTreeSet<String>,
+}
+
+const MOST_COUNTED: usize = 100;
+
 struct Blockers {
     first: Blocker,
     others: usize,
@@ -31,6 +41,17 @@ struct Blockers {
 enum Blocker {
     ForeignKey { name: Option<String>, owner: String },
     View { kind: &'static str, name: String },
+}
+
+impl<'a> Target<'a> {
+    fn column(key: &'a str, column: &'a str) -> Self {
+        static NONE: BTreeSet<String> = BTreeSet::new();
+        Target {
+            key,
+            column: Some(column),
+            gone: &NONE,
+        }
+    }
 }
 
 impl History {
@@ -175,28 +196,26 @@ impl History {
         };
         let schema = old.split_once('.').map_or("public", |(schema, _)| schema);
         let renamed = format!("{schema}.{}", fold(new, self.loader.dialect));
-        let Some(dependents) = &mut self.loader.dependents else {
-            return;
-        };
+        let dependents = self.loader.dependents.get_or_insert_default();
         let tables = dependents.typed.remove(&old).unwrap_or_default();
         dependents.typed.insert(renamed, tables.clone());
         for key in tables {
-            let Some(table) = self.loader.relations.get(&key).and_then(Rel::table) else {
-                continue;
-            };
-            let named = table.columns.iter().enumerate();
-            let renamed: Vec<usize> = named
-                .filter(|(_, column)| self.type_key(&column.ty).as_ref() == Some(&old))
-                .map(|(at, _)| at)
+            let columns = self.columns(&key);
+            let renamed: Vec<bool> = columns
+                .map(|column| self.type_key(&column.ty).as_ref() == Some(&old))
                 .collect();
             self.loader.change_table(key, |table| {
-                for column in renamed {
-                    if let Some(column) = table.columns.get_mut(column) {
-                        rename_in(&mut column.ty, new);
-                    }
+                let columns = table.columns.iter_mut().zip(renamed);
+                for (column, _) in columns.filter(|(_, renamed)| *renamed) {
+                    rename_in(&mut column.ty, new);
                 }
             });
         }
+    }
+
+    fn columns(&self, key: &str) -> impl Iterator<Item = &RawColumn> {
+        let table = self.loader.relations.get(key).and_then(Rel::table);
+        table.into_iter().flat_map(|table| &table.columns)
     }
 
     fn type_key(&self, ty: &DataType) -> Option<String> {
@@ -258,42 +277,38 @@ impl History {
                 }
             }
         });
-        if let Some(dependents) = &mut self.loader.dependents {
-            for table in &referenced {
-                let referrers = dependents.referrers.entry(table.clone()).or_default();
-                referrers.insert(owner.clone());
-            }
+        let dependents = self.loader.dependents.get_or_insert_default();
+        for table in referenced {
+            let referrers = dependents.referrers.entry(table).or_default();
+            referrers.insert(owner.clone());
         }
     }
 
     fn index_types(&mut self, table: Option<String>, column: Option<&Ident>) {
         let Some(key) = table else { return };
-        let Some(table) = self.loader.relations.get(&key).and_then(Rel::table) else {
-            return;
-        };
         let only = column.map(|column| fold(column, self.loader.dialect));
-        let columns = table
-            .columns
-            .iter()
+        let columns = self
+            .columns(&key)
             .filter(|column| only.as_ref().is_none_or(|only| *only == column.name));
         let types: Vec<String> = columns
             .filter_map(|column| self.type_key(&column.ty))
             .collect();
-        if let Some(dependents) = &mut self.loader.dependents {
-            for ty in &types {
-                let tables = dependents.typed.entry(ty.clone()).or_default();
-                tables.insert(key.clone());
-            }
+        let dependents = self.loader.dependents.get_or_insert_default();
+        for ty in types {
+            let tables = dependents.typed.entry(ty).or_default();
+            tables.insert(key.clone());
         }
     }
 
     fn refusals(&self, op: &OpKind) -> Vec<String> {
         match op {
             OpKind::Drop(stmt) => self.refused_drop(stmt),
-            OpKind::AlterTable(alter) => match alter.operations.as_slice() {
-                [op] => self.refused_action(&alter.name, op),
-                _ => Vec::new(),
-            },
+            OpKind::AlterTable(alter) => {
+                let actions = alter.operations.iter();
+                actions
+                    .flat_map(|op| self.refused_action(&alter.name, op))
+                    .collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -312,9 +327,14 @@ impl History {
             .iter()
             .filter_map(|name| self.relation(name))
             .collect();
+        let gone = keys.iter().cloned().collect();
         keys.iter()
             .filter_map(|key| {
-                let blockers = self.blockers(key, None, &keys)?;
+                let blockers = self.blockers(&Target {
+                    key,
+                    column: None,
+                    gone: &gone,
+                })?;
                 Some(refused_drop(&format!("`{}`", shown(key)), &blockers))
             })
             .collect()
@@ -333,7 +353,7 @@ impl History {
                 .iter()
                 .filter_map(|column| {
                     let name = fold(column, self.loader.dialect);
-                    let blockers = self.blockers(&key, Some(&name), &[])?;
+                    let blockers = self.blockers(&Target::column(&key, &name))?;
                     let what = format!("`{name}` of `{}`", shown(&key));
                     Some(refused_drop(&what, &blockers))
                 })
@@ -360,7 +380,7 @@ impl History {
         };
         let name = fold(column, self.loader.dialect);
         let what = format!("`{name}` of `{}`", shown(key));
-        let views = self.views(key, Some(&name), &[]);
+        let views = self.views(&Target::column(key, &name));
         let viewed = blockers(Vec::new(), views).map(|blockers| refused_type(&what, &blockers));
         let old = self.column_type(table, column);
         let cast = old
@@ -408,18 +428,14 @@ impl History {
         Some(casts::Type { array, scalar })
     }
 
-    fn blockers(&self, key: &str, column: Option<&str>, gone: &[String]) -> Option<Blockers> {
-        let mut keys = self.foreign_keys(key, column, gone);
+    fn blockers(&self, target: &Target) -> Option<Blockers> {
+        let mut keys = self.foreign_keys(target);
         keys.sort_by_key(|(at, _)| *at);
-        blockers(keys, self.views(key, column, gone))
+        blockers(keys, self.views(target))
     }
 
-    fn foreign_keys(
-        &self,
-        key: &str,
-        column: Option<&str>,
-        gone: &[String],
-    ) -> Vec<(usize, Blocker)> {
+    fn foreign_keys(&self, target: &Target) -> Vec<(usize, Blocker)> {
+        let &Target { key, column, gone } = target;
         let dependents = self.loader.dependents.iter();
         let owners = dependents
             .filter_map(|dependents| dependents.referrers.get(key))
@@ -436,7 +452,8 @@ impl History {
             referred && fk.key.table == key && fk.declared >= self.since
         };
         owners
-            .filter(|owner| !gone.contains(owner))
+            .filter(|owner| !gone.contains(*owner))
+            .take(MOST_COUNTED)
             .filter_map(|owner| Some((owner, self.loader.relations.get(owner)?.table()?)))
             .flat_map(|(owner, table)| table.foreign_keys.iter().map(move |fk| (owner, fk)))
             .filter(|(owner, fk)| blocks(owner, fk))
@@ -450,20 +467,23 @@ impl History {
             .collect()
     }
 
-    fn views(&self, key: &str, column: Option<&str>, gone: &[String]) -> (Option<Blocker>, usize) {
-        let Some(dependents) = &self.loader.dependents else {
-            return (None, 0);
-        };
+    fn views(&self, target: &Target) -> Option<(Blocker, usize)> {
+        let &Target { key, column, gone } = target;
+        let dependents = self.loader.dependents.as_deref()?;
         let created = |view: &str| {
             let defined = self.loader.defined.get(view)?;
             Some(defined.at.start).filter(|at| *at >= self.since)
         };
-        let known = |view: &str| created(view).is_some() && !gone.iter().any(|key| key == view);
-        let direct = dependents.readers(key, column).filter(|view| known(view));
-        let Some(first) = direct.min_by_key(|view| created(view)) else {
-            return (None, 0);
-        };
-        let every = dependents.all_readers(key, column);
+        let direct = dependents
+            .readers(key, column)
+            .filter(|view| !gone.contains(*view))
+            .take(MOST_COUNTED)
+            .filter(|view| created(view).is_some());
+        let first = direct.min_by_key(|view| created(view))?;
+        let every = dependents.some_readers(key, column, MOST_COUNTED);
+        let known = every
+            .iter()
+            .filter(|view| created(view).is_some() && !gone.contains(*view));
         let kind = match self.loader.views.get(first) {
             Some(ViewKind::Materialized) => "materialized view",
             _ => "view",
@@ -472,13 +492,13 @@ impl History {
             kind,
             name: shown(first).to_string(),
         };
-        (Some(first), every.iter().filter(|view| known(view)).count())
+        Some((first, known.count()))
     }
 }
 
-fn blockers(keys: Vec<(usize, Blocker)>, views: (Option<Blocker>, usize)) -> Option<Blockers> {
-    let (view, readers) = views;
-    let count = keys.len() + readers;
+fn blockers(keys: Vec<(usize, Blocker)>, views: Option<(Blocker, usize)>) -> Option<Blockers> {
+    let (view, readers) = views.unzip();
+    let count = keys.len() + readers.unwrap_or_default();
     let first = keys.into_iter().map(|(_, key)| key).next().or(view)?;
     Some(Blockers {
         first,
@@ -528,6 +548,9 @@ fn reason(blockers: &Blockers) -> String {
     match blockers.others {
         0 => first,
         1 => format!("{first}, and 1 more object depends on it"),
+        others if others + 1 >= MOST_COUNTED => {
+            format!("{first}, and many more objects depend on it")
+        }
         others => format!("{first}, and {others} more objects depend on it"),
     }
 }
@@ -558,16 +581,15 @@ fn element(ty: &DataType) -> (bool, &DataType) {
 }
 
 fn rename_in(ty: &mut DataType, new: &Ident) {
-    match ty {
-        DataType::Array(
-            ArrayElemTypeDef::SquareBracket(inner, _) | ArrayElemTypeDef::Qualified(inner, _),
-        ) => rename_in(inner, new),
-        DataType::Custom(name, _) => {
-            name.0.pop();
-            name.0.push(ObjectNamePart::Identifier(new.clone()));
-        }
-        _ => {}
+    if let DataType::Array(
+        ArrayElemTypeDef::SquareBracket(inner, _) | ArrayElemTypeDef::Qualified(inner, _),
+    ) = ty
+    {
+        return rename_in(inner, new);
     }
+    let DataType::Custom(old, _) = ty else { return };
+    old.0.pop();
+    old.0.push(ObjectNamePart::Identifier(new.clone()));
 }
 
 fn bare(key: &str) -> &str {

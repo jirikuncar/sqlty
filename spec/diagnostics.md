@@ -204,8 +204,8 @@ MUST be reported when a view reads the column, whatever the new type and `USING`
 one `ALTER TABLE` are judged in written order, each after the earlier ones. One diagnostic is
 reported per dropped relation or column and per changed column. It names the first direct
 dependent in the order the migrations created them, foreign keys before views, a materialized view
-as such, and counts every other object that depends on it, through other views included. A foreign
-key SQLTy cannot name is `a foreign key of` its table.
+as such, and counts every other object that depends on it, through other views included; a count of
+99 or more reads `many more objects`. A foreign key SQLTy cannot name is `a foreign key of` its table.
 Verified by: tests/mdtest/check/migrations/rejected.md
 
 r[diagnostics.migrations.rejected.gone]

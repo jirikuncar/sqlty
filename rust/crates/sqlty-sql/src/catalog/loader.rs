@@ -5,7 +5,8 @@ use std::sync::Arc;
 use sqlparser::ast::{
     ArgMode, ColumnOption, CommentDef, CreateFunction, CreateTable, CreateTableLikeKind,
     CreateTableOptions, CreateView, DataType, Expr, FunctionCalledOnNull, FunctionReturnType,
-    ObjectName, ObjectType, Query, Spanned, SqlOption, Statement, TableConstraint, Visit, Visitor,
+    ObjectName, ObjectType, Query, Spanned, SqlOption, Statement, TableConstraint, TableFactor,
+    Visit, Visitor,
 };
 
 use crate::analyzer::{canonical_type, extension_bit, typed, view_reads, SqlDialect};
@@ -818,11 +819,12 @@ impl Loader {
                 reads.entry(relation).or_default();
             }
         }
+        let columns = columns.into_iter().filter_map(|(relation, column)| {
+            Some((lookup_key(&self.relations, path, &relation)?, column))
+        });
         for (relation, column) in columns {
-            if let Some(relation) = lookup_key(&self.relations, path, &relation) {
-                let read = reads.entry(relation.to_string()).or_default();
-                read.insert(column);
-            }
+            let read = reads.entry(relation.to_string()).or_default();
+            read.insert(column);
         }
         reads
     }
@@ -1060,15 +1062,21 @@ impl Sources {
 impl Visitor for Sources {
     type Break = ();
 
+    fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
+        match factor {
+            TableFactor::Table {
+                name, args: None, ..
+            } => self.relations.push(name.clone()),
+            TableFactor::Table { name, .. } => self.calls.push(name.clone()),
+            _ => {}
+        }
+        ControlFlow::Continue(())
+    }
+
     fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
         let ctes = query.with.iter().flat_map(|with| &with.cte_tables);
         self.ctes
             .extend(ctes.map(|cte| fold(&cte.alias.name, self.dialect)));
-        ControlFlow::Continue(())
-    }
-
-    fn pre_visit_relation(&mut self, relation: &ObjectName) -> ControlFlow<()> {
-        self.relations.push(relation.clone());
         ControlFlow::Continue(())
     }
 

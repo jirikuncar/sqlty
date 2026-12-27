@@ -37,13 +37,7 @@ pub(super) enum Cast {
 
 pub(super) fn builtin(ty: &DataType) -> Option<Scalar> {
     let name = type_column_name(ty);
-    let name = match name.as_str() {
-        "smallserial" | "serial2" => "int2",
-        "serial" | "serial4" => "int4",
-        "bigserial" | "serial8" => "int8",
-        name => name,
-    };
-    let at = BUILTINS.binary_search_by(|ty| ty.name.cmp(name)).ok()?;
+    let at = BUILTINS.binary_search_by(|ty| ty.name.cmp(&name)).ok()?;
     BUILTINS.get(at).map(Scalar::Builtin)
 }
 

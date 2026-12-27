@@ -131,6 +131,53 @@ fn migrated(n: usize) -> Measured {
     statements.map(|(name, sql)| (name, time(&sql))).to_vec()
 }
 
+fn refused_migrations(n: usize) -> Measured {
+    let each = |statement: fn(usize) -> String| (0..n).map(statement).collect::<String>();
+    let tables = each(|i| format!("CREATE TABLE t{i} (id INT PRIMARY KEY, x TEXT);"));
+    let views = each(|i| format!("CREATE VIEW v{i} AS SELECT x FROM t{i};"));
+    let of_one = each(|i| format!("CREATE VIEW v{i} AS SELECT x FROM t0;"));
+    let nested = each(|i| format!("CREATE VIEW w{} AS SELECT x FROM w{i};", i + 1));
+    let keys = each(|i| format!("CREATE TABLE k{i} (t INT REFERENCES t0);"));
+    let drops = each(|i| format!("ALTER TABLE t{i} DROP COLUMN x;"));
+    let again = "ALTER TABLE t0 DROP COLUMN x;".repeat(n);
+    let wide = each(|i| format!("ALTER TABLE t0 ADD COLUMN c{i} INT;"));
+    let unread = each(|i| format!("ALTER TABLE t0 DROP COLUMN c{i};"));
+    let every = (0..n)
+        .map(|i| format!("w{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let tables_again = "DROP TABLE t0;".repeat(n);
+    let first = "CREATE VIEW w0 AS SELECT x FROM t0;";
+    let time = |baseline: &str, sql: &str| best(|| migrations::check(baseline, &[sql]));
+    vec![
+        ("each view", time(&format!("{tables}{views}"), &drops)),
+        ("one table", time(&format!("{tables}{of_one}"), &again)),
+        ("unread", time(&format!("{tables}{of_one}{wide}"), &unread)),
+        (
+            "one drop",
+            time(
+                &format!("{tables}{first}{nested}"),
+                &format!("DROP VIEW {every};"),
+            ),
+        ),
+        (
+            "nested views",
+            time(&format!("{tables}{first}{nested}"), &again),
+        ),
+        (
+            "foreign keys",
+            time(&format!("{tables}{keys}"), &tables_again),
+        ),
+        (
+            "cascade",
+            time(
+                &format!("{tables}{first}{nested}"),
+                "DROP TABLE t0 CASCADE; DROP TABLE t1;",
+            ),
+        ),
+    ]
+}
+
 fn within_linear(small: Duration, large: Duration) -> bool {
     large < small * 32 + Duration::from_millis(20)
 }
@@ -385,7 +432,7 @@ fn nested_hashes(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 23] = [
+const CASES: [Case; 24] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -407,6 +454,7 @@ const CASES: [Case; 23] = [
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
     Case { name: "nested composites", small: 128, large: 2048, measure: nested_composites },
     Case { name: "migrated", small: 1000, large: 16_000, measure: migrated },
+    Case { name: "refused migrations", small: 64, large: 1024, measure: refused_migrations },
     Case { name: "inserted passwords", small: 32, large: 512, measure: inserted_passwords },
     Case { name: "nested hashes", small: 2, large: 32, measure: nested_hashes },
 ];

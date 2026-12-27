@@ -116,6 +116,15 @@ CREATE TABLE shared (x BIGINT);
 CREATE VIEW by_on AS SELECT a.id FROM items a JOIN others o ON o.id = a.x;
 CREATE VIEW by_using AS SELECT a.id FROM items a JOIN others o USING (x);
 CREATE VIEW by_natural AS SELECT o.id FROM shared s NATURAL JOIN items o;
+CREATE TABLE plain (id BIGINT);
+CREATE VIEW by_star AS SELECT * FROM items;
+CREATE VIEW by_on_and_using AS SELECT p.id FROM plain p JOIN shared s ON true JOIN (SELECT items.x FROM items) d USING (x);
+CREATE VIEW by_nested AS SELECT s.x AS one FROM shared s JOIN (items i JOIN plain p ON p.id = i.kept) USING (x);
+CREATE VIEW by_renamed_using AS SELECT s.x FROM shared s JOIN items i (a, x, c) USING (x);
+CREATE VIEW by_view_using AS SELECT s.x FROM shared s JOIN by_star a USING (x);
+CREATE VIEW by_function_using AS SELECT i.id FROM items i JOIN generate_series(1, 3) g (x) USING (x);
+CREATE VIEW by_rows_using AS SELECT i.id FROM items i JOIN ROWS FROM (generate_series(1, 3)) g (x) USING (x);
+CREATE VIEW keeps_renamed_using AS SELECT o.id FROM others o JOIN items i (x, b, c) USING (x);
 CREATE VIEW by_order AS SELECT id FROM items ORDER BY x;
 CREATE VIEW by_group AS SELECT count(*) AS n FROM items GROUP BY x;
 CREATE VIEW by_having AS SELECT id FROM items GROUP BY id HAVING max(x) > 1;
@@ -151,6 +160,27 @@ SELECT * FROM by_using
 
 SELECT * FROM by_natural
 -- inferred: None
+
+SELECT * FROM by_star
+-- inferred: None
+
+SELECT * FROM by_on_and_using
+-- inferred: None
+
+SELECT * FROM by_nested
+-- inferred: None
+
+SELECT * FROM by_renamed_using
+-- inferred: None
+
+SELECT * FROM by_view_using
+-- inferred: None
+
+SELECT * FROM by_function_using
+-- inferred: None
+
+SELECT * FROM keeps_renamed_using
+-- inferred: tuple[int]
 
 SELECT * FROM by_order
 -- inferred: None
