@@ -503,7 +503,10 @@ impl Visitor<'_> for Mentions<'_> {
     }
 }
 
-fn resolve<S: std::ops::Deref<Target = Source>>(names: &ModuleTypes<S>, name: &str) -> Option<Ty> {
+pub(crate) fn resolve<S: std::ops::Deref<Target = Source>>(
+    names: &ModuleTypes<S>,
+    name: &str,
+) -> Option<Ty> {
     let parsed = crate::parse::expression(name)?;
     names
         .source
@@ -511,7 +514,7 @@ fn resolve<S: std::ops::Deref<Target = Source>>(names: &ModuleTypes<S>, name: &s
         .resolve(&parsed.syntax().body, name, names)
 }
 
-fn spell(ty: &Ty) -> Option<String> {
+pub(crate) fn spell(ty: &Ty) -> Option<String> {
     match ty.base() {
         Ty::Class(class) if class.module == "builtins" => {
             class_of(Some(class.name.clone()), &Table::default())

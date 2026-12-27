@@ -59,11 +59,8 @@ pub(crate) fn rewrite_scan(
     let (dialect, schema) = (options.dialect.name(), options.schema);
     let replacements = wraps(scan, options, &|content, start| {
         let query = marked_query(content);
-        infer_type(
-            &fields.bind(query.as_deref(), start, dialect)?,
-            dialect,
-            schema,
-        )
+        let sent = fields.bind(query.as_deref(), start, dialect)?;
+        Some(options.local(infer_type(&sent, dialect, schema)?))
     });
     if replacements.is_empty() {
         return None;
