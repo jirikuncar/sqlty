@@ -1375,6 +1375,10 @@ fn policies_that_open_a_table_or_trust_user_metadata_are_risks() {
         CREATE POLICY weird ON t USING (owner = (SELECT 1));
         CREATE POLICY raw ON t USING (owner = t.raw_user_meta_data);
         CREATE POLICY other ON t USING (owner = t.owner);
+        CREATE POLICY both ON t USING (true) WITH CHECK (true);
+        CREATE POLICY mixed ON t USING (true) WITH CHECK (owner = f() -> 'user_metadata');
+        CREATE POLICY cased ON t USING (owner = f() -> 'User_Metadata');
+        CREATE POLICY long ON t USING (owner = 'a string that is longer than every word of a pattern');
         CREATE VIEW v AS SELECT id FROM t;";
     let (schema, _) = load_schema_with_skipped(sql, "postgres");
     let found: Vec<(&str, String)> = schema
@@ -1398,6 +1402,9 @@ fn policies_that_open_a_table_or_trust_user_metadata_are_risks() {
             ("permissive-policy", "one".to_string()),
             ("user-editable-policy", "meta".to_string()),
             ("user-editable-policy", "raw".to_string()),
+            ("permissive-policy", "both".to_string()),
+            ("permissive-policy", "mixed".to_string()),
+            ("user-editable-policy", "mixed".to_string()),
         ]
     );
 }

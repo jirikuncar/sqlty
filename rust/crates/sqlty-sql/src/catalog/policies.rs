@@ -215,10 +215,7 @@ impl Policy {
             }
             let words = ["policy", &self.name, "on", table].map(Cow::Borrowed);
             for risk in state.matches(&Candidate::new(words.to_vec(), have)) {
-                let reported = found
-                    .iter()
-                    .skip(known)
-                    .any(|known| known.rule == risk.rule);
+                let reported = found.iter().skip(known).any(|own| own.rule == risk.rule);
                 if !reported {
                     found.push(Finding {
                         rule: risk.rule,
@@ -465,16 +462,14 @@ impl Catalog {
         const CHECK: &[usize] = &[class("with"), class("check"), class("("), 0, class(")")];
         let clauses = [USING, CHECK].map(|clause| follow(NAMED.iter().chain(clause).copied()));
         let mut found = Vec::new();
-        let tables = self
-            .relations
-            .iter()
-            .filter_map(|(key, relation)| match relation {
-                Relation::Table(table) if !table.policies.is_empty() => {
-                    Some((key, &table.policies))
-                }
-                _ => None,
-            });
-        for (key, policies) in tables {
+        for (key, relation) in &self.relations {
+            let policies = match relation {
+                Relation::Table(table) => table.policies.as_slice(),
+                _ => &[],
+            };
+            if policies.is_empty() {
+                continue;
+            }
             let name = short_name(key);
             for policy in policies.iter().filter(|policy| !policy.name.is_empty()) {
                 policy.risks(&name, clauses, &mut found);

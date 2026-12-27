@@ -19,12 +19,22 @@ pub(super) fn whole_table(stmt: &Statement) -> Option<(Vec<Match>, Span)> {
         ("delete", class("delete")),
         ("from", class("from")),
     ];
-    let (known, token, selection) = match stmt {
+    let (known, token, selection, from, deleted) = match stmt {
         Statement::Update(update) if update.limit.is_none() => {
-            (UPDATE, &update.update_token, &update.selection)
+            let from = std::slice::from_ref(&update.table);
+            (UPDATE, &update.update_token, &update.selection, from, None)
         }
         Statement::Delete(delete) if delete.limit.is_none() => {
-            (DELETE, &delete.delete_token, &delete.selection)
+            let (FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from)) = &delete.from;
+            let deleted = delete.tables.first();
+            let selection = &delete.selection;
+            (
+                DELETE,
+                &delete.delete_token,
+                selection,
+                from.as_slice(),
+                deleted,
+            )
         }
         _ => return None,
     };
@@ -41,7 +51,7 @@ pub(super) fn whole_table(stmt: &Statement) -> Option<(Vec<Match>, Span)> {
         return None;
     }
     let mut words: Vec<Cow<str>> = known.iter().map(|(word, _)| (*word).into()).collect();
-    words.push(target(stmt)?.into());
+    words.push(target(from, deleted)?.into());
     words.extend(
         selection
             .iter()
@@ -51,20 +61,10 @@ pub(super) fn whole_table(stmt: &Statement) -> Option<(Vec<Match>, Span)> {
     Some((found, token.0.span))
 }
 
-fn target(stmt: &Statement) -> Option<String> {
-    let relation = match stmt {
-        Statement::Update(update) => &update.table.relation,
-        Statement::Delete(delete) => {
-            let (FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from)) = &delete.from;
-            match &delete.tables[..] {
-                [table, ..] => return Some(aliased(from, table)),
-                [] => &from.first()?.relation,
-            }
-        }
-        _ => return None,
-    };
-    match relation {
-        TableFactor::Table { name, .. } => Some(name.to_string()),
+fn target(from: &[TableWithJoins], deleted: Option<&ObjectName>) -> Option<String> {
+    match (deleted, &from.first()?.relation) {
+        (Some(table), _) => Some(aliased(from, table)),
+        (None, TableFactor::Table { name, .. }) => Some(name.to_string()),
         _ => None,
     }
 }
