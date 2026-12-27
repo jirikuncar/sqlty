@@ -30,20 +30,23 @@ type Finding = (Rule, String, Span);
 pub(super) fn findings(stmt: &Statement) -> Vec<Finding> {
     let mut found = Found::default();
     let _ = stmt.visit(&mut found);
-    found.found
+    found.found.sort_by_key(|(at, _)| *at);
+    found.found.into_iter().map(|(_, found)| found).collect()
 }
 
 #[derive(Default)]
 struct Found {
-    found: Vec<Finding>,
+    found: Vec<(usize, Finding)>,
+    visited: usize,
     compared: Vec<Compared>,
+    closed: Option<(*const Expr, Span)>,
 }
 
 struct Compared {
     expr: *const Expr,
     of_left: bool,
     state: &'static State,
-    slot: usize,
+    at: usize,
     calls: Vec<Match>,
 }
 
@@ -67,7 +70,7 @@ impl Visitor for Found {
                     }
                     target => words.push(target.to_string().into()),
                 }
-                self.matched(words, stmt.span());
+                self.matched(words, stmt);
             }
             Statement::Set(set) => {
                 let text = stmt.to_string();
@@ -77,12 +80,14 @@ impl Visitor for Found {
                     .unwrap_or(&text)
                     .split_whitespace();
                 let words = words.chain([value.as_str()]).map(Cow::Borrowed);
-                self.matched(words.collect(), stmt.span());
+                self.matched(words.collect(), stmt);
             }
             Statement::Update(update) => {
                 for assignment in &update.assignments {
                     let column = assignment.target.to_string();
-                    self.assigned(&column, &assignment.value);
+                    if let Some(state) = assigned(&column) {
+                        self.assign(state, &column, &assignment.value);
+                    }
                 }
             }
             Statement::Insert(insert) => {
@@ -90,12 +95,13 @@ impl Visitor for Found {
                     insert.source.as_deref().map(|query| &*query.body)
                 {
                     let columns = insert.columns.iter().map(object_name).enumerate();
-                    let columns = columns.filter(|(_, column)| !glob(column).is_empty());
-                    let columns: Vec<(usize, String)> = columns.collect();
+                    let columns: Vec<(usize, &'static State, String)> = columns
+                        .filter_map(|(at, column)| Some((at, assigned(&column)?, column)))
+                        .collect();
                     for row in &values.rows {
-                        for (at, column) in &columns {
+                        for (at, state, column) in &columns {
                             let value = row.content.get(*at).into_iter();
-                            value.for_each(|value| self.assigned(column, value));
+                            value.for_each(|value| self.assign(state, column, value));
                         }
                     }
                 }
@@ -108,9 +114,10 @@ impl Visitor for Found {
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
         if let Expr::Function(function) = expr {
             let have = given(NESTED, !self.compared.is_empty());
-            self.call(&function.name, arguments(function), have, expr.span());
+            self.call(&function.name, arguments(function), have, expr);
         }
         self.open(expr);
+        self.visited += 1;
         ControlFlow::Continue(())
     }
 
@@ -121,7 +128,7 @@ impl Visitor for Found {
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
         if let Some((name, args)) = called(factor) {
-            self.call(name, args, 0, name.span());
+            self.call(name, args, 0, name);
         }
         ControlFlow::Continue(())
     }
@@ -134,7 +141,7 @@ impl Found {
                 expr,
                 of_left,
                 state,
-                slot: self.found.len(),
+                at: self.visited,
                 calls: Vec::new(),
             });
         }
@@ -149,38 +156,63 @@ impl Found {
             }
             let column = if done.of_left { left } else { right }.to_string();
             let found = completed(done.state, ["compare", &column, "", ""], done.calls);
-            let found = found.map(|found| (found.rule, found.message, expr.span()));
-            self.found.splice(done.slot..done.slot, found);
+            let found: Vec<Match> = found.collect();
+            let span = self.span(expr);
+            self.report(done.at, found, || span);
         }
     }
 
-    fn matched(&mut self, words: Vec<Cow<str>>, span: Span) {
+    fn span(&mut self, expr: &Expr) -> Span {
+        let (mut left, mut span) = (expr, Span::empty());
+        let start = loop {
+            match (self.closed, inner(left)) {
+                (Some((closed, start)), _) if std::ptr::eq(closed, left) => break start,
+                (_, Some((next, right))) => {
+                    left = next;
+                    span = span.union_opt(&right.map(Expr::span));
+                }
+                _ => break left.span(),
+            }
+        };
+        let span = span.union(&start);
+        self.closed = Some((expr, span));
+        span
+    }
+
+    fn matched(&mut self, words: Vec<Cow<str>>, stmt: &Statement) {
         let state = scan_subject(words.iter().map(|word| &**word));
         let candidate = Candidate::new(words, 0);
-        self.report(state.matches(&candidate), span);
+        self.report(self.visited, state.matches(&candidate), || stmt.span());
     }
 
-    fn report(&mut self, found: impl IntoIterator<Item = Match>, span: Span) {
+    fn report(
+        &mut self,
+        at: usize,
+        found: impl IntoIterator<Item = Match>,
+        span: impl Fn() -> Span,
+    ) {
         let found = found.into_iter();
         self.found
-            .extend(found.map(|found| (found.rule, found.message, span)));
+            .extend(found.map(|found| (at, (found.rule, found.message, span()))));
     }
 
-    fn call(&mut self, name: &ObjectName, args: &[FunctionArg], have: Conditions, span: Span) {
+    fn call(
+        &mut self,
+        name: &ObjectName,
+        args: &[FunctionArg],
+        have: Conditions,
+        source: &impl Spanned,
+    ) {
         let (nested, found): (Vec<Match>, Vec<Match>) = calls(name, args, have)
             .into_iter()
             .partition(|found| found.nested);
         if let Some(open) = self.compared.last_mut() {
             merge(&mut open.calls, nested);
         }
-        self.report(found, span);
+        self.report(self.visited, found, || source.span());
     }
 
-    fn assigned(&mut self, column: &str, value: &Expr) {
-        let state = follow([class("assign"), class(glob(column)), class("="), 0]);
-        if !state.matched(0) {
-            return;
-        }
+    fn assign(&mut self, state: &'static State, column: &str, value: &Expr) {
         let mut nested = Vec::new();
         let _ = visit_expressions(value, |expr| {
             if let Expr::Function(function) = expr {
@@ -190,10 +222,28 @@ impl Found {
             }
             ControlFlow::<()>::Continue(())
         });
-        self.report(
-            completed(state, ["assign", column, "=", ""], nested),
-            value.span(),
-        );
+        let found = completed(state, ["assign", column, "=", ""], nested);
+        self.report(self.visited, found, || value.span());
+    }
+}
+
+fn inner(expr: &Expr) -> Option<(&Expr, Option<&Expr>)> {
+    match expr {
+        Expr::BinaryOp { left, right, .. }
+        | Expr::IsDistinctFrom(left, right)
+        | Expr::IsNotDistinctFrom(left, right) => Some((left, Some(right))),
+        Expr::Nested(expr)
+        | Expr::IsTrue(expr)
+        | Expr::IsNotTrue(expr)
+        | Expr::IsFalse(expr)
+        | Expr::IsNotFalse(expr)
+        | Expr::IsNull(expr)
+        | Expr::IsNotNull(expr)
+        | Expr::IsUnknown(expr)
+        | Expr::IsNotUnknown(expr)
+        | Expr::IsJson { expr, .. }
+        | Expr::IsNormalized { expr, .. } => Some((expr, None)),
+        _ => None,
     }
 }
 
@@ -239,6 +289,11 @@ fn merge(calls: &mut Vec<Match>, later: Vec<Match>) {
             calls.push(call);
         }
     }
+}
+
+fn assigned(column: &str) -> Option<&'static State> {
+    let state = follow([class("assign"), class(glob(column)), class("="), 0]);
+    state.matched(0).then_some(state)
 }
 
 fn compared(expr: &Expr) -> Option<(&'static State, bool)> {

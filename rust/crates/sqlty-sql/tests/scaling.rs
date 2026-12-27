@@ -332,6 +332,16 @@ fn nested_composites(n: usize) -> Measured {
     loaded(&format!("CREATE TYPE t0 AS (x INT); {}", types.join(" ")))
 }
 
+fn inserted_passwords(n: usize) -> Measured {
+    let column = "password".repeat(16 * n);
+    let rows = vec!["(md5($1))"; n].join(", ");
+    let sql = format!("INSERT INTO users (\"{column}\") VALUES {rows}");
+    vec![(
+        "check",
+        best(|| analyze_with_diagnostics(&sql, "postgres", None)),
+    )]
+}
+
 fn nested_hashes(n: usize) -> Measured {
     let literal = "x".repeat(10_000);
     let value = format!("{}'{literal}'{}", "md5(".repeat(n), ")".repeat(n));
@@ -341,7 +351,7 @@ fn nested_hashes(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 19] = [
+const CASES: [Case; 20] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -360,6 +370,7 @@ const CASES: [Case; 19] = [
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
     Case { name: "nested composites", small: 128, large: 2048, measure: nested_composites },
     Case { name: "migrated", small: 1000, large: 16_000, measure: migrated },
+    Case { name: "inserted passwords", small: 32, large: 512, measure: inserted_passwords },
     Case { name: "nested hashes", small: 2, large: 32, measure: nested_hashes },
 ];
 

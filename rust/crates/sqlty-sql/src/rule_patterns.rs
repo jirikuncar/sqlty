@@ -51,6 +51,7 @@ pub(crate) struct State {
 }
 
 const MESSAGE: usize = 256;
+const QUOTED: usize = 200;
 
 impl State {
     pub(crate) fn after(&'static self, class: usize) -> &'static State {
@@ -323,9 +324,17 @@ impl Piece {
         };
         match self {
             Piece::Text(text) => (*text).into(),
-            Piece::Value(of) => value(*of),
-            Piece::Capitals(of) => value(*of).to_uppercase().into(),
+            Piece::Value(of) => cut(value(*of)),
+            Piece::Capitals(of) => cut(value(*of)).to_uppercase().into(),
         }
+    }
+}
+
+fn cut(text: Cow<str>) -> Cow<str> {
+    let end = text.char_indices().nth(QUOTED).map(|(end, _)| end);
+    match end.and_then(|end| text.split_at_checked(end)) {
+        Some((start, _)) => format!("{start}…").into(),
+        None => text,
     }
 }
 

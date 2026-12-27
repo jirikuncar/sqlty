@@ -317,6 +317,7 @@ include!(concat!(env!("OUT_DIR"), "/inference_rules.rs"));
 pub(super) mod tests {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
+    use std::time::Instant;
 
     use sqlparser::ast::Statement;
     use sqlparser::dialect::PostgreSqlDialect;
@@ -443,6 +444,26 @@ pub(super) mod tests {
                 1
             );
         }
+    }
+
+    #[test]
+    fn a_chain_of_comparisons_reads_its_first_value_once() {
+        let time = |comparisons: usize| {
+            let first = format!("md5(concat({}))", vec!["a"; 20_000].join(", "));
+            let sql = format!(
+                "SELECT {first}{}",
+                " = password IS TRUE".repeat(comparisons)
+            );
+            let parsed = parsed(&sql);
+            let runs = (0..3).map(|_| {
+                let start = Instant::now();
+                let found = parsed.iter().flat_map(security::findings).count();
+                assert_eq!(found, comparisons);
+                start.elapsed()
+            });
+            runs.min().unwrap_or_default()
+        };
+        assert!(time(200) < time(1) * 20);
     }
 
     #[test]

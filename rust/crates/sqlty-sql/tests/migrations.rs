@@ -1633,3 +1633,18 @@ fn new_statements_are_judged_for_security() {
         assert_eq!(security(migration), expected, "{migration}");
     }
 }
+
+#[test]
+fn a_message_cuts_a_long_name() {
+    let name = "é".repeat(200);
+    let message = |name: &str| {
+        let sql = format!("CREATE TABLE t (\"{name}\" timestamp)");
+        let found = check("", &[&sql]).into_iter().flatten();
+        let rule = |found: &Finding| found.rule == Rule::PreferTimestamptz;
+        found.filter(rule).map(|found| found.message).next()
+    };
+    let whole = message(&name).unwrap_or_default();
+    assert!(whole.contains(&name) && !whole.contains('…'), "{whole}");
+    let cut = message(&format!("{name}xyz")).unwrap_or_default();
+    assert_eq!(cut, whole.replace(&name, &format!("{name}…")));
+}
