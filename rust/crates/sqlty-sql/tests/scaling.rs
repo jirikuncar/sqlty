@@ -173,6 +173,16 @@ fn comparison_chains_in_where(n: usize) -> Measured {
     )
 }
 
+fn proven_chains(n: usize) -> Measured {
+    let text = chain("u.name", " || u.name", n);
+    checked(
+        &format!(
+            "SELECT {text}, {text} FROM users u WHERE ({text}) IS NOT NULL AND ({text}) <> ''"
+        ),
+        &EDITOR_SCHEMA,
+    )
+}
+
 fn boolean_chains(n: usize) -> Measured {
     let terms: Vec<String> = (0..n).map(|i| format!("w.c{i} = {i}")).collect();
     editor(&format!(
@@ -328,7 +338,7 @@ fn nested_composites(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 19] = [
+const CASES: [Case; 20] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -337,6 +347,7 @@ const CASES: [Case; 19] = [
     Case { name: "operator chains", small: 32, large: 512, measure: operator_chains },
     Case { name: "comparison chains", small: 32, large: 512, measure: comparison_chains },
     Case { name: "comparison chains in where", small: 32, large: 512, measure: comparison_chains_in_where },
+    Case { name: "proven chains", small: 32, large: 512, measure: proven_chains },
     Case { name: "boolean chains", small: 16, large: 256, measure: boolean_chains },
     Case { name: "enum labels narrowed", small: 1024, large: 16384, measure: enum_narrowing },
     Case { name: "or chains in where", small: 48, large: 768, measure: or_chains },
