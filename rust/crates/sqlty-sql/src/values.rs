@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -280,13 +281,23 @@ fn is_column(expr: &Expr, is_target: &dyn Fn(&Ident) -> bool) -> bool {
     }
 }
 
-pub(crate) fn digits(expr: &Expr) -> Option<&str> {
+pub(crate) fn number(expr: &Expr) -> Option<Cow<'_, str>> {
     match expr {
-        Expr::Nested(inner) => digits(inner),
+        Expr::Nested(inner) => number(inner),
         Expr::Value(ValueWithSpan {
             value: SqlValue::Number(number, _),
             ..
-        }) => Some(number),
+        }) => Some(Cow::Borrowed(number)),
+        Expr::UnaryOp {
+            op: sqlparser::ast::UnaryOperator::Minus,
+            expr: inner,
+        } => {
+            let inner = number(inner)?;
+            Some(match inner.strip_prefix('-') {
+                Some(positive) => Cow::Owned(positive.to_string()),
+                None => Cow::Owned(format!("-{inner}")),
+            })
+        }
         _ => None,
     }
 }
@@ -307,8 +318,8 @@ pub(crate) fn constant(expr: &Expr) -> Option<Value> {
         Expr::UnaryOp {
             op: sqlparser::ast::UnaryOperator::Minus,
             expr: inner,
-        } => match (digits(inner), constant(inner)) {
-            (Some(digits), _) => format!("-{digits}").parse().ok().map(Value::Int),
+        } => match (number(expr), constant(inner)) {
+            (Some(number), _) => number.parse().ok().map(Value::Int),
             (None, Some(Value::Int(number))) => number.checked_neg().map(Value::Int),
             _ => None,
         },

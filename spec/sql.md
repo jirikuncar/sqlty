@@ -371,7 +371,8 @@ Verified by: tests/mdtest/check/input_literals.md
 
 r[sql.values.json-shape]
 `json_build_object`, `json_agg`, the `jsonb_*` builders and their MySQL counterparts
-MUST give a column a JSON shape; JSON of unknown shape stays unknown.
+MUST give a column a JSON shape; JSON of unknown shape stays unknown. A value that is one of
+several integer literals MUST have them as its shape; a single literal is an integer.
 Verified by: tests/mdtest/postgres/json_shapes.md, tests/mdtest/mysql/json_shapes.md, tests/mdtest/check/json_shapes.md
 
 ## Writes

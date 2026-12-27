@@ -150,7 +150,8 @@ SELECT 2147483647 AS a, 2147483648 AS b, 9223372036854775808 AS c
 
 ## Integer literals beside other integer types in DuckDB
 
-A literal that fits a small integer takes its type, and a wide integer keeps its own.
+A literal takes the type of an integer it meets. Two integers of different types take the
+smallest type that holds both.
 
 ```toml
 [tool.sqlty]
@@ -160,21 +161,38 @@ schema = "schema.sql"
 
 `schema.sql`:
 ```sql
-CREATE TABLE t (s SMALLINT NOT NULL, i INTEGER NOT NULL, u UBIGINT NOT NULL, h HUGEINT NOT NULL)
+CREATE TABLE t (
+    s SMALLINT NOT NULL, i INTEGER NOT NULL, b BIGINT NOT NULL, h HUGEINT NOT NULL,
+    ut UTINYINT NOT NULL, ub UBIGINT NOT NULL, d DOUBLE NOT NULL,
+    ck INTEGER NOT NULL CHECK (ck IN (1, 2))
+)
 ```
 
 ```sql
-SELECT coalesce(s, 1) AS a, coalesce(1, s) AS b, coalesce(s, 40000) AS c, coalesce(i, 3000000000) AS d FROM t
+SELECT coalesce(s, 1) AS a, coalesce(1, s) AS b, coalesce(i, 3000000000) AS c, coalesce(ub, 1) AS d, coalesce(h, 0) AS e FROM t
 -- columns: a: int (SMALLINT)
 -- columns: b: int (SMALLINT)
--- columns: c: int (INT)
--- columns: d: int (BIGINT)
+-- columns: c: int (BIGINT)
+-- columns: d: int (UBIGINT)
+-- columns: e: int (INT128)
 
-SELECT coalesce(u, 1) AS a, coalesce(h, 0) AS b, coalesce(1, 9223372036854775808) AS c, coalesce(0, h) AS d FROM t
--- columns: a: int (UBIGINT)
+SELECT coalesce(b, ut) AS a, coalesce(i, ub) AS b, coalesce(ut, ub) AS c, coalesce(s, ck) AS d FROM t
+-- columns: a: int (BIGINT)
 -- columns: b: int (INT128)
--- columns: c: int (INT128)
--- columns: d: int (INT128)
+-- columns: c: int (UBIGINT)
+-- columns: d: int (INT)
+
+SELECT b AS a FROM t UNION ALL SELECT ut FROM t
+-- columns: a: int (BIGINT)
+
+SELECT d AS a, 9223372036854775808 AS b FROM t UNION ALL SELECT 9223372036854775808, d FROM t
+-- columns: a: float (DOUBLE)
+-- columns: b: float (DOUBLE)
+
+SELECT CASE WHEN i > 0 THEN 1 ELSE 2 END AS a, i + -2147483648 AS b, coalesce(9223372036854775808, d) AS c FROM t
+-- columns: a: typing.Literal[1, 2] (INT)
+-- columns: b: int (INT)
+-- columns: c: float (DOUBLE)
 
 SELECT 340282366920938463463374607431768211455 AS a, 340282366920938463463374607431768211456 AS b, - -1 AS c
 -- columns: a: int (UINT128)
@@ -187,6 +205,25 @@ SELECT -2147483648 AS a, -9223372036854775808 AS b, 1.5 AS c, 1e3 AS d, true AS 
 -- columns: c: decimal.Decimal (DECIMAL)
 -- columns: d: float (DOUBLE)
 -- columns: e: bool (BOOLEAN)
+```
+
+## Integer literals beside other integer types in SQLite
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+```sql
+CREATE TABLE t (ub UBIGINT NOT NULL, o BOOLEAN NOT NULL)
+```
+
+```sql
+SELECT ub AS a, 1 AS b FROM t UNION ALL SELECT 1, o FROM t
+-- columns: a: int (UBIGINT)
+-- columns: b: int (BOOLEAN)
 ```
 
 ## Integer literals past 64 bits in SQLite

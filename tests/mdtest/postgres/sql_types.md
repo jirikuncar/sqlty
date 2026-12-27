@@ -36,6 +36,15 @@ SELECT -2147483648 AS a, -2147483649 AS b, -9223372036854775808 AS c, 0x80000000
 -- columns: d: int (BIGINT)
 ```
 
+Each sign flips the literal, so two of them leave it past 64 bits.
+
+```sql
+SELECT - -9223372036854775808 AS a, -(-5) AS b, -(5::bigint) AS c
+-- columns: a: decimal.Decimal (DECIMAL)
+-- columns: b: int (INT)
+-- columns: c: int (BIGINT)
+```
+
 ## Integer literals beside an integer type of another name
 
 ```sql

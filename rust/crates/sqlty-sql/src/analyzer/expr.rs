@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use sqlparser::ast::{
     AccessExpr, BinaryOperator, CaseWhen, DataType, Expr, Function, FunctionArgumentClause,
     FunctionArguments, Ident, ObjectName, Subscript, UnaryOperator, Value,
@@ -14,7 +12,7 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::{arg_list, extract_type, positional_args};
 use super::inference::{extension_name, function_rules, FunctionRule, FunctionType, Returns};
-use super::literals::{number_typed, signed_type, spells_literals};
+use super::literals::{boolean_typed, number_typed};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::operators::OperandTyping;
@@ -199,15 +197,13 @@ impl<'a> Analyzer<'a> {
             Expr::UnaryOp {
                 op: op @ (UnaryOperator::Minus | UnaryOperator::Plus),
                 expr: inner,
-            } => match crate::values::constant(expr) {
-                Some(negative) => Ok(Typed {
-                    sql: match signed_type(inner, self.dialect) {
-                        Some(sql) => Some(Rc::from(sql)),
-                        None => self.expr(inner, scope)?.sql,
-                    },
+            } => match (crate::values::number(expr), crate::values::constant(expr)) {
+                (Some(number), _) => Ok(number_typed(&number, self.dialect)),
+                (None, Some(negative)) => Ok(Typed {
+                    sql: self.expr(inner, scope)?.sql,
                     ..constant(negative)
                 }),
-                None => {
+                (None, None) => {
                     let typed = self.expr(inner, scope)?;
                     Ok(match self.prefix_rule_of(op, &typed) {
                         Some(rule) => self.prefixed(rule, typed),
@@ -458,10 +454,7 @@ impl<'a> Analyzer<'a> {
     fn value_typed(&self, value: &Value) -> Inferred<Typed> {
         match value {
             Value::Number(number, _) => Ok(number_typed(number, self.dialect)),
-            Value::Boolean(_) if spells_literals(self.dialect) => {
-                Ok(from_sql_type("BOOLEAN", self.dialect))
-            }
-            Value::Boolean(_) => known("bool"),
+            Value::Boolean(_) => Ok(boolean_typed(self.dialect)),
             Value::Null | Value::Placeholder(_) => Ok(Typed::UNKNOWN),
             Value::SingleQuotedString(text) => {
                 Ok(constant(crate::values::Value::Str(text.clone())))

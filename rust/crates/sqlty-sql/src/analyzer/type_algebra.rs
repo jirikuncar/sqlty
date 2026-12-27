@@ -46,12 +46,11 @@ pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<
     if known_left.is_none() && known_right.is_none() {
         return None;
     }
-    let (plain_left, plain_right) = (strip(left.clone(), dialect), strip(right.clone(), dialect));
-    let plain = match dialect {
-        DUCKDB if narrows(left, right) => Some(plain_right),
-        DUCKDB if narrows(right, left) => Some(plain_left),
-        _ => common_type(plain_left, plain_right, dialect),
-    };
+    let plain = common_type(
+        strip(left.clone(), dialect),
+        strip(right.clone(), dialect),
+        dialect,
+    );
     let Some(plain) = plain else {
         return Some(None);
     };
@@ -65,19 +64,6 @@ pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<
         }
     }
     Some(Some(plain))
-}
-
-fn narrows(literal: &Typed, other: &Typed) -> bool {
-    let holds = |n: &i64| match other.sql() {
-        Some("TINYINT") => i8::try_from(*n).is_ok(),
-        Some("SMALLINT") => i16::try_from(*n).is_ok(),
-        _ => false,
-    };
-    literal.values.as_deref().is_some_and(|values| {
-        values
-            .iter()
-            .all(|value| matches!(value, Lit::Int(n) if holds(n)))
-    })
 }
 
 pub(super) fn rule_type(typed: &Typed) -> Option<&str> {
@@ -255,8 +241,13 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         let (a, b) = (mysql_category(&left)?, mysql_category(&right)?);
         return mysql_common_type(a, b).map(|common| Typed::of_sql(common, dialect));
     }
-    if let Some(integer) = wide_integer(&left, &right) {
-        return Some(integer.clone());
+    let named = match dialect {
+        SqlDialect::Postgres(_) | SqlDialect::Sqlite => named_integer(&left, &right).cloned(),
+        DUCKDB => duckdb_common(&left, &right).map(|sql| Typed::of_sql(sql, dialect)),
+        _ => None,
+    };
+    if named.is_some() {
+        return named;
     }
     let (a, b) = (category(&left)?, category(&right)?);
     const TEMPORAL: [&str; 3] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ"];
@@ -272,7 +263,7 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
     Some(Typed::of_sql(common, dialect))
 }
 
-fn wide_integer<'a>(left: &'a Typed, right: &'a Typed) -> Option<&'a Typed> {
+fn named_integer<'a>(left: &'a Typed, right: &'a Typed) -> Option<&'a Typed> {
     let int = |typed: &Typed| python_kind(typed) == Some("int");
     let ranked = |typed: &Typed| operand_type(typed).and_then(numeric_rank).is_some();
     match (int(left) && int(right), ranked(left), ranked(right)) {
@@ -280,6 +271,39 @@ fn wide_integer<'a>(left: &'a Typed, right: &'a Typed) -> Option<&'a Typed> {
         (true, false, true) => Some(left),
         _ => None,
     }
+}
+
+#[rustfmt::skip]
+const DUCKDB_INTEGERS: [(&str, bool, u32); 10] = [
+    ("TINYINT", true, 7), ("SMALLINT", true, 15), ("INT", true, 31), ("BIGINT", true, 63),
+    ("INT128", true, 127), ("UTINYINT", false, 8), ("USMALLINT", false, 16), ("UINT", false, 32),
+    ("UBIGINT", false, 64), ("UINT128", false, 128),
+];
+
+fn duckdb_common(left: &Typed, right: &Typed) -> Option<&'static str> {
+    let integer = |typed: &Typed| {
+        let mut types = DUCKDB_INTEGERS.iter();
+        types.find(|(name, _, _)| typed.sql() == Some(name))
+    };
+    let fraction = |typed: &Typed| {
+        let rank = numeric_rank(operand_type(typed)?)?;
+        NUMERIC_RANKS
+            .get(3..)?
+            .get(rank.checked_sub(3)?)?
+            .first()
+            .copied()
+    };
+    let (left, right) = match (integer(left), integer(right)) {
+        (Some(left), Some(right)) => (left, right),
+        (Some(_), None) => return fraction(right),
+        (None, Some(_)) => return fraction(left),
+        (None, None) => return None,
+    };
+    let (signed, bits) = (left.1 || right.1, left.2.max(right.2));
+    let mut types = DUCKDB_INTEGERS.iter();
+    types
+        .find(|(_, sign, width)| *sign == signed && *width >= bits)
+        .map(|(name, _, _)| *name)
 }
 
 fn sqlite_union(left: &Typed, right: &Typed) -> Option<Typed> {

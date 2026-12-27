@@ -2,21 +2,14 @@ use std::rc::Rc;
 
 use sqlparser::ast::Expr;
 
-use crate::values::{digits, Value};
+use crate::values::{self, Value};
 
 use super::dialect::SqlDialect;
 use super::sql_type::decimal_type;
-use super::type_algebra::constant;
+use super::type_algebra::{constant, python_kind};
 use super::typed::Typed;
 
 pub(super) const DUCKDB: SqlDialect = SqlDialect::Other("duckdb");
-
-pub(super) fn spells_literals(dialect: SqlDialect) -> bool {
-    matches!(
-        dialect,
-        SqlDialect::Postgres(_) | SqlDialect::Sqlite | DUCKDB
-    )
-}
 
 pub(super) fn number_typed(number: &str, dialect: SqlDialect) -> Typed {
     if number.contains(['.', 'e', 'E']) {
@@ -35,6 +28,13 @@ pub(super) fn number_typed(number: &str, dialect: SqlDialect) -> Typed {
     }
 }
 
+pub(super) fn boolean_typed(dialect: SqlDialect) -> Typed {
+    match dialect {
+        SqlDialect::Postgres(_) | DUCKDB => Typed::of_sql("BOOLEAN", dialect),
+        _ => Typed::python_only("bool"),
+    }
+}
+
 fn fraction_typed(number: &str, dialect: SqlDialect) -> Typed {
     let exponent = number.contains(['e', 'E']);
     match dialect {
@@ -47,28 +47,35 @@ fn fraction_typed(number: &str, dialect: SqlDialect) -> Typed {
     }
 }
 
-pub(super) fn signed_type(inner: &Expr, dialect: SqlDialect) -> Option<&'static str> {
-    let digits = digits(inner)?;
-    match integer_type(&format!("-{digits}"), dialect)? {
-        "INT" if dialect == DUCKDB => integer_type(digits, dialect),
-        sql => Some(sql),
+fn integer_type(number: &str, dialect: SqlDialect) -> Option<&'static str> {
+    let (small, long) = (number.parse::<i32>(), number.parse::<i64>());
+    match dialect {
+        SqlDialect::COCKROACHDB if long.is_ok() => Some("BIGINT"),
+        SqlDialect::Postgres(_) | SqlDialect::Sqlite if small.is_ok() => Some("INT"),
+        DUCKDB if small.is_ok() => None,
+        SqlDialect::Postgres(_) | SqlDialect::Sqlite | DUCKDB if long.is_ok() => Some("BIGINT"),
+        SqlDialect::Postgres(_) => Some("DECIMAL"),
+        SqlDialect::Sqlite => Some("DOUBLE"),
+        _ => None,
     }
 }
 
-fn integer_type(digits: &str, dialect: SqlDialect) -> Option<&'static str> {
-    if !spells_literals(dialect) {
-        return None;
+pub(super) fn column_type(expr: &Expr, typed: &Typed, dialect: SqlDialect) -> Option<Rc<str>> {
+    if dialect != DUCKDB || typed.sql.is_some() || python_kind(typed) != Some("int") {
+        return typed.sql.clone();
     }
-    if digits.parse::<i32>().is_ok() && dialect != SqlDialect::COCKROACHDB {
-        return Some("INT");
+    match values::number(expr) {
+        Some(number) => duckdb_integer(&number),
+        None => typed.values.as_ref().map(|_| "INT"),
     }
-    if digits.parse::<i64>().is_ok() {
-        return Some("BIGINT");
-    }
-    match dialect {
-        SqlDialect::Postgres(_) => Some("DECIMAL"),
-        SqlDialect::Sqlite => Some("DOUBLE"),
-        _ if digits.parse::<i128>().is_ok() => Some("INT128"),
-        _ => digits.parse::<u128>().ok().map(|_| "UINT128"),
+    .map(Rc::from)
+}
+
+fn duckdb_integer(number: &str) -> Option<&'static str> {
+    match number.trim_start_matches('-') {
+        digits if digits.parse::<i32>().is_ok() => Some("INT"),
+        _ if number.parse::<i64>().is_ok() => Some("BIGINT"),
+        _ if number.parse::<i128>().is_ok() => Some("INT128"),
+        _ => number.parse::<u128>().ok().map(|_| "UINT128"),
     }
 }
