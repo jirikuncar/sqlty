@@ -75,6 +75,9 @@ SELECT * FROM t
 -- columns: d: float | None (FLOAT)
 -- columns: e: float | None (DOUBLE)
 -- columns: f: str | None (TEXT)
+
+SELECT coalesce(a, b, 0) AS n FROM t
+-- columns: n: int (INT)
 ```
 
 ### T-SQL
