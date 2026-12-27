@@ -71,12 +71,10 @@ Verified by: tests/mdtest/check/migrations/pattern_rules.md, tests/mdtest/check/
 r[diagnostics.rules.patterns.subjects]
 `ALTER TABLE __table ...` MUST match each action of the statement by itself, `IF EXISTS`,
 `ONLY` and the name of a constraint left out. `partition` matches each partition with bounds
-that a statement creates or attaches, when its table has a default partition; `query UPDATE`
-and `query DELETE`, each such statement of a query, in a CTE too, without a `LIMIT`; `policy`,
-each clause of a policy the schema is left with. An option of `REINDEX`, `VACUUM` or `REPACK`
-that is turned off counts as absent.
-Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/policies.md, tests/mdtest/check/missing_where.md
-Status: planned (plans/2026-12-27-pattern-rules-with-facts.md)
+that a statement creates or attaches, when its table has a default partition. An option of
+`REINDEX` or `REPACK` that is turned off counts as absent. An action is matched in a statement
+SQLTy cannot parse too, with the conditions its words decide.
+Verified by: tests/mdtest/check/migrations/pattern_facts.md
 
 r[diagnostics.rules.patterns.facts]
 `when` MUST list conditions of the statement or action, all of which hold, and a condition in
@@ -88,7 +86,6 @@ needs it, at most once per statement or action, and at a cost
 statement, `{lock}` those on the tables the pattern names and `{held}` those the transaction
 holds on them, as `r[diagnostics.migrations.locks]` words them.
 Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/migrations/lock_modes.md, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/default_volatility.md
-Status: planned (plans/2026-12-27-pattern-rules-with-facts.md)
 
 r[diagnostics.rules.patterns.docs]
 The page of a rule written as patterns MUST have the section "What it matches", generated from

@@ -77,3 +77,47 @@ SET LOCAL lock_timeout = '1s';
 ALTER TABLE events DETACH PARTITION events_09 CONCURRENTLY;
 COMMIT;
 ```
+
+## A table the migration created
+
+PostgreSQL refuses `CONCURRENTLY` in a transaction whatever the table holds.
+
+```sql migration
+CREATE TABLE visits (id BIGINT, at DATE) PARTITION BY RANGE (at);
+CREATE TABLE visits_09 PARTITION OF visits FOR VALUES FROM ('2026-09-01') TO ('2026-10-01');
+-- error:
+ALTER TABLE visits ADD COLUMN n SERIAL, ADD UNIQUE (id), SET UNLOGGED;
+BEGIN;
+-- error: [concurrently-in-transaction]
+ALTER TABLE visits DETACH PARTITION visits_09 CONCURRENTLY;
+COMMIT;
+```
+
+## One index for a column that is unique and the key
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [missing-concurrently] "while the constraint builds its index"
+-- error: [add-required-column] "adding `handle` as NOT NULL without a DEFAULT fails"
+ALTER TABLE users ADD COLUMN handle TEXT UNIQUE PRIMARY KEY;
+```
+
+## A statement with an action SQLTy cannot parse
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [table-rewrite] "ACCESS EXCLUSIVE lock on `users` blocks reads and writes while adding `n` rewrites it: serial fills every existing row"
+ALTER TABLE users ALTER COLUMN email TYPE TEXT COLLATE "C", ADD COLUMN n SERIAL;
+-- error: [constraint-scan] "SHARE ROW EXCLUSIVE lock on `users` blocks writes while the constraint checks every row of `users`"
+ALTER TABLE public.users ALTER COLUMN email TYPE TEXT COLLATE "C", ADD FOREIGN KEY (team_id) REFERENCES teams (id);
+```
+
+## Keywords in the parentheses and references of a column
+
+```sql migration
+SET lock_timeout = '1s';
+-- error: [add-required-column] "adding `a` as NOT NULL without a DEFAULT"
+ALTER TABLE users ADD a BIGINT NOT NULL REFERENCES teams (id) ON DELETE SET DEFAULT;
+-- error:
+ALTER TABLE users ADD COLUMN IF NOT EXISTS b BIGINT CHECK (b IS NOT NULL OR id > 0);
+```

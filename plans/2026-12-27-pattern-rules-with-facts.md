@@ -2,21 +2,21 @@
 
 Follow-up to [#2333](https://github.com/jirikuncar/sqlty/pull/2333) for
 `r[diagnostics.rules.patterns.subjects]` and `r[diagnostics.rules.patterns.facts]`. Of the 34
-rules that looked like patterns, 17 are compiled. 11 of the other 17 follow here; 6 stay code.
+rules that looked like patterns, 17 are compiled. The other 17 follow on three branches.
 
-## Stages
+## Branches
 
-One pull request each, so either can be dropped.
+The maintainer chose on 2026-12-27 to move all 17 and that every branch uses fewer
+instructions and fewer allocations than main.
 
-| Stage | Rules | Patterns decide |
-|-------|-------|-----------------|
-| 1 | `missing-concurrently`, `constraint-scan`, `table-rewrite`, `unknown-default-volatility`, `add-required-column`, `concurrently-in-transaction` | The shape; a fact exempts it |
-| 2 | `missing-where`, `permissive-policy`, `user-editable-policy`, `unbatched-backfill`, `rerun-backfill` | Little: a named condition does most of the work |
+| Branch | Rules |
+|--------|-------|
+| 1, built | `missing-concurrently`, `constraint-scan`, `table-rewrite`, `unknown-default-volatility`, `add-required-column`, `concurrently-in-transaction` |
+| 2 | `missing-where`, `permissive-policy`, `user-editable-policy`, `unbatched-backfill`, `rerun-backfill` |
+| 3 | `null-write`, `nullable-write`, `literal-write`, `unmatched-literal`, `nullable-not-in`, `leading-wildcard-like` |
 
-Stage 1 replaces about 530 lines of `migrations.rs` (`judge`, `judge_op`, `judge_tokens`,
-`add_column` and their helpers) with about 170 lines of patterns, plus the code that supplies
-the facts. Stage 2 mostly moves messages out of code and gives five pages a generated "What it
-matches".
+In branches 2 and 3 a named condition does most of the work: they move messages out of code and
+give the pages a generated "What it matches".
 
 ## Format
 
@@ -58,18 +58,9 @@ of the replaced branches test one by one.
 
 ## Cost
 
-A draft of every pattern goes through today's compiler with the new names added:
-
-| | Patterns | States | Word classes |
-|---|---|---|---|
-| Today | 48 | 307 | 74 |
-| Stage 1 | 85 | 508 | 104 |
-| Stage 2 | 95 | 569 | 113 |
-
-The table grows from about 45 KB to 106 KB and 129 KB. `Conditions` needs more than its 16
-bits. Locks stay lazy. Measured with callgrind on `sqlty breaking` against main, per kind of
-statement, and with `make bench-ab`; a stage that costs more than main outside noise does not
-ship.
+Instructions, allocations and allocated bytes of `migrations::check` and of the query analysis,
+per kind of statement, with and without findings, against main. A branch that is not lower in
+all of them does not ship.
 
 ## Findings
 
@@ -89,15 +80,8 @@ over a chain of keys; each gets a case in `tests/scaling.rs`.
 
 ## Stays code
 
-- `null-write`, `nullable-write`, `literal-write`, `unmatched-literal`, `nullable-not-in` and
-  `leading-wildcard-like`: the shape is one line, and the message, the fix or both come from the
-  inferred type, the nullability or the indexes of a column in scope. A pattern would only name
-  a condition that is the whole rule.
-- The 8 rules about several statements, and the 62 about names, joins and Python.
+The 8 rules about several statements, and the 62 about names, joins and Python.
 
 ## Risks
 
 - The code that supplies the facts may take back much of what stage 1 removes.
-- `strong_lock`, which `missing-lock-timeout` reads, is decided in the replaced branches and
-  must come from the locks instead; `VACUUM (SKIP_LOCKED)` and `CREATE TABLE ... REFERENCES`
-  are its exceptions today and stay so.
