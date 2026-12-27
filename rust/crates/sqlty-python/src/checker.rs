@@ -8,7 +8,7 @@
 //! one of `any_calls`), and what the analyzer finds in each query.
 
 use regex::Regex;
-use std::cell::Cell;
+use std::cell::{Cell, LazyCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -19,7 +19,7 @@ use crate::edit::Edit;
 use crate::header::import_edit;
 use crate::import_lines::{imported_names, Spelling};
 use crate::options::{Dialect, Options};
-use crate::rewriter::{type_modules, wrapper_imports, wraps, ImportStyle};
+use crate::rewriter::{type_modules, wraps, ImportStyle, WrapperImports};
 use crate::rules::{Group, Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::sql_marker::{
@@ -144,7 +144,8 @@ pub(crate) fn add_fix_imports(
         return;
     }
     let modules = type_modules(options);
-    let mut by_head: HashMap<String, Option<Edit>> = HashMap::new();
+    let missing = LazyCell::new(|| WrapperImports::missing_in(scan, &options.style, &modules));
+    let mut by_lines: HashMap<Vec<String>, Edit> = HashMap::new();
     for diag in diagnostics {
         let heads: Vec<String> = match diag.rule {
             Rule::StaleRewrite => diag
@@ -162,11 +163,14 @@ pub(crate) fn add_fix_imports(
         };
         let mut imports: Vec<Edit> = Vec::new();
         for head in heads {
-            let edit = by_head.entry(head).or_insert_with_key(|head| {
-                let lines = wrapper_imports(scan, &[head], &options.style, &modules);
-                (!lines.is_empty()).then(|| import_edit(source, &lines))
-            });
-            if let Some(edit) = edit.as_ref().filter(|edit| !imports.contains(edit)) {
+            let lines = missing.needed_by(&[&head]);
+            if lines.is_empty() {
+                continue;
+            }
+            let edit = by_lines
+                .entry(lines)
+                .or_insert_with_key(|lines| import_edit(source, lines));
+            if !imports.contains(edit) {
                 imports.push(edit.clone());
             }
         }

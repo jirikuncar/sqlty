@@ -9,14 +9,14 @@
 
 use std::borrow::Cow;
 use std::cell::LazyCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::edit::{apply_edits, Edit};
-use crate::header::{has_import, insert_imports, insert_inline, lines_in_strings, string_spans};
+use crate::header::{insert_imports, insert_inline, lines_in_strings, string_spans, token_lines};
 use crate::import_lines::{sqlty_imports, word_regex, Spelling, DATETIME_CLASSES};
 pub use crate::options::ImportStyle;
 use crate::options::Options;
@@ -103,7 +103,7 @@ pub(crate) fn with_wrapper_imports(
     modules: &[String],
     keep_lines: bool,
 ) -> String {
-    let imports = wrapper_imports(scan, wrapped, istyle, modules);
+    let imports = WrapperImports::missing_in(scan, istyle, modules).needed_by(wrapped);
     if imports.is_empty() {
         return result;
     }
@@ -113,53 +113,78 @@ pub(crate) fn with_wrapper_imports(
     insert_imports(&result, &imports)
 }
 
-pub(crate) fn wrapper_imports(
-    scan: &Scan,
-    wrapped: &[&str],
-    istyle: &ImportStyle,
-    modules: &[String],
-) -> Vec<String> {
-    let source = scan.source();
-    let untyped = format!("[{}]", istyle.untyped_name());
-    let needs_untyped_import = wrapped.iter().any(|r| {
-        r.split_once('(')
-            .is_some_and(|(head, _)| head.trim_end().ends_with(&untyped))
-    });
-    let needs = |marker: &str| wrapped.iter().any(|r| r.contains(marker));
-    let mut imports = Vec::new();
-    for module in modules {
-        if needs(&format!("{module}.")) && !has_import(source, &format!("import {module}")) {
-            imports.push(format!("import {module}"));
+pub(crate) struct WrapperImports<'a> {
+    istyle: &'a ImportStyle,
+    modules: Vec<(String, String)>,
+    wrapper: Option<&'a str>,
+    template: Option<&'a str>,
+    untyped: Option<&'a str>,
+    spelling: Spelling,
+}
+
+impl<'a> WrapperImports<'a> {
+    pub(crate) fn missing_in(scan: &Scan, istyle: &'a ImportStyle, modules: &[String]) -> Self {
+        let source = scan.source();
+        let written: HashSet<&str> = token_lines(source, &scan.tokens)
+            .filter(|(_, quoted)| !quoted)
+            .map(|(line, _)| line.trim_end())
+            .collect();
+        let bound = sqlty_imports(scan.imports());
+        let binds = |name: &str, binding: &str| {
+            bound
+                .iter()
+                .any(|(n, b)| (n == name && b == binding) || (n == "*" && name == binding))
+        };
+        let wrapper_written = if istyle.wrapper_name.contains('.') {
+            written.contains(istyle.import_line.as_str())
+        } else {
+            binds("SQL", &istyle.wrapper_name)
+        };
+        Self {
+            istyle,
+            modules: modules
+                .iter()
+                .map(|module| (format!("{module}."), format!("import {module}")))
+                .filter(|(_, line)| !written.contains(line.as_str()))
+                .collect(),
+            wrapper: (!wrapper_written).then_some(istyle.import_line.as_str()),
+            template: istyle
+                .template_import()
+                .filter(|_| !binds("SQLTemplate", "SQLTemplate")),
+            untyped: istyle
+                .untyped_import()
+                .filter(|_| !binds("UNTYPED", "UNTYPED")),
+            spelling: Spelling::of(source, scan.imports()),
         }
     }
-    let module_style = istyle.wrapper_name.contains('.');
-    let bound = sqlty_imports(scan.imports());
-    let binds = |name: &str, binding: &str| {
-        bound
+
+    pub(crate) fn needed_by(&self, wrapped: &[&str]) -> Vec<String> {
+        let wraps_with = |name: &str| wrapped.iter().any(|r| r.starts_with(&format!("{name}[")));
+        let untyped = format!("[{}]", self.istyle.untyped_name());
+        let module_style = self.istyle.wrapper_name.contains('.');
+        let needs_template = wraps_with(&self.istyle.template_name());
+        let needs_wrapper =
+            wraps_with(&self.istyle.wrapper_name) || (module_style && needs_template);
+        let needs_untyped = wrapped.iter().any(|r| {
+            r.split_once('(')
+                .is_some_and(|(head, _)| head.trim_end().ends_with(&untyped))
+        });
+        let modules = self
+            .modules
             .iter()
-            .any(|(n, b)| (n == name && b == binding) || (n == "*" && name == binding))
-    };
-    let wraps_with = |name: &str| wrapped.iter().any(|r| r.starts_with(&format!("{name}[")));
-    let needs_wrapper =
-        wraps_with(&istyle.wrapper_name) || (module_style && wraps_with(&istyle.template_name()));
-    if needs_wrapper
-        && ((module_style && !has_import(source, &istyle.import_line))
-            || (!module_style && !binds("SQL", &istyle.wrapper_name)))
-    {
-        imports.push(istyle.import_line.clone());
+            .filter(|(marker, _)| wrapped.iter().any(|r| r.contains(marker)))
+            .map(|(_, line)| line.as_str());
+        let sqlty = [
+            self.wrapper.filter(|_| needs_wrapper),
+            self.template.filter(|_| needs_template),
+            self.untyped.filter(|_| needs_untyped),
+        ];
+        modules
+            .chain(sqlty.into_iter().flatten())
+            .map(str::to_string)
+            .chain(self.spelling.imports_for(wrapped))
+            .collect()
     }
-    if let Some(line) = istyle.template_import() {
-        if wraps_with(&istyle.template_name()) && !binds("SQLTemplate", "SQLTemplate") {
-            imports.push(line.to_string());
-        }
-    }
-    if let Some(line) = istyle.untyped_import() {
-        if needs_untyped_import && !binds("UNTYPED", "UNTYPED") {
-            imports.push(line.to_string());
-        }
-    }
-    imports.extend(Spelling::of(scan.source(), scan.imports()).imports_for(wrapped));
-    imports
 }
 
 pub(crate) fn wraps(
