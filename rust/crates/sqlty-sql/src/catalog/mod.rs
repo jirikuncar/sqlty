@@ -4,6 +4,7 @@ mod columns;
 mod index;
 mod joins;
 mod keys;
+mod linked;
 mod loader;
 mod lookup;
 mod names;
@@ -27,6 +28,7 @@ pub(crate) use test_support::load;
 pub(crate) use view_writes::{ViewKind, ViewWrites};
 
 use rustc_hash::FxHashMap;
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::{Arc, LazyLock, OnceLock};
 
@@ -36,6 +38,7 @@ use crate::analyzer::SqlDialect;
 use crate::ddl::RowEvents;
 
 use crate::column::Column;
+use linked::Linked;
 use names::lookup_key;
 
 pub(crate) type Typed = (Option<String>, Option<String>);
@@ -448,7 +451,8 @@ impl Source {
 #[derive(Clone, Debug, Default)]
 pub struct TypeOverrides {
     types: FxHashMap<String, String>,
-    columns: FxHashMap<String, String>,
+    columns: BTreeMap<String, String>,
+    linked: Linked,
     deprecated: FxHashMap<String, Deprecation>,
     tenancy: Option<Tenancy>,
 }
@@ -531,6 +535,9 @@ pub fn deprecated_type(
     (format!("{DEPRECATED}{column}"), value)
 }
 
+static DOTTED: LazyLock<regex::Regex> =
+    LazyLock::new(|| crate::regex(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+"));
+
 impl TypeOverrides {
     /// Overrides from `(key, python type)` pairs: a key with a dot is `table.column`, any
     /// other a SQL type name, read in `dialect` (`NUMERIC` sets `DECIMAL`). An error names
@@ -608,9 +615,13 @@ impl TypeOverrides {
             && self.tenancy.is_none()
     }
 
+    /// The dotted names in the Python types of the `table.column` entries.
+    pub fn column_types(&self) -> impl Iterator<Item = &str> {
+        let types = self.columns.values();
+        types.flat_map(|python| DOTTED.find_iter(python).map(|name| name.as_str()))
+    }
+
     fn modules(&self) -> Vec<String> {
-        static DOTTED: LazyLock<regex::Regex> =
-            LazyLock::new(|| crate::regex(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+"));
         let mut modules: Vec<String> = self
             .types
             .values()
@@ -659,12 +670,32 @@ impl TypeOverrides {
         self.deprecated.get(&format!("{table}.{column}"))
     }
 
+    fn names_columns(&self) -> bool {
+        !self.columns.is_empty()
+    }
+
     fn for_column(&self, relation: &str, column: &str) -> Option<&str> {
+        self.own_entry(relation, column).or_else(|| {
+            let columns = self.linked.get(relation)?;
+            columns.get(column).map(String::as_str)
+        })
+    }
+
+    fn own_entry(&self, relation: &str, column: &str) -> Option<&str> {
         let table = relation.rsplit('.').next().unwrap_or(relation);
         self.columns
             .get(&format!("{table}.{column}"))
             .map(String::as_str)
     }
+}
+
+fn by_name<V>(map: &FxHashMap<String, V>) -> Vec<(&str, &V)> {
+    let mut entries: Vec<(&str, &V)> = map
+        .iter()
+        .map(|(key, value)| (key.as_str(), value))
+        .collect();
+    entries.sort_unstable_by_key(|(key, _)| *key);
+    entries
 }
 
 fn base_name(sql_type: &str) -> &str {
@@ -901,6 +932,16 @@ impl Catalog {
     /// type may need.
     pub fn type_modules(&self) -> Vec<String> {
         self.overrides.modules()
+    }
+
+    /// The `[tool.sqlty.types]` the schema was loaded with.
+    pub fn type_overrides(&self) -> &Arc<TypeOverrides> {
+        &self.overrides
+    }
+
+    /// Whether `[tool.sqlty.types]` has a `table.column` entry.
+    pub fn types_columns(&self) -> bool {
+        self.overrides.names_columns()
     }
 
     pub(crate) fn deprecation(&self, relation: &str, column: &str) -> Option<&Deprecation> {

@@ -28,12 +28,20 @@ pub fn check_type_compatibility(
     } else {
         return column_python_type.is_none();
     };
-    let promotions = if user_type.lax.contains(column_name) {
+    accepts(
+        field,
+        column_python_type,
+        promotions(user_type, column_name),
+    )
+}
+
+/// What the field of `user_type` that `column_name` fills takes besides its own type.
+pub fn promotions(user_type: &TypeInfo, column_name: &str) -> Promotions {
+    if user_type.lax.contains(column_name) {
         Promotions::Lax
     } else {
         Promotions::Numeric
-    };
-    accepts(field, column_python_type, promotions)
+    }
 }
 
 pub fn accepts(

@@ -354,10 +354,11 @@ def one_query_checks(arg: str) -> None:
         core.check_source(modules[name], settings)
 
 
-def scaling_queries(parts: int) -> dict[str, str]:
-    def terms(term: str, at: range) -> list[str]:
-        return [term.replace("#", str(i)) for i in at]
+def terms(term: str, at: range) -> list[str]:
+    return [term.replace("#", str(i)) for i in at]
 
+
+def scaling_queries(parts: int) -> dict[str, str]:
     columns = ", ".join(terms("c#", range(parts)))
     half = parts // 2
     where = terms("c# IS NULL", range(half)) + terms("c# = 1", range(half, parts))
@@ -387,6 +388,16 @@ def scaling_modules(parts: int) -> dict[str, str]:
     modules["psycopg_functions"] = "import psycopg\n" + "".join(
         function.replace("#", str(i)) for i in range(parts)
     )
+    numbers = range(1, parts)
+    imports = "from typing import NewType\nfrom sqlty import SQL\n"
+    query = '("--sql\\nSELECT id FROM chain")\n'
+    aliases = terms("type A# = A{} | A{}\n", numbers)
+    chain = "".join(alias.format(i, i) for i, alias in enumerate(aliases))
+    rows = "".join(terms(f"type P# = tuple[A#]\nq# = SQL[P#]{query}", numbers))
+    modules["alias_chain"] = f"{imports}type A0 = int\n{chain}{rows}"
+    ids = "".join(terms('N# = NewType("N#", int)\n', range(parts)))
+    union = " | ".join(terms("N#", range(parts)))
+    modules["union"] = f"{imports}{ids}type P = tuple[{union}]\nq = SQL[P]{query}"
     return modules
 
 

@@ -103,7 +103,7 @@ pub fn add_param_types(source: &str, options: &Options, closed: bool) -> String 
         let types: Vec<(Option<String>, String)> = params
             .iter()
             .map(|param| {
-                let text = spelling.respell_noting(param_type(param), &mut used);
+                let text = spelling.respell_noting(options.local(param_type(param)), &mut used);
                 (param.name.clone(), text)
             })
             .collect();

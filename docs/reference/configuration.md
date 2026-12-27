@@ -542,6 +542,18 @@ every value of that SQL type a query returns: a column, a cast or an expression
 (`array_agg(price)`), and a column named by `table.column` keeps its own. See
 [Drivers and ORMs](../guide/drivers-and-orms.md#what-to-annotate).
 
+A `table.column` entry also types the columns whose foreign keys reference that column, unless
+they have an entry of their own. One entry with a `NewType` gives an id to its table and to
+every foreign key to it:
+
+```toml
+[tool.sqlty.types]
+"customers.id" = "app.ids.CustomerId"
+```
+
+`SELECT customer_id FROM orders` is then `SQL[tuple[app.ids.CustomerId]]`, and `CustomerId` is
+reported on any other column, such as `products.id`.
+
 `ARRAY = "list"` types every array column as a list of its element's type, with
 the element's own override: in SQLite, where an ORM decodes the JSON text it
 stores, `INT[]` and `ARRAY_DATE` become `list[int]` and `list[datetime.date]`
