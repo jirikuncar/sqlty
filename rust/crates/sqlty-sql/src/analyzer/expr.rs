@@ -727,7 +727,8 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn missing(&self, name: &str) -> bool {
-        self.dialect == SqlDialect::MARIADB && signatures(self.dialect, name).is_empty()
+        matches!(self.dialect, SqlDialect::MARIADB | SqlDialect::COCKROACHDB)
+            && signatures(self.dialect, name).is_empty()
     }
 }
 

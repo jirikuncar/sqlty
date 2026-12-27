@@ -1,0 +1,221 @@
+# CockroachDB functions whose overloads differ from PostgreSQL's by argument type.
+
+[[function]]
+id = "cockroachdb.math.mixed"
+functions = ["POWER", "POW", "DIV", "MOD"]
+dialects = ["cockroachdb"]
+any-argument = ["DECIMAL"]
+shadows = ["cockroachdb.math.integers", "cockroachdb.math.floats", "cockroachdb.math.decimals", "cockroachdb.math.small-integers", "cockroachdb.math.small-floats", "cockroachdb.math.exact"]
+type = "DECIMAL"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Math Functions (pow(x: decimal, y: decimal) → decimal, div, mod, power)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#float-functions"
+reasoning = "An integer next to a decimal is read as a decimal, so the decimal overload applies."
+
+[[function]]
+id = "cockroachdb.math.integers"
+functions = ["POWER", "POW", "DIV", "SIGN"]
+dialects = ["cockroachdb"]
+argument = ["@integer"]
+type = "BIGINT"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Math Functions (pow(x: int, y: int) → int, div, power, sign)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#float-functions"
+reasoning = "CockroachDB computes these of integers as an INT8, where PostgreSQL takes a double precision or a numeric."
+
+[[function]]
+id = "cockroachdb.math.logarithm-integers"
+functions = ["LN", "LOG", "LOG10"]
+dialects = ["cockroachdb"]
+argument = ["@integer"]
+type = "DECIMAL"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Math Functions (ln(val: int) → decimal, log, log10)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#float-functions"
+reasoning = "The logarithm of an integer is an exact DECIMAL, where PostgreSQL gives a double precision."
+
+[[function]]
+id = "cockroachdb.math.floats"
+functions = ["POWER", "POW", "DIV", "SIGN", "LN", "LOG", "LOG10", "CBRT", "ROUND"]
+dialects = ["cockroachdb"]
+argument = ["FLOAT", "DOUBLE"]
+type = "DOUBLE"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Math Functions (round(input: float, decimal_accuracy: int) → float)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#float-functions"
+reasoning = "A float gives a float, also rounded to a number of digits, for which PostgreSQL has only a numeric form."
+
+[[function]]
+id = "cockroachdb.math.decimals"
+functions = ["POWER", "POW", "DIV", "SIGN", "LN", "LOG", "LOG10", "CBRT", "ROUND"]
+dialects = ["cockroachdb"]
+type = "DECIMAL"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Math Functions (round(input: decimal, decimal_accuracy: int) → decimal)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#float-functions"
+reasoning = "A decimal gives a decimal, and so does `round` of an integer."
+
+[[function]]
+id = "cockroachdb.math.small-integers"
+functions = ["ABS", "MOD"]
+dialects = ["cockroachdb"]
+argument = ["@integer"]
+type = "BIGINT"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Math Functions (abs(val: int) → int, mod)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#float-functions"
+reasoning = "CockroachDB has one integer overload, which returns INT8 for INT2 and INT4 too."
+
+[[function]]
+id = "cockroachdb.math.small-floats"
+functions = ["ABS", "MOD"]
+dialects = ["cockroachdb"]
+argument = ["FLOAT", "DOUBLE"]
+type = "DOUBLE"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Math Functions (abs(val: float) → float, mod)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#float-functions"
+reasoning = "CockroachDB has one float overload, which returns FLOAT8 for FLOAT4 too."
+
+[[function]]
+id = "cockroachdb.math.exact"
+functions = ["ABS", "MOD"]
+dialects = ["cockroachdb"]
+type = "DECIMAL"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Math Functions (abs(val: decimal) → decimal, mod)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#float-functions"
+reasoning = "The exact overload returns a DECIMAL."
+
+[[function]]
+id = "cockroachdb.strings.ends"
+functions = ["LEFT", "RIGHT"]
+dialects = ["cockroachdb"]
+type = "@text(0)"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, String and Byte Functions (left(input: bytes, return_set: int) → bytes, right)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#string-and-byte-functions"
+reasoning = "The end of a byte string is a byte string; PostgreSQL has no such overload."
+
+[[function]]
+id = "cockroachdb.aggregates.sum-exact"
+function = "SUM"
+dialects = ["cockroachdb"]
+argument = ["@integer", "DECIMAL"]
+type = "DECIMAL"
+nullability = "aggregate"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Aggregate Functions (sum(arg1: int) → decimal)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#aggregate-functions"
+reasoning = "A sum of integers of any width is a DECIMAL, where PostgreSQL sums INT2 and INT4 into a bigint."
+
+[[function]]
+id = "cockroachdb.aggregates.sum-floats"
+function = "SUM"
+dialects = ["cockroachdb"]
+argument = ["FLOAT", "DOUBLE"]
+type = "DOUBLE"
+nullability = "aggregate"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Aggregate Functions (sum(arg1: float) → float)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#aggregate-functions"
+reasoning = "A sum of floats is a FLOAT8, also of FLOAT4."
+
+[[function]]
+id = "cockroachdb.aggregates.squares-floats"
+function = "SQRDIFF"
+dialects = ["cockroachdb"]
+argument = ["FLOAT", "DOUBLE"]
+type = "DOUBLE"
+nullability = "aggregate"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Aggregate Functions (sqrdiff(arg1: float) → float)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#aggregate-functions"
+reasoning = "The sum of squared differences of floats is a float."
+
+[[function]]
+id = "cockroachdb.aggregates.squares"
+function = "SQRDIFF"
+dialects = ["cockroachdb"]
+type = "DECIMAL"
+nullability = "aggregate"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Aggregate Functions (sqrdiff(arg1: int) → decimal)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#aggregate-functions"
+reasoning = "The sum of squared differences of integers and decimals is a DECIMAL."
+
+[[function]]
+id = "cockroachdb.aggregates.integers"
+functions = ["XOR_AGG", "BIT_AND", "BIT_OR"]
+dialects = ["cockroachdb"]
+argument = ["@integer"]
+type = "BIGINT"
+nullability = "aggregate"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Aggregate Functions (xor_agg(arg1: int) → int, bit_and, bit_or)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#aggregate-functions"
+reasoning = "The bitwise aggregates of integers return INT8, also of INT2 and INT4."
+
+[[function]]
+id = "cockroachdb.aggregates.strings"
+functions = ["XOR_AGG", "BIT_AND", "BIT_OR", "CONCAT_AGG"]
+dialects = ["cockroachdb"]
+type = "@text(0)"
+nullability = "aggregate"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Aggregate Functions (concat_agg(arg1: bytes) → bytes, xor_agg, bit_and)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#aggregate-functions"
+reasoning = "Of strings, bytes and bit strings the result has the type of the argument."
+
+[[function]]
+id = "cockroachdb.window.ntile"
+function = "NTILE"
+dialects = ["cockroachdb"]
+type = "BIGINT"
+nullability = "strict"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Window Functions (ntile(n: int) → int)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#window-functions"
+reasoning = "CockroachDB numbers buckets with INT8, PostgreSQL with INT4."
+
+[[function]]
+id = "cockroachdb.conditional.branches"
+function = "IF"
+dialects = ["cockroachdb"]
+type = "@first-known(1)"
+nullability = "code"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Scalar Expressions, IF expressions"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "scalar-expressions#if-expressions"
+reasoning = "The result is one of the branches, from the second argument on, resolved to their common type."
+
+[[function]]
+id = "cockroachdb.conditional.common"
+function = "IFNULL"
+dialects = ["cockroachdb"]
+type = "@first-known"
+nullability = "all-arguments"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Scalar Expressions, COALESCE and IFNULL expressions"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "scalar-expressions#coalesce-and-ifnull-expressions"
+reasoning = "`IFNULL` is `COALESCE` of two arguments, so it is NULL only when both are."
+
+[[function]]
+id = "cockroachdb.conditional.error"
+function = "IFERROR"
+dialects = ["cockroachdb"]
+type = "@first-known"
+nullability = "nullable"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Scalar Expressions, IFERROR expressions"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "scalar-expressions#iferror-expressions"
+reasoning = "The result is the first argument, or the second when evaluating the first fails."
