@@ -9,7 +9,7 @@
 
 use std::borrow::Cow;
 use std::cell::LazyCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -125,8 +125,8 @@ pub(crate) struct WrapperImports<'a> {
 impl<'a> WrapperImports<'a> {
     pub(crate) fn missing_in(scan: &Scan, istyle: &'a ImportStyle, modules: &[String]) -> Self {
         let source = scan.source();
-        let written: HashSet<&str> = token_lines(source, &scan.tokens)
-            .filter(|(_, quoted)| !quoted)
+        let written: Vec<&str> = token_lines(source, &scan.tokens)
+            .filter(|(line, quoted)| !quoted && line.starts_with("import "))
             .map(|(line, _)| line.trim_end())
             .collect();
         let bound = sqlty_imports(scan.imports());
@@ -136,7 +136,7 @@ impl<'a> WrapperImports<'a> {
                 .any(|(n, b)| (n == name && b == binding) || (n == "*" && name == binding))
         };
         let wrapper_written = if istyle.wrapper_name.contains('.') {
-            written.contains(istyle.import_line.as_str())
+            written.contains(&istyle.import_line.as_str())
         } else {
             binds("SQL", &istyle.wrapper_name)
         };
@@ -145,7 +145,7 @@ impl<'a> WrapperImports<'a> {
             modules: modules
                 .iter()
                 .map(|module| (format!("{module}."), format!("import {module}")))
-                .filter(|(_, line)| !written.contains(line.as_str()))
+                .filter(|(_, line)| !written.contains(&line.as_str()))
                 .collect(),
             wrapper: (!wrapper_written).then_some(istyle.import_line.as_str()),
             template: istyle
