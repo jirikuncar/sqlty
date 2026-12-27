@@ -6,6 +6,8 @@
         uv run --with pymysql python scripts/generate_function_catalog.py mysql
     SQLTY_MARIADB_DSN=mysql://root@127.0.0.1:3307/ \
         uv run --with pymysql python scripts/generate_function_catalog.py mariadb
+    SQLTY_COCKROACHDB_DSN=postgresql://root@127.0.0.1:26257/defaultdb \
+        uv run --with psycopg python scripts/generate_function_catalog.py cockroachdb
     uv run python scripts/generate_function_catalog.py sqlite
 
 Writes `rust/crates/sqlty-sql/functions/<dialect>.txt`, one overload per line:
@@ -40,6 +42,12 @@ repository (`MARIADB_SOURCE`), read as MySQL's are, and those `MARIADB_FORMS` ad
 page gives none; a name the server reports as no function (1305), without arguments and with NULLs, is left out, and so are the
 keywords of syntax written like a call (`MATCH ... AGAINST`, `CONVERT(... USING ...)`) and
 forms whose brackets do not balance.
+
+CockroachDB: each overload `crdb_internal.builtin_functions` of a CockroachDB 26.4 server
+lists in `pg_catalog`, as it writes it, with CockroachDB's type names (`string`, `int`). The
+page is the section of `functions-and-operators` for the function's category, or the
+aggregate or window section for a function `pg_proc` lists as one. `COCKROACHDB_FORMS` adds
+the calls CockroachDB reads as syntax, not as built-ins (`coalesce`, `nullif`, `row`).
 
 MySQL: the syntax that the help tables (`mysql.help_topic`) of a MySQL 8.4 server give for
 each function, which the documentation's pages are generated with too; it names parameters
@@ -682,6 +690,51 @@ def mariadb_catalog(dsn: str) -> tuple[str, list[str]]:
     )
 
 
+COCKROACHDB_VERSION = "26.4"
+COCKROACHDB_DOCS = f"https://docs.cockroachlabs.com/docs/v{COCKROACHDB_VERSION}/"
+COCKROACHDB_KINDS = {"a": "Aggregate", "w": "Window"}
+COCKROACHDB_FORMS = {
+    "coalesce(value: anyelement, ...) -> anyelement": "scalar-expressions#coalesce-and-ifnull-expressions",
+    "nullif(value1: anyelement, value2: anyelement) -> anyelement": "scalar-expressions#nullif-expressions",
+    "if(condition: bool, then: anyelement, else: anyelement) -> anyelement": "scalar-expressions#if-expressions",
+    "ifnull(value1: anyelement, value2: anyelement) -> anyelement": "scalar-expressions#coalesce-and-ifnull-expressions",
+    "iferror(value: anyelement, fallback: anyelement[, code: string]) -> anyelement": "scalar-expressions#iferror-expressions",
+    "iserror(value: anyelement[, code: string]) -> bool": "scalar-expressions#iserror-expressions",
+    "grouping(expression: anyelement, ...) -> int": "functions-and-operators#special-syntax-forms",
+    "json_array(value: anyelement, ...) -> jsonb": "functions-and-operators#special-syntax-forms",
+    "row(value: anyelement, ...) -> tuple": "scalar-expressions#tuple-constructors",
+    "date(value: anyelement) -> date": "scalar-expressions#explicit-type-coercions",
+    "text(value: anyelement) -> string": "scalar-expressions#explicit-type-coercions",
+}
+
+
+def cockroachdb_catalog(dsn: str) -> tuple[str, list[str]]:
+    import psycopg  # noqa: PLC0415  # only this dialect needs it
+
+    with psycopg.connect(dsn, autocommit=True) as con:
+        con.execute("SET allow_unsafe_internals = true")
+        version = con.execute("SELECT version()").fetchone()[0].split()[2]
+        kinds = dict(
+            con.execute(
+                "SELECT proname, max(prokind) FROM pg_catalog.pg_proc WHERE prokind IN ('a', 'w') GROUP BY 1"
+            ).fetchall()
+        )
+        rows = con.execute(
+            "SELECT function, signature, category FROM crdb_internal.builtin_functions "
+            "WHERE schema = 'pg_catalog' ORDER BY function"
+        ).fetchall()
+    lines = []
+    for name, signature, category in rows:
+        section = COCKROACHDB_KINDS.get(kinds.get(name, ""), category)
+        anchor = re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")
+        signature = re.sub(r"(\(|, )([^,(]+)\.\.\.\)", r"[\1\2, ...])", signature).replace(
+            "[(", "(["
+        )
+        lines.append(f"{name}{signature}\tfunctions-and-operators#{anchor}-functions")
+    lines += [f"{form}\t{page}" for form, page in COCKROACHDB_FORMS.items()]
+    return f"crdb_internal.builtin_functions of CockroachDB {version}", lines
+
+
 def render(dialect: str, docs: str, source: str, lines: list[str]) -> str:
     header = [
         f"# Built-in functions of {dialect}, from {source}.",
@@ -693,7 +746,9 @@ def render(dialect: str, docs: str, source: str, lines: list[str]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("dialect", choices=["postgres", "duckdb", "mysql", "mariadb", "sqlite"])
+    parser.add_argument(
+        "dialect", choices=["postgres", "duckdb", "mysql", "mariadb", "cockroachdb", "sqlite"]
+    )
     args = parser.parse_args()
     match args.dialect:
         case "postgres":
@@ -707,6 +762,12 @@ def main() -> None:
                 SQLITE_DOCS,
                 f"the SQLite 3 documentation and PRAGMA pragma_list of SQLite {sqlite3.sqlite_version}",
                 sqlite_catalog(),
+            )
+        case "cockroachdb":
+            text = render(
+                "cockroachdb",
+                COCKROACHDB_DOCS,
+                *cockroachdb_catalog(os.environ["SQLTY_COCKROACHDB_DSN"]),
             )
         case "mariadb":
             text = render(

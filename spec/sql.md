@@ -132,6 +132,14 @@ column it is stored in: through `$1 + INTERVAL ...`, a set operation, `SET (a, b
 Compared with a timestamp, `$1 + INTERVAL ...` makes it an `interval`, as in PostgreSQL.
 Verified by: tests/mdtest/cockroachdb/cockroachdb.md
 
+r[sql.dialect.cockroachdb.functions]
+The `cockroachdb` function catalog MUST come from the built-in functions of a CockroachDB
+26.4 server, with their argument and result types: a PostgreSQL function CockroachDB lacks
+is `unknown-function`, and a function is typed by the result type of the catalog overload
+its arguments match. PostgreSQL's rule types it where that result depends on the arguments
+(`anyelement`), and gives its nullability.
+Verified by: tests/mdtest/cockroachdb/cockroachdb.md
+
 r[sql.dialect.cockroachdb.rejected]
 In `cockroachdb`, PostgreSQL syntax CockroachDB rejects MUST be `rejected-query`: `MERGE`,
 `JSON_TABLE` and `TABLESAMPLE`.
