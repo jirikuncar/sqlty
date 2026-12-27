@@ -372,6 +372,10 @@ impl Facts {
         self.clone().and(learned)
     }
 
+    pub(super) fn knows_exprs(&self) -> bool {
+        !(self.non_null_exprs.is_empty() && self.rolled_up_exprs.is_empty())
+    }
+
     pub(super) fn and(mut self, learned: Learned) -> Facts {
         add(&mut self.non_null, learned.columns);
         if learned.present.iter().any(|r| !self.present.contains(r)) {

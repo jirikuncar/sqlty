@@ -4,6 +4,7 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::inference::{binary_rules, operand, prefix_rules, BinaryRule, Operand, RuleType};
+use super::operand_types::reads_unknown;
 use super::sources::Scope;
 use super::type_algebra::{
     common_type, is_arithmetic, mysql_date_add, mysql_numeric_rank, numeric_rank, operand_type,
@@ -41,7 +42,9 @@ impl Analyzer<'_> {
         let (rule, operands) = self.binary_lookup(left, op, right, typed)?;
         let untyped = rule.is_none_or(|rule| rule.result == RuleType::Unknown);
         if let Some((l, r)) = operands.as_ref().filter(|_| untyped && is_arithmetic(op)) {
-            self.check_operands((left, l), op, (right, r));
+            self.check_operands((left, l), op, (right, r), || {
+                !reads_unknown(left) && !reads_unknown(right)
+            });
         }
         let Some(rule) = rule else {
             return Ok(Typed::UNKNOWN);

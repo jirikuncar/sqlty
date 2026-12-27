@@ -15,7 +15,7 @@ use sqlty_sql::migrations;
 fn schema() -> String {
     let columns: Vec<String> = (0..2048).map(|i| format!("c{i} INT")).collect();
     format!(
-        "CREATE TABLE users (id INT PRIMARY KEY, name TEXT); CREATE TABLE wide ({});",
+        "CREATE TABLE users (id INT PRIMARY KEY, name TEXT, active BOOLEAN); CREATE TABLE wide ({});",
         columns.join(", ")
     )
 }
@@ -176,6 +176,40 @@ fn operator_chains(n: usize) -> Measured {
     let sum = vec!["u.id"; n].join(" + ");
     let text = vec!["u.name"; n].join(" || ");
     editor(&format!("SELECT {sum}, {text}, u.id FROM users u"))
+}
+
+fn chain(first: &str, next: &str, n: usize) -> String {
+    format!("{first}{}", next.repeat(n))
+}
+
+fn comparison_chains(n: usize) -> Measured {
+    let equal = chain("u.id = 1", " = u.active", n);
+    let any = chain("u.active", " = ANY(ARRAY[u.active])", n);
+    let listed = chain("u.active", " IN (true, u.active)", n);
+    checked(
+        &format!("SELECT {equal}, {equal}, {any}, {listed} FROM users u"),
+        &EDITOR_SCHEMA,
+    )
+}
+
+fn comparison_chains_in_where(n: usize) -> Measured {
+    let equal = chain("u.id = 1", " = u.active", n);
+    let listed = chain("u.active", " IN (true, u.active)", n);
+    let between = chain("u.active", " BETWEEN false AND u.active", n);
+    checked(
+        &format!("SELECT u.id FROM users u WHERE ({equal}) IS NOT NULL AND ({listed}) IS NOT NULL AND ({between}) IS NOT NULL"),
+        &EDITOR_SCHEMA,
+    )
+}
+
+fn proven_chains(n: usize) -> Measured {
+    let text = chain("u.name", " || u.name", n);
+    checked(
+        &format!(
+            "SELECT {text}, {text} FROM users u WHERE ({text}) IS NOT NULL AND ({text}) <> ''"
+        ),
+        &EDITOR_SCHEMA,
+    )
 }
 
 fn boolean_chains(n: usize) -> Measured {
@@ -351,13 +385,16 @@ fn nested_hashes(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 20] = [
+const CASES: [Case; 23] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
     Case { name: "nested subqueries", small: 128, large: 2048, measure: nested_subqueries },
     Case { name: "statements", small: 128, large: 2048, measure: statements },
     Case { name: "operator chains", small: 32, large: 512, measure: operator_chains },
+    Case { name: "comparison chains", small: 32, large: 512, measure: comparison_chains },
+    Case { name: "comparison chains in where", small: 32, large: 512, measure: comparison_chains_in_where },
+    Case { name: "proven chains", small: 32, large: 512, measure: proven_chains },
     Case { name: "boolean chains", small: 16, large: 256, measure: boolean_chains },
     Case { name: "enum labels narrowed", small: 1024, large: 16384, measure: enum_narrowing },
     Case { name: "or chains in where", small: 48, large: 768, measure: or_chains },
@@ -380,7 +417,8 @@ fn work_grows_linearly_with_the_parts_of_a_query() {
         let threads: Vec<_> = CASES
             .iter()
             .map(|case| {
-                scope.spawn(move || {
+                let segment = std::thread::Builder::new().stack_size(16 << 20);
+                let measured = move || {
                     let (small, large) = ((case.measure)(case.small), (case.measure)(case.large));
                     small
                         .into_iter()
@@ -393,7 +431,8 @@ fn work_grows_linearly_with_the_parts_of_a_query() {
                             )
                         })
                         .collect::<Vec<_>>()
-                })
+                };
+                segment.spawn_scoped(scope, measured).expect("a thread")
             })
             .collect();
         threads

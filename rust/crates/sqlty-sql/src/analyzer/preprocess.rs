@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::ops::ControlFlow;
 use std::sync::LazyLock;
 
@@ -348,11 +349,11 @@ pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> 
         .ok()?;
     loop {
         let mut parser = Parser::new(dialect.as_ref()).with_tokens_with_locations(tokens.clone());
-        let stmt =
-            stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || parser.parse_statement()).ok()?;
+        let stmt = on_parse_stack(&sql, || parser.parse_statement()).ok()?;
         if matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
             return checked(vec![stmt], &sql, SqlDialect::POSTGRES).map(|read| read.stmts);
         }
+        discard(vec![stmt]);
         let at = parser.index();
         let mut hint =
             Parser::new(dialect.as_ref()).with_tokens_with_locations(tokens[at..].to_vec());
@@ -488,13 +489,31 @@ pub(super) const MAX_DEPTH: usize = 1000;
 
 const PARSE_RED_ZONE: usize = 2 << 20;
 const PARSE_SEGMENT: usize = 8 << 20;
+const PARSE_STACK_PER_BYTE: usize = 64;
+const MAX_PARSED: usize = 8 << 20;
+
+fn on_parse_stack<T>(
+    sql: &str,
+    parse: impl FnOnce() -> Result<T, ParserError>,
+) -> Result<T, ParserError> {
+    if sql.len() > MAX_PARSED {
+        let limit = format!("SQL is longer than {} MiB", MAX_PARSED >> 20);
+        return Err(ParserError::ParserError(limit));
+    }
+    let dropped = sql.len() * PARSE_STACK_PER_BYTE;
+    stacker::maybe_grow(
+        PARSE_RED_ZONE.max(dropped),
+        PARSE_SEGMENT.max(dropped),
+        parse,
+    )
+}
 
 pub(super) fn parse_sql(dialect: SqlDialect, sql: &str) -> Result<Vec<Statement>, ParserError> {
     if arrays_too_deep(sql, dialect) {
         let error = format!("array types nest more than {MAX_DEPTH} levels deep");
         return Err(ParserError::ParserError(error));
     }
-    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
+    on_parse_stack(sql, || {
         Parser::parse_sql(dialect.parser_dialect().as_ref(), sql)
     })
 }
@@ -582,26 +601,48 @@ fn set_operations(body: &SetExpr) -> usize {
     count
 }
 
-fn discard(mut stmts: Vec<Statement>) {
-    struct Unchain;
-    impl VisitorMut for Unchain {
-        type Break = ();
+#[derive(Default)]
+struct Detach {
+    entered: bool,
+    exprs: Vec<Expr>,
+    bodies: Vec<SetExpr>,
+}
 
-        fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
-            let mut pending = vec![std::mem::replace(&mut *query.body, empty())];
-            while let Some(body) = pending.pop() {
-                match body {
-                    SetExpr::SetOperation { left, right, .. } => pending.extend([*left, *right]),
-                    mut operand => {
-                        let _ = VisitMut::visit(&mut operand, self);
-                    }
+impl VisitorMut for Detach {
+    type Break = Infallible;
+
+    fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<Infallible> {
+        self.bodies
+            .push(std::mem::replace(&mut *query.body, empty()));
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<Infallible> {
+        if !std::mem::take(&mut self.entered) {
+            self.exprs
+                .push(std::mem::replace(expr, Expr::Tuple(Vec::new())));
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+fn discard(mut stmts: Vec<Statement>) {
+    let mut detach = Detach::default();
+    let _ = VisitMut::visit(&mut stmts, &mut detach);
+    loop {
+        if let Some(body) = detach.bodies.pop() {
+            match body {
+                SetExpr::SetOperation { left, right, .. } => detach.bodies.extend([*left, *right]),
+                mut operand => {
+                    let _ = VisitMut::visit(&mut operand, &mut detach);
                 }
             }
-            ControlFlow::Continue(())
+        } else if let Some(mut expr) = detach.exprs.pop() {
+            detach.entered = true;
+            let _ = VisitMut::visit(&mut expr, &mut detach);
+        } else {
+            return;
         }
-    }
-    for stmt in &mut stmts {
-        let _ = stmt.visit(&mut Unchain);
     }
 }
 
