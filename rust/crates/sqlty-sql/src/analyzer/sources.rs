@@ -5,8 +5,7 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{
-    Join, JoinConstraint, JoinOperator, ObjectName, Spanned, TableAlias, TableFactor,
-    TableWithJoins,
+    Join, JoinConstraint, JoinOperator, Spanned, TableAlias, TableFactor, TableWithJoins,
 };
 use sqlparser::tokenizer::Span;
 
@@ -326,15 +325,9 @@ pub(super) fn any_merging_join(from: &[TableWithJoins]) -> bool {
 
 pub(super) fn relation_name(factor: &TableFactor) -> Option<String> {
     let alias = match factor {
-        TableFactor::Table { name, alias, .. } => {
+        TableFactor::Table { name, alias, .. } | TableFactor::Function { name, alias, .. } => {
             return Some(alias.as_ref().map_or_else(
                 || object_name(name),
-                |alias| alias.name.value.to_lowercase(),
-            ))
-        }
-        TableFactor::Function { name, alias, .. } => {
-            return Some(alias.as_ref().map_or_else(
-                || function_name_of(name),
                 |alias| alias.name.value.to_lowercase(),
             ))
         }
@@ -424,14 +417,6 @@ pub(super) fn resolve(reference: &str, scope: &Scope) -> Table {
     scope
         .find(&reference)
         .map_or(Table::Named(reference), |source| source.table.clone())
-}
-
-pub(super) fn function_name_of(name: &ObjectName) -> String {
-    name.0
-        .last()
-        .and_then(|part| part.as_ident())
-        .map(|ident| ident.value.to_lowercase())
-        .unwrap_or_default()
 }
 
 #[derive(Debug, PartialEq, Eq)]

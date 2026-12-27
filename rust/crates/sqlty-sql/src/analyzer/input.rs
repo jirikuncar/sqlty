@@ -6,7 +6,7 @@ use regex::Regex;
 use super::dialect::SqlDialect;
 use super::flavors::{flavored, Tokens};
 use super::respell::{respell, respell_words};
-use super::tokens::{apply, tokens, Edit, Kind, Token};
+use super::tokens::{apply, has_pair, tokens, Edit, Kind, Token};
 
 static SQL_MARKER: LazyLock<Regex> = LazyLock::new(|| crate::regex(r"\A\s*--sql[^\n]*\n?"));
 
@@ -129,7 +129,18 @@ impl Input<'_> {
     }
 }
 
+fn may_spell_iso_types(sql: &str) -> bool {
+    let object = |first, second| (first | 0x20 == b'b') & (second | 0x20 == b'j');
+    let multiset = |first, second| (first | 0x20 == b'm') & (second | 0x20 == b'u');
+    has_pair(sql, |first, second| {
+        object(first, second) | multiset(first, second)
+    })
+}
+
 pub(crate) fn iso_types(sql: &str, dialect: SqlDialect) -> Cow<'_, str> {
+    if dialect != SqlDialect::Sqlite && !may_spell_iso_types(sql) {
+        return Cow::Borrowed(sql);
+    }
     let tokens = tokens(sql, dialect);
     let mut edits = Vec::new();
     for i in 0..tokens.len() {
@@ -175,13 +186,16 @@ fn fixes(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Vec<Edit>
     let word = |i: usize, name: &str| {
         tokens.get(i).is_some_and(|t| t.kind == Kind::Word) && text(i).eq_ignore_ascii_case(name)
     };
+    let iso_types = may_spell_iso_types(sql);
     let mut skipped = 0;
     let mut on_conflict = false;
     for i in 0..tokens.len() {
         if i < skipped {
             continue;
         }
-        iso_type(sql, tokens, i, edits);
+        if iso_types {
+            iso_type(sql, tokens, i, edits);
+        }
         on_conflict |= word(i, "ON") && word(i + 1, "CONFLICT");
         if matches!(dialect, SqlDialect::Postgres(_))
             && on_conflict

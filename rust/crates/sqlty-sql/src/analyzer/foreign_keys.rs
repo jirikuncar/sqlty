@@ -277,7 +277,7 @@ impl<'s> Analyzer<'s> {
             outer: &outer,
             subqueries: 0,
             groups: Vec::new(),
-            or_spans: FxHashMap::default(),
+            spans: FxHashMap::default(),
         };
         let projected = LazyCell::new(|| {
             select
@@ -887,29 +887,27 @@ struct Reader<'r, 's> {
     outer: &'r OuterOns,
     subqueries: usize,
     groups: Vec<Group<'s, 'r>>,
-    or_spans: FxHashMap<*const Expr, Span>,
+    spans: FxHashMap<*const Expr, Span>,
 }
 
 impl<'r, 's> Reader<'r, 's> {
-    fn span(&mut self, expr: &'r Expr) -> Span {
-        if let Some(span) = self.or_spans.get(&std::ptr::from_ref(expr)) {
+    fn span(&mut self, expr: &Expr) -> Span {
+        if let Some(span) = self.spans.get(&std::ptr::from_ref(expr)) {
             return *span;
         }
-        let mut spine = Vec::new();
-        let mut leaf = expr;
-        while let Expr::BinaryOp {
-            left,
-            op: BinaryOperator::Or,
-            right,
-        } = leaf
-        {
-            spine.push((leaf, right));
-            leaf = left;
+        let mut chain = Vec::new();
+        let mut first = expr;
+        while let Some((left, rest)) = chained(first) {
+            chain.push((std::ptr::from_ref(first), rest));
+            first = left;
         }
-        let mut span = leaf.span();
-        for (node, right) in spine.into_iter().rev() {
-            span = span.union(&right.span());
-            self.or_spans.insert(std::ptr::from_ref(node), span);
+        let keep = chain.len() > 1;
+        let mut span = first.span();
+        for (node, rest) in chain.into_iter().rev() {
+            span = span.union(&rest);
+            if keep {
+                self.spans.insert(node, span);
+            }
         }
         span
     }
@@ -978,18 +976,19 @@ impl<'r, 's> Reader<'r, 's> {
     where
         'r: 'g,
     {
-        let _at = self.analyzer.diag.at(expr.span());
+        let span = self.span(expr);
+        let _at = self.analyzer.diag.at(span);
         match expr {
             Expr::BinaryOp {
                 left,
                 op: op @ (BinaryOperator::Eq | BinaryOperator::NotEq),
                 right,
-            } => self.compare(left, right, *op == BinaryOperator::Eq, expr.span(), group),
+            } => self.compare(left, right, *op == BinaryOperator::Eq, span, group),
             Expr::IsNotDistinctFrom(left, right) => {
-                self.compare(left, right, true, expr.span(), group);
+                self.compare(left, right, true, span, group);
             }
             Expr::IsDistinctFrom(left, right) => {
-                self.compare(left, right, false, expr.span(), group);
+                self.compare(left, right, false, span, group);
             }
             Expr::In {
                 expr: left,
@@ -997,7 +996,7 @@ impl<'r, 's> Reader<'r, 's> {
                 negated,
                 ..
             } => match list.as_slice() {
-                [item] => self.compare(left, item, !negated, expr.span(), group),
+                [item] => self.compare(left, item, !negated, span, group),
                 _ => self.in_list(left, list, group, alternatives),
             },
             Expr::In {
@@ -1026,9 +1025,15 @@ impl<'r, 's> Reader<'r, 's> {
     ) where
         'r: 'g,
     {
+        let paired = matches!(strip(left), Expr::Tuple(_))
+            || self.analyzer.locate(left, self.scope, "").is_some();
+        if group.pairs.is_empty() && !paired {
+            return;
+        }
+        let first = left.span();
         for item in list {
             let mut alternative = group.alternative();
-            let span = left.span().union(&item.span());
+            let span = first.union(&item.span());
             self.compare(left, item, false, span, &mut alternative);
             alternatives.push(alternative);
         }
@@ -1073,6 +1078,7 @@ impl<'r, 's> Reader<'r, 's> {
                     pinned(pin, value)
                         .map(|v| (group.on, (column.row, Cow::Borrowed(column.name)), v)),
                 ),
+                None if group.split => {}
                 None => group.unread.push(self.rows(&[left, right])),
             },
         }
@@ -1145,6 +1151,36 @@ impl<'r, 's> Reader<'r, 's> {
                 None => {}
             }
         }
+    }
+}
+
+fn chained(expr: &Expr) -> Option<(&Expr, Span)> {
+    match expr {
+        Expr::BinaryOp { left, right, .. } => Some((left, right.span())),
+        Expr::AnyOp { left, right, .. } | Expr::AllOp { left, right, .. } => {
+            Some((left, right.span()))
+        }
+        Expr::Between {
+            expr: left,
+            low,
+            high,
+            ..
+        } => Some((left, low.span().union(&high.span()))),
+        Expr::IsNull(left)
+        | Expr::IsNotNull(left)
+        | Expr::IsTrue(left)
+        | Expr::IsNotTrue(left)
+        | Expr::IsFalse(left)
+        | Expr::IsNotFalse(left)
+        | Expr::IsUnknown(left)
+        | Expr::IsNotUnknown(left)
+        | Expr::Cast { expr: left, .. } => Some((left, Span::empty())),
+        Expr::In {
+            expr: left,
+            target: InTarget::List(list),
+            ..
+        } => Some((left, Span::union_iter(list.iter().map(Spanned::span)))),
+        _ => None,
     }
 }
 

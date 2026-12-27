@@ -21,6 +21,9 @@ changed.
 It also flags a single value, such as `SQL[int]`, `SQL[list[str]]` or `SQL[Decimal]`: a row
 is a tuple, a dict or an instance of a row class, never a bare `int`.
 
+A `NewType` such as `CustomerId` fits only the columns [`types`](../configuration.md#types)
+gives it, `"customers.id" = "app.ids.CustomerId"`, and the foreign keys to them.
+
 An annotation that admits every row but is wider than it needs to be is
 [`stale-type`](stale-type.md) instead.
 

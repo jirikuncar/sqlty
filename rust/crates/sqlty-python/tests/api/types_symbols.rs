@@ -1,5 +1,6 @@
 use crate::common::*;
-use sqlty_python::types::symbols::str_enum_members;
+use sqlty_python::types::pydantic::Known;
+use sqlty_python::types::symbols::{str_enum_members, ModuleTypes};
 use sqlty_python::unparse::unparse;
 
 #[test]
@@ -56,4 +57,46 @@ fn a_str_enum_holds_only_string_members() {
     let text = "import enum\nclass A(enum.StrEnum):\n    x: str = 'a'\n";
     let source = Source::new(text, (3, 14)).unwrap();
     assert!(str_enum_members(source.classes()[0], &source.imports).is_none());
+}
+
+fn resolved(text: &str, name: &str) -> Option<String> {
+    let source = Arc::new(Source::new(text, (3, 14)).unwrap());
+    let names = ModuleTypes::new(Arc::clone(&source), None, None);
+    let parsed = sqlty_python::parse::expression(name).unwrap();
+    let resolver = source.resolver(Known::Imported);
+    let found = resolver.resolve(&parsed.syntax().body, name, &names);
+    found.map(|ty| ty.repr())
+}
+
+fn steps(count: usize, step: impl Fn(usize) -> String) -> String {
+    (1..=count)
+        .map(|at| format!("type A{at} = {}\n", step(at)))
+        .collect()
+}
+
+#[test]
+fn an_alias_of_more_than_a_thousand_parts_is_unknown() {
+    let text = |count| {
+        format!(
+            "type A0 = int\n{}",
+            steps(count, |at| format!("tuple[A{0}, A{0}]", at - 1))
+        )
+    };
+    let shown = resolved(&text(8), "A8").unwrap();
+    assert_eq!(shown.matches("int").count(), 256);
+    assert_eq!(resolved(&text(9), "A9"), None);
+}
+
+#[test]
+fn a_recursive_alias_stops_after_a_thousand_steps() {
+    let text = |count| {
+        let doubled = steps(count, |at| format!("list[A{0}] | set[A{0}]", at - 1));
+        format!("type A0 = list[A{count}]\n{doubled}")
+    };
+    assert_eq!(
+        resolved(&text(1), "A1").as_deref(),
+        Some("list[list[typing.Any]] | set[list[typing.Any]]")
+    );
+    let shown = resolved(&text(64), "A64").unwrap();
+    assert!(shown.matches("typing.Any").count() < 1_000, "{shown}");
 }

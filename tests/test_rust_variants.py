@@ -165,7 +165,7 @@ EXPECTED = {
         (True, ["SELECT id FROM users"]),
     ],
     "nonlocal": [(True, None)],
-    "default": [(True, None), (True, None), (True, None), (True, ["SELECT id FROM users"])],
+    "default": [(True, ["SELECT id FROM users"])] * 4,
 }
 COUNTS = {"dict": (8, 5), "flow": (17, 5), "more": (12, 5), "unread": (9, 3), "loops": (7, 7)}
 # fmt: on

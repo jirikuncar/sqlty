@@ -27,6 +27,16 @@ security-definer-search-path = "warn"
 CREATE FUNCTION user_count() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS $$ SELECT count(*) FROM users $$;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `CREATE <kind> <name> ...` or `CREATE OR REPLACE <kind> <name> ...`
+    - `<kind>` is `FUNCTION` or `PROCEDURE`
+    - `...` contains `SECURITY DEFINER`
+    - `...` does not contain `SET search_path`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 The function runs with its owner's privileges but resolves names on the caller's

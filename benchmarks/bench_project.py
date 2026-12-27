@@ -354,18 +354,23 @@ def one_query_checks(arg: str) -> None:
         core.check_source(modules[name], settings)
 
 
-def scaling_queries(parts: int) -> dict[str, str]:
-    def terms(term: str, at: range) -> list[str]:
-        return [term.replace("#", str(i)) for i in at]
+def terms(term: str, at: range) -> list[str]:
+    return [term.replace("#", str(i)) for i in at]
 
+
+def scaling_queries(parts: int) -> dict[str, str]:
     columns = ", ".join(terms("c#", range(parts)))
     half = parts // 2
     where = terms("c# IS NULL", range(half)) + terms("c# = 1", range(half, parts))
+    compared = "c0 = 1" + " = true" * parts
+    proven = " + ".join(["c0"] * parts)
     joins = " ".join(f"JOIN chain t{i} ON t{i}.id = t{i - 1}.next" for i in range(1, parts))
     return {
         "joins": f"SELECT SUM(t0.next) FROM chain t0 {joins}",
         "facts": f"SELECT {columns} FROM wide WHERE {' AND '.join(where)}",
         "rollup": f"SELECT {columns} FROM wide GROUP BY ROLLUP ({columns})",
+        "compared": f"SELECT {compared} FROM wide WHERE ({compared}) IS NOT NULL",
+        "proven": f"SELECT {proven} FROM wide WHERE ({proven}) IS NOT NULL",
         "case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $#', range(1, parts)))} END FROM wide",
         "mixed_case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $# WHEN c# = 2 THEN c#', range(1, parts // 2)))} END FROM wide",
     }
@@ -383,6 +388,16 @@ def scaling_modules(parts: int) -> dict[str, str]:
     modules["psycopg_functions"] = "import psycopg\n" + "".join(
         function.replace("#", str(i)) for i in range(parts)
     )
+    numbers = range(1, parts)
+    imports = "from typing import NewType\nfrom sqlty import SQL\n"
+    query = '("--sql\\nSELECT id FROM chain")\n'
+    aliases = terms("type A# = A{} | A{}\n", numbers)
+    chain = "".join(alias.format(i, i) for i, alias in enumerate(aliases))
+    rows = "".join(terms(f"type P# = tuple[A#]\nq# = SQL[P#]{query}", numbers))
+    modules["alias_chain"] = f"{imports}type A0 = int\n{chain}{rows}"
+    ids = "".join(terms('N# = NewType("N#", int)\n', range(parts)))
+    union = " | ".join(terms("N#", range(parts)))
+    modules["union"] = f"{imports}{ids}type P = tuple[{union}]\nq = SQL[P]{query}"
     return modules
 
 

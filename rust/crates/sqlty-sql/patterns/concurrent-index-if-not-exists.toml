@@ -1,0 +1,4 @@
+[[pattern]]
+match = "CREATE INDEX CONCURRENTLY IF NOT EXISTS ON __table"
+where.table = "existing"
+message = "a failed `CREATE INDEX CONCURRENTLY` leaves an invalid index on `{table}`, and `IF NOT EXISTS` then skips building it again: `DROP INDEX CONCURRENTLY IF EXISTS` first and create it without `IF NOT EXISTS`"

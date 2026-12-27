@@ -813,10 +813,13 @@ impl<'a> Analyzer<'a> {
     }
 
     fn known_nullability(&self, expr: &Expr, facts: &Facts) -> Option<Nullability> {
-        if facts.non_null_exprs.is_empty() && facts.rolled_up_exprs.is_empty() {
+        if !facts.knows_exprs() {
             return None;
         }
-        let key = ExprKey::of(expr);
+        self.keyed_nullability(expr, ExprKey::of(expr), facts)
+    }
+
+    fn keyed_nullability(&self, expr: &Expr, key: ExprKey, facts: &Facts) -> Option<Nullability> {
         let known = if facts.non_null_exprs.contains(&key) {
             Nullability::NonNull
         } else if facts.rolled_up_exprs.contains(&key) {
@@ -840,7 +843,12 @@ impl<'a> Analyzer<'a> {
             return self.spine_nullability(&[operation], &[Level::default()], 0, scope, facts);
         }
         let spine = operator_spine(operation);
-        let levels: Vec<Level> = spine.iter().map(|_| Level::default()).collect();
+        let mut levels: Vec<Level> = spine.iter().map(|_| Level::default()).collect();
+        if facts.knows_exprs() {
+            for (level, key) in levels.iter_mut().zip(ExprKey::chain(operation.0)) {
+                level.key = Some(key);
+            }
+        }
         self.spine_nullability(&spine, &levels, 0, scope, facts)
     }
 
@@ -908,7 +916,11 @@ impl<'a> Analyzer<'a> {
         use BinaryOperator::*;
         let (node, left, op, right) = spine[at];
         if at > 0 {
-            if let Some(known) = self.known_nullability(node, facts) {
+            let known = levels
+                .get(at)
+                .and_then(|level| level.key)
+                .and_then(|key| self.keyed_nullability(node, key, facts));
+            if let Some(known) = known {
                 return known;
             }
             if self
@@ -1334,6 +1346,7 @@ struct Level {
     typed: OnceCell<Typed>,
     cases: [OnceCell<Vec<Learned>>; 2],
     known: Cell<Option<Facts>>,
+    key: Option<ExprKey>,
 }
 
 type Operation<'e> = (&'e Expr, &'e Expr, &'e BinaryOperator, &'e Expr);

@@ -98,6 +98,16 @@ def test_long_chains_of_set_operations_are_not_analyzed() -> None:
     ] == [("unparsed-query", "query does not parse: a chain of more than 1000 set operations")]
 
 
+def test_arrays_nested_too_deep_are_not_analyzed() -> None:
+    sql = "SELECT id::int" + "[]" * 100_000 + " AS id FROM users"
+    assert core.analyze_select(sql, schema_sql=SCHEMA) is None
+    source = f'from sqlty import SQL\nq = SQL[tuple[int]]("--sql\\n{sql}")\n'
+    assert [
+        (d["rule"], d["message"])
+        for d in core.check_source(source, core.Settings(schema_sql=SCHEMA))
+    ] == [("unparsed-query", "query does not parse: array types nest more than 1000 levels deep")]
+
+
 MODULES = {
     "pkg.a": "from sqlty import SQL\nfrom pkg.rows import R\n"
     'q = SQL[R]("--sql\\nSELECT id, id AS x FROM users")  # sqlty: ignore[narrow-type]\n',

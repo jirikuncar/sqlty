@@ -42,12 +42,21 @@ def pytest_unconfigure(config: pytest.Config) -> None:
         _worker_database(dsn, create=False)
 
 
+def _server(variable: str) -> str:
+    dsn = os.environ.get(variable)
+    if not dsn:
+        pytest.skip(f"{variable} not set")
+    return dsn
+
+
+@pytest.fixture(scope="session")
+def cockroachdb_dsn() -> str:
+    return _server("SQLTY_COCKROACHDB_DSN")
+
+
 @pytest.fixture(scope="session")
 def mysql_connect_args() -> dict[str, Any]:
-    dsn = os.environ.get("SQLTY_MYSQL_DSN")
-    if not dsn:
-        pytest.skip("SQLTY_MYSQL_DSN not set")
-    url = urlparse(dsn)
+    url = urlparse(_server("SQLTY_MYSQL_DSN"))
     return {
         "host": url.hostname or "localhost",
         "port": url.port or 3306,

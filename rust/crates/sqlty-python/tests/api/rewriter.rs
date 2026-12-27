@@ -15,6 +15,7 @@ fn rewrite_source(
         schema,
         style: style_or_default(style),
         untyped,
+        own: Vec::new(),
     };
     rewrite_source_with(source, &options, false)
 }

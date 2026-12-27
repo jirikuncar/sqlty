@@ -26,6 +26,14 @@ prefer-timestamptz = "warn"
 CREATE TABLE events (id BIGINT PRIMARY KEY, created_at TIMESTAMP NOT NULL);
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- a column `<name> timestamp` or `<name> timestamp without time zone`
+    - `--fix` changes the type to `TIMESTAMPTZ`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A `timestamp` stores a wall-clock time without its zone. Two sessions with

@@ -132,7 +132,7 @@ lint-docs:  ## rumdl and Vale on the Markdown (the prek hooks)
 	uv run prek run --all-files rumdl vale
 
 .PHONY: generate-docs
-generate-docs:  ## Regenerate the tables in docs/reference/{configuration,cli,rules,drivers}.md
+generate-docs:  ## Regenerate the tables of docs/reference/ and the patterns of its rule pages
 	uv run python scripts/generate_docs.py
 
 .PHONY: generate-stdlib-types
