@@ -54,6 +54,19 @@ fn a_page_becomes_a_variant_and_its_tables() {
 }
 
 #[test]
+fn a_page_is_kept_without_the_markers_of_its_generated_section() {
+    let marked = PAGE.replace(
+        "Something.\n",
+        "Something.\n\n<!-- generated:patterns -->\n## What it matches\n\n<!-- /generated:patterns -->\n",
+    );
+    let code = compile(&[page("chasm-join.md", &marked)]).expect("compiles");
+    assert!(
+        code.contains(r"Something.\n\n## What it matches\n\n## Why"),
+        "{code}"
+    );
+}
+
+#[test]
 fn a_page_with_crlf_lines_compiles_as_with_lf() {
     let crlf = compile(&[page("chasm-join.md", &PAGE.replace('\n', "\r\n"))]).expect("compiles");
     assert_eq!(

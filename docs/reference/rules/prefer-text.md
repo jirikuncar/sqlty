@@ -26,6 +26,13 @@ prefer-text = "warn"
 CREATE TABLE users (id BIGINT PRIMARY KEY, name VARCHAR(100) NOT NULL);
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- a column `<name> varchar(<n>)` or `<name> character varying(<n>)`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 The length is part of the type, so raising it later is an `ALTER COLUMN ... TYPE`,

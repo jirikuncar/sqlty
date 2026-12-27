@@ -28,6 +28,17 @@ role-password = "warn"
 CREATE ROLE app LOGIN PASSWORD 'secret';
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `CREATE <kind> <role> ...` or `ALTER <kind> <role> ...`
+    - `<kind>` is `ROLE`, `USER` or `GROUP`
+    - `...` contains `PASSWORD <value>`
+    - `<value>` is not `NULL`
+    - `...` does not contain `FOR`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 The password is in the repository, its history and every clone, and the same one

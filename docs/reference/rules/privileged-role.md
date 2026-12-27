@@ -24,11 +24,21 @@ privileged-role = "warn"
 ```
 
 ```sql migration
--- error: [privileged-role] "gives the role `SUPERUSER`, which skips privileges or row-level security that guard the data: grant an application role only what it uses"
+-- error: [privileged-role] "gives the role `SUPERUSER`, skipping privileges or row-level security that guard the data: grant an application role only what it uses"
 CREATE ROLE admin SUPERUSER;
--- error: [privileged-role] "gives the role `BYPASSRLS`, which skips privileges or row-level security that guard the data: grant an application role only what it uses"
+-- error: [privileged-role] "gives the role `BYPASSRLS`, skipping privileges or row-level security that guard the data: grant an application role only what it uses"
 ALTER ROLE app BYPASSRLS;
 ```
+
+<!-- generated:patterns -->
+## What it matches
+
+- `CREATE <kind> <role> ...` or `ALTER <kind> <role> ...`
+    - `<kind>` is `ROLE`, `USER` or `GROUP`
+    - `...` contains `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION`
+    - `...` does not contain `FOR`
+
+<!-- /generated:patterns -->
 
 ## Why is this bad?
 

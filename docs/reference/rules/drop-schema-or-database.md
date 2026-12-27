@@ -25,6 +25,14 @@ drop-schema-or-database = "warn"
 DROP SCHEMA reporting CASCADE;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `DROP <kind> ...`
+    - `<kind>` is `SCHEMA` or `DATABASE`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 Either statement deletes every table, and every row, in it at once. In a

@@ -14,8 +14,7 @@ Default severity: **ignore**
 ## What it does
 
 Reports a new column of an OID alias type other than `regclass`, `regdatabase`, `regrole`
-and `regtype`: `regproc`, `regprocedure`, `regoper`, `regoperator`, `regconfig`,
-`regdictionary`, `regnamespace` and `regcollation`, arrays included.
+and `regtype`, arrays included.
 
 ```toml
 [tool.sqlty.rules]
@@ -26,6 +25,14 @@ reg-type-column = "warn"
 -- error: [reg-type-column] "`handler` is `regproc`, whose stored OIDs `pg_upgrade` cannot carry over, so it refuses the database: store an `oid` or the object's name"
 CREATE TABLE hooks (id BIGINT PRIMARY KEY, handler REGPROC NOT NULL);
 ```
+
+<!-- generated:patterns -->
+## What it matches
+
+- a column `<name> <type>`
+    - `<type>` is `regcollation`, `regconfig`, `regdictionary`, `regnamespace`, `regoper`, `regoperator`, `regproc` or `regprocedure`
+
+<!-- /generated:patterns -->
 
 ## Why is this bad?
 

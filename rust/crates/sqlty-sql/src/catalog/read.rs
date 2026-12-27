@@ -10,7 +10,7 @@ use sqlparser::ast::{
 };
 use sqlparser::parser::Parser;
 
-use crate::analyzer::{parse_ddl, parse_function_without_hints, SqlDialect};
+use crate::analyzer::{arrays_too_deep, parse_ddl, parse_function_without_hints, SqlDialect};
 use crate::ddl;
 use crate::values::{self};
 
@@ -417,10 +417,17 @@ fn read_sequence(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnM
         .for_each(|create| push(OpKind::Table(Box::new(create), Vec::new())));
 }
 
+fn read_expression(text: &str, dialect: SqlDialect) -> Option<Expr> {
+    let parsed = parse_ddl(&format!("SELECT {text}"), dialect)?;
+    visit_expressions(&parsed, |expr| ControlFlow::Break(expr.clone())).break_value()
+}
+
 fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
     let parser_dialect = dialect.parser_dialect();
     let parse_part = |text: &str| Parser::new(parser_dialect.as_ref()).try_with_sql(text).ok();
-    let parsed = stmt.domain().and_then(|(name, base)| {
+    let domain = stmt.domain();
+    let domain = domain.filter(|(_, base)| !arrays_too_deep(base, dialect));
+    let parsed = domain.and_then(|(name, base)| {
         let name = parse_part(&name)?.parse_object_name(false).ok()?;
         let base = parse_part(&base)?.parse_data_type().ok()?;
         Some((name, base))
@@ -436,7 +443,7 @@ fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut
         let is_value = |ident: &Ident| ident.value.eq_ignore_ascii_case("value");
         let parsed = checks
             .iter()
-            .filter_map(|text| parse_part(text)?.parse_expr().ok());
+            .filter_map(|text| read_expression(text, dialect));
         for expr in parsed {
             not_null |= values::rejects_null(&expr, &is_value);
             add_values(&mut checked, values::check_values(&expr, &is_value));

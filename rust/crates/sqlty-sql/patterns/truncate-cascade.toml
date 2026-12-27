@@ -1,0 +1,4 @@
+[[pattern]]
+match = "TRUNCATE __tables CASCADE"
+where.tables = "referenced"
+message = "`TRUNCATE ... CASCADE` also empties every table with a foreign key to `{tables}`, and the tables that reference those: truncate the tables by name"

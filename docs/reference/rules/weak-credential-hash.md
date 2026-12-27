@@ -31,6 +31,20 @@ from sqlty import SQL
 q = SQL("--sql\nSELECT id FROM users WHERE password_hash = md5(%s)")
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+Of those that fit the same part of the SQL, the first is reported:
+
+- a comparison `<column> = <value>` or `<column> <> <value>`
+    - `<column>` contains `password` or `passwd`
+    - `<value>` contains `md5(...)`, `sha1(...)`, `digest(<data>, 'md5')` or `digest(<data>, 'sha1')`, at any depth
+- a written column `<column> = <value>`
+    - `<column>` contains `password` or `passwd`
+    - `<value>` contains `md5(...)`, `sha1(...)`, `digest(<data>, 'md5')` or `digest(<data>, 'sha1')`, at any depth
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 `md5` and `sha1` are fast and unsalted: a leaked table gives up most passwords to a

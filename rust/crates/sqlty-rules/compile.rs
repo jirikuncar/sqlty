@@ -45,7 +45,7 @@ struct Page<'a> {
 pub fn compile(pages: &[(String, String)]) -> Result<String, String> {
     let pages: Vec<(String, String)> = pages
         .iter()
-        .map(|(file, text)| (file.clone(), text.replace("\r\n", "\n")))
+        .map(|(file, text)| (file.clone(), without_markers(&text.replace("\r\n", "\n"))))
         .collect();
     let mut sorted: Vec<&(String, String)> = pages.iter().collect();
     sorted.sort_by(|a, b| a.0.cmp(&b.0));
@@ -71,6 +71,19 @@ pub fn compile(pages: &[(String, String)]) -> Result<String, String> {
     let mut rules: Vec<&Page> = parsed.iter().collect();
     rules.sort_by_key(|page| page.front.order);
     Ok(generate(&rules, &parsed))
+}
+
+fn without_markers(text: &str) -> String {
+    let mut lines = text.split_inclusive('\n').peekable();
+    let mut kept = String::with_capacity(text.len());
+    while let Some(line) = lines.next() {
+        if line.starts_with("<!-- /generated:") {
+            lines.next_if_eq(&"\n");
+        } else if !line.starts_with("<!-- generated:") {
+            kept.push_str(line);
+        }
+    }
+    kept
 }
 
 fn parse<'a>(file: &'a str, text: &'a str) -> Result<Page<'a>, String> {

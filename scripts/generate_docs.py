@@ -1,4 +1,4 @@
-"""Render the reference tables of ``docs/reference/{configuration,cli,rules}.md``.
+"""Render the reference tables of ``docs/reference/`` and the patterns of its rule pages.
 
     uv run python scripts/generate_docs.py            # rewrite the generated blocks
     uv run python scripts/generate_docs.py --check    # exit 1 if a page is out of date
@@ -7,7 +7,8 @@ Only the text between ``<!-- generated:NAME -->`` and ``<!-- /generated:NAME -->
 is owned by this script; everything else in the pages is hand-written. The
 sources are ``KEY_DOCS`` / ``FUNCTION_KEY_DOCS`` below, ``DEFAULT_EXCLUDE`` in
 ``sqlty._core``, the clap commands of ``sqlty-cli`` (``sqlty._core.cli_reference``) and
-the rule pages' front matter (``sqlty._core.rules``) and the Python driver definitions.
+the rule pages' front matter (``sqlty._core.rules``), the driver definitions and the rule
+patterns of ``sqlty-sql``.
 ``tests/test_docs.py`` runs the ``--check`` comparison.
 """
 
@@ -17,9 +18,10 @@ import argparse
 import re
 import sys
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "docs" / "reference"
@@ -419,11 +421,104 @@ def drivers_blocks() -> dict[str, str]:
     }
 
 
-PAGES = {
+PATTERNS = ROOT / "rust/crates/sqlty-sql/patterns"
+Pattern = TypedDict(
+    "Pattern",
+    {
+        "match": str | list[str],
+        "where": dict[str, str | list[str]],
+        "except": dict[str, list[str]],
+        "contains": list[str],
+        "lacks": list[str],
+        "message": str,
+        "fix": dict[str, str],
+    },
+    total=False,
+)
+SUBJECTS = {
+    "column": "a column",
+    "function": "a call",
+    "compare": "a comparison",
+    "assign": "a written column",
+}
+
+
+def _conditions() -> dict[str, str]:
+    rows = re.findall(
+        r"^\| `([\w-]+)` \| `__\w+` of .*? \| (.+) \|$", (PATTERNS / "README.md").read_text(), re.M
+    )
+    return {name: text[0].lower() + text[1:] for name, text in rows}
+
+
+def _sql(pattern: str) -> str:
+    return f"`{re.sub(r'__(\w+)', r'<\1>', pattern.replace('__rest', '...'))}`"
+
+
+def _shapes(matches: list[str]) -> list[str]:
+    described, last = [], ""
+    for match in matches:
+        subject, _, rest = match.partition(" ")
+        if subject not in SUBJECTS:
+            described.append(_sql(match))
+            continue
+        described.append(_sql(rest) if subject == last else f"{SUBJECTS[subject]} {_sql(rest)}")
+        last = subject
+    return described
+
+
+def _or(items: list[str]) -> str:
+    return " or ".join(filter(None, [", ".join(items[:-1]), items[-1]]))
+
+
+def _allowed(allowed: str | list[str]) -> str:
+    if isinstance(allowed, str):
+        return f"is {_conditions()[allowed]}"
+    verb = "contains" if allowed[0].startswith("*") else "is"
+    return f"{verb} {_or([_sql(value.strip('*')) for value in allowed])}"
+
+
+def pattern_section(pattern: Pattern) -> str:
+    match = pattern["match"]
+    shapes = [match] if isinstance(match, str) else match
+    lines = [
+        f"{_sql(f'__{name}')} {_allowed(allowed)}"
+        for name, allowed in pattern.get("where", {}).items()
+    ]
+    nested = shapes[0].startswith(("compare ", "assign "))
+    within, depth = ("`<value>`", ", at any depth") if nested else ("`...`", "")
+    if contains := pattern.get("contains"):
+        lines.append(f"{within} contains {_or([_sql(words) for words in contains])}{depth}")
+    lines += [
+        f"{_sql(f'__{name}')} is not {_or([_sql(value) for value in values])}"
+        for name, values in pattern.get("except", {}).items()
+    ]
+    if lacks := pattern.get("lacks"):
+        lines.append(f"{within} does not contain {_or([_sql(words) for words in lacks])}")
+    if fix := pattern.get("fix"):
+        lines.append(f"`--fix` changes the type to `{fix['type']}`")
+    head = f"- {_or(_shapes(shapes))}\n"
+    return head + "".join(f"    - {line}\n" for line in lines)
+
+
+ORDER = "Of those that fit the same part of the SQL, the first is reported:\n\n"
+
+
+def pattern_blocks(path: Path) -> dict[str, str]:
+    patterns = tomllib.loads(path.read_text())["pattern"]
+    order = ORDER if len(patterns) > 1 else ""
+    sections = "".join(map(pattern_section, patterns))
+    return {"patterns": f"## What it matches\n\n{order}{sections}\n"}
+
+
+PAGES: dict[str, Callable[[], dict[str, str]]] = {
     "configuration.md": config_blocks,
     "cli.md": cli_blocks,
     "rules.md": rules_blocks,
     "drivers.md": drivers_blocks,
+    **{
+        f"rules/{path.stem}.md": partial(pattern_blocks, path)
+        for path in sorted(PATTERNS.glob("*.toml"))
+    },
 }
 
 

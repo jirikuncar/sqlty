@@ -71,13 +71,13 @@ the Python packages `sqlty` depends on at runtime:
   [ty's mdtest](https://github.com/astral-sh/ruff/blob/main/crates/ty_test/README.md)
   (MIT).
 - PEPs:
-  - [249](https://peps.python.org/pep-0249/): the DB-API, whose paramstyles SQLTy reads.
-  - [675](https://peps.python.org/pep-0675/): `LiteralString`.
-  - [661](https://peps.python.org/pep-0661/): sentinel values, which `UNTYPED` is.
-  - [718](https://peps.python.org/pep-0718/): subscriptable functions, an alternative to `SQL[T](...)`.
-  - [728](https://peps.python.org/pep-0728/): closed and `extra_items` `TypedDict`s, which row type checks follow.
-  - [747](https://peps.python.org/pep-0747/): `TypeForm`, for the psycopg helpers' row types.
-  - [750](https://peps.python.org/pep-0750/): template strings, which SQLTy reads as queries.
+    - [249](https://peps.python.org/pep-0249/): the DB-API, whose paramstyles SQLTy reads.
+    - [675](https://peps.python.org/pep-0675/): `LiteralString`.
+    - [661](https://peps.python.org/pep-0661/): sentinel values, which `UNTYPED` is.
+    - [718](https://peps.python.org/pep-0718/): subscriptable functions, an alternative to `SQL[T](...)`.
+    - [728](https://peps.python.org/pep-0728/): closed and `extra_items` `TypedDict`s, which row type checks follow.
+    - [747](https://peps.python.org/pep-0747/): `TypeForm`, for the psycopg helpers' row types.
+    - [750](https://peps.python.org/pep-0750/): template strings, which SQLTy reads as queries.
 - `:name` placeholders are read with the rule of
   [SQLAlchemy](https://www.sqlalchemy.org)'s `text()` (MIT).
 - The code of conduct is the
