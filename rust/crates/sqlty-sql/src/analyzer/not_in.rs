@@ -9,27 +9,10 @@ use super::memo::Reporting;
 use super::sources::Scope;
 use crate::column::Nullability;
 use crate::diagnostics::NameDiagnostic;
-use crate::rule_patterns::{given, judged, known, Known, ANY, HOLDING_NULL, NULLABLE};
+use crate::rule_patterns::{given, judged, shape, Known, HOLDING_NULL, NULLABLE};
 
-const SUBQUERY: [Known; 8] = [
-    known("condition"),
-    ANY,
-    known("not"),
-    known("in"),
-    known("("),
-    known("select"),
-    ANY,
-    known(")"),
-];
-const LIST: [Known; 7] = [
-    known("condition"),
-    ANY,
-    known("not"),
-    known("in"),
-    known("("),
-    ANY,
-    known(")"),
-];
+const SUBQUERY: [Known; 8] = shape!["condition" "" "not" "in" "(" "select" "" ")"];
+const LIST: [Known; 7] = shape!["condition" "" "not" "in" "(" "" ")"];
 
 impl Analyzer<'_> {
     pub(super) fn check_not_in(&self, expr: &Expr, scope: &Scope) {

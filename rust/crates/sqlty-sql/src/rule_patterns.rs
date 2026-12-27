@@ -158,11 +158,14 @@ pub(crate) fn follow(classes: impl IntoIterator<Item = usize>) -> &'static State
 
 pub(crate) type Known = (&'static str, usize);
 
-pub(crate) const ANY: Known = ("", 0);
-
 pub(crate) const fn known(word: &'static str) -> Known {
     (word, class(word))
 }
+
+macro_rules! shape {
+    ($($word:literal)*) => { [$($crate::rule_patterns::known($word)),*] };
+}
+pub(crate) use shape;
 
 pub(crate) fn judged<const N: usize>(
     shape: &[Known],

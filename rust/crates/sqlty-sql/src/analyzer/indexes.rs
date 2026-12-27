@@ -13,7 +13,7 @@ use super::dialect::SqlDialect;
 use super::sources::{join_constraint, table_source, Scope};
 use crate::catalog::{Index, IndexMethod};
 use crate::diagnostics::{NameDiagnostic, Rule};
-use crate::rule_patterns::{judged, known, Given, ANY, INDEXED, OPEN};
+use crate::rule_patterns::{judged, shape, Given, INDEXED, OPEN};
 
 #[derive(Clone)]
 struct ColumnAt {
@@ -123,19 +123,20 @@ impl Analyzer<'_> {
             false => "hash",
         };
         let shape = match expr {
-            Expr::ILike { .. } => [known("condition"), ANY, known("ilike"), ANY],
-            _ => [known("condition"), ANY, known("like"), ANY],
+            Expr::ILike { .. } => shape!["condition" "" "ilike" ""],
+            _ => shape!["condition" "" "like" ""],
         };
         let named = || [format!("{}.{name}", short(&found.table))];
         let given = |value, text: &mut String| match value {
             Given::Wildcard => text.push(wildcard),
             _ => text.push_str(kind),
         };
-        if let Some(found) = judged(&shape, INDEXED | OPEN, named, &given) {
-            let _at = self.diag.at(subject.span().union(&pattern.span()));
+        let _at = self.diag.at(subject.span().union(&pattern.span()));
+        let found = judged(&shape, INDEXED | OPEN, named, &given).into_iter();
+        found.for_each(|found| {
             self.diag
                 .warn(NameDiagnostic::new(found.rule, found.message));
-        }
+        });
     }
 
     fn check_or_join(&self, join: &Join, filters: &[&Expr], scope: &Scope) {

@@ -16,7 +16,7 @@ use super::ast::{is_do_select, selects_into};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::sources::{relation_name, relations, table_scope, Scope, Source, Table};
-use super::writes::{assigned_values, written_rows, WRITE};
+use super::writes::{assigned_values, written_rows};
 
 use super::facts::Facts;
 use super::facts::Learned;
@@ -783,11 +783,12 @@ impl Analyzer<'_> {
             };
             text.push_str(&crate::values::spell(values, "or"));
         };
-        if let Some(found) = judged(&WRITE, UNLISTED, named, &given) {
+        let found = judged(&super::writes::WRITE, UNLISTED, named, &given).into_iter();
+        found.for_each(|found| {
             let column = Some(&*schema_column.ident);
             self.diag
                 .record_about(found.rule, found.message, Some(&key), column);
-        }
+        });
     }
 
     fn check_repeated_targets(&self, columns: &[ObjectName]) {

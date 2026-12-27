@@ -11,14 +11,14 @@ use super::context::Analyzer;
 use super::names::table_key;
 use crate::catalog::fold;
 use crate::rule_patterns::{
-    class, follow, given, known, Candidate, Known, Match, ANY, TRUE_BY_ACCIDENT,
+    class, follow, given, shape, Candidate, Known, Match, TRUE_BY_ACCIDENT,
 };
 
-pub(super) const WRITE: [Known; 4] = [known("write"), ANY, known("="), ANY];
+pub(super) const WRITE: [Known; 4] = shape!["write" "" "=" ""];
 
 pub(super) fn whole_table(stmt: &Statement) -> Option<(Vec<Match>, Span)> {
-    const UPDATE: &[Known] = &[known("query"), known("update")];
-    const DELETE: &[Known] = &[known("query"), known("delete"), known("from")];
+    const UPDATE: &[Known] = &shape!["query" "update"];
+    const DELETE: &[Known] = &shape!["query" "delete" "from"];
     let (known, token, selection, from, deleted) = match stmt {
         Statement::Update(update) if update.limit.is_none() => {
             let from = std::slice::from_ref(&update.table);
