@@ -130,3 +130,26 @@ fn an_array_literal_of_many_arrays_is_not_deep() {
         Some("tuple[list[list[int]]]")
     );
 }
+
+#[test]
+fn a_domain_check_nested_too_deep_is_not_read() {
+    let row = |check: &str| {
+        let schema =
+            format!("CREATE DOMAIN d AS text CHECK ({check}); CREATE TABLE t (a d NOT NULL)");
+        let (schema, skipped) = analyzer::load_schema_with_skipped(&schema, "postgres");
+        assert!(skipped.is_empty());
+        analyzer::infer_type("SELECT a FROM t", "postgres", Some(&*schema)).unwrap_or_default()
+    };
+    assert_eq!(
+        row("VALUE IN ('x', 'y')"),
+        "tuple[typing.Literal['x', 'y']]"
+    );
+    assert_eq!(
+        row(&format!("VALUE = 'x'{}", " OR VALUE = 'x'".repeat(1001))),
+        "tuple[str]"
+    );
+    assert_eq!(
+        row(&format!("VALUE::text{} IS NOT NULL", "[]".repeat(100_000))),
+        "tuple[str]"
+    );
+}
