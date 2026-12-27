@@ -578,17 +578,17 @@ struct Detach {
 impl VisitorMut for Detach {
     type Break = ();
 
-    fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
-        let body = std::mem::replace(&mut *query.body, empty());
-        self.pending.push(Detached::Body(body));
-        ControlFlow::Continue(())
-    }
-
     fn pre_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
         if !std::mem::take(&mut self.entered) {
             let expr = std::mem::replace(expr, Expr::Tuple(Vec::new()));
             self.pending.push(Detached::Expr(expr));
         }
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_query(&mut self, query: &mut Query) -> ControlFlow<()> {
+        let body = std::mem::replace(&mut *query.body, empty());
+        self.pending.push(Detached::Body(body));
         ControlFlow::Continue(())
     }
 }

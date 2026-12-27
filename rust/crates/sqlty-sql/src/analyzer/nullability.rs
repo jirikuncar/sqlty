@@ -916,7 +916,10 @@ impl<'a> Analyzer<'a> {
         use BinaryOperator::*;
         let (node, left, op, right) = spine[at];
         if at > 0 {
-            let known = (levels[at].key).and_then(|key| self.keyed_nullability(node, key, facts));
+            let known = levels
+                .get(at)
+                .and_then(|level| level.key)
+                .and_then(|key| self.keyed_nullability(node, key, facts));
             if let Some(known) = known {
                 return known;
             }

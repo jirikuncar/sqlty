@@ -251,10 +251,7 @@ impl Analyzer<'_> {
             if !unknowns.known(left, right) {
                 return;
             }
-            let mark = self.diag.mark();
-            let (Ok(l), Ok(r)) = (self.expr(left, scope), self.expr(right, scope));
-            self.diag
-                .retain_since(mark, |rule| rule == Rule::RejectedQuery);
+            let (l, r) = self.operand_types(left, right, scope);
             self.check_operands((left, &l), op, (right, &r), || true);
         };
         match expr {
@@ -281,17 +278,21 @@ impl Analyzer<'_> {
                 compared(expr, high, &BinaryOperator::LtEq);
             }
             Expr::Like {
-                expr,
+                expr: text,
                 pattern,
                 any: false,
                 ..
-            } if unknowns.known(expr, pattern) => self.check_like(expr, pattern, "LIKE", scope),
-            Expr::ILike {
-                expr,
+            }
+            | Expr::ILike {
+                expr: text,
                 pattern,
                 any: false,
                 ..
-            } if unknowns.known(expr, pattern) => self.check_like(expr, pattern, "ILIKE", scope),
+            } if unknowns.known(text, pattern) => {
+                let folds_case = matches!(expr, Expr::ILike { .. });
+                let op = if folds_case { "ILIKE" } else { "LIKE" };
+                self.check_like(text, pattern, op, scope);
+            }
             Expr::AnyOp {
                 left,
                 compare_op,
@@ -306,10 +307,7 @@ impl Analyzer<'_> {
                 if !unknowns.known(left, right) {
                     return;
                 }
-                let mark = self.diag.mark();
-                let (Ok(l), Ok(array)) = (self.expr(left, scope), self.expr(right, scope));
-                self.diag
-                    .retain_since(mark, |rule| rule == Rule::RejectedQuery);
+                let (l, array) = self.operand_types(left, right, scope);
                 let Some(element) = array.sql().and_then(array_element) else {
                     return;
                 };
@@ -323,11 +321,16 @@ impl Analyzer<'_> {
         }
     }
 
-    fn check_like(&self, text: &Expr, pattern: &Expr, op: &str, scope: &Scope) {
+    fn operand_types(&self, left: &Expr, right: &Expr, scope: &Scope) -> (Typed, Typed) {
         let mark = self.diag.mark();
-        let (Ok(l), Ok(r)) = (self.expr(text, scope), self.expr(pattern, scope));
+        let (Ok(l), Ok(r)) = (self.expr(left, scope), self.expr(right, scope));
         self.diag
             .retain_since(mark, |rule| rule == Rule::RejectedQuery);
+        (l, r)
+    }
+
+    fn check_like(&self, text: &Expr, pattern: &Expr, op: &str, scope: &Scope) {
+        let (l, r) = self.operand_types(text, pattern, scope);
         let name = |expr: &Expr, typed: &Typed| match untyped_string(expr) {
             Some(_) => Some("TEXT".to_string()),
             None => type_name(typed).map(str::to_string),
