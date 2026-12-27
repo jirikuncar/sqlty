@@ -60,7 +60,7 @@ source and schemas, MUST terminate in time and memory linear in its size and MUS
 crash the process. Past a documented limit the result is unknown or skipped, never an
 error ([adr/0003](../adr/0003-bounded-analysis-of-hostile-input.md),
 [adr/0004](../adr/0004-stack-depth-and-segments.md)).
-Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_analyzed, tests/test_threads.py::test_long_chains_of_set_operations_are_not_analyzed, rust/crates/sqlty-sql/tests/scaling.rs
+Verified by: tests/test_threads.py::test_expressions_nested_too_deep_are_not_analyzed, tests/test_threads.py::test_long_chains_of_set_operations_are_not_analyzed, tests/test_threads.py::test_arrays_nested_too_deep_are_not_analyzed, rust/crates/sqlty-sql/tests/scaling.rs, rust/crates/sqlty-sql/tests/ddl.rs
 
 r[core.panics]
 The engine MUST NOT panic on any input. A panic that happens anyway MUST surface as an

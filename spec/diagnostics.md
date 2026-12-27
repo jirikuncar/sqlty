@@ -77,8 +77,10 @@ r[diagnostics.rules.patterns.cost]
 The build MUST compile the patterns into one deterministic automaton. Matching MUST read
 each statement once for all patterns, nested expressions included, and stop at the first
 word after which no pattern can match: its time grows at most linearly with the words of the
-statement and does not grow with the number of patterns. It MUST NOT build the text of a
-column type, a call, a comparison or a grant that no pattern accepts.
+statement, their nesting and the findings, and does not grow with the number of patterns. It
+MUST NOT build the text of a column type, a call, a comparison or a grant that no pattern
+accepts. A message MUST quote at most 200 characters of each part of the source it names,
+and end a longer one with `…`.
 Verified by: rust/crates/sqlty-sql/tests/scaling.rs, rust/crates/sqlty-sql/src/analyzer/inference.rs
 
 r[diagnostics.rules.groups]
