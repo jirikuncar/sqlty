@@ -1,6 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashMap;
+use sqlparser::ast::{AlterTableOperation, DropBehavior};
+
+use super::names::fold;
+use super::state::Loader;
 
 pub(super) type Reads = BTreeMap<String, BTreeSet<String>>;
 
@@ -8,6 +12,8 @@ pub(super) type Reads = BTreeMap<String, BTreeSet<String>>;
 pub(super) struct Dependents {
     reads: FxHashMap<String, Reads>,
     readers: FxHashMap<String, BTreeSet<String>>,
+    pub(super) referrers: FxHashMap<String, BTreeSet<String>>,
+    pub(super) typed: FxHashMap<String, BTreeSet<String>>,
 }
 
 impl Dependents {
@@ -82,5 +88,115 @@ impl Dependents {
             }
         }
         found
+    }
+}
+
+impl Loader {
+    pub(super) fn drop_relation(&mut self, key: String, cascade: bool) {
+        if cascade {
+            self.drop_readers(&key, None);
+        }
+        self.set_relation(key, None);
+    }
+
+    pub(super) fn drop_readers(&mut self, key: &str, column: Option<&str>) {
+        let dependents = self.dependents.iter();
+        let readers: Vec<String> = dependents
+            .flat_map(|dependents| dependents.all_readers(key, column))
+            .collect();
+        for view in readers {
+            self.set_relation(view, None);
+        }
+    }
+
+    pub(super) fn drop_referrers(&mut self, key: &str, drops: impl Fn(&[String]) -> bool) {
+        for owner in self.referrers(key) {
+            self.change_table(owner, |table| {
+                table
+                    .foreign_keys
+                    .retain(|fk| fk.key.table != key || !drops(&fk.key.referred));
+            });
+        }
+    }
+
+    pub(super) fn follow_columns(
+        &mut self,
+        key: &str,
+        tables: &[String],
+        ops: &[AlterTableOperation],
+    ) {
+        for op in ops {
+            match op {
+                AlterTableOperation::RenameColumn {
+                    old_column_name,
+                    new_column_name,
+                } => {
+                    let old = fold(old_column_name, self.dialect);
+                    let new = fold(new_column_name, self.dialect);
+                    self.follow_column(key, tables, &old, &new);
+                }
+                AlterTableOperation::DropColumn {
+                    column_names,
+                    drop_behavior: Some(DropBehavior::Cascade),
+                    ..
+                } => {
+                    for column in column_names {
+                        let column = fold(column, self.dialect);
+                        self.drop_readers(key, Some(&column));
+                        self.drop_referrers(key, |referred| referred.contains(&column));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn follow_column(&mut self, key: &str, tables: &[String], old: &str, new: &str) {
+        let Some(dependents) = &mut self.dependents else {
+            return;
+        };
+        for table in tables {
+            dependents.rename_column(table, old, new);
+        }
+        for owner in self.referrers(key) {
+            self.change_table(owner, |table| {
+                let keys = table.foreign_keys.iter_mut().map(|fk| &mut fk.key);
+                let referred = keys.filter(|fk| fk.table == key).map(|fk| &mut fk.referred);
+                for column in referred.flatten().filter(|column| *column == old) {
+                    *column = new.to_string();
+                }
+            });
+        }
+    }
+
+    pub(super) fn follow_relation(&mut self, from: &str, to: &str) {
+        let Some(dependents) = &mut self.dependents else {
+            return;
+        };
+        dependents.rename(from, to);
+        let referrers = dependents.referrers.remove(from).unwrap_or_default();
+        let referrers: BTreeSet<String> = referrers
+            .into_iter()
+            .map(|owner| if owner == from { to.to_string() } else { owner })
+            .collect();
+        dependents
+            .referrers
+            .insert(to.to_string(), referrers.clone());
+        for owner in referrers {
+            self.change_table(owner, |table| {
+                let keys = table.foreign_keys.iter_mut().map(|fk| &mut fk.key);
+                for fk in keys.filter(|fk| fk.table == from) {
+                    fk.table = to.to_string();
+                }
+            });
+        }
+    }
+
+    fn referrers(&self, key: &str) -> Vec<String> {
+        let referrers = self
+            .dependents
+            .iter()
+            .filter_map(|dependents| dependents.referrers.get(key));
+        referrers.flatten().cloned().collect()
     }
 }

@@ -165,24 +165,50 @@ fn signature(line: &str) -> Result<Signature, String> {
     })
 }
 
+pub fn casts(file: &str, text: &str) -> Result<String, String> {
+    let list = |names: &str| {
+        let names = names.split_whitespace().filter(|name| *name != "-");
+        names.map(str::to_string).collect::<Vec<_>>()
+    };
+    builtins(file, text, "Builtin", |name, rest| {
+        let (automatic, explicit) = rest.split_once('\t').ok_or("not three fields")?;
+        let (automatic, explicit) = (list(automatic), list(explicit));
+        Ok(format!(
+            "Builtin {{ name: {name:?}, automatic: &{automatic:?}, explicit: &{explicit:?} }}"
+        ))
+    })
+}
+
 pub fn volatility(file: &str, text: &str) -> Result<String, String> {
-    let mut code = String::from("static BUILTINS: &[(&str, Volatile)] = &[\n");
-    let mut last = "";
-    for (number, line) in text.lines().enumerate() {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let (name, arities) = line.split_once('\t').unwrap_or((line, ""));
-        if name <= last {
-            return Err(format!("{file}:{}: `{name}` is not sorted", number + 1));
-        }
-        last = name;
+    builtins(file, text, "(&str, Volatile)", |name, arities| {
         let volatile = match arities {
             "" => "Volatile::Never".to_string(),
             "*" => "Volatile::Always".to_string(),
             counts => format!("Volatile::Arities(&[{counts}])"),
         };
-        writeln!(code, "    ({name:?}, {volatile}),").unwrap();
+        Ok(format!("({name:?}, {volatile})"))
+    })
+}
+
+fn builtins(
+    file: &str,
+    text: &str,
+    ty: &str,
+    entry: impl Fn(&str, &str) -> Result<String, &'static str>,
+) -> Result<String, String> {
+    let mut code = format!("static BUILTINS: &[{ty}] = &[\n");
+    let mut last = "";
+    for (number, line) in text.lines().enumerate() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (name, rest) = line.split_once('\t').unwrap_or((line, ""));
+        if name <= last {
+            return Err(format!("{file}:{}: `{name}` is not sorted", number + 1));
+        }
+        last = name;
+        let entry = entry(name, rest).map_err(|e| format!("{file}:{}: {e}", number + 1))?;
+        writeln!(code, "    {entry},").unwrap();
     }
     code.push_str("];\n");
     Ok(code)

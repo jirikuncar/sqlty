@@ -1,4 +1,5 @@
-use rustc_hash::FxHashMap;
+use std::collections::BTreeMap;
+
 use sqlparser::ast::{CreateView, JoinConstraint, TableFactor, TableWithJoins};
 
 use super::context::Analyzer;
@@ -9,7 +10,7 @@ use super::{SchemaData, SqlDialect};
 use crate::diagnostics::Diagnostics;
 
 type ColumnRead = (String, String);
-type Joined = FxHashMap<String, Vec<Option<ColumnRead>>>;
+type Joined = BTreeMap<String, Vec<Option<ColumnRead>>>;
 
 pub(crate) fn view_reads(
     catalog: &SchemaData,

@@ -39,7 +39,7 @@ use sqlparser::ast::{
 
 use crate::analyzer::ast::conjuncts;
 use crate::analyzer::{parse_ddl, SqlDialect};
-use crate::catalog::{fold, is_key};
+use crate::catalog::{fold, is_key, History};
 use crate::ddl::{self, RowEvents, Statement as Raw};
 use crate::rule_patterns::{self, given, Candidate, Conditions};
 use locks::{Lazy, Locks, Mode, On};
@@ -95,9 +95,8 @@ pub fn check_with(
             model.apply(&parsed, &likes);
         }
     }
-    files
-        .iter()
-        .map(|(sql, max)| model.file(sql, *max))
+    (0..files.len())
+        .filter_map(|at| model.file(baseline, files.get(..=at)?))
         .collect()
 }
 
@@ -128,6 +127,7 @@ struct Model {
     row_triggers: FxHashMap<String, RowEvents>,
     writers: FxHashMap<String, Vec<Writer>>,
     functions: FxHashMap<String, Volatility>,
+    history: Option<History>,
 }
 
 struct Writer {
@@ -189,7 +189,9 @@ struct Session<'a> {
 }
 
 impl Model {
-    fn file(&mut self, sql: &str, max_timeout: Option<&str>) -> Vec<Finding> {
+    fn file(&mut self, baseline: &str, files: &[(&str, Option<&str>)]) -> Option<Vec<Finding>> {
+        let ((sql, max_timeout), earlier) = files.split_last()?;
+        let (sql, max_timeout) = (*sql, *max_timeout);
         let mut found = Vec::new();
         let mut session = Session {
             max_timeout,
@@ -211,6 +213,9 @@ impl Model {
                         found.extend(dropped);
                     }
                 }
+                if let Some(history) = &mut self.history {
+                    history.run(&stmt);
+                }
                 continue;
             }
             let new = match self.applied.get_mut(&stmt.normalized()) {
@@ -224,6 +229,11 @@ impl Model {
             self.record_function(&stmt);
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
+            if new && parsed.as_ref().is_some_and(refusable) {
+                let before = sql.get(..span.start).unwrap_or_default();
+                let earlier = earlier.iter().map(|(sql, _)| *sql);
+                self.recall(std::iter::once(baseline).chain(earlier).chain([before]));
+            }
             if new {
                 found.extend(dynamic_execute::judge(&stmt, &span));
                 found.extend(subjects::judge(
@@ -405,6 +415,19 @@ impl Model {
                     self.created.insert(created);
                 }
             }
+            let refused = self.history.as_mut().map(|history| history.run(&stmt));
+            found.extend(
+                refused
+                    .into_iter()
+                    .flatten()
+                    .filter(|_| new)
+                    .map(|message| Finding {
+                        rule: Rule::RejectedMigration,
+                        message,
+                        span: span.clone(),
+                        fix: Vec::new(),
+                    }),
+            );
             if let Some(filled) = parsed.as_ref().and_then(filled) {
                 if !self.temporary.contains(&filled) {
                     self.created.remove(&filled);
@@ -465,7 +488,15 @@ impl Model {
         );
         found.extend(session.dropped_keys.into_iter().map(|(_, finding)| finding));
         found.sort_by_key(|finding| finding.span.start);
-        found
+        Some(found)
+    }
+
+    fn recall<'a>(&mut self, earlier: impl Iterator<Item = &'a str>) {
+        if self.history.is_none() {
+            let mut history = History::new();
+            earlier.for_each(|sql| history.replay(sql));
+            self.history = Some(history);
+        }
     }
 
     fn parse_if_shaping(&self, stmt: &Raw) -> Option<(Statement, Vec<String>)> {
@@ -1752,10 +1783,11 @@ impl Model {
                     },
             } => {
                 let column = name(column_name);
-                let old = self
-                    .types
-                    .get(table)
-                    .and_then(|columns| columns.get(&column));
+                let recorded = || self.types.get(table)?.get(&column);
+                let history = self.history.as_ref();
+                let old = history
+                    .and_then(|history| history.column_type(written, column_name))
+                    .or_else(recorded);
                 let typed = old.is_some_and(|old| keeps_storage(old, data_type));
                 let kept = old.is_some_and(|old| {
                     using.as_ref().map_or(typed, |using| {
@@ -2206,6 +2238,27 @@ fn parse(stmt: &Raw) -> Option<(Statement, Vec<String>)> {
     let parsed = parse_ddl(&sql, SqlDialect::POSTGRES)?.into_iter().next()?;
     let likes = likes.iter().map(|(_, parts)| unqualified(parts)).collect();
     Some((parsed, likes))
+}
+
+fn refusable(stmt: &Statement) -> bool {
+    match stmt {
+        Statement::Drop {
+            object_type: ObjectType::Table | ObjectType::View | ObjectType::MaterializedView,
+            cascade,
+            ..
+        } => !cascade,
+        Statement::AlterTable(alter) => alter.operations.iter().any(|op| {
+            matches!(
+                op,
+                AlterTableOperation::DropColumn { .. }
+                    | AlterTableOperation::AlterColumn {
+                        op: AlterColumnOperation::SetDataType { .. },
+                        ..
+                    }
+            )
+        }),
+        _ => false,
+    }
 }
 
 fn created(stmt: &Statement) -> Option<String> {

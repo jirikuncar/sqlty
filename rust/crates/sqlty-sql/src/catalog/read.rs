@@ -84,8 +84,7 @@ struct Read<'a> {
 
 impl<'a> Read<'a> {
     fn new(stmt: ddl::Statement<'a>, dialect: SqlDialect) -> Self {
-        let (mut ops, mut skipped) = (Vec::new(), Vec::new());
-        let search_path = read_statement(&stmt, dialect, &mut |op| ops.push(op), &mut skipped);
+        let (ops, skipped, search_path) = read_ops(&stmt, dialect);
         Self {
             stmt,
             ops,
@@ -93,6 +92,14 @@ impl<'a> Read<'a> {
             search_path,
         }
     }
+}
+
+type Ops = (Vec<OpKind>, Vec<SkippedObject>, Option<Vec<String>>);
+
+pub(super) fn read_ops(stmt: &ddl::Statement, dialect: SqlDialect) -> Ops {
+    let (mut ops, mut skipped) = (Vec::new(), Vec::new());
+    let search_path = read_statement(stmt, dialect, &mut |op| ops.push(op), &mut skipped);
+    (ops, skipped, search_path)
 }
 
 #[derive(Clone)]
@@ -930,7 +937,7 @@ fn fresh(
     reading
 }
 
-fn begin(
+pub(super) fn begin(
     schema_sql: &str,
     dialect: SqlDialect,
     overrides: Arc<TypeOverrides>,

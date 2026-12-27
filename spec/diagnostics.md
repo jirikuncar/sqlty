@@ -211,7 +211,9 @@ Verified by: tests/mdtest/check/migrations/rejected.md
 r[diagnostics.migrations.rejected.gone]
 A dependent an earlier statement dropped MUST NOT be reported: by name, by a `CASCADE` of what it
 depends on (a table, view, column or the key a foreign key references), or with its schema by
-`DROP SCHEMA ... CASCADE`. Nor MUST one created before a `DO` or `CALL`, which may have dropped it.
+`DROP SCHEMA ... CASCADE`. Nor MUST one created before a `DO`, a `CALL` or a `CASCADE` of another kind
+of object (a function, type or index), which may have dropped it, or a view that was renamed or
+moved to another schema.
 Only dependents the migrations create are known: one defined only in `schema` MUST NOT be reported,
 nor an inheritance child or a partition of a dropped table, or a view that reads only that child or
 partition.

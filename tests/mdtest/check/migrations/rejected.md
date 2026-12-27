@@ -135,6 +135,85 @@ CREATE VIEW notes AS SELECT note FROM orders;
 ALTER TABLE orders DROP COLUMN note;
 ```
 
+## Names that change
+
+A dependent keeps depending on a table, column, constraint or type through its rename.
+
+```sql migration
+SET lock_timeout = '1s';
+DROP VIEW customer_count;
+ALTER TABLE customers RENAME COLUMN id TO customer_id;
+ALTER TABLE customers RENAME TO clients;
+ALTER TABLE orders RENAME CONSTRAINT orders_customer TO orders_client;
+-- error: [rejected-migration] "PostgreSQL refuses to drop `customer_id` of `clients`: foreign key `orders_client` of `orders` references it; drop the foreign key first"
+ALTER TABLE clients DROP COLUMN customer_id;
+```
+
+```sql migration
+SET lock_timeout = '1s';
+DROP VIEW order_refs, ref_ids;
+ALTER TABLE orders RENAME TO purchases;
+ALTER TABLE purchases RENAME COLUMN id TO purchase_id;
+-- error: [rejected-migration] "PostgreSQL refuses to drop `purchase_id` of `purchases`: foreign key `orders_parent` of `purchases` references it; drop the foreign key first"
+ALTER TABLE purchases DROP COLUMN purchase_id;
+```
+
+A renamed view or one moved to another schema is no longer followed.
+
+```sql migration
+SET lock_timeout = '1s';
+-- error:
+ALTER VIEW ref_ids RENAME TO all_ids;
+DROP VIEW all_ids;
+CREATE SCHEMA reports;
+ALTER VIEW order_refs SET SCHEMA reports;
+DROP VIEW reports.order_refs;
+ALTER TABLE orders DROP COLUMN legacy_ref;
+```
+
+## Which foreign key
+
+Dropping a unique key with `CASCADE` drops the foreign keys that reference it, and only those. A
+foreign key without a name has the one PostgreSQL gives it, `<table>_<columns>_fkey`; when that
+is taken or too long, SQLTy does not name it.
+
+```sql migration
+CREATE TABLE plans (id BIGINT PRIMARY KEY, code TEXT, slug TEXT, CONSTRAINT plans_code UNIQUE (code), CONSTRAINT plans_slug UNIQUE (slug));
+CREATE TABLE uses (code TEXT REFERENCES plans (code), slug TEXT CONSTRAINT uses_slug REFERENCES plans (slug), plan BIGINT REFERENCES plans, FOREIGN KEY (plan) REFERENCES plans (id));
+ALTER TABLE uses DROP CONSTRAINT uses_slug CASCADE;
+ALTER TABLE plans DROP COLUMN slug;
+ALTER TABLE plans DROP CONSTRAINT plans_code CASCADE;
+ALTER TABLE plans DROP COLUMN code;
+ALTER TABLE uses DROP CONSTRAINT uses_plan_fkey;
+-- error: [rejected-migration] "PostgreSQL refuses to drop `plans`: a foreign key of `uses` references it; drop the foreign key first, or add `CASCADE` to drop it too"
+DROP TABLE plans;
+```
+
+## A materialized view and other schemas
+
+```sql migration
+CREATE SCHEMA crm;
+SET search_path = crm;
+CREATE TABLE people (id BIGINT PRIMARY KEY, name TEXT);
+CREATE MATERIALIZED VIEW names AS SELECT name FROM people;
+-- error: [rejected-migration] "PostgreSQL refuses to drop `crm.people`: materialized view `crm.names` reads it; drop the view first, or add `CASCADE` to drop it too"
+DROP TABLE people;
+```
+
+## `CASCADE` of something else
+
+A function, a type or an index may take a view, column or foreign key with it, so what was
+created before it is not reported.
+
+```sql migration
+SET lock_timeout = '1s';
+-- error:
+CREATE FUNCTION shout(t TEXT) RETURNS TEXT LANGUAGE sql AS 'SELECT upper(t)';
+CREATE VIEW shouted AS SELECT shout(note) AS note FROM orders;
+DROP FUNCTION shout CASCADE;
+ALTER TABLE orders DROP COLUMN note;
+```
+
 ## Changing the type of a column a view reads
 
 `cannot alter type of a column used by a view or rule`, even for a change that rewrites nothing
@@ -193,6 +272,24 @@ SET lock_timeout = '1s';
 ALTER TABLE orders ALTER COLUMN legacy_ref TYPE INTEGER;
 ```
 
+An array converts to a string type but to no other scalar, and only a string converts to an array.
+
+```sql migration
+CREATE TABLE lists (id SERIAL, names TEXT[], label TEXT, size INTEGER, kind mood);
+-- error: [rejected-migration] "PostgreSQL refuses to change `names` of `lists` from TEXT[] to INTEGER: no cast does it"
+ALTER TABLE lists ALTER COLUMN names TYPE INTEGER;
+-- error: [rejected-migration] "add `USING label::TEXT[]`"
+ALTER TABLE lists ALTER COLUMN label TYPE TEXT[];
+-- error: [rejected-migration] "from mood to INTEGER: no cast does it; add"
+ALTER TABLE lists ALTER COLUMN kind TYPE INTEGER;
+-- error: [rejected-migration] "add `USING id::BOOLEAN`"
+ALTER TABLE lists ALTER COLUMN id TYPE BOOLEAN;
+CREATE TABLE more (names TEXT[], id BIGSERIAL, rank SMALLSERIAL);
+ALTER TABLE more ALTER COLUMN names TYPE TEXT;
+ALTER TABLE more ALTER COLUMN id TYPE INTEGER;
+ALTER TABLE more ALTER COLUMN rank TYPE BIGINT;
+```
+
 ## A cast that exists
 
 Numbers convert to each other and every type converts to `TEXT`; whether the values fit is not
@@ -232,6 +329,16 @@ CREATE TYPE mood AS ENUM ('ok', 'sad', 'calm');
 -- error: [rejected-migration] "add `USING mood::TEXT::mood`"
 -- error: [table-rewrite] "while changing `mood` to mood rewrites it"
 ALTER TABLE orders ALTER COLUMN mood TYPE mood;
+```
+
+An array of it follows the rename too.
+
+```sql migration
+CREATE TABLE days (moods mood[]);
+ALTER TYPE mood RENAME TO mood_old;
+CREATE TYPE mood AS ENUM ('ok', 'sad', 'calm');
+-- error: [rejected-migration] "PostgreSQL refuses to change `moods` of `days` from mood_old[] to mood[]: no cast does it automatically; add `USING moods::TEXT::mood[]`"
+ALTER TABLE days ALTER COLUMN moods TYPE mood[];
 ```
 
 ## A type SQLTy does not judge

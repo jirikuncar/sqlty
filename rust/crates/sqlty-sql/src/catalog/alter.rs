@@ -3,8 +3,7 @@ use std::ops::ControlFlow;
 use sqlparser::ast::{
     visit_expressions, AlterColumnOperation, AlterTable, AlterTableOperation, AlterType,
     AlterTypeAddValuePosition, AlterTypeOperation, ColumnDef, ColumnOption, ColumnOptionDef,
-    DataType, DropBehavior, Expr, Ident, MySQLColumnPosition, ObjectName, RenameTableNameKind,
-    TableConstraint,
+    DataType, Expr, Ident, MySQLColumnPosition, ObjectName, RenameTableNameKind, TableConstraint,
 };
 
 use crate::analyzer::SqlDialect;
@@ -78,7 +77,8 @@ impl Loader {
                     if let ColumnOption::ForeignKey(fk) = &option.option {
                         let columns = [def.name.clone()];
                         let fk = self.foreign_key(fk, &columns, &key, &root, path, true);
-                        root.foreign_keys.push(fk);
+                        root.foreign_keys
+                            .push(fk.named(option.name.as_ref(), self.dialect));
                     }
                 }
             }
@@ -138,7 +138,7 @@ impl Loader {
                 _ => self.new_key(&new_name, path),
             };
             self.cache = None;
-            self.move_relation(&key, new_key.clone());
+            self.move_relation(&key, &new_key);
             if self.inherited.contains(&key) {
                 self.inherited.insert(new_key.clone());
                 for rel in self.relations.values_mut() {
@@ -153,38 +153,6 @@ impl Loader {
             }
         }
         true
-    }
-
-    fn follow_columns(&mut self, key: &str, tables: &[String], ops: &[AlterTableOperation]) {
-        let dialect = self.dialect;
-        for op in ops {
-            match op {
-                AlterTableOperation::RenameColumn {
-                    old_column_name,
-                    new_column_name,
-                } => {
-                    let (old, new) = (
-                        fold(old_column_name, dialect),
-                        fold(new_column_name, dialect),
-                    );
-                    if let Some(dependents) = &mut self.dependents {
-                        for table in tables {
-                            dependents.rename_column(table, &old, &new);
-                        }
-                    }
-                }
-                AlterTableOperation::DropColumn {
-                    column_names,
-                    drop_behavior: Some(DropBehavior::Cascade),
-                    ..
-                } => {
-                    for column in column_names {
-                        self.drop_readers(key, Some(&fold(column, dialect)));
-                    }
-                }
-                _ => {}
-            }
-        }
     }
 
     pub(super) fn add_not_null(
@@ -706,8 +674,14 @@ pub(super) fn alter_op(
         }
         AlterTableOperation::RenameConstraint { old_name, new_name } => {
             let old_name = fold(old_name, dialect);
+            let new_name = fold(new_name, dialect);
+            for fk in &mut table.foreign_keys {
+                if fk.name.as_ref() == Some(&old_name) {
+                    fk.name = Some(new_name.clone());
+                }
+            }
             for constraint in table.not_null.iter_mut().filter(|c| c.name == old_name) {
-                constraint.name = fold(new_name, dialect);
+                constraint.name.clone_from(&new_name);
             }
         }
         AlterTableOperation::DropIndex { name } => drop_index(table, &fold(name, dialect)),

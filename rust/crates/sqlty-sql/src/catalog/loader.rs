@@ -23,7 +23,7 @@ use super::names::{fold, key_of, lookup_key, parts, type_key};
 use super::policies;
 use super::state::{
     forget_values, name_check, primary_key, Commented, Loader, Op, OpKind, RawForeignKey,
-    RawFunction, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
+    RawFunction, RawReturn, RawTable, RawUnique, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
 };
 use super::view_writes::{self, Shape, ViewKind};
 use crate::column::{Column, Nullability, MAX_COLUMNS};
@@ -603,7 +603,9 @@ impl Loader {
             def.options
                 .iter()
                 .filter_map(move |option| match &option.option {
-                    ColumnOption::ForeignKey(fk) => Some((fk, vec![def.name.clone()])),
+                    ColumnOption::ForeignKey(fk) => {
+                        Some((fk, option.name.as_ref(), vec![def.name.clone()]))
+                    }
                     _ => None,
                 })
         });
@@ -611,12 +613,15 @@ impl Loader {
             .constraints
             .iter()
             .filter_map(|constraint| match constraint {
-                TableConstraint::ForeignKey(fk) => Some((fk, fk.columns.clone())),
+                TableConstraint::ForeignKey(fk) => Some((fk, None, fk.columns.clone())),
                 _ => None,
             });
         column_keys
             .chain(table_keys)
-            .map(|(fk, columns)| self.foreign_key(fk, &columns, key, table, path, true))
+            .map(|(fk, name, columns)| {
+                let declared = self.foreign_key(fk, &columns, key, table, path, true);
+                declared.named(name, self.dialect)
+            })
             .collect()
     }
 
@@ -835,14 +840,16 @@ impl Loader {
         self.written > MAX_WRITTEN + self.allowance
     }
 
-    pub(super) fn drop_readers(&mut self, key: &str, column: Option<&str>) {
-        let dependents = self.dependents.iter();
-        let readers: Vec<String> = dependents
-            .flat_map(|d| d.all_readers(key, column))
-            .collect();
-        for view in readers {
-            self.set_relation(view, None);
-        }
+    fn drop_schema(&mut self, schema: &str) {
+        let prefix = format!("{schema}.");
+        self.relations.retain(|key, _| !key.starts_with(&prefix));
+        self.defined.retain(|key, _| !key.starts_with(&prefix));
+        self.held = self.relations.values().map(Rel::width).sum();
+        self.types.retain(|key, _| !key.starts_with(&prefix));
+        self.enum_labels.retain(|key, _| !key.starts_with(&prefix));
+        self.functions.retain(|key, _| !key.starts_with(&prefix));
+        self.extensions
+            .retain(|_, within| within.as_str() != schema);
     }
 
     pub(super) fn drop_objects(&mut self, stmt: &Statement, path: &[String]) {
@@ -867,20 +874,18 @@ impl Loader {
                 match object_type {
                     ObjectType::Table | ObjectType::View | ObjectType::MaterializedView => {
                         if let Some(key) = self.lookup(&self.relations, &name_parts, path) {
-                            if *cascade {
-                                self.drop_readers(&key, None);
-                            }
-                            self.set_relation(key, None);
+                            self.drop_relation(key, *cascade);
                         }
                     }
                     ObjectType::Index => {
                         let index = name_parts.last().cloned().unwrap_or_default();
                         let schema = name_parts.iter().rev().nth(1);
                         let owned = self.postgres;
+                        let kept = |key: &RawUnique| {
+                            (owned && key.constraint) || key.name.as_ref() != Some(&index)
+                        };
                         self.on_index(&index, schema, path, |table| {
-                            table.unique.retain(|key| {
-                                (owned && key.constraint) || key.name.as_ref() != Some(&index)
-                            });
+                            table.unique.retain(kept);
                             table
                                 .indexes
                                 .retain(|raw| raw.name.as_ref() != Some(&index));
@@ -893,16 +898,7 @@ impl Loader {
                         }
                     }
                     ObjectType::Schema => {
-                        let schema = name_parts.last().map_or("", String::as_str);
-                        let prefix = format!("{schema}.");
-                        self.relations.retain(|key, _| !key.starts_with(&prefix));
-                        self.defined.retain(|key, _| !key.starts_with(&prefix));
-                        self.held = self.relations.values().map(Rel::width).sum();
-                        self.types.retain(|key, _| !key.starts_with(&prefix));
-                        self.enum_labels.retain(|key, _| !key.starts_with(&prefix));
-                        self.functions.retain(|key, _| !key.starts_with(&prefix));
-                        self.extensions
-                            .retain(|_, within| within.as_str() != schema);
+                        self.drop_schema(name_parts.last().map_or("", String::as_str));
                     }
                     _ => {}
                 }
@@ -1065,9 +1061,9 @@ impl Visitor for Sources {
     type Break = ();
 
     fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
-        for cte in query.with.iter().flat_map(|with| &with.cte_tables) {
-            self.ctes.insert(fold(&cte.alias.name, self.dialect));
-        }
+        let ctes = query.with.iter().flat_map(|with| &with.cte_tables);
+        self.ctes
+            .extend(ctes.map(|cte| fold(&cte.alias.name, self.dialect)));
         ControlFlow::Continue(())
     }
 

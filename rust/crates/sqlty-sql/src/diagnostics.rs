@@ -137,11 +137,12 @@ impl Diagnostics {
     }
 
     pub(crate) fn reading() -> Self {
-        Diagnostics(Rc::new(RefCell::new(Inner {
+        let inner = Inner {
             enabled: true,
             reads: Some(Vec::new()),
             ..Inner::default()
-        })))
+        };
+        Diagnostics(Rc::new(RefCell::new(inner)))
     }
 
     pub(crate) fn read(&self, table: &str, column: &str) {

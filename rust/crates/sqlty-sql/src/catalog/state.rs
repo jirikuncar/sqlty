@@ -112,6 +112,16 @@ pub(super) struct RawForeignKey {
     pub(super) immediate: bool,
     pub(super) validated: bool,
     pub(super) waiting: Option<Box<(Vec<String>, Vec<String>)>>,
+    pub(super) declared: usize,
+}
+
+impl RawForeignKey {
+    pub(super) fn named(self, name: Option<&Ident>, dialect: SqlDialect) -> Self {
+        RawForeignKey {
+            name: name.map(|name| fold(name, dialect)).or(self.name),
+            ..self
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -417,26 +427,25 @@ impl Loader {
                 && characteristics.and_then(|c| c.enforced) != Some(false),
             validated,
             waiting,
+            declared: self.at.start,
         }
     }
 
-    pub(super) fn move_relation(&mut self, from: &str, to: String) {
-        if let Some(dependents) = &mut self.dependents {
-            dependents.rename(from, &to);
-        }
+    pub(super) fn move_relation(&mut self, from: &str, to: &str) {
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
             defined
         });
         self.defined
-            .extend(moved.map(|defined| (to.clone(), defined)));
+            .extend(moved.map(|defined| (to.to_string(), defined)));
         let replaced = self
             .relations
             .remove(from)
-            .and_then(|moved| self.relations.insert(to, moved));
+            .and_then(|moved| self.relations.insert(to.to_string(), moved));
         self.held = self
             .held
             .saturating_sub(replaced.map_or(0, |rel| rel.width()));
+        self.follow_relation(from, to);
     }
 
     pub(super) fn descendants(&self, key: &str) -> Vec<String> {
