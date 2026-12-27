@@ -10,6 +10,7 @@ use super::context::Analyzer;
 use super::inference::function_rules;
 use super::memo::Reporting;
 use super::names::table_key;
+use super::operand_types::Unknowns;
 use super::sources::Scope;
 use crate::diagnostics::Rule;
 
@@ -68,6 +69,7 @@ impl Analyzer<'_> {
             depth: 0,
             not_columns: Vec::new(),
             rows,
+            unknowns: Unknowns::under(expr),
         };
         let mark = self.diag.mark();
         let _ = expr.visit(&mut visitor);
@@ -102,6 +104,7 @@ struct References<'a, 's> {
     depth: usize,
     not_columns: Vec<*const Expr>,
     rows: FxHashSet<*const Query>,
+    unknowns: Unknowns<'a>,
 }
 
 impl Visitor for References<'_, '_> {
@@ -183,7 +186,8 @@ impl Visitor for References<'_, '_> {
         }
         if self.depth == 0 {
             self.analyzer.name_compared_members(expr, self.scope);
-            self.analyzer.check_operator(expr, self.scope);
+            self.analyzer
+                .check_operator(expr, self.scope, &self.unknowns);
             self.analyzer.check_not_in(expr, self.scope);
             self.analyzer
                 .check_subquery_width(expr, self.scope, &mut self.rows);

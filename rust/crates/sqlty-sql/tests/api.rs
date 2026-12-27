@@ -53,6 +53,41 @@ fn a_long_chain_of_set_operations_is_refused_without_overflowing() {
 }
 
 #[test]
+fn a_long_chain_of_operators_is_refused_without_overflowing() {
+    for next in [" + 1", "::int", " IS NULL", " IN (1)", " BETWEEN 1 AND 2"] {
+        let chain = format!("1{}", next.repeat(40_000));
+        let error = |sql: &str| analyzer::parse_error(sql, "postgres").unwrap_or_default();
+        let deep = error(&format!("SELECT * FROM (SELECT 1 WHERE f({chain})) t"));
+        assert!(deep.contains("nest"), "{next}: {deep}");
+        let broken = error(&format!("SELECT {chain} )"));
+        assert!(broken.starts_with("Expected"), "{next}: {broken}");
+    }
+}
+
+#[test]
+fn a_long_default_before_a_function_hint_does_not_overflow() {
+    let chain = format!("1{}", " + 1".repeat(40_000));
+    let function = |value: &str| {
+        format!("CREATE FUNCTION f(a INT DEFAULT {value}) RETURNS INT LANGUAGE sql COST 10 AS $$ SELECT 1 $$")
+    };
+    let typed = |value: &str| {
+        let schema = analyzer::load_schema_with_skipped(&function(value), "postgres").0;
+        let columns = analyzer::analyze_query("SELECT f()", "postgres", Some(&schema)).0;
+        columns.unwrap_or_default()[0].python_type.clone()
+    };
+    assert_eq!(typed("1").as_deref(), Some("int"));
+    assert_eq!(typed(&chain), None);
+}
+
+#[test]
+fn sql_longer_than_the_limit_is_not_parsed() {
+    let long = |spaces: usize| format!("SELECT 1{}", " ".repeat(spaces));
+    assert_eq!(analyzer::parse_error(&long(7 << 20), "postgres"), None);
+    let error = analyzer::parse_error(&long(8 << 20), "postgres");
+    assert_eq!(error.as_deref(), Some("SQL is longer than 8 MiB"));
+}
+
+#[test]
 fn a_composite_type_lists_its_fields() {
     let schema =
         analyzer::load_schema_with_skipped("CREATE TYPE pair AS (a INT, b TEXT)", "postgres").0;
