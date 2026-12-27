@@ -15,7 +15,9 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::info::{Dict, TypeInfo};
 use super::pydantic::Known;
-use super::resolve::{classify, is_name, Found, Names, Resolver, TypingAliases, TYPING_MODULES};
+use super::resolve::{
+    classify, is_name, Found, Names, Resolved, Resolver, TypingAliases, TYPING_MODULES,
+};
 use super::stdlib::Version;
 use super::ty::{Class, NewType, Ty};
 use crate::frozen::Table;
@@ -581,6 +583,7 @@ pub struct ModuleTypes<S = Arc<Source>> {
     module: String,
     built: Mutex<HashMap<String, Option<Ty>>>,
     imported: Mutex<HashMap<String, Option<Ty>>>,
+    aliases: Resolved,
 }
 
 impl<S: std::ops::Deref<Target = Source>> ModuleTypes<S> {
@@ -594,6 +597,7 @@ impl<S: std::ops::Deref<Target = Source>> ModuleTypes<S> {
                 .to_string(),
             built: Mutex::default(),
             imported: Mutex::default(),
+            aliases: Resolved::default(),
         }
     }
 
@@ -657,7 +661,7 @@ impl<S: std::ops::Deref<Target = Source>> Names for ModuleTypes<S> {
             }
             Some((Local::Alias(index), body)) => {
                 let (_, value) = type_alias(&body[index], &self.source.aliases)?;
-                Some(Found::Alias(value, text))
+                Some(Found::Alias(value, text, &self.aliases))
             }
             None => {
                 if self.source.bound(name.split('.').next().unwrap_or(name)) > 1 {

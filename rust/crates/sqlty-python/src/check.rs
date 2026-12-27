@@ -32,7 +32,8 @@ use crate::frozen::Table;
 use crate::index::HelperIndex;
 use crate::options::{may_wrap, ImportStyle, Options};
 use crate::rows::{
-    alias_target, row_queries, row_shape, value_diagnostics, Check, RowQuery, RowShape, Settings,
+    alias_target, row_queries, row_shape, value_diagnostics, Check, NewTypes, RowQuery, RowShape,
+    Settings,
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
@@ -1424,7 +1425,7 @@ impl<'a> Module<'a, '_> {
 
     fn values(&mut self) {
         let aliases = self.source.type_aliases();
-        let names = self.ctx.names();
+        let names = NewTypes::new(self.ctx.names());
         let mut shapes: HashMap<String, Option<RowShape>> = HashMap::new();
         let mut reports = Vec::new();
         for (call, row) in self.calls() {

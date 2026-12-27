@@ -223,8 +223,11 @@ Verified by: tests/mdtest/nullability/check.md, tests/mdtest/check/param_types.m
 r[hosts.python.types.static]
 Row and field types MUST be resolved from source: local and imported classes, aliases,
 `NewType`, `Annotated`, generics, re-exports and the standard library table, up to a fixed
-number of re-export hops; anything else is unknown.
-Verified by: tests/mdtest/check/static_resolution.md, tests/mdtest/check/imported_row_types.md, tests/mdtest/types/resolution.md, tests/test_cross_module.py
+number of re-export hops; anything else is unknown. An alias MUST check as the type it
+names, in whatever order queries use it, and be resolved once per module. Inside `list[...]`
+and other generics a recursive reference is `Any`. An alias of more than 1,000 members and
+arguments is unknown, and so is what a recursive one still refers to after 1,000 steps.
+Verified by: tests/mdtest/check/aliases_and_generics.md, rust/crates/sqlty-python/tests/api/types_symbols.rs::an_alias_of_more_than_a_thousand_parts_is_unknown, rust/crates/sqlty-python/tests/api/types_symbols.rs::a_recursive_alias_stops_after_a_thousand_steps, tests/mdtest/check/static_resolution.md, tests/mdtest/check/imported_row_types.md, tests/mdtest/types/resolution.md, tests/test_cross_module.py
 
 r[hosts.python.types.script-folders]
 A module in a folder without `__init__.py`, other than the project's directory or its

@@ -33,7 +33,7 @@ use crate::types::generic::specialize;
 use crate::types::info::{Annotation, Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::TypingAliases;
-use crate::types::resolve::{slice_items, Found as Named, Names, NoNames, Resolver};
+use crate::types::resolve::{slice_items, Found as Named, Names, NoNames, Resolved, Resolver};
 use crate::types::symbols::{Index, ModuleTypes, Source};
 use crate::types::ty::{builtins, Lit, Promotions, Ty};
 use crate::unparse::unparse;
@@ -749,7 +749,7 @@ fn keep_last(columns: &mut Vec<RowColumn>) {
 }
 
 fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
-    let names = ctx.names();
+    let names = NewTypes::new(ctx.names());
     let mut shapes: HashMap<&str, Option<RowShape>> = HashMap::new();
     for ((line, name, query, span), target) in aliased {
         let written = unparse(target, &ctx.source.text);
@@ -1220,12 +1220,27 @@ pub(crate) struct RowShape {
     aliases: Arc<TypingAliases>,
 }
 
-struct NewTypes<'a>(&'a ModuleTypes);
+pub(crate) struct NewTypes {
+    names: ModuleTypes,
+    aliases: Resolved,
+}
 
-impl Names for NewTypes<'_> {
+impl NewTypes {
+    pub(crate) fn new(names: ModuleTypes) -> Self {
+        NewTypes {
+            names,
+            aliases: Resolved::default(),
+        }
+    }
+}
+
+impl Names for NewTypes {
     fn get(&self, name: &str) -> Option<Named<'_>> {
-        let found = self.0.get(name)?;
-        (!matches!(found, Named::Type(Ty::Class(_)))).then_some(found)
+        match self.names.get(name)? {
+            Named::Type(Ty::Class(_)) => None,
+            Named::Alias(value, source, _) => Some(Named::Alias(value, source, &self.aliases)),
+            found @ Named::Type(_) => Some(found),
+        }
     }
 }
 
@@ -1233,7 +1248,7 @@ pub(crate) fn row_shape(
     row: &Expr,
     text: &str,
     source: &Source,
-    names: &ModuleTypes,
+    names: &NewTypes,
 ) -> Option<RowShape> {
     let b = builtins();
     let resolver = Resolver {
@@ -1260,7 +1275,7 @@ pub(crate) fn row_shape(
                     let spelled = unparse(item, &source.text);
                     (
                         format!("{text} item {i} is {spelled}"),
-                        resolver.resolve(item, &source.text, &NewTypes(names)),
+                        resolver.resolve(item, &source.text, names),
                         annotation(item),
                     )
                 })

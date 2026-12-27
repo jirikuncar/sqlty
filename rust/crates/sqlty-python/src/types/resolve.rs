@@ -1,7 +1,8 @@
 //! `_ast_type`: an annotation resolved to a type, from source alone.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use foldhash::HashMap;
 use ruff_python_ast::{Expr, Number, Operator, UnaryOp};
 
 use super::info::Kind;
@@ -27,8 +28,88 @@ pub const QUALIFIERS: [&str; 3] = ["ReadOnly", "Required", "NotRequired"];
 
 /// What a name stands for: the value of an alias, read in `source`, or a type.
 pub enum Found<'a> {
-    Alias(&'a Expr, &'a str),
+    Alias(&'a Expr, &'a str, &'a Resolved),
     Type(Ty),
+}
+
+const MAX_PARTS: usize = 1_000;
+
+const MAX_UNCACHED: usize = 1_000;
+
+enum Slot {
+    Resolving(usize),
+    Done(Option<Ty>),
+}
+
+enum Entered {
+    Cycle,
+    Done(Option<Ty>),
+    New { depth: usize, outer: usize },
+}
+
+struct Walk {
+    slots: HashMap<String, Slot>,
+    depth: usize,
+    lowest: usize,
+    uncached: usize,
+}
+
+impl Default for Walk {
+    fn default() -> Self {
+        Walk {
+            slots: HashMap::default(),
+            depth: 0,
+            lowest: usize::MAX,
+            uncached: 0,
+        }
+    }
+}
+
+impl Walk {
+    fn enter(&mut self, name: &str) -> Entered {
+        match self.slots.get(name) {
+            Some(Slot::Resolving(depth)) => {
+                self.lowest = self.lowest.min(*depth);
+                return Entered::Cycle;
+            }
+            Some(Slot::Done(found)) => return Entered::Done(found.clone()),
+            None => {}
+        }
+        if self.uncached >= MAX_UNCACHED {
+            self.lowest = 0;
+            return Entered::Done(None);
+        }
+        let depth = self.depth;
+        self.slots.insert(name.to_string(), Slot::Resolving(depth));
+        self.depth += 1;
+        let outer = std::mem::replace(&mut self.lowest, usize::MAX);
+        Entered::New { depth, outer }
+    }
+
+    fn leave(&mut self, name: &str, depth: usize, outer: usize, found: Option<Ty>) {
+        self.depth = depth;
+        if self.lowest >= depth {
+            self.slots.insert(name.to_string(), Slot::Done(found));
+            self.lowest = outer;
+        } else {
+            self.slots.remove(name);
+            self.lowest = self.lowest.min(outer);
+            self.uncached += 1;
+        }
+        if depth == 0 {
+            self.uncached = 0;
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Resolved(Mutex<HashMap<Known, Walk>>);
+
+impl Resolved {
+    fn walk<T>(&self, known: Known, step: impl FnOnce(&mut Walk) -> T) -> T {
+        let mut walks = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        step(walks.entry(known).or_default())
+    }
 }
 
 /// What [`Resolver::resolve`] reads a name through (`X` or `mod.X`).
@@ -46,19 +127,16 @@ impl Names for NoNames {
     }
 }
 
-struct Hiding<'a> {
-    names: &'a dyn Names,
-    hidden: &'a str,
-}
-
-impl Names for Hiding<'_> {
-    fn get(&self, name: &str) -> Option<Found<'_>> {
-        if name == self.hidden {
-            None
-        } else {
-            self.names.get(name)
+fn operands(union: &Expr) -> Vec<&Expr> {
+    let mut found = Vec::new();
+    let mut next = vec![union];
+    while let Some(node) = next.pop() {
+        match node {
+            Expr::BinOp(op) if op.op == Operator::BitOr => next.extend([&*op.right, &*op.left]),
+            member => found.push(member),
         }
     }
+    found
 }
 
 /// The module an annotation is read in.
@@ -248,14 +326,23 @@ impl<'a> Resolver<'a> {
         match node {
             Expr::Name(name) => {
                 let id = name.id.as_str();
-                if let Some(found) = names.get(id) {
-                    return match found {
-                        Found::Alias(alias, alias_source) => {
-                            let hiding = Hiding { names, hidden: id };
-                            self.resolve(alias, alias_source, &hiding)
+                match names.get(id) {
+                    Some(Found::Type(found)) => return Some(found),
+                    Some(Found::Alias(alias, source, resolved)) => {
+                        match resolved.walk(self.known, |walk| walk.enter(id)) {
+                            Entered::Done(found) => return found,
+                            Entered::Cycle => {}
+                            Entered::New { depth, outer } => {
+                                let found = (self.resolve(alias, source, names))
+                                    .filter(|found| found.parts(MAX_PARTS) <= MAX_PARTS);
+                                resolved.walk(self.known, |walk| {
+                                    walk.leave(id, depth, outer, found.clone());
+                                });
+                                return found;
+                            }
                         }
-                        Found::Type(found) => Some(found),
-                    };
+                    }
+                    None => {}
                 }
                 match self.aliases.get(id) {
                     Some(original) => scalar(original).or_else(|| typing_generic(original)),
@@ -309,7 +396,7 @@ impl<'a> Resolver<'a> {
                 }
             }
             Expr::BinOp(op) if op.op == Operator::BitOr => {
-                self.union([op.left.as_ref(), op.right.as_ref()], source, names)
+                self.union(operands(node), source, names)
             }
             _ => None,
         }
