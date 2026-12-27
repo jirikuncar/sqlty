@@ -22,7 +22,7 @@ id: int | INT | NonNull
 [cross-join] `c` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
 
 SELECT s.id, a.id FROM (SELECT 1 AS id) AS s, a
-id: int | ? | NonNull
+id: int | INT | NonNull
 id: int | INT | NonNull
 
 SELECT * FROM a JOIN b USING (Id, kind)

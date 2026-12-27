@@ -79,11 +79,11 @@ from sqlty import SQL
 a = SQL("--sql\nSELECT sum(name) AS a FROM users")
 # error: [rejected-query] "no PostgreSQL `avg` takes (DATE)"
 b = SQL("--sql\nSELECT avg(born) AS a FROM users")
-# error: [rejected-query] "no PostgreSQL `length` takes (TEXT, unknown)"
+# error: [rejected-query] "no PostgreSQL `length` takes (TEXT, INT)"
 c = SQL("--sql\nSELECT length(name, 2) AS a FROM users")
 # error: [rejected-query] "no PostgreSQL `abs` takes (TEXT)"
 d = SQL("--sql\nSELECT abs(name) AS a FROM users")
-# error: [rejected-query] "no PostgreSQL `array_length` takes (TEXT, unknown)"
+# error: [rejected-query] "no PostgreSQL `array_length` takes (TEXT, INT)"
 e = SQL("--sql\nSELECT array_length(name, 1) AS a FROM users")
 aggregates = SQL("--sql\nSELECT max(name), sum(id), avg(id), round(avg(id), 2), sum(at) FROM users")
 rows = SQL(

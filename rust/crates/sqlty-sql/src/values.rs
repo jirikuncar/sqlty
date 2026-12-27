@@ -280,6 +280,17 @@ fn is_column(expr: &Expr, is_target: &dyn Fn(&Ident) -> bool) -> bool {
     }
 }
 
+pub(crate) fn digits(expr: &Expr) -> Option<&str> {
+    match expr {
+        Expr::Nested(inner) => digits(inner),
+        Expr::Value(ValueWithSpan {
+            value: SqlValue::Number(number, _),
+            ..
+        }) => Some(number),
+        _ => None,
+    }
+}
+
 pub(crate) fn constant(expr: &Expr) -> Option<Value> {
     match expr {
         Expr::Nested(inner) => constant(inner),
@@ -296,9 +307,10 @@ pub(crate) fn constant(expr: &Expr) -> Option<Value> {
         Expr::UnaryOp {
             op: sqlparser::ast::UnaryOperator::Minus,
             expr: inner,
-        } => match constant(inner)? {
-            Value::Int(number) => number.checked_neg().map(Value::Int),
-            Value::Str(_) => None,
+        } => match (digits(inner), constant(inner)) {
+            (Some(digits), _) => format!("-{digits}").parse().ok().map(Value::Int),
+            (None, Some(Value::Int(number))) => number.checked_neg().map(Value::Int),
+            _ => None,
         },
         _ => None,
     }

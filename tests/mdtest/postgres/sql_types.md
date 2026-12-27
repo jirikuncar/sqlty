@@ -20,8 +20,6 @@ stale-rewrite = "ignore"
 
 ## Integer literals
 
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
-
 An integer literal is `INT`, `BIGINT` past 32 bits and `NUMERIC` past 64, its sign included.
 
 ```sql
@@ -38,9 +36,16 @@ SELECT -2147483648 AS a, -2147483649 AS b, -9223372036854775808 AS c, 0x80000000
 -- columns: d: int (BIGINT)
 ```
 
-## Expressions over a large literal
+## Integer literals beside an integer type of another name
 
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
+```sql
+SELECT coalesce(1::oid, 1) AS a, coalesce(1, 1::oid) AS b, coalesce(1::smallint, 1) AS c
+-- columns: a: int (OID)
+-- columns: b: int (OID)
+-- columns: c: int (INT)
+```
+
+## Expressions over a large literal
 
 `SUM` of a `BIGINT` is `NUMERIC`, so the literal's type decides the Python type too.
 
@@ -94,8 +99,6 @@ query = "--sql\nSELECT NULL AS a UNION SELECT NULL UNION SELECT 1"
 ```
 
 ## Set operations whose pairs match
-
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
 
 ```sql
 SELECT 1 AS a UNION SELECT NULL UNION SELECT NULL

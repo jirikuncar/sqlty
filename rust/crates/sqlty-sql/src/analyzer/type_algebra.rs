@@ -5,6 +5,7 @@ use sqlparser::ast::{BinaryOperator, Expr};
 use crate::values::{self, Value as Lit};
 
 use super::dialect::SqlDialect;
+use super::literals::DUCKDB;
 use super::python_type;
 use super::sql_type::{array_element, type_base};
 use super::typed::Typed;
@@ -45,11 +46,12 @@ pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<
     if known_left.is_none() && known_right.is_none() {
         return None;
     }
-    let plain = common_type(
-        strip(left.clone(), dialect),
-        strip(right.clone(), dialect),
-        dialect,
-    );
+    let (plain_left, plain_right) = (strip(left.clone(), dialect), strip(right.clone(), dialect));
+    let plain = match dialect {
+        DUCKDB if narrows(left, right) => Some(plain_right),
+        DUCKDB if narrows(right, left) => Some(plain_left),
+        _ => common_type(plain_left, plain_right, dialect),
+    };
     let Some(plain) = plain else {
         return Some(None);
     };
@@ -63,6 +65,19 @@ pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<
         }
     }
     Some(Some(plain))
+}
+
+fn narrows(literal: &Typed, other: &Typed) -> bool {
+    let holds = |n: &i64| match other.sql() {
+        Some("TINYINT") => i8::try_from(*n).is_ok(),
+        Some("SMALLINT") => i16::try_from(*n).is_ok(),
+        _ => false,
+    };
+    literal.values.as_deref().is_some_and(|values| {
+        values
+            .iter()
+            .all(|value| matches!(value, Lit::Int(n) if holds(n)))
+    })
 }
 
 pub(super) fn rule_type(typed: &Typed) -> Option<&str> {
@@ -205,7 +220,6 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         literal.sql.is_none()
             && python_kind(literal) == Some("int")
             && match dialect {
-                SqlDialect::Postgres(_) => operand_type(other) == Some("SMALLINT"),
                 SqlDialect::MySql(_) => operand_type(other) == Some("UBIGINT"),
                 _ => false,
             }
@@ -241,6 +255,9 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         let (a, b) = (mysql_category(&left)?, mysql_category(&right)?);
         return mysql_common_type(a, b).map(|common| Typed::of_sql(common, dialect));
     }
+    if let Some(integer) = wide_integer(&left, &right) {
+        return Some(integer.clone());
+    }
     let (a, b) = (category(&left)?, category(&right)?);
     const TEMPORAL: [&str; 3] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ"];
     let temporal = |ty: &str| TEMPORAL.iter().position(|known| *known == ty);
@@ -253,6 +270,16 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
                 .map(|(x, y)| TEMPORAL[x.max(y)])
         })?;
     Some(Typed::of_sql(common, dialect))
+}
+
+fn wide_integer<'a>(left: &'a Typed, right: &'a Typed) -> Option<&'a Typed> {
+    let int = |typed: &Typed| python_kind(typed) == Some("int");
+    let ranked = |typed: &Typed| operand_type(typed).and_then(numeric_rank).is_some();
+    match (int(left) && int(right), ranked(left), ranked(right)) {
+        (true, true, false) => Some(right),
+        (true, false, true) => Some(left),
+        _ => None,
+    }
 }
 
 fn sqlite_union(left: &Typed, right: &Typed) -> Option<Typed> {

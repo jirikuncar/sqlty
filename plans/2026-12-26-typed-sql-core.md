@@ -1,6 +1,6 @@
 # Typed SQL core
 
-> **Status:** waiting for approval of the spec delta.
+> **Status:** spec approved 2026-12-27; stage 1 is done.
 
 Requirements: `r[sql.types.core]`, `r[sql.types.integer-literals]`, `r[sql.types.untyped-null]`,
 `r[sql.types.server-agreement]`, `r[sql.nullability.unknown]`. It carries out stage 2 of the

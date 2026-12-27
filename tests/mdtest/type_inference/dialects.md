@@ -136,8 +136,6 @@ SELECT CAST(id AS INTEGER) FROM t
 
 ## Integer literals past 32 bits in DuckDB
 
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
-
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
@@ -150,9 +148,48 @@ SELECT 2147483647 AS a, 2147483648 AS b, 9223372036854775808 AS c
 -- columns: c: int (INT128)
 ```
 
-## Integer literals past 64 bits in SQLite
+## Integer literals beside other integer types in DuckDB
 
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 1 -->
+A literal that fits a small integer takes its type, and a wide integer keeps its own.
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+```sql
+CREATE TABLE t (s SMALLINT NOT NULL, i INTEGER NOT NULL, u UBIGINT NOT NULL, h HUGEINT NOT NULL)
+```
+
+```sql
+SELECT coalesce(s, 1) AS a, coalesce(1, s) AS b, coalesce(s, 40000) AS c, coalesce(i, 3000000000) AS d FROM t
+-- columns: a: int (SMALLINT)
+-- columns: b: int (SMALLINT)
+-- columns: c: int (INT)
+-- columns: d: int (BIGINT)
+
+SELECT coalesce(u, 1) AS a, coalesce(h, 0) AS b, coalesce(1, 9223372036854775808) AS c, coalesce(0, h) AS d FROM t
+-- columns: a: int (UBIGINT)
+-- columns: b: int (INT128)
+-- columns: c: int (INT128)
+-- columns: d: int (INT128)
+
+SELECT 340282366920938463463374607431768211455 AS a, 340282366920938463463374607431768211456 AS b, - -1 AS c
+-- columns: a: int (UINT128)
+-- columns: b: int (None)
+-- columns: c: int (INT)
+
+SELECT -2147483648 AS a, -9223372036854775808 AS b, 1.5 AS c, 1e3 AS d, true AS e
+-- columns: a: int (BIGINT)
+-- columns: b: int (BIGINT)
+-- columns: c: decimal.Decimal (DECIMAL)
+-- columns: d: float (DOUBLE)
+-- columns: e: bool (BOOLEAN)
+```
+
+## Integer literals past 64 bits in SQLite
 
 SQLite reads an integer literal that does not fit 64 bits as `REAL`.
 

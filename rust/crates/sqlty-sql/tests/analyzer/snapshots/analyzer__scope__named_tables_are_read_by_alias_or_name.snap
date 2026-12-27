@@ -1,10 +1,9 @@
 ---
 source: crates/sqlty-sql/tests/analyzer/scope.rs
-assertion_line: 117
 expression: "reports(&queries, \"postgres\", Some(SOURCES))"
 ---
 SELECT 1 FROM Users
-?column?: int | ? | NonNull
+?column?: int | INT | NonNull
 
 SELECT U.id FROM users AS U
 id: int | INT | NonNull

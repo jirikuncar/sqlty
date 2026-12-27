@@ -282,7 +282,7 @@ PostgreSQL: `INT` for 32 bits, `BIGINT` for 64, then `NUMERIC` in PostgreSQL, `H
 `UHUGEINT` in DuckDB. In DuckDB the sign is not part of the literal, so `-2147483648` is
 `BIGINT`. In SQLite an integer literal is an integer up to 64 bits and `REAL` past them.
 CockroachDB keeps `r[sql.dialect.cockroachdb.types]`.
-Status: planned (plans/2026-12-26-typed-sql-core.md, stage 1)
+Verified by: tests/mdtest/postgres/sql_types.md, tests/mdtest/type_inference/dialects.md
 
 r[sql.types.untyped-null]
 In PostgreSQL a bare `NULL` or string literal MUST take the type of what it meets, and
@@ -296,7 +296,7 @@ Every comparison of SQLTy with a live PostgreSQL MUST compare SQL types: a colum
 without a SQL type fails it, as does one whose Python type alone agrees. The generated queries
 MUST include integer literals past 32 and 64 bits, untyped `NULL`s and set operations of
 three branches.
-Status: planned (plans/2026-12-26-typed-sql-core.md, stages 1 and 2)
+Status: planned (plans/2026-12-26-typed-sql-core.md, untyped `NULL`s and three branches in stage 2)
 
 r[sql.types.rejected-clauses]
 In PostgreSQL these MUST be reported as `rejected-query`: a constant other than an `integer`
