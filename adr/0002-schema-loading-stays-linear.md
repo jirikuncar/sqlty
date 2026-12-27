@@ -16,6 +16,7 @@ A schema is a list of DDL statements in any order, often thousands of them, and 
 - The loader's retries are capped in bytes, besides the schema's own length, so repeated passes cannot take unbounded time. [rust/crates/sqlty-sql/src/catalog/loader.rs:261](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/catalog/loader.rs#L261)
 - The loader stops after a cap on columns written, counting a table's width for each `ALTER` or index, because statements that copy a table could otherwise take a short schema minutes. Real schemas write a few hundred thousand. [rust/crates/sqlty-sql/src/catalog/loader.rs:265](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/catalog/loader.rs#L265)
 - The built-in PostgreSQL catalog is parsed once per process in a static, because parsing it costs more than most user schemas. [rust/crates/sqlty-sql/src/catalog/read.rs:547](https://github.com/jirikuncar/sqlty/blob/92f4106/rust/crates/sqlty-sql/src/catalog/read.rs#L547)
+- A load shares the resolved built-in relations it leaves unchanged. Resolving them again took 84% of loading a one-table schema. A configured type or column type, or another flavor of PostgreSQL, resolves them for that load, because either changes the result.
 
 ## Consequences
 

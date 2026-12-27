@@ -114,10 +114,13 @@ impl Loader {
         let mut user_relations = 0;
         for (key, rel) in &self.relations {
             user_relations += usize::from(!is_builtin(key));
-            relations.insert(
-                Arc::from(key.as_str()),
-                resolver.declaring(key).relation(key, rel),
-            );
+            let (key, relation) = self.builtin_relation(key, rel).unwrap_or_else(|| {
+                (
+                    Arc::from(key.as_str()),
+                    resolver.declaring(key).relation(key, rel),
+                )
+            });
+            relations.insert(key, relation);
         }
         let mut composites: FxHashMap<String, Vec<SchemaColumn>> = self
             .types
@@ -179,6 +182,18 @@ impl Loader {
             databases: None,
             oldest: 0,
         }
+    }
+
+    fn builtin_relation(&self, key: &str, rel: &Rel) -> Option<(Arc<str>, Relation)> {
+        let builtin = self
+            .builtin
+            .filter(|builtin| self.dialect == builtin.dialect && self.overrides.types_nothing())?;
+        let table = builtin.relations.get(key)?.table()?;
+        if !std::ptr::eq(table, rel.table()?) {
+            return None;
+        }
+        let (key, relation) = builtin.cache.as_ref()?.relations.get_key_value(key)?;
+        Some((Arc::clone(key), relation.clone()))
     }
 
     pub(super) fn build_functions(
@@ -599,7 +614,7 @@ impl<'a> Resolver<'a> {
     pub(super) fn relation(&self, key: &str, rel: &Rel) -> Relation {
         match rel {
             Rel::Table(table) if table.unknown => Relation::Unknown,
-            Rel::Table(table) => Relation::Table(Box::new(
+            Rel::Table(table) => Relation::Table(Arc::new(
                 TableRelation {
                     columns: table
                         .columns

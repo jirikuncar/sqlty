@@ -222,7 +222,7 @@ impl TableRelation {
 
 #[derive(Clone, Debug)]
 enum Relation {
-    Table(Box<TableRelation>),
+    Table(Arc<TableRelation>),
     View(Vec<Column>),
     Unknown,
 }
@@ -613,6 +613,10 @@ impl TypeOverrides {
             && self.columns.is_empty()
             && self.deprecated.is_empty()
             && self.tenancy.is_none()
+    }
+
+    fn types_nothing(&self) -> bool {
+        self.types.is_empty() && self.columns.is_empty() && self.linked.is_empty()
     }
 
     /// The dotted names in the Python types of the `table.column` entries.
@@ -1141,7 +1145,22 @@ mod tests {
     }
 
     #[test]
+    fn test_loads_share_the_builtin_relations_they_leave_unchanged() {
+        let class = |sql: &str| match pg(sql).relations.get("pg_catalog.pg_class") {
+            Some(Relation::Table(table)) => Arc::clone(table),
+            _ => panic!("pg_class is a table"),
+        };
+        let builtin = class("");
+        let enum_named_name = "CREATE TYPE name AS ENUM ('a'); CREATE TABLE t (id name);";
+        assert!(Arc::ptr_eq(&builtin, &class(enum_named_name)));
+        let altered = class("ALTER TABLE pg_catalog.pg_class ADD COLUMN x int;");
+        assert_eq!(altered.columns.len(), builtin.columns.len() + 1);
+        assert!(Arc::ptr_eq(&builtin, &class("")));
+    }
+
+    #[test]
     fn test_functions_and_noop_alters_do_not_rebuild_the_catalog() {
+        let _ = pg("");
         resolve::BUILDS.with(|count| count.set(0));
         let _ = pg("CREATE TABLE t (id int);
             CREATE VIEW v1 AS SELECT id FROM t;

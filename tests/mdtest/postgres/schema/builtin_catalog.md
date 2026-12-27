@@ -146,6 +146,31 @@ SELECT c.relname, l.label FROM pg_class c JOIN labels l ON l.id = c.relnatts
 -- inferred: tuple[str, int]
 ```
 
+## Configured types
+
+A type set for a SQL type or a column applies to PostgreSQL's own relations too.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.types]
+OID = "app.Oid"
+"pg_class.relname" = "app.RelationName"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY);
+```
+
+```sql
+SELECT oid, relname, relnatts FROM pg_class
+-- inferred: tuple[app.Oid, app.RelationName, int]
+```
+
 ## The same table in SQLite and MySQL
 
 ```toml
