@@ -65,6 +65,14 @@ rules never hide each other. A `fix` replaces the words the pattern names and ke
 of the column, in the case the source uses.
 Verified by: tests/mdtest/check/migrations/pattern_rules.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/security_queries.md
 
+r[diagnostics.rules.patterns.docs]
+The page of a rule written as patterns MUST have the section "What it matches", generated from
+its file by `make generate-docs`: each pattern in the order it is tried, the values and
+conditions of its wildcards, what the rest of the statement contains or lacks, and its fix. A
+page whose section differs from the patterns fails the tests. `sqlty rule NAME` prints the
+section without its markers.
+Verified by: tests/test_docs.py::test_generated_reference_is_current, tests/test_docs.py::test_a_pattern_is_described_in_words, rust/crates/sqlty-rules/tests/registry_compiler.rs
+
 r[diagnostics.rules.patterns.cost]
 The build MUST compile the patterns into one deterministic automaton. Matching MUST read
 each statement once for all patterns, nested expressions included, and stop at the first
