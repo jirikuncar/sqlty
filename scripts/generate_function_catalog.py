@@ -92,7 +92,7 @@ POSTGRES_CATALOG = "https://raw.githubusercontent.com/postgres/postgres/{}/src/i
 POSTGRES_STATISTICS_PAGE = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
 POSTGRES_IO_PAGE = "xtypes.html"
 POSTGRES_IO = re.compile(r"typ(?:input|output|send) => '(\w+)'")
-POSTGRES_ENUM_IO = {"enum_in", "enum_out", "enum_send"}
+POSTGRES_GENERIC_IO = {"domain_in", "enum_in", "enum_out", "enum_send"}
 POSTGRES_TYPES = {
     "bool": "boolean",
     "bpchar": "character",
@@ -240,7 +240,7 @@ def pg_proc(tag: str) -> list[dict[str, str]]:
 
 def postgres_undocumented(documented: set[str]) -> dict[str, str]:
     types = fetch(POSTGRES_CATALOG.format(POSTGRES_TAG) + "pg_type.dat")
-    io = POSTGRES_ENUM_IO.union(POSTGRES_IO.findall(types))
+    io = POSTGRES_GENERIC_IO.union(POSTGRES_IO.findall(types))
     lines: dict[str, str] = {}
     for entry in pg_proc(POSTGRES_TAG):
         name = entry["proname"]

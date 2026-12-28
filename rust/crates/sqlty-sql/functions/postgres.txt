@@ -212,6 +212,7 @@ dense_rank() -> bigint	functions-window.html#FUNCTIONS-WINDOW-TABLE
 diagonal(box) -> lseg	functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE
 diameter(circle) -> double precision	functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE
 div(y: numeric, x: numeric) -> numeric	functions-math.html#FUNCTIONS-MATH-FUNC-TABLE
+domain_in(cstring, oid, integer) -> any	xtypes.html
 encode(bytes: bytea, format: text) -> text	functions-binarystring.html#FUNCTIONS-BINARYSTRING-CONVERSIONS
 enum_first(anyenum) -> anyenum	functions-enum.html#FUNCTIONS-ENUM-TABLE
 enum_in(cstring, oid) -> anyenum	xtypes.html

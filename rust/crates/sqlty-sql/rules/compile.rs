@@ -38,7 +38,7 @@ const DOCUMENTED: [&str; 7] = [
     "clickhouse",
 ];
 
-const SQL_TYPES: [&str; 109] = [
+const SQL_TYPES: [&str; 110] = [
     "UDECIMAL",
     "UTINYINT",
     "USMALLINT",
@@ -61,6 +61,7 @@ const SQL_TYPES: [&str; 109] = [
     "TEXT",
     "VARCHAR",
     "CHAR",
+    "\"CHAR\"",
     "BOOLEAN",
     "DATE",
     "TIME",

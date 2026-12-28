@@ -562,8 +562,19 @@ docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
 [[function]]
+id = "postgres.io.input-char-byte"
+function = "CHARIN"
+dialects = ["postgres"]
+type = "\"CHAR\""
+nullability = "strict"
+reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
+versions.postgres = ">=0"
+docs.postgres = "xtypes.html"
+reasoning = "An input function gives a value of its type, NULL only for NULL."
+
+[[function]]
 id = "postgres.io.input-text"
-functions = ["CHARIN", "TEXTIN"]
+function = "TEXTIN"
 dialects = ["postgres"]
 type = "TEXT"
 nullability = "strict"
@@ -750,7 +761,7 @@ reasoning = "An input function gives a value of its type, NULL only for NULL."
 
 [[function]]
 id = "postgres.io.input-untyped"
-functions = ["ANY_IN", "ANYARRAY_IN", "ANYCOMPATIBLE_IN", "ANYCOMPATIBLEARRAY_IN", "ANYCOMPATIBLEMULTIRANGE_IN", "ANYCOMPATIBLENONARRAY_IN", "ANYCOMPATIBLERANGE_IN", "ANYELEMENT_IN", "ANYENUM_IN", "ANYMULTIRANGE_IN", "ANYNONARRAY_IN", "ANYRANGE_IN", "ARRAY_IN", "BRIN_BLOOM_SUMMARY_IN", "BRIN_MINMAX_MULTI_SUMMARY_IN", "ENUM_IN", "EVENT_TRIGGER_IN", "FDW_HANDLER_IN", "GTSVECTORIN", "INDEX_AM_HANDLER_IN", "JSONPATH_IN", "LANGUAGE_HANDLER_IN", "MULTIRANGE_IN", "PG_DDL_COMMAND_IN", "PG_DEPENDENCIES_IN", "PG_MCV_LIST_IN", "PG_NDISTINCT_IN", "RANGE_IN", "TABLE_AM_HANDLER_IN", "TRIGGER_IN", "TSM_HANDLER_IN", "UNKNOWNIN"]
+functions = ["ANY_IN", "ANYARRAY_IN", "ANYCOMPATIBLE_IN", "ANYCOMPATIBLEARRAY_IN", "ANYCOMPATIBLEMULTIRANGE_IN", "ANYCOMPATIBLENONARRAY_IN", "ANYCOMPATIBLERANGE_IN", "ANYELEMENT_IN", "ANYENUM_IN", "ANYMULTIRANGE_IN", "ANYNONARRAY_IN", "ANYRANGE_IN", "ARRAY_IN", "BRIN_BLOOM_SUMMARY_IN", "BRIN_MINMAX_MULTI_SUMMARY_IN", "DOMAIN_IN", "ENUM_IN", "EVENT_TRIGGER_IN", "FDW_HANDLER_IN", "GTSVECTORIN", "INDEX_AM_HANDLER_IN", "JSONPATH_IN", "LANGUAGE_HANDLER_IN", "MULTIRANGE_IN", "PG_DDL_COMMAND_IN", "PG_DEPENDENCIES_IN", "PG_MCV_LIST_IN", "PG_NDISTINCT_IN", "RANGE_IN", "TABLE_AM_HANDLER_IN", "TRIGGER_IN", "TSM_HANDLER_IN", "UNKNOWNIN"]
 dialects = ["postgres"]
 type = "@unknown"
 nullability = "nullable"
