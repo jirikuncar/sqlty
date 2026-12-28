@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use sqlparser::ast::{
     visit_expressions, Assignment, AssignmentTarget, BinaryOperator, Distinct, Expr, GroupByExpr,
-    Ident, InTarget, Insert, JoinConstraint, JoinOperator, Merge, MergeAction, MergeClauseKind,
+    Ident, Insert, JoinConstraint, JoinOperator, Merge, MergeAction, MergeClauseKind,
     MergeInsertExpr, MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName,
     OnConflictAction, OnInsert, Query, Select, SelectItem, SelectItemQualifiedWildcardKind,
     SetExpr, Spanned, Statement, TableFactor, TableObject, TableWithJoins, Value,
@@ -651,18 +651,14 @@ impl Analyzer<'_> {
                 right,
                 ..
             } if is_parameter(right) => (left, right),
-            Expr::In {
-                expr,
-                target: InTarget::List(list),
-                negated: false,
-                ..
-            } => match list.as_slice() {
-                [first, rest @ ..] if is_parameter(first) && rest.iter().all(is_parameter) => {
+            other => match super::ast::listed(other) {
+                Some((expr, [first, rest @ ..]))
+                    if is_parameter(first) && rest.iter().all(is_parameter) =>
+                {
                     (expr, first)
                 }
                 _ => return,
             },
-            _ => return,
         };
         let node = |expr: &Expr| self.tenant_node(expr, scope);
         match (node(left), node(right)) {

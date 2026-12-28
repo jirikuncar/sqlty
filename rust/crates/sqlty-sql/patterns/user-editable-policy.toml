@@ -1,0 +1,4 @@
+[[pattern]]
+match = "policy __policy ON __table __rest"
+contains = ["user_metadata", "raw_user_meta_data"]
+message = "policy `{policy}` on `{table}` reads `user_metadata` from the JWT, which the user can change: read `app_metadata` or a table the user cannot write"

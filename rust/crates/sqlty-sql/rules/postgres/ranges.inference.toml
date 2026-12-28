@@ -27,66 +27,66 @@ id = "postgres.range.daterange"
 function = "DATERANGE"
 dialects = ["postgres"]
 type = "DATERANGE"
-nullability = "strict"
+nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
 versions.postgres = ">=0"
 docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
-reasoning = "The documentation gives the function a `daterange` result."
+reasoning = "The function gives a `daterange`, unbounded on the side of a NULL argument."
 
 [[function]]
 id = "postgres.range.int4range"
 function = "INT4RANGE"
 dialects = ["postgres"]
 type = "INT4RANGE"
-nullability = "strict"
+nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
 versions.postgres = ">=0"
 docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
-reasoning = "The documentation gives the function an `int4range` result."
+reasoning = "The function gives an `int4range`, unbounded on the side of a NULL argument."
 
 [[function]]
 id = "postgres.range.int8range"
 function = "INT8RANGE"
 dialects = ["postgres"]
 type = "INT8RANGE"
-nullability = "strict"
+nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
 versions.postgres = ">=0"
 docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
-reasoning = "The documentation gives the function an `int8range` result."
+reasoning = "The function gives an `int8range`, unbounded on the side of a NULL argument."
 
 [[function]]
 id = "postgres.range.numrange"
 function = "NUMRANGE"
 dialects = ["postgres"]
 type = "NUMRANGE"
-nullability = "strict"
+nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
 versions.postgres = ">=0"
 docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
-reasoning = "The documentation gives the function a `numrange` result."
+reasoning = "The function gives a `numrange`, unbounded on the side of a NULL argument."
 
 [[function]]
 id = "postgres.range.tsrange"
 function = "TSRANGE"
 dialects = ["postgres"]
 type = "TSRANGE"
-nullability = "strict"
+nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
 versions.postgres = ">=0"
 docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
-reasoning = "The documentation gives the function a `tsrange` result."
+reasoning = "The function gives a `tsrange`, unbounded on the side of a NULL argument."
 
 [[function]]
 id = "postgres.range.tstzrange"
 function = "TSTZRANGE"
 dialects = ["postgres"]
 type = "TSTZRANGE"
-nullability = "strict"
+nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
 versions.postgres = ">=0"
 docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
-reasoning = "The documentation gives the function a `tstzrange` result."
+reasoning = "The function gives a `tstzrange`, unbounded on the side of a NULL argument."
 
 [[function]]
 id = "postgres.range.multirange"

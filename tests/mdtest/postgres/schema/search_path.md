@@ -54,6 +54,23 @@ SELECT * FROM public.accounts
 -- inferred: tuple[int | None]
 ```
 
+## A search_path that lists pg_catalog
+
+PostgreSQL searches `pg_catalog` first only when the path does not list it.
+
+`schema.sql`:
+
+```sql
+CREATE DOMAIN name AS INTEGER;
+SET search_path = public, pg_catalog;
+CREATE TABLE labels (label name NOT NULL);
+```
+
+```sql
+SELECT label FROM labels WHERE label = 5
+-- inferred: tuple[int]
+```
+
 ## The search_path at the end of the file decides bare names
 
 `schema.sql`:

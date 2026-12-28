@@ -489,6 +489,7 @@ pub(super) fn numbered_with_growth(sql: &str) -> Renumbered {
 
 pub(super) const MAX_DEPTH: usize = 1000;
 
+const PRESIZED: usize = 64;
 const PARSE_RED_ZONE: usize = 2 << 20;
 const PARSE_SEGMENT: usize = 8 << 20;
 const PARSE_STACK_PER_BYTE: usize = 64;
@@ -516,7 +517,11 @@ pub(super) fn parse_sql(dialect: SqlDialect, sql: &str) -> Result<Vec<Statement>
         return Err(ParserError::ParserError(error));
     }
     on_parse_stack(sql, || {
-        Parser::parse_sql(dialect.parser_dialect().as_ref(), sql)
+        let dialect = dialect.parser_dialect();
+        let mut tokens = Vec::with_capacity((sql.len() / 2 + sql.len() / 8).min(PRESIZED));
+        Tokenizer::new(dialect.as_ref(), sql).tokenize_with_location_into_buf(&mut tokens)?;
+        let parser = Parser::new(dialect.as_ref());
+        parser.with_tokens_with_locations(tokens).parse_statements()
     })
 }
 

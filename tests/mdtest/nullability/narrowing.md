@@ -76,6 +76,10 @@ The rule of the call decides: `upper` of a range is NULL for an infinite bound t
 ```sql
 SELECT age FROM users WHERE upper(int4range(age, 100)) IS NOT NULL
 -- inferred: tuple[int | None]
+
+-- A NULL bound makes a range unbounded, never NULL.
+SELECT age FROM users WHERE int4range(age, 100) IS NOT NULL
+-- inferred: tuple[int | None]
 ```
 
 `OR` proves only what both sides prove.

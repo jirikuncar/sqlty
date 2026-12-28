@@ -109,3 +109,15 @@ pub(super) fn has_placeholder<V: Visit>(value: &V) -> bool {
     });
     found.is_break()
 }
+
+pub(crate) fn listed(expr: &Expr) -> Option<(&Expr, &[Expr])> {
+    match expr {
+        Expr::In {
+            expr,
+            target: sqlparser::ast::InTarget::List(list),
+            negated: false,
+            ..
+        } => Some((expr, list)),
+        _ => None,
+    }
+}

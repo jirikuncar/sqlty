@@ -39,6 +39,17 @@ ALTER TABLE users ADD COLUMN code TEXT DEFAULT fixed_code();
 ALTER TABLE users ADD COLUMN created_at TIMESTAMPTZ DEFAULT now();
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `ALTER TABLE <table> ADD COLUMN <column> <type> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - the default calls a function whose volatility SQLTy does not know
+    - `<type>` is not `smallserial`, `serial2`, `serial`, `serial4`, `bigserial` or `serial8`
+    - `...` does not contain `AS IDENTITY` or `AS STORED`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 PostgreSQL stores a non-volatile default once, but computes a volatile one for every existing

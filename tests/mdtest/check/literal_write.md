@@ -129,3 +129,21 @@ CREATE TABLE orders (id SERIAL PRIMARY KEY, status TEXT NOT NULL CHECK (status I
 # error: [literal-write] "`orders.status` is 'pending' or 'paid', not 'refunded'"
 refund = "--sql\nUPDATE orders SET status = 'refunded' WHERE id = %s"
 ```
+
+## A long list is cut
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE jobs (id INT PRIMARY KEY, status TEXT CHECK (status IN ('status_number_00', 'status_number_01', 'status_number_02', 'status_number_03', 'status_number_04', 'status_number_05', 'status_number_06', 'status_number_07', 'status_number_08', 'status_number_09', 'status_number_10', 'status_number_11', 'status_number_12', 'status_number_13')));
+```
+
+```python
+# error: [literal-write] "`jobs.status` is 'status_number_00', 'status_number_01', 'status_number_02', 'status_number_03', 'status_number_04', 'status_number_05', 'status_number_06', 'status_number_07', 'status_number_08', 'status_number_09', …, not 'lost'"
+a = "--sql\nUPDATE jobs SET status = 'lost' WHERE id = 1"
+```

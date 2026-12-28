@@ -31,9 +31,10 @@ prints. Each page is normative: it states what the rule reports, with mdtest exa
 Verified by: tests/test_docs.py, rust/crates/sqlty-rules/tests
 
 r[diagnostics.rules.patterns]
-A rule that looks at one statement, of a migration or a query, MAY be written as patterns in
-`rust/crates/sqlty-sql/patterns/<rule>.toml` instead of code: `match`, the conditions
-`where`, `except`, `contains` and `lacks`, `message` and `fix`. Name, group, severity,
+A rule that looks at one statement, of a migration or a query, and at facts the engine knows
+about it MAY be written as patterns in `rust/crates/sqlty-sql/patterns/<rule>.toml` instead of
+code: `match`, the conditions `where`, `except`, `contains`, `lacks` and `when`, `message` and
+`fix`. Name, group, severity,
 fixability and summary stay on the rule's page (`r[diagnostics.rules.pages]`). The build
 MUST compile the patterns of every rule into one matcher and MUST fail on a file whose rule
 has no page, an unknown key or named condition, a wildcard that `match` does not bind, a
@@ -43,21 +44,23 @@ configuration.
 Verified by: rust/crates/sqlty-sql/tests/pattern_compiler.rs
 
 r[diagnostics.rules.patterns.match]
-A pattern MUST match one of eight subjects, named by how `match` starts: `column`, each
+A pattern MUST match one of these subjects, named by how `match` starts: `column`, each
 column that `CREATE TABLE` or `ADD COLUMN` defines and the new type of `ALTER COLUMN ...
 TYPE`; `CHECK`, each `CHECK` constraint of a table; `GRANT`, each grant, one whose roles
 include `PUBLIC`, quoted or not, being a grant to `PUBLIC`; `function`, each function call
 of a query, in an expression or `FROM`, without its schema; `compare`, each `=` or `<>` of a
 query that has a column on one side, whichever it is; `assign`, each column that `UPDATE` or
-`INSERT ... VALUES` writes; `COPY` or `SET`, each such statement of a query; anything else,
+`INSERT ... VALUES` writes; `COPY` or `SET`, each such statement of a query; those of
+`r[diagnostics.rules.patterns.subjects]`; anything else,
 the words of a migration statement, whether or not SQLTy can parse the rest of it. Comments
 and the case of keywords MUST NOT matter, and a word in a string or a quoted name MUST NOT
 match a keyword. `__x` matches one name with its schema, one expression, or one list of a
 statement SQLTy parses; `__rest` matches the remaining words. In `compare` and `assign`,
 `contains` lists function calls, found at any depth of the value: the first in the text
 counts, and `where.column` MAY list parts of a name, as `*password*`. A message MUST name
-what `__x` matched as the source writes it, except a keyword the pattern lists, a column,
-and the table of an index SQLTy cannot parse: the last two are folded as the database does;
+what `__x` matched as the source writes it, except a keyword the pattern lists, and names
+folded as the database does: a column, a policy and its table, the table of an `ALTER TABLE`
+action, an `UPDATE`, a `DELETE` or an `INSERT` of a migration, and of an index SQLTy cannot parse;
 `r[diagnostics.rules.patterns.cost]` says where a long one ends.
 A column type matches without the schema `pg_catalog`, never in another schema, by the
 innermost element of an array, and with any modifier unless the pattern has one. For each
@@ -65,6 +68,35 @@ subject the first pattern of a rule that matches reports, once; the patterns of 
 rules never hide each other. A `fix` replaces the words the pattern names and keeps the rest
 of the column, in the case the source uses.
 Verified by: tests/mdtest/check/migrations/pattern_rules.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/security_queries.md
+
+r[diagnostics.rules.patterns.subjects]
+`ALTER TABLE __table ...` MUST match each action of the statement by itself, `IF EXISTS`,
+`ONLY` and the name of a constraint left out. `partition` matches each partition with bounds
+that a statement creates or attaches, when its table has a default partition. `query UPDATE`
+and `query DELETE` match each such statement of a query, one in a CTE too, by its target and
+its `WHERE`. `policy` matches each `USING` and `WITH CHECK` of a policy as the last migration
+leaves it; `__rest` is then the names and strings its expression reads, and a rule reports a
+policy once, for the first clause that fits. `write __column = __value` matches each value that
+an `INSERT` or an `UPDATE` of a query puts in a column of the schema, and for the rules about
+NULL each value a `MERGE` does; `condition` each `=`, `IN`, `NOT IN`, `LIKE` and `ILIKE` that a
+rule about values or indexes looks at. Both name a column by the last name of its table, or by
+the name the query gives the table. An option of
+`REINDEX` or `REPACK` that is turned off counts as absent. An action is matched in a statement
+SQLTy cannot parse too, with the conditions its words decide.
+Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/missing_where.md, tests/mdtest/check/policies.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/null_writes.md, tests/mdtest/check/literal_write.md, tests/mdtest/check/unmatched_literal.md, tests/mdtest/check/nullable_not_in.md, tests/mdtest/check/index_rules.md
+
+r[diagnostics.rules.patterns.facts]
+`when` MUST list conditions of the statement or action, all of which hold, and a condition in
+`where` holds for what its wildcard matched. Both come from one closed list, described in
+`patterns/README.md`. A pattern MUST NOT read the schema, the transaction or a function in any
+other way. The engine MUST look a fact up only for a statement whose words match a pattern that
+needs it, at most once per statement or action, and at a cost
+`r[diagnostics.rules.patterns.cost]` allows. In a message `{locks}` names the locks of the
+statement, `{lock}` those on the tables the pattern names and `{held}` those the transaction
+holds on them, as `r[diagnostics.migrations.locks]` words them, and `{remedy}` the fix of
+`r[diagnostics.migrations.runner]`. `{listed}` names the values the schema allows a column and
+`{values}` the constants compared with it or written to it.
+Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/migrations/lock_modes.md, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/default_volatility.md
 
 r[diagnostics.rules.patterns.docs]
 The page of a rule written as patterns MUST have the section "What it matches", generated from
@@ -100,10 +132,11 @@ deployment choice the team makes, or input SQLTy cannot see or would misjudge
 Verified by: tests/test_docs.py::test_a_rule_that_ships_off_says_why
 
 r[diagnostics.rules.schema-needed]
-Name rules other than `unsupported-syntax`, `duplicate-alias` and `rejected-query` MUST be
-judged only when a schema is configured, and tables, columns and ambiguity only in the
-`postgres`, `mysql`, `sqlite`, `mariadb` and `cockroachdb` dialects.
-Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
+Name rules other than `unsupported-syntax`, `duplicate-alias`, `rejected-query` and, for a
+built-in type, `unknown-type` MUST be judged only when a schema is configured, and tables,
+columns and ambiguity only in the `postgres`, `mysql`, `sqlite`, `mariadb` and
+`cockroachdb` dialects.
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, docs/reference/rules/unknown-type.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[diagnostics.rules.no-guess]
 A suggestion or fix MUST be offered only when it is unambiguous: a tie between candidate
@@ -126,8 +159,10 @@ Verified by: tests/mdtest/check/star_expansion.md, tests/mdtest/queries/named_qu
 
 r[diagnostics.rules.untyped-complete]
 With the first six Name rules enabled and a schema configured, a result column MUST NOT
-be left untyped without a diagnostic that says why.
-Verified by: tests/mdtest/check/names/tables_and_columns.md, tests/mdtest/check/names/functions_and_types.md, tests/test_core_invariants.py::test_sum_of_an_unknown_schema_column_is_untyped
+be left untyped without a diagnostic that says why, and an expression column the driver or
+`types` gives a host type MUST NOT get `unsupported-syntax`. One whose SQL type is known but
+has no host type MUST get `unknown-type`.
+Verified by: tests/mdtest/postgres/psycopg_ranges.md, tests/mdtest/check/names/tables_and_columns.md, tests/mdtest/check/names/functions_and_types.md, tests/test_core_invariants.py::test_sum_of_an_unknown_schema_column_is_untyped
 
 r[diagnostics.severity.config]
 Severity MUST resolve, later winning: the rule's default, `[rules]` (a group key such as

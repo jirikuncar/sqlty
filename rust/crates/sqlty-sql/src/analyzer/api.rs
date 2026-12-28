@@ -27,6 +27,7 @@ use super::preprocess::{
     TooDeep, MAX_DEPTH,
 };
 use super::star_expand::star_columns;
+use super::subjects::Searched;
 use super::text_names::Offsets;
 use super::views::{empty, view_columns};
 use super::{vendor_syntax, Schema, SchemaData, SkippedObject, ANY};
@@ -586,19 +587,15 @@ impl Parsed {
                 ));
             }
         }
-        if words.writes {
-            for (message, span) in super::writes::missing_where(stmt) {
-                let _at = analyzer.diag.at(span);
-                analyzer
-                    .diag
-                    .warn(NameDiagnostic::new(Rule::MissingWhere, message));
-            }
-        }
         if self.dialect == SqlDialect::POSTGRES && words.locks {
             analyzer.check_row_locks(stmt);
         }
-        if matches!(self.dialect, SqlDialect::Postgres(_)) && words.guards {
-            for (rule, message, span) in super::security::findings(stmt) {
+        let searched = Searched {
+            guards: words.guards && matches!(self.dialect, SqlDialect::Postgres(_)),
+            writes: words.writes && !matches!(stmt, Statement::Explain { analyze: false, .. }),
+        };
+        if searched.guards || searched.writes {
+            for (rule, message, span) in super::subjects::findings(stmt, searched) {
                 let _at = analyzer.diag.at(span);
                 analyzer.diag.warn(NameDiagnostic::new(rule, message));
             }
@@ -609,7 +606,7 @@ impl Parsed {
         {
             analyzer.diag.record(Rule::RejectedQuery, message);
         }
-        let mut found = analyzer.diag.located();
+        let mut found = analyzer.diag.take_located();
         let spans: Vec<Span> = found
             .iter()
             .flat_map(|(found, at)| std::iter::once(*at).chain(found.related.iter().map(|r| r.at)))
@@ -879,7 +876,7 @@ fn keyword_search() -> AhoCorasick {
         .iter()
         .chain(&WRITES)
         .chain(&LOCKS)
-        .chain(&super::security::GUARDS);
+        .chain(&super::subjects::GUARDS);
     AhoCorasick::builder()
         .ascii_case_insensitive(true)
         .build(words)
