@@ -61,7 +61,7 @@ impl Analyzer<'_> {
         })
     }
 
-    fn decayed(&self, typed: Typed) -> Typed {
+    pub(super) fn decayed(&self, typed: Typed) -> Typed {
         match typed.sql().and_then(array_element) {
             Some(element) => self.array_of(element),
             None => strip(typed, self.dialect),

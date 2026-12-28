@@ -435,6 +435,9 @@ impl<'a> Analyzer<'a> {
                 AccessExpr::Subscript(Subscript::Index { index }) => {
                     self.subscripted(&typed, index)
                 }
+                AccessExpr::Subscript(Subscript::Slice { .. }) if self.dialect == DUCKDB => {
+                    self.decayed(typed)
+                }
                 AccessExpr::Subscript(Subscript::Slice { .. }) => typed,
                 AccessExpr::Dot(Expr::Identifier(field)) if self.dialect == DUCKDB => {
                     self.struct_field(&typed, field)

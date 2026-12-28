@@ -81,6 +81,15 @@ SELECT list_append(n, 1) AS a, list_concat(n, l) AS c, list_intersect(n, l) AS i
 -- columns: i: list[int] | None (ARRAY<INT>)
 ```
 
+## A slice of a fixed-size array is a list
+
+```sql
+SELECT CAST([1, 2, 3] AS INTEGER[3])[1:2] AS s, l[1:2] AS ls, name[1:2] AS n FROM t
+-- columns: s: list[int] (ARRAY<INT>)
+-- columns: ls: list[int] (ARRAY<INT>)
+-- columns: n: str (VARCHAR)
+```
+
 ## Maps
 
 ```sql
