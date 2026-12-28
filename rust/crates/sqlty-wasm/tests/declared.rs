@@ -717,6 +717,10 @@ fn named_arguments_fit_the_parameter_they_bind() {
     );
     assert_eq!(found, id);
     assert_eq!(answered["judged"][0]["at"], json!(7));
+    let mut mixed = params("postgres", &[Some("email"), Some("id"), None]);
+    mixed["pgx"] = json!({"numbered": false});
+    let by_name = bound(json!({"by": "pgx", "of": "pgx.NamedArgs", "names": names}));
+    assert_eq!(messages(&mixed, &by_name), id);
     let sql_named = |names: &[&str]| bound(json!({"by": "sql-named", "names": names}));
     let sqlite = params("sqlite", &[Some("email"), Some("id")]);
     assert_eq!(messages(&sqlite, &sql_named(&["id", "email"])), id);
@@ -1008,4 +1012,14 @@ fn pgx_names_are_reported_where_the_statement_is_prepared() {
     };
     assert_eq!(messages(&query, &call(false)).len(), 1);
     assert_eq!(messages(&query, &call(true)), Vec::<String>::new());
+}
+
+#[test]
+fn the_arguments_of_an_unread_query_are_not_counted() {
+    let call = json!({"call": {"args": 1}});
+    let mut query = params("postgres", &[None, None]);
+    assert_eq!(messages(&query, &call).len(), 1);
+    query["returns_rows"] = json!(true);
+    query["columns"] = Value::Null;
+    assert_eq!(messages(&query, &call), Vec::<String>::new());
 }

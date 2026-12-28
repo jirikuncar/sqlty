@@ -1066,9 +1066,8 @@ fn starred(columns: &[&Value]) -> bool {
 }
 
 fn position(param: &Value) -> Option<usize> {
-    usize::try_from(param["index"].as_u64()?)
-        .ok()?
-        .checked_sub(1)
+    let index = param["index"].as_u64()?.checked_sub(1)?;
+    usize::try_from(index).ok()
 }
 
 fn placeholder_names<'a>(params: &[&'a Value]) -> Vec<&'a str> {
