@@ -90,6 +90,16 @@ SELECT CAST([1, 2, 3] AS INTEGER[3])[1:2] AS s, l[1:2] AS ls, name[1:2] AS n FRO
 -- columns: n: str (VARCHAR)
 ```
 
+## A NULL argument of a call typed by its argument's type
+
+```sql
+SELECT list_slice(n, 1, 2) AS s, array_slice(note, 1, 2) AS t, repeat(note, 2) AS r, repeat(name, 2) AS m FROM t
+-- columns: s: list[int] | None (ARRAY<INT>)
+-- columns: t: str | None (TEXT)
+-- columns: r: str | None (VARCHAR)
+-- columns: m: str (VARCHAR)
+```
+
 ## Maps
 
 ```sql

@@ -1208,6 +1208,13 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    fn strict_by_rule(&self, name: &str, args: &[&Expr], scope: &Scope) -> bool {
+        matches!(
+            self.function_rule(name, args, scope),
+            Ok(Some((rule, _))) if rule.nullability == FunctionNullability::Strict
+        )
+    }
+
     fn function_nullability(
         &self,
         func: &sqlparser::ast::Function,
@@ -1343,7 +1350,10 @@ impl<'a> Analyzer<'a> {
                     _ => Nullability::Nullable,
                 }
             }
-            _ if typed_by_rule(&name, self.dialect, self.schema.server()) && all_positional => {
+            _ if all_positional
+                && (typed_by_rule(&name, self.dialect, self.schema.server())
+                    || self.strict_by_rule(&name, &args, scope)) =>
+            {
                 any_nullable(args.iter().map(|arg| of(arg)))
             }
             _ => match self
