@@ -71,6 +71,8 @@ err = db.Select(&shorts, q, args...)
 
 sqlx.In(`SELECT id FROM users WHERE id = ?`, ids)
 // [param-count-mismatch] `ids` expands to a list, so its `?` must be in a list: write IN (?)
+sqlx.In(`SELECT id FROM users WHERE id IN (?)`, &ids)
+// [param-type-mismatch] `&ids` is *[]int64, and sqlx.In panics on a pointer to a slice: pass the slice
 sqlx.In(`SELECT id FROM users WHERE id IN (?) AND name = ?`, ids)
 // [param-count-mismatch] query takes 2 parameters, 1 given
 db.Get(&short, db.Rebind("SELECT id FROM nope WHERE id = ?"), 1)
@@ -94,7 +96,7 @@ _ = db.Get(&a, `SELECT id, email FROM users WHERE id = $1`, 1)
 |------------------|----------|
 | nothing | column `id` has no field in p.Account, as sqlx names fields (`fieldname`) |
 | `db.Mapper = reflectx.NewMapperFunc("json", strings.ToLower)` | nothing |
-| `db.MapperFunc(strings.ToUpper)` | columns `id` and `email` have no field, as sqlx names fields (`FIELDNAME`) |
+| `db.MapperFunc(strings.ToUpper)` | column `id` has no field, as sqlx names fields (`FIELDNAME`); `email` fits a `DB` with the default names |
 | `db.MapperFunc(myMapper)`, fields without `db` tags | nothing, not judged |
 | `db.MapperFunc(myMapper)`, every field with a `db` tag | judged by the tags |
 
@@ -118,7 +120,7 @@ _ = db.Get(&row, `SELECT id, name, email FROM users WHERE id = $1`, 1)
 | B. Only what fails for some row whatever the values fit | no field for `email`; `name` can be NULL |
 | C. Not judged | nothing; `sqlx.In`, statements and mappers judge only `SQL[R, P]` destinations |
 
-A gives one set of rules for typed and constant queries, but also reports an `int32` for a
+No option reports `redundant-optional`, since one struct may serve several queries. A gives one set of rules for typed and constant queries, but also reports an `int32` for a
 `BIGINT`, which `database/sql` converts until a value is too large. A project that wants B
 sets `column-type-mismatch` to `ignore`.
 
@@ -133,7 +135,7 @@ names no driver. New entries in `sqlx.driver.toml`, with provenance:
 | `go.sqlx.prepare-named` | `PrepareNamed`, `PrepareNamedContext` | `prepares`, `named-params` |
 | `go.sqlx.statement`, `.statement-get`, `.statement-select` | `Stmt`'s calls | `runs-prepared`, `dest` |
 | `go.sqlx.named-statement`, `-get`, `-select` | `NamedStmt`'s calls | `runs-prepared`, `named-params`, `dest` |
-| `go.sqlx.transaction-statement` (and one in `database-sql`) | `Tx.Stmtx`, `Tx.NamedStmt`, `Tx.Stmt` | new `returns-statement` |
+| `go.sqlx.transaction-statement` (and one in `database-sql`) | `Tx.Stmtx`, `Tx.NamedStmt`, `Tx.Stmt` and their `Context` forms | new `returns-statement` |
 | `go.sqlx.in` | `sqlx.In` | new `expands-lists` |
 | `go.sqlx.rebind` | `Rebind` | new `rebinds` |
 
@@ -185,7 +187,8 @@ time grows at most linearly.
 - PostgreSQL's JSONB `?` operator in an `sqlx.In` query stays uninferred
   (`r[sql.placeholders.styles]`).
 - Go's `strings.ToLower` and `ToUpper` map one rune at a time (`İD` to `id`, `ß` kept);
-  Rust's do not, so the engine maps per character, tested on such names.
+  Rust's can give several characters, so the engine needs Unicode's simple case mapping,
+  tested on such names.
 - `jiri/project-thread-mhv4gy` (Prisma and Slonik) also adds behaviours and definition
   keys: conflicts in `compile.rs`, `src/lib.rs` and `drivers/README.md` are additive.
 
