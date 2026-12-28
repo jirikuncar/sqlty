@@ -787,7 +787,7 @@ impl Analyzer<'_> {
         found.for_each(|found| {
             self.diag.push(NameDiagnostic {
                 table: Some(key.to_string()),
-                column: Some(schema_column.ident.to_string()),
+                column: Some(schema_column.ident.clone()),
                 ..NameDiagnostic::matched(found)
             });
         });
