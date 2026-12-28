@@ -14,11 +14,12 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
+use super::cardinality::{is_lateral, Side};
 use super::context::Analyzer;
 use super::functions::{function_name, is_aggregate_call};
 use super::grouping::has_aggregate;
 use super::names::table_key;
-use super::sources::{join_constraint, Scope};
+use super::sources::{join_constraint, relations, Scope};
 use crate::catalog::fold;
 use crate::column::Column;
 use crate::diagnostics::Rule;
@@ -66,11 +67,9 @@ impl Analyzer<'_> {
                     .then(|| table.rsplit('.').next().unwrap_or(table))
             })
             .collect();
+        let sides = self.one_row_sides(&select.from, scope);
         let mut graph = Graph {
-            keys: scope
-                .iter()
-                .map(|source| self.keys_of(source.table.named()))
-                .collect(),
+            keys: self.keys_beside(&select.from, scope, &sides),
             names: scope
                 .iter()
                 .zip(&tables)
@@ -84,6 +83,7 @@ impl Analyzer<'_> {
             pairs: Vec::new(),
             fixed: Vec::new(),
             computed: Vec::new(),
+            sides,
         };
         let mut conditions = Vec::new();
         join_conditions(&select.from, &mut conditions, &mut |using, right| {
@@ -149,6 +149,27 @@ impl Analyzer<'_> {
                 ),
             );
         }
+    }
+
+    fn keys_beside(
+        &self,
+        from: &[TableWithJoins],
+        scope: &Scope,
+        sides: &[Side],
+    ) -> Vec<Option<Vec<Vec<String>>>> {
+        let mut keys: Vec<Option<Vec<Vec<String>>>> = (scope.iter().zip(relations(from)))
+            .map(|(source, factor)| {
+                let mut keys = self.keys_of(source.table.named())?;
+                keys.retain(|key| !key.is_empty() || !is_lateral(factor));
+                Some(keys)
+            })
+            .collect();
+        for side in sides {
+            if let Some(keys) = keys.get_mut(side.row.0) {
+                keys.get_or_insert_default().push(vec![side.row.1.clone()]);
+            }
+        }
+        keys
     }
 
     pub(super) fn keys_of(&self, table: Option<&str>) -> Option<Vec<Vec<String>>> {
@@ -375,7 +396,7 @@ fn position_of(key: &Expr, items: &[SelectItem]) -> Option<usize> {
     })
 }
 
-fn is_opaque(func: &Function) -> bool {
+pub(super) fn is_opaque(func: &Function) -> bool {
     let whole_row = matches!(&func.args, FunctionArguments::List(list)
         if list.args.iter().any(|arg| matches!(arg,
             FunctionArg::Unnamed(FunctionArgExpr::QualifiedWildcard(_)))));
@@ -400,10 +421,17 @@ struct Graph {
     pairs: Vec<((usize, String), (usize, String))>,
     fixed: Vec<(usize, String)>,
     computed: Vec<(Vec<usize>, (usize, String))>,
+    sides: Vec<Side>,
 }
 
 impl Graph {
     fn grouped(&self, a: usize, grouped: &[(usize, String)]) -> bool {
+        let read = self.sides.iter().find(|side| side.row.0 == a);
+        self.key_grouped(a, grouped)
+            || read.is_some_and(|side| side.reads.iter().all(|&b| self.key_grouped(b, grouped)))
+    }
+
+    fn key_grouped(&self, a: usize, grouped: &[(usize, String)]) -> bool {
         self.keys[a].as_ref().is_some_and(|keys| {
             keys.iter().any(|key| {
                 key.iter().all(|column| {
@@ -456,6 +484,10 @@ impl<'a> Joins<'a> {
         for (x, y) in &graph.pairs {
             joins.add_direct(slice::from_ref(&x.0), y);
             joins.add_direct(slice::from_ref(&y.0), x);
+        }
+        for Side { reads, row } in &graph.sides {
+            (joins.neighbors.get_mut(row.0).into_iter()).for_each(|near| near.extend(reads));
+            joins.add(reads, row);
         }
         for near in &mut joins.neighbors {
             near.sort_unstable();

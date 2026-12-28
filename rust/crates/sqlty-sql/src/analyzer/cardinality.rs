@@ -1,20 +1,22 @@
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
+use std::ops::{ControlFlow, Range};
 
 use sqlparser::ast::{
-    BinaryOperator, Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator,
-    LimitClause, ObjectName, OnConflictAction, OnInsert, Query, Select, SelectItem, SetExpr,
-    SqliteOnConflict, Statement, TableFactor, TableWithJoins, Value,
+    visit_expressions, BinaryOperator, Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint,
+    JoinOperator, LimitClause, ObjectName, OnConflictAction, OnInsert, Query, Select, SelectItem,
+    SetExpr, SqliteOnConflict, Statement, TableFactor, TableWithJoins, Value,
 };
 
 use super::ast::{conjuncts, strip};
 use super::context::Analyzer;
 use super::dml::dml_scope;
-use super::fanout::{join_conditions, pins};
+use super::fanout::{is_opaque, join_conditions, pins};
 use super::grouping::has_aggregate;
 use super::sources::{merged_columns, relations, table_source, Scope, Source};
 use super::{Inferred, SqlDialect};
 use crate::catalog::fold;
+use crate::diagnostics::Diagnostics;
 
 /// How many rows a statement returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +65,11 @@ pub(super) struct Using<'q> {
     pub(super) limits: Range<usize>,
 }
 
+pub(super) struct Side {
+    pub(super) reads: Vec<usize>,
+    pub(super) row: (usize, String),
+}
+
 type Scoped<'a> = fn(&Analyzer<'a>, &Select) -> Inferred<Option<(Analyzer<'a>, Scope)>>;
 
 impl<'a> Analyzer<'a> {
@@ -95,6 +102,64 @@ impl<'a> Analyzer<'a> {
             )
     }
 
+    pub(super) fn one_row_sides(&self, from: &[TableWithJoins], scope: &Scope) -> Vec<Side> {
+        let inside = LazyCell::new(|| {
+            let mut inside = self.correlated(scope);
+            inside.diag = Diagnostics::default();
+            inside
+        });
+        let sides = scope.iter().zip(relations(from)).enumerate();
+        sides
+            .filter_map(|(at, (source, factor))| {
+                let single = self.virtuals.is_single(source.table.named()?);
+                let reads = match factor {
+                    TableFactor::Derived {
+                        lateral: true,
+                        subquery,
+                        ..
+                    } => (single || inside.one_row_inside(subquery))
+                        .then(|| inside.read_before(at, subquery, scope)),
+                    _ => single.then(Vec::new),
+                };
+                Some(Side {
+                    reads: reads?,
+                    row: (at, String::new()),
+                })
+            })
+            .collect()
+    }
+
+    fn one_row_inside(&self, query: &Query) -> bool {
+        let rows = self.query_rows(query, |analyzer, select| Ok(analyzer.tables_scope(select)));
+        matches!(rows, Ok(Rows::One | Rows::AtMostOne))
+    }
+
+    fn read_before(&self, at: usize, query: &Query, scope: &Scope) -> Vec<usize> {
+        let mut reads = Vec::new();
+        let _ = visit_expressions(query, |expr| {
+            match expr {
+                Expr::Identifier(name) => {
+                    let column = self.column_of(expr, scope).map(|(node, _)| node);
+                    reads.extend(column.or_else(|| scope.position(&name.value.to_lowercase())));
+                }
+                Expr::CompoundIdentifier(parts) => {
+                    let mut parts = parts.iter().rev().skip(1);
+                    reads.extend(
+                        (parts.next())
+                            .and_then(|table| scope.position(&table.value.to_lowercase())),
+                    );
+                }
+                Expr::Function(func) if is_opaque(func) => reads.extend(0..at),
+                _ => {}
+            }
+            ControlFlow::<()>::Continue(())
+        });
+        reads.retain(|&node| node < at);
+        reads.sort_unstable();
+        reads.dedup();
+        reads
+    }
+
     fn single_row(&self, query: &Query) -> bool {
         let fetched = query
             .fetch
@@ -123,10 +188,13 @@ impl<'a> Analyzer<'a> {
     }
 
     fn plain_scope(&self, select: &Select) -> Option<(Self, Scope)> {
+        (self.virtuals.any_single() || compares_value(select))
+            .then(|| self.tables_scope(select))
+            .flatten()
+    }
+
+    fn tables_scope(&self, select: &Select) -> Option<(Self, Scope)> {
         let from = &select.from;
-        if !self.virtuals.any_single() && !compares_value(select) {
-            return None;
-        }
         let mut scope = Scope::new();
         for factor in relations(from) {
             match factor {
@@ -350,6 +418,9 @@ impl<'a> Analyzer<'a> {
             return;
         };
         let keeps = |node: usize| limits.contains(&node);
+        let fixed = |value: &Expr, node: usize| {
+            pins_value(value, scope, node) || self.locate_column(value, scope).is_some()
+        };
         match (self.key_column(left, scope), self.key_column(right, scope)) {
             (Some(a), Some(b)) if a.0 != b.0 => {
                 if keeps(b.0) {
@@ -359,10 +430,10 @@ impl<'a> Analyzer<'a> {
                     pins.follows.push((b.0, a));
                 }
             }
-            (Some(column), None) if keeps(column.0) && pins_value(right, scope, column.0) => {
+            (Some(column), None) if keeps(column.0) && fixed(right, column.0) => {
                 pins.fixed.push(column);
             }
-            (None, Some(column)) if keeps(column.0) && pins_value(left, scope, column.0) => {
+            (None, Some(column)) if keeps(column.0) && fixed(left, column.0) => {
                 pins.fixed.push(column);
             }
             _ => {}
@@ -441,6 +512,10 @@ fn settled<'p>(
 
 fn pins_value(value: &Expr, scope: &Scope, node: usize) -> bool {
     pins(value, &scope[node].reference)
+}
+
+pub(super) fn is_lateral(factor: &TableFactor) -> bool {
+    matches!(factor, TableFactor::Derived { lateral: true, .. })
 }
 
 fn aggregates_all(select: &Select) -> bool {
