@@ -124,6 +124,74 @@ SELECT id, total FROM pg_orders
 -- inferred: tuple[int | None, decimal.Decimal | None]
 ```
 
+## A user type named like a built-in one
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE DOMAIN name AS INTEGER;
+CREATE TYPE mood AS ENUM ('sad', 'happy');
+CREATE TABLE labels (id INTEGER PRIMARY KEY, label public.name NOT NULL, title name NOT NULL);
+CREATE TABLE snapshot (LIKE pg_catalog.pg_namespace);
+CREATE TABLE child () INHERITS (pg_catalog.pg_namespace);
+CREATE TABLE information_schema.moods (feeling mood NOT NULL);
+```
+
+PostgreSQL searches `pg_catalog` first unless the `search_path` lists it, so an
+unqualified name is the built-in type.
+
+```sql
+SELECT c.relname, l.label, l.title FROM pg_class c JOIN labels l ON l.id = c.relnatts
+-- inferred: tuple[str, int, str]
+```
+
+```sql
+SELECT s.nspname, c.nspname FROM snapshot s JOIN child c ON c.oid = s.oid WHERE s.nspname = 'x'
+-- inferred: tuple[str, str]
+```
+
+```sql
+SELECT oid FROM pg_class WHERE hashname(%s) = 1
+-- inferred: tuple[int]
+-- params: 1: str (NAME)
+```
+
+```sql
+SELECT feeling FROM information_schema.moods
+-- inferred: tuple[typing.Literal['sad', 'happy']]
+```
+
+## Configured types
+
+A type set for a SQL type or a column applies to PostgreSQL's own relations too.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.types]
+OID = "app.Oid"
+"pg_class.relname" = "app.RelationName"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE users (id INTEGER PRIMARY KEY);
+```
+
+```sql
+SELECT oid, relname, relnatts FROM pg_class
+-- inferred: tuple[app.Oid, app.RelationName, int]
+```
+
 ## The same table in SQLite and MySQL
 
 ```toml

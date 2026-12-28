@@ -455,3 +455,19 @@ async def main(now: datetime.datetime) -> None:
     # error: [param-type-mismatch] "parameter 1 expects datetime.datetime, got str"
     await conn.execute("UPDATE keys SET created_at = $1 - INTERVAL '1 day' WHERE id = 1", "now")
 ```
+
+## A type named like one only PostgreSQL has
+
+CockroachDB has no range types, so a schema can define `daterange`.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE daterange AS (lower DATE, upper DATE);
+CREATE TABLE bookings (stay daterange NOT NULL);
+```
+
+```sql
+SELECT stay FROM bookings
+-- inferred: tuple[tuple[datetime.date | None, datetime.date | None]]
+```
