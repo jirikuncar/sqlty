@@ -620,3 +620,16 @@ fn placeholders_after_in_are_those_of_a_list() {
         assert_eq!(found, expected, "{sql}");
     }
 }
+
+#[test]
+fn a_struct_field_keeps_its_type_among_many_struct_types() {
+    let fields: Vec<String> = (0..300)
+        .map(|i| format!("{{'f{i}': {i}}}.f{i} AS c{i}"))
+        .collect();
+    let sql = format!("SELECT {}", fields.join(", "));
+    let columns = analyzer::analyze_select(&sql, "duckdb", None).unwrap();
+    assert_eq!(columns.len(), 300);
+    assert!(columns
+        .iter()
+        .all(|column| column.sql_type.as_deref() == Some("INT")));
+}

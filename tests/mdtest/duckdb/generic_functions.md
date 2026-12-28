@@ -247,6 +247,10 @@ SELECT flatten(pairs) AS f, list_append(pairs, [1, 2]) AS a, list_concat([l], pa
 -- columns: f: list[int] (ARRAY<INT>)
 -- columns: a: list[tuple[int, ...]] (ARRAY<ARRAY<INT>[2]>)
 -- columns: c: list[tuple[int, ...]] (ARRAY<ARRAY<INT>[2]>)
+
+-- Arrays of another element type have no type sqlty can name.
+SELECT list_concat(pairs, [CAST([1.5, 2] AS DOUBLE[2])]) AS m FROM w
+-- columns: m: None (None)
 ```
 
 ## A slice with a NULL bound is NULL

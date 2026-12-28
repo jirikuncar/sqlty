@@ -197,9 +197,7 @@ def test_generic_aggregates_match_duckdb(nested, call: str) -> None:
     _assert_typed_as_duckdb(nested, f"SELECT id, {call} FROM z GROUP BY id")
     _assert_typed_as_duckdb(nested, f"SELECT {call} FROM z")
     _assert_typed_as_duckdb(nested, f"SELECT {call} FROM z WHERE false")
-    _assert_typed_as_duckdb(
-        nested, f"SELECT {call} FROM z GROUP BY s HAVING max(note) IS NOT NULL"
-    )
+    _assert_typed_as_duckdb(nested, f"SELECT {call} FROM z GROUP BY s HAVING max(note) IS NOT NULL")
 
 
 PROVING = """

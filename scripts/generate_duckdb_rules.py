@@ -213,7 +213,11 @@ def generic_result(described: dict[Overload, str], known: set[str]) -> str | Non
         return None
     if len(fixed) == 1:
         return canonical(fixed.pop(), known)
-    kinds = [f"@{kind}({k})" for k in (0, 1) for kind in ("argument-type", "list", "item", "flat", "array")]
+    kinds = [
+        f"@{kind}({k})"
+        for k in (0, 1)
+        for kind in ("argument-type", "list", "item", "flat", "array")
+    ]
     return next(
         (
             kind
