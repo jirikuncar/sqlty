@@ -485,7 +485,7 @@ fn a_function_changed_before_a_type_is_resolved_in_the_rebuild() {
 #[test]
 fn a_view_waiting_with_a_table_is_read_after_it() {
     let c = pg("CREATE TABLE a (LIKE nope); CREATE VIEW v AS SELECT 1 AS x FROM nope2;");
-    assert_eq!(cols(&c, "v"), ["x:?"]);
+    assert_eq!(cols(&c, "v"), ["x:INT"]);
 }
 
 fn entities(schema: &Schema, dialect: &str, sql: &str) -> Vec<String> {

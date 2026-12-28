@@ -8,6 +8,7 @@ use super::expr::from_sql_type;
 use super::functions::arg_list;
 use super::inference::{function_rules, FunctionRule, Nested};
 use super::json::is_null_literal;
+use super::literals::DUCKDB;
 use super::sources::Scope;
 use super::sql_type::{array_element, SqlType};
 use super::type_algebra::{category, common_of, is_text, strip};
@@ -15,8 +16,6 @@ use super::typed::Typed;
 use super::Inferred;
 use crate::catalog::lowercase;
 use crate::values::{self, Value};
-
-pub(super) const DUCKDB: SqlDialect = SqlDialect::Other("duckdb");
 
 const DUCKDB_BARE_CALLS: [&str; 6] = [
     "current_catalog",

@@ -4,7 +4,7 @@ expression: "reports(&queries, \"postgres\", Some(ddl))"
 ---
 SELECT 'a' AS c, 1 AS d
 c: typing.Literal['a'] | ? | NonNull
-d: int | ? | NonNull
+d: int | INT | NonNull
 
 SELECT CASE WHEN n = 1 THEN 'x' ELSE 'y' END AS c FROM t
 c: typing.Literal['x', 'y'] | ? | NonNull
@@ -37,7 +37,7 @@ SELECT * FROM (VALUES ('a'), ('b')) AS v(c)
 c: typing.Literal['a', 'b'] | ? | NonNull
 
 SELECT * FROM (VALUES ('a'), (1)) AS v(c)
-c: int | ? | NonNull
+c: int | INT | NonNull
 
 SELECT NULLIF(status, 'new') AS c FROM t
 c: typing.Literal['new', 'done'] | TEXT | Nullable

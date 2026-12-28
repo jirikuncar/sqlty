@@ -10,7 +10,7 @@ use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
 use super::inference::{aggregates_by_rule, function_rules, operand, FunctionRule, Returns};
 use super::json::is_null_literal;
-use super::nested::DUCKDB;
+use super::literals::DUCKDB;
 use super::registry::lookup;
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
@@ -142,11 +142,9 @@ impl<'a> Analyzer<'a> {
             Elem(i) => Ok(self.unnested_typed(arg(i)?.sql())),
             Returns::ArrayOf(i) => {
                 let typed = arg(i)?;
-                let elem = typed
+                Ok(typed
                     .sql()
-                    .or_else(|| operand_type(&typed))
-                    .map(String::from);
-                Ok(elem.map_or(Typed::UNKNOWN, |elem| self.array_of(&elem)))
+                    .map_or(Typed::UNKNOWN, |elem| self.array_of(elem)))
             }
             Returns::Range(i) | Returns::Multirange(i) => {
                 let typed = arg(i)?;

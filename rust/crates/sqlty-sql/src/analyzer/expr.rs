@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use sqlparser::ast::{
     AccessExpr, BinaryOperator, CaseWhen, DataType, Expr, Function, FunctionArgumentClause,
     FunctionArguments, Ident, ObjectName, Subscript, UnaryOperator, Value,
@@ -16,9 +14,9 @@ use super::functions::{arg_list, extract_type, positional_args};
 use super::inference::{
     extension_name, function_rules, FunctionRule, FunctionType, Nested, Returns,
 };
+use super::literals::{boolean_typed, number_typed, DUCKDB};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
-use super::nested::DUCKDB;
 use super::operators::OperandTyping;
 use super::sources::Scope;
 use super::sql_type::is_unmapped_builtin;
@@ -29,7 +27,7 @@ use super::type_algebra::{
 };
 use super::typed::Typed;
 use super::versions::added;
-use super::{decimal_type, Inferred};
+use super::Inferred;
 use crate::catalog::{Extensions, Server};
 use crate::column::Column;
 use crate::signatures::signatures;
@@ -204,9 +202,13 @@ impl<'a> Analyzer<'a> {
             Expr::UnaryOp {
                 op: op @ (UnaryOperator::Minus | UnaryOperator::Plus),
                 expr: inner,
-            } => match crate::values::constant(expr) {
-                Some(negative) => Ok(constant(negative)),
-                None => {
+            } => match (crate::values::number(expr), crate::values::constant(expr)) {
+                (Some(number), _) => Ok(number_typed(&number, self.dialect)),
+                (None, Some(negative)) => Ok(Typed {
+                    sql: self.expr(inner, scope)?.sql,
+                    ..constant(negative)
+                }),
+                (None, None) => {
                     let typed = self.expr(inner, scope)?;
                     Ok(match self.prefix_rule_of(op, &typed) {
                         Some(rule) => self.prefixed(rule, typed),
@@ -469,34 +471,8 @@ impl<'a> Analyzer<'a> {
 
     fn value_typed(&self, value: &Value) -> Inferred<Typed> {
         match value {
-            Value::Number(number, _) if number.contains(['e', 'E']) => {
-                known(if matches!(self.dialect, SqlDialect::Postgres(_)) {
-                    decimal_type(self.dialect)
-                } else {
-                    "float"
-                })
-            }
-            Value::Number(number, _) if number.contains('.') => known(match self.dialect {
-                SqlDialect::ClickHouse => "float",
-                dialect => decimal_type(dialect),
-            }),
-            Value::Number(number, _) => Ok(number.parse().map_or_else(
-                |_| match self.dialect {
-                    SqlDialect::Postgres(_) => Typed::python_only(decimal_type(self.dialect)),
-                    SqlDialect::MySql(_) if number.parse::<u64>().is_err() => {
-                        Typed::python_only(decimal_type(self.dialect))
-                    }
-                    _ => Typed::python_only("int"),
-                },
-                |n| match self.dialect {
-                    SqlDialect::COCKROACHDB => Typed {
-                        sql: Some(Rc::from("BIGINT")),
-                        ..constant(crate::values::Value::Int(n))
-                    },
-                    _ => constant(crate::values::Value::Int(n)),
-                },
-            )),
-            Value::Boolean(_) => known("bool"),
+            Value::Number(number, _) => Ok(number_typed(number, self.dialect)),
+            Value::Boolean(_) => Ok(boolean_typed(self.dialect)),
             Value::Null | Value::Placeholder(_) => Ok(Typed::UNKNOWN),
             Value::SingleQuotedString(text) => {
                 Ok(constant(crate::values::Value::Str(text.clone())))
