@@ -15,7 +15,6 @@ use crate::signatures::{set_returning, signatures};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::inference::function_rules;
 use super::names::table_key;
 use super::sources::{relations, Named, Scope, Source, Table};
 use super::suggest;
@@ -158,9 +157,6 @@ impl<'a> Analyzer<'a> {
             || !self.judges_names()
             || builtin.contains('.')
             || !signatures(self.dialect, &builtin).is_empty()
-            || function_rules(&builtin)
-                .iter()
-                .any(|rule| rule.available(self.dialect, self.schema.server()))
             || self.schema.defines_function(&table_key(name, self.dialect))
         {
             return false;

@@ -33,8 +33,6 @@ b = SQL[tuple[object]]("--sql\nSELECT int4range(1, 2) * int4range(1, 3)")
 c = SQL[tuple[object]]("--sql\nSELECT int4multirange(int4range(1, 2))")
 # error: [unknown-type] "column `bookings.during` has type `TSTZRANGE`, which has no Python type"
 d = SQL[tuple[object]]("--sql\nSELECT range_merge(range_agg(during)) FROM bookings")
-# error: [unknown-type] "expression `int4range(1, 2)` has type `INT4RANGE`, which has no Python type"
-e = SQL[tuple[object]]("--sql\nSELECT r FROM int4range(1, 2) AS r")
 ```
 
 ## With psycopg
@@ -97,7 +95,6 @@ e = SQL[tuple[Range[datetime], Range[datetime]]]("--sql\nSELECT range_intersect_
 f = SQL[tuple[Range[int], Range[int], Range[int]]]("--sql\nSELECT int4range(1, 5) * int4range(3, 7), int4range(1, 5) + int4range(3, 7), int4range(1, 5) - int4range(3, 7)")
 g = SQL[tuple[Range[int], Range[int]]]("--sql\nSELECT coalesce(int4range(1, 2), int4range(1, 3)), (SELECT int4range(1, 2))")
 h = SQL[tuple[Range[int]]]("--sql\nSELECT int4range(1, 2) UNION SELECT int4range(1, 3)")
-i = SQL[tuple[Range[int]]]("--sql\nSELECT r FROM int4range(1, 2) AS r")
 ```
 
 ### A NULL bound is an open end

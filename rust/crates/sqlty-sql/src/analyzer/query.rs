@@ -589,17 +589,6 @@ impl<'a> Analyzer<'a> {
         self.converted_type(sql_type?)
     }
 
-    pub(super) fn host_typed(&self, typed: Typed) -> Typed {
-        match typed.sql().and_then(|sql| self.converted_type(sql)) {
-            Some(python) => Typed {
-                python: Some(python.into()),
-                values: None,
-                ..typed
-            },
-            None => typed,
-        }
-    }
-
     fn converted_type(&self, sql_type: &str) -> Option<String> {
         let Some(element) = sql_type
             .strip_prefix("ARRAY<")
