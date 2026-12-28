@@ -513,7 +513,9 @@ impl Checker<'_> {
         if let Some(diagnostic) = cause {
             let hint = match diagnostic.rule {
                 Rule::UnknownFunction => "; cast its result, or declare the function in the schema",
-                Rule::UnknownType => "; cast it to a type sqlty maps, or declare the type in the schema",
+                Rule::UnknownType => {
+                    "; cast it to a type sqlty maps, or declare the type in the schema"
+                }
                 Rule::UnsupportedSyntax => "; cast it to a type",
                 _ => "",
             };
