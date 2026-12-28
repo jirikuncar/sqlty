@@ -1,3 +1,5 @@
+//! The ASCII and the Unicode regex of a [`Pattern`] match the same.
+
 use regex::Regex;
 use sqlty_sql::Pattern;
 
