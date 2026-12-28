@@ -37,6 +37,7 @@ SQL_TO_PG = {
     "TEXT": "text",
     "VARCHAR": "varchar",
     "CHAR": "bpchar",
+    '"CHAR"': "char",
     "BOOLEAN": "bool",
     "DATE": "date",
     "TIME": "time",
