@@ -17,6 +17,7 @@
 //! a statement takes that blocks writes is named with its mode and what that mode blocks.
 
 mod dynamic_execute;
+mod fixes;
 mod locks;
 mod sections;
 pub(crate) mod subjects;
@@ -24,7 +25,7 @@ pub(crate) mod volatility;
 
 use std::borrow::Cow;
 use std::cell::LazyCell;
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, Range};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
@@ -43,6 +44,7 @@ use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::{fold, is_key};
 use crate::ddl::{self, RowEvents, Statement as Raw};
 use crate::rule_patterns::{self, given, Candidate, Conditions};
+use fixes::Fixer;
 use locks::{Lazy, Locks, Mode, On};
 use volatility::Volatility;
 
@@ -194,6 +196,11 @@ struct Check {
     valid: bool,
 }
 
+struct Timeout {
+    value: String,
+    span: Range<usize>,
+}
+
 #[derive(Default)]
 struct Session<'a> {
     max_timeout: Option<&'a str>,
@@ -201,9 +208,10 @@ struct Session<'a> {
     opened: bool,
     remedy: Option<&'static str>,
     one_query: Option<&'static str>,
-    lock_timeout: Option<String>,
-    local_timeout: Option<String>,
-    reported_timeout: bool,
+    lone_query: bool,
+    lock_timeout: Option<Timeout>,
+    local_timeout: Option<Timeout>,
+    reported_timeout: Option<usize>,
     added_values: FxHashMap<String, Vec<(usize, ObjectName)>>,
     added: usize,
     held: Locks,
@@ -232,7 +240,7 @@ impl Model {
             }
             let written = stmt.tokens();
             let tokens: Vec<String> = written.iter().map(|t| t.to_lowercase()).collect();
-            if session.track(&tokens, &mut found) {
+            if session.track(&tokens, &span, &mut found) {
                 continue;
             }
             let new = match self.applied.get_mut(&stmt.normalized()) {
@@ -308,9 +316,8 @@ impl Model {
                         format!("PostgreSQL refuses `{command}` inside a transaction block{tail}"),
                     );
                 }
-                if judged.strong_lock && !session.reported_timeout {
+                if judged.strong_lock && session.reported_timeout.is_none() {
                     if let Some(message) = session.missing_timeout(&locks) {
-                        session.reported_timeout = true;
                         report(Rule::MissingLockTimeout, message);
                     }
                 }
@@ -436,6 +443,19 @@ impl Model {
                     session.added += 1;
                     let added = (session.added, name.clone());
                     session.added_values.entry(value).or_default().push(added);
+                }
+                let waits = judged.strong_lock && session.waits_too_long(&locks);
+                if waits || found.iter().skip(from).any(fixes::is_fixable) {
+                    let fixer = Fixer {
+                        model: self,
+                        sql: file.sql,
+                        span: &span,
+                        parsed: parsed.as_ref(),
+                        refused: judged.refused.is_some(),
+                        lead: stmt.lead(),
+                        words: stmt.located(sql),
+                    };
+                    fixer.fix(&mut session, &mut found, from, waits);
                 }
                 self.record_indexes(&stmt, parsed.as_ref());
                 let created = match &parsed {
@@ -1294,17 +1314,7 @@ impl Model {
                     .map(|target| key(&target.name))
                     .collect();
                 if truncate.cascade == Some(CascadeOption::Cascade) {
-                    let mut seen: FxHashSet<String> = tables.iter().cloned().collect();
-                    let mut at = 0;
-                    while let Some(table) = tables.get(at) {
-                        let referrers = self.referrers.get(table).into_iter().flatten();
-                        let new: Vec<_> = referrers
-                            .filter(|t| seen.insert((*t).clone()))
-                            .cloned()
-                            .collect();
-                        tables.extend(new);
-                        at += 1;
-                    }
+                    self.cascade(&mut tables);
                 }
                 for truncated in tables {
                     taken.push((On::Table(truncated), Mode::AccessExclusive));
@@ -1367,6 +1377,21 @@ impl Model {
             _ => {}
         }
         self.without_created(taken)
+    }
+
+    fn cascade(&self, tables: &mut Vec<String>) {
+        let mut seen: FxHashSet<String> = tables.iter().cloned().collect();
+        let mut at = 0;
+        while let Some(table) = tables.get(at) {
+            let referrers = self.referrers.get(table).into_iter().flatten();
+            let mut new: Vec<String> = referrers
+                .filter(|table| seen.insert((*table).clone()))
+                .cloned()
+                .collect();
+            new.sort_unstable();
+            tables.extend(new);
+            at += 1;
+        }
     }
 
     fn alter_locks(
@@ -2008,10 +2033,25 @@ fn matched(words: Vec<Cow<str>>, have: Conditions, report: &mut impl FnMut(Rule,
 }
 
 impl Session<'_> {
+    fn lower_timeout(&mut self) {
+        let max = self.max_timeout.map(|max| Timeout {
+            value: max.to_string(),
+            span: 0..0,
+        });
+        match self.local_timeout.is_some() {
+            true => self.local_timeout = max,
+            false => self.lock_timeout = max,
+        }
+    }
+
+    fn waits_too_long(&self, locks: &Lazy) -> bool {
+        self.max_timeout.is_some() && self.missing_timeout(locks).is_some()
+    }
+
     fn missing_timeout(&self, locks: &Lazy) -> Option<String> {
         let message = match self.local_timeout.as_ref().or(self.lock_timeout.as_ref()) {
             None => "and without `SET lock_timeout` first".to_string(),
-            Some(set) => {
+            Some(Timeout { value: set, .. }) => {
                 let max = self.max_timeout?;
                 (lock_timeout_ms(set)? > lock_timeout_ms(max)?).then(|| {
                     format!("and with `lock_timeout` {set}, above the configured maximum of {max}")
@@ -2044,6 +2084,7 @@ impl Session<'_> {
 
     fn start(&mut self, section: &sections::Section) -> Vec<Finding> {
         let one_query = section.remedy.filter(|_| section.one_query);
+        self.lone_query = section.lone_query;
         if section.sent_together && self.opened {
             self.remedy = self.remedy.filter(|_| self.remedy != self.one_query);
             self.one_query = one_query;
@@ -2070,7 +2111,7 @@ impl Session<'_> {
             .collect()
     }
 
-    fn track(&mut self, tokens: &[String], found: &mut Vec<Finding>) -> bool {
+    fn track(&mut self, tokens: &[String], span: &Range<usize>, found: &mut Vec<Finding>) -> bool {
         let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
         match words.as_slice() {
             ["begin", ..] | ["start", "transaction", ..] => {
@@ -2082,9 +2123,9 @@ impl Session<'_> {
             ["reset", "lock_timeout" | "all"] => {
                 (self.lock_timeout, self.local_timeout) = (None, None);
             }
-            ["set", "local", "lock_timeout", _, value] => self.local_timeout = timeout(value),
+            ["set", "local", "lock_timeout", _, value] => self.local_timeout = timeout(value, span),
             ["set", "session", "lock_timeout", _, value] | ["set", "lock_timeout", _, value] => {
-                (self.lock_timeout, self.local_timeout) = (timeout(value), None);
+                (self.lock_timeout, self.local_timeout) = (timeout(value, span), None);
             }
             _ => return false,
         }
@@ -3009,10 +3050,11 @@ fn name(ident: &Ident) -> String {
     fold(ident, SqlDialect::POSTGRES)
 }
 
-fn timeout(value: &str) -> Option<String> {
-    let value = value.trim_matches('\'');
-    let off = value == "default" || lock_timeout_ms(value) == Some(0.0);
-    (!off).then(|| value.to_string())
+fn timeout(value: &str, set: &Range<usize>) -> Option<Timeout> {
+    let span = set.end.saturating_sub(value.len())..set.end;
+    let value = value.trim_matches('\'').to_string();
+    let off = value == "default" || lock_timeout_ms(&value) == Some(0.0);
+    (!off).then_some(Timeout { value, span })
 }
 
 /// The milliseconds of a `lock_timeout` value as PostgreSQL reads it: a number of `us`, `ms`,

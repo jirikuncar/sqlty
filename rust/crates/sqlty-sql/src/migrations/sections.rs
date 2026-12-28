@@ -62,6 +62,7 @@ pub(super) struct Section {
     pub(super) remedy: Option<&'static str>,
     pub(super) one_query: bool,
     pub(super) sent_together: bool,
+    pub(super) lone_query: bool,
 }
 
 const GOOSE_TRANSACTION: (Runner, Way) = (Runner::Goose, Way::Transaction);
@@ -88,6 +89,10 @@ pub(super) fn sections(sql: &str, up: &str, tool: Option<MigrationTool>) -> Vec<
                 let text = up.get(start..end).unwrap_or_default();
                 ddl::statements(text, false).nth(1).is_some()
             };
+            let block = || {
+                let text = sql.get(start..end).unwrap_or_default();
+                text.lines().any(|line| said(line, "StatementBegin"))
+            };
             let transaction = way == Way::Transaction || one_query;
             Section {
                 start,
@@ -95,6 +100,9 @@ pub(super) fn sections(sql: &str, up: &str, tool: Option<MigrationTool>) -> Vec<
                 remedy: transaction.then(|| remedy(runner, way)),
                 one_query,
                 sent_together: runner == Runner::Goose && way == Way::OneQuery,
+                lone_query: way == Way::OneQuery
+                    && !one_query
+                    && (runner != Runner::Goose || block()),
             }
         })
         .collect()
@@ -168,19 +176,18 @@ fn sent_by_goose(sql: &str) -> Vec<(usize, Runner, Way)> {
     let mut block = false;
     for line in sql.split_inclusive('\n') {
         end += line.len();
-        let command = goose_command(line.trim_end_matches(['\r', '\n']));
-        let said = |word: &str| {
-            command
-                .as_deref()
-                .is_some_and(|c| c.trim().eq_ignore_ascii_case(word))
-        };
-        let closes = said("StatementEnd");
-        block = (block || said("StatementBegin")) && !closes;
+        let closes = said(line, "StatementEnd");
+        block = (block || said(line, "StatementBegin")) && !closes;
         if closes || (!block && ends_statement(line)) {
             parts.push((end, Runner::Goose, Way::OneQuery));
         }
     }
     parts
+}
+
+fn said(line: &str, word: &str) -> bool {
+    goose_command(line.trim_end_matches(['\r', '\n']))
+        .is_some_and(|command| command.trim().eq_ignore_ascii_case(word))
 }
 
 fn ends_statement(line: &str) -> bool {

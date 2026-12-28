@@ -10,6 +10,7 @@ use crate::queries::{split, Format};
 use crate::rules::{Rule, RuleConfig};
 use crate::suppress::{apply_sql, sql_ignores};
 use sqlty_sql::migrations::{Migration, MigrationTool};
+use std::collections::HashSet;
 
 /// The diagnostics of each of `files`, PostgreSQL migrations in the order they run, for the
 /// statements `baseline` does not have. `-- sqlty: ignore[rule]` on a statement's first line,
@@ -115,10 +116,22 @@ fn diagnosed(
         })
         .collect();
     let statements: Vec<_> = found.iter().map(|found| found.span.clone()).collect();
-    apply_sql(&sql_ignores(sql, &statements), found, rules)
+    let mut found: Vec<Diagnostic> = apply_sql(&sql_ignores(sql, &statements), found, rules)
         .into_iter()
         .filter(|diagnostic| diagnostic.rule != Rule::UnusedIgnore)
-        .collect()
+        .collect();
+    let concurrent = found.iter().filter(|diagnostic| {
+        diagnostic.rule == Rule::MissingConcurrently && !diagnostic.fix.is_empty()
+    });
+    let concurrent: HashSet<usize> = concurrent.map(|found| found.span.start).collect();
+    for diagnostic in &mut found {
+        if diagnostic.rule == Rule::MissingLockTimeout
+            && concurrent.contains(&diagnostic.span.start)
+        {
+            diagnostic.fix.clear();
+        }
+    }
+    found
 }
 
 /// The queries of a Python module (`format` `None`) or a `.sql` query file in `format`,

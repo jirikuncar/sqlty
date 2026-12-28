@@ -3,7 +3,7 @@ use std::sync::{LazyLock, Mutex};
 
 use proptest::prelude::*;
 use sqlty_rules::Group;
-use sqlty_sql::migrations::{check as findings, Finding, Rule};
+use sqlty_sql::migrations::{check as findings, check_with, Finding, Migration, Rule};
 
 use crate::draw::{check, Draw};
 
@@ -174,6 +174,56 @@ fn migration_findings_are_stable() {
             );
             let applied = format!("{BASELINE}\n{sql}");
             prop_assert_eq!(findings(&applied, &[&sql]), [Vec::new()]);
+            Ok(())
+        },
+    );
+}
+
+fn timed(sql: &str) -> Vec<Finding> {
+    let file = Migration {
+        lock_timeout_max: Some("500ms"),
+        ..Migration::new(sql)
+    };
+    let mut found = check_with(BASELINE, &[file], &[]).remove(0);
+    let concurrent = |finding: &&Finding| {
+        finding.rule == Rule::MissingConcurrently && !finding.fix.is_empty()
+    };
+    let concurrent = found.iter().filter(concurrent);
+    let concurrent: HashSet<usize> = concurrent.map(|finding| finding.span.start).collect();
+    for finding in &mut found {
+        if finding.rule == Rule::MissingLockTimeout && concurrent.contains(&finding.span.start) {
+            finding.fix.clear();
+        }
+    }
+    found
+}
+
+fn fixed(sql: &str) -> Result<String, TestCaseError> {
+    let mut edits: Vec<_> = timed(sql).into_iter().flat_map(|found| found.fix).collect();
+    edits.sort_by_key(|(range, _)| (range.start, range.end));
+    let apart = edits.windows(2).all(|pair| pair[0].0.end <= pair[1].0.start);
+    prop_assert!(apart, "{edits:?} in\n{sql}");
+    let mut fixed = sql.to_string();
+    for (range, text) in edits.into_iter().rev() {
+        fixed.replace_range(range, &text);
+    }
+    Ok(fixed)
+}
+
+#[test]
+fn fixes_settle_in_two_passes_and_add_no_rule() {
+    check(
+        |draw| {
+            let separator = draw.pick(&["\n", "\n\n-- note\n", " /* c */ ", " ", "\r\n"]);
+            file(&migration(draw), separator)
+        },
+        |sql| {
+            let settled = fixed(&fixed(&sql)?)?;
+            prop_assert_eq!(&settled, &fixed(&settled)?, "from\n{}", sql);
+            let before: HashSet<Rule> = rules(&timed(&sql)).into_iter().collect();
+            let added = rules(&timed(&settled));
+            let added: Vec<Rule> = added.into_iter().filter(|r| !before.contains(r)).collect();
+            prop_assert!(added.is_empty(), "{added:?} in\n{settled}\nfrom\n{sql}");
             Ok(())
         },
     );

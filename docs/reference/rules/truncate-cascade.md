@@ -2,7 +2,7 @@
 order: 447
 group: "migration"
 severity: "warn"
-fixable: false
+fixable: true
 summary: "Migration truncates with CASCADE"
 origin: "Migration"
 ---
@@ -55,6 +55,8 @@ SET lock_timeout = '2s';
 -- error:
 TRUNCATE sessions, users;
 ```
+
+`sqlty breaking --fix` replaces `CASCADE` with the names of the tables it also empties.
 
 ## Configuration
 

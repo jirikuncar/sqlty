@@ -80,8 +80,10 @@ The `schema-style` rules (`prefer-identity`, `prefer-text`, `prefer-timestamptz`
 `schema-style = "warn"` or the rule is set in `rules`; follow the fix their message names.
 The `security` rules (`broad-grant`, `privileged-role`, `role-password`,
 `security-definer-search-path`, `constant-check`, `dynamic-execute`) are off unless `security = "warn"`.
-`sqlty breaking --against <rev> --fix` writes the `prefer-identity` and `prefer-timestamptz`
-fixes into the new statements of the working tree, then reports what remains.
+`sqlty breaking --against <rev> --fix` writes the fixes of `missing-concurrently`,
+`concurrent-index-if-not-exists`, `constraint-scan`, `truncate-cascade`, `prefer-identity`,
+`prefer-timestamptz` and, when its `max` is set, `missing-lock-timeout` into the new statements
+of the working tree, then reports what remains.
 
 Every `migrations` of the configuration is judged, each `[tool.sqlty.databases]` entry
 included; `schema` is the current state (a `pg_dump`), gives the types and is never

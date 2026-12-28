@@ -88,6 +88,10 @@ transaction:
 | [`dropped-delete-action`](reference/rules/dropped-delete-action.md) | a dropped foreign key with `ON DELETE` or `ON UPDATE` `CASCADE`, `SET NULL` or `SET DEFAULT` |
 | [`backfill-without-writer`](reference/rules/backfill-without-writer.md) | a backfill of a column that a query of the new code inserts into the table without, or leaves stale |
 
+`sqlty breaking --fix` writes the fixes of `missing-concurrently`,
+`concurrent-index-if-not-exists`, `constraint-scan`, `truncate-cascade` and, when its `max` is
+set, `missing-lock-timeout` into the new statements of the working tree's migrations.
+
 A dropped or renamed column is not a rule of its own: `sqlty breaking` reports it
 where a query of the other revision still reads it. See
 [Breaking schema changes](guide/breaking-changes.md).

@@ -843,7 +843,7 @@ fn quoted(tokens: &[Tok]) -> HashMap<String, &str> {
     found
 }
 
-fn spelled(name: &str, dialect: SqlDialect) -> String {
+pub(crate) fn spelled(name: &str, dialect: SqlDialect) -> String {
     let plain = name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
         && name
             .chars()

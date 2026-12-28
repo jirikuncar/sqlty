@@ -259,6 +259,17 @@ impl<'a> Statement<'a> {
     pub(crate) fn pieces(&self) -> Vec<Piece<'a>> {
         self.pieces.iter().copied().filter(significant).collect()
     }
+
+    pub(crate) fn located(&self, sql: &str) -> Vec<(usize, &'a str)> {
+        let at = |text: &str| text.as_ptr() as usize - sql.as_ptr() as usize;
+        let significant = self.pieces.iter().filter(|piece| significant(piece));
+        significant.map(|(_, text)| (at(text), *text)).collect()
+    }
+
+    pub(crate) fn lead(&self) -> Vec<Piece<'a>> {
+        let lead = self.pieces.iter().copied();
+        lead.take_while(|piece| !significant(piece)).collect()
+    }
 }
 
 impl Statement<'_> {
@@ -1437,7 +1448,7 @@ fn matching_paren(pieces: &[Piece], open: usize) -> Option<usize> {
     None
 }
 
-fn quote(name: &str) -> String {
+pub(crate) fn quote(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 

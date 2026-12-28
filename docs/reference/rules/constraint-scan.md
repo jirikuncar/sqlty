@@ -2,7 +2,7 @@
 order: 443
 group: "migration"
 severity: "warn"
-fixable: false
+fixable: true
 summary: "Migration checks every row of a table while it holds its lock"
 origin: "Migration"
 ---
@@ -79,6 +79,9 @@ statement, after the transaction that added it commits. For `SET NOT NULL`, vali
 before `ATTACH PARTITION`, make the key `NOT NULL` and validate a `CHECK` that
 matches the partition bounds;
 drop it afterwards if you like.
+
+Outside a transaction, `sqlty breaking --fix` writes both statements for a named `CHECK` or
+foreign key.
 
 ## Configuration
 

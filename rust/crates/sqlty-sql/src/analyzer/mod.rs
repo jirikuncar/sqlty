@@ -108,6 +108,7 @@ pub use api::{
     statement_ranges, Parsed, QueryAnalysis,
 };
 pub use cardinality::Rows;
+pub(crate) use complete::spelled;
 pub use complete::{complete, Completions};
 pub use databases::{database_name, route, route_named, unknown_database, unknown_named, DEFAULT};
 pub use definition::{definition, Definition};

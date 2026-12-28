@@ -131,3 +131,21 @@ fn a_schema_finding_split_across_files_belongs_to_neither() {
         33..76
     );
 }
+
+#[test]
+fn a_timeout_waits_for_the_index_fix_unless_the_index_stays_as_it_is() {
+    let index = "CREATE INDEX i ON users (bio);";
+    let ignored = format!("-- sqlty: ignore[missing-concurrently]\n{index}");
+    for (migration, severity, edits) in [
+        (index, "warn", 0),
+        (index, "ignore", 1),
+        (ignored.as_str(), "warn", 1),
+    ] {
+        let mut rules = rules(&[("missing-concurrently", severity)]);
+        rules.lock_timeout_max = Some("2s".to_string());
+        let found = check_migrations(BASELINE, &[migration], &rules);
+        let is_timeout = |found: &&Diagnostic| found.rule == Rule::MissingLockTimeout;
+        let timeout = found[0].iter().find(is_timeout).expect("reported");
+        assert_eq!(timeout.fix.len(), edits, "{severity}: {migration}");
+    }
+}

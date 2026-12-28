@@ -2,7 +2,7 @@
 order: 446
 group: "migration"
 severity: "warn"
-fixable: false
+fixable: true
 summary: "Migration takes a blocking lock without a lock timeout"
 origin: "Migration"
 ---
@@ -48,6 +48,10 @@ SHARE lock queues writes the same way.
 
 Start the migration with `SET lock_timeout = '2s';` (or a value that suits your
 traffic) and retry the migration when it times out.
+
+With `max` set, `sqlty breaking --fix` adds `SET lock_timeout` with that value before the
+first statement that needs it, and lowers a longer one. Without `max` it adds none, as your
+migration tool may set a timeout that SQLTy cannot see.
 
 ## Configuration
 

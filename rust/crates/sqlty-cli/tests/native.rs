@@ -790,6 +790,34 @@ fn fix_writes_the_schema_style_fixes_and_reports_the_rest() {
 }
 
 #[test]
+fn fix_writes_the_lock_fixes_of_every_baseline_once() {
+    let config = "[tool.sqlty]\nmigrations = \"migrations/\"\n\
+        [tool.sqlty.rules]\nmissing-lock-timeout = { max = \"2s\" }\n";
+    let files = [("pyproject.toml", config), ("migrations/0001.sql", USERS)];
+    let root = project("lock-fix", &files);
+    for name in ["snapshots/a.json", "snapshots/b.json"] {
+        write(&root, name, "");
+        assert_eq!(breaking(&root, &["--save", name]).0, 0);
+    }
+    let migration = "CREATE INDEX users_id ON users (id);\n\
+        ALTER TABLE users ADD CONSTRAINT positive CHECK (id > 0);\n";
+    write(&root, "migrations/0002.sql", migration);
+    let args = ["--against", "snapshots", "--fix"];
+    let (code, out, err) = breaking(&root, &args);
+    assert_eq!((code, err.as_str()), (0, "Fixed 1 file(s)\n"), "{out}");
+    let fixed = std::fs::read_to_string(root.join("migrations/0002.sql")).expect("reads");
+    assert_eq!(
+        fixed,
+        "CREATE INDEX CONCURRENTLY users_id ON users (id);\n\
+         SET lock_timeout = '2s';\n\
+         ALTER TABLE users ADD CONSTRAINT positive CHECK (id > 0) NOT VALID;\n\
+         ALTER TABLE users VALIDATE CONSTRAINT positive;\n"
+    );
+    assert_eq!(breaking(&root, &args), (0, String::new(), String::new()));
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_database_the_baseline_lacks_has_no_migrations_to_judge() {
     let root = project("lacks", &[MIGRATIONS, ("migrations/0001.sql", USERS)]);
     save_snapshot(&root);

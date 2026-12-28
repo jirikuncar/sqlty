@@ -88,15 +88,15 @@ stale-type = "error"
 | [`extra-param`](rules/extra-param.md) | Params | warn | no | Call passes a key its query has no placeholder for |
 | [`param-type-mismatch`](rules/param-type-mismatch.md) | Params | error | no | Call passes an argument the query's parameter can't take |
 | [`params-type-mismatch`](rules/params-type-mismatch.md) | Params | error | no | P of SQL[R, P] doesn't fit the query's parameters |
-| [`missing-concurrently`](rules/missing-concurrently.md) | Migration | warn | no | Migration builds or drops an index without CONCURRENTLY |
+| [`missing-concurrently`](rules/missing-concurrently.md) | Migration | warn | yes | Migration builds or drops an index without CONCURRENTLY |
 | [`concurrently-in-transaction`](rules/concurrently-in-transaction.md) | Migration | error | no | Migration runs CONCURRENTLY or VACUUM inside a transaction block |
-| [`constraint-scan`](rules/constraint-scan.md) | Migration | warn | no | Migration checks every row of a table while it holds its lock |
+| [`constraint-scan`](rules/constraint-scan.md) | Migration | warn | yes | Migration checks every row of a table while it holds its lock |
 | [`table-rewrite`](rules/table-rewrite.md) | Migration | warn | no | Migration rewrites a table under an ACCESS EXCLUSIVE lock |
 | [`add-required-column`](rules/add-required-column.md) | Migration | error | no | Migration adds a NOT NULL column without a default to a table |
-| [`missing-lock-timeout`](rules/missing-lock-timeout.md) | Migration | warn | no | Migration takes a blocking lock without a lock timeout |
-| [`truncate-cascade`](rules/truncate-cascade.md) | Migration | warn | no | Migration truncates with CASCADE |
+| [`missing-lock-timeout`](rules/missing-lock-timeout.md) | Migration | warn | yes | Migration takes a blocking lock without a lock timeout |
+| [`truncate-cascade`](rules/truncate-cascade.md) | Migration | warn | yes | Migration truncates with CASCADE |
 | [`enum-value-in-transaction`](rules/enum-value-in-transaction.md) | Migration | error | no | Migration uses an enum value in the transaction that added it |
-| [`concurrent-index-if-not-exists`](rules/concurrent-index-if-not-exists.md) | Migration | warn | no | Migration builds an index CONCURRENTLY with IF NOT EXISTS |
+| [`concurrent-index-if-not-exists`](rules/concurrent-index-if-not-exists.md) | Migration | warn | yes | Migration builds an index CONCURRENTLY with IF NOT EXISTS |
 | [`disable-trigger-all`](rules/disable-trigger-all.md) | Migration | warn | no | Migration disables every trigger of a table, foreign key checks included |
 | [`multi-table-lock`](rules/multi-table-lock.md) | Migration | warn | no | Migration locks several tables against writes in one transaction |
 | [`locked-backfill`](rules/locked-backfill.md) | Migration | warn | no | Migration backfills a table its transaction has locked |

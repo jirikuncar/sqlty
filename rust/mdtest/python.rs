@@ -90,7 +90,7 @@ impl harness::Runner for Python {
                     .collect();
                 sqlty_python::edit::apply_edits(text, edits).0
             };
-            let once = fixed(&unit.text());
+            let once = fixed(&fixed(&unit.text()));
             if fixed(&once) != once {
                 return Err(format!("fixing again changes the fixed migration:\n{once}"));
             }

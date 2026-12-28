@@ -2,7 +2,7 @@
 order: 449
 group: "migration"
 severity: "warn"
-fixable: false
+fixable: true
 summary: "Migration builds an index CONCURRENTLY with IF NOT EXISTS"
 origin: "Migration"
 ---
@@ -53,6 +53,9 @@ Drop a leftover first, then build:
 DROP INDEX CONCURRENTLY IF EXISTS users_email;
 CREATE INDEX CONCURRENTLY users_email ON users (email);
 ```
+
+Outside a transaction, `sqlty breaking --fix` writes this. It leaves an index that the
+migrations already define, so that it never drops a valid one they created.
 
 ## Configuration
 

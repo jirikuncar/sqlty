@@ -131,6 +131,44 @@ fn migrated(n: usize) -> Measured {
     statements.map(|(name, sql)| (name, time(&sql))).to_vec()
 }
 
+fn lock_fixed(n: usize) -> Measured {
+    let each = |text: &dyn Fn(usize) -> String| (0..n).map(text).collect::<String>();
+    let chain = each(&|i| {
+        format!(
+            "CREATE TABLE t{} (id INT PRIMARY KEY, up INT REFERENCES t{i});\n",
+            i + 1
+        )
+    });
+    let baseline = format!("CREATE TABLE t0 (id INT PRIMARY KEY);\n{chain}");
+    let add = |i| format!("ADD CONSTRAINT c{i} CHECK (id > {i})");
+    let adds: Vec<String> = (0..n).map(add).collect();
+    let files = [
+        (
+            "one line",
+            each(&|i| format!("ALTER TABLE t0 {}; ", add(i))),
+        ),
+        ("lines", each(&|i| format!("ALTER TABLE t0 {};\n", add(i)))),
+        (
+            "indexes",
+            each(&|i| format!("CREATE INDEX i{i} ON t0 (id); ")),
+        ),
+        (
+            "constraints",
+            format!("ALTER TABLE t0 {};", adds.join(", ")),
+        ),
+        ("comments", format!("{}TRUNCATE t0;", "-- why\n".repeat(n))),
+        ("cascade", "TRUNCATE t0 CASCADE;".to_string()),
+    ];
+    let time = |sql: &str| {
+        let file = migrations::Migration {
+            lock_timeout_max: Some("2s"),
+            ..migrations::Migration::new(sql)
+        };
+        best(|| migrations::check_with(&baseline, &[file], &[]))
+    };
+    files.map(|(name, sql)| (name, time(&sql))).to_vec()
+}
+
 fn within_linear(small: Duration, large: Duration) -> bool {
     large < small * 32 + Duration::from_millis(20)
 }
@@ -385,7 +423,7 @@ fn nested_hashes(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 23] = [
+const CASES: [Case; 24] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -407,6 +445,7 @@ const CASES: [Case; 23] = [
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
     Case { name: "nested composites", small: 128, large: 2048, measure: nested_composites },
     Case { name: "migrated", small: 1000, large: 16_000, measure: migrated },
+    Case { name: "lock fixes", small: 128, large: 2048, measure: lock_fixed },
     Case { name: "inserted passwords", small: 32, large: 512, measure: inserted_passwords },
     Case { name: "nested hashes", small: 2, large: 32, measure: nested_hashes },
 ];

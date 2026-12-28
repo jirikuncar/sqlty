@@ -6,7 +6,6 @@ rust/crates/sqlty-cli/src/baseline.rs clippy::indexing_slicing 1
 rust/crates/sqlty-cli/src/baseline.rs clippy::string_slice 1
 rust/crates/sqlty-cli/src/breaking.rs clippy::excessive_nesting 1
 rust/crates/sqlty-cli/src/breaking.rs clippy::indexing_slicing 7
-rust/crates/sqlty-cli/src/breaking.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-cli/src/breaking.rs clippy::too_many_arguments 1
 rust/crates/sqlty-cli/src/breaking.rs clippy::too_many_lines 1
 rust/crates/sqlty-cli/src/breaking/revision.rs clippy::indexing_slicing 1

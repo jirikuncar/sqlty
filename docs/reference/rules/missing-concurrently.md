@@ -2,7 +2,7 @@
 order: 441
 group: "migration"
 severity: "warn"
-fixable: false
+fixable: true
 summary: "Migration builds or drops an index without CONCURRENTLY"
 origin: "Migration"
 ---
@@ -62,6 +62,9 @@ Add `CONCURRENTLY`. For `UNIQUE` and `PRIMARY KEY`, build the index with
 `CREATE UNIQUE INDEX CONCURRENTLY`, then add the constraint `USING INDEX`. A
 concurrent build can't run inside a transaction block: see
 [`concurrently-in-transaction`](concurrently-in-transaction.md).
+
+Outside a transaction, `sqlty breaking --fix` adds `CONCURRENTLY` to `CREATE INDEX` and to a
+`DROP INDEX` of one index without `CASCADE`. It leaves constraints and other statements to you.
 
 ## Configuration
 

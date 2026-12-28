@@ -1,6 +1,6 @@
 use std::cell::OnceCell;
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -636,7 +636,14 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
             warn_all(host, &revision.workspace);
         }
     }
-    if args.fix && fix(host, &root, &findings)? {
+    let mut fixed = HashSet::new();
+    let passes = if args.fix { FIX_PASSES } else { 0 };
+    for _ in 0..passes {
+        let written = fix(host, &root, &findings)?;
+        if written.is_empty() {
+            break;
+        }
+        fixed.extend(written);
         findings.retain(|finding| finding.direction != Direction::Migration);
         for set in &mut sets {
             set.texts.take();
@@ -645,6 +652,9 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
             let label = baseline.label().to_string();
             findings.extend(migrations(&label, &sets, baseline.schemas())?);
         }
+    }
+    if !fixed.is_empty() {
+        host.err(&format!("Fixed {} file(s)\n", fixed.len()));
     }
     if !args.quiet {
         let palette = Palette::new(host, args.color, args.output_format);
@@ -656,16 +666,22 @@ pub fn run(host: &mut dyn Host, args: &Args) -> Result<i32, String> {
     Ok(if error { EXIT_FOUND } else { 0 })
 }
 
-fn fix(host: &mut dyn Host, root: &Path, findings: &[Finding]) -> Result<bool, String> {
-    let mut edits: HashMap<&Path, (&str, Vec<Edit>)> = HashMap::new();
+const FIX_PASSES: usize = 2;
+
+fn fix(host: &mut dyn Host, root: &Path, findings: &[Finding]) -> Result<Vec<PathBuf>, String> {
+    let mut edits: BTreeMap<&Path, (&str, Vec<Edit>)> = BTreeMap::new();
     let fixed = findings
         .iter()
         .filter(|finding| finding.direction == Direction::Migration);
-    for finding in fixed.filter(|finding| !finding.diagnostic.fix.is_empty()) {
-        let (_, file) = edits
-            .entry(&finding.path)
-            .or_insert_with(|| (&finding.text, Vec::new()));
-        file.extend(finding.diagnostic.fix.iter().cloned());
+    let mut seen = HashSet::new();
+    for finding in fixed {
+        let (path, fix) = (finding.path.as_path(), finding.diagnostic.fix.iter());
+        let new = fix.filter(|edit| seen.insert((path, &edit.range, &edit.replacement)));
+        for edit in new {
+            let file = edits.entry(path);
+            let (_, file) = file.or_insert_with(|| (&finding.text, Vec::new()));
+            file.push(edit.clone());
+        }
     }
     for (path, (text, edits)) in &edits {
         let (fixed, _) = apply_edits(text, edits.clone());
@@ -675,10 +691,7 @@ fn fix(host: &mut dyn Host, root: &Path, findings: &[Finding]) -> Result<bool, S
         let bom: &[u8] = if bom { b"\xef\xbb\xbf" } else { b"" };
         host.write(&path, &[bom, fixed.as_bytes()].concat())?;
     }
-    if !edits.is_empty() {
-        host.err(&format!("Fixed {} file(s)\n", edits.len()));
-    }
-    Ok(!edits.is_empty())
+    Ok(edits.into_keys().map(Path::to_path_buf).collect())
 }
 
 fn report(
