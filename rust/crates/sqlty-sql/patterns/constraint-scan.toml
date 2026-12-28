@@ -28,5 +28,10 @@ message = "{lock} while a new partition of `{table}` scans it for rows that belo
 
 [[pattern]]
 match = "ALTER TABLE __table VALIDATE CONSTRAINT __constraint"
+when = ["held", "run-by-tool"]
+message = "{held} until the migration ends, through the scan that validates `{constraint}`: `VALIDATE CONSTRAINT` in the next migration"
+
+[[pattern]]
+match = "ALTER TABLE __table VALIDATE CONSTRAINT __constraint"
 when = ["held"]
 message = "{held} until `COMMIT`, through the scan that validates `{constraint}`: `COMMIT` before `VALIDATE CONSTRAINT`"

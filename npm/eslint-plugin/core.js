@@ -84,7 +84,7 @@ export function check({ quasis, expressions, variants, typeArguments, tag }, set
   let answer = engine(request);
   if (answer.need === "schema") {
     const text = schema.text();
-    answer = engine(text.trim() ? { ...request, schema: text } : { ...request, schema_key: undefined });
+    answer = engine(String(text).trim() ? { ...request, schema: text } : { ...request, schema_key: undefined });
   }
   return answer.error ? { error: answer.error, problems: [] } : answer;
 }

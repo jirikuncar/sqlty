@@ -17,6 +17,7 @@ use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::rules::{RuleConfig, Severity};
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::Schema;
+use sqlty_sql::migrations::up_sections;
 
 use crate::args::OutputFormat;
 use crate::color::{ColorChoice, Palette};
@@ -275,7 +276,9 @@ pub fn baselines(
     }
     let disk = Shared(Arc::new(sqlty_project::Disk));
     let (found, _) = project::schema_files(&[against.to_string()], cwd, &disk).unwrap_or_default();
-    let texts: Vec<String> = found.iter().filter_map(|file| disk.text(file)).collect();
+    let texts: Vec<String> = (found.iter())
+        .filter_map(|file| Some(up_sections(&disk.text(file)?).into_owned()))
+        .collect();
     if texts.is_empty() {
         return Err(format!("{against} has no schema .sql files"));
     }
@@ -495,7 +498,8 @@ fn migrations(
                 .zip(&set.files)
                 .map(|(text, (_, _, rules))| (&**text, rules))
                 .collect();
-            let found = check_migrations_with(&baseline, &checked, &set.writers);
+            let found =
+                check_migrations_with(&baseline, &checked, &set.writers, own.migration_tool);
             for (((path, ..), text), found) in set.files.iter().zip(texts).zip(found) {
                 for diagnostic in found {
                     let key = (path.clone(), diagnostic.rule, diagnostic.span.clone());

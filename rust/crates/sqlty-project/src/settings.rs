@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -12,6 +13,7 @@ use sqlty_python::rewriter::ImportStyle;
 use sqlty_python::row_types::RowStyle;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Databases, Schema, SchemaData, TypeOverrides};
+use sqlty_sql::migrations::{up_sections, MigrationTool};
 use toml::{Table, Value};
 
 use crate::files::Shared;
@@ -84,6 +86,8 @@ pub struct FileSettings {
     pub migrations_sql: Option<Arc<str>>,
     /// The files `migrations_sql` was read from, in order.
     pub migration_files: Arc<[PathBuf]>,
+    /// `migration-tool`.
+    pub migration_tool: Option<MigrationTool>,
     /// The column type overrides the schema is loaded with: `types` over those of
     /// `driver`, then those of `deprecated-columns` and `tenancy`, sorted.
     pub types: Vec<(String, String)>,
@@ -696,6 +700,7 @@ fn settings(
         schema_files: Arc::default(),
         schema_starts: Vec::new(),
         migrations_sql: None,
+        migration_tool: text("migration-tool").and_then(MigrationTool::parse),
         migration_files: Arc::default(),
         types: Vec::new(),
         import_style,
@@ -745,7 +750,11 @@ fn schema_text(
             Some(text) => {
                 starts.push(at);
                 at += text.len() + 1;
-                parts.push(text);
+                let up = match up_sections(&text) {
+                    Cow::Owned(up) => Some(up),
+                    Cow::Borrowed(_) => None,
+                };
+                parts.push(up.unwrap_or(text));
                 read.push(path);
             }
             None => schemas.warn(format!("Schema file not found: {}", path.display())),

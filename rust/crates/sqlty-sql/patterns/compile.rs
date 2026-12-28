@@ -33,7 +33,7 @@ const CONDITIONS: [(Subject, &str, &str); 25] = [
     (Subject::Condition, "pattern", "open"),
 ];
 
-const FACTS: [(Subject, &str); 10] = [
+const FACTS: [(Subject, &str); 11] = [
     (Subject::Statement, "locking"),
     (Subject::Action, "locking"),
     (Subject::Statement, "in-transaction"),
@@ -41,12 +41,13 @@ const FACTS: [(Subject, &str); 10] = [
     (Subject::Statement, "unpartitioned"),
     (Subject::Statement, "every-table"),
     (Subject::Action, "held"),
+    (Subject::Action, "run-by-tool"),
     (Subject::Action, "volatile-default"),
     (Subject::Action, "unclassified-default"),
     (Subject::Policy, "permissive"),
 ];
 
-const GIVEN: [(Subject, &str); 16] = [
+const GIVEN: [(Subject, &str); 18] = [
     (Subject::Column, "type"),
     (Subject::Expression, "found"),
     (Subject::Statement, "locks"),
@@ -63,6 +64,8 @@ const GIVEN: [(Subject, &str); 16] = [
     (Subject::Condition, "read"),
     (Subject::Condition, "wildcard"),
     (Subject::Condition, "index"),
+    (Subject::Statement, "remedy"),
+    (Subject::Action, "remedy"),
 ];
 
 const NESTED: &str = "nested";

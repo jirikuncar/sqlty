@@ -64,6 +64,7 @@ table for a write and an index, the name the query gives it otherwise.
 | `{locks}`, `{them}` | The locks of the statement; `it` for one table, `them` otherwise |
 | `{lock}` | Its locks on the tables the action names |
 | `{held}` | The locks on them that the transaction holds |
+| `{remedy}` | How to run the statement outside the transaction, under the tool that runs the migration |
 | `{call}` | The function that makes a default volatile or unclassified |
 | `{type}`, `{using}` | The new type of a column and the expression that converts it |
 | `{listed}`, `{values}` | The values the schema allows the column, and the constants written to it or compared with it |
@@ -99,6 +100,7 @@ The rule's page lists its patterns in words, from the file and the last column b
 | `unpartitioned` | `when` | The table of the index is not partitioned |
 | `in-transaction` | `when` | A transaction block is open |
 | `held` | `when` | The transaction already holds a lock on the table that blocks writes |
+| `run-by-tool` | `when` | A migration tool opened the transaction |
 | `every-table` | `when` | The command names no table |
 | `volatile-default` | `when` | The default calls a volatile function |
 | `unclassified-default` | `when` | The default calls a function whose volatility SQLTy does not know |
