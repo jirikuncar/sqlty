@@ -1,4 +1,5 @@
 use std::ops::ControlFlow;
+use std::sync::Arc;
 
 use sqlparser::ast::{
     visit_expressions, AlterColumnOperation, AlterTable, AlterTableOperation, AlterType,
@@ -119,7 +120,7 @@ impl Loader {
             if matches!(self.relations.get(&name), Some(Rel::Table(old)) if **old == table) {
                 continue;
             }
-            self.set_relation(name, Some(Rel::Table(Box::new(table))));
+            self.set_relation(name, Some(Rel::Table(Arc::new(table))));
         }
         if alter
             .operations
@@ -140,9 +141,11 @@ impl Loader {
                 self.inherited.insert(new_key.clone());
                 for rel in self.relations.values_mut() {
                     if let Rel::Table(table) = rel {
-                        for parent in &mut table.parents {
-                            if *parent == key {
-                                parent.clone_from(&new_key);
+                        if table.parents.contains(&key) {
+                            for parent in &mut Arc::make_mut(table).parents {
+                                if *parent == key {
+                                    parent.clone_from(&new_key);
+                                }
                             }
                         }
                     }
