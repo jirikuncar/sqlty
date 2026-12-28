@@ -799,7 +799,6 @@ fn requires_python(directory: &Path, files: &Shared) -> Option<Version> {
 fn lower_bound(requires_python: &str) -> Option<Version> {
     static BOUND: Pattern = Pattern::new(r"(?:>=|~=|==)\s*(\d+)\.(\d+)");
     BOUND
-        .on(requires_python)
         .captures_iter(requires_python)
         .filter_map(|found| Some((found[1].parse().ok()?, found[2].parse().ok()?)))
         .min()

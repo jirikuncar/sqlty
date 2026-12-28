@@ -80,7 +80,7 @@ fn read(literal: &str, source: &str, depth: usize, value: &str) -> Result<Query,
                 let composed = || {
                     COMPOSER
                         .as_ref()
-                        .is_some_and(|found| found.on(source).is_match(source))
+                        .is_some_and(|found| found.is_match(source))
                 };
                 match spec {
                     "" | ":s" | ":b" | ":t" => out.push_str(PLACEHOLDER),

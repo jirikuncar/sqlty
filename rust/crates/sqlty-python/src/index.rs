@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use regex::Regex;
 use ruff_python_ast::{Expr, StmtFunctionDef};
 use sqlty_sql::analyzer::TypeOverrides;
-use sqlty_sql::{Pattern, Words};
+use sqlty_sql::{pattern, Pattern, Words};
 
 use crate::frozen::Table;
 use crate::helper_defs::{
@@ -122,7 +122,7 @@ impl Module {
     pub fn imports_as(&self) -> bool {
         *self
             .imports_as
-            .get_or_init(|| IMPORT_AS.on(&self.text).is_match(&self.text))
+            .get_or_init(|| IMPORT_AS.is_match(&self.text))
     }
 
     fn parse(&self) -> Option<Source> {
@@ -136,7 +136,7 @@ const STACK_RED_ZONE: usize = 2 << 20;
 const STACK_SEGMENT: usize = 16 << 20;
 
 static IMPORT_AS: Pattern =
-    Pattern::new(r"\bimport\b(?:[^\n;#(\\]|\\\r?\n|\((?:[^)#]|#[^\n]*)*)*?\bas\b");
+    pattern!(r"\bimport\b(?:[^\n;#(\\]|\\\r?\n|\((?:[^)#]|#[^\n]*)*)*?\bas\b");
 
 type Sources = HashMap<Arc<str>, Arc<Module>>;
 

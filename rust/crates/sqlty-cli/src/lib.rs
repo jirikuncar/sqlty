@@ -531,15 +531,14 @@ fn rule(host: &mut dyn Host, name: Option<&str>) -> i32 {
 fn rule_doc(text: &str) -> String {
     static LINK: Pattern =
         Pattern::new(r"\]\((?P<up>(?:\.\./)*)(?P<page>[^)\s:]+)\.md(?P<anchor>#[^)\s]*)?\)");
-    LINK.on(text)
-        .replace_all(text, |found: &regex::Captures<'_>| {
-            let mut dir = vec!["reference", "rules"];
-            dir.truncate(dir.len().saturating_sub(found["up"].len() / 3));
-            dir.push(&found["page"]);
-            let anchor = found.name("anchor").map_or("", |anchor| anchor.as_str());
-            format!("]({DOCS_URL}{}/{anchor})", dir.join("/"))
-        })
-        .into_owned()
+    LINK.replace_all(text, |found: &regex::Captures<'_>| {
+        let mut dir = vec!["reference", "rules"];
+        dir.truncate(dir.len().saturating_sub(found["up"].len() / 3));
+        dir.push(&found["page"]);
+        let anchor = found.name("anchor").map_or("", |anchor| anchor.as_str());
+        format!("]({DOCS_URL}{}/{anchor})", dir.join("/"))
+    })
+    .into_owned()
 }
 
 fn skill(
@@ -564,17 +563,14 @@ fn skill(
         let width = names.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
         let description = Pattern::new(r"(?m)^description: (.*)$");
         for (skill, text) in &names {
-            let summary = description
-                .on(text)
-                .captures(text)
-                .map_or(String::new(), |found| {
-                    found[1]
-                        .split(". ")
-                        .next()
-                        .unwrap_or("")
-                        .trim_end_matches('.')
-                        .to_string()
-                });
+            let summary = description.captures(text).map_or(String::new(), |found| {
+                found[1]
+                    .split(". ")
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches('.')
+                    .to_string()
+            });
             host.out(&format!("{skill:<width$}  {summary}\n"));
         }
         return Ok(0);

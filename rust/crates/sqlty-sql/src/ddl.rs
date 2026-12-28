@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::Pattern;
+use crate::{pattern, Pattern};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -821,7 +821,7 @@ impl Statement<'_> {
     pub(crate) fn search_path(&self) -> Option<Vec<String>> {
         if self.starts_with("select") {
             let text = self.sql();
-            let caps = SET_CONFIG.on(&text).captures(&text)?;
+            let caps = SET_CONFIG.captures(&text)?;
             return Some(path_list(&caps[1]));
         }
         if !self.starts_with("set") {
@@ -1260,8 +1260,7 @@ impl Statement<'_> {
     }
 }
 
-static SET_CONFIG: Pattern =
-    Pattern::new(r"(?is)\bset_config\s*\(\s*'search_path'\s*,\s*'([^']*)'");
+static SET_CONFIG: Pattern = pattern!(r"(?is)\bset_config\s*\(\s*'search_path'\s*,\s*'([^']*)'");
 
 fn path_list(text: &str) -> Vec<String> {
     text.split(',')

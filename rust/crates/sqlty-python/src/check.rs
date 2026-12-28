@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
@@ -19,7 +19,7 @@ use sqlty_drivers::Placeholders;
 use sqlty_sql::analyzer::{self, Nullability, SchemaData};
 use sqlty_sql::placeholders::percent_placeholders_in;
 use sqlty_sql::Dialect;
-use sqlty_sql::Pattern;
+use sqlty_sql::{pattern, Pattern};
 
 use crate::analyses::Analyses;
 use crate::calls::{helper_calls_in, is_marked, runs_helper_query, Call, Reader};
@@ -171,13 +171,11 @@ type Span = (usize, usize);
 type Unread = (String, usize, Option<Span>);
 
 fn may_need_lexing(text: &str, wrapper: &str) -> bool {
-    static MARKER: LazyLock<Pattern> = LazyLock::new(|| {
-        let gap = r#"(?:[\s\x1c-\x1f"'rRuU]|#[^\n]*\n)*"#;
-        Pattern::from(format!("(?i)-{gap}-{gap}s{gap}q{gap}l"))
-    });
-    text.contains(&format!("{wrapper}["))
-        || text.contains("UNTYPED")
-        || MARKER.on(text).is_match(text)
+    static MARKER: Pattern = pattern!(
+        r"(?i)-{gap}-{gap}s{gap}q{gap}l",
+        gap = r#"(?:[\s\x1c-\x1f"'rRuU]|#[^\n]*\n)*"#
+    );
+    text.contains(&format!("{wrapper}[")) || text.contains("UNTYPED") || MARKER.is_match(text)
 }
 
 fn names_params(text: &str, wrapper: &str) -> bool {
@@ -1216,7 +1214,7 @@ impl<'a> Module<'a, '_> {
     }
 
     fn unparsed(&mut self) {
-        static FORMAT_FIELD: Pattern = Pattern::new(r"\{\w*\}");
+        static FORMAT_FIELD: Pattern = pattern!(r"\{\w*\}");
         if !self.enabled(Rule::UnparsedQuery) {
             return;
         }
@@ -1226,7 +1224,6 @@ impl<'a> Module<'a, '_> {
             };
             let mut message = format!("query does not parse: {error}");
             if let Some(field) = FORMAT_FIELD
-                .on(&query)
                 .find(&query)
                 .filter(|_| error.contains("found: {"))
             {

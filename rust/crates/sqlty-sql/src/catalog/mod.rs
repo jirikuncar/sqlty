@@ -36,7 +36,7 @@ use sqlparser::ast::{CreatePolicyCommand, Expr};
 
 use crate::analyzer::SqlDialect;
 use crate::ddl::RowEvents;
-use crate::Pattern;
+use crate::{pattern, Pattern};
 
 use crate::column::Column;
 use linked::Linked;
@@ -536,7 +536,7 @@ pub fn deprecated_type(
     (format!("{DEPRECATED}{column}"), value)
 }
 
-static DOTTED: Pattern = Pattern::new(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+");
+static DOTTED: Pattern = pattern!(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+");
 
 impl TypeOverrides {
     /// Overrides from `(key, python type)` pairs: a key with a dot is `table.column`, any
@@ -622,12 +622,7 @@ impl TypeOverrides {
     /// The dotted names in the Python types of the `table.column` entries.
     pub fn column_types(&self) -> impl Iterator<Item = &str> {
         let types = self.columns.values();
-        types.flat_map(|python| {
-            DOTTED
-                .on(python)
-                .find_iter(python)
-                .map(|name| name.as_str())
-        })
+        types.flat_map(|python| DOTTED.find_iter(python).map(|name| name.as_str()))
     }
 
     fn modules(&self) -> Vec<String> {
@@ -635,7 +630,7 @@ impl TypeOverrides {
             .types
             .values()
             .chain(self.columns.values())
-            .flat_map(|python| DOTTED.on(python).find_iter(python))
+            .flat_map(|python| DOTTED.find_iter(python))
             .filter_map(|name| {
                 name.as_str()
                     .rsplit_once('.')

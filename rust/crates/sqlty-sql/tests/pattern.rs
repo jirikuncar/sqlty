@@ -1,26 +1,37 @@
-//! The ASCII and the Unicode regex of a [`Pattern`] match the same.
+//! A [`Pattern`] matches as its regex does, whichever of its automata answers.
 
-use regex::Regex;
-use sqlty_sql::{Pattern, Words};
+use std::borrow::Cow;
 
-const SHAPES: [&str; 12] = [
-    r"\w+",
-    r"[^\w]",
-    r"[\w.]+",
-    r"\s",
-    r"[^\s;]",
-    r"[\s\x1c-\x1f]",
-    r"\d",
-    r"\b",
-    r"(?i)\bs\w*\b",
-    r"\\w|\\\s",
-    r"(?m)^\s*(\w)|.$",
-    r"(?s).\b.",
-];
+use regex::{Captures, Regex};
+use sqlty_sql::{pattern, Aligned, Pattern, Words};
 
-fn spans(regex: &Regex, text: &str) -> Vec<Vec<Option<(usize, usize)>>> {
-    regex
-        .captures_iter(text)
+macro_rules! built {
+    ($($shape:literal)*) => { [$((pattern!($shape), $shape)),*] };
+}
+
+fn shapes() -> [(Pattern, &'static str); 12] {
+    built![
+        r"\w+"
+        r"[^\w]"
+        r"[\w.]+"
+        r"\s"
+        r"[^\s;]"
+        r"[\s\x1c-\x1f]"
+        r"\d"
+        r"\b"
+        r"(?i)\bs\w*\b"
+        r"\\w|\\\s"
+        r"(?m)^\s*(\w)|.$"
+        r"(?s).\b."
+    ]
+}
+
+const TEXTS: [&str; 6] = ["", "a 3", "a-b", "é\u{a0}٣", "naïve name", "\u{2028}"];
+
+type Spans = Vec<Vec<Option<(usize, usize)>>>;
+
+fn spans<'t>(found: impl Iterator<Item = Captures<'t>>) -> Spans {
+    found
         .map(|found| {
             (found
                 .iter()
@@ -30,16 +41,26 @@ fn spans(regex: &Regex, text: &str) -> Vec<Vec<Option<(usize, usize)>>> {
         .collect()
 }
 
+fn pairs() -> impl Iterator<Item = String> {
+    (0..=127u8)
+        .flat_map(|a| (0..=127u8).map(move |b| (char::from(a), char::from(b))))
+        .map(|(a, b)| format!("{a}{b}\\w{a}"))
+}
+
+fn starts(text: &str) -> impl Iterator<Item = &str> {
+    [1, 2, text.len()]
+        .into_iter()
+        .filter_map(|end| text.get(..end))
+}
+
 #[test]
-fn both_regexes_match_the_same_in_ascii_text() {
-    for shape in SHAPES {
-        let pattern = Pattern::new(shape);
-        let unicode = Regex::new(shape).unwrap();
-        for (first, second) in (0..=127u8).flat_map(|a| (0..=127u8).map(move |b| (a, b))) {
-            let text = format!("{0}{1}\\w{0}", char::from(first), char::from(second));
+fn an_ascii_regex_matches_as_a_unicode_one_in_ascii_text() {
+    for (_, shape) in shapes() {
+        let (pattern, unicode) = (Pattern::new(shape), Regex::new(shape).unwrap());
+        for text in pairs() {
             assert_eq!(
-                spans(pattern.on(&text), &text),
-                spans(&unicode, &text),
+                spans(pattern.captures_iter(&text)),
+                spans(unicode.captures_iter(&text)),
                 "{shape} {text:?}"
             );
         }
@@ -47,10 +68,63 @@ fn both_regexes_match_the_same_in_ascii_text() {
 }
 
 #[test]
-fn other_text_is_matched_with_unicode_tables() {
-    let pattern = Pattern::new(r"\b\w+\b\s\d");
-    assert!(pattern.on("é\u{a0}٣").is_match("é\u{a0}٣"));
-    assert!(!pattern.on("a 3").is_match("é\u{a0}٣"));
+fn an_automaton_matches_as_the_regex() {
+    let regexes = shapes().map(|(_, shape)| Regex::new(shape).unwrap());
+    let texts: Vec<String> = pairs().collect();
+    for texts in texts.chunks(128) {
+        for ((pattern, shape), regex) in shapes().iter().zip(&regexes) {
+            for text in texts.iter().flat_map(|text| starts(text)) {
+                let found = pattern.is_match(text);
+                assert_eq!(found, regex.is_match(text), "{shape} {text:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_search_agrees_with_the_regex() {
+    for text in TEXTS {
+        for (pattern, shape) in shapes() {
+            let regex = Regex::new(shape).unwrap();
+            assert_eq!(pattern.find(text), regex.find(text), "{shape} {text:?}");
+            assert!(pattern.find_iter(text).eq(regex.find_iter(text)));
+            assert_eq!(
+                spans(pattern.captures(text).into_iter()),
+                spans(regex.captures(text).into_iter())
+            );
+            assert_eq!(
+                pattern.replace_all(text, "<$0>"),
+                regex.replace_all(text, "<$0>")
+            );
+        }
+    }
+}
+
+#[test]
+fn text_without_a_match_is_left_borrowed() {
+    static DIGITS: Pattern = pattern!(r"\d+");
+    assert!(matches!(
+        DIGITS.replace_all("none", ""),
+        Cow::Borrowed("none")
+    ));
+    assert!(DIGITS.find("none").is_none() && DIGITS.captures("none").is_none());
+}
+
+#[test]
+fn a_long_text_is_searched_to_its_end() {
+    static LAST: Pattern = pattern!(r"\bz\d\z");
+    let text = "z ".repeat(40_000);
+    for _ in 0..3 {
+        assert!(!LAST.is_match(&text) && !LAST.is_match("z"));
+        assert!(LAST.is_match(&format!("{text}z1")) && LAST.is_match("z1"));
+    }
+}
+
+#[test]
+fn an_automaton_that_does_not_load_leaves_the_search_to_the_regex() {
+    static BROKEN: Aligned<4> = Aligned(*b"none");
+    let pattern = Pattern::built(r"\w\d", &BROKEN.0);
+    assert!(pattern.is_match("a1") && !pattern.is_match("a"));
 }
 
 #[test]

@@ -181,7 +181,7 @@ fn fix_imports(
             .split_inclusive('\n')
             .filter(|line| line.trim_end() != untyped)
             .collect();
-        let used = word_regex(&style.untyped_name()).on(&rest).is_match(&rest);
+        let used = word_regex(&style.untyped_name()).is_match(&rest);
         if !used {
             source = rest;
         }

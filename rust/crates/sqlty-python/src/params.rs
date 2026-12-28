@@ -55,7 +55,7 @@ static GROUP: LazyLock<Pattern> = LazyLock::new(|| {
 
 pub(crate) fn strip_generated(source: &str) -> Cow<'_, str> {
     match source.contains(MARKER) {
-        true => GROUP.on(source).replace_all(source, ""),
+        true => GROUP.replace_all(source, ""),
         false => Cow::Borrowed(source),
     }
 }
@@ -268,7 +268,7 @@ impl Module {
             .collect::<Vec<_>>()
             .join("\n\n")
             .replace('\n', eol);
-        if let Some(group) = GROUP.on(source).find_iter(source).last() {
+        if let Some(group) = GROUP.find_iter(source).last() {
             let at = group.end();
             return format!("{}{blocks}{eol}{eol}{}", &source[..at], &source[at..]);
         }
@@ -324,7 +324,6 @@ pub(crate) fn with_imports(before: &str, source: &str) -> String {
         .collect();
     let uses = |text: &str, module: &str| {
         NAMED
-            .on(text)
             .find_iter(text)
             .filter(|found| found.as_str().trim_end_matches('.') == module)
             .count()

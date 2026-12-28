@@ -9,7 +9,7 @@ use ruff_python_ast::{
 };
 use ruff_python_parser::parse_expression;
 use ruff_text_size::Ranged;
-use sqlty_sql::Pattern;
+use sqlty_sql::{pattern, Pattern};
 
 use crate::analyses;
 use crate::arg_types::ArgTypes;
@@ -23,7 +23,7 @@ use crate::types::stdlib::Version;
 use crate::types::symbols::Source;
 
 static MARKED: Pattern =
-    Pattern::new(r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#);
+    pattern!(r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#);
 
 pub(crate) fn marked_in<'t>(
     facts: &ModuleFacts<'_>,
@@ -38,7 +38,7 @@ pub(crate) fn marked_in<'t>(
 
 /// Whether `text` may hold a t-string with a `--sql` marker.
 pub fn may_mark(text: &str) -> bool {
-    MARKED.on(text).is_match(text)
+    MARKED.is_match(text)
 }
 
 /// A t-string as the query and parameter types psycopg receives for it.

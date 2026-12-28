@@ -816,7 +816,7 @@ fn printable(c: char) -> bool {
     c == ' ' || (c.is_ascii() && !c.is_ascii_control()) || {
         let mut buffer = [0u8; 4];
         let text = c.encode_utf8(&mut buffer);
-        !c.is_ascii() && !UNPRINTABLE.on(text).is_match(text)
+        !c.is_ascii() && !UNPRINTABLE.is_match(text)
     }
 }
 

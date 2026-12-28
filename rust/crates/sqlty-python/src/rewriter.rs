@@ -22,7 +22,7 @@ use crate::scan::Scan;
 use crate::sql_marker::{after_marker, is_sqlty_managed, marked_query, strip_line_break};
 use crate::templates::Fields;
 use sqlty_sql::analyzer::{infer_type, returns_rows, route, SchemaData};
-use sqlty_sql::Pattern;
+use sqlty_sql::{pattern, Pattern};
 
 pub(crate) const TYPE_MODULES: [&str; 5] = ["datetime", "uuid", "decimal", "ipaddress", "typing"];
 const GENERATED_MODULES: [&str; 3] = ["dataclasses", "pydantic", "sqlty"];
@@ -302,7 +302,7 @@ fn is_untyped(sql_content: &str, dialect: &str, schema: Option<&SchemaData>) -> 
         .is_some_and(|query| returns_rows(query, route(sql_content, dialect, schema).0))
 }
 
-static NO_PARAMS: Pattern = Pattern::new(r"\bNoParams\b");
+static NO_PARAMS: Pattern = pattern!(r"\bNoParams\b");
 
 fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
     let wrapper_marker = format!("{}[", istyle.wrapper_name);
@@ -317,7 +317,7 @@ fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
     let no_params_used = source.contains("NoParams")
         && source
             .lines()
-            .any(|line| NO_PARAMS.on(line).is_match(line) && Some(line.trim()) != no_params_import);
+            .any(|line| NO_PARAMS.is_match(line) && Some(line.trim()) != no_params_import);
     let strings = LazyCell::new(|| string_spans(source));
     let unused = |line: &str| {
         let line = line.trim_end();
@@ -401,7 +401,6 @@ fn unused_datetime_import(
         before > 0 && strings[before - 1].end > at
     };
     word_regex(binding)
-        .on(source)
         .find_iter(source)
         .filter(|found| !in_string(found.start()))
         .count()

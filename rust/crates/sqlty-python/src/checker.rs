@@ -26,28 +26,28 @@ use crate::sql_marker::{
 };
 use crate::wrappers::{content, query_offset, Call};
 use sqlty_sql::analyzer::{expand_star, parse, route, unknown_database, SchemaData};
-use sqlty_sql::Pattern;
+use sqlty_sql::{pattern, Pattern};
 use std::ops::Range;
 
-static INLINE_SQL_COMMENT: Pattern = Pattern::new(concat!(
-    r"^--sql[ \t]+(?i:",
-    r"SELECT\s+[^\s;]",
-    r"|WITH\s+(?:RECURSIVE\s+)?\w+[^;]*?\bAS\s*\(",
-    r"|INSERT\s+INTO\b",
-    r#"|UPDATE\s+[\w."]+(?:\s+(?:AS\s+)?\w+)?\s+SET\b"#,
-    r"|DELETE\s+FROM\b",
-    r"|VALUES\s*\(",
-    r"|(?:CREATE|ALTER|DROP)\s+(?:(?:OR\s+REPLACE|TEMP|TEMPORARY|UNIQUE|MATERIALIZED)\s+)*",
-    r"(?:TABLE|VIEW|INDEX|SCHEMA|SEQUENCE|FUNCTION|TYPE|EXTENSION|DATABASE|TRIGGER|PROCEDURE|ROLE)\b",
-    r"|TRUNCATE\s+(?:TABLE\s+)?\w",
-    r"|MERGE\s+INTO\b",
-    r"|EXPLAIN\s+(?:(?:ANALYZE|VERBOSE)\s+)*(?:SELECT|WITH|INSERT|UPDATE|DELETE|VALUES)\b",
+static INLINE_SQL_COMMENT: Pattern = pattern!(
+    r"^--sql[ \t]+(?i:"
+    r"SELECT\s+[^\s;]"
+    r"|WITH\s+(?:RECURSIVE\s+)?\w+[^;]*?\bAS\s*\("
+    r"|INSERT\s+INTO\b"
+    r#"|UPDATE\s+[\w."]+(?:\s+(?:AS\s+)?\w+)?\s+SET\b"#
+    r"|DELETE\s+FROM\b"
+    r"|VALUES\s*\("
+    r"|(?:CREATE|ALTER|DROP)\s+(?:(?:OR\s+REPLACE|TEMP|TEMPORARY|UNIQUE|MATERIALIZED)\s+)*"
+    r"(?:TABLE|VIEW|INDEX|SCHEMA|SEQUENCE|FUNCTION|TYPE|EXTENSION|DATABASE|TRIGGER|PROCEDURE|ROLE)\b"
+    r"|TRUNCATE\s+(?:TABLE\s+)?\w"
+    r"|MERGE\s+INTO\b"
+    r"|EXPLAIN\s+(?:(?:ANALYZE|VERBOSE)\s+)*(?:SELECT|WITH|INSERT|UPDATE|DELETE|VALUES)\b"
     r")"
-));
+);
 
 fn is_inline_comment(content: &str) -> bool {
     let after = content.strip_prefix("--sql").unwrap_or_default();
-    after.starts_with([' ', '\t']) && INLINE_SQL_COMMENT.on(content).is_match(content)
+    after.starts_with([' ', '\t']) && INLINE_SQL_COMMENT.is_match(content)
 }
 
 fn mysql_markers(scan: &Scan) -> Vec<(Range<usize>, Edit)> {
@@ -807,7 +807,7 @@ fn expanded_literal(
     let quoted = literal.trim_start_matches(['u', 'U']);
     let prefix = &literal[..literal.len() - quoted.len()];
     let quote = opening_quote(quoted);
-    let caps = SQL_PREFIX.on(content).captures(content)?;
+    let caps = SQL_PREFIX.captures(content)?;
     let (marker, query) = (&caps[1], &caps[2]);
     let quote_char = &quote[..1];
     if !query.contains('*') || query.contains('\\') || query.contains(quote_char) {
@@ -826,7 +826,7 @@ fn expanded_literal(
     ))
 }
 
-static SQL_PREFIX: Pattern = Pattern::new(
+static SQL_PREFIX: Pattern = pattern!(
     r"(?s)^(\s*(?:--sql|-- sql)(?:[ \t]+sqlty:[ \t]*db=[\w-]+)?(?:\\r\\n|\\n|\r?\n))(.*)",
 );
 

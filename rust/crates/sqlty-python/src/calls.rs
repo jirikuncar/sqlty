@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use regex::Regex;
-use sqlty_sql::Pattern;
+use sqlty_sql::{pattern, Pattern};
 use unicode_normalization::{is_nfkc_quick, IsNormalized};
 
 use crate::helper_defs::{annotation_is_marked, marker_names, named_parameters};
@@ -329,13 +329,13 @@ pub fn helper_calls_in<'a, 't>(
 
 fn only_imported(text: &str, names: &Regex) -> bool {
     static IMPORT: Pattern =
-        Pattern::new(r"^[ \t\x0c]*(?:from[ \t]+[\w.]+[ \t]+import|import)[ \t]+[\w.,*() \t]*$");
+        pattern!(r"^[ \t\x0c]*(?:from[ \t]+[\w.]+[ \t]+import|import)[ \t]+[\w.,*() \t]*$");
     names.find_iter(text).all(|found| {
         let start = text[..found.start()]
             .rfind(['\n', '\r'])
             .map_or(0, |at| at + 1);
         let line = text[start..].split(['\n', '\r']).next().unwrap_or("");
-        IMPORT.on(line).is_match(line)
+        IMPORT.is_match(line)
     })
 }
 

@@ -322,7 +322,7 @@ impl<'a> Module<'a> {
             .map(|(_, code)| format!("{MARKER}\n{code}"))
             .collect();
         let blocks = blocks.join("\n\n").replace('\n', eol);
-        if let Some(group) = GROUP.on(&edited).find_iter(&edited).last() {
+        if let Some(group) = GROUP.find_iter(&edited).last() {
             let at = group.end();
             edited.insert_str(at, &format!("{blocks}{eol}{eol}"));
             return edited;

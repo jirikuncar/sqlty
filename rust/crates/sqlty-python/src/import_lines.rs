@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use sqlty_sql::Pattern;
+use sqlty_sql::{pattern, Pattern};
 
 use crate::header::is_compound;
 use crate::tokens::{Kind, Token};
@@ -158,7 +158,6 @@ impl Spelling {
             return row_type;
         }
         DATETIME_TYPE
-            .on(&row_type)
             .replace_all(&row_type, |caps: &regex::Captures| {
                 let canonical = &caps[0];
                 let found = self.names.iter().find(|(name, _)| name == canonical);
@@ -175,7 +174,7 @@ impl Spelling {
                 let word = word_regex(spelled);
                 wrapped.iter().any(|text| {
                     text.split_once('(')
-                        .is_some_and(|(head, _)| word.on(head).is_match(head))
+                        .is_some_and(|(head, _)| word.is_match(head))
                 })
             })
             .map(|(_, line)| line.clone())
@@ -192,7 +191,7 @@ impl Spelling {
 }
 
 static DATETIME_TYPE: Pattern =
-    Pattern::new(r"\bdatetime\.(?:datetime|date|timedelta|timezone|time)\b");
+    pattern!(r"\bdatetime\.(?:datetime|date|timedelta|timezone|time)\b");
 
 fn flush(names: &mut Vec<&str>, pairs: &mut Vec<(String, String)>) {
     match names[..] {
