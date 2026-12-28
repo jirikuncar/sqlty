@@ -287,7 +287,7 @@ impl Loader {
         for (key, rel) in &mut self.relations {
             if let Rel::Table(table) = rel {
                 if owner.as_ref().is_none_or(|prefix| key.starts_with(prefix)) {
-                    change(table);
+                    change(Arc::make_mut(table));
                 }
             }
         }
@@ -303,7 +303,7 @@ impl Loader {
         self.skipped.push((kind, create.name.to_string()));
         self.set_relation(
             key,
-            Some(Rel::Table(Box::new(RawTable {
+            Some(Rel::Table(Arc::new(RawTable {
                 unknown: true,
                 ..RawTable::default()
             }))),
@@ -373,7 +373,7 @@ impl Loader {
         }
         if create.query.is_none() && !table.columns.is_empty() {
             self.define(&key, table_comment(create), false);
-            self.set_relation(key, Some(Rel::Table(Box::new(table))));
+            self.set_relation(key, Some(Rel::Table(Arc::new(table))));
         }
         true
     }
@@ -697,7 +697,7 @@ impl Loader {
                 continue;
             };
             let mut targets = targets.into_iter();
-            table.foreign_keys.retain_mut(|fk| {
+            Arc::make_mut(table).foreign_keys.retain_mut(|fk| {
                 if fk.waiting.take().is_none() {
                     return true;
                 }
