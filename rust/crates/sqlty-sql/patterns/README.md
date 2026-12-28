@@ -19,9 +19,10 @@ message = "gives the role `{FOUND}`"
 |-----|---------|
 | `match` | A pattern, or a list of alternatives, tried in order |
 | `where.<wildcard>` | The values the wildcard may have, or a named condition |
+| `when` | Named conditions of the statement or action, all of which hold |
 | `except.<wildcard>` | The values it may not have |
 | `contains`, `lacks` | Word sequences of which `__rest` has at least one, or none; only the last word of `contains` may be a wildcard |
-| `message` | `{x}` is what `__x` matched, `{X}` the same in capitals, `{found}` what `contains` found, `{type}` a column's type, `{statement}` a query's `COPY` or `SET` |
+| `message` | `{x}` is what `__x` matched, `{X}` the same in capitals, `{found}` what `contains` found, `{type}` a column's type, `{statement}` a query's `COPY` or `SET`; the values of a fact are below |
 | `fix.type` | The type that replaces a column's |
 
 `lacks = ["FOR"]` above tells a role from a `USER MAPPING FOR`: `FOR` is reserved, so no role
@@ -35,9 +36,24 @@ column it writes. There `where.column = ["*password*"]` lists parts of a name, a
 lists calls, as `md5(__rest)`, found at any depth of the value: each is a pattern of its own,
 which counts only inside such an expression.
 
-The tables of a statement are known for `TRUNCATE __tables CASCADE`, `ALTER TABLE __table
-DISABLE TRIGGER __trigger` and `CREATE INDEX CONCURRENTLY IF NOT EXISTS ON __table`, which
-leave out the options and the index name.
+The tables of a statement are known for `TRUNCATE __tables CASCADE` and `CREATE INDEX
+CONCURRENTLY IF NOT EXISTS ON __table`, which leave out the options and the index name.
+
+`ALTER TABLE __table ...` matches each action by itself, as `ADD COLUMN __column __type __rest`,
+`ALTER COLUMN __column TYPE __new __rest` or `ADD CHECK __rest`: `IF EXISTS`, `ONLY`, the name of
+a constraint, `SET DATA` and what stands in parentheses are left out, and `COLUMN` is added.
+`{table}` is the name as PostgreSQL folds it, without `public`.
+`partition OF __table DEFAULT __default` matches a partition with bounds that a statement
+creates or attaches, when its table has a default partition.
+
+| Value | Is |
+|-------|----|
+| `{locks}`, `{them}` | The locks of the statement; `it` for one table, `them` otherwise |
+| `{lock}` | Its locks on the tables the action names |
+| `{held}` | The locks on them that the transaction holds |
+| `{remedy}` | How to run the statement outside the transaction, under the tool that runs the migration |
+| `{call}` | The function that makes a default volatile or unclassified |
+| `{type}`, `{using}` | The new type of a column and the expression that converts it |
 
 The rule's page lists its patterns in words, from the file and the last column below: put
 `<!-- generated:patterns -->` and `<!-- /generated:patterns -->` on the page and run
@@ -49,6 +65,22 @@ The rule's page lists its patterns in words, from the file and the last column b
 | `identity` | `__name` of a `column` | A `GENERATED ... AS IDENTITY` column that is no array |
 | `scalar` | `__name` of a `column` | A column that is no array |
 | `existing` | `__table` of a statement | A table that can hold rows: not one these migrations create and leave empty |
-| `referencing` | `__table` of a statement | A table that can hold rows (not one these migrations create and leave empty) with a foreign key to or from it, or that SQLTy does not know |
+| `referencing` | `__table` of an `ALTER TABLE` action | A table that can hold rows (not one these migrations create and leave empty) with a foreign key to or from it, or that SQLTy does not know |
 | `referenced` | `__tables` of a statement | A list with a table that a foreign key references, or that SQLTy does not know, unless these migrations create them all and leave them empty |
 | `always-true` | `__expr` of a `CHECK` | An expression that is true or null for every row |
+| `unproven` | `__column` of an `ALTER TABLE` action | A column without a validated `CHECK (column IS NOT NULL)` |
+| `unproven` | `__partition` of an `ALTER TABLE` action | A table that can hold rows and has no validated `CHECK` of the bounds with a `NOT NULL` key |
+| `unproven` | `__default` of a `partition` | A default partition that can hold rows and has no validated `CHECK` on the partition key |
+| `converted` | `__new` of an `ALTER TABLE` action | A type stored as the old one, with a `USING` that changes the values |
+| `stored-differently` | `__new` of an `ALTER TABLE` action | A type stored differently from the old one, or whose old one SQLTy does not know |
+
+| Condition | In | Holds when |
+|-----------|----|------------|
+| `locking` | `when` | The table can hold rows, and the statement takes a lock on it that blocks writes |
+| `unpartitioned` | `when` | The table of the index is not partitioned |
+| `in-transaction` | `when` | A transaction block is open |
+| `held` | `when` | The transaction already holds a lock on the table that blocks writes |
+| `run-by-tool` | `when` | A migration tool opened the transaction |
+| `every-table` | `when` | The command names no table |
+| `volatile-default` | `when` | The default calls a volatile function |
+| `unclassified-default` | `when` | The default calls a function whose volatility SQLTy does not know |

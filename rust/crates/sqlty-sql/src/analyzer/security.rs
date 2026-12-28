@@ -327,7 +327,8 @@ fn completed<'w>(
 ) -> impl Iterator<Item = Match> + 'w {
     calls.into_iter().filter_map(move |call| {
         let mut candidate = Candidate::new(words.map(Cow::Borrowed).to_vec(), 0);
-        candidate.given = call.message.into();
+        let nested = |_, text: &mut String| text.push_str(&call.message);
+        candidate.given = &nested;
         let mut found = state.matches(&candidate);
         found.find(|found| found.rule == call.rule)
     })
