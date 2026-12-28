@@ -53,6 +53,7 @@ use sqlty_sql::analyzer::{
     TypeOverrides, Versions, DEFAULT,
 };
 use sqlty_sql::json::{JsonShape, JsonValue};
+use sqlty_sql::migrations::up_sections;
 pub use typescript::TypeScript;
 
 pub mod declared;
@@ -98,7 +99,7 @@ struct Request {
     source: String,
     #[serde(default)]
     sql: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "schema_text")]
     schema: String,
     #[serde(default)]
     schema_key: Option<String>,
@@ -204,6 +205,23 @@ fn composed(request: &Request) -> Value {
 
 fn untitled() -> String {
     "untitled:source".to_string()
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, expecting = "`schema` must be a string or a list of strings")]
+enum SchemaText {
+    One(String),
+    Files(Vec<String>),
+}
+
+fn schema_text<'de, D: serde::Deserializer<'de>>(schema: D) -> Result<String, D::Error> {
+    Ok(match SchemaText::deserialize(schema)? {
+        SchemaText::One(text) => text,
+        SchemaText::Files(files) => {
+            let up: Vec<_> = files.iter().map(|file| up_sections(file)).collect();
+            up.join(";\n")
+        }
+    })
 }
 
 fn schema_files() -> Vec<(String, usize)> {
@@ -367,6 +385,7 @@ pub fn run(request: &str) -> String {
     }
     let load = |text: &str, key: Option<&str>| {
         cached(key.unwrap_or(text), dialect, &settings.types, || {
+            let text = &up_sections(text);
             (!text.trim().is_empty()).then(|| match overrides.is_empty() {
                 true => load_schema_with_skipped(text, dialect).0,
                 false => load_schema_with_overrides(text, dialect, overrides.clone()).0,
