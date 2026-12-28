@@ -122,7 +122,7 @@ CREATE TABLE t (id INTEGER NOT NULL, name TEXT);
 
 ```sql
 SELECT * FROM (VALUES (1, 'a'), (2, NULL))
--- columns: column1: typing.Literal[1, 2] (None)
+-- columns: column1: typing.Literal[1, 2] (INT)
 -- columns: column2: typing.Literal['a'] | None (None)
 
 SELECT column1 FROM (VALUES (1), (2.5)) AS v

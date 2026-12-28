@@ -79,17 +79,23 @@ from sqlty import SQL
 a = SQL("--sql\nSELECT sum(name) AS a FROM users")
 # error: [rejected-query] "no PostgreSQL `avg` takes (DATE)"
 b = SQL("--sql\nSELECT avg(born) AS a FROM users")
-# error: [rejected-query] "no PostgreSQL `length` takes (TEXT, unknown)"
+# error: [rejected-query] "no PostgreSQL `length` takes (TEXT, INT)"
 c = SQL("--sql\nSELECT length(name, 2) AS a FROM users")
 # error: [rejected-query] "no PostgreSQL `abs` takes (TEXT)"
 d = SQL("--sql\nSELECT abs(name) AS a FROM users")
-# error: [rejected-query] "no PostgreSQL `array_length` takes (TEXT, unknown)"
+# error: [rejected-query] "no PostgreSQL `array_length` takes (TEXT, INT)"
 e = SQL("--sql\nSELECT array_length(name, 1) AS a FROM users")
 aggregates = SQL("--sql\nSELECT max(name), sum(id), avg(id), round(avg(id), 2), sum(at) FROM users")
 rows = SQL(
     "--sql\nSELECT concat(id, name), length(name), abs(id), to_char(born, 'YYYY'), "
     "coalesce(name, 'x'), array_length(tags, 1), upper(id) FROM users WHERE lower(name) = %(name)s"
 )
+arrays = SQL(
+    "--sql\nSELECT array_fill(true, ARRAY[3]), array_fill(id, ARRAY[3], ARRAY[2]), json_object(tags), "
+    "jsonb_set(to_jsonb(id), tags, to_jsonb(id)), jsonb_extract_path(to_jsonb(id), name) FROM users"
+)
+# error: [rejected-query] "no PostgreSQL `json_object` takes (TEXT)"
+f = SQL("--sql\nSELECT json_object(name) AS a FROM users")
 ```
 
 ## A `substr` the schema defines

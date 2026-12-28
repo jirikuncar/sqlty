@@ -3,9 +3,9 @@ source: crates/sqlty-sql/tests/analyzer/query.rs
 expression: "reports(&queries, \"postgres\", Some(DDL))"
 ---
 SELECT 1, 'x', true, NULL
-?column?: int | ? | NonNull
+?column?: int | INT | NonNull
 ?column?: typing.Literal['x'] | ? | NonNull
-?column?: bool | ? | NonNull
+?column?: bool | BOOLEAN | NonNull
 ?column?: None | ? | Nullable
 
 SELECT id, id AS again, label l FROM a
@@ -28,7 +28,7 @@ rn: int | BIGINT | NonNull
 total: decimal.Decimal | DECIMAL | NonNull
 
 SELECT (SELECT 1) AS one, (SELECT label FROM a LIMIT 1) AS lbl
-one: int | ? | NonNull
+one: int | INT | NonNull
 lbl: str | TEXT | Nullable
 
 SELECT

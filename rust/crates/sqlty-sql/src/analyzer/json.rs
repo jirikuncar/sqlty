@@ -15,6 +15,7 @@ use super::sources::Scope;
 
 use super::sql_type::array_element;
 use super::sql_type::type_base;
+use super::type_algebra::strip;
 use super::typed::Typed;
 use super::{Inferred, ANY, DECIMAL};
 use crate::column::{Column, Nullability};
@@ -462,7 +463,10 @@ impl<'a> Analyzer<'a> {
             || self
                 .json_extract(expr, scope)
                 .is_some_and(|value| value.null);
-        let typed = self.expr(expr, scope)?;
+        let typed = match crate::values::constant(expr) {
+            Some(_) => strip(self.expr(expr, scope)?, self.dialect),
+            None => self.expr(expr, scope)?,
+        };
         let shape = if matches!(typed.sql().map(type_base), Some("JSON" | "JSONB")) {
             self.json_shape(expr, scope)?
         } else {

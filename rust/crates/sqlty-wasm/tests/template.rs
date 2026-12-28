@@ -539,6 +539,13 @@ fn only_null_is_judged_for_mysql2_and_better_sqlite3() {
 }
 
 #[test]
+fn a_literal_beside_check_arms_is_in_every_row_type() {
+    let sql = "SELECT kind, 'x' AS source, card FROM payments";
+    let union = "{ kind: 'visa' | 'amex'; source: 'x'; card: string } | { kind: 'iban'; source: 'x'; card: null }";
+    assert_eq!(check(sql, &json!({}), &json!({}))["type"], union);
+}
+
+#[test]
 fn a_table_split_by_check_arms_is_a_union_of_row_types() {
     let sql = "SELECT kind, card, iban FROM payments";
     let union = "{ kind: 'visa' | 'amex'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }";

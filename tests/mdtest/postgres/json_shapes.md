@@ -239,6 +239,16 @@ SELECT jsonb_build_object('a', id) -> 'a' = '1'::jsonb AS eq FROM users
 -- columns: eq: bool (BOOLEAN)
 ```
 
+## Integer literals
+
+A value that is one of several integer literals has them as its shape, like a column. A single
+literal is an integer.
+
+```sql
+SELECT jsonb_build_object('a', 1, 'b', CASE WHEN active THEN 1 ELSE 2 END) AS doc FROM users
+-- json: doc: {a: integer, b: 1 | 2}
+```
+
 ## Merging shapes
 
 ```sql
