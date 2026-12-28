@@ -227,7 +227,6 @@ rust/crates/sqlty-sql/src/analyzer/misplaced_calls.rs clippy::too_many_arguments
 rust/crates/sqlty-sql/src/analyzer/narrowing.rs clippy::disallowed_methods(hash) 2
 rust/crates/sqlty-sql/src/analyzer/narrowing.rs clippy::excessive_nesting 1
 rust/crates/sqlty-sql/src/analyzer/narrowing.rs clippy::indexing_slicing 4
-rust/crates/sqlty-sql/src/analyzer/narrowing.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/not_in.rs clippy::indexing_slicing 1
 rust/crates/sqlty-sql/src/analyzer/null_writes.rs clippy::indexing_slicing 5
 rust/crates/sqlty-sql/src/analyzer/null_writes.rs clippy::too_many_arguments 1

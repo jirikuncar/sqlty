@@ -54,6 +54,11 @@ policy; `__rest` is the names and the strings its expression reads, and `{policy
 `UPDATE __table __rest`, `DELETE FROM __table __rest` and `INSERT INTO __table __rest` match a
 migration statement SQLTy parses, with `{table}` as PostgreSQL folds it.
 
+`write __column = __value` matches a value a query writes to a column of the schema.
+`condition __column = __value`, `IN (__value)`, `LIKE __pattern`, `NOT IN (SELECT __column)` and
+`NOT IN (__list)` match a comparison. `{column}` is `table.column`: the last name of the
+table for a write and an index, the name the query gives it otherwise.
+
 | Value | Is |
 |-------|----|
 | `{locks}`, `{them}` | The locks of the statement; `it` for one table, `them` otherwise |
@@ -62,6 +67,9 @@ migration statement SQLTy parses, with `{table}` as PostgreSQL folds it.
 | `{remedy}` | How to run the statement outside the transaction, under the tool that runs the migration |
 | `{call}` | The function that makes a default volatile or unclassified |
 | `{type}`, `{using}` | The new type of a column and the expression that converts it |
+| `{listed}`, `{values}` | The values the schema allows the column, and the constants written to it or compared with it |
+| `{read}` | The column a subquery reads |
+| `{wildcard}`, `{index}` | The first character of a pattern and the kind of index the column has |
 
 The rule's page lists its patterns in words, from the file and the last column below: put
 `<!-- generated:patterns -->` and `<!-- /generated:patterns -->` on the page and run
@@ -97,3 +105,11 @@ The rule's page lists its patterns in words, from the file and the last column b
 | `volatile-default` | `when` | The default calls a volatile function |
 | `unclassified-default` | `when` | The default calls a function whose volatility SQLTy does not know |
 | `permissive` | `when` | The policy is not `RESTRICTIVE` |
+| `not-null` | `__column` of a `write` | A column the schema declares `NOT NULL` |
+| `null` | `__value` of a `write` | `NULL`, cast or not |
+| `nullable` | `__value` of a `write` | An expression that can be null, other than `NULL` |
+| `nullable` | `__column` of a `condition` | A column that can be null |
+| `unlisted` | `__value` of a `write` or a `condition` | A constant the schema never allows the column, or a list of only such constants |
+| `holding-null` | `__list` of a `condition` | A list with a `NULL` |
+| `indexed` | `__column` of a `condition` | A column that a B-tree or hash index starts with, that no other index holds, in a query of one table with no other indexed condition |
+| `open` | `__pattern` of a `condition` | A pattern that starts with `%` or `_` |

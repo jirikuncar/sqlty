@@ -1,6 +1,9 @@
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::fmt::{self, Display, Write as _};
+use std::hash::BuildHasher as _;
 
+use rustc_hash::FxBuildHasher;
 use sqlty_rules::Rule;
 
 include!(concat!(env!("OUT_DIR"), "/rule_patterns.rs"));
@@ -108,6 +111,7 @@ impl State {
                 message,
                 fix: pattern.fix,
                 nested: pattern.needs & NESTED != 0,
+                cut: 0,
             })
         })
     }
@@ -119,6 +123,7 @@ pub(crate) struct Match {
     pub(crate) message: String,
     pub(crate) fix: Option<&'static str>,
     pub(crate) nested: bool,
+    pub(crate) cut: u64,
 }
 
 pub(crate) struct Candidate<'s> {
@@ -154,6 +159,56 @@ pub(crate) fn scan_subject<'w>(words: impl IntoIterator<Item = &'w str>) -> &'st
 pub(crate) fn follow(classes: impl IntoIterator<Item = usize>) -> &'static State {
     let [_, subject, ..] = &STATES;
     classes.into_iter().fold(subject, State::after)
+}
+
+pub(crate) type Known = (&'static str, usize);
+
+pub(crate) const fn known(word: &'static str) -> Known {
+    (word, class(word))
+}
+
+macro_rules! shape {
+    ($($word:literal)*) => { [$($crate::rule_patterns::known($word)),*] };
+}
+pub(crate) use shape;
+
+pub(crate) fn judged<const N: usize>(
+    shape: &[Known],
+    have: Conditions,
+    named: impl FnOnce() -> [String; N],
+    given: &dyn Fn(Given, &mut String),
+) -> Option<Match> {
+    let state = follow(shape.iter().map(|(_, class)| *class));
+    if !state.matched(have) {
+        return None;
+    }
+    let mut named = named().into_iter();
+    let words = shape.iter().map(|(word, _)| match *word {
+        "" => named.next().unwrap_or_default().into(),
+        word => word.into(),
+    });
+    let words: Vec<Cow<str>> = words.collect();
+    let cut = Cell::new(0);
+    let shorten = |text: &str| {
+        if text.len() > QUOTED {
+            cut.set(FxBuildHasher.hash_one((cut.get(), text)));
+        }
+    };
+    words.iter().for_each(|word| shorten(word));
+    let candidate = Candidate {
+        words,
+        have,
+        given: &|value, text| {
+            let start = text.len();
+            given(value, text);
+            shorten(text.get(start..).unwrap_or_default());
+        },
+    };
+    let found = state.matches(&candidate).next();
+    found.map(|found| Match {
+        cut: cut.get(),
+        ..found
+    })
 }
 
 pub(crate) fn scan<'w>(

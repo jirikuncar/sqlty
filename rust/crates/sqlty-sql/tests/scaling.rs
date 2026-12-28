@@ -405,8 +405,18 @@ fn nested_hashes(n: usize) -> Measured {
     vec![("check", time)]
 }
 
+fn rejected_values(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(
+        "CREATE TABLE t (id INT NOT NULL, st TEXT CHECK (st IN ('on', 'off')));",
+        "postgres",
+    );
+    let rows = vec!["(NULL, 'gone')"; n].join(", ");
+    let sql = format!("INSERT INTO t (id, st) VALUES {rows}");
+    checked(&sql, &schema)
+}
+
 #[rustfmt::skip]
-const CASES: [Case; 23] = [
+const CASES: [Case; 24] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -430,6 +440,7 @@ const CASES: [Case; 23] = [
     Case { name: "migrated", small: 1000, large: 16_000, measure: migrated },
     Case { name: "inserted passwords", small: 32, large: 512, measure: inserted_passwords },
     Case { name: "nested hashes", small: 2, large: 32, measure: nested_hashes },
+    Case { name: "rejected values", small: 256, large: 4096, measure: rejected_values },
 ];
 
 #[test]

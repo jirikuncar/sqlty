@@ -5,7 +5,7 @@ use sqlty_rules::Rule;
 
 mod automaton;
 
-const CONDITIONS: [(Subject, &str, &str); 16] = [
+const CONDITIONS: [(Subject, &str, &str); 25] = [
     (Subject::Column, "name", "primary-key"),
     (Subject::Column, "name", "identity"),
     (Subject::Column, "name", "scalar"),
@@ -22,6 +22,15 @@ const CONDITIONS: [(Subject, &str, &str); 16] = [
     (Subject::Policy, "expr", "true"),
     (Subject::Statement, "table", "unbatched"),
     (Subject::Statement, "table", "refilled"),
+    (Subject::Write, "column", "not-null"),
+    (Subject::Write, "value", "null"),
+    (Subject::Write, "value", "nullable"),
+    (Subject::Write, "value", "unlisted"),
+    (Subject::Condition, "value", "unlisted"),
+    (Subject::Condition, "column", "nullable"),
+    (Subject::Condition, "list", "holding-null"),
+    (Subject::Condition, "column", "indexed"),
+    (Subject::Condition, "pattern", "open"),
 ];
 
 const FACTS: [(Subject, &str); 11] = [
@@ -38,7 +47,7 @@ const FACTS: [(Subject, &str); 11] = [
     (Subject::Policy, "permissive"),
 ];
 
-const GIVEN: [(Subject, &str); 12] = [
+const GIVEN: [(Subject, &str); 18] = [
     (Subject::Column, "type"),
     (Subject::Expression, "found"),
     (Subject::Statement, "locks"),
@@ -49,6 +58,12 @@ const GIVEN: [(Subject, &str); 12] = [
     (Subject::Action, "call"),
     (Subject::Action, "type"),
     (Subject::Action, "using"),
+    (Subject::Write, "listed"),
+    (Subject::Write, "values"),
+    (Subject::Condition, "values"),
+    (Subject::Condition, "read"),
+    (Subject::Condition, "wildcard"),
+    (Subject::Condition, "index"),
     (Subject::Statement, "remedy"),
     (Subject::Action, "remedy"),
 ];
@@ -113,6 +128,8 @@ enum Subject {
     Action,
     Partition,
     Policy,
+    Write,
+    Condition,
 }
 
 impl Subject {
@@ -121,6 +138,8 @@ impl Subject {
             "alter" if parts.get(1) == Some(&Part::Word("table".to_string())) => Subject::Action,
             "partition" => Subject::Partition,
             "policy" => Subject::Policy,
+            "write" => Subject::Write,
+            "condition" => Subject::Condition,
             "copy" | "set" | "query" => Subject::Query,
             "column" => Subject::Column,
             "check" => Subject::Check,

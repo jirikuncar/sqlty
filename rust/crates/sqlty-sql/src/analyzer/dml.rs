@@ -25,7 +25,8 @@ use super::operand_types::untyped_string;
 use crate::catalog::fold;
 use crate::column::Nullability;
 use crate::ddl::RowEvents;
-use crate::diagnostics::{Diagnostics, Related, Rule};
+use crate::diagnostics::{Diagnostics, NameDiagnostic, Related, Rule};
+use crate::rule_patterns::{judged, Given, UNLISTED};
 
 pub(super) fn statement_returns_rows(stmt: &Statement) -> bool {
     match stmt {
@@ -773,18 +774,23 @@ impl Analyzer<'_> {
         if !crate::values::excludes(allowed, &written) {
             return;
         }
-        self.diag.record_about(
-            Rule::LiteralWrite,
-            format!(
-                "`{}.{}` is {}, not {}",
-                object_name(table),
-                schema_column.ident,
-                crate::values::spell(allowed, "or"),
-                crate::values::spell(&written, "or")
-            ),
-            Some(&key),
-            Some(&schema_column.ident),
-        );
+        let named = || [format!("{}.{}", object_name(table), schema_column.ident)];
+        let given = |value, text: &mut String| {
+            let values = if value == Given::Listed {
+                allowed
+            } else {
+                &written
+            };
+            text.push_str(&crate::values::spell(values, "or"));
+        };
+        let found = judged(&super::writes::WRITE, UNLISTED, named, &given).into_iter();
+        found.for_each(|found| {
+            self.diag.push(NameDiagnostic {
+                table: Some(key.to_string()),
+                column: Some(schema_column.ident.clone()),
+                ..NameDiagnostic::matched(found)
+            });
+        });
     }
 
     fn check_repeated_targets(&self, columns: &[ObjectName]) {

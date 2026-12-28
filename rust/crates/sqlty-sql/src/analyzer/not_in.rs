@@ -8,7 +8,11 @@ use super::context::Analyzer;
 use super::memo::Reporting;
 use super::sources::Scope;
 use crate::column::Nullability;
-use crate::diagnostics::{NameDiagnostic, Rule};
+use crate::diagnostics::NameDiagnostic;
+use crate::rule_patterns::{given, judged, shape, Known, HOLDING_NULL, NULLABLE};
+
+const SUBQUERY: [Known; 8] = shape!["condition" "" "not" "in" "(" "select" "" ")"];
+const LIST: [Known; 7] = shape!["condition" "" "not" "in" "(" "" ")"];
 
 impl Analyzer<'_> {
     pub(super) fn check_not_in(&self, expr: &Expr, scope: &Scope) {
@@ -22,7 +26,7 @@ impl Analyzer<'_> {
             return;
         };
         let mut replacement = None;
-        let message = match target {
+        let found = match target {
             InTarget::Subquery(subquery) if !has_placeholder(subquery.as_ref()) => {
                 let columns = self.subquery_columns(subquery, scope, Reporting::Silent);
                 let Ok(Some([column])) = columns.as_ref().as_ref().map(Option::as_deref) else {
@@ -33,23 +37,23 @@ impl Analyzer<'_> {
                 }
                 let left_known = self.nullability(left, scope, &self.facts) == Nullability::NonNull;
                 replacement = not_exists(left, subquery).filter(|_| left_known);
-                let named = match column.name.as_str() {
-                    "?column?" => "a subquery column".to_string(),
-                    name => format!("`{name}`"),
+                let read = |_, text: &mut String| match column.name.as_str() {
+                    "?column?" => text.push_str("a subquery column"),
+                    name => text.extend(["`", name, "`"]),
                 };
-                format!(
-                    "`NOT IN` over {named}, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"
-                )
+                judged(&SUBQUERY, NULLABLE, || [], &read)
             }
-            InTarget::List(list) if list.iter().any(is_null) => {
-                "`NOT IN` a list holding NULL is never true: drop the NULL".to_string()
+            InTarget::List(list) => {
+                let have = given(HOLDING_NULL, list.iter().any(is_null));
+                judged(&LIST, have, || [], &|_, _| ())
             }
             _ => return,
         };
+        let Some(found) = found else { return };
         let _at = self.diag.at(left.span().union(&expr.span()));
         self.diag.warn(NameDiagnostic {
             replacement,
-            ..NameDiagnostic::new(Rule::NullableNotIn, message)
+            ..NameDiagnostic::matched(found)
         });
     }
 }

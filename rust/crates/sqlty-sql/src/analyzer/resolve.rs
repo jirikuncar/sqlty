@@ -61,7 +61,7 @@ pub(super) enum ColumnRef<'s, 'c> {
 }
 
 impl ColumnRef<'_, '_> {
-    fn typed(&self, dialect: SqlDialect) -> Typed {
+    pub(super) fn typed(&self, dialect: SqlDialect) -> Typed {
         match self {
             ColumnRef::Virtual { column, .. } => column.typed(),
             ColumnRef::Schema(column) => column.typed(dialect),
@@ -174,14 +174,8 @@ impl<'a> Analyzer<'a> {
         let misspelled = replacement.is_some();
         let _at = self.diag.at(name.span());
         self.diag.push(NameDiagnostic {
-            rule: Rule::UnknownFunction,
-            message,
-            span: None,
             replacement,
-            table: None,
-            column: None,
-            shadowed_by: None,
-            related: Vec::new(),
+            ..NameDiagnostic::new(Rule::UnknownFunction, message)
         });
         misspelled
     }
@@ -527,14 +521,9 @@ impl<'a> Analyzer<'a> {
             let _ = write!(message, ", it is removed after {date}");
         }
         self.diag.warn(NameDiagnostic {
-            rule: Rule::DeprecatedColumn,
-            message,
-            span: None,
-            replacement: None,
             table: Some(name.to_string()),
             column: Some(column.to_string()),
-            shadowed_by: None,
-            related: Vec::new(),
+            ..NameDiagnostic::new(Rule::DeprecatedColumn, message)
         });
     }
 
@@ -730,14 +719,10 @@ impl<'a> Analyzer<'a> {
             _ => None,
         };
         self.diag.push(NameDiagnostic {
-            rule: Rule::UnknownColumn,
-            message,
-            span: None,
             replacement: replacement.flatten(),
             table: table.map(str::to_string),
             column: Some(column.value.clone()),
-            shadowed_by: None,
-            related: Vec::new(),
+            ..NameDiagnostic::new(Rule::UnknownColumn, message)
         });
     }
 
