@@ -136,14 +136,34 @@ schema = "schema.sql"
 
 ```sql
 CREATE DOMAIN name AS INTEGER;
-CREATE TABLE labels (id INTEGER PRIMARY KEY, label public.name NOT NULL);
+CREATE TYPE mood AS ENUM ('sad', 'happy');
+CREATE TABLE labels (id INTEGER PRIMARY KEY, label public.name NOT NULL, title name NOT NULL);
+CREATE TABLE snapshot (LIKE pg_catalog.pg_namespace);
+CREATE TABLE child () INHERITS (pg_catalog.pg_namespace);
+CREATE TABLE information_schema.moods (feeling mood NOT NULL);
 ```
 
-PostgreSQL's own relations read `pg_catalog` types, never one of the schema's.
+PostgreSQL searches `pg_catalog` first, so an unqualified name is the built-in type.
 
 ```sql
-SELECT c.relname, l.label FROM pg_class c JOIN labels l ON l.id = c.relnatts
--- inferred: tuple[str, int]
+SELECT c.relname, l.label, l.title FROM pg_class c JOIN labels l ON l.id = c.relnatts
+-- inferred: tuple[str, int, str]
+```
+
+```sql
+SELECT s.nspname, c.nspname FROM snapshot s JOIN child c ON c.oid = s.oid WHERE s.nspname = 'x'
+-- inferred: tuple[str, str]
+```
+
+```sql
+SELECT oid FROM pg_class WHERE hashname(%s) = 1
+-- inferred: tuple[int]
+-- params: 1: str (NAME)
+```
+
+```sql
+SELECT feeling FROM information_schema.moods
+-- inferred: tuple[typing.Literal['sad', 'happy']]
 ```
 
 ## Configured types

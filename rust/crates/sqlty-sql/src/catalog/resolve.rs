@@ -114,12 +114,9 @@ impl Loader {
         let mut user_relations = 0;
         for (key, rel) in &self.relations {
             user_relations += usize::from(!is_builtin(key));
-            let (key, relation) = self.builtin_relation(key, rel).unwrap_or_else(|| {
-                (
-                    Arc::from(key.as_str()),
-                    resolver.declaring(key).relation(key, rel),
-                )
-            });
+            let (key, relation) = self
+                .builtin_relation(key, rel)
+                .unwrap_or_else(|| (Arc::from(key.as_str()), resolver.relation(key, rel)));
             relations.insert(key, relation);
         }
         let mut composites: FxHashMap<String, Vec<SchemaColumn>> = self
@@ -230,7 +227,7 @@ impl Loader {
                     let relation = self
                         .relations
                         .get(&key)
-                        .map(|rel| resolver.declaring(&key).relation(&key, rel));
+                        .map(|rel| resolver.relation(&key, rel));
                     (key, relation)
                 })
                 .collect();
@@ -604,11 +601,6 @@ impl<'a> Resolver<'a> {
             allowed_values: resolved.allowed_values.cloned(),
             invisible: false,
         }
-    }
-
-    fn declaring(&self, key: &str) -> Self {
-        let path = if is_builtin(key) { &[] } else { self.path };
-        Resolver { path, ..*self }
     }
 
     pub(super) fn relation(&self, key: &str, rel: &Rel) -> Relation {

@@ -1,7 +1,8 @@
 use std::borrow::{Borrow, Cow};
 use std::hash::Hash;
+use std::sync::LazyLock;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use sqlparser::ast::{DataType, Ident, ObjectName};
 
@@ -34,11 +35,36 @@ thread_local! {
     static KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
+const PG_CATALOG_TYPES: &str =
+    "aclitem any anyarray anycompatible anycompatiblearray anycompatiblemultirange \
+    anycompatiblenonarray anycompatiblerange anyelement anyenum anymultirange \
+    anynonarray anyrange bit bool box bpchar bytea char cid cidr circle cstring date \
+    datemultirange daterange event_trigger fdw_handler float4 float8 gtsvector \
+    index_am_handler inet int2 int2vector int4 int4multirange int4range int8 \
+    int8multirange int8range internal interval json jsonb jsonpath language_handler line \
+    lseg macaddr macaddr8 money name numeric nummultirange numrange oid oidvector path \
+    pg_brin_bloom_summary pg_brin_minmax_multi_summary pg_ddl_command pg_dependencies \
+    pg_lsn pg_mcv_list pg_ndistinct pg_node_tree pg_snapshot point polygon record \
+    refcursor regclass regcollation regconfig regdictionary regnamespace regoper \
+    regoperator regproc regprocedure regrole regtype table_am_handler text tid time \
+    timestamp timestamptz timetz trigger tsm_handler tsmultirange tsquery tsrange \
+    tstzmultirange tstzrange tsvector txid_snapshot unknown uuid varbit varchar void xid \
+    xid8 xml";
+
+static PG_CATALOG_TYPE: LazyLock<FxHashSet<&str>> =
+    LazyLock::new(|| PG_CATALOG_TYPES.split(' ').collect());
+
+pub(super) fn is_pg_catalog_type(name: &str) -> bool {
+    PG_CATALOG_TYPE.contains(name)
+}
+
 pub(super) fn type_key(dt: &DataType, dialect: SqlDialect) -> Option<String> {
-    match dt {
-        DataType::Custom(name, modifiers) if modifiers.is_empty() => Some(name_key(name, dialect)),
-        _ => None,
-    }
+    let DataType::Custom(name, modifiers) = dt else {
+        return None;
+    };
+    let key = modifiers.is_empty().then(|| name_key(name, dialect))?;
+    let builtin = matches!(dialect, SqlDialect::Postgres(_)) && is_pg_catalog_type(&key);
+    (!builtin).then_some(key)
 }
 
 pub(crate) fn fold(ident: &Ident, dialect: SqlDialect) -> String {
