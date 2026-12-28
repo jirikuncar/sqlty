@@ -143,7 +143,8 @@ CREATE TABLE child () INHERITS (pg_catalog.pg_namespace);
 CREATE TABLE information_schema.moods (feeling mood NOT NULL);
 ```
 
-PostgreSQL searches `pg_catalog` first, so an unqualified name is the built-in type.
+PostgreSQL searches `pg_catalog` first unless the `search_path` lists it, so an
+unqualified name is the built-in type.
 
 ```sql
 SELECT c.relname, l.label, l.title FROM pg_class c JOIN labels l ON l.id = c.relnatts

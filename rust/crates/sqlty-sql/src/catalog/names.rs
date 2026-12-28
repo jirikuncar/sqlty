@@ -59,12 +59,27 @@ pub(super) fn is_pg_catalog_type(name: &str) -> bool {
 }
 
 pub(super) fn type_key(dt: &DataType, dialect: SqlDialect) -> Option<String> {
-    let DataType::Custom(name, modifiers) = dt else {
-        return None;
+    match dt {
+        DataType::Custom(name, modifiers) if modifiers.is_empty() => Some(name_key(name, dialect)),
+        _ => None,
+    }
+}
+
+pub(super) fn lookup_type<'a, K: Borrow<str> + Hash + Eq, T>(
+    map: &'a FxHashMap<K, T>,
+    path: &[String],
+    dt: &DataType,
+    dialect: SqlDialect,
+) -> Option<&'a str> {
+    let name = type_key(dt, dialect)?;
+    let builtin = dialect == SqlDialect::POSTGRES && is_pg_catalog_type(&name);
+    let listed = path.iter().position(|schema| schema == "pg_catalog");
+    let searched = if builtin {
+        listed.unwrap_or(0)
+    } else {
+        path.len()
     };
-    let key = modifiers.is_empty().then(|| name_key(name, dialect))?;
-    let builtin = matches!(dialect, SqlDialect::Postgres(_)) && is_pg_catalog_type(&key);
-    (!builtin).then_some(key)
+    lookup_key(map, path.get(..searched)?, &name)
 }
 
 pub(crate) fn fold(ident: &Ident, dialect: SqlDialect) -> String {

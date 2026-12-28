@@ -10,7 +10,7 @@ use crate::ddl::{RowEvents, ViewEvents};
 use crate::values::{self, Value};
 
 use super::columns::{narrowed, Checks, RawColumn};
-use super::names::{lookup_key, type_key};
+use super::names::lookup_type;
 use super::state::{
     primary_key, u32_range, Loader, RawFunction, RawReturn, RawTable, Rel, TypeDef,
 };
@@ -311,12 +311,10 @@ impl Loader {
                 TypeDef::Composite(fields) => fields
                     .iter()
                     .filter_map(|(_, ty)| {
-                        let name = type_key(element(ty), self.dialect)?;
-                        target(lookup_key(&user_types, path, &name)?)
+                        target(lookup_type(&user_types, path, element(ty), self.dialect)?)
                     })
                     .collect(),
-                TypeDef::Domain(base, ..) => type_key(base, self.dialect)
-                    .and_then(|name| lookup_key(&self.types, path, &name))
+                TypeDef::Domain(base, ..) => lookup_type(&self.types, path, base, self.dialect)
                     .and_then(|key| index.get(key).copied())
                     .into_iter()
                     .collect(),
@@ -390,9 +388,8 @@ impl Loader {
                 not_null: false,
             },
             TypeDef::Domain(base, own, not_null) => {
-                let inner = type_key(base, self.dialect)
+                let inner = lookup_type(&self.types, path, base, self.dialect)
                     .filter(|_| depth < 16)
-                    .and_then(|name| lookup_key(&self.types, path, &name))
                     .and_then(|inner| self.resolve_user_type(inner, path, depth + 1, composites));
                 let mut user = inner.unwrap_or_else(|| UserType {
                     sql_type: canonical_type(base, self.dialect),
@@ -445,9 +442,9 @@ pub(super) struct Resolved<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    pub(super) fn user_type(&self, name: &str) -> Option<&'a UserType> {
+    pub(super) fn user_type(&self, dt: &DataType) -> Option<&'a UserType> {
         let types = self.types;
-        lookup_key(types, self.path, name).and_then(|key| types.get(key))
+        lookup_type(types, self.path, dt, self.dialect).and_then(|key| types.get(key))
     }
 
     fn row(&self, fields: &[(String, DataType)]) -> Option<String> {
@@ -474,9 +471,7 @@ impl<'a> Resolver<'a> {
     }
 
     pub(super) fn not_null(&self, dt: &DataType) -> bool {
-        type_key(dt, self.dialect)
-            .and_then(|name| self.user_type(&name))
-            .is_some_and(|user| user.not_null)
+        self.user_type(dt).is_some_and(|user| user.not_null)
     }
 
     pub(super) fn resolve(&self, dt: &DataType) -> Resolved<'a> {
@@ -548,7 +543,7 @@ impl<'a> Resolver<'a> {
                 values: (!labels.is_empty()).then(|| labels.into_iter().map(Value::Str).collect()),
             };
         }
-        match type_key(dt, dialect).and_then(|name| self.user_type(&name)) {
+        match self.user_type(dt) {
             Some(found) => Resolved {
                 sql_type: found.sql_type.clone(),
                 python_type: found.python_type.clone(),
@@ -828,15 +823,15 @@ fn function(
                 ),
                 RawReturn::Scalar(ty) | RawReturn::SetOf(ty) => {
                     let set_of = matches!(f.returns, RawReturn::SetOf(_));
-                    let rows = type_key(ty, dialect)
-                        .and_then(|name| lookup_key(relations, path, &name).map(str::to_string))
-                        .and_then(|key| match relations.get(key.as_str()) {
+                    let rows = lookup_type(relations, path, ty, dialect).and_then(|key| {
+                        match relations.get(key) {
                             Some(Relation::Table(table)) => Some(table.columns.clone()),
                             Some(Relation::View(columns)) => {
                                 Some(columns.iter().map(view_column).collect())
                             }
                             _ => None,
-                        });
+                        }
+                    });
                     match rows {
                         Some(columns) if set_of => FunctionReturn::Rows(columns),
                         Some(columns) => {
