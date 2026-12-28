@@ -148,12 +148,7 @@ fn index(items: &mut Vec<Value>, item: Value) -> usize {
 fn types(types: &[(String, String)]) -> Value {
     match types.is_empty() {
         true => Value::Null,
-        false => Value::Object(
-            types
-                .iter()
-                .map(|(name, sql)| (name.clone(), Value::from(sql.as_str())))
-                .collect(),
-        ),
+        false => json!(types),
     }
 }
 
@@ -215,7 +210,12 @@ impl Snapshot {
             .ok_or_else(|| invalid("schemas"))?
         {
             let sql = text_of(entry, "sql").ok_or_else(|| invalid("schema"))?;
-            let types = pairs(entry.get("types"));
+            let types = match entry.get("types") {
+                Some(listed @ Value::Array(_)) => {
+                    serde_json::from_value(listed.clone()).map_err(|_| invalid("types"))?
+                }
+                sorted => pairs(sorted),
+            };
             let sql: Arc<str> = Arc::from(sql);
             let migrations = match entry.get("migrations") {
                 Some(Value::Bool(true)) => Some(Arc::clone(&sql)),

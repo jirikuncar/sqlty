@@ -546,8 +546,8 @@ static DOTTED: LazyLock<regex::Regex> =
 
 impl TypeOverrides {
     /// Overrides from `(key, python type)` pairs: a key with a dot is `table.column`, any
-    /// other a SQL type name, read in `dialect` (`NUMERIC` sets `DECIMAL`). An error names
-    /// a key that is no type.
+    /// other a SQL type name, read in `dialect` (`NUMERIC` sets `DECIMAL`). The first of two
+    /// pairs for one column or type wins. An error names a key that is no type.
     pub fn new(entries: &[(String, String)], dialect: &str) -> Result<Self, String> {
         let dialect = SqlDialect::from_name(dialect);
         let mut overrides = TypeOverrides::default();
@@ -595,7 +595,10 @@ impl TypeOverrides {
                 let table = table.rsplit('.').next().unwrap_or(table);
                 let key = format!("{}.{}", table.to_lowercase(), column.to_lowercase());
                 let python = python.clone();
-                overrides.columns.insert(key, Entry { order, python });
+                overrides
+                    .columns
+                    .entry(key)
+                    .or_insert(Entry { order, python });
                 continue;
             }
             let parsed = sqlparser::parser::Parser::new(dialect.parser_dialect().as_ref())
@@ -609,7 +612,8 @@ impl TypeOverrides {
             let canonical = crate::analyzer::canonical_type(&parsed, dialect);
             overrides
                 .types
-                .insert(base_name(&canonical).to_string(), python.clone());
+                .entry(base_name(&canonical).to_string())
+                .or_insert_with(|| python.clone());
         }
         Ok(overrides)
     }

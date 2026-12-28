@@ -176,6 +176,12 @@ fn the_first_entry_of_the_configuration_types_a_shared_column() {
         request.as_object_mut().unwrap().extend(given);
         assert_eq!(ask(&request)["queries"][0]["row_type"], "tuple[app.C]");
     }
+    let config = "[types]\n\"c.a_id\" = \"app.C\"\n[databases.logs]\ninclude = [\"logs\"]\ntypes = { \"b.a_id\" = \"app.Logs\" }\n";
+    let settings = ask(&json!({
+        "op": "project", "path": "/w", "files": {"/w/sqlty.toml": config}, "file": "/w/logs/q.py",
+    }));
+    let request = json!({"op": "analyze", "source": source, "schema": schema, "settings": settings["config"]});
+    assert_eq!(ask(&request)["queries"][0]["row_type"], "tuple[app.Logs]");
     let answer = ask(&json!({
         "op": "query", "schema": schema, "sql": "SELECT id FROM a",
         "typescript": {"types": {"c.a_id": "C", "b.a_id": "B"}},

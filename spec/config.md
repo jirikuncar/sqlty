@@ -108,10 +108,11 @@ r[config.types.referenced]
 An entry on a foreign key column MUST also type the column it references, on through that
 column's own foreign key, and every other column that references one of these
 (`r[config.types.foreign-keys]`). It types only columns that `r[config.types.foreign-keys]`
-leaves without an entry; where several entries reach the same column, the first in the
-configuration wins. A column that is alone its table's primary key MUST NOT pass its type to the
+leaves without an entry; where several entries reach the same column, or name it twice, the
+first in the configuration wins. The entries of a file come before those of the file it extends,
+and a database's before the project's. A column that is alone its table's primary key MUST NOT pass its type to the
 column it references: it names a narrower entity, as `employees.id` does for `persons.id`.
-Verified by: tests/mdtest/type_inference/type_overrides.md
+Verified by: tests/mdtest/type_inference/type_overrides.md, rust/crates/sqlty-project/tests/workspace.rs::the_entry_nearest_a_file_types_a_shared_column
 
 r[config.files.selection]
 Walking a directory MUST skip the default excludes (`.venv`, `.git`, `node_modules`, ...),

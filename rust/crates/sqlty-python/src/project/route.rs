@@ -159,20 +159,8 @@ pub fn file_table(table: &Table, route: &Route) -> Table {
     }) {
         merged.remove("version");
     }
-    for (key, value) in database.into_iter().flatten() {
-        match (merged.get_mut(key), value) {
-            (Some(Value::Table(own)), Value::Table(value))
-                if matches!(key.as_str(), "rules" | "types" | "deprecated-columns") =>
-            {
-                match key == "rules" {
-                    true => crate::config::merge_rules(own, value.clone()),
-                    false => own.extend(value.clone()),
-                }
-            }
-            _ => {
-                merged.insert(key.clone(), value.clone());
-            }
-        }
+    if let Some(database) = database {
+        crate::config::merge(&mut merged, database.clone());
     }
     if !route.rules.is_empty() {
         let mut rules = merged

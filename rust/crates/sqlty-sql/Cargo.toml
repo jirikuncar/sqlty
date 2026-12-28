@@ -28,7 +28,7 @@ thiserror.workspace = true
 [build-dependencies]
 serde = { version = "1", features = ["derive"] }
 sqlty-rules.workspace = true
-toml.workspace = true
+toml = "1.1"
 
 [dev-dependencies]
 insta.workspace = true

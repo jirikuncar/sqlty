@@ -534,21 +534,7 @@ pub fn load_schema(
 fn merged(table: &Table, database: &Table) -> Table {
     let mut merged = table.clone();
     merged.remove("databases");
-    for (key, value) in database {
-        match (merged.get_mut(key), value) {
-            (Some(Value::Table(own)), Value::Table(value))
-                if matches!(key.as_str(), "rules" | "types" | "deprecated-columns") =>
-            {
-                match key == "rules" {
-                    true => config::merge_rules(own, value.clone()),
-                    false => own.extend(value.clone()),
-                }
-            }
-            _ => {
-                merged.insert(key.clone(), value.clone());
-            }
-        }
-    }
+    config::merge(&mut merged, database.clone());
     merged
 }
 
@@ -564,18 +550,18 @@ fn dialect(table: &Table) -> Option<&'static str> {
 }
 
 fn own_types(table: &Table, dialect: &str) -> Vec<(String, String)> {
-    let mut types = match table.get("driver").and_then(Value::as_str) {
-        Some(driver) => config::driver_types(driver, dialect),
-        None => Vec::new(),
-    };
     let own = table
         .get("types")
         .and_then(Value::as_table)
         .into_iter()
         .flatten();
-    for (key, value) in own.filter_map(|(key, value)| Some((key, value.as_str()?))) {
-        types.retain(|(known, _)| known != key);
-        types.push((key.clone(), value.to_string()));
+    let mut types: Vec<(String, String)> = own
+        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
+        .collect();
+    if let Some(driver) = table.get("driver").and_then(Value::as_str) {
+        let mut driver = config::driver_types(driver, dialect);
+        driver.retain(|(key, _)| types.iter().all(|(known, _)| known != key));
+        types.extend(driver);
     }
     types.extend(config::deprecated_types(table));
     types

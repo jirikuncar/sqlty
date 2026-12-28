@@ -349,7 +349,8 @@ pub fn run(request: &str) -> String {
         #[expect(clippy::panic, reason = "the request asks for it")]
         std::panic::panic_any(message);
     }
-    settings.types.extend(
+    settings.types.splice(
+        0..0,
         request
             .asked
             .typescript
@@ -612,11 +613,11 @@ fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
             .collect::<Vec<_>>()
     };
     let dialect = text("dialect");
-    let mut types = match text("driver") {
-        Some(driver) => config::driver_types(&driver, dialect.as_deref().unwrap_or("postgres")),
-        None => Vec::new(),
-    };
-    types.extend(pairs("types"));
+    let mut types = pairs("types");
+    if let Some(driver) = text("driver") {
+        let dialect = dialect.as_deref().unwrap_or("postgres");
+        types.extend(config::driver_types(&driver, dialect));
+    }
     let configured = ["deprecated-columns", "tenancy"]
         .into_iter()
         .filter_map(|key| {

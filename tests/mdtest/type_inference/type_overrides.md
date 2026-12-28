@@ -232,6 +232,7 @@ schema = "schema.sql"
 "sales.store_id" = "app.ids.SaleStoreId"
 "stores.id" = "app.ids.StoreId"
 "employees.id" = "app.ids.EmployeeId"
+"public.employees.id" = "app.ids.LaterId"
 ```
 
 `schema.sql`:

@@ -123,17 +123,15 @@ pub fn dialect(name: &str) -> &'static str {
         .unwrap_or("postgres")
 }
 
-/// The section's `types`, under `defaults` as a Python dict merge puts them.
+/// The section's `types`, then `defaults`: the first entry of a key wins.
 pub fn types(section: &Section, defaults: Vec<(String, String)>) -> Vec<(String, String)> {
-    let mut types = defaults;
     let own = section.setting("types").and_then(toml::Value::as_table);
-    for (key, value) in own.into_iter().flatten() {
-        let value = value.as_str().unwrap_or_default().to_string();
-        match types.iter_mut().find(|(known, _)| known == key) {
-            Some(known) => known.1 = value,
-            None => types.push((key.clone(), value)),
-        }
-    }
+    let mut types: Vec<(String, String)> = own
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| (key.clone(), value.as_str().unwrap_or_default().to_string()))
+        .chain(defaults)
+        .collect();
     let deprecated = section
         .setting("deprecated-columns")
         .and_then(toml::Value::as_table);
