@@ -40,7 +40,7 @@ func checkCall(s *scope, call *ast.CallExpr) {
 		return
 	}
 	if i, ok := helperQuery(s.pass, call); ok {
-		s.check(use{call: call, query: s.given(call.Args[i]), args: call.Args[i+1:]})
+		s.check(use{call: call, query: s.given(call.Args[i]), args: call.Args[i+1:], variadic: true})
 	}
 }
 
@@ -89,7 +89,8 @@ func (s *scope) check(u use) {
 	if q.p == nil && !q.read || q.p != nil && at && u.spread {
 		return
 	}
-	call := &engine.Call{Named: u.driver.does("named-params"), Prepared: u.prepared, Lists: u.driver.does("expands-lists"), Scans: u.dest != nil}
+	call := &engine.Call{Named: u.driver.does("named-params"), Prepared: u.prepared, Lists: u.driver.does("expands-lists") || q.in}
+	call.Styled = u.dest != nil || u.driver.does("prepares")
 	if u.driver.driver != nil {
 		call.Driver = u.driver.driver.Name
 	}
@@ -113,7 +114,7 @@ func (s *scope) check(u use) {
 		return
 	}
 	binds := call.Named || call.Bound != nil
-	if binds && !q.read || !binds && !at && call.Given == nil && !call.Scans {
+	if binds && !q.read || !binds && !at && call.Given == nil && !call.Styled {
 		return
 	}
 	if judged := s.query(u.call, q.sql, declared); judged != nil {
@@ -143,7 +144,7 @@ func (s *scope) describeArgs(u use, call *engine.Call, kinds []types.Type) {
 	case !typed:
 	case bound != nil:
 		call.Given = givenArgs(named, kinds)
-	case !options:
+	case u.variadic && !options:
 		call.Given = []engine.Given{}
 		for _, a := range u.args {
 			g := fitted(pass.TypesInfo.TypeOf(a), kinds, func(want types.Type) bool { return fitsArg(pass, a, want) })
@@ -230,7 +231,7 @@ func (s *scope) bindNamed(u use, call *engine.Call, kinds []types.Type) {
 		call.Given = []engine.Given{}
 		for _, f := range found {
 			g := fitted(f.v.Type(), kinds, func(want types.Type) bool { return fitsType(f.v.Type(), want) })
-			g.Path, g.Mapper = f.path, f.mapper
+			g.Path, g.Mapper, g.Also = f.path, f.mapper, f.also
 			call.Given = append(call.Given, g)
 		}
 	}

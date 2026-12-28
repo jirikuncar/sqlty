@@ -389,7 +389,7 @@ fn typed_calls_judge_how_they_bind_before_the_row() {
     let answer = |params: Value| json!({"returns_rows": false, "columns": [], "params": params, "diagnostics": [], "dialect": "postgres"});
     let bound = |answer: &Value, named: bool, sql: &str| {
         let mut answer = answer.clone();
-        let call = json!({"signature": {"name": "func", "params": []}, "call": {"named": named, "scans": true, "driver": "sqlx"}, "row": {"name": "int64", "value": go("R", &["int64"])}});
+        let call = json!({"signature": {"name": "func", "params": []}, "call": {"named": named, "styled": true, "driver": "sqlx"}, "row": {"name": "int64", "value": go("R", &["int64"])}});
         let declared: Declared = serde_json::from_value(call).expect("declared");
         judge(&mut answer, &declared, false, sql);
         let mut messages: Vec<String> = answer["judged"]
@@ -692,8 +692,8 @@ fn arguments_alone_do_not_analyze_the_query() {
     let mut row = call;
     row["row"] = json!({"name": "sqlty.NoRows", "none": true});
     assert_eq!(pgx_answer(&row, "SELECT $1", &json!({})).0, "SELECT $1");
-    let scans = typed(&[("id", 0, "int64")], &json!({"given": [], "scans": true}));
-    assert_eq!(pgx_answer(&scans, "SELECT $1", &json!({})).0, "SELECT $1");
+    let styled = typed(&[("id", 0, "int64")], &json!({"given": [], "styled": true}));
+    assert_eq!(pgx_answer(&styled, "SELECT $1", &json!({})).0, "SELECT $1");
     let named = typed(&[("id", 0, "int64")], &json!({"named": true}));
     assert_eq!(pgx_answer(&named, "SELECT :id", &json!({})).0, "SELECT :id");
 }
@@ -933,4 +933,79 @@ fn a_list_fills_any_number_of_columns() {
         serde_json::from_value(json!({"call": {"lists": true}})).expect("declared");
     judge(&mut failed, &call, true, "");
     assert_eq!(failed["error"], json!("no schema"));
+}
+
+#[test]
+fn a_library_scans_null_into_what_holds_it() {
+    let null = answer(&json!([column("name", true, &["string", "[]byte"])]));
+    let found = |field: Value| {
+        let mut field = field;
+        field["path"] = json!([{"name": "Name"}]);
+        messages(
+            &null,
+            &json!({"row": {"name": "Row", "fields": [field], "library": {"name": "sqlx", "judged": true}}}),
+        )
+        .len()
+    };
+    let any = json!({"name": "Name", "type": "any", "base": "any", "interface": true});
+    let scanner = json!({"name": "Name", "type": "Text", "base": "Text", "custom": true});
+    let counts = [
+        any,
+        scanner,
+        go("Name", &["[]byte"]),
+        go("Name", &["string"]),
+    ]
+    .map(found);
+    assert_eq!(counts, [0, 0, 0, 1]);
+}
+
+#[test]
+fn a_column_fits_the_field_of_either_naming() {
+    let field = |name: &str, column: &str, spelled: &str, also: bool| {
+        let mut field = go(name, &[spelled]);
+        field["path"] = json!([{"name": column, "tag": true}]);
+        field["also"] = json!(also);
+        field
+    };
+    let found = |default: &str| {
+        let fields = [
+            field("Key", "id", "string", false),
+            field("ID", "id", default, true),
+        ];
+        messages(
+            &answer(&json!([column("id", false, &["int64"])])),
+            &json!({"row": {"name": "Row", "fields": fields, "library": {"name": "sqlx", "judged": true}}}),
+        )
+    };
+    assert_eq!(found("int64"), Vec::<String>::new());
+    assert_eq!(found("bool"), ["[column-type-mismatch] column `id` is BIGINT in PostgreSQL, but Row.Key is string: use int64 in Go"]);
+}
+
+#[test]
+fn a_scanner_struct_takes_one_column_whole_and_several_by_field() {
+    let mut id = go("ID", &["int64"]);
+    id["path"] = json!([{"name": "ID"}]);
+    let whole = json!({"name": "Pair", "type": "Pair", "base": "Pair", "custom": true});
+    let row = json!({"row": {"name": "Pair", "value": whole, "fields": [id], "library": {"name": "scany", "judged": true}}});
+    let one = answer(&json!([column("any", false, &["int64"])]));
+    assert_eq!(messages(&one, &row), Vec::<String>::new());
+    let two = answer(&json!([
+        column("id", false, &["int64"]),
+        column("email", false, &["string"])
+    ]));
+    assert_eq!(messages(&two, &row).len(), 1);
+}
+
+#[test]
+fn pgx_names_are_reported_where_the_statement_is_prepared() {
+    let mut query = params("postgres", &[Some("id")]);
+    query["pgx"] = json!({"numbered": false});
+    let call = |prepared: bool| {
+        typed(
+            &[("id", 0, "int64")],
+            &json!({"prepared": prepared, "styled": true}),
+        )
+    };
+    assert_eq!(messages(&query, &call(false)).len(), 1);
+    assert_eq!(messages(&query, &call(true)), Vec::<String>::new());
 }

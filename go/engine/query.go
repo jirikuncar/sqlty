@@ -69,14 +69,14 @@ type Function struct {
 // Signature the query is a constant, checked only with a schema, and its placeholders are
 // compared with Args, the number of arguments after it (nil when unknown), or with sqlx's
 // :name binding when Named. Given are the arguments to judge against P, or against the lists
-// they expand to when the call expands Lists, nil when unknown. Scans is whether the call reads
-// rows into a destination, and At the argument that Named binds from.
+// they expand to when the call expands Lists, nil when unknown. Styled is whether the style of
+// the placeholders is judged, and At the argument that Named binds from.
 type Call struct {
 	Args     *int    `json:"args,omitempty"`
 	Named    bool    `json:"named"`
 	Prepared bool    `json:"prepared,omitempty"`
 	Lists    bool    `json:"lists,omitempty"`
-	Scans    bool    `json:"scans,omitempty"`
+	Styled   bool    `json:"styled,omitempty"`
 	Driver   string  `json:"driver,omitempty"`
 	Bound    *Bound  `json:"bound,omitempty"`
 	Given    []Given `json:"given,omitzero"`
@@ -85,7 +85,7 @@ type Call struct {
 
 // Given is an argument, or a field or key of one, of Type: Fits are the Kinds of the
 // parameters Go assigns it to, and Expands "list" or "pointer" for a slice, or a pointer to
-// one, that sqlx.In expands.
+// one, that sqlx.In expands. Also marks a name another DB of the package may use instead.
 type Given struct {
 	Path    []Part `json:"path,omitempty"`
 	Mapper  string `json:"mapper,omitempty"`
@@ -93,6 +93,7 @@ type Given struct {
 	Fits    []int  `json:"fits,omitempty"`
 	At      *int   `json:"at,omitempty"`
 	Expands string `json:"expands,omitempty"`
+	Also    bool   `json:"also,omitempty"`
 }
 
 // Part is a step from a struct to a field: its Tag, or the name of an untagged field.
@@ -148,6 +149,7 @@ type Type struct {
 	Column    string   `json:"column"`
 	Path      []Part   `json:"path,omitempty"`
 	Mapper    string   `json:"mapper,omitempty"`
+	Also      bool     `json:"also,omitempty"`
 	Kind      int      `json:"kind,omitempty"`
 	Tagged    bool     `json:"tagged"`
 	Type      string   `json:"type"`

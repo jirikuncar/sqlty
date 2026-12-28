@@ -10,9 +10,10 @@ use sqlty_sql::placeholders::{has_double_colon, pgx_names, Rewritten};
 
 use crate::naming::{Mapper, Part};
 
-const COUNTS: [&str; 4] = [
+const COUNTS: [&str; 5] = [
     "argument-count-mismatch",
     "column-alias-count",
+    "insert-missing-column",
     "insert-value-count",
     "set-column-count",
 ];
@@ -39,7 +40,7 @@ struct Call {
     #[serde(default)]
     lists: bool,
     #[serde(default)]
-    scans: bool,
+    styled: bool,
     #[serde(default)]
     driver: String,
     #[serde(default)]
@@ -64,6 +65,8 @@ struct Given {
     at: Option<usize>,
     #[serde(default)]
     expands: Option<Expands>,
+    #[serde(default)]
+    also: bool,
 }
 
 #[derive(Deserialize)]
@@ -139,6 +142,8 @@ struct Field {
     #[serde(default)]
     mapper: Mapper,
     #[serde(default)]
+    also: bool,
+    #[serde(default)]
     kind: usize,
     #[serde(default)]
     tagged: bool,
@@ -191,6 +196,7 @@ struct Judge {
     scanned: Vec<Value>,
     at: Option<usize>,
     constant: bool,
+    library: bool,
 }
 
 /// The answer `query` gives for `sql`, read as pgx sends it when `declared` runs it with pgx's
@@ -304,7 +310,7 @@ fn written(edits: &[Respelled], at: usize) -> usize {
 
 impl Declared {
     fn arguments_only(&self, sql: &str) -> bool {
-        let positional = |call: &Call| !call.named && !call.scans && call.bound.is_none();
+        let positional = |call: &Call| !call.named && !call.styled && call.bound.is_none();
         self.row.is_none()
             && self.signature.is_some()
             && self.call.as_ref().is_some_and(positional)
@@ -365,6 +371,7 @@ pub fn judge(answer: &mut Value, declared: &Declared, schema: bool, sql: &str) {
         scanned: Vec::new(),
         at: None,
         constant,
+        library: false,
     };
     judge.all(answer, declared, sql);
     let Judge { found, scanned, .. } = judge;
@@ -501,9 +508,9 @@ impl Judge {
     }
 
     fn scanned_by(&mut self, row: &Row, library: &Library, columns: &[&Value]) {
-        self.at = library.at;
+        (self.at, self.library) = (library.at, true);
         self.library_row(row, library, columns);
-        self.at = None;
+        (self.at, self.library) = (None, false);
     }
 
     fn library_row(&mut self, row: &Row, library: &Library, columns: &[&Value]) {
@@ -519,7 +526,8 @@ impl Judge {
             );
             return;
         }
-        if let Some(value) = &row.value {
+        let whole = columns.len() == 1 || row.fields.is_empty();
+        if let Some(value) = row.value.as_ref().filter(|_| whole) {
             match columns {
                 [column] if library.judged => self.field(column, name, value),
                 [_] => {}
@@ -539,36 +547,57 @@ impl Judge {
         if starred(columns) {
             return;
         }
-        let mut fields: HashMap<String, &Field> = HashMap::new();
-        for field in &row.fields {
-            fields
-                .entry(field.mapper.column(&field.path))
-                .or_insert(field);
-        }
+        let fields = by_name(&row.fields, |f| (f.mapper.column(&f.path), f.also));
         let example = library.mapper.example();
         for column in columns {
             let column_name = text(column, "name");
-            match fields.get(column_name) {
-                None => self.report(
+            let found = self.either(&fields, column_name, |judge, field| {
+                if library.judged {
+                    judge.field(column, &format!("{name}.{}", field.name), field);
+                }
+            });
+            if !found {
+                self.report(
                     "column-name-mismatch",
                     &format!(
                         "column `{column_name}` has no field in {name}, as {} names fields ({example})",
                         library.name
                     ),
                     None,
-                ),
-                Some(field) if library.judged => {
-                    self.field(column, &format!("{name}.{}", field.name), field);
-                }
-                Some(_) => {}
+                );
             }
         }
+    }
+
+    fn either<T>(
+        &mut self,
+        named: &[HashMap<String, &T>; 2],
+        name: &str,
+        judge: impl Fn(&mut Self, &T),
+    ) -> bool {
+        let before = self.found.len();
+        let mut first = None;
+        for item in named.iter().filter_map(|items| items.get(name)) {
+            let judged = self.found.len();
+            judge(self, item);
+            if self.found.len() == judged {
+                self.found.truncate(before);
+                return true;
+            }
+            first.get_or_insert(self.found.len());
+        }
+        if let Some(first) = first {
+            self.found.truncate(first);
+        }
+        first.is_some()
     }
 
     fn field(&mut self, column: &Value, name: &str, field: &Field) {
         let column_name = text(column, "name");
         let (spelled, base) = (&field.spelled, &field.base);
-        if column["nullable"] == true && !field.nullable {
+        let holds_null =
+            field.nullable || self.library && (field.interface || field.custom || base == "[]byte");
+        if column["nullable"] == true && !holds_null {
             let fix = field
                 .at
                 .map(|at| edit(at, at, "*", &format!("Change {name} to *{spelled}")));
@@ -663,11 +692,13 @@ impl Judge {
     fn call(&mut self, call: &Call, query: &Read, declared: &Declared) -> bool {
         let signature = declared.signature.as_ref();
         if query.pgx.is_some() && !matches!(call.bound, Some(Bound::Pgx(_))) && !query.rejected {
-            self.report(
-                "param-count-mismatch",
-                "the query has @name placeholders, which only pgx's NamedArgs bind",
-                None,
-            );
+            if !call.prepared {
+                self.report(
+                    "param-count-mismatch",
+                    "the query has @name placeholders, which only pgx's NamedArgs bind",
+                    None,
+                );
+            }
             return false;
         }
         let given = call.given.as_deref().zip(signature);
@@ -688,7 +719,7 @@ impl Judge {
                 self.at = None;
             }
             None if signature.is_none() => return self.positional(call, query),
-            None if self.styled(call, query, call.named || call.scans) => {
+            None if self.styled(call, query, call.named || call.styled) => {
                 if let Some((given, signature)) = given {
                     self.arguments(given, signature);
                 }
@@ -817,22 +848,17 @@ impl Judge {
             .iter()
             .map(|param| param["name"].as_str().zip(declared.get(position(param)?)))
             .collect();
-        let mut fields: HashMap<String, &Given> = HashMap::new();
-        for argument in given {
-            fields
-                .entry(argument.mapper.column(&argument.path))
-                .or_insert(argument);
-        }
+        let fields = by_name(given, |g| (g.mapper.column(&g.path), g.also));
         for (name, param) in bound.unwrap_or_default() {
-            match fields.get(name) {
-                Some(argument) => {
-                    self.fit(&format!("`:{name}`"), argument, param, &signature.name);
-                }
-                None => self.report(
+            let found = self.either(&fields, name, |judge, argument| {
+                judge.fit(&format!("`:{name}`"), argument, param, &signature.name);
+            });
+            if !found {
+                self.report(
                     "param-count-mismatch",
                     &format!("`:{name}` is not in {place}"),
                     None,
-                ),
+                );
             }
         }
     }
@@ -1022,6 +1048,17 @@ impl Judge {
             }
         }
     }
+}
+
+fn by_name<T>(items: &[T], name: impl Fn(&T) -> (String, bool)) -> [HashMap<String, &T>; 2] {
+    let mut named = [HashMap::new(), HashMap::new()];
+    for item in items {
+        let (name, also) = name(item);
+        let [configured, default] = &mut named;
+        let names = if also { default } else { configured };
+        names.entry(name).or_insert(item);
+    }
+    named
 }
 
 fn starred(columns: &[&Value]) -> bool {

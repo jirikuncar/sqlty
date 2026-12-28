@@ -627,6 +627,10 @@ fn placeholders_that_may_expand_to_several_values() {
             "INSERT INTO t VALUES (?, coalesce(?), ? + 1)",
             vec![true, true, false],
         ),
+        (
+            "SELECT 1 FROM t WHERE a IN (?::bigint) OR a = ANY(?::bigint[])",
+            vec![true, false],
+        ),
         ("SELECT ?, a, ? FROM t LIMIT ?", vec![false, false, false]),
         ("?, ?) ?", vec![false, false, false]),
         ("SELECT '?' -- ?\n, (/* ? */ ?)", vec![true]),

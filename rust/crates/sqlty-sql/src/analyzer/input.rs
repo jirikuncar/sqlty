@@ -384,7 +384,7 @@ pub fn placeholders_after_in(sql: &str, dialect: SqlDialect) -> Vec<(usize, bool
 }
 
 /// Per `?` of `sql`, in order, whether several values may take its place: it is an item in
-/// parentheses, but for those of `ANY`, `ALL` and `SOME`, or in brackets.
+/// parentheses, but for those of `ANY`, `ALL` and `SOME`, or in brackets, with a `::` cast or not.
 pub fn expandable_placeholders(sql: &str, dialect: SqlDialect) -> Vec<bool> {
     let tokens = tokens(sql, dialect);
     let text = |i: usize| {
@@ -408,8 +408,11 @@ pub fn expandable_placeholders(sql: &str, dialect: SqlDialect) -> Vec<bool> {
             }
             "?" => {
                 let before = i.checked_sub(1).map_or("", text);
-                let item =
-                    matches!(before, "(" | "[" | ",") && matches!(text(i + 1), ")" | "]" | ",");
+                let item = matches!(before, "(" | "[" | ",")
+                    && matches!(
+                        (text(i + 1), text(i + 2)),
+                        (")" | "]" | ",", _) | (":", ":")
+                    );
                 let opener = open.last().copied().unwrap_or_default();
                 let one = text(opener) == "("
                     && opener.checked_sub(1).is_some_and(|i| one_value(text(i)));

@@ -37,7 +37,14 @@ func In(db *sqlx.DB, ids []int64, list List, joined Joined, raw []byte, doc json
 	_, _, _ = sqlx.In(`SELECT id FROM users WHERE name = ? AND email = ? AND id = ?`, joined, raw, anything)
 	_, _, _ = sqlx.In(`UPDATE kinds SET doc = ? WHERE raw = ?`, doc, &raw) // want "`doc` expands to a list"
 	_, _, _ = sqlx.In(`INSERT INTO users (id, email) VALUES (?)`, args)
+	_, _, _ = sqlx.In(`INSERT INTO users VALUES (?)`, args)
+	_, _, _ = sqlx.In(`SELECT id FROM users WHERE id IN (?::bigint)`, ids)
 	_, _, _ = sqlx.In(string(ListUsers), 1, 2)
+	var q string
+	var users []User
+	run := func() { _ = db.Select(&users, q, args...) }
+	q, args, _ = sqlx.In(`INSERT INTO users (id, email) VALUES (?) RETURNING id, email`, args)
+	run()
 }
 
 func Result(db *sqlx.DB, tx *sqlx.Tx, ids []int64, where string, again bool) {

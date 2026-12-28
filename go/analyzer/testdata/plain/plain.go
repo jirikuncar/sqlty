@@ -55,6 +55,44 @@ func Pgx(ctx context.Context, conn *pgx.Conn, pool *pgxpool.Pool, q string) {
 	_, _ = conn.Exec(ctx, "SELECT id FROM users WHERE email = @email", pgx.StrictNamedArgs{"email": "ada"})
 }
 
+type Text struct{ s string }
+
+func (t *Text) Scan(v any) error { return nil }
+
+type Node struct {
+	ID     int64
+	Parent *Node
+}
+
+type Pair struct {
+	ID   int64
+	Name *string
+}
+
+func (p *Pair) Scan(v any) error { return nil }
+
+func Generic[T any](ctx context.Context, db *sqlx.DB, pool *pgxpool.Pool, dest *T, many *[]T) {
+	_ = db.Select(dest, "SELECT id, email FROM users")
+	_ = pgxscan.Select(ctx, pool, many, "SELECT id, email FROM users")
+}
+
+func Destinations(ctx context.Context, db *sqlx.DB, pool *pgxpool.Pool) {
+	var null struct {
+		Name any
+		N2   []byte
+		N3   sql.RawBytes
+		N4   Text
+	}
+	_ = db.Get(&null, "SELECT name, name AS n2, name AS n3, name AS n4 FROM users")
+	var node Node
+	_ = db.Get(&node, `SELECT id, id AS "parent.id" FROM users`)
+	_ = db.Get(&node, `SELECT id, id AS "parent.parent.id" FROM users`) // want "column `parent.parent.id` has no field"
+	var pair Pair
+	_ = pgxscan.Get(ctx, pool, &pair, "SELECT id, name FROM users")
+	_ = pgxscan.Get(ctx, pool, &pair, "SELECT id, email FROM users") // want "column `email` has no field in plain\\.Pair, as scany"
+	_ = pgxscan.Get(ctx, pool, &pair, "SELECT email FROM users")
+}
+
 func Sqlx(ctx context.Context, db *sqlx.DB, pool *pgxpool.Pool, q string) {
 	var u User
 	_ = pgxscan.Get(ctx, pool, &u, q) // want "\\[dynamic-query\\]"

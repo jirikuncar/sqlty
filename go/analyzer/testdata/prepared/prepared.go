@@ -32,6 +32,8 @@ var Rename = sqlty.SQL[sqlty.NoRows, func(name *string, id int64)](`UPDATE users
 
 var Found = sqlty.SQL[User, func(id int64)](`SELECT id, email FROM users WHERE id = :id`)
 
+var Deleted = sqlty.SQL[sqlty.NoRows, func(id int64)](`DELETE FROM users WHERE id = @id`)
+
 const byID = `SELECT id, email FROM users WHERE id = $1`
 
 func Typed(ctx context.Context, db *sqlx.DB, tx *sqlx.Tx) {
@@ -65,7 +67,12 @@ func Typed(ctx context.Context, db *sqlx.DB, tx *sqlx.Tx) {
 	_ = found.Get(&user, User{})
 	_ = found.Get(&short, Short{})                      // want "Short\\.ID is int32" "column `email` has no field"
 	_ = found.Select(&users, map[string]any{"id": "1"}) // want "`:id` is string"
-	numbered, _ := db.PrepareNamed(string(GetUser))     // want "sqlx's Named functions bind :name placeholders, but the query numbers its parameters"
+	unnamed, _ := db.Preparex(string(Rename))           // want "the query has :name placeholders, which only sqlx's Named functions bind"
+	_, _ = unnamed.Exec(nil, 1)
+	at, _ := db.Preparex(string(Deleted)) // want "the query has @name placeholders, which only pgx's NamedArgs bind"
+	_, _ = at.Exec(1)
+	_ = at.Get(&user, 1)
+	numbered, _ := db.PrepareNamed(string(GetUser)) // want "sqlx's Named functions bind :name placeholders, but the query numbers its parameters"
 	_, _ = numbered.Exec(User{})
 }
 

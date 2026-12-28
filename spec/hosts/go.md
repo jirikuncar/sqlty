@@ -108,11 +108,11 @@ r[hosts.go.in]
 The query of `sqlx.In(query, args...)` MUST be checked as a driver call's query
 (`r[hosts.go.drivers]`), with `?` placeholders in every dialect, each argument binding one
 `?`. An argument whose static type is a slice, unless it is exactly `[]byte` or implements
-`driver.Valuer`, binds a list: its `?` MUST be an item in parentheses (an `IN` or `VALUES`
-list, a function's arguments) or of `ARRAY[...]`, and any other (`id = ?`, `id = ANY(?)`) is
-`param-count-mismatch`. Such a list has any number of items, so what counts them
-(`insert-value-count`, `argument-count-mismatch`, `column-alias-count`, `set-column-count`)
-MUST NOT be reported. A pointer to such a slice is `param-type-mismatch`, since sqlx
+`driver.Valuer`, binds a list: its `?` MUST be an item in parentheses, cast with `::` or not
+(an `IN` or `VALUES` list, a function's arguments) or of `ARRAY[...]`, and any other
+(`id = ?`, `id = ANY(?)`) is `param-count-mismatch`. Such a list has any number of items, so
+what counts them (`insert-value-count`, `insert-missing-column`, `argument-count-mismatch`,
+`column-alias-count`, `set-column-count`) MUST NOT be reported. A pointer to such a slice is `param-type-mismatch`, since sqlx
 panics on it. An argument of interface type may be either, so its `?` is not
 judged, and a call that spreads `args...` is not counted. A `SQL[R, P]` given to `sqlx.In`
 is checked for its SQL and row only, not against `P`.

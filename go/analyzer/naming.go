@@ -33,6 +33,7 @@ type mapped struct {
 	v      *types.Var
 	path   []engine.Part
 	mapper string
+	also   bool
 }
 
 func (s *scope) naming(u use) *naming {
@@ -190,7 +191,7 @@ func (by *naming) fields(st *types.Struct) ([]mapped, bool) {
 	}
 	var out []mapped
 	tagged := true
-	for queue := []queued{{st, nil, []types.Type{st}}}; len(queue) > 0; queue = queue[1:] {
+	for queue := []queued{{st, nil, nil}}; len(queue) > 0; queue = queue[1:] {
 		at := queue[0]
 		for i := range at.st.NumFields() {
 			f := at.st.Field(i)
@@ -207,7 +208,7 @@ func (by *naming) fields(st *types.Struct) ([]mapped, bool) {
 				path = append(slices.Clone(at.path), part)
 			}
 			if !f.Embedded() {
-				out = append(out, mapped{f, path, by.mapper})
+				out = append(out, mapped{v: f, path: path, mapper: by.mapper})
 				tagged = tagged && part.Tag
 			}
 			inner := f.Type()
@@ -217,14 +218,17 @@ func (by *naming) fields(st *types.Struct) ([]mapped, bool) {
 			if by.mapper == unknownMapper && scansWhole(inner) {
 				continue
 			}
-			if nested, ok := inner.Underlying().(*types.Struct); ok && !slices.ContainsFunc(at.seen, func(t types.Type) bool { return types.Identical(t, nested) }) {
-				queue = append(queue, queued{nested, path, append(slices.Clone(at.seen), nested)})
+			if nested, ok := inner.Underlying().(*types.Struct); ok && !slices.ContainsFunc(at.seen, func(t types.Type) bool { return types.Identical(t, f.Type()) }) {
+				queue = append(queue, queued{nested, path, append(slices.Clone(at.seen), f.Type())})
 			}
 		}
 	}
 	if by.also != nil {
 		others, _ := by.also.fields(st)
-		out = append(out, others...)
+		for _, other := range others {
+			other.also = true
+			out = append(out, other)
+		}
 	}
 	return out, tagged || by.mapper != unknownMapper
 }
@@ -237,6 +241,9 @@ func (s *scope) describeDest(u use) *engine.Row {
 		return nil
 	}
 	row := ptr.Elem()
+	if _, generic := row.(*types.TypeParam); generic {
+		return nil
+	}
 	library := &engine.Library{Name: by.library, Mapper: by.mapper, At: int(u.dest.Pos())}
 	if u.driver.call.Dest == "slice" {
 		slice, ok := row.Underlying().(*types.Slice)
@@ -252,7 +259,7 @@ func (s *scope) describeDest(u use) *engine.Row {
 	if m, ok := row.Underlying().(*types.Map); by.scany && ok && types.Identical(m.Key().Underlying(), types.Typ[types.String]) {
 		return nil
 	}
-	if _, generic := row.(*types.TypeParam); generic || types.IsInterface(row) {
+	if types.IsInterface(row) {
 		return nil
 	}
 	library.Judged = r == nil || !types.Identical(row, r)
@@ -261,7 +268,9 @@ func (s *scope) describeDest(u use) *engine.Row {
 	if !ok || by.whole(row) {
 		value := describe(row, map[*types.Named]bool{})
 		described.Value = &value
-		return described
+		if !ok || !by.scany {
+			return described
+		}
 	}
 	found, ok := by.fields(st)
 	if !ok {
@@ -269,7 +278,7 @@ func (s *scope) describeDest(u use) *engine.Row {
 	}
 	for _, f := range found {
 		field := describe(f.v.Type(), map[*types.Named]bool{})
-		field.Name, field.Path, field.Mapper = f.v.Name(), f.path, f.mapper
+		field.Name, field.Path, field.Mapper, field.Also = f.v.Name(), f.path, f.mapper, f.also
 		described.Fields = append(described.Fields, field)
 	}
 	return described

@@ -23,7 +23,7 @@ func (d driverCall) scans() bool {
 }
 
 func (d driverCall) judges() bool {
-	return d.call != nil && !d.does("expands-lists") && (!d.does("prepares") || d.does("named-params"))
+	return d.call != nil && !d.does("expands-lists")
 }
 
 type driverIndex struct {
