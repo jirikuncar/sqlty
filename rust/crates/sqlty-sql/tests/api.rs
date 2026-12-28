@@ -297,6 +297,10 @@ fn result_stars_leave_out_columns_the_query_names() {
     }
     for (source, dialect) in [
         ("SELECT (t.address).* FROM t", "postgres"),
+        ("SELECT id FROM t |> JOIN u ON true", "bigquery"),
+        ("SELECT COLUMNS(*)::TEXT FROM t", "duckdb"),
+        ("SELECT unnest(t) FROM t", "duckdb"),
+        ("SELECT untuple(tuple(1, 2))", "clickhouse"),
         ("DELETE FROM t RETURNING (t.address).*", "postgres"),
         ("TABLE t", "duckdb"),
         ("TABLE a.t", "duckdb"),
@@ -304,6 +308,34 @@ fn result_stars_leave_out_columns_the_query_names() {
     ] {
         assert_eq!(read(source, dialect), open, "{source}");
     }
+}
+
+#[test]
+fn result_stars_look_under_pivots() {
+    for (pivot, dialect) in [
+        ("PIVOT (count(id) FOR name IN ('a', 'b'))", "duckdb"),
+        ("UNPIVOT (v FOR n IN (id, name))", "bigquery"),
+    ] {
+        let sql = format!("SELECT id FROM (SELECT * FROM t) {pivot}");
+        assert_eq!(
+            analyzer::parse(&sql, dialect).result_stars(),
+            Some(vec!["FROM (SELECT *)".to_string()]),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn result_stars_know_recursion_without_the_keyword() {
+    let sql = "WITH r AS (SELECT 1 AS n UNION ALL SELECT r.* FROM r WHERE n < 3) SELECT n FROM r";
+    let stars = |dialect: &str| analyzer::parse(sql, dialect).result_stars();
+    for dialect in ["sqlite", "mssql", "oracle"] {
+        assert_eq!(stars(dialect), Some(vec![]), "{dialect}");
+    }
+    assert_eq!(
+        stars("postgres"),
+        Some(vec!["WITH r AS (SELECT r.*)".to_string()])
+    );
 }
 
 #[test]

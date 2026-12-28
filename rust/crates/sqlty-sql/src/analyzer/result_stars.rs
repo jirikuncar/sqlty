@@ -1,7 +1,9 @@
+use std::ops::ControlFlow;
+
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{
-    Cte, Ident, Query, Select, SelectFlavor, SelectItem, SelectItemQualifiedWildcardKind, SetExpr,
-    Statement, TableFactor,
+    visit_expressions, Cte, Expr, Ident, Query, Select, SelectFlavor, SelectItem,
+    SelectItemQualifiedWildcardKind, SetExpr, Statement, TableFactor, With,
 };
 use sqlparser::tokenizer::Span;
 
@@ -46,7 +48,7 @@ struct Walk {
 impl Walk {
     fn query(&mut self, query: &Query, reader: Reader) -> bool {
         let ctes = || query.with.iter().flat_map(|with| &with.cte_tables);
-        let recursive = query.with.as_ref().is_some_and(|with| with.recursive);
+        let recursive = (query.with.as_ref()).is_some_and(|with| recurses(with, self.dialect));
         for cte in ctes() {
             let reader = match recursive {
                 true => Reader::Recursion(&cte.alias.name),
@@ -59,7 +61,7 @@ impl Walk {
         for cte in ctes() {
             self.forget(&cte.alias.name);
         }
-        fixed
+        fixed && query.pipe_operators.is_empty()
     }
 
     fn cte(&mut self, cte: &Cte, reader: Reader) -> bool {
@@ -101,7 +103,7 @@ impl Walk {
         let items = returning(stmt).unwrap_or_default();
         let stars = stars(items);
         self.report("RETURNING", &stars);
-        stars.is_empty() && !items.iter().any(stars_row)
+        stars.is_empty() && !self.spreads(items)
     }
 
     fn select(&mut self, select: &Select, reader: Reader) -> bool {
@@ -118,7 +120,7 @@ impl Walk {
             },
         );
         open.is_empty()
-            && !select.projection.iter().any(stars_row)
+            && !self.spreads(&select.projection)
             && select.flavor != SelectFlavor::FromFirstNoSelect
     }
 
@@ -142,8 +144,32 @@ impl Walk {
                 [part] => part.as_ident().is_some_and(|name| self.is_fixed(name)),
                 _ => false,
             },
-            _ => false,
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. } => {
+                self.relation(table);
+                false
+            }
+            TableFactor::Table { args: Some(_), .. }
+            | TableFactor::TableFunction { .. }
+            | TableFactor::Function { .. }
+            | TableFactor::UNNEST { .. }
+            | TableFactor::JsonTable { .. }
+            | TableFactor::OpenJsonTable { .. }
+            | TableFactor::NestedJoin { .. }
+            | TableFactor::UnpivotExpr { .. }
+            | TableFactor::MatchRecognize { .. }
+            | TableFactor::XmlTable { .. }
+            | TableFactor::SemanticView { .. } => false,
         }
+    }
+
+    fn spreads(&self, items: &[SelectItem]) -> bool {
+        let own = matches!(
+            self.dialect,
+            SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
+        );
+        items
+            .iter()
+            .any(|item| stars_row(item) || (!own && calls_spread(item)))
     }
 
     fn is_fixed(&self, name: &Ident) -> bool {
@@ -207,4 +233,24 @@ fn is_written(star: &SelectItem) -> bool {
         SelectItem::Wildcard(options) => options.wildcard_token.0.span != Span::empty(),
         _ => true,
     }
+}
+
+const SPREADS: [&str; 4] = ["columns", "inline", "unnest", "untuple"];
+
+fn calls_spread(item: &SelectItem) -> bool {
+    let mut found = false;
+    let _: ControlFlow<()> = visit_expressions(item, |expr| {
+        found |= matches!(expr, Expr::Function(call)
+            if SPREADS.contains(&object_name(&call.name).as_str()));
+        ControlFlow::Continue(())
+    });
+    found
+}
+
+fn recurses(with: &With, dialect: SqlDialect) -> bool {
+    let keyword_optional = matches!(
+        dialect,
+        SqlDialect::Sqlite | SqlDialect::Other("mssql" | "oracle")
+    );
+    with.recursive || keyword_optional
 }
