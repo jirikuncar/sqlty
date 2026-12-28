@@ -13,8 +13,9 @@ fn accepted(sql: &str) -> Vec<usize> {
 
 #[test]
 fn a_value_is_accepted_when_each_use_takes_its_type() {
-    let cases: [(&str, &[usize]); 18] = [
+    let cases: [(&str, &[usize]); 19] = [
         ("SELECT {day} - 7 AS before, {id}", &[1, 2]),
+        ("SELECT 'a', {id}", &[2]),
         ("SELECT 1 WHERE {id}::text = 'a' OR ({id}) IS NULL", &[2]),
         ("SELECT 1 WHERE {id} IS NOT NULL", &[2]),
         ("SELECT 1 WHERE DATE '2024-01-01' > ({day} - 7)", &[1]),

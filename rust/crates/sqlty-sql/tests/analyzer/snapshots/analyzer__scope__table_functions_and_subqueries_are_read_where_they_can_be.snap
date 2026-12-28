@@ -12,7 +12,7 @@ SELECT * FROM ST_Dump(NULL) AS g
 [unsupported-syntax] `*` reads table function st_dump, which sqlty does not read the columns of
 
 SELECT * FROM (SELECT 1)
-?column?: int | ? | NonNull
+?column?: int | INT | NonNull
 
 SELECT * FROM unnest(ARRAY[1]) AS u
 u: int | INT | Nullable
