@@ -1,7 +1,8 @@
 name: Fuzz the engine
 
 # Every playground request on generated input, with overflow checks and AddressSanitizer:
-# a panic, an overflow or a stack overflow fails the run and uploads the input.
+# a panic, an overflow, a stack overflow, a timeout or running out of memory fails the run
+# and uploads the input.
 on:
   schedule:
     - cron: "41 3 * * *"
@@ -44,10 +45,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          runs=$(gh run list --workflow fuzz-rust.yml --event schedule --status completed --limit 10 --json databaseId --jq '.[].databaseId')
-          for run in $runs; do
-            if gh run download "$run" --name fuzz-corpus --dir corpus/run; then break; fi
-          done
+          run=$(gh run list --workflow fuzz-rust.yml --event schedule --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          gh run download "$run" --name fuzz-corpus --dir corpus/run || echo "No saved corpus, starting from the mdtests"
 
       - name: Seed the corpus from the mdtests
         run: python3 seed.py ../../tests/mdtest corpus/run
