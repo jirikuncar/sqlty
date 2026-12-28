@@ -295,9 +295,10 @@ and is never judged: `schema = "db/schema"` and `migrations = "db/migrations"`.
 | both | `schema` | the new statements of `migrations`, as with `migrations` only |
 
 A directory or glob is read in natural order, so `V2__init.sql` runs before
-`V10__index.sql`. Leave down migrations out with the path, such as
-`db/migrations/*.up.sql` for golang-migrate; a file that holds both its up and down
-sections, as goose writes them, is read whole. A statement is new when the baseline's
+`V10__index.sql`. Leave down migrations in their own files out with the path, such as
+`db/migrations/*.up.sql` for golang-migrate. In a goose or dbmate file, a deploy runs only
+the up sections, so SQLTy reads only those: the statements after `-- +goose Down` or in
+`-- migrate:down` are neither judged nor replayed for types. A statement is new when the baseline's
 `migrations` lack it, and it is judged against those migrations alone, never `schema`:
 a table no migration creates counts as one that exists. A baseline without
 `migrations`, such as the commit that adds the key, a snapshot saved before it or a
@@ -330,6 +331,36 @@ Each migration is judged against the migrations the baseline gives every file of
 the head checked against its database, or the baseline's database of the same name
 when no file is. A snapshot records the databases of the directories of the files it
 checked.
+
+### Migrations a tool runs in a transaction
+
+Most migration tools don't run a file statement by statement, so PostgreSQL may refuse a
+statement that works in `psql`, and locks last to the end of the file.
+
+| File | How SQLTy judges it |
+|---|---|
+| goose | each file in a transaction, unless it has a `-- +goose NO TRANSACTION` line; then statement by statement, but statements on one line or in one `StatementBegin` block as one query |
+| dbmate | each `-- migrate:up` section in a transaction; with `transaction:false`, as one query |
+| `migration-tool = "sqlx"` | each file in a transaction; one that starts with `-- no-transaction`, as one query |
+| `migration-tool = "golang-migrate"` | each file as one query |
+| any other | statement by statement, following `BEGIN` and `COMMIT` |
+
+goose and dbmate files carry their markers, so they need no key. For sqlx and golang-migrate,
+set [`migration-tool`](../reference/configuration.md#migration-tool). PostgreSQL runs one
+query of several statements as a transaction, so a statement such as
+`CREATE INDEX CONCURRENTLY` works there only alone, without a `SET lock_timeout` above it:
+
+```toml
+[tool.sqlty]
+migration-tool = "golang-migrate"
+```
+
+```text
+migrations/0042_index.sql:2: [concurrently-in-transaction] PostgreSQL refuses `CONCURRENTLY` inside a transaction block, and golang-migrate sends this file as one query, which runs as a transaction: keep the statement alone in its file (migration: a statement the working tree runs that origin/main does not have)
+```
+
+With golang-migrate's `x-multi-statement=true`, each statement runs on its own: leave the key
+unset.
 
 ## Baselines without git history
 

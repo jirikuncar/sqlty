@@ -34,6 +34,7 @@ Danilchenko
 dataclass
 dataclasses
 Datatypes
+dbmate
 dbt
 Dependabot
 dicts

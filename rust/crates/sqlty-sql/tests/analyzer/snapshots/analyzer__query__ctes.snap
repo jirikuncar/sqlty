@@ -15,4 +15,4 @@ WITH x AS (SELECT id FROM a) SELECT id FROM x UNION SELECT id FROM b
 id: int | BIGINT | Nullable
 
 WITH x AS (SELECT 1) SELECT * FROM x
-?column?: int | ? | NonNull
+?column?: int | INT | NonNull

@@ -188,7 +188,7 @@ mod tests {
         let sorted = &c.index.relations;
         assert_eq!(sorted.by_key.len(), c.relations.len());
         assert_eq!(sorted.by_name.len(), c.relations.len());
-        for key in c.relations.keys() {
+        for key in c.relations.keys().filter(|key| key.starts_with("public.")) {
             let sources = usize::from(c.sources.contains_key(key));
             assert_eq!(Arc::strong_count(key), 3 + sources, "{key}");
         }

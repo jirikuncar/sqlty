@@ -162,7 +162,7 @@ CREATE TABLE view (a INT);
 
 ```sql
 SELECT * FROM mv
--- columns: x: int (None)
+-- columns: x: int (INT)
 ```
 
 ```sql

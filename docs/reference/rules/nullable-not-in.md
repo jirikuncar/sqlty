@@ -47,6 +47,18 @@ q = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE id NOT IN (SELECT user_id
 r = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE id NOT IN (SELECT id FROM orders)")
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+Of those that fit the same part of the SQL, the first is reported:
+
+- a condition `<value> NOT IN (SELECT <column>)`
+    - `<column>` is a column that can be null
+- a condition `<value> NOT IN (<list>)`
+    - `<list>` is a list with a `NULL`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 `2 NOT IN (1, NULL)` is NULL, not true, so once the subquery returns one NULL the query

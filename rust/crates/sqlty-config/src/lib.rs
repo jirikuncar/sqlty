@@ -24,6 +24,7 @@ use toml::{Table, Value};
 
 use sqlty_rules::{Group, Rule, Severity};
 use sqlty_sql::analyzer::Versions;
+use sqlty_sql::migrations::MigrationTool;
 use sqlty_sql::Dialect;
 
 /// The files a host looks for in each directory, in this order; the closest one with a
@@ -31,7 +32,7 @@ use sqlty_sql::Dialect;
 pub const CONFIG_FILES: [&str; 3] = ["sqlty.toml", "pyproject.toml", "Cargo.toml"];
 
 /// Keys of `[tool.sqlty]` that are not file discovery; see also [`DISCOVERY_KEYS`].
-pub const TOOL_KEYS: [&str; 27] = [
+pub const TOOL_KEYS: [&str; 28] = [
     "dialect",
     "version",
     "driver",
@@ -39,6 +40,7 @@ pub const TOOL_KEYS: [&str; 27] = [
     "python-version",
     "schema",
     "migrations",
+    "migration-tool",
     "queries",
     "query-format",
     "rules",
@@ -96,11 +98,12 @@ pub const OVERRIDE_KEYS: [&str; 3] = ["include", "exclude", "rules"];
 
 /// Keys of a `[tool.sqlty.databases.NAME]` table: what names a catalog, and the files it
 /// applies to. The rest of `[tool.sqlty]` is shared by every database.
-pub const DATABASE_KEYS: [&str; 12] = [
+pub const DATABASE_KEYS: [&str; 13] = [
     "dialect",
     "version",
     "schema",
     "migrations",
+    "migration-tool",
     "queries",
     "query-format",
     "rules",
@@ -240,6 +243,15 @@ pub fn validate(mut table: Table, source: &str) -> Result<Config, InvalidConfig>
         return fail(format!(
             "[tool.sqlty] python-version must be one of: {}",
             PYTHON_VERSIONS.join(", ")
+        ));
+    }
+    if table
+        .get("migration-tool")
+        .is_some_and(|tool| tool.as_str().and_then(MigrationTool::parse).is_none())
+    {
+        return fail(format!(
+            "[tool.sqlty] migration-tool must be one of: {}",
+            MigrationTool::NAMES.join(", ")
         ));
     }
     let drivers: Vec<&str> = sqlty_drivers::valued(sqlty_drivers::Language::Python)

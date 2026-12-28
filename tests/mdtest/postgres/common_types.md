@@ -51,7 +51,7 @@ SELECT COALESCE(dt, ts), COALESCE(ts, tz), COALESCE(dt, tz) FROM t
 SELECT COALESCE(n, '1'), COALESCE(v, 'x'), COALESCE(NULL, 1), COALESCE(a, ARRAY[1]) FROM t
 -- columns: coalesce: decimal.Decimal (DECIMAL(10, 2))
 -- columns: coalesce: str (VARCHAR(10))
--- columns: coalesce: typing.Literal[1] (None)
+-- columns: coalesce: typing.Literal[1] (INT)
 -- columns: coalesce: list[int] (ARRAY<INT>)
 
 -- `GREATEST` and `LEAST` resolve the same way.
@@ -71,7 +71,7 @@ SELECT CASE WHEN i > 1 THEN 1 ELSE 2.5 END, CASE WHEN i > 1 THEN i ELSE b END, C
 -- columns: case: decimal.Decimal (DECIMAL)
 -- columns: b: int (BIGINT)
 -- columns: tx: str (TEXT)
--- columns: case: typing.Literal[1] | None (None)
+-- columns: case: typing.Literal[1] | None (INT)
 ```
 
 ### The ELSE result comes first
@@ -101,12 +101,12 @@ VALUES (1, 'a'), (2.5, 'b')
 -- columns: column2: typing.Literal['a', 'b'] (None)
 
 VALUES (1, NULL), (2, 'b')
--- columns: column1: typing.Literal[1, 2] (None)
+-- columns: column1: typing.Literal[1, 2] (INT)
 -- columns: column2: typing.Literal['b'] | None (None)
 
 SELECT x, y FROM (VALUES (1, 2), (3, 4)) AS v (x, y)
--- columns: x: typing.Literal[1, 3] (None)
--- columns: y: typing.Literal[2, 4] (None)
+-- columns: x: typing.Literal[1, 3] (INT)
+-- columns: y: typing.Literal[2, 4] (INT)
 
 -- Set operations
 -- An untyped literal takes the type of the other branch.
@@ -125,8 +125,8 @@ SELECT s + 1, s + s, s + b FROM t
 
 -- PostgreSQL reads an integer literal too big for a `bigint` as `numeric`.
 SELECT 9223372036854775807, 9223372036854775808, 9223372036854775808 + i FROM t
--- columns: ?column?: int (None)
--- columns: ?column?: decimal.Decimal (None)
+-- columns: ?column?: int (BIGINT)
+-- columns: ?column?: decimal.Decimal (DECIMAL)
 -- columns: ?column?: decimal.Decimal (DECIMAL)
 
 -- Operators
@@ -168,7 +168,7 @@ SELECT 1 + dt, dt + '10:00'::time, '10:00'::time + INTERVAL '1 hour', '10:00'::t
 SELECT ts AT TIME ZONE 'UTC', tz AT TIME ZONE 'UTC', 1e3, ts AT TIME ZONE NULL FROM t
 -- columns: timezone: datetime.datetime (TIMESTAMPTZ)
 -- columns: timezone: datetime.datetime (TIMESTAMP)
--- columns: ?column?: decimal.Decimal (None)
+-- columns: ?column?: decimal.Decimal (DECIMAL)
 -- columns: timezone: datetime.datetime | None (TIMESTAMPTZ)
 
 -- A date, a string literal and `NULL` have no `AT TIME ZONE` of their own: PostgreSQL

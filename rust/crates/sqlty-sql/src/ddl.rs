@@ -416,9 +416,16 @@ impl Statement<'_> {
     }
 
     pub(crate) fn normalized(&self) -> String {
+        let mut text = String::new();
+        self.normalize_into(&mut text);
+        text
+    }
+
+    pub(crate) fn normalize_into(&self, text: &mut String) {
         let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-        let mut text = String::with_capacity(self.size() + self.pieces.len());
-        for token in self.tokens() {
+        text.clear();
+        text.reserve(self.size() + self.pieces.len());
+        for (_, token) in self.pieces.iter().filter(|p| significant(p)) {
             let start = text.len();
             text.push_str(token);
             if token.bytes().all(word) {
@@ -426,15 +433,12 @@ impl Statement<'_> {
             }
             text.push(' ');
         }
-        text
     }
 
     pub(crate) fn tokens(&self) -> Vec<&str> {
-        self.pieces
-            .iter()
-            .filter(|p| significant(p))
-            .map(|p| p.1)
-            .collect()
+        let mut tokens = Vec::with_capacity(self.pieces.len());
+        tokens.extend(self.pieces.iter().filter(|p| significant(p)).map(|p| p.1));
+        tokens
     }
 
     pub(crate) fn range_in(&self, sql: &str) -> Option<std::ops::Range<usize>> {

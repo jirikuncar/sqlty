@@ -222,7 +222,7 @@ impl TableRelation {
 
 #[derive(Clone, Debug)]
 enum Relation {
-    Table(Box<TableRelation>),
+    Table(Arc<TableRelation>),
     View(Vec<Column>),
     Unknown,
 }
@@ -626,6 +626,10 @@ impl TypeOverrides {
             && self.tenancy.is_none()
     }
 
+    fn types_nothing(&self) -> bool {
+        self.types.is_empty() && self.columns.is_empty() && self.linked.is_empty()
+    }
+
     /// The dotted names in the Python types of the `table.column` entries.
     pub fn column_types(&self) -> impl Iterator<Item = &str> {
         let types = self.columns.values();
@@ -713,6 +717,11 @@ fn base_name(sql_type: &str) -> &str {
 }
 
 const BUILTIN_SCHEMAS: [&str; 2] = ["pg_catalog", "information_schema"];
+
+fn is_builtin(key: &str) -> bool {
+    key.split_once('.')
+        .is_some_and(|(schema, _)| BUILTIN_SCHEMAS.contains(&schema))
+}
 
 impl Catalog {
     fn norm<'a>(&self, name: &'a str) -> &'a str {
@@ -869,10 +878,7 @@ impl Catalog {
     pub(crate) fn is_unmodelled_system_relation(&self, name: &str) -> bool {
         self.postgres
             && self.find(name).is_none()
-            && match name.split_once('.') {
-                Some((schema, _)) => BUILTIN_SCHEMAS.contains(&schema),
-                None => name.starts_with("pg_"),
-            }
+            && (is_builtin(name) || !name.contains('.') && name.starts_with("pg_"))
     }
 
     pub(crate) fn user_type(&self, name: &str) -> Option<&UserType> {
@@ -1150,6 +1156,7 @@ mod tests {
 
     #[test]
     fn test_functions_and_noop_alters_do_not_rebuild_the_catalog() {
+        let _ = pg("");
         resolve::BUILDS.with(|count| count.set(0));
         let _ = pg("CREATE TABLE t (id int);
             CREATE VIEW v1 AS SELECT id FROM t;

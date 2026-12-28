@@ -5,14 +5,67 @@ use sqlty_rules::Rule;
 
 mod automaton;
 
-const CONDITIONS: [(Subject, &str, &str); 7] = [
+const CONDITIONS: [(Subject, &str, &str); 25] = [
     (Subject::Column, "name", "primary-key"),
     (Subject::Column, "name", "identity"),
     (Subject::Column, "name", "scalar"),
     (Subject::Check, "expr", "always-true"),
     (Subject::Statement, "table", "existing"),
-    (Subject::Statement, "table", "referencing"),
+    (Subject::Action, "table", "referencing"),
     (Subject::Statement, "tables", "referenced"),
+    (Subject::Action, "column", "unproven"),
+    (Subject::Action, "partition", "unproven"),
+    (Subject::Partition, "default", "unproven"),
+    (Subject::Action, "new", "converted"),
+    (Subject::Action, "new", "stored-differently"),
+    (Subject::Query, "expr", "true-by-accident"),
+    (Subject::Policy, "expr", "true"),
+    (Subject::Statement, "table", "unbatched"),
+    (Subject::Statement, "table", "refilled"),
+    (Subject::Write, "column", "not-null"),
+    (Subject::Write, "value", "null"),
+    (Subject::Write, "value", "nullable"),
+    (Subject::Write, "value", "unlisted"),
+    (Subject::Condition, "value", "unlisted"),
+    (Subject::Condition, "column", "nullable"),
+    (Subject::Condition, "list", "holding-null"),
+    (Subject::Condition, "column", "indexed"),
+    (Subject::Condition, "pattern", "open"),
+];
+
+const FACTS: [(Subject, &str); 11] = [
+    (Subject::Statement, "locking"),
+    (Subject::Action, "locking"),
+    (Subject::Statement, "in-transaction"),
+    (Subject::Action, "in-transaction"),
+    (Subject::Statement, "unpartitioned"),
+    (Subject::Statement, "every-table"),
+    (Subject::Action, "held"),
+    (Subject::Action, "run-by-tool"),
+    (Subject::Action, "volatile-default"),
+    (Subject::Action, "unclassified-default"),
+    (Subject::Policy, "permissive"),
+];
+
+const GIVEN: [(Subject, &str); 18] = [
+    (Subject::Column, "type"),
+    (Subject::Expression, "found"),
+    (Subject::Statement, "locks"),
+    (Subject::Statement, "them"),
+    (Subject::Action, "lock"),
+    (Subject::Partition, "lock"),
+    (Subject::Action, "held"),
+    (Subject::Action, "call"),
+    (Subject::Action, "type"),
+    (Subject::Action, "using"),
+    (Subject::Write, "listed"),
+    (Subject::Write, "values"),
+    (Subject::Condition, "values"),
+    (Subject::Condition, "read"),
+    (Subject::Condition, "wildcard"),
+    (Subject::Condition, "index"),
+    (Subject::Statement, "remedy"),
+    (Subject::Action, "remedy"),
 ];
 
 const NESTED: &str = "nested";
@@ -32,6 +85,8 @@ struct Entry {
     among: BTreeMap<String, Filter>,
     #[serde(default)]
     except: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    when: Vec<String>,
     #[serde(default)]
     contains: Vec<String>,
     #[serde(default)]
@@ -70,12 +125,22 @@ enum Subject {
     Grant,
     Function,
     Expression,
+    Action,
+    Partition,
+    Policy,
+    Write,
+    Condition,
 }
 
 impl Subject {
-    fn of(head: &str) -> Subject {
+    fn of(head: &str, parts: &[Part]) -> Subject {
         match head {
-            "copy" | "set" => Subject::Query,
+            "alter" if parts.get(1) == Some(&Part::Word("table".to_string())) => Subject::Action,
+            "partition" => Subject::Partition,
+            "policy" => Subject::Policy,
+            "write" => Subject::Write,
+            "condition" => Subject::Condition,
+            "copy" | "set" | "query" => Subject::Query,
             "column" => Subject::Column,
             "check" => Subject::Check,
             "grant" => Subject::Grant,
@@ -188,7 +253,7 @@ impl Entry {
         let Some(Part::Word(head)) = parts.first() else {
             return Err("a pattern starts with a word".to_string());
         };
-        let subject = Subject::of(head);
+        let subject = Subject::of(head, &parts);
         let calls = subject == Subject::Expression;
         let contains = match calls {
             true => Vec::new(),
@@ -220,17 +285,17 @@ impl Entry {
             Filter::Values(values) => Some(values),
             Filter::Named(_) => None,
         });
-        if values.flatten().any(|value| value.contains('*') != calls) {
+        if values
+            .clone()
+            .flatten()
+            .any(|value| value.contains('*') != calls)
+        {
             return Err(
                 "`where` lists parts of a name, as `*x*`, in `compare` and `assign` only"
                     .to_string(),
             );
         }
-        let listed = self.among.values().filter_map(|filter| match filter {
-            Filter::Values(values) => Some(values),
-            Filter::Named(_) => None,
-        });
-        let mut listed = listed.chain(self.except.values()).flatten();
+        let mut listed = values.chain(self.except.values()).flatten();
         if let Some(value) = listed.find(|value| value.contains(char::is_whitespace)) {
             return Err(format!("`{value}`: a wildcard matches one word"));
         }
@@ -244,12 +309,7 @@ impl Entry {
                 "`where.{name}` already lists the values of `except.{name}`"
             ));
         }
-        if self.fix.is_some() && !rule.fixable() {
-            return Err("the rule's page is not `fixable`".to_string());
-        }
-        if self.fix.is_some() && subject != Subject::Column {
-            return Err("only a column has a type to fix".to_string());
-        }
+        self.fixes(rule, subject)?;
         let bound = |wanted: &str| {
             let named = |part: &Part| matches!(part, Part::Any { name, .. } if name == wanted);
             let at = parts.iter().position(named)?;
@@ -257,8 +317,9 @@ impl Entry {
         };
         let message = message(&self.message, |name| match (name, bound(name)) {
             (_, Some((at, values))) => Some(format!("Value::Part({at}, &{values:?})")),
-            ("type", _) if subject == Subject::Column => Some("Value::Given".to_string()),
-            ("found", _) if calls => Some("Value::Given".to_string()),
+            (name, _) if GIVEN.contains(&(subject, name)) => {
+                Some(format!("Given::{}", capitalized(name)))
+            }
             ("found", _) if !contains.is_empty() => Some("Value::Found".to_string()),
             ("statement", _) if subject == Subject::Query => Some("Value::Statement".to_string()),
             _ => None,
@@ -284,6 +345,16 @@ impl Entry {
             );
         }
         Ok(pattern)
+    }
+
+    fn fixes(&self, rule: Rule, subject: Subject) -> Result<(), String> {
+        match self.fix {
+            Some(_) if !rule.fixable() => Err("the rule's page is not `fixable`".to_string()),
+            Some(_) if subject != Subject::Column => {
+                Err("only a column has a type to fix".to_string())
+            }
+            _ => Ok(()),
+        }
     }
 
     fn parts(&self, shape: &str) -> Vec<Part> {
@@ -330,6 +401,13 @@ impl Entry {
             Filter::Named(name) => Some((on, name)),
             Filter::Values(_) => None,
         });
+        let facts = self.when.iter().map(|name| {
+            let known = FACTS
+                .iter()
+                .find(|(of, known)| *of == subject && known == name);
+            let known = known.map(|(_, known)| *known);
+            known.ok_or_else(|| format!("unknown condition `{name}` in `when`"))
+        });
         named
             .map(|(on, name)| {
                 CONDITIONS
@@ -338,6 +416,7 @@ impl Entry {
                     .map(|(.., known)| *known)
                     .ok_or_else(|| format!("unknown condition `{name}` of `__{on}`"))
             })
+            .chain(facts)
             .collect()
     }
 }
@@ -352,10 +431,8 @@ impl Pattern {
     }
 
     fn reads(&self) -> String {
-        let excepts = |part: &Part| matches!(part, Part::Any { except, .. } if !except.is_empty());
-        let mut parts = self.parts.iter().chain(self.contains.iter().flatten());
         let whole = ["Value::Found", "Value::Statement"];
-        if whole.iter().any(|value| self.message.contains(value)) || parts.any(excepts) {
+        if whole.iter().any(|value| self.message.contains(value)) {
             return "usize::MAX".to_string();
         }
         let named = |at: &usize| self.message.contains(&format!("Value::Part({at},"));
@@ -443,7 +520,12 @@ fn message(text: &str, value: impl Fn(&str) -> Option<String>) -> Result<String,
         let (name, rest) = chunk.split_once('}').ok_or("a `{` without a `}`")?;
         let lower = name.to_lowercase();
         let value = value(&lower).ok_or_else(|| format!("nothing binds `{{{name}}}`"))?;
-        let kind = if lower == name { "Value" } else { "Capitals" };
+        let kind = match (value.starts_with("Given::"), lower == name) {
+            (true, true) => "Given",
+            (true, false) => return Err(format!("`{{{name}}}` is not in capitals")),
+            (false, true) => "Value",
+            (false, false) => "Capitals",
+        };
         pieces.push(format!("Piece::{kind}({value})"));
         if !rest.is_empty() {
             pieces.push(format!("Piece::Text({rest:?})"));
@@ -481,10 +563,21 @@ fn labelled(call: &str) -> String {
     words.collect()
 }
 
+fn capitalized(name: &str) -> String {
+    let (initial, rest) = name.split_at(1);
+    initial.to_uppercase() + rest
+}
+
 fn generate(patterns: &[Pattern]) -> String {
-    let mut code = String::new();
-    let conditions = CONDITIONS.iter().map(|(.., name)| *name).chain([NESTED]);
-    let conditions: Vec<String> = conditions
+    let given: BTreeSet<String> = GIVEN.iter().map(|(_, name)| capitalized(name)).collect();
+    let given = given.into_iter().collect::<Vec<_>>().join(", ");
+    let mut code =
+        format!("#[derive(Clone, Copy, PartialEq)]\npub(crate) enum Given {{ {given} }}\n\n");
+    let conditions = CONDITIONS.iter().map(|(.., name)| *name);
+    let conditions = conditions
+        .chain(FACTS.iter().map(|(_, name)| *name))
+        .chain([NESTED]);
+    let conditions: BTreeSet<String> = conditions
         .map(|name| name.replace('-', "_").to_uppercase())
         .collect();
     for (bit, name) in conditions.iter().enumerate() {

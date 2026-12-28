@@ -708,6 +708,29 @@ fn unknown_type_keeps_a_column_named_like_the_language() {
 }
 
 #[test]
+fn an_integer_literal_has_the_type_the_server_gives_it() {
+    let sql = "SELECT 1 AS a, 3000000000 AS b, sum(3000000000) AS c";
+    let types = |language: &str| -> Vec<Value> {
+        let answer = ask(&json!({"op": "query", "sql": sql, "language": language}));
+        let columns = answer["columns"].as_array().expect("columns");
+        columns.iter().map(|c| c["type"].clone()).collect()
+    };
+    assert_eq!(types("go"), ["int32", "int64", "pgtype.Numeric"]);
+    assert_eq!(types("python"), ["int", "int", "decimal.Decimal"]);
+}
+
+#[test]
+fn a_literal_without_a_sql_type_keeps_its_typescript_type() {
+    let sql = "SELECT 1 AS a, CASE WHEN id > 1 THEN 1 ELSE 2 END AS b, 'x' AS c FROM users";
+    let answer = ask(
+        &json!({"op": "query", "sql": sql, "schema": SCHEMA, "dialect": "mysql", "typescript": {}}),
+    );
+    let columns = answer["columns"].as_array().expect("columns");
+    let types: Vec<_> = columns.iter().map(|c| c["type"].clone()).collect();
+    assert_eq!(types, ["number", "number", "'x'"]);
+}
+
+#[test]
 fn go_types_are_those_the_driver_of_the_dialect_uses() {
     let schema = "CREATE TYPE feeling AS ENUM ('ok'); CREATE TABLE t (id BIGINT NOT NULL, name TEXT, price DECIMAL, at POINT, \
         mood feeling, tags TEXT[], ok BOOLEAN NOT NULL);";
@@ -1096,4 +1119,28 @@ fn every_typescript_and_go_value_entry_types_a_column() {
         };
         assert_eq!(found, &expected, "{entry}");
     }
+}
+
+#[test]
+fn query_does_not_replay_a_down_section_of_a_joined_schema() {
+    let schema = [
+        "-- +goose Up\nCREATE TABLE users (id INTEGER);\n-- +goose Down\nDROP TABLE users;",
+        "-- +goose Up\nALTER TABLE users ADD nick TEXT;\n-- +goose Down\nALTER TABLE users DROP nick;",
+    ]
+    .join(";\n");
+    let sql = "SELECT nick FROM users";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema}));
+    assert_eq!(answer["diagnostics"], json!([]));
+}
+
+#[test]
+fn query_reads_each_schema_file_by_its_own_markers() {
+    let schema = [
+        "-- +goose Up\nCREATE TABLE users (id INTEGER);\n-- +goose Down\nDROP TABLE users;",
+        "ALTER TABLE users ADD nick TEXT;",
+        "-- +goose Down\nALTER TABLE users ADD bio TEXT;",
+    ];
+    let sql = "SELECT nick, bio FROM users";
+    let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema}));
+    assert_eq!(answer["diagnostics"], json!([]));
 }

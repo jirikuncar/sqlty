@@ -1,0 +1,37 @@
+[[pattern]]
+match = ["CREATE INDEX __rest", "CREATE UNIQUE INDEX __rest"]
+when = ["locking", "unpartitioned"]
+message = "{locks} until the index is built: create it `CONCURRENTLY`"
+
+[[pattern]]
+match = "DROP INDEX __rest"
+when = ["locking"]
+message = "{locks}, and while `DROP INDEX` waits for it, every query of the table waits behind it: drop it `CONCURRENTLY`"
+
+[[pattern]]
+match = "REFRESH MATERIALIZED VIEW __rest"
+when = ["locking"]
+message = "{locks} until it finishes: refresh it `CONCURRENTLY`, which needs a unique index on the view"
+
+[[pattern]]
+match = "REINDEX __rest"
+when = ["locking"]
+message = "{locks} until it finishes: reindex `CONCURRENTLY`"
+
+[[pattern]]
+match = "ALTER TABLE __table DETACH PARTITION __partition __rest"
+when = ["locking"]
+lacks = ["CONCURRENTLY"]
+message = "{lock} until `DETACH PARTITION` finishes: detach it `CONCURRENTLY`"
+
+[[pattern]]
+match = ["ALTER TABLE __table ADD UNIQUE __rest", "ALTER TABLE __table ADD PRIMARY KEY __rest"]
+when = ["locking"]
+lacks = ["USING INDEX"]
+message = "{lock} while the constraint builds its index: `CREATE UNIQUE INDEX CONCURRENTLY`, then add the constraint `USING INDEX`"
+
+[[pattern]]
+match = "ALTER TABLE __table ADD COLUMN __column __type __rest"
+when = ["locking"]
+contains = ["UNIQUE", "PRIMARY KEY"]
+message = "{lock} while the constraint builds its index: `CREATE UNIQUE INDEX CONCURRENTLY`, then add the constraint `USING INDEX`"
