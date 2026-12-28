@@ -30,7 +30,9 @@ CREATE TABLE teams (id INTEGER NOT NULL, owner_id INTEGER NOT NULL);
 Flags a `*` or qualified `t.*` that shapes the result of a query whose
 columns come from a schema: in the `SELECT` list, in `RETURNING`, or in a
 CTE the query reads. Stars that don't shape the result, such as
-`EXISTS (SELECT * ...)` or `count(*)`, are not reported.
+`EXISTS (SELECT * ...)` or `count(*)`, are not reported. Nor is a star in a
+CTE when the query already lists its columns: `spent.*`, where `spent` is an
+earlier CTE or a subquery that names each column.
 
 ## Why is this bad?
 
@@ -50,6 +52,15 @@ r = SQL[tuple[int, str, int]]("--sql\nSELECT u.*, t.id FROM users u JOIN teams t
 s = SQL[tuple[int, str]]("--sql\nDELETE FROM users WHERE id = 1 RETURNING *")
 # error: [select-star] "WITH u AS (SELECT *) used — expand to explicit column list"
 t = SQL[tuple[int]]("--sql\nWITH u AS (SELECT * FROM users) SELECT id FROM u")
+```
+
+This query only names columns, so `mine.*` cannot change:
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[int]]("--sql\nWITH mine AS (SELECT id FROM users), kept AS (SELECT mine.* FROM mine) SELECT id FROM kept")
 ```
 
 ## Fix

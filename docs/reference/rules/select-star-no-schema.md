@@ -13,7 +13,8 @@ Default severity: **error**
 
 ## What it does
 
-Flags `SELECT *` when no schema is configured.
+Flags `SELECT *` when no schema is configured. A star that
+[`select-star`](select-star.md) accepts in a CTE is accepted here too.
 
 ## Why is this bad?
 

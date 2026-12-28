@@ -20,6 +20,16 @@ t = SQL[UNTYPED]("--sql\nSELECT id::INTEGER, * FROM users")
 u = SQL[tuple[int, str]]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 ```
 
+A CTE's star over [explicit columns](#a-ctes-star-over-explicit-columns) needs no schema.
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int]]("--sql\nWITH s AS (SELECT 1 AS n), r AS (SELECT s.* FROM s) SELECT n FROM r")
+# error: [select-star-no-schema] "WITH r AS (SELECT *) used but no schema available"
+b = SQL[tuple[int]]("--sql\nWITH r AS (SELECT * FROM users) SELECT id::INTEGER FROM r")
+```
+
 ## With a schema
 
 ```toml
@@ -38,8 +48,8 @@ CREATE TABLE orders (id INTEGER NOT NULL, user_id INTEGER NOT NULL);
 A qualified `u.*`, a star after other columns, and lowercase or extra whitespace are all stars.
 The diagnostic names the stars of each clause. `RETURNING *` shapes the row type of `INSERT`,
 `UPDATE` and `DELETE` like `SELECT *` does. A CTE's columns flow into the query that reads it,
-so a star there changes the result as much as one in the outer `SELECT`, including a
-data-modifying CTE's `RETURNING *`. A star in `EXISTS` or `count(*)` does not shape the row type.
+so a star over a table there changes the result as much as one in the outer `SELECT`, including
+a data-modifying CTE's `RETURNING *`. A star in `EXISTS` or `count(*)` does not shape the row type.
 
 ```python
 from sqlty import SQL
@@ -75,4 +85,71 @@ p = SQL[tuple[int, str]]("--sql\nWITH u AS (SELECT u.* FROM users u) SELECT * FR
 stale = SQL[tuple[str, str]]("--sql\nselect * FROM users")
 q = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE EXISTS (SELECT * FROM users)")
 r = SQL[tuple[int]]("--sql\nSELECT count(*)::INTEGER FROM users")
+```
+
+### A CTE's star over explicit columns
+
+A star in a CTE is not reported when the query itself lists every column it stands for: each
+relation it reads is an earlier CTE or a derived table whose columns are explicit. The outer
+`SELECT` still reports every star, because that star is the row type.
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int, int]]("""--sql
+    WITH spent AS (SELECT user_id, count(*)::INT AS n FROM orders GROUP BY user_id),
+    ranked AS (SELECT spent.*, rank() OVER (ORDER BY n DESC)::INT AS position FROM spent)
+    SELECT user_id, position FROM ranked""")
+b = SQL[tuple[int]]("--sql\nWITH s AS (SELECT id FROM users), r AS (SELECT * FROM s), q AS (SELECT r.* FROM r) SELECT id FROM q")
+c = SQL[tuple[int]]("--sql\nWITH s AS (SELECT id FROM users), r AS (SELECT x.* FROM s x) SELECT id FROM r")
+d = SQL[tuple[int]]("--sql\nWITH r AS (SELECT d.* FROM (SELECT id FROM users) d) SELECT id FROM r")
+e = SQL[tuple[int]]("--sql\nWITH s AS (SELECT id FROM users), r AS (SELECT s.* FROM s JOIN orders o ON o.user_id = s.id) SELECT id FROM r")
+f = SQL[tuple[int]]("--sql\nWITH s AS (VALUES (1), (2)), r AS (SELECT * FROM s) SELECT column1 FROM r")
+g = SQL[tuple[int]]("--sql\nWITH s AS (INSERT INTO users (id, name) VALUES (1, 'a') RETURNING id), r AS (SELECT * FROM s) SELECT id FROM r")
+h = SQL[tuple[int]]("--sql\nWITH r AS (WITH s AS (SELECT id FROM users) SELECT * FROM s) SELECT id FROM r")
+i = SQL[tuple[int]]("--sql\nWITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT r.* FROM r WHERE n < 0) SELECT n FROM r")
+# error: [select-star] "SELECT * used — expand to explicit column list"
+j = SQL[tuple[int]]("--sql\nWITH s AS (SELECT id FROM users), r AS (SELECT * FROM s) SELECT * FROM r")
+```
+
+### A CTE's star that reaches a table
+
+A star is reported when any column it stands for comes from a table or view, however many stars,
+CTEs or derived tables lie between, and so is each star on the way. `TABLE t` is `SELECT * FROM t`,
+a CTE named after the table it reads is still a star over the table, and a CTE's column aliases
+rename its first columns without fixing how many there are.
+
+```python
+from sqlty import SQL
+
+# error: [select-star] "WITH s AS (SELECT *) and WITH r AS (SELECT s.*) used — expand to explicit column list"
+a = SQL[tuple[int]]("--sql\nWITH s AS (SELECT * FROM users), r AS (SELECT s.* FROM s) SELECT id FROM r")
+# error: [select-star] "WITH r AS (SELECT d.*) used — expand to explicit column list"
+b = SQL[tuple[int]]("--sql\nWITH r AS (SELECT d.* FROM (SELECT * FROM users) d) SELECT id FROM r")
+# error: [select-star] "WITH r AS (SELECT *) used — expand to explicit column list"
+c = SQL[tuple[str]]("--sql\nWITH s AS (SELECT id AS sid FROM users), r AS (SELECT * FROM s JOIN users u ON u.id = s.sid) SELECT name FROM r")
+# error: [select-star] "WITH r AS (SELECT s.*) used — expand to explicit column list"
+d = SQL[tuple[int]]("--sql\nWITH s AS (TABLE users), r AS (SELECT s.* FROM s) SELECT id FROM r")
+# error: [select-star] "WITH users AS (SELECT *) used — expand to explicit column list"
+e = SQL[tuple[int]]("--sql\nWITH users AS (SELECT * FROM users) SELECT id FROM users")
+# error: [select-star] "WITH s AS (SELECT *) and WITH r AS (SELECT s.*) used — expand to explicit column list"
+f = SQL[tuple[int]]("--sql\nWITH s(x) AS (SELECT * FROM users), r AS (SELECT s.* FROM s) SELECT x FROM r")
+# error: [select-star] "WITH s AS (RETURNING *) and WITH r AS (SELECT *) used — expand to explicit column list"
+g = SQL[tuple[int]]("--sql\nWITH s AS (INSERT INTO users (id, name) VALUES (1, 'a') RETURNING *), r AS (SELECT * FROM s) SELECT id FROM r")
+# error: [select-star] "WITH r AS (SELECT *) and WITH r AS (SELECT r.*) used — expand to explicit column list"
+h = SQL[tuple[int]]("--sql\nWITH RECURSIVE r AS (SELECT * FROM users UNION ALL SELECT r.* FROM r WHERE id < 0) SELECT id FROM r")
+# error: [select-star] "WITH r AS (SELECT public.users.*) used — expand to explicit column list"
+i = SQL[tuple[int]]("--sql\nWITH users AS (SELECT 1 AS n), r AS (SELECT public.users.* FROM public.users) SELECT r.id FROM r JOIN users ON users.n = r.id")
+```
+
+### A derived table's own star
+
+A star inside a derived table is not reported; the star that reads the derived table is.
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int]]("--sql\nSELECT d.id FROM (SELECT * FROM users) d")
+# error: [select-star] "SELECT d.* used — expand to explicit column list"
+b = SQL[tuple[int, str]]("--sql\nSELECT d.* FROM (SELECT * FROM users) d")
 ```
