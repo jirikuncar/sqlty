@@ -21,6 +21,7 @@ users write against, editor and runtime glue, and calls to the engine. SQL and t
 mapping, placeholders, offsets between a query and its source, severities and diagnostics
 MUST live in the engine.
 Verified by: tests/hosts.test.mjs
+Status: divergent (D11)
 
 r[hosts.answers]
 A host MUST send the engine what its language found (template texts and value types,

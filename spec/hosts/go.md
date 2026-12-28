@@ -70,8 +70,99 @@ Verified by: go/analyzer/testdata/sqlite/sqlite.go, go/analyzer/testdata/mysql/m
 r[hosts.go.drivers.dynamic]
 A query that is not a constant string, passed to a call `r[hosts.go.drivers]` names or
 converted to `sqlty.SQL`, MUST be reported at the query as `dynamic-query`, under that
-rule's severity; `string(q)` of a `sqlty.SQL` value is not reported.
+rule's severity, except as `r[hosts.go.functions]`, `r[hosts.go.in.result]` and
+`r[hosts.go.in.rebind]` say; `string(q)` of a `sqlty.SQL` value is not reported.
 Verified by: go/analyzer/testdata/plain/plain.go, go/analyzer/testdata/dynamic/dynamic.go
+
+r[hosts.go.drivers.destinations]
+The destination of a sqlx or scany `Get` or `Select` MUST be judged against the columns of
+a constant query as it is for a `SQL[R, P]` whose `R` is another type: each column needs a
+field (`column-name-mismatch`) of a type and nullability that reads it
+(`column-type-mismatch`, `nullable-mismatch`), and a value or a non-slice destination its
+number of columns (`column-count-mismatch`). Without a schema, or when the query's columns
+are unknown, it MUST NOT be judged.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.prepared]
+A statement prepared from a constant query or a `SQL[R, P]` and held in a local variable
+MUST be checked as the query is: its calls as the driver calls of the same name given that
+query, for arguments (`r[hosts.go.drivers]`, `r[hosts.go.drivers.sql-named]`) and
+destinations (`r[hosts.go.drivers.destinations]`). Such a statement comes from
+`database/sql`'s `Prepare`, sqlx's `Preparex` or, binding `:name` from its one argument as
+`NamedExec` does, sqlx's `PrepareNamed`, in every form (`Context`, method, package
+function), and from `Tx.Stmt`, `Tx.Stmtx` or `Tx.NamedStmt` of one. A slice given to a
+`PrepareNamed` statement MUST be `param-type-mismatch`, since only `NamedExec` and
+`NamedQuery` expand one. The query's own findings, `dynamic-query` included, MUST be
+reported once, at the prepare call.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.prepared.unknown]
+A statement held in a field, a map or a package variable, one whose address is taken, or
+one assigned from anything but prepare calls of one query (or of `SQL[R, P]` values with
+identical `P`) MUST NOT be checked.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.in]
+The query of `sqlx.In(query, args...)` MUST be checked as a driver call's query
+(`r[hosts.go.drivers]`), with `?` placeholders in every dialect, each argument binding one
+`?`. An argument whose static type is a slice or a pointer to one, unless it is exactly
+`[]byte` or implements `driver.Valuer`, binds a list: its `?` MUST be an item of a
+parenthesized list or of `ARRAY[...]`, and one that is a whole operand (`id = ?`) is
+`param-count-mismatch`. An argument of interface type may be either, so its `?` is not
+judged, and a call that spreads `args...` is not counted. A `SQL[R, P]` given to `sqlx.In`
+is checked for its SQL and row only, not against `P`.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.in.result]
+The query `sqlx.In` returns, held in a local variable assigned only from that call or from
+`Rebind` of itself, and given, directly or through `Rebind`, to a driver call MUST NOT be
+`dynamic-query`. That call's destination MUST be judged against the columns of the query
+given to `sqlx.In` (`r[hosts.go.drivers.destinations]`), and its arguments are not checked
+again. `Rebind` is `sqlx.Rebind` or the method of a `DB`, `Tx` or `Conn`.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.in.rebind]
+`Rebind` of a constant query MUST be checked as that constant, with `?` placeholders in
+every dialect; `Rebind` of any other value but `r[hosts.go.in.result]`'s stays
+`dynamic-query`.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.mappers]
+Destinations of sqlx and scany calls, and the `:name` fields of sqlx's `Named` calls and
+`PrepareNamed` statements, MUST be matched to columns by the names the package configures:
+the tag key (`db` by default), else the field name as the library's mapper function maps it,
+by default `strings.ToLower` in sqlx and `dbscan.SnakeCaseMapper` in scany. The mapper
+function MUST be one of `strings.ToLower`, `strings.ToUpper` and `dbscan.SnakeCaseMapper`,
+or none (names as written), and the tag key a constant. The engine MUST map the names, as
+Go's `strings` functions do.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.mappers.sqlx]
+A package MUST be read to configure sqlx, for all its sqlx calls, with
+`sqlx.NameMapper = f`, `x.MapperFunc(f)`, `x.Mapper = reflectx.NewMapperFunc(tag, f)` or
+`x.Mapper = reflectx.NewMapper(tag)`.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.mappers.scany]
+`Get` and `Select` of a scany `API` MUST be checked as scany's package functions are, by
+the names the `API` configures with `dbscan.WithFieldNameMapper(f)` and
+`dbscan.WithStructTagKey(tag)`, when a local or package variable assigned once holds what
+`pgxscan.NewAPI` or `sqlscan.NewAPI` builds from a `NewDBScanAPI` or `dbscan.NewAPI` result.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.mappers.unknown]
+Names SQLTy cannot read MUST NOT be judged, except by `r[hosts.go.mappers.tagged]`: those
+of a scany `API` built any other way or with any other option, and of every sqlx call in a
+package that uses another mapper function or constructor, two different mappers, or sqlx's
+`Unsafe`. A mapper set in another package is not seen.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+
+r[hosts.go.mappers.tagged]
+Under a mapper function SQLTy cannot read, a destination or `:name` argument whose every
+exported field carries the library's tag, `-` leaving a field out, MUST still be judged by
+the tags, which sqlx's `reflectx` and scany's `dbscan` read before the function. One with an
+untagged field stays unjudged. SQLTy reads no tag of its own.
+Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
 
 r[hosts.go.functions]
 A `[[functions]]` entry whose `import-path` names a Go function or method by its package
