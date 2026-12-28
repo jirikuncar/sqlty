@@ -168,6 +168,7 @@ e = SQL[tuple[int]]("--sql\nSELECT id FROM (SELECT * FROM users)")
 f = SQL[tuple[int]]("--sql\nSELECT x.id FROM (users u JOIN (SELECT * FROM users) d ON d.id = u.id) x(id)")
 g = SQL[tuple[int]]("--sql\nSELECT d.id FROM (SELECT s.* FROM (SELECT id FROM users) s) d")
 h = SQL[tuple[int]]("--sql\nWITH s AS (SELECT id FROM users) SELECT d.id FROM (SELECT * FROM s) d")
+k = SQL[tuple[int]]("--sql\nINSERT INTO orders (id, user_id) SELECT d.id, d.id FROM (SELECT * FROM users) d RETURNING id")
 i = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE id IN (SELECT user_id FROM orders) AND EXISTS (SELECT * FROM (SELECT * FROM orders) o)")
 # error: [select-star] "WITH r AS (SELECT x.*) used — expand to explicit column list"
 j = SQL[tuple[int]]("--sql\nWITH r AS (SELECT x.* FROM (users u JOIN orders o ON o.user_id = u.id) x(uid)) SELECT uid FROM r")
