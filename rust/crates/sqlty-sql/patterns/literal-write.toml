@@ -1,0 +1,4 @@
+[[pattern]]
+match = "write __column = __value"
+where.value = "unlisted"
+message = "`{column}` is {listed}, not {values}"

@@ -30,6 +30,14 @@ INSERT INTO user_stats (user_id, orders)
 SELECT user_id, count(*) FROM orders WHERE user_id BETWEEN 1 AND 5000 GROUP BY user_id;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- `INSERT INTO <table> ...`
+    - `<table>` is a table that can hold rows and that a `SELECT` which does not read it fills, without `ON CONFLICT`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A backfill gets run again: after a lock or statement timeout, or a deploy that

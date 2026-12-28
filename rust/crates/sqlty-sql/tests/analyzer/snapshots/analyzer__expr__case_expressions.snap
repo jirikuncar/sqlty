@@ -3,10 +3,10 @@ source: crates/sqlty-sql/tests/analyzer/expr.rs
 expression: "reports(&queries, \"postgres\", Some(DDL))"
 ---
 SELECT CASE WHEN i > 1 THEN 1 ELSE 2 END AS a FROM t
-a: typing.Literal[1, 2] | ? | NonNull
+a: typing.Literal[1, 2] | INT | NonNull
 
 SELECT CASE WHEN i > 1 THEN 1 END AS a FROM t
-a: typing.Literal[1] | ? | Nullable
+a: typing.Literal[1] | INT | Nullable
 
 SELECT CASE WHEN i > 1 THEN i ELSE n END AS a FROM t
 a: int | INT | Nullable

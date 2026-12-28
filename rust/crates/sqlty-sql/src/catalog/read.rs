@@ -947,6 +947,7 @@ pub(super) fn begin(
         loader.run(reading.pending);
         loader.search_path = vec!["public".to_string()];
         loader.defined.clear();
+        loader.snapshot();
         loader
     };
     let mut loader = if matches!(dialect, SqlDialect::Postgres(_)) {

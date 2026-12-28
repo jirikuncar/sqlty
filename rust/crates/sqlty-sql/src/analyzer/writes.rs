@@ -1,8 +1,8 @@
-use std::ops::ControlFlow;
+use std::borrow::Cow;
 
 use sqlparser::ast::{
-    visit_statements, Assignment, AssignmentTarget, Expr, FromTable, ObjectName, SelectItem,
-    SetExpr, SetOperator, Statement, TableFactor, TableWithJoins,
+    Assignment, AssignmentTarget, Expr, FromTable, ObjectName, SelectItem, SetExpr, SetOperator,
+    Statement, TableFactor, TableWithJoins,
 };
 use sqlparser::tokenizer::Span;
 
@@ -10,48 +10,63 @@ use super::ast::{always_holds, strip};
 use super::context::Analyzer;
 use super::names::table_key;
 use crate::catalog::fold;
+use crate::rule_patterns::{
+    class, follow, given, shape, Candidate, Known, Match, TRUE_BY_ACCIDENT,
+};
 
-pub(super) fn missing_where(stmt: &Statement) -> Vec<(String, Span)> {
-    let mut found = Vec::new();
-    if matches!(stmt, Statement::Explain { analyze: false, .. }) {
-        return found;
+pub(super) const WRITE: [Known; 4] = shape!["write" "" "=" ""];
+
+pub(super) fn whole_table(stmt: &Statement) -> Option<(Vec<Match>, Span)> {
+    const UPDATE: &[Known] = &shape!["query" "update"];
+    const DELETE: &[Known] = &shape!["query" "delete" "from"];
+    let (known, token, selection, from, deleted) = match stmt {
+        Statement::Update(update) if update.limit.is_none() => {
+            let from = std::slice::from_ref(&update.table);
+            (UPDATE, &update.update_token, &update.selection, from, None)
+        }
+        Statement::Delete(delete) if delete.limit.is_none() => {
+            let (FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from)) = &delete.from;
+            let deleted = delete.tables.first();
+            let selection = &delete.selection;
+            (
+                DELETE,
+                &delete.delete_token,
+                selection,
+                from.as_slice(),
+                deleted,
+            )
+        }
+        _ => return None,
+    };
+    let state = follow(known.iter().map(|(_, class)| *class)).after(0);
+    let holds = |expr| always_holds(expr, false) && !matches!(strip(expr), Expr::Value(_));
+    let (state, have) = match selection {
+        Some(expr) => (
+            state.after(class("where")).after(0),
+            given(TRUE_BY_ACCIDENT, holds(expr)),
+        ),
+        None => (state, 0),
+    };
+    if !state.matched(have) {
+        return None;
     }
-    let _ = visit_statements(stmt, |stmt| {
-        let (keyword, verb, target, token, selection) = match stmt {
-            Statement::Update(update) if update.limit.is_none() => {
-                let target = name(&update.table.relation);
-                let selection = &update.selection;
-                ("UPDATE", "changes", target, &update.update_token, selection)
-            }
-            Statement::Delete(delete) if delete.limit.is_none() => {
-                let (FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from)) =
-                    &delete.from;
-                let target = match &delete.tables[..] {
-                    [table, ..] => Some(aliased(from, table)),
-                    [] => from.first().and_then(|table| name(&table.relation)),
-                };
-                let selection = &delete.selection;
-                ("DELETE", "removes", target, &delete.delete_token, selection)
-            }
-            _ => return ControlFlow::<()>::Continue(()),
-        };
-        let message = match (selection, target) {
-            (None, Some(target)) => format!(
-                "`{keyword}` without `WHERE` {verb} every row of `{target}`: add a `WHERE`, or `WHERE true` to mean it"
-            ),
-            (Some(expr), Some(target))
-                if always_holds(expr, false) && !matches!(strip(expr), Expr::Value(_)) =>
-            {
-                format!(
-                    "`WHERE {expr}` always holds, so `{keyword}` {verb} every row of `{target}`: fix the `WHERE`, or write `WHERE true` to mean it"
-                )
-            }
-            _ => return ControlFlow::Continue(()),
-        };
-        found.push((message, token.0.span));
-        ControlFlow::Continue(())
-    });
-    found
+    let mut words: Vec<Cow<str>> = known.iter().map(|(word, _)| (*word).into()).collect();
+    words.push(target(from, deleted)?.into());
+    words.extend(
+        selection
+            .iter()
+            .flat_map(|expr| ["where".into(), expr.to_string().into()]),
+    );
+    let found = state.matches(&Candidate::new(words, have)).collect();
+    Some((found, token.0.span))
+}
+
+fn target(from: &[TableWithJoins], deleted: Option<&ObjectName>) -> Option<String> {
+    match (deleted, &from.first()?.relation) {
+        (Some(table), _) => Some(aliased(from, table)),
+        (None, TableFactor::Table { name, .. }) => Some(name.to_string()),
+        _ => None,
+    }
 }
 
 fn aliased(from: &[TableWithJoins], written: &ObjectName) -> String {
@@ -72,13 +87,6 @@ fn aliased(from: &[TableWithJoins], written: &ObjectName) -> String {
         }
     }
     written.to_string()
-}
-
-fn name(relation: &TableFactor) -> Option<String> {
-    match relation {
-        TableFactor::Table { name, .. } => Some(name.to_string()),
-        _ => None,
-    }
 }
 
 impl Analyzer<'_> {

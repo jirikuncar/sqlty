@@ -109,7 +109,7 @@ SELECT sinh(ratio) AS a, cosh(ratio) AS b, tanh(ratio) AS c, asinh(ratio) AS d, 
 -- columns: d: float (DOUBLE)
 -- columns: e: float | None (DOUBLE)
 -- columns: f: float | None (DOUBLE)
--- columns: g: int (None)
+-- columns: g: int (INT)
 ```
 
 The JSON functions return text.
@@ -235,15 +235,15 @@ SELECT X'41' AS a FROM events
 
 -- `0x1F` is an integer, 64 bits in two's complement, as are digits grouped with `_`.
 SELECT 0x1F AS a, -0x10 AS b, 0x8000000000000000 AS c, 1_000 AS d FROM events
--- columns: a: int (None)
--- columns: b: int (None)
--- columns: c: int (None)
--- columns: d: int (None)
+-- columns: a: int (INT)
+-- columns: b: int (INT)
+-- columns: c: int (BIGINT)
+-- columns: d: int (INT)
 
 -- The `0x` prefix is case-insensitive.
 SELECT 0X1F AS a, -0XFF AS b FROM events
--- columns: a: int (None)
--- columns: b: int (None)
+-- columns: a: int (INT)
+-- columns: b: int (INT)
 ```
 
 ## Blob substrings

@@ -1,0 +1,4 @@
+[[pattern]]
+match = ["condition __column = __value", "condition __column IN (__value)"]
+where.value = "unlisted"
+message = "`{column}` is never {values}, so this WHERE matches no row"

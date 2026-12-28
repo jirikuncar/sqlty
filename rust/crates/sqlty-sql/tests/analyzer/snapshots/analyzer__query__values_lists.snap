@@ -4,25 +4,25 @@ expression: "format!(\"postgres:\\n{postgres}\\nmysql:\\n{mysql}\\nsqlite:\\n{sq
 ---
 postgres:
 VALUES (1, 'a'), (2, 'b')
-column1: typing.Literal[1, 2] | ? | NonNull
+column1: typing.Literal[1, 2] | INT | NonNull
 column2: typing.Literal['a', 'b'] | ? | NonNull
 
 VALUES (1), (2.5)
 column1: decimal.Decimal | DECIMAL | NonNull
 
 VALUES (1), (NULL)
-column1: typing.Literal[1] | ? | Nullable
+column1: typing.Literal[1] | INT | Nullable
 
 VALUES (1), (1, 2)
-column1: typing.Literal[1] | ? | NonNull
+column1: typing.Literal[1] | INT | NonNull
 [rejected-query] PostgreSQL rejects VALUES rows of different lengths
 
 SELECT * FROM (VALUES (1, 'a')) AS v(n, s)
-n: typing.Literal[1] | ? | NonNull
+n: typing.Literal[1] | INT | NonNull
 s: typing.Literal['a'] | ? | NonNull
 
 SELECT column1 FROM (VALUES (1)) AS v
-column1: typing.Literal[1] | ? | NonNull
+column1: typing.Literal[1] | INT | NonNull
 
 VALUES (1) UNION SELECT id FROM a
 column1: int | INT | NonNull
@@ -44,9 +44,9 @@ a: typing.Literal[1] | ? | NonNull
 
 sqlite:
 VALUES (1, 'a'), (2, 2.5)
-column1: typing.Literal[1, 2] | ? | NonNull
+column1: typing.Literal[1, 2] | INT | NonNull
 column2: str | float | ? | NonNull
 
 SELECT * FROM (VALUES (1, NULL))
-column1: typing.Literal[1] | ? | NonNull
+column1: typing.Literal[1] | INT | NonNull
 column2: ? | ? | Nullable

@@ -5,7 +5,7 @@ from sqlty import core
 # fmt: off
 CASES = {
     "alter missing table, not reshaping": ("postgres", "ALTER TABLE nope OWNER TO x; CREATE TABLE t (a INT);", "SELECT * FROM t", "a::INT"),
-    "alter a view": ("postgres", "CREATE VIEW v AS SELECT 1 AS a; ALTER TABLE v OWNER TO x;", "SELECT * FROM v", "a::None"),
+    "alter a view": ("postgres", "CREATE VIEW v AS SELECT 1 AS a; ALTER TABLE v OWNER TO x;", "SELECT * FROM v", "a::INT"),
     "foreign key to nothing": ("postgres", "CREATE TABLE t (a INT); ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES nope (id);", "SELECT * FROM t", "a::INT"),
     "inherited rename": ("postgres", "CREATE TABLE p (a INT); CREATE TABLE c (b INT) INHERITS (p); CREATE TABLE d (e INT); ALTER TABLE p RENAME TO q;", "SELECT * FROM c", "a::INT, b::INT"),
     "enum value missing": ("postgres", "CREATE TYPE m AS ENUM ('a'); ALTER TYPE m RENAME VALUE 'x' TO 'y'; CREATE TABLE t (a m);", "SELECT * FROM t", "a::M"),
@@ -28,7 +28,7 @@ CASES = {
     "sqlite keys": ("sqlite", "CREATE TABLE t (a INTEGER, b TEXT PRIMARY KEY NOT NULL, c TEXT PRIMARY KEY, PRIMARY KEY (nope)); CREATE TABLE u (a INTEGER, PRIMARY KEY (lower(a)));", "SELECT * FROM t", "a::INT, b::TEXT, c::TEXT"),
     "empty table": ("postgres", "CREATE TABLE t (); CREATE TABLE u (a INT);", "SELECT * FROM u", "a::INT"),
     "table of a constant": ("postgres", "CREATE TABLE t AS SELECT CASE WHEN random() > 0 THEN 1 ELSE 2 END AS a, 'x' AS b;", "SELECT * FROM t", "a::INT, b::TEXT"),
-    "view with cte": ("postgres", "CREATE VIEW v AS WITH c AS (SELECT 1 AS a) SELECT a FROM c;", "SELECT * FROM v", "a::None"),
+    "view with cte": ("postgres", "CREATE VIEW v AS WITH c AS (SELECT 1 AS a) SELECT a FROM c;", "SELECT * FROM v", "a::INT"),
     "drops": ("postgres", "CREATE TABLE t (a INT); CREATE VIEW v AS SELECT 1 AS a; DROP INDEX nope; DROP TYPE IF EXISTS nope; DROP DOMAIN IF EXISTS nope; DROP FUNCTION IF EXISTS nope; DROP SEQUENCE IF EXISTS s; DROP SCHEMA IF EXISTS x;", "SELECT * FROM t", "a::INT"),
     "drop one overload": ("postgres", "CREATE FUNCTION f(a INT) RETURNS INT AS 'x' LANGUAGE sql; CREATE FUNCTION f(a TEXT) RETURNS TEXT AS 'x' LANGUAGE sql; DROP FUNCTION f(INT);", "SELECT f('x') AS a", "a::TEXT"),
     "drop a view twice": ("postgres", "CREATE VIEW v AS SELECT 1 AS a; DROP VIEW v; DROP VIEW IF EXISTS v; CREATE TABLE t (a INT);", "SELECT * FROM t", "a::INT"),
@@ -55,7 +55,7 @@ CASES = {
     "unreadable drop of a sequence": ("postgres", "CREATE TABLE t (a INT); DROP SEQUENCE s bogus", "SELECT * FROM t", "a::INT"),
     "unreadable rename": ("mysql", "CREATE TABLE a (x INT); RENAME TABLE a TO b bogus", "SELECT * FROM a", "x::INT"),
     "renames in turn": ("mysql", "CREATE TABLE a (x INT); CREATE TABLE c (y INT); RENAME TABLE a TO b, c TO d", "SELECT * FROM b, d", "x::INT, y::INT"),
-    "table as query if not exists": ("postgres", "CREATE TABLE IF NOT EXISTS t AS SELECT 1 AS a", "SELECT * FROM t", "a::None"),
+    "table as query if not exists": ("postgres", "CREATE TABLE IF NOT EXISTS t AS SELECT 1 AS a", "SELECT * FROM t", "a::INT"),
 }
 # fmt: on
 
