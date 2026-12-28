@@ -1,0 +1,17 @@
+[[pattern]]
+match = "query UPDATE __table"
+message = "`UPDATE` without `WHERE` changes every row of `{table}`: add a `WHERE`, or `WHERE true` to mean it"
+
+[[pattern]]
+match = "query DELETE FROM __table"
+message = "`DELETE` without `WHERE` removes every row of `{table}`: add a `WHERE`, or `WHERE true` to mean it"
+
+[[pattern]]
+match = "query UPDATE __table WHERE __expr"
+where.expr = "true-by-accident"
+message = "`WHERE {expr}` always holds, so `UPDATE` changes every row of `{table}`: fix the `WHERE`, or write `WHERE true` to mean it"
+
+[[pattern]]
+match = "query DELETE FROM __table WHERE __expr"
+where.expr = "true-by-accident"
+message = "`WHERE {expr}` always holds, so `DELETE` removes every row of `{table}`: fix the `WHERE`, or write `WHERE true` to mean it"

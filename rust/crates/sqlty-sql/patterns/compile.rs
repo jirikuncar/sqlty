@@ -5,7 +5,7 @@ use sqlty_rules::Rule;
 
 mod automaton;
 
-const CONDITIONS: [(Subject, &str, &str); 12] = [
+const CONDITIONS: [(Subject, &str, &str); 16] = [
     (Subject::Column, "name", "primary-key"),
     (Subject::Column, "name", "identity"),
     (Subject::Column, "name", "scalar"),
@@ -18,9 +18,13 @@ const CONDITIONS: [(Subject, &str, &str); 12] = [
     (Subject::Partition, "default", "unproven"),
     (Subject::Action, "new", "converted"),
     (Subject::Action, "new", "stored-differently"),
+    (Subject::Query, "expr", "true-by-accident"),
+    (Subject::Policy, "expr", "true"),
+    (Subject::Statement, "table", "unbatched"),
+    (Subject::Statement, "table", "refilled"),
 ];
 
-const FACTS: [(Subject, &str); 10] = [
+const FACTS: [(Subject, &str); 11] = [
     (Subject::Statement, "locking"),
     (Subject::Action, "locking"),
     (Subject::Statement, "in-transaction"),
@@ -31,6 +35,7 @@ const FACTS: [(Subject, &str); 10] = [
     (Subject::Action, "run-by-tool"),
     (Subject::Action, "volatile-default"),
     (Subject::Action, "unclassified-default"),
+    (Subject::Policy, "permissive"),
 ];
 
 const GIVEN: [(Subject, &str); 12] = [
@@ -107,6 +112,7 @@ enum Subject {
     Expression,
     Action,
     Partition,
+    Policy,
 }
 
 impl Subject {
@@ -114,7 +120,8 @@ impl Subject {
         match head {
             "alter" if parts.get(1) == Some(&Part::Word("table".to_string())) => Subject::Action,
             "partition" => Subject::Partition,
-            "copy" | "set" => Subject::Query,
+            "policy" => Subject::Policy,
+            "copy" | "set" | "query" => Subject::Query,
             "column" => Subject::Column,
             "check" => Subject::Check,
             "grant" => Subject::Grant,

@@ -1479,6 +1479,8 @@ fn a_backfill_names_a_writer_that_leaves_its_column_out() {
         found(&renamed, copied),
         ["fills `users.b` from `a`, which `q0` updates without `b`"]
     );
+    let upsert = "INSERT INTO users (id, a) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET b = 'b'";
+    assert_eq!(found(&[upsert], update), none);
     let cte = "WITH x AS (SELECT 1) INSERT INTO public.users (id, a) VALUES (1, 'a')";
     assert_eq!(
         found(&[cte], update),

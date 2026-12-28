@@ -42,23 +42,40 @@ pub(super) struct Analyzer<'a> {
     pub(super) accepted: Option<Accepted>,
 }
 
+#[derive(Clone, Default)]
+struct Empty {
+    virtuals: Virtuals,
+    outer: Rc<Scope>,
+    merged: Rc<[String]>,
+    facts: Facts,
+    numbers: Rc<Numbers>,
+}
+
+thread_local! {
+    static EMPTY: Empty = Empty::default();
+}
+
 impl<'a> Analyzer<'a> {
     pub(super) fn new(schema: &'a SchemaData, dialect: SqlDialect) -> Self {
+        let empty = EMPTY.with(Empty::clone);
         Analyzer {
             schema: Rc::new(Lookup::new(schema)),
             dialect,
-            virtuals: Virtuals::default(),
+            virtuals: Virtuals {
+                memo: SubqueryMemo::default(),
+                ..empty.virtuals
+            },
             diag: Diagnostics::default(),
-            outer: Rc::default(),
-            merged: Rc::default(),
-            facts: Facts::default(),
+            outer: empty.outer,
+            merged: empty.merged,
+            facts: empty.facts,
             explain: None,
             source: None,
             view_names: Rc::default(),
             cte_orders: CteOrders::default(),
             tenant_sink: None,
             param_nulls: Rc::default(),
-            numbers: Rc::default(),
+            numbers: empty.numbers,
             enclosing: None,
             barring: None,
             barred: None,
