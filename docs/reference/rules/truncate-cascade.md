@@ -56,7 +56,9 @@ SET lock_timeout = '2s';
 TRUNCATE sessions, users;
 ```
 
-`sqlty breaking --fix` replaces `CASCADE` with the names of the tables it also empties.
+`sqlty breaking --fix` replaces `CASCADE` with the names of the tables it also empties. It
+leaves the statement as it is when an earlier one, such as a `DO` block, a `ROLLBACK` or a
+`DROP COLUMN ... CASCADE`, may have changed the foreign keys in a way SQLTy does not follow.
 
 ## Configuration
 

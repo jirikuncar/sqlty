@@ -818,6 +818,26 @@ fn fix_writes_the_lock_fixes_of_every_baseline_once() {
 }
 
 #[test]
+fn fix_uses_the_tables_of_the_migrations_that_stay() {
+    let tables = "CREATE TABLE users (id BIGINT PRIMARY KEY);\n\
+        CREATE TABLE sessions (user_id BIGINT REFERENCES users (id));\n";
+    let root = project("kept-fix", &[MIGRATIONS, ("migrations/0001.sql", tables)]);
+    save_snapshot(&root);
+    let migration = "SET lock_timeout = '2s';\nTRUNCATE users CASCADE;\n\
+        CREATE INDEX IF NOT EXISTS i ON sessions (user_id);\n";
+    write(&root, "migrations/0002.sql", migration);
+    breaking(&root, &["--against", "snapshot.json", "--fix"]);
+    let fixed = std::fs::read_to_string(root.join("migrations/0002.sql")).expect("reads");
+    assert_eq!(
+        fixed,
+        "SET lock_timeout = '2s';\nTRUNCATE users, sessions;\n\
+         DROP INDEX CONCURRENTLY IF EXISTS i;\n\
+         CREATE INDEX CONCURRENTLY i ON sessions (user_id);\n"
+    );
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_database_the_baseline_lacks_has_no_migrations_to_judge() {
     let root = project("lacks", &[MIGRATIONS, ("migrations/0001.sql", USERS)]);
     save_snapshot(&root);

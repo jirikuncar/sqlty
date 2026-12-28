@@ -121,7 +121,9 @@ pub fn check_with(
         let (parsed, likes) = parsed.unzip();
         let copied = likes.as_ref().is_some_and(|likes| !likes.is_empty());
         model.record_indexes(&stmt, parsed.as_ref());
-        model.doubt(&stmt.tokens(), parsed.as_ref(), copied);
+        let words = stmt.tokens();
+        model.unsure |= !doubts::follows(&words);
+        model.doubt(&words, parsed.as_ref(), copied);
         if let Some((parsed, likes)) = parsed.zip(likes) {
             model.apply(&parsed, &likes);
         }
@@ -135,6 +137,7 @@ struct Model {
     created: FxHashSet<String>,
     index_tables: FxHashMap<String, String>,
     doubted: FxHashSet<String>,
+    unsure: bool,
     tables: FxHashSet<String>,
     types: FxHashMap<String, FxHashMap<String, DataType>>,
     referencing: FxHashSet<String>,
@@ -246,6 +249,7 @@ impl Model {
                 found.extend(session.start(&section));
             }
             let written = stmt.tokens();
+            self.unsure |= !doubts::follows(&written);
             if session.track(&written, &span, &mut found) {
                 continue;
             }
@@ -452,8 +456,10 @@ impl Model {
             for index in &dropped {
                 self.drop_index(index);
             }
-            let copied = likes.as_ref().is_some_and(|likes| !likes.is_empty());
-            self.doubt(&written, parsed.as_ref(), copied);
+            if new {
+                let copied = likes.as_ref().is_some_and(|likes| !likes.is_empty());
+                self.doubt(&written, parsed.as_ref(), copied);
+            }
             if let Some(parsed) = &parsed {
                 if let Statement::AlterTable(alter) = parsed {
                     for op in &alter.operations {
@@ -1578,7 +1584,12 @@ impl Model {
                 .collect(),
         };
         for (name, table) in indexes {
-            self.index_tables.insert(qualify(&table, &name), table);
+            let again = self
+                .index_tables
+                .insert(qualify(&table, &name), table.clone());
+            if again.is_some() {
+                self.doubted.insert(table);
+            }
         }
     }
 

@@ -55,7 +55,7 @@ CREATE INDEX CONCURRENTLY users_email ON users (email);
 ```
 
 Outside a transaction, `sqlty breaking --fix` writes this. It leaves an index that the
-migrations already define, so that it never drops a valid one they created.
+migrations define or may have created under a generated name, so that it never drops a valid one.
 
 ## Configuration
 

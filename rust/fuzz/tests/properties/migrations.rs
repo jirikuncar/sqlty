@@ -450,6 +450,19 @@ const HISTORY: &[&str] = &[
     "CREATE INDEX ON events (kind)",
     "CREATE INDEX users_team ON users (team_id)",
     "DROP INDEX users_team",
+    "ALTER INDEX IF EXISTS users_team RENAME TO i",
+    "ALTER TABLE users_team RENAME TO i",
+    "BEGIN; ALTER TABLE events_old ADD COLUMN u BIGINT REFERENCES users (id); ROLLBACK",
+    "ALTER TABLE events_old ADD COLUMN u BIGINT",
+    "ALTER TABLE events_old ADD COLUMN IF NOT EXISTS u BIGINT REFERENCES users (id)",
+    "CREATE TABLE IF NOT EXISTS logs (user_id BIGINT, at DATE)",
+    "DROP INDEX users_email CASCADE",
+    "DO $$ BEGIN ALTER TABLE logs DROP CONSTRAINT logs_user_id_fkey; END $$",
+    "ALTER SCHEMA moved RENAME TO y",
+    "SET search_path = moved, migration",
+    "ALTER TABLE users ADD UNIQUE (email)",
+    "ALTER TABLE users ADD EXCLUDE USING btree (email WITH =)",
+    "ALTER TABLE users ADD UNIQUE USING INDEX users_email",
 ];
 
 #[rustfmt::skip]
@@ -462,6 +475,9 @@ const FIXABLE: &[&str] = &[
     "DROP INDEX events_kind_idx",
     "CREATE INDEX i ON users (team_id)",
     "CREATE INDEX i ON visits (at)",
+    "CREATE INDEX IF NOT EXISTS i ON users (team_id)",
+    "CREATE INDEX IF NOT EXISTS users_email_key1 ON users (email)",
+    "CREATE INDEX IF NOT EXISTS users_email_excl ON users (email)",
     "CREATE INDEX i ON people (team_id)",
     "CREATE INDEX IF NOT EXISTS users_email ON users (email)",
     "CREATE INDEX IF NOT EXISTS users_team ON users (team_id)",
@@ -477,7 +493,8 @@ const COUNTS: &str = "SELECT coalesce(string_agg(n, ',' ORDER BY n), '') FROM (
     SELECT relnamespace::regnamespace || '.' || relname || (xpath('/row/n/text()', query_to_xml(
         'SELECT count(*) AS n FROM ' || oid::regclass, false, true, '')))[1]::text AS n
     FROM pg_class WHERE relkind = 'r'
-    AND relnamespace IN ('migration'::regnamespace, 'moved'::regnamespace)) rows";
+    AND relnamespace IN (
+        SELECT oid FROM pg_namespace WHERE nspname IN ('migration', 'moved', 'y'))) rows";
 
 const FILL: &str = "
     INSERT INTO teams VALUES (1, 'a');
@@ -485,8 +502,8 @@ const FILL: &str = "
     INSERT INTO events VALUES ('2025-01-01', 'a');";
 
 fn replay(client: &mut postgres::Client, history: &[String]) -> Vec<String> {
-    let reset = "ROLLBACK; DROP SCHEMA IF EXISTS migration, moved CASCADE; CREATE SCHEMA migration;
-        CREATE SCHEMA moved; SET search_path TO migration";
+    let reset = "ROLLBACK; DROP SCHEMA IF EXISTS migration, moved, y CASCADE;
+        CREATE SCHEMA migration; CREATE SCHEMA moved; SET search_path TO migration";
     client.batch_execute(reset).expect("a fresh schema");
     client.batch_execute(BASELINE).expect("the baseline runs");
     client.batch_execute(FILL).expect("the baseline takes rows");
@@ -525,7 +542,7 @@ fn server_runs_a_fixed_migration_like_the_original() {
         |draw| {
             let mut history = Vec::new();
             for statement in HISTORY {
-                if draw.int(0, 5) == 0 {
+                if draw.int(0, 11) == 0 {
                     history.push((*statement).to_string());
                 }
             }

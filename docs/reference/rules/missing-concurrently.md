@@ -90,7 +90,7 @@ concurrent build can't run inside a transaction block: see
 [`concurrently-in-transaction`](concurrently-in-transaction.md).
 
 Outside a transaction, `sqlty breaking --fix` adds `CONCURRENTLY` to `CREATE INDEX` and to a
-`DROP INDEX` of one index without `CASCADE`. It leaves constraints and other statements to you.
+`DROP INDEX` of one index that the migrations name, without `CASCADE`. It leaves constraints and other statements to you.
 
 ## Configuration
 

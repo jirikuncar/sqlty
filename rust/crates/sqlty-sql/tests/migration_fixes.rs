@@ -225,6 +225,25 @@ fn a_fix_needs_tables_the_migrations_describe() {
         ("CREATE TABLE child () INHERITS (users);", "TRUNCATE users CASCADE;"),
         ("ALTER TABLE child INHERIT users;", "TRUNCATE users CASCADE;"),
         ("CREATE TABLE logs (id BIGINT REFERENCES users (id)) PARTITION BY RANGE (id);", "TRUNCATE users CASCADE;"),
+        ("CREATE TABLE n (id INT, u BIGINT); ALTER TABLE n ADD COLUMN IF NOT EXISTS u BIGINT REFERENCES users (id);", "TRUNCATE users CASCADE;"),
+        ("CREATE TABLE n (u BIGINT); CREATE TABLE IF NOT EXISTS n (u BIGINT REFERENCES users (id));", "TRUNCATE users CASCADE;"),
+        ("BEGIN; ALTER TABLE visits ADD FOREIGN KEY (id) REFERENCES users (id); ROLLBACK;", "TRUNCATE users CASCADE;"),
+        ("DROP INDEX uq CASCADE;", "TRUNCATE users CASCADE;"),
+        ("DROP DOMAIN dd CASCADE;", "TRUNCATE users CASCADE;"),
+        ("DO $$ BEGIN END $$;", "TRUNCATE users CASCADE;"),
+        ("ALTER SCHEMA x RENAME TO y;", "TRUNCATE users CASCADE;"),
+        ("SET search_path = s, public;", "TRUNCATE users CASCADE;"),
+        ("DROP OWNED BY someone;", "TRUNCATE users CASCADE;"),
+        ("CREATE TABLE odd (a INT EXCLUDE);", "TRUNCATE users CASCADE;"),
+        ("CREATE TABLE x.h (a INT) PARTITION BY RANGE (a); ALTER SCHEMA x RENAME TO y;", "CREATE INDEX q ON y.h (a);"),
+        ("CREATE TABLE h (a TEXT) PARTITION BY HASH (a COLLATE \"C\" text_ops);", "CREATE INDEX q ON h (a);"),
+        ("CREATE UNIQUE INDEX a ON users (email); ALTER TABLE users ADD CONSTRAINT b UNIQUE USING INDEX a;", "CREATE UNIQUE INDEX IF NOT EXISTS b ON users (email);"),
+        ("ALTER TABLE users ADD EXCLUDE USING btree (id WITH =);", "CREATE INDEX IF NOT EXISTS users_id_excl ON users (id);"),
+        ("CREATE TABLE n (id INT, EXCLUDE USING btree (id WITH =));", "CREATE INDEX IF NOT EXISTS n_id_excl ON n (id);"),
+        ("ALTER TABLE users ADD UNIQUE (email), ADD UNIQUE (email);", "CREATE INDEX IF NOT EXISTS users_email_key1 ON users (email);"),
+        ("CREATE INDEX a ON users (email); ALTER INDEX IF EXISTS a RENAME TO b;", "CREATE INDEX IF NOT EXISTS b ON users (email);"),
+        ("CREATE INDEX a ON users (email); ALTER TABLE a RENAME TO b;", "CREATE INDEX IF NOT EXISTS b ON users (email);"),
+        ("", "CREATE INDEX IF NOT EXISTS visits ON users (email);"),
         ("", "DROP INDEX unknown_at;"),
         ("CREATE INDEX ON visits (id);", "DROP INDEX visits_id_idx;"),
         ("ALTER TABLE visits RENAME TO v;", "DROP INDEX visits_at;"),
@@ -263,4 +282,21 @@ fn an_index_that_can_have_its_file_alone_gets_no_timeout() {
         ..Migration::new(sql)
     };
     assert_eq!(fixed_with(file, None), sql);
+}
+
+#[test]
+fn files_of_the_baseline_do_not_count_twice() {
+    let old = Migration::new(BASELINE);
+    let sql = "TRUNCATE users CASCADE;\nCREATE INDEX IF NOT EXISTS i ON users (email);";
+    let found = check_with(BASELINE, &[old, Migration::new(sql)], &[]);
+    assert!(found[1]
+        .iter()
+        .all(|found| !found.fix.is_empty() || found.rule == Rule::MissingLockTimeout));
+    assert_eq!(
+        found[1]
+            .iter()
+            .filter(|found| !found.fix.is_empty())
+            .count(),
+        2
+    );
 }

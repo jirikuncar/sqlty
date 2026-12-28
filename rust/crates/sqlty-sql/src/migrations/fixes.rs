@@ -98,7 +98,7 @@ impl Fixer<'_> {
         let single = !named.iter().any(|(_, word)| *word == ",");
         let index = token_name(&texts(named), &[], &["restrict"]);
         let table = self.model.index_tables.get(&index)?;
-        let partitioned = self.model.partition_keys.contains_key(table);
+        let partitioned = self.model.may_be_partitioned(table);
         let cascades = self.is(self.words.len() - 1, "cascade");
         let edit = self.insert_after(1, &self.cased(" CONCURRENTLY"))?;
         (single && !partitioned && !cascades).then(|| vec![edit])
@@ -107,6 +107,10 @@ impl Fixer<'_> {
     fn create_index(&self, session: &Session, at: usize) -> Option<Vec<Edit>> {
         let concurrently = self.is(at, "concurrently");
         let at = at + usize::from(concurrently);
+        let table = super::create_index(&texts(&self.words))?.table;
+        if self.model.may_be_partitioned(&table) {
+            return None;
+        }
         if !(self.is(at, "if") && self.is(at + 1, "not") && self.is(at + 2, "exists")) {
             return Some(vec![
                 self.insert_after(at - 1, &self.cased(" CONCURRENTLY"))?
@@ -119,16 +123,10 @@ impl Fixer<'_> {
         let end = after + rest.len() - rest.trim_start_matches(' ').len();
         let on = usize::from(self.is(at + 5, "only"));
         let rest = texts(self.words.get(at + 5 + on..)?);
-        let table = token_name(&rest, &[], &["using", "("]);
-        let known = self
-            .model
-            .index_tables
-            .contains_key(&qualify(&table, &fold_token(name)));
-        if session.lone_query
-            || known
-            || self.model.doubted.contains(&table)
-            || !self.is(at + 4, "on")
-        {
+        let named = qualify(&table, &fold_token(name));
+        let known = self.model.index_tables.contains_key(&named);
+        let known = known || self.model.tables.contains(&named);
+        if session.lone_query || known || self.model.is_doubted(&table) || !self.is(at + 4, "on") {
             return None;
         }
         let dot = rest.iter().take(4).rposition(|word| *word == ".");
@@ -151,7 +149,7 @@ impl Fixer<'_> {
         if session.transaction || session.lone_query {
             return None;
         }
-        let partitioned = self.model.partition_keys.contains_key(&key(&alter.name));
+        let partitioned = self.model.may_be_partitioned(&key(&alter.name));
         let every = |actions: &Vec<_>| actions.len() == alter.operations.len();
         let actions = Some(self.actions()).filter(every)?;
         let named = 2 + 2 * usize::from(self.is(2, "if"));
@@ -209,10 +207,7 @@ impl Fixer<'_> {
         let mut tables: Vec<String> = names.map(|target| key(&target.name)).collect();
         let named = tables.len();
         self.model.cascade(&mut tables);
-        if tables
-            .iter()
-            .any(|table| self.model.doubted.contains(table))
-        {
+        if tables.iter().any(|table| self.model.is_doubted(table)) {
             return None;
         }
         let cascade = self.words.len().checked_sub(1)?;
