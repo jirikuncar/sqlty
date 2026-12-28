@@ -202,7 +202,6 @@ pub(crate) enum Nested {
     MapKeys(usize),
     MapValues(usize),
     Row,
-    Struct,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,6 +212,7 @@ pub(crate) enum FunctionType {
     Code,
     Argument(usize),
     ArgumentAs(&'static str),
+    NamedArguments,
     Returns(Returns),
 }
 

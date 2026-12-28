@@ -310,10 +310,7 @@ const FUNCTION_RESULTS: [(&str, &str); 40] = [
         "@row",
         "FunctionType::Returns(Returns::Nested(Nested::Row))",
     ),
-    (
-        "@struct",
-        "FunctionType::Returns(Returns::Nested(Nested::Struct))",
-    ),
+    ("@struct", "FunctionType::NamedArguments"),
 ];
 
 fn function_result(result: &str) -> Option<String> {

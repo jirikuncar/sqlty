@@ -437,10 +437,7 @@ impl<'a> Analyzer<'a> {
                 AccessExpr::Subscript(Subscript::Index { index }) => {
                     self.subscripted(&typed, index)
                 }
-                AccessExpr::Subscript(Subscript::Slice { .. }) if self.dialect == DUCKDB => {
-                    self.decayed(typed)
-                }
-                AccessExpr::Subscript(Subscript::Slice { .. }) => typed,
+                AccessExpr::Subscript(Subscript::Slice { .. }) => self.decayed(typed),
                 AccessExpr::Dot(Expr::Identifier(field)) if self.dialect == DUCKDB => {
                     self.struct_field(&typed, field)
                 }
@@ -636,9 +633,7 @@ impl<'a> Analyzer<'a> {
                     )
                 }
                 FunctionType::Code => self.sum(argument(), arg, scope)?,
-                FunctionType::Returns(Returns::Nested(Nested::Struct)) => {
-                    self.struct_pack(&func.args, scope)?
-                }
+                FunctionType::NamedArguments => self.struct_pack(&func.args, scope)?,
                 FunctionType::Returns(returns) => {
                     self.function_type_of(returns, &args, &typed, scope)?
                 }

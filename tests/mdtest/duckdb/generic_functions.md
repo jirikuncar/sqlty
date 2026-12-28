@@ -212,6 +212,48 @@ SELECT list_aggregate(l, 'sum') AS a, current_setting('threads') AS s FROM t
 -- columns: s: None (None)
 ```
 
+## Names, positions and subscripts of nested values
+
+```sql
+-- A field name DuckDB quotes, and one with a quote in it.
+SELECT {'a b': 1, 'c': 'x'} AS s, {'a b': 1, 'c': 'x'}['a b'] AS ab, {'a"b, c': 1, 'd': 'x'}.d AS d
+-- columns: s: dict[str, int | str] (STRUCT("a b" INT, c TEXT))
+-- columns: ab: int | None (INT)
+-- columns: d: str | None (TEXT)
+
+-- A field by position, a map value by name, a character of a string.
+SELECT struct_extract_at(st, 1) AS a, m.k AS k, name[1] AS c FROM t
+-- columns: a: int | None (INT)
+-- columns: k: int | None (INT)
+-- columns: c: str | None (VARCHAR)
+
+-- `struct_pack` names a field after its column.
+SELECT struct_pack(name, t.x) AS s FROM t
+-- columns: s: dict[str, str | float] (STRUCT(name VARCHAR, x DOUBLE))
+
+-- A NULL list adds nothing to the type.
+SELECT list_concat(l, NULL) AS c FROM t
+-- columns: c: list[int] (ARRAY<INT>)
+```
+
+## What sqlty cannot read stays unknown
+
+```sql
+SELECT list_append(l, getvariable('v')) AS a, map_keys(getvariable('m')) AS k, st[name] AS s, struct_pack(1) AS p, {'v': getvariable('v')} AS d FROM t
+-- columns: a: None (None)
+-- columns: k: None (None)
+-- columns: s: None (None)
+-- columns: p: None (None)
+-- columns: d: None (None)
+
+-- `st` may have a column `a`.
+SELECT st.a AS a FROM read_csv('f.csv') AS st, t
+-- columns: a: None (None)
+
+SELECT name.a AS a FROM t
+-- columns: a: None (None)
+```
+
 ## Rules
 
 ```sql

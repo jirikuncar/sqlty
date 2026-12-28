@@ -55,7 +55,6 @@ impl Analyzer<'_> {
                     .map(|arg| Ok((None::<String>, self.expr(arg, scope)?)));
                 self.composed(fields.collect::<Inferred<_>>()?, SqlType::Row)
             }
-            Nested::Struct => Typed::UNKNOWN,
         })
     }
 
@@ -103,9 +102,6 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn subscripted(&self, container: &Typed, index: &Expr) -> Typed {
-        if self.dialect != DUCKDB {
-            return self.element_typed(container.sql());
-        }
         if is_text(container) {
             return from_sql_type("VARCHAR", self.dialect);
         }
@@ -222,11 +218,12 @@ fn packed(arg: &FunctionArg) -> Option<(&Ident, &Expr)> {
             arg: FunctionArgExpr::Expr(value),
             ..
         } => Some((name, value)),
-        FunctionArg::Unnamed(FunctionArgExpr::Expr(value)) => match value {
-            Expr::Identifier(name) => Some((name, value)),
-            Expr::CompoundIdentifier(parts) => Some((parts.last()?, value)),
-            _ => None,
-        },
+        FunctionArg::Unnamed(FunctionArgExpr::Expr(value @ Expr::Identifier(name))) => {
+            Some((name, value))
+        }
+        FunctionArg::Unnamed(FunctionArgExpr::Expr(value @ Expr::CompoundIdentifier(parts))) => {
+            Some((parts.last()?, value))
+        }
         _ => None,
     }
 }
