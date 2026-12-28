@@ -319,7 +319,7 @@ fn rarer_untyped_causes_unwrapped_calls_and_unexpanded_stars() {
     .map(|d| d.message)
     .collect();
     assert!(
-        found[0].ends_with("; declare the type in the schema"),
+        found[0].ends_with("; cast it to a type sqlty maps, or declare the type in the schema"),
         "{found:?}"
     );
     assert!(!found[1].ends_with("in the schema"), "{found:?}");

@@ -13,7 +13,7 @@ Default severity: **warn**
 
 ## What it does
 
-Reports a type that has no Python type: the target of a cast (`x::mood`), or the declared type of a schema column (`geometry`). Enum and domain types declared in the schema are known. The ESLint plugin names TypeScript types instead, and `sqlty-vet` Go types.
+Reports a type that has no Python type: the target of a cast (`x::mood`), the declared type of a schema column (`geometry`), or the result of an expression (`int4range(1, 2)`). Enum and domain types declared in the schema are known. The ESLint plugin names TypeScript types instead, and `sqlty-vet` Go types.
 
 A column the rule reports is untyped because of its type, not because SQLTy
 cannot type the expression: an unknown function is
@@ -59,6 +59,8 @@ from sqlty import SQL
 
 # error: [unknown-type] "type `INT4RANGE` has no Python type"
 q = SQL[tuple[object]]("--sql\nSELECT CAST('[1,2)' AS INT4RANGE) AS r")
+# error: [unknown-type] "expression `int4range(1, 2)` has type `INT4RANGE`, which has no Python type"
+s = SQL[tuple[object]]("--sql\nSELECT int4range(1, 2) AS r")
 ```
 
 ## Why is this bad?
