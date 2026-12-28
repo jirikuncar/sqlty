@@ -25,7 +25,7 @@ use super::operand_types::untyped_string;
 use crate::catalog::fold;
 use crate::column::Nullability;
 use crate::ddl::RowEvents;
-use crate::diagnostics::{Diagnostics, Related, Rule};
+use crate::diagnostics::{Diagnostics, NameDiagnostic, Related, Rule};
 use crate::rule_patterns::{judged, Given, UNLISTED};
 
 pub(super) fn statement_returns_rows(stmt: &Statement) -> bool {
@@ -785,9 +785,11 @@ impl Analyzer<'_> {
         };
         let found = judged(&super::writes::WRITE, UNLISTED, named, &given).into_iter();
         found.for_each(|found| {
-            let column = Some(&*schema_column.ident);
-            self.diag
-                .record_about(found.rule, found.message, Some(&key), column);
+            self.diag.push(NameDiagnostic {
+                table: Some(key.to_string()),
+                column: Some(schema_column.ident.to_string()),
+                ..NameDiagnostic::matched(found)
+            });
         });
     }
 

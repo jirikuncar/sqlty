@@ -77,9 +77,10 @@ and `query DELETE` match each such statement of a query, one in a CTE too, by it
 its `WHERE`. `policy` matches each `USING` and `WITH CHECK` of a policy as the last migration
 leaves it; `__rest` is then the names and strings its expression reads, and a rule reports a
 policy once, for the first clause that fits. `write __column = __value` matches each value that
-an `INSERT`, an `UPDATE` or a `MERGE` of a query puts in a column of the schema, and `condition`
-each `=`, `IN`, `NOT IN`, `LIKE` and `ILIKE` that a rule about values or indexes looks at; both
-name a column by the last name of its table, or by the name the query gives the table. An option of
+an `INSERT` or an `UPDATE` of a query puts in a column of the schema, and for the rules about
+NULL each value a `MERGE` does; `condition` each `=`, `IN`, `NOT IN`, `LIKE` and `ILIKE` that a
+rule about values or indexes looks at. Both name a column by the last name of its table, or by
+the name the query gives the table. An option of
 `REINDEX` or `REPACK` that is turned off counts as absent. An action is matched in a statement
 SQLTy cannot parse too, with the conditions its words decide.
 Verified by: tests/mdtest/check/migrations/pattern_facts.md, tests/mdtest/check/missing_where.md, tests/mdtest/check/policies.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/null_writes.md, tests/mdtest/check/literal_write.md, tests/mdtest/check/unmatched_literal.md, tests/mdtest/check/nullable_not_in.md, tests/mdtest/check/index_rules.md

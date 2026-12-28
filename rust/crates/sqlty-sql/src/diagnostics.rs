@@ -13,6 +13,8 @@ use sqlparser::tokenizer::Span;
 
 pub use sqlty_rules::Rule;
 
+use crate::rule_patterns::Match;
+
 /// What an `unknown-type` message ends with; a host checking another language names its
 /// own types in its place.
 pub const NO_HOST_TYPE: &str = "Python type";
@@ -39,6 +41,7 @@ pub struct NameDiagnostic {
     /// Other places of the query it is about, each with what is there: the tables an
     /// ambiguous column is in.
     pub related: Vec<Related>,
+    pub(crate) cut: u64,
 }
 
 /// A place of the query a diagnostic points at besides its own.
@@ -66,8 +69,19 @@ impl NameDiagnostic {
         found(rule, message.into())
     }
 
+    pub(crate) fn matched(found: Match) -> Self {
+        NameDiagnostic {
+            cut: found.cut,
+            ..NameDiagnostic::new(found.rule, found.message)
+        }
+    }
+
+    fn identity(&self) -> (Rule, &str, u64) {
+        (self.rule, &self.message, self.cut)
+    }
+
     fn key(&self) -> u64 {
-        FxBuildHasher.hash_one((self.rule, &self.message))
+        FxBuildHasher.hash_one(self.identity())
     }
 }
 
@@ -106,9 +120,7 @@ impl Inner {
     fn push_new(&mut self, item: NameDiagnostic) {
         let key = item.key();
         let known = self.recorded.get(&key).and_then(|&at| self.items.get(at));
-        if known
-            .is_some_and(|(known, _)| (known.rule, &known.message) == (item.rule, &item.message))
-        {
+        if known.is_some_and(|(known, _)| known.identity() == item.identity()) {
             return;
         }
         let at = self.at.last().copied().unwrap_or(Span::empty());
@@ -297,5 +309,6 @@ fn found(rule: Rule, message: String) -> NameDiagnostic {
         column: None,
         shadowed_by: None,
         related: Vec::new(),
+        cut: 0,
     }
 }

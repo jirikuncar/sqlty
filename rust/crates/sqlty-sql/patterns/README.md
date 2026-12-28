@@ -56,8 +56,8 @@ migration statement SQLTy parses, with `{table}` as PostgreSQL folds it.
 
 `write __column = __value` matches a value a query writes to a column of the schema.
 `condition __column = __value`, `IN (__value)`, `LIKE __pattern`, `NOT IN (SELECT __column)` and
-`NOT IN (__list)` match a comparison. `{column}` is `table.column`, the table as the schema
-names it for a write and an index, as the query names it otherwise.
+`NOT IN (__list)` match a comparison. `{column}` is `table.column`: the last name of the
+table for a write and an index, the name the query gives it otherwise.
 
 | Value | Is |
 |-------|----|
@@ -107,7 +107,7 @@ The rule's page lists its patterns in words, from the file and the last column b
 | `null` | `__value` of a `write` | `NULL`, cast or not |
 | `nullable` | `__value` of a `write` | An expression that can be null, other than `NULL` |
 | `nullable` | `__column` of a `condition` | A column that can be null |
-| `unlisted` | `__value` of a `write` or a `condition` | A constant, or a list of them, that is no value the schema allows the column |
+| `unlisted` | `__value` of a `write` or a `condition` | A constant the schema never allows the column, or a list of only such constants |
 | `holding-null` | `__list` of a `condition` | A list with a `NULL` |
 | `indexed` | `__column` of a `condition` | A column that a B-tree or hash index starts with, that no other index holds, in a query of one table with no other indexed condition |
 | `open` | `__pattern` of a `condition` | A pattern that starts with `%` or `_` |

@@ -47,7 +47,7 @@ cash = "--sql\nINSERT INTO orders (status, kind) VALUES ('paid', 'cash')"
 ## What it matches
 
 - a write `<column> = <value>`
-    - `<value>` is a constant, or a list of them, that is no value the schema allows the column
+    - `<value>` is a constant the schema never allows the column, or a list of only such constants
 
 <!-- /generated:patterns -->
 

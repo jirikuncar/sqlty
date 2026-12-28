@@ -1196,3 +1196,27 @@ fn a_dialect_is_named_as_its_database() {
         .map(|dialect| analyzer::parse("SELECT 1", dialect).dialect().database());
     assert_eq!(names, ["MariaDB", "CockroachDB", "ClickHouse", "snowflake"]);
 }
+
+#[test]
+fn values_that_differ_past_the_cut_are_reported_apart() {
+    let (schema, _) = analyzer::load_schema_with_skipped(
+        "CREATE TABLE t (id INT NOT NULL, st TEXT NOT NULL CHECK (st IN ('on', 'off')), n TEXT);",
+        "postgres",
+    );
+    let long = "a".repeat(210);
+    let found = |sql: &str| {
+        let sql = sql.replace("LONG", &long);
+        let found = analyzer::analyze_with_diagnostics(&sql, "postgres", Some(&schema)).1;
+        let cut = found.iter().filter(|item| item.message.contains('…'));
+        cut.count()
+    };
+    let cases = [
+        ("INSERT INTO t (id, st) VALUES (1, 'LONG1'), (2, 'LONG2')", 2),
+        ("INSERT INTO t (id, st) VALUES (1, 'LONG1'), (2, 'LONG1')", 1),
+        ("SELECT id FROM t WHERE st = 'LONG1' AND st = 'LONG2'", 2),
+        ("MERGE INTO t USING t u ON t.id = u.id WHEN MATCHED THEN UPDATE SET st = lower(u.n || 'LONG1') WHEN NOT MATCHED THEN INSERT (id, st) VALUES (1, lower(u.n || 'LONG2'))", 2),
+    ];
+    for (sql, expected) in cases {
+        assert_eq!(found(sql), expected, "{sql}");
+    }
+}

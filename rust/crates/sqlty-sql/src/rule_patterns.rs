@@ -1,6 +1,9 @@
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::fmt::{self, Display, Write as _};
+use std::hash::BuildHasher as _;
 
+use rustc_hash::FxBuildHasher;
 use sqlty_rules::Rule;
 
 include!(concat!(env!("OUT_DIR"), "/rule_patterns.rs"));
@@ -108,6 +111,7 @@ impl State {
                 message,
                 fix: pattern.fix,
                 nested: pattern.needs & NESTED != 0,
+                cut: 0,
             })
         })
     }
@@ -119,6 +123,7 @@ pub(crate) struct Match {
     pub(crate) message: String,
     pub(crate) fix: Option<&'static str>,
     pub(crate) nested: bool,
+    pub(crate) cut: u64,
 }
 
 pub(crate) struct Candidate<'s> {
@@ -182,13 +187,28 @@ pub(crate) fn judged<const N: usize>(
         "" => named.next().unwrap_or_default().into(),
         word => word.into(),
     });
+    let words: Vec<Cow<str>> = words.collect();
+    let cut = Cell::new(0);
+    let shorten = |text: &str| {
+        if text.len() > QUOTED {
+            cut.set(FxBuildHasher.hash_one((cut.get(), text)));
+        }
+    };
+    words.iter().for_each(|word| shorten(word));
     let candidate = Candidate {
-        words: words.collect(),
+        words,
         have,
-        given,
+        given: &|value, text| {
+            let start = text.len();
+            given(value, text);
+            shorten(text.get(start..).unwrap_or_default());
+        },
     };
     let found = state.matches(&candidate).next();
-    found
+    found.map(|found| Match {
+        cut: cut.get(),
+        ..found
+    })
 }
 
 pub(crate) fn scan<'w>(

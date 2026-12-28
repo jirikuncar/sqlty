@@ -53,7 +53,7 @@ impl Analyzer<'_> {
         let _at = self.diag.at(left.span().union(&expr.span()));
         self.diag.warn(NameDiagnostic {
             replacement,
-            ..NameDiagnostic::new(found.rule, found.message)
+            ..NameDiagnostic::matched(found)
         });
     }
 }

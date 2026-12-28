@@ -19,6 +19,7 @@ use super::sources::Scope;
 use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
 use crate::column::{Column, Nullability};
+use crate::diagnostics::NameDiagnostic;
 use crate::rule_patterns::{given, judged, shape, Known, UNLISTED};
 use crate::values::Value;
 use rustc_hash::FxHashSet;
@@ -468,7 +469,7 @@ impl<'a> Analyzer<'a> {
                 text.push_str(&crate::values::spell(&compared.constants, "or"));
             };
             if let Some(found) = judged(shape, have, named, &given) {
-                self.diag.record(found.rule, found.message);
+                self.diag.push(NameDiagnostic::matched(found));
             }
         }
     }

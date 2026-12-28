@@ -134,8 +134,7 @@ impl Analyzer<'_> {
         let _at = self.diag.at(subject.span().union(&pattern.span()));
         let found = judged(&shape, INDEXED | OPEN, named, &given).into_iter();
         found.for_each(|found| {
-            self.diag
-                .warn(NameDiagnostic::new(found.rule, found.message));
+            self.diag.warn(NameDiagnostic::matched(found));
         });
     }
 

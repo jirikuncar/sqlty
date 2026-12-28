@@ -180,7 +180,7 @@ impl Analyzer<'_> {
             self.diag.warn(NameDiagnostic {
                 table: Some(key.to_string()),
                 column: Some(column.ident.clone()),
-                ..NameDiagnostic::new(found.rule, found.message)
+                ..NameDiagnostic::matched(found)
             });
         }
         false
