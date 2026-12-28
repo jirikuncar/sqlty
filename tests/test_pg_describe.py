@@ -56,17 +56,8 @@ SQL_TO_PG = {
     "VOID": "void",
 }
 
-PYTHON_TO_PG = {
-    "int": {"int2", "int4", "int8"},
-    "str": {"text", "varchar", "bpchar", "unknown", "name"},
-    "bool": {"bool"},
-    "float": {"float4", "float8"},
-    "decimal.Decimal": {"numeric"},
-    "datetime.date": {"date"},
-    "datetime.datetime": {"timestamp", "timestamptz"},
-    "datetime.time": {"time", "timetz"},
-    "datetime.timedelta": {"interval"},
-}
+UNTYPED_STRING = {"text", "varchar", "bpchar", "unknown", "name"}
+UNCHECKED = {"", "None", "typing.Any"}
 
 
 @dataclass(frozen=True)
@@ -87,7 +78,7 @@ def _cases(path: Path, section: Section) -> Iterator[Case]:
     schema_sql = section.schema_sql
     if schema_sql is None or settings.get("dialect", "postgres") != "postgres":
         return
-    if "mdtest:skip" in section.directives or "skip" in section.directives:
+    if section.directives.keys() & {"mdtest:skip", "skip", "xfail"}:
         return
     for unit in section.units:
         if unit.lang != "sql" or not any(a.kind == "columns" for a in unit.assertions):
@@ -168,10 +159,10 @@ def compare(
             return f"column {name!r}: type {ours.sql_type} ({expected}), server says {server_type}"
         return None
     python_type = (ours.python_type or "").removesuffix(" | None")
-    families = PYTHON_TO_PG.get(python_type)
-    if families is not None and server_type not in families:
-        return f"column {name!r}: type {python_type}, server says {server_type}"
-    return None
+    string = python_type == "str" or python_type.startswith("typing.Literal['")
+    if python_type in UNCHECKED or (string and server_type in UNTYPED_STRING):
+        return None
+    return f"column {name!r}: {python_type} has no SQL type, server says {server_type}"
 
 
 def _known_difference(case_id: str) -> str | None:
