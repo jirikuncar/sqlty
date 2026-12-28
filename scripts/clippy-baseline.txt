@@ -290,7 +290,7 @@ rust/crates/sqlty-sql/src/catalog/joins.rs clippy::indexing_slicing 2
 rust/crates/sqlty-sql/src/catalog/joins.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-sql/src/catalog/keys.rs clippy::indexing_slicing 1
 rust/crates/sqlty-sql/src/catalog/loader.rs clippy::disallowed_methods(hash) 3
-rust/crates/sqlty-sql/src/catalog/loader.rs clippy::indexing_slicing 3
+rust/crates/sqlty-sql/src/catalog/loader.rs clippy::indexing_slicing 2
 rust/crates/sqlty-sql/src/catalog/loader.rs clippy::iter_over_hash_type 4
 rust/crates/sqlty-sql/src/catalog/loader.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/catalog/mod.rs clippy::cast_possible_truncation 2

@@ -1202,6 +1202,19 @@ fn each_schema_loads_what_its_statements_define() {
 }
 
 #[test]
+fn a_view_that_may_read_an_unknown_table_survives_a_cascade() {
+    let schema = pg("CREATE TABLE t (id INT, x INT);
+        CREATE TABLE odd AS SELECT * FROM unknown_function();
+        CREATE VIEW unread AS SELECT t.id FROM t JOIN missing USING (id);
+        CREATE VIEW starred AS SELECT odd.*, t.id FROM odd JOIN t USING (id);
+        CREATE VIEW called AS SELECT f.*, t.id FROM t, unknown_rows(1) AS f;
+        ALTER TABLE t DROP COLUMN x CASCADE;");
+    assert!(defines(&schema, "unread"));
+    assert!(defines(&schema, "starred"));
+    assert!(defines(&schema, "called"));
+}
+
+#[test]
 fn a_change_to_a_builtin_relation_ends_with_its_schema() {
     let class = "pg_catalog.pg_class";
     let before = cols(&pg(""), class);

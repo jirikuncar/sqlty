@@ -78,7 +78,8 @@ impl Loader {
                     if let ColumnOption::ForeignKey(fk) = &option.option {
                         let columns = [def.name.clone()];
                         let fk = self.foreign_key(fk, &columns, &key, &root, path, true);
-                        root.foreign_keys.push(fk);
+                        root.foreign_keys
+                            .push(fk.named(option.name.as_ref(), self.dialect));
                     }
                 }
             }
@@ -115,6 +116,7 @@ impl Loader {
                 changed.push((child, table));
             }
         }
+        let tables: Vec<String> = changed.iter().map(|(name, _)| name.clone()).collect();
         for (name, mut table) in changed {
             table.unknown |= unsupported;
             if matches!(self.relations.get(&name), Some(Rel::Table(old)) if **old == table) {
@@ -122,6 +124,7 @@ impl Loader {
             }
             self.set_relation(name, Some(Rel::Table(Arc::new(table))));
         }
+        self.follow_columns(&key, &tables, &alter.operations);
         if alter
             .operations
             .iter()
@@ -136,7 +139,7 @@ impl Loader {
                 _ => self.new_key(&new_name, path),
             };
             self.cache = None;
-            self.move_relation(&key, new_key.clone());
+            self.move_relation(&key, &new_key);
             if self.inherited.contains(&key) {
                 self.inherited.insert(new_key.clone());
                 for rel in self.relations.values_mut() {
@@ -674,8 +677,14 @@ pub(super) fn alter_op(
         }
         AlterTableOperation::RenameConstraint { old_name, new_name } => {
             let old_name = fold(old_name, dialect);
+            let new_name = fold(new_name, dialect);
+            for fk in &mut table.foreign_keys {
+                if fk.name.as_ref() == Some(&old_name) {
+                    fk.name = Some(new_name.clone());
+                }
+            }
             for constraint in table.not_null.iter_mut().filter(|c| c.name == old_name) {
-                constraint.name = fold(new_name, dialect);
+                constraint.name.clone_from(&new_name);
             }
         }
         AlterTableOperation::DropIndex { name } => drop_index(table, &fold(name, dialect)),

@@ -7,7 +7,7 @@
 #[allow(dead_code, unreachable_pub, clippy::unwrap_used)]
 mod functions;
 
-use functions::{compile, volatility};
+use functions::{casts, compile, volatility};
 
 fn error(line: &str) -> String {
     compile("t.txt", "T", &format!("# docs: https://x/\n{line}\n"))
@@ -101,4 +101,20 @@ fn volatility_by_name_and_argument_count() {
         volatility("v.txt", "b\na\n").expect_err("unsorted"),
         "v.txt:2: `a` is not sorted"
     );
+}
+
+#[test]
+fn casts_by_source_type() {
+    let code = casts("c.txt", "# A comment.\n\nbool\ttext\tint4\ncid\t-\t-\n")
+        .expect("the cast list compiles");
+    assert_eq!(
+        code,
+        "static BUILTINS: &[Builtin] = &[\n    Builtin { name: \"bool\", automatic: &[\"text\"], explicit: &[\"int4\"] },\n    Builtin { name: \"cid\", automatic: &[], explicit: &[] },\n];\n"
+    );
+    for (text, message) in [
+        ("b\t-\t-\na\t-\t-\n", "c.txt:2: `a` is not sorted"),
+        ("a\n", "c.txt:1: not three fields"),
+    ] {
+        assert_eq!(casts("c.txt", text).expect_err("rejected"), message);
+    }
 }

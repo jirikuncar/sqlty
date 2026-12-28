@@ -57,6 +57,13 @@ fn main() {
             .unwrap_or_else(|e| panic!("volatility: {e}")),
     )
     .unwrap();
+    let text = fs::read_to_string(crate_dir.join("functions/postgres-casts.txt")).unwrap();
+    fs::write(
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join("pg_casts.rs"),
+        functions::casts("functions/postgres-casts.txt", &text)
+            .unwrap_or_else(|e| panic!("casts: {e}")),
+    )
+    .unwrap();
 }
 
 fn rule_patterns(crate_dir: &Path) -> String {

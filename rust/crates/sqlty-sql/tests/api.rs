@@ -482,8 +482,11 @@ fn schemas_that_extend_another_load_as_on_their_own() {
     let columns: Vec<String> = (0..=4096).map(|i| format!("c{i} int")).collect();
     let limited = format!("CREATE TABLE wide ({});", columns.join(", "));
     let unlimited = format!("{limited}\nCREATE TABLE n (y int);");
+    let viewed = "CREATE TABLE q (x int, y int);\nCREATE VIEW m AS SELECT y FROM q;";
+    let cascaded = format!("{viewed}\nALTER TABLE q DROP COLUMN y CASCADE;");
     let schemas = [
-        base, &extended, open, &merged, quoted, &requoted, &limited, &unlimited, "",
+        base, &extended, open, &merged, quoted, &requoted, &limited, &unlimited, "", viewed,
+        &cascaded,
     ];
     let described = |(schema, skipped): (analyzer::Schema, Vec<analyzer::SkippedObject>)| {
         let columns = |table: &str| {
@@ -521,6 +524,8 @@ fn schemas_that_extend_another_load_as_on_their_own() {
     assert_eq!(alone[1].1[1], "y:TEXT");
     assert_eq!(alone[3].1[5], "y:INT");
     assert_eq!(alone[5].1[5], "y:INT");
+    assert_eq!(alone[9].1[4], "y:INT");
+    assert_eq!(alone[10].1[4], "*:");
     assert_eq!(alone[7].0, [("limit", "public.wide".to_string())]);
 }
 

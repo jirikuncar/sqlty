@@ -706,6 +706,7 @@ pub(super) fn unique_columns(
         .filter(unique)
         .map(move |option| RawUnique {
             name: option.name.as_ref().map(|name| fold(name, dialect)),
+            constraint: true,
             columns: vec![fold(&def.name, dialect)],
         })
 }
@@ -724,6 +725,7 @@ pub(super) fn unique_key(
         .collect::<Option<Vec<String>>>()?;
     Some(RawUnique {
         name: name.map(|name| fold(name, dialect)),
+        constraint: true,
         columns,
     })
 }

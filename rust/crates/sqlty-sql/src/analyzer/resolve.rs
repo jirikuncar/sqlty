@@ -83,7 +83,7 @@ pub(super) struct Resolved<'r, 'c> {
     pub(super) table: Cow<'r, str>,
     pub(super) column: Cow<'r, str>,
     pub(super) found: ColumnRef<'r, 'c>,
-    parts: &'r [Ident],
+    pub(super) parts: &'r [Ident],
     ambiguous: bool,
 }
 
@@ -283,6 +283,9 @@ impl<'a> Analyzer<'a> {
         if self.diag.names_wanted() {
             self.name_reference(&resolved);
         }
+        if self.diag.reads_wanted() {
+            self.read_reference(&resolved, scope);
+        }
         Some(resolved)
     }
 
@@ -346,7 +349,7 @@ impl<'a> Analyzer<'a> {
             .then_some(at)
     }
 
-    fn reads_columns(&self, source: &Source) -> bool {
+    pub(super) fn reads_columns(&self, source: &Source) -> bool {
         (source.table.named())
             .is_some_and(|table| self.knows_table(table) && !self.has_unknown_star(table))
     }

@@ -26,7 +26,7 @@ catch mistakes that no type checker sees:
 | Schema drift | [`unknown-column`](reference/rules/unknown-column.md), [`unknown-table`](reference/rules/unknown-table.md), [`deprecated-column`](reference/rules/deprecated-column.md) | error, warn |
 | Queries that break when the schema grows | [`select-star`](reference/rules/select-star.md), [`ambiguous-column`](reference/rules/ambiguous-column.md) | warn, error |
 | Parameters that don't fit | [`param-count-mismatch`](reference/rules/param-count-mismatch.md), [`param-type-mismatch`](reference/rules/param-type-mismatch.md), [`extra-param`](reference/rules/extra-param.md) | error, warn |
-| Migrations that lock or fail | [17 migration rules](migration-safety.md) | error, warn |
+| Migrations that lock or fail | [19 migration rules](migration-safety.md) | error, warn |
 
 ## An example
 

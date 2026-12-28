@@ -89,7 +89,7 @@ fn locks_of_each_statement() {
         ("ALTER TABLE users ALTER COLUMN whole TYPE numeric(9, 2)", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN free TYPE numeric(9)", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN net TYPE inet", &[]),
-        ("ALTER TABLE users ALTER COLUMN net TYPE macaddr", &[TableRewrite]),
+        ("ALTER TABLE users ALTER COLUMN net TYPE macaddr", &[TableRewrite, RejectedMigration]),
         ("ALTER TABLE users ALTER COLUMN net TYPE \"inet\"", &[TableRewrite]),
         ("ALTER TABLE users ALTER COLUMN bits TYPE varbit(8)", &[]),
         ("ALTER TABLE users ALTER COLUMN bits TYPE bit varying", &[]),

@@ -95,6 +95,7 @@ struct Inner {
     probing: bool,
     probe: Option<Vec<crate::editor::Candidate>>,
     names: Option<Vec<(Span, crate::editor::Highlight)>>,
+    reads: Option<Vec<(String, String)>>,
 }
 
 impl Inner {
@@ -165,6 +166,31 @@ impl Diagnostics {
             names: Some(Vec::new()),
             ..Inner::default()
         })))
+    }
+
+    pub(crate) fn reading() -> Self {
+        let inner = Inner {
+            enabled: true,
+            reads: Some(Vec::new()),
+            ..Inner::default()
+        };
+        Diagnostics(Rc::new(RefCell::new(inner)))
+    }
+
+    pub(crate) fn read(&self, table: &str, column: &str) {
+        let mut inner = self.0.borrow_mut();
+        inner
+            .reads
+            .iter_mut()
+            .for_each(|reads| reads.push((table.to_string(), column.to_string())));
+    }
+
+    pub(crate) fn reads_wanted(&self) -> bool {
+        self.0.borrow().reads.is_some()
+    }
+
+    pub(crate) fn reads(&self) -> Vec<(String, String)> {
+        self.0.borrow_mut().reads.take().unwrap_or_default()
     }
 
     pub(crate) fn name(&self, span: Span, kind: crate::editor::Highlight) {

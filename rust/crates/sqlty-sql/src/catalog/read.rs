@@ -18,7 +18,7 @@ use super::alter::changes_columns;
 use super::columns::{add_values, is_key, unique_key};
 use super::names::{fold, parts};
 use super::policies::Change;
-use super::state::{Commented, Loader, Op, OpKind, RawIndex, Taint, TypeDef, ViewTyper};
+use super::state::{Commented, Loader, Op, OpKind, RawIndex, RawUnique, Taint, TypeDef, ViewTyper};
 use super::TypeOverrides;
 use super::{Arbiter, Catalog, ConflictKey, Index, IndexMethod, NameIndex, SkippedObject};
 
@@ -53,6 +53,21 @@ static FK_ACTION_COLUMNS: LazyLock<regex::Regex> =
 static DROP_EXPRESSION: LazyLock<regex::Regex> =
     LazyLock::new(|| crate::regex(r"(?i)\bDROP\s+EXPRESSION(?:\s+IF\s+EXISTS)?\b"));
 
+static DROP_INDEX_CONCURRENTLY: LazyLock<regex::Regex> =
+    LazyLock::new(|| crate::regex(r"(?i)^\s*DROP\s+INDEX\s+CONCURRENTLY\b"));
+
+static CASCADE: LazyLock<regex::Regex> = LazyLock::new(|| crate::regex(r"(?i)\bCASCADE\b"));
+
+fn cascades(schema: &str) -> bool {
+    CASCADE.find_iter(schema).any(|found| {
+        let before = schema.get(..found.start()).unwrap_or_default();
+        let word = before.split_whitespace().next_back().unwrap_or_default();
+        !["delete", "update"]
+            .iter()
+            .any(|event| word.eq_ignore_ascii_case(event))
+    })
+}
+
 const BATCH_BYTES: usize = 1 << 14;
 
 struct Read<'a> {
@@ -64,8 +79,7 @@ struct Read<'a> {
 
 impl<'a> Read<'a> {
     fn new(stmt: ddl::Statement<'a>, dialect: SqlDialect) -> Self {
-        let (mut ops, mut skipped) = (Vec::new(), Vec::new());
-        let search_path = read_statement(&stmt, dialect, &mut |op| ops.push(op), &mut skipped);
+        let (ops, skipped, search_path) = read_ops(&stmt, dialect);
         Self {
             stmt,
             ops,
@@ -73,6 +87,14 @@ impl<'a> Read<'a> {
             search_path,
         }
     }
+}
+
+type Ops = (Vec<OpKind>, Vec<SkippedObject>, Option<Vec<String>>);
+
+pub(super) fn read_ops(stmt: &ddl::Statement, dialect: SqlDialect) -> Ops {
+    let (mut ops, mut skipped) = (Vec::new(), Vec::new());
+    let search_path = read_statement(stmt, dialect, &mut |op| ops.push(op), &mut skipped);
+    (ops, skipped, search_path)
 }
 
 #[derive(Clone)]
@@ -179,6 +201,9 @@ impl Reading {
             if !same {
                 return None;
             }
+        }
+        if self.loader.postgres && self.loader.dependents.is_none() && cascades(text) {
+            return None;
         }
         self.loader.allow(text);
         self.read(text, statements, dialect, true);
@@ -639,7 +664,13 @@ fn read_index(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(
         let predicate = identifiers(&mut index.predicate.iter());
         let table = parts(&index.table_name, dialect);
         push(match (index.unique, &index.predicate, key) {
-            (true, None, Some(key)) => OpKind::UniqueIndex(table, key),
+            (true, None, Some(key)) => OpKind::UniqueIndex(
+                table,
+                RawUnique {
+                    constraint: false,
+                    ..key
+                },
+            ),
             _ => OpKind::Index(
                 table,
                 RawIndex {
@@ -732,6 +763,12 @@ pub(super) fn read_alter_or_drop(
             .or_else(|| parse_ddl(&COLLATE.replace_all(&sql, ""), dialect))
             .or_else(|| parse_ddl(&without_fk_action_columns(&sql), dialect))
             .or_else(|| parse_ddl(&DROP_EXPRESSION.replace_all(&sql, "DROP DEFAULT"), dialect))
+            .or_else(|| {
+                parse_ddl(
+                    &DROP_INDEX_CONCURRENTLY.replace(&sql, "DROP INDEX"),
+                    dialect,
+                )
+            })
             .or_else(|| parse_ddl(&IDENTITY_OPTIONS.replace_all(&sql, "AS IDENTITY"), dialect))
             .or_else(|| {
                 let unstarred = stmt
@@ -895,7 +932,7 @@ fn fresh(
     reading
 }
 
-fn begin(
+pub(super) fn begin(
     schema_sql: &str,
     dialect: SqlDialect,
     overrides: Arc<TypeOverrides>,
@@ -921,6 +958,7 @@ fn begin(
     loader.dialect = dialect;
     loader.overrides = overrides;
     loader.allow(schema_sql);
+    loader.dependents = (loader.postgres && cascades(schema_sql)).then(Box::default);
     Reading::new(loader)
 }
 

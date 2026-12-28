@@ -1,6 +1,9 @@
 mod alter;
+mod casts;
 mod column_index;
 mod columns;
+mod dependents;
+mod history;
 mod index;
 mod joins;
 mod keys;
@@ -18,6 +21,7 @@ mod view_writes;
 
 pub use column_index::{ColumnOf, NamedColumn};
 pub(crate) use columns::is_key;
+pub(crate) use history::History;
 pub use joins::Join;
 pub use keys::{Columns, NameRef, RelationKind, RelationRef};
 pub(crate) use lookup::Lookup;

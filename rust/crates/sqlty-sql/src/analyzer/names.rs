@@ -133,7 +133,7 @@ fn name_strength(expr: &Expr) -> (String, Strength) {
     }
 }
 
-pub(super) fn type_column_name(data_type: &DataType) -> String {
+pub(crate) fn type_column_name(data_type: &DataType) -> String {
     let text = data_type.to_string().to_lowercase();
     let base = text.split(['(', '[']).next().unwrap_or_default().trim();
     let zoned = text.contains("with time zone");
@@ -146,7 +146,8 @@ pub(super) fn type_column_name(data_type: &DataType) -> String {
         "double precision" | "double" => "float8",
         "character varying" => "varchar",
         "character" | "char" => "bpchar",
-        "decimal" => "numeric",
+        "bit varying" => "varbit",
+        "dec" | "decimal" => "numeric",
         "float" => match text
             .split(['(', ')'])
             .nth(1)

@@ -92,6 +92,7 @@ mod type_algebra;
 mod typed;
 mod vendor_syntax;
 pub(crate) mod versions;
+mod view_reads;
 mod view_writes;
 mod views;
 mod writes;
@@ -123,6 +124,7 @@ pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
 pub(crate) use input::iso_types;
 pub use input::placeholders_after_in;
+pub(crate) use names::type_column_name;
 pub use params::Param;
 pub(crate) use preprocess::{
     arrays_too_deep, parse_ddl, parse_function_without_hints, parse_query,
@@ -137,8 +139,8 @@ pub use tables::{query_tables, TableRef};
 pub(crate) use text_names::Offsets;
 use typed::Inferred;
 pub use versions::{InvalidVersions, Versions};
+pub(crate) use view_reads::view_reads;
 pub(crate) use views::empty;
-#[cfg(test)]
 pub(crate) use views::view_columns;
 
 pub use crate::catalog::{

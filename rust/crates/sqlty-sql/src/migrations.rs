@@ -41,7 +41,7 @@ use sqlparser::ast::{
 
 use crate::analyzer::ast::{conjuncts, listed};
 use crate::analyzer::{parse_ddl, SqlDialect};
-use crate::catalog::{fold, is_key};
+use crate::catalog::{fold, is_key, History};
 use crate::ddl::{self, RowEvents, Statement as Raw};
 use facts::Facts;
 use locks::{Lazy, Locks, Mode, On};
@@ -110,7 +110,8 @@ pub fn check_with(
             model.writers.entry(write.table).or_default().push(writer);
         }
     }
-    for stmt in ddl::statements(&up_sections(baseline), false) {
+    let baseline = up_sections(baseline);
+    for stmt in ddl::statements(&baseline, false) {
         model.record_trigger(&stmt);
         model.record_function(&stmt);
         *model.applied.entry(stmt.normalized()).or_default() += 1;
@@ -120,7 +121,10 @@ pub fn check_with(
             model.apply(&parsed, &likes);
         }
     }
-    files.iter().map(|file| model.file(file)).collect()
+    files
+        .iter()
+        .map(|file| model.file(&baseline, file))
+        .collect()
 }
 
 #[derive(Default)]
@@ -150,6 +154,8 @@ struct Model {
     row_triggers: FxHashMap<String, RowEvents>,
     writers: FxHashMap<String, Vec<Writer>>,
     functions: FxHashMap<String, Volatility>,
+    history: Option<History>,
+    added: String,
 }
 
 struct Writer {
@@ -214,7 +220,7 @@ struct Session<'a> {
 }
 
 impl Model {
-    fn file(&mut self, file: &Migration) -> Vec<Finding> {
+    fn file(&mut self, baseline: &str, file: &Migration) -> Vec<Finding> {
         let up = up_sections(file.sql);
         let sql = &*up;
         let mut sections = sections::sections(file.sql, sql, file.tool)
@@ -248,6 +254,9 @@ impl Model {
             self.record_function(&stmt);
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &written);
+            if new && parsed.as_ref().is_some_and(refusable) {
+                self.recall(baseline);
+            }
             if new {
                 let from = found.len();
                 found.extend(dynamic_execute::judge(&stmt, &span));
@@ -398,6 +407,15 @@ impl Model {
                 }
                 session.advise(parsed.as_ref(), found.get_mut(from..).unwrap_or_default());
             }
+            if new {
+                let refused = self.refusals(&stmt, sql.get(span.clone()).unwrap_or_default());
+                found.extend(refused.into_iter().map(|message| Finding {
+                    rule: Rule::RejectedMigration,
+                    message,
+                    span: span.clone(),
+                    fix: Vec::new(),
+                }));
+            }
             if let Some(filled) = parsed.as_ref().and_then(filled) {
                 if !self.temporary.contains(&filled) {
                     self.created.remove(&filled);
@@ -451,6 +469,25 @@ impl Model {
         found.extend(session.dropped_keys.into_iter().map(|(_, finding)| finding));
         found.sort_by_key(|finding| finding.span.start);
         found
+    }
+
+    fn recall(&mut self, baseline: &str) {
+        let added = std::mem::take(&mut self.added);
+        self.history.get_or_insert_with(|| {
+            let mut history = History::new();
+            history.replay(baseline);
+            history.replay(&added);
+            history
+        });
+    }
+
+    fn refusals(&mut self, stmt: &Raw, text: &str) -> Vec<String> {
+        if let Some(history) = &mut self.history {
+            return history.run(stmt);
+        }
+        self.added.push_str(text);
+        self.added.push_str("\n;\n");
+        Vec::new()
     }
 
     fn parse_if_shaping(&self, stmt: &Raw) -> Option<(Statement, Vec<String>)> {
@@ -1762,6 +1799,27 @@ fn parse(stmt: &Raw) -> Option<(Statement, Vec<String>)> {
     let parsed = parse_ddl(&sql, SqlDialect::POSTGRES)?.into_iter().next()?;
     let likes = likes.iter().map(|(_, parts)| unqualified(parts)).collect();
     Some((parsed, likes))
+}
+
+fn refusable(stmt: &Statement) -> bool {
+    match stmt {
+        Statement::Drop {
+            object_type: ObjectType::Table | ObjectType::View | ObjectType::MaterializedView,
+            cascade,
+            ..
+        } => !cascade,
+        Statement::AlterTable(alter) => alter.operations.iter().any(|op| {
+            matches!(
+                op,
+                AlterTableOperation::DropColumn { .. }
+                    | AlterTableOperation::AlterColumn {
+                        op: AlterColumnOperation::SetDataType { .. },
+                        ..
+                    }
+            )
+        }),
+        _ => false,
+    }
 }
 
 fn created(stmt: &Statement) -> Option<String> {

@@ -67,11 +67,12 @@ as long as it runs:
 | [`locked-backfill`](reference/rules/locked-backfill.md) | an `UPDATE` or `DELETE` of a table its transaction locked |
 | [`unbatched-backfill`](reference/rules/unbatched-backfill.md) | an `UPDATE` or `DELETE` whose `WHERE` does not bound its rows |
 
-**Statements that fail.** PostgreSQL rejects them on a table with rows, or in a
-transaction:
+**Statements that fail.** PostgreSQL rejects them on any table, on a table with rows, or
+in a transaction:
 
 | Rule | Reports |
 |------|---------|
+| [`rejected-migration`](reference/rules/rejected-migration.md) | a drop or type change that a view or foreign key blocks, and a type change with no cast |
 | [`add-required-column`](reference/rules/add-required-column.md) | a `NOT NULL` column without a default |
 | [`concurrently-in-transaction`](reference/rules/concurrently-in-transaction.md) | `CONCURRENTLY` or `VACUUM` in a transaction, the file's or its [tool's](guide/breaking-changes.md#migrations-a-tool-runs-in-a-transaction) |
 | [`enum-value-in-transaction`](reference/rules/enum-value-in-transaction.md) | an enum value used in the transaction that added it |

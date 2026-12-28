@@ -61,6 +61,7 @@ migrations/0042_index.sql:2: [missing-concurrently] SHARE lock on `users` blocks
 | `constraint-scan` | add the constraint `NOT VALID`, then `VALIDATE CONSTRAINT` after `COMMIT`; for `SET NOT NULL`, validate a `CHECK (col IS NOT NULL)` first; before `ATTACH PARTITION`, make the key `NOT NULL` and validate a `CHECK` matching the bounds |
 | `table-rewrite` | add the column without a volatile default and backfill; change a type through a new column |
 | `unknown-default-volatility` | create the function in a migration with its volatility (`IMMUTABLE` or `STABLE`), or add the column without the default and backfill |
+| `rejected-migration` | drop the view or foreign key first, or add `CASCADE`; for a type change, add the `USING` the message names |
 | `add-required-column` | add the column nullable or with a constant `DEFAULT` |
 | `missing-lock-timeout` | start the migration with `SET lock_timeout = '2s';`, under 1 s when it takes several locks (see below); with `max` configured, a longer timeout counts as unset |
 | `truncate-cascade` | name every table to empty: `TRUNCATE a, b;` |
