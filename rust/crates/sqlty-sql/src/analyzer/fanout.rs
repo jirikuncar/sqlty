@@ -165,9 +165,8 @@ impl Analyzer<'_> {
             })
             .collect();
         for side in sides {
-            if let Some(keys) = keys.get_mut(side.row.0) {
-                keys.get_or_insert_default().push(vec![side.row.1.clone()]);
-            }
+            (keys.get_mut(side.row.0).into_iter())
+                .for_each(|keys| keys.get_or_insert_default().push(vec![side.row.1.clone()]));
         }
         keys
     }
