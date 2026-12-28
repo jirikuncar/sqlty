@@ -50,6 +50,7 @@ mod misplaced_calls;
 mod names;
 mod naming;
 mod narrowing;
+mod nested;
 mod not_in;
 mod null_proof;
 mod null_writes;

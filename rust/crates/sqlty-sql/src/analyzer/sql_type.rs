@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
@@ -256,8 +257,8 @@ impl SqlType {
             Some(
                 split_top_level(inner)
                     .into_iter()
-                    .map(|field| match field.split_once(' ') {
-                        Some((name, ty)) => (Some(name.to_string()), SqlType::parse(ty.trim())),
+                    .map(|field| match split_field(field) {
+                        Some((name, ty)) => (Some(name), SqlType::parse(ty.trim())),
                         None => (None, SqlType::parse(field)),
                     })
                     .collect::<Vec<_>>(),
@@ -345,7 +346,7 @@ impl fmt::Display for SqlType {
                 for (i, (name, ty)) in fields.enumerate() {
                     let comma = if i == 0 { "" } else { ", " };
                     match name {
-                        Some(name) => write!(f, "{comma}{name} {ty}")?,
+                        Some(name) => write!(f, "{comma}{} {ty}", field_text(name))?,
                         None => write!(f, "{comma}{ty}")?,
                     }
                 }
@@ -425,6 +426,29 @@ fn field_name(field: &StructField, index: usize) -> String {
         .map_or_else(|| format!("f{}", index + 1), |name| name.value.clone())
 }
 
+fn field_text(name: &str) -> Cow<'_, str> {
+    let plain = |c: char| c.is_alphanumeric() || c == '_';
+    match !name.is_empty() && name.chars().all(plain) {
+        true => Cow::Borrowed(name),
+        false => Cow::Owned(format!("\"{}\"", name.replace('"', "\"\""))),
+    }
+}
+
+fn split_field(field: &str) -> Option<(String, &str)> {
+    let Some(quoted) = field.strip_prefix('"') else {
+        return field
+            .split_once(' ')
+            .map(|(name, ty)| (name.to_string(), ty));
+    };
+    let mut open = true;
+    let (end, _) = quoted.char_indices().find(|&(_, c)| {
+        open ^= c == '"';
+        !open && c == ' '
+    })?;
+    let (name, ty) = quoted.split_at_checked(end)?;
+    Some((name.strip_suffix('"')?.replace("\"\"", "\""), ty))
+}
+
 fn union(parts: impl IntoIterator<Item = String>) -> String {
     let mut members: Vec<String> = Vec::new();
     for part in parts {
@@ -457,9 +481,11 @@ fn top_level_members(union: &str) -> Vec<&str> {
 
 fn split_top_level(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
-    let (mut depth, mut start) = (0i32, 0);
+    let (mut depth, mut start, mut quoted) = (0i32, 0, false);
     for (i, c) in text.char_indices() {
         match c {
+            '"' => quoted = !quoted,
+            _ if quoted => {}
             '(' | '<' => depth += 1,
             ')' | '>' => depth -= 1,
             ',' if depth == 0 => {

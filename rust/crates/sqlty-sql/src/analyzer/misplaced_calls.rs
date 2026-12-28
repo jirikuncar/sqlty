@@ -296,7 +296,8 @@ impl Analyzer<'_> {
             FunctionArguments::List(list) => list.args.len(),
             _ => 0,
         };
-        let (mut accepted, mut window, mut aggregate) = (false, true, is_aggregate_call(call));
+        let (mut accepted, mut window, mut aggregate) =
+            (false, true, is_aggregate_call(call, self.dialect));
         for signature in signatures(self.dialect, &name.value) {
             if signature.accepts(count) {
                 let page = signature.page();

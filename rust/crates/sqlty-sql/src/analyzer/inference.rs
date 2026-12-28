@@ -187,6 +187,22 @@ pub(crate) enum Returns {
     Range(usize),
     Multirange(usize),
     Sequence(usize),
+    Nested(Nested),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Nested {
+    List(usize),
+    Item(usize),
+    Lists,
+    ListWith(usize),
+    Elements,
+    Counted(usize),
+    Subscript,
+    MapKeys(usize),
+    MapValues(usize),
+    Row,
+    Struct,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -205,6 +221,8 @@ pub(crate) enum FunctionNullability {
     NonNull,
     Nullable,
     Aggregate,
+    Group,
+    Rows,
     Strict,
     AllArguments,
     Leading(usize),
@@ -288,6 +306,15 @@ impl FunctionRule {
             && server.extensions.admit(self.extension)
             && self.references.hold(dialect, server.oldest)
     }
+}
+
+pub(crate) fn aggregates_by_rule(name: &str, dialect: SqlDialect) -> bool {
+    function_rules(name).iter().any(|rule| {
+        matches!(
+            rule.nullability,
+            FunctionNullability::Group | FunctionNullability::Rows
+        ) && rule.dialects.contains(&dialect)
+    })
 }
 
 pub(crate) fn typed_by_rule(name: &str, dialect: SqlDialect, server: Server) -> bool {

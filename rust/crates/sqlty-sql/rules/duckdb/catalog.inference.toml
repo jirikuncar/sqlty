@@ -24,40 +24,301 @@ docs.duckdb = "overview.html"
 reasoning = "DuckDB describes age(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as INTERVAL."
 
 [[function]]
+id = "duckdb.catalog.alias"
+function = "ALIAS"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): alias"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes alias(CAST(1 AS INTEGER)) as VARCHAR."
+
+[[function]]
 id = "duckdb.catalog.any-value"
 function = "ANY_VALUE"
 dialects = ["duckdb"]
-argument = ["DECIMAL"]
-type = "DECIMAL"
-nullability = "aggregate"
+type = "@argument-type(0)"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): any_value"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
-reasoning = "DuckDB describes any_value(CAST(1 AS DECIMAL)) as DECIMAL."
+reasoning = "DuckDB describes any_value(CAST(1 AS INTEGER)) as the type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.approx-count-distinct"
+function = "APPROX_COUNT_DISTINCT"
+dialects = ["duckdb"]
+type = "BIGINT"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): approx_count_distinct"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "DuckDB describes approx_count_distinct(CAST(1 AS INTEGER)) as BIGINT."
+
+[[function]]
+id = "duckdb.catalog.approx-top-k"
+function = "APPROX_TOP_K"
+dialects = ["duckdb"]
+type = "@array(0)"
+nullability = "group"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): approx_top_k"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "DuckDB describes approx_top_k(CAST(1 AS INTEGER), CAST(1 AS BIGINT)) as a list of the type of the first argument."
 
 [[function]]
 id = "duckdb.catalog.arbitrary"
 function = "ARBITRARY"
 dialects = ["duckdb"]
-argument = ["DECIMAL"]
-type = "DECIMAL"
-nullability = "aggregate"
+type = "@argument-type(0)"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): arbitrary"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
-reasoning = "DuckDB describes arbitrary(CAST(1 AS DECIMAL)) as DECIMAL."
+reasoning = "DuckDB describes arbitrary(CAST(1 AS INTEGER)) as the type of the first argument."
 
 [[function]]
-id = "duckdb.catalog.array-extract"
-function = "ARRAY_EXTRACT"
+id = "duckdb.catalog.array-agg"
+function = "ARRAY_AGG"
 dialects = ["duckdb"]
-argument = ["@text"]
+type = "@array(0)"
+nullability = "rows"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_agg"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "DuckDB describes array_agg(CAST(1 AS INTEGER)) as a list of the type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.array-contains"
+function = "ARRAY_CONTAINS"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_contains"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_contains(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.array-distinct"
+function = "ARRAY_DISTINCT"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_distinct"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_distinct(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.array-grade-up"
+function = "ARRAY_GRADE_UP"
+dialects = ["duckdb"]
+type = "ARRAY<BIGINT>"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_grade_up"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_grade_up(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as ARRAY<BIGINT>."
+
+[[function]]
+id = "duckdb.catalog.array-has"
+function = "ARRAY_HAS"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_has"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_has(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.array-has-all"
+function = "ARRAY_HAS_ALL"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_has_all"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_has_all(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.array-has-any"
+function = "ARRAY_HAS_ANY"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_has_any"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_has_any(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.array-indexof"
+function = "ARRAY_INDEXOF"
+dialects = ["duckdb"]
+type = "INT"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_indexof"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_indexof(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) as INT."
+
+[[function]]
+id = "duckdb.catalog.array-length"
+function = "ARRAY_LENGTH"
+dialects = ["duckdb"]
+type = "BIGINT"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_length"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_length(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS BIGINT)) as BIGINT."
+
+[[function]]
+id = "duckdb.catalog.array-pop-back"
+function = "ARRAY_POP_BACK"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_pop_back"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes array_pop_back(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.array-pop-front"
+function = "ARRAY_POP_FRONT"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_pop_front"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes array_pop_front(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.array-position"
+function = "ARRAY_POSITION"
+dialects = ["duckdb"]
+type = "INT"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_position"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_position(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) as INT."
+
+[[function]]
+id = "duckdb.catalog.array-resize"
+function = "ARRAY_RESIZE"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_resize"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_resize(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.array-reverse"
+function = "ARRAY_REVERSE"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_reverse"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes array_reverse(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.array-reverse-sort"
+function = "ARRAY_REVERSE_SORT"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_reverse_sort"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_reverse_sort(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR)) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.array-select"
+function = "ARRAY_SELECT"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_select"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_select(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS BIGINT)] AS BIGINT[])) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.array-sort"
+function = "ARRAY_SORT"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_sort"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_sort(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.array-to-json"
+function = "ARRAY_TO_JSON"
+dialects = ["duckdb"]
+type = "JSON"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_to_json"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes array_to_json(CAST(1 AS INTEGER)) as JSON."
+
+[[function]]
+id = "duckdb.catalog.array-to-string"
+function = "ARRAY_TO_STRING"
+dialects = ["duckdb"]
 type = "VARCHAR"
 nullability = "nullable"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_extract"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_to_string"
 versions.duckdb = ">=0"
-docs.duckdb = "text.html"
-reasoning = "DuckDB describes array_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes array_to_string(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR)) as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.array-to-string-comma-default"
+function = "ARRAY_TO_STRING_COMMA_DEFAULT"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_to_string_comma_default"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes array_to_string_comma_default(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR)) as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.array-unique"
+function = "ARRAY_UNIQUE"
+dialects = ["duckdb"]
+type = "UBIGINT"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_unique"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_unique(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as UBIGINT."
+
+[[function]]
+id = "duckdb.catalog.array-where"
+function = "ARRAY_WHERE"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): array_where"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes array_where(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST('true' AS BOOLEAN)] AS BOOLEAN[])) as a list of the elements of the first argument."
 
 [[function]]
 id = "duckdb.catalog.ascii"
@@ -188,7 +449,7 @@ id = "duckdb.catalog.bitstring-agg"
 function = "BITSTRING_AGG"
 dialects = ["duckdb"]
 type = "BIT"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bitstring_agg"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -210,7 +471,7 @@ id = "duckdb.catalog.bool-and"
 function = "BOOL_AND"
 dialects = ["duckdb"]
 type = "BOOLEAN"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bool_and"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -221,11 +482,44 @@ id = "duckdb.catalog.bool-or"
 function = "BOOL_OR"
 dialects = ["duckdb"]
 type = "BOOLEAN"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bool_or"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes bool_or(CAST('true' AS BOOLEAN)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.can-cast-implicitly"
+function = "CAN_CAST_IMPLICITLY"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): can_cast_implicitly"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes can_cast_implicitly(CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.cardinality"
+function = "CARDINALITY"
+dialects = ["duckdb"]
+type = "UBIGINT"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): cardinality"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes cardinality(CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as UBIGINT."
+
+[[function]]
+id = "duckdb.catalog.cast-to-type"
+function = "CAST_TO_TYPE"
+dialects = ["duckdb"]
+type = "@argument-type(1)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): cast_to_type"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes cast_to_type(CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as the type of the second argument."
 
 [[function]]
 id = "duckdb.catalog.cbrt"
@@ -253,13 +547,12 @@ reasoning = "DuckDB describes century(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP
 id = "duckdb.catalog.character-length"
 function = "CHARACTER_LENGTH"
 dialects = ["duckdb"]
-argument = ["@text", "BIT"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): character_length"
 versions.duckdb = ">=0"
 docs.duckdb = "text.html"
-reasoning = "DuckDB describes character_length(CAST('101' AS BIT)) as BIGINT."
+reasoning = "DuckDB describes character_length(CAST('a' AS VARCHAR)) as BIGINT."
 
 [[function]]
 id = "duckdb.catalog.chr"
@@ -276,7 +569,6 @@ reasoning = "DuckDB describes chr(CAST(1 AS INTEGER)) as VARCHAR."
 id = "duckdb.catalog.contains"
 function = "CONTAINS"
 dialects = ["duckdb"]
-argument = ["@text"]
 type = "BOOLEAN"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): contains"
@@ -289,7 +581,7 @@ id = "duckdb.catalog.corr"
 function = "CORR"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): corr"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -322,18 +614,29 @@ id = "duckdb.catalog.count-if"
 function = "COUNT_IF"
 dialects = ["duckdb"]
 type = "INT128"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): count_if"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes count_if(CAST('true' AS BOOLEAN)) as INT128."
 
 [[function]]
+id = "duckdb.catalog.count-star"
+function = "COUNT_STAR"
+dialects = ["duckdb"]
+type = "BIGINT"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): count_star"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "DuckDB describes count_star() as BIGINT."
+
+[[function]]
 id = "duckdb.catalog.countif"
 function = "COUNTIF"
 dialects = ["duckdb"]
 type = "INT128"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): countif"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -344,7 +647,7 @@ id = "duckdb.catalog.covar-pop"
 function = "COVAR_POP"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): covar_pop"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -355,11 +658,110 @@ id = "duckdb.catalog.covar-samp"
 function = "COVAR_SAMP"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): covar_samp"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes covar_samp(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.current-catalog"
+function = "CURRENT_CATALOG"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_catalog"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_catalog() as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.current-connection-id"
+function = "CURRENT_CONNECTION_ID"
+dialects = ["duckdb"]
+type = "UBIGINT"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_connection_id"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_connection_id() as UBIGINT."
+
+[[function]]
+id = "duckdb.catalog.current-database"
+function = "CURRENT_DATABASE"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_database"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_database() as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.current-localtime"
+function = "CURRENT_LOCALTIME"
+dialects = ["duckdb"]
+type = "TIME"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_localtime"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_localtime() as TIME."
+
+[[function]]
+id = "duckdb.catalog.current-localtimestamp"
+function = "CURRENT_LOCALTIMESTAMP"
+dialects = ["duckdb"]
+type = "TIMESTAMP"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_localtimestamp"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_localtimestamp() as TIMESTAMP."
+
+[[function]]
+id = "duckdb.catalog.current-query"
+function = "CURRENT_QUERY"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_query"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_query() as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.current-query-id"
+function = "CURRENT_QUERY_ID"
+dialects = ["duckdb"]
+type = "UBIGINT"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_query_id"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_query_id() as UBIGINT."
+
+[[function]]
+id = "duckdb.catalog.current-role"
+function = "CURRENT_ROLE"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_role"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_role() as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.current-schema"
+function = "CURRENT_SCHEMA"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_schema"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_schema() as VARCHAR."
 
 [[function]]
 id = "duckdb.catalog.current-schemas"
@@ -371,6 +773,28 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_schemas"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes current_schemas(CAST('true' AS BOOLEAN)) as ARRAY<VARCHAR>."
+
+[[function]]
+id = "duckdb.catalog.current-transaction-id"
+function = "CURRENT_TRANSACTION_ID"
+dialects = ["duckdb"]
+type = "UBIGINT"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_transaction_id"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_transaction_id() as UBIGINT."
+
+[[function]]
+id = "duckdb.catalog.current-user"
+function = "CURRENT_USER"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_user"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes current_user() as VARCHAR."
 
 [[function]]
 id = "duckdb.catalog.damerau-levenshtein"
@@ -740,7 +1164,7 @@ id = "duckdb.catalog.decimal-average"
 function = "DECIMAL_AVERAGE"
 dialects = ["duckdb"]
 type = "DECIMAL"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): decimal_average"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -789,6 +1213,17 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ends_with"
 versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes ends_with(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.entropy"
+function = "ENTROPY"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): entropy"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "DuckDB describes entropy(CAST(1 AS INTEGER)) as DOUBLE."
 
 [[function]]
 id = "duckdb.catalog.epoch"
@@ -935,7 +1370,7 @@ id = "duckdb.catalog.favg"
 function = "FAVG"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): favg"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -945,13 +1380,23 @@ reasoning = "DuckDB describes favg(CAST(1 AS DOUBLE)) as DOUBLE."
 id = "duckdb.catalog.first"
 function = "FIRST"
 dialects = ["duckdb"]
-argument = ["DECIMAL"]
-type = "DECIMAL"
-nullability = "aggregate"
+type = "@argument-type(0)"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): first"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
-reasoning = "DuckDB describes first(CAST(1 AS DECIMAL)) as DECIMAL."
+reasoning = "DuckDB describes first(CAST(1 AS INTEGER)) as the type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.flatten"
+function = "FLATTEN"
+dialects = ["duckdb"]
+type = "@item(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): flatten"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes flatten(CAST([CAST([CAST(1 AS INTEGER)] AS INTEGER[])] AS INTEGER[][])) as the element type of the first argument."
 
 [[function]]
 id = "duckdb.catalog.format-bytes"
@@ -1002,7 +1447,7 @@ id = "duckdb.catalog.fsum"
 function = "FSUM"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): fsum"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -1018,6 +1463,17 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): gamma"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes gamma(CAST(1 AS DOUBLE)) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.gen-random-uuid"
+function = "GEN_RANDOM_UUID"
+dialects = ["duckdb"]
+type = "UUID"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): gen_random_uuid"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes gen_random_uuid() as UUID."
 
 [[function]]
 id = "duckdb.catalog.generate-series"
@@ -1067,6 +1523,39 @@ docs.duckdb = "overview.html"
 reasoning = "DuckDB describes get_bit(CAST('101' AS BIT), CAST(1 AS INTEGER)) as INT."
 
 [[function]]
+id = "duckdb.catalog.get-current-time"
+function = "GET_CURRENT_TIME"
+dialects = ["duckdb"]
+type = "TIMETZ"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): get_current_time"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes get_current_time() as TIMETZ."
+
+[[function]]
+id = "duckdb.catalog.get-current-timestamp"
+function = "GET_CURRENT_TIMESTAMP"
+dialects = ["duckdb"]
+type = "TIMESTAMPTZ"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): get_current_timestamp"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes get_current_timestamp() as TIMESTAMPTZ."
+
+[[function]]
+id = "duckdb.catalog.grade-up"
+function = "GRADE_UP"
+dialects = ["duckdb"]
+type = "ARRAY<BIGINT>"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): grade_up"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes grade_up(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as ARRAY<BIGINT>."
+
+[[function]]
 id = "duckdb.catalog.hamming"
 function = "HAMMING"
 dialects = ["duckdb"]
@@ -1076,6 +1565,17 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): hamming"
 versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes hamming(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BIGINT."
+
+[[function]]
+id = "duckdb.catalog.hash"
+function = "HASH"
+dialects = ["duckdb"]
+type = "UBIGINT"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): hash"
+versions.duckdb = ">=0"
+docs.duckdb = "text.html"
+reasoning = "DuckDB describes hash(CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as UBIGINT."
 
 [[function]]
 id = "duckdb.catalog.hex"
@@ -1088,6 +1588,17 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): hex"
 versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes hex(CAST(1 AS UHUGEINT)) as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.hive-partition-component"
+function = "HIVE_PARTITION_COMPONENT"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): hive_partition_component"
+versions.duckdb = ">=0"
+docs.duckdb = "text.html"
+reasoning = "DuckDB describes hive_partition_component(CAST('a' AS VARCHAR), CAST(1 AS INTEGER)) as VARCHAR."
 
 [[function]]
 id = "duckdb.catalog.hour"
@@ -1135,6 +1646,17 @@ docs.duckdb = "overview.html"
 reasoning = "DuckDB describes in_search_path(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
 [[function]]
+id = "duckdb.catalog.index-key"
+function = "INDEX_KEY"
+dialects = ["duckdb"]
+type = "VARBINARY"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): index_key"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes index_key({'a': CAST(1 AS INTEGER)}, CAST('a' AS VARCHAR), CAST(1 AS INTEGER)) as VARBINARY."
+
+[[function]]
 id = "duckdb.catalog.instr"
 function = "INSTR"
 dialects = ["duckdb"]
@@ -1144,6 +1666,17 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): instr"
 versions.duckdb = ">=0"
 docs.duckdb = "text.html"
 reasoning = "DuckDB describes instr(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BIGINT."
+
+[[function]]
+id = "duckdb.catalog.is-histogram-other-bin"
+function = "IS_HISTOGRAM_OTHER_BIN"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): is_histogram_other_bin"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes is_histogram_other_bin(CAST(1 AS INTEGER)) as BOOLEAN."
 
 [[function]]
 id = "duckdb.catalog.isfinite"
@@ -1234,6 +1767,17 @@ docs.duckdb = "text.html"
 reasoning = "DuckDB describes jaro_winkler_similarity(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[function]]
+id = "duckdb.catalog.json-array"
+function = "JSON_ARRAY"
+dialects = ["duckdb"]
+type = "JSON"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_array"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes json_array(CAST(1 AS INTEGER)) as JSON."
+
+[[function]]
 id = "duckdb.catalog.json-array-length"
 function = "JSON_ARRAY_LENGTH"
 dialects = ["duckdb"]
@@ -1255,7 +1799,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_array_length"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_array_length(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<UBIGINT>."
+reasoning = "DuckDB describes json_array_length(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<UBIGINT>."
 
 [[function]]
 id = "duckdb.catalog.json-array-length-3"
@@ -1279,7 +1823,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_array_length"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_array_length(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<UBIGINT>."
+reasoning = "DuckDB describes json_array_length(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<UBIGINT>."
 
 [[function]]
 id = "duckdb.catalog.json-contains"
@@ -1336,7 +1880,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_exists"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_exists(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<BOOLEAN>."
+reasoning = "DuckDB describes json_exists(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<BOOLEAN>."
 
 [[function]]
 id = "duckdb.catalog.json-exists-3"
@@ -1360,7 +1904,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_exists"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_exists(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<BOOLEAN>."
+reasoning = "DuckDB describes json_exists(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<BOOLEAN>."
 
 [[function]]
 id = "duckdb.catalog.json-extract"
@@ -1396,7 +1940,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_extract(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<JSON>."
+reasoning = "DuckDB describes json_extract(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<JSON>."
 
 [[function]]
 id = "duckdb.catalog.json-extract-4"
@@ -1432,7 +1976,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_extract(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<JSON>."
+reasoning = "DuckDB describes json_extract(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<JSON>."
 
 [[function]]
 id = "duckdb.catalog.json-extract-path"
@@ -1468,7 +2012,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_extract_path(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<JSON>."
+reasoning = "DuckDB describes json_extract_path(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<JSON>."
 
 [[function]]
 id = "duckdb.catalog.json-extract-path-4"
@@ -1504,7 +2048,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_extract_path(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<JSON>."
+reasoning = "DuckDB describes json_extract_path(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<JSON>."
 
 [[function]]
 id = "duckdb.catalog.json-extract-path-text"
@@ -1540,7 +2084,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path_text"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_extract_path_text(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
+reasoning = "DuckDB describes json_extract_path_text(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<VARCHAR>."
 
 [[function]]
 id = "duckdb.catalog.json-extract-path-text-4"
@@ -1576,7 +2120,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_path_text"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_extract_path_text(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
+reasoning = "DuckDB describes json_extract_path_text(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<VARCHAR>."
 
 [[function]]
 id = "duckdb.catalog.json-extract-string"
@@ -1612,7 +2156,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_string"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_extract_string(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
+reasoning = "DuckDB describes json_extract_string(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<VARCHAR>."
 
 [[function]]
 id = "duckdb.catalog.json-extract-string-4"
@@ -1648,7 +2192,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_extract_string"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_extract_string(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
+reasoning = "DuckDB describes json_extract_string(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<VARCHAR>."
 
 [[function]]
 id = "duckdb.catalog.json-insert"
@@ -1728,6 +2272,17 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_pretty"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes json_pretty(CAST(NULL AS JSON)) as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.json-quote"
+function = "JSON_QUOTE"
+dialects = ["duckdb"]
+type = "JSON"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_quote"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes json_quote(CAST(1 AS INTEGER)) as JSON."
 
 [[function]]
 id = "duckdb.catalog.json-remove"
@@ -1828,7 +2383,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_type"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_type(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
+reasoning = "DuckDB describes json_type(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<VARCHAR>."
 
 [[function]]
 id = "duckdb.catalog.json-type-3"
@@ -1852,7 +2407,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_type"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_type(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
+reasoning = "DuckDB describes json_type(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<VARCHAR>."
 
 [[function]]
 id = "duckdb.catalog.json-valid"
@@ -1899,7 +2454,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_value"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_value(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
+reasoning = "DuckDB describes json_value(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<VARCHAR>."
 
 [[function]]
 id = "duckdb.catalog.json-value-4"
@@ -1935,7 +2490,7 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_value"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes json_value(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as ARRAY<VARCHAR>."
+reasoning = "DuckDB describes json_value(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as ARRAY<VARCHAR>."
 
 [[function]]
 id = "duckdb.catalog.julian"
@@ -1953,7 +2508,7 @@ id = "duckdb.catalog.kahan-sum"
 function = "KAHAN_SUM"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kahan_sum"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -1964,7 +2519,7 @@ id = "duckdb.catalog.kurtosis"
 function = "KURTOSIS"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kurtosis"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -1975,7 +2530,7 @@ id = "duckdb.catalog.kurtosis-pop"
 function = "KURTOSIS_POP"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kurtosis_pop"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -1985,13 +2540,12 @@ reasoning = "DuckDB describes kurtosis_pop(CAST(1 AS DOUBLE)) as DOUBLE."
 id = "duckdb.catalog.last"
 function = "LAST"
 dialects = ["duckdb"]
-argument = ["DECIMAL"]
-type = "DECIMAL"
-nullability = "aggregate"
+type = "@argument-type(0)"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): last"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
-reasoning = "DuckDB describes last(CAST(1 AS DECIMAL)) as DECIMAL."
+reasoning = "DuckDB describes last(CAST(1 AS INTEGER)) as the type of the first argument."
 
 [[function]]
 id = "duckdb.catalog.last-day"
@@ -2041,13 +2595,12 @@ reasoning = "DuckDB describes left_grapheme(CAST('a' AS VARCHAR), CAST(1 AS BIGI
 id = "duckdb.catalog.len"
 function = "LEN"
 dialects = ["duckdb"]
-argument = ["@text", "BIT"]
 type = "BIGINT"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): len"
 versions.duckdb = ">=0"
 docs.duckdb = "list.html"
-reasoning = "DuckDB describes len(CAST('101' AS BIT)) as BIGINT."
+reasoning = "DuckDB describes len(CAST('a' AS VARCHAR)) as BIGINT."
 
 [[function]]
 id = "duckdb.catalog.length-grapheme"
@@ -2094,28 +2647,433 @@ docs.duckdb = "text.html"
 reasoning = "DuckDB describes like_escape(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
 [[function]]
-id = "duckdb.catalog.list-element"
-function = "LIST_ELEMENT"
+id = "duckdb.catalog.list"
+function = "LIST"
 dialects = ["duckdb"]
-argument = ["@text"]
-type = "VARCHAR"
-nullability = "strict"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_element"
+type = "@array(0)"
+nullability = "rows"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list"
 versions.duckdb = ">=0"
-docs.duckdb = "list.html"
-reasoning = "DuckDB describes list_element(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
+docs.duckdb = "aggregates.html"
+reasoning = "DuckDB describes list(CAST(1 AS INTEGER)) as a list of the type of the first argument."
 
 [[function]]
-id = "duckdb.catalog.list-extract"
-function = "LIST_EXTRACT"
+id = "duckdb.catalog.list-any-value"
+function = "LIST_ANY_VALUE"
 dialects = ["duckdb"]
-argument = ["@text"]
-type = "VARCHAR"
+type = "@item(0)"
 nullability = "nullable"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_extract"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_any_value"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_any_value(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as the element type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-approx-count-distinct"
+function = "LIST_APPROX_COUNT_DISTINCT"
+dialects = ["duckdb"]
+type = "BIGINT"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_approx_count_distinct"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_approx_count_distinct(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as BIGINT."
+
+[[function]]
+id = "duckdb.catalog.list-bit-and"
+function = "LIST_BIT_AND"
+dialects = ["duckdb"]
+type = "@item(0)"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_bit_and"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_bit_and(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as the element type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-bit-or"
+function = "LIST_BIT_OR"
+dialects = ["duckdb"]
+type = "@item(0)"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_bit_or"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_bit_or(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as the element type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-bit-xor"
+function = "LIST_BIT_XOR"
+dialects = ["duckdb"]
+type = "@item(0)"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_bit_xor"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_bit_xor(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as the element type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-contains"
+function = "LIST_CONTAINS"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_contains"
 versions.duckdb = ">=0"
 docs.duckdb = "list.html"
-reasoning = "DuckDB describes list_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
+reasoning = "DuckDB describes list_contains(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.list-count"
+function = "LIST_COUNT"
+dialects = ["duckdb"]
+type = "BIGINT"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_count"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_count(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as BIGINT."
+
+[[function]]
+id = "duckdb.catalog.list-distinct"
+function = "LIST_DISTINCT"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_distinct"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_distinct(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-entropy"
+function = "LIST_ENTROPY"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_entropy"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_entropy(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-first"
+function = "LIST_FIRST"
+dialects = ["duckdb"]
+type = "@item(0)"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_first"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_first(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as the element type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-grade-up"
+function = "LIST_GRADE_UP"
+dialects = ["duckdb"]
+type = "ARRAY<BIGINT>"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_grade_up"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_grade_up(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as ARRAY<BIGINT>."
+
+[[function]]
+id = "duckdb.catalog.list-has"
+function = "LIST_HAS"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_has"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_has(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.list-has-all"
+function = "LIST_HAS_ALL"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_has_all"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_has_all(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.list-has-any"
+function = "LIST_HAS_ANY"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_has_any"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_has_any(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.list-indexof"
+function = "LIST_INDEXOF"
+dialects = ["duckdb"]
+type = "INT"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_indexof"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_indexof(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) as INT."
+
+[[function]]
+id = "duckdb.catalog.list-kurtosis"
+function = "LIST_KURTOSIS"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_kurtosis"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_kurtosis(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-kurtosis-pop"
+function = "LIST_KURTOSIS_POP"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_kurtosis_pop"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_kurtosis_pop(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-last"
+function = "LIST_LAST"
+dialects = ["duckdb"]
+type = "@item(0)"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_last"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_last(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as the element type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-max"
+function = "LIST_MAX"
+dialects = ["duckdb"]
+type = "@item(0)"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_max"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_max(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as the element type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-min"
+function = "LIST_MIN"
+dialects = ["duckdb"]
+type = "@item(0)"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_min"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_min(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as the element type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-mode"
+function = "LIST_MODE"
+dialects = ["duckdb"]
+type = "@item(0)"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_mode"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_mode(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as the element type of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-position"
+function = "LIST_POSITION"
+dialects = ["duckdb"]
+type = "INT"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_position"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_position(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) as INT."
+
+[[function]]
+id = "duckdb.catalog.list-product"
+function = "LIST_PRODUCT"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_product"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_product(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-resize"
+function = "LIST_RESIZE"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_resize"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_resize(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-reverse"
+function = "LIST_REVERSE"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_reverse"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_reverse(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-reverse-sort"
+function = "LIST_REVERSE_SORT"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_reverse_sort"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_reverse_sort(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR)) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-select"
+function = "LIST_SELECT"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_select"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_select(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS BIGINT)] AS BIGINT[])) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-sem"
+function = "LIST_SEM"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_sem"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_sem(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-skewness"
+function = "LIST_SKEWNESS"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_skewness"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_skewness(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-sort"
+function = "LIST_SORT"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_sort"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_sort(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.list-stddev-pop"
+function = "LIST_STDDEV_POP"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_stddev_pop"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_stddev_pop(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-stddev-samp"
+function = "LIST_STDDEV_SAMP"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_stddev_samp"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_stddev_samp(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-string-agg"
+function = "LIST_STRING_AGG"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_string_agg"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_string_agg(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.list-unique"
+function = "LIST_UNIQUE"
+dialects = ["duckdb"]
+type = "UBIGINT"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_unique"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_unique(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as UBIGINT."
+
+[[function]]
+id = "duckdb.catalog.list-var-pop"
+function = "LIST_VAR_POP"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_var_pop"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_var_pop(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-var-samp"
+function = "LIST_VAR_SAMP"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_var_samp"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes list_var_samp(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.list-where"
+function = "LIST_WHERE"
+dialects = ["duckdb"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_where"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes list_where(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST('true' AS BOOLEAN)] AS BOOLEAN[])) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.listagg"
+function = "LISTAGG"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "group"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): listagg"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "DuckDB describes listagg(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[function]]
 id = "duckdb.catalog.ln"
@@ -2233,11 +3191,44 @@ id = "duckdb.catalog.make-timestamptz"
 function = "MAKE_TIMESTAMPTZ"
 dialects = ["duckdb"]
 type = "TIMESTAMPTZ"
-nullability = "nullable"
+nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_timestamptz"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes make_timestamptz(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS DOUBLE), CAST('a' AS VARCHAR)) as TIMESTAMPTZ."
+
+[[function]]
+id = "duckdb.catalog.map-contains"
+function = "MAP_CONTAINS"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): map_contains"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes map_contains(MAP {CAST(1 AS INTEGER): CAST(1 AS INTEGER)}, CAST(1 AS INTEGER)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.map-contains-entry"
+function = "MAP_CONTAINS_ENTRY"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): map_contains_entry"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes map_contains_entry(MAP {CAST(1 AS INTEGER): CAST(1 AS INTEGER)}, CAST(1 AS INTEGER), CAST(1 AS INTEGER)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.map-contains-value"
+function = "MAP_CONTAINS_VALUE"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): map_contains_value"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes map_contains_value(MAP {CAST(1 AS INTEGER): CAST(1 AS INTEGER)}, CAST(1 AS INTEGER)) as BOOLEAN."
 
 [[function]]
 id = "duckdb.catalog.md5"
@@ -2267,7 +3258,7 @@ function = "MEAN"
 dialects = ["duckdb"]
 argument = ["@integer", "@unsigned", "DECIMAL", "DOUBLE", "FLOAT", "INT128", "REAL", "UINT128"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2279,7 +3270,7 @@ function = "MEAN"
 dialects = ["duckdb"]
 argument = ["INTERVAL"]
 type = "INTERVAL"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2291,7 +3282,7 @@ function = "MEAN"
 dialects = ["duckdb"]
 argument = ["TIME"]
 type = "TIME"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2303,7 +3294,7 @@ function = "MEAN"
 dialects = ["duckdb"]
 argument = ["TIMETZ"]
 type = "TIMETZ"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2315,7 +3306,7 @@ function = "MEAN"
 dialects = ["duckdb"]
 argument = ["TIMESTAMP"]
 type = "TIMESTAMP"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2327,7 +3318,7 @@ function = "MEAN"
 dialects = ["duckdb"]
 argument = ["TIMESTAMPTZ"]
 type = "TIMESTAMPTZ"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mean"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2580,11 +3571,22 @@ docs.duckdb = "text.html"
 reasoning = "DuckDB describes prefix(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) as BOOLEAN."
 
 [[function]]
+id = "duckdb.catalog.printf"
+function = "PRINTF"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): printf"
+versions.duckdb = ">=0"
+docs.duckdb = "text.html"
+reasoning = "DuckDB describes printf(CAST('a' AS VARCHAR), CAST(1 AS INTEGER)) as VARCHAR."
+
+[[function]]
 id = "duckdb.catalog.product"
 function = "PRODUCT"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): product"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2600,6 +3602,17 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): quarter"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes quarter(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as BIGINT."
+
+[[function]]
+id = "duckdb.catalog.random"
+function = "RANDOM"
+dialects = ["duckdb"]
+type = "DOUBLE"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): random"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes random() as DOUBLE."
 
 [[function]]
 id = "duckdb.catalog.range"
@@ -2653,7 +3666,7 @@ id = "duckdb.catalog.regr-avgx"
 function = "REGR_AVGX"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_avgx"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2664,7 +3677,7 @@ id = "duckdb.catalog.regr-avgy"
 function = "REGR_AVGY"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_avgy"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2675,7 +3688,7 @@ id = "duckdb.catalog.regr-intercept"
 function = "REGR_INTERCEPT"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_intercept"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2686,7 +3699,7 @@ id = "duckdb.catalog.regr-r2"
 function = "REGR_R2"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_r2"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2697,7 +3710,7 @@ id = "duckdb.catalog.regr-slope"
 function = "REGR_SLOPE"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_slope"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2708,7 +3721,7 @@ id = "duckdb.catalog.regr-sxx"
 function = "REGR_SXX"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_sxx"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2719,7 +3732,7 @@ id = "duckdb.catalog.regr-sxy"
 function = "REGR_SXY"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_sxy"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2730,7 +3743,7 @@ id = "duckdb.catalog.regr-syy"
 function = "REGR_SYY"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_syy"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2750,6 +3763,18 @@ reasoning = "DuckDB describes repeat(CAST('a' AS BLOB), CAST(1 AS BIGINT)) as VA
 
 [[function]]
 id = "duckdb.catalog.repeat-2"
+function = "REPEAT"
+dialects = ["duckdb"]
+argument = ["ARRAY"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): repeat"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes repeat(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS BIGINT)) as a list of the elements of the first argument."
+
+[[function]]
+id = "duckdb.catalog.repeat-3"
 function = "REPEAT"
 dialects = ["duckdb"]
 argument = ["@text"]
@@ -2794,6 +3819,17 @@ docs.duckdb = "text.html"
 reasoning = "DuckDB describes right_grapheme(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as VARCHAR."
 
 [[function]]
+id = "duckdb.catalog.row-to-json"
+function = "ROW_TO_JSON"
+dialects = ["duckdb"]
+type = "JSON"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): row_to_json"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes row_to_json(CAST(1 AS INTEGER)) as JSON."
+
+[[function]]
 id = "duckdb.catalog.rpad"
 function = "RPAD"
 dialects = ["duckdb"]
@@ -2832,11 +3868,22 @@ id = "duckdb.catalog.sem"
 function = "SEM"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sem"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes sem(CAST(1 AS DOUBLE)) as DOUBLE."
+
+[[function]]
+id = "duckdb.catalog.session-user"
+function = "SESSION_USER"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): session_user"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes session_user() as VARCHAR."
 
 [[function]]
 id = "duckdb.catalog.set-bit"
@@ -2909,7 +3956,7 @@ id = "duckdb.catalog.skewness"
 function = "SKEWNESS"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): skewness"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -3091,11 +4138,66 @@ id = "duckdb.catalog.strptime"
 function = "STRPTIME"
 dialects = ["duckdb"]
 type = "TIMESTAMP"
-nullability = "nullable"
+nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strptime"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes strptime(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as TIMESTAMP."
+reasoning = "DuckDB describes strptime(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as TIMESTAMP."
+
+[[function]]
+id = "duckdb.catalog.struct-contains"
+function = "STRUCT_CONTAINS"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): struct_contains"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes struct_contains(row(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)), CAST(1 AS INTEGER)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.struct-has"
+function = "STRUCT_HAS"
+dialects = ["duckdb"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): struct_has"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes struct_has(row(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)), CAST(1 AS INTEGER)) as BOOLEAN."
+
+[[function]]
+id = "duckdb.catalog.struct-indexof"
+function = "STRUCT_INDEXOF"
+dialects = ["duckdb"]
+type = "INT"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): struct_indexof"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes struct_indexof(row(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)), CAST(1 AS INTEGER)) as INT."
+
+[[function]]
+id = "duckdb.catalog.struct-keys"
+function = "STRUCT_KEYS"
+dialects = ["duckdb"]
+type = "ARRAY<VARCHAR>"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): struct_keys"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes struct_keys(CAST(1 AS INTEGER)) as ARRAY<VARCHAR>."
+
+[[function]]
+id = "duckdb.catalog.struct-position"
+function = "STRUCT_POSITION"
+dialects = ["duckdb"]
+type = "INT"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): struct_position"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes struct_position(row(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)), CAST(1 AS INTEGER)) as INT."
 
 [[function]]
 id = "duckdb.catalog.substring-grapheme"
@@ -3125,7 +4227,7 @@ function = "SUM_NO_OVERFLOW"
 dialects = ["duckdb"]
 argument = ["@integer", "@unsigned", "INT128", "UINT128"]
 type = "INT128"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sum_no_overflow"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -3137,7 +4239,7 @@ function = "SUM_NO_OVERFLOW"
 dialects = ["duckdb"]
 argument = ["DECIMAL"]
 type = "DECIMAL"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sum_no_overflow"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -3148,7 +4250,7 @@ id = "duckdb.catalog.sumkahan"
 function = "SUMKAHAN"
 dialects = ["duckdb"]
 type = "DOUBLE"
-nullability = "aggregate"
+nullability = "group"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sumkahan"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -3207,7 +4309,7 @@ function = "TIME_BUCKET"
 dialects = ["duckdb"]
 arguments = [["INTERVAL"], ["TIMESTAMPTZ"]]
 type = "TIMESTAMPTZ"
-nullability = "nullable"
+nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): time_bucket"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
@@ -3521,6 +4623,28 @@ docs.duckdb = "overview.html"
 reasoning = "DuckDB describes to_years(CAST(1 AS INTEGER)) as INTERVAL."
 
 [[function]]
+id = "duckdb.catalog.today"
+function = "TODAY"
+dialects = ["duckdb"]
+type = "DATE"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): today"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes today() as DATE."
+
+[[function]]
+id = "duckdb.catalog.transaction-timestamp"
+function = "TRANSACTION_TIMESTAMP"
+dialects = ["duckdb"]
+type = "TIMESTAMPTZ"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): transaction_timestamp"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes transaction_timestamp() as TIMESTAMPTZ."
+
+[[function]]
 id = "duckdb.catalog.translate"
 function = "TRANSLATE"
 dialects = ["duckdb"]
@@ -3540,7 +4664,29 @@ nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): try_strptime"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "DuckDB describes try_strptime(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) as TIMESTAMP."
+reasoning = "DuckDB describes try_strptime(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) as TIMESTAMP."
+
+[[function]]
+id = "duckdb.catalog.txid-current"
+function = "TXID_CURRENT"
+dialects = ["duckdb"]
+type = "UBIGINT"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): txid_current"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes txid_current() as UBIGINT."
+
+[[function]]
+id = "duckdb.catalog.typeof"
+function = "TYPEOF"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): typeof"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes typeof(CAST(1 AS INTEGER)) as VARCHAR."
 
 [[function]]
 id = "duckdb.catalog.ucase"
@@ -3587,6 +4733,17 @@ docs.duckdb = "text.html"
 reasoning = "DuckDB describes unicode(CAST('a' AS VARCHAR)) as INT."
 
 [[function]]
+id = "duckdb.catalog.unpivot-list"
+function = "UNPIVOT_LIST"
+dialects = ["duckdb"]
+type = "@array(0)"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): unpivot_list"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "DuckDB describes unpivot_list(CAST(1 AS INTEGER)) as a list of the type of the first argument."
+
+[[function]]
 id = "duckdb.catalog.url-decode"
 function = "URL_DECODE"
 dialects = ["duckdb"]
@@ -3609,6 +4766,28 @@ docs.duckdb = "text.html"
 reasoning = "DuckDB describes url_encode(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[function]]
+id = "duckdb.catalog.user"
+function = "USER"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): user"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes user() as VARCHAR."
+
+[[function]]
+id = "duckdb.catalog.uuid"
+function = "UUID"
+dialects = ["duckdb"]
+type = "UUID"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): uuid"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes uuid() as UUID."
+
+[[function]]
 id = "duckdb.catalog.uuid-extract-timestamp"
 function = "UUID_EXTRACT_TIMESTAMP"
 dialects = ["duckdb"]
@@ -3618,6 +4797,39 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): uuid_extract_timestamp"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "DuckDB describes uuid_extract_timestamp(CAST('00000000-0000-0000-0000-000000000001' AS UUID)) as TIMESTAMPTZ."
+
+[[function]]
+id = "duckdb.catalog.uuidv4"
+function = "UUIDV4"
+dialects = ["duckdb"]
+type = "UUID"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): uuidv4"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes uuidv4() as UUID."
+
+[[function]]
+id = "duckdb.catalog.uuidv7"
+function = "UUIDV7"
+dialects = ["duckdb"]
+type = "UUID"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): uuidv7"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes uuidv7() as UUID."
+
+[[function]]
+id = "duckdb.catalog.version"
+function = "VERSION"
+dialects = ["duckdb"]
+type = "VARCHAR"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): version"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "DuckDB describes version() as VARCHAR."
 
 [[function]]
 id = "duckdb.catalog.week"

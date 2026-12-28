@@ -2,13 +2,15 @@ use std::rc::Rc;
 
 use sqlparser::ast::{
     BinaryOperator, DateTimeField, Expr, FunctionArg, FunctionArgExpr, FunctionArgOperator,
-    FunctionArguments, Value,
+    FunctionArguments,
 };
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{function_rules, operand, FunctionRule, Returns};
+use super::inference::{aggregates_by_rule, function_rules, operand, FunctionRule, Returns};
+use super::json::is_null_literal;
+use super::nested::DUCKDB;
 use super::registry::lookup;
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
@@ -104,7 +106,7 @@ impl<'a> Analyzer<'a> {
                 let opaque = args
                     .iter()
                     .zip(&typed_args)
-                    .any(|(expr, typed)| !typed.is_known() && !valueless(expr));
+                    .any(|(expr, typed)| !typed.is_known() && !is_null_literal(expr));
                 if let Some(common) = common_of(typed_args.iter().cloned(), self.dialect) {
                     return Ok(if opaque {
                         strip(common, self.dialect)
@@ -136,6 +138,7 @@ impl<'a> Analyzer<'a> {
             Returns::Sequence(i) => {
                 Ok(args.get(i).map_or(Typed::UNKNOWN, |arg| self.sequence(arg)))
             }
+            Returns::Nested(nested) => self.nested_type(nested, args, scope),
             Elem(i) => Ok(self.unnested_typed(arg(i)?.sql())),
             Returns::ArrayOf(i) => {
                 let typed = arg(i)?;
@@ -415,23 +418,17 @@ fn decimal_integer_digits(sql_type: &str) -> u32 {
     }
 }
 
-fn valueless(expr: &Expr) -> bool {
-    match expr {
-        Expr::Nested(inner) => valueless(inner),
-        Expr::Value(value) => matches!(value.value, Value::Null),
-        _ => false,
-    }
-}
-
-pub(crate) fn is_aggregate_call(expr: &Expr) -> bool {
+pub(crate) fn is_aggregate_call(expr: &Expr, dialect: SqlDialect) -> bool {
     let Expr::Function(func) = expr else {
         return false;
     };
     let name = function_name(func);
-    let scalar_min_max =
-        matches!(name.as_str(), "MIN" | "MAX") && positional_args(&func.args).len() >= 2;
+    let scalar_min_max = dialect != DUCKDB
+        && matches!(name.as_str(), "MIN" | "MAX")
+        && positional_args(&func.args).len() >= 2;
     func.over.is_none()
         && !scalar_min_max
         && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
-            || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate))
+            || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate)
+            || aggregates_by_rule(&name, dialect))
 }

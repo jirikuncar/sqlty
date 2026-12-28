@@ -122,6 +122,8 @@ optional last one, counting from 0: `[1, 3]` reads the strings of
 | `all-arguments` | every argument is (`COALESCE`) |
 | `leading(k)` | one of the first `k` arguments is (`CONCAT_WS`, `leading(1)`) |
 | `aggregate` | an aggregate's group is empty or all NULL, in `analyzer/nullability.rs` |
+| `group` | the aggregate's group can be empty, or an argument is in all of its rows (DuckDB `arg_max`) |
+| `rows` | the aggregate's group can be empty; a group of NULLs gives a value (DuckDB `list`) |
 | `code` | `analyzer/nullability.rs` decides from the call (`LAG`'s default, `IF`'s branches) |
 
 A dialect that differs from `common/` overrides it with its own rule: `common/` makes
@@ -144,6 +146,16 @@ argument `k`, counting from 0:
 | `@same(k)` | Argument `k`'s type and values (`NULLIF`) |
 | `@element(k)` | The element type of array argument `k` (`UNNEST`) |
 | `@array(k)` | An array of argument `k`'s type (`ARRAY_AGG`) |
+| `@list(k)` | A list of argument `k`'s elements, whether it is a list or a fixed-size array (DuckDB `list_sort`) |
+| `@item(k)` | The element type of list `k` (`list_max`) |
+| `@lists` | A list of the common element type of every list argument (`list_concat`) |
+| `@list-with(k)` | `@lists`, where argument `k` is one element (`list_append`) |
+| `@elements` | A list of the arguments' common type, as `[a, b]` has (`list_value`) |
+| `@counted(k)` | The type of argument 0, or a list of it when argument `k` gives a count (`max(x, 3)`) |
+| `@subscript` | What argument 1 reads from the list, map, struct or string in argument 0, as `x[i]` does |
+| `@map-keys(k)`, `@map-values(k)` | A list of map `k`'s keys or values |
+| `@row` | A row of the arguments' types |
+| `@struct` | A struct with a field per named argument (`struct_pack(a := 1)`) |
 | `@first-known` | The first argument of known type, skipping `NULL` and placeholders (`COALESCE`) |
 | `@first-known(k)` | `@first-known` of the arguments from `k` on (`IF(cond, a, b)`) |
 | `@str-to-date(k)` | MySQL `STR_TO_DATE`: `DATE`, `TIME` or `DATETIME`, by the parts the literal format at `k` reads |

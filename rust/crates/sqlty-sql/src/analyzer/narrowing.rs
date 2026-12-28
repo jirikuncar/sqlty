@@ -635,7 +635,9 @@ impl<'a> Analyzer<'a> {
             self.function_rule(name, args, scope),
             Ok(Some((rule, _))) if matches!(
                 rule.nullability,
-                FunctionNullability::Strict | FunctionNullability::Aggregate
+                FunctionNullability::Strict
+                    | FunctionNullability::Aggregate
+                    | FunctionNullability::Group
             )
         ) && lookup(name).is_none_or(|info| info.behavior != Behavior::AlwaysValued)
     }

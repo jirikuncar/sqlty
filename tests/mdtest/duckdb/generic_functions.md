@@ -22,8 +22,6 @@ CREATE TABLE u ("user" INT NOT NULL, current_user INT NOT NULL);
 
 ## Lists
 
-<!-- mdtest:xfail planned: r[sql.types.duckdb-generic-functions] -->
-
 ```sql
 -- The argument's type: reordered, sliced or filtered lists.
 SELECT list_reverse(l) AS r, array_reverse(v) AS ar, list_sort(v) AS s, list_distinct(l) AS d, list_slice(l, 1, 2) AS sl FROM t
@@ -85,8 +83,6 @@ SELECT list_append(n, 1) AS a, list_concat(n, l) AS c, list_intersect(n, l) AS i
 
 ## Maps
 
-<!-- mdtest:xfail planned: r[sql.types.duckdb-generic-functions] -->
-
 ```sql
 SELECT map_keys(m) AS k, map_values(m) AS vs, element_at(m, 'k') AS ea FROM t
 -- columns: k: list[str] (ARRAY<VARCHAR>)
@@ -100,8 +96,6 @@ SELECT m['k'] AS v, map_extract_value(m, 'k') AS mv FROM t
 ```
 
 ## Aggregates
-
-<!-- mdtest:xfail planned: r[sql.types.duckdb-generic-aggregates] -->
 
 ```sql
 -- NULL over no rows.
@@ -126,8 +120,6 @@ SELECT arg_max(note, made) AS n, arg_max(name, seen) AS s, list(note) AS notes F
 ```
 
 ## Struct fields
-
-<!-- mdtest:xfail planned: r[sql.types.duckdb-struct-fields] -->
 
 ```sql
 SELECT st.a AS a, t.st.a AS ta, st.b.c AS c, st['a'] AS sa, struct_extract(st, 'a') AS e, struct_keys(st) AS ks FROM t
@@ -157,8 +149,6 @@ SELECT st.a AS a FROM t, (SELECT CAST(1 AS INTEGER) AS a) AS st
 
 ## Struct and row literals
 
-<!-- mdtest:xfail planned: r[sql.types.duckdb-structs] -->
-
 ```sql
 SELECT {'x': 1, 'y': 'a'} AS s, struct_pack(x := 1) AS p, row(1, 'a') AS r, (1, 'a') AS tu, struct_extract(row(1, 'a'), 1) AS f
 -- columns: s: dict[str, int | str] (STRUCT(x INT, y TEXT))
@@ -169,8 +159,6 @@ SELECT {'x': 1, 'y': 'a'} AS s, struct_pack(x := 1) AS p, row(1, 'a') AS r, (1, 
 ```
 
 ## Session functions
-
-<!-- mdtest:xfail planned: r[sql.types.duckdb-session] -->
 
 ```sql
 SELECT current_user AS u, session_user AS su, current_catalog AS c, current_role AS r, user AS us, current_user() AS cu
@@ -203,4 +191,31 @@ SELECT user, current_user FROM u
 SELECT list_aggregate(l, 'sum') AS a, current_setting('threads') AS s FROM t
 -- columns: a: None (None)
 -- columns: s: None (None)
+```
+
+## Rules
+
+```sql
+SELECT list_concat(l, n) AS c, list_value(1, 2) AS v, list_append(l, 1) AS a, list_prepend(1, l) AS p, list_intersect(l, n) AS i FROM t
+-- rules: c: duckdb.list.concat / duckdb.list.concat
+-- rules: v: duckdb.list.value / duckdb.list.value
+-- rules: a: duckdb.list.append / duckdb.list.append
+-- rules: p: duckdb.list.prepend / duckdb.list.prepend
+-- rules: i: duckdb.list.intersect / duckdb.list.intersect
+
+SELECT list_slice(l, 1, 2) AS s, array_slice(name, 1, 2) AS n, list_element(l, 1) AS e FROM t
+-- rules: s: duckdb.list.slice / duckdb.list.slice
+-- rules: n: duckdb.list.slice-string / duckdb.list.slice-string
+-- rules: e: duckdb.nested.subscript / duckdb.nested.subscript
+
+SELECT map_keys(m) AS k, map_values(m) AS v, row(1, 2) AS r, struct_pack(x := 1) AS p FROM t
+-- rules: k: duckdb.nested.map-keys / duckdb.nested.map-keys
+-- rules: v: duckdb.nested.map-values / duckdb.nested.map-values
+-- rules: r: duckdb.nested.row / duckdb.nested.row
+-- rules: p: duckdb.nested.struct-pack / duckdb.nested.struct-pack
+
+SELECT max(x) AS m, arg_max(name, made) AS a, mode(name) AS o FROM t
+-- rules: m: duckdb.aggregate.extreme / duckdb.aggregate.extreme
+-- rules: a: duckdb.aggregate.arg-extreme / duckdb.aggregate.arg-extreme
+-- rules: o: duckdb.aggregate.mode / duckdb.aggregate.mode
 ```

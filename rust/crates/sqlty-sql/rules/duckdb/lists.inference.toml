@@ -5,9 +5,77 @@ id = "duckdb.list.concat"
 functions = ["CONCAT", "LIST_CONCAT", "LIST_CAT", "ARRAY_CONCAT", "ARRAY_CAT"]
 dialects = ["duckdb"]
 any-argument = ["@array"]
-type = "@first-known"
+type = "@lists"
 nullability = "non-null"
 reference.duckdb = "DuckDB 2.0 documentation, List Functions (list_concat(list_1, ..., list_n): concatenates lists, NULL inputs are skipped)"
 versions.duckdb = ">=0"
 docs.duckdb = "text.html"
-reasoning = "Concatenating lists gives a list of their element type, and skips NULL lists."
+reasoning = "Concatenating lists gives a list of their common element type, and skips NULL lists."
+
+[[function]]
+id = "duckdb.list.value"
+functions = ["LIST_VALUE", "LIST_PACK"]
+dialects = ["duckdb"]
+type = "@elements"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0 documentation, List Functions (list_value(any, ...): creates a list containing the argument values)"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "A list of values has their common type, as a list literal has."
+
+[[function]]
+id = "duckdb.list.append"
+functions = ["LIST_APPEND", "ARRAY_APPEND", "ARRAY_PUSH_BACK", "ARRAY_PUSH_FRONT"]
+dialects = ["duckdb"]
+type = "@list-with(1)"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0 documentation, List Functions (list_append(list, element): appends element to list)"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "The added value widens the element type, and a NULL list counts as an empty one."
+
+[[function]]
+id = "duckdb.list.prepend"
+functions = ["LIST_PREPEND", "ARRAY_PREPEND"]
+dialects = ["duckdb"]
+type = "@list-with(0)"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0 documentation, List Functions (list_prepend(element, list): prepends element to list)"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "The added value widens the element type, and a NULL list counts as an empty one."
+
+[[function]]
+id = "duckdb.list.intersect"
+functions = ["LIST_INTERSECT", "ARRAY_INTERSECT"]
+dialects = ["duckdb"]
+type = "@lists"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, List Functions (list_intersect(list1, list2): the elements both lists hold, without duplicates)"
+versions.duckdb = ">=0"
+docs.duckdb = "list.html"
+reasoning = "Intersecting two lists gives a list of their common element type."
+
+[[function]]
+id = "duckdb.list.slice"
+functions = ["LIST_SLICE", "ARRAY_SLICE"]
+dialects = ["duckdb"]
+argument = ["@array"]
+type = "@list(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, List Functions (list_slice(list, begin, end[, step]): extracts a sublist)"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "A slice of a list or a fixed-size array is a list of its element type."
+
+[[function]]
+id = "duckdb.list.slice-string"
+functions = ["LIST_SLICE", "ARRAY_SLICE"]
+dialects = ["duckdb"]
+argument = ["@text", "@binary"]
+type = "@text(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, Text Functions (array_slice(string, begin, end): extracts a substring)"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "A slice of a string is a string, and of a blob a blob."

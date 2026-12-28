@@ -260,7 +260,7 @@ impl Analyzer<'_> {
                     over: None,
                     within_group: Vec::new(),
                 });
-                if is_aggregate_call(&call)
+                if is_aggregate_call(&call, self.dialect)
                     || self
                         .function_rule(&name.to_uppercase(), args, scope)?
                         .is_none()

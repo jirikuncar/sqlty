@@ -47,3 +47,48 @@ reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (sum(arg)); du
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "Summing integers or booleans widens to a 128-bit integer so the sum fits."
+
+[[function]]
+id = "duckdb.aggregate.extreme"
+functions = ["MIN", "MAX"]
+dialects = ["duckdb"]
+type = "@counted(1)"
+nullability = "group"
+reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (max(arg), max(arg, n))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The largest value, or with a count a list of the largest; NULL when the group holds no value."
+
+[[function]]
+id = "duckdb.aggregate.arg-extreme"
+functions = [
+    "ARG_MAX",
+    "ARG_MIN",
+    "ARGMAX",
+    "ARGMIN",
+    "MAX_BY",
+    "MIN_BY",
+    "ARG_MAX_NULLS_LAST",
+    "ARG_MIN_NULLS_LAST",
+    "ARG_MAX_NULL",
+    "ARG_MIN_NULL",
+]
+dialects = ["duckdb"]
+type = "@counted(2)"
+nullability = "group"
+reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (arg_max(arg, val), arg_max(arg, val, n))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The value in the row with the extreme, or with a count a list of them; NULL when no row holds both."
+
+[[function]]
+id = "duckdb.aggregate.mode"
+function = "MODE"
+dialects = ["duckdb"]
+argument = ["@known"]
+type = "@argument(0)"
+nullability = "group"
+reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (mode(x): the most frequent value)"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The most frequent of the values; NULL when the group holds none."

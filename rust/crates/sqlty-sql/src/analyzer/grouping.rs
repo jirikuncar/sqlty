@@ -6,6 +6,7 @@ use sqlparser::ast::{
     SelectItemQualifiedWildcardKind, TableWithJoins, UnaryOperator, Value, Visit, Visitor,
 };
 
+use super::ast::outside_queries;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::is_aggregate_call;
@@ -112,7 +113,7 @@ impl Analyzer<'_> {
             .collect();
         if keys.is_empty()
             && select.having.is_none()
-            && !items.iter().any(|expr| has_aggregate(expr))
+            && !items.iter().any(|expr| has_aggregate(expr, self.dialect))
         {
             return None;
         }
@@ -296,7 +297,7 @@ impl Visitor for Ungrouped<'_, '_> {
         if !self.skipping.is_empty() || self.queries > 0 {
             return ControlFlow::Continue(());
         }
-        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || is_aggregate_call(expr))
+        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || is_aggregate_call(expr, self.analyzer.dialect))
             || (!self.grouped.expressions.is_empty()
                 && self
                     .grouped
@@ -346,29 +347,8 @@ impl Visitor for Ungrouped<'_, '_> {
     }
 }
 
-pub(super) fn has_aggregate(expr: &Expr) -> bool {
-    struct Find {
-        queries: usize,
-    }
-    impl Visitor for Find {
-        type Break = ();
-        fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-            self.queries += 1;
-            ControlFlow::Continue(())
-        }
-        fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-            self.queries -= 1;
-            ControlFlow::Continue(())
-        }
-        fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-            if self.queries == 0 && is_aggregate_call(expr) {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        }
-    }
-    expr.visit(&mut Find { queries: 0 }).is_break()
+pub(super) fn has_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
+    outside_queries(expr, |expr| is_aggregate_call(expr, dialect))
 }
 
 pub(super) fn grouping_keys(keys: &[Expr]) -> Vec<&Expr> {

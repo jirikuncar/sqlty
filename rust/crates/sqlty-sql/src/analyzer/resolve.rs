@@ -352,7 +352,7 @@ impl<'a> Analyzer<'a> {
             .then_some(at)
     }
 
-    fn reads_columns(&self, source: &Source) -> bool {
+    pub(super) fn reads_columns(&self, source: &Source) -> bool {
         (source.table.named())
             .is_some_and(|table| self.knows_table(table) && !self.has_unknown_star(table))
     }
@@ -402,6 +402,18 @@ impl<'a> Analyzer<'a> {
         };
         let found = self.find_column(table, original.unwrap_or(column))?;
         Some((table, original, found))
+    }
+
+    pub(super) fn column_typed(&self, expr: &Expr, scope: &Scope) -> Option<Typed> {
+        self.resolve_reference(expr, scope)
+            .map(|resolved| resolved.found.typed(self.dialect))
+    }
+
+    pub(super) fn lacks_column(&self, ident: &Ident, scope: &Scope) -> bool {
+        let column = folded(ident, self.dialect);
+        sources(scope, &self.outer).all(|source| {
+            self.reads_columns(source) && self.source_column(source, &column).is_none()
+        })
     }
 
     pub(super) fn source_column_name(&self, expr: &Expr, scope: &Scope) -> Option<String> {
@@ -506,10 +518,10 @@ impl<'a> Analyzer<'a> {
                         ..Typed::UNKNOWN
                     }
                 }
-                None => {
+                None => self.field_path(parts, scope).unwrap_or_else(|| {
                     self.explain_unresolved(parts, scope);
                     Typed::UNKNOWN
-                }
+                }),
             },
         }
     }

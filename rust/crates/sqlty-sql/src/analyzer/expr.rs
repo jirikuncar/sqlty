@@ -13,9 +13,12 @@ use sqlparser::tokenizer::Span;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::{arg_list, extract_type, positional_args};
-use super::inference::{extension_name, function_rules, FunctionRule, FunctionType, Returns};
+use super::inference::{
+    extension_name, function_rules, FunctionRule, FunctionType, Nested, Returns,
+};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
+use super::nested::DUCKDB;
 use super::operators::OperandTyping;
 use super::sources::Scope;
 use super::sql_type::is_unmapped_builtin;
@@ -70,9 +73,12 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn element_typed(&self, array: Option<&str>) -> Typed {
-        let Some(elem) = array.and_then(array_element) else {
-            return Typed::UNKNOWN;
-        };
+        array
+            .and_then(array_element)
+            .map_or(Typed::UNKNOWN, |elem| self.named_typed(elem))
+    }
+
+    pub(super) fn named_typed(&self, elem: &str) -> Typed {
         match self.schema.user_type(&elem.to_lowercase()) {
             Some(user) if user.python_type.is_some() => Typed::with_values(
                 user.python_type.clone(),
@@ -191,7 +197,7 @@ impl<'a> Analyzer<'a> {
             }
             Expr::TypedString(typed) => Ok(self.cast_typed(&typed.data_type)),
             Expr::Nested(inner) => self.expr(inner, scope),
-            Expr::Array(array) => self.array_typed(&array.elem, scope),
+            Expr::Array(array) => self.array_typed(array.elem.iter(), scope),
             Expr::CompoundFieldAccess { root, access_chain } => {
                 self.access_typed(root, access_chain, scope)
             }
@@ -251,17 +257,14 @@ impl<'a> Analyzer<'a> {
                     self.dialect,
                 ))
             }
-            Expr::Identifier(ident)
-                if matches!(self.dialect, SqlDialect::MySql(_))
-                    && ident.quote_style.is_none()
-                    && ident.value.eq_ignore_ascii_case("current_user") =>
-            {
-                Ok(from_sql_type("TEXT", self.dialect))
-            }
             Expr::MatchAgainst { .. } => Ok(from_sql_type("DOUBLE", self.dialect)),
-            Expr::Identifier(ident) => {
-                Ok(self.column_expr(expr, std::slice::from_ref(ident), scope))
-            }
+            Expr::Identifier(ident) => Ok(match self.bare_call(ident, scope) {
+                Some(FunctionRule {
+                    result: FunctionType::Sql(sql),
+                    ..
+                }) => from_sql_type(sql, self.dialect),
+                _ => self.column_expr(expr, std::slice::from_ref(ident), scope),
+            }),
             Expr::CompoundIdentifier(parts) => Ok(self.column_expr(expr, parts, scope)),
             Expr::Value(value) => self.value_typed(&value.value),
             Expr::Exists { .. }
@@ -294,6 +297,10 @@ impl<'a> Analyzer<'a> {
             Expr::Tuple(_) if matches!(self.dialect, SqlDialect::Postgres(_)) => {
                 Ok(from_sql_type("RECORD", self.dialect))
             }
+            Expr::Tuple(fields) if self.dialect == DUCKDB => {
+                self.nested_type(Nested::Row, &fields.iter().collect::<Vec<_>>(), scope)
+            }
+            Expr::Dictionary(fields) => self.dictionary_typed(fields, scope),
             Expr::BinaryOp { left, op, right } => self.binary_op(left, op, right, scope),
             Expr::UnaryOp { op, expr: inner } => self.prefix_op(op, inner, scope),
             Expr::Trim { .. } if self.dialect == SqlDialect::Sqlite => {
@@ -365,7 +372,11 @@ impl<'a> Analyzer<'a> {
         typed
     }
 
-    fn array_typed(&self, elems: &[Expr], scope: &Scope) -> Inferred<Typed> {
+    pub(super) fn array_typed<'e>(
+        &self,
+        elems: impl Iterator<Item = &'e Expr>,
+        scope: &Scope,
+    ) -> Inferred<Typed> {
         let mut common: Option<Typed> = None;
         for elem in elems {
             if matches!(elem, Expr::Value(value) if matches!(value.value, Value::Null)) {
@@ -421,8 +432,13 @@ impl<'a> Analyzer<'a> {
                         self.unnested_typed(typed.sql())
                     }
                 }
-                AccessExpr::Subscript(Subscript::Index { .. }) => self.element_typed(typed.sql()),
+                AccessExpr::Subscript(Subscript::Index { index }) => {
+                    self.subscripted(&typed, index)
+                }
                 AccessExpr::Subscript(Subscript::Slice { .. }) => typed,
+                AccessExpr::Dot(Expr::Identifier(field)) if self.dialect == DUCKDB => {
+                    self.struct_field(&typed, field)
+                }
                 AccessExpr::Dot(Expr::Identifier(field)) => {
                     match self.field_typed(typed.sql(), field) {
                         Ok(typed) => typed,
@@ -641,6 +657,9 @@ impl<'a> Analyzer<'a> {
                     )
                 }
                 FunctionType::Code => self.sum(argument(), arg, scope)?,
+                FunctionType::Returns(Returns::Nested(Nested::Struct)) => {
+                    self.struct_pack(&func.args, scope)?
+                }
                 FunctionType::Returns(returns) => {
                     self.function_type_of(returns, &args, &typed, scope)?
                 }

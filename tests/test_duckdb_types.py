@@ -70,6 +70,46 @@ QUERIES = [
     "SELECT extract(year FROM ts) AS y, extract(epoch FROM ts) AS e, extract(day FROM dt) AS d FROM t",
 ]
 
+NESTED_SCHEMA = """
+CREATE TABLE z (
+    id INTEGER NOT NULL, l INTEGER[] NOT NULL, ln INTEGER[], v VARCHAR[] NOT NULL,
+    ll INTEGER[][] NOT NULL, a INTEGER[3] NOT NULL, s SMALLINT NOT NULL, x DOUBLE NOT NULL,
+    m MAP(VARCHAR, INTEGER) NOT NULL, mn MAP(VARCHAR, INTEGER), name VARCHAR NOT NULL,
+    note VARCHAR, st STRUCT(a INTEGER, b STRUCT(c VARCHAR), "a b" INTEGER) NOT NULL,
+    stn STRUCT(a INTEGER)
+);
+"""
+NESTED_ROWS = """
+INSERT INTO z VALUES
+    (1, [3, 1], [2], ['b', 'a'], [[1], [2, 3]], [1, 2, 3], 4, 1.5, MAP {'k': 1},
+     MAP {'k': 1}, 'n', 'o', {'a': 1, 'b': {'c': 'x'}, 'a b': 2}, {'a': 1}),
+    (2, [], NULL, [], [], [1, 2, 3], 4, 1.5, MAP {}, NULL, 'n', NULL,
+     {'a': NULL, 'b': NULL, 'a b': NULL}, NULL),
+    (3, [NULL], [], [NULL], [NULL], [NULL, NULL, NULL], 4, 1.5, MAP {'k': NULL},
+     MAP {'k': NULL}, 'n', NULL, {'a': 1, 'b': {'c': NULL}, 'a b': 2}, {'a': NULL})
+"""
+NESTED = """
+list_reverse(l); array_reverse(a); list_sort(ln); list_distinct(v); list_slice(l, 1, 2)
+array_slice(a, 1, 2); array_slice(name, 1, 2); list_contains(ln, 1); list_contains(l, NULL)
+len(ln); array_length(l); list_grade_up(l); list_element(l, 1); list_extract(v, 1); l[1]; a[1]
+list_position(l, 1); list_max(l); list_min(v); list_value(1, 2); list_value(1, 2.5)
+list_value(s, 1); list_value(a, a); flatten(ll); flatten([l]); list_append(l, 1)
+list_append(l, x); list_append(ln, 1); list_prepend(x, l); list_concat(ln, l); list_concat(a, a)
+list_concat(l, NULL); list_intersect(ln, l); list_has_any(l, ln); array_pop_back(a)
+map_keys(m); map_keys(mn); map_values(m); element_at(m, 'k'); element_at(mn, 'k'); m['k']; m['x']
+map_extract_value(m, 'k'); map_contains(mn, 'k'); st.a; z.st.a; st.b.c; st['a']; st['a b']
+stn.a; struct_extract(st, 'a'); struct_extract_at(st, 1); struct_keys(st); {'x': 1, 'y': name}
+struct_pack(x := l); row(1, note); (1, name); struct_extract(row(1, 'a'), 1); {'a b': 1, 'c': m}
+{'a': 1}.a; [st]; [{'a b': 1}][1]; current_user; session_user; current_catalog; current_role; user
+current_user(); today(); uuid(); version(); current_database(); current_schema(); random(); now()
+"""
+AGGREGATES = """
+arg_max(name, id); arg_min(note, id); arg_max(name, note); any_value(name); any_value(note)
+first(note); last(name); mode(note); mode(name); list(note); array_agg(name); list(l)
+max(x, 3); min(note, 2); arg_max(name, id, 2); max(x); max(note); max(l); kurtosis(x); entropy(note)
+approx_top_k(note, 2); string_agg(note, ','); listagg(name, ','); count(note); stddev_samp(x)
+"""
+
 KNOWN_GAPS: dict[str, str] = {}
 
 
@@ -112,6 +152,49 @@ def test_matches_duckdb(conn, query: str) -> None:
     if problems and query in KNOWN_GAPS:
         pytest.xfail(KNOWN_GAPS[query])
     assert not problems, f"{query}\n  " + "\n  ".join(problems)
+
+
+def _calls(text: str) -> list[str]:
+    return [call.strip() for line in text.strip().splitlines() for call in line.split(";")]
+
+
+@pytest.fixture(scope="module")
+def nested():
+    conn = duckdb.connect()
+    conn.execute(NESTED_SCHEMA)
+    conn.execute(NESTED_ROWS)
+    yield conn
+    conn.close()
+
+
+def _assert_typed_as_duckdb(conn, query: str) -> None:
+    cursor = conn.execute(query)
+    (_, described, *_) = cursor.description[-1]
+    values = [row[-1] for row in cursor.fetchall()]
+    ours = core.analyze_select(query, dialect="duckdb", schema_sql=NESTED_SCHEMA)
+    assert ours, query
+    python_type = ours[-1].python_type
+    assert python_type is not None, f"{query}: untyped, DuckDB describes {described}"
+    expected = _expected(str(described))
+    assert expected in (None, python_type.removesuffix(" | None")), f"{query}: {python_type}"
+    for value in values:
+        if value is None:
+            assert python_type.endswith(" | None"), f"{query}: NULL is not {python_type}"
+        else:
+            outer = python_type.split("[", 1)[0].removesuffix(" | None")
+            assert type(value).__name__ == outer.rsplit(".", 1)[-1], f"{query}: {value!r}"
+
+
+@pytest.mark.parametrize("call", _calls(NESTED))
+def test_nested_calls_match_duckdb(nested, call: str) -> None:
+    _assert_typed_as_duckdb(nested, f"SELECT {call} FROM z")
+
+
+@pytest.mark.parametrize("call", _calls(AGGREGATES))
+def test_generic_aggregates_match_duckdb(nested, call: str) -> None:
+    _assert_typed_as_duckdb(nested, f"SELECT id, {call} FROM z GROUP BY id")
+    _assert_typed_as_duckdb(nested, f"SELECT {call} FROM z")
+    _assert_typed_as_duckdb(nested, f"SELECT {call} FROM z WHERE false")
 
 
 def _script(path: str) -> ModuleType:

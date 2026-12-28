@@ -13,7 +13,7 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
 use super::facts::{merge, Facts, Learned, Matched};
-use super::functions::{arg_list, function_name, positional_args};
+use super::functions::{arg_list, function_name, is_aggregate_call, positional_args};
 use super::hashing::ExprKey;
 use super::inference::{
     binary_rules, function_rules, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
@@ -356,6 +356,15 @@ fn all_nullable(parts: impl IntoIterator<Item = Nullability>) -> Nullability {
     result
 }
 
+fn may_be_empty(func: &sqlparser::ast::Function, facts: &Facts) -> bool {
+    let no_rows = match &func.over {
+        Some(sqlparser::ast::WindowType::WindowSpec(spec)) => spec.window_frame.is_some(),
+        Some(_) => true,
+        None => !facts.grouped,
+    };
+    no_rows || func.filter.is_some()
+}
+
 fn frame_holds_current_row(over: Option<&sqlparser::ast::WindowType>) -> bool {
     use sqlparser::ast::{WindowFrameBound::*, WindowType};
     match over {
@@ -384,16 +393,10 @@ fn contains_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
     let within = |inner: &Expr| contains_aggregate(inner, dialect);
     match expr {
         Expr::Function(func) => {
-            let name = function_name(func);
-            let args = positional_args(&func.args);
-            let scalar_min_max = matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2;
-            let mysql_any_value = matches!(dialect, SqlDialect::MySql(_)) && name == "ANY_VALUE";
-            (func.over.is_none()
-                && !scalar_min_max
-                && !mysql_any_value
-                && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
-                    || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate)))
-                || args.into_iter().any(within)
+            let mysql_any_value =
+                matches!(dialect, SqlDialect::MySql(_)) && function_name(func) == "ANY_VALUE";
+            (!mysql_any_value && is_aggregate_call(expr, dialect))
+                || positional_args(&func.args).into_iter().any(within)
         }
         Expr::Nested(inner)
         | Expr::UnaryOp { expr: inner, .. }
@@ -561,6 +564,7 @@ impl<'a> Analyzer<'a> {
             | Expr::Interval(_)
             | Expr::Array(_)
             | Expr::Tuple(_)
+            | Expr::Dictionary(_)
             | Expr::Exists { .. }
             | Expr::IsNull(_)
             | Expr::IsNotNull(_)
@@ -734,7 +738,7 @@ impl<'a> Analyzer<'a> {
 
     fn column_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
         let Some(resolved) = self.resolve_reference(expr, scope) else {
-            return Nullability::Unknown;
+            return self.unresolved_nullability(expr, scope);
         };
         let declared = self.declared_nullability(&resolved);
         let (reference, table, column) =
@@ -754,6 +758,19 @@ impl<'a> Analyzer<'a> {
             Nullability::NonNull
         } else {
             nullability
+        }
+    }
+
+    fn unresolved_nullability(&self, expr: &Expr, scope: &Scope) -> Nullability {
+        match expr {
+            Expr::CompoundIdentifier(parts) if self.field_path(parts, scope).is_some() => {
+                Nullability::Nullable
+            }
+            Expr::Identifier(ident) => match self.bare_call(ident, scope) {
+                Some(_) => Nullability::NonNull,
+                None => Nullability::Unknown,
+            },
+            _ => Nullability::Unknown,
         }
     }
 
@@ -1232,6 +1249,16 @@ impl<'a> Analyzer<'a> {
                     FunctionNullability::AllArguments => {
                         return all_nullable(args.iter().map(|arg| of(arg)));
                     }
+                    FunctionNullability::Group | FunctionNullability::Rows => {
+                        let rows = facts.ungrouped_rows();
+                        let valued = rule.nullability == FunctionNullability::Rows;
+                        let of = |arg: &&Expr| self.nullability(arg, scope, &rows);
+                        return match (may_be_empty(func, facts), valued) {
+                            (true, _) => Nullability::Nullable,
+                            (false, true) => Nullability::NonNull,
+                            (false, false) => any_nullable(args.iter().map(of)),
+                        };
+                    }
                     FunctionNullability::Leading(k) => {
                         return any_nullable(args.iter().take(k).map(|arg| of(arg)));
                     }
@@ -1273,16 +1300,6 @@ impl<'a> Analyzer<'a> {
             if behavior == Behavior::NullOnFewRows {
                 return Nullability::Nullable;
             }
-            let framed = match &func.over {
-                Some(sqlparser::ast::WindowType::WindowSpec(spec)) => spec.window_frame.is_some(),
-                Some(_) => true,
-                None => false,
-            };
-            let empty_possible = if func.over.is_some() {
-                framed
-            } else {
-                !facts.grouped
-            } || func.filter.is_some();
             let arg = if behavior == Behavior::AlwaysValued {
                 Nullability::NonNull
             } else {
@@ -1291,7 +1308,7 @@ impl<'a> Analyzer<'a> {
                     self.nullability(arg, scope, &rows)
                 })
             };
-            return if empty_possible {
+            return if may_be_empty(func, facts) {
                 Nullability::Nullable
             } else {
                 arg

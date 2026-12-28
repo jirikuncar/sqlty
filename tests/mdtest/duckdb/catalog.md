@@ -19,18 +19,138 @@ SELECT age(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('202
 ```
 
 ```sql
-SELECT any_value(CAST(1 AS DECIMAL)) AS r
+SELECT alias(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.alias / duckdb.catalog.alias
+```
+
+```sql
+SELECT any_value(CAST(1 AS INTEGER)) AS r
 -- rules: r: duckdb.catalog.any-value / duckdb.catalog.any-value
 ```
 
 ```sql
-SELECT arbitrary(CAST(1 AS DECIMAL)) AS r
+SELECT approx_count_distinct(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.approx-count-distinct / duckdb.catalog.approx-count-distinct
+```
+
+```sql
+SELECT approx_top_k(CAST(1 AS INTEGER), CAST(1 AS BIGINT)) AS r
+-- rules: r: duckdb.catalog.approx-top-k / duckdb.catalog.approx-top-k
+```
+
+```sql
+SELECT arbitrary(CAST(1 AS INTEGER)) AS r
 -- rules: r: duckdb.catalog.arbitrary / duckdb.catalog.arbitrary
 ```
 
 ```sql
-SELECT array_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) AS r
--- rules: r: duckdb.catalog.array-extract / duckdb.catalog.array-extract
+SELECT array_agg(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.array-agg / duckdb.catalog.array-agg
+```
+
+```sql
+SELECT array_contains(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.array-contains / duckdb.catalog.array-contains
+```
+
+```sql
+SELECT array_distinct(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.array-distinct / duckdb.catalog.array-distinct
+```
+
+```sql
+SELECT array_grade_up(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.array-grade-up / duckdb.catalog.array-grade-up
+```
+
+```sql
+SELECT array_has(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.array-has / duckdb.catalog.array-has
+```
+
+```sql
+SELECT array_has_all(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.array-has-all / duckdb.catalog.array-has-all
+```
+
+```sql
+SELECT array_has_any(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.array-has-any / duckdb.catalog.array-has-any
+```
+
+```sql
+SELECT array_indexof(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.array-indexof / duckdb.catalog.array-indexof
+```
+
+```sql
+SELECT array_length(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS BIGINT)) AS r
+-- rules: r: duckdb.catalog.array-length / duckdb.catalog.array-length
+```
+
+```sql
+SELECT array_pop_back(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.array-pop-back / duckdb.catalog.array-pop-back
+```
+
+```sql
+SELECT array_pop_front(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.array-pop-front / duckdb.catalog.array-pop-front
+```
+
+```sql
+SELECT array_position(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.array-position / duckdb.catalog.array-position
+```
+
+```sql
+SELECT array_resize(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.array-resize / duckdb.catalog.array-resize
+```
+
+```sql
+SELECT array_reverse(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.array-reverse / duckdb.catalog.array-reverse
+```
+
+```sql
+SELECT array_reverse_sort(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.array-reverse-sort / duckdb.catalog.array-reverse-sort
+```
+
+```sql
+SELECT array_select(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS r
+-- rules: r: duckdb.catalog.array-select / duckdb.catalog.array-select
+```
+
+```sql
+SELECT array_sort(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.array-sort / duckdb.catalog.array-sort
+```
+
+```sql
+SELECT array_to_json(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.array-to-json / duckdb.catalog.array-to-json
+```
+
+```sql
+SELECT array_to_string(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.array-to-string / duckdb.catalog.array-to-string
+```
+
+```sql
+SELECT array_to_string_comma_default(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.array-to-string-comma-default / duckdb.catalog.array-to-string-comma-default
+```
+
+```sql
+SELECT array_unique(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.array-unique / duckdb.catalog.array-unique
+```
+
+```sql
+SELECT array_where(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST('true' AS BOOLEAN)] AS BOOLEAN[])) AS r
+-- rules: r: duckdb.catalog.array-where / duckdb.catalog.array-where
 ```
 
 ```sql
@@ -109,6 +229,21 @@ SELECT bool_or(CAST('true' AS BOOLEAN)) AS r
 ```
 
 ```sql
+SELECT can_cast_implicitly(CAST(1 AS INTEGER), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.can-cast-implicitly / duckdb.catalog.can-cast-implicitly
+```
+
+```sql
+SELECT cardinality(CAST(1 AS INTEGER), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.cardinality / duckdb.catalog.cardinality
+```
+
+```sql
+SELECT cast_to_type(CAST(1 AS INTEGER), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.cast-to-type / duckdb.catalog.cast-to-type
+```
+
+```sql
 SELECT cbrt(CAST(1 AS DOUBLE)) AS r
 -- rules: r: duckdb.catalog.cbrt / duckdb.catalog.cbrt
 ```
@@ -119,7 +254,7 @@ SELECT century(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) AS r
 ```
 
 ```sql
-SELECT character_length(CAST('101' AS BIT)) AS r
+SELECT character_length(CAST('a' AS VARCHAR)) AS r
 -- rules: r: duckdb.catalog.character-length / duckdb.catalog.character-length
 ```
 
@@ -154,6 +289,11 @@ SELECT count_if(CAST('true' AS BOOLEAN)) AS r
 ```
 
 ```sql
+SELECT count_star() AS r
+-- rules: r: duckdb.catalog.count-star / duckdb.catalog.count-star
+```
+
+```sql
 SELECT countif(CAST('true' AS BOOLEAN)) AS r
 -- rules: r: duckdb.catalog.countif / duckdb.catalog.countif
 ```
@@ -169,8 +309,63 @@ SELECT covar_samp(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) AS r
 ```
 
 ```sql
+SELECT current_catalog() AS r
+-- rules: r: duckdb.catalog.current-catalog / duckdb.catalog.current-catalog
+```
+
+```sql
+SELECT current_connection_id() AS r
+-- rules: r: duckdb.catalog.current-connection-id / duckdb.catalog.current-connection-id
+```
+
+```sql
+SELECT current_database() AS r
+-- rules: r: duckdb.catalog.current-database / duckdb.catalog.current-database
+```
+
+```sql
+SELECT current_localtime() AS r
+-- rules: r: duckdb.catalog.current-localtime / duckdb.catalog.current-localtime
+```
+
+```sql
+SELECT current_localtimestamp() AS r
+-- rules: r: duckdb.catalog.current-localtimestamp / duckdb.catalog.current-localtimestamp
+```
+
+```sql
+SELECT current_query() AS r
+-- rules: r: duckdb.catalog.current-query / duckdb.catalog.current-query
+```
+
+```sql
+SELECT current_query_id() AS r
+-- rules: r: duckdb.catalog.current-query-id / duckdb.catalog.current-query-id
+```
+
+```sql
+SELECT current_role() AS r
+-- rules: r: duckdb.catalog.current-role / duckdb.catalog.current-role
+```
+
+```sql
+SELECT current_schema() AS r
+-- rules: r: duckdb.catalog.current-schema / duckdb.catalog.current-schema
+```
+
+```sql
 SELECT current_schemas(CAST('true' AS BOOLEAN)) AS r
 -- rules: r: duckdb.catalog.current-schemas / duckdb.catalog.current-schemas
+```
+
+```sql
+SELECT current_transaction_id() AS r
+-- rules: r: duckdb.catalog.current-transaction-id / duckdb.catalog.current-transaction-id
+```
+
+```sql
+SELECT current_user() AS r
+-- rules: r: duckdb.catalog.current-user / duckdb.catalog.current-user
 ```
 
 ```sql
@@ -354,6 +549,11 @@ SELECT ends_with(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
+SELECT entropy(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.entropy / duckdb.catalog.entropy
+```
+
+```sql
 SELECT epoch(CAST('2024-01-02' AS DATE)) AS r
 -- rules: r: duckdb.catalog.epoch / duckdb.catalog.epoch
 ```
@@ -419,8 +619,13 @@ SELECT favg(CAST(1 AS DOUBLE)) AS r
 ```
 
 ```sql
-SELECT first(CAST(1 AS DECIMAL)) AS r
+SELECT first(CAST(1 AS INTEGER)) AS r
 -- rules: r: duckdb.catalog.first / duckdb.catalog.first
+```
+
+```sql
+SELECT flatten(CAST([CAST([CAST(1 AS INTEGER)] AS INTEGER[])] AS INTEGER[][])) AS r
+-- rules: r: duckdb.catalog.flatten / duckdb.catalog.flatten
 ```
 
 ```sql
@@ -454,6 +659,11 @@ SELECT gamma(CAST(1 AS DOUBLE)) AS r
 ```
 
 ```sql
+SELECT gen_random_uuid() AS r
+-- rules: r: duckdb.catalog.gen-random-uuid / duckdb.catalog.gen-random-uuid
+```
+
+```sql
 SELECT generate_series(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT)) AS r
 -- rules: r: duckdb.catalog.generate-series / duckdb.catalog.generate-series
 ```
@@ -474,13 +684,38 @@ SELECT get_bit(CAST('101' AS BIT), CAST(1 AS INTEGER)) AS r
 ```
 
 ```sql
+SELECT get_current_time() AS r
+-- rules: r: duckdb.catalog.get-current-time / duckdb.catalog.get-current-time
+```
+
+```sql
+SELECT get_current_timestamp() AS r
+-- rules: r: duckdb.catalog.get-current-timestamp / duckdb.catalog.get-current-timestamp
+```
+
+```sql
+SELECT grade_up(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.grade-up / duckdb.catalog.grade-up
+```
+
+```sql
 SELECT hamming(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 -- rules: r: duckdb.catalog.hamming / duckdb.catalog.hamming
 ```
 
 ```sql
+SELECT hash(CAST(1 AS INTEGER), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.hash / duckdb.catalog.hash
+```
+
+```sql
 SELECT hex(CAST(1 AS UHUGEINT)) AS r
 -- rules: r: duckdb.catalog.hex / duckdb.catalog.hex
+```
+
+```sql
+SELECT hive_partition_component(CAST('a' AS VARCHAR), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.hive-partition-component / duckdb.catalog.hive-partition-component
 ```
 
 ```sql
@@ -504,8 +739,18 @@ SELECT in_search_path(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
+SELECT index_key({'a': CAST(1 AS INTEGER)}, CAST('a' AS VARCHAR), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.index-key / duckdb.catalog.index-key
+```
+
+```sql
 SELECT instr(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 -- rules: r: duckdb.catalog.instr / duckdb.catalog.instr
+```
+
+```sql
+SELECT is_histogram_other_bin(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.is-histogram-other-bin / duckdb.catalog.is-histogram-other-bin
 ```
 
 ```sql
@@ -549,12 +794,17 @@ SELECT jaro_winkler_similarity(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST(
 ```
 
 ```sql
+SELECT json_array(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.json-array / duckdb.catalog.json-array
+```
+
+```sql
 SELECT json_array_length(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) AS r
 -- rules: r: duckdb.catalog.json-array-length / duckdb.catalog.json-array-length
 ```
 
 ```sql
-SELECT json_array_length(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_array_length(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-array-length-2 / duckdb.catalog.json-array-length-2
 ```
 
@@ -564,7 +814,7 @@ SELECT json_array_length(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_array_length(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_array_length(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-array-length-4 / duckdb.catalog.json-array-length-4
 ```
 
@@ -589,7 +839,7 @@ SELECT json_exists(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_exists(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_exists(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-exists-2 / duckdb.catalog.json-exists-2
 ```
 
@@ -599,7 +849,7 @@ SELECT json_exists(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_exists(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_exists(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-exists-4 / duckdb.catalog.json-exists-4
 ```
 
@@ -614,7 +864,7 @@ SELECT json_extract(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_extract(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_extract(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-extract-3 / duckdb.catalog.json-extract-3
 ```
 
@@ -629,7 +879,7 @@ SELECT json_extract(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_extract(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_extract(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-extract-6 / duckdb.catalog.json-extract-6
 ```
 
@@ -644,7 +894,7 @@ SELECT json_extract_path(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_extract_path(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_extract_path(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-extract-path-3 / duckdb.catalog.json-extract-path-3
 ```
 
@@ -659,7 +909,7 @@ SELECT json_extract_path(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_extract_path(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_extract_path(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-extract-path-6 / duckdb.catalog.json-extract-path-6
 ```
 
@@ -674,7 +924,7 @@ SELECT json_extract_path_text(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_extract_path_text(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_extract_path_text(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-extract-path-text-3 / duckdb.catalog.json-extract-path-text-3
 ```
 
@@ -689,7 +939,7 @@ SELECT json_extract_path_text(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_extract_path_text(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_extract_path_text(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-extract-path-text-6 / duckdb.catalog.json-extract-path-text-6
 ```
 
@@ -704,7 +954,7 @@ SELECT json_extract_string(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_extract_string(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_extract_string(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-extract-string-3 / duckdb.catalog.json-extract-string-3
 ```
 
@@ -719,7 +969,7 @@ SELECT json_extract_string(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_extract_string(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_extract_string(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-extract-string-6 / duckdb.catalog.json-extract-string-6
 ```
 
@@ -756,6 +1006,11 @@ SELECT json_normalize(CAST(NULL AS JSON)) AS r
 ```sql
 SELECT json_pretty(CAST(NULL AS JSON)) AS r
 -- rules: r: duckdb.catalog.json-pretty / duckdb.catalog.json-pretty
+```
+
+```sql
+SELECT json_quote(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.json-quote / duckdb.catalog.json-quote
 ```
 
 ```sql
@@ -799,7 +1054,7 @@ SELECT json_type(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_type(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_type(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-type-2 / duckdb.catalog.json-type-2
 ```
 
@@ -809,7 +1064,7 @@ SELECT json_type(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_type(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_type(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-type-4 / duckdb.catalog.json-type-4
 ```
 
@@ -829,7 +1084,7 @@ SELECT json_value(CAST(NULL AS JSON), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_value(CAST(NULL AS JSON), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_value(CAST(NULL AS JSON), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-value-3 / duckdb.catalog.json-value-3
 ```
 
@@ -844,7 +1099,7 @@ SELECT json_value(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT json_value(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT json_value(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.json-value-6 / duckdb.catalog.json-value-6
 ```
 
@@ -869,7 +1124,7 @@ SELECT kurtosis_pop(CAST(1 AS DOUBLE)) AS r
 ```
 
 ```sql
-SELECT last(CAST(1 AS DECIMAL)) AS r
+SELECT last(CAST(1 AS INTEGER)) AS r
 -- rules: r: duckdb.catalog.last / duckdb.catalog.last
 ```
 
@@ -894,7 +1149,7 @@ SELECT left_grapheme(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) AS r
 ```
 
 ```sql
-SELECT len(CAST('101' AS BIT)) AS r
+SELECT len(CAST('a' AS VARCHAR)) AS r
 -- rules: r: duckdb.catalog.len / duckdb.catalog.len
 ```
 
@@ -919,13 +1174,198 @@ SELECT like_escape(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST('a' AS VARCH
 ```
 
 ```sql
-SELECT list_element(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) AS r
--- rules: r: duckdb.catalog.list-element / duckdb.catalog.list-element
+SELECT list(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.list / duckdb.catalog.list
 ```
 
 ```sql
-SELECT list_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) AS r
--- rules: r: duckdb.catalog.list-extract / duckdb.catalog.list-extract
+SELECT list_any_value(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-any-value / duckdb.catalog.list-any-value
+```
+
+```sql
+SELECT list_approx_count_distinct(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-approx-count-distinct / duckdb.catalog.list-approx-count-distinct
+```
+
+```sql
+SELECT list_bit_and(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-bit-and / duckdb.catalog.list-bit-and
+```
+
+```sql
+SELECT list_bit_or(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-bit-or / duckdb.catalog.list-bit-or
+```
+
+```sql
+SELECT list_bit_xor(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-bit-xor / duckdb.catalog.list-bit-xor
+```
+
+```sql
+SELECT list_contains(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.list-contains / duckdb.catalog.list-contains
+```
+
+```sql
+SELECT list_count(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-count / duckdb.catalog.list-count
+```
+
+```sql
+SELECT list_distinct(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-distinct / duckdb.catalog.list-distinct
+```
+
+```sql
+SELECT list_entropy(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-entropy / duckdb.catalog.list-entropy
+```
+
+```sql
+SELECT list_first(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-first / duckdb.catalog.list-first
+```
+
+```sql
+SELECT list_grade_up(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.list-grade-up / duckdb.catalog.list-grade-up
+```
+
+```sql
+SELECT list_has(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.list-has / duckdb.catalog.list-has
+```
+
+```sql
+SELECT list_has_all(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-has-all / duckdb.catalog.list-has-all
+```
+
+```sql
+SELECT list_has_any(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-has-any / duckdb.catalog.list-has-any
+```
+
+```sql
+SELECT list_indexof(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.list-indexof / duckdb.catalog.list-indexof
+```
+
+```sql
+SELECT list_kurtosis(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-kurtosis / duckdb.catalog.list-kurtosis
+```
+
+```sql
+SELECT list_kurtosis_pop(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-kurtosis-pop / duckdb.catalog.list-kurtosis-pop
+```
+
+```sql
+SELECT list_last(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-last / duckdb.catalog.list-last
+```
+
+```sql
+SELECT list_max(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-max / duckdb.catalog.list-max
+```
+
+```sql
+SELECT list_min(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-min / duckdb.catalog.list-min
+```
+
+```sql
+SELECT list_mode(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-mode / duckdb.catalog.list-mode
+```
+
+```sql
+SELECT list_position(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.list-position / duckdb.catalog.list-position
+```
+
+```sql
+SELECT list_product(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-product / duckdb.catalog.list-product
+```
+
+```sql
+SELECT list_resize(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS INTEGER), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.list-resize / duckdb.catalog.list-resize
+```
+
+```sql
+SELECT list_reverse(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-reverse / duckdb.catalog.list-reverse
+```
+
+```sql
+SELECT list_reverse_sort(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.list-reverse-sort / duckdb.catalog.list-reverse-sort
+```
+
+```sql
+SELECT list_select(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS r
+-- rules: r: duckdb.catalog.list-select / duckdb.catalog.list-select
+```
+
+```sql
+SELECT list_sem(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-sem / duckdb.catalog.list-sem
+```
+
+```sql
+SELECT list_skewness(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-skewness / duckdb.catalog.list-skewness
+```
+
+```sql
+SELECT list_sort(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.list-sort / duckdb.catalog.list-sort
+```
+
+```sql
+SELECT list_stddev_pop(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-stddev-pop / duckdb.catalog.list-stddev-pop
+```
+
+```sql
+SELECT list_stddev_samp(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-stddev-samp / duckdb.catalog.list-stddev-samp
+```
+
+```sql
+SELECT list_string_agg(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-string-agg / duckdb.catalog.list-string-agg
+```
+
+```sql
+SELECT list_unique(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-unique / duckdb.catalog.list-unique
+```
+
+```sql
+SELECT list_var_pop(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-var-pop / duckdb.catalog.list-var-pop
+```
+
+```sql
+SELECT list_var_samp(CAST([CAST(1 AS INTEGER)] AS INTEGER[])) AS r
+-- rules: r: duckdb.catalog.list-var-samp / duckdb.catalog.list-var-samp
+```
+
+```sql
+SELECT list_where(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST([CAST('true' AS BOOLEAN)] AS BOOLEAN[])) AS r
+-- rules: r: duckdb.catalog.list-where / duckdb.catalog.list-where
+```
+
+```sql
+SELECT listagg(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)) AS r
+-- rules: r: duckdb.catalog.listagg / duckdb.catalog.listagg
 ```
 
 ```sql
@@ -981,6 +1421,21 @@ SELECT make_timestamp_ms(CAST(1 AS BIGINT)) AS r
 ```sql
 SELECT make_timestamptz(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(1 AS DOUBLE), CAST('a' AS VARCHAR)) AS r
 -- rules: r: duckdb.catalog.make-timestamptz / duckdb.catalog.make-timestamptz
+```
+
+```sql
+SELECT map_contains(MAP {CAST(1 AS INTEGER): CAST(1 AS INTEGER)}, CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.map-contains / duckdb.catalog.map-contains
+```
+
+```sql
+SELECT map_contains_entry(MAP {CAST(1 AS INTEGER): CAST(1 AS INTEGER)}, CAST(1 AS INTEGER), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.map-contains-entry / duckdb.catalog.map-contains-entry
+```
+
+```sql
+SELECT map_contains_value(MAP {CAST(1 AS INTEGER): CAST(1 AS INTEGER)}, CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.map-contains-value / duckdb.catalog.map-contains-value
 ```
 
 ```sql
@@ -1134,6 +1589,11 @@ SELECT prefix(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
+SELECT printf(CAST('a' AS VARCHAR), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.printf / duckdb.catalog.printf
+```
+
+```sql
 SELECT product(CAST(1 AS DOUBLE)) AS r
 -- rules: r: duckdb.catalog.product / duckdb.catalog.product
 ```
@@ -1141,6 +1601,11 @@ SELECT product(CAST(1 AS DOUBLE)) AS r
 ```sql
 SELECT quarter(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) AS r
 -- rules: r: duckdb.catalog.quarter / duckdb.catalog.quarter
+```
+
+```sql
+SELECT random() AS r
+-- rules: r: duckdb.catalog.random / duckdb.catalog.random
 ```
 
 ```sql
@@ -1209,8 +1674,13 @@ SELECT repeat(CAST('a' AS BLOB), CAST(1 AS BIGINT)) AS r
 ```
 
 ```sql
-SELECT repeat(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) AS r
+SELECT repeat(CAST([CAST(1 AS INTEGER)] AS INTEGER[]), CAST(1 AS BIGINT)) AS r
 -- rules: r: duckdb.catalog.repeat-2 / duckdb.catalog.repeat-2
+```
+
+```sql
+SELECT repeat(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) AS r
+-- rules: r: duckdb.catalog.repeat-3 / duckdb.catalog.repeat-3
 ```
 
 ```sql
@@ -1226,6 +1696,11 @@ SELECT right(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) AS r
 ```sql
 SELECT right_grapheme(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) AS r
 -- rules: r: duckdb.catalog.right-grapheme / duckdb.catalog.right-grapheme
+```
+
+```sql
+SELECT row_to_json(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.row-to-json / duckdb.catalog.row-to-json
 ```
 
 ```sql
@@ -1246,6 +1721,11 @@ SELECT second(CAST('2024-01-02' AS DATE)) AS r
 ```sql
 SELECT sem(CAST(1 AS DOUBLE)) AS r
 -- rules: r: duckdb.catalog.sem / duckdb.catalog.sem
+```
+
+```sql
+SELECT session_user() AS r
+-- rules: r: duckdb.catalog.session-user / duckdb.catalog.session-user
 ```
 
 ```sql
@@ -1359,8 +1839,33 @@ SELECT strpos(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
-SELECT strptime(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT strptime(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.strptime / duckdb.catalog.strptime
+```
+
+```sql
+SELECT struct_contains(row(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.struct-contains / duckdb.catalog.struct-contains
+```
+
+```sql
+SELECT struct_has(row(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.struct-has / duckdb.catalog.struct-has
+```
+
+```sql
+SELECT struct_indexof(row(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.struct-indexof / duckdb.catalog.struct-indexof
+```
+
+```sql
+SELECT struct_keys(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.struct-keys / duckdb.catalog.struct-keys
+```
+
+```sql
+SELECT struct_position(row(CAST(1 AS INTEGER), CAST('a' AS VARCHAR)), CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.struct-position / duckdb.catalog.struct-position
 ```
 
 ```sql
@@ -1549,13 +2054,33 @@ SELECT to_years(CAST(1 AS INTEGER)) AS r
 ```
 
 ```sql
+SELECT today() AS r
+-- rules: r: duckdb.catalog.today / duckdb.catalog.today
+```
+
+```sql
+SELECT transaction_timestamp() AS r
+-- rules: r: duckdb.catalog.transaction-timestamp / duckdb.catalog.transaction-timestamp
+```
+
+```sql
 SELECT translate(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) AS r
 -- rules: r: duckdb.catalog.translate / duckdb.catalog.translate
 ```
 
 ```sql
-SELECT try_strptime(CAST('a' AS VARCHAR), CAST(NULL AS VARCHAR[])) AS r
+SELECT try_strptime(CAST('a' AS VARCHAR), CAST([CAST('a' AS VARCHAR)] AS VARCHAR[])) AS r
 -- rules: r: duckdb.catalog.try-strptime / duckdb.catalog.try-strptime
+```
+
+```sql
+SELECT txid_current() AS r
+-- rules: r: duckdb.catalog.txid-current / duckdb.catalog.txid-current
+```
+
+```sql
+SELECT typeof(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.typeof / duckdb.catalog.typeof
 ```
 
 ```sql
@@ -1579,6 +2104,11 @@ SELECT unicode(CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
+SELECT unpivot_list(CAST(1 AS INTEGER)) AS r
+-- rules: r: duckdb.catalog.unpivot-list / duckdb.catalog.unpivot-list
+```
+
+```sql
 SELECT url_decode(CAST('a' AS VARCHAR)) AS r
 -- rules: r: duckdb.catalog.url-decode / duckdb.catalog.url-decode
 ```
@@ -1589,8 +2119,33 @@ SELECT url_encode(CAST('a' AS VARCHAR)) AS r
 ```
 
 ```sql
+SELECT user() AS r
+-- rules: r: duckdb.catalog.user / duckdb.catalog.user
+```
+
+```sql
+SELECT uuid() AS r
+-- rules: r: duckdb.catalog.uuid / duckdb.catalog.uuid
+```
+
+```sql
 SELECT uuid_extract_timestamp(CAST('00000000-0000-0000-0000-000000000001' AS UUID)) AS r
 -- rules: r: duckdb.catalog.uuid-extract-timestamp / duckdb.catalog.uuid-extract-timestamp
+```
+
+```sql
+SELECT uuidv4() AS r
+-- rules: r: duckdb.catalog.uuidv4 / duckdb.catalog.uuidv4
+```
+
+```sql
+SELECT uuidv7() AS r
+-- rules: r: duckdb.catalog.uuidv7 / duckdb.catalog.uuidv7
+```
+
+```sql
+SELECT version() AS r
+-- rules: r: duckdb.catalog.version / duckdb.catalog.version
 ```
 
 ```sql

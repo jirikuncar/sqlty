@@ -1,0 +1,63 @@
+# DuckDB functions that read or build a list, map or struct.
+
+[[function]]
+id = "duckdb.nested.subscript"
+functions = [
+    "LIST_ELEMENT",
+    "LIST_EXTRACT",
+    "ARRAY_EXTRACT",
+    "STRUCT_EXTRACT",
+    "STRUCT_EXTRACT_AT",
+    "MAP_EXTRACT_VALUE",
+]
+dialects = ["duckdb"]
+type = "@subscript"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0 documentation, List Functions (list_extract(list, index)), Struct Functions (struct_extract(struct, 'entry')) and Map Functions (map_extract_value(map, key))"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "The function form of `[]`: the element, field or value found, or NULL when there is none."
+
+[[function]]
+id = "duckdb.nested.map-keys"
+function = "MAP_KEYS"
+dialects = ["duckdb"]
+type = "@map-keys(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, Map Functions (map_keys(map): all keys in the map)"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "The keys are a list of the map's key type."
+
+[[function]]
+id = "duckdb.nested.map-values"
+functions = ["MAP_VALUES", "MAP_EXTRACT", "ELEMENT_AT"]
+dialects = ["duckdb"]
+type = "@map-values(0)"
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, Map Functions (map_values(map): all values; element_at(map, key): the value for the key, or an empty list)"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "The values found are a list of the map's value type, an empty one for a missing key."
+
+[[function]]
+id = "duckdb.nested.row"
+function = "ROW"
+dialects = ["duckdb"]
+type = "@row"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0 documentation, Struct Functions (row(any, ...): creates an unnamed STRUCT containing the argument values)"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "A row has one unnamed field per argument."
+
+[[function]]
+id = "duckdb.nested.struct-pack"
+function = "STRUCT_PACK"
+dialects = ["duckdb"]
+type = "@struct"
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0 documentation, Struct Functions (struct_pack(name := any, ...): creates a STRUCT containing the argument values)"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "A struct has one field per argument, under its name."

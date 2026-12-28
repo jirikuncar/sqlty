@@ -219,7 +219,7 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-const FUNCTION_RESULTS: [(&str, &str); 29] = [
+const FUNCTION_RESULTS: [(&str, &str); 40] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
     ("@code", "FunctionType::Code"),
@@ -270,6 +270,50 @@ const FUNCTION_RESULTS: [(&str, &str); 29] = [
         "@multirange(k)",
         "FunctionType::Returns(Returns::Multirange({}))",
     ),
+    (
+        "@list(k)",
+        "FunctionType::Returns(Returns::Nested(Nested::List({})))",
+    ),
+    (
+        "@item(k)",
+        "FunctionType::Returns(Returns::Nested(Nested::Item({})))",
+    ),
+    (
+        "@lists",
+        "FunctionType::Returns(Returns::Nested(Nested::Lists))",
+    ),
+    (
+        "@list-with(k)",
+        "FunctionType::Returns(Returns::Nested(Nested::ListWith({})))",
+    ),
+    (
+        "@elements",
+        "FunctionType::Returns(Returns::Nested(Nested::Elements))",
+    ),
+    (
+        "@counted(k)",
+        "FunctionType::Returns(Returns::Nested(Nested::Counted({})))",
+    ),
+    (
+        "@subscript",
+        "FunctionType::Returns(Returns::Nested(Nested::Subscript))",
+    ),
+    (
+        "@map-keys(k)",
+        "FunctionType::Returns(Returns::Nested(Nested::MapKeys({})))",
+    ),
+    (
+        "@map-values(k)",
+        "FunctionType::Returns(Returns::Nested(Nested::MapValues({})))",
+    ),
+    (
+        "@row",
+        "FunctionType::Returns(Returns::Nested(Nested::Row))",
+    ),
+    (
+        "@struct",
+        "FunctionType::Returns(Returns::Nested(Nested::Struct))",
+    ),
 ];
 
 fn function_result(result: &str) -> Option<String> {
@@ -296,10 +340,12 @@ fn positional(table: &[(&str, &str)], value: &str) -> Option<String> {
     })
 }
 
-const FUNCTION_NULLABILITIES: [(&str, &str); 7] = [
+const FUNCTION_NULLABILITIES: [(&str, &str); 9] = [
     ("non-null", "FunctionNullability::NonNull"),
     ("nullable", "FunctionNullability::Nullable"),
     ("aggregate", "FunctionNullability::Aggregate"),
+    ("group", "FunctionNullability::Group"),
+    ("rows", "FunctionNullability::Rows"),
     ("strict", "FunctionNullability::Strict"),
     ("all-arguments", "FunctionNullability::AllArguments"),
     ("leading(k)", "FunctionNullability::Leading({})"),
