@@ -88,16 +88,19 @@ fetch_value("SELECT email, nickname FROM users", str)
 ### `None` that is not the value
 
 `None` stands for a missing row of a `tuple[...]` or a class, not for one of its values, and
-beside `list[T]` for a missing list.
+beside `list[T]` for a missing list. A union behind a type alias is not read.
 
 ```python
 from typing import Annotated, LiteralString, TypedDict
 
 from sqlty import SQL
 
+type Maybe[T] = T | None
+
 class User(TypedDict):
     nickname: str
 
+def fetch_alias[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Maybe[T]: ...
 def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T]) -> T | None: ...
 def fetch_strict[T](query: Annotated[LiteralString, SQL], form: type[T]) -> T: ...
 def fetch_list[T](query: Annotated[LiteralString, SQL], form: type[T]) -> list[T] | None: ...
@@ -114,6 +117,9 @@ fetch_strict("SELECT nickname FROM users", str)
 
 # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
 fetch_list("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+fetch_alias("SELECT nickname FROM users", str)
 
 # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
 fetch_other("SELECT nickname FROM users", str, 1)
@@ -140,7 +146,14 @@ def fetch_either[T](query: Annotated[LiteralString, SQL], form: type[T]) -> T | 
 def fetch_either[T](query: Annotated[LiteralString, SQL], form: type[T], *, strict: Literal[True]) -> T: ...
 def fetch_either[T](query: Annotated[LiteralString, SQL], form: type[T], *, strict: bool = False) -> T | None: ...
 
+@overload
+def fetch_default(query: Annotated[LiteralString, SQL], form: None = None) -> Any: ...
+@overload
+def fetch_default[T](query: Annotated[LiteralString, SQL], form: type[T]) -> T | None: ...
+def fetch_default(query: Annotated[LiteralString, SQL], form: Any = None) -> Any: ...
+
 fetch_value("SELECT nickname FROM users", str)
+fetch_default("SELECT nickname FROM users", str)
 
 # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
 fetch_either("SELECT nickname FROM users", str)

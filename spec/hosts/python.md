@@ -150,7 +150,8 @@ A one-column row type of a query helper MUST admit NULL when the helper returns 
 the type variable of its row parameter (`type[T]`) is a member of a union with `None` in the
 return annotation, as in `T | None`, `Optional[T]`, `Awaitable[T | None]` or `list[T | None]`.
 A `None` beside a type that holds `T` (`list[T] | None`), an item of a `tuple[...]` row and a
-field of a row class keep their check, as does a helper whose definition is not read. Of an
+field of a row class keep their check, as does a helper whose definition is not read, or whose
+return annotation names the union through a type alias or quotes only a part of it. Of an
 `@overload`ed helper, every overload that takes the row type MUST return it with `None`; the
 implementation counts only without overloads. SQLTy cannot tell a helper that returns `None` for
 a missing row and raises on a NULL value from one that returns `None` for both, so neither is
