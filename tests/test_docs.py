@@ -94,11 +94,11 @@ def test_a_pattern_is_described_in_words() -> None:
     section = _script("generate_docs").pattern_section(
         {
             "match": [
-                "ALTER __kind __role __rest",
-                "column __role varchar(__n)",
-                "column __role char(__n)",
+                "ALTER __kind __name __rest",
+                "column __name varchar(__n)",
+                "column __name char(__n)",
             ],
-            "where": {"kind": ["ROLE", "USER"], "role": "scalar"},
+            "where": {"kind": ["ROLE", "USER"], "name": "scalar"},
             "except": {"n": ["1"]},
             "contains": ["SUPERUSER", "PASSWORD __value"],
             "lacks": ["FOR"],
@@ -107,9 +107,9 @@ def test_a_pattern_is_described_in_words() -> None:
         }
     )
     assert section.splitlines() == [
-        "- `ALTER <kind> <role> ...`, a column `<role> varchar(<n>)` or `<role> char(<n>)`",
+        "- `ALTER <kind> <name> ...`, a column `<name> varchar(<n>)` or `<name> char(<n>)`",
         "    - `<kind>` is `ROLE` or `USER`",
-        "    - `<role>` is a column that is no array",
+        "    - `<name>` is a column that is no array",
         "    - `...` contains `SUPERUSER` or `PASSWORD <value>`",
         "    - `<n>` is not `1`",
         "    - `...` does not contain `FOR`",

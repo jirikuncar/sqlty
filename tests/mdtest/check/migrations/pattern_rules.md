@@ -64,7 +64,7 @@ SET lock_timeout = '1s';
 TRUNCATE TABLE teams, public.other RESTART IDENTITY CASCADE;
 TRUNCATE notes CASCADE;
 TRUNCATE teams;
--- error: [disable-trigger-all] "`DISABLE TRIGGER ALL` also turns off the foreign key checks of `Users`: rows written meanwhile are never checked; disable `USER` triggers or name them"
+-- error: [disable-trigger-all] "`DISABLE TRIGGER ALL` also turns off the foreign key checks of `users`: rows written meanwhile are never checked; disable `USER` triggers or name them"
 ALTER TABLE IF EXISTS ONLY Users ALTER COLUMN team_id DROP DEFAULT, DISABLE TRIGGER ALL;
 ALTER TABLE users DISABLE TRIGGER USER;
 ALTER TABLE notes DISABLE TRIGGER ALL;

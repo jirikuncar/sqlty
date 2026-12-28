@@ -2,8 +2,10 @@ use std::cell::LazyCell;
 use std::cmp::Reverse;
 use std::fmt::{self, Write};
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use sqlparser::ast::LockTableMode;
+
+use crate::rule_patterns::cut;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Mode {
@@ -63,10 +65,12 @@ impl On {
 impl fmt::Display for On {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            On::Table(name) | On::Index(name, _) => write!(f, "`{name}`"),
-            On::Indexes(table) => write!(f, "the indexes of `{table}`"),
-            On::TableOf(index) => write!(f, "the table of `{index}`"),
-            On::IndexesIn(Some(schema)) => write!(f, "the indexes of every table in `{schema}`"),
+            On::Table(name) | On::Index(name, _) => write!(f, "`{}`", cut(name)),
+            On::Indexes(table) => write!(f, "the indexes of `{}`", cut(table)),
+            On::TableOf(index) => write!(f, "the table of `{}`", cut(index)),
+            On::IndexesIn(Some(schema)) => {
+                write!(f, "the indexes of every table in `{}`", cut(schema))
+            }
             On::IndexesIn(None) => f.write_str("the indexes of every table"),
             On::Every => f.write_str("every table"),
         }
@@ -81,33 +85,51 @@ pub(super) struct Lock {
 
 pub(super) type Lazy<'a> = LazyCell<Locks, &'a dyn Fn() -> Locks>;
 
+const SCANNED: usize = 8;
+
 #[derive(Default)]
 pub(super) struct Locks {
     pub(super) all: Vec<Lock>,
     at: FxHashMap<On, usize>,
-    tables: FxHashSet<String>,
+    on: FxHashMap<String, Vec<usize>>,
+    tables: usize,
 }
 
 impl Locks {
     pub(super) fn take(&mut self, on: On, mode: Mode) {
-        match self.at.get(&on).and_then(|&at| self.all.get_mut(at)) {
-            Some(held) => held.mode = held.mode.max(mode),
-            None => {
-                if let Some(table) = on.table() {
-                    self.tables.insert(table.to_string());
-                }
-                self.at.insert(on.clone(), self.all.len());
-                self.all.push(Lock { mode, on });
+        let at = match self.all.len() <= SCANNED {
+            true => self.all.iter().position(|lock| lock.on == on),
+            false => self.at.get(&on).copied(),
+        };
+        if let Some(held) = at.and_then(|at| self.all.get_mut(at)) {
+            held.mode = held.mode.max(mode);
+            return;
+        }
+        let new = on.table().is_some_and(|table| !self.holds(table));
+        self.tables += usize::from(new);
+        self.all.push(Lock { mode, on });
+        let unindexed = match self.all.len() {
+            ..=SCANNED => self.all.len(),
+            count if count == SCANNED + 1 => 0,
+            count => count - 1,
+        };
+        for (at, lock) in self.all.iter().enumerate().skip(unindexed) {
+            self.at.insert(lock.on.clone(), at);
+            if let Some(table) = lock.on.table() {
+                self.on.entry(table.to_string()).or_default().push(at);
             }
         }
     }
 
     pub(super) fn holds(&self, table: &str) -> bool {
-        self.tables.contains(table)
+        match self.all.len() <= SCANNED {
+            true => self.all.iter().any(|lock| lock.on.table() == Some(table)),
+            false => self.on.contains_key(table),
+        }
     }
 
     pub(super) fn tables(&self) -> usize {
-        self.tables.len()
+        self.tables
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -127,40 +149,56 @@ impl Locks {
     pub(super) fn clear(&mut self) {
         self.all.clear();
         self.at.clear();
-        self.tables.clear();
+        self.on.clear();
+        self.tables = 0;
     }
 
     pub(super) fn describe(&self) -> String {
-        describe(&self.all)
+        let mut text = String::new();
+        self.write(&mut text);
+        text
+    }
+
+    pub(super) fn write(&self, text: &mut String) {
+        describe(&self.all, text);
     }
 
     pub(super) fn about(&self, tables: &[&str]) -> String {
-        describe(
-            self.all
-                .iter()
-                .filter(|lock| lock.on.table().is_some_and(|table| tables.contains(&table))),
-        )
+        let mut text = String::new();
+        self.write_about(tables, &mut text);
+        text
+    }
+
+    pub(super) fn write_about(&self, tables: &[&str], text: &mut String) {
+        if self.all.len() <= SCANNED {
+            let on = |lock: &&Lock| lock.on.table().is_some_and(|table| tables.contains(&table));
+            return describe(self.all.iter().filter(on), text);
+        }
+        let found = tables.iter().filter_map(|table| self.on.get(*table));
+        let mut found: Vec<usize> = found.flatten().copied().collect();
+        found.sort_unstable();
+        found.dedup();
+        describe(found.into_iter().filter_map(|at| self.all.get(at)), text);
     }
 }
 
-fn describe<'a>(locks: impl IntoIterator<Item = &'a Lock>) -> String {
+fn describe<'a>(locks: impl IntoIterator<Item = &'a Lock>, text: &mut String) {
     let mut locks: Vec<&Lock> = locks.into_iter().collect();
     locks.sort_by_key(|lock| Reverse(lock.mode));
-    let mut text = String::new();
+    let start = text.len();
     let groups = locks.chunk_by(|a, b| a.mode == b.mode && a.on.owner() == b.on.owner());
     for (first, rest) in groups.filter_map(<[_]>::split_first) {
         let (mode, blocks) = first.mode.words();
-        let separator = if text.is_empty() { "" } else { ", " };
+        let separator = if text.len() == start { "" } else { ", " };
         let _ = write!(text, "{separator}{mode} lock on {}", first.on);
         for lock in rest {
             let _ = write!(text, " and {}", lock.on);
         }
         let _ = write!(text, " blocks {blocks}");
         let _ = match first.on.owner() {
-            Some(Some(table)) => write!(text, " of `{table}`"),
+            Some(Some(table)) => write!(text, " of `{}`", cut(table)),
             Some(None) => write!(text, " of its table"),
             None => Ok(()),
         };
     }
-    text
 }

@@ -1,0 +1,37 @@
+[[pattern]]
+match = ["ALTER TABLE __table ADD CHECK __rest", "ALTER TABLE __table ADD FOREIGN KEY __rest"]
+when = ["locking"]
+lacks = ["NOT VALID"]
+message = "{lock} while the constraint checks every row of `{table}`: add it `NOT VALID`, then `VALIDATE CONSTRAINT` it"
+
+[[pattern]]
+match = "ALTER TABLE __table ADD EXCLUDE __rest"
+when = ["locking"]
+message = "{lock} while the exclusion constraint builds its index over every row, and PostgreSQL has no `NOT VALID` or `CONCURRENTLY` for it: add it while the table is small"
+
+[[pattern]]
+match = "ALTER TABLE __table ALTER COLUMN __column SET NOT NULL"
+when = ["locking"]
+where.column = "unproven"
+message = "{lock} while `SET NOT NULL` scans it for NULLs: add `CHECK ({column} IS NOT NULL) NOT VALID` and `VALIDATE` it first"
+
+[[pattern]]
+match = "ALTER TABLE __table ATTACH PARTITION __partition __rest"
+when = ["locking"]
+where.partition = "unproven"
+message = "{lock} while `ATTACH PARTITION` scans it for rows outside its bounds: `SET NOT NULL` on the partition key, add a `CHECK` that matches the bounds `NOT VALID` and `VALIDATE` it, then attach"
+
+[[pattern]]
+match = "partition OF __table DEFAULT __default"
+where.default = "unproven"
+message = "{lock} while a new partition of `{table}` scans it for rows that belong to the new one: move those rows out and add a validated `CHECK` to `{default}` that excludes the new bounds first"
+
+[[pattern]]
+match = "ALTER TABLE __table VALIDATE CONSTRAINT __constraint"
+when = ["held", "run-by-tool"]
+message = "{held} until the migration ends, through the scan that validates `{constraint}`: `VALIDATE CONSTRAINT` in the next migration"
+
+[[pattern]]
+match = "ALTER TABLE __table VALIDATE CONSTRAINT __constraint"
+when = ["held"]
+message = "{held} until `COMMIT`, through the scan that validates `{constraint}`: `COMMIT` before `VALIDATE CONSTRAINT`"
