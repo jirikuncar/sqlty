@@ -43,8 +43,17 @@ r[sql.dialect.postgres-releases]
 The PostgreSQL dialect MUST parse and type `ON CONFLICT DO SELECT` and the built-in
 functions and types of every release up to PostgreSQL 19, such as `error_on_null`,
 `random(date, date)`, `oid8` and `regdatabase`. The function catalog MUST come from the
-newest release's documentation and name the release that added each function after 14.
+newest release's documentation and `pg_proc`, and name the release that added each function
+after 14.
 Verified by: tests/mdtest/postgres/postgresql_19.md, tests/mdtest/check/database_versions.md
+
+r[sql.dialect.postgres-system-functions]
+In `postgres`, the statistics functions (`pg_stat_*`) and the input, output and send functions
+of the built-in types (`uuid_in`, `uuid_out`, `uuid_send`) MUST be known and typed as
+`pg_proc` declares them, NULL where the server can return NULL. Completion MUST NOT offer
+the input, output and send functions. A function that takes or returns `internal`, such as
+`uuid_recv`, stays `unknown-function`: no query can call it.
+Verified by: tests/mdtest/postgres/system_functions.md, tests/mdtest/completion/completion.md
 
 r[sql.dialect.mariadb]
 `mariadb` MUST parse, check names, read placeholders, report `mysql-sql-marker` and type
@@ -255,9 +264,9 @@ Verified by: tests/mdtest/type_inference/rule_versions.md, tests/mdtest/hover/ho
 
 r[sql.types.functions]
 A built-in function MUST be typed by its dialect's rules and catalog
-(`rust/crates/sqlty-sql/functions/<dialect>.txt`, generated from vendor documentation); a
-function defined in the schema by its declared result; any other function leaves its
-column unknown.
+(`rust/crates/sqlty-sql/functions/<dialect>.txt`, generated from vendor documentation and
+system catalogs); a function defined in the schema by its declared result; any other
+function leaves its column unknown.
 Verified by: tests/mdtest/type_inference/functions.md, tests/mdtest/mysql/functions.md, tests/mdtest/sqlite/functions.md, tests/mdtest/postgres/schema/functions.md
 
 r[sql.types.postgres-resolution]
