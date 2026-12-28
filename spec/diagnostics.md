@@ -280,7 +280,7 @@ The fixes of `missing-concurrently`, `concurrent-index-if-not-exists` and `const
 NOT be offered inside a transaction, the file's own or its tool's
 (`r[diagnostics.migrations.runner]`). Where the tool sends a section as one query, a statement
 alone in it takes no fix that adds one if PostgreSQL would then refuse it (`VACUUM`, `REPACK` of
-every table, `CONCURRENTLY`), if `missing-concurrently` reports it, or if the fix is that of
+every table, `CONCURRENTLY`), if it is an index build that could be `CONCURRENTLY`, or if the fix is that of
 `constraint-scan`.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
@@ -303,12 +303,14 @@ statement; not to a foreign key of a partitioned table, which PostgreSQL before 
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.doubt]
-The fixes of `truncate-cascade` and of an `IF NOT EXISTS` index MUST NOT be offered when the
-migrations leave open which keys, partitions or indexes a table they touch has: it is created twice,
-partitioned, a partition, inherited, copied with `LIKE`, moved to another schema, has an index
-without a name or a `.` in its name, or had a column or constraint renamed, or dropped with
-`CASCADE` or by a name the migrations do not give it. On PostgreSQL, a fixed migration MUST leave
-the tables and rows that the original does.
+The fixes of `truncate-cascade` and of an `IF NOT EXISTS` index MUST be offered only when the
+earlier statements are all of kinds SQLTy follows and none leaves open which keys, partitions or
+indexes a table the fix names has. A `ROLLBACK`, `DO`, `search_path`, schema rename or `DROP ...
+CASCADE` of anything but a table leaves every table open; a partition, `INHERITS`, `LIKE`, unnamed
+index, `EXCLUDE`, second definition, `SET SCHEMA`, or a renamed or cascaded column or constraint
+leaves its table open. No fix may add `CONCURRENTLY` or `NOT VALID` to a table that such a
+statement may have partitioned. On PostgreSQL, a fixed migration MUST leave the tables and rows that
+the original does.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.lock-timeout]
