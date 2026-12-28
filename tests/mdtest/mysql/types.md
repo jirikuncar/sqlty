@@ -36,6 +36,21 @@ SELECT CAST(tags AS INT[]) FROM t
 schema = "schema.sql"
 ```
 
+### Columns of a query's literals
+
+`schema.sql`:
+
+```sql
+CREATE TABLE literals AS SELECT CASE WHEN rand() > 0.5 THEN 1 ELSE 2 END AS n, 'a' AS s, 1e3 + 1 AS f;
+```
+
+```sql
+SELECT * FROM literals
+-- columns: n: int (INT)
+-- columns: s: str (TEXT)
+-- columns: f: float (DOUBLE)
+```
+
 ### Integer columns
 
 `INT3` and `MIDDLEINT` are aliases for `MEDIUMINT`, and `INT8` for `BIGINT`. A

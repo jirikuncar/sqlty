@@ -35,10 +35,10 @@ SELECT id::BIGINT, users.name, lower(email), COALESCE(email, 'x'), CASE WHEN id 
 -- columns: name: str (TEXT)
 -- columns: lower: str | None (TEXT)
 -- columns: coalesce: str (VARCHAR(255))
--- columns: case: typing.Literal[1] | None (None)
+-- columns: case: typing.Literal[1] | None (INT)
 -- columns: exists: bool (BOOLEAN)
 -- columns: ?column?: typing.Literal['a'] (None)
--- columns: ?column?: bool (None)
+-- columns: ?column?: bool (BOOLEAN)
 
 -- Cast targets
 -- A cast names its column after the value when the value has a name, and after the
@@ -65,5 +65,5 @@ SELECT ROW(1, 2), TRIM(LEADING 'x' FROM name), TRIM(TRAILING 'x' FROM name), TRI
 -- columns: array: list[int] (ARRAY<INT>)
 -- columns: ?column?: int (INT)
 -- columns: ?column?: bool (BOOLEAN)
--- columns: ?column?: bool (None)
+-- columns: ?column?: bool (BOOLEAN)
 ```
