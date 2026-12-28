@@ -14,6 +14,7 @@ use super::inference::Returns;
 use super::names::{rename_columns, table_key};
 use super::pg_record_functions::record_columns;
 use super::sources::Scope;
+use super::typed::Typed;
 
 use super::Inferred;
 use crate::column::{Column, Nullability};
@@ -268,10 +269,19 @@ impl Analyzer<'_> {
                     return Ok(None);
                 }
                 let typed = self.expr(&call, scope)?;
-                (typed.is_known() && typed.sql() != Some("RECORD")).then(|| {
-                    let nullability = self.nullability(&call, scope, &Facts::default());
-                    scalar(Column::from_typed(name.to_string(), typed, nullability))
-                })
+                let typed = self.host_typed(typed);
+                if typed == Typed::UNKNOWN || typed.sql() == Some("RECORD") {
+                    return Ok(None);
+                }
+                if !typed.is_known() {
+                    self.explain_untyped(&call, typed.sql());
+                }
+                let nullability = self.nullability(&call, scope, &Facts::default());
+                Some(scalar(Column::from_typed(
+                    name.to_string(),
+                    typed,
+                    nullability,
+                )))
             }
         })
     }
