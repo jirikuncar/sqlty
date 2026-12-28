@@ -28,10 +28,10 @@ CREATE TABLE teams (id INTEGER NOT NULL, owner_id INTEGER NOT NULL);
 ## What it does
 
 Flags a `*` or qualified `t.*` that shapes the result of a query whose
-columns come from a schema: in the `SELECT` list, in `RETURNING`, or in a
-CTE the query reads. Stars that don't shape the result, such as
+columns come from a schema: in the `SELECT` list, in `RETURNING`, in a CTE,
+or in a subquery in `FROM`. Stars that don't shape the result, such as
 `EXISTS (SELECT * ...)` or `count(*)`, are not reported. Nor is a star in a
-CTE when the query already lists its columns: `spent.*`, where `spent` is an
+CTE or subquery when the query already lists its columns: `spent.*`, where `spent` is an
 earlier CTE or a subquery that names each column.
 
 ## Why is this bad?
@@ -52,6 +52,8 @@ r = SQL[tuple[int, str, int]]("--sql\nSELECT u.*, t.id FROM users u JOIN teams t
 s = SQL[tuple[int, str]]("--sql\nDELETE FROM users WHERE id = 1 RETURNING *")
 # error: [select-star] "WITH u AS (SELECT *) used — expand to explicit column list"
 t = SQL[tuple[int]]("--sql\nWITH u AS (SELECT * FROM users) SELECT id FROM u")
+# error: [select-star] "FROM (SELECT *) u used — expand to explicit column list"
+v = SQL[tuple[int]]("--sql\nSELECT u.id FROM (SELECT * FROM users) u")
 ```
 
 This query only names columns, so `mine.*` cannot change:
@@ -93,7 +95,7 @@ r = SQL[tuple[int, str, int]]("--sql\nSELECT u.*, t.id FROM users u JOIN teams t
 Queries with escapes or quotes inside the string, queries split over several
 concatenated strings, and a bare `*` over a `USING` or `NATURAL` join (which
 merges columns), a subquery or a quoted alias, are left for you to edit, as are
-stars in `RETURNING` and in CTEs. `select-star` is
+stars in `RETURNING`, CTEs and subqueries. `select-star` is
 still reported for them. A `*` over a subquery or CTE is typed from its columns; a
 `*` over a `USING` or `NATURAL` join gets no inferred type, so its annotation is kept. In [`.sql` query files](../../guide/sql-files.md)
 the columns are listed bare in every dialect.

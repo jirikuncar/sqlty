@@ -138,7 +138,7 @@ outside = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name, org_id FROM projects) 
 inside = SQL[tuple[str]]("--sql\nWITH p AS (SELECT name FROM projects WHERE org_id = %s) SELECT name FROM p")
 
 # error:
-derived = SQL[tuple[str]]("--sql\nSELECT d.name FROM (SELECT * FROM projects) d WHERE d.org_id = %s")
+derived = SQL[tuple[str]]("--sql\nSELECT d.name FROM (SELECT name, org_id FROM projects) d WHERE d.org_id = %s")
 
 # error:
 renamed = SQL[tuple[str]]("--sql\nWITH p (n, tenant) AS (SELECT name, org_id FROM projects) SELECT n FROM p WHERE tenant = %s")
