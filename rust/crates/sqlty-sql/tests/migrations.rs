@@ -202,7 +202,7 @@ fn messages_name_the_table_and_the_safe_way() {
             rule: Rule::MissingConcurrently,
             message: "SHARE lock on `users` blocks writes until the index is built: create it `CONCURRENTLY`".to_string(),
             span: 25..54,
-            fix: Vec::new(),
+            fix: vec![(37..37, " CONCURRENTLY".to_string())],
         }]]
     );
     let using = check(

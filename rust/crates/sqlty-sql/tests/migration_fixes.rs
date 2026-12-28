@@ -182,6 +182,8 @@ fn names_and_options_are_kept_as_written() {
             "CREATE INDEX CONCURRENTLY IF NOT EXISTS/* i */\"I\" ON ONLY public.users USING btree (email);",
             "DROP INDEX CONCURRENTLY IF EXISTS public.\"I\";\nCREATE INDEX CONCURRENTLY /* i */\"I\" ON ONLY public.users USING btree (email);",
         ),
+        ("TRUNCATE nowhere CASCADE;", "TRUNCATE nowhere CASCADE;"),
+        ("TRUNCATE users * CASCADE;", "TRUNCATE users *, \"order\";"),
         ("ALTER TABLE users ADD CHECK (id > 0)", "ALTER TABLE users ADD CHECK (id > 0)"),
         (
             "DROP INDEX IF EXISTS i RESTRICT;",

@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use sqlparser::ast::{AlterTableOperation, Statement, TableConstraint};
+use sqlparser::ast::{AlterTableOperation, Statement, TableConstraint, TruncateTableTarget};
 
 use super::{fold_token, key, lock_timeout_ms, qualify, token_name, Finding, Model, Rule, Session};
 use crate::analyzer::{spelled, SqlDialect};
@@ -143,10 +143,8 @@ impl Fixer<'_> {
             return None;
         }
         let partitioned = self.model.partition_keys.contains_key(&key(&alter.name));
-        let actions = self.actions();
-        if actions.len() != alter.operations.len() {
-            return None;
-        }
+        let every = |actions: &Vec<_>| actions.len() == alter.operations.len();
+        let actions = Some(self.actions()).filter(every)?;
         let named = 2 + 2 * usize::from(self.is(2, "if"));
         let named = named + usize::from(self.is(named, "only"));
         let dots = texts(self.words.get(named + 1..)?);
@@ -193,14 +191,13 @@ impl Fixer<'_> {
     }
 
     fn truncate(&self) -> Option<Vec<Edit>> {
-        let Some(Statement::Truncate(truncate)) = self.parsed else {
-            return None;
+        let known = |target: &TruncateTableTarget| self.model.tables.contains(&key(&target.name));
+        let truncate = match self.parsed {
+            Some(Statement::Truncate(all)) if all.table_names.iter().all(known) => all,
+            _ => return None,
         };
         let names = truncate.table_names.iter();
         let mut tables: Vec<String> = names.map(|target| key(&target.name)).collect();
-        if !tables.iter().all(|table| self.model.tables.contains(table)) {
-            return None;
-        }
         let named = tables.len();
         self.model.cascade(&mut tables);
         let cascade = self.words.len().checked_sub(1)?;
