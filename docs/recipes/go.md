@@ -209,8 +209,8 @@ stmt, err := db.PrepareContext(ctx, string(users.AddUser))
 _, err = stmt.ExecContext(ctx, "bob@example.com", nil)
 ```
 
-A `*sql.Stmt` held in a field or a package variable is not checked, nor is a local one that
-is assigned anything else or has its address taken, nor are the arguments of a call that
+A statement held in a field or a package variable is not checked, nor is a local one that
+is assigned another query or has its address taken, nor are the arguments of a call that
 passes a `sql.Out`. `R` is checked against the query, but not against the
 `Scan` that reads its rows: `database/sql` scans columns by position into the arguments of
 `Scan`.
@@ -252,10 +252,42 @@ var Rename = sqlty.SQL[sqlty.NoRows, func(name *string, id int64)](`
 _, err = db.NamedExec(string(Rename), map[string]any{"name": nil, "id": 1})
 ```
 
-A map built at run time is not checked, nor are prepared statements (`Preparex`,
-`PrepareNamed`) or `sqlx.In`. Destinations are not checked through a scany `API` of your own,
-nor in a package that names sqlx's `Unsafe`, `Mapper`, `MapperFunc` or `NameMapper`; a
-mapper set in another package is not seen.
+A map built at run time is not checked. The destination of a constant query is checked as
+that of a `string(q)`, only without `redundant-optional`:
+
+```go
+var row struct{ ID int32 }
+err = db.Get(&row, `SELECT id, email FROM users WHERE id = $1`, 1) // `id` is BIGINT, no field for `email`
+```
+
+### Prepared statements
+
+The calls of a local variable that holds what `Preparex` or `PrepareNamed` returns, or
+`tx.Stmtx` or `tx.NamedStmt` of it, are checked as the calls of the same name given the query:
+
+```go
+stmt, err := db.Preparex(string(users.GetUser))
+err = stmt.Get(&user, 1) // argument `email` is int
+```
+
+### `IN` lists
+
+The query of `sqlx.In` is checked where it is written, each slice argument at an `IN (?)`, and
+the query it returns, or `Rebind` of it, where it scans rows:
+
+```go
+q, args, err := sqlx.In(`SELECT id, email FROM users WHERE id IN (?)`, ids)
+err = db.Select(&found, db.Rebind(q), args...)
+```
+
+### Field names
+
+The analyzer reads the names a package gives sqlx with `NameMapper`, `MapperFunc`, or a `Mapper`
+that `reflectx.NewMapper` or `NewMapperFunc` makes, and those a scany `API` is built with by
+`dbscan.WithFieldNameMapper` and `WithStructTagKey`, when the function is `strings.ToLower`,
+`strings.ToUpper` or `dbscan.SnakeCaseMapper`. With another function, only structs whose every
+field has a tag are checked, and with other options, or sqlx's `Unsafe`, none are. A mapper set
+in another package is not seen.
 
 ## MySQL and SQLite
 

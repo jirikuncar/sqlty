@@ -15,15 +15,19 @@ const PLACEHOLDERS: [(&str, &str); 3] = [
     ("percent-or-native", "PercentOrNative"),
 ];
 
-const BEHAVIOURS: [(&str, &str); 18] = [
+const BEHAVIOURS: [(&str, &str); 22] = [
+    ("configured-names", "ConfiguredNames"),
     ("dates-with-offset", "DatesWithOffset"),
     ("dialect-bound", "DialectBound"),
+    ("expands-lists", "ExpandsLists"),
     ("json-codecs", "JsonCodecs"),
     ("list-helper", "ListHelper"),
     ("lone-value", "LoneValue"),
     ("named-params", "NamedParams"),
     ("none-is-no-params", "NoneIsNoParams"),
     ("prepares", "Prepares"),
+    ("rebinds", "Rebinds"),
+    ("returns-statement", "ReturnsStatement"),
     ("runs-prepared", "RunsPrepared"),
     ("sends-text", "SendsText"),
     ("serializes-booleans", "SerializesBooleans"),
@@ -64,6 +68,10 @@ const KINDS: [&str; 26] = [
     "oid",
     "geometry",
 ];
+
+const MAPPERS: [&str; 3] = ["lower", "upper", "snake"];
+
+const ROLES: [&str; 4] = ["tag", "names", "config", "exact"];
 
 const PARAMS: [(&str, &str); 5] = [
     ("argument", "Argument"),
@@ -157,6 +165,10 @@ struct Head {
     namers: Vec<String>,
     #[serde(default)]
     mappers: Vec<String>,
+    #[serde(default)]
+    mapper_functions: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    configures: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default)]
     nullable: Vec<String>,
     #[serde(default)]
@@ -324,6 +336,7 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
     for behaviour in &head.behaviours {
         variant_of(&BEHAVIOURS, behaviour, "[driver] behaviours")?;
     }
+    check_names(head)?;
     for receiver in &file.receivers {
         if receiver.classes.is_empty()
             && receiver.constructors.is_empty()
@@ -343,6 +356,31 @@ fn parse(path: &str, text: &str) -> Result<Parsed, String> {
         variant,
         file,
     })
+}
+
+fn check_names(head: &Head) -> Result<(), String> {
+    if let Some(mapper) = head
+        .mapper_functions
+        .values()
+        .find(|m| !MAPPERS.contains(&m.as_str()))
+    {
+        return Err(format!(
+            "[driver] mapper-functions: {mapper:?} is not one of {}",
+            MAPPERS.join(", ")
+        ));
+    }
+    if let Some(role) = head
+        .configures
+        .values()
+        .flatten()
+        .find(|r| !ROLES.contains(&r.as_str()))
+    {
+        return Err(format!(
+            "[driver] configures: {role:?} is not one of {}",
+            ROLES.join(", ")
+        ));
+    }
+    Ok(())
 }
 
 fn check_values(values: &Entry<Values>, lists: bool) -> Result<(), String> {
@@ -539,6 +577,8 @@ fn host_json(drivers: &[Parsed], language: &str) -> String {
                 "rewriters": head.rewriters,
                 "namers": head.namers,
                 "mappers": head.mappers,
+                "mapper_functions": head.mapper_functions,
+                "configures": head.configures,
                 "nullable": head.nullable,
                 "null_wrappers": head.null_wrappers,
             })

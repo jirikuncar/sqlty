@@ -383,6 +383,44 @@ pub fn placeholders_after_in(sql: &str, dialect: SqlDialect) -> Vec<(usize, bool
         .collect()
 }
 
+/// Per `?` of `sql`, in order, whether several values may take its place: it is an item in
+/// parentheses, but for those of `ANY`, `ALL` and `SOME`, or in brackets.
+pub fn expandable_placeholders(sql: &str, dialect: SqlDialect) -> Vec<bool> {
+    let tokens = tokens(sql, dialect);
+    let text = |i: usize| {
+        tokens
+            .get(i)
+            .and_then(|t| sql.get(t.start..t.end))
+            .unwrap_or_default()
+    };
+    let one_value = |word: &str| {
+        ["ANY", "ALL", "SOME"]
+            .iter()
+            .any(|name| word.eq_ignore_ascii_case(name))
+    };
+    let mut open = Vec::new();
+    let mut found = Vec::new();
+    for i in 0..tokens.len() {
+        match text(i) {
+            "(" | "[" => open.push(i),
+            ")" | "]" => {
+                open.pop();
+            }
+            "?" => {
+                let before = i.checked_sub(1).map_or("", text);
+                let item =
+                    matches!(before, "(" | "[" | ",") && matches!(text(i + 1), ")" | "]" | ",");
+                let opener = open.last().copied().unwrap_or_default();
+                let one = text(opener) == "("
+                    && opener.checked_sub(1).is_some_and(|i| one_value(text(i)));
+                found.push(item && !open.is_empty() && !one);
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
     for value in values_after_in(sql, tokens) {
         let any = match value.negated {

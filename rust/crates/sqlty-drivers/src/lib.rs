@@ -68,10 +68,14 @@ pub enum Placeholders {
 /// Something a driver or call does that the engine implements once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Behaviour {
+    /// Its receiver holds how it names struct fields.
+    ConfiguredNames,
     /// It writes a `Date` parameter with its UTC offset (`+00:00`), not as `Z`.
     DatesWithOffset,
     /// Its parameters are checked only in the dialects it lists.
     DialectBound,
+    /// It returns the query with the `?` of each slice argument written once per element.
+    ExpandsLists,
     /// A call of its tag with an array, after `IN`, is a list of one parameter per element.
     ListHelper,
     /// A lone value that is not a sequence or mapping binds to one `%s`.
@@ -81,6 +85,10 @@ pub enum Behaviour {
     NamedParams,
     /// It returns a statement that runs the query later.
     Prepares,
+    /// It returns the query with its `?` placeholders in the style of the database.
+    Rebinds,
+    /// It returns the statement it is given, bound to a transaction.
+    ReturnsStatement,
     /// It runs the query of the statement it is called on.
     RunsPrepared,
     /// It sends parameter values as text, which the engine checks against their SQL type.

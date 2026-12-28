@@ -20,5 +20,9 @@ query-param = "q"
 import-path = "example.com/testdata/functions.count"
 query-param = "query"
 
+[[functions]]
+import-path = "example.com/testdata/functions.traced"
+query-param = "query"
+
 [rules]
 dynamic-query = "warn"

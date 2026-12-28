@@ -25,11 +25,11 @@ func FuzzQuery(f *testing.F) {
 	}
 	p := open(f)
 	drivers := engine.LoadDrivers().Drivers
-	f.Fuzz(func(t *testing.T, sql string, args uint8, named, typed bool, driver uint8) {
+	f.Fuzz(func(t *testing.T, sql string, args uint8, named, prepared bool, driver uint8) {
 		if !utf8.ValidString(sql) {
 			return
 		}
-		call := &engine.Call{Named: named, Typed: typed, Driver: drivers[int(driver)%len(drivers)].Name}
+		call := &engine.Call{Named: named, Prepared: prepared, Driver: drivers[int(driver)%len(drivers)].Name}
 		if args != 255 {
 			call.Args = new(int(args))
 		}

@@ -41,7 +41,8 @@ func Prepared(ctx context.Context, db *sql.DB, tx *sql.Tx) {
 	rename, _ := tx.Prepare(string(Rename))
 	_, _ = rename.ExecContext(ctx, "ada") // want "func\\(name string, id int64\\) takes 2 arguments, 1 given"
 	plain, _ := db.Prepare("SELECT 1")
-	_, _ = plain.Exec(1)
+	_, _ = plain.Exec(1) // want "query takes 0 parameters, 1 given"
+	_, _ = plain.Exec()
 	twice, _ := db.Prepare(string(GetUser))
 	twice, _ = db.Prepare(string(Rename))
 	_, _ = twice.Exec(1)

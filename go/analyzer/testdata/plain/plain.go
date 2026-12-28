@@ -59,7 +59,7 @@ func Sqlx(ctx context.Context, db *sqlx.DB, pool *pgxpool.Pool, q string) {
 	var u User
 	_ = pgxscan.Get(ctx, pool, &u, q) // want "\\[dynamic-query\\]"
 	_ = db.Get(&u, "SELECT id, email FROM users WHERE id = $1", 1)
-	_ = db.SelectContext(ctx, &u, "SELECT id FROM users WHERE id = $1")               // want "query takes 1 parameters, 0 given"
+	_ = db.SelectContext(ctx, &u, "SELECT id FROM users WHERE id = $1")               // want "query takes 1 parameters, 0 given" "sqlx\\.Select scans rows into a slice, not plain\\.User"
 	_, _ = db.NamedExec("INSERT INTO users (email, valu) VALUES (:email, :value)", u) // want "\\[unknown-column\\]"
 	_, _ = db.NamedExec("DELETE FROM users WHERE id = $1", u)                         // want "sqlx's Named functions bind :name placeholders, but the query numbers its parameters"
 	_, _ = db.Exec("DELETE FROM users WHERE id = :id", 1)                             // want "the query has :name placeholders, which only sqlx's Named functions bind"

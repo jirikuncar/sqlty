@@ -608,6 +608,36 @@ fn star_columns_lists_what_each_select_list_star_stands_for() {
 }
 
 #[test]
+fn placeholders_that_may_expand_to_several_values() {
+    for (sql, expected) in [
+        (
+            "SELECT 1 FROM t WHERE a IN (?) AND b = ?",
+            vec![true, false],
+        ),
+        (
+            "SELECT 1 FROM t WHERE (a, b) IN ((?), (1, ?))",
+            vec![true, true],
+        ),
+        (
+            "SELECT 1 FROM t WHERE a = ANY(?) OR a = all (?)",
+            vec![false, false],
+        ),
+        ("SELECT 1 FROM t WHERE a = ANY(ARRAY[?])", vec![true]),
+        (
+            "INSERT INTO t VALUES (?, coalesce(?), ? + 1)",
+            vec![true, true, false],
+        ),
+        ("SELECT ?, a, ? FROM t LIMIT ?", vec![false, false, false]),
+        ("?, ?) ?", vec![false, false, false]),
+        ("SELECT '?' -- ?\n, (/* ? */ ?)", vec![true]),
+        ("", vec![]),
+    ] {
+        let found = analyzer::expandable_placeholders(sql, Dialect::POSTGRES);
+        assert_eq!(found, expected, "{sql}");
+    }
+}
+
+#[test]
 fn placeholders_after_in_are_those_of_a_list() {
     for (sql, expected) in [
         ("SELECT 1 FROM t WHERE a IN $1", vec![(27, false)]),

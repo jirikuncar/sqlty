@@ -16,6 +16,8 @@ func exec(db *sql.DB, q string, args ...any) {
 	_, _ = db.Exec(where) // want "\\[dynamic-query\\]"
 }
 
+func traced(query string) string { return query }
+
 type Box[T any] struct{ v T }
 
 func (b Box[T]) Get(query string) T { return b.v }
@@ -41,6 +43,7 @@ func Use(s *Store, db *sql.DB, b Box[int], where string) {
 	Typed(Del, "x")                     // want "argument `id` is string"
 	count(1)
 	other(db, "SELECT oops FROM users")
+	_, _ = db.Exec(traced("SELECT oops FROM users")) // want "\\[unknown-column\\]" "\\[dynamic-query\\]"
 	var anon interface {
 		Run(query string, args ...any)
 	} = s

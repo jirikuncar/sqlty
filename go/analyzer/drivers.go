@@ -18,6 +18,14 @@ func (d driverCall) does(behaviour string) bool {
 	return d.call != nil && slices.Contains(d.call.Behaviours, behaviour)
 }
 
+func (d driverCall) scans() bool {
+	return d.call != nil && d.call.Dest != ""
+}
+
+func (d driverCall) judges() bool {
+	return d.call != nil && !d.does("expands-lists") && (!d.does("prepares") || d.does("named-params"))
+}
+
 type driverIndex struct {
 	methods   map[string][]driverCall
 	functions map[string]driverCall
@@ -40,7 +48,7 @@ var index = sync.OnceValue(func() *driverIndex {
 				}
 			}
 		}
-		for kind, patterns := range map[string][]string{"options": d.Options, "rewriters": d.Rewriters, "namers": d.Namers, "mappers": d.Mappers, "nullable": d.Nullable, "null_wrappers": d.NullWrappers} {
+		for kind, patterns := range map[string][]string{"options": d.Options, "rewriters": d.Rewriters, "namers": d.Namers, "nullable": d.Nullable, "null_wrappers": d.NullWrappers} {
 			index.patterns[kind] = append(index.patterns[kind], patterns...)
 		}
 	}
@@ -51,7 +59,7 @@ func callOf(fn *types.Func) driverCall {
 	if fn.Pkg() == nil {
 		return driverCall{}
 	}
-	name := fn.Pkg().Path() + "." + fn.Name()
+	name := qualified(fn)
 	candidates := index().methods[name]
 	recv := fn.Signature().Recv()
 	if recv != nil {
@@ -78,8 +86,18 @@ func takesQuery(fn *types.Func) bool {
 }
 
 func matches(kind, path, name string) bool {
-	qualified := path + "." + name
-	return slices.ContainsFunc(index().patterns[kind], func(pattern string) bool {
+	return qualifies(index().patterns[kind], path+"."+name)
+}
+
+func qualified(obj types.Object) string {
+	if obj == nil || obj.Pkg() == nil {
+		return ""
+	}
+	return obj.Pkg().Path() + "." + obj.Name()
+}
+
+func qualifies(patterns []string, qualified string) bool {
+	return slices.ContainsFunc(patterns, func(pattern string) bool {
 		if prefix, ok := strings.CutSuffix(pattern, "*"); ok {
 			return strings.HasPrefix(qualified, prefix)
 		}

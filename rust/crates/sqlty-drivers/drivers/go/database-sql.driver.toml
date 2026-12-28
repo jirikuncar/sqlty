@@ -40,3 +40,14 @@ reference = "Go 1.26 database/sql, Stmt.QueryContext(ctx, args ...any)"
 docs = "https://pkg.go.dev/database/sql#Stmt.QueryContext"
 versions = ">=1.22"
 reasoning = "A Stmt runs its prepared query with its arguments as the parameters."
+
+[[calls]]
+id = "go.database-sql.transaction-statement"
+methods = ["Stmt", "StmtContext"]
+type = "Tx"
+params = "variadic"
+behaviours = ["returns-statement"]
+reference = "Go 1.26 database/sql, Tx.StmtContext(ctx, stmt *Stmt) *Stmt"
+docs = "https://pkg.go.dev/database/sql#Tx.StmtContext"
+versions = ">=1.22"
+reasoning = "The statement returned runs the same query in the transaction."

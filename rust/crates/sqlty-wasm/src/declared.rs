@@ -5,8 +5,17 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlty_python::utf16::Utf16;
-use sqlty_sql::analyzer::{route, SchemaData, SqlDialect};
+use sqlty_sql::analyzer::{expandable_placeholders, route, SchemaData, SqlDialect};
 use sqlty_sql::placeholders::{has_double_colon, pgx_names, Rewritten};
+
+use crate::naming::{Mapper, Part};
+
+const COUNTS: [&str; 4] = [
+    "argument-count-mismatch",
+    "column-alias-count",
+    "insert-value-count",
+    "set-column-count",
+];
 
 /// What a Go host declares for a query: its row type and the parameters of `P`.
 #[derive(Default, Deserialize)]
@@ -26,18 +35,61 @@ struct Call {
     #[serde(default)]
     named: bool,
     #[serde(default)]
-    typed: bool,
+    prepared: bool,
+    #[serde(default)]
+    lists: bool,
+    #[serde(default)]
+    scans: bool,
     #[serde(default)]
     driver: String,
     #[serde(default)]
     bound: Option<Bound>,
+    #[serde(default)]
+    given: Option<Vec<Given>>,
+    #[serde(default)]
+    at: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct Given {
+    #[serde(default)]
+    path: Vec<Part>,
+    #[serde(default)]
+    mapper: Mapper,
+    #[serde(rename = "type")]
+    spelled: String,
+    #[serde(default)]
+    fits: Vec<usize>,
+    #[serde(default)]
+    at: Option<usize>,
+    #[serde(default)]
+    expands: Option<Expands>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Expands {
+    List,
+    Pointer,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "by", rename_all = "kebab-case")]
 enum Bound {
     Pgx(Pgx),
-    SqlNamed { names: Vec<String> },
+    SqlNamed {
+        names: Vec<String>,
+    },
+    Struct {
+        of: String,
+        tag: String,
+        #[serde(default)]
+        mapper: Mapper,
+    },
+    Map,
+    Unfit {
+        of: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -67,7 +119,10 @@ struct Row {
 #[derive(Deserialize)]
 struct Library {
     name: String,
-    example: String,
+    #[serde(default)]
+    mapper: Mapper,
+    #[serde(default)]
+    at: Option<usize>,
     #[serde(default)]
     slice: Option<bool>,
     #[serde(default)]
@@ -79,6 +134,12 @@ struct Field {
     name: String,
     #[serde(default)]
     column: String,
+    #[serde(default)]
+    path: Vec<Part>,
+    #[serde(default)]
+    mapper: Mapper,
+    #[serde(default)]
+    kind: usize,
     #[serde(default)]
     tagged: bool,
     #[serde(rename = "type")]
@@ -115,17 +176,29 @@ struct Signature {
     params: Option<Vec<Field>>,
 }
 
+struct Read<'a> {
+    sql: &'a str,
+    dialect: &'a str,
+    pgx: Option<bool>,
+    params: Vec<&'a Value>,
+    rejected: bool,
+    known: bool,
+}
+
 struct Judge {
     database: String,
     found: Vec<Value>,
     scanned: Vec<Value>,
-    binds: Option<Vec<Option<u64>>>,
+    at: Option<usize>,
+    constant: bool,
 }
 
 /// The answer `query` gives for `sql`, read as pgx sends it when `declared` runs it with pgx's
 /// named arguments, or declares parameters for a query that names its placeholders `@name`
 /// and numbers none (`r[hosts.go.placeholders.pgx]`, PostgreSQL and CockroachDB only): offsets stay in `sql`,
 /// each parameter answers its `name`, and `pgx` says whether `sql` also numbers placeholders.
+/// A call that only passes arguments by position to a `SQL[R, P]` is judged by `P` alone, so
+/// its `sql` is not read.
 pub fn ask(
     declared: &Declared,
     sql: &str,
@@ -133,6 +206,9 @@ pub fn ask(
     schema: Option<&SchemaData>,
     query: impl FnOnce(&str) -> Value,
 ) -> Value {
+    if declared.arguments_only(sql) {
+        return json!({"returns_rows": false, "columns": [], "params": [], "diagnostics": []});
+    }
     let postgres = || {
         matches!(
             route(sql, dialect, schema).0.parse(),
@@ -227,6 +303,14 @@ fn written(edits: &[Respelled], at: usize) -> usize {
 }
 
 impl Declared {
+    fn arguments_only(&self, sql: &str) -> bool {
+        let positional = |call: &Call| !call.named && !call.scans && call.bound.is_none();
+        self.row.is_none()
+            && self.signature.is_some()
+            && self.call.as_ref().is_some_and(positional)
+            && !sql.contains('@')
+    }
+
     fn pgx(&self, sql: &str) -> Option<Rewritten> {
         let bound = self
             .call
@@ -254,87 +338,81 @@ fn numbers(sql: &str, rewritten: &Rewritten) -> bool {
 }
 
 /// Add to `answer`, a Go `query` answer, the problems of what `declared` says of it as
-/// `judged`, each with its `fix` edits in the host's offsets, and, per struct field matched to
-/// a column, `scanned`: its `field` index and whether the column is `nullable`. A `call` passes
-/// a plain string query: without a `schema` it is not checked, and with one its placeholders
-/// are judged against the call's arguments. A `typed` call passes a `sqlty.SQL` query: the
-/// problems of how it binds the placeholders of `sql` are `bound`, and when it cannot bind
-/// them at all the answer is `unbound` and the row is not judged. A `call` with a `signature`
-/// passes a `SQL[R, P]`: only its arguments are judged. Named arguments answer `binds`: per
-/// name, the number of the parameter it binds.
+/// `judged`, each with its `fix` edits in the host's offsets and `at`, the offset of what it is
+/// about when that is not the call or query, and, per struct field matched to a column,
+/// `scanned`: its `field` index and whether the column is `nullable`. A `call` without a
+/// `signature` passes a constant query: without a `schema` it is not checked. One with a
+/// `signature` passes a `SQL[R, P]`: its arguments are judged against `P`. When a call cannot
+/// bind the placeholders of `sql`, neither its arguments nor its row is judged. A call that expands
+/// `lists` may give a `(?)` any number of values.
 pub fn judge(answer: &mut Value, declared: &Declared, schema: bool, sql: &str) {
-    let typed = declared.call.as_ref().filter(|call| call.typed);
-    if declared.call.is_some() && typed.is_none() && declared.signature.is_none() && !schema {
+    let constant = declared.call.is_some() && declared.signature.is_none();
+    if constant && !schema {
         answer["diagnostics"] = json!([]);
         return;
     }
     if declared.row.is_none() && declared.signature.is_none() && declared.call.is_none() {
         return;
     }
+    if declared.call.as_ref().is_some_and(|call| call.lists) {
+        if let Some(diagnostics) = answer["diagnostics"].as_array_mut() {
+            diagnostics.retain(|d| !COUNTS.contains(&text(d, "rule")));
+        }
+    }
     let mut judge = Judge {
         database: answer["database"].as_str().unwrap_or_default().to_string(),
         found: Vec::new(),
         scanned: Vec::new(),
-        binds: None,
+        at: None,
+        constant,
     };
-    let rejected = answer["diagnostics"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|d| d["rule"] == "rejected-query");
-    let params: Vec<&Value> = answer["params"].as_array().into_iter().flatten().collect();
-    let sqlite = answer["dialect"] == "sqlite";
-    let mut bound = None;
-    if let Some(call) = typed {
-        let binds = rejected || judge.binds(call, &params, sqlite);
-        if binds && call.named && has_double_colon(sql) {
-            let driver = &call.driver;
-            judge.report("param-type-mismatch", &format!("{driver} reads :: as an escaped `:`, so the query's :: casts reach the database as `:`: use CAST(x AS type)"), None);
-        }
-        let found = std::mem::take(&mut judge.found);
-        if !binds {
-            answer["bound"] = Value::Array(found);
-            answer["unbound"] = json!(true);
-            return;
-        }
-        bound = Some(found);
-    }
-    let columns: Vec<&Value> = answer["columns"].as_array().into_iter().flatten().collect();
-    let rows = answer["returns_rows"] == true;
-    if rows && answer["columns"].is_null() {
-        if let Some(bound) = bound {
-            answer["bound"] = Value::Array(bound);
-        }
-        return;
-    }
-    if let Some(row) = &declared.row {
-        match &row.library {
-            Some(library) if rows => judge.scanned_by(row, library, &columns),
-            Some(_) => {}
-            None => judge.row(row, rows, &columns),
-        }
-    }
-    match (&declared.call, &declared.signature) {
-        _ if rejected => {}
-        (Some(call), _) if call.typed => {}
-        (Some(call), signature) => judge.call(call, &params, answer, signature.is_some()),
-        (None, Some(signature)) => judge.params(signature, &params),
-        (None, None) => {}
-    }
-    let (found, scanned, binds) = (judge.found, judge.scanned, judge.binds);
+    judge.all(answer, declared, sql);
+    let Judge { found, scanned, .. } = judge;
     answer["judged"] = json!(found);
     answer["scanned"] = json!(scanned);
-    if let Some(binds) = binds {
-        answer["binds"] = json!(binds);
-    }
-    if let Some(bound) = bound {
-        answer["bound"] = Value::Array(bound);
-    }
 }
 
 impl Judge {
     fn report(&mut self, rule: &str, message: &str, fix: Option<Value>) {
-        self.found.push(json!({"rule": rule, "message": message, "fix": fix.map_or_else(Vec::new, |fix| vec![fix])}));
+        let mut found = json!({"rule": rule, "message": message, "fix": fix.map_or_else(Vec::new, |fix| vec![fix])});
+        if let Some((found, at)) = found.as_object_mut().zip(self.at) {
+            found.insert("at".to_string(), json!(at));
+        }
+        self.found.push(found);
+    }
+
+    fn all(&mut self, answer: &Value, declared: &Declared, sql: &str) {
+        let list = |key: &str| answer[key].as_array().into_iter().flatten();
+        let query = Read {
+            sql,
+            dialect: answer["dialect"].as_str().unwrap_or_default(),
+            pgx: answer.get("pgx").map(|pgx| pgx["numbered"] == true),
+            params: list("params").collect(),
+            rejected: list("diagnostics").any(|d| d["rule"] == "rejected-query"),
+            known: !(answer["returns_rows"] == true && answer["columns"].is_null()),
+        };
+        if let Some(call) = &declared.call {
+            if !self.call(call, &query, declared) {
+                return;
+            }
+        }
+        if !query.known {
+            return;
+        }
+        let columns: Vec<&Value> = list("columns").collect();
+        let rows = answer["returns_rows"] == true;
+        if let Some(row) = &declared.row {
+            match &row.library {
+                Some(library) if rows => self.scanned_by(row, library, &columns),
+                Some(_) => {}
+                None => self.row(row, rows, &columns),
+            }
+        }
+        if let (None, Some(signature), false) =
+            (&declared.call, &declared.signature, query.rejected)
+        {
+            self.params(signature, &query.params);
+        }
     }
 
     fn row(&mut self, row: &Row, rows: bool, columns: &[&Value]) {
@@ -374,7 +452,7 @@ impl Judge {
             }
             return;
         }
-        if columns.iter().any(|c| c["name"] == "*") {
+        if starred(columns) {
             return;
         }
         let mut scanned: Vec<Option<&Field>> = vec![None; columns.len()];
@@ -423,6 +501,12 @@ impl Judge {
     }
 
     fn scanned_by(&mut self, row: &Row, library: &Library, columns: &[&Value]) {
+        self.at = library.at;
+        self.library_row(row, library, columns);
+        self.at = None;
+    }
+
+    fn library_row(&mut self, row: &Row, library: &Library, columns: &[&Value]) {
         let name = &row.name;
         if library.slice == Some(false) {
             self.report(
@@ -452,17 +536,24 @@ impl Judge {
             }
             return;
         }
-        if columns.iter().any(|c| c["name"] == "*") {
+        if starred(columns) {
             return;
         }
+        let mut fields: HashMap<String, &Field> = HashMap::new();
+        for field in &row.fields {
+            fields
+                .entry(field.mapper.column(&field.path))
+                .or_insert(field);
+        }
+        let example = library.mapper.example();
         for column in columns {
             let column_name = text(column, "name");
-            match row.fields.iter().find(|field| field.column == column_name) {
+            match fields.get(column_name) {
                 None => self.report(
                     "column-name-mismatch",
                     &format!(
-                        "column `{column_name}` has no field in {name}, as {} names fields (`{}`)",
-                        library.name, library.example
+                        "column `{column_name}` has no field in {name}, as {} names fields ({example})",
+                        library.name
                     ),
                     None,
                 ),
@@ -489,7 +580,7 @@ impl Judge {
                 fix,
             );
         }
-        if field.pointer && column["nullable"] == false {
+        if field.pointer && column["nullable"] == false && !self.constant {
             let fix = field
                 .star
                 .map(|(start, end)| edit(start, end, "", &format!("Change {name} to {base}")));
@@ -569,14 +660,68 @@ impl Judge {
         }
     }
 
-    fn binds(&mut self, call: &Call, params: &[&Value], sqlite: bool) -> bool {
-        let named = params.iter().any(|p| p["name"].is_string());
-        let numbered = params.iter().any(|p| !p["name"].is_string());
+    fn call(&mut self, call: &Call, query: &Read, declared: &Declared) -> bool {
+        let signature = declared.signature.as_ref();
+        if query.pgx.is_some() && !matches!(call.bound, Some(Bound::Pgx(_))) && !query.rejected {
+            self.report(
+                "param-count-mismatch",
+                "the query has @name placeholders, which only pgx's NamedArgs bind",
+                None,
+            );
+            return false;
+        }
+        let given = call.given.as_deref().zip(signature);
+        match &call.bound {
+            Some(Bound::Pgx(_) | Bound::SqlNamed { .. }) if query.rejected || !query.known => {}
+            Some(Bound::Pgx(pgx)) => {
+                self.pgx(pgx, query.pgx == Some(true), &query.params);
+                self.fits(
+                    pgx.names.as_deref().unwrap_or_default(),
+                    given,
+                    &query.params,
+                );
+            }
+            Some(Bound::SqlNamed { names }) => self.sql_named(names, given, query),
+            Some(source) if self.styled(call, query, true) => {
+                self.at = call.at;
+                self.fields(call, source, given, &query.params);
+                self.at = None;
+            }
+            None if signature.is_none() => return self.positional(call, query),
+            None if self.styled(call, query, call.named || call.scans) => {
+                if let Some((given, signature)) = given {
+                    self.arguments(given, signature);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn styled(&mut self, call: &Call, query: &Read, judged: bool) -> bool {
+        if !judged || query.rejected {
+            return true;
+        }
+        let already = self.found.len();
+        let binds = self.binds(call, query);
+        if binds && call.named && !self.constant && has_double_colon(query.sql) {
+            let driver = &call.driver;
+            self.report("param-type-mismatch", &format!("{driver} reads :: as an escaped `:`, so the query's :: casts reach the database as `:`: use CAST(x AS type)"), None);
+        }
+        if call.prepared {
+            self.found.truncate(already);
+        }
+        binds
+    }
+
+    fn binds(&mut self, call: &Call, query: &Read) -> bool {
+        let named = query.params.iter().any(|p| p["name"].is_string());
+        let numbered = query.params.iter().any(|p| !p["name"].is_string());
         if call.named && numbered {
             self.report("param-count-mismatch", "sqlx's Named functions bind :name placeholders, but the query numbers its parameters", None);
             return false;
         }
-        if !call.named && named && !sqlite {
+        if !call.named && named && query.dialect != "sqlite" {
             self.report(
                 "param-count-mismatch",
                 "the query has :name placeholders, which only sqlx's Named functions bind",
@@ -587,21 +732,108 @@ impl Judge {
         true
     }
 
-    fn call(&mut self, call: &Call, params: &[&Value], answer: &Value, typed: bool) {
-        let dialect = answer["dialect"].as_str().unwrap_or_default();
-        match &call.bound {
-            Some(Bound::Pgx(pgx)) => {
-                let numbered = answer.pointer("/pgx/numbered") == Some(&Value::Bool(true));
-                self.pgx(pgx, numbered, params);
-            }
-            Some(Bound::SqlNamed { .. }) | None if answer["pgx"].is_object() => self.report(
+    fn arguments(&mut self, given: &[Given], signature: &Signature) {
+        let Some(params) = &signature.params else {
+            return;
+        };
+        let (name, count) = (&signature.name, given.len());
+        if count != params.len() {
+            self.report(
                 "param-count-mismatch",
-                "the query has @name placeholders, which only pgx's NamedArgs bind",
+                &format!("{name} takes {} arguments, {count} given", params.len()),
                 None,
+            );
+            return;
+        }
+        for (argument, param) in given.iter().zip(params) {
+            self.fit(&format!("argument `{}`", param.name), argument, param, name);
+        }
+    }
+
+    fn fit(&mut self, what: &str, given: &Given, param: &Field, signature: &str) {
+        if given.fits.contains(&param.kind) {
+            return;
+        }
+        let (spelled, expected) = (&given.spelled, &param.spelled);
+        let around = self.at;
+        self.at = given.at.or(around);
+        self.report(
+            "param-type-mismatch",
+            &format!("{what} is {spelled}, but {signature} expects {expected}"),
+            None,
+        );
+        self.at = around;
+    }
+
+    fn fits(&mut self, names: &[String], given: Option<(&[Given], &Signature)>, params: &[&Value]) {
+        let Some((given, signature)) = given else {
+            return;
+        };
+        let mut indexes: HashMap<&str, usize> = HashMap::new();
+        for param in params {
+            if let Some((name, index)) = param["name"].as_str().zip(position(param)) {
+                indexes.entry(name).or_insert(index);
+            }
+        }
+        for (name, argument) in names.iter().zip(given) {
+            let param = indexes
+                .get(name.as_str())
+                .and_then(|&index| signature.params.as_ref()?.get(index));
+            if let Some(param) = param {
+                self.fit(&format!("`{name}`"), argument, param, &signature.name);
+            }
+        }
+    }
+
+    fn fields(
+        &mut self,
+        call: &Call,
+        source: &Bound,
+        given: Option<(&[Given], &Signature)>,
+        params: &[&Value],
+    ) {
+        let Some((given, signature)) = given else {
+            return;
+        };
+        let place = match source {
+            Bound::Struct { of, tag, mapper } => format!(
+                "the fields of {of}, as sqlx names them (a `{tag}` tag, else {})",
+                mapper.of_a_field()
             ),
-            Some(Bound::SqlNamed { names }) => self.sql_named(names, params, dialect),
-            None if typed => {}
-            None => self.positional(call, params, dialect == "sqlite"),
+            Bound::Unfit { of } => {
+                let message = match call.prepared {
+                    true => format!("a prepared named statement binds one struct or map, not {of}"),
+                    false => format!("sqlx binds :name placeholders from a struct, a map or a slice of them, not {of}"),
+                };
+                self.report("param-type-mismatch", &message, None);
+                return;
+            }
+            _ => "the keys of the map".to_string(),
+        };
+        let Some(declared) = &signature.params else {
+            return;
+        };
+        let bound: Option<Vec<(&str, &Field)>> = params
+            .iter()
+            .map(|param| param["name"].as_str().zip(declared.get(position(param)?)))
+            .collect();
+        let mut fields: HashMap<String, &Given> = HashMap::new();
+        for argument in given {
+            fields
+                .entry(argument.mapper.column(&argument.path))
+                .or_insert(argument);
+        }
+        for (name, param) in bound.unwrap_or_default() {
+            match fields.get(name) {
+                Some(argument) => {
+                    self.fit(&format!("`:{name}`"), argument, param, &signature.name);
+                }
+                None => self.report(
+                    "param-count-mismatch",
+                    &format!("`:{name}` is not in {place}"),
+                    None,
+                ),
+            }
         }
     }
 
@@ -652,21 +884,21 @@ impl Judge {
                 None,
             );
         }
-        self.bind(names, params);
     }
 
-    fn sql_named(&mut self, names: &[String], params: &[&Value], dialect: &str) {
-        match dialect.parse() {
+    fn sql_named(&mut self, names: &[String], given: Option<(&[Given], &Signature)>, query: &Read) {
+        let params = &query.params;
+        match query.dialect.parse() {
             Ok(SqlDialect::MySql(_)) => self.report(
                 "param-count-mismatch",
                 "go-sql-driver/mysql rejects sql.Named arguments",
                 None,
             ),
             Ok(SqlDialect::Sqlite) => {
-                let given: HashSet<&str> = names.iter().map(String::as_str).collect();
+                let bound: HashSet<&str> = names.iter().map(String::as_str).collect();
                 for name in placeholder_names(params)
                     .iter()
-                    .filter(|used| !given.contains(*used))
+                    .filter(|used| !bound.contains(*used))
                 {
                     self.report(
                         "param-count-mismatch",
@@ -677,54 +909,68 @@ impl Judge {
                 if params.iter().any(|p| !p["name"].is_string()) {
                     self.report("param-count-mismatch", "mattn/go-sqlite3 binds sql.Named arguments by name, so the query's `?` placeholders stay NULL", None);
                 }
-                self.bind(names, params);
+                self.fits(names, given, params);
             }
             Ok(SqlDialect::Postgres(_)) => {
-                let given = Call {
+                let call = Call {
                     args: Some(names.len()),
                     ..Call::default()
                 };
-                self.positional(&given, params, false);
-                self.binds = Some((1..=names.len() as u64).map(Some).collect());
+                self.positional(&call, query);
+                let Some((given, signature)) = given else {
+                    return;
+                };
+                let params = signature.params.iter().flatten();
+                for ((name, argument), param) in names.iter().zip(given).zip(params) {
+                    self.fit(&format!("`{name}`"), argument, param, &signature.name);
+                }
             }
             _ => {}
         }
     }
 
-    fn bind(&mut self, names: &[String], params: &[&Value]) {
-        let mut indexes: HashMap<&str, u64> = HashMap::new();
-        for param in params {
-            if let (Some(name), Some(index)) = (param["name"].as_str(), param["index"].as_u64()) {
-                indexes.entry(name).or_insert(index);
-            }
+    fn positional(&mut self, call: &Call, query: &Read) -> bool {
+        if query.rejected || !query.known {
+            return true;
         }
-        self.binds = Some(
-            names
-                .iter()
-                .map(|name| indexes.get(name.as_str()).copied())
-                .collect(),
-        );
-    }
-
-    fn positional(&mut self, call: &Call, params: &[&Value], sqlite: bool) {
-        if !self.binds(call, params, sqlite) {
-            return;
+        if !self.styled(call, query, true) {
+            return false;
         }
+        let params = &query.params;
         let named = params.iter().any(|p| p["name"].is_string());
-        let Some(args) = call.args.filter(|_| !call.named && !named) else {
-            return;
-        };
         let count = params
             .iter()
-            .filter_map(|p| p["index"].as_u64())
+            .filter_map(|p| position(p))
             .max()
-            .unwrap_or_default();
-        if usize::try_from(count).ok() != Some(args) {
+            .map_or(0, |index| index + 1);
+        let args = call.args.filter(|_| !call.named && !named);
+        if let Some(args) = args.filter(|&args| args != count) {
             self.report(
                 "param-count-mismatch",
                 &format!("query takes {count} parameters, {args} given"),
                 None,
             );
+        }
+        self.lists(call, query);
+        true
+    }
+
+    fn lists(&mut self, call: &Call, query: &Read) {
+        let given = call.given.as_deref().unwrap_or_default();
+        if given.iter().all(|argument| argument.expands.is_none()) {
+            return;
+        }
+        let dialect = query.dialect.parse().unwrap_or(SqlDialect::POSTGRES);
+        let holds = expandable_placeholders(query.sql, dialect);
+        for (argument, holds) in given.iter().zip(holds) {
+            let name = Mapper::Exact.column(&argument.path);
+            self.at = argument.at;
+            match argument.expands {
+                Some(Expands::Pointer) => self.report("param-type-mismatch", &format!("`{name}` is {}, and sqlx.In panics on a pointer to a slice: pass the slice", argument.spelled), None),
+                Some(Expands::List) if !holds => self.report("param-count-mismatch", &format!("`{name}` expands to a list, so its `?` must be in a list: write IN (?)"), None),
+                _ => {}
+            }
+            self.at = None;
         }
     }
 
@@ -776,6 +1022,16 @@ impl Judge {
             }
         }
     }
+}
+
+fn starred(columns: &[&Value]) -> bool {
+    columns.iter().any(|c| c["name"] == "*")
+}
+
+fn position(param: &Value) -> Option<usize> {
+    usize::try_from(param["index"].as_u64()?)
+        .ok()?
+        .checked_sub(1)
 }
 
 fn placeholder_names<'a>(params: &[&'a Value]) -> Vec<&'a str> {

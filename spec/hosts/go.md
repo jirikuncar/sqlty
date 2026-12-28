@@ -82,7 +82,7 @@ field (`column-name-mismatch`) of a type and nullability that reads it
 number of columns (`column-count-mismatch`). `redundant-optional` MUST NOT be reported,
 since one struct may serve several queries. Without a schema, or when the query's columns
 are unknown, the destination MUST NOT be judged.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/plain/plain.go, go/analyzer/testdata/prepared/prepared.go, go/analyzer/testdata/noschema/noschema.go, rust/crates/sqlty-wasm/tests/declared.rs
 
 r[hosts.go.prepared]
 A statement prepared from a constant query or a `SQL[R, P]`, called directly or held in a
@@ -96,39 +96,41 @@ one. A slice given to a
 `PrepareNamed` statement MUST be `param-type-mismatch`, since only `NamedExec` and
 `NamedQuery` expand one. The query's own findings, `dynamic-query` included, MUST be
 reported once, at the prepare call.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/prepared/prepared.go, go/analyzer/testdata/databasesql/databasesql.go
 
 r[hosts.go.prepared.unknown]
 A statement held in a field, a map or a package variable, one whose address is taken, or
 one assigned from anything but calls `r[hosts.go.prepared]` names, all of one query (or of
 `SQL[R, P]` values with identical `P`), MUST NOT be checked.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/prepared/prepared.go, go/analyzer/testdata/databasesql/databasesql.go
 
 r[hosts.go.in]
 The query of `sqlx.In(query, args...)` MUST be checked as a driver call's query
 (`r[hosts.go.drivers]`), with `?` placeholders in every dialect, each argument binding one
 `?`. An argument whose static type is a slice, unless it is exactly `[]byte` or implements
-`driver.Valuer`, binds a list: its `?` MUST be an item of an `IN` or `VALUES` list, of a
-function's arguments or of `ARRAY[...]`, and any other (`id = ?`, `id = ANY(?)`) is
-`param-count-mismatch`. A pointer to such a slice is `param-type-mismatch`, since sqlx
+`driver.Valuer`, binds a list: its `?` MUST be an item in parentheses (an `IN` or `VALUES`
+list, a function's arguments) or of `ARRAY[...]`, and any other (`id = ?`, `id = ANY(?)`) is
+`param-count-mismatch`. Such a list has any number of items, so what counts them
+(`insert-value-count`, `argument-count-mismatch`, `column-alias-count`, `set-column-count`)
+MUST NOT be reported. A pointer to such a slice is `param-type-mismatch`, since sqlx
 panics on it. An argument of interface type may be either, so its `?` is not
 judged, and a call that spreads `args...` is not counted. A `SQL[R, P]` given to `sqlx.In`
 is checked for its SQL and row only, not against `P`.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/in/in.go, rust/crates/sqlty-wasm/tests/declared.rs
 
 r[hosts.go.in.result]
 The query `sqlx.In` returns, and `Rebind` of it, given to a driver call directly or through
 local variables assigned from nothing else, MUST NOT be `dynamic-query`. That call's destination MUST be judged against the columns of the query
 given to `sqlx.In` (`r[hosts.go.drivers.destinations]`), and its arguments are not checked
 again. `Rebind` is `sqlx.Rebind` or the method of a `DB`, `Tx` or `Conn`.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/in/in.go
 
 r[hosts.go.in.rebind]
 `Rebind` of a constant query, a `SQL[R, P]` or a helper's own query parameter
 (`r[hosts.go.functions]`), given to a driver call directly or through a local variable
 assigned from nothing else, MUST be checked as that value is, with `?` placeholders in every
 dialect. `Rebind` of any other value but `r[hosts.go.in.result]`'s is `dynamic-query`.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/in/in.go, go/analyzer/testdata/functions/functions.go
 
 r[hosts.go.mappers]
 Destinations of sqlx and scany calls, and the `:name` fields of sqlx's `Named` calls and
@@ -139,7 +141,7 @@ function MUST be one of `strings.ToLower`, `strings.ToUpper` and `dbscan.SnakeCa
 or none (names as written), and the tag key a constant. A tag with an empty name leaves its
 field without a column in sqlx. The engine MUST map the names, as
 Go's `strings` functions do.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/mappers/upper/upper.go, go/analyzer/testdata/mappers/exact/exact.go, go/analyzer/testdata/mappers/global/global.go, rust/crates/sqlty-wasm/tests/declared.rs
 
 r[hosts.go.mappers.sqlx]
 A package MUST be read to configure sqlx, for all its sqlx calls, with
@@ -147,21 +149,21 @@ A package MUST be read to configure sqlx, for all its sqlx calls, with
 `x.Mapper = reflectx.NewMapper(tag)`. All but the first set one `DB`'s names, and the package
 may use another, so a column MUST be reported only when it has no field by the configured
 names nor by sqlx's default ones.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/mappers/upper/upper.go, go/analyzer/testdata/mappers/exact/exact.go, go/analyzer/testdata/mappers/global/global.go, go/analyzer/testdata/mappers/jsontag/jsontag.go
 
 r[hosts.go.mappers.scany]
 `Get` and `Select` of a scany `API` MUST be checked as scany's package functions are, by
 the names the `API` configures with `dbscan.WithFieldNameMapper(f)` and
 `dbscan.WithStructTagKey(tag)`, when a local or package variable assigned once holds what
 `pgxscan.NewAPI` or `sqlscan.NewAPI` builds from a `NewDBScanAPI` or `dbscan.NewAPI` result.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/mappers/scany/scany.go
 
 r[hosts.go.mappers.unknown]
 Names SQLTy cannot read MUST NOT be judged, except by `r[hosts.go.mappers.tagged]`: those
 of a scany `API` built any other way or with any other option, and of every sqlx call in a
 package that uses another mapper function or constructor, two different mappers, or sqlx's
 `Unsafe`. A mapper set in another package is not seen.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/mappers/constructor/constructor.go, go/analyzer/testdata/mappers/conflict/conflict.go, go/analyzer/testdata/mappers/scany/scany.go, go/analyzer/testdata/sqlxscany/remapped/remapped.go
 
 r[hosts.go.mappers.tagged]
 Under a mapper function SQLTy cannot read, a destination or `:name` argument whose every
@@ -169,7 +171,7 @@ exported field carries the configured tag key, `-` leaving a field out, MUST sti
 by the tags, which sqlx's `reflectx` and scany's `dbscan` read before the function. One with an
 untagged field stays unjudged, as does every destination under an unknown constructor, a tag
 key that is not constant, two tag keys or `Unsafe`. SQLTy reads no tag of its own.
-Status: planned ([plan](../../plans/2026-12-28-go-prepared-in-mappers.md))
+Verified by: go/analyzer/testdata/mappers/unknown/unknown.go, go/analyzer/testdata/mappers/conflict/conflict.go, go/analyzer/testdata/mappers/scany/scany.go
 
 r[hosts.go.functions]
 A `[[functions]]` entry whose `import-path` names a Go function or method by its package

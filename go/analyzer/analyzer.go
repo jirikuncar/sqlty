@@ -8,11 +8,9 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -81,9 +79,11 @@ type scope struct {
 	decls    map[token.Pos]decl
 	read     map[types.Object]bool
 	exposed  map[*types.TypeName]bool
-	prepared map[*types.Var]types.Type
+	writes   map[*types.Var][]write
+	held     map[*types.Var]*query
+	reported map[token.Pos]bool
+	names    map[*engine.Driver]*settings
 	queries  map[types.Object]string
-	remapped func() bool
 	helpers  func() helpers
 }
 
@@ -101,10 +101,9 @@ func run(outer *analysis.Pass) (any, error) {
 	var found []analysis.Diagnostic
 	pass := *outer
 	pass.Report = func(d analysis.Diagnostic) { found = append(found, d) }
-	s := &scope{pass: &pass, scans: map[*types.Var]map[bool]bool{}, fixed: map[token.Pos]*types.Var{}, prepared: map[*types.Var]types.Type{}, queries: map[types.Object]string{}}
-	s.remapped = sync.OnceValue(func() bool { return remaps(&pass) })
+	s := &scope{pass: &pass, scans: map[*types.Var]map[bool]bool{}, fixed: map[token.Pos]*types.Var{}, writes: map[*types.Var][]write{}, held: map[*types.Var]*query{}, reported: map[token.Pos]bool{}, names: map[*engine.Driver]*settings{}, queries: map[types.Object]string{}}
 	s.helpers = sync.OnceValue(func() helpers { return configuredHelpers(&pass) })
-	s.collectPrepared()
+	s.collectWrites()
 	inspect(s)
 	for _, d := range suppress(&pass, found) {
 		if fieldFixed(d) && len(s.scans[s.fixed[d.SuggestedFixes[0].TextEdits[0].Pos]]) > 1 {
@@ -385,17 +384,11 @@ func checkQuery(s *scope, lit ast.Expr, sql string, r, p types.Type) {
 		declared.Row, vars = s.describeRow(lit, r)
 	}
 	if _, generic := p.(*types.TypeParam); !generic {
-		declared.Signature = describeSignature(p)
+		declared.Signature, _ = describeSignature(p)
 	}
-	q, err := ask(pass, lit.Pos(), sql, declared)
-	if err != nil {
-		if severities(pass, lit.Pos()) != nil {
-			report(pass, lit.Pos(), "internal-error", "%v", err)
-		}
+	q := askAt(pass, lit, sql, declared, true)
+	if q == nil {
 		return
-	}
-	for _, d := range q.Diagnostics {
-		reportFixed(pass, position(pass.Fset, lit, d.Start), d.Rule, sqlFixes(lit, sql, d.Fix), d.Message)
 	}
 	for _, f := range q.Scanned {
 		s.scanned(vars[f.Field], f.Nullable)
@@ -403,13 +396,30 @@ func checkQuery(s *scope, lit ast.Expr, sql string, r, p types.Type) {
 	reportJudged(pass, lit.Pos(), q.Judged)
 }
 
+func askAt(pass *analysis.Pass, lit ast.Expr, sql string, declared engine.Declared, reports bool) *engine.Query {
+	q, err := ask(pass, lit.Pos(), sql, declared)
+	switch {
+	case err != nil && reports && severities(pass, lit.Pos()) != nil:
+		report(pass, lit.Pos(), "internal-error", "%v", err)
+	case err == nil && reports:
+		for _, d := range q.Diagnostics {
+			reportFixed(pass, position(pass.Fset, lit, d.Start), d.Rule, sqlFixes(lit, sql, d.Fix), d.Message)
+		}
+	}
+	return q
+}
+
 func reportJudged(pass *analysis.Pass, pos token.Pos, judged []engine.Judged) {
 	for _, j := range judged {
+		at := pos
+		if j.At != nil {
+			at = token.Pos(*j.At)
+		}
 		var fixes []analysis.SuggestedFix
 		for _, e := range j.Fix {
 			fixes = append(fixes, replaced(e.Title, token.Pos(e.Start), token.Pos(e.End), e.Replacement)...)
 		}
-		reportFixed(pass, pos, j.Rule, fixes, j.Message)
+		reportFixed(pass, at, j.Rule, fixes, j.Message)
 	}
 }
 
@@ -474,24 +484,6 @@ func fields(st *types.Struct) []field {
 	return out
 }
 
-type naming struct {
-	library string
-	column  func(field string) string
-	whole   func(types.Type) bool
-}
-
-var (
-	snakeFirst = regexp.MustCompile("(.)([A-Z][a-z]+)")
-	snakeRest  = regexp.MustCompile("([a-z0-9])([A-Z])")
-	sqlxNaming = &naming{"sqlx", strings.ToLower, func(t types.Type) bool {
-		st, _ := t.Underlying().(*types.Struct)
-		return scanner(t) || !slices.ContainsFunc(slices.Collect(st.Fields()), func(f *types.Var) bool { return f.Exported() || f.Embedded() })
-	}}
-	scany = &naming{"scany", func(name string) string {
-		return strings.ToLower(snakeRest.ReplaceAllString(snakeFirst.ReplaceAllString(name, "${1}_${2}"), "${1}_${2}"))
-	}, scanner}
-)
-
 func (s *scope) describeRow(at ast.Expr, r types.Type) (*engine.Row, []*types.Var) {
 	row := &engine.Row{Name: typeName(r), None: isNoRows(r)}
 	st, ok := r.Underlying().(*types.Struct)
@@ -516,48 +508,6 @@ func (s *scope) describeRow(at ast.Expr, r types.Type) (*engine.Row, []*types.Va
 		vars = append(vars, f.v)
 	}
 	return row, vars
-}
-
-func describeDest(r, dest types.Type, by *naming, all bool) *engine.Row {
-	ptr, ok := dest.Underlying().(*types.Pointer)
-	if !ok || isNoRows(r) {
-		return nil
-	}
-	row := ptr.Elem()
-	library := &engine.Library{Name: by.library, Example: by.column("FieldName")}
-	if all {
-		slice, ok := row.Underlying().(*types.Slice)
-		if !ok {
-			library.Slice = new(bool)
-			return &engine.Row{Name: typeName(row), Library: library}
-		}
-		row = slice.Elem()
-		if elem, ok := row.(*types.Pointer); ok && (by == sqlxNaming || isStruct(elem.Elem()) && !scanner(elem.Elem())) {
-			row = elem.Elem()
-		}
-	}
-	if m, ok := row.Underlying().(*types.Map); by == scany && ok && types.Identical(m.Key().Underlying(), types.Typ[types.String]) {
-		return nil
-	}
-	if _, generic := row.(*types.TypeParam); generic || types.IsInterface(row) {
-		return nil
-	}
-	library.Judged = !types.Identical(row, r)
-	described := &engine.Row{Name: typeName(row), Library: library}
-	st, ok := row.Underlying().(*types.Struct)
-	if !ok || by.whole(row) {
-		value := describe(row, map[*types.Named]bool{})
-		described.Value = &value
-		return described
-	}
-	found := fieldsBy(st, by)
-	for _, column := range slices.Sorted(maps.Keys(found)) {
-		v := found[column]
-		field := describe(v.Type(), map[*types.Named]bool{})
-		field.Name, field.Column = v.Name(), column
-		described.Fields = append(described.Fields, field)
-	}
-	return described
 }
 
 func describe(t types.Type, seen map[*types.Named]bool) engine.Type {
@@ -604,65 +554,27 @@ func shallow(t types.Type) engine.Type {
 	}
 }
 
-func describeSignature(p types.Type) *engine.Signature {
+func describeSignature(p types.Type) (*engine.Signature, []types.Type) {
 	signature := &engine.Signature{Name: typeName(p)}
 	tuple, ok := params(p)
 	if !ok {
-		return signature
+		return signature, nil
 	}
 	signature.Params = []engine.Type{}
+	var kinds []types.Type
 	for v := range tuple.Variables() {
 		param := shallow(v.Type())
 		param.Name = v.Name()
 		base, _ := nullable(v.Type())
 		param.Custom = encodes(base)
+		param.Kind = slices.IndexFunc(kinds, func(t types.Type) bool { return types.Identical(t, v.Type()) })
+		if param.Kind < 0 {
+			param.Kind = len(kinds)
+			kinds = append(kinds, v.Type())
+		}
 		signature.Params = append(signature.Params, param)
 	}
-	return signature
-}
-
-func fieldsBy(st *types.Struct, by *naming) map[string]*types.Var {
-	type queued struct {
-		st     *types.Struct
-		prefix string
-		seen   []types.Type
-	}
-	out := map[string]*types.Var{}
-	for queue := []queued{{st, "", []types.Type{st}}}; len(queue) > 0; queue = queue[1:] {
-		at := queue[0]
-		for i := range at.st.NumFields() {
-			f := at.st.Field(i)
-			tag, tagged := reflect.StructTag(at.st.Tag(i)).Lookup("db")
-			tag, _, _ = strings.Cut(tag, ",")
-			if tag == "-" || !f.Exported() && !f.Embedded() {
-				continue
-			}
-			name := tag
-			if !tagged {
-				name = by.column(f.Name())
-			}
-			path := name
-			if at.prefix != "" {
-				path = at.prefix + "." + name
-			}
-			inner := f.Type()
-			if ptr, ok := inner.Underlying().(*types.Pointer); ok {
-				inner = ptr.Elem()
-			}
-			if f.Embedded() {
-				path = at.prefix
-				if tagged {
-					path = strings.TrimPrefix(at.prefix+"."+tag, ".")
-				}
-			} else if _, seen := out[path]; !seen {
-				out[path] = f
-			}
-			if nested, ok := inner.Underlying().(*types.Struct); ok && !slices.ContainsFunc(at.seen, func(t types.Type) bool { return types.Identical(t, nested) }) {
-				queue = append(queue, queued{nested, path, append(slices.Clone(at.seen), nested)})
-			}
-		}
-	}
-	return out
+	return signature, kinds
 }
 
 func params(p types.Type) (*types.Tuple, bool) {
@@ -676,99 +588,6 @@ func params(p types.Type) (*types.Tuple, bool) {
 func isStruct(t types.Type) bool {
 	_, ok := t.Underlying().(*types.Struct)
 	return ok
-}
-
-func (s *scope) scansInto(c driverCall) *naming {
-	switch {
-	case c.call == nil || c.call.Dest == "":
-		return nil
-	case c.call.DestNames == "snake":
-		return scany
-	case !s.remapped():
-		return sqlxNaming
-	}
-	return nil
-}
-
-func remaps(pass *analysis.Pass) bool {
-	for _, obj := range pass.TypesInfo.Uses {
-		if obj.Pkg() != nil && matches("mappers", obj.Pkg().Path(), obj.Name()) {
-			return true
-		}
-	}
-	return false
-}
-
-func prepares(pass *analysis.Pass, call *ast.CallExpr) bool {
-	fn, ok := callee(pass, call).(*types.Func)
-	return ok && callOf(fn).does("prepares")
-}
-
-func checkCall(s *scope, call *ast.CallExpr) {
-	pass := s.pass
-	if fn, ok := callee(pass, call).(*types.Func); ok && fn.Pkg() != nil {
-		if i, ok := plainQuery(s, call, fn); ok && checkPlain(s, call, fn, i) {
-			return
-		}
-	}
-	if call.Ellipsis.IsValid() {
-		return
-	}
-	if i, ok := helperQuery(pass, call); ok {
-		checkTyped(s, call, call.Args[i], call.Args[i+1:])
-		return
-	}
-	fn, ok := callee(pass, call).(*types.Func)
-	if !ok {
-		return
-	}
-	driver := callOf(fn)
-	if driver.call == nil {
-		return
-	}
-	if driver.does("runs-prepared") {
-		recv, _ := object(pass, ast.Unparen(call.Fun).(*ast.SelectorExpr).X).(*types.Var)
-		if p := s.prepared[recv]; p != nil {
-			checkArgs(pass, call, p, call.Args[fn.Signature().Params().Len()-1:])
-		}
-		return
-	}
-	for i, arg := range call.Args {
-		p, ok := queryParams(pass, arg)
-		if !ok {
-			continue
-		}
-		if prepares(pass, call) {
-			return
-		}
-		named := driver.does("named-params")
-		if !named {
-			checkTyped(s, call, arg, call.Args[i+1:])
-		}
-		by := s.scansInto(driver)
-		if !named && by == nil {
-			return
-		}
-		declared := engine.Declared{Signature: describeSignature(p), Call: &engine.Call{Named: named, Typed: true, Driver: driver.driver.Name}}
-		if !named {
-			r, _, _ := SQLArgs(pass.TypesInfo.TypeOf(queryExpr(pass, arg)))
-			declared.Row = describeDest(r, pass.TypesInfo.TypeOf(call.Args[i-1]), by, driver.call.Dest == "slice")
-		}
-		q := s.lookup(arg, declared)
-		if q == nil {
-			return
-		}
-		reportJudged(pass, call.Pos(), q.Bound)
-		if q.Unbound {
-			return
-		}
-		if named {
-			checkNamed(pass, call.Args[i+1], q, p)
-			return
-		}
-		reportJudged(pass, call.Args[i-1].Pos(), q.Judged)
-		return
-	}
 }
 
 func plainQuery(s *scope, call *ast.CallExpr, fn *types.Func) (int, bool) {
@@ -832,41 +651,6 @@ func isString(t types.Type) bool {
 	return ok && b.Info()&types.IsString != 0
 }
 
-func checkPlain(s *scope, call *ast.CallExpr, fn *types.Func, i int) bool {
-	pass := s.pass
-	sig := pass.TypesInfo.TypeOf(call.Fun).(*types.Signature)
-	if _, typed := queryParams(pass, call.Args[i]); typed {
-		return false
-	}
-	lit := call.Args[i]
-	tv := pass.TypesInfo.Types[lit]
-	args := call.Args[i+1:]
-	if tv.Value == nil {
-		if !s.helpers().forwarded[object(pass, ast.Unparen(lit))] {
-			report(pass, lit.Pos(), "dynamic-query", "query is not a constant string, so it is not checked")
-		}
-		return true
-	}
-	bound, _ := boundArgs(pass, args)
-	plain := &engine.Call{Named: callOf(fn).does("named-params"), Bound: bound}
-	if sig.Variadic() && i == sig.Params().Len()-2 && !call.Ellipsis.IsValid() && !slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
-		plain.Args = new(len(args))
-	}
-	sql := constant.StringVal(tv.Value)
-	q, err := ask(pass, lit.Pos(), sql, engine.Declared{Call: plain})
-	if err != nil {
-		if severities(pass, lit.Pos()) != nil {
-			report(pass, lit.Pos(), "internal-error", "%v", err)
-		}
-		return true
-	}
-	for _, d := range q.Diagnostics {
-		reportFixed(pass, position(pass.Fset, lit, d.Start), d.Rule, sqlFixes(lit, sql, d.Fix), d.Message)
-	}
-	reportJudged(pass, call.Pos(), q.Judged)
-	return true
-}
-
 func helperQuery(pass *analysis.Pass, call *ast.CallExpr) (int, bool) {
 	sig, ok := pass.TypesInfo.TypeOf(call.Fun).(*types.Signature)
 	if !ok || !sig.Variadic() || sig.Params().Len() < 2 {
@@ -875,14 +659,6 @@ func helperQuery(pass *analysis.Pass, call *ast.CallExpr) (int, bool) {
 	i := sig.Params().Len() - 2
 	elem, _ := sig.Params().At(i + 1).Type().(*types.Slice).Elem().Underlying().(*types.Interface)
 	return i, len(call.Args) > i && elem != nil && elem.Empty() && isSQL(sig.Params().At(i).Type())
-}
-
-func (s *scope) lookup(arg ast.Expr, declared engine.Declared) *engine.Query {
-	sql, ok := s.sqlOf(arg)
-	if !ok {
-		return nil
-	}
-	return s.query(arg, sql, declared)
 }
 
 func (s *scope) sqlOf(arg ast.Expr) (string, bool) {
@@ -903,146 +679,6 @@ func (s *scope) query(arg ast.Expr, sql string, declared engine.Declared) *engin
 	file := s.pass.Fset.Position(arg.Pos()).Filename
 	q, _ := projectFor(filepath.Dir(file)).Query(file, sql, declared)
 	return q
-}
-
-func checkNamed(pass *analysis.Pass, arg ast.Expr, q *engine.Query, p types.Type) {
-	tuple, ok := params(p)
-	if !ok || slices.ContainsFunc(q.Params, func(qp engine.Param) bool { return qp.Index > tuple.Len() }) {
-		return
-	}
-	fits := map[string]func(want types.Type) bool{}
-	got := map[string]types.Type{}
-	in := ""
-	t := pass.TypesInfo.TypeOf(arg)
-	if _, ok := ast.Unparen(arg).(*ast.CompositeLit); ok && isMap(t) {
-		named := mapArgs(pass, arg)
-		if named == nil {
-			return
-		}
-		for _, n := range named {
-			got[n.name], fits[n.name] = n.typ, n.fits
-		}
-		in = "the keys of the map"
-	} else {
-		if slice, ok := t.Underlying().(*types.Slice); ok {
-			t = slice.Elem()
-		}
-		for {
-			ptr, ok := t.Underlying().(*types.Pointer)
-			if !ok {
-				break
-			}
-			t = ptr.Elem()
-		}
-		st, ok := t.Underlying().(*types.Struct)
-		if _, isSlice := t.Underlying().(*types.Slice); isSlice {
-			report(pass, arg.Pos(), "param-type-mismatch", "sqlx binds :name placeholders from a struct, a map or a slice of them, not %s", typeName(pass.TypesInfo.TypeOf(arg)))
-		}
-		if !ok {
-			return
-		}
-		for name, v := range fieldsBy(st, sqlxNaming) {
-			got[name] = v.Type()
-		}
-		in = "the fields of " + typeName(t) + ", as sqlx names them (a `db` tag, else the lowercased name)"
-	}
-	for _, qp := range q.Params {
-		want := tuple.At(qp.Index - 1).Type()
-		t, ok := got[*qp.Name]
-		check := fits[*qp.Name]
-		if check == nil {
-			check = func(want types.Type) bool { return fitsType(t, want) }
-		}
-		if !ok {
-			report(pass, arg.Pos(), "param-count-mismatch", "`:%s` is not in %s", *qp.Name, in)
-		} else if !check(want) {
-			report(pass, arg.Pos(), "param-type-mismatch", "`:%s` is %s, but %s expects %s", *qp.Name, typeName(t), typeName(p), typeName(want))
-		}
-	}
-}
-
-func isMap(t types.Type) bool {
-	_, ok := t.Underlying().(*types.Map)
-	return ok
-}
-
-func checkArgs(pass *analysis.Pass, call *ast.CallExpr, p types.Type, args []ast.Expr) {
-	tuple, ok := params(p)
-	if !ok || slices.ContainsFunc(args, func(a ast.Expr) bool { return isOption(pass.TypesInfo.TypeOf(a)) }) {
-		return
-	}
-	if len(args) != tuple.Len() {
-		report(pass, call.Pos(), "param-count-mismatch", "%s takes %d arguments, %d given", typeName(p), tuple.Len(), len(args))
-		return
-	}
-	for j, a := range args {
-		if t := pass.TypesInfo.TypeOf(a); !fitsArg(pass, a, tuple.At(j).Type()) {
-			report(pass, a.Pos(), "param-type-mismatch", "argument `%s` is %s, but %s expects %s", tuple.At(j).Name(), typeName(t), typeName(p), typeName(tuple.At(j).Type()))
-		}
-	}
-}
-
-func (s *scope) collectPrepared() {
-	for _, file := range s.pass.Files {
-		ast.Inspect(file, func(node ast.Node) bool {
-			switch n := node.(type) {
-			case *ast.AssignStmt:
-				s.assigned(n.Lhs, n.Rhs)
-			case *ast.ValueSpec:
-				names := make([]ast.Expr, len(n.Names))
-				for i, id := range n.Names {
-					names[i] = id
-					if i < len(n.Values) {
-						if tv := s.pass.TypesInfo.Types[n.Values[i]]; tv.Value != nil && isSQL(tv.Type) {
-							obj := s.pass.TypesInfo.Defs[id]
-							s.queries[obj] = constant.StringVal(tv.Value)
-							if obj.Exported() && obj.Parent() == s.pass.Pkg.Scope() && len(s.pass.Analyzer.FactTypes) > 0 {
-								s.pass.ExportObjectFact(obj, &queryFact{constant.StringVal(tv.Value)})
-							}
-						}
-					}
-				}
-				s.assigned(names, n.Values)
-			case *ast.RangeStmt:
-				s.written(n.Key, nil)
-				s.written(n.Value, nil)
-			case *ast.UnaryExpr:
-				if n.Op == token.AND {
-					s.written(n.X, nil)
-				}
-			}
-			return true
-		})
-	}
-}
-
-func (s *scope) assigned(lhs, rhs []ast.Expr) {
-	if len(rhs) == 0 {
-		return
-	}
-	if call, ok := ast.Unparen(rhs[0]).(*ast.CallExpr); ok && len(lhs) == 2 && len(rhs) == 1 && prepares(s.pass, call) {
-		p, _ := queryParams(s.pass, call.Args[len(call.Args)-1])
-		s.written(lhs[0], p)
-		return
-	}
-	for _, e := range lhs {
-		s.written(e, nil)
-	}
-}
-
-func (s *scope) written(e ast.Expr, p types.Type) {
-	id, ok := ast.Unparen(e).(*ast.Ident)
-	if !ok {
-		return
-	}
-	v, ok := s.pass.TypesInfo.ObjectOf(id).(*types.Var)
-	if !ok || v.Parent() == s.pass.Pkg.Scope() {
-		return
-	}
-	if prev, seen := s.prepared[v]; seen && (prev == nil || p == nil || !types.Identical(prev, p)) {
-		p = nil
-	}
-	s.prepared[v] = p
 }
 
 func queryExpr(pass *analysis.Pass, arg ast.Expr) ast.Expr {

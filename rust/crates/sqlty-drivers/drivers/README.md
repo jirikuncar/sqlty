@@ -45,6 +45,8 @@ JSONB = "str"
 | | `rows`, `typed-rows` | What its own calls return rows as, and what runs a query into typed rows instead, in messages |
 | | `composes` | Python: the module whose classes compose a query from parts (`psycopg.sql`), rendered as the driver renders them, with its template format specs (`:i`, `:l`, `:q`); one driver per language |
 | | `options`, `rewriters`, `mappers` | Go: qualified type patterns (`pkg.Name`, `pkg.Prefix*`, `pkg.*`) of arguments that configure the query rather than bind a parameter, that rewrite its placeholders, and names whose use changes how it names struct fields |
+| | `configures` | Go: what each argument of a function, or a value assigned to a variable or field, sets of those names: the struct `tag` key, the function that maps `names`, or another such `config`; the last repeats, and `exact` takes no argument and keeps names as written |
+| | `mapper-functions` | Go: functions that map a field's name, as `lower`, `upper` or `snake` do |
 | | `namers` | Go: qualified functions that name parameters: of a struct's fields (one argument) or a name and a value (two) |
 | | `nullable`, `null-wrappers` | Go: qualified type patterns that hold NULL themselves, or in a struct whose first field holds the value |
 | `[[receivers]]` | `classes` | Qualified classes of its connections and cursors; calling one makes one |
@@ -62,7 +64,7 @@ JSONB = "str"
 | | `chained-reads` | `false` when rows read from its result are not checked |
 | | `packages` | Go: the import paths its methods are in, the driver's `package` by default |
 | | `type` | Go: methods of this named type only |
-| | `dest`, `dest-names` | Go: it scans into the argument before the query, `one` row or a `slice`, naming struct fields `lower` or `snake` |
+| | `dest`, `dest-names` | Go: it scans into the argument before the query, `one` row or a `slice`, naming struct fields `lower` or `snake`; a call that binds a struct's fields has `dest-names` alone |
 | | `behaviours` | As the driver's, for this call only |
 | `[[values]]` | `id` | `<driver id>.<name>` |
 | | `reads` | SQL type, as the analyzer spells it, or a kind of type (`int32`, `uint8`, `float64`, `decimal`, `text`, `bytes`, `json`, `date`, `time`, `timestamp`, ...) to the host type the driver loads it as, in place of the reference driver's; Go lists the types it scans into, the best first. A name wins over its kind |
