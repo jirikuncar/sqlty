@@ -10,7 +10,7 @@ use sqlparser::ast::{
 };
 use sqlparser::parser::Parser;
 
-use crate::analyzer::{parse_ddl, parse_function_without_hints, SqlDialect};
+use crate::analyzer::{arrays_too_deep, parse_ddl, parse_function_without_hints, SqlDialect};
 use crate::ddl;
 use crate::values::{self};
 
@@ -185,15 +185,25 @@ impl Reading {
         Some(self)
     }
 
-    fn finish(self) -> (Catalog, Vec<SkippedObject>) {
-        let Reading {
-            mut loader,
-            pending,
-            mut skipped,
-            ..
-        } = self;
-        loader.run(pending);
-        loader.resolve_foreign_keys();
+    fn finish(
+        self,
+        again: impl FnOnce(Arc<TypeOverrides>) -> Self,
+    ) -> (Catalog, Vec<SkippedObject>) {
+        let (mut loader, mut skipped) = self.applied();
+        let linked = loader.linked_types();
+        if linked != loader.overrides.linked {
+            let overrides = Arc::new(TypeOverrides {
+                linked,
+                ..(*loader.overrides).clone()
+            });
+            if loader.has_views() {
+                drop((loader, skipped));
+                (loader, skipped) = again(overrides).applied();
+            } else {
+                loader.overrides = overrides;
+                loader.cache = None;
+            }
+        }
         skipped.append(&mut loader.skipped);
         let mut catalog = loader.build();
         catalog.sources = loader.sources(&catalog);
@@ -203,6 +213,18 @@ impl Reading {
         }
         catalog.index = NameIndex::new(&catalog);
         (catalog, skipped)
+    }
+
+    fn applied(self) -> (Loader, Vec<SkippedObject>) {
+        let Reading {
+            mut loader,
+            pending,
+            skipped,
+            ..
+        } = self;
+        loader.run(pending);
+        loader.resolve_foreign_keys();
+        (loader, skipped)
     }
 }
 
@@ -417,10 +439,17 @@ fn read_sequence(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnM
         .for_each(|create| push(OpKind::Table(Box::new(create), Vec::new())));
 }
 
+fn read_expression(text: &str, dialect: SqlDialect) -> Option<Expr> {
+    let parsed = parse_ddl(&format!("SELECT {text}"), dialect)?;
+    visit_expressions(&parsed, |expr| ControlFlow::Break(expr.clone())).break_value()
+}
+
 fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
     let parser_dialect = dialect.parser_dialect();
     let parse_part = |text: &str| Parser::new(parser_dialect.as_ref()).try_with_sql(text).ok();
-    let parsed = stmt.domain().and_then(|(name, base)| {
+    let domain = stmt.domain();
+    let domain = domain.filter(|(_, base)| !arrays_too_deep(base, dialect));
+    let parsed = domain.and_then(|(name, base)| {
         let name = parse_part(&name)?.parse_object_name(false).ok()?;
         let base = parse_part(&base)?.parse_data_type().ok()?;
         Some((name, base))
@@ -436,7 +465,7 @@ fn read_domain(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut
         let is_value = |ident: &Ident| ident.value.eq_ignore_ascii_case("value");
         let parsed = checks
             .iter()
-            .filter_map(|text| parse_part(text)?.parse_expr().ok());
+            .filter_map(|text| read_expression(text, dialect));
         for expr in parsed {
             not_null |= values::rejects_null(&expr, &is_value);
             add_values(&mut checked, values::check_values(&expr, &is_value));
@@ -849,7 +878,8 @@ pub(crate) fn load_with(
     view_typer: ViewTyper,
 ) -> (Catalog, Vec<SkippedObject>) {
     let dialect = SqlDialect::from_name(dialect);
-    fresh(schema_sql, dialect, overrides, parallel, view_typer).finish()
+    let read = |overrides| fresh(schema_sql, dialect, overrides, parallel, view_typer);
+    read(overrides).finish(read)
 }
 
 fn fresh(
@@ -943,22 +973,15 @@ struct Family<'a> {
 impl<'a> Family<'a> {
     fn load<'s>(&'s self, scope: &rayon::Scope<'s>, at: usize, base: Option<Reading>) {
         let schema = self.schemas[at];
+        let read = |overrides| fresh(schema, self.dialect, overrides, true, self.view_typer);
         let reading = base
             .and_then(|base| base.extended(schema, self.dialect))
-            .unwrap_or_else(|| {
-                fresh(
-                    schema,
-                    self.dialect,
-                    Arc::clone(&self.overrides),
-                    true,
-                    self.view_typer,
-                )
-            });
+            .unwrap_or_else(|| read(Arc::clone(&self.overrides)));
         for &next in &self.extended_by[at] {
             let base = reading.clone();
             scope.spawn(move |scope| self.load(scope, next, Some(base)));
         }
-        let _ = self.loaded[at].set(reading.finish());
+        let _ = self.loaded[at].set(reading.finish(read));
     }
 }
 

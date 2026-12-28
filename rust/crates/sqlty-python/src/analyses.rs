@@ -18,6 +18,7 @@ use sqlty_sql::placeholders::percent_placeholders;
 use crate::options::Options;
 use crate::scopes::{self, Key};
 use crate::templates::Fields;
+use crate::tied::Tied;
 
 pub(crate) struct Analysis {
     pub(crate) parsed: Rc<Parsed>,
@@ -66,6 +67,7 @@ pub(crate) struct Analyses<'a> {
     known: RefCell<HashMap<String, Slot>>,
     unbound: RefCell<HashMap<String, String>>,
     fields: Fields,
+    tied: Rc<Tied<'a>>,
 }
 
 #[cfg(test)]
@@ -85,7 +87,16 @@ impl<'a> Analyses<'a> {
             known: RefCell::default(),
             unbound: RefCell::default(),
             fields,
+            tied: Rc::default(),
         }
+    }
+
+    pub(crate) fn with_tied(self, tied: Rc<Tied<'a>>) -> Self {
+        Self { tied, ..self }
+    }
+
+    pub(crate) fn tied(&self) -> &Tied<'a> {
+        &self.tied
     }
 
     pub(crate) fn of(&self, query: &str) -> Rc<Analysis> {

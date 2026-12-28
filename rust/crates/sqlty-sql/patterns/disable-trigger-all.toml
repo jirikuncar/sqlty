@@ -1,0 +1,4 @@
+[[pattern]]
+match = "ALTER TABLE __table DISABLE TRIGGER ALL"
+where.table = "referencing"
+message = "`DISABLE TRIGGER ALL` also turns off the foreign key checks of `{table}`: rows written meanwhile are never checked; disable `USER` triggers or name them"

@@ -145,6 +145,20 @@ widening a type checker allows (`int` for `float`); Pydantic rows with their lax
 types.
 Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
 
+r[hosts.python.sql.tied-newtypes]
+A `NewType` that a `table.column` entry of `[types]` names is tied to the columns that take
+that entry (`r[config.types.foreign-keys]`): an item of a `SQL[tuple[...]]` or a field of a row
+class of that `NewType` MUST be accepted for those columns and for expressions that keep their
+type, and reported for any other column whose type is known (`narrow-type`,
+`column-type-mismatch`). The `NewType` is the one the name resolves to in the module or the
+checked modules, whichever path or alias either side names it by, and a fix or `rewrite` in the
+module that defines it MUST write its bare name and import nothing. A tuple item of a `NewType` no entry
+names is `narrow-type`; a row class field of one is checked as its supertype, but does not fit a
+tied column. A field or an argument of any other type MUST be checked against a tied column as
+against the supertype, so tying a column loses no report. A name is resolved only when the text does not already match,
+once per module.
+Verified by: tests/mdtest/check/tied_newtypes.md
+
 r[hosts.python.sql.params]
 `P` MUST be checked against the query's parameters (`params-type-mismatch`), and the
 arguments of a call against `P` or the inferred parameter types (`param-count-mismatch`,
@@ -199,18 +213,32 @@ Verified by: tests/mdtest/check/templates.md, tests/mdtest/rewrite/templates.md,
 r[hosts.python.sql.argument-scope]
 A name that a `for` target of a comprehension binds has no known type or value in the
 comprehension, except in its first iterable, which Python evaluates outside; nor has a
-parameter of a `lambda` in its body, its defaults being outside. This holds for the
-argument a placeholder binds and for the object a helper method is called on. Elsewhere the
-same name MUST keep its type. For an argument, a binding of a name declared `nonlocal` MUST
-count as one in the function that owns the name; the object a helper method is called on
-keeps the class each function gives it, as a call on `None` fails before it runs a query.
-Verified by: tests/mdtest/nullability/check.md, tests/mdtest/check/param_types.md, rust/crates/sqlty-python/tests/api/scopes.rs
+parameter of a `lambda` in its body, its defaults being outside. A decorator, a default, an
+annotation or a base class belongs to the scope around its function or class. A class body
+sees the names it binds, before that the module's of the same name; its methods, `lambda`s and
+comprehensions, first iterables aside, do not see its names. A name declared `global` is the
+module's. This holds for the argument a placeholder
+binds, for the object a helper or driver method is called on and for the names a query is
+read from (`r[hosts.python.marker.helpers]`, `r[hosts.python.marker.drivers]`): a query that
+needs a name without a known value is one SQLTy cannot read, and so is a helper's query that
+a class body reads from a variable. Elsewhere the
+same name MUST keep its type and value, except the text of an argument that a nested function
+declares `nonlocal` or any function `global`, which is unknown. For an argument, a binding of a name declared
+`nonlocal` or `global` MUST count as one in the function or module that owns the name, and a
+name assigned from another name (`limit = value`) MUST keep a type and a declaration without
+`None` that both have, so a typed setter leaves a typed variable as it is; the
+object a helper method is called on keeps the class each function gives it, as a call on
+`None` fails before it runs a query.
+Verified by: tests/mdtest/nullability/check.md, tests/mdtest/check/param_types.md, tests/mdtest/check/helper_call_scopes.md, tests/mdtest/check/driver_queries.md, rust/crates/sqlty-python/tests/api/scopes.rs
 
 r[hosts.python.types.static]
 Row and field types MUST be resolved from source: local and imported classes, aliases,
 `NewType`, `Annotated`, generics, re-exports and the standard library table, up to a fixed
-number of re-export hops; anything else is unknown.
-Verified by: tests/mdtest/check/static_resolution.md, tests/mdtest/check/imported_row_types.md, tests/mdtest/types/resolution.md, tests/test_cross_module.py
+number of re-export hops; anything else is unknown. An alias MUST check as the type it
+names, in whatever order queries use it, and be resolved once per module. Inside `list[...]`
+and other generics a recursive reference is `Any`. An alias of more than 1,000 members and
+arguments is unknown, and so is what a recursive one still refers to after 1,000 steps.
+Verified by: tests/mdtest/check/aliases_and_generics.md, rust/crates/sqlty-python/tests/api/types_symbols.rs::an_alias_of_more_than_a_thousand_parts_is_unknown, rust/crates/sqlty-python/tests/api/types_symbols.rs::a_recursive_alias_stops_after_a_thousand_steps, tests/mdtest/check/static_resolution.md, tests/mdtest/check/imported_row_types.md, tests/mdtest/types/resolution.md, tests/test_cross_module.py
 
 r[hosts.python.types.script-folders]
 A module in a folder without `__init__.py`, other than the project's directory or its

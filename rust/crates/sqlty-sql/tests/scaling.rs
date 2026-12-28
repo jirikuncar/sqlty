@@ -10,11 +10,12 @@ use sqlty_sql::analyzer::{
     signature_help, SchemaData,
 };
 use sqlty_sql::highlight::highlight;
+use sqlty_sql::migrations;
 
 fn schema() -> String {
     let columns: Vec<String> = (0..2048).map(|i| format!("c{i} INT")).collect();
     format!(
-        "CREATE TABLE users (id INT PRIMARY KEY, name TEXT); CREATE TABLE wide ({});",
+        "CREATE TABLE users (id INT PRIMARY KEY, name TEXT, active BOOLEAN); CREATE TABLE wide ({});",
         columns.join(", ")
     )
 }
@@ -102,6 +103,34 @@ fn loaded(ddl: &str) -> Measured {
     vec![("load", best(|| load_schema_with_skipped(ddl, "postgres")))]
 }
 
+fn migrated(n: usize) -> Measured {
+    let columns: Vec<String> = (0..n)
+        .map(|i| format!("c{i} TIMESTAMP(3) CHECK (true)"))
+        .collect();
+    let options = "SECURITY INVOKER ".repeat(n);
+    let grantees: Vec<String> = (0..n).map(|i| format!("r{i}")).collect();
+    let statements = [
+        (
+            "columns",
+            format!("CREATE TABLE t ({})", columns.join(", ")),
+        ),
+        (
+            "words",
+            format!("CREATE FUNCTION f() {options} SECURITY DEFINER"),
+        ),
+        (
+            "privileges",
+            format!("CREATE ROLE r {}", "SUPERUSER ".repeat(n)),
+        ),
+        (
+            "grantees",
+            format!("GRANT ALL ON t TO {}", grantees.join(", ")),
+        ),
+    ];
+    let time = |sql: &str| best(|| migrations::check("", &[sql]));
+    statements.map(|(name, sql)| (name, time(&sql))).to_vec()
+}
+
 fn within_linear(small: Duration, large: Duration) -> bool {
     large < small * 32 + Duration::from_millis(20)
 }
@@ -147,6 +176,40 @@ fn operator_chains(n: usize) -> Measured {
     let sum = vec!["u.id"; n].join(" + ");
     let text = vec!["u.name"; n].join(" || ");
     editor(&format!("SELECT {sum}, {text}, u.id FROM users u"))
+}
+
+fn chain(first: &str, next: &str, n: usize) -> String {
+    format!("{first}{}", next.repeat(n))
+}
+
+fn comparison_chains(n: usize) -> Measured {
+    let equal = chain("u.id = 1", " = u.active", n);
+    let any = chain("u.active", " = ANY(ARRAY[u.active])", n);
+    let listed = chain("u.active", " IN (true, u.active)", n);
+    checked(
+        &format!("SELECT {equal}, {equal}, {any}, {listed} FROM users u"),
+        &EDITOR_SCHEMA,
+    )
+}
+
+fn comparison_chains_in_where(n: usize) -> Measured {
+    let equal = chain("u.id = 1", " = u.active", n);
+    let listed = chain("u.active", " IN (true, u.active)", n);
+    let between = chain("u.active", " BETWEEN false AND u.active", n);
+    checked(
+        &format!("SELECT u.id FROM users u WHERE ({equal}) IS NOT NULL AND ({listed}) IS NOT NULL AND ({between}) IS NOT NULL"),
+        &EDITOR_SCHEMA,
+    )
+}
+
+fn proven_chains(n: usize) -> Measured {
+    let text = chain("u.name", " || u.name", n);
+    checked(
+        &format!(
+            "SELECT {text}, {text} FROM users u WHERE ({text}) IS NOT NULL AND ({text}) <> ''"
+        ),
+        &EDITOR_SCHEMA,
+    )
 }
 
 fn boolean_chains(n: usize) -> Measured {
@@ -303,14 +366,35 @@ fn nested_composites(n: usize) -> Measured {
     loaded(&format!("CREATE TYPE t0 AS (x INT); {}", types.join(" ")))
 }
 
+fn inserted_passwords(n: usize) -> Measured {
+    let column = "password".repeat(16 * n);
+    let rows = vec!["(md5($1))"; n].join(", ");
+    let sql = format!("INSERT INTO users (\"{column}\") VALUES {rows}");
+    vec![(
+        "check",
+        best(|| analyze_with_diagnostics(&sql, "postgres", None)),
+    )]
+}
+
+fn nested_hashes(n: usize) -> Measured {
+    let literal = "x".repeat(10_000);
+    let value = format!("{}'{literal}'{}", "md5(".repeat(n), ")".repeat(n));
+    let sql = format!("SELECT id FROM users WHERE password = {value}");
+    let time = best(|| analyze_with_diagnostics(&sql, "postgres", None));
+    vec![("check", time)]
+}
+
 #[rustfmt::skip]
-const CASES: [Case; 17] = [
+const CASES: [Case; 23] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
     Case { name: "nested subqueries", small: 128, large: 2048, measure: nested_subqueries },
     Case { name: "statements", small: 128, large: 2048, measure: statements },
     Case { name: "operator chains", small: 32, large: 512, measure: operator_chains },
+    Case { name: "comparison chains", small: 32, large: 512, measure: comparison_chains },
+    Case { name: "comparison chains in where", small: 32, large: 512, measure: comparison_chains_in_where },
+    Case { name: "proven chains", small: 32, large: 512, measure: proven_chains },
     Case { name: "boolean chains", small: 16, large: 256, measure: boolean_chains },
     Case { name: "enum labels narrowed", small: 1024, large: 16384, measure: enum_narrowing },
     Case { name: "or chains in where", small: 48, large: 768, measure: or_chains },
@@ -322,6 +406,9 @@ const CASES: [Case; 17] = [
     Case { name: "check arms", small: 16, large: 256, measure: check_arms },
     Case { name: "unnamed checks", small: 128, large: 2048, measure: unnamed_checks },
     Case { name: "nested composites", small: 128, large: 2048, measure: nested_composites },
+    Case { name: "migrated", small: 1000, large: 16_000, measure: migrated },
+    Case { name: "inserted passwords", small: 32, large: 512, measure: inserted_passwords },
+    Case { name: "nested hashes", small: 2, large: 32, measure: nested_hashes },
 ];
 
 #[test]
@@ -330,7 +417,8 @@ fn work_grows_linearly_with_the_parts_of_a_query() {
         let threads: Vec<_> = CASES
             .iter()
             .map(|case| {
-                scope.spawn(move || {
+                let segment = std::thread::Builder::new().stack_size(16 << 20);
+                let measured = move || {
                     let (small, large) = ((case.measure)(case.small), (case.measure)(case.large));
                     small
                         .into_iter()
@@ -343,7 +431,8 @@ fn work_grows_linearly_with_the_parts_of_a_query() {
                             )
                         })
                         .collect::<Vec<_>>()
-                })
+                };
+                segment.spawn_scoped(scope, measured).expect("a thread")
             })
             .collect();
         threads
@@ -360,4 +449,23 @@ fn a_quadratic_pass_is_over_the_bound_and_a_linear_one_is_not() {
     assert!(within_linear(small, small * 16));
     assert!(within_linear(small, small * 31));
     assert!(!within_linear(small, small * 256));
+}
+
+#[test]
+fn a_chain_of_comparisons_reads_its_first_value_once() {
+    let time = |comparisons: usize| {
+        let first = format!("md5(concat($1, {}))", vec!["a"; 20_000].join(", "));
+        let links = [" = password IS TRUE", " = password = ANY(b)"]
+            .iter()
+            .cycle();
+        let links: String = links.take(comparisons).copied().collect();
+        let sql = format!("SELECT {first}{links}");
+        let found = analyze_with_diagnostics(&sql, "postgres", None).1;
+        assert!(!found.is_empty());
+        best(|| analyze_with_diagnostics(&sql, "postgres", None))
+    };
+    let segment = std::thread::Builder::new().stack_size(16 << 20);
+    let measured = segment.spawn(move || (time(1), time(400)));
+    let (one, many) = measured.expect("a thread").join().expect("a time");
+    assert!(many < one * 2, "{one:?} for 1, {many:?} for 400");
 }

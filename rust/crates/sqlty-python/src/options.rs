@@ -3,6 +3,7 @@
 use sqlty_sql::analyzer::SchemaData;
 pub use sqlty_sql::{Dialect, UnknownDialect};
 
+use crate::checker::rename;
 use crate::rules::RuleConfigError;
 use std::str::FromStr;
 
@@ -24,6 +25,7 @@ pub enum ConfigError {
 }
 
 /// What check, rewrite and fix are told besides the source.
+#[derive(Clone)]
 pub struct Options<'a> {
     /// The dialect queries are parsed with.
     pub dialect: Dialect,
@@ -33,6 +35,9 @@ pub struct Options<'a> {
     pub style: ImportStyle,
     /// Wrap row-returning queries of unknown row type as `SQL[UNTYPED]`.
     pub untyped: bool,
+    /// The types of `schema` that the module defines, by the path the schema names and the name
+    /// the module gives them.
+    pub own: Vec<(String, String)>,
 }
 
 impl<'a> Options<'a> {
@@ -49,6 +54,17 @@ impl<'a> Options<'a> {
             schema,
             style: ImportStyle::parse(import_style)?,
             untyped,
+            own: Vec::new(),
+        })
+    }
+
+    pub(crate) fn local(&self, row_type: String) -> String {
+        if self.own.is_empty() {
+            return row_type;
+        }
+        rename(&row_type, |name| {
+            let (_, local) = self.own.iter().find(|(path, _)| path == name)?;
+            Some(local.clone())
         })
     }
 }
@@ -141,6 +157,7 @@ impl RowStyle {
 ///
 /// `from sqlty import SQL` -> `SQL`, `from sqlty import SQL as Q` -> `Q`,
 /// `import sqlty` -> `sqlty.SQL`, `import sqlty as sy` -> `sy.SQL`.
+#[derive(Clone)]
 pub struct ImportStyle {
     /// The import statement `rewrite` adds (and `strip` removes).
     pub import_line: String,

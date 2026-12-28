@@ -3,6 +3,7 @@
 //! User-defined row types (`SQL[User]`) are never changed, except to drop a `| None`.
 
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
 use crate::analyses::Analyses;
 use crate::checker::check_source_with;
@@ -16,6 +17,7 @@ use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
 use crate::suppress;
 use crate::templates::{FieldReader, Fields};
+use crate::tied::Tied;
 use crate::types::symbols::Source;
 
 const FIXABLE: [Rule; 13] = [
@@ -59,12 +61,15 @@ pub fn fix_module(
     };
     let reader = parsed.map(|parsed| FieldReader::new(parsed.version, helpers, module));
     let fields = |text: &str| reader.map_or_else(Fields::default, |reader| reader.read(text));
+    let index = helpers.map(HelperIndex::types);
+    let tied = parsed.map(|parsed| Tied::new(parsed, options, index.as_ref(), module));
+    let tied = Rc::new(tied.unwrap_or_default());
     fix_with(
         source,
         options,
         rules,
         &suppress::suppressed(&ignores, typed),
-        &fields,
+        &|text| Analyses::with_fields(options, fields(text)).with_tied(Rc::clone(&tied)),
     )
 }
 
@@ -83,15 +88,17 @@ pub fn fix_source(
     rules: &RuleConfig,
     suppressed: &Suppressed,
 ) -> String {
-    fix_with(source, options, rules, suppressed, &|_| Fields::default())
+    fix_with(source, options, rules, suppressed, &|_| {
+        Analyses::new(options)
+    })
 }
 
-fn fix_with(
+fn fix_with<'a>(
     source: &str,
-    options: &Options,
+    options: &'a Options<'a>,
     rules: &RuleConfig,
     suppressed: &Suppressed,
-    fields: &dyn Fn(&str) -> Fields,
+    analyses: &dyn Fn(&str) -> Analyses<'a>,
 ) -> String {
     let rules = rules.only(&FIXABLE);
     let mut fixed = source.to_string();
@@ -99,8 +106,7 @@ fn fix_with(
     let mut introduced = BTreeSet::new();
     for _ in 0..MAX_PASSES {
         let scan = Scan::new(fixed.as_str(), &options.style.wrapper_name);
-        let analyses = Analyses::with_fields(options, fields(&fixed));
-        let edits: Vec<_> = check_source_with(&scan, options, &rules, &[], &analyses)
+        let edits: Vec<_> = check_source_with(&scan, options, &rules, &[], &analyses(&fixed))
             .into_iter()
             .filter(|diag| !suppresses(suppressed, diag.line, diag.rule))
             .flat_map(|diag| diag.fix.into_iter().map(move |edit| (diag.rule, edit)))

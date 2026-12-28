@@ -43,7 +43,7 @@ test("sqlty.toml gives the schema and rules when the options do not", async () =
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "sqlty-eslint-"));
   fs.mkdirSync(path.join(root, "db/migrations"), { recursive: true });
   fs.mkdirSync(path.join(root, "src"));
-  fs.writeFileSync(path.join(root, "db/migrations/1.sql"), "CREATE TABLE users (id INT PRIMARY KEY);");
+  fs.writeFileSync(path.join(root, "db/migrations/1.sql"), "-- +goose Up\nCREATE TABLE users (id INT PRIMARY KEY);\n-- +goose Down\nDROP TABLE users;");
   fs.writeFileSync(path.join(root, "db/migrations/2.sql"), "ALTER TABLE users ADD COLUMN name TEXT;");
   fs.writeFileSync(path.join(root, "db/extra.sql"), "CREATE TABLE pets (id INT PRIMARY KEY);");
   fs.writeFileSync(path.join(root, "sqlty.toml"), 'schema = ["db/migrations", "db/*.sql"]\n\n[rules]\nunknown-table = "ignore"\n');

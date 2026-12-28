@@ -27,6 +27,7 @@ use sqlty_python::{
 };
 use sqlty_sql::analyzer::{self, CandidateKind, Definition, Schema};
 use sqlty_sql::highlight::Highlight;
+use sqlty_sql::migrations::MigrationTool;
 
 const VERSION: (u8, u8) = (3, 14);
 const PYTHON: [&str; 12] = [
@@ -181,7 +182,10 @@ fn migration_diagnostics(section: &Section, run: &Run, text: &str) -> Vec<Diagno
         .flat_map(|(path, text)| sqlty_python::migrations::queries_of(path, text, &style, None))
         .collect();
     let files = [(text, &run.rules)];
-    sqlty_python::migrations::check_migrations_with(baseline, &files, &writers)
+    let tool = section
+        .str_setting("migration-tool")
+        .and_then(MigrationTool::parse);
+    sqlty_python::migrations::check_migrations_with(baseline, &files, &writers, tool)
         .into_iter()
         .flatten()
         .collect()
@@ -313,17 +317,20 @@ impl<'s> Run<'s> {
     fn compute(&self, unit: &Unit, kind: &str) -> Result<String, String> {
         let text = unit.text();
         let text = text.as_str();
+        let module = unit.module.as_deref();
         Ok(match kind {
             "rewritten" => {
-                let rewritten = parses(text, self.rewrite(text)?, true)?;
+                let rewritten = parses(text, self.rewrite(text, module)?, true)?;
                 without_imports(&rewritten, &self.imports())
                     .trim()
                     .to_string()
             }
-            "rewritten-file" => parses(text, self.rewrite(text)?, true)?.trim().to_string(),
+            "rewritten-file" => parses(text, self.rewrite(text, module)?, true)?
+                .trim()
+                .to_string(),
             "fixed" => {
-                let fixed = parses(text, self.fix(text)?, false)?;
-                let again = self.fix(&fixed)?;
+                let fixed = parses(text, self.fix(text, module)?, false)?;
+                let again = self.fix(&fixed, module)?;
                 if again != fixed {
                     return Err(format!(
                         "check --fix is not idempotent; a second run gives:\n{again}"
@@ -440,32 +447,41 @@ impl<'s> Run<'s> {
         lines_or_none(&lines)
     }
 
-    fn rewrite(&self, text: &str) -> Result<String, String> {
+    fn rewrite(&self, text: &str, module: Option<&str>) -> Result<String, String> {
+        let types = self.helpers.as_ref().map(|index| index.types());
+        let options = self.options(self.untyped)?;
+        let options = &*check::in_text(&options, (text, self.version), types.as_ref(), module);
         let fields = FieldReader::new(self.version, self.helpers.as_deref(), None);
-        let rewritten = rewriter::rewrite_module(
-            text,
-            &self.options(self.untyped)?,
-            false,
-            &fields.read(text),
-        );
-        self.typed(text, rewritten)
+        let rewritten = rewriter::rewrite_module(text, options, false, &fields.read(text));
+        self.typed(text, rewritten, options)
     }
 
-    fn fix(&self, text: &str) -> Result<String, String> {
+    fn fix(&self, text: &str, module: Option<&str>) -> Result<String, String> {
         let parsed = Source::new(text, self.version);
+        let types = self.helpers.as_ref().map(|index| index.types());
+        let options = self.options(self.untyped)?;
+        let options = &*check::in_module(&options, parsed.as_ref(), types.as_ref(), module);
         let fixed = fixer::fix_module(
             text,
             parsed.as_ref(),
-            &self.options(self.untyped)?,
+            options,
             &self.rules,
             self.helpers.as_deref(),
-            None,
+            module,
         );
-        self.typed(text, fixed)
+        self.typed(text, fixed, options)
     }
 
-    fn typed(&self, text: &str, mut written: String) -> Result<String, String> {
-        let options = self.options(false)?;
+    fn typed(
+        &self,
+        text: &str,
+        mut written: String,
+        options: &Options<'_>,
+    ) -> Result<String, String> {
+        let options = Options {
+            own: options.own.clone(),
+            ..self.options(false)?
+        };
         if written != text {
             written = json_types::add_json_types(&written, &options, self.json_types, self.version);
         }

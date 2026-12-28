@@ -30,6 +30,60 @@ engine's and Python's rule lists from the pages, and the page is what `sqlty rul
 prints. Each page is normative: it states what the rule reports, with mdtest examples.
 Verified by: tests/test_docs.py, rust/crates/sqlty-rules/tests
 
+r[diagnostics.rules.patterns]
+A rule that looks at one statement, of a migration or a query, MAY be written as patterns in
+`rust/crates/sqlty-sql/patterns/<rule>.toml` instead of code: `match`, the conditions
+`where`, `except`, `contains` and `lacks`, `message` and `fix`. Name, group, severity,
+fixability and summary stay on the rule's page (`r[diagnostics.rules.pages]`). The build
+MUST compile the patterns of every rule into one matcher and MUST fail on a file whose rule
+has no page, an unknown key or named condition, a wildcard that `match` does not bind, a
+`fix` on a rule whose page is not `fixable`, and a pattern that an earlier one of its rule
+always precedes. No pattern is read at run time, and none comes from a project's
+configuration.
+Verified by: rust/crates/sqlty-sql/tests/pattern_compiler.rs
+
+r[diagnostics.rules.patterns.match]
+A pattern MUST match one of eight subjects, named by how `match` starts: `column`, each
+column that `CREATE TABLE` or `ADD COLUMN` defines and the new type of `ALTER COLUMN ...
+TYPE`; `CHECK`, each `CHECK` constraint of a table; `GRANT`, each grant, one whose roles
+include `PUBLIC`, quoted or not, being a grant to `PUBLIC`; `function`, each function call
+of a query, in an expression or `FROM`, without its schema; `compare`, each `=` or `<>` of a
+query that has a column on one side, whichever it is; `assign`, each column that `UPDATE` or
+`INSERT ... VALUES` writes; `COPY` or `SET`, each such statement of a query; anything else,
+the words of a migration statement, whether or not SQLTy can parse the rest of it. Comments
+and the case of keywords MUST NOT matter, and a word in a string or a quoted name MUST NOT
+match a keyword. `__x` matches one name with its schema, one expression, or one list of a
+statement SQLTy parses; `__rest` matches the remaining words. In `compare` and `assign`,
+`contains` lists function calls, found at any depth of the value: the first in the text
+counts, and `where.column` MAY list parts of a name, as `*password*`. A message MUST name
+what `__x` matched as the source writes it, except a keyword the pattern lists, a column,
+and the table of an index SQLTy cannot parse: the last two are folded as the database does;
+`r[diagnostics.rules.patterns.cost]` says where a long one ends.
+A column type matches without the schema `pg_catalog`, never in another schema, by the
+innermost element of an array, and with any modifier unless the pattern has one. For each
+subject the first pattern of a rule that matches reports, once; the patterns of different
+rules never hide each other. A `fix` replaces the words the pattern names and keeps the rest
+of the column, in the case the source uses.
+Verified by: tests/mdtest/check/migrations/pattern_rules.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/security_queries.md
+
+r[diagnostics.rules.patterns.docs]
+The page of a rule written as patterns MUST have the section "What it matches", generated from
+its file by `make generate-docs`: each pattern in the order it is tried, the values and
+conditions of its wildcards, what the rest of the statement contains or lacks, and its fix. A
+page whose section differs from the patterns fails the tests. `sqlty rule NAME` prints the
+section without its markers.
+Verified by: tests/test_docs.py::test_generated_reference_is_current, tests/test_docs.py::test_a_pattern_is_described_in_words, rust/crates/sqlty-rules/tests/registry_compiler.rs
+
+r[diagnostics.rules.patterns.cost]
+The build MUST compile the patterns into one deterministic automaton. Matching MUST read
+each statement once for all patterns, nested expressions included, and stop at the first
+word after which no pattern can match: its time grows at most linearly with the words of the
+statement, their nesting and the findings, and does not grow with the number of patterns. It
+MUST NOT build the text of a column type, a call, a comparison or a grant that no pattern
+accepts. A message MUST quote at most 200 characters of each part of the source it names,
+and end a longer one with `…`.
+Verified by: rust/crates/sqlty-sql/tests/scaling.rs, rust/crates/sqlty-sql/src/analyzer/inference.rs
+
 r[diagnostics.rules.groups]
 Every rule MUST belong to one group: `row-type`, `query`, `names`, `rewrite`, `params`,
 `migration`, `schema-style`, `security`, `suppression` or `internal`
@@ -132,6 +186,59 @@ PostgreSQL's locks, so migrations of another dialect, `cockroachdb` included, MU
 judged. `breaking --fix` MUST
 apply only their fixes.
 Verified by: rust/crates/sqlty-cli/tests/native.rs::a_split_dump_in_schema_is_not_judged_next_to_migrations, rust/crates/sqlty-cli/tests/native.rs::new_migrations_are_judged_without_the_schema, rust/crates/sqlty-cli/tests/native.rs::a_schema_file_baseline_judges_no_migration, rust/crates/sqlty-cli/tests/native.rs::a_schema_without_migrations_is_never_judged, rust/crates/sqlty-cli/tests/native.rs::migrations_of_another_dialect_are_not_judged, tests/mdtest/check/migrations/locking.md, tests/mdtest/check/migrations/constraints.md, tests/mdtest/check/migrations/backfills.md, tests/mdtest/check/migrations/enums.md, tests/mdtest/check/migrations/schema_style.md, tests/mdtest/check/migrations/security.md, tests/mdtest/check/migrations/dynamic_execute.md, docs/migration-safety.md
+
+r[diagnostics.migrations.runner]
+A statement MUST be judged by how the migration tool runs the section that holds it, as the
+table below says.
+Under `statements` each statement commits, and only `BEGIN` and `COMMIT` in the file open and
+end a transaction. Under `transaction` one is open from the first statement: `COMMIT` or
+`ROLLBACK` ends it, and `BEGIN` inside it starts none. What follows runs as `statements` in
+goose, which sends statement by statement; dbmate and sqlx send the section or file as one
+query inside their transaction, so there it goes on as under `one-query`.
+Under `one-query` the statements are one transaction: `COMMIT` or `ROLLBACK` releases its
+locks and new enum values, and the statements after it are another one, so PostgreSQL still
+refuses `CONCURRENTLY` and `VACUUM` anywhere in the section; a section of one statement runs
+on its own. The end of a section ends its transaction, and every rule that follows `BEGIN`
+and `COMMIT` judges a tool's transaction the same way. In a tool's transaction,
+`concurrently-in-transaction` MUST name the tool and a fix that works under it, and
+`multi-table-lock`, `locked-backfill`, `constraint-scan` of a validation and
+`enum-value-in-transaction` MUST say to move the statement to the next migration instead of
+`COMMIT`.
+Verified by: tests/mdtest/check/migrations/transactions.md
+
+| File | A section is run as |
+|------|---------------------|
+| goose (it has a `-- +goose Up` marker) | `transaction`; with a `-- +goose NO TRANSACTION` line anywhere in the file, `statements` |
+| dbmate, each `-- migrate:up` section | `transaction`; with `transaction:false` on that line, `one-query` |
+| any other, with `migration-tool = "sqlx"` | `transaction`; a file that starts with `-- no-transaction`, `one-query` |
+| any other, with `migration-tool = "golang-migrate"` | `one-query` |
+| any other | `statements` |
+
+goose sends together what stands between two lines whose last word before a `--` ends with
+`;`, and a whole `StatementBegin` block. Where no transaction is open, statements sent
+together run as `one-query`; a transaction that `BEGIN` or goose opened goes on over them
+until `COMMIT` or `ROLLBACK`, and what they hold after that is `one-query` again.
+
+r[diagnostics.migrations.concurrently-advice]
+`missing-concurrently` on a statement inside a transaction, the file's own or its tool's,
+MUST add that `CONCURRENTLY` needs a migration without one, as that tool writes it. Not for
+`REFRESH MATERIALIZED VIEW CONCURRENTLY`, which PostgreSQL accepts there.
+Verified by: tests/mdtest/check/migrations/transactions.md
+
+r[diagnostics.migrations.sections]
+A deploy never runs a down section of a goose or dbmate file, so it MUST be neither judged
+nor replayed, in `sqlty breaking` and in the types read from `schema` or `migrations`, in
+every host. A marker is a line read as the tool reads it, whatever SQL surrounds it (a
+string, a dollar quote, a block comment): for goose, a line that starts with `--`, holds
+`+goose` and without both reads `Up` or `Down` in any case; for dbmate, a line that starts
+with `--`, then optional spaces and `migrate:up` or `migrate:down`, followed by nothing or
+by options. The first up marker names the tool, and only its markers count. A down section
+runs from a down marker below an up marker to the next up marker or the end of the file, and
+ends the statement above it. Every other line is read, so a file the tool rejects for a down marker without an up marker
+above it is read whole. `StatementBegin` and `StatementEnd` do not end a section.
+Diagnostics keep the lines and columns of the file. ESLint sends the files apart, so each is
+read by its own markers; the playground has one schema text and reads the markers over it.
+Verified by: tests/mdtest/check/migrations/sections.md, rust/crates/sqlty-cli/tests/native.rs::a_down_section_is_not_judged, rust/crates/sqlty-project/tests/workspace.rs::a_down_section_is_not_replayed_for_types
 
 r[diagnostics.migrations.default-volatility]
 When a migration adds a column with a `DEFAULT` to a table that has rows, each function the

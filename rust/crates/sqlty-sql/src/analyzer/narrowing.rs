@@ -670,15 +670,9 @@ impl<'a> Analyzer<'a> {
                 }
                 return learned;
             }
-            Expr::BinaryOp { left, op, right } => match op {
+            Expr::BinaryOp { op, .. } => match op {
                 And | Or | Xor | Spaceship => return learned,
-                _ => {
-                    learned.exprs.insert(ExprKey::of(expr));
-                    return self
-                        .proven(left, scope)
-                        .union(self.proven(right, scope))
-                        .union(learned);
-                }
+                _ => return self.proven_chain(expr, scope),
             },
             Expr::In {
                 expr: inner,
@@ -735,5 +729,22 @@ impl<'a> Analyzer<'a> {
         }
         learned.exprs.insert(ExprKey::of(expr));
         learned
+    }
+
+    fn proven_chain(&self, expr: &Expr, scope: &Scope) -> Learned {
+        use BinaryOperator::*;
+        let mut learned = Learned::default();
+        let mut first = expr;
+        for key in ExprKey::chain(expr) {
+            match first {
+                Expr::BinaryOp { left, op, right } if !matches!(op, And | Or | Xor | Spaceship) => {
+                    learned.exprs.insert(key);
+                    learned = learned.union(self.proven(right, scope));
+                    first = left;
+                }
+                _ => break,
+            }
+        }
+        learned.union(self.proven(first, scope))
     }
 }

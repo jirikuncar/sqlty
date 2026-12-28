@@ -5,6 +5,7 @@
 //! Equality ([`Ty::same`]) is that of the `typing` objects: classes and `NewType`s by
 //! identity, unions and literals as sets.
 
+use foldhash::HashSet;
 use std::sync::{Arc, LazyLock};
 
 enum Layout {
@@ -346,9 +347,15 @@ impl Ty {
     /// `functools.reduce(operator.or_, members)`; `None` for no members.
     pub fn union(members: impl IntoIterator<Item = Ty>) -> Option<Ty> {
         let mut kept: Vec<Ty> = Vec::new();
+        let mut seen: HashSet<*const ()> = HashSet::default();
         for member in members {
             for part in member.members() {
-                if !kept.iter().any(|k| k.same(part)) {
+                let new = match part {
+                    Ty::Class(class) => seen.insert(Arc::as_ptr(class).cast()),
+                    Ty::NewType(new) => seen.insert(Arc::as_ptr(new).cast()),
+                    _ => !kept.iter().any(|k| k.same(part)),
+                };
+                if new {
                     kept.push(part.clone());
                 }
             }
@@ -366,6 +373,18 @@ impl Ty {
             Ty::Union(members) => members,
             other => std::slice::from_ref(other),
         }
+    }
+
+    pub(crate) fn parts(&self, most: usize) -> usize {
+        let mut count = 0;
+        let mut next = vec![self];
+        while let Some(part) = next.pop().filter(|_| count <= most) {
+            count += 1;
+            if let Ty::Generic(_, parts) | Ty::Union(parts) = part {
+                next.extend(parts);
+            }
+        }
+        count
     }
 
     fn plain(&self) -> Option<&Arc<Class>> {

@@ -140,6 +140,76 @@ from sqlty import SQL
 q = SQL[tuple[int, int]]("--sql\nSELECT duration, other FROM events")
 ```
 
+## Foreign keys take the type of the column they reference
+
+Through any number of foreign keys and column by column for a composite one. A column's own
+entry wins, then the nearest one; a cycle and a foreign key to a column without an entry change
+nothing.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.types]
+"customers.id" = "app.ids.CustomerId"
+"regions.code" = "app.ids.RegionCode"
+"legacy.customer_id" = "str"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE orders (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers,
+    referrer_id INTEGER REFERENCES vip (customer_id),
+    parent_id INTEGER REFERENCES orders
+);
+CREATE TABLE customers (id INTEGER PRIMARY KEY);
+CREATE TABLE vip (customer_id INTEGER PRIMARY KEY REFERENCES customers (id));
+CREATE TABLE legacy (customer_id INTEGER PRIMARY KEY REFERENCES customers);
+CREATE TABLE archive (customer_id INTEGER NOT NULL REFERENCES legacy);
+CREATE TABLE regions (country INTEGER, code TEXT, PRIMARY KEY (country, code));
+CREATE TABLE shops (
+    country INTEGER NOT NULL,
+    region TEXT NOT NULL,
+    FOREIGN KEY (country, region) REFERENCES regions (country, code)
+);
+CREATE VIEW buyers AS SELECT customer_id AS buyer FROM orders;
+CREATE TABLE gifts (customer_id INTEGER NOT NULL);
+CREATE VIEW gifted AS SELECT customer_id FROM gifts;
+ALTER TABLE gifts ADD FOREIGN KEY (customer_id) REFERENCES customers;
+CREATE TABLE a (id INTEGER PRIMARY KEY);
+CREATE TABLE b (id INTEGER PRIMARY KEY REFERENCES a);
+ALTER TABLE a ADD FOREIGN KEY (id) REFERENCES b;
+```
+
+```sql
+SELECT id, customer_id, referrer_id, parent_id FROM orders
+-- columns: id: int (INT)
+-- columns: customer_id: app.ids.CustomerId (INT)
+-- columns: referrer_id: app.ids.CustomerId | None (INT)
+-- columns: parent_id: int | None (INT)
+
+SELECT l.customer_id, a.customer_id AS archived FROM legacy l JOIN archive a USING (customer_id)
+-- columns: customer_id: str (INT)
+-- columns: archived: str (INT)
+
+SELECT country, region FROM shops
+-- columns: country: int (INT)
+-- columns: region: app.ids.RegionCode (TEXT)
+
+SELECT buyer, MAX(buyer) AS last, COUNT(buyer) AS n FROM buyers GROUP BY buyer
+-- columns: buyer: app.ids.CustomerId (INT)
+-- columns: last: app.ids.CustomerId (INT)
+-- columns: n: int (BIGINT)
+
+SELECT gifted.customer_id, a.id FROM gifted JOIN a ON true
+-- columns: customer_id: app.ids.CustomerId (INT)
+-- columns: id: int (INT)
+```
+
 ## A CHECK constraint no longer narrows
 
 ```toml

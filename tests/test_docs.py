@@ -90,6 +90,49 @@ def test_generated_reference_is_current() -> None:
     assert not stale, f"run `make generate-docs`: {stale} out of date"
 
 
+def test_a_pattern_is_described_in_words() -> None:
+    section = _script("generate_docs").pattern_section(
+        {
+            "match": [
+                "ALTER __kind __role __rest",
+                "column __role varchar(__n)",
+                "column __role char(__n)",
+            ],
+            "where": {"kind": ["ROLE", "USER"], "role": "scalar"},
+            "except": {"n": ["1"]},
+            "contains": ["SUPERUSER", "PASSWORD __value"],
+            "lacks": ["FOR"],
+            "message": "unused",
+            "fix": {"type": "TEXT"},
+        }
+    )
+    assert section.splitlines() == [
+        "- `ALTER <kind> <role> ...`, a column `<role> varchar(<n>)` or `<role> char(<n>)`",
+        "    - `<kind>` is `ROLE` or `USER`",
+        "    - `<role>` is a column that is no array",
+        "    - `...` contains `SUPERUSER` or `PASSWORD <value>`",
+        "    - `<n>` is not `1`",
+        "    - `...` does not contain `FOR`",
+        "    - `--fix` changes the type to `TEXT`",
+    ]
+
+
+def test_a_pattern_of_an_expression_is_described_in_words() -> None:
+    section = _script("generate_docs").pattern_section(
+        {
+            "match": "compare __column = __value",
+            "where": {"column": ["*password*", "*passwd*"]},
+            "contains": ["md5(__rest)"],
+            "message": "unused",
+        }
+    )
+    assert section.splitlines() == [
+        "- a comparison `<column> = <value>`",
+        "    - `<column>` contains `password` or `passwd`",
+        "    - `<value>` contains `md5(...)`, at any depth",
+    ]
+
+
 def test_cli_reference_lists_every_command_and_option() -> None:
     from sqlty._core import cli_reference
 

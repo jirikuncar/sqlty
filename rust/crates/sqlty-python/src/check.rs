@@ -4,18 +4,20 @@
 //!
 //! A module that does not parse gets what its strings alone tell ([`unparsed`]).
 
+use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
 use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
 use sqlty_drivers::Placeholders;
-use sqlty_sql::analyzer::{self, Nullability};
+use sqlty_sql::analyzer::{self, Nullability, SchemaData};
 use sqlty_sql::placeholders::percent_placeholders_in;
 use sqlty_sql::Dialect;
 
@@ -28,20 +30,23 @@ use crate::diagnostic::{Diagnostic, Found, Reported};
 use crate::facts::ModuleFacts;
 use crate::frozen::Table;
 use crate::index::HelperIndex;
-use crate::options::{may_wrap, ImportStyle};
+use crate::options::{may_wrap, ImportStyle, Options};
 use crate::rows::{
-    alias_target, row_queries, row_shape, value_diagnostics, Check, RowQuery, RowShape, Settings,
+    alias_target, row_queries, row_shape, value_diagnostics, Check, NewTypes, RowQuery, RowShape,
+    Settings,
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
 use crate::scopes::{class_of, dotted, is_scalar, Key, Lines, Node, Param, Scope};
 use crate::source_types::Project;
 use crate::templates::{marked_in, Fields, Template};
+use crate::tied::Tied;
 use crate::types::compat::{column_literal_values, extra_literals};
 use crate::types::info::{Dict, Kind, TypeInfo};
 use crate::types::pydantic::Known;
 use crate::types::resolve::{slice_items, NoNames, Resolver};
-use crate::types::symbols::{bound_names, Source};
+use crate::types::stdlib::Version;
+use crate::types::symbols::{bound_names, Index, Source};
 use crate::types::ty::{Lit, Ty};
 use crate::unparse::unparse;
 use crate::variants::Line;
@@ -834,8 +839,8 @@ impl<'a> Module<'a, '_> {
                 continue;
             }
             let interval = untyped && param.untyped_sql_type.as_deref() == Some("INTERVAL");
-            let expected =
-                (param.python_type.as_deref()).or_else(|| interval.then_some("datetime.timedelta"));
+            let base = self.supertypes(param);
+            let expected = (base.as_deref()).or_else(|| interval.then_some("datetime.timedelta"));
             let kind = arg.kind.as_deref();
             let encoded =
                 json_codecs && matches!(param.sql_type.as_deref(), Some("JSON" | "JSONB"));
@@ -878,6 +883,12 @@ impl<'a> Module<'a, '_> {
             }
         }
         found
+    }
+
+    fn supertypes<'p>(&self, param: &'p analyzer::Param) -> Option<Cow<'p, str>> {
+        let tied = self.ctx.analyses.tied();
+        let expected = param.python_type.as_deref()?.trim_end_matches(" | None");
+        Some(tied.supertypes(expected))
     }
 
     fn composite_arg(
@@ -1149,7 +1160,7 @@ impl<'a> Module<'a, '_> {
                     continue;
                 }
                 if let Some(problem) = mismatch(
-                    param.python_type.as_deref(),
+                    self.supertypes(param).as_deref(),
                     nullable(param.nullability),
                     actual.as_deref(),
                     postgres,
@@ -1414,6 +1425,7 @@ impl<'a> Module<'a, '_> {
 
     fn values(&mut self) {
         let aliases = self.source.type_aliases();
+        let names = NewTypes::new(self.ctx.names());
         let mut shapes: HashMap<String, Option<RowShape>> = HashMap::new();
         let mut reports = Vec::new();
         for (call, row) in self.calls() {
@@ -1434,11 +1446,12 @@ impl<'a> Module<'a, '_> {
             };
             let shape = shapes
                 .entry(row.clone())
-                .or_insert_with(|| row_shape(node, row, self.source));
+                .or_insert_with(|| row_shape(node, row, self.source, &names));
             let span = (node.start().to_usize(), node.end().to_usize());
             let rules = self.run.settings.rules;
+            let tied = self.ctx.analyses.tied();
             for (rule, message) in
-                value_diagnostics(shape.as_ref(), &columns, rules, &self.ctx.type_defs)
+                value_diagnostics(shape.as_ref(), &columns, rules, &self.ctx.type_defs, tied)
             {
                 reports.push((rule, message, call.line, span));
             }
@@ -1875,6 +1888,41 @@ fn check_module(mut module: Module<'_, '_>) -> Found {
     module.ctx.finish()
 }
 
+fn defines_new_type(text: &str, schema: Option<&SchemaData>) -> bool {
+    schema.is_some_and(SchemaData::types_columns) && text.contains("NewType")
+}
+
+pub fn in_text<'o, 'a>(
+    options: &'o Options<'a>,
+    (text, version): (&str, Version),
+    index: Option<&Arc<dyn Index>>,
+    module: Option<&str>,
+) -> Cow<'o, Options<'a>> {
+    let source = defines_new_type(text, options.schema)
+        .then(|| Source::new(text, version))
+        .flatten();
+    in_module(options, source.as_ref(), index, module)
+}
+
+pub fn in_module<'o, 'a>(
+    options: &'o Options<'a>,
+    source: Option<&Source>,
+    index: Option<&Arc<dyn Index>>,
+    module: Option<&str>,
+) -> Cow<'o, Options<'a>> {
+    let defines = source.filter(|source| defines_new_type(&source.text, options.schema));
+    let own = defines.map_or_else(Vec::new, |source| {
+        Tied::new(source, options, index, module).own()
+    });
+    match own.is_empty() {
+        true => Cow::Borrowed(options),
+        false => Cow::Owned(Options {
+            own,
+            ..options.clone()
+        }),
+    }
+}
+
 /// `sqlty.core.check_source`: every diagnostic of `source` before inline suppression, by
 /// line.
 pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
@@ -1897,7 +1945,9 @@ pub fn diagnostics(source: &Arc<Source>, run: &Run<'_>) -> Found {
         })
     };
     let templates = marked_in(&facts, &types);
-    let analyses = Analyses::with_fields(options, Fields::of(&templates));
+    let options = &*in_module(options, Some(source), settings.index, settings.module);
+    let tied = Tied::new(source, options, settings.index, settings.module);
+    let analyses = Analyses::with_fields(options, Fields::of(&templates)).with_tied(Rc::new(tied));
 
     let mut base = Vec::new();
     if may_need_lexing(text, wrapper) {

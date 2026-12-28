@@ -2,7 +2,8 @@ use std::borrow::Cow;
 
 use sqlparser::ast::TrimWhereField;
 use sqlparser::ast::{
-    AccessExpr, DataType, Expr, Ident, ObjectName, Query, SelectItem, TableAlias,
+    AccessExpr, DataType, Expr, FunctionArg, Ident, ObjectName, Query, SelectItem, TableAlias,
+    TableFactor,
 };
 
 use crate::catalog::folded;
@@ -192,5 +193,13 @@ pub(super) fn split_access<'e>(
 pub(super) fn rename_columns(columns: &mut [Column], alias: &TableAlias, dialect: SqlDialect) {
     for (column, name) in columns.iter_mut().zip(&alias.columns) {
         column.name = alias_name(&name.name, dialect);
+    }
+}
+
+pub(super) fn called(factor: &TableFactor) -> Option<(&ObjectName, &[FunctionArg])> {
+    match factor {
+        TableFactor::Table { name, args, .. } => Some((name, &args.as_ref()?.args)),
+        TableFactor::Function { name, args, .. } => Some((name, args)),
+        _ => None,
     }
 }

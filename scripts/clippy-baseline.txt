@@ -129,7 +129,7 @@ rust/crates/sqlty-python/src/scan.rs clippy::indexing_slicing 39
 rust/crates/sqlty-python/src/scan.rs clippy::string_slice 7
 rust/crates/sqlty-python/src/scopes.rs clippy::indexing_slicing 3
 rust/crates/sqlty-python/src/source_types.rs clippy::disallowed_methods(hash) 1
-rust/crates/sqlty-python/src/source_types.rs clippy::indexing_slicing 4
+rust/crates/sqlty-python/src/source_types.rs clippy::indexing_slicing 3
 rust/crates/sqlty-python/src/sql_marker.rs clippy::indexing_slicing 1
 rust/crates/sqlty-python/src/sql_marker.rs clippy::string_slice 10
 rust/crates/sqlty-python/src/suppress.rs clippy::indexing_slicing 4
@@ -160,7 +160,7 @@ rust/crates/sqlty-python/src/variants.rs clippy::disallowed_methods(hash) 6
 rust/crates/sqlty-python/src/variants.rs clippy::excessive_nesting 3
 rust/crates/sqlty-python/src/variants.rs clippy::indexing_slicing 5
 rust/crates/sqlty-python/src/variants.rs clippy::iter_over_hash_type 1
-rust/crates/sqlty-python/src/variants.rs clippy::too_many_arguments 8
+rust/crates/sqlty-python/src/variants.rs clippy::too_many_arguments 6
 rust/crates/sqlty-python/src/variants.rs clippy::too_many_lines 1
 rust/crates/sqlty-python/src/wrappers.rs clippy::indexing_slicing 31
 rust/crates/sqlty-python/src/wrappers.rs clippy::string_slice 12
@@ -269,8 +269,8 @@ rust/crates/sqlty-sql/src/analyzer/tenancy.rs clippy::indexing_slicing 6
 rust/crates/sqlty-sql/src/analyzer/tenancy.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-sql/src/analyzer/tenancy.rs clippy::too_many_arguments 2
 rust/crates/sqlty-sql/src/analyzer/text_names.rs clippy::string_slice 4
-rust/crates/sqlty-sql/src/analyzer/tokens.rs clippy::indexing_slicing 6
-rust/crates/sqlty-sql/src/analyzer/tokens.rs clippy::string_slice 10
+rust/crates/sqlty-sql/src/analyzer/tokens.rs clippy::indexing_slicing 5
+rust/crates/sqlty-sql/src/analyzer/tokens.rs clippy::string_slice 9
 rust/crates/sqlty-sql/src/analyzer/type_algebra.rs clippy::indexing_slicing 5
 rust/crates/sqlty-sql/src/analyzer/versions.rs clippy::indexing_slicing 3
 rust/crates/sqlty-sql/src/analyzer/view_writes.rs clippy::too_many_arguments 1
@@ -296,7 +296,7 @@ rust/crates/sqlty-sql/src/catalog/loader.rs clippy::indexing_slicing 3
 rust/crates/sqlty-sql/src/catalog/loader.rs clippy::iter_over_hash_type 4
 rust/crates/sqlty-sql/src/catalog/loader.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/catalog/mod.rs clippy::cast_possible_truncation 2
-rust/crates/sqlty-sql/src/catalog/mod.rs clippy::disallowed_methods(hash) 3
+rust/crates/sqlty-sql/src/catalog/mod.rs clippy::disallowed_methods(hash) 2
 rust/crates/sqlty-sql/src/catalog/mod.rs clippy::indexing_slicing 8
 rust/crates/sqlty-sql/src/catalog/names.rs clippy::indexing_slicing 1
 rust/crates/sqlty-sql/src/catalog/policies.rs clippy::indexing_slicing 1
@@ -312,7 +312,7 @@ rust/crates/sqlty-sql/src/catalog/state.rs clippy::disallowed_methods(hash) 1
 rust/crates/sqlty-sql/src/catalog/state.rs clippy::iter_over_hash_type 2
 rust/crates/sqlty-sql/src/catalog/state.rs clippy::too_many_arguments 1
 rust/crates/sqlty-sql/src/ddl.rs clippy::excessive_nesting 2
-rust/crates/sqlty-sql/src/ddl.rs clippy::indexing_slicing 133
+rust/crates/sqlty-sql/src/ddl.rs clippy::indexing_slicing 124
 rust/crates/sqlty-sql/src/ddl.rs clippy::string_slice 6
 rust/crates/sqlty-sql/src/ddl.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/highlight.rs clippy::indexing_slicing 15
@@ -323,9 +323,6 @@ rust/crates/sqlty-sql/src/migrations.rs clippy::indexing_slicing 18
 rust/crates/sqlty-sql/src/migrations.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-sql/src/migrations.rs clippy::string_slice 2
 rust/crates/sqlty-sql/src/migrations.rs clippy::too_many_lines 5
-rust/crates/sqlty-sql/src/migrations/security.rs clippy::indexing_slicing 2
-rust/crates/sqlty-sql/src/migrations/security.rs clippy::too_many_lines 1
-rust/crates/sqlty-sql/src/migrations/style.rs clippy::indexing_slicing 2
 rust/crates/sqlty-sql/src/pg_input.rs clippy::indexing_slicing 4
 rust/crates/sqlty-sql/src/pg_input.rs clippy::string_slice 15
 rust/crates/sqlty-sql/src/placeholders.rs clippy::indexing_slicing 12

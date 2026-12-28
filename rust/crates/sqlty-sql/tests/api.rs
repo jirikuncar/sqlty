@@ -53,6 +53,41 @@ fn a_long_chain_of_set_operations_is_refused_without_overflowing() {
 }
 
 #[test]
+fn a_long_chain_of_operators_is_refused_without_overflowing() {
+    for next in [" + 1", "::int", " IS NULL", " IN (1)", " BETWEEN 1 AND 2"] {
+        let chain = format!("1{}", next.repeat(40_000));
+        let error = |sql: &str| analyzer::parse_error(sql, "postgres").unwrap_or_default();
+        let deep = error(&format!("SELECT * FROM (SELECT 1 WHERE f({chain})) t"));
+        assert!(deep.contains("nest"), "{next}: {deep}");
+        let broken = error(&format!("SELECT {chain} )"));
+        assert!(broken.starts_with("Expected"), "{next}: {broken}");
+    }
+}
+
+#[test]
+fn a_long_default_before_a_function_hint_does_not_overflow() {
+    let chain = format!("1{}", " + 1".repeat(40_000));
+    let function = |value: &str| {
+        format!("CREATE FUNCTION f(a INT DEFAULT {value}) RETURNS INT LANGUAGE sql COST 10 AS $$ SELECT 1 $$")
+    };
+    let typed = |value: &str| {
+        let schema = analyzer::load_schema_with_skipped(&function(value), "postgres").0;
+        let columns = analyzer::analyze_query("SELECT f()", "postgres", Some(&schema)).0;
+        columns.unwrap_or_default()[0].python_type.clone()
+    };
+    assert_eq!(typed("1").as_deref(), Some("int"));
+    assert_eq!(typed(&chain), None);
+}
+
+#[test]
+fn sql_longer_than_the_limit_is_not_parsed() {
+    let long = |spaces: usize| format!("SELECT 1{}", " ".repeat(spaces));
+    assert_eq!(analyzer::parse_error(&long(7 << 20), "postgres"), None);
+    let error = analyzer::parse_error(&long(8 << 20), "postgres");
+    assert_eq!(error.as_deref(), Some("SQL is longer than 8 MiB"));
+}
+
+#[test]
 fn a_composite_type_lists_its_fields() {
     let schema =
         analyzer::load_schema_with_skipped("CREATE TYPE pair AS (a INT, b TEXT)", "postgres").0;
@@ -66,6 +101,25 @@ fn a_composite_type_lists_its_fields() {
 }
 
 #[test]
+fn an_entry_types_a_long_chain_of_foreign_keys() {
+    let types = [("t0.id".to_string(), "app.Id".to_string())];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
+    let tables: String = (1..2000)
+        .rev()
+        .map(|n| {
+            format!(
+                "CREATE TABLE t{n} (id INT PRIMARY KEY REFERENCES t{});",
+                n - 1
+            )
+        })
+        .chain(["CREATE TABLE t0 (id INT PRIMARY KEY);".to_string()])
+        .collect();
+    let schema = analyzer::load_schema_with_overrides(&tables, "postgres", overrides).0;
+    let found = analyzer::infer_type("--sql\nSELECT id FROM t1999", "postgres", Some(&schema));
+    assert_eq!(found.as_deref(), Some("tuple[app.Id]"));
+}
+
+#[test]
 fn type_overrides_name_their_modules() {
     let types = [
         ("DATE".to_string(), "pendulum.Date".to_string()),
@@ -75,6 +129,9 @@ fn type_overrides_name_their_modules() {
     let schema =
         analyzer::load_schema_with_overrides("CREATE TABLE t (a INT)", "postgres", overrides).0;
     assert_eq!(schema.type_modules(), ["money.types", "pendulum"]);
+    assert!(schema.types_columns());
+    let columns: Vec<&str> = schema.type_overrides().column_types().collect();
+    assert_eq!(columns, ["money.types.Money"]);
     let bad = [("NOT A TYPE(".to_string(), "int".to_string())];
     let error = TypeOverrides::new(&bad, "postgres")
         .err()

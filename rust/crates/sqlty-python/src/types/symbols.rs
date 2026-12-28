@@ -1,6 +1,8 @@
 //! The names the annotations of a module go through, read from source.
 
 use foldhash::{HashMap, HashMapExt, HashSet};
+use sqlty_sql::analyzer::TypeOverrides;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use ruff_python_ast::token::TokenKind;
@@ -13,7 +15,9 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::info::{Dict, TypeInfo};
 use super::pydantic::Known;
-use super::resolve::{classify, is_name, Found, Names, Resolver, TypingAliases, TYPING_MODULES};
+use super::resolve::{
+    classify, is_name, Found, Names, Resolved, Resolver, TypingAliases, TYPING_MODULES,
+};
 use super::stdlib::Version;
 use super::ty::{Class, NewType, Ty};
 use crate::frozen::Table;
@@ -95,6 +99,12 @@ impl Source {
                 .collect()
         });
         bound.get(name).copied().unwrap_or(0)
+    }
+
+    /// Whether the module's own statements bind `name` at most once, a star import binding
+    /// any name.
+    pub fn bound_once(&self, name: &str) -> bool {
+        self.bound(name) + self.bound("*") <= 1
     }
 
     /// Whether the module may bind `name` more than once: [`Source::bound`], with a star
@@ -309,11 +319,36 @@ fn collect_classes<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, &'a
 pub trait Index: Send + Sync {
     /// The type `NAME` or `module.NAME` that `source` imports from a checked module.
     fn type_of(&self, source: &Source, dotted: &str) -> Option<Ty>;
+    /// The `NewType`s of the checked modules that `table.column` entries name.
+    fn new_types(&self, overrides: &Arc<TypeOverrides>) -> Arc<NewTypes>;
     /// The row type `NAME` or `module.NAME` that `source` imports from a checked module.
     fn row_type(&self, source: &Source, dotted: &str) -> Option<RowType>;
     /// The type the alias `NAME` or `module.NAME` that `source` imports from a checked
     /// module declares, with the source it is an expression of.
     fn type_alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Expr)>;
+}
+
+#[derive(Default)]
+pub struct NewTypes {
+    paths: BTreeMap<String, Arc<NewType>>,
+    defined: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+}
+
+impl NewTypes {
+    pub fn insert(&mut self, path: &str, ty: Arc<NewType>) {
+        let names = self.defined.entry(ty.module.clone()).or_default();
+        let paths = names.entry(ty.name.clone()).or_default();
+        paths.push(path.to_string());
+        self.paths.insert(path.to_string(), ty);
+    }
+
+    pub fn at(&self, path: &str) -> Option<&Arc<NewType>> {
+        self.paths.get(path)
+    }
+
+    pub fn defined_in(&self, module: &str) -> Option<&BTreeMap<String, Vec<String>>> {
+        self.defined.get(module)
+    }
 }
 
 /// A row type of another module, with the row types of that module, which its nested types
@@ -554,6 +589,7 @@ pub struct ModuleTypes<S = Arc<Source>> {
     module: String,
     built: Mutex<HashMap<String, Option<Ty>>>,
     imported: Mutex<HashMap<String, Option<Ty>>>,
+    aliases: Resolved,
 }
 
 impl<S: std::ops::Deref<Target = Source>> ModuleTypes<S> {
@@ -567,7 +603,12 @@ impl<S: std::ops::Deref<Target = Source>> ModuleTypes<S> {
                 .to_string(),
             built: Mutex::default(),
             imported: Mutex::default(),
+            aliases: Resolved::default(),
         }
+    }
+
+    pub(crate) fn module(&self) -> &str {
+        &self.module
     }
 
     /// Whether `name` is an alias, `NewType` or plain class of the module.
@@ -626,7 +667,7 @@ impl<S: std::ops::Deref<Target = Source>> Names for ModuleTypes<S> {
             }
             Some((Local::Alias(index), body)) => {
                 let (_, value) = type_alias(&body[index], &self.source.aliases)?;
-                Some(Found::Alias(value, text))
+                Some(Found::Alias(value, text, &self.aliases))
             }
             None => {
                 if self.source.bound(name.split('.').next().unwrap_or(name)) > 1 {

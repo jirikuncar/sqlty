@@ -1,33 +1,18 @@
+use std::borrow::Cow;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, ContextModifier, CopyTarget, Expr, Function, FunctionArg,
-    FunctionArgExpr, FunctionArguments, ObjectName, Set, SetExpr, SetSessionAuthorizationParamKind,
-    Spanned, Statement, TableFactor, Value, Visit, Visitor,
+    visit_expressions, BinaryOperator, CopySource, CopyTarget, Expr, Function, FunctionArg,
+    FunctionArguments, ObjectName, Set, SetExpr, Spanned, Statement, TableFactor, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
+use super::names::{called, object_name};
 use crate::diagnostics::Rule;
-
-const SERVER_FUNCTIONS: [&str; 13] = [
-    "dblink",
-    "dblink_exec",
-    "dblink_open",
-    "dblink_send_query",
-    "lo_export",
-    "lo_import",
-    "pg_file_rename",
-    "pg_file_unlink",
-    "pg_file_write",
-    "pg_ls_dir",
-    "pg_read_binary_file",
-    "pg_read_file",
-    "pg_stat_file",
-];
-
-const WEAK_HASHES: [&str; 2] = ["md5", "sha1"];
-
-const CREDENTIALS: [&str; 2] = ["password", "passwd"];
+use crate::rule_patterns::{
+    class, follow, given, glob, listed, scan_subject, Candidate, Conditions, Match, State, Word,
+    NESTED,
+};
 
 pub(super) const GUARDS: [&str; 8] = [
     "pg_",
@@ -40,57 +25,83 @@ pub(super) const GUARDS: [&str; 8] = [
     "sha1",
 ];
 
-pub(super) fn findings(stmt: &Statement) -> Vec<(Rule, String, Span)> {
-    let mut found = Found(Vec::new());
+type Finding = (Rule, String, Span);
+
+pub(super) fn findings(stmt: &Statement) -> Vec<Finding> {
+    let mut found = Found::default();
     let _ = stmt.visit(&mut found);
-    found.0
+    found.found.sort_by_key(|(at, _)| *at);
+    found.found.into_iter().map(|(_, found)| found).collect()
 }
 
-struct Found(Vec<(Rule, String, Span)>);
+#[derive(Default)]
+struct Found {
+    found: Vec<(usize, Finding)>,
+    visited: usize,
+    compared: Vec<Compared>,
+    closed: Option<(*const Expr, Span)>,
+}
+
+struct Compared {
+    expr: *const Expr,
+    of_left: bool,
+    state: &'static State,
+    at: usize,
+    calls: Vec<Match>,
+}
 
 impl Visitor for Found {
     type Break = ();
 
     fn pre_visit_statement(&mut self, stmt: &Statement) -> ControlFlow<()> {
         match stmt {
-            Statement::Copy { target, .. } => {
-                let how = match target {
-                    CopyTarget::Program { .. } => "runs a program on the database server",
-                    CopyTarget::File { .. } => "reads or writes a file on the database server",
-                    CopyTarget::Stdin | CopyTarget::Stdout => return ControlFlow::Continue(()),
+            Statement::Copy {
+                source, to, target, ..
+            } => {
+                let source = match source {
+                    CopySource::Table { table_name, .. } => table_name.to_string(),
+                    CopySource::Query(_) => "(...)".to_string(),
                 };
-                self.0.push((
-                    Rule::ServerAccess,
-                    format!("`COPY` {how}, with the privileges of the database: copy `FROM STDIN` or `TO STDOUT` through the driver"),
-                    stmt.span(),
-                ));
+                let mut words = vec!["copy".into(), source.into()];
+                words.push(if *to { "to" } else { "from" }.into());
+                match target {
+                    CopyTarget::Program { command } => {
+                        words.extend(["program".into(), command.into()]);
+                    }
+                    target => words.push(target.to_string().into()),
+                }
+                self.matched(words, stmt);
             }
-            Statement::Set(Set::SetRole {
-                role_name: Some(_),
-                context_modifier,
-            }) if *context_modifier != Some(ContextModifier::Local) => self.role(stmt),
-            Statement::Set(Set::SingleAssignment {
-                scope, variable, ..
-            }) if *scope != Some(ContextModifier::Local) && last(variable) == "role" => {
-                self.role(stmt);
-            }
-            Statement::Set(Set::SetSessionAuthorization(param))
-                if param.kind != SetSessionAuthorizationParamKind::Default =>
-            {
-                self.role(stmt);
+            Statement::Set(set) => {
+                let text = stmt.to_string();
+                let value = set_value(set);
+                let words = text
+                    .strip_suffix(&value)
+                    .unwrap_or(&text)
+                    .split_whitespace();
+                let words = words.chain([value.as_str()]).map(Cow::Borrowed);
+                self.matched(words.collect(), stmt);
             }
             Statement::Update(update) => {
                 for assignment in &update.assignments {
-                    self.written(&assignment.target.to_string(), &assignment.value);
+                    let column = assignment.target.to_string();
+                    if let Some(state) = assigned(&column) {
+                        self.assign(state, &column, &assignment.value);
+                    }
                 }
             }
             Statement::Insert(insert) => {
                 if let Some(SetExpr::Values(values)) =
                     insert.source.as_deref().map(|query| &*query.body)
                 {
+                    let columns = insert.columns.iter().map(object_name).enumerate();
+                    let columns: Vec<(usize, &'static State, String)> = columns
+                        .filter_map(|(at, column)| Some((at, assigned(&column)?, column)))
+                        .collect();
                     for row in &values.rows {
-                        for (column, value) in insert.columns.iter().zip(&row.content) {
-                            self.written(&last(column), value);
+                        for (at, state, column) in &columns {
+                            let value = row.content.get(*at).into_iter();
+                            value.for_each(|value| self.assign(state, column, value));
                         }
                     }
                 }
@@ -100,149 +111,236 @@ impl Visitor for Found {
         ControlFlow::Continue(())
     }
 
-    fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
-        if let TableFactor::Table {
-            name,
-            args: Some(_),
-            ..
-        } = factor
-        {
-            self.server_function(&last(name), name.span());
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        if let Expr::Function(function) = expr {
+            let have = given(NESTED, !self.compared.is_empty());
+            self.call(&function.name, arguments(function), have, expr);
         }
+        self.open(expr);
+        self.visited += 1;
         ControlFlow::Continue(())
     }
 
-    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        match expr {
-            Expr::Function(function) => {
-                let name = last(&function.name);
-                self.server_function(&name, expr.span());
-                if name == "set_config"
-                    && string_arg(function, 0).as_deref() == Some("role")
-                    && !matches!(arg(function, 2), Some(Expr::Value(value)) if value.value == Value::Boolean(true))
-                {
-                    self.0.push((
-                        Rule::SetRole,
-                        "`set_config('role', ..., false)` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or pass `true` to scope it to the transaction".to_string(),
-                        expr.span(),
-                    ));
-                }
-            }
-            Expr::BinaryOp {
-                left,
-                op: BinaryOperator::Eq | BinaryOperator::NotEq,
-                right,
-            } => {
-                for (column, value) in [(left, right), (right, left)] {
-                    if let Some(hash) = credential(column).then(|| weak_hash(value)).flatten() {
-                        self.0.push((
-                            Rule::WeakCredentialHash,
-                            format!("`{column}` is compared with `{hash}`, {WEAK}"),
-                            expr.span(),
-                        ));
-                        break;
-                    }
-                }
-            }
-            _ => {}
+    fn post_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        self.close(expr);
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
+        if let Some((name, args)) = called(factor) {
+            self.call(name, args, 0, name);
         }
         ControlFlow::Continue(())
     }
 }
-
-const WEAK: &str = "which a GPU reverses for most passwords in hours: hash it with `crypt(..., gen_salt('bf'))` or in the application with Argon2 or bcrypt";
 
 impl Found {
-    fn role(&mut self, stmt: &Statement) {
-        self.0.push((
-            Rule::SetRole,
-            format!("`{stmt}` changes the privileges of every later query on the connection, including those of other requests that reuse it: connect as the role, or `SET LOCAL ROLE` inside a transaction"),
-            stmt.span(),
-        ));
-    }
-
-    fn server_function(&mut self, name: &str, span: Span) {
-        if SERVER_FUNCTIONS.contains(&name) {
-            self.0.push((
-                Rule::ServerAccess,
-                format!("`{name}` reaches the server's files or other databases with the privileges of the database: do it in the application, which the database's privileges do not cover"),
-                span,
-            ));
+    fn open(&mut self, expr: &Expr) {
+        if let Some((state, of_left)) = compared(expr) {
+            self.compared.push(Compared {
+                expr,
+                of_left,
+                state,
+                at: self.visited,
+                calls: Vec::new(),
+            });
         }
     }
 
-    fn written(&mut self, column: &str, value: &Expr) {
-        if let Some(hash) = credential_name(column).then(|| weak_hash(value)).flatten() {
-            self.0.push((
-                Rule::WeakCredentialHash,
-                format!("`{column}` is written as `{hash}`, {WEAK}"),
-                value.span(),
-            ));
+    fn close(&mut self, expr: &Expr) {
+        let done = self.compared.pop_if(|open| std::ptr::eq(open.expr, expr));
+        let done = done.filter(|done| !done.calls.is_empty());
+        if let (Some(done), Expr::BinaryOp { left, right, .. }) = (done, expr) {
+            if let Some(outer) = self.compared.last_mut() {
+                merge(&mut outer.calls, done.calls.clone());
+            }
+            let column = if done.of_left { left } else { right }.to_string();
+            let found = completed(done.state, ["compare", &column, "", ""], done.calls);
+            let found: Vec<Match> = found.collect();
+            let span = self.span(expr);
+            self.report(done.at, found, || span);
         }
+    }
+
+    fn span(&mut self, expr: &Expr) -> Span {
+        let (mut left, mut span) = (expr, Span::empty());
+        let start = loop {
+            match (self.closed, inner(left)) {
+                (Some((closed, start)), _) if std::ptr::eq(closed, left) => break start,
+                (_, Some((next, right))) => {
+                    left = next;
+                    span = span.union_opt(&right.map(Expr::span));
+                }
+                _ => break left.span(),
+            }
+        };
+        let span = span.union(&start);
+        self.closed = Some((expr, span));
+        span
+    }
+
+    fn matched(&mut self, words: Vec<Cow<str>>, stmt: &Statement) {
+        let state = scan_subject(words.iter().map(|word| &**word));
+        let candidate = Candidate::new(words, 0);
+        self.report(self.visited, state.matches(&candidate), || stmt.span());
+    }
+
+    fn report(
+        &mut self,
+        at: usize,
+        found: impl IntoIterator<Item = Match>,
+        span: impl Fn() -> Span,
+    ) {
+        let found = found.into_iter();
+        self.found
+            .extend(found.map(|found| (at, (found.rule, found.message, span()))));
+    }
+
+    fn call(
+        &mut self,
+        name: &ObjectName,
+        args: &[FunctionArg],
+        have: Conditions,
+        source: &impl Spanned,
+    ) {
+        let (nested, found): (Vec<Match>, Vec<Match>) = calls(name, args, have)
+            .into_iter()
+            .partition(|found| found.nested);
+        if let Some(open) = self.compared.last_mut() {
+            merge(&mut open.calls, nested);
+        }
+        self.report(self.visited, found, || source.span());
+    }
+
+    fn assign(&mut self, state: &'static State, column: &str, value: &Expr) {
+        let mut nested = Vec::new();
+        let _ = visit_expressions(value, |expr| {
+            if let Expr::Function(function) = expr {
+                let mut found = calls(&function.name, arguments(function), NESTED);
+                found.retain(|found| found.nested);
+                merge(&mut nested, found);
+            }
+            ControlFlow::<()>::Continue(())
+        });
+        let found = completed(state, ["assign", column, "=", ""], nested);
+        self.report(self.visited, found, || value.span());
     }
 }
 
-fn last(name: &ObjectName) -> String {
-    name.0
-        .last()
-        .and_then(|part| part.as_ident())
-        .map(|ident| ident.value.to_lowercase())
-        .unwrap_or_default()
-}
-
-fn credential(expr: &Expr) -> bool {
+fn inner(expr: &Expr) -> Option<(&Expr, Option<&Expr>)> {
     match expr {
-        Expr::Identifier(ident) => credential_name(&ident.value),
-        Expr::CompoundIdentifier(parts) => parts
-            .last()
-            .is_some_and(|part| credential_name(&part.value)),
-        _ => false,
+        Expr::BinaryOp { left, right, .. }
+        | Expr::IsDistinctFrom(left, right)
+        | Expr::IsNotDistinctFrom(left, right)
+        | Expr::AnyOp { left, right, .. }
+        | Expr::AllOp { left, right, .. } => Some((left, Some(right))),
+        Expr::Nested(expr)
+        | Expr::IsTrue(expr)
+        | Expr::IsNotTrue(expr)
+        | Expr::IsFalse(expr)
+        | Expr::IsNotFalse(expr)
+        | Expr::IsNull(expr)
+        | Expr::IsNotNull(expr)
+        | Expr::IsUnknown(expr)
+        | Expr::IsNotUnknown(expr)
+        | Expr::IsJson { expr, .. }
+        | Expr::IsNormalized { expr, .. } => Some((expr, None)),
+        _ => None,
     }
 }
 
-fn credential_name(name: &str) -> bool {
-    let name = name.to_lowercase();
-    CREDENTIALS.iter().any(|word| name.contains(word))
+fn arguments(function: &Function) -> &[FunctionArg] {
+    match &function.args {
+        FunctionArguments::List(list) => &list.args,
+        _ => &[],
+    }
 }
 
-fn weak_hash(expr: &Expr) -> Option<String> {
-    let mut hash = None;
-    let _ = visit_expressions(expr, |expr| {
-        if let Expr::Function(function) = expr {
-            let name = last(&function.name);
-            if WEAK_HASHES.contains(&name.as_str()) {
-                hash = Some(format!("{name}()"));
-                return ControlFlow::Break(());
-            }
-            let algorithm = string_arg(function, 1).map(|algorithm| algorithm.to_lowercase());
-            if let Some(algorithm) =
-                algorithm.filter(|a| name == "digest" && WEAK_HASHES.contains(&a.as_str()))
-            {
-                hash = Some(format!("digest(..., '{algorithm}')"));
-                return ControlFlow::Break(());
-            }
+fn calls(name: &ObjectName, args: &[FunctionArg], have: Conditions) -> Vec<Match> {
+    let ident = name.0.last().and_then(|part| part.as_ident());
+    let name = ident.map_or("", |ident| &ident.value);
+    const OPEN: usize = class("(");
+    const COMMA: usize = class(",");
+    let mut state = follow([class("function"), class(name)]);
+    if !state.may_match(have) {
+        return Vec::new();
+    }
+    for (at, arg) in args.iter().enumerate() {
+        state = state.after(if at == 0 { OPEN } else { COMMA });
+        state = state.after(Word::of(arg).class());
+    }
+    state = args.first().map_or(state.after(OPEN), |_| state);
+    state = state.after(class(")"));
+    if !state.matched(have) {
+        return Vec::new();
+    }
+    let reads = state.reads(have);
+    let mut words: Vec<Cow<str>> = vec!["function".into(), name.into()];
+    for (at, arg) in args.iter().enumerate() {
+        words.push(if at == 0 { "(" } else { "," }.into());
+        let text = (words.len() < reads).then(|| arg.to_string());
+        words.push(text.unwrap_or_default().into());
+    }
+    words.push(")".into());
+    state.matches(&Candidate::new(words, have)).collect()
+}
+
+fn merge(calls: &mut Vec<Match>, later: Vec<Match>) {
+    for call in later {
+        if calls.iter().all(|known| known.rule != call.rule) {
+            calls.push(call);
         }
-        ControlFlow::Continue(())
-    });
-    hash
+    }
 }
 
-fn arg(function: &Function, at: usize) -> Option<&Expr> {
-    let FunctionArguments::List(list) = &function.args else {
+fn assigned(column: &str) -> Option<&'static State> {
+    let state = follow([class("assign"), class(glob(column)), class("="), 0]);
+    state.matched(0).then_some(state)
+}
+
+fn compared(expr: &Expr) -> Option<(&'static State, bool)> {
+    let Expr::BinaryOp { left, op, right } = expr else {
         return None;
     };
-    match list.args.get(at)? {
-        FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) => Some(expr),
-        _ => None,
-    }
+    let operator = match op {
+        BinaryOperator::Eq => "=",
+        BinaryOperator::NotEq => "<>",
+        _ => return None,
+    };
+    [(left, true), (right, false)]
+        .into_iter()
+        .find_map(|(side, of_left)| {
+            let name = match &**side {
+                Expr::Identifier(ident) => &ident.value,
+                Expr::CompoundIdentifier(parts) => &parts.last()?.value,
+                _ => return None,
+            };
+            let state = follow([class("compare"), class(glob(name)), class(operator), 0]);
+            state.matched(0).then_some((state, of_left))
+        })
 }
 
-fn string_arg(function: &Function, at: usize) -> Option<String> {
-    match arg(function, at)? {
-        Expr::Value(value) => match &value.value {
-            Value::SingleQuotedString(text) => Some(text.to_lowercase()),
-            _ => None,
-        },
-        _ => None,
+fn completed<'w>(
+    state: &'static State,
+    words: [&'w str; 4],
+    calls: Vec<Match>,
+) -> impl Iterator<Item = Match> + 'w {
+    calls.into_iter().filter_map(move |call| {
+        let mut candidate = Candidate::new(words.map(Cow::Borrowed).to_vec(), 0);
+        candidate.given = call.message.into();
+        let mut found = state.matches(&candidate);
+        found.find(|found| found.rule == call.rule)
+    })
+}
+
+fn set_value(set: &Set) -> String {
+    match set {
+        Set::SetRole {
+            role_name: Some(role),
+            ..
+        } => role.to_string(),
+        Set::SingleAssignment { values, .. } => listed(values, ", "),
+        Set::SetSessionAuthorization(param) => param.to_string(),
+        _ => "NONE".to_string(),
     }
 }

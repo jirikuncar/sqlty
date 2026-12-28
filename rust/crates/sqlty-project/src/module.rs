@@ -171,7 +171,7 @@ pub fn fix(
     checker: &Checker<'_>,
     settings: &FileSettings,
 ) -> String {
-    let options = &checker.options;
+    let options = &*check::in_module(&checker.options, parsed, checker.types.as_ref(), module);
     let fixed = fixer::fix_module(
         text,
         parsed,
@@ -191,8 +191,10 @@ pub fn rewrite(
     module: Option<&str>,
 ) -> String {
     let reader = FieldReader::new(settings.version, checker.helpers, module);
-    let rewritten = rewriter::rewrite_module(text, &checker.options, false, &reader.read(text));
-    typed(text, rewritten, &checker.options, settings)
+    let read = (text, settings.version);
+    let options = &*check::in_text(&checker.options, read, checker.types.as_ref(), module);
+    let rewritten = rewriter::rewrite_module(text, options, false, &reader.read(text));
+    typed(text, rewritten, options, settings)
 }
 
 /// `text` as `sqlty strip` writes it.
@@ -317,7 +319,11 @@ fn typed(text: &str, changed: String, options: &Options<'_>, settings: &FileSett
         settings.import_style.as_deref(),
         false,
     );
-    let Ok(options) = typing else { return changed };
+    let Ok(typing) = typing else { return changed };
+    let options = Options {
+        own: options.own.clone(),
+        ..typing
+    };
     let mut changed = changed;
     if changed != text {
         changed =

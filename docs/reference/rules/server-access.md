@@ -13,11 +13,9 @@ Default severity: **ignore**
 
 ## What it does
 
-Reports a query that calls `pg_read_file`, `pg_read_binary_file`, `pg_ls_dir`,
-`pg_stat_file`, `lo_import`, `lo_export`, the `adminpack` functions `pg_file_write`, `pg_file_rename`
-and `pg_file_unlink`, or `dblink`, `dblink_exec`, `dblink_open` and
-`dblink_send_query`, in an expression or in `FROM`; and a `COPY` from or to a program
-or a server file.
+Reports a query that calls, in an expression or in `FROM`, a function that reads or
+writes files of the server, such as `pg_read_file`, or that reaches another database,
+such as `dblink`; and a `COPY` from or to a program or a server file.
 [CWE-73](https://cwe.mitre.org/data/definitions/73.html): external control of file
 name or path.
 
@@ -34,6 +32,19 @@ q = SQL[tuple[str | None]]("--sql\nSELECT pg_read_file('/etc/passwd')")
 # error: [server-access] "`COPY` runs a program on the database server, with the privileges of the database: copy `FROM STDIN` or `TO STDOUT` through the driver"
 c = SQL("--sql\nCOPY users FROM PROGRAM 'curl https://example.com/users.csv'")
 ```
+
+<!-- generated:patterns -->
+## What it matches
+
+Of those that fit the same part of the SQL, the first is reported:
+
+- `COPY <source> FROM PROGRAM <command>` or `COPY <source> TO PROGRAM <command>`
+- `COPY <source> FROM <file>` or `COPY <source> TO <file>`
+    - `<file>` is not `STDIN` or `STDOUT`
+- a call `<name>(...)`
+    - `<name>` is `dblink`, `dblink_exec`, `dblink_open`, `dblink_send_query`, `lo_export`, `lo_import`, `pg_file_rename`, `pg_file_unlink`, `pg_file_write`, `pg_ls_dir`, `pg_read_binary_file`, `pg_read_file` or `pg_stat_file`
+
+<!-- /generated:patterns -->
 
 ## Why is this bad?
 

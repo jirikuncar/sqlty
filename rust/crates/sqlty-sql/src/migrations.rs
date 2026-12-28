@@ -18,10 +18,11 @@
 
 mod dynamic_execute;
 mod locks;
-mod security;
-mod style;
+mod sections;
+pub(crate) mod subjects;
 pub(crate) mod volatility;
 
+use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::ops::ControlFlow;
 
@@ -41,10 +42,12 @@ use crate::analyzer::ast::conjuncts;
 use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::{fold, is_key};
 use crate::ddl::{self, RowEvents, Statement as Raw};
+use crate::rule_patterns::{self, given, Candidate, Conditions};
 use locks::{Lazy, Locks, Mode, On};
 use volatility::Volatility;
 
 pub use crate::finding::Finding;
+pub use sections::{up_sections, MigrationTool};
 pub use sqlty_rules::Rule;
 
 const SERIAL: [&str; 6] = [
@@ -57,19 +60,41 @@ const SERIAL: [&str; 6] = [
 ];
 
 /// The findings of each of `files`, the migrations of the new schema in the order they run,
-/// for the statements `baseline` does not have.
+/// for the statements `baseline` does not have. Down sections ([`up_sections`]) are not read.
 pub fn check(baseline: &str, files: &[&str]) -> Vec<Vec<Finding>> {
-    let files: Vec<(&str, Option<&str>)> = files.iter().map(|sql| (*sql, None)).collect();
+    let files: Vec<Migration> = files.iter().map(|sql| Migration::new(sql)).collect();
     check_with(baseline, &files, &[])
 }
 
-/// [`check`] with the longest `lock_timeout` each file may set, such as `"2s"`: a longer one
-/// counts as unset. `writers` are the queries of the code deployed with the migrations, as
-/// `(label, sql)`: a backfill of a column some `INSERT` or `UPDATE` among them does not write
-/// is reported, naming the first by label.
+/// A migration file and how it is judged.
+#[derive(Clone, Copy)]
+pub struct Migration<'a> {
+    /// The SQL of the file.
+    pub sql: &'a str,
+    /// The longest `lock_timeout` it may set, such as `"2s"`: a longer one counts as unset.
+    pub lock_timeout_max: Option<&'a str>,
+    /// The tool that runs it, when it carries no goose or dbmate marker.
+    pub tool: Option<MigrationTool>,
+}
+
+impl<'a> Migration<'a> {
+    /// `sql` with no `lock_timeout` maximum and no configured tool.
+    #[must_use]
+    pub fn new(sql: &'a str) -> Self {
+        Migration {
+            sql,
+            lock_timeout_max: None,
+            tool: None,
+        }
+    }
+}
+
+/// [`check`] with the settings of each file. `writers` are the queries of the code deployed
+/// with the migrations, as `(label, sql)`: a backfill of a column some `INSERT` or `UPDATE`
+/// among them does not write is reported, naming the first by label.
 pub fn check_with(
     baseline: &str,
-    files: &[(&str, Option<&str>)],
+    files: &[Migration],
     writers: &[(String, String)],
 ) -> Vec<Vec<Finding>> {
     let mut model = Model::default();
@@ -84,7 +109,7 @@ pub fn check_with(
             model.writers.entry(write.table).or_default().push(writer);
         }
     }
-    for stmt in ddl::statements(baseline, false) {
+    for stmt in ddl::statements(&up_sections(baseline), false) {
         model.record_trigger(&stmt);
         model.record_function(&stmt);
         *model.applied.entry(stmt.normalized()).or_default() += 1;
@@ -94,10 +119,7 @@ pub fn check_with(
             model.apply(&parsed, &likes);
         }
     }
-    files
-        .iter()
-        .map(|(sql, max)| model.file(sql, *max))
-        .collect()
+    files.iter().map(|file| model.file(file)).collect()
 }
 
 #[derive(Default)]
@@ -176,6 +198,9 @@ struct Check {
 struct Session<'a> {
     max_timeout: Option<&'a str>,
     transaction: bool,
+    opened: bool,
+    remedy: Option<&'static str>,
+    one_query: Option<&'static str>,
     lock_timeout: Option<String>,
     local_timeout: Option<String>,
     reported_timeout: bool,
@@ -188,27 +213,26 @@ struct Session<'a> {
 }
 
 impl Model {
-    fn file(&mut self, sql: &str, max_timeout: Option<&str>) -> Vec<Finding> {
+    fn file(&mut self, file: &Migration) -> Vec<Finding> {
+        let up = up_sections(file.sql);
+        let sql = &*up;
+        let mut sections = sections::sections(file.sql, sql, file.tool)
+            .into_iter()
+            .peekable();
         let mut found = Vec::new();
         let mut session = Session {
-            max_timeout,
+            max_timeout: file.lock_timeout_max,
             ..Session::default()
         };
         let mut dropped_actions = Vec::new();
         let spanned = ddl::statements(sql, false);
         for (span, stmt) in spanned.filter_map(|s| Some((s.range_in(sql)?, s))) {
-            let tokens: Vec<String> = stmt.tokens().iter().map(|t| t.to_lowercase()).collect();
-            let open = session.transaction;
-            if session.track(&tokens) {
-                if open && !session.transaction {
-                    let dropped = session.dropped_keys.drain(..).map(|(_, finding)| finding);
-                    if !matches!(
-                        tokens.first().map(String::as_str),
-                        Some("rollback" | "abort")
-                    ) {
-                        found.extend(dropped);
-                    }
-                }
+            while let Some(section) = sections.next_if(|section| section.start <= span.start) {
+                found.extend(session.start(&section));
+            }
+            let written = stmt.tokens();
+            let tokens: Vec<String> = written.iter().map(|t| t.to_lowercase()).collect();
+            if session.track(&tokens, &mut found) {
                 continue;
             }
             let new = match self.applied.get_mut(&stmt.normalized()) {
@@ -223,9 +247,15 @@ impl Model {
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
             if new {
+                let from = found.len();
                 found.extend(dynamic_execute::judge(&stmt, &span));
-                found.extend(style::judge(&stmt, parsed.as_ref(), sql, &span, &tokens));
-                found.extend(security::judge(parsed.as_ref(), &tokens, &span));
+                found.extend(subjects::judge(
+                    &stmt,
+                    parsed.as_ref(),
+                    sql,
+                    &span,
+                    &written,
+                ));
                 let mut report = |rule: Rule, message: String| {
                     found.push(Finding {
                         rule,
@@ -246,9 +276,9 @@ impl Model {
                     Some(parsed) => self.judge(parsed, &locks, &mut report),
                     None => self.judge_tokens(&stmt, &tokens, &locks, &mut report),
                 };
-                let used = stmt
-                    .tokens()
-                    .into_iter()
+                let used = written
+                    .iter()
+                    .copied()
                     .filter_map(|value| Some((value, session.added_values.get(value)?)))
                     .flat_map(|(value, added)| added.iter().map(move |(at, ty)| (*at, value, ty)))
                     .filter(|(_, value, ty)| self.uses_value(&stmt, value, ty))
@@ -257,19 +287,25 @@ impl Model {
                 if let Some((at, value, ty)) = used {
                     let added = session.added_values.entry(value.clone()).or_default();
                     added.retain(|(added, _)| *added != at);
+                    let fix = match session.remedy {
+                        Some(_) => "use it in the next migration",
+                        None => "`COMMIT` after `ADD VALUE`",
+                    };
                     report(
                         Rule::EnumValueInTransaction,
                         format!(
-                            "{value} was added to `{ty}` in this transaction: PostgreSQL refuses a new enum value until the transaction that added it commits, so `COMMIT` after `ADD VALUE`"
+                            "{value} was added to `{ty}` in this transaction: PostgreSQL refuses a new enum value until the transaction that added it commits, so {fix}"
                         ),
                     );
                 }
                 if let Some(command) = judged.refused.filter(|_| session.transaction) {
+                    let tail = match session.remedy {
+                        Some(remedy) => format!(", and {remedy}"),
+                        None => ": run it in a migration without one".to_string(),
+                    };
                     report(
                         Rule::ConcurrentlyInTransaction,
-                        format!(
-                            "PostgreSQL refuses `{command}` inside a transaction block: run it in a migration without one"
-                        ),
+                        format!("PostgreSQL refuses `{command}` inside a transaction block{tail}"),
                     );
                 }
                 if judged.strong_lock && !session.reported_timeout {
@@ -284,6 +320,13 @@ impl Model {
                     .filter(|(table, _)| session.held.holds(table))
                 {
                     let referenced = self.referenced_by(&table, &constraint);
+                    let (until, fix) = match session.remedy {
+                        Some(_) => (
+                            "the migration ends",
+                            "`VALIDATE CONSTRAINT` in the next migration",
+                        ),
+                        None => ("`COMMIT`", "`COMMIT` before `VALIDATE CONSTRAINT`"),
+                    };
                     let about: Vec<&str> = [Some(table.as_str()), referenced]
                         .into_iter()
                         .flatten()
@@ -291,7 +334,7 @@ impl Model {
                     report(
                         Rule::ConstraintScan,
                         format!(
-                            "{} until `COMMIT`, through the scan that validates `{constraint}`: `COMMIT` before `VALIDATE CONSTRAINT`",
+                            "{} until {until}, through the scan that validates `{constraint}`: {fix}",
                             session.held.about(&about)
                         ),
                     );
@@ -303,10 +346,14 @@ impl Model {
                     }
                     if before > 0 && session.held.tables() > before && !session.reported_tables {
                         session.reported_tables = true;
+                        let (until, per) = match session.remedy {
+                            Some(_) => ("the migration ends", "migration"),
+                            None => ("`COMMIT`", "transaction"),
+                        };
                         report(
                             Rule::MultiTableLock,
                             format!(
-                                "{} until `COMMIT`: queries of any of them now wait for all of them; change one table per transaction",
+                                "{} until {until}: queries of any of them now wait for all of them; change one table per {per}",
                                 session.held.describe()
                             ),
                         );
@@ -340,10 +387,14 @@ impl Model {
                     }
                     if session.held.holds(&table) && !session.reported_backfill {
                         session.reported_backfill = true;
+                        let (until, fix) = match session.remedy {
+                            Some(_) => ("the migration ends", "backfill in the next migration"),
+                            None => ("`COMMIT`", "`COMMIT` the schema change first"),
+                        };
                         report(
                             Rule::LockedBackfill,
                             format!(
-                                "{} until `COMMIT`, through the whole backfill: `COMMIT` the schema change first",
+                                "{} until {until}, through the whole backfill: {fix}",
                                 session.held.about(&[&table])
                             ),
                         );
@@ -397,6 +448,7 @@ impl Model {
                     }
                     self.created.insert(created);
                 }
+                session.advise(parsed.as_ref(), found.get_mut(from..).unwrap_or_default());
             }
             if let Some(filled) = parsed.as_ref().and_then(filled) {
                 if !self.temporary.contains(&filled) {
@@ -1552,13 +1604,19 @@ impl Model {
         report: &mut impl FnMut(Rule, String),
     ) -> Judged {
         let new = self.created.contains(&index.table);
-        if index.concurrently && index.if_not_exists && !new {
-            report(
-                Rule::ConcurrentIndexIfNotExists,
-                format!(
-                    "a failed `CREATE INDEX CONCURRENTLY` leaves an invalid index on `{written}`, and `IF NOT EXISTS` then skips building it again: `DROP INDEX CONCURRENTLY IF EXISTS` first and create it without `IF NOT EXISTS`"
-                ),
-            );
+        if index.concurrently && index.if_not_exists {
+            let words = [
+                "create",
+                "index",
+                "concurrently",
+                "if",
+                "not",
+                "exists",
+                "on",
+                written,
+            ];
+            let have = given(rule_patterns::EXISTING, !new);
+            matched(words.map(Cow::Borrowed).to_vec(), have, report);
         }
         let waits = !index.concurrently && !new;
         if waits && !self.partition_keys.contains_key(&index.table) {
@@ -1659,19 +1717,16 @@ impl Model {
                     let table = key(&target.name);
                     self.referenced.contains(&table) || !self.tables.contains(&table)
                 });
-                if !created && referenced && truncate.cascade == Some(CascadeOption::Cascade) {
-                    let names: Vec<String> = truncate
+                if truncate.cascade == Some(CascadeOption::Cascade) {
+                    let names: Vec<&ObjectName> = truncate
                         .table_names
                         .iter()
-                        .map(|target| format!("`{}`", target.name))
+                        .map(|target| &target.name)
                         .collect();
-                    report(
-                        Rule::TruncateCascade,
-                        format!(
-                            "`TRUNCATE ... CASCADE` also empties every table with a foreign key to {}, and the tables that reference those: truncate the tables by name",
-                            names.join(", ")
-                        ),
-                    );
+                    let tables = rule_patterns::listed(&names, "`, `");
+                    let words = vec!["truncate".into(), tables.into(), "cascade".into()];
+                    let have = given(rule_patterns::REFERENCED, !created && referenced);
+                    matched(words, have, report);
                 }
                 Judged::strong_unless(created)
             }
@@ -1832,16 +1887,19 @@ impl Model {
                     ),
                 );
             }
-            AlterTableOperation::DisableTrigger { name }
-                if name.value.eq_ignore_ascii_case("all")
-                    && (self.referencing.contains(table) || !self.tables.contains(table)) =>
-            {
-                report(
-                    Rule::DisableTriggerAll,
-                    format!(
-                        "`DISABLE TRIGGER ALL` also turns off the foreign key checks of `{written}`: rows written meanwhile are never checked; disable `USER` triggers or name them"
-                    ),
-                );
+            AlterTableOperation::DisableTrigger { name } => {
+                let (table_name, trigger) = (written.to_string(), name.to_string());
+                let words = [
+                    "alter",
+                    "table",
+                    &table_name,
+                    "disable",
+                    "trigger",
+                    &trigger,
+                ];
+                let referencing = self.referencing.contains(table) || !self.tables.contains(table);
+                let have = given(rule_patterns::REFERENCING, referencing);
+                matched(words.map(Cow::Borrowed).to_vec(), have, report);
             }
             _ => {}
         }
@@ -1942,6 +2000,13 @@ impl Model {
     }
 }
 
+fn matched(words: Vec<Cow<str>>, have: Conditions, report: &mut impl FnMut(Rule, String)) {
+    let state = rule_patterns::scan_statement(words.iter().map(|word| &**word));
+    for found in state.matches(&Candidate::new(words, have)) {
+        report(found.rule, found.message);
+    }
+}
+
 impl Session<'_> {
     fn missing_timeout(&self, locks: &Lazy) -> Option<String> {
         let message = match self.local_timeout.as_ref().or(self.lock_timeout.as_ref()) {
@@ -1961,17 +2026,59 @@ impl Session<'_> {
         })
     }
 
-    fn track(&mut self, tokens: &[String]) -> bool {
+    fn advise(&self, parsed: Option<&Statement>, found: &mut [Finding]) {
+        if !self.transaction || matches!(parsed, Some(Statement::RefreshMaterializedView(_))) {
+            return;
+        }
+        let advice = match self.remedy {
+            Some(remedy) => format!(", but {remedy}"),
+            None => "; `CONCURRENTLY` needs a migration without a transaction".to_string(),
+        };
+        for finding in found
+            .iter_mut()
+            .filter(|finding| finding.rule == Rule::MissingConcurrently)
+        {
+            finding.message.push_str(&advice);
+        }
+    }
+
+    fn start(&mut self, section: &sections::Section) -> Vec<Finding> {
+        let one_query = section.remedy.filter(|_| section.one_query);
+        if section.sent_together && self.opened {
+            self.remedy = self.remedy.filter(|_| self.remedy != self.one_query);
+            self.one_query = one_query;
+            return Vec::new();
+        }
+        let dropped = self.end();
+        self.transaction = section.transaction;
+        self.opened = section.transaction && !section.one_query;
+        self.remedy = section.remedy;
+        self.one_query = one_query;
+        dropped
+    }
+
+    fn end(&mut self) -> Vec<Finding> {
+        self.opened = false;
+        (self.transaction, self.remedy) = (self.one_query.is_some(), self.one_query);
+        self.local_timeout = None;
+        self.added_values.clear();
+        self.held.clear();
+        (self.reported_tables, self.reported_backfill) = (false, false);
+        self.dropped_keys
+            .drain(..)
+            .map(|(_, finding)| finding)
+            .collect()
+    }
+
+    fn track(&mut self, tokens: &[String], found: &mut Vec<Finding>) -> bool {
         let words: Vec<&str> = tokens.iter().map(String::as_str).collect();
         match words.as_slice() {
-            ["begin", ..] | ["start", "transaction", ..] => self.transaction = true,
-            ["rollback", "to", ..] | ["release" | "savepoint", ..] => {}
-            ["commit" | "end" | "rollback" | "abort", ..] => {
-                (self.transaction, self.local_timeout) = (false, None);
-                self.added_values.clear();
-                self.held.clear();
-                (self.reported_tables, self.reported_backfill) = (false, false);
+            ["begin", ..] | ["start", "transaction", ..] => {
+                (self.transaction, self.opened) = (true, true);
             }
+            ["rollback", "to", ..] | ["release" | "savepoint", ..] => {}
+            ["rollback" | "abort", ..] => drop(self.end()),
+            ["commit" | "end", ..] => found.extend(self.end()),
             ["reset", "lock_timeout" | "all"] => {
                 (self.lock_timeout, self.local_timeout) = (None, None);
             }
@@ -2179,7 +2286,10 @@ fn parse(stmt: &Raw) -> Option<(Statement, Vec<String>)> {
         .is_create_table()
         .then(|| stmt.without_like(false))
         .flatten()
-        .unwrap_or_else(|| (stmt.sql(), Vec::new()));
+        .map_or_else(
+            || (stmt.sql(), Vec::new()),
+            |(sql, likes)| (Cow::Owned(sql), likes),
+        );
     let parsed = parse_ddl(&sql, SqlDialect::POSTGRES)?.into_iter().next()?;
     let likes = likes.iter().map(|(_, parts)| unqualified(parts)).collect();
     Some((parsed, likes))
