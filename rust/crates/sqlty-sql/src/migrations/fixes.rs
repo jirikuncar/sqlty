@@ -68,7 +68,9 @@ impl Fixer<'_> {
             concurrent |= finding.rule == Rule::MissingConcurrently && !finding.fix.is_empty();
         }
         session.reported_timeout = session.reported_timeout.or(timeout);
-        if !waits || (concurrent && timeout.is_none()) {
+        let mut own = found.iter().skip(from);
+        let alone = session.lone_query && own.any(|own| own.rule == Rule::MissingConcurrently);
+        if !waits || alone || (concurrent && timeout.is_none()) {
             return;
         }
         let reported = session.reported_timeout.and_then(|at| found.get_mut(at));
@@ -95,8 +97,8 @@ impl Fixer<'_> {
         let named = self.words.get(at..)?;
         let single = !named.iter().any(|(_, word)| *word == ",");
         let index = token_name(&texts(named), &[], &["restrict"]);
-        let table = self.model.index_tables.get(&index);
-        let partitioned = table.is_some_and(|t| self.model.partition_keys.contains_key(t));
+        let table = self.model.index_tables.get(&index)?;
+        let partitioned = self.model.partition_keys.contains_key(table);
         let cascades = self.is(self.words.len() - 1, "cascade");
         let edit = self.insert_after(1, &self.cased(" CONCURRENTLY"))?;
         (single && !partitioned && !cascades).then(|| vec![edit])
@@ -118,8 +120,15 @@ impl Fixer<'_> {
         let on = usize::from(self.is(at + 5, "only"));
         let rest = texts(self.words.get(at + 5 + on..)?);
         let table = token_name(&rest, &[], &["using", "("]);
-        let known = qualify(&table, &fold_token(name));
-        if session.lone_query || self.model.index_tables.contains_key(&known) {
+        let known = self
+            .model
+            .index_tables
+            .contains_key(&qualify(&table, &fold_token(name)));
+        if session.lone_query
+            || known
+            || self.model.doubted.contains(&table)
+            || !self.is(at + 4, "on")
+        {
             return None;
         }
         let dot = rest.iter().take(4).rposition(|word| *word == ".");
@@ -200,6 +209,12 @@ impl Fixer<'_> {
         let mut tables: Vec<String> = names.map(|target| key(&target.name)).collect();
         let named = tables.len();
         self.model.cascade(&mut tables);
+        if tables
+            .iter()
+            .any(|table| self.model.doubted.contains(table))
+        {
+            return None;
+        }
         let cascade = self.words.len().checked_sub(1)?;
         let identity = 2 * usize::from(self.is(cascade - 1, "identity"));
         let added = tables.iter().skip(named);
@@ -267,7 +282,8 @@ impl Fixer<'_> {
             at -= space.len() + comment.len();
             let from = self.sql.get(..at)?.rfind('\n').map_or(0, |n| n + 1);
             let alone = self.sql.get(from..at)?.trim().is_empty();
-            let marks = comment.contains("+goose") || comment.starts_with("-- no-transaction");
+            let marks = comment.trim_start_matches(['-', ' ']).starts_with('+')
+                || comment.starts_with("-- no-transaction");
             if space.matches('\n').count() != 1 || !comment.starts_with("--") || !alone || marks {
                 break;
             }

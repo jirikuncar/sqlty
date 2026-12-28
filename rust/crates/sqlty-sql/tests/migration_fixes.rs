@@ -5,10 +5,15 @@ use sqlty_sql::migrations::{check_with, Migration, MigrationTool, Rule};
 const BASELINE: &str = "CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT);
 CREATE TABLE \"order\" (id BIGINT PRIMARY KEY, user_id BIGINT REFERENCES users (id));
 CREATE TABLE visits (id BIGINT, at DATE) PARTITION BY RANGE (at);
-CREATE INDEX visits_at ON visits (at);";
+CREATE INDEX visits_at ON visits (at);
+CREATE INDEX users_id ON users (id);";
 
 fn fixed_with(file: Migration, only: Option<Rule>) -> String {
-    let mut edits: Vec<_> = check_with(BASELINE, &[file], &[])
+    fixed_after(BASELINE, file, only)
+}
+
+fn fixed_after(baseline: &str, file: Migration, only: Option<Rule>) -> String {
+    let mut edits: Vec<_> = check_with(baseline, &[file], &[])
         .remove(0)
         .into_iter()
         .filter(|found| only.is_none_or(|rule| rule == found.rule))
@@ -75,6 +80,7 @@ fn a_timeout_goes_above_the_comments_of_its_statement() {
         ("", ""),
         ("-- +goose NO TRANSACTION\n-- +goose Up\n", ""),
         ("-- +goose Up\n", "-- a\n-- b\n"),
+        ("-- +migrate Up\n", "-- a\n"),
         ("-- +goose Up\n-- +goose StatementBegin\n", "-- a\n"),
         ("SELECT 1; -- one\n", "  -- a\n"),
         ("SELECT 1; /* one */\n", ""),
@@ -186,8 +192,8 @@ fn names_and_options_are_kept_as_written() {
         ("TRUNCATE users * CASCADE;", "TRUNCATE users *, \"order\";"),
         ("ALTER TABLE users ADD CHECK (id > 0)", "ALTER TABLE users ADD CHECK (id > 0)"),
         (
-            "DROP INDEX IF EXISTS i RESTRICT;",
-            "DROP INDEX CONCURRENTLY IF EXISTS i RESTRICT;",
+            "DROP INDEX IF EXISTS users_id RESTRICT;",
+            "DROP INDEX CONCURRENTLY IF EXISTS users_id RESTRICT;",
         ),
         ("DROP INDEX IF EXISTS visits_at;", "DROP INDEX IF EXISTS visits_at;"),
         (
@@ -201,4 +207,60 @@ fn names_and_options_are_kept_as_written() {
     ] {
         assert_eq!(fixed(sql), expected);
     }
+}
+
+const EMAIL: &str = "ALTER TABLE users ADD UNIQUE (email);";
+
+#[test]
+#[rustfmt::skip]
+fn a_fix_needs_tables_the_migrations_describe() {
+    for (before, sql) in [
+        ("ALTER TABLE users DROP CONSTRAINT users_pkey CASCADE;", "TRUNCATE users CASCADE;"),
+        ("ALTER TABLE users DROP COLUMN email CASCADE;", "TRUNCATE users CASCADE;"),
+        ("ALTER TABLE \"order\" RENAME COLUMN user_id TO u; ALTER TABLE \"order\" DROP COLUMN u;", "TRUNCATE users CASCADE;"),
+        ("ALTER TABLE \"order\" DROP CONSTRAINT order_user_id_fkey1;", "TRUNCATE users CASCADE;"),
+        ("ALTER TABLE \"order\" SET SCHEMA x;", "TRUNCATE users CASCADE;"),
+        ("DROP SCHEMA public CASCADE; CREATE TABLE \"order\" (id INT); CREATE TABLE users (id INT);", "TRUNCATE users CASCADE;"),
+        ("CREATE TABLE \"a.b\" (id BIGINT REFERENCES users (id));", "TRUNCATE users CASCADE;"),
+        ("CREATE TABLE child () INHERITS (users);", "TRUNCATE users CASCADE;"),
+        ("ALTER TABLE child INHERIT users;", "TRUNCATE users CASCADE;"),
+        ("CREATE TABLE logs (id BIGINT REFERENCES users (id)) PARTITION BY RANGE (id);", "TRUNCATE users CASCADE;"),
+        ("", "DROP INDEX unknown_at;"),
+        ("CREATE INDEX ON visits (id);", "DROP INDEX visits_id_idx;"),
+        ("ALTER TABLE visits RENAME TO v;", "DROP INDEX visits_at;"),
+        ("ALTER TABLE visits RENAME TO v;", "CREATE INDEX v_id ON v (id);"),
+        ("ALTER TABLE visits SET SCHEMA x;", "CREATE INDEX v_id ON x.visits (id);"),
+        ("ALTER TABLE visits RENAME TO v;", "ALTER TABLE v ADD CONSTRAINT f FOREIGN KEY (id) REFERENCES users (id);"),
+        ("CREATE INDEX ON users (email);", "CREATE INDEX IF NOT EXISTS users_email_idx ON users (email);"),
+        ("CREATE INDEX ON users (email); ALTER TABLE users RENAME TO u;", "CREATE INDEX IF NOT EXISTS users_email_idx ON u (email);"),
+        ("CREATE INDEX e ON users (email); ALTER TABLE users SET SCHEMA x;", "CREATE INDEX IF NOT EXISTS e ON x.users (email);"),
+        ("CREATE TABLE cp (LIKE users INCLUDING ALL);", "CREATE UNIQUE INDEX IF NOT EXISTS cp_email_key ON cp (email);"),
+        ("CREATE TABLE v1 PARTITION OF visits DEFAULT;", "CREATE INDEX IF NOT EXISTS v1_at_idx ON v1 (at);"),
+        ("CREATE TABLE v1 (id BIGINT, at DATE); ALTER TABLE visits ATTACH PARTITION v1 DEFAULT;", "CREATE INDEX IF NOT EXISTS v1_at_idx ON v1 (at);"),
+        ("", "CREATE INDEX IF NOT EXISTS U&\"\\0062x\" ON users (email);"),
+    ] {
+        let baseline = format!("{BASELINE}\n{EMAIL}\n{before}");
+        assert_eq!(fixed_after(&baseline, Migration::new(sql), None), sql, "after {before}");
+        let file = format!("{before}\n{sql}");
+        let after = fixed_after(&format!("{BASELINE}\n{EMAIL}"), Migration::new(&file), None);
+        assert!(after.ends_with(&format!("\n{sql}")), "{after}");
+    }
+}
+
+#[test]
+fn a_dropped_table_is_not_truncated() {
+    let baseline = format!("{BASELINE}\nDROP TABLE \"order\";");
+    let file = Migration::new("TRUNCATE users CASCADE;");
+    assert_eq!(fixed_after(&baseline, file, None), "TRUNCATE users;");
+}
+
+#[test]
+fn an_index_that_can_have_its_file_alone_gets_no_timeout() {
+    let sql = "CREATE INDEX IF NOT EXISTS i ON users (email);";
+    let file = Migration {
+        lock_timeout_max: Some("2s"),
+        tool: Some(MigrationTool::GolangMigrate),
+        ..Migration::new(sql)
+    };
+    assert_eq!(fixed_with(file, None), sql);
 }

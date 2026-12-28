@@ -16,6 +16,7 @@
 //! and [explicit locking](https://www.postgresql.org/docs/17/explicit-locking.html). Every lock
 //! a statement takes that blocks writes is named with its mode and what that mode blocks.
 
+mod doubts;
 mod dynamic_execute;
 mod facts;
 mod fixes;
@@ -117,8 +118,11 @@ pub fn check_with(
         model.record_function(&stmt);
         *model.applied.entry(stmt.normalized()).or_default() += 1;
         let parsed = model.parse_if_shaping(&stmt);
-        model.record_indexes(&stmt, parsed.as_ref().map(|(parsed, _)| parsed));
-        if let Some((parsed, likes)) = parsed {
+        let (parsed, likes) = parsed.unzip();
+        let copied = likes.as_ref().is_some_and(|likes| !likes.is_empty());
+        model.record_indexes(&stmt, parsed.as_ref());
+        model.doubt(&stmt.tokens(), parsed.as_ref(), copied);
+        if let Some((parsed, likes)) = parsed.zip(likes) {
             model.apply(&parsed, &likes);
         }
     }
@@ -130,6 +134,7 @@ struct Model {
     applied: FxHashMap<String, usize>,
     created: FxHashSet<String>,
     index_tables: FxHashMap<String, String>,
+    doubted: FxHashSet<String>,
     tables: FxHashSet<String>,
     types: FxHashMap<String, FxHashMap<String, DataType>>,
     referencing: FxHashSet<String>,
@@ -447,6 +452,8 @@ impl Model {
             for index in &dropped {
                 self.drop_index(index);
             }
+            let copied = likes.as_ref().is_some_and(|likes| !likes.is_empty());
+            self.doubt(&written, parsed.as_ref(), copied);
             if let Some(parsed) = &parsed {
                 if let Statement::AlterTable(alter) = parsed {
                     for op in &alter.operations {
@@ -506,6 +513,9 @@ impl Model {
             [create, ..] if create.eq_ignore_ascii_case("create") => stmt.is_create_table(),
             [alter, index, ..] if alter.eq_ignore_ascii_case("alter") => {
                 index.eq_ignore_ascii_case("table") || index.eq_ignore_ascii_case("index")
+            }
+            [drop, table, ..] if drop.eq_ignore_ascii_case("drop") => {
+                table.eq_ignore_ascii_case("table")
             }
             _ => false,
         };

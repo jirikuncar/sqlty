@@ -185,9 +185,8 @@ fn timed(sql: &str) -> Vec<Finding> {
         ..Migration::new(sql)
     };
     let mut found = check_with(BASELINE, &[file], &[]).remove(0);
-    let concurrent = |finding: &&Finding| {
-        finding.rule == Rule::MissingConcurrently && !finding.fix.is_empty()
-    };
+    let concurrent =
+        |finding: &&Finding| finding.rule == Rule::MissingConcurrently && !finding.fix.is_empty();
     let concurrent = found.iter().filter(concurrent);
     let concurrent: HashSet<usize> = concurrent.map(|finding| finding.span.start).collect();
     for finding in &mut found {
@@ -201,7 +200,9 @@ fn timed(sql: &str) -> Vec<Finding> {
 fn fixed(sql: &str) -> Result<String, TestCaseError> {
     let mut edits: Vec<_> = timed(sql).into_iter().flat_map(|found| found.fix).collect();
     edits.sort_by_key(|(range, _)| (range.start, range.end));
-    let apart = edits.windows(2).all(|pair| pair[0].0.end <= pair[1].0.start);
+    let apart = edits
+        .windows(2)
+        .all(|pair| pair[0].0.end <= pair[1].0.start);
     prop_assert!(apart, "{edits:?} in\n{sql}");
     let mut fixed = sql.to_string();
     for (range, text) in edits.into_iter().rev() {
@@ -418,6 +419,140 @@ fn server_agrees_on_migrations() {
                     sql
                 );
             }
+            Ok(())
+        },
+    );
+}
+
+#[rustfmt::skip]
+const HISTORY: &[&str] = &[
+    "ALTER TABLE users DROP CONSTRAINT users_pkey CASCADE",
+    "ALTER TABLE users DROP COLUMN email CASCADE",
+    "ALTER TABLE teams DROP COLUMN id CASCADE",
+    "ALTER TABLE teams RENAME TO squads",
+    "ALTER TABLE users RENAME TO people",
+    "ALTER TABLE users RENAME COLUMN team_id TO squad_id",
+    "ALTER TABLE users DROP COLUMN squad_id",
+    "ALTER TABLE users DROP CONSTRAINT users_team_id_fkey",
+    "ALTER TABLE users RENAME CONSTRAINT users_team_id_fkey TO team",
+    "ALTER TABLE users DROP CONSTRAINT team",
+    "ALTER TABLE users SET SCHEMA moved",
+    "ALTER TABLE events RENAME TO visits",
+    "ALTER TABLE events ADD PRIMARY KEY (at)",
+    "CREATE TABLE logs (user_id BIGINT REFERENCES users (id), at DATE)",
+    "CREATE TABLE seen (at DATE REFERENCES events (at), id BIGINT)",
+    "CREATE TABLE \"a.b\" (user_id BIGINT REFERENCES users (id))",
+    "CREATE TABLE guests () INHERITS (users)",
+    "CREATE TABLE twin (LIKE users INCLUDING ALL)",
+    "DROP TABLE users CASCADE",
+    "CREATE TABLE users (id BIGINT PRIMARY KEY, team_id BIGINT, email TEXT)",
+    "CREATE INDEX ON users (team_id)",
+    "CREATE INDEX ON events (kind)",
+    "CREATE INDEX users_team ON users (team_id)",
+    "DROP INDEX users_team",
+];
+
+#[rustfmt::skip]
+const FIXABLE: &[&str] = &[
+    "TRUNCATE teams CASCADE",
+    "TRUNCATE users CASCADE",
+    "TRUNCATE events CASCADE",
+    "DROP INDEX users_email",
+    "DROP INDEX users_team",
+    "DROP INDEX events_kind_idx",
+    "CREATE INDEX i ON users (team_id)",
+    "CREATE INDEX i ON visits (at)",
+    "CREATE INDEX i ON people (team_id)",
+    "CREATE INDEX IF NOT EXISTS users_email ON users (email)",
+    "CREATE INDEX IF NOT EXISTS users_team ON users (team_id)",
+    "CREATE INDEX IF NOT EXISTS users_team_id_idx ON users (team_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS twin_email_idx ON twin (email)",
+    "ALTER TABLE users ADD CONSTRAINT c CHECK (id > 0)",
+    "ALTER TABLE users ADD CONSTRAINT c FOREIGN KEY (team_id) REFERENCES teams (id)",
+    "ALTER TABLE visits ADD CONSTRAINT c CHECK (kind <> '')",
+    "ALTER TABLE seen ADD CONSTRAINT c CHECK (id > 0)",
+];
+
+const COUNTS: &str = "SELECT coalesce(string_agg(n, ',' ORDER BY n), '') FROM (
+    SELECT relnamespace::regnamespace || '.' || relname || (xpath('/row/n/text()', query_to_xml(
+        'SELECT count(*) AS n FROM ' || oid::regclass, false, true, '')))[1]::text AS n
+    FROM pg_class WHERE relkind = 'r'
+    AND relnamespace IN ('migration'::regnamespace, 'moved'::regnamespace)) rows";
+
+const FILL: &str = "
+    INSERT INTO teams VALUES (1, 'a');
+    INSERT INTO users VALUES (1, 1, 'a@b', 'ok', 1);
+    INSERT INTO events VALUES ('2025-01-01', 'a');";
+
+fn replay(client: &mut postgres::Client, history: &[String]) -> Vec<String> {
+    let reset = "ROLLBACK; DROP SCHEMA IF EXISTS migration, moved CASCADE; CREATE SCHEMA migration;
+        CREATE SCHEMA moved; SET search_path TO migration";
+    client.batch_execute(reset).expect("a fresh schema");
+    client.batch_execute(BASELINE).expect("the baseline runs");
+    client.batch_execute(FILL).expect("the baseline takes rows");
+    let mut ran = Vec::new();
+    for statement in history {
+        if client.batch_execute(statement).is_ok() {
+            ran.push(statement.clone());
+        }
+        let rows = [
+            "INSERT INTO logs VALUES (1, now())",
+            "INSERT INTO seen VALUES ('2025-01-01', 1)",
+        ];
+        for insert in rows {
+            let _ = client.batch_execute(insert);
+        }
+    }
+    ran
+}
+
+fn counts(client: &mut postgres::Client, history: &[String], sql: &str) -> Option<String> {
+    replay(client, history);
+    for statement in sql.split_terminator(";\n") {
+        client.batch_execute(statement).ok()?;
+    }
+    let row = client.query_one(COUNTS, &[]).expect("counts rows");
+    Some(row.get(0))
+}
+
+#[test]
+fn server_runs_a_fixed_migration_like_the_original() {
+    let Some(server) = SERVER.as_ref() else {
+        return eprintln!("server_runs_a_fixed_migration_like_the_original: set SQLTY_PG_DSN");
+    };
+    let baseline = BASELINE.trim_end();
+    check(
+        |draw| {
+            let mut history = Vec::new();
+            for statement in HISTORY {
+                if draw.int(0, 5) == 0 {
+                    history.push((*statement).to_string());
+                }
+            }
+            (history, draw.pick(FIXABLE).to_string())
+        },
+        |(history, statement)| {
+            let mut client = server
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let history = replay(&mut client, &history);
+            let sql = format!("{statement};\n");
+            let before = format!("{baseline}\n{}", file(&history, "\n"));
+            let mut edits = findings(&before, &[&sql]).remove(0);
+            let mut edits: Vec<_> = edits.drain(..).flat_map(|found| found.fix).collect();
+            edits.sort_by_key(|(range, _)| (range.start, range.end));
+            let mut fixed = sql.clone();
+            for (range, text) in edits.into_iter().rev() {
+                fixed.replace_range(range, &text);
+            }
+            if fixed == sql {
+                return Ok(());
+            }
+            let Some(original) = counts(&mut client, &history, &sql) else {
+                return Ok(());
+            };
+            let after = counts(&mut client, &history, &fixed);
+            prop_assert_eq!(after, Some(original), "{:?}\n{}", history, fixed);
             Ok(())
         },
     );
