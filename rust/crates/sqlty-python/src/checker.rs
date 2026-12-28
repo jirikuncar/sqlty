@@ -68,13 +68,17 @@ fn mysql_markers(scan: &Scan) -> Vec<(Range<usize>, Edit)> {
         .collect()
 }
 
+fn opening_quote(quoted: &str) -> &'static str {
+    let mut quotes = QUOTES.into_iter();
+    quotes
+        .find(|quote| quoted.starts_with(quote))
+        .unwrap_or("\"")
+}
+
 fn inline_comment_edit(source: &str, span: &Range<usize>) -> Edit {
     let literal = &source[span.clone()];
     let quoted = literal.trim_start_matches(['u', 'U']);
-    let quote = QUOTES
-        .into_iter()
-        .find(|q| quoted.starts_with(q))
-        .unwrap_or("\"");
+    let quote = opening_quote(quoted);
     let at = span.end - quoted.len() + quote.len() + "--sql".len();
     Edit::new(at..at + 1, "\\n")
 }
@@ -802,10 +806,7 @@ fn expanded_literal(
     let literal = &source[span.clone()];
     let quoted = literal.trim_start_matches(['u', 'U']);
     let prefix = &literal[..literal.len() - quoted.len()];
-    let quote = QUOTES
-        .into_iter()
-        .find(|q| quoted.starts_with(q))
-        .unwrap_or("\"");
+    let quote = opening_quote(quoted);
     let caps = SQL_PREFIX.on(content).captures(content)?;
     let (marker, query) = (&caps[1], &caps[2]);
     let quote_char = &quote[..1];

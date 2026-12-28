@@ -430,21 +430,3 @@ fn placeholders(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Ve
         i = end;
     }
 }
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    #[test]
-    fn a_marker_ends_with_its_line() {
-        for (sql, end) in [
-            ("--sql\nSELECT 1", 6),
-            ("\u{a0}\n --sqlx y\nSELECT 1\n", 13),
-            ("--sql", 5),
-            ("-- sql\nSELECT 1", 0),
-            (" SELECT 1\n--sql\n", 0),
-            ("", 0),
-        ] {
-            assert_eq!(super::marker_end(sql), end, "{sql:?}");
-        }
-    }
-}

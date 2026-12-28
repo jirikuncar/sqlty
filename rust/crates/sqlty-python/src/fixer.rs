@@ -9,7 +9,7 @@ use crate::analyses::Analyses;
 use crate::checker::check_source_with;
 use crate::edit::apply_edits;
 use crate::header::{has_import, insert_imports};
-use crate::import_lines::{word_pattern, Spelling};
+use crate::import_lines::{word_regex, Spelling};
 use crate::index::HelperIndex;
 use crate::options::Options;
 use crate::rewriter::{suppresses, type_modules, with_wrapper_imports, ImportStyle, Suppressed};
@@ -181,9 +181,7 @@ fn fix_imports(
             .split_inclusive('\n')
             .filter(|line| line.trim_end() != untyped)
             .collect();
-        let used = word_pattern(&style.untyped_name())
-            .on(&rest)
-            .is_match(&rest);
+        let used = word_regex(&style.untyped_name()).on(&rest).is_match(&rest);
         if !used {
             source = rest;
         }

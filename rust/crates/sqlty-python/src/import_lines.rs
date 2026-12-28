@@ -172,7 +172,7 @@ impl Spelling {
         self.imports
             .iter()
             .filter(|(spelled, _)| {
-                let word = word_pattern(spelled);
+                let word = word_regex(spelled);
                 wrapped.iter().any(|text| {
                     text.split_once('(')
                         .is_some_and(|(head, _)| word.on(head).is_match(head))
@@ -203,7 +203,7 @@ fn flush(names: &mut Vec<&str>, pairs: &mut Vec<(String, String)>) {
     names.clear();
 }
 
-pub(crate) fn word_pattern(name: &str) -> Arc<Pattern> {
+pub(crate) fn word_regex(name: &str) -> Arc<Pattern> {
     static CACHE: LazyLock<Mutex<HashMap<String, Arc<Pattern>>>> = LazyLock::new(Mutex::default);
     let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(found) = cache.get(name) {
@@ -220,10 +220,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_word_compiles_once() {
+    fn a_word_regex_compiles_once() {
         assert!(Arc::ptr_eq(
-            &word_pattern("datetime"),
-            &word_pattern("datetime")
+            &word_regex("datetime"),
+            &word_regex("datetime")
         ));
     }
 }

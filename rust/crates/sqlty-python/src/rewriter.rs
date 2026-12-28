@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use crate::edit::{apply_edits, Edit};
 use crate::header::{insert_imports, insert_inline, lines_in_strings, string_spans, token_lines};
-use crate::import_lines::{sqlty_imports, word_pattern, Spelling, DATETIME_CLASSES};
+use crate::import_lines::{sqlty_imports, word_regex, Spelling, DATETIME_CLASSES};
 pub use crate::options::ImportStyle;
 use crate::options::Options;
 use crate::rules::Rule;
@@ -400,7 +400,7 @@ fn unused_datetime_import(
         let before = strings.partition_point(|span| span.start <= at);
         before > 0 && strings[before - 1].end > at
     };
-    word_pattern(binding)
+    word_regex(binding)
         .on(source)
         .find_iter(source)
         .filter(|found| !in_string(found.start()))

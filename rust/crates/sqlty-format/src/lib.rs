@@ -32,11 +32,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use sqlty_sql::Pattern;
-
 use sqlty_python::edit::{apply_edits, Edit};
 use sqlty_python::locate::Queries;
 use sqlty_python::rewriter::ImportStyle;
+use sqlty_sql::Pattern;
 use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
