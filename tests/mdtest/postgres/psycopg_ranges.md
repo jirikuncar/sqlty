@@ -100,7 +100,17 @@ h = SQL[tuple[Range[int]]]("--sql\nSELECT int4range(1, 2) UNION SELECT int4range
 i = SQL[tuple[Range[int]]]("--sql\nSELECT r FROM int4range(1, 2) AS r")
 ```
 
-A construct without a type is still reported:
+### A NULL bound is an open end
+
+PostgreSQL's range constructors take NULL as "no bound", so they never give NULL. Those of
+a multirange, and `range_merge`, give NULL for a NULL argument.
+
+```sql
+SELECT tstzrange(now(), NULL) AS open, daterange(lower(days), upper(days), '[]') AS days, int4range(NULL, NULL) AS i4, int8range(NULL, id) AS i8, numrange(id, NULL) AS n, tsrange(NULL, localtimestamp) AS ts, datemultirange(days) AS multi, range_merge(days, days) AS merged FROM bookings
+-- inferred: tuple[psycopg.types.range.Range[datetime.datetime], psycopg.types.range.Range[datetime.date], psycopg.types.range.Range[int], psycopg.types.range.Range[int], psycopg.types.range.Range[decimal.Decimal], psycopg.types.range.Range[datetime.datetime], psycopg.types.multirange.Multirange[datetime.date] | None, psycopg.types.range.Range[datetime.date] | None]
+```
+
+### An untyped construct is still reported
 
 ```python
 from sqlty import SQL
