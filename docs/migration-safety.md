@@ -73,7 +73,7 @@ transaction:
 | Rule | Reports |
 |------|---------|
 | [`add-required-column`](reference/rules/add-required-column.md) | a `NOT NULL` column without a default |
-| [`concurrently-in-transaction`](reference/rules/concurrently-in-transaction.md) | `CONCURRENTLY` or `VACUUM` between `BEGIN` and `COMMIT` |
+| [`concurrently-in-transaction`](reference/rules/concurrently-in-transaction.md) | `CONCURRENTLY` or `VACUUM` in a transaction, the file's or its [tool's](guide/breaking-changes.md#migrations-a-tool-runs-in-a-transaction) |
 | [`enum-value-in-transaction`](reference/rules/enum-value-in-transaction.md) | an enum value used in the transaction that added it |
 | [`concurrent-index-if-not-exists`](reference/rules/concurrent-index-if-not-exists.md) | `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, which skips an invalid index a failed build left |
 
@@ -180,6 +180,8 @@ of the result, if you keep one:
 | Tool | `migrations` |
 |------|--------------|
 | Plain SQL, Flyway | the migration directory |
+| goose, dbmate | the migration directory; [the down sections are not read](guide/breaking-changes.md#migrations-that-lock-tables) |
+| sqlx | the migration directory, with [`migration-tool = "sqlx"`](reference/configuration.md#migration-tool) |
 | golang-migrate | `db/migrations/*.up.sql`, leaving the down migrations out |
 | Alembic | the output of `alembic upgrade head --sql`; see the [Alembic recipe](recipes/alembic.md) |
 
