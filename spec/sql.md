@@ -50,8 +50,11 @@ Verified by: tests/mdtest/postgres/postgresql_19.md, tests/mdtest/check/database
 r[sql.dialect.postgres-system-functions]
 In `postgres`, the statistics functions (`pg_stat_*`) and the input, output and send functions
 of the built-in types (`uuid_in`, `uuid_out`, `uuid_send`) MUST be known and typed as
-`pg_proc` declares them, NULL where the server can return NULL. Completion MUST NOT offer
-the input, output and send functions. A function that takes or returns `internal`, such as
+`pg_proc` declares them, NULL where the server can return NULL. An input function whose
+result has no SQLTy type, such as `array_in`, `enum_in` or `jsonpath_in`, is known but
+untyped (`unsupported-syntax`). An input function takes a `cstring`: an argument typed as
+anything else MUST be `rejected-query`. Completion MUST NOT offer the input, output and send
+functions. A function that takes or returns `internal`, such as
 `uuid_recv`, stays `unknown-function`: no query can call it.
 Verified by: tests/mdtest/postgres/system_functions.md, tests/mdtest/completion/completion.md
 

@@ -249,10 +249,21 @@ SELECT
 -- rules: oid8_in: postgres.io.input-oid8 / postgres.io.input-oid8
 -- rules: regdatabase_in: postgres.io.input-regdatabase / postgres.io.input-regdatabase
 
--- The function is known, but SQLTy has no type for a `jsonpath`.
+-- These are known, but SQLTy has no type for a `jsonpath` or for a type an argument names.
 SELECT
-    jsonpath_in('x') AS untyped_in
--- rules: untyped_in: postgres.io.input-untyped / postgres.io.input-untyped
+    jsonpath_in('$.a') AS jsonpath_in,
+    enum_in('ok', 'mood'::regtype) AS enum_in,
+    array_in('{1,2}', 23, -1) AS array_in,
+    domain_in('a', 1, -1) AS domain_in
+-- rules: jsonpath_in: postgres.io.input-untyped / postgres.io.input-untyped
+-- rules: enum_in: postgres.io.input-untyped / postgres.io.input-untyped
+-- rules: array_in: postgres.io.input-untyped / postgres.io.input-untyped
+-- rules: domain_in: postgres.io.input-untyped / postgres.io.input-untyped
+
+-- The one-byte `"char"` is not `character`.
+SELECT charin('a') AS c
+-- columns: c: str ("CHAR")
+-- rules: c: postgres.io.input-char-byte / postgres.io.input-char-byte
 ```
 
 ## Statistics functions
@@ -331,6 +342,16 @@ Their arguments are checked as those of any built-in function.
 count = "--sql\nSELECT uuid_send(id, 1) AS x FROM sessions"
 # error: [rejected-query] "no PostgreSQL `int4send` takes (UUID)"
 kind = "--sql\nSELECT int4send(id) AS x FROM sessions"
+```
+
+An input function takes a `cstring`, which PostgreSQL makes of a literal but not of a `text`.
+
+```python
+# error: [rejected-query] "no PostgreSQL `uuid_in` takes (TEXT)"
+uncast = "--sql\nSELECT uuid_in(n::text) AS x FROM sessions"
+# error: [rejected-query] "no PostgreSQL `int4in` takes (INT)"
+number = "--sql\nSELECT int4in(n) AS x FROM sessions"
+cast = "--sql\nSELECT id FROM sessions WHERE id = uuid_in(md5(n::text)::cstring)"
 ```
 
 No query can call a receive function: its argument is `internal`, a type no expression has.
