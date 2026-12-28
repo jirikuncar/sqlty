@@ -2,6 +2,8 @@
 //! `load_schema_with_skipped`: the columns of tables and views after the statements that
 //! change them, in any order, their keys and the entities they hold, and the system relations.
 
+use std::collections::BTreeSet;
+
 use sqlty_sql::analyzer::{
     analyze_select, analyze_with_diagnostics, infer_type, load_schema_with_skipped, Column,
     Nullability, Schema,
@@ -1197,4 +1199,44 @@ fn each_schema_loads_what_its_statements_define() {
         })
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_change_to_a_builtin_relation_ends_with_its_schema() {
+    let class = "pg_catalog.pg_class";
+    let before = cols(&pg(""), class);
+    let altered = pg("ALTER TABLE pg_catalog.pg_class ADD COLUMN x int;");
+    assert_eq!(cols(&altered, class).len(), before.len() + 1);
+    assert_eq!(cols(&pg(""), class), before);
+}
+
+#[test]
+fn builtin_relations_read_no_type_of_the_schema() {
+    let builtin = concat!(
+        include_str!("../src/catalog/builtin_catalog.sql"),
+        include_str!("../src/catalog/pg_catalog_views.sql")
+    );
+    let words: BTreeSet<&str> = builtin
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|word| !word.is_empty())
+        .collect();
+    let domains: String = words
+        .iter()
+        .map(|word| format!("CREATE DOMAIN \"{word}\" AS point;"))
+        .collect();
+    let relations: Vec<&str> = builtin
+        .split("CREATE TABLE ")
+        .skip(1)
+        .filter_map(|table| table.split_whitespace().next())
+        .collect();
+    let copies: String = relations
+        .iter()
+        .enumerate()
+        .map(|(i, name)| format!("CREATE TABLE copy{i} (LIKE {name});"))
+        .collect();
+    let (plain, shadowed) = (pg(""), pg(&(domains + &copies)));
+    assert!(!relations.is_empty());
+    for (i, name) in relations.iter().enumerate() {
+        assert_eq!(cols(&shadowed, &format!("copy{i}")), cols(&plain, name));
+    }
 }

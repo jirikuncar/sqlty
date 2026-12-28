@@ -1,0 +1,4 @@
+[[pattern]]
+match = ["UPDATE __table __rest", "DELETE FROM __table __rest"]
+where.table = "unbatched"
+message = "changes every matching row of `{table}` in one statement: it holds their row locks and grows the WAL until it ends; change them in batches by key, `WHERE id IN (SELECT id ... LIMIT 5000)`"
