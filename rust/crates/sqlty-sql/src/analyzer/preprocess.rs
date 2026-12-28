@@ -2,7 +2,7 @@ use std::convert::Infallible;
 use std::ops::ControlFlow;
 use std::sync::LazyLock;
 
-use regex::{Captures, Regex};
+use regex::Captures;
 use sqlparser::ast::{
     Assignment, AssignmentTarget, BinaryOperator, DataType, Expr, Function, FunctionArguments,
     ObjectName, ObjectNamePart, OnConflict, OnConflictAction, OnInsert, Query, Select, SetExpr,
@@ -12,6 +12,8 @@ use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserError};
 use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
+use crate::Pattern;
+
 use super::ast::selects_into;
 use super::dialect::SqlDialect;
 use super::flavor_ddl::flavored_ddl;
@@ -19,30 +21,29 @@ use super::input::{iso_types, parser_input, respelled_words, DO_SELECT};
 use super::text_names::{line_starts, offset};
 use super::tokens::has_pair;
 
-pub(super) static QMARK: LazyLock<Regex> = LazyLock::new(|| {
-    crate::regex(r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|(?s:/\*.*?\*/)|\?[|&]|(\?)"#)
-});
+pub(super) static QMARK: Pattern =
+    Pattern::new(r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|(?s:/\*.*?\*/)|\?[|&]|(\?)"#);
 
-pub(super) static MYSQL_TYPE_FIXES: LazyLock<[(Regex, &str); 4]> = LazyLock::new(|| {
-    [
-        (
-            crate::regex(r"(?i)\bNATIONAL\s+(?:VARCHAR|(?:CHAR|CHARACTER)\s+VARYING)\b"),
-            "NVARCHAR",
-        ),
-        (
-            crate::regex(r"(?i)\bNATIONAL\s+(?:CHAR|CHARACTER)\b"),
-            "NCHAR",
-        ),
-        (
-            crate::regex(r"(?i)(?:\s+(?:UN)?SIGNED)?\s+ZEROFILL\b(?:\s+(?:UN)?SIGNED\b)?"),
-            " UNSIGNED",
-        ),
-        (
-            crate::regex(r"(?i)\b(?:INT3|MIDDLEINT)\b(\s*\(\s*\d+\s*\))?(\s+UNSIGNED\b)"),
-            "MEDIUMINT$1$2",
-        ),
-    ]
-});
+pub(super) static MYSQL_TYPE_FIXES: [(Pattern, &str); 4] = [
+    (
+        Pattern::new(r"(?i)\bNATIONAL\s+(?:VARCHAR|(?:CHAR|CHARACTER)\s+VARYING)\b"),
+        "NVARCHAR",
+    ),
+    (
+        Pattern::new(r"(?i)\bNATIONAL\s+(?:CHAR|CHARACTER)\b"),
+        "NCHAR",
+    ),
+    (
+        Pattern::new(r"(?i)(?:\s+(?:UN)?SIGNED)?\s+ZEROFILL\b(?:\s+(?:UN)?SIGNED\b)?"),
+        " UNSIGNED",
+    ),
+    (
+        Pattern::new(r"(?i)\b(?:INT3|MIDDLEINT)\b(\s*\(\s*\d+\s*\))?(\s+UNSIGNED\b)"),
+        "MEDIUMINT$1$2",
+    ),
+];
+
+static MYSQL_RARE_TYPES: Pattern = Pattern::new(r"(?i)NATIONAL|ZEROFILL|INT3|MIDDLEINT");
 
 #[cfg(test)]
 thread_local! {
@@ -330,10 +331,16 @@ pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>
     if !matches!(dialect, SqlDialect::MySql(_)) {
         return parse(sql, dialect).or_else(|| parse(&respelled_words(sql, dialect)?, dialect));
     }
+    if !MYSQL_RARE_TYPES.on(sql).is_match(sql) {
+        return parse(sql, dialect);
+    }
     let sql = MYSQL_TYPE_FIXES
         .iter()
         .fold(sql.to_string(), |sql, (pattern, replacement)| {
-            pattern.replace_all(&sql, *replacement).into_owned()
+            pattern
+                .on(&sql)
+                .replace_all(&sql, *replacement)
+                .into_owned()
         });
     parse(&sql, dialect)
 }
@@ -388,15 +395,16 @@ const SQLITE_CONSTRAINTS: [&str; 12] = [
 ];
 
 pub(super) fn sqlite_type_names(sql: &str) -> Option<String> {
-    static COLUMN: LazyLock<Regex> = LazyLock::new(|| {
+    static COLUMN: LazyLock<Pattern> = LazyLock::new(|| {
         let name = r#"(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|\w+)"#;
-        crate::regex(&format!(
+        Pattern::from(format!(
             r"(?i)([(,]\s*{name}\s+)([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)+)"
         ))
     });
     let open = sql.find('(')?;
     let mut changed = false;
-    let columns = COLUMN.replace_all(&sql[open..], |caps: &Captures| {
+    let body = &sql[open..];
+    let columns = COLUMN.on(body).replace_all(body, |caps: &Captures| {
         let words: Vec<&str> = caps[2].split_whitespace().collect();
         let end = words
             .iter()
@@ -472,6 +480,7 @@ pub(super) fn numbered_with_growth(sql: &str) -> Renumbered {
     let mut n = 0;
     let mut grown = Vec::new();
     let text = QMARK
+        .on(sql)
         .replace_all(sql, |caps: &Captures| match caps.get(1) {
             Some(mark) => {
                 n += 1;

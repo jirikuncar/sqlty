@@ -55,3 +55,21 @@ fn paths_match_as_glob_translate_matches_them() {
         assert_eq!(path_matches(pattern, text), expected, "{pattern} {text}");
     }
 }
+
+#[test]
+fn a_glob_without_a_wildcard_matches_only_itself() {
+    for (pattern, text, expected) in [
+        (".venv", ".venv", true),
+        (".venv", "lib/.venv", true),
+        (".venv", "xvenv", false),
+        (".venv", ".venv2", false),
+        ("/a/b/", "a/b", true),
+        ("a/b", "x/a/b", false),
+        ("a/b", "b", false),
+    ] {
+        assert_eq!(path_matches(pattern, text), expected, "{pattern} {text}");
+    }
+    let mixed = ["*.pyi".to_string(), "b".to_string()];
+    let matches = |name: &str| Excludes::default().entry(name, None, &mixed);
+    assert!(matches("a.pyi") && matches("b") && !matches("a.py"));
+}

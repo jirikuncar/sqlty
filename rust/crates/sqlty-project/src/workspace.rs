@@ -21,6 +21,7 @@ use sqlty_python::types::stdlib::Version;
 use sqlty_python::types::symbols::Source;
 use sqlty_sql::analyzer::{self, Schema};
 use sqlty_sql::migrations::up_sections;
+use sqlty_sql::Pattern;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::files::Shared;
@@ -473,13 +474,14 @@ impl Workspace {
             if among.is_empty() || (words.is_empty() && packages.is_empty()) {
                 return Some(found);
             }
-            let named: Vec<String> = words.iter().map(|word| regex::escape(word)).collect();
-            let pattern = regex::Regex::new(&format!(r"\b(?:{})\b", named.join("|"))).ok();
+            let named = Pattern::words(words.iter().map(String::as_str));
             let (stale, rest): (Vec<&PathBuf>, Vec<&PathBuf>) = pool().install(|| {
                 among.into_par_iter().partition(|path| {
                     let module = &self.modules[*path];
                     (!words.is_empty()
-                        && (pattern.as_ref()).is_none_or(|pattern| pattern.is_match(&module.text)))
+                        && named
+                            .fitting(&module.text)
+                            .is_none_or(|named| named.is_match(&module.text)))
                         || (packages.iter()).any(|package| module.resolved.starts_with(package))
                 })
             });

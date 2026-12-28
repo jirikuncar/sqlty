@@ -3,9 +3,9 @@
 //! t-strings ([`crate::templates`]).
 
 use std::collections::HashSet;
-use std::sync::LazyLock;
 
 use regex::Regex;
+use sqlty_sql::Pattern;
 use unicode_normalization::{is_nfkc_quick, IsNormalized};
 
 use crate::helper_defs::{annotation_is_marked, marker_names, named_parameters};
@@ -20,16 +20,18 @@ use crate::compose::{self, Declared, Rendered};
 use crate::facts::ModuleFacts;
 use crate::helpers::{mentions, region};
 use crate::scopes::{dotted, Key, Lines, Node, Param, Scan, Scope};
+use crate::suppress::blank;
 use crate::types::info::Dict;
 use crate::types::symbols::Source;
 use crate::variants::{Argument, Found, Variant, Variants};
 
 /// Whether `query` opens with the `--sql` marker, which the engine reads by itself.
 pub fn is_marked(query: &str) -> bool {
-    static MARKER: LazyLock<Regex> = LazyLock::new(|| {
-        sqlty_sql::regex(r"^[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql(?:[\s\x1c-\x1f]|$)")
-    });
-    MARKER.is_match(query)
+    let comment = query.trim_start_matches(blank).strip_prefix("--");
+    comment
+        .map(|comment| comment.strip_prefix(blank).unwrap_or(comment))
+        .and_then(|comment| comment.strip_prefix("sql"))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(blank))
 }
 
 /// A call that runs a query: a helper call, a driver call or a `--sql` t-string.
@@ -197,26 +199,24 @@ pub fn helper_calls_in<'a, 't>(
                 .filter(|name| !known.contains(*name))
                 .collect();
             match added.is_empty() {
-                true => helpers.words(),
+                true => Some(helpers.words()),
                 false => {
                     added.extend(known);
                     added.sort();
                     added.dedup();
-                    mentions(&added.into_iter().cloned().collect::<Vec<_>>())
+                    Some(mentions(&added.into_iter().cloned().collect::<Vec<_>>()))
                 }
             }
         }
         None => {
             let mut names: Vec<String> = own_names.into_iter().collect();
             names.sort();
-            mentions(&names)
+            Some(mentions(&names))
         }
     }
     .filter(|_| names_as_written);
-    if pattern
-        .as_ref()
-        .is_some_and(|pattern| only_imported(text, pattern))
-    {
+    let names = pattern.as_ref().and_then(|names| names.fitting(text));
+    if names.is_some_and(|names| only_imported(text, names)) {
         return Vec::new();
     }
     let scan = facts.scan();
@@ -242,8 +242,8 @@ pub fn helper_calls_in<'a, 't>(
         let mentioned = *scoped[scope].get_or_insert_with(|| {
             let region = region(scan.node(scope), &lines, text.len());
             region
-                .zip(pattern.as_ref())
-                .is_none_or(|((start, end), pattern)| pattern.is_match(&text[start..end]))
+                .zip(names)
+                .is_none_or(|((start, end), names)| names.is_match(&text[start..end]))
         });
         if !mentioned {
             continue;
@@ -327,16 +327,15 @@ pub fn helper_calls_in<'a, 't>(
     calls
 }
 
-fn only_imported(text: &str, pattern: &Regex) -> bool {
-    static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-        sqlty_sql::regex(r"^[ \t\x0c]*(?:from[ \t]+[\w.]+[ \t]+import|import)[ \t]+[\w.,*() \t]*$")
-    });
-    pattern.find_iter(text).all(|found| {
+fn only_imported(text: &str, names: &Regex) -> bool {
+    static IMPORT: Pattern =
+        Pattern::new(r"^[ \t\x0c]*(?:from[ \t]+[\w.]+[ \t]+import|import)[ \t]+[\w.,*() \t]*$");
+    names.find_iter(text).all(|found| {
         let start = text[..found.start()]
             .rfind(['\n', '\r'])
             .map_or(0, |at| at + 1);
         let line = text[start..].split(['\n', '\r']).next().unwrap_or("");
-        IMPORT.is_match(line)
+        IMPORT.on(line).is_match(line)
     })
 }
 

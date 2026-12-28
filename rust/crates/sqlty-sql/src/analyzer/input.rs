@@ -1,21 +1,24 @@
 use std::borrow::Cow;
-use std::sync::LazyLock;
-
-use regex::Regex;
 
 use super::dialect::SqlDialect;
 use super::flavors::{flavored, Tokens};
 use super::respell::{respell, respell_words};
 use super::tokens::{apply, has_pair, tokens, Edit, Kind, Token};
 
-static SQL_MARKER: LazyLock<Regex> = LazyLock::new(|| crate::regex(r"\A\s*--sql[^\n]*\n?"));
-
 pub(super) const PSYCOPG: [&str; 2] = ["$00", "?00"];
 
 pub(super) const BOUND: [&str; 2] = ["$0", "?0"];
 
+fn marker_end(sql: &str) -> usize {
+    let query = sql
+        .trim_start()
+        .strip_prefix("--sql")
+        .map(|marked| marked.split_once('\n').map_or("", |(_, query)| query));
+    sql.len() - query.unwrap_or(sql).len()
+}
+
 pub(super) fn parser_input(sql: &str, dialect: SqlDialect) -> Input<'_> {
-    let marker = SQL_MARKER.find(sql).map_or(0, |marker| marker.end());
+    let marker = marker_end(sql);
     let sql = &sql[marker..];
     let tokens = tokens(sql, dialect);
     let mut edits = Vec::new();
@@ -425,5 +428,23 @@ fn placeholders(sql: &str, tokens: &[Token], dialect: SqlDialect, edits: &mut Ve
             }
         };
         i = end;
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    #[test]
+    fn a_marker_ends_with_its_line() {
+        for (sql, end) in [
+            ("--sql\nSELECT 1", 6),
+            ("\u{a0}\n --sqlx y\nSELECT 1\n", 13),
+            ("--sql", 5),
+            ("-- sql\nSELECT 1", 0),
+            (" SELECT 1\n--sql\n", 0),
+            ("", 0),
+        ] {
+            assert_eq!(super::marker_end(sql), end, "{sql:?}");
+        }
     }
 }

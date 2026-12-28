@@ -4,9 +4,7 @@
 
 use std::fmt::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::{
     BoolOp, CmpOp, Comprehension, ConversionFlag, Expr, FStringPartRef, InterpolatedElement,
@@ -15,6 +13,7 @@ use ruff_python_ast::{
 };
 use ruff_python_parser::{lexer, Mode};
 use ruff_text_size::Ranged;
+use sqlty_sql::Pattern;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Prec {
@@ -811,13 +810,13 @@ fn fields<'a>(elements: &'a InterpolatedStringElements, parts: &mut Vec<Part<'a>
     }
 }
 
-static UNPRINTABLE: LazyLock<Regex> =
-    LazyLock::new(|| sqlty_sql::regex(r"[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]"));
+static UNPRINTABLE: Pattern = Pattern::new(r"[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]");
 
 fn printable(c: char) -> bool {
     c == ' ' || (c.is_ascii() && !c.is_ascii_control()) || {
         let mut buffer = [0u8; 4];
-        !c.is_ascii() && !UNPRINTABLE.is_match(c.encode_utf8(&mut buffer))
+        let text = c.encode_utf8(&mut buffer);
+        !c.is_ascii() && !UNPRINTABLE.on(text).is_match(text)
     }
 }
 

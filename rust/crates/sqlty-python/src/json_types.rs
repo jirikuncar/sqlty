@@ -9,13 +9,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use regex::Regex;
 use ruff_python_ast::comparable::ComparableStmt;
 use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::json::{JsonField, JsonShape, JsonValue};
 use sqlty_sql::Dialect;
+use sqlty_sql::Pattern;
 
 use crate::header::lines_in_strings;
 use crate::options::Options;
@@ -299,12 +299,12 @@ impl<'a> Module<'a> {
     }
 
     fn with_classes(self, mut edited: String) -> String {
-        static GROUP: LazyLock<Regex> = LazyLock::new(|| {
+        static GROUP: LazyLock<Pattern> = LazyLock::new(|| {
             let block = format!(
                 r"{}\r?\n(?:class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|[A-Za-z_]\w* = typing\.TypedDict\([^\r\n]*\)\r?\n)",
                 regex::escape(MARKER)
             );
-            sqlty_sql::regex(&format!(
+            Pattern::from(format!(
                 r"(?:\r?\n){{2}}{block}(?:(?:\r?\n){{2}}{block})*(?:\r?\n){{2}}"
             ))
         });
@@ -322,7 +322,7 @@ impl<'a> Module<'a> {
             .map(|(_, code)| format!("{MARKER}\n{code}"))
             .collect();
         let blocks = blocks.join("\n\n").replace('\n', eol);
-        if let Some(group) = GROUP.find_iter(&edited).last() {
+        if let Some(group) = GROUP.on(&edited).find_iter(&edited).last() {
             let at = group.end();
             edited.insert_str(at, &format!("{blocks}{eol}{eol}"));
             return edited;

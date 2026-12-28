@@ -11,13 +11,10 @@ use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::LazyLock;
-
-use regex::Regex;
 
 use crate::edit::{apply_edits, Edit};
 use crate::header::{insert_imports, insert_inline, lines_in_strings, string_spans, token_lines};
-use crate::import_lines::{sqlty_imports, word_regex, Spelling, DATETIME_CLASSES};
+use crate::import_lines::{sqlty_imports, word_pattern, Spelling, DATETIME_CLASSES};
 pub use crate::options::ImportStyle;
 use crate::options::Options;
 use crate::rules::Rule;
@@ -25,6 +22,7 @@ use crate::scan::Scan;
 use crate::sql_marker::{after_marker, is_sqlty_managed, marked_query, strip_line_break};
 use crate::templates::Fields;
 use sqlty_sql::analyzer::{infer_type, returns_rows, route, SchemaData};
+use sqlty_sql::Pattern;
 
 pub(crate) const TYPE_MODULES: [&str; 5] = ["datetime", "uuid", "decimal", "ipaddress", "typing"];
 const GENERATED_MODULES: [&str; 3] = ["dataclasses", "pydantic", "sqlty"];
@@ -304,7 +302,7 @@ fn is_untyped(sql_content: &str, dialect: &str, schema: Option<&SchemaData>) -> 
         .is_some_and(|query| returns_rows(query, route(sql_content, dialect, schema).0))
 }
 
-static NO_PARAMS: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"\bNoParams\b"));
+static NO_PARAMS: Pattern = Pattern::new(r"\bNoParams\b");
 
 fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
     let wrapper_marker = format!("{}[", istyle.wrapper_name);
@@ -319,7 +317,7 @@ fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
     let no_params_used = source.contains("NoParams")
         && source
             .lines()
-            .any(|line| NO_PARAMS.is_match(line) && Some(line.trim()) != no_params_import);
+            .any(|line| NO_PARAMS.on(line).is_match(line) && Some(line.trim()) != no_params_import);
     let strings = LazyCell::new(|| string_spans(source));
     let unused = |line: &str| {
         let line = line.trim_end();
@@ -402,7 +400,8 @@ fn unused_datetime_import(
         let before = strings.partition_point(|span| span.start <= at);
         before > 0 && strings[before - 1].end > at
     };
-    word_regex(binding)
+    word_pattern(binding)
+        .on(source)
         .find_iter(source)
         .filter(|found| !in_string(found.start()))
         .count()

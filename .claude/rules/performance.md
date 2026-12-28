@@ -27,6 +27,8 @@ Budgets: [spec/perf.md](../../spec/perf.md). Rationale: [adr/0015](../../adr/001
 - Key caches by value, not address.
 - Borrow (`&str`, `Cow`, `Arc`) instead of copying a schema or source per file; no `clone`
   where a borrow works. Share a `Regex` through `Arc`: a clone starts with an empty cache.
+- A regex in the source is a `sqlty_sql::Pattern`: compiled when first used, without Unicode
+  tables for ASCII text. A fixed prefix or word needs no regex.
 - No allocation in hot lookups.
 
 ## Threads

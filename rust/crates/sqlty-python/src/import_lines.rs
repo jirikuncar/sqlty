@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use regex::Regex;
+use sqlty_sql::Pattern;
 
 use crate::header::is_compound;
 use crate::tokens::{Kind, Token};
@@ -158,6 +158,7 @@ impl Spelling {
             return row_type;
         }
         DATETIME_TYPE
+            .on(&row_type)
             .replace_all(&row_type, |caps: &regex::Captures| {
                 let canonical = &caps[0];
                 let found = self.names.iter().find(|(name, _)| name == canonical);
@@ -171,10 +172,10 @@ impl Spelling {
         self.imports
             .iter()
             .filter(|(spelled, _)| {
-                let word = word_regex(spelled);
+                let word = word_pattern(spelled);
                 wrapped.iter().any(|text| {
                     text.split_once('(')
-                        .is_some_and(|(head, _)| word.is_match(head))
+                        .is_some_and(|(head, _)| word.on(head).is_match(head))
                 })
             })
             .map(|(_, line)| line.clone())
@@ -190,8 +191,8 @@ impl Spelling {
     }
 }
 
-static DATETIME_TYPE: LazyLock<Regex> =
-    LazyLock::new(|| sqlty_sql::regex(r"\bdatetime\.(?:datetime|date|timedelta|timezone|time)\b"));
+static DATETIME_TYPE: Pattern =
+    Pattern::new(r"\bdatetime\.(?:datetime|date|timedelta|timezone|time)\b");
 
 fn flush(names: &mut Vec<&str>, pairs: &mut Vec<(String, String)>) {
     match names[..] {
@@ -202,13 +203,13 @@ fn flush(names: &mut Vec<&str>, pairs: &mut Vec<(String, String)>) {
     names.clear();
 }
 
-pub(crate) fn word_regex(name: &str) -> Arc<Regex> {
-    static CACHE: LazyLock<Mutex<HashMap<String, Arc<Regex>>>> = LazyLock::new(Mutex::default);
+pub(crate) fn word_pattern(name: &str) -> Arc<Pattern> {
+    static CACHE: LazyLock<Mutex<HashMap<String, Arc<Pattern>>>> = LazyLock::new(Mutex::default);
     let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(found) = cache.get(name) {
         return Arc::clone(found);
     }
-    let compiled = Arc::new(sqlty_sql::regex(&format!(r"\b{}\b", regex::escape(name))));
+    let compiled = Arc::new(Pattern::words([name]));
     cache.insert(name.to_string(), Arc::clone(&compiled));
     compiled
 }
@@ -219,10 +220,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_word_regex_compiles_once() {
+    fn a_word_compiles_once() {
         assert!(Arc::ptr_eq(
-            &word_regex("datetime"),
-            &word_regex("datetime")
+            &word_pattern("datetime"),
+            &word_pattern("datetime")
         ));
     }
 }

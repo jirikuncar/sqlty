@@ -32,7 +32,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use regex::Regex;
+use sqlty_sql::Pattern;
+
 use sqlty_python::edit::{apply_edits, Edit};
 use sqlty_python::locate::Queries;
 use sqlty_python::rewriter::ImportStyle;
@@ -40,8 +41,7 @@ use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
 
-static PLACEHOLDER: LazyLock<Regex> =
-    LazyLock::new(|| sqlty_sql::regex(r"%(?:\([^)]*\))?[sbt]|%%|\?|\{\w*\}"));
+static PLACEHOLDER: Pattern = Pattern::new(r"%(?:\([^)]*\))?[sbt]|%%|\?|\{\w*\}");
 
 const MAX_TOKENS: usize = 4096;
 
@@ -169,9 +169,14 @@ struct Violation {
 }
 
 fn lint_query(linter: &Linter, text: &str) -> Rc<[Violation]> {
-    let protected =
-        PLACEHOLDER.replace_all(text, |found: &regex::Captures| "p".repeat(found[0].len()));
-    let placeholders: Vec<_> = PLACEHOLDER.find_iter(text).map(|m| m.range()).collect();
+    let protected = PLACEHOLDER
+        .on(text)
+        .replace_all(text, |found: &regex::Captures| "p".repeat(found[0].len()));
+    let placeholders: Vec<_> = PLACEHOLDER
+        .on(text)
+        .find_iter(text)
+        .map(|m| m.range())
+        .collect();
     let linted = sqruff(linter, &protected, false);
     linted
         .iter()
@@ -243,10 +248,12 @@ fn format_query(linter: &Linter, query: &str) -> Option<String> {
         .collect::<Vec<_>>()
         .join("\n");
     let mut values = Vec::new();
-    let protected = PLACEHOLDER.replace_all(&dedented, |found: &regex::Captures| {
-        values.push(found[0].to_string());
-        format!("__sqlty_{}__", values.len() - 1)
-    });
+    let protected = PLACEHOLDER
+        .on(&dedented)
+        .replace_all(&dedented, |found: &regex::Captures| {
+            values.push(found[0].to_string());
+            format!("__sqlty_{}__", values.len() - 1)
+        });
     let clean = sqruff(linter, &format!("{protected}\n"), false)
         .is_some_and(|linted| linted.violations().is_empty());
     let fixed = if clean {

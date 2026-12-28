@@ -1,12 +1,11 @@
 use std::ops::Range;
-use std::sync::LazyLock;
 
-use regex::Regex;
+use sqlty_sql::Pattern;
 
 use crate::edit::Edit;
 use crate::tokens::{string_at, tokenize, Kind, Token};
 
-static CODING: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"^#.*?coding[:=]"));
+static CODING: Pattern = Pattern::new(r"^#.*?coding[:=]");
 
 pub(crate) fn insert_imports(source: &str, imports: &[String]) -> String {
     let edit = import_edit(source, imports);
@@ -114,7 +113,9 @@ fn header(source: &str) -> (usize, Option<usize>) {
         let line = source[pos..line_end].trim();
         lineno += 1;
         if line.is_empty() || line.starts_with('#') {
-            if (pos == 0 && line.starts_with("#!")) || (lineno <= 2 && CODING.is_match(line)) {
+            if (pos == 0 && line.starts_with("#!"))
+                || (lineno <= 2 && CODING.on(line).is_match(line))
+            {
                 end = line_end;
             }
             pos = line_end;

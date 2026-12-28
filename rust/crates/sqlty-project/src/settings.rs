@@ -14,6 +14,7 @@ use sqlty_python::row_types::RowStyle;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Databases, Schema, SchemaData, TypeOverrides};
 use sqlty_sql::migrations::{up_sections, MigrationTool};
+use sqlty_sql::Pattern;
 use toml::{Table, Value};
 
 use crate::files::Shared;
@@ -796,8 +797,9 @@ fn requires_python(directory: &Path, files: &Shared) -> Option<Version> {
 }
 
 fn lower_bound(requires_python: &str) -> Option<Version> {
-    let bounds = sqlty_sql::regex(r"(?:>=|~=|==)\s*(\d+)\.(\d+)");
-    bounds
+    static BOUND: Pattern = Pattern::new(r"(?:>=|~=|==)\s*(\d+)\.(\d+)");
+    BOUND
+        .on(requires_python)
         .captures_iter(requires_python)
         .filter_map(|found| Some((found[1].parse().ok()?, found[2].parse().ok()?)))
         .min()

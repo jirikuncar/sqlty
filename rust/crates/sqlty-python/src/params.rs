@@ -15,8 +15,8 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use regex::Regex;
 use sqlty_sql::analyzer::{analyze_params, Nullability, Param};
+use sqlty_sql::Pattern;
 
 use crate::edit::{apply_edits, Edit};
 use crate::header::insert_imports;
@@ -44,18 +44,18 @@ const KEYWORDS: [&str; 35] = [
     "with", "yield",
 ];
 
-static GROUP: LazyLock<Regex> = LazyLock::new(|| {
+static GROUP: LazyLock<Pattern> = LazyLock::new(|| {
     let block = format!(
         r"{MARKER}\r?\n(?:(?:@dataclasses\.dataclass\r?\n)?class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|[A-Za-z_]\w* = typing\.TypedDict\([^\r\n]*\)\r?\n)"
     );
-    sqlty_sql::regex(&format!(
+    Pattern::from(format!(
         r"(?:\r?\n){{2}}{block}(?:(?:\r?\n){{2}}{block})*(?:\r?\n){{2}}"
     ))
 });
 
 pub(crate) fn strip_generated(source: &str) -> Cow<'_, str> {
     match source.contains(MARKER) {
-        true => GROUP.replace_all(source, ""),
+        true => GROUP.on(source).replace_all(source, ""),
         false => Cow::Borrowed(source),
     }
 }
@@ -268,7 +268,7 @@ impl Module {
             .collect::<Vec<_>>()
             .join("\n\n")
             .replace('\n', eol);
-        if let Some(group) = GROUP.find_iter(source).last() {
+        if let Some(group) = GROUP.on(source).find_iter(source).last() {
             let at = group.end();
             return format!("{}{blocks}{eol}{eol}{}", &source[..at], &source[at..]);
         }
@@ -302,8 +302,8 @@ fn head<'a>(scan: &'a Scan) -> impl Iterator<Item = Range<usize>> + 'a {
 }
 
 pub(crate) fn with_imports(before: &str, source: &str) -> String {
-    static NAMED: LazyLock<Regex> =
-        LazyLock::new(|| sqlty_sql::regex(&format!(r"\b(?:{})\.", MODULES.join("|"))));
+    static NAMED: LazyLock<Pattern> =
+        LazyLock::new(|| Pattern::from(format!(r"\b(?:{})\.", MODULES.join("|"))));
     let scan = Scan::new(source, "");
     let imports: Vec<(bool, String, Range<usize>)> = head(&scan)
         .filter(|statement| is_import(source, &scan.tokens[statement.clone()], false))
@@ -324,6 +324,7 @@ pub(crate) fn with_imports(before: &str, source: &str) -> String {
         .collect();
     let uses = |text: &str, module: &str| {
         NAMED
+            .on(text)
             .find_iter(text)
             .filter(|found| found.as_str().trim_end_matches('.') == module)
             .count()

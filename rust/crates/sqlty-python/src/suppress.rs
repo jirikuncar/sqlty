@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use regex::Regex;
 use ruff_python_ast::token::TokenKind;
 use ruff_python_parser::{lexer, Mode};
 
@@ -16,6 +15,7 @@ use crate::lines::Lines;
 use crate::rules::{Rule, RuleConfig};
 use crate::types::symbols::Source;
 use sqlty_sql::highlight::Highlight;
+use sqlty_sql::Pattern;
 
 /// A `# sqlty: ignore` or `# sqlty: ignore[rule, ...]` comment, or `-- sqlty: ignore` in a
 /// `.sql` file.
@@ -35,15 +35,14 @@ pub struct Ignore {
     pub span: (usize, usize),
 }
 
-fn blank(c: char) -> bool {
+pub(crate) fn blank(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }
 
 fn rules_of(comment: &str) -> Option<Option<Vec<String>>> {
-    static IGNORE: LazyLock<Regex> = LazyLock::new(|| {
-        sqlty_sql::regex(r"^#[\s\x1c-\x1f]*sqlty:[\s\x1c-\x1f]*ignore(?:\[([^\]]*)\])?")
-    });
-    let found = IGNORE.captures(comment)?;
+    static IGNORE: Pattern =
+        Pattern::new(r"^#[\s\x1c-\x1f]*sqlty:[\s\x1c-\x1f]*ignore(?:\[([^\]]*)\])?");
+    let found = IGNORE.on(comment).captures(comment)?;
     let Some(names) = found.get(1) else {
         let rest = &comment[found.get(0)?.end()..];
         return (!rest.chars().next().is_some_and(is_word)).then_some(None);
@@ -324,7 +323,7 @@ fn apply_marked(
     kept
 }
 
-static TYPE_COMMENT: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"^#\s*type:"));
+static TYPE_COMMENT: Pattern = Pattern::new(r"^#\s*type:");
 
 /// What the `// sqlty: ignore` comments of a Go file suppress of the `found` findings of a
 /// host that checks Go itself, each `(line, rule name)`: the indexes of those it keeps, in
@@ -487,7 +486,7 @@ impl<'t> IgnoreLines<'t> {
         let body = text[row.clone()].trim_end_matches(['\n', '\r']);
         let comment = (self.comments.get(&line)).map(|span| (span, &text[span.clone()]));
         let continued = !sql && comment.is_none() && body.ends_with('\\');
-        let typed = comment.is_some_and(|(_, written)| TYPE_COMMENT.is_match(written));
+        let typed = comment.is_some_and(|(_, written)| TYPE_COMMENT.on(written).is_match(written));
         if self.inside.contains(&line) || continued || typed {
             return None;
         }

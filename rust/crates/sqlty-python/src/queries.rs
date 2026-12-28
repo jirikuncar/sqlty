@@ -22,12 +22,11 @@
 //! expansions maps to its `:x`.
 
 use std::ops::Range;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use sqlty_sql::analyzer::{
     self, database_name, parse, route_named, statement_ranges, unknown_named,
 };
+use sqlty_sql::Pattern;
 
 use crate::checker::{star_finding, unparsed_message};
 use crate::diagnostic::{Diagnostic, Related};
@@ -121,31 +120,25 @@ pub type Rewritten = (
     Vec<Slice>,
 );
 
-static NAME_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| sqlty_sql::regex(r"(?m)^[ \t]*--[ \t]*name:[ \t]*([A-Za-z_][\w-]*)([^\n]*)$"));
+static NAME_HEADER: Pattern =
+    Pattern::new(r"(?m)^[ \t]*--[ \t]*name:[ \t]*([A-Za-z_][\w-]*)([^\n]*)$");
 
-static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(
-        r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|@@\w+|\bsqlc\.(?P<call>n?arg|slice)\(\s*'?(?P<arg>[A-Za-z_]\w*)'?\s*\)|\bsqlc\.embed\(\s*(?P<embed>[A-Za-z_]\w*)\s*\)|@(?P<at>[A-Za-z_]\w*)|:(?P<obj>[A-Za-z_]\w*)\.(?P<attr>[A-Za-z_]\w*)"#,
-    )
-});
+static PLACEHOLDER: Pattern = Pattern::new(
+    r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|@@\w+|\bsqlc\.(?P<call>n?arg|slice)\(\s*'?(?P<arg>[A-Za-z_]\w*)'?\s*\)|\bsqlc\.embed\(\s*(?P<embed>[A-Za-z_]\w*)\s*\)|@(?P<at>[A-Za-z_]\w*)|:(?P<obj>[A-Za-z_]\w*)\.(?P<attr>[A-Za-z_]\w*)"#,
+);
 
-static PUGSQL_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| sqlty_sql::regex(r"(?m)^[ \t]*--[ \t]*:name[ \t]+([A-Za-z_]\w*)[^\n]*$"));
+static PUGSQL_HEADER: Pattern =
+    Pattern::new(r"(?m)^[ \t]*--[ \t]*:name[ \t]+([A-Za-z_]\w*)[^\n]*$");
 
-static PGTYPED_HEADER: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(r"/\*(?:[^*]|\*+[^*/])*?@name[ \t]+([A-Za-z_]\w*)(?:[^*]|\*+[^*/])*\*+/")
-});
+static PGTYPED_HEADER: Pattern =
+    Pattern::new(r"/\*(?:[^*]|\*+[^*/])*?@name[ \t]+([A-Za-z_]\w*)(?:[^*]|\*+[^*/])*\*+/");
 
-static PGTYPED_PARAM: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(r"@param[ \t]+([A-Za-z_]\w*)[ \t]*->[ \t]*\((\(?)([^()]*)\)")
-});
+static PGTYPED_PARAM: Pattern =
+    Pattern::new(r"@param[ \t]+([A-Za-z_]\w*)[ \t]*->[ \t]*\((\(?)([^()]*)\)");
 
-static PGTYPED_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(
-        r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|:(?P<name>[A-Za-z_]\w*)"#,
-    )
-});
+static PGTYPED_PLACEHOLDER: Pattern = Pattern::new(
+    r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|:(?P<name>[A-Za-z_]\w*)"#,
+);
 
 /// The named queries of `source`, a `.sql` file called `stem` (without its extension).
 ///
@@ -163,6 +156,7 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
     };
     let headers: Vec<(Range<usize>, String)> = match format {
         Format::Aiosql | Format::Sqlc => NAME_HEADER
+            .on(source)
             .captures_iter(source)
             .filter(|found| is_sqlc(&found[2]) == (format == Format::Sqlc))
             .map(|found| {
@@ -176,6 +170,7 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
             })
             .collect(),
         Format::Pugsql => PUGSQL_HEADER
+            .on(source)
             .captures_iter(source)
             .map(|found| {
                 (
@@ -185,6 +180,7 @@ pub fn split(source: &str, format: Format, stem: &str) -> Vec<NamedQuery> {
             })
             .collect(),
         Format::Pgtyped => PGTYPED_HEADER
+            .on(source)
             .captures_iter(source)
             .map(|found| {
                 let header = found.get(0).map_or(0..0, |m| m.range());
@@ -291,7 +287,7 @@ pub fn placeholders(sql: &str, format: Format) -> Rewritten {
     let mut embeds = Vec::new();
     let mut slices = Vec::new();
     let mut last = 0;
-    for found in PLACEHOLDER.captures_iter(sql) {
+    for found in PLACEHOLDER.on(sql).captures_iter(sql) {
         let whole = found.get(0).map_or(0..0, |m| m.range());
         let (prefix, name) = match (
             format,
@@ -345,6 +341,7 @@ pub fn placeholders(sql: &str, format: Format) -> Rewritten {
 
 fn pgtyped(sql: &str, header: &str) -> (String, Vec<(String, String)>, Vec<Expansion>) {
     let fields: Vec<(&str, Vec<&str>)> = PGTYPED_PARAM
+        .on(header)
         .captures_iter(header)
         .filter_map(|found| {
             let (name, list) = (found.get(1)?.as_str(), found.get(3)?.as_str());
@@ -363,7 +360,7 @@ fn pgtyped(sql: &str, header: &str) -> (String, Vec<(String, String)>, Vec<Expan
     let mut renames = Vec::new();
     let mut expansions = Vec::new();
     let mut last = 0;
-    for found in PGTYPED_PLACEHOLDER.captures_iter(sql) {
+    for found in PGTYPED_PLACEHOLDER.on(sql).captures_iter(sql) {
         let Some(name) = found.name("name") else {
             continue;
         };
@@ -416,7 +413,7 @@ fn in_list(before: &str, after: &str) -> bool {
 }
 
 fn detect(source: &str) -> Format {
-    let name = NAME_HEADER.captures(source).map(|found| {
+    let name = NAME_HEADER.on(source).captures(source).map(|found| {
         let format = if is_sqlc(&found[2]) {
             Format::Sqlc
         } else {
@@ -425,9 +422,11 @@ fn detect(source: &str) -> Format {
         (found.get(0).map_or(0, |m| m.start()), format)
     });
     let pugsql = PUGSQL_HEADER
+        .on(source)
         .find(source)
         .map(|found| (found.start(), Format::Pugsql));
     let pgtyped = PGTYPED_HEADER
+        .on(source)
         .find(source)
         .map(|found| (found.start(), Format::Pgtyped));
     [name, pugsql, pgtyped]

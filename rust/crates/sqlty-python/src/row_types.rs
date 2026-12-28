@@ -14,13 +14,12 @@
 //! query that reads the type as a `tuple` uses, however it is run.
 
 use foldhash::{HashMap, HashMapExt, HashSet};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use ruff_python_ast::visitor::{walk_expr, Visitor};
 use ruff_python_ast::{Expr, ExprCall, ExprContext, ExprStringLiteral, Stmt, StmtClassDef};
 use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Column};
+use sqlty_sql::Pattern;
 
 use crate::edit::{apply_edits, Edit};
 use crate::header::{has_import, insert_imports};
@@ -53,7 +52,7 @@ const MODEL_METHODS: [&str; 12] = [
     "validate",
 ];
 
-static DOTTED: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"\b[A-Za-z_][\w.]*\."));
+static DOTTED: Pattern = Pattern::new(r"\b[A-Za-z_][\w.]*\.");
 
 impl RowStyle {
     fn admits(self, field: &str) -> bool {
@@ -69,6 +68,7 @@ impl RowStyle {
     fn builds(self, written: &str) -> bool {
         self != Self::Pydantic
             || DOTTED
+                .on(written)
                 .find_iter(written)
                 .all(|name| TYPE_MODULES.contains(&&name.as_str()[..name.as_str().len() - 1]))
     }

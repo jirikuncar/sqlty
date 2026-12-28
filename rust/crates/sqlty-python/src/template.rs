@@ -1,14 +1,14 @@
 use std::sync::LazyLock;
 
-use regex::Regex;
 use sqlty_sql::analyzer::{parse_error, returns_rows};
+use sqlty_sql::Pattern;
 
 use crate::sql_marker::marked_query;
 use crate::tokens::{field_end, string_end, tokenize, Kind};
 
-static COMPOSER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+static COMPOSER: LazyLock<Option<Pattern>> = LazyLock::new(|| {
     let package = regex::escape(crate::compose::composer()?.package);
-    Some(sqlty_sql::regex(&format!(
+    Some(Pattern::from(format!(
         r"(?m)^[ \t]*(?:(?:import|from)[ \t]+(?:sqlty\.drivers\.)?{package}\b|from[ \t]+sqlty\.drivers[ \t]+import\b[^\n]*\b{package}\b)"
     )))
 });
@@ -80,7 +80,7 @@ fn read(literal: &str, source: &str, depth: usize, value: &str) -> Result<Query,
                 let composed = || {
                     COMPOSER
                         .as_ref()
-                        .is_some_and(|found| found.is_match(source))
+                        .is_some_and(|found| found.on(source).is_match(source))
                 };
                 match spec {
                     "" | ":s" | ":b" | ":t" => out.push_str(PLACEHOLDER),

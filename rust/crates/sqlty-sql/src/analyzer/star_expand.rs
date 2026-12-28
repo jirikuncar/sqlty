@@ -1,13 +1,13 @@
 use std::collections::HashSet;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use sqlparser::ast::{
     Expr, ObjectName, Query, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr,
     Statement, TableFactor, WildcardAdditionalOptions,
 };
 use sqlparser::keywords::ALL_KEYWORDS;
 use sqlparser::tokenizer::Location;
+
+use crate::Pattern;
 
 use super::ast::leftmost_select;
 use super::context::Analyzer;
@@ -18,8 +18,7 @@ use super::sources::{relation_name, relations, table_source, Scope};
 use super::tokens::is_word;
 use super::{SchemaColumn, SchemaData};
 
-pub(super) static STAR_ITEM: LazyLock<Regex> =
-    LazyLock::new(|| crate::regex(r"^(?:(\w+)\s*\.\s*)?\*$"));
+pub(super) static STAR_ITEM: Pattern = Pattern::new(r"^(?:(\w+)\s*\.\s*)?\*$");
 
 /// The query with the `*` of its SELECT list written out as `col::TYPE` items, so the row
 /// type no longer changes with the schema; other items stay verbatim. `None` without a schema
@@ -39,7 +38,7 @@ pub fn expand_star(sql: &str, dialect: &str, schema: Option<&SchemaData>) -> Opt
     let mut items = Vec::new();
     let mut has_star = false;
     for item in split_top_level(&sql[select_idx + "SELECT".len()..from_idx]) {
-        let Some(star) = STAR_ITEM.captures(item) else {
+        let Some(star) = STAR_ITEM.on(item).captures(item) else {
             items.push(item.to_string());
             continue;
         };
