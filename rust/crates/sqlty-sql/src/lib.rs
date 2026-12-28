@@ -53,4 +53,4 @@ pub mod signatures;
 pub(crate) mod values;
 
 #[doc(hidden)]
-pub use pattern::Pattern;
+pub use pattern::{Pattern, Words};

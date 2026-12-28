@@ -18,8 +18,8 @@ use regex::Regex;
 #[derive(Debug)]
 pub struct Pattern {
     source: Cow<'static, str>,
-    ascii: OnceLock<Option<Regex>>,
-    unicode: OnceLock<Option<Regex>>,
+    ascii: OnceLock<Regex>,
+    unicode: OnceLock<Regex>,
 }
 
 impl Pattern {
@@ -36,31 +36,47 @@ impl Pattern {
         }
     }
 
-    /// Any of `names` as a whole word.
-    pub fn words<'n>(names: impl IntoIterator<Item = &'n str>) -> Self {
-        let names: Vec<String> = names.into_iter().map(regex::escape).collect();
-        Self::from(format!(r"\b(?:{})\b", names.join("|")))
-    }
-
     /// The regex to search `text` with; it may miss matches in any other text.
-    #[expect(clippy::expect_used, reason = "patterns are written in the source")]
     pub fn on(&self, text: &str) -> &Regex {
-        self.fitting(text).expect("a valid pattern")
-    }
-
-    /// [`Pattern::on`], `None` for more names than a regex holds.
-    pub fn fitting(&self, text: &str) -> Option<&Regex> {
         match text.is_ascii() {
-            true => (self.ascii).get_or_init(|| Regex::new(&ascii(&self.source)).ok()),
-            false => (self.unicode).get_or_init(|| Regex::new(&self.source).ok()),
+            true => self.ascii.get_or_init(|| compiled(&ascii(&self.source))),
+            false => self.unicode.get_or_init(|| compiled(&self.source)),
         }
-        .as_ref()
     }
+}
+
+#[expect(clippy::expect_used, reason = "patterns are written in the source")]
+fn compiled(source: &str) -> Regex {
+    Regex::new(source).expect("a valid pattern")
 }
 
 impl From<String> for Pattern {
     fn from(source: String) -> Self {
         Self::of(Cow::Owned(source))
+    }
+}
+
+/// Any of some names as a whole word, compiled when first used, once for any text: only a
+/// [`Pattern`] with Unicode tables is worth compiling twice.
+#[derive(Debug)]
+pub struct Words {
+    source: String,
+    regex: OnceLock<Option<Regex>>,
+}
+
+impl Words {
+    /// Any of `names`.
+    pub fn new<'n>(names: impl IntoIterator<Item = &'n str>) -> Self {
+        let names: Vec<String> = names.into_iter().map(regex::escape).collect();
+        Self {
+            source: format!(r"\b(?:{})\b", names.join("|")),
+            regex: OnceLock::new(),
+        }
+    }
+
+    /// The regex; `None` for more names than one holds.
+    pub fn regex(&self) -> Option<&Regex> {
+        (self.regex.get_or_init(|| Regex::new(&self.source).ok())).as_ref()
     }
 }
 

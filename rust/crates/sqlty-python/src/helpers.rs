@@ -4,12 +4,12 @@
 use std::sync::{Arc, Mutex};
 
 use ruff_text_size::{Ranged, TextRange};
-use sqlty_sql::Pattern;
+use sqlty_sql::Words;
 
 use crate::scopes::{Lines, Node};
 
-pub(crate) fn mentions(names: &[String]) -> Arc<Pattern> {
-    type Last = Option<(Vec<String>, Arc<Pattern>)>;
+pub(crate) fn mentions(names: &[String]) -> Arc<Words> {
+    type Last = Option<(Vec<String>, Arc<Words>)>;
     static LAST: Mutex<Last> = Mutex::new(None);
     let mut last = LAST
         .lock()
@@ -19,7 +19,7 @@ pub(crate) fn mentions(names: &[String]) -> Arc<Pattern> {
             return Arc::clone(pattern);
         }
     }
-    let pattern = Arc::new(Pattern::words(names.iter().map(String::as_str)));
+    let pattern = Arc::new(Words::new(names.iter().map(String::as_str)));
     *last = Some((names.to_vec(), Arc::clone(&pattern)));
     pattern
 }

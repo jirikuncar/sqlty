@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use regex::Regex;
 use ruff_python_ast::{Expr, StmtFunctionDef};
 use sqlty_sql::analyzer::TypeOverrides;
-use sqlty_sql::Pattern;
+use sqlty_sql::{Pattern, Words};
 
 use crate::frozen::Table;
 use crate::helper_defs::{
@@ -217,7 +217,7 @@ pub struct HelperIndex {
     read: Arc<Mutex<Read>>,
     names: Arc<HashSet<String>>,
     pattern: Option<Regex>,
-    words: Arc<Pattern>,
+    words: Arc<Words>,
 }
 
 /// Whether a module of `text` may define helpers; no other is read for them.
@@ -525,7 +525,7 @@ impl Builder {
                     (count, pattern) if count == names.len() => pattern,
                     _ => alternation(&names),
                 };
-                let words = Arc::new(Pattern::words(sorted(&names)));
+                let words = Arc::new(Words::new(sorted(&names)));
                 (Arc::new(names), pattern, words)
             }
         };
@@ -619,7 +619,7 @@ impl HelperIndex {
         &self.names
     }
 
-    pub(crate) fn words(&self) -> Arc<Pattern> {
+    pub(crate) fn words(&self) -> Arc<Words> {
         Arc::clone(&self.words)
     }
 

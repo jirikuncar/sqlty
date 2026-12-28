@@ -209,7 +209,7 @@ pub(crate) fn word_regex(name: &str) -> Arc<Pattern> {
     if let Some(found) = cache.get(name) {
         return Arc::clone(found);
     }
-    let compiled = Arc::new(Pattern::words([name]));
+    let compiled = Arc::new(Pattern::from(format!(r"\b{}\b", regex::escape(name))));
     cache.insert(name.to_string(), Arc::clone(&compiled));
     compiled
 }

@@ -1,7 +1,7 @@
 //! The ASCII and the Unicode regex of a [`Pattern`] match the same.
 
 use regex::Regex;
-use sqlty_sql::Pattern;
+use sqlty_sql::{Pattern, Words};
 
 const SHAPES: [&str; 12] = [
     r"\w+",
@@ -55,8 +55,8 @@ fn other_text_is_matched_with_unicode_tables() {
 
 #[test]
 fn words_match_whole_and_as_written() {
-    let words = Pattern::words(["run", "a.b"]);
-    let found = |text: &str| words.on(text).is_match(text);
+    let words = Words::new(["run", "a.b"]);
+    let found = |text: &str| words.regex().unwrap().is_match(text);
     assert!(found("db.run()") && found("a.b") && found("é run"));
     assert!(!found("rerun runs") && !found("a_b") && !found("érun"));
 }
@@ -66,6 +66,6 @@ fn too_many_names_do_not_compile() {
     let names: Vec<String> = (0..200_000)
         .map(|i| format!("name_{i}_of_a_helper"))
         .collect();
-    let words = Pattern::words(names.iter().map(String::as_str));
-    assert!(words.fitting("").is_none());
+    let words = Words::new(names.iter().map(String::as_str));
+    assert!(words.regex().is_none());
 }

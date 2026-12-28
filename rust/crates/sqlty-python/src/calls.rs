@@ -215,7 +215,7 @@ pub fn helper_calls_in<'a, 't>(
         }
     }
     .filter(|_| names_as_written);
-    let names = pattern.as_ref().and_then(|names| names.fitting(text));
+    let names = pattern.as_ref().and_then(|names| names.regex());
     if names.is_some_and(|names| only_imported(text, names)) {
         return Vec::new();
     }
