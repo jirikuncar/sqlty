@@ -42,7 +42,7 @@ nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
 versions.postgres = ">=0"
 docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
-reasoning = "The function gives a `int4range`, unbounded on the side of a NULL argument."
+reasoning = "The function gives an `int4range`, unbounded on the side of a NULL argument."
 
 [[function]]
 id = "postgres.range.int8range"
@@ -53,7 +53,7 @@ nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 8.17.6 Constructing Ranges and Multiranges"
 versions.postgres = ">=0"
 docs.postgres = "rangetypes.html#RANGETYPES-CONSTRUCT"
-reasoning = "The function gives a `int8range`, unbounded on the side of a NULL argument."
+reasoning = "The function gives an `int8range`, unbounded on the side of a NULL argument."
 
 [[function]]
 id = "postgres.range.numrange"

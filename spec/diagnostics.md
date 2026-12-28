@@ -100,10 +100,11 @@ deployment choice the team makes, or input SQLTy cannot see or would misjudge
 Verified by: tests/test_docs.py::test_a_rule_that_ships_off_says_why
 
 r[diagnostics.rules.schema-needed]
-Name rules other than `unsupported-syntax`, `duplicate-alias` and `rejected-query` MUST be
-judged only when a schema is configured, and tables, columns and ambiguity only in the
-`postgres`, `mysql`, `sqlite`, `mariadb` and `cockroachdb` dialects.
-Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
+Name rules other than `unsupported-syntax`, `duplicate-alias`, `rejected-query` and, for a
+built-in type, `unknown-type` MUST be judged only when a schema is configured, and tables,
+columns and ambiguity only in the `postgres`, `mysql`, `sqlite`, `mariadb` and
+`cockroachdb` dialects.
+Verified by: tests/mdtest/check/names/schema_less_and_dialects.md, docs/reference/rules/unknown-type.md, tests/mdtest/mariadb/mariadb.md, tests/mdtest/cockroachdb/cockroachdb.md
 
 r[diagnostics.rules.no-guess]
 A suggestion or fix MUST be offered only when it is unambiguous: a tie between candidate
