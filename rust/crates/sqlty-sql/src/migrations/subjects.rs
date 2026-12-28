@@ -12,8 +12,8 @@ use sqlparser::ast::{
 use super::{column_name, name, Finding, Raw};
 use crate::analyzer::ast::always_holds;
 use crate::rule_patterns::{
-    class, follow, given, listed, scan_statement, Candidate, Conditions, State, Word, ALWAYS_TRUE,
-    IDENTITY, PRIMARY_KEY, SCALAR,
+    class, follow, given, listed, Candidate, Conditions, State, Word, ALWAYS_TRUE, IDENTITY,
+    PRIMARY_KEY, SCALAR,
 };
 
 type Known = (&'static str, usize);
@@ -36,7 +36,6 @@ pub(super) fn judge(
     parsed: Option<&Statement>,
     sql: &str,
     span: &Range<usize>,
-    words: &[&str],
 ) -> Vec<Finding> {
     let mut judge = Judge {
         stmt,
@@ -45,11 +44,6 @@ pub(super) fn judge(
         definitions: None,
         found: Vec::new(),
     };
-    let state = scan_statement(words.iter().copied());
-    if state.matched(0) {
-        let words = words.iter().map(|&word| Cow::Borrowed(word)).collect();
-        judge.report(state, &Candidate::new(words, 0));
-    }
     match parsed {
         Some(Statement::Grant(granted)) => judge.grant(granted),
         Some(Statement::CreateTable(create)) => judge.table(create),
@@ -159,15 +153,16 @@ impl Judge<'_> {
         if !modifier.is_empty() {
             words.extend(["(", modifier, ")"].map(Cow::Borrowed));
         }
-        let given = match data_type {
+        let given = |_, text: &mut String| match data_type {
             DataType::Array(_) => {
                 let whole = data_type.to_string().to_lowercase();
-                let whole = whole.replacen(&ty.to_string().to_lowercase(), &bare, 1);
-                whole.into()
+                text.push_str(&whole.replacen(&ty.to_string().to_lowercase(), &bare, 1));
             }
-            _ => bare.as_str().into(),
+            _ => text.push_str(&bare),
         };
-        self.report(state, &Candidate { words, have, given });
+        let mut candidate = Candidate::new(words, have);
+        candidate.given = &given;
+        self.report(state, &candidate);
     }
 
     fn check(&mut self, expr: &Expr) {
