@@ -47,7 +47,7 @@ WITH RECURSIVE r AS (SELECT 1 AS n UNION SELECT 2 UNION ALL SELECT n + 1 FROM r 
 -- columns: n: int (INT)
 
 WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL TABLE r) SELECT * FROM r
--- columns: n: int (None)
+-- columns: n: int (INT)
 
 (SELECT a FROM t) UNION SELECT 2
 -- columns: a: int (INT)
@@ -68,7 +68,7 @@ SELECT * FROM (TABLE t) s
 -- columns: b: str | None (TEXT)
 
 SELECT * FROM (VALUES (1)) s
--- columns: column1: typing.Literal[1] (None)
+-- columns: column1: typing.Literal[1] (INT)
 
 SELECT * FROM (WITH RECURSIVE r AS (TABLE t UNION ALL SELECT a, b FROM r) SELECT * FROM r) s
 -- columns: a: int (INT)
@@ -83,7 +83,7 @@ SELECT * FROM (SELECT a FROM t ORDER BY a) s ORDER BY a
 -- columns: a: int (INT)
 
 SELECT 1 AS a UNION (WITH c AS (SELECT 2 AS a) SELECT a FROM c)
--- columns: a: int (None)
+-- columns: a: int (INT)
 
 SELECT a, b FROM t UNION TABLE t
 -- columns: a: int (INT)
@@ -242,10 +242,10 @@ SELECT * FROM (WITH RECURSIVE r AS (VALUES (1) UNION ALL SELECT col0 + 1 FROM r)
 -- columns: *: None (None)
 
 SELECT 1 UNION VALUES (2)
--- columns: ?column?: int (None)
+-- columns: ?column?: int (INT)
 
 SELECT 1 AS a, NULL AS b UNION TABLE t
--- columns: a: int (None)
+-- columns: a: int (INT)
 -- columns: b: None (None)
 
 WITH RECURSIVE r AS (TABLE t UNION ALL SELECT a, b FROM r) SELECT * FROM r
@@ -574,15 +574,15 @@ SELECT CASE WHEN 1 THEN i WHEN 2 THEN tx ELSE i END FROM f
 -- columns: CASE WHEN 1 THEN i WHEN 2 THEN tx ELSE i END: int | str | None (None)
 
 SELECT 1e3, 99999999999999999999
--- columns: 1e3: float (None)
--- columns: 99999999999999999999: int (None)
+-- columns: 1e3: float (DOUBLE)
+-- columns: 99999999999999999999: float (DOUBLE)
 
 SELECT * FROM pragma_table_info('f')
 -- columns: *: None (None)
 
 SELECT 0xFFFFFFFFFFFFFFFFFF AS a, 0x10 AS b
 -- columns: a: None (None)
--- columns: b: int (None)
+-- columns: b: int (INT)
 
 SELECT LOCALTIME
 -- columns: LOCALTIME: None (None)
@@ -672,7 +672,7 @@ SELECT COALESCE(c, vb) AS x, CASE WHEN i > 0 THEN c ELSE vb END AS y FROM f
 -- columns: y: int | None (INT)
 
 SELECT (SELECT 1) AS x FROM c LEFT JOIN p ON p.id = c.pid
--- columns: x: int (None)
+-- columns: x: int (INT)
 
 SELECT p.name AS x FROM c LEFT JOIN p ON c.pid = c.id
 -- columns: x: str | None (TEXT)
@@ -723,8 +723,8 @@ SELECT NVL(a, b) AS x FROM g
 
 SELECT |/ 4.0, @ -1, ~ 1, - i, + i FROM f
 -- columns: ?column?: float (DOUBLE)
--- columns: ?column?: int (None)
--- columns: ?column?: int (None)
+-- columns: ?column?: int (INT)
+-- columns: ?column?: int (INT)
 -- columns: ?column?: int | None (INT)
 -- columns: ?column?: int | None (INT)
 
@@ -906,13 +906,13 @@ SELECT i FROM f GROUP BY 5
 -- columns: i: int | None (INT)
 
 SELECT * FROM (SELECT 1 AS a) s GROUP BY a
--- columns: a: int (None)
+-- columns: a: int (INT)
 
 WITH w AS (SELECT 1 AS a) SELECT * FROM w GROUP BY a
--- columns: a: int (None)
+-- columns: a: int (INT)
 
 SELECT w.* FROM (SELECT 1 AS a) w GROUP BY w.a
--- columns: a: int (None)
+-- columns: a: int (INT)
 
 SELECT p.*, c.* FROM p JOIN c ON c.pid = p.id GROUP BY p.id
 -- columns: id: int (INT)
@@ -944,17 +944,17 @@ WITH w AS (SELECT DISTINCT i FROM f) SELECT * FROM (WITH w AS (SELECT i FROM f) 
 -- columns: i: int | None (INT)
 
 SELECT 1 AS x FROM c WHERE c.pid IN (SELECT 1 UNION SELECT 2)
--- columns: x: int (None)
+-- columns: x: int (INT)
 
 SELECT 1 AS x FROM c WHERE c.pid IN (SELECT * FROM p)
--- columns: x: int (None)
+-- columns: x: int (INT)
 
 SELECT i / (2) AS a, i / NULL AS b FROM f
 -- columns: a: int | None (INT)
 -- columns: b: int | None (INT)
 
 SELECT 0xffffffffffffffffffffffffffffffffffffffff AS a
--- columns: a: decimal.Decimal (None)
+-- columns: a: decimal.Decimal (DECIMAL)
 
 SELECT * FROM v2
 -- columns: id: int (INT)
@@ -994,7 +994,7 @@ SELECT NVL(tx, tx) FROM f
 -- columns: nvl: None (None)
 
 SELECT 0x1F
--- columns: ?column?: int (None)
+-- columns: ?column?: int (INT)
 
 SELECT x.c FROM f x WHERE x.c = 1
 -- columns: c: typing.Literal[1] (INT)
@@ -1020,10 +1020,10 @@ SELECT MOD(i, 2) FROM f
 SELECT * FROM p, (SELECT 1) GROUP BY p.id
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
--- columns: ?column?: int (None)
+-- columns: ?column?: int (INT)
 
 SELECT 1 FROM ptt WHERE (ptt.q)."*" IS NULL
--- columns: ?column?: int (None)
+-- columns: ?column?: int (INT)
 
 SELECT nope FROM p GROUP BY id
 -- columns: nope: None (None)
@@ -1059,13 +1059,13 @@ SELECT (pt.p).f(1) FROM pt
 -- columns: p: None (None)
 
 SELECT 1 FROM pk2 WHERE pk2.x = pk2.y
--- columns: ?column?: int (None)
+-- columns: ?column?: int (INT)
 
 SELECT x FROM pg_catalog.pg_nothing x
 -- columns: x: None (None)
 
 SELECT coalesce((ptt.q)."*", 1) AS n FROM ptt
--- columns: n: int (None)
+-- columns: n: int (INT)
 ```
 
 Name rules:
@@ -1551,7 +1551,7 @@ SELECT $1 || arr FROM f
 -- params: 1: list[int] (ARRAY<INT>)
 
 SELECT * FROM (SELECT 1 FROM nope) s WHERE $1 = 1
--- params: 1: int (None)
+-- params: 1: int (INT)
 
 INSERT INTO g VALUES ($1), ($2, $3)
 -- params: 1: int (INT) NOT NULL

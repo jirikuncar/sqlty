@@ -30,6 +30,15 @@ const NUMERIC: [&str; 6] = [
     "DOUBLE PRECISION",
     "REAL",
 ];
+const NUMBERS: [&str; 7] = [
+    "1",
+    "-2147483648",
+    "2147483648",
+    "-9223372036854775808",
+    "9223372036854775808",
+    "1.5",
+    "1e3",
+];
 const TEXT: [&str; 2] = ["TEXT", "VARCHAR(20)"];
 const TEMPORAL: [&str; 4] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ", "INTERVAL"];
 
@@ -72,13 +81,13 @@ fn expression(d: &mut Draw<'_>, columns: &[(&str, String, &str)], aggregate: boo
     let (alias, name, kind) = d.pick(columns);
     let column = format!("{alias}.{name}");
     let mut choices = if aggregate {
-        vec!["count", "count_star"]
+        vec!["count", "count_star", "sum_number"]
     } else {
-        vec!["column", "cast_text", "coalesce", "is_null", "case"]
+        vec!["column", "cast_text", "coalesce", "is_null", "case", "number"]
     };
     let (numeric, text) = (NUMERIC.contains(&kind), TEXT.contains(&kind));
     match aggregate {
-        false if numeric => choices.extend(["arith", "abs"]),
+        false if numeric => choices.extend(["arith", "abs", "coalesce_number"]),
         false if text => choices.extend(["lower", "concat"]),
         true if numeric || text || TEMPORAL.contains(&kind) => choices.extend(["max", "min"]),
         _ => {}
@@ -92,7 +101,10 @@ fn expression(d: &mut Draw<'_>, columns: &[(&str, String, &str)], aggregate: boo
         "coalesce" => format!("COALESCE({column}, {})", literal(kind)),
         "is_null" => format!("{column} IS NULL"),
         "case" => format!("CASE WHEN {column} IS NOT NULL THEN {column} END"),
-        "arith" => format!("{column} + 1"),
+        "number" => d.pick(&NUMBERS).into(),
+        "sum_number" => format!("sum({})", d.pick(&NUMBERS)),
+        "arith" => format!("{column} + {}", d.pick(&NUMBERS)),
+        "coalesce_number" => format!("COALESCE({column}, {})", d.pick(&NUMBERS)),
         "concat" => format!("{column} || 'x'"),
         "count_star" => "count(*)".into(),
         function => format!("{function}({column})"),
@@ -197,13 +209,7 @@ const SQL_TO_PG: [(&str, &str); 29] = [
     ("MONEY", "money"), ("VOID", "void"),
 ];
 
-#[rustfmt::skip]
-const PYTHON_TO_PG: [(&str, &[&str]); 9] = [
-    ("int", &["int2", "int4", "int8"]), ("str", &["text", "varchar", "bpchar", "unknown", "name"]),
-    ("bool", &["bool"]), ("float", &["float4", "float8"]), ("decimal.Decimal", &["numeric"]),
-    ("datetime.date", &["date"]), ("datetime.datetime", &["timestamp", "timestamptz"]),
-    ("datetime.time", &["time", "timetz"]), ("datetime.timedelta", &["interval"]),
-];
+const UNTYPED_STRING: [&str; 5] = ["text", "varchar", "bpchar", "unknown", "name"];
 
 pub(crate) fn normalise(sql_type: &str) -> String {
     let upper = sql_type.trim().to_uppercase();
@@ -244,11 +250,14 @@ pub(crate) fn compare(
     }
     let display = ours.display_type().unwrap_or_default();
     let python_type = display.strip_suffix(" | None").unwrap_or(&display);
-    let (_, families) = PYTHON_TO_PG
-        .iter()
-        .find(|(python, _)| *python == python_type)?;
-    (!families.contains(&server_type))
-        .then(|| format!("column {name:?}: type {python_type}, server says {server_type}"))
+    let untyped = match python_type {
+        "" | "None" | "typing.Any" => true,
+        "str" => UNTYPED_STRING.contains(&server_type),
+        _ => false,
+    };
+    (!untyped).then(|| {
+        format!("column {name:?}: {python_type} has no SQL type, server says {server_type}")
+    })
 }
 
 pub(crate) type Server = (postgres::Client, HashMap<u32, (String, String)>);

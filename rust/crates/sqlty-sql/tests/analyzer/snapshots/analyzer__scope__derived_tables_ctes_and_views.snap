@@ -20,7 +20,7 @@ WITH w(k) AS (SELECT id FROM a) SELECT k FROM w
 k: int | INT | NonNull
 
 WITH a AS (SELECT 1 AS only_here) SELECT * FROM a
-only_here: int | ? | NonNull
+only_here: int | INT | NonNull
 
 SELECT * FROM v
 id: int | INT | NonNull
@@ -30,7 +30,7 @@ WITH v AS (SELECT 'shadow'::TEXT AS s) SELECT * FROM v
 s: str | TEXT | NonNull
 
 SELECT * FROM (SELECT 1)
-?column?: int | ? | NonNull
+?column?: int | INT | NonNull
 
 SELECT s.* FROM (SELECT 1 AS one) AS s
-one: int | ? | NonNull
+one: int | INT | NonNull
