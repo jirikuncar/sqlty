@@ -395,6 +395,8 @@ def scaling_modules(parts: int) -> dict[str, str]:
     chain = "".join(alias.format(i, i) for i, alias in enumerate(aliases))
     rows = "".join(terms(f"type P# = tuple[A#]\nq# = SQL[P#]{query}", numbers))
     modules["alias_chain"] = f"{imports}type A0 = int\n{chain}{rows}"
+    literal = 'q# = SQL[tuple[str]]("--sql\\nSELECT CASE id WHEN 1 THEN 1 ELSE # END FROM chain")\n'
+    modules["import_fixes"] = imports + "".join(terms(literal, numbers))
     ids = "".join(terms('N# = NewType("N#", int)\n', range(parts)))
     union = " | ".join(terms("N#", range(parts)))
     modules["union"] = f"{imports}{ids}type P = tuple[{union}]\nq = SQL[P]{query}"
