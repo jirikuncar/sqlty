@@ -229,6 +229,16 @@ SET lock_timeout = '500ms';
 ALTER TABLE users ADD COLUMN bio TEXT;
 ```
 
+An index build that stays as it is needs the timeout:
+
+```sql migration
+-- sqlty: ignore[missing-concurrently]
+CREATE INDEX users_email ON users (email);
+-- fixed: SET lock_timeout = '500ms';
+-- fixed: -- sqlty: ignore[missing-concurrently]
+-- fixed: CREATE INDEX users_email ON users (email);
+```
+
 ### A timeout above `max` is lowered to it
 
 ```toml
@@ -241,6 +251,24 @@ SET lock_timeout = '30s';
 ALTER TABLE users ADD COLUMN bio TEXT;
 -- fixed: SET lock_timeout = '500ms';
 -- fixed: ALTER TABLE users ADD COLUMN bio TEXT;
+```
+
+Every one in the file, reported or not, as the rule reports a file once:
+
+```sql migration
+SET lock_timeout = '30s';
+ALTER TABLE users ADD COLUMN bio TEXT;
+RESET lock_timeout;
+ALTER TABLE users ADD COLUMN age INT;
+SET lock_timeout = '1s';
+ALTER TABLE users ADD COLUMN city TEXT;
+-- fixed: SET lock_timeout = '500ms';
+-- fixed: ALTER TABLE users ADD COLUMN bio TEXT;
+-- fixed: RESET lock_timeout;
+-- fixed: SET lock_timeout = '500ms';
+-- fixed: ALTER TABLE users ADD COLUMN age INT;
+-- fixed: SET lock_timeout = '500ms';
+-- fixed: ALTER TABLE users ADD COLUMN city TEXT;
 ```
 
 ## `TRUNCATE` names what `CASCADE` empties

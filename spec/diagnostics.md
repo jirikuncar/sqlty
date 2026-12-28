@@ -248,7 +248,9 @@ second `breaking --fix` MUST change nothing. Each fix keeps the case of the stat
 and writes a name as the statement does, or quoted where PostgreSQL needs it. A statement it adds
 ends with `;` and stands on a line of its own with the indentation of the reported one: before
 it, above the comments directly over it but below a tool's marker, or after its line. No fix adds
-a statement when another one shares a line with the reported one.
+a statement between two on one line, nor between a statement and a block comment that starts on its
+line. Edits that depend on another fix (`r[diagnostics.migrations.fixes.lock-timeout]`) are made in
+a second pass of the same run, and a fix that several baselines call for is made once.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.runner]
@@ -261,7 +263,7 @@ Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.concurrently]
 `missing-concurrently` MUST add `CONCURRENTLY` to `CREATE INDEX`, and to a `DROP INDEX` of
-one index without `CASCADE` on a table that is not partitioned.
+one index without `CASCADE`, unless the migrations partition its table.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.if-not-exists]
@@ -280,15 +282,16 @@ Verified by: tests/mdtest/check/migrations/fixes.md
 r[diagnostics.migrations.fixes.lock-timeout]
 `missing-lock-timeout` MUST offer a fix only when its `max` is set, because the migration tool may
 set a timeout SQLTy cannot see. It MUST add `SET lock_timeout = '<max>'` before the first statement
-of the file that it reports or would report once the other fixes are applied, above any statement
-they add there: a `CONCURRENTLY` they write needs no timeout, and one that expires while it waits
-leaves an invalid index. A new `SET lock_timeout` above `max` MUST get `max` as its value instead.
+of the file that it reports or would report once the other fixes are applied: a `CONCURRENTLY` they
+write needs no timeout, and one that expires while it waits leaves an invalid index. A
+`SET lock_timeout` above `max` MUST get `max` as its value instead. The rule reports a file once, so
+its fix MUST do the same for each later statement that would then be the first reported.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.truncate]
 `truncate-cascade` MUST replace `CASCADE` with the tables it also empties, breadth-first
-along the foreign keys that reference the named tables, each level in the order the migrations
-declare the keys; not when they do not create a table it names.
+along the foreign keys that reference them, those of one table in name order; not when the
+migrations do not create a table it names.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.default-volatility]
