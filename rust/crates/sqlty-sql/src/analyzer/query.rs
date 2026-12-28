@@ -1,7 +1,7 @@
 use sqlparser::ast::{
-    AccessExpr, Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
-    SelectItem, SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement,
-    TableWithJoins, Value, With,
+    Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select, SelectItem,
+    SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement, TableWithJoins,
+    Value, With,
 };
 
 use sqlparser::tokenizer::Location;
@@ -17,7 +17,7 @@ use super::ast::selects_into;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
-use super::expr::is_field_star;
+use super::expr::stars_row;
 use super::facts::Facts;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
@@ -642,9 +642,8 @@ impl<'a> Analyzer<'a> {
                 break;
             }
             let (expr, name) = match item {
-                SelectItem::UnnamedExpr(Expr::CompoundFieldAccess { root, access_chain })
-                    if matches!(access_chain.as_slice(),
-                        [AccessExpr::Dot(Expr::Identifier(field))] if is_field_star(field)) =>
+                SelectItem::UnnamedExpr(Expr::CompoundFieldAccess { root, .. })
+                    if stars_row(item) =>
                 {
                     columns.extend(self.field_star(root, scope, from)?);
                     if let Some(rules) = &mut rules {

@@ -248,63 +248,6 @@ fn unquoted_reference(factor: &TableFactor) -> Option<String> {
     ident.quote_style.is_none().then(|| ident.value.clone())
 }
 
-fn wildcards(items: &[SelectItem], clause: &str) -> Option<String> {
-    let found: Vec<String> = items
-        .iter()
-        .filter(|item| {
-            matches!(
-                item,
-                SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
-            )
-        })
-        .map(ToString::to_string)
-        .collect();
-    (!found.is_empty()).then(|| format!("{clause} {}", found.join(", ")))
-}
-
-pub(super) fn statement_stars(stmt: &Statement, stars: &mut Vec<String>) {
-    let returning = match stmt {
-        Statement::Query(query) => return query_stars(query, stars),
-        Statement::Insert(insert) => &insert.returning,
-        Statement::Update(update) => &update.returning,
-        Statement::Delete(delete) => &delete.returning,
-        _ => return,
-    };
-    stars.extend(
-        returning
-            .as_deref()
-            .and_then(|items| wildcards(items, "RETURNING")),
-    );
-}
-
-fn query_stars(query: &Query, stars: &mut Vec<String>) {
-    for cte in query.with.iter().flat_map(|with| &with.cte_tables) {
-        let mut inner = Vec::new();
-        query_stars(&cte.query, &mut inner);
-        stars.extend(
-            inner
-                .into_iter()
-                .map(|star| format!("WITH {} AS ({star})", cte.alias.name)),
-        );
-    }
-    body_stars(&query.body, stars);
-}
-
-fn body_stars(body: &SetExpr, stars: &mut Vec<String>) {
-    match body {
-        SetExpr::Select(select) => stars.extend(wildcards(&select.projection, "SELECT")),
-        SetExpr::Query(query) => query_stars(query, stars),
-        SetExpr::SetOperation { left, right, .. } => {
-            body_stars(left, stars);
-            body_stars(right, stars);
-        }
-        SetExpr::Insert(stmt) | SetExpr::Update(stmt) | SetExpr::Delete(stmt) => {
-            statement_stars(stmt, stars);
-        }
-        _ => {}
-    }
-}
-
 pub(super) fn top_level(sql_upper: &str, keyword: &str, start: usize) -> Option<usize> {
     let bytes = sql_upper.as_bytes();
     let mut depth = 0i32;

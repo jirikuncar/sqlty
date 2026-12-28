@@ -266,9 +266,79 @@ fn result_stars_list_the_stars_that_shape_rows() {
         stars("WITH c AS (SELECT 1) DELETE FROM t RETURNING *"),
         Some(vec!["RETURNING *".to_string()])
     );
+    assert_eq!(
+        stars("MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN DELETE RETURNING *"),
+        Some(vec!["RETURNING *".to_string()])
+    );
     assert_eq!(stars("VALUES (1)"), Some(vec![]));
     assert_eq!(stars("CREATE TABLE t (a INT)"), Some(vec![]));
     assert_eq!(stars("SELEC"), None);
+}
+
+#[test]
+fn result_stars_leave_out_columns_the_query_names() {
+    let read = |source: &str, dialect: &str| {
+        let sql = format!("WITH s AS ({source}), r AS (SELECT s.* FROM s) SELECT 1 FROM r");
+        let stars = analyzer::parse(&sql, dialect).result_stars();
+        stars.unwrap_or_else(|| panic!("{sql} does not parse"))
+    };
+    let open = vec!["WITH r AS (SELECT s.*)".to_string()];
+    for (source, dialect) in [
+        ("SELECT id FROM t", "postgres"),
+        ("(SELECT id FROM t)", "postgres"),
+        ("SELECT id FROM t UNION ALL VALUES (1)", "postgres"),
+        ("WITH S AS (SELECT 1 AS a) TABLE s", "duckdb"),
+        (
+            "MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN DELETE RETURNING t.id",
+            "postgres",
+        ),
+    ] {
+        assert_eq!(read(source, dialect), Vec::<String>::new(), "{source}");
+    }
+    for (source, dialect) in [
+        ("SELECT (t.address).* FROM t", "postgres"),
+        ("DELETE FROM t RETURNING (t.address).*", "postgres"),
+        ("TABLE t", "duckdb"),
+        ("TABLE a.t", "duckdb"),
+        ("FROM t", "duckdb"),
+    ] {
+        assert_eq!(read(source, dialect), open, "{source}");
+    }
+}
+
+#[test]
+fn result_stars_read_each_name_from_its_own_scope() {
+    let stars = |sql: &str| {
+        analyzer::parse(sql, "postgres")
+            .result_stars()
+            .unwrap_or_default()
+    };
+    let named = |star: &str| vec![star.to_string()];
+    assert_eq!(
+        stars("WITH r AS (WITH s AS (SELECT 1 AS a) SELECT a FROM s), q AS (SELECT * FROM s) SELECT 1 FROM r, q"),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars(r#"WITH "S" AS (SELECT 1 AS a), q AS (SELECT * FROM S) SELECT 1 FROM q"#),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars("WITH s AS (SELECT 1 AS a), q AS (SELECT * FROM s(1)) SELECT 1 FROM q"),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars("WITH q AS (SELECT * FROM generate_series(1, 2)) SELECT 1 FROM q"),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars("WITH s AS (SELECT 1 AS a), q AS (SELECT x.* FROM s) SELECT 1 FROM q"),
+        named("WITH q AS (SELECT x.*)")
+    );
+    let bigquery = "WITH s AS (SELECT 1 AS a), q AS (SELECT s.a[0].* FROM s) SELECT 1 FROM q";
+    assert_eq!(
+        analyzer::parse(bigquery, "bigquery").result_stars(),
+        Some(named("WITH q AS (SELECT s.a[0].*)"))
+    );
 }
 
 #[test]

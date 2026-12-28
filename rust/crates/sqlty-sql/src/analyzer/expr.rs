@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use sqlparser::ast::{
     AccessExpr, BinaryOperator, CaseWhen, DataType, Expr, Function, FunctionArgumentClause,
-    FunctionArguments, Ident, ObjectName, Subscript, UnaryOperator, Value,
+    FunctionArguments, Ident, ObjectName, SelectItem, Subscript, UnaryOperator, Value,
 };
 
 use crate::catalog::{fold, FunctionReturn, SchemaColumn};
@@ -772,8 +772,14 @@ pub(super) fn is_binary_charset(charset: &ObjectName) -> bool {
     charset.to_string().eq_ignore_ascii_case("binary")
 }
 
-pub(super) fn is_field_star(field: &Ident) -> bool {
+fn is_field_star(field: &Ident) -> bool {
     field.value == "*" && field.quote_style == Some('"')
+}
+
+pub(super) fn stars_row(item: &SelectItem) -> bool {
+    matches!(item, SelectItem::UnnamedExpr(Expr::CompoundFieldAccess { access_chain, .. })
+        if matches!(access_chain.as_slice(),
+            [AccessExpr::Dot(Expr::Identifier(field))] if is_field_star(field)))
 }
 
 fn name_span(expr: &Expr) -> Span {

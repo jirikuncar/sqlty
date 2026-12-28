@@ -1,7 +1,8 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SetExpr, Value, Visit,
+    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SelectItem, SetExpr,
+    Value, Visit,
 };
 
 pub(crate) fn is_do_select(update: &DoUpdate) -> bool {
@@ -81,6 +82,13 @@ pub(super) fn selects_into(body: &SetExpr) -> bool {
         SetExpr::Query(query) => selects_into(&query.body),
         _ => false,
     }
+}
+
+pub(super) fn is_star(item: &SelectItem) -> bool {
+    matches!(
+        item,
+        SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
+    )
 }
 
 pub(super) fn leftmost_select(body: &SetExpr) -> Option<&Select> {
