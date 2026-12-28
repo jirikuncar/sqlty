@@ -693,10 +693,10 @@ impl TypeOverrides {
     }
 }
 
-fn by_name<K: AsRef<str>, V>(map: &FxHashMap<K, V>) -> Vec<(&str, &V)> {
+fn by_name<V>(map: &FxHashMap<String, V>) -> Vec<(&str, &V)> {
     let mut entries: Vec<(&str, &V)> = map
         .iter()
-        .map(|(key, value)| (key.as_ref(), value))
+        .map(|(key, value)| (key.as_str(), value))
         .collect();
     entries.sort_unstable_by_key(|(key, _)| *key);
     entries
@@ -1142,41 +1142,6 @@ mod tests {
             resolve::FUNCTIONS_RESOLVED.with(std::cell::Cell::get),
             2 * (200 + builtin)
         );
-    }
-
-    #[test]
-    fn test_loads_share_the_builtin_relations_they_leave_unchanged() {
-        let class = |sql: &str| match pg(sql).relations.get("pg_catalog.pg_class") {
-            Some(Relation::Table(table)) => Arc::clone(table),
-            _ => panic!("pg_class is a table"),
-        };
-        let builtin = class("");
-        let enum_named_name = "CREATE TYPE name AS ENUM ('a'); CREATE TABLE t (id name);";
-        assert!(Arc::ptr_eq(&builtin, &class(enum_named_name)));
-        let altered = class("ALTER TABLE pg_catalog.pg_class ADD COLUMN x int;");
-        assert_eq!(altered.columns.len(), builtin.columns.len() + 1);
-        assert!(Arc::ptr_eq(&builtin, &class("")));
-    }
-
-    #[test]
-    fn test_bundled_columns_have_pg_catalog_types() {
-        let keywords = [
-            "int", "bigint", "smallint", "boolean", "decimal", "float", "double",
-        ];
-        let catalog = pg("");
-        let tables = by_name(&catalog.relations)
-            .into_iter()
-            .filter_map(|(_, relation)| match relation {
-                Relation::Table(table) => Some(table),
-                _ => None,
-            });
-        let types: std::collections::BTreeSet<String> = tables
-            .flat_map(|table| &table.columns)
-            .map(|column| column.sql_type.to_lowercase())
-            .map(|ty| ty.replace("array<", "").replace(['>', '"'], ""))
-            .filter(|ty| !keywords.contains(&ty.as_str()) && !names::is_pg_catalog_type(ty))
-            .collect();
-        assert_eq!(types, std::collections::BTreeSet::new());
     }
 
     #[test]

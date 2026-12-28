@@ -54,7 +54,7 @@ const PG_CATALOG_TYPES: &str =
 static PG_CATALOG_TYPE: LazyLock<FxHashSet<&str>> =
     LazyLock::new(|| PG_CATALOG_TYPES.split(' ').collect());
 
-pub(super) fn is_pg_catalog_type(name: &str) -> bool {
+fn is_pg_catalog_type(name: &str) -> bool {
     PG_CATALOG_TYPE.contains(name)
 }
 
