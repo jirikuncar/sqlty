@@ -693,12 +693,6 @@ fn compared(term: &Expr) -> Option<(&'static [Known], &Expr, &[Expr])> {
     const EQUAL: [Known; 4] = shape!["condition" "" "=" ""];
     const LISTED: [Known; 6] = shape!["condition" "" "in" "(" "" ")"];
     match term {
-        Expr::In {
-            target: InTarget::List(list),
-            expr,
-            negated: false,
-            ..
-        } => Some((&LISTED, expr, list)),
         Expr::BinaryOp { left, op, right } if *op == BinaryOperator::Eq => {
             let column_first = matches!(**left, Expr::Identifier(_) | Expr::CompoundIdentifier(_));
             let sides = if column_first {
@@ -708,6 +702,6 @@ fn compared(term: &Expr) -> Option<(&'static [Known], &Expr, &[Expr])> {
             };
             Some((&EQUAL, sides.0, std::slice::from_ref(sides.1)))
         }
-        _ => None,
+        _ => super::ast::listed(term).map(|(column, list)| (&LISTED[..], column, list)),
     }
 }

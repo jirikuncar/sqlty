@@ -38,7 +38,7 @@ use sqlparser::ast::{
     TableObject,
 };
 
-use crate::analyzer::ast::conjuncts;
+use crate::analyzer::ast::{conjuncts, listed};
 use crate::analyzer::{parse_ddl, SqlDialect};
 use crate::catalog::{fold, is_key};
 use crate::ddl::{self, RowEvents, Statement as Raw};
@@ -1152,17 +1152,13 @@ impl Model {
                 right,
             } => (keyed(left) && literal(right)) || (keyed(right) && literal(left)),
             Expr::In {
-                expr,
-                target: InTarget::List(list),
-                negated: false,
-                ..
-            } => keyed(expr) && list.iter().all(literal),
-            Expr::In {
                 target: InTarget::Subquery(query),
                 negated: false,
                 ..
             } => query.limit_clause.is_some(),
-            _ => false,
+            _ => {
+                listed(expr).is_some_and(|(column, list)| keyed(column) && list.iter().all(literal))
+            }
         })
     }
 
