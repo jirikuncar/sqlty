@@ -240,6 +240,57 @@ Diagnostics keep the lines and columns of the file. ESLint sends the files apart
 read by its own markers; the playground has one schema text and reads the markers over it.
 Verified by: tests/mdtest/check/migrations/sections.md, rust/crates/sqlty-cli/tests/native.rs::a_down_section_is_not_judged, rust/crates/sqlty-project/tests/workspace.rs::a_down_section_is_not_replayed_for_types
 
+r[diagnostics.migrations.fixes]
+A Migration rule MUST offer a fix exactly where the safe statement follows from the reported
+one and the migrations before it, as the `diagnostics.migrations.fixes.*` requirements say. The
+fixes of a file applied together MUST leave no finding its rules did not report before, and a
+second `breaking --fix` MUST change nothing. Each fix keeps the case of the statement's keywords
+and writes a name as the statement does, or quoted where PostgreSQL needs it. A statement it adds
+ends with `;` and stands on a line of its own with the indentation of the reported one: before
+it, above the comments directly over it but below a tool's marker, or after its line. No fix adds
+a statement when another one shares a line with the reported one.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.runner]
+The fixes of `missing-concurrently`, `concurrent-index-if-not-exists` and `constraint-scan` MUST
+NOT be offered inside a transaction, the file's own or its tool's
+(`r[diagnostics.migrations.runner]`). Where the tool sends a section as one query, a statement
+alone in it takes no fix that adds one if PostgreSQL would then refuse it (`VACUUM`, `REPACK` of
+every table, `CONCURRENTLY`), or if the fix is that of `constraint-scan`.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.concurrently]
+`missing-concurrently` MUST add `CONCURRENTLY` to `CREATE INDEX`, and to a `DROP INDEX` of
+one index without `CASCADE` on a table that is not partitioned.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.if-not-exists]
+`concurrent-index-if-not-exists`, and `missing-concurrently` on `CREATE INDEX IF NOT
+EXISTS`, MUST remove `IF NOT EXISTS` and add `DROP INDEX CONCURRENTLY IF EXISTS` of the
+index, qualified as its table is, before the statement; not when the baseline or an earlier
+statement defines an index of that name.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.not-valid]
+`constraint-scan` MUST add `NOT VALID` to a named `CHECK` or `FOREIGN KEY` constraint of
+`ALTER TABLE ... ADD CONSTRAINT`, and add `ALTER TABLE ... VALIDATE CONSTRAINT` of it after the
+statement; not to a foreign key of a partitioned table, which PostgreSQL before 18 refuses.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.lock-timeout]
+`missing-lock-timeout` MUST add `SET lock_timeout` before the first statement of the file that
+it reports or would report once the other fixes are applied, above any statement they add
+there: a `CONCURRENTLY` they write needs no timeout, and one that expires while it waits leaves
+an invalid index. The value is `max` when it is set, `'2s'` otherwise. A new `SET lock_timeout`
+above `max` MUST get `max` as its value instead.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.truncate]
+`truncate-cascade` MUST replace `CASCADE` with the tables it also empties, breadth-first
+along the foreign keys that reference the named tables, each level in the order the migrations
+declare the keys; not when they do not create a table it names.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
 r[diagnostics.migrations.default-volatility]
 When a migration adds a column with a `DEFAULT` to a table that has rows, each function the
 default calls MUST be classified as volatile, non-volatile (immutable or stable) or
