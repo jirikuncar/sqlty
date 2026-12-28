@@ -12,13 +12,13 @@ of what the expression can return. A set of more than 32 values widens to `str` 
 -- Constants
 SELECT 'paid' AS status, 3 AS n, -1 AS offset
 -- columns: status: typing.Literal['paid'] (None)
--- columns: n: int (None)
--- columns: offset: int (None)
+-- columns: n: int (INT)
+-- columns: offset: int (INT)
 
 -- Other constants keep their types.
 SELECT 1.5 AS ratio, TRUE AS flag, NULL AS nothing
--- columns: ratio: decimal.Decimal (None)
--- columns: flag: bool (None)
+-- columns: ratio: decimal.Decimal (DECIMAL)
+-- columns: flag: bool (BOOLEAN)
 -- columns: nothing: None (None)
 
 -- Quotes and backslashes in a string:
@@ -33,7 +33,7 @@ FROM (SELECT 1 AS n) t
 
 -- A `CASE` without `ELSE` can also be NULL.
 SELECT CASE WHEN n > 0 THEN 1 END AS flag FROM (SELECT 1 AS n) t
--- columns: flag: typing.Literal[1] | None (None)
+-- columns: flag: typing.Literal[1] | None (INT)
 
 -- A branch that is not a constant makes the plain type.
 SELECT CASE WHEN n > 0 THEN 'big' ELSE name::TEXT END AS size
@@ -60,7 +60,7 @@ SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT n::BIGINT FROM (SELECT 3 AS n)
 
 -- VALUES
 SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS t (id, tag)
--- columns: id: typing.Literal[1, 2] (None)
+-- columns: id: typing.Literal[1, 2] (INT)
 -- columns: tag: typing.Literal['a', 'b'] (None)
 
 -- Subqueries and CTEs keep the values
@@ -70,21 +70,21 @@ SELECT kind FROM kinds
 
 SELECT (SELECT 'x') AS one, k FROM (SELECT 7 AS k) t
 -- columns: one: typing.Literal['x'] (None)
--- columns: k: int (None)
+-- columns: k: int (INT)
 
 -- Computing a value gives the plain type
 SELECT n + 1 AS next, -n AS neg, abs(n) AS size, upper(s) AS up, s || 'x' AS joined
 FROM (SELECT 1 AS n, 'a' AS s) t
 -- columns: next: int (INT)
--- columns: neg: int (None)
--- columns: size: int (None)
+-- columns: neg: int (INT)
+-- columns: size: int (INT)
 -- columns: up: str (TEXT)
 -- columns: joined: str (TEXT)
 
 -- `SUM` of constants is a number, not a value from the set.
 SELECT SUM(n) AS total, MAX(n) AS biggest FROM (SELECT 1 AS n) t
 -- columns: total: int | None (BIGINT)
--- columns: biggest: int | None (None)
+-- columns: biggest: int | None (INT)
 
 -- More than 32 values widen
 SELECT 'v1' AS n UNION SELECT 'v2' UNION SELECT 'v3' UNION SELECT 'v4' UNION SELECT 'v5' UNION SELECT 'v6'

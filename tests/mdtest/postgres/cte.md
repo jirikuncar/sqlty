@@ -130,5 +130,5 @@ SELECT * FROM t
 
 ```sql
 SELECT 1 AS n UNION ALL (WITH s(i) AS (VALUES (1) UNION ALL SELECT 2) SELECT i FROM s)
--- columns: n: int (None)
+-- columns: n: int (INT)
 ```
