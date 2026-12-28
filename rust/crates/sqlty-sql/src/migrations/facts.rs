@@ -4,7 +4,7 @@ use std::iter::repeat;
 
 use sqlparser::ast::{
     AlterColumnOperation, AlterTableOperation, CascadeOption, ColumnOption, DataType, Expr,
-    ForValues, Ident, Statement, TableConstraint,
+    ForValues, Ident, ObjectName, Statement, TableConstraint,
 };
 
 use super::locks::{Lazy, Locks, Mode, On};
@@ -181,9 +181,9 @@ impl Facts<'_, '_> {
             return;
         };
         let rest = after(rest, &["*"]);
-        let operations = match self.parsed {
-            Some(Statement::AlterTable(alter)) => alter.operations.as_slice(),
-            _ => &[],
+        let (name, operations) = match self.parsed {
+            Some(Statement::AlterTable(alter)) => (Some(&alter.name), alter.operations.as_slice()),
+            _ => (None, [].as_slice()),
         };
         let aligned = operations.len() == split(rest).count();
         let operations = operations.iter().filter(|_| aligned).map(Some);
@@ -194,6 +194,7 @@ impl Facts<'_, '_> {
                 facts: self,
                 written,
                 table: &table,
+                name,
                 words,
                 operation,
             };
@@ -206,6 +207,7 @@ struct Action<'a, 's, 'l> {
     facts: &'a Facts<'s, 'l>,
     written: &'a [&'a str],
     table: &'a OnceCell<String>,
+    name: Option<&'a ObjectName>,
     words: &'a [&'a str],
     operation: Option<&'a AlterTableOperation>,
 }
@@ -315,10 +317,7 @@ impl Action<'_, '_, '_> {
     fn stored_type(&self, column: &Ident) -> Option<&DataType> {
         let model = self.facts.model;
         let recorded = || model.types.get(self.table())?.get(&name(column));
-        let recalled = match self.facts.parsed {
-            Some(Statement::AlterTable(alter)) => model.history.as_ref().zip(Some(&alter.name)),
-            _ => None,
-        };
+        let recalled = model.history.as_ref().zip(self.name);
         recalled
             .and_then(|(history, table)| history.column_type(table, column))
             .or_else(recorded)
