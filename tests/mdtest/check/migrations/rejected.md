@@ -87,7 +87,8 @@ ALTER TABLE orders DROP COLUMN code;
 
 ## Several actions in one statement
 
-PostgreSQL runs them in written order, so a key dropped after the column still blocks it.
+PostgreSQL runs the drops first, in written order, so a key dropped after the column still blocks
+it, and then the type changes, so a view that a drop takes with it does not block one.
 
 ```sql migration
 SET lock_timeout = '1s';
@@ -102,6 +103,12 @@ DROP VIEW order_refs, ref_ids;
 -- error: [rejected-migration] "PostgreSQL refuses to drop `id` of `orders`: foreign key `orders_parent` of `orders` references it; drop the foreign key first, or add `CASCADE` to drop it too"
 -- error: [drop-primary-key] "`orders` is left without a replica identity"
 ALTER TABLE orders DROP COLUMN id, DROP COLUMN parent_id;
+```
+
+```sql migration
+SET lock_timeout = '1s';
+-- error:
+ALTER TABLE orders ALTER COLUMN code TYPE VARCHAR(80), DROP COLUMN legacy_ref CASCADE;
 ```
 
 ## Dependents that went another way
@@ -133,6 +140,29 @@ DO $$ BEGIN NULL; END $$;
 CREATE VIEW notes AS SELECT note FROM orders;
 -- error: [rejected-migration] "PostgreSQL refuses to drop `note` of `orders`: view `notes` reads it"
 ALTER TABLE orders DROP COLUMN note;
+```
+
+A primary key takes the views that group by it, and a dropped table its partitions.
+
+```sql migration
+CREATE TABLE plans (id BIGINT PRIMARY KEY, note TEXT);
+CREATE VIEW plan_notes AS SELECT id, note FROM plans GROUP BY id;
+ALTER TABLE plans DROP CONSTRAINT plans_pkey CASCADE;
+ALTER TABLE plans DROP COLUMN note;
+CREATE TABLE places (id BIGINT PRIMARY KEY);
+CREATE TABLE visits (id BIGINT, place BIGINT) PARTITION BY RANGE (id);
+CREATE TABLE visits_1 (id BIGINT, place BIGINT REFERENCES places);
+ALTER TABLE visits ATTACH PARTITION visits_1 FOR VALUES FROM (1) TO (10);
+DROP TABLE visits;
+DROP TABLE places;
+```
+
+A `DO` block may also have changed the type of a column.
+
+```sql migration
+CREATE TABLE sizes (size TEXT);
+DO $$ BEGIN ALTER TABLE sizes ALTER COLUMN size TYPE INTEGER USING size::integer; END $$;
+ALTER TABLE sizes ALTER COLUMN size TYPE BIGINT;
 ```
 
 ## Names that change
@@ -272,7 +302,7 @@ SET lock_timeout = '1s';
 ALTER TABLE orders ALTER COLUMN legacy_ref TYPE INTEGER;
 ```
 
-An array converts to a string type but to no other scalar, and only a string converts to an array.
+A default is not converted by `USING`, so the column loses it first. An array converts to a string type but to no other scalar, and only a string converts to an array.
 
 ```sql migration
 CREATE TABLE lists (id SERIAL, names TEXT[], label TEXT, size INTEGER, kind mood);
@@ -282,7 +312,7 @@ ALTER TABLE lists ALTER COLUMN names TYPE INTEGER;
 ALTER TABLE lists ALTER COLUMN label TYPE TEXT[];
 -- error: [rejected-migration] "from mood to INTEGER: no cast does it; add"
 ALTER TABLE lists ALTER COLUMN kind TYPE INTEGER;
--- error: [rejected-migration] "add `USING id::BOOLEAN`"
+-- error: [rejected-migration] "add `USING id::BOOLEAN` and drop the column's default first"
 ALTER TABLE lists ALTER COLUMN id TYPE BOOLEAN;
 CREATE TABLE more (names TEXT[], id BIGSERIAL, rank SMALLSERIAL);
 ALTER TABLE more ALTER COLUMN names TYPE TEXT;

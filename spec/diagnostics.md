@@ -200,8 +200,9 @@ Without `CASCADE`, `DROP TABLE`, `DROP VIEW` and `DROP MATERIALIZED VIEW` MUST b
 view reads (`r[sql.schema.view-reads]`) the relation, or a foreign key of another table references
 the table, unless the same statement drops that view or table too; `DROP COLUMN` when a view reads
 the column or a foreign key references it, one of the same table included. `ALTER COLUMN ... TYPE`
-MUST be reported when a view reads the column, whatever the new type and `USING`. The actions of
-one `ALTER TABLE` are judged in written order, each after the earlier ones. One diagnostic is
+MUST be reported when a view reads the column, whatever the new type and `USING`. Of the
+actions of one `ALTER TABLE`, the drops are judged first, as PostgreSQL runs them, each in written
+order after the earlier ones. One diagnostic is
 reported per dropped relation or column and per changed column. It names the first direct
 dependent in the order the migrations created them, foreign keys before views, a materialized view
 as such, and counts every other object that depends on it, through other views included; a count of
@@ -210,8 +211,9 @@ Verified by: tests/mdtest/check/migrations/rejected.md
 
 r[diagnostics.migrations.rejected.gone]
 A dependent an earlier statement dropped MUST NOT be reported: by name, by a `CASCADE` of what it
-depends on (a table, view, column or the key a foreign key references), or with its schema by
-`DROP SCHEMA ... CASCADE`. Nor MUST one created before a `DO`, a `CALL` or a `CASCADE` of another kind
+depends on (a table, view, column or the key a foreign key references; a primary key takes the views
+that group by it), with its schema by `DROP SCHEMA ... CASCADE`, or as a partition of a dropped
+table. Nor MUST one created before a `DO`, a `CALL` or a `CASCADE` of another kind
 of object (a function, type or index), which may have dropped it, or a view that was renamed or
 moved to another schema.
 Only dependents the migrations create are known: one defined only in `schema` MUST NOT be reported,
@@ -227,10 +229,12 @@ type converts. Arrays are judged by their element types, and an array and a scal
 except to one of those string types. An enum the migrations create has a cast only to itself and
 to a string type; it stays the same type through a rename, and a later type of its old name is
 another. A column whose type is unknown, a type that is neither built in nor such an enum (a
-domain, an extension's type), and any change after a `CREATE CAST` MUST NOT be reported. The fix is
+domain, an extension's type), a type given before a `DO` or `CALL`, which may have changed it, and
+any change after a `CREATE CAST` MUST NOT be reported. The fix is
 `USING column::type` when that conversion exists (`pg_cast.dat` has an explicit cast, or the
 column's type is a string type), `USING column::TEXT::type` between enums, and otherwise a `USING`
-expression left to the author. A column that a view also reads gets both diagnostics.
+expression left to the author; `USING` does not convert the column's default, so the fix also drops
+one. A column that a view also reads gets both diagnostics.
 Verified by: tests/mdtest/check/migrations/rejected.md, docs/reference/rules/rejected-migration.md
 
 r[diagnostics.migrations.default-volatility]

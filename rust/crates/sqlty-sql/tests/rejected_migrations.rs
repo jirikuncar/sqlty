@@ -59,6 +59,14 @@ fn a_dependent_that_is_gone_or_unknown_blocks_nothing() {
         "ALTER TABLE tree DROP COLUMN up",
         "ALTER TABLE plans ALTER COLUMN name SET DEFAULT ''; ALTER TABLE tree DROP COLUMN up",
         "ALTER TABLE plans DROP COLUMN missing",
+        "ALTER TABLE plans ALTER COLUMN name TYPE VARCHAR, DROP COLUMN name CASCADE",
+        "DO $$ BEGIN ALTER TABLE uses ALTER COLUMN code TYPE INTEGER USING 1; END $$; ALTER TABLE uses ALTER COLUMN code TYPE BIGINT",
+        "CREATE VIEW grouped AS SELECT id, name FROM plans GROUP BY id; DROP VIEW names, every; ALTER TABLE plans DROP CONSTRAINT plans_pkey CASCADE; ALTER TABLE plans DROP COLUMN name",
+        "CREATE TABLE p (id INT, up BIGINT) PARTITION BY RANGE (id); CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (1) TO (9); ALTER TABLE p1 ADD FOREIGN KEY (up) REFERENCES tree; DROP TABLE p; DROP TABLE tree",
+        "CREATE TABLE p (id INT, up BIGINT) PARTITION BY RANGE (id); CREATE TABLE p1 (id INT, up BIGINT REFERENCES tree); ALTER TABLE p ATTACH PARTITION p1 FOR VALUES FROM (1) TO (9); DROP TABLE p; DROP TABLE tree",
+        "ALTER TABLE missing ATTACH PARTITION uses DEFAULT; ALTER TABLE uses OWNER TO admin; DROP TABLE tree",
+        "CREATE SCHEMA s; ALTER TABLE plans SET SCHEMA s; CREATE TABLE plans (id BIGINT PRIMARY KEY); DROP TABLE plans",
+        "CREATE SCHEMA s; ALTER VIEW every SET SCHEMA s; DROP VIEW names",
         "ALTER TABLE names RENAME COLUMN name TO title; DROP VIEW names",
         "CREATE VIEW guessed AS SELECT id FROM uses JOIN missing ON true; ALTER TABLE uses DROP COLUMN id",
     ] {
@@ -93,7 +101,7 @@ fn a_type_change_needs_a_cast() {
         ("tags", "INTEGER", Some(missing.to_string())),
         ("tags", "INTEGER[]", Some(using("tags::INTEGER[]"))),
         ("tags", "TEXT", None),
-        ("id", "BOOLEAN", Some(using("id::BOOLEAN"))),
+        ("id", "BOOLEAN", Some(using("id::BOOLEAN") + " and drop the column's default first")),
         ("id", "BIGINT", None),
         ("size", "INTEGER", None),
         ("big", "INTEGER", None),
@@ -141,6 +149,23 @@ fn a_created_cast_and_an_earlier_file_count() {
     let view = "CREATE VIEW codes AS SELECT code FROM uses";
     let drop = "ALTER TABLE uses DROP COLUMN code";
     assert_eq!(refused(&[view, drop]).len(), 1);
+}
+
+#[test]
+fn a_statement_of_the_baseline_runs_once() {
+    let first = "CREATE TABLE plans (id BIGINT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS uses (plan BIGINT);
+        ALTER TABLE uses ADD FOREIGN KEY (plan) REFERENCES plans (id);";
+    let judged = |new: &str| -> Vec<String> {
+        let found = check(first, &[first, new]).into_iter().flatten();
+        let refused = found.filter(|finding| finding.rule == Rule::RejectedMigration);
+        refused.map(|finding| finding.message).collect()
+    };
+    let freed = "ALTER TABLE uses DROP CONSTRAINT uses_plan_fkey; DROP TABLE plans;";
+    assert_eq!(judged(freed), [""; 0]);
+    let one = "PostgreSQL refuses to drop `plans`: foreign key `uses_plan_fkey` of `uses` \
+        references it; drop the foreign key first, or add `CASCADE` to drop it too";
+    assert_eq!(judged("DROP TABLE plans;"), [one]);
 }
 
 #[test]

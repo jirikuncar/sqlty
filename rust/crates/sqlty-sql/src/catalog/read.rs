@@ -38,11 +38,6 @@ const KEYS_AND_NULLS: [&str; 7] = [
     "default",
 ];
 
-fn leaves_its_name(action: &[String]) -> bool {
-    let words: Vec<&str> = action.iter().map(String::as_str).collect();
-    matches!(words.as_slice(), ["rename", ..] | ["set", "schema"])
-}
-
 fn statement_text(stmt: &ddl::Statement) -> String {
     const WIDTH: usize = 80;
     let text = stmt.sql().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -868,7 +863,7 @@ pub(super) fn read_alter_or_drop(
                 None => push(OpKind::Taint(Taint::Type, name)),
             },
             ("type", _) => push(OpKind::Taint(Taint::Type, name)),
-            ("view", _) if leaves_its_name(&action) => {
+            ("view", _) if action.first().is_some_and(|w| w == "rename") => {
                 push(OpKind::Taint(Taint::Relation, name));
             }
             ("function", _) if action.first().is_some_and(|w| w == "rename") => {

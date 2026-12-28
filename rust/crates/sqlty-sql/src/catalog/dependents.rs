@@ -34,6 +34,7 @@ impl Dependents {
 
     pub(super) fn lose(&mut self, relation: &str) {
         self.forget(relation);
+        self.referrers.remove(relation);
         for view in self.readers.remove(relation).unwrap_or_default() {
             self.reads.entry(view).or_default().remove(relation);
         }

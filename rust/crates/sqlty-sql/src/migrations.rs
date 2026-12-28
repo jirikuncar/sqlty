@@ -95,8 +95,9 @@ pub fn check_with(
             model.apply(&parsed, &likes);
         }
     }
-    (0..files.len())
-        .filter_map(|at| model.file(baseline, files.get(..=at)?))
+    files
+        .iter()
+        .map(|(sql, max)| model.file(baseline, sql, *max))
         .collect()
 }
 
@@ -128,6 +129,7 @@ struct Model {
     writers: FxHashMap<String, Vec<Writer>>,
     functions: FxHashMap<String, Volatility>,
     history: Option<History>,
+    added: String,
 }
 
 struct Writer {
@@ -189,9 +191,7 @@ struct Session<'a> {
 }
 
 impl Model {
-    fn file(&mut self, baseline: &str, files: &[(&str, Option<&str>)]) -> Option<Vec<Finding>> {
-        let ((sql, max_timeout), earlier) = files.split_last()?;
-        let (sql, max_timeout) = (*sql, *max_timeout);
+    fn file(&mut self, baseline: &str, sql: &str, max_timeout: Option<&str>) -> Vec<Finding> {
         let mut found = Vec::new();
         let mut session = Session {
             max_timeout,
@@ -213,9 +213,6 @@ impl Model {
                         found.extend(dropped);
                     }
                 }
-                if let Some(history) = &mut self.history {
-                    history.run(&stmt);
-                }
                 continue;
             }
             let new = match self.applied.get_mut(&stmt.normalized()) {
@@ -230,9 +227,7 @@ impl Model {
             let (parsed, likes) = parse(&stmt).unzip();
             let dropped = dropped_indexes(parsed.as_ref(), &tokens);
             if new && parsed.as_ref().is_some_and(refusable) {
-                let before = sql.get(..span.start).unwrap_or_default();
-                let earlier = earlier.iter().map(|(sql, _)| *sql);
-                self.recall(std::iter::once(baseline).chain(earlier).chain([before]));
+                self.recall(baseline);
             }
             if new {
                 found.extend(dynamic_execute::judge(&stmt, &span));
@@ -415,19 +410,15 @@ impl Model {
                     self.created.insert(created);
                 }
             }
-            let refused = self.history.as_mut().map(|history| history.run(&stmt));
-            found.extend(
-                refused
-                    .into_iter()
-                    .flatten()
-                    .filter(|_| new)
-                    .map(|message| Finding {
-                        rule: Rule::RejectedMigration,
-                        message,
-                        span: span.clone(),
-                        fix: Vec::new(),
-                    }),
-            );
+            if new {
+                let refused = self.refusals(&stmt, sql.get(span.clone()).unwrap_or_default());
+                found.extend(refused.into_iter().map(|message| Finding {
+                    rule: Rule::RejectedMigration,
+                    message,
+                    span: span.clone(),
+                    fix: Vec::new(),
+                }));
+            }
             if let Some(filled) = parsed.as_ref().and_then(filled) {
                 if !self.temporary.contains(&filled) {
                     self.created.remove(&filled);
@@ -488,15 +479,26 @@ impl Model {
         );
         found.extend(session.dropped_keys.into_iter().map(|(_, finding)| finding));
         found.sort_by_key(|finding| finding.span.start);
-        Some(found)
+        found
     }
 
-    fn recall<'a>(&mut self, earlier: impl Iterator<Item = &'a str>) {
-        if self.history.is_none() {
+    fn recall(&mut self, baseline: &str) {
+        let added = std::mem::take(&mut self.added);
+        self.history.get_or_insert_with(|| {
             let mut history = History::new();
-            earlier.for_each(|sql| history.replay(sql));
-            self.history = Some(history);
+            history.replay(baseline);
+            history.replay(&added);
+            history
+        });
+    }
+
+    fn refusals(&mut self, stmt: &Raw, text: &str) -> Vec<String> {
+        if let Some(history) = &mut self.history {
+            return history.run(stmt);
         }
+        self.added.push_str(text);
+        self.added.push_str("\n;\n");
+        Vec::new()
     }
 
     fn parse_if_shaping(&self, stmt: &Raw) -> Option<(Statement, Vec<String>)> {

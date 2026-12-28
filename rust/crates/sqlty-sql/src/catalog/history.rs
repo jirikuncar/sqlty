@@ -12,7 +12,7 @@ use super::casts::{self, Cast};
 use super::columns::RawColumn;
 use super::names::{fold, parts};
 use super::read::{begin, read_ops};
-use super::state::{Loader, Op, OpKind, RawForeignKey, Rel, TypeDef};
+use super::state::{u32_range, Loader, Op, OpKind, RawForeignKey, Rel, Taint, TypeDef};
 use super::view_writes::ViewKind;
 use crate::analyzer::{view_columns, SqlDialect};
 use crate::ddl;
@@ -22,6 +22,7 @@ pub(crate) struct History {
     path: Arc<Vec<String>>,
     now: usize,
     since: usize,
+    typed_since: u32,
     casts_known: bool,
 }
 
@@ -63,6 +64,7 @@ impl History {
             path: Arc::new(vec!["public".to_string()]),
             now: 0,
             since: 0,
+            typed_since: 0,
             casts_known: true,
         }
     }
@@ -103,22 +105,53 @@ impl History {
     }
 
     pub(crate) fn column_type(&self, table: &ObjectName, column: &Ident) -> Option<&DataType> {
+        Some(&self.column(table, column)?.ty)
+    }
+
+    fn column(&self, table: &ObjectName, column: &Ident) -> Option<&RawColumn> {
         let name = parts(table, self.loader.dialect);
         let (_, table) = self.loader.table_of(&name, &self.path)?;
         let name = fold(column, self.loader.dialect);
-        let column = table.columns.iter().find(|c| c.name == name)?;
-        Some(&column.ty)
+        table.columns.iter().find(|c| c.name == name)
     }
 
     fn note_unread(&mut self, stmt: &ddl::Statement) {
         let tokens = stmt.tokens();
         let mut words = tokens.iter().take(2).map(|token| token.to_lowercase());
         match (words.next().as_deref(), words.next().as_deref()) {
-            (Some("do" | "call"), _) => self.since = self.now,
+            (Some("do" | "call"), _) => {
+                self.since = self.now;
+                self.typed_since = u32_range(&(self.now..self.now)).start;
+            }
+            (Some("alter"), _) => self.note_alter(stmt),
             (Some("create"), Some("cast")) => self.casts_known = false,
             (Some("drop"), Some("table" | "view" | "materialized")) => {}
             (Some("drop"), _) if stmt.has_word("cascade") => self.since = self.now,
             _ => {}
+        }
+    }
+
+    fn note_alter(&mut self, stmt: &ddl::Statement) {
+        let (kind, name, action) = stmt.target_and_action("alter").unwrap_or_default();
+        let mut words = action.iter().map(String::as_str);
+        match (kind.as_str(), words.next(), words.next()) {
+            ("view", Some("set"), Some("schema")) => {
+                self.loader.taint(Taint::Relation, &name, &self.path);
+            }
+            ("table", Some("attach"), _) => {
+                self.attach(&name, &stmt.name_parts_after("partition"));
+            }
+            _ => {}
+        }
+    }
+
+    fn attach(&mut self, parent: &[String], partition: &[String]) {
+        let parent = self.loader.table_key(parent, &self.path);
+        let partition = self.loader.table_key(partition, &self.path);
+        if let Some((parent, partition)) = parent.zip(partition) {
+            self.loader.inherited.insert(parent.clone());
+            self.loader
+                .change_table(partition, |table| table.parents.push(parent));
         }
     }
 
@@ -139,7 +172,7 @@ impl History {
                 let Statement::Drop {
                     object_type: ObjectType::Table,
                     names,
-                    cascade: true,
+                    cascade,
                     ..
                 } = &**stmt
                 else {
@@ -147,7 +180,10 @@ impl History {
                 };
                 let keys: Vec<String> = names.iter().filter_map(|name| self.table(name)).collect();
                 for key in keys {
-                    self.loader.drop_referrers(&key, |_| true);
+                    if *cascade {
+                        self.loader.drop_referrers(&key, |_| true);
+                    }
+                    self.drop_children(&key);
                 }
             }
             OpKind::AlterTable(alter) => {
@@ -168,6 +204,13 @@ impl History {
         }
     }
 
+    fn drop_children(&mut self, parent: &str) {
+        for child in self.loader.descendants(parent) {
+            self.loader.drop_referrers(&child, |_| true);
+            self.loader.drop_relation(child, true);
+        }
+    }
+
     fn drop_key(&mut self, table: &ObjectName, constraint: &Ident) {
         let constraint = fold(constraint, self.loader.dialect);
         let name = parts(table, self.loader.dialect);
@@ -181,6 +224,17 @@ impl History {
         let foreign = table.foreign_keys.iter().map(|fk| &fk.name);
         if foreign.flatten().any(|name| *name == constraint) {
             return;
+        }
+        let mut primary = table.columns.iter().filter(|column| column.primary_key);
+        let groups = primary.any(|column| {
+            let named = |columns: &Vec<String>| columns.contains(&column.name);
+            columns.as_ref().is_none_or(named)
+        });
+        if groups {
+            let dependents = self.loader.dependents.get_or_insert_default();
+            for view in dependents.all_readers(&key, None) {
+                dependents.forget(&view);
+            }
         }
         self.loader.drop_referrers(&key, |referred| {
             columns.as_ref().is_none_or(|columns| {
@@ -327,7 +381,8 @@ impl History {
             .iter()
             .filter_map(|name| self.relation(name))
             .collect();
-        let gone = keys.iter().cloned().collect();
+        let children = keys.iter().flat_map(|key| self.loader.descendants(key));
+        let gone = keys.iter().cloned().chain(children).collect();
         keys.iter()
             .filter_map(|key| {
                 let blockers = self.blockers(&Target {
@@ -382,22 +437,24 @@ impl History {
         let what = format!("`{name}` of `{}`", shown(key));
         let views = self.views(&Target::column(key, &name));
         let viewed = blockers(Vec::new(), views).map(|blockers| refused_type(&what, &blockers));
-        let old = self.column_type(table, column);
+        let old = self.column(table, column);
         let cast = old
-            .filter(|_| using.is_none())
-            .and_then(|old| self.missing_cast(old, data_type, column))
-            .map(|(old, fix)| {
-                format!("PostgreSQL refuses to change {what} from {old} to {data_type}: {fix}")
+            .filter(|old| using.is_none() && old.at.start >= self.typed_since)
+            .and_then(|old| {
+                let fix = self.missing_cast(&old.ty, data_type, column)?;
+                let default = match old.has_default {
+                    true => " and drop the column's default first",
+                    false => "",
+                };
+                Some(format!(
+                    "PostgreSQL refuses to change {what} from {} to {data_type}: {fix}{default}",
+                    old.ty
+                ))
             });
         viewed.into_iter().chain(cast).collect()
     }
 
-    fn missing_cast<'t>(
-        &self,
-        old: &'t DataType,
-        new: &DataType,
-        column: &Ident,
-    ) -> Option<(&'t DataType, String)> {
+    fn missing_cast(&self, old: &DataType, new: &DataType, column: &Ident) -> Option<String> {
         if !self.casts_known {
             return None;
         }
@@ -405,15 +462,14 @@ impl History {
         let using = |through: &str| {
             format!("no cast does it automatically; add `USING {column}{through}::{new}`")
         };
-        let fix = match cast {
-            Cast::Automatic => return None,
-            Cast::Explicit => using(""),
-            Cast::ThroughText => using("::TEXT"),
+        match cast {
+            Cast::Automatic => None,
+            Cast::Explicit => Some(using("")),
+            Cast::ThroughText => Some(using("::TEXT")),
             Cast::Missing => {
-                "no cast does it; add a `USING` expression that converts it".to_string()
+                Some("no cast does it; add a `USING` expression that converts it".to_string())
             }
-        };
-        Some((old, fix))
+        }
     }
 
     fn cast_type(&self, ty: &DataType) -> Option<casts::Type> {
@@ -558,7 +614,8 @@ fn reason(blockers: &Blockers) -> String {
 fn actions(op: OpKind) -> Vec<OpKind> {
     match op {
         OpKind::AlterTable(mut alter) => {
-            let operations = std::mem::take(&mut alter.operations);
+            let mut operations = std::mem::take(&mut alter.operations);
+            operations.sort_by_key(pass);
             let single = |op| {
                 OpKind::AlterTable(Box::new(AlterTable {
                     operations: vec![op],
@@ -568,6 +625,13 @@ fn actions(op: OpKind) -> Vec<OpKind> {
             operations.into_iter().map(single).collect()
         }
         op => vec![op],
+    }
+}
+
+fn pass(op: &AlterTableOperation) -> usize {
+    match op {
+        AlterTableOperation::DropColumn { .. } | AlterTableOperation::DropConstraint { .. } => 0,
+        _ => 1,
     }
 }
 
