@@ -81,7 +81,7 @@ The `schema-style` rules (`prefer-identity`, `prefer-text`, `prefer-timestamptz`
 The `security` rules (`broad-grant`, `privileged-role`, `role-password`,
 `security-definer-search-path`, `constant-check`, `dynamic-execute`) are off unless `security = "warn"`.
 `sqlty breaking --against <rev> --fix` writes the fixes of `missing-concurrently`,
-`concurrent-index-if-not-exists`, `constraint-scan`, `truncate-cascade`, `prefer-identity`,
+`concurrent-index-if-not-exists`, `constraint-scan`, `prefer-identity`,
 `prefer-timestamptz` and, when its `max` is set, `missing-lock-timeout` into the new statements
 of the working tree, then reports what remains.
 

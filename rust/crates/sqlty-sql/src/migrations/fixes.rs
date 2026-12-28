@@ -1,22 +1,9 @@
 use std::ops::Range;
 
-use sqlparser::ast::{AlterTableOperation, Statement, TableConstraint, TruncateTableTarget};
+use sqlparser::ast::{AlterTableOperation, Statement, TableConstraint};
 
 use super::{fold_token, key, lock_timeout_ms, qualify, token_name, Finding, Model, Rule, Session};
-use crate::analyzer::{spelled, SqlDialect};
-use crate::ddl::{quote, Piece};
-
-const RESERVED: &str = "\
-    all analyse analyze and any array as asc asymmetric authorization binary both case \
-    cast check collate collation column concurrently constraint create cross \
-    current_catalog current_date current_role current_schema current_time \
-    current_timestamp current_user default deferrable desc distinct do else end except \
-    false fetch for foreign freeze from full grant group having ilike in initially inner \
-    intersect into is isnull join lateral leading left like limit localtime localtimestamp \
-    natural not notnull null offset on only or order outer overlaps placing primary \
-    references returning right select session_user similar some symmetric system_user \
-    table tablesample then to trailing true union unique user using variadic verbose when \
-    where window with";
+use crate::ddl::Piece;
 
 type Edit = (Range<usize>, String);
 type Located<'a> = (usize, &'a str);
@@ -38,7 +25,6 @@ pub(super) fn is_fixable(finding: &Finding) -> bool {
             | Rule::ConcurrentIndexIfNotExists
             | Rule::ConstraintScan
             | Rule::MissingLockTimeout
-            | Rule::TruncateCascade
     )
 }
 
@@ -61,7 +47,6 @@ impl Fixer<'_> {
                     self.concurrently(session)
                 }
                 Rule::ConstraintScan if first => self.not_valid(session),
-                Rule::TruncateCascade => self.truncate(),
                 _ => continue,
             };
             finding.fix = fix.unwrap_or_default();
@@ -124,7 +109,7 @@ impl Fixer<'_> {
         let on = usize::from(self.is(at + 5, "only"));
         let rest = texts(self.words.get(at + 5 + on..)?);
         let named = qualify(&table, &fold_token(name));
-        let known = self.model.index_tables.contains_key(&named);
+        let known = self.model.index_names.contains(&named);
         let known = known || self.model.tables.contains(&named);
         if session.lone_query || known || self.model.is_doubted(&table) || !self.is(at + 4, "on") {
             return None;
@@ -195,31 +180,6 @@ impl Fixer<'_> {
                 self.before(&format!("{set} '{max}';"))
             }
         }
-    }
-
-    fn truncate(&self) -> Option<Vec<Edit>> {
-        let known = |target: &TruncateTableTarget| self.model.tables.contains(&key(&target.name));
-        let truncate = match self.parsed {
-            Some(Statement::Truncate(all)) if all.table_names.iter().all(known) => all,
-            _ => return None,
-        };
-        let names = truncate.table_names.iter();
-        let mut tables: Vec<String> = names.map(|target| key(&target.name)).collect();
-        let named = tables.len();
-        self.model.cascade(&mut tables);
-        if tables.iter().any(|table| self.model.is_doubted(table)) {
-            return None;
-        }
-        let cascade = self.words.len().checked_sub(1)?;
-        let identity = 2 * usize::from(self.is(cascade - 1, "identity"));
-        let added = tables.iter().skip(named);
-        let added: String = added.map(|t| format!(", {}", table_name(t))).collect();
-        let (start, word) = self.words.get(cascade)?;
-        let kept = self.sql.get(..*start)?.trim_end_matches([' ', '\t']).len();
-        Some(vec![
-            self.insert_after(cascade - 1 - identity, &added)?,
-            (kept..start + word.len(), String::new()),
-        ])
     }
 
     fn is(&self, at: usize, word: &str) -> bool {
@@ -316,17 +276,6 @@ impl Fixer<'_> {
 
 fn texts<'a>(words: &[Located<'a>]) -> Vec<&'a str> {
     words.iter().map(|(_, text)| *text).collect()
-}
-
-fn table_name(key: &str) -> String {
-    let parts = key.split('.').map(|part| {
-        let reserved = RESERVED.split(' ').any(|word| word == part);
-        match reserved {
-            true => quote(part),
-            false => spelled(part, SqlDialect::POSTGRES),
-        }
-    });
-    parts.collect::<Vec<_>>().join(".")
 }
 
 fn scans(operation: &AlterTableOperation, partitioned: bool) -> bool {

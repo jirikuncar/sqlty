@@ -178,7 +178,6 @@ fn lock_fixed(n: usize) -> Measured {
             format!("ALTER TABLE t0 {};", adds.join(", ")),
         ),
         ("comments", format!("{}TRUNCATE t0;", "-- why\n".repeat(n))),
-        ("cascade", "TRUNCATE t0 CASCADE;".to_string()),
     ];
     let time = |sql: &str| {
         let file = migrations::Migration {

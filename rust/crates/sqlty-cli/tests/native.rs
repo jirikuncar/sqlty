@@ -823,14 +823,14 @@ fn fix_uses_the_tables_of_the_migrations_that_stay() {
         CREATE TABLE sessions (user_id BIGINT REFERENCES users (id));\n";
     let root = project("kept-fix", &[MIGRATIONS, ("migrations/0001.sql", tables)]);
     save_snapshot(&root);
-    let migration = "SET lock_timeout = '2s';\nTRUNCATE users CASCADE;\n\
+    let migration = "SET lock_timeout = '2s';\n\
         CREATE INDEX IF NOT EXISTS i ON sessions (user_id);\n";
     write(&root, "migrations/0002.sql", migration);
     breaking(&root, &["--against", "snapshot.json", "--fix"]);
     let fixed = std::fs::read_to_string(root.join("migrations/0002.sql")).expect("reads");
     assert_eq!(
         fixed,
-        "SET lock_timeout = '2s';\nTRUNCATE users, sessions;\n\
+        "SET lock_timeout = '2s';\n\
          DROP INDEX CONCURRENTLY IF EXISTS i;\n\
          CREATE INDEX CONCURRENTLY i ON sessions (user_id);\n"
     );

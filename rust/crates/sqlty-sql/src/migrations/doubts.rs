@@ -1,17 +1,16 @@
-use sqlparser::ast::{
-    AlterTable, AlterTableOperation, CreateTable, DropBehavior, ObjectName, Statement,
-    TableConstraint,
-};
+use sqlparser::ast::{AlterTable, AlterTableOperation, CreateTable, Statement, TableConstraint};
 
-use super::{create_index, is_one_of, key, name, renamed_table, token_name, Model};
+use super::{create_index, is_one_of, key, renamed_table, token_name, Model};
 
-const FOLLOWED: [&str; 19] = [
+const FOLLOWED: [&str; 22] = [
+    "abort",
     "analyze",
     "begin",
     "comment",
     "commit",
     "copy",
     "delete",
+    "drop",
     "end",
     "grant",
     "insert",
@@ -20,6 +19,7 @@ const FOLLOWED: [&str; 19] = [
     "reindex",
     "release",
     "revoke",
+    "rollback",
     "savepoint",
     "start",
     "truncate",
@@ -69,10 +69,12 @@ pub(super) fn follows(words: &[&str]) -> bool {
     let (verb, kind) = (words.first(), words.get(1));
     let has = |known: &[&str]| words.iter().any(|word| is_one_of(Some(word), known));
     match verb.map(|verb| verb.to_ascii_lowercase()).as_deref() {
+        Some("create") if is_one_of(kind, &["schema"]) => !words
+            .iter()
+            .skip(2)
+            .any(|word| is_one_of(Some(word), &["create"])),
         Some("create") => is_one_of(kind, &CREATED) || is_one_of(kind, &ALSO_CREATED),
         Some("alter") => is_one_of(kind, &ALTERED),
-        Some("drop") if is_one_of(kind, &["table"]) => true,
-        Some("drop") => !is_one_of(kind, &["owned"]) && !is_one_of(words.last(), &["cascade"]),
         Some("set" | "reset") => !has(&["search_path", "schema"]),
         _ => is_one_of(verb, &FOLLOWED),
     }
@@ -100,33 +102,23 @@ impl Model {
     }
 
     fn doubt_created(&mut self, create: &CreateTable, copied: bool) {
-        let table = key(&create.name);
-        let parents = create.inherits.iter().flatten().chain(&create.partition_of);
-        self.doubted.extend(parents.clone().map(key));
-        let again = self.tables.contains(&table);
-        if again
-            || copied
-            || parents.count() > 0
-            || create.partition_by.is_some()
-            || create.constraints.iter().any(hides_index)
-            || is_dotted(&create.name)
-        {
-            self.doubted.insert(table);
+        let hidden = create.partition_of.is_some() || create.partition_by.is_some();
+        if copied || hidden || create.constraints.iter().any(hides_index) {
+            self.doubted.insert(key(&create.name));
         }
     }
 
     fn doubt_altered(&mut self, alter: &AlterTable) {
         let table = key(&alter.name);
         for operation in &alter.operations {
-            if self.hides(&table, operation) || is_dotted(&alter.name) {
-                self.doubted.insert(table.clone());
-            }
             match operation {
+                AlterTableOperation::AddConstraint { constraint, .. }
+                    if hides_index(constraint) =>
+                {
+                    self.doubted.insert(table.clone());
+                }
                 AlterTableOperation::AttachPartitionOf { partition, .. } => {
                     self.doubted.insert(key(partition));
-                }
-                AlterTableOperation::Inherit { parent } => {
-                    self.doubted.insert(key(parent));
                 }
                 AlterTableOperation::RenameTable { table_name } => {
                     self.unsure |= self.index_tables.contains_key(&table);
@@ -134,42 +126,6 @@ impl Model {
                 }
                 _ => {}
             }
-        }
-    }
-
-    fn hides(&self, table: &str, operation: &AlterTableOperation) -> bool {
-        const CASCADE: Option<DropBehavior> = Some(DropBehavior::Cascade);
-        match operation {
-            AlterTableOperation::DropConstraint {
-                name: dropped,
-                drop_behavior,
-                ..
-            } => {
-                let dropped = name(dropped);
-                let keys = self.foreign_keys.get(table);
-                let keys = keys.filter(|keys| !keys.is_empty());
-                *drop_behavior == CASCADE
-                    || keys.is_some_and(|keys| keys.iter().all(|key| key.name != dropped))
-            }
-            AlterTableOperation::DropColumn { drop_behavior, .. } => *drop_behavior == CASCADE,
-            AlterTableOperation::AddColumn { column_def, .. } => {
-                let columns = self.types.get(table);
-                columns.is_some_and(|columns| columns.contains_key(&name(&column_def.name)))
-            }
-            AlterTableOperation::AddConstraint { constraint, .. } => hides_index(constraint),
-            AlterTableOperation::AlterColumn { .. }
-            | AlterTableOperation::DisableRowLevelSecurity
-            | AlterTableOperation::DisableTrigger { .. }
-            | AlterTableOperation::EnableRowLevelSecurity
-            | AlterTableOperation::EnableTrigger { .. }
-            | AlterTableOperation::ForceRowLevelSecurity
-            | AlterTableOperation::NoForceRowLevelSecurity
-            | AlterTableOperation::OwnerTo { .. }
-            | AlterTableOperation::RenameTable { .. }
-            | AlterTableOperation::ReplicaIdentity { .. }
-            | AlterTableOperation::SetOptionsParens { .. }
-            | AlterTableOperation::ValidateConstraint { .. } => false,
-            _ => true,
         }
     }
 
@@ -220,9 +176,4 @@ fn hides_index(constraint: &TableConstraint) -> bool {
             | TableConstraint::PrimaryKeyUsingIndex(_)
             | TableConstraint::UniqueUsingIndex(_)
     )
-}
-
-fn is_dotted(table: &ObjectName) -> bool {
-    let mut parts = table.0.iter().filter_map(|part| part.as_ident());
-    parts.any(|part| part.value.contains('.'))
 }

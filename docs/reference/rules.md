@@ -94,7 +94,7 @@ stale-type = "error"
 | [`table-rewrite`](rules/table-rewrite.md) | Migration | warn | no | Migration rewrites a table under an ACCESS EXCLUSIVE lock |
 | [`add-required-column`](rules/add-required-column.md) | Migration | error | no | Migration adds a NOT NULL column without a default to a table |
 | [`missing-lock-timeout`](rules/missing-lock-timeout.md) | Migration | warn | yes | Migration takes a blocking lock without a lock timeout |
-| [`truncate-cascade`](rules/truncate-cascade.md) | Migration | warn | yes | Migration truncates with CASCADE |
+| [`truncate-cascade`](rules/truncate-cascade.md) | Migration | warn | no | Migration truncates with CASCADE |
 | [`enum-value-in-transaction`](rules/enum-value-in-transaction.md) | Migration | error | no | Migration uses an enum value in the transaction that added it |
 | [`concurrent-index-if-not-exists`](rules/concurrent-index-if-not-exists.md) | Migration | warn | yes | Migration builds an index CONCURRENTLY with IF NOT EXISTS |
 | [`disable-trigger-all`](rules/disable-trigger-all.md) | Migration | warn | no | Migration disables every trigger of a table, foreign key checks included |

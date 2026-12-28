@@ -459,6 +459,12 @@ const HISTORY: &[&str] = &[
     "DROP INDEX users_email CASCADE",
     "DO $$ BEGIN ALTER TABLE logs DROP CONSTRAINT logs_user_id_fkey; END $$",
     "ALTER SCHEMA moved RENAME TO y",
+    "ALTER TABLE users RENAME TO users_old",
+    "CREATE TABLE IF NOT EXISTS users (id BIGINT PRIMARY KEY, team_id BIGINT, email TEXT UNIQUE)",
+    "ALTER INDEX users_email RENAME TO users_team_id_idx",
+    "ALTER TABLE users DROP CONSTRAINT users_email_key",
+    "ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email, team_id)",
+    "CREATE SCHEMA y CREATE TABLE users (id BIGINT, team_id BIGINT) PARTITION BY RANGE (id)",
     "SET search_path = moved, migration",
     "ALTER TABLE users ADD UNIQUE (email)",
     "ALTER TABLE users ADD EXCLUDE USING btree (email WITH =)",
@@ -467,14 +473,13 @@ const HISTORY: &[&str] = &[
 
 #[rustfmt::skip]
 const FIXABLE: &[&str] = &[
-    "TRUNCATE teams CASCADE",
-    "TRUNCATE users CASCADE",
-    "TRUNCATE events CASCADE",
     "DROP INDEX users_email",
     "DROP INDEX users_team",
     "DROP INDEX events_kind_idx",
     "CREATE INDEX i ON users (team_id)",
     "CREATE INDEX i ON visits (at)",
+    "CREATE INDEX i ON y.users (team_id)",
+    "CREATE INDEX IF NOT EXISTS users_email_key ON users (email)",
     "CREATE INDEX IF NOT EXISTS i ON users (team_id)",
     "CREATE INDEX IF NOT EXISTS users_email_key1 ON users (email)",
     "CREATE INDEX IF NOT EXISTS users_email_excl ON users (email)",
@@ -555,7 +560,7 @@ fn server_runs_a_fixed_migration_like_the_original() {
             let history = replay(&mut client, &history);
             let sql = format!("{statement};\n");
             let before = format!("{baseline}\n{}", file(&history, "\n"));
-            let mut edits = findings(&before, &[&sql]).remove(0);
+            let mut edits = findings(&before, &[&before, &sql]).remove(1);
             let mut edits: Vec<_> = edits.drain(..).flat_map(|found| found.fix).collect();
             edits.sort_by_key(|(range, _)| (range.start, range.end));
             let mut fixed = sql.clone();

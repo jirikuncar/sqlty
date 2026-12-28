@@ -136,6 +136,7 @@ struct Model {
     applied: FxHashMap<String, usize>,
     created: FxHashSet<String>,
     index_tables: FxHashMap<String, String>,
+    index_names: FxHashSet<String>,
     doubted: FxHashSet<String>,
     unsure: bool,
     tables: FxHashSet<String>,
@@ -519,9 +520,6 @@ impl Model {
             [create, ..] if create.eq_ignore_ascii_case("create") => stmt.is_create_table(),
             [alter, index, ..] if alter.eq_ignore_ascii_case("alter") => {
                 index.eq_ignore_ascii_case("table") || index.eq_ignore_ascii_case("index")
-            }
-            [drop, table, ..] if drop.eq_ignore_ascii_case("drop") => {
-                table.eq_ignore_ascii_case("table")
             }
             _ => false,
         };
@@ -1101,6 +1099,7 @@ impl Model {
     }
 
     fn rename_index(&mut self, old: &str, new: &str) {
+        self.index_names.insert(new.to_string());
         let renamed = new.rsplit('.').next().unwrap_or(new);
         let owner = self.key_tables.get(old).cloned();
         if let Some((table, mut key)) =
@@ -1291,7 +1290,17 @@ impl Model {
                     .map(|target| key(&target.name))
                     .collect();
                 if truncate.cascade == Some(CascadeOption::Cascade) {
-                    self.cascade(&mut tables);
+                    let mut seen: FxHashSet<String> = tables.iter().cloned().collect();
+                    let mut at = 0;
+                    while let Some(table) = tables.get(at) {
+                        let referrers = self.referrers.get(table).into_iter().flatten();
+                        let new: Vec<_> = referrers
+                            .filter(|t| seen.insert((*t).clone()))
+                            .cloned()
+                            .collect();
+                        tables.extend(new);
+                        at += 1;
+                    }
                 }
                 for truncated in tables {
                     taken.push((On::Table(truncated), Mode::AccessExclusive));
@@ -1354,21 +1363,6 @@ impl Model {
             _ => {}
         }
         self.without_created(taken)
-    }
-
-    fn cascade(&self, tables: &mut Vec<String>) {
-        let mut seen: FxHashSet<String> = tables.iter().cloned().collect();
-        let mut at = 0;
-        while let Some(table) = tables.get(at) {
-            let referrers = self.referrers.get(table).into_iter().flatten();
-            let mut new: Vec<String> = referrers
-                .filter(|table| seen.insert((*table).clone()))
-                .cloned()
-                .collect();
-            new.sort_unstable();
-            tables.extend(new);
-            at += 1;
-        }
     }
 
     fn alter_locks(
@@ -1584,12 +1578,11 @@ impl Model {
                 .collect(),
         };
         for (name, table) in indexes {
-            let again = self
-                .index_tables
-                .insert(qualify(&table, &name), table.clone());
-            if again.is_some() {
-                self.doubted.insert(table);
+            let name = qualify(&table, &name);
+            if !self.index_names.insert(name.clone()) {
+                self.doubted.insert(table.clone());
             }
+            self.index_tables.insert(name, table);
         }
     }
 

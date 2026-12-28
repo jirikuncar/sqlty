@@ -1452,7 +1452,7 @@ fn matching_paren(pieces: &[Piece], open: usize) -> Option<usize> {
     None
 }
 
-pub(crate) fn quote(name: &str) -> String {
+fn quote(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
