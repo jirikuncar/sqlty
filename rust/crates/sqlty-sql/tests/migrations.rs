@@ -1,7 +1,9 @@
 //! `migrations::check`: what each statement of a migration locks or breaks.
 
 use sqlty_rules::Group;
-use sqlty_sql::migrations::{check, check_with, lock_timeout_ms, Finding, Rule};
+use sqlty_sql::migrations::{
+    check, check_with, lock_timeout_ms, up_sections, Finding, Migration, Rule,
+};
 
 const USERS: &str = "CREATE TABLE users (id BIGINT PRIMARY KEY, email VARCHAR(100), \
     bio TEXT, score NUMERIC(5, 2), whole NUMERIC(5), free NUMERIC, net CIDR, bits VARBIT(4), \
@@ -1377,7 +1379,15 @@ fn lock_timeout_values_read_as_postgres_reads_them() {
     }
     let max = |set: &str| {
         let migration = format!("SET lock_timeout = {set}; LOCK TABLE users;");
-        let found = check_with(USERS, &[(&migration, Some("2s"))], &[]).remove(0);
+        let found = check_with(
+            USERS,
+            &[Migration {
+                lock_timeout_max: Some("2s"),
+                ..Migration::new(&migration)
+            }],
+            &[],
+        )
+        .remove(0);
         found.into_iter().map(|f| f.message).collect::<Vec<_>>()
     };
     assert_eq!(
@@ -1453,7 +1463,7 @@ fn a_backfill_names_a_writer_that_leaves_its_column_out() {
             .map(|(at, sql)| (format!("q{at}"), sql.to_string()))
             .collect();
         let migration = format!("SET lock_timeout = '1s';\n{migration}");
-        check_with(baseline, &[(&migration, None)], &writers)
+        check_with(baseline, &[Migration::new(&migration)], &writers)
             .remove(0)
             .into_iter()
             .filter(|f| f.rule == Rule::BackfillWithoutWriter)
@@ -1631,6 +1641,76 @@ fn new_statements_are_judged_for_security() {
         ("ALTER TABLE users ADD CONSTRAINT u UNIQUE (bio)", &[]),
     ] {
         assert_eq!(security(migration), expected, "{migration}");
+    }
+}
+
+#[test]
+fn down_sections_are_blanked_where_the_tools_read_a_marker() {
+    let cases = [
+        (
+            "-- +goose Up\r\nA;\r\n-- +goose Down\r\nB;\r\n",
+            "            \r\nA;\r\n;             \r\n  \r\n",
+        ),
+        (
+            "-- +goose Up\nA\n-- +goose Down\nB;",
+            "            \nA\n;             \n  ",
+        ),
+        (
+            "-- +goose Up\n'x\n-- +goose Down\n'",
+            "            \n'x\n;             \n ",
+        ),
+        (
+            "-- migrate:up\n$$\n-- migrate:down\n$$\n",
+            "             \n$$\n;              \n  \n",
+        ),
+        (
+            "\u{feff}-- migrate:up\n-- migrate:down\né;",
+            "                \n;              \n   ",
+        ),
+        (
+            "--migrate:up\n-- migrate:down transaction:false\nB;\n--\tmigrate:up x:y\nC;\n",
+            "            \n;                                \n  \n                 \nC;\n",
+        ),
+        (
+            "-- +goose Up\n-- +goose Down\nB;\n-- +goose Down\nC;\n",
+            "            \n;             \n  \n              \n  \n",
+        ),
+        (
+            "-- +goose Up\n-- +goose StatementBegin\nA;\n-- +goose Down\nB;\n",
+            "            \n-- +goose StatementBegin\nA;\n;             \n  \n",
+        ),
+        (
+            "-- migrate:up\n-- +goose Down\nA;\n-- migrate:down\nB;\n",
+            "             \n-- +goose Down\nA;\n;              \n  \n",
+        ),
+    ];
+    for (sql, up) in cases {
+        assert_eq!(up_sections(sql), up, "{sql:?}");
+    }
+}
+
+#[test]
+fn a_file_without_a_down_section_the_tool_reads_is_whole() {
+    for sql in [
+        "",
+        "SELECT 1;",
+        "-- migrate:down\nB;\n",
+        "-- +goose Down\nB;\n-- +goose Up\nA;\n",
+        "-- +goose Up\n -- +goose Down\nB;\n",
+        "-- +goose Up\n-- +goose Down now\nB;\n",
+        "-- +goose Up\n-- +goose Down +goose Down\nB;\n",
+        "-- +goose Up\n/* -- +goose Down */\nB;\n",
+        "-- +goose Up\nSELECT '-- +goose Down';\nB;\n",
+        "-- migrate:up\n-- migrate:downgrade\nB;\n",
+        "-- migrate:up\n -- migrate:down\nB;\n",
+        "-- migrate:up\n-- Migrate:Down\nB;\n",
+    ] {
+        let blanked = ["-- +goose Up\n", "-- migrate:up\n"]
+            .iter()
+            .fold(sql.to_string(), |sql, up| {
+                sql.replace(up, &format!("{}\n", " ".repeat(up.len() - 1)))
+            });
+        assert_eq!(up_sections(sql), blanked);
     }
 }
 

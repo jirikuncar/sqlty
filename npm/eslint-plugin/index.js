@@ -67,7 +67,7 @@ function schemaOf(options, cwd, project) {
   });
   return {
     key: files.length ? JSON.stringify(files) : undefined,
-    text: () => files.map(([file, mtimeMs]) => read(file, mtimeMs)).join(";\n"),
+    text: () => files.map(([file, mtimeMs]) => read(file, mtimeMs)),
   };
 }
 

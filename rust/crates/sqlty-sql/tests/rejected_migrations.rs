@@ -169,6 +169,16 @@ fn a_statement_of_the_baseline_runs_once() {
 }
 
 #[test]
+fn a_down_section_drops_nothing() {
+    let first = "-- +goose Up\nCREATE TABLE t (id INT);\nCREATE VIEW v AS SELECT id FROM t;\n\
+        -- +goose Down\nDROP VIEW v;\nDROP TABLE t;\n";
+    let second = "-- +goose Up\nALTER TABLE t DROP COLUMN id;\n-- +goose Down\nDROP TABLE t;\n";
+    let found = check(first, &[first, second]).into_iter().flatten();
+    let refused = found.filter(|finding| finding.rule == Rule::RejectedMigration);
+    assert_eq!(refused.count(), 1);
+}
+
+#[test]
 fn past_the_schema_limit_nothing_is_reported() {
     let columns: Vec<String> = (0..1600).map(|i| format!("c{i} TEXT")).collect();
     let wide = format!("CREATE TABLE wide ({});", columns.join(", "));
