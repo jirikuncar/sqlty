@@ -1,0 +1,4 @@
+[[pattern]]
+match = "INSERT INTO __table __rest"
+where.table = "refilled"
+message = "copies rows into `{table}` without `ON CONFLICT`: run again after a timeout or a restart, it fails on the key or adds the rows twice; add `ON CONFLICT (key) DO NOTHING`, or `DO UPDATE ... WHERE` to keep newer rows"
