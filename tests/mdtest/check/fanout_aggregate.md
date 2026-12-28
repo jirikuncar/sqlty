@@ -255,6 +255,78 @@ other_table_repeats = SQL[tuple[int]]("--sql\nSELECT sum(t.seats) FROM teams t J
 beyond = SQL[tuple[int]]("--sql\nSELECT sum(u.team_id) FROM users u JOIN text_ids x ON x.id = lower(u.name) JOIN notes n ON n.text_id = x.id")
 ```
 
+## Sides with one row at most
+
+A CTE or derived table with one row at most matches every join. A `LATERAL` one has one row at
+most for each row of the tables it reads: it is to-one from them, and its rows repeat with theirs.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.rules]
+unproven-join = "ignore"
+stale-type = "ignore"
+narrow-type = "ignore"
+nullable-mismatch = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE teams (id INTEGER PRIMARY KEY, seats INTEGER NOT NULL);
+CREATE TABLE users (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams);
+CREATE TABLE targets (user_id INTEGER PRIMARY KEY, hash TEXT, cost INTEGER NOT NULL);
+CREATE TABLE deliveries (user_id INTEGER NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (user_id, hash));
+```
+
+```python
+from sqlty import SQL
+
+# error:
+limited = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t WHERE t.user_id = u.id ORDER BY t.hash LIMIT 1) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+fetched = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t WHERE t.user_id = u.id FETCH FIRST 1 ROW ONLY) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+aggregated = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT max(t.hash) AS hash FROM targets t WHERE t.user_id = u.id) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+key_fixed = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t WHERE t.user_id = u.id) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+key_fixed_unqualified = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT hash FROM targets WHERE user_id = id) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+column = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN LATERAL (SELECT hash FROM targets WHERE user_id = u.id LIMIT 1) t ON true JOIN deliveries d ON d.user_id = u.id AND d.hash = t.hash")
+not_lateral = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN (SELECT hash FROM targets LIMIT 1) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+cte = SQL[tuple[int]]("--sql\nWITH t AS (SELECT hash FROM targets LIMIT 1) SELECT count(u.id) FROM users u CROSS JOIN t LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+chained = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u CROSS JOIN LATERAL (SELECT hash FROM targets WHERE user_id = u.id LIMIT 1) s CROSS JOIN LATERAL (SELECT lower(s.hash) AS hash) t LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+
+# one row for each user, not one row for all of them
+own_total = SQL[tuple[int | None]]("--sql\nSELECT sum(t.cost) FROM users u CROSS JOIN LATERAL (SELECT max(x.cost) AS cost FROM targets x WHERE x.user_id = u.id) t")
+average = SQL[tuple[int, float | None]]("--sql\nSELECT u.id, avg(t.cost) FROM users u CROSS JOIN LATERAL (SELECT max(x.cost) AS cost FROM targets x WHERE x.user_id = u.id) t JOIN deliveries d ON d.user_id = u.id GROUP BY u.id")
+```
+
+```python
+from sqlty import SQL
+
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+any_target = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+two_rows = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t WHERE t.cost = u.id LIMIT 2) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+no_key = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t WHERE t.cost = u.id) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+with_ties = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t ORDER BY t.cost FETCH FIRST 1 ROW WITH TIES) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+
+# the side has one row for each user, and a team meets every user
+# error: [fanout-aggregate] "count(g.id) aggregates teams, whose rows repeat once per deliveries row"
+other_table = SQL[tuple[int]]("--sql\nSELECT count(g.id) FROM teams g CROSS JOIN users u CROSS JOIN LATERAL (SELECT hash FROM targets WHERE user_id = u.id LIMIT 1) t JOIN deliveries d ON d.user_id = g.id AND d.hash = t.hash")
+# error: [fanout-aggregate] "count(g.id) aggregates teams, whose rows repeat once per deliveries row"
+whole_row = SQL[tuple[int]]("--sql\nSELECT count(g.id) FROM teams g CROSS JOIN users u CROSS JOIN LATERAL (SELECT to_jsonb(u)::text AS hash LIMIT 1) t JOIN deliveries d ON d.user_id = g.id AND d.hash = t.hash")
+# error: [fanout-aggregate] "count(g.id) aggregates teams, whose rows repeat once per deliveries row"
+whole_row_star = SQL[tuple[int]]("--sql\nSELECT count(g.id) FROM teams g CROSS JOIN users u CROSS JOIN LATERAL (SELECT to_jsonb(u.*)::text AS hash LIMIT 1) t JOIN deliveries d ON d.user_id = g.id AND d.hash = t.hash")
+
+# what repeats the users repeats the side
+# error: [fanout-aggregate] "sum(t.cost) aggregates t, whose rows repeat once per deliveries row"
+side_repeats = SQL[tuple[int | None]]("--sql\nSELECT sum(t.cost) FROM users u CROSS JOIN LATERAL (SELECT max(x.cost) AS cost FROM targets x WHERE x.user_id = u.id) t JOIN deliveries d ON d.user_id = u.id")
+# error: [fanout-aggregate] "sum(g.seats) aggregates teams, whose rows repeat once per t row"
+parent_repeats = SQL[tuple[int]]("--sql\nSELECT sum(g.seats) FROM users u CROSS JOIN LATERAL (SELECT u.team_id LIMIT 1) t JOIN teams g ON g.id = t.team_id")
+```
+
 ## TPC-H
 
 ```toml
