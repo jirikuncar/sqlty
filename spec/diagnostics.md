@@ -112,8 +112,10 @@ Verified by: tests/test_name_rules.py
 
 r[diagnostics.rules.untyped-complete]
 With the first six Name rules enabled and a schema configured, a result column MUST NOT
-be left untyped without a diagnostic that says why.
-Verified by: tests/mdtest/check/names/tables_and_columns.md, tests/mdtest/check/names/functions_and_types.md, tests/test_core_invariants.py::test_sum_of_an_unknown_schema_column_is_untyped
+be left untyped without a diagnostic that says why, and an expression column the driver or
+`types` gives a host type MUST NOT get `unsupported-syntax`. One whose SQL type is known but
+has no host type MUST get `unknown-type`.
+Verified by: tests/mdtest/postgres/psycopg_ranges.md, tests/mdtest/check/names/tables_and_columns.md, tests/mdtest/check/names/functions_and_types.md, tests/test_core_invariants.py::test_sum_of_an_unknown_schema_column_is_untyped
 
 r[diagnostics.severity.config]
 Severity MUST resolve, later winning: the rule's default, `[rules]` (a group key such as

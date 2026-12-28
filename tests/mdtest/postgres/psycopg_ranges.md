@@ -20,6 +20,23 @@ from sqlty import SQL
 q = SQL[tuple[int]]("--sql\nSELECT id, during FROM bookings")
 ```
 
+A range an expression builds is untyped for the same reason, and named by its type:
+
+```python
+from sqlty import SQL
+
+# error: [unknown-type] "expression `int4range(1, 2)` has type `INT4RANGE`, which has no Python type"
+a = SQL[tuple[object]]("--sql\nSELECT int4range(1, 2)")
+# error: [unknown-type] "expression `int4range(1, 2) * int4range(1, 3)` has type `INT4RANGE`, which has no Python type"
+b = SQL[tuple[object]]("--sql\nSELECT int4range(1, 2) * int4range(1, 3)")
+# error: [unknown-type] "expression `int4multirange(int4range(1, 2))` has type `INT4MULTIRANGE`, which has no Python type"
+c = SQL[tuple[object]]("--sql\nSELECT int4multirange(int4range(1, 2))")
+# error: [unknown-type] "column `bookings.during` has type `TSTZRANGE`, which has no Python type"
+d = SQL[tuple[object]]("--sql\nSELECT range_merge(range_agg(during)) FROM bookings")
+# error: [unknown-type] "expression `int4range(1, 2)` has type `INT4RANGE`, which has no Python type"
+e = SQL[tuple[object]]("--sql\nSELECT r FROM int4range(1, 2) AS r")
+```
+
 ## With psycopg
 
 ```toml
@@ -61,6 +78,36 @@ t = SQL[tuple[int, Range[date]]]("--sql\nSELECT id, during FROM bookings")
 `Range` is not read from psycopg's source, so a field annotated with it is
 undecided: a wrong element type or a missing `| None` is not reported. An inline
 `tuple` is compared as text, so `narrow-type` above names the type the query returns.
+
+### Range functions are typed
+
+```python
+from datetime import date, datetime
+from decimal import Decimal
+from psycopg.types.multirange import Multirange
+from psycopg.types.range import Range
+from sqlty import SQL
+
+# error:
+a = SQL[tuple[Range[int], Range[int], Range[Decimal]]]("--sql\nSELECT int4range(1, 2), int8range(1, 2, '[]'), numrange(1, 2)")
+b = SQL[tuple[Range[datetime], Range[datetime], Range[date]]]("--sql\nSELECT tsrange(localtimestamp, localtimestamp), tstzrange(now(), now()), daterange(current_date, current_date)")
+c = SQL[tuple[Multirange[int], Multirange[int]]]("--sql\nSELECT int4multirange(int4range(1, 2)), multirange(int4range(1, 2))")
+d = SQL[tuple[Multirange[datetime] | None, Range[datetime] | None]]("--sql\nSELECT range_agg(during), range_merge(range_agg(during)) FROM bookings")
+e = SQL[tuple[Range[datetime], Range[datetime]]]("--sql\nSELECT range_intersect_agg(during), range_merge(during, during) FROM bookings GROUP BY during")
+f = SQL[tuple[Range[int], Range[int], Range[int]]]("--sql\nSELECT int4range(1, 5) * int4range(3, 7), int4range(1, 5) + int4range(3, 7), int4range(1, 5) - int4range(3, 7)")
+g = SQL[tuple[Range[int], Range[int]]]("--sql\nSELECT coalesce(int4range(1, 2), int4range(1, 3)), (SELECT int4range(1, 2))")
+h = SQL[tuple[Range[int]]]("--sql\nSELECT int4range(1, 2) UNION SELECT int4range(1, 3)")
+i = SQL[tuple[Range[int] | None]]("--sql\nSELECT r FROM int4range(1, 2) AS r")
+```
+
+A construct without a type is still reported:
+
+```python
+from sqlty import SQL
+
+# error: [unsupported-syntax] "expression `1 OPERATOR(pg_catalog.+) 1` is not typed"
+q = SQL[tuple[object]]("--sql\nSELECT 1 OPERATOR(pg_catalog.+) 1")
+```
 
 ### `rewrite` imports psycopg's module
 
