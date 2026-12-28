@@ -38,7 +38,7 @@ const DOCUMENTED: [&str; 7] = [
     "clickhouse",
 ];
 
-const SQL_TYPES: [&str; 102] = [
+const SQL_TYPES: [&str; 109] = [
     "UDECIMAL",
     "UTINYINT",
     "USMALLINT",
@@ -122,11 +122,18 @@ const SQL_TYPES: [&str; 102] = [
     "PG_LSN",
     "PG_SNAPSHOT",
     "TXID_SNAPSHOT",
+    "TID",
+    "CID",
+    "OIDVECTOR",
+    "INT2VECTOR",
+    "PG_NODE_TREE",
+    "CSTRING",
     "XID8",
     "OID8",
     "REGCONFIG",
     "REGCLASS",
     "REGCOLLATION",
+    "REGDICTIONARY",
     "REGDATABASE",
     "REGNAMESPACE",
     "REGOPER",

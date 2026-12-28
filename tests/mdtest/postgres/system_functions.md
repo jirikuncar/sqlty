@@ -35,6 +35,8 @@ SELECT uuid_send(id) AS sent, uuid_send(parent) AS nullable, get_byte(uuid_send(
 -- columns: shard: int (INT)
 -- columns: written: str (CSTRING)
 -- rules: sent: postgres.io.send / postgres.io.send
+-- rules: nullable: postgres.io.send / postgres.io.send
+-- rules: shard: postgres.binary.int / postgres.binary.int
 -- rules: written: postgres.io.output / postgres.io.output
 
 -- Those of arrays, ranges, enums and rows take any type of their kind.
@@ -175,9 +177,70 @@ SELECT
 -- rules: xid_in: postgres.io.input-xid / postgres.io.input-xid
 -- rules: xid8_in: postgres.io.input-xid8 / postgres.io.input-xid8
 -- rules: xml_in: postgres.io.input-xml / postgres.io.input-xml
--- columns: uuid_in: uuid.UUID (UUID)
--- columns: timestamptz_in: datetime.datetime (TIMESTAMPTZ)
+-- columns: void_in: None (VOID)
+-- columns: aclitem_in: str (ACLITEM)
+-- columns: bigint_in: int (BIGINT)
+-- columns: bit_in: str (BIT)
 -- columns: boolean_in: bool (BOOLEAN)
+-- columns: box_in: str (BOX)
+-- columns: char_in: str (CHAR)
+-- columns: cid_in: str (CID)
+-- columns: cidr_in: ipaddress.IPv4Network | ipaddress.IPv6Network (CIDR)
+-- columns: circle_in: str (CIRCLE)
+-- columns: cstring_in: str (CSTRING)
+-- columns: date_in: datetime.date (DATE)
+-- columns: decimal_in: decimal.Decimal (DECIMAL)
+-- columns: double_in: float (DOUBLE)
+-- columns: float_in: float (FLOAT)
+-- columns: inet_in: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface (INET)
+-- columns: int_in: int (INT)
+-- columns: int2vector_in: str (INT2VECTOR)
+-- columns: interval_in: datetime.timedelta (INTERVAL)
+-- columns: json_in: typing.Any (JSON)
+-- columns: jsonb_in: typing.Any (JSONB)
+-- columns: line_in: str (LINE)
+-- columns: lseg_in: str (LSEG)
+-- columns: macaddr_in: str (MACADDR)
+-- columns: macaddr8_in: str (MACADDR8)
+-- columns: money_in: str (MONEY)
+-- columns: name_in: str (NAME)
+-- columns: oid_in: int (OID)
+-- columns: oidvector_in: str (OIDVECTOR)
+-- columns: path_in: str (PATH)
+-- columns: pg_lsn_in: str (PG_LSN)
+-- columns: pg_node_tree_in: str (PG_NODE_TREE)
+-- columns: pg_snapshot_in: str (PG_SNAPSHOT)
+-- columns: point_in: str (POINT)
+-- columns: polygon_in: str (POLYGON)
+-- columns: record_in: tuple[typing.Any, ...] (RECORD)
+-- columns: regclass_in: str (REGCLASS)
+-- columns: regcollation_in: str (REGCOLLATION)
+-- columns: regconfig_in: str (REGCONFIG)
+-- columns: regdictionary_in: str (REGDICTIONARY)
+-- columns: regnamespace_in: str (REGNAMESPACE)
+-- columns: regoper_in: str (REGOPER)
+-- columns: regoperator_in: str (REGOPERATOR)
+-- columns: regproc_in: str (REGPROC)
+-- columns: regprocedure_in: str (REGPROCEDURE)
+-- columns: regrole_in: str (REGROLE)
+-- columns: regtype_in: str (REGTYPE)
+-- columns: smallint_in: int (SMALLINT)
+-- columns: text_in: str (TEXT)
+-- columns: tid_in: str (TID)
+-- columns: time_in: datetime.time (TIME)
+-- columns: timestamp_in: datetime.datetime (TIMESTAMP)
+-- columns: timestamptz_in: datetime.datetime (TIMESTAMPTZ)
+-- columns: timetz_in: datetime.time (TIMETZ)
+-- columns: tsquery_in: str (TSQUERY)
+-- columns: tsvector_in: str (TSVECTOR)
+-- columns: txid_snapshot_in: str (TXID_SNAPSHOT)
+-- columns: uuid_in: uuid.UUID (UUID)
+-- columns: varbinary_in: bytes (VARBINARY)
+-- columns: varbit_in: str (VARBIT)
+-- columns: varchar_in: str (VARCHAR)
+-- columns: xid_in: str (XID)
+-- columns: xid8_in: str (XID8)
+-- columns: xml_in: str (XML)
 
 -- The types PostgreSQL 19 added.
 SELECT
@@ -215,11 +278,13 @@ SELECT pg_stat_get_function_calls(1) AS calls, pg_stat_get_function_total_time(1
 -- columns: failures: int | None (BIGINT)
 -- rules: calls: postgres.statistics.bigint-nullable / postgres.statistics.bigint-nullable
 -- rules: spent: postgres.statistics.double-nullable / postgres.statistics.double-nullable
+-- rules: failures: postgres.statistics.bigint-nullable / postgres.statistics.bigint-nullable
 
 -- A backend may be gone, and its query is a message when it cannot be shown.
 SELECT pg_stat_get_backend_pid(1) AS pid, pg_stat_get_backend_dbid(1) AS db, pg_stat_get_backend_client_addr(1) AS addr, pg_stat_get_backend_wait_event(1) AS event, pg_stat_get_backend_activity(1) AS query
 -- columns: pid: int | None (INT)
 -- columns: db: int | None (OID)
+-- columns: addr: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface | None (INET)
 -- columns: event: str | None (TEXT)
 -- columns: query: str (TEXT)
 -- rules: pid: postgres.statistics.int-nullable / postgres.statistics.int-nullable
@@ -231,7 +296,9 @@ SELECT pg_stat_get_backend_pid(1) AS pid, pg_stat_get_backend_dbid(1) AS db, pg_
 SELECT pg_stat_clear_snapshot() AS cleared, pg_stat_reset() AS reset, pg_stat_get_wal() AS wal
 -- columns: cleared: None (VOID)
 -- columns: reset: None (VOID)
+-- columns: wal: tuple[typing.Any, ...] | None (RECORD)
 -- rules: cleared: postgres.statistics.void / postgres.statistics.void
+-- rules: reset: postgres.statistics.void / postgres.statistics.void
 -- rules: wal: postgres.statistics.record / postgres.statistics.record
 
 -- One that returns rows is read in `FROM`.

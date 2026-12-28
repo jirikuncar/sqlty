@@ -339,6 +339,11 @@ q = "--sql\nSELECT uuid_<CURSOR> FROM users"
 # completions: uuid_extract_version function uuid_extract_version(uuid) -> smallint
 ```
 
+```python
+q = "--sql\nSELECT * FROM record_<CURSOR>"
+# completions: None
+```
+
 In `FROM`, after `JOIN` and after `LATERAL`, a typed word also completes to the functions that
 return rows, the schema's then the built-ins, after the relations.
 

@@ -21,7 +21,11 @@ the documentation, relative to the `# docs:` URL of the header. `build.rs` compi
 files into `sqlty_sql::signatures`.
 
 PostgreSQL: the function tables of `doc/src/sgml/func/` at the tag of the newest release. A signature written with keywords (`substring(s FROM n)`, `trim(BOTH ...)`)
-is SQL syntax, not a call, and is left out. A function whose name `pg_proc.dat` of
+is SQL syntax, not a call, and is left out. The statistics functions come from the tables of
+`doc/src/sgml/monitoring.sgml`. No table lists the other `pg_stat_*` functions, nor the input,
+output and send functions of the built-in types (`uuid_send`), so `pg_proc.dat` gives them; a
+function that takes or returns `internal` (`uuid_recv`) is left out, as no query can call it.
+The page of a type's function is `POSTGRES_IO_PAGE`. A function whose name `pg_proc.dat` of
 PostgreSQL 14 lacks gets a third field after a tab: the first release whose `pg_proc.dat`
 has it.
 
@@ -83,6 +87,27 @@ OUTPUT = ROOT / "rust" / "crates" / "sqlty-sql" / "functions"
 
 POSTGRES_TAG = "REL_19_0"
 POSTGRES_SOURCE = f"https://raw.githubusercontent.com/postgres/postgres/{POSTGRES_TAG}/doc/src/sgml/func/func.sgml"
+POSTGRES_MONITORING = f"https://raw.githubusercontent.com/postgres/postgres/{POSTGRES_TAG}/doc/src/sgml/monitoring.sgml"
+POSTGRES_CATALOG = "https://raw.githubusercontent.com/postgres/postgres/{}/src/include/catalog/"
+POSTGRES_STATISTICS_PAGE = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+POSTGRES_IO_PAGE = "xtypes.html"
+POSTGRES_IO = re.compile(r"typ(?:input|output|send) => '(\w+)'")
+POSTGRES_ENUM_IO = {"enum_in", "enum_out", "enum_send"}
+POSTGRES_TYPES = {
+    "bool": "boolean",
+    "bpchar": "character",
+    "char": '"char"',
+    "float4": "real",
+    "float8": "double precision",
+    "int2": "smallint",
+    "int4": "integer",
+    "int8": "bigint",
+    "timestamptz": "timestamp with time zone",
+    "timetz": "time with time zone",
+    "varbit": "bit varying",
+    "varchar": "character varying",
+}
+PG_PROC_FIELD = re.compile(r"(\w+) => '((?:[^'\\]|\\.)*)'")
 POSTGRES_DOCS = "https://www.postgresql.org/docs/19/"
 POSTGRES_RELEASES = {
     14: "REL_14_0",
@@ -178,7 +203,7 @@ def postgres() -> list[str]:
         r"&(func-[\w-]+);",
         lambda entity: fetch(urllib.parse.urljoin(POSTGRES_SOURCE, f"{entity[1]}.sgml")),
         fetch(POSTGRES_SOURCE),
-    )
+    ) + fetch(POSTGRES_MONITORING)
     lines: dict[str, str] = {}
     page = anchor = ""
     for token in re.finditer(
@@ -198,6 +223,8 @@ def postgres() -> list[str]:
     for line in POSTGRES_AGGREGATES:
         lines[line] = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
     lines.update(POSTGRES_PG_PROC)
+    documented = {line.split("(", 1)[0] for line in lines}
+    lines.update(postgres_undocumented(documented))
     since = postgres_since()
     return [
         f"{line}\t{doc}" + (f"\t{since[name]}" if (name := line.split("(", 1)[0]) in since else "")
@@ -205,18 +232,41 @@ def postgres() -> list[str]:
     ]
 
 
+def pg_proc(tag: str) -> list[dict[str, str]]:
+    source = fetch(POSTGRES_CATALOG.format(tag) + "pg_proc.dat")
+    entries = re.findall(r"\{ (oid => .*?) \}", source, re.S)
+    return [dict(PG_PROC_FIELD.findall(entry)) for entry in entries]
+
+
+def postgres_undocumented(documented: set[str]) -> dict[str, str]:
+    types = fetch(POSTGRES_CATALOG.format(POSTGRES_TAG) + "pg_type.dat")
+    io = POSTGRES_ENUM_IO.union(POSTGRES_IO.findall(types))
+    lines: dict[str, str] = {}
+    for entry in pg_proc(POSTGRES_TAG):
+        name = entry["proname"]
+        params, returns = entry["proargtypes"].split(), entry["prorettype"]
+        if name in documented or "internal" in (*params, returns):
+            continue
+        if name in io:
+            page = POSTGRES_IO_PAGE
+        elif name.startswith("pg_stat_"):
+            page = POSTGRES_STATISTICS_PAGE
+        else:
+            continue
+        written = ", ".join(POSTGRES_TYPES.get(param, param) for param in params)
+        kind = "setof " if entry.get("proretset") == "t" else ""
+        lines[f"{name}({written}) -> {kind}{POSTGRES_TYPES.get(returns, returns)}"] = page
+    return lines
+
+
 def postgres_volatility() -> str:
-    url = f"https://raw.githubusercontent.com/postgres/postgres/{POSTGRES_TAG}/src/include/catalog/pg_proc.dat"
     arities: dict[str, dict[int, set[bool]]] = {}
-    for entry in re.findall(r"\{ (oid => .*?) \}", fetch(url), re.S):
-        name = re.search(r"proname => '([^']+)'", entry)
-        args = re.search(r"proargtypes => '([^']*)'", entry)
-        if name:
-            volatile = "provolatile => 'v'" in entry
-            count = len(args[1].split()) if args else 0
-            arities.setdefault(name[1].lower(), {}).setdefault(count, set()).add(volatile)
+    for entry in pg_proc(POSTGRES_TAG):
+        volatile = entry.get("provolatile") == "v"
+        count = len(entry["proargtypes"].split())
+        arities.setdefault(entry["proname"].lower(), {}).setdefault(count, set()).add(volatile)
     lines = [
-        f"# Volatility of the functions of {url}.",
+        f"# Volatility of the functions of {POSTGRES_CATALOG.format(POSTGRES_TAG)}pg_proc.dat.",
         "# Generated by scripts/generate_function_catalog.py; do not edit.",
     ]
     for name, by_count in sorted(arities.items()):
@@ -233,11 +283,8 @@ def postgres_volatility() -> str:
 def postgres_since() -> dict[str, int]:
     since: dict[str, int] = {}
     for release, tag in POSTGRES_RELEASES.items():
-        url = f"https://raw.githubusercontent.com/postgres/postgres/{tag}/src/include/catalog/pg_proc.dat"
-        with urllib.request.urlopen(url) as response:
-            names = set(re.findall(r"proname => '([^']+)'", response.read().decode()))
-        for name in names:
-            since.setdefault(name.lower(), release)
+        for entry in pg_proc(tag):
+            since.setdefault(entry["proname"].lower(), release)
     return {name: release for name, release in since.items() if release > min(POSTGRES_RELEASES)}
 
 
@@ -752,7 +799,12 @@ def main() -> None:
     args = parser.parse_args()
     match args.dialect:
         case "postgres":
-            text = render("postgres", POSTGRES_DOCS, POSTGRES_SOURCE, postgres())
+            text = render(
+                "postgres",
+                POSTGRES_DOCS,
+                f"{POSTGRES_SOURCE}, monitoring.sgml and pg_proc.dat",
+                postgres(),
+            )
             (OUTPUT / "postgres-volatility.txt").write_text(postgres_volatility())
         case "duckdb":
             text = render("duckdb", DUCKDB_DOCS, DUCKDB_SOURCE, duckdb_catalog())
