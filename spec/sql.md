@@ -261,26 +261,40 @@ column unknown.
 Verified by: tests/mdtest/type_inference/functions.md, tests/mdtest/mysql/functions.md, tests/mdtest/sqlite/functions.md, tests/mdtest/postgres/schema/functions.md
 
 r[sql.types.duckdb-generic-functions]
-A DuckDB built-in function or macro whose parameters are generic (`T`, `T[]`, `ANY[]`,
-`MAP(K, V)`, `STRUCT`) MUST be typed as DuckDB 2.0 binds it when its result is one of: a
-fixed type (`list_contains` is `BOOLEAN`, `len` `BIGINT`); an argument's type
+A DuckDB built-in scalar function or macro whose parameters are generic (`T`, `T[]`,
+`ANY[]`, `MAP(K, V)`, `STRUCT`) MUST be typed as DuckDB 2.0 binds it when its result is one
+of: a fixed type (`list_contains` is `BOOLEAN`, `len` `BIGINT`); an argument's type
 (`list_reverse`, `list_sort`, `list_slice`, `list_distinct`); an argument's element type
-(`list_element`, `flatten`'s inner list); the common type of its arguments as a list, as
-the list literal `[...]` has it (`list_value`); a map's key or value type, or a list of
-either (`map_keys`, `map_values`, `map_extract_value`, `element_at`, `m['k']`); or the
-field a string literal names, or an integer literal numbers in an unnamed struct (`st.a`,
-`st['a']`, `struct_extract(st, 'a')`, `struct_extract(row(1, 'a'), 1)`). Other generic
-results (`list_zip`, `map_entries`, `map_concat`, `struct_insert`, `greatest`) MAY stay
-unknown. A result that depends on a lambda body or a value read at run time
-(`list_transform`, `list_reduce`, `list_aggregate`, `current_setting`) MUST stay unknown.
-Nullability follows `r[sql.nullability.sound]`: a call is nullable when an argument is,
-and a lookup that may find nothing (`list_position`, `list_element`, `m['k']`, a struct
-field) is nullable.
+(`list_element`, `list_max`, `flatten`'s inner list); a list of the common type of the
+arguments `T` stands for (`list_value`, `list_append`, `list_prepend`, `list_concat`,
+`list_intersect`: a `DOUBLE` appended to an `INTEGER[]` gives a `DOUBLE[]`); a map's key or
+value type, or a list of either (`map_keys`, `map_values`, `map_extract_value`,
+`element_at`, `m['k']`); or the field a string literal names, or an integer literal numbers
+in an unnamed struct (`st.a`, `st['a']`, `struct_extract(st, 'a')`,
+`struct_extract(row(1, 'a'), 1)`). Other generic results (`list_sum`, `list_zip`,
+`map_entries`, `map_concat`, `struct_insert`, `greatest`) MAY stay unknown. A result that
+depends on a lambda body or a value read at run time (`list_transform`, `list_reduce`,
+`list_aggregate`, `current_setting`) MUST stay unknown.
+Nullability follows `r[sql.nullability.sound]`: a call is nullable when DuckDB answers NULL
+for a NULL in a nullable argument, and a lookup that may find nothing (`list_position`,
+`list_element`, `list_max`, `m['k']`, a struct field) is nullable. `list_value`,
+`list_append`, `list_prepend` and `list_concat` read a NULL list as an empty one and are
+never NULL.
+Verified by: tests/mdtest/duckdb/generic_functions.md, tests/test_duckdb_types.py
+
+r[sql.types.duckdb-generic-aggregates]
+A DuckDB aggregate over a generic argument MUST be typed from it: `any_value`, `first`,
+`last`, `mode`, `arg_max`, `arg_min` and their aliases by the argument's type; `list` and
+`array_agg` by a list of it; `min`, `max`, `arg_max` and `arg_min` with a count
+(`max(x, 3)`) by a list of it, not by its type. Each is NULL over no rows. In a group, `list`
+and `array_agg` are never NULL, and the others are nullable when an argument is, the ordering
+argument of `arg_max` and `arg_min` included.
 Verified by: tests/mdtest/duckdb/generic_functions.md, tests/test_duckdb_types.py
 
 r[sql.types.duckdb-struct-fields]
 In DuckDB, `x.a` MUST name column `a` of relation `x` when `x` has one, and otherwise
 field `a` of a struct column `x` in scope; `t.x.a` and `x.b.c` MUST reach nested fields.
+Field names match in any case.
 Verified by: tests/mdtest/duckdb/generic_functions.md
 
 r[sql.types.duckdb-structs]

@@ -14,7 +14,8 @@ schema = "schema.sql"
 ```sql
 CREATE TABLE t (
     l INTEGER[] NOT NULL, n INTEGER[], v VARCHAR[] NOT NULL,
-    st STRUCT(a INT, b STRUCT(c VARCHAR)) NOT NULL, m MAP(VARCHAR, INT) NOT NULL
+    st STRUCT(a INT, b STRUCT(c VARCHAR)) NOT NULL, m MAP(VARCHAR, INT) NOT NULL,
+    x DOUBLE NOT NULL, name VARCHAR NOT NULL, note VARCHAR, made TIMESTAMP NOT NULL, seen TIMESTAMP
 );
 CREATE TABLE u ("user" INT NOT NULL, current_user INT NOT NULL);
 ```
@@ -58,11 +59,28 @@ SELECT list_element(l, 1) AS e, list_position(l, 1) AS p FROM t
 -- columns: e: int | None (INT)
 -- columns: p: int | None (INT)
 
+-- An empty list has no largest element.
+SELECT list_max(l) AS mx, list_min(v) AS mn FROM t
+-- columns: mx: int | None (INT)
+-- columns: mn: str | None (VARCHAR)
+
 -- A list of the arguments' common type, as a list literal has it, and a flattened list.
 SELECT list_value(1, 2) AS lv, list_value(1, 2.5) AS lm, flatten([l]) AS f FROM t
 -- columns: lv: list[int] (ARRAY<INT>)
 -- columns: lm: list[decimal.Decimal] (ARRAY<DECIMAL>)
 -- columns: f: list[int] (ARRAY<INT>)
+
+-- An added value widens the list, as DuckDB widens it.
+SELECT list_append(l, 1) AS a, list_append(l, x) AS ax, list_prepend(x, l) AS p FROM t
+-- columns: a: list[int] (ARRAY<INT>)
+-- columns: ax: list[float] (ARRAY<DOUBLE>)
+-- columns: p: list[float] (ARRAY<DOUBLE>)
+
+-- A NULL list counts as an empty one when values are added to it, not when it is searched.
+SELECT list_append(n, 1) AS a, list_concat(n, l) AS c, list_intersect(n, l) AS i FROM t
+-- columns: a: list[int] (ARRAY<INT>)
+-- columns: c: list[int] (ARRAY<INT>)
+-- columns: i: list[int] | None (ARRAY<INT>)
 ```
 
 ## Maps
@@ -81,6 +99,32 @@ SELECT m['k'] AS v, map_extract_value(m, 'k') AS mv FROM t
 -- columns: mv: int | None (INT)
 ```
 
+## Aggregates
+
+<!-- mdtest:xfail planned: r[sql.types.duckdb-generic-aggregates] -->
+
+```sql
+-- NULL over no rows.
+SELECT arg_max(name, made) AS latest, any_value(name) AS av, list(name) AS names, max(x, 3) AS top FROM t
+-- columns: latest: str | None (VARCHAR)
+-- columns: av: str | None (VARCHAR)
+-- columns: names: list[str] | None (ARRAY<VARCHAR>)
+-- columns: top: list[float] | None (ARRAY<DOUBLE>)
+
+-- A group has a row.
+SELECT arg_max(name, made) AS latest, first(name) AS f, array_agg(name) AS names, max(x, 3) AS top FROM t GROUP BY made
+-- columns: latest: str (VARCHAR)
+-- columns: f: str (VARCHAR)
+-- columns: names: list[str] (ARRAY<VARCHAR>)
+-- columns: top: list[float] (ARRAY<DOUBLE>)
+
+-- A group can hold only NULLs, in the value or in the order.
+SELECT arg_max(note, made) AS n, arg_max(name, seen) AS s, list(note) AS notes FROM t GROUP BY made
+-- columns: n: str | None (VARCHAR)
+-- columns: s: str | None (VARCHAR)
+-- columns: notes: list[str] (ARRAY<VARCHAR>)
+```
+
 ## Struct fields
 
 <!-- mdtest:xfail planned: r[sql.types.duckdb-struct-fields] -->
@@ -93,6 +137,11 @@ SELECT st.a AS a, t.st.a AS ta, st.b.c AS c, st['a'] AS sa, struct_extract(st, '
 -- columns: sa: int | None (INT)
 -- columns: e: int | None (INT)
 -- columns: ks: list[str] (ARRAY<VARCHAR>)
+
+-- Field names match in any case.
+SELECT st.A AS a, st['A'] AS sa FROM t
+-- columns: a: int | None (INT)
+-- columns: sa: int | None (INT)
 
 -- A relation named like the struct column without a column of that name.
 SELECT st.a AS a FROM t AS st
