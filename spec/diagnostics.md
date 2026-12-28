@@ -303,14 +303,12 @@ statement; not to a foreign key of a partitioned table, which PostgreSQL before 
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.doubt]
-The fixes of `truncate-cascade` and of an `IF NOT EXISTS` index MUST be offered only when the
-earlier statements are all of kinds SQLTy follows and none leaves open which keys, partitions or
-indexes a table the fix names has. A `ROLLBACK`, `DO`, `search_path`, schema rename or `DROP ...
-CASCADE` of anything but a table leaves every table open; a partition, `INHERITS`, `LIKE`, unnamed
-index, `EXCLUDE`, second definition, `SET SCHEMA`, or a renamed or cascaded column or constraint
-leaves its table open. No fix may add `CONCURRENTLY` or `NOT VALID` to a table that such a
-statement may have partitioned. On PostgreSQL, a fixed migration MUST leave the tables and rows that
-the original does.
+The fix of an `IF NOT EXISTS` index MUST be offered only when the earlier statements are all of
+kinds SQLTy follows and none leaves open which indexes its table has. A `DO`, `search_path` or
+schema rename leaves every table open; a partition, `LIKE`, unnamed index, `EXCLUDE`, `USING INDEX`,
+`SET SCHEMA` or index name used twice leaves its table open. No fix may add `CONCURRENTLY` or
+`NOT VALID` to a table that such a statement may have partitioned. On PostgreSQL, a fixed migration
+MUST leave the tables and rows that the original does.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.lock-timeout]
@@ -323,9 +321,7 @@ its fix MUST do the same for each later statement that would then be the first r
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.truncate]
-`truncate-cascade` MUST replace `CASCADE` with the tables it also empties, breadth-first
-along the foreign keys that reference them, those of one table in name order; not when the
-migrations do not create a table it names.
+`truncate-cascade` MUST NOT offer a fix: a table named by mistake loses its rows.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.default-volatility]

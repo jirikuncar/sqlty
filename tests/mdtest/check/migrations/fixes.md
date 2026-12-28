@@ -271,43 +271,18 @@ ALTER TABLE users ADD COLUMN city TEXT;
 -- fixed: ALTER TABLE users ADD COLUMN city TEXT;
 ```
 
-## `TRUNCATE` names what `CASCADE` empties
+## `TRUNCATE ... CASCADE` is left as written
+
+A table that `--fix` named by mistake would lose its rows:
 
 ```sql migration
 SET lock_timeout = '2s';
 TRUNCATE users CASCADE;
-TRUNCATE TABLE ONLY sessions RESTART IDENTITY CASCADE;
-TRUNCATE audit.events CASCADE;
-TRUNCATE unknown CASCADE;
 -- fixed: SET lock_timeout = '2s';
--- fixed: TRUNCATE users, sessions, tokens;
--- fixed: TRUNCATE TABLE ONLY sessions, tokens RESTART IDENTITY;
--- fixed: TRUNCATE audit.events, audit."Order";
--- fixed: TRUNCATE unknown CASCADE;
+-- fixed: TRUNCATE users CASCADE;
 ```
 
-```sql migration
--- error:
-SET lock_timeout = '2s';
-TRUNCATE users, sessions, tokens;
-TRUNCATE TABLE ONLY sessions, tokens RESTART IDENTITY;
-TRUNCATE audit.events, audit."Order";
-```
-
-### Not where a foreign key may be gone
-
-Dropping a column with `CASCADE` drops the foreign keys to it, so `TRUNCATE` may empty fewer tables:
-
-```sql migration
-SET lock_timeout = '2s';
-ALTER TABLE sessions DROP COLUMN id CASCADE;
-TRUNCATE sessions CASCADE;
--- fixed: SET lock_timeout = '2s';
--- fixed: ALTER TABLE sessions DROP COLUMN id CASCADE;
--- fixed: TRUNCATE sessions CASCADE;
-```
-
-## In a tool's transaction only the lock timeout and `TRUNCATE` are fixed
+## In a tool's transaction only the lock timeout is fixed
 
 ```toml
 [tool.sqlty.rules.missing-lock-timeout]
