@@ -86,7 +86,6 @@ O(fields) on a struct the schema declared. No new pass. Measured with `make benc
   the extended `tests/test_duckdb_types.py` compares types and nullability with DuckDB.
 - `x.a`: a relation's column wins, then a struct field (DuckDB's per-column order); tested
   both ways, and a column named like a session macro wins over the macro.
-
 - Types compare against the DuckDB in `uv.lock`. Every query of the mdtest has the same type in
   2.0.0 and 2.0.1, but 2.0.1 adds overloads (`TIMESTAMP_S`, `TIMESTAMP_NS`), so the bump
   (#2336) and this change both rewrite `catalog.inference.toml` and `catalog.md`: whichever
