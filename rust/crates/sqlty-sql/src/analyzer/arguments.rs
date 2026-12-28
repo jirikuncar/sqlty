@@ -250,10 +250,8 @@ fn parameter_takes(label: &str) -> Takes {
     let written = label
         .rsplit_once(": ")
         .map_or(label, |(_, written)| written);
-    let written = written
-        .trim_matches(['[', ']', ' '])
-        .trim_end_matches(", ...");
-    match written {
+    match written.trim() {
+        array if array.ends_with("[]") => Takes::Arrays,
         "smallint" | "integer" | "bigint" | "numeric" | "real" | "double precision"
         | "numeric_type" => Takes::Kind(Kind::Number),
         "text" | "character varying" | "character" => Takes::Kind(Kind::Text),
@@ -286,7 +284,7 @@ fn takes_kinds(signature: &Signature, kinds: &[Option<Kind>]) -> bool {
         match parameter_takes(label) {
             Takes::Any => true,
             Takes::Kind(takes) => takes == kind || (kind, takes) == (Kind::Time, Kind::Interval),
-            Takes::Arrays => kind == Kind::Array,
+            Takes::Arrays => kind == Kind::Array || signature.variadic,
             Takes::None => false,
         }
     })

@@ -82,7 +82,7 @@ fn a_union_of_strings_and_integers_follows_the_dialect() {
     let union = "SELECT 'a' UNION SELECT 1";
     assert_eq!(
         first_column(union, "postgres", ddl),
-        "int | ?",
+        "int | INT",
         "PostgreSQL reads a string constant as `unknown`, which takes the integer type"
     );
     assert_eq!(
@@ -117,7 +117,7 @@ fn a_set_past_the_cap_widens_to_its_base() {
             .collect::<Vec<_>>()
             .join(" UNION ")
     };
-    assert_eq!(pg(&format!("{} UNION {}", many(0), many(1))), "int | ?");
+    assert_eq!(pg(&format!("{} UNION {}", many(0), many(1))), "int | INT");
 }
 
 #[test]

@@ -1,3 +1,4 @@
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -12,4 +13,4 @@ for page in sorted(root.rglob("*.md")):
         for op in range(4):
             head = 0x80 | (i + op) % 4 << 2 | op
             data = bytes([head]) + f"{code}\0{schema}".encode()
-            (out / f"{page.parent.name}-{page.stem}-{i}-{op}").write_bytes(data)
+            (out / hashlib.sha1(data).hexdigest()).write_bytes(data)

@@ -21,7 +21,7 @@ SELECT id FROM a UNION SELECT NULL
 id: int | INT | Nullable
 
 SELECT NULL AS x UNION SELECT 1
-x: int | ? | Nullable
+x: int | INT | Nullable
 
 SELECT id FROM a UNION SELECT id, label FROM b
 id: int | INT | Unknown
