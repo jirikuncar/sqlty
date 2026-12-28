@@ -64,6 +64,25 @@ names = fetch_all("SELECT name FROM users", str)
 rows = fetch_all("SELECT id, name FROM users", tuple[int, int])
 ```
 
+A helper that returns `T | None` gives a NULL value to its caller as `None`, so a scalar row
+type is not reported for a column that can be NULL. The items of a `tuple[...]` and the fields
+of a class still are: there `None` stands for a missing row.
+
+```python
+from typing import Annotated, LiteralString
+from sqlty import SQL
+
+def fetch_value[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> T | None: ...
+
+email = fetch_value("SELECT email FROM users WHERE id = 1", str)
+
+# error: [nullable-mismatch] "tuple[int, str] item 1 is str but query column 'email' can be NULL"
+row = fetch_value("SELECT id, email FROM users WHERE id = 1", tuple[int, str])
+```
+
+SQLTy reads this from the return annotation alone. A helper that returns `None` for a missing
+row but raises on a NULL value has the same one, so its calls are not reported either.
+
 A `--sql` string passed with a row type is typed by it, so
 [`stale-rewrite`](../reference/rules/stale-rewrite.md) doesn't ask to wrap it in
 `SQL[T]`, and `sqlty check --fix` leaves it as it is. Without a row type it is

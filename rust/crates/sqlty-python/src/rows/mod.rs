@@ -130,6 +130,12 @@ impl Check<'_> {
         self.found.diagnostics.last_mut()
     }
 
+    fn report_all(&mut self, found: Vec<Finding>, line: usize, span: (usize, usize)) {
+        for (rule, message) in found {
+            self.report(rule, message, line, Some(span));
+        }
+    }
+
     pub(crate) fn columns(&self, query: Option<&str>) -> Option<Vec<RowColumn>> {
         let analysis = self.analyses.of_bound(query?);
         let columns = analysis.columns.as_ref()?;
@@ -267,7 +273,7 @@ pub fn check(source: &Arc<Source>, settings: &Settings<'_>) -> Found {
     let mut ctx = Check::new(source, settings, queries, Vec::new(), &[], analyses);
     ctx.typeddict_inheritance();
     ctx.structural(&HashMap::new());
-    ctx.aliases();
+    ctx.aliases(&HashSet::new());
     ctx.finish()
 }
 
@@ -519,9 +525,7 @@ impl<'a> Check<'a> {
                 }
             }
         }
-        for (rule, message) in found {
-            self.report(rule, message, *line, Some(*span));
-        }
+        self.report_all(found, *line, *span);
     }
 
     fn tuple_items(&mut self, (line, row, query, span): &RowQuery) {
@@ -572,15 +576,12 @@ impl<'a> Check<'a> {
             let composite = format!("composite {}", sql_type.to_lowercase());
             found.extend(structural.diagnostics(&class, &info, &fields, &composite));
         }
-        for (rule, message) in found {
-            self.report(rule, message, *line, Some(*span));
-        }
+        self.report_all(found, *line, *span);
     }
 
-    pub(crate) fn aliases(&mut self) {
+    pub(crate) fn aliases(&mut self, optional: &HashSet<(usize, usize)>) {
         let aliased = std::mem::take(&mut self.aliased);
-        check_aliases(self, &aliased);
-        self.aliased = aliased;
+        check_aliases(self, &aliased, optional);
     }
 }
 
@@ -748,7 +749,11 @@ fn keep_last(columns: &mut Vec<RowColumn>) {
     });
 }
 
-fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
+fn check_aliases(
+    ctx: &mut Check<'_>,
+    aliased: &[(RowQuery, &Expr)],
+    optional: &HashSet<(usize, usize)>,
+) {
     let names = NewTypes::new(ctx.names());
     let mut shapes: HashMap<&str, Option<RowShape>> = HashMap::new();
     for ((line, name, query, span), target) in aliased {
@@ -764,16 +769,17 @@ fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
         let shape = shapes
             .entry(name.as_str())
             .or_insert_with(|| row_shape(target, name, ctx.source, &names));
-        let found = value_diagnostics(
+        let mut found = value_diagnostics(
             shape.as_ref(),
             &columns,
             ctx.settings.rules,
             &ctx.type_defs,
             ctx.analyses.tied(),
         );
-        for (rule, message) in found {
-            ctx.report(rule, message, *line, Some(*span));
+        if optional.contains(span) {
+            admit_null(shape.as_ref(), &mut found);
         }
+        ctx.report_all(found, *line, *span);
     }
 }
 
@@ -1311,6 +1317,12 @@ pub(crate) fn row_shape(
         )],
         aliases: Arc::clone(&source.aliases),
     })
+}
+
+pub(crate) fn admit_null(shape: Option<&RowShape>, found: &mut Vec<Finding>) {
+    if shape.is_some_and(|shape| !shape.is_tuple) {
+        found.retain(|(rule, _)| *rule != Rule::NullableMismatch);
+    }
 }
 
 pub(crate) fn value_diagnostics(

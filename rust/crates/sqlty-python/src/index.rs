@@ -14,7 +14,7 @@ use sqlty_sql::analyzer::TypeOverrides;
 
 use crate::frozen::Table;
 use crate::helper_defs::{
-    definitions, helper, index_functions, parameter_names, rank, Helper, Kind,
+    definitions, helper, index_functions, optional_row, parameter_names, rank, Helper, Kind,
 };
 pub use crate::imports::{imports_of, module_of, Functions, Targets};
 use crate::types::extract::extract_type_definitions;
@@ -350,6 +350,7 @@ impl Builder {
                     keywords: keywords.clone(),
                     query: query.to_string(),
                     row: row.map(str::to_string),
+                    optional_row: false,
                     kind: Kind::Function,
                     params: None,
                     rest: None,
@@ -377,21 +378,27 @@ impl Builder {
             None => self.module_source(parts, roots)?,
         };
         let wanted: Vec<&str> = [Some(query), row].into_iter().flatten().collect();
-        let found = definitions(&source)
+        let named: Vec<_> = definitions(&source)
             .into_iter()
             .filter(|(known, _, _)| known == name)
-            .min_by_key(|(_, function, _)| {
-                let names = parameter_names(function);
-                rank(function, wanted.iter().all(|name| names.contains(*name)))
-            });
+            .collect();
+        let found = named.iter().min_by_key(|(_, function, _)| {
+            let names = parameter_names(function);
+            rank(function, wanted.iter().all(|name| names.contains(*name)))
+        });
         if let Some((_, function, kind)) = found {
-            return Some(helper(
+            let functions: Vec<_> = named.iter().map(|(_, function, _)| *function).collect();
+            let found = helper(
                 name.to_string(),
                 function,
-                kind,
+                *kind,
                 query.to_string(),
                 row.map(str::to_string),
-            ));
+            );
+            return Some(Helper {
+                optional_row: optional_row(&functions, row),
+                ..found
+            });
         }
         if depth > 8 {
             return None;
