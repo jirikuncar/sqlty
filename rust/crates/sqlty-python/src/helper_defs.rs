@@ -237,6 +237,9 @@ fn returns_optional(function: &StmtFunctionDef, row: &str) -> Option<bool> {
     let parameter =
         named_parameters(&function.parameters).find(|parameter| parameter.name.as_str() == row)?;
     let row = type_forms(parameter);
+    if row.is_empty() {
+        return None;
+    }
     let found = with_annotation(function.returns.as_deref(), |returns| {
         let mut visitor = Optional {
             row: &row,
