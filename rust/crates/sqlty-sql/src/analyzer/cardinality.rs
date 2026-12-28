@@ -110,7 +110,7 @@ impl<'a> Analyzer<'a> {
                     .as_ref()
                     .is_some_and(|top| top.to_string().trim() == "TOP 1")
                     || self.set_returning_items(&select.projection) == 0
-                        && (select.from.is_empty() || aggregates_all(select, self.dialect))
+                        && (select.from.is_empty() || aggregates_all(select))
             }
             SetExpr::Values(values) => values.rows.len() == 1,
             _ => false,
@@ -191,10 +191,10 @@ impl<'a> Analyzer<'a> {
         {
             return Ok(Rows::Unknown);
         }
-        let aggregating = select.having.as_ref().is_some_and(|having| has_aggregate(having, self.dialect))
+        let aggregating = select.having.as_ref().is_some_and(has_aggregate)
             || select.projection.iter().any(|item| {
                 matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                    if has_aggregate(expr, self.dialect))
+                    if has_aggregate(expr))
             });
         if group_by.is_empty() && aggregating {
             return Ok(match select.having {
@@ -443,11 +443,11 @@ fn pins_value(value: &Expr, scope: &Scope, node: usize) -> bool {
     pins(value, &scope[node].reference)
 }
 
-fn aggregates_all(select: &Select, dialect: SqlDialect) -> bool {
+fn aggregates_all(select: &Select) -> bool {
     select.group_by == GroupByExpr::Expressions(Vec::new(), Vec::new())
         && select.projection.iter().any(|item| {
             matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                if has_aggregate(expr, dialect))
+                if has_aggregate(expr))
         })
 }
 

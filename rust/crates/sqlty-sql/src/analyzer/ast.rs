@@ -1,8 +1,7 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Query, Select, SetExpr, Value,
-    Visit, Visitor,
+    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SetExpr, Value, Visit,
 };
 
 pub(crate) fn is_do_select(update: &DoUpdate) -> bool {
@@ -73,31 +72,6 @@ pub(crate) fn strip(expr: &Expr) -> &Expr {
         Expr::Nested(inner) => strip(inner),
         other => other,
     }
-}
-
-pub(crate) fn outside_queries(node: &impl Visit, test: impl Fn(&Expr) -> bool) -> bool {
-    struct Find<F> {
-        test: F,
-        queries: usize,
-    }
-    impl<F: Fn(&Expr) -> bool> Visitor for Find<F> {
-        type Break = ();
-        fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-            self.queries += 1;
-            ControlFlow::Continue(())
-        }
-        fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-            self.queries -= 1;
-            ControlFlow::Continue(())
-        }
-        fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-            match self.queries == 0 && (self.test)(expr) {
-                true => ControlFlow::Break(()),
-                false => ControlFlow::Continue(()),
-            }
-        }
-    }
-    node.visit(&mut Find { test, queries: 0 }).is_break()
 }
 
 pub(super) fn selects_into(body: &SetExpr) -> bool {

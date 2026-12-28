@@ -15,7 +15,6 @@ use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
 use super::context::Analyzer;
-use super::dialect::SqlDialect;
 use super::functions::{function_name, is_aggregate_call};
 use super::grouping::has_aggregate;
 use super::names::table_key;
@@ -49,11 +48,11 @@ impl Analyzer<'_> {
         let mut aggregates = Vec::new();
         for item in &select.projection {
             if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {
-                collect_aggregates(expr, self.dialect, &mut aggregates);
+                collect_aggregates(expr, &mut aggregates);
             }
         }
         if let Some(having) = &select.having {
-            collect_aggregates(having, self.dialect, &mut aggregates);
+            collect_aggregates(having, &mut aggregates);
         }
         aggregates.retain(|aggregate| aggregate.sensitive);
         if aggregates.is_empty() {
@@ -311,7 +310,7 @@ impl Analyzer<'_> {
         }
         let aggregating = items.iter().any(|item| {
             matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                if has_aggregate(expr, self.dialect))
+                if has_aggregate(expr))
         });
         if aggregating {
             return Some(Vec::new());
@@ -677,9 +676,8 @@ struct Aggregate {
     columns: Vec<Expr>,
 }
 
-fn collect_aggregates(expr: &Expr, dialect: SqlDialect, into: &mut Vec<Aggregate>) {
+fn collect_aggregates(expr: &Expr, into: &mut Vec<Aggregate>) {
     struct Find<'a> {
-        dialect: SqlDialect,
         into: &'a mut Vec<Aggregate>,
         queries: usize,
         inside: usize,
@@ -698,7 +696,7 @@ fn collect_aggregates(expr: &Expr, dialect: SqlDialect, into: &mut Vec<Aggregate
             if self.queries > 0 || self.inside > 0 {
                 return ControlFlow::Continue(());
             }
-            if let (true, Expr::Function(func)) = (is_aggregate_call(expr, self.dialect), expr) {
+            if let (true, Expr::Function(func)) = (is_aggregate_call(expr), expr) {
                 self.inside += 1;
                 let distinct = matches!(&func.args, FunctionArguments::List(list)
                     if list.duplicate_treatment == Some(DuplicateTreatment::Distinct));
@@ -716,14 +714,13 @@ fn collect_aggregates(expr: &Expr, dialect: SqlDialect, into: &mut Vec<Aggregate
             ControlFlow::Continue(())
         }
         fn post_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-            if self.queries == 0 && self.inside > 0 && is_aggregate_call(expr, self.dialect) {
+            if self.queries == 0 && self.inside > 0 && is_aggregate_call(expr) {
                 self.inside -= 1;
             }
             ControlFlow::Continue(())
         }
     }
     let _ = expr.visit(&mut Find {
-        dialect,
         into,
         queries: 0,
         inside: 0,

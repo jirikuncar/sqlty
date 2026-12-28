@@ -2,7 +2,6 @@ use sqlparser::ast::{
     DictionaryField, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, Ident,
 };
 
-use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::arg_list;
@@ -13,7 +12,7 @@ use super::sources::Scope;
 use super::sql_type::{array_element, SqlType};
 use super::type_algebra::{category, common_of, is_text, strip};
 use super::typed::Typed;
-use super::Inferred;
+use super::{context::Analyzer, Inferred};
 use crate::catalog::lowercase;
 use crate::values::{self, Value};
 
@@ -119,6 +118,10 @@ impl Analyzer<'_> {
             (Some(SqlType::Row(fields)), Some(Value::Int(at))) => numbered(fields, *at),
             _ => None,
         };
+        self.read(found)
+    }
+
+    fn read(&self, found: Option<SqlType>) -> Typed {
         found.map_or(Typed::UNKNOWN, |ty| self.named_typed(&ty.to_string()))
     }
 
@@ -128,7 +131,7 @@ impl Analyzer<'_> {
             Some(SqlType::Map(_, value)) => Some(*value),
             _ => None,
         };
-        found.map_or(Typed::UNKNOWN, |ty| self.named_typed(&ty.to_string()))
+        self.read(found)
     }
 
     pub(super) fn field_path(&self, parts: &[Ident], scope: &Scope) -> Option<Typed> {

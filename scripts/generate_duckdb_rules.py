@@ -140,7 +140,10 @@ class Overload:
             to = dict(zip(names, types, strict=True))
             for rest in (to, {**to, "ANY": "BIGINT"}, {**to, "ANY": "DOUBLE"}):
                 params = tuple(_bind(p, rest if at else to) for at, p in enumerate(self.params))
-                calls += [params, tuple(_sized(p, q) for p, q in zip(self.params, params, strict=True))]
+                calls += [
+                    params,
+                    tuple(_sized(p, q) for p, q in zip(self.params, params, strict=True)),
+                ]
         return [Overload(self.name, self.kind, params) for params in dict.fromkeys(calls)]
 
 

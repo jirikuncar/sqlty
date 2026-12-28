@@ -13,12 +13,14 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
 use super::facts::{merge, Facts, Learned, Matched};
-use super::functions::{arg_list, function_name, is_aggregate_call, positional_args};
+use super::functions::{arg_list, function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::{
-    binary_rules, function_rules, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
+    aggregates_by_rule, binary_rules, function_rules, typed_by_rule, BinaryRule,
+    FunctionNullability, RuleNullability,
 };
 use super::input::{BOUND, PSYCOPG};
+use super::literals::DUCKDB;
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
@@ -393,10 +395,18 @@ fn contains_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
     let within = |inner: &Expr| contains_aggregate(inner, dialect);
     match expr {
         Expr::Function(func) => {
-            let mysql_any_value =
-                matches!(dialect, SqlDialect::MySql(_)) && function_name(func) == "ANY_VALUE";
-            (!mysql_any_value && is_aggregate_call(expr, dialect))
-                || positional_args(&func.args).into_iter().any(within)
+            let name = function_name(func);
+            let args = positional_args(&func.args);
+            let scalar_min_max =
+                dialect != DUCKDB && matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2;
+            let mysql_any_value = matches!(dialect, SqlDialect::MySql(_)) && name == "ANY_VALUE";
+            (func.over.is_none()
+                && !scalar_min_max
+                && !mysql_any_value
+                && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
+                    || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate)
+                    || aggregates_by_rule(&name, dialect)))
+                || args.into_iter().any(within)
         }
         Expr::Nested(inner)
         | Expr::UnaryOp { expr: inner, .. }
