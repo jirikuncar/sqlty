@@ -21,7 +21,11 @@ impl Parse for Call {
         }
         input.parse::<Option<Token![,]>>()?;
         for Part { name, value } in Punctuated::<Part, Token![,]>::parse_terminated(input)? {
-            source = source.replace(&format!("{{{name}}}"), &value.value());
+            let hole = format!("{{{name}}}");
+            if !source.contains(&hole) {
+                return Err(Error::new(name.span(), format!("no {hole} in the pattern")));
+            }
+            source = source.replace(&hole, &value.value());
         }
         Ok(Self { first, source })
     }

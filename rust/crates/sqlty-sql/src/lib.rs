@@ -54,7 +54,6 @@ pub mod signatures;
 pub(crate) mod values;
 
 #[doc(hidden)]
+pub use pattern::{Aligned, Pattern, Words};
 #[doc(hidden)]
-pub use pattern::Aligned;
-pub use pattern::{Pattern, Words};
 pub use sqlty_pattern::pattern;

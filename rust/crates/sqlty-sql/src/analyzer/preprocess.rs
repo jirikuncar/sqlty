@@ -389,9 +389,8 @@ const SQLITE_CONSTRAINTS: [&str; 12] = [
 ];
 
 pub(super) fn sqlite_type_names(sql: &str) -> Option<String> {
-    static COLUMN: Pattern = pattern!(
-        r"(?i)([(,]\s*{name}\s+)([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)+)",
-        name = r#"(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|\w+)"#
+    static COLUMN: Pattern = Pattern::new(
+        r#"(?i)([(,]\s*(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|\w+)\s+)([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)+)"#,
     );
     let open = sql.find('(')?;
     let mut changed = false;

@@ -111,6 +111,12 @@ fn text_without_a_match_is_left_borrowed() {
 }
 
 #[test]
+fn a_pattern_from_a_name_matches_it() {
+    let name = Pattern::from(format!(r"\b{}\b", regex::escape("a.b")));
+    assert!(name.is_match("é a.b") && !name.is_match("a_b"));
+}
+
+#[test]
 fn a_long_text_is_searched_to_its_end() {
     static LAST: Pattern = pattern!(r"\bz\d\z");
     let text = "z ".repeat(40_000);
