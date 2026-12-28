@@ -3,9 +3,7 @@ use std::ops::ControlFlow;
 use std::slice;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sqlparser::ast::{
-    visit_expressions, Function, FunctionArg, FunctionArgExpr, InTarget, Spanned,
-};
+use sqlparser::ast::{visit_expressions, Function, InTarget, Spanned};
 use sqlparser::ast::{
     BinaryOperator, Distinct, DuplicateTreatment, Expr, FunctionArguments, GroupByExpr, Ident,
     JoinConstraint, JoinOperator, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor,
@@ -14,7 +12,7 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
-use super::cardinality::Side;
+use super::cardinality::{whole_rows, Side};
 use super::context::Analyzer;
 use super::functions::{function_name, is_aggregate_call};
 use super::grouping::has_aggregate;
@@ -157,9 +155,8 @@ impl Analyzer<'_> {
             .map(|source| self.keys_of(source.table.named()))
             .collect();
         for side in sides.iter().filter(|side| !side.reads.is_empty()) {
-            (keys.get_mut(side.node).into_iter()).for_each(|keys| {
-                *keys = keys.take().filter(|keys| !keys.iter().any(Vec::is_empty))
-            });
+            let own = keys.get_mut(side.node).into_iter();
+            own.for_each(|own| *own = own.take().filter(|own| !own.iter().any(Vec::is_empty)));
         }
         keys
     }
@@ -389,10 +386,8 @@ fn position_of(key: &Expr, items: &[SelectItem]) -> Option<usize> {
 }
 
 fn is_opaque(func: &Function) -> bool {
-    let whole_row = matches!(&func.args, FunctionArguments::List(list)
-        if list.args.iter().any(|arg| matches!(arg,
-            FunctionArg::Unnamed(FunctionArgExpr::QualifiedWildcard(_)))));
-    whole_row || VOLATILE_OUTSIDE_POSTGRES.contains(&function_name(func).as_str())
+    whole_rows(func).next().is_some()
+        || VOLATILE_OUTSIDE_POSTGRES.contains(&function_name(func).as_str())
 }
 
 fn unqualified(columns: &[Expr]) -> usize {
@@ -422,9 +417,8 @@ impl Graph {
             .map(|node| self.key_grouped(node, grouped))
             .collect();
         for side in &self.sides {
-            if (side.reads.iter()).all(|&node| found.get(node) == Some(&true)) {
-                (found.get_mut(side.node).into_iter()).for_each(|found| *found = true);
-            }
+            let read = (side.reads.iter()).all(|&node| found.get(node) == Some(&true));
+            (found.get_mut(side.node).into_iter()).for_each(|found| *found |= read);
         }
         found
     }

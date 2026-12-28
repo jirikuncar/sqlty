@@ -523,10 +523,8 @@ impl Reads<'_, '_> {
     }
 
     fn read_name(&mut self, expr: &Expr, name: &Ident) {
-        if self.is_inner(None, name) {
-            return;
-        }
         match self.analyzer.column_of(expr, self.scope) {
+            _ if self.is_inner(None, name) => {}
             Some((node, _)) => self.found.push(node),
             None => self.read_table(name),
         }
@@ -538,10 +536,21 @@ impl Reads<'_, '_> {
     }
 }
 
+pub(super) fn whole_rows(func: &Function) -> impl Iterator<Item = &ObjectName> {
+    let args = match &func.args {
+        FunctionArguments::List(list) => list.args.as_slice(),
+        _ => &[],
+    };
+    args.iter().filter_map(|arg| match arg {
+        FunctionArg::Unnamed(FunctionArgExpr::QualifiedWildcard(table)) => Some(table),
+        _ => None,
+    })
+}
+
 impl Visitor for Reads<'_, '_> {
     type Break = ();
 
-    fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
+    fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<Self::Break> {
         let mut bodies = vec![query.body.as_ref()];
         let mut scope = Scope::new();
         while let Some(body) = bodies.pop() {
@@ -556,12 +565,24 @@ impl Visitor for Reads<'_, '_> {
         ControlFlow::Continue(())
     }
 
-    fn post_visit_query(&mut self, _: &Query) -> ControlFlow<()> {
+    fn post_visit_query(&mut self, _: &Query) -> ControlFlow<Self::Break> {
         self.inner.pop();
         ControlFlow::Continue(())
     }
 
-    fn pre_visit_select(&mut self, select: &Select) -> ControlFlow<()> {
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<Self::Break> {
+        match expr {
+            Expr::Function(func) => whole_rows(func).for_each(|table| self.read_rows(table)),
+            Expr::Identifier(name) => self.read_name(expr, name),
+            Expr::CompoundIdentifier(parts) => {
+                (parts.iter().rev().nth(1).into_iter()).for_each(|table| self.read_table(table));
+            }
+            _ => {}
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_select(&mut self, select: &Select) -> ControlFlow<Self::Break> {
         for item in &select.projection {
             if let SelectItem::QualifiedWildcard(
                 SelectItemQualifiedWildcardKind::ObjectName(table),
@@ -570,29 +591,6 @@ impl Visitor for Reads<'_, '_> {
             {
                 self.read_rows(table);
             }
-        }
-        ControlFlow::Continue(())
-    }
-
-    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        match expr {
-            Expr::Identifier(name) => self.read_name(expr, name),
-            Expr::CompoundIdentifier(parts) => {
-                if let [.., table, _] = parts.as_slice() {
-                    self.read_table(table);
-                }
-            }
-            Expr::Function(Function {
-                args: FunctionArguments::List(list),
-                ..
-            }) => {
-                for arg in &list.args {
-                    if let FunctionArg::Unnamed(FunctionArgExpr::QualifiedWildcard(table)) = arg {
-                        self.read_rows(table);
-                    }
-                }
-            }
-            _ => {}
         }
         ControlFlow::Continue(())
     }
