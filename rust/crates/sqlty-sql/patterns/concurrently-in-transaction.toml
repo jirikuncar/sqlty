@@ -1,26 +1,26 @@
 [[pattern]]
 match = ["CREATE INDEX CONCURRENTLY __rest", "CREATE UNIQUE INDEX CONCURRENTLY __rest", "DROP INDEX CONCURRENTLY __rest"]
 when = ["in-transaction"]
-message = "PostgreSQL refuses `CONCURRENTLY` inside a transaction block: run it in a migration without one"
+message = "PostgreSQL refuses `CONCURRENTLY` inside a transaction block{remedy}"
 
 [[pattern]]
 match = ["REINDEX __rest", "ALTER TABLE __table DETACH PARTITION __partition __rest"]
 when = ["in-transaction"]
 contains = ["CONCURRENTLY"]
-message = "PostgreSQL refuses `CONCURRENTLY` inside a transaction block: run it in a migration without one"
+message = "PostgreSQL refuses `CONCURRENTLY` inside a transaction block{remedy}"
 
 [[pattern]]
 match = "VACUUM __rest"
 when = ["in-transaction"]
-message = "PostgreSQL refuses `VACUUM` inside a transaction block: run it in a migration without one"
+message = "PostgreSQL refuses `VACUUM` inside a transaction block{remedy}"
 
 [[pattern]]
 match = "REPACK __rest"
 when = ["in-transaction"]
 contains = ["CONCURRENTLY"]
-message = "PostgreSQL refuses `REPACK (CONCURRENTLY)` inside a transaction block: run it in a migration without one"
+message = "PostgreSQL refuses `REPACK (CONCURRENTLY)` inside a transaction block{remedy}"
 
 [[pattern]]
 match = "REPACK __rest"
 when = ["in-transaction", "every-table"]
-message = "PostgreSQL refuses `REPACK` inside a transaction block: run it in a migration without one"
+message = "PostgreSQL refuses `REPACK` inside a transaction block{remedy}"

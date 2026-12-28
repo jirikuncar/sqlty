@@ -24,7 +24,7 @@ const CONDITIONS: [(Subject, &str, &str); 16] = [
     (Subject::Statement, "table", "refilled"),
 ];
 
-const FACTS: [(Subject, &str); 10] = [
+const FACTS: [(Subject, &str); 11] = [
     (Subject::Statement, "locking"),
     (Subject::Action, "locking"),
     (Subject::Statement, "in-transaction"),
@@ -32,12 +32,13 @@ const FACTS: [(Subject, &str); 10] = [
     (Subject::Statement, "unpartitioned"),
     (Subject::Statement, "every-table"),
     (Subject::Action, "held"),
+    (Subject::Action, "run-by-tool"),
     (Subject::Action, "volatile-default"),
     (Subject::Action, "unclassified-default"),
     (Subject::Policy, "permissive"),
 ];
 
-const GIVEN: [(Subject, &str); 10] = [
+const GIVEN: [(Subject, &str); 12] = [
     (Subject::Column, "type"),
     (Subject::Expression, "found"),
     (Subject::Statement, "locks"),
@@ -48,6 +49,8 @@ const GIVEN: [(Subject, &str); 10] = [
     (Subject::Action, "call"),
     (Subject::Action, "type"),
     (Subject::Action, "using"),
+    (Subject::Statement, "remedy"),
+    (Subject::Action, "remedy"),
 ];
 
 const NESTED: &str = "nested";

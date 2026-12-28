@@ -16,8 +16,8 @@ use super::{
 use crate::rule_patterns::{
     class, follow, given, listed, scan, scan_statement, Candidate, Conditions, Given, Match, State,
     CONVERTED, EVERY_TABLE, EXISTING, HELD, IN_TRANSACTION, LOCKING, REFERENCED, REFERENCING,
-    REFILLED, STORED_DIFFERENTLY, UNBATCHED, UNCLASSIFIED_DEFAULT, UNPARTITIONED, UNPROVEN,
-    VOLATILE_DEFAULT,
+    REFILLED, RUN_BY_TOOL, STORED_DIFFERENTLY, UNBATCHED, UNCLASSIFIED_DEFAULT, UNPARTITIONED,
+    UNPROVEN, VOLATILE_DEFAULT,
 };
 
 type Unstable = (Volatility, String);
@@ -32,6 +32,7 @@ pub(super) struct Facts<'s, 'l> {
     pub(super) held: &'s Locks,
     pub(super) transaction: bool,
     pub(super) changed: Option<&'s (Backfill, Option<&'s Expr>)>,
+    pub(super) remedy: Option<&'static str>,
 }
 
 impl Facts<'_, '_> {
@@ -65,10 +66,18 @@ impl Facts<'_, '_> {
             let given = |value, text: &mut String| match value {
                 Given::Them if self.locks.is_one_table() => text.push_str("it"),
                 Given::Them => text.push_str("them"),
+                Given::Remedy => self.remedy(text),
                 _ => self.locks.write(text),
             };
             candidate.given = &given;
             state.matches(&candidate).for_each(report);
+        }
+    }
+
+    fn remedy(&self, text: &mut String) {
+        match self.remedy {
+            Some(remedy) => text.extend([", and ", remedy]),
+            None => text.push_str(": run it in a migration without one"),
         }
     }
 
@@ -243,8 +252,9 @@ impl Action<'_, '_, '_> {
         unstable: &LazyCell<Option<Unstable>, impl FnOnce() -> Option<Unstable>>,
     ) -> Conditions {
         let have = given(IN_TRANSACTION, self.facts.transaction)
+            | given(RUN_BY_TOOL, self.facts.remedy.is_some())
             | known(needs, HELD, || self.facts.held.holds(self.table()));
-        if needs & !(IN_TRANSACTION | HELD) == 0 || self.is_new() {
+        if needs & !(IN_TRANSACTION | RUN_BY_TOOL | HELD) == 0 || self.is_new() {
             return have;
         }
         let model = self.facts.model;
@@ -324,6 +334,7 @@ impl Action<'_, '_, '_> {
     fn write(&self, value: Given, text: &mut String) {
         match value {
             Given::Held => self.held(text),
+            Given::Remedy => self.facts.remedy(text),
             Given::Type => text.extend(self.retyped().map(|(_, ty, _)| ty.to_string())),
             Given::Using => {
                 let using = self.retyped().and_then(|(.., using)| using);
