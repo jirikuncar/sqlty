@@ -139,11 +139,9 @@ impl<'a> Analyzer<'a> {
             Elem(i) => Ok(self.unnested_typed(arg(i)?.sql())),
             Returns::ArrayOf(i) => {
                 let typed = arg(i)?;
-                let elem = typed
+                Ok(typed
                     .sql()
-                    .or_else(|| operand_type(&typed))
-                    .map(String::from);
-                Ok(elem.map_or(Typed::UNKNOWN, |elem| self.array_of(&elem)))
+                    .map_or(Typed::UNKNOWN, |elem| self.array_of(elem)))
             }
             Returns::Range(i) | Returns::Multirange(i) => {
                 let typed = arg(i)?;
