@@ -18,9 +18,9 @@ Today `sqlty breaking --fix` fixes only `prefer-identity` and `prefer-timestampt
   `truncate-cascade`; `docs/migration-safety.md`, `docs/vs-squawk.md` and the `sqlty-breaking`
   skill say what `--fix` writes.
 
-It starts after [#2344](https://github.com/jirikuncar/sqlty/pull/2344), which moves the first
-three rules out of `migrations.rs`, and [#2339](https://github.com/jirikuncar/sqlty/pull/2339),
-which applies `DROP INDEX CONCURRENTLY` to the schema.
+[#2344](https://github.com/jirikuncar/sqlty/pull/2344) and
+[#2339](https://github.com/jirikuncar/sqlty/pull/2339) change the rules in `migrations.rs`; the
+fixes are attached to the findings of a statement in one place, so either order merges.
 
 ## Hosts
 
@@ -56,7 +56,3 @@ case in `tests/scaling.rs`.
   created.
 - `CREATE INDEX CONCURRENTLY` after a `SET lock_timeout` the file already has can time out and
   leave an invalid index, as with an index written that way by hand.
-
-## Open question
-
-The value of `SET lock_timeout` without `max`: `'2s'` in this delta.

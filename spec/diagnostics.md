@@ -278,11 +278,11 @@ statement; not to a foreign key of a partitioned table, which PostgreSQL before 
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.lock-timeout]
-`missing-lock-timeout` MUST add `SET lock_timeout` before the first statement of the file that
-it reports or would report once the other fixes are applied, above any statement they add
-there: a `CONCURRENTLY` they write needs no timeout, and one that expires while it waits leaves
-an invalid index. The value is `max` when it is set, `'2s'` otherwise. A new `SET lock_timeout`
-above `max` MUST get `max` as its value instead.
+`missing-lock-timeout` MUST offer a fix only when its `max` is set, because the migration tool may
+set a timeout SQLTy cannot see. It MUST add `SET lock_timeout = '<max>'` before the first statement
+of the file that it reports or would report once the other fixes are applied, above any statement
+they add there: a `CONCURRENTLY` they write needs no timeout, and one that expires while it waits
+leaves an invalid index. A new `SET lock_timeout` above `max` MUST get `max` as its value instead.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.truncate]

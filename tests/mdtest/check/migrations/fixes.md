@@ -154,7 +154,21 @@ COMMIT;
 -- fixed: COMMIT;
 ```
 
-## A lock timeout goes before the first statement that blocks writes
+## A lock timeout needs `max`
+
+The migration tool may set a timeout SQLTy can't see, so without `max` there is no fix.
+
+```sql migration
+ALTER TABLE users ADD COLUMN bio TEXT;
+-- fixed: ALTER TABLE users ADD COLUMN bio TEXT;
+```
+
+### It goes before the first statement that blocks writes
+
+```toml
+[tool.sqlty.rules.missing-lock-timeout]
+max = "500ms"
+```
 
 ```sql migration
 BEGIN;
@@ -162,13 +176,13 @@ BEGIN;
 COMMIT;
 ALTER TABLE users ADD COLUMN age INT;
 -- fixed: BEGIN;
--- fixed:   SET lock_timeout = '2s';
+-- fixed:   SET lock_timeout = '500ms';
 -- fixed:   ALTER TABLE users ADD COLUMN bio TEXT;
 -- fixed: COMMIT;
 -- fixed: ALTER TABLE users ADD COLUMN age INT;
 ```
 
-It goes above the comments over the statement, so that an `ignore` still names it:
+The timeout goes above the comments over the statement, so that an `ignore` still names it:
 
 ```sql migration
 CREATE TABLE plans (id BIGINT);
@@ -178,7 +192,7 @@ CREATE TABLE plans (id BIGINT);
 ALTER TABLE users ADD COLUMN plan BIGINT NOT NULL;
 -- fixed: CREATE TABLE plans (id BIGINT);
 -- fixed:
--- fixed: SET lock_timeout = '2s';
+-- fixed: SET lock_timeout = '500ms';
 -- fixed: -- every user has a plan
 -- fixed: -- sqlty: ignore[add-required-column]
 -- fixed: ALTER TABLE users ADD COLUMN plan BIGINT NOT NULL;
@@ -187,6 +201,11 @@ ALTER TABLE users ADD COLUMN plan BIGINT NOT NULL;
 ### Not before an index build that `--fix` makes concurrent
 
 A timeout that expires while `CREATE INDEX CONCURRENTLY` waits leaves an invalid index.
+
+```toml
+[tool.sqlty.rules.missing-lock-timeout]
+max = "500ms"
+```
 
 ```sql migration
 CREATE INDEX users_email ON users (email);
@@ -198,7 +217,7 @@ CREATE INDEX IF NOT EXISTS users_email ON users (email);
 ALTER TABLE users ADD COLUMN bio TEXT;
 -- fixed: DROP INDEX CONCURRENTLY IF EXISTS users_email;
 -- fixed: CREATE INDEX CONCURRENTLY users_email ON users (email);
--- fixed: SET lock_timeout = '2s';
+-- fixed: SET lock_timeout = '500ms';
 -- fixed: ALTER TABLE users ADD COLUMN bio TEXT;
 ```
 
@@ -206,21 +225,15 @@ ALTER TABLE users ADD COLUMN bio TEXT;
 -- error:
 DROP INDEX CONCURRENTLY IF EXISTS users_email;
 CREATE INDEX CONCURRENTLY users_email ON users (email);
-SET lock_timeout = '2s';
+SET lock_timeout = '500ms';
 ALTER TABLE users ADD COLUMN bio TEXT;
 ```
 
-### `max` is the value when it is set
+### A timeout above `max` is lowered to it
 
 ```toml
 [tool.sqlty.rules.missing-lock-timeout]
 max = "500ms"
-```
-
-```sql migration
-ALTER TABLE users ADD COLUMN bio TEXT;
--- fixed: SET lock_timeout = '500ms';
--- fixed: ALTER TABLE users ADD COLUMN bio TEXT;
 ```
 
 ```sql migration
@@ -254,6 +267,11 @@ TRUNCATE audit.events, audit."Order";
 ```
 
 ## In a tool's transaction only the lock timeout and `TRUNCATE` are fixed
+
+```toml
+[tool.sqlty.rules.missing-lock-timeout]
+max = "2s"
+```
 
 ```sql migration
 -- +goose Up
@@ -292,6 +310,9 @@ and `VACUUM`.
 ```toml
 [tool.sqlty]
 migration-tool = "golang-migrate"
+
+[tool.sqlty.rules.missing-lock-timeout]
+max = "2s"
 ```
 
 ```sql migration
