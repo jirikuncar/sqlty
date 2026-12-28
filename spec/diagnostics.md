@@ -280,12 +280,13 @@ The fixes of `missing-concurrently`, `concurrent-index-if-not-exists` and `const
 NOT be offered inside a transaction, the file's own or its tool's
 (`r[diagnostics.migrations.runner]`). Where the tool sends a section as one query, a statement
 alone in it takes no fix that adds one if PostgreSQL would then refuse it (`VACUUM`, `REPACK` of
-every table, `CONCURRENTLY`), or if the fix is that of `constraint-scan`.
+every table, `CONCURRENTLY`), if `missing-concurrently` reports it, or if the fix is that of
+`constraint-scan`.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.concurrently]
 `missing-concurrently` MUST add `CONCURRENTLY` to `CREATE INDEX`, and to a `DROP INDEX` of
-one index without `CASCADE`, unless the migrations partition its table.
+one index without `CASCADE` that the migrations name, unless they partition its table.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.if-not-exists]
@@ -299,6 +300,15 @@ r[diagnostics.migrations.fixes.not-valid]
 `constraint-scan` MUST add `NOT VALID` to a named `CHECK` or `FOREIGN KEY` constraint of
 `ALTER TABLE ... ADD CONSTRAINT`, and add `ALTER TABLE ... VALIDATE CONSTRAINT` of it after the
 statement; not to a foreign key of a partitioned table, which PostgreSQL before 18 refuses.
+Verified by: tests/mdtest/check/migrations/fixes.md
+
+r[diagnostics.migrations.fixes.doubt]
+The fixes of `truncate-cascade` and of an `IF NOT EXISTS` index MUST NOT be offered when the
+migrations leave open which keys, partitions or indexes a table they touch has: it is created twice,
+partitioned, a partition, inherited, copied with `LIKE`, moved to another schema, has an index
+without a name or a `.` in its name, or had a column or constraint renamed, or dropped with
+`CASCADE` or by a name the migrations do not give it. On PostgreSQL, a fixed migration MUST leave
+the tables and rows that the original does.
 Verified by: tests/mdtest/check/migrations/fixes.md
 
 r[diagnostics.migrations.fixes.lock-timeout]

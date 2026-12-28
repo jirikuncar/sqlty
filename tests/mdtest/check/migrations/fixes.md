@@ -294,6 +294,19 @@ TRUNCATE TABLE ONLY sessions, tokens RESTART IDENTITY;
 TRUNCATE audit.events, audit."Order";
 ```
 
+### Not where a foreign key may be gone
+
+Dropping a column with `CASCADE` drops the foreign keys to it, so `TRUNCATE` may empty fewer tables:
+
+```sql migration
+SET lock_timeout = '2s';
+ALTER TABLE sessions DROP COLUMN id CASCADE;
+TRUNCATE sessions CASCADE;
+-- fixed: SET lock_timeout = '2s';
+-- fixed: ALTER TABLE sessions DROP COLUMN id CASCADE;
+-- fixed: TRUNCATE sessions CASCADE;
+```
+
 ## In a tool's transaction only the lock timeout and `TRUNCATE` are fixed
 
 ```toml
