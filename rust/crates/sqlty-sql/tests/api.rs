@@ -347,6 +347,14 @@ fn result_stars_read_each_name_from_its_own_scope() {
     };
     let named = |star: &str| vec![star.to_string()];
     assert_eq!(
+        stars("WITH s AS (SELECT 1 AS a), q AS (SELECT * FROM public.s) SELECT 1 FROM q"),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars("WITH q AS (SELECT * FROM (SELECT 1 AS a)) SELECT 1 FROM q"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
         stars("WITH r AS (WITH s AS (SELECT 1 AS a) SELECT a FROM s), q AS (SELECT * FROM s) SELECT 1 FROM r, q"),
         named("WITH q AS (SELECT *)")
     );
