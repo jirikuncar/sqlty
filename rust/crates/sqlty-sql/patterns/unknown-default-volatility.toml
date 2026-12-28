@@ -1,0 +1,6 @@
+[[pattern]]
+match = "ALTER TABLE __table ADD COLUMN __column __type __rest"
+when = ["locking", "unclassified-default"]
+except.type = ["smallserial", "serial2", "serial", "serial4", "bigserial", "serial8"]
+lacks = ["AS IDENTITY", "AS STORED"]
+message = "{lock} while adding `{column}` may rewrite it: its default calls {call}(), which SQLTy cannot classify; declare it IMMUTABLE or STABLE in a migration, or add the column without the default, backfill in batches, then set the default"

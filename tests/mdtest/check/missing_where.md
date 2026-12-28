@@ -98,6 +98,15 @@ CREATE TABLE sessions (id BIGINT PRIMARY KEY);
 DELETE FROM sessions;
 ```
 
+## A long condition is cut
+
+```python
+from sqlty import SQL
+
+# error: [missing-where] "…` always holds, so `DELETE` removes every row of `users`: fix the `WHERE`"
+q = SQL("--sql\nDELETE FROM users WHERE 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'")
+```
+
 ## MySQL
 
 `LIMIT` bounds the rows, so it is not reported.

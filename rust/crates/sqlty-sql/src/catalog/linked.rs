@@ -2,7 +2,7 @@ use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
 
 use super::state::{Loader, Rel};
-use super::{by_name, BUILTIN_SCHEMAS};
+use super::{by_name, is_builtin};
 
 pub(super) type Linked = FxHashMap<String, FxHashMap<String, String>>;
 
@@ -52,9 +52,8 @@ impl Loader {
     }
 
     pub(super) fn has_views(&self) -> bool {
-        by_name(&self.relations).into_iter().any(|(key, rel)| {
-            let schema = key.split_once('.').map_or("", |(schema, _)| schema);
-            matches!(rel, Rel::View(_)) && !BUILTIN_SCHEMAS.contains(&schema)
-        })
+        by_name(&self.relations)
+            .into_iter()
+            .any(|(key, rel)| matches!(rel, Rel::View(_)) && !is_builtin(key))
     }
 }

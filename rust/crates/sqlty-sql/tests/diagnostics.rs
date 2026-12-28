@@ -386,6 +386,7 @@ const CASES: &[Case] = &[
     ("mssql", "SELECT o.id FROM orders o, (SELECT TOP 1 id FROM customers) c", &[]),
     ("postgres", "WITH c AS (SELECT d.id FROM (SELECT id FROM customers) d WHERE d.id = 1) SELECT o.id FROM orders o, c", &["[cross-join] `c` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
     ("postgres", "SELECT o.id FROM orders o LEFT JOIN tags t ON true", &["[cross-join] `t` is joined by no condition, so each of its rows pairs with every row of the other tables: add one"]),
+    ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags WHERE label = $1)", &[]),
     ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM tags) OR note NOT IN (note, (NULL))", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`", "[nullable-not-in] `NOT IN` a list holding NULL is never true: drop the NULL"]),
     ("postgres", "SELECT id FROM orders o WHERE o.id NOT IN (SELECT order_id FROM tags) OR o.id NOT IN (SELECT t.order_id FROM tags t JOIN orders o ON o.id = t.order_id) OR o.id NOT IN (SELECT order_id FROM tags GROUP BY order_id) OR o.id NOT IN (SELECT order_id FROM unnest(ARRAY[o.id]) AS order_id)", &["[nullable-not-in] `NOT IN` over `order_id`, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"]),
     ("postgres", "SELECT id FROM orders WHERE id NOT IN (SELECT order_id FROM payments) AND (id, customer_id) NOT IN (SELECT a, b FROM pairs) AND id NOT IN (SELECT * FROM nowhere) AND id NOT IN (1, 2)", &["[unknown-table] table `nowhere` is not defined in the schema"]),
@@ -1194,4 +1195,28 @@ fn a_dialect_is_named_as_its_database() {
     let names = ["mariadb", "cockroachdb", "clickhouse", "snowflake"]
         .map(|dialect| analyzer::parse("SELECT 1", dialect).dialect().database());
     assert_eq!(names, ["MariaDB", "CockroachDB", "ClickHouse", "snowflake"]);
+}
+
+#[test]
+fn values_that_differ_past_the_cut_are_reported_apart() {
+    let (schema, _) = analyzer::load_schema_with_skipped(
+        "CREATE TABLE t (id INT NOT NULL, st TEXT NOT NULL CHECK (st IN ('on', 'off')), n TEXT);",
+        "postgres",
+    );
+    let long = "a".repeat(210);
+    let found = |sql: &str| {
+        let sql = sql.replace("LONG", &long);
+        let found = analyzer::analyze_with_diagnostics(&sql, "postgres", Some(&schema)).1;
+        let cut = found.iter().filter(|item| item.message.contains('…'));
+        cut.count()
+    };
+    let cases = [
+        ("INSERT INTO t (id, st) VALUES (1, 'LONG1'), (2, 'LONG2')", 2),
+        ("INSERT INTO t (id, st) VALUES (1, 'LONG1'), (2, 'LONG1')", 1),
+        ("SELECT id FROM t WHERE st = 'LONG1' AND st = 'LONG2'", 2),
+        ("MERGE INTO t USING t u ON t.id = u.id WHEN MATCHED THEN UPDATE SET st = lower(u.n || 'LONG1') WHEN NOT MATCHED THEN INSERT (id, st) VALUES (1, lower(u.n || 'LONG2'))", 2),
+    ];
+    for (sql, expected) in cases {
+        assert_eq!(found(sql), expected, "{sql}");
+    }
 }

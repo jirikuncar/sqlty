@@ -44,6 +44,22 @@ def test_wrapped_and_unwrapped_queries_scale_linearly() -> None:
         assert _best_of(fn, large) < 24 * _best_of(fn, small) + 0.005, fn.__name__
 
 
+def _fixes_with_imports(count: int) -> str:
+    query = "SELECT CASE WHEN true THEN 1 ELSE {} END, now()"
+    return "from datetime import date\nfrom sqlty import SQL\n" + "".join(
+        f'q{i} = SQL("--sql\\n{query.format(i)}")\nr{i} = SQL[tuple[str]]("--sql\\n{query.format(i)}")\n'
+        for i in range(count)
+    )
+
+
+def test_fixes_that_add_imports_scale_linearly() -> None:
+    small, large = _fixes_with_imports(250), _fixes_with_imports(2000)
+    fixes = {diag["rule"]: diag["fix"] for diag in core.check_source(small)}
+    for rule in ("stale-rewrite", "narrow-type"):
+        assert any("import typing\n" in text for *_, text in fixes[rule]), rule
+    assert _best_of(_core.check_source, large) < 24 * _best_of(_core.check_source, small) + 0.005
+
+
 DEPTH = 20
 NESTED = {
     "mysql a + b": ("mysql", " + ".join(["id"] * DEPTH)),
