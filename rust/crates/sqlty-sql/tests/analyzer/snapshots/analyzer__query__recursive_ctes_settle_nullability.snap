@@ -11,8 +11,8 @@ parent: int | INT | Nullable
 [cross-join] `t` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
 
 WITH RECURSIVE t(x, y) AS (SELECT 1, 2 UNION ALL SELECT y, NULL FROM t) SELECT x, y FROM t
-x: int | ? | Nullable
-y: int | ? | Nullable
+x: int | INT | Nullable
+y: int | INT | Nullable
 
 WITH RECURSIVE t AS (SELECT id FROM a UNION ALL SELECT id FROM t) SELECT * FROM t
 id: int | INT | NonNull

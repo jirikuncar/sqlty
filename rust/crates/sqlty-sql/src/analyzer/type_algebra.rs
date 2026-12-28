@@ -5,6 +5,7 @@ use sqlparser::ast::{BinaryOperator, Expr};
 use crate::values::{self, Value as Lit};
 
 use super::dialect::SqlDialect;
+use super::literals::DUCKDB;
 use super::python_type;
 use super::sql_type::{array_element, type_base};
 use super::typed::Typed;
@@ -205,7 +206,6 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         literal.sql.is_none()
             && python_kind(literal) == Some("int")
             && match dialect {
-                SqlDialect::Postgres(_) => operand_type(other) == Some("SMALLINT"),
                 SqlDialect::MySql(_) => operand_type(other) == Some("UBIGINT"),
                 _ => false,
             }
@@ -241,6 +241,14 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
         let (a, b) = (mysql_category(&left)?, mysql_category(&right)?);
         return mysql_common_type(a, b).map(|common| Typed::of_sql(common, dialect));
     }
+    let named = match dialect {
+        SqlDialect::Postgres(_) | SqlDialect::Sqlite => named_integer(&left, &right).cloned(),
+        DUCKDB => duckdb_common(&left, &right).map(|sql| Typed::of_sql(sql, dialect)),
+        _ => None,
+    };
+    if named.is_some() {
+        return named;
+    }
     let (a, b) = (category(&left)?, category(&right)?);
     const TEMPORAL: [&str; 3] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ"];
     let temporal = |ty: &str| TEMPORAL.iter().position(|known| *known == ty);
@@ -253,6 +261,49 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
                 .map(|(x, y)| TEMPORAL[x.max(y)])
         })?;
     Some(Typed::of_sql(common, dialect))
+}
+
+fn named_integer<'a>(left: &'a Typed, right: &'a Typed) -> Option<&'a Typed> {
+    let int = |typed: &Typed| python_kind(typed) == Some("int");
+    let ranked = |typed: &Typed| operand_type(typed).and_then(numeric_rank).is_some();
+    match (int(left) && int(right), ranked(left), ranked(right)) {
+        (true, true, false) => Some(right),
+        (true, false, true) => Some(left),
+        _ => None,
+    }
+}
+
+#[rustfmt::skip]
+const DUCKDB_INTEGERS: [(&str, bool, u32); 10] = [
+    ("TINYINT", true, 7), ("SMALLINT", true, 15), ("INT", true, 31), ("BIGINT", true, 63),
+    ("INT128", true, 127), ("UTINYINT", false, 8), ("USMALLINT", false, 16), ("UINT", false, 32),
+    ("UBIGINT", false, 64), ("UINT128", false, 128),
+];
+
+fn duckdb_common(left: &Typed, right: &Typed) -> Option<&'static str> {
+    let integer = |typed: &Typed| {
+        let mut types = DUCKDB_INTEGERS.iter();
+        types.find(|(name, _, _)| typed.sql() == Some(name))
+    };
+    let fraction = |typed: &Typed| {
+        let rank = numeric_rank(operand_type(typed)?)?;
+        NUMERIC_RANKS
+            .get(3..)?
+            .get(rank.checked_sub(3)?)?
+            .first()
+            .copied()
+    };
+    let (left, right) = match (integer(left), integer(right)) {
+        (Some(left), Some(right)) => (left, right),
+        (Some(_), None) => return fraction(right),
+        (None, Some(_)) => return fraction(left),
+        (None, None) => return None,
+    };
+    let (signed, bits) = (left.1 || right.1, left.2.max(right.2));
+    let mut types = DUCKDB_INTEGERS.iter();
+    types
+        .find(|(_, sign, width)| *sign == signed && *width >= bits)
+        .map(|(name, _, _)| *name)
 }
 
 fn sqlite_union(left: &Typed, right: &Typed) -> Option<Typed> {
