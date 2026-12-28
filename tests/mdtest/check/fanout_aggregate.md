@@ -298,6 +298,11 @@ chained = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u CROSS JOIN LAT
 # one row for each user, not one row for all of them
 own_total = SQL[tuple[int | None]]("--sql\nSELECT sum(t.cost) FROM users u CROSS JOIN LATERAL (SELECT max(x.cost) AS cost FROM targets x WHERE x.user_id = u.id) t")
 average = SQL[tuple[int, float | None]]("--sql\nSELECT u.id, avg(t.cost) FROM users u CROSS JOIN LATERAL (SELECT max(x.cost) AS cost FROM targets x WHERE x.user_id = u.id) t JOIN deliveries d ON d.user_id = u.id GROUP BY u.id")
+average_chained = SQL[tuple[int, float | None]]("--sql\nSELECT u.id, avg(t.cost) FROM users u CROSS JOIN LATERAL (SELECT max(x.cost) AS top FROM targets x WHERE x.user_id = u.id) s CROSS JOIN LATERAL (SELECT max(y.cost) AS cost FROM targets y WHERE y.cost < s.top) t JOIN deliveries d ON d.user_id = u.id GROUP BY u.id")
+
+# the join says nothing of how often a latest child is found
+latest_child = SQL[tuple[int | None]]("--sql\nSELECT sum(x.cost) FROM users u CROSS JOIN LATERAL (SELECT z.user_id AS latest FROM targets z WHERE z.cost > u.id ORDER BY z.cost DESC LIMIT 1) t JOIN targets x ON x.user_id = t.latest")
+largest_child = SQL[tuple[int | None]]("--sql\nSELECT sum(x.cost) FROM users u CROSS JOIN LATERAL (SELECT max(z.user_id) AS latest FROM targets z WHERE z.cost > u.id) t JOIN targets x ON x.user_id = t.latest")
 ```
 
 ```python
@@ -323,8 +328,12 @@ whole_row_star = SQL[tuple[int]]("--sql\nSELECT count(g.id) FROM teams g CROSS J
 # what repeats the users repeats the side
 # error: [fanout-aggregate] "sum(t.cost) aggregates t, whose rows repeat once per deliveries row"
 side_repeats = SQL[tuple[int | None]]("--sql\nSELECT sum(t.cost) FROM users u CROSS JOIN LATERAL (SELECT max(x.cost) AS cost FROM targets x WHERE x.user_id = u.id) t JOIN deliveries d ON d.user_id = u.id")
-# error: [fanout-aggregate] "sum(g.seats) aggregates teams, whose rows repeat once per t row"
-parent_repeats = SQL[tuple[int]]("--sql\nSELECT sum(g.seats) FROM users u CROSS JOIN LATERAL (SELECT u.team_id LIMIT 1) t JOIN teams g ON g.id = t.team_id")
+# error: [fanout-aggregate] "sum(t.cost) aggregates t, whose rows repeat once per deliveries row"
+shared_column = SQL[tuple[int | None]]("--sql\nSELECT sum(t.cost) FROM users u JOIN deliveries d ON d.user_id = u.id CROSS JOIN LATERAL (SELECT max(cost) AS cost FROM targets WHERE user_id = u.id) t")
+# error: [fanout-aggregate] "sum(t.cost) aggregates t, whose rows repeat once per deliveries row"
+shared_alias = SQL[tuple[int | None]]("--sql\nSELECT sum(t.cost) FROM users u JOIN deliveries d ON d.user_id = u.id CROSS JOIN LATERAL (SELECT max(d.cost) AS cost FROM targets d WHERE d.user_id = u.id) t")
+# error: [fanout-aggregate] "sum(t.cost) aggregates t, whose rows repeat once per users row"
+reads_nothing = SQL[tuple[int | None]]("--sql\nSELECT sum(t.cost) FROM users u CROSS JOIN LATERAL (SELECT max(cost) AS cost FROM targets) t")
 ```
 
 ## TPC-H

@@ -3,15 +3,16 @@ use std::collections::{HashMap, HashSet};
 use std::ops::{ControlFlow, Range};
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint,
-    JoinOperator, LimitClause, ObjectName, OnConflictAction, OnInsert, Query, Select, SelectItem,
-    SetExpr, SqliteOnConflict, Statement, TableFactor, TableWithJoins, Value,
+    BinaryOperator, Expr, FromTable, Function, FunctionArg, FunctionArgExpr, FunctionArguments,
+    GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator, LimitClause, ObjectName,
+    OnConflictAction, OnInsert, Query, Select, SelectItem, SelectItemQualifiedWildcardKind,
+    SetExpr, SqliteOnConflict, Statement, TableFactor, TableWithJoins, Value, Visit, Visitor,
 };
 
 use super::ast::{conjuncts, strip};
 use super::context::Analyzer;
 use super::dml::dml_scope;
-use super::fanout::{is_opaque, join_conditions, pins};
+use super::fanout::{join_conditions, pins};
 use super::grouping::has_aggregate;
 use super::sources::{merged_columns, relations, table_source, Scope, Source};
 use super::{Inferred, SqlDialect};
@@ -67,7 +68,7 @@ pub(super) struct Using<'q> {
 
 pub(super) struct Side {
     pub(super) reads: Vec<usize>,
-    pub(super) row: (usize, String),
+    pub(super) node: usize,
 }
 
 type Scoped<'a> = fn(&Analyzer<'a>, &Select) -> Inferred<Option<(Analyzer<'a>, Scope)>>;
@@ -123,7 +124,7 @@ impl<'a> Analyzer<'a> {
                 };
                 Some(Side {
                     reads: reads?,
-                    row: (at, String::new()),
+                    node: at,
                 })
             })
             .collect()
@@ -135,29 +136,18 @@ impl<'a> Analyzer<'a> {
     }
 
     fn read_before(&self, at: usize, query: &Query, scope: &Scope) -> Vec<usize> {
-        let mut reads = Vec::new();
-        let _ = visit_expressions(query, |expr| {
-            match expr {
-                Expr::Identifier(name) => {
-                    let column = self.column_of(expr, scope).map(|(node, _)| node);
-                    reads.extend(column.or_else(|| scope.position(&name.value.to_lowercase())));
-                }
-                Expr::CompoundIdentifier(parts) => {
-                    let mut parts = parts.iter().rev().skip(1);
-                    reads.extend(
-                        (parts.next())
-                            .and_then(|table| scope.position(&table.value.to_lowercase())),
-                    );
-                }
-                Expr::Function(func) if is_opaque(func) => reads.extend(0..at),
-                _ => {}
-            }
-            ControlFlow::<()>::Continue(())
-        });
-        reads.retain(|&node| node < at);
-        reads.sort_unstable();
-        reads.dedup();
-        reads
+        let mut reads = Reads {
+            analyzer: self,
+            scope,
+            inner: Vec::new(),
+            found: Vec::new(),
+        };
+        let _ = query.visit(&mut reads);
+        let mut found = reads.found;
+        found.retain(|&node| node < at);
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 
     fn single_row(&self, query: &Query) -> bool {
@@ -514,8 +504,98 @@ fn pins_value(value: &Expr, scope: &Scope, node: usize) -> bool {
     pins(value, &scope[node].reference)
 }
 
-pub(super) fn is_lateral(factor: &TableFactor) -> bool {
-    matches!(factor, TableFactor::Derived { lateral: true, .. })
+struct Reads<'r, 'a> {
+    analyzer: &'r Analyzer<'a>,
+    scope: &'r Scope,
+    inner: Vec<Scope>,
+    found: Vec<usize>,
+}
+
+impl Reads<'_, '_> {
+    fn is_inner(&self, table: Option<&Ident>, name: &Ident) -> bool {
+        (self.inner.iter()).any(|scope| self.analyzer.resolves_in(table, name, scope))
+    }
+
+    fn read_table(&mut self, table: &Ident) {
+        if !self.is_inner(Some(table), table) {
+            (self.found).extend(self.scope.position(&table.value.to_lowercase()));
+        }
+    }
+
+    fn read_name(&mut self, expr: &Expr, name: &Ident) {
+        if self.is_inner(None, name) {
+            return;
+        }
+        match self.analyzer.column_of(expr, self.scope) {
+            Some((node, _)) => self.found.push(node),
+            None => self.read_table(name),
+        }
+    }
+
+    fn read_rows(&mut self, table: &ObjectName) {
+        let name = table.0.last().and_then(|part| part.as_ident());
+        name.into_iter().for_each(|name| self.read_table(name));
+    }
+}
+
+impl Visitor for Reads<'_, '_> {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
+        let mut bodies = vec![query.body.as_ref()];
+        let mut scope = Scope::new();
+        while let Some(body) = bodies.pop() {
+            match body {
+                SetExpr::Select(select) => relations(&select.from)
+                    .for_each(|factor| scope.push(table_source(factor, self.analyzer.dialect))),
+                SetExpr::SetOperation { left, right, .. } => bodies.extend([&**left, &**right]),
+                _ => {}
+            }
+        }
+        self.inner.push(scope);
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_query(&mut self, _: &Query) -> ControlFlow<()> {
+        self.inner.pop();
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_select(&mut self, select: &Select) -> ControlFlow<()> {
+        for item in &select.projection {
+            if let SelectItem::QualifiedWildcard(
+                SelectItemQualifiedWildcardKind::ObjectName(table),
+                _,
+            ) = item
+            {
+                self.read_rows(table);
+            }
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        match expr {
+            Expr::Identifier(name) => self.read_name(expr, name),
+            Expr::CompoundIdentifier(parts) => {
+                if let [.., table, _] = parts.as_slice() {
+                    self.read_table(table);
+                }
+            }
+            Expr::Function(Function {
+                args: FunctionArguments::List(list),
+                ..
+            }) => {
+                for arg in &list.args {
+                    if let FunctionArg::Unnamed(FunctionArgExpr::QualifiedWildcard(table)) = arg {
+                        self.read_rows(table);
+                    }
+                }
+            }
+            _ => {}
+        }
+        ControlFlow::Continue(())
+    }
 }
 
 fn aggregates_all(select: &Select) -> bool {

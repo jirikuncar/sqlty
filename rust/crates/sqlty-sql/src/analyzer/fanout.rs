@@ -1,4 +1,4 @@
-use std::cell::OnceCell;
+use std::cell::{LazyCell, OnceCell};
 use std::ops::ControlFlow;
 use std::slice;
 
@@ -14,12 +14,12 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
-use super::cardinality::{is_lateral, Side};
+use super::cardinality::Side;
 use super::context::Analyzer;
 use super::functions::{function_name, is_aggregate_call};
 use super::grouping::has_aggregate;
 use super::names::table_key;
-use super::sources::{join_constraint, relations, Scope};
+use super::sources::{join_constraint, Scope};
 use crate::catalog::fold;
 use crate::column::Column;
 use crate::diagnostics::Rule;
@@ -69,7 +69,7 @@ impl Analyzer<'_> {
             .collect();
         let sides = self.one_row_sides(&select.from, scope);
         let mut graph = Graph {
-            keys: self.keys_beside(&select.from, scope, &sides),
+            keys: self.keys_beside(scope, &sides),
             names: scope
                 .iter()
                 .zip(&tables)
@@ -103,6 +103,7 @@ impl Analyzer<'_> {
                 .collect(),
             GroupByExpr::All(_) => Vec::new(),
         };
+        let grouped = LazyCell::new(|| graph.grouped(&grouped));
         for aggregate in &aggregates {
             let mut nodes: Vec<usize> = Vec::new();
             for column in &aggregate.columns {
@@ -119,7 +120,7 @@ impl Analyzer<'_> {
             let Some(&(node, by)) = repeated.as_ref().and_then(|found| found.first()) else {
                 continue;
             };
-            if aggregate.idempotent && nodes.iter().all(|&node| graph.grouped(node, &grouped)) {
+            if aggregate.idempotent && nodes.iter().all(|&node| grouped.get(node) == Some(&true)) {
                 continue;
             }
             let _at = self.diag.at(aggregate.span);
@@ -151,22 +152,14 @@ impl Analyzer<'_> {
         }
     }
 
-    fn keys_beside(
-        &self,
-        from: &[TableWithJoins],
-        scope: &Scope,
-        sides: &[Side],
-    ) -> Vec<Option<Vec<Vec<String>>>> {
-        let mut keys: Vec<Option<Vec<Vec<String>>>> = (scope.iter().zip(relations(from)))
-            .map(|(source, factor)| {
-                let mut keys = self.keys_of(source.table.named())?;
-                keys.retain(|key| !key.is_empty() || !is_lateral(factor));
-                Some(keys)
-            })
+    fn keys_beside(&self, scope: &Scope, sides: &[Side]) -> Vec<Option<Vec<Vec<String>>>> {
+        let mut keys: Vec<_> = (scope.iter())
+            .map(|source| self.keys_of(source.table.named()))
             .collect();
-        for side in sides {
-            (keys.get_mut(side.row.0).into_iter())
-                .for_each(|keys| keys.get_or_insert_default().push(vec![side.row.1.clone()]));
+        for side in sides.iter().filter(|side| !side.reads.is_empty()) {
+            (keys.get_mut(side.node).into_iter()).for_each(|keys| {
+                *keys = keys.take().filter(|keys| !keys.iter().any(Vec::is_empty))
+            });
         }
         keys
     }
@@ -395,7 +388,7 @@ fn position_of(key: &Expr, items: &[SelectItem]) -> Option<usize> {
     })
 }
 
-pub(super) fn is_opaque(func: &Function) -> bool {
+fn is_opaque(func: &Function) -> bool {
     let whole_row = matches!(&func.args, FunctionArguments::List(list)
         if list.args.iter().any(|arg| matches!(arg,
             FunctionArg::Unnamed(FunctionArgExpr::QualifiedWildcard(_)))));
@@ -424,10 +417,16 @@ struct Graph {
 }
 
 impl Graph {
-    fn grouped(&self, a: usize, grouped: &[(usize, String)]) -> bool {
-        let read = self.sides.iter().find(|side| side.row.0 == a);
-        self.key_grouped(a, grouped)
-            || read.is_some_and(|side| side.reads.iter().all(|&b| self.key_grouped(b, grouped)))
+    fn grouped(&self, grouped: &[(usize, String)]) -> Vec<bool> {
+        let mut found: Vec<bool> = (0..self.keys.len())
+            .map(|node| self.key_grouped(node, grouped))
+            .collect();
+        for side in &self.sides {
+            if (side.reads.iter()).all(|&node| found.get(node) == Some(&true)) {
+                (found.get_mut(side.node).into_iter()).for_each(|found| *found = true);
+            }
+        }
+        found
     }
 
     fn key_grouped(&self, a: usize, grouped: &[(usize, String)]) -> bool {
@@ -449,7 +448,7 @@ impl Graph {
 struct Match<'a> {
     sources: &'a [usize],
     node: usize,
-    column: &'a str,
+    column: Option<&'a str>,
 }
 
 struct Joins<'a> {
@@ -484,36 +483,40 @@ impl<'a> Joins<'a> {
             joins.add_direct(slice::from_ref(&x.0), y);
             joins.add_direct(slice::from_ref(&y.0), x);
         }
-        for Side { reads, row } in &graph.sides {
-            (joins.neighbors.get_mut(row.0).into_iter()).for_each(|near| near.extend(reads));
-            joins.add(reads, row);
+        for Side { reads, node } in &graph.sides {
+            (joins.neighbors.get_mut(*node).into_iter()).for_each(|near| near.extend(reads));
+            joins.add(reads, *node, None);
         }
         for near in &mut joins.neighbors {
             near.sort_unstable();
             near.dedup();
         }
         for (sources, column) in &graph.computed {
-            joins.add(sources, column);
+            joins.add(sources, column.0, Some(&column.1));
         }
         joins.direct.sort_unstable();
-        let mut bound: Vec<(usize, &str)> = (joins.matches.iter())
+        let mut bound: Vec<(usize, Option<&str>)> = (joins.matches.iter())
             .map(|found| (found.node, found.column))
             .collect();
         bound.sort_unstable();
         joins.constant = joins.nodes_matched(|node, column| joins.is_direct(node, column, None));
-        joins.reachable =
-            joins.nodes_matched(|node, column| bound.binary_search(&(node, column)).is_ok());
+        let is_bound = |node, column| bound.binary_search(&(node, column)).is_ok();
+        joins.reachable = (0..joins.keys.len())
+            .filter(|&node| {
+                is_bound(node, None) || joins.matched(node, |column| is_bound(node, Some(column)))
+            })
+            .collect();
         joins
     }
 
-    fn add(&mut self, sources: &'a [usize], (node, column): &'a (usize, String)) {
+    fn add(&mut self, sources: &'a [usize], node: usize, column: Option<&'a str>) {
         let at = self.matches.len();
         for &source in sources {
             (self.readers.get_mut(source).into_iter()).for_each(|readers| readers.push(at));
         }
         self.matches.push(Match {
             sources,
-            node: *node,
+            node,
             column,
         });
     }
@@ -524,7 +527,7 @@ impl<'a> Joins<'a> {
         if let Some(near) = source.and_then(|source| self.neighbors.get_mut(source)) {
             near.push(column.0);
         }
-        self.add(sources, column);
+        self.add(sources, column.0, Some(&column.1));
     }
 
     fn nodes_matched(&self, column: impl Fn(usize, &'a str) -> bool) -> Vec<usize> {
@@ -553,10 +556,10 @@ impl<'a> Joins<'a> {
         queue.extend(reached.insert(from).then_some(from));
         loop {
             while let Some(found) = ready.pop() {
-                known.insert((found.node, found.column));
-                if self.matched(found.node, |column| known.contains(&(found.node, column)))
-                    && reached.insert(found.node)
-                {
+                known.extend(found.column.map(|column| (found.node, column)));
+                let whole = found.column.is_none()
+                    || self.matched(found.node, |column| known.contains(&(found.node, column)));
+                if whole && reached.insert(found.node) {
                     queue.push(found.node);
                 }
             }
