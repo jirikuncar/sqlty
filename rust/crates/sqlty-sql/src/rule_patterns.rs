@@ -6,7 +6,7 @@ use sqlty_rules::Rule;
 include!(concat!(env!("OUT_DIR"), "/rule_patterns.rs"));
 include!("../patterns/slot.rs");
 
-pub(crate) type Conditions = u16;
+pub(crate) type Conditions = u32;
 
 struct Pattern {
     rule: Rule,
@@ -32,13 +32,13 @@ enum Piece {
     Text(&'static str),
     Value(Value),
     Capitals(Value),
+    Given(Given),
 }
 
 #[derive(Clone, Copy)]
 enum Value {
     Part(usize, &'static [&'static str]),
     Found,
-    Given,
     Statement,
 }
 
@@ -50,7 +50,7 @@ pub(crate) struct State {
     next: [u16; CLASSES],
 }
 
-const MESSAGE: usize = 256;
+const VALUE: usize = 64;
 const QUOTED: usize = 200;
 
 impl State {
@@ -72,6 +72,11 @@ impl State {
         met(self.accepts, have).next().is_some()
     }
 
+    pub(crate) fn needs(&self) -> Conditions {
+        let needs = met(self.accepts, Conditions::MAX).map(|pattern| pattern.needs);
+        needs.fold(0, |all, needs| all | needs)
+    }
+
     pub(crate) fn reads(&self, have: Conditions) -> usize {
         let reads = met(self.accepts, have).map(|pattern| pattern.reads);
         reads.max().unwrap_or(0)
@@ -87,10 +92,11 @@ impl State {
                 return None;
             }
             let searched = pattern.admits(&candidate.words)?;
-            let mut message = String::with_capacity(MESSAGE);
+            let mut message = String::with_capacity(pattern.message.iter().map(Piece::size).sum());
             for piece in pattern.message {
-                message.push_str(&piece.render(pattern, candidate, &searched));
+                piece.render(pattern, candidate, &searched, &mut message);
             }
+            message.shrink_to_fit();
             last = Some(pattern.rule);
             Some(Match {
                 rule: pattern.rule,
@@ -113,7 +119,7 @@ pub(crate) struct Match {
 pub(crate) struct Candidate<'s> {
     pub(crate) words: Vec<Cow<'s, str>>,
     pub(crate) have: Conditions,
-    pub(crate) given: Cow<'s, str>,
+    pub(crate) given: &'s dyn Fn(Given, &mut String),
 }
 
 impl<'s> Candidate<'s> {
@@ -121,7 +127,7 @@ impl<'s> Candidate<'s> {
         Candidate {
             words,
             have,
-            given: "".into(),
+            given: &|_, _| (),
         }
     }
 }
@@ -310,27 +316,53 @@ fn listed_as(list: &'static [&'static str], word: &str) -> Option<&'static str> 
 }
 
 impl Piece {
+    fn size(&self) -> usize {
+        match self {
+            Piece::Text(text) => text.len(),
+            Piece::Value(_) | Piece::Capitals(_) | Piece::Given(_) => VALUE,
+        }
+    }
+
     fn render<'c>(
         &self,
         pattern: &Pattern,
         candidate: &'c Candidate,
         found: &'c str,
-    ) -> Cow<'c, str> {
+        message: &mut String,
+    ) {
         let value = |value| match value {
             Value::Part(at, listed) => pattern.part(at, listed, &candidate.words),
             Value::Found => found.into(),
-            Value::Given => (&*candidate.given).into(),
             Value::Statement => written(&candidate.words),
         };
         match self {
-            Piece::Text(text) => (*text).into(),
-            Piece::Value(of) => cut(value(*of)),
-            Piece::Capitals(of) => cut(value(*of)).to_uppercase().into(),
+            Piece::Text(text) => message.push_str(text),
+            Piece::Given(given) => {
+                let start = message.len();
+                (candidate.given)(*given, message);
+                if !matches!(given, Given::Held | Given::Lock | Given::Locks) {
+                    shorten(message, start);
+                }
+            }
+            Piece::Value(of) => message.push_str(&cut(value(*of))),
+            Piece::Capitals(of) => message.push_str(&cut(value(*of)).to_uppercase()),
         }
     }
 }
 
-fn cut(text: Cow<str>) -> Cow<str> {
+fn shorten(message: &mut String, start: usize) {
+    let quoted = message.get(start..).unwrap_or_default();
+    if let Some((end, _)) = quoted.char_indices().nth(QUOTED) {
+        message.truncate(start + end);
+        message.push('…');
+    }
+}
+
+pub(crate) fn cut<'t>(text: impl Into<Cow<'t, str>>) -> Cow<'t, str> {
+    let text = text.into();
+    if text.len() <= QUOTED {
+        return text;
+    }
     let end = text.char_indices().nth(QUOTED).map(|(end, _)| end);
     match end.and_then(|end| text.split_at_checked(end)) {
         Some((start, _)) => format!("{start}…").into(),
