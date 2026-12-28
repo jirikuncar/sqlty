@@ -21,6 +21,7 @@ use super::expr::stars_row;
 use super::facts::Facts;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
+use super::literals::column_type;
 use super::misplaced_calls::{window_definitions, Clause};
 use super::names::{alias_name, column_name, object_name, rename_columns};
 use super::params::Collector;
@@ -775,6 +776,7 @@ impl<'a> Analyzer<'a> {
         if matches!(values::constant(expr), Some(values::Value::Int(_))) {
             typed = strip(typed, self.dialect);
         }
+        typed.sql = column_type(expr, &typed, self.dialect);
         let sql_type = typed.sql.clone();
         let known = typed.is_known();
         let mut values = typed.values.clone();

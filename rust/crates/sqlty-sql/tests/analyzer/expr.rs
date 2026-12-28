@@ -163,12 +163,14 @@ fn range_element_names_the_bound_type() {
 }
 
 #[test]
-fn a_sql_type_gives_its_python_type_and_a_literal_has_none() {
+fn a_sql_type_gives_its_python_type() {
     assert_eq!(
         column_of("SELECT 1::BIGINT FROM t", "d INT"),
         ("int".into(), "BIGINT".into())
     );
-    assert_eq!(column_of("SELECT 1 FROM t", "d INT").0, "int");
-    assert_eq!(column_of("SELECT 1 FROM t", "d INT").1, "");
+    assert_eq!(
+        column_of("SELECT 1 FROM t", "d INT"),
+        ("int".into(), "INT".into())
+    );
     assert_eq!(column_of("SELECT d::NOPE FROM t", "d INT").0, "");
 }
