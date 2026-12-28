@@ -161,7 +161,7 @@ from sqlty import SQL
 q = SQL[tuple[str | None]]("--sql\nSELECT lower(name, name) FROM users")
 
 # A star stands for the columns it reads, so it is not counted.
-# error: [unknown-function] "function `struct_pack` is not known to sqlty"
+# error: [unsupported-syntax] "expression `struct_pack(*)` is not typed"
 r = SQL("--sql\nSELECT struct_pack(*) FROM users")
 ```
 

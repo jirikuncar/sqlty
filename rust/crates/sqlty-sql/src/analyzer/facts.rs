@@ -33,6 +33,7 @@ pub(super) struct Facts {
     values: Rc<Values>,
     null: Rc<Columns>,
     pub(super) cases: Rc<Vec<Learned>>,
+    before_having: Option<Rc<Facts>>,
 }
 
 impl Facts {
@@ -168,6 +169,18 @@ impl Facts {
         self.non_null_exprs = Rc::default();
         self.rolled_up_exprs = Rc::default();
         self.cases = Rc::default();
+        self.before_having = None;
+    }
+
+    pub(super) fn before_having(&mut self, facts: Facts) {
+        self.before_having = Some(Rc::new(facts));
+    }
+
+    pub(super) fn every_row(&self) -> Facts {
+        self.before_having
+            .as_deref()
+            .unwrap_or(self)
+            .ungrouped_rows()
     }
 
     pub(super) fn ungrouped_rows(&self) -> Facts {

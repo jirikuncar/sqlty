@@ -2,10 +2,11 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHasher};
 use sqlparser::ast::{ArrayElemTypeDef, DataType, StructField};
 use sqlparser::parser::Parser;
 use sqlty_drivers::{baseline, Language};
@@ -257,6 +258,7 @@ impl SqlType {
             Some(
                 split_top_level(inner)
                     .into_iter()
+                    .filter(|field| !field.is_empty())
                     .map(|field| match split_field(field) {
                         Some((name, ty)) => (Some(name), SqlType::parse(ty.trim())),
                         None => (None, SqlType::parse(field)),
@@ -438,6 +440,7 @@ fn split_field(field: &str) -> Option<(String, &str)> {
     let Some(quoted) = field.strip_prefix('"') else {
         return field
             .split_once(' ')
+            .filter(|(name, _)| !name.contains(['(', '<']))
             .map(|(name, ty)| (name.to_string(), ty));
     };
     let mut open = true;
@@ -803,8 +806,30 @@ fn sqlite_affinity(name: &str) -> Option<String> {
     Some(affinity.to_string())
 }
 
+type ByText<K, V> = HashMap<K, V, BuildHasherDefault<SampledHasher>>;
+
+const SAMPLES: usize = 32;
+
+#[derive(Default)]
+struct SampledHasher(FxHasher);
+
+impl Hasher for SampledHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let step = (bytes.len() / (8 * SAMPLES)).max(1);
+        self.0.write_usize(bytes.len());
+        bytes
+            .chunks(8)
+            .step_by(step)
+            .for_each(|part| self.0.write(part));
+    }
+
+    fn finish(&self) -> u64 {
+        self.0.finish()
+    }
+}
+
 pub(crate) fn mapped(sql: &str, dialect: SqlDialect) -> (Option<Rc<str>>, Rc<str>) {
-    type Mapped = FxHashMap<Rc<str>, Option<Rc<str>>>;
+    type Mapped = ByText<Rc<str>, Option<Rc<str>>>;
     thread_local! {
         static MAPPED: RefCell<Vec<(SqlDialect, Mapped)>> = const { RefCell::new(Vec::new()) };
     }
@@ -842,6 +867,49 @@ pub(crate) fn typed(
             (python.map(|ty| ty.to_string()), Some(sql.to_string()))
         }
     }
+}
+
+pub(super) struct Parts {
+    pub(super) ty: SqlType,
+    names: FxHashMap<String, usize>,
+}
+
+impl Parts {
+    fn of(sql: &str) -> Parts {
+        let ty = SqlType::parse(sql);
+        let mut names = FxHashMap::default();
+        if let SqlType::Struct(fields) = &ty {
+            for (at, (name, _)) in fields.iter().enumerate() {
+                names.entry(name.to_ascii_lowercase()).or_insert(at);
+            }
+        }
+        Parts { ty, names }
+    }
+
+    pub(super) fn field(&self, name: &str) -> Option<&SqlType> {
+        let SqlType::Struct(fields) = &self.ty else {
+            return None;
+        };
+        let at = *self.names.get(&name.to_ascii_lowercase())?;
+        fields.get(at).map(|(_, ty)| ty)
+    }
+}
+
+pub(super) fn parts(sql: &str) -> Rc<Parts> {
+    thread_local! {
+        static PARTS: RefCell<ByText<String, Rc<Parts>>> = RefCell::default();
+    }
+    PARTS.with_borrow_mut(|known| {
+        if let Some(parts) = known.get(sql) {
+            return Rc::clone(parts);
+        }
+        if known.len() >= 256 {
+            known.clear();
+        }
+        let parts = Rc::new(Parts::of(sql));
+        known.insert(sql.to_string(), Rc::clone(&parts));
+        parts
+    })
 }
 
 pub(super) fn array_element(sql_type: &str) -> Option<&str> {

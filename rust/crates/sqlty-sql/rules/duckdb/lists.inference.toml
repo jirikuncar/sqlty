@@ -50,11 +50,11 @@ id = "duckdb.list.intersect"
 functions = ["LIST_INTERSECT", "ARRAY_INTERSECT"]
 dialects = ["duckdb"]
 type = "@lists"
-nullability = "strict"
+nullability = "leading(1)"
 reference.duckdb = "DuckDB 2.0 documentation, List Functions (list_intersect(list1, list2): the elements both lists hold, without duplicates)"
 versions.duckdb = ">=0"
 docs.duckdb = "list.html"
-reasoning = "Intersecting two lists gives a list of their common element type."
+reasoning = "Intersecting two lists gives a list of their common element type, an empty one when the second list is NULL."
 
 [[function]]
 id = "duckdb.list.slice"

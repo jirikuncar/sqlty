@@ -13,6 +13,7 @@ use super::functions::{function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::FunctionNullability;
 use super::json::is_null_literal;
+use super::literals::DUCKDB;
 use super::nullability::rows_pass_where;
 use super::registry::{lookup, Behavior};
 use super::sources::Scope;
@@ -122,14 +123,25 @@ pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
         chain(table, &mut found);
     }
     found.extend(select.selection.iter());
-    found.extend(select.having.iter());
     found
 }
 
 impl<'a> Analyzer<'a> {
     pub(super) fn narrow_select(&self, select: &Select, scope: &Scope, facts: &Facts) -> Facts {
+        let before = conditions(select);
+        let Some(having) = &select.having else {
+            return self.narrow(&before, scope, facts);
+        };
+        let mut narrowed = self.narrow(&[before.as_slice(), &[having]].concat(), scope, facts);
+        if self.dialect == DUCKDB {
+            narrowed.before_having(self.narrow(&before, scope, facts));
+        }
+        narrowed
+    }
+
+    fn narrow(&self, conditions: &[&Expr], scope: &Scope, facts: &Facts) -> Facts {
         let mut cases = vec![Learned::default()];
-        for cond in conditions(select) {
+        for cond in conditions {
             cases = both(cases, self.learn_cases(cond, true, scope));
         }
         if !cases.iter().any(Learned::limits_values) && !facts.limits_values() {

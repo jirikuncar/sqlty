@@ -9,7 +9,7 @@ use super::inference::{function_rules, FunctionRule, Nested};
 use super::json::is_null_literal;
 use super::literals::DUCKDB;
 use super::sources::Scope;
-use super::sql_type::{array_element, SqlType};
+use super::sql_type::{array_element, parts, SqlType};
 use super::type_algebra::{category, common_of, is_text, strip};
 use super::typed::Typed;
 use super::{context::Analyzer, Inferred};
@@ -39,6 +39,7 @@ impl Analyzer<'_> {
         Ok(match nested {
             Nested::List(i) => self.decayed(arg(i)?),
             Nested::Item(i) => self.element_typed(arg(i)?.sql()),
+            Nested::Flat(i) => self.decayed(self.element_typed(arg(i)?.sql())),
             Nested::Lists => self.common_list(args, None, scope)?,
             Nested::ListWith(i) => self.common_list(args, Some(i), scope)?,
             Nested::Elements => self.array_typed(args.iter().copied(), scope)?,
@@ -91,7 +92,18 @@ impl Analyzer<'_> {
             }
             lists.push(list);
         }
-        Ok(common_of(lists, self.dialect).unwrap_or(Typed::UNKNOWN))
+        let sized = lists.iter().find(|list| list.sql().is_some_and(is_sized));
+        let Some(sized) = sized else {
+            return Ok(common_of(lists, self.dialect).unwrap_or(Typed::UNKNOWN));
+        };
+        let same = |list: &Typed| list.sql().map(unsized_type) == sized.sql().map(unsized_type);
+        let differs = |list: &Typed| list.sql().is_some_and(is_sized) && list != sized;
+        Ok(
+            match lists.iter().all(|list| same(list) && !differs(list)) {
+                true => sized.clone(),
+                false => Typed::UNKNOWN,
+            },
+        )
     }
 
     fn map_side(&self, map: &Typed, side: fn(SqlType, SqlType) -> SqlType) -> Typed {
@@ -106,28 +118,30 @@ impl Analyzer<'_> {
             return from_sql_type("VARCHAR", self.dialect);
         }
         let index = values::constant(index);
-        let found = match (container.sql().map(SqlType::parse), &index) {
-            (Some(SqlType::Array { element, .. }), _) => element.map(|element| *element),
-            (Some(SqlType::Map(_, value)), _) => Some(*value),
-            (Some(SqlType::Struct(fields)), Some(Value::Str(name))) => field_named(fields, name),
-            (Some(SqlType::Struct(fields)), Some(Value::Int(at))) => numbered(fields, *at),
-            (Some(SqlType::Row(fields)), Some(Value::Int(at))) => numbered(fields, *at),
-            _ => None,
-        };
+        let parts = container.sql().map(parts);
+        let found = parts
+            .as_deref()
+            .and_then(|parts| match (&parts.ty, &index) {
+                (SqlType::Array { element, .. }, _) => element.as_deref(),
+                (SqlType::Map(_, value), _) => Some(&**value),
+                (SqlType::Struct(_), Some(Value::Str(name))) => parts.field(name),
+                (SqlType::Struct(fields), Some(Value::Int(at))) => numbered(fields, *at),
+                (SqlType::Row(fields), Some(Value::Int(at))) => numbered(fields, *at),
+                _ => None,
+            });
         self.read(found)
     }
 
-    fn read(&self, found: Option<SqlType>) -> Typed {
+    fn read(&self, found: Option<&SqlType>) -> Typed {
         found.map_or(Typed::UNKNOWN, |ty| self.named_typed(&ty.to_string()))
     }
 
     pub(super) fn struct_field(&self, container: &Typed, field: &Ident) -> Typed {
-        let found = match container.sql().map(SqlType::parse) {
-            Some(SqlType::Struct(fields)) => field_named(fields, &field.value),
-            Some(SqlType::Map(_, value)) => Some(*value),
-            _ => None,
-        };
-        self.read(found)
+        let parts = container.sql().map(parts);
+        self.read(parts.as_deref().and_then(|parts| match &parts.ty {
+            SqlType::Map(_, value) => Some(&**value),
+            _ => parts.field(&field.value),
+        }))
     }
 
     pub(super) fn field_path(&self, parts: &[Ident], scope: &Scope) -> Option<Typed> {
@@ -193,12 +207,25 @@ impl Analyzer<'_> {
         }
     }
 
+    pub(super) fn rename_calls(&mut self, aliases: &[&str]) {
+        if self.dialect == DUCKDB {
+            self.renamed_calls = DUCKDB_BARE_CALLS
+                .into_iter()
+                .filter(|call| aliases.iter().any(|alias| alias.eq_ignore_ascii_case(call)))
+                .collect();
+        }
+    }
+
     pub(super) fn bare_call(&self, ident: &Ident, scope: &Scope) -> Option<&'static FunctionRule> {
         let named = |name: &&str| ident.value.eq_ignore_ascii_case(name);
         let called = match self.dialect {
             _ if ident.quote_style.is_some() => false,
             SqlDialect::MySql(_) => named(&"current_user"),
-            DUCKDB => DUCKDB_BARE_CALLS.iter().any(named) && self.lacks_column(ident, scope),
+            DUCKDB => {
+                DUCKDB_BARE_CALLS.iter().any(named)
+                    && !self.renamed_calls.iter().any(named)
+                    && self.lacks_column(ident, scope)
+            }
             _ => false,
         };
         if !called {
@@ -228,14 +255,19 @@ fn packed(arg: &FunctionArg) -> Option<(&Ident, &Expr)> {
     }
 }
 
-fn field_named(fields: Vec<(String, SqlType)>, name: &str) -> Option<SqlType> {
-    let mut fields = fields.into_iter();
-    fields
-        .find(|(field, _)| field.eq_ignore_ascii_case(name))
-        .map(|(_, ty)| ty)
+fn is_sized(sql: &str) -> bool {
+    sql.contains(">[")
 }
 
-fn numbered<N>(fields: Vec<(N, SqlType)>, at: i64) -> Option<SqlType> {
+fn unsized_type(sql: &str) -> String {
+    let mut parts = sql.split(">[");
+    let first = parts.next().unwrap_or_default().to_string();
+    parts.fold(first, |text, part| {
+        text + ">" + part.split_once(']').map_or(part, |(_, rest)| rest)
+    })
+}
+
+fn numbered<N>(fields: &[(N, SqlType)], at: i64) -> Option<&SqlType> {
     let at = usize::try_from(at).ok()?.checked_sub(1)?;
-    fields.into_iter().nth(at).map(|(_, ty)| ty)
+    fields.get(at).map(|(_, ty)| ty)
 }

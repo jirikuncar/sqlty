@@ -17,8 +17,8 @@ whose overloads disagree on a result sqlty cannot tell apart.
 Writes `rules/duckdb/catalog.inference.toml`, one rule per function and result, and
 `tests/mdtest/duckdb/catalog.md`, which asserts each rule. Nullability is measured with
 values, empty lists and lists of `NULL`: a scalar function that gives a value for them is
-`strict` when `NULL` arguments give `NULL` and `non-null` when they do not, unless its name
-is one that may find nothing (`try_*`, `*extract*`, ...). An aggregate is `non-null` when no
+`strict` when each `NULL` argument alone gives `NULL`, `leading(k)` when only the first `k`
+do and `non-null` when none does, unless its name is one that may find nothing (`try_*`, `*extract*`, ...). An aggregate is `non-null` when no
 rows give a value, `rows` when a row of `NULL` does, `group` when a row of values does.
 """
 
@@ -152,7 +152,9 @@ def _bind(param: str, to: dict[str, str]) -> str:
 
 
 def _sized(param: str, bound: str) -> str:
-    return f"{bound[:-2]}[3]" if re.fullmatch(r"(T|ANY)\[\]", param) else bound
+    if param == "T[][]":
+        return f"{bound[:-4]}[3][]"
+    return f"{bound[:-2]}[3]" if param in ("T[]", "ANY[]") else bound
 
 
 def sql_types() -> set[str]:
@@ -200,6 +202,7 @@ def computed(kind: str, params: tuple[str, ...]) -> str | None:
         "argument-type": param,
         "item": item,
         "list": item and f"{item}[]",
+        "flat": item and element(item) and f"{element(item)}[]",
         "array": f"{param}[]",
     }[found[1]]
 
@@ -210,7 +213,7 @@ def generic_result(described: dict[Overload, str], known: set[str]) -> str | Non
         return None
     if len(fixed) == 1:
         return canonical(fixed.pop(), known)
-    kinds = [f"@{kind}({k})" for k in (0, 1) for kind in ("argument-type", "list", "item", "array")]
+    kinds = [f"@{kind}({k})" for k in (0, 1) for kind in ("argument-type", "list", "item", "flat", "array")]
     return next(
         (
             kind
@@ -417,7 +420,11 @@ def _example_call(call: Overload) -> str:
 
 def _nullability(conn: duckdb.DuckDBPyConnection, calls: list[Overload]) -> str:
     measure = _of_aggregate if calls[0].kind == "aggregate" else _of_scalar
-    found = {measure(conn, call) for call in calls} - {None}
+    measured = {call: measure(conn, call) for call in calls}
+    found = set(measured.values()) - {None}
+    alone = all(len(call.params) == 1 for call, nulls in measured.items() if nulls == "strict")
+    if alone and found == {"strict", "leading(1)"}:
+        return "leading(1)"
     return str(found.pop()) if len(found) == 1 else "nullable"
 
 
@@ -436,15 +443,21 @@ def _of_scalar(conn: duckdb.DuckDBPyConnection, call: Overload) -> str | None:
         return None
     if not valued or MAY_FIND_NOTHING.search(call.name):
         return "nullable"
-    nulls = [_null(p) for p in call.params]
-    if nulls and _has_value(conn, call.name, nulls) is False:
-        return "strict"
-    one_null = [
-        [_null(p) if i == at else literal(p) for i, p in enumerate(call.params)]
+    given = [
+        _has_value(
+            conn,
+            call.name,
+            [_null(p) if i == at else literal(p) for i, p in enumerate(call.params)],
+        )
         for at in range(len(call.params))
     ]
-    given = {_has_value(conn, call.name, args) for args in [nulls, *one_null]}
-    return "nullable" if False in given else "non-null"
+    leading = len(list(itertools.takewhile(lambda has_value: has_value is False, given)))
+    if False in given[leading:]:
+        return "strict" if True not in given else "nullable"
+    if not leading:
+        nulls = [_null(p) for p in call.params]
+        return "nullable" if _has_value(conn, call.name, nulls) is False else "non-null"
+    return f"leading({leading})" if True in given else "strict"
 
 
 def _gives_value(conn: duckdb.DuckDBPyConnection, call: Overload) -> bool | None:
@@ -522,6 +535,7 @@ def _result_text(result: str) -> str:
         "item": f"the element type of {argument}",
         "list": f"a list of the elements of {argument}",
         "array": f"a list of the type of {argument}",
+        "flat": f"a list of what the lists in {argument} hold",
     }[kind[1]]
 
 

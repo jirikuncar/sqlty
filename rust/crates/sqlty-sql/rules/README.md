@@ -148,6 +148,7 @@ argument `k`, counting from 0:
 | `@array(k)` | An array of argument `k`'s type (`ARRAY_AGG`) |
 | `@list(k)` | A list of argument `k`'s elements, whether it is a list or a fixed-size array (DuckDB `list_sort`) |
 | `@item(k)` | The element type of list `k` (`list_max`) |
+| `@flat(k)` | The element type of list `k`, a list also when it is a fixed-size array (`flatten`) |
 | `@lists` | A list of the common element type of every list argument (`list_concat`) |
 | `@list-with(k)` | `@lists`, where argument `k` is one element (`list_append`) |
 | `@elements` | A list of the arguments' common type, as `[a, b]` has (`list_value`) |

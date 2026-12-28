@@ -364,10 +364,12 @@ def scaling_queries(parts: int) -> dict[str, str]:
     where = terms("c# IS NULL", range(half)) + terms("c# = 1", range(half, parts))
     compared = "c0 = 1" + " = true" * parts
     proven = " + ".join(["c0"] * parts)
+    fields = ", ".join(terms("s.c#", range(parts)))
     joins = " ".join(f"JOIN chain t{i} ON t{i}.id = t{i - 1}.next" for i in range(1, parts))
     return {
         "joins": f"SELECT SUM(t0.next) FROM chain t0 {joins}",
         "facts": f"SELECT {columns} FROM wide WHERE {' AND '.join(where)}",
+        "struct_fields": f"SELECT {fields} FROM structs",
         "rollup": f"SELECT {columns} FROM wide GROUP BY ROLLUP ({columns})",
         "compared": f"SELECT {compared} FROM wide WHERE ({compared}) IS NOT NULL",
         "proven": f"SELECT {proven} FROM wide WHERE ({proven}) IS NOT NULL",
@@ -407,7 +409,11 @@ def scaling_checks(arg: str) -> None:
     name, parts, calls = arg.split(",")
     columns = ", ".join(f"c{i} INT" for i in range(4 * SCALING_PARTS))
     schema = f"CREATE TABLE wide ({columns}); CREATE TABLE chain (id INT PRIMARY KEY, next INT);"
-    settings = core.Settings(schema_sql=core.load_schema(schema))
+    dialect = "duckdb" if name == "struct_fields" else "postgres"
+    if dialect == "duckdb":
+        fields = ", ".join(terms("c# INT", range(int(parts))))
+        schema = f"CREATE TABLE structs (s STRUCT({fields}) NOT NULL)"
+    settings = core.Settings(schema_sql=core.load_schema(schema, dialect=dialect), dialect=dialect)
     module = core.rewrite_source(scaling_modules(int(parts))[name], settings)
     for _ in range(int(calls)):
         core.check_source(module, settings)

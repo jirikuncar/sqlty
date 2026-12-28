@@ -76,17 +76,17 @@ CREATE TABLE z (
     ll INTEGER[][] NOT NULL, a INTEGER[3] NOT NULL, s SMALLINT NOT NULL, x DOUBLE NOT NULL,
     m MAP(VARCHAR, INTEGER) NOT NULL, mn MAP(VARCHAR, INTEGER), name VARCHAR NOT NULL,
     note VARCHAR, st STRUCT(a INTEGER, b STRUCT(c VARCHAR), "a b" INTEGER) NOT NULL,
-    stn STRUCT(a INTEGER)
+    stn STRUCT(a INTEGER), aa INTEGER[2][] NOT NULL, n INTEGER
 );
 """
 NESTED_ROWS = """
 INSERT INTO z VALUES
     (1, [3, 1], [2], ['b', 'a'], [[1], [2, 3]], [1, 2, 3], 4, 1.5, MAP {'k': 1},
-     MAP {'k': 1}, 'n', 'o', {'a': 1, 'b': {'c': 'x'}, 'a b': 2}, {'a': 1}),
+     MAP {'k': 1}, 'n', 'o', {'a': 1, 'b': {'c': 'x'}, 'a b': 2}, {'a': 1}, [[1, 2]], 1),
     (2, [], NULL, [], [], [1, 2, 3], 4, 1.5, MAP {}, NULL, 'n', NULL,
-     {'a': NULL, 'b': NULL, 'a b': NULL}, NULL),
+     {'a': NULL, 'b': NULL, 'a b': NULL}, NULL, [], NULL),
     (3, [NULL], [], [NULL], [NULL], [NULL, NULL, NULL], 4, 1.5, MAP {'k': NULL},
-     MAP {'k': NULL}, 'n', NULL, {'a': 1, 'b': {'c': NULL}, 'a b': 2}, {'a': NULL})
+     MAP {'k': NULL}, 'n', NULL, {'a': 1, 'b': {'c': NULL}, 'a b': 2}, {'a': NULL}, [NULL], 1)
 """
 NESTED = """
 list_reverse(l); array_reverse(a); list_sort(ln); list_distinct(v); list_slice(l, 1, 2)
@@ -95,7 +95,9 @@ len(ln); array_length(l); list_grade_up(l); list_element(l, 1); list_extract(v, 
 list_position(l, 1); list_max(l); list_min(v); list_value(1, 2); list_value(1, 2.5)
 list_value(s, 1); list_value(a, a); flatten(ll); flatten([l]); list_append(l, 1)
 list_append(l, x); list_append(ln, 1); list_prepend(x, l); list_concat(ln, l); list_concat(a, a)
-list_concat(l, NULL); list_intersect(ln, l); list_has_any(l, ln); array_pop_back(a)
+list_concat(l, NULL); list_intersect(ln, l); list_intersect(l, ln); l[NULL:2]; l[1:NULL]
+flatten(aa); list_append(aa, [1, 2]); list_prepend([1, 2], aa); list_concat(aa, aa)
+row(st, 1); element_at(m, note); list_has_any(l, ln); array_pop_back(a)
 map_keys(m); map_keys(mn); map_values(m); element_at(m, 'k'); element_at(mn, 'k'); m['k']; m['x']
 map_extract_value(m, 'k'); map_contains(mn, 'k'); st.a; z.st.a; st.b.c; st['a']; st['a b']
 stn.a; struct_extract(st, 'a'); struct_extract_at(st, 1); struct_keys(st); {'x': 1, 'y': name}
@@ -105,7 +107,7 @@ current_user(); today(); uuid(); version(); current_database(); current_schema()
 """
 AGGREGATES = """
 arg_max(name, id); arg_min(note, id); arg_max(name, note); any_value(name); any_value(note)
-first(note); last(name); mode(note); mode(name); list(note); array_agg(name); list(l)
+arg_max_null(note, id); arg_min_nulls_last(note, id); first(note); last(note); last(name); mode(note); mode(name); list(note); array_agg(name); list(l)
 max(x, 3); min(note, 2); arg_max(name, id, 2); max(x); max(note); max(l); kurtosis(x); entropy(note)
 approx_top_k(note, 2); string_agg(note, ','); listagg(name, ','); count(note); stddev_samp(x)
 """
@@ -195,6 +197,23 @@ def test_generic_aggregates_match_duckdb(nested, call: str) -> None:
     _assert_typed_as_duckdb(nested, f"SELECT id, {call} FROM z GROUP BY id")
     _assert_typed_as_duckdb(nested, f"SELECT {call} FROM z")
     _assert_typed_as_duckdb(nested, f"SELECT {call} FROM z WHERE false")
+    _assert_typed_as_duckdb(
+        nested, f"SELECT {call} FROM z GROUP BY s HAVING max(note) IS NOT NULL"
+    )
+
+
+PROVING = """
+list_intersect(l, ln); array_intersect(ln, l); element_at(m, note); map_extract(m, note)
+map_contains_entry(m, note, 1); list_resize(l, n); array_resize(ln, n); cast_to_type(n, note)
+string_split(name, note); parse_filename(note, true); list_slice(ln, n, 2); list_slice(l, 1, n)
+map_keys(mn); map_values(mn); list_contains(ln, n); repeat(note, n)
+"""
+
+
+@pytest.mark.parametrize("column", ["ln", "n", "note", "mn"])
+@pytest.mark.parametrize("call", _calls(PROVING))
+def test_a_filter_proves_no_more_than_duckdb(nested, call: str, column: str) -> None:
+    _assert_typed_as_duckdb(nested, f"SELECT {column} FROM z WHERE {call} IS NOT NULL")
 
 
 def _script(path: str) -> ModuleType:

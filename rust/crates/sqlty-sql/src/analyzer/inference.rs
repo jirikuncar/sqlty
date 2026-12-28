@@ -194,6 +194,7 @@ pub(crate) enum Returns {
 pub(crate) enum Nested {
     List(usize),
     Item(usize),
+    Flat(usize),
     Lists,
     ListWith(usize),
     Elements,

@@ -219,7 +219,7 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-const FUNCTION_RESULTS: [(&str, &str); 40] = [
+const FUNCTION_RESULTS: [(&str, &str); 41] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
     ("@code", "FunctionType::Code"),
@@ -273,6 +273,10 @@ const FUNCTION_RESULTS: [(&str, &str); 40] = [
     (
         "@list(k)",
         "FunctionType::Returns(Returns::Nested(Nested::List({})))",
+    ),
+    (
+        "@flat(k)",
+        "FunctionType::Returns(Returns::Nested(Nested::Flat({})))",
     ),
     (
         "@item(k)",

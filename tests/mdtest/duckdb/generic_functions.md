@@ -17,6 +17,7 @@ CREATE TABLE t (
     st STRUCT(a INT, b STRUCT(c VARCHAR)) NOT NULL, m MAP(VARCHAR, INT) NOT NULL,
     x DOUBLE NOT NULL, name VARCHAR NOT NULL, note VARCHAR, made TIMESTAMP NOT NULL, seen TIMESTAMP
 );
+CREATE TABLE w (l INTEGER[] NOT NULL, pairs INTEGER[2][] NOT NULL);
 CREATE TABLE u ("user" INT NOT NULL, current_user INT NOT NULL);
 ```
 
@@ -204,6 +205,67 @@ SELECT user, current_user FROM u
 -- columns: current_user: int (INT)
 ```
 
+## An alias named like a session macro wins
+
+```sql
+SELECT 1 AS "user", user, current_user AS cu, (SELECT user) AS s FROM t
+-- columns: user: int (INT)
+-- columns: user: None (None)
+-- columns: cu: str (VARCHAR)
+-- columns: s: str (VARCHAR)
+```
+
+## A NULL argument that does not give NULL proves nothing
+
+```sql
+SELECT n FROM t WHERE list_intersect(l, n) IS NOT NULL
+-- columns: n: list[int] | None (ARRAY<INT>)
+
+SELECT note FROM t WHERE element_at(m, note) IS NOT NULL
+-- columns: note: str | None (VARCHAR)
+
+SELECT n FROM t WHERE list_reverse(n) IS NOT NULL
+-- columns: n: list[int] (ARRAY<INT>)
+```
+
+## HAVING proves a value in a group, not in each row
+
+```sql
+SELECT last(note) AS l, arg_max_null(note, made) AS a, max(note) AS m FROM t GROUP BY made HAVING max(note) IS NOT NULL
+-- columns: l: str | None (VARCHAR)
+-- columns: a: str | None (VARCHAR)
+-- columns: m: str (VARCHAR)
+
+SELECT last(note) AS l FROM t WHERE note IS NOT NULL GROUP BY made HAVING count(*) > 1
+-- columns: l: str (VARCHAR)
+```
+
+## Lists of fixed-size arrays
+
+```sql
+SELECT flatten(pairs) AS f, list_append(pairs, [1, 2]) AS a, list_concat([l], pairs) AS c FROM w
+-- columns: f: list[int] (ARRAY<INT>)
+-- columns: a: list[tuple[int, ...]] (ARRAY<ARRAY<INT>[2]>)
+-- columns: c: list[tuple[int, ...]] (ARRAY<ARRAY<INT>[2]>)
+```
+
+## A slice with a NULL bound is NULL
+
+```sql
+SELECT l[NULL:2] AS a, l[1:NULL] AS b, l[:2] AS c FROM t
+-- columns: a: list[int] | None (ARRAY<INT>)
+-- columns: b: list[int] | None (ARRAY<INT>)
+-- columns: c: list[int] (ARRAY<INT>)
+```
+
+## Rows of structs and empty rows
+
+```sql
+SELECT row(st, 1) AS r, row() AS e FROM t
+-- columns: r: tuple[dict[str, int | dict[str, str]], int] (ROW(STRUCT(a INT, b STRUCT(c VARCHAR)), INT))
+-- columns: e: None (ROW())
+```
+
 ## Results DuckDB computes at run time stay unknown
 
 ```sql
@@ -269,14 +331,16 @@ SELECT list_slice(l, 1, 2) AS s, array_slice(name, 1, 2) AS n, list_element(l, 1
 -- rules: n: duckdb.list.slice-string / duckdb.list.slice-string
 -- rules: e: duckdb.nested.subscript / duckdb.nested.subscript
 
-SELECT map_keys(m) AS k, map_values(m) AS v, row(1, 2) AS r, struct_pack(x := 1) AS p FROM t
+SELECT map_keys(m) AS k, map_values(m) AS v, element_at(m, 'k') AS ea, row(1, 2) AS r, struct_pack(x := 1) AS p FROM t
 -- rules: k: duckdb.nested.map-keys / duckdb.nested.map-keys
 -- rules: v: duckdb.nested.map-values / duckdb.nested.map-values
+-- rules: ea: duckdb.nested.map-extract / duckdb.nested.map-extract
 -- rules: r: duckdb.nested.row / duckdb.nested.row
 -- rules: p: duckdb.nested.struct-pack / duckdb.nested.struct-pack
 
-SELECT max(x) AS m, arg_max(name, made) AS a, mode(name) AS o FROM t
+SELECT max(x) AS m, arg_max(name, made) AS a, arg_max_null(name, made) AS an, mode(name) AS o FROM t
 -- rules: m: duckdb.aggregate.extreme / duckdb.aggregate.extreme
 -- rules: a: duckdb.aggregate.arg-extreme / duckdb.aggregate.arg-extreme
+-- rules: an: duckdb.aggregate.arg-extreme-null / duckdb.aggregate.arg-extreme-null
 -- rules: o: duckdb.aggregate.mode / duckdb.aggregate.mode
 ```

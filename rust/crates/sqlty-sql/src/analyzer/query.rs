@@ -359,6 +359,7 @@ impl<'a> Analyzer<'a> {
             }
         }
         analyzer.facts = analyzer.select_facts(select, &scope);
+        analyzer.rename_calls(&aliases(select));
         let keyword = select.select_token.0.span.start;
         let columns = analyzer.projection(
             &select.projection,

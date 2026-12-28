@@ -1130,6 +1130,15 @@ impl<'a> Analyzer<'a> {
         for access in chain {
             result = match access {
                 AccessExpr::Subscript(Subscript::Index { .. }) => Nullability::Nullable,
+                AccessExpr::Subscript(Subscript::Slice {
+                    lower_bound,
+                    upper_bound,
+                    ..
+                }) if self.dialect == DUCKDB => {
+                    let bounds = lower_bound.iter().chain(upper_bound);
+                    let bounds = bounds.map(|bound| self.nullability(bound, scope, facts));
+                    any_nullable(bounds.chain([result]))
+                }
                 AccessExpr::Subscript(Subscript::Slice { .. }) => result,
                 AccessExpr::Dot(_) => Nullability::Nullable,
             };
@@ -1267,7 +1276,7 @@ impl<'a> Analyzer<'a> {
                         return all_nullable(args.iter().map(|arg| of(arg)));
                     }
                     FunctionNullability::Group | FunctionNullability::Rows => {
-                        let rows = facts.ungrouped_rows();
+                        let rows = facts.every_row();
                         let valued = rule.nullability == FunctionNullability::Rows;
                         let of = |arg: &&Expr| self.nullability(arg, scope, &rows);
                         return match (may_be_empty(func, facts), valued) {

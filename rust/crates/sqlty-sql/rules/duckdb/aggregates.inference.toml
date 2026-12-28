@@ -68,10 +68,6 @@ functions = [
     "ARGMIN",
     "MAX_BY",
     "MIN_BY",
-    "ARG_MAX_NULLS_LAST",
-    "ARG_MIN_NULLS_LAST",
-    "ARG_MAX_NULL",
-    "ARG_MIN_NULL",
 ]
 dialects = ["duckdb"]
 type = "@counted(2)"
@@ -80,6 +76,17 @@ reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (arg_max(arg, 
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "The value in the row with the extreme, or with a count a list of them; NULL when no row holds both."
+
+[[function]]
+id = "duckdb.aggregate.arg-extreme-null"
+functions = ["ARG_MAX_NULL", "ARG_MIN_NULL", "ARG_MAX_NULLS_LAST", "ARG_MIN_NULLS_LAST"]
+dialects = ["duckdb"]
+type = "@counted(2)"
+nullability = "nullable"
+reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (arg_max_null(arg, val): like arg_max, but does not ignore NULL values)"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The value in the row with the extreme, which may be NULL there."
 
 [[function]]
 id = "duckdb.aggregate.mode"

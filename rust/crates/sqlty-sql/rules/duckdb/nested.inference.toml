@@ -31,14 +31,25 @@ reasoning = "The keys are a list of the map's key type."
 
 [[function]]
 id = "duckdb.nested.map-values"
-functions = ["MAP_VALUES", "MAP_EXTRACT", "ELEMENT_AT"]
+function = "MAP_VALUES"
 dialects = ["duckdb"]
 type = "@map-values(0)"
 nullability = "strict"
-reference.duckdb = "DuckDB 2.0 documentation, Map Functions (map_values(map): all values; element_at(map, key): the value for the key, or an empty list)"
+reference.duckdb = "DuckDB 2.0 documentation, Map Functions (map_values(map): all values in the map)"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
-reasoning = "The values found are a list of the map's value type, an empty one for a missing key."
+reasoning = "The values are a list of the map's value type."
+
+[[function]]
+id = "duckdb.nested.map-extract"
+functions = ["MAP_EXTRACT", "ELEMENT_AT"]
+dialects = ["duckdb"]
+type = "@map-values(0)"
+nullability = "leading(1)"
+reference.duckdb = "DuckDB 2.0 documentation, Map Functions (element_at(map, key): the value for the key, or an empty list)"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "The value found is in a list of the map's value type, an empty one for a missing or NULL key."
 
 [[function]]
 id = "duckdb.nested.row"
