@@ -85,6 +85,9 @@ Of those that fit the same part of the SQL, the first is reported:
     - `<default>` is a default partition that can hold rows and has no validated `CHECK` on the partition key
 - `ALTER TABLE <table> VALIDATE CONSTRAINT <constraint>`
     - the transaction already holds a lock on the table that blocks writes
+    - a migration tool opened the transaction
+- `ALTER TABLE <table> VALIDATE CONSTRAINT <constraint>`
+    - the transaction already holds a lock on the table that blocks writes
 
 <!-- /generated:patterns -->
 
