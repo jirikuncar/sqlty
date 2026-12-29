@@ -13,6 +13,7 @@
 
 pub mod aliases;
 pub mod compat;
+pub mod converted;
 pub mod extract;
 pub mod generic;
 pub mod info;

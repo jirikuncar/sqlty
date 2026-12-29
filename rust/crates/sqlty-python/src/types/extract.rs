@@ -5,9 +5,10 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use ruff_python_ast::{Expr, Operator, Stmt, StmtClassDef, TypeParam};
+use ruff_python_ast::{Expr, Operator, Stmt, StmtClassDef, StmtFunctionDef, TypeParam};
 use ruff_text_size::Ranged;
 
+use super::converted::Converted;
 use super::info::{Annotation, Dict, Kind, TypeInfo};
 use super::pydantic::{is_strict_name, Known};
 use super::resolve::{
@@ -36,6 +37,7 @@ pub enum Item<'a> {
         value: &'a Expr,
     },
     Class(&'a StmtClassDef),
+    Method(&'a StmtFunctionDef),
 }
 
 /// A class definition, or the class a functional `TypedDict(...)` / `NamedTuple(...)`
@@ -88,7 +90,14 @@ impl<'a> ClassNode<'a> {
         })
     }
 
-    fn fields(&self) -> impl Iterator<Item = (&str, &'a Expr, Option<&'a Expr>)> + '_ {
+    pub(super) fn methods(&self) -> impl Iterator<Item = &'a StmtFunctionDef> + '_ {
+        self.body.iter().filter_map(|item| match item {
+            Item::Method(node) => Some(*node),
+            _ => None,
+        })
+    }
+
+    pub(super) fn fields(&self) -> impl Iterator<Item = (&str, &'a Expr, Option<&'a Expr>)> + '_ {
         self.body.iter().filter_map(|item| match item {
             Item::Field {
                 name,
@@ -132,6 +141,7 @@ fn item(stmt: &Stmt) -> Option<Item<'_>> {
             value: &node.value,
         }),
         Stmt::ClassDef(node) => Some(Item::Class(node)),
+        Stmt::FunctionDef(node) => Some(Item::Method(node)),
         _ => None,
     }
 }
@@ -255,7 +265,7 @@ fn is_const_true(expr: Option<&Expr>) -> bool {
     matches!(expr, Some(Expr::BooleanLiteral(value)) if value.value)
 }
 
-fn is_const_false(expr: Option<&Expr>) -> bool {
+pub(super) fn is_const_false(expr: Option<&Expr>) -> bool {
     matches!(expr, Some(Expr::BooleanLiteral(value)) if !value.value)
 }
 
@@ -1055,6 +1065,7 @@ pub fn extract_type_definitions(
             opaque: BTreeSet::new(),
             allows_extra: kind == Kind::Protocol,
             lax: BTreeSet::new(),
+            converted: Converted::read(node, &parents, source, index),
             annotations: Dict::new(),
             aliases: Arc::clone(aliases),
             module: module.map(str::to_string),

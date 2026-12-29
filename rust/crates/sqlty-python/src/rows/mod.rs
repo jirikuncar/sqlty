@@ -1136,6 +1136,9 @@ impl Structural<'_> {
         source: &str,
         item: &str,
     ) -> Vec<Finding> {
+        if self.takes.is_none() && info.validated() && info.converted.contains(field) {
+            return Vec::new();
+        }
         let annotation = info.annotations.get(field);
         let composite = column
             .sql_type
@@ -1227,6 +1230,7 @@ impl Structural<'_> {
                 defs: self.defs,
                 aliases: &info.aliases,
                 lax: info.kind == Kind::BaseModel && info.lax.contains(field),
+                validated: info.validated(),
             },
             self.rules,
         ));
@@ -1374,6 +1378,7 @@ pub(crate) fn value_diagnostics(
                 defs,
                 aliases: &shape.aliases,
                 lax: false,
+                validated: false,
             },
             rules,
         ));

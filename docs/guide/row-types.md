@@ -502,6 +502,26 @@ ok = SQL[Totals]("--sql\nSELECT sum(id::BIGINT) AS total FROM users")
 bad = SQL[StrictTotals]("--sql\nSELECT sum(id::BIGINT) AS total, sum(id::BIGINT) AS count FROM users")
 ```
 
+A field a validator converts first (`BeforeValidator`, `PlainValidator`, `WrapValidator`, or
+`@field_validator` and `@model_validator` with their `mode`) can take any column, so its type
+and nullability are not checked:
+
+```python
+from typing import Annotated
+
+from pydantic import BaseModel, BeforeValidator
+
+from sqlty import SQL
+
+
+class Clock(BaseModel):
+    at: Annotated[str, BeforeValidator(str)]
+
+
+# error:
+q = SQL[Clock]("--sql\nSELECT now() AS at")
+```
+
 ## Pydantic types
 
 ```python

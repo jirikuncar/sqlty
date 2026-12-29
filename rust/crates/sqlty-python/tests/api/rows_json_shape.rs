@@ -14,6 +14,7 @@ fn problems(shape: &JsonShape, annotation: &str) -> Vec<String> {
         defs: &Dict::new(),
         aliases: &TypingAliases::default(),
         lax: false,
+        validated: false,
     };
     json_problems(shape, &annotation, &ctx, "")
 }

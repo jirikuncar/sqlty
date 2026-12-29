@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use ruff_python_ast::Expr;
 
+use super::converted::Converted;
 use super::ty::Ty;
 
 /// A Python `dict` with `str` keys: insertion order, a key set again keeps its place.
@@ -127,7 +128,8 @@ impl Annotation {
 /// known and `allows_extra` whether it keeps undeclared columns. `lax` names the fields
 /// that accept lax-mode conversions. `annotations` holds each field's annotation,
 /// qualifiers stripped and `| None` kept. `coerced` is `field_types` as a Pydantic
-/// validator reads a row that is not Pydantic's (`coerce-row-types`).
+/// validator reads a row that is not Pydantic's (`coerce-row-types`). `converted` names the
+/// fields a validator converts before their type is checked.
 #[derive(Clone)]
 pub struct TypeInfo {
     pub name: String,
@@ -147,6 +149,7 @@ pub struct TypeInfo {
     pub opaque: BTreeSet<String>,
     pub allows_extra: bool,
     pub lax: BTreeSet<String>,
+    pub converted: Converted,
     pub annotations: Dict<Annotation>,
     pub aliases: Arc<TypingAliases>,
     pub module: Option<String>,
@@ -182,6 +185,11 @@ impl TypeInfo {
                 .collect();
         }
         vec![field]
+    }
+
+    /// Whether Pydantic validates the rows read into the type.
+    pub fn validated(&self) -> bool {
+        self.coerced.is_none() && self.kind != Kind::Protocol
     }
 
     /// Whether columns match keys by name (closed or `extra_items` `TypedDict`).

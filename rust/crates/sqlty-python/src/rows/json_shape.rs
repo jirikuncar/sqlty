@@ -42,12 +42,14 @@ const MAX_PROBLEMS: usize = 3;
 const MAX_DEPTH: usize = 32;
 
 /// What an annotation is read with: the user types of the file, its typing names, and
-/// whether the field takes what Pydantic converts in lax mode.
+/// whether the field takes what Pydantic converts in lax mode and whether Pydantic
+/// validates the row.
 #[derive(Clone, Copy)]
 pub struct Context<'a> {
     pub defs: &'a Dict<Arc<TypeInfo>>,
     pub aliases: &'a TypingAliases,
     pub lax: bool,
+    pub validated: bool,
 }
 
 enum Member {
@@ -392,7 +394,11 @@ fn check_row_type(
                 &format!("is required by {} but the query may omit it", info.name),
             ));
         }
-        if let Some(annotation) = info.annotations.get(key) {
+        if let Some(annotation) = info
+            .annotations
+            .get(key)
+            .filter(|_| !(ctx.validated && info.converted.contains(key)))
+        {
             let inner = Context {
                 defs: ctx.defs,
                 aliases,
@@ -401,6 +407,7 @@ fn check_row_type(
                 } else {
                     ctx.lax
                 },
+                validated: ctx.validated,
             };
             check(&field.value, annotation, &location, &inner, out, depth + 1);
         }
