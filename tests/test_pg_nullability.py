@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import tomllib
 from pathlib import Path
 
@@ -49,9 +48,9 @@ def test_follows_the_rule(origin: str, server_type: str, query: str) -> None:
 
 
 @pytest.mark.pg
-@pytest.mark.skipif(not os.environ.get("SQLTY_PG_DSN"), reason="SQLTY_PG_DSN not set")
-def test_the_server_agrees() -> None:
-    psycopg = pytest.importorskip("psycopg")
+def test_the_server_agrees(postgres_dsn: str) -> None:
+    import psycopg
+
     from scripts.refresh_pg_types import type_names
 
     given = FIXTURE["arguments"]
@@ -60,7 +59,7 @@ def test_the_server_agrees() -> None:
         for name, value in given.items()
     }
     wrong: list[str] = []
-    with psycopg.connect(os.environ["SQLTY_PG_DSN"]) as conn:
+    with psycopg.connect(postgres_dsn) as conn:
         conn.execute("CREATE SCHEMA nullability")
         conn.execute("SET LOCAL search_path = nullability")
         conn.execute(FIXTURE["schema"])
