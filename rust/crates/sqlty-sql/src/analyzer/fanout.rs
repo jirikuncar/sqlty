@@ -105,10 +105,7 @@ impl Analyzer<'_> {
             keys
         });
         let tied = LazyCell::new(|| Joins::new(&graph, &tied_keys, &ties));
-        let known = || match ties.is_empty() {
-            true => &joins,
-            false => &*tied,
-        };
+        let tied = || (!ties.is_empty()).then(|| &*tied);
         let grouped: Vec<(usize, String)> = match &select.group_by {
             GroupByExpr::Expressions(keys, _) => keys
                 .iter()
@@ -128,10 +125,7 @@ impl Analyzer<'_> {
             }
             let repeated: Option<Vec<(usize, usize)>> = nodes
                 .iter()
-                .map(|&node| {
-                    joins.multiplier(node)?;
-                    Some((node, known().multiplier(node)?))
-                })
+                .map(|&node| Some((node, joins.multiplier(node, &tied)?)))
                 .collect();
             let Some(&(node, by)) = repeated.as_ref().and_then(|found| found.first()) else {
                 continue;
@@ -148,7 +142,7 @@ impl Analyzer<'_> {
                 ),
             );
         }
-        if let Some((from, a, b)) = joins.chasm().and_then(|_| known().chasm()) {
+        if let Some((from, a, b)) = joins.chasm(&tied) {
             self.diag.record(
                 Rule::ChasmJoin,
                 format!(
@@ -460,6 +454,7 @@ struct Joins<'a> {
     reachable: Vec<usize>,
     reached: Vec<OnceCell<FxHashSet<usize>>>,
     closures: Vec<OnceCell<Closure>>,
+    fans: Vec<OnceCell<Vec<usize>>>,
 }
 
 impl<'a> Joins<'a> {
@@ -474,6 +469,7 @@ impl<'a> Joins<'a> {
             reachable: Vec::new(),
             reached: vec![OnceCell::new(); graph.keys.len()],
             closures: vec![OnceCell::new(); graph.keys.len()],
+            fans: vec![OnceCell::new(); graph.keys.len()],
         };
         for column in &graph.fixed {
             joins.add_direct(&[], column);
@@ -614,6 +610,11 @@ impl<'a> Joins<'a> {
             .collect()
     }
 
+    fn fans(&self, a: usize) -> &[usize] {
+        let fans = self.fans.get(a);
+        fans.map_or(&[], |fans| fans.get_or_init(|| self.repeating(a)))
+    }
+
     fn unproven(&self) -> Vec<(usize, usize)> {
         (0..self.keys.len())
             .flat_map(|a| {
@@ -660,12 +661,20 @@ impl<'a> Joins<'a> {
         }
     }
 
-    fn multiplier(&self, a: usize) -> Option<usize> {
+    fn multiplier<'t>(&self, a: usize, tied: &impl Fn() -> Option<&'t Joins<'t>>) -> Option<usize> {
         let closure = self.closure(a)?;
-        (closure.order.iter())
-            .flat_map(|&x| self.repeating(x).into_iter().map(move |y| (x, y)))
-            .find(|&(x, y)| !closure.nodes.contains(&y) && self.many(x, y))
-            .map(|(_, y)| y)
+        let fans = |x: &usize| {
+            let (x, fans) = (*x, self.fans(*x).iter().copied());
+            fans.filter(move |y| !closure.nodes.contains(y) && self.many(x, *y))
+        };
+        let first = closure.order.iter().flat_map(fans).next()?;
+        let Some(tied) = tied() else {
+            return Some(first);
+        };
+        let mut reached: Vec<usize> = tied.reached(a)?.iter().copied().collect();
+        reached.sort_unstable();
+        let order = closure.order.iter().chain(&reached);
+        order.flat_map(fans).find(|&y| !tied.one(a, y))
     }
 
     fn apart(&self, a: usize, b: usize) -> bool {
@@ -673,9 +682,13 @@ impl<'a> Joins<'a> {
             .is_some_and(|closure| !closure.nodes.contains(&b))
     }
 
-    fn chasm(&self) -> Option<(usize, usize, usize)> {
+    fn chasm<'t>(
+        &self,
+        tied: &impl Fn() -> Option<&'t Joins<'t>>,
+    ) -> Option<(usize, usize, usize)> {
+        let one = |a, b| tied().is_some_and(|tied| tied.one(a, b));
         (0..self.keys.len()).find_map(|x| {
-            let mut fans = self.repeating(x);
+            let mut fans = self.fans(x).to_vec();
             if fans.len() < 2 {
                 return None;
             }
@@ -683,7 +696,8 @@ impl<'a> Joins<'a> {
             fans.iter().enumerate().find_map(|(i, &a)| {
                 fans.iter()
                     .skip(i + 1)
-                    .find(|&&b| self.apart(a, b) && self.apart(b, a))
+                    .filter(|&&b| self.apart(a, b) && self.apart(b, a))
+                    .find(|&&b| !one(a, b) && !one(b, a))
                     .map(|&b| (x, a, b))
             })
         })
