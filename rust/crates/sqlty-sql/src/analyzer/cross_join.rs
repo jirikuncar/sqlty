@@ -213,7 +213,7 @@ fn limited(operator: &JoinOperator, left: Range<usize>, end: usize) -> Range<usi
     }
 }
 
-fn correlated(factor: &TableFactor) -> bool {
+pub(super) fn correlated(factor: &TableFactor) -> bool {
     let reads = |arg: &FunctionArg| matches!(arg, FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) if reads_column(expr));
     match factor {
         TableFactor::Derived { lateral, .. } => *lateral,

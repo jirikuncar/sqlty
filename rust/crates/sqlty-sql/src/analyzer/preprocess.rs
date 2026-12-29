@@ -13,9 +13,11 @@ use sqlparser::parser::{Parser, ParserError};
 use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
 use super::ast::selects_into;
+use super::cross_join::correlated;
 use super::dialect::SqlDialect;
 use super::flavor_ddl::flavored_ddl;
 use super::input::{iso_types, parser_input, respelled_words, DO_SELECT};
+use super::sources::relations;
 use super::text_names::{line_starts, offset};
 use super::tokens::has_pair;
 
@@ -195,12 +197,14 @@ fn aliased_join(factor: &mut TableFactor) {
     else {
         return;
     };
+    let from = vec![(**table_with_joins).clone()];
+    let lateral = relations(&from).any(correlated);
     let select = Select {
-        from: vec![(**table_with_joins).clone()],
+        from,
         ..SELECT_STAR.clone()
     };
     *factor = TableFactor::Derived {
-        lateral: false,
+        lateral,
         subquery: Box::new(Query {
             with: None,
             body: Box::new(SetExpr::Select(Box::new(select))),

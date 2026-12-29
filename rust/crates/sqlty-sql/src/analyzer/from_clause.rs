@@ -1,5 +1,4 @@
 use std::cell::LazyCell;
-use std::rc::Rc;
 
 use sqlparser::ast::{
     DataType, Expr, JsonTableColumn, Spanned, TableFactor, TableWithJoins, Value,
@@ -142,10 +141,15 @@ impl<'a> Analyzer<'a> {
                     scope.push(source.renamed(renames).at(written_at(factor)));
                 }
                 TableFactor::Derived {
-                    subquery, alias, ..
+                    subquery,
+                    alias,
+                    lateral,
+                    ..
                 } => {
                     let mut inner = analyzer.clone();
-                    inner.outer = Rc::new(Scope::from([&scope[..], &analyzer.outer[..]].concat()));
+                    if *lateral || !analyzer.dialect.checks_names() {
+                        inner.outer = scope.with_outer(&analyzer.outer);
+                    }
                     let before: Vec<&Expr> = ons
                         .get(read..)
                         .unwrap_or_default()
@@ -154,7 +158,7 @@ impl<'a> Analyzer<'a> {
                         .map(|(_, on)| *on)
                         .collect();
                     read += before.len();
-                    joined = analyzer.enclosed_by(joined, before, &scope, &inner.outer);
+                    joined = analyzer.enclosed_by(joined, before, &scope);
                     inner.enclosing = joined.clone();
                     inner.tenant_sink = alias.as_ref().and_then(|_| inner.tenant_sink(subquery));
                     let mut columns = inner
