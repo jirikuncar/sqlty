@@ -95,7 +95,7 @@ from .types import Maybe as Perhaps
 
 ```python
 from collections.abc import Awaitable, Callable
-from typing import Annotated, LiteralString, Optional, TypeAlias, TypeVar
+from typing import Annotated, Literal, LiteralString, Optional, TypeAlias, TypeVar
 
 import pkg.types
 from pkg import Perhaps
@@ -115,6 +115,12 @@ Typed: TypeAlias = Optional[U]
 Keyed = dict[K, U | None]
 Twice = Optional[U]
 Twice = list[U]
+Quoted: TypeAlias = "Optional[U]"
+Part = Optional["U"]
+Noted = Annotated[dict[Literal["K"], U | None], K]
+type First[A, B] = A
+type Sink[X] = Callable[[X], int]
+type Several[*Ts, A] = tuple[A | None, *Ts]
 
 def own[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Own[T]: ...
 def chain[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Chain[T]: ...
@@ -126,6 +132,9 @@ def dotted[T](query: Annotated[LiteralString, SQL], form: type[T]) -> pkg.types.
 def exported[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Perhaps[T]: ...
 def old[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Old[T]: ...
 def last[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Pair[int, T]: ...
+def quoted[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Quoted[T]: ...
+def part[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Part[T]: ...
+def noted[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Noted[T]: ...
 
 own("SELECT nickname FROM users", str)
 chain("SELECT nickname FROM users", str)
@@ -137,6 +146,9 @@ dotted("SELECT nickname FROM users", str)
 exported("SELECT nickname FROM users", str)
 old("SELECT nickname FROM users", str)
 last("SELECT nickname FROM users", str)
+quoted("SELECT nickname FROM users", str)
+part("SELECT nickname FROM users", str)
+noted("SELECT nickname FROM users", str)
 
 def first[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Pair[T, int]: ...
 def key[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Keyed[T, int]: ...
@@ -146,6 +158,9 @@ def loop[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Loop[T]: ...
 def twice[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Twice[T]: ...
 def classes[T](query: Annotated[LiteralString, SQL], form: type[T]) -> T | Missing: ...
 def argument[T](query: Annotated[LiteralString, SQL], form: type[T]) -> tuple[T, Callable[[T | None], T]]: ...
+def dropped[T](query: Annotated[LiteralString, SQL], form: type[T]) -> First[T, T | None]: ...
+def sunk[T](query: Annotated[LiteralString, SQL], form: type[T]) -> tuple[T, Sink[T | None]]: ...
+def several[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Several[int, T]: ...
 
 # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
 first("SELECT nickname FROM users", str)
@@ -170,6 +185,15 @@ classes("SELECT nickname FROM users", str)
 
 # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
 argument("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+dropped("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+sunk("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+several("SELECT nickname FROM users", str)
 ```
 
 An argument annotated with a generic alias keeps its placeholder nullable.

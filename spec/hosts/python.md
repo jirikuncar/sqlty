@@ -148,11 +148,13 @@ Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_
 r[hosts.python.sql.helper-none]
 A one-column row type of a query helper MUST admit NULL when the helper returns it with `None`:
 the type variable of its row parameter (`type[T]`) is a member of a union with `None` in the
-return annotation, as in `T | None`, `Optional[T]`, `Awaitable[T | None]` or `list[T | None]`, wherever
-it is quoted. A type alias (`r[hosts.python.types.static]`), its own or imported from a checked module, MUST
-count as the type it names, its type parameters being those of `type Maybe[T] = ...` or the
-`TypeVar`s its module defines, in the order `Maybe = Optional[U]` names them. An annotation of more than 1,000
-parts, aliases included, is read up to there.
+return annotation, as in `T | None`, `Optional[T]`, `Awaitable[T | None]` or `list[T | None]`,
+wherever it is quoted. A type alias (`r[hosts.python.types.static]`), its own or imported from a
+checked module, MUST count as the type it names, its type parameters being those of
+`type Maybe[T] = ...` or the `TypeVar`s its module defines, in the order `Maybe = Optional[U]`
+names them; the default of a parameter and an alias with a `*Ts` or `**P` parameter are not read.
+An annotation of more than 1,000 parts, aliases and each character of a quoted part included, is
+read up to there.
 A `None` beside a type that holds `T` (`list[T] | None`), an item of a `tuple[...]` row and a
 field of a row class keep their check, as does a helper whose definition is not read. Of an
 `@overload`ed helper, every overload that takes the row type MUST return it with `None`; the

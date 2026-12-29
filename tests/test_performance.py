@@ -149,3 +149,31 @@ def test_query_variables_in_one_function_scale_linearly(
     small = _check_function_seconds(tmp_path, 100, preview, query)
     large = _check_function_seconds(tmp_path, 1600, preview, query)
     assert large < 16 * small + 0.05
+
+
+def _check_alias_seconds(root, count: int, alias: str) -> float:
+    project = root / f"{alias}{count}"
+    project.mkdir()
+    (project / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
+    (project / "schema.sql").write_text("CREATE TABLE users (nickname text);\n")
+    (project / "m.py").write_text(
+        "from typing import Annotated, Literal, LiteralString, TypeVar\n\nfrom sqlty import SQL\n\n"
+        'U = TypeVar("U")\n'
+        f"Big = {alias.format(', '.join('1' * count))}\n"
+        "def fetch[T](query: Annotated[LiteralString, SQL], form: type[T]) -> "
+        f"tuple[{'Big[T], ' * (count // 8)}T]: ...\n"
+        + 'fetch("SELECT nickname FROM users", str)\n' * (count // 8)
+    )
+    best = float("inf")
+    for _ in range(2):
+        start = time.perf_counter()
+        assert _core.cli(["sqlty", "check", "-q", str(project)]) == 1
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+@pytest.mark.parametrize("alias", ["Literal[{}]", "tuple[{}]", "'tuple[{}]'"])
+def test_aliases_in_the_return_type_of_a_helper_scale_linearly(tmp_path, alias: str) -> None:
+    small = _check_alias_seconds(tmp_path, 1000, alias)
+    large = _check_alias_seconds(tmp_path, 8000, alias)
+    assert large < 12 * small + 0.05
