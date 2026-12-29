@@ -791,12 +791,19 @@ fn joined(body: &str, customers: std::ops::Range<usize>) -> String {
 }
 
 const TIED_BODIES: &[&str] = &[
+    "SELECT x.id, x.id AS again FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x JOIN orders y ON y.id = x.order_id WHERE x.order_id = o.id",
+    "SELECT x.id FROM orders y JOIN order_items x ON y.id = x.order_id AND x.order_id = o.id",
+    "SELECT x.id FROM order_items x LEFT JOIN orders y ON y.id = x.order_id WHERE x.order_id = o.id",
     "SELECT x.id FROM order_items x WHERE x.order_id = o.id",
     "SELECT x.id FROM order_items x WHERE o.id = x.order_id AND x.amount > 1",
     "SELECT x.id FROM order_items x WHERE (x.order_id, x.amount) = ROW(o.id, 1)",
 ];
 
 const UNTIED_BODIES: &[&str] = &[
+    "SELECT x.id, generate_series(1, 2) FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.* FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x JOIN customers z ON z.id = o.id",
     "SELECT x.id FROM order_items x JOIN tags t ON o.id = t.order_id",
     "SELECT x.id FROM order_items x, tags t WHERE x.order_id = o.id",
     "SELECT DISTINCT x.amount AS id FROM order_items x WHERE x.order_id = o.id",

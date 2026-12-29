@@ -12,7 +12,7 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, equalities, is_star, strip};
-use super::cardinality::Side;
+use super::cardinality::{Side, Tie};
 use super::context::Analyzer;
 use super::functions::{function_name, is_aggregate_call};
 use super::grouping::has_aggregate;
@@ -94,10 +94,17 @@ impl Analyzer<'_> {
                 self.add_equality(equality, scope, &mut graph);
             }
         }
-        let joins = Joins::new(&graph, &[]);
-        let anchors = LazyCell::new(|| self.anchors(&select.from, scope, &graph.keys));
-        let anchored = LazyCell::new(|| Joins::new(&graph, &anchors));
-        let matched = |a, b| !anchors.is_empty() && anchored.one(a, b);
+        let joins = Joins::new(&graph, &graph.keys, &[]);
+        let ties = LazyCell::new(|| self.ties(&select.from, scope, &graph.keys));
+        let tied_keys = LazyCell::new(|| {
+            let mut keys = graph.keys.clone();
+            for Tie { side, key, .. } in ties.iter() {
+                (keys.get_mut(*side).into_iter()).for_each(|own| *own = Some(vec![key.clone()]));
+            }
+            keys
+        });
+        let tied = LazyCell::new(|| Joins::new(&graph, &tied_keys, &ties));
+        let matched = |a, b| !ties.is_empty() && tied.one(a, b);
         let grouped: Vec<(usize, String)> = match &select.group_by {
             GroupByExpr::Expressions(keys, _) => keys
                 .iter()
@@ -134,7 +141,7 @@ impl Analyzer<'_> {
                 ),
             );
         }
-        if let Some((from, a, b)) = joins.chasm() {
+        if let Some((from, a, b)) = joins.chasm(&matched) {
             self.diag.record(
                 Rule::ChasmJoin,
                 format!(
@@ -449,9 +456,9 @@ struct Joins<'a> {
 }
 
 impl<'a> Joins<'a> {
-    fn new(graph: &'a Graph, anchors: &'a [(usize, usize)]) -> Self {
+    fn new(graph: &'a Graph, keys: &'a [Option<Vec<Vec<String>>>], ties: &'a [Tie]) -> Self {
         let mut joins = Joins {
-            keys: &graph.keys,
+            keys,
             matches: Vec::new(),
             readers: vec![Vec::new(); graph.keys.len()],
             direct: Vec::new(),
@@ -472,8 +479,10 @@ impl<'a> Joins<'a> {
             (joins.neighbors.get_mut(*node).into_iter()).for_each(|near| near.extend(reads));
             joins.add(reads, *node, None);
         }
-        for (side, table) in anchors {
-            joins.add(slice::from_ref(side), *table, None);
+        for Tie { side, tables, .. } in ties {
+            for &table in tables {
+                joins.add(slice::from_ref(side), table, None);
+            }
         }
         for near in &mut joins.neighbors {
             near.sort_unstable();
@@ -657,7 +666,7 @@ impl<'a> Joins<'a> {
             .is_some_and(|closure| !closure.nodes.contains(&b))
     }
 
-    fn chasm(&self) -> Option<(usize, usize, usize)> {
+    fn chasm(&self, matched: &impl Fn(usize, usize) -> bool) -> Option<(usize, usize, usize)> {
         (0..self.keys.len()).find_map(|x| {
             let mut fans = self.repeating(x);
             if fans.len() < 2 {
@@ -667,7 +676,8 @@ impl<'a> Joins<'a> {
             fans.iter().enumerate().find_map(|(i, &a)| {
                 fans.iter()
                     .skip(i + 1)
-                    .find(|&&b| self.apart(a, b) && self.apart(b, a))
+                    .filter(|&&b| self.apart(a, b) && self.apart(b, a))
+                    .find(|&&b| !matched(a, b) && !matched(b, a))
                     .map(|&b| (x, a, b))
             })
         })

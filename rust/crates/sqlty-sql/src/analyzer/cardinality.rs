@@ -1,5 +1,5 @@
 use std::cell::LazyCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use sqlparser::ast::{
@@ -11,7 +11,7 @@ use sqlparser::ast::{
 use super::ast::{conjuncts, equalities, strip};
 use super::context::Analyzer;
 use super::dml::dml_scope;
-use super::fanout::{join_conditions, pins};
+use super::fanout::{inner_ons, join_conditions, pins};
 use super::grouping::has_aggregate;
 use super::sources::{merged_columns, relations, table_source, Scope, Source, Table};
 use super::{Inferred, SqlDialect};
@@ -70,7 +70,25 @@ pub(super) struct Side {
     pub(super) node: usize,
 }
 
+pub(super) struct Tie {
+    pub(super) side: usize,
+    pub(super) key: Vec<String>,
+    pub(super) tables: Vec<usize>,
+}
+
+type Equated = BTreeSet<(usize, String)>;
+
 type Scoped<'a> = fn(&Analyzer<'a>, &Select) -> Inferred<Option<(Analyzer<'a>, Scope)>>;
+
+fn keyed_tables(columns: &Equated, keys: &[Option<Vec<Vec<String>>>]) -> Vec<usize> {
+    let nodes: BTreeSet<usize> = columns.iter().map(|(node, _)| *node).collect();
+    let is_keyed = |&node: &usize| {
+        let is_equated = |name: &String| columns.contains(&(node, name.clone()));
+        let mut keys = keys.get(node).into_iter().flatten().flatten();
+        keys.any(|key| key.iter().all(is_equated))
+    };
+    nodes.into_iter().filter(is_keyed).collect()
+}
 
 impl<'a> Analyzer<'a> {
     pub(super) fn statement_rows(&self, stmt: &Statement) -> Inferred<Rows> {
@@ -129,36 +147,35 @@ impl<'a> Analyzer<'a> {
             .collect()
     }
 
-    pub(super) fn anchors(
+    pub(super) fn ties(
         &self,
         from: &[TableWithJoins],
         scope: &Scope,
         keys: &[Option<Vec<Vec<String>>>],
-    ) -> Vec<(usize, usize)> {
+    ) -> Vec<Tie> {
         let mut inside = self.correlated(scope);
         inside.diag = Diagnostics::default();
-        let mut anchors = Vec::new();
-        for (side, factor) in relations(from).enumerate() {
-            let Some(columns) = inside.equated_outside(factor, scope) else {
-                continue;
-            };
-            let nodes: BTreeSet<usize> = columns.iter().map(|(node, _)| *node).collect();
-            let anchored = |node: &usize| {
-                let keys = keys.get(*node).and_then(Option::as_ref);
-                let equated = |column: &String| columns.contains(&(*node, column.clone()));
-                *node < side
-                    && keys.is_some_and(|keys| keys.iter().any(|key| key.iter().all(equated)))
-            };
-            anchors.extend(nodes.into_iter().filter(anchored).map(|node| (side, node)));
-        }
-        anchors
+        let sides = scope.iter().zip(relations(from)).enumerate();
+        sides
+            .filter_map(|(side, (source, factor))| {
+                let columns = self.virtual_columns(source.table.named()?)?;
+                let (key, tables) = inside.tied(factor, scope, keys.get(..side)?)?;
+                let names = key.iter().map(|&at| Some(columns.get(at)?.name.clone()));
+                Some(Tie {
+                    side,
+                    key: names.collect::<Option<_>>()?,
+                    tables,
+                })
+            })
+            .collect()
     }
 
-    fn equated_outside(
+    fn tied(
         &self,
         factor: &TableFactor,
         scope: &Scope,
-    ) -> Option<BTreeSet<(usize, String)>> {
+        keys: &[Option<Vec<Vec<String>>>],
+    ) -> Option<(Vec<usize>, Vec<usize>)> {
         let TableFactor::Derived {
             lateral: true,
             subquery,
@@ -174,23 +191,72 @@ impl<'a> Analyzer<'a> {
         if subquery.with.is_some() || select.distinct.is_some() || select.group_by != ungrouped {
             return None;
         }
-        let [TableWithJoins { joins, .. }] = select.from.as_slice() else {
-            return None;
-        };
-        if !joins.is_empty() {
+        if self.set_returning_items(&select.projection) > 0 {
             return None;
         }
         let (analyzer, inner) = self.inside_scope(select)?;
-        let equated = |(left, right): (&Expr, &Expr)| {
-            let own = |expr: &Expr| analyzer.column_of(expr, &inner).is_some();
-            match (own(left), own(right)) {
-                (true, false) => analyzer.column_of(right, scope),
-                (false, true) => analyzer.column_of(left, scope),
-                _ => None,
-            }
+        let selected = analyzer.selected_columns(select, &inner)?;
+        let equated = analyzer.equated_outside(select, &inner, scope);
+        let mut tied = (equated.iter())
+            .map(|(&node, columns)| (node, keyed_tables(columns, keys)))
+            .filter(|(_, tables)| !tables.is_empty());
+        let (node, key, tables) = tied.find_map(|(node, tables)| {
+            let own = analyzer.source_keys(inner.get(node)?)?;
+            let is_selected = |key: &Vec<String>| {
+                !key.is_empty()
+                    && (key.iter()).all(|name| selected.contains_key(&(node, name.clone())))
+            };
+            Some((node, own.into_iter().find(is_selected)?, tables))
+        })?;
+        let fixed: Vec<_> = key.into_iter().map(|name| (node, name)).collect();
+        let positions = (fixed.iter())
+            .filter_map(|column| selected.get(column).copied())
+            .collect();
+        let pins = Pins {
+            fixed,
+            follows: Vec::new(),
         };
-        let conjuncts = select.selection.iter().flat_map(conjuncts);
-        Some(conjuncts.flat_map(equalities).filter_map(equated).collect())
+        let rows = analyzer.pinned(select, &[], &inner, pins);
+        (rows == Rows::AtMostOne).then_some((positions, tables))
+    }
+
+    fn selected_columns(
+        &self,
+        select: &Select,
+        scope: &Scope,
+    ) -> Option<BTreeMap<(usize, String), usize>> {
+        let mut selected = BTreeMap::new();
+        for (at, item) in select.projection.iter().enumerate() {
+            let (SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }) = item
+            else {
+                return None;
+            };
+            if let Some(column) = self.key_column(expr, scope) {
+                selected.entry(column).or_insert(at);
+            }
+        }
+        Some(selected)
+    }
+
+    fn equated_outside(
+        &self,
+        select: &Select,
+        inner: &Scope,
+        scope: &Scope,
+    ) -> BTreeMap<usize, Equated> {
+        let own = |expr: &Expr| self.column_of(expr, inner).map(|(at, _)| at);
+        let equated = |(left, right): (&Expr, &Expr)| match (own(left), own(right)) {
+            (Some(at), None) => Some((at, self.column_of(right, scope)?)),
+            (None, Some(at)) => Some((at, self.column_of(left, scope)?)),
+            _ => None,
+        };
+        let ons = inner_ons(&select.from).into_iter().map(|(_, on)| on);
+        let conjuncts = ons.chain(&select.selection).flat_map(conjuncts);
+        let mut columns: BTreeMap<usize, Equated> = BTreeMap::new();
+        for (at, column) in conjuncts.flat_map(equalities).filter_map(equated) {
+            columns.entry(at).or_default().insert(column);
+        }
+        columns
     }
 
     fn one_row_inside(&self, query: &Query) -> bool {
@@ -339,19 +405,12 @@ impl<'a> Analyzer<'a> {
         let Some((analyzer, scope)) = scoped(self, select)? else {
             return Ok(Rows::Unknown);
         };
-        Ok(analyzer.pinned(&select.from, select.selection.as_ref(), group_by, &scope))
+        Ok(analyzer.pinned(select, group_by, &scope, Pins::default()))
     }
 
-    fn pinned(
-        &self,
-        from: &[TableWithJoins],
-        selection: Option<&Expr>,
-        group_by: &[Expr],
-        scope: &Scope,
-    ) -> Rows {
-        let mut pins = Pins::default();
+    fn pinned(&self, select: &Select, group_by: &[Expr], scope: &Scope, mut pins: Pins) -> Rows {
         let mut at = 0;
-        for table in from {
+        for table in &select.from {
             let start = at;
             at += 1;
             for join in &table.joins {
@@ -386,7 +445,7 @@ impl<'a> Analyzer<'a> {
                 at += 1;
             }
         }
-        self.pin_where(selection, scope, &mut pins);
+        self.pin_where(select.selection.as_ref(), scope, &mut pins);
         self.resolve(scope, &pins, group_by)
     }
 
