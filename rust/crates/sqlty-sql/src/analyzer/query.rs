@@ -24,6 +24,7 @@ use super::json::is_null_literal;
 use super::literals::column_type;
 use super::misplaced_calls::{window_definitions, Clause};
 use super::names::{alias_name, column_name, object_name, rename_columns};
+use super::nullability::any_nullable;
 use super::params::Collector;
 use super::sources::{any_merging_join, Scope, Table};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
@@ -173,10 +174,12 @@ impl<'a> Analyzer<'a> {
                 .then(|| inner.output_key(&cte.query, &columns))
                 .flatten();
             let single = !recursive && inner.diag.enabled() && inner.at_most_one(&cte.query);
+            let filled = !recursive && inner.always_returns_a_row(&cte.query);
             inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
             inner.virtuals.insert(name.clone(), columns);
             inner.virtuals.set_key(&name, key);
             inner.virtuals.set_single(&name, single);
+            inner.virtuals.set_filled(&name, filled);
             inner.virtuals.set_carried(&name, carried);
         }
         Ok(inner)
@@ -555,16 +558,10 @@ impl<'a> Analyzer<'a> {
             for row in values.rows.iter().filter(|row| row.content.len() == width) {
                 let expr = &row.content[index];
                 types.push(analyzer.expr(expr, &scope)?);
-                nullability = match (
+                nullability = any_nullable([
                     nullability,
                     analyzer.nullability(expr, &scope, &analyzer.facts),
-                ) {
-                    (Nullability::Nullable, _) | (_, Nullability::Nullable) => {
-                        Nullability::Nullable
-                    }
-                    (Nullability::NonNull, Nullability::NonNull) => Nullability::NonNull,
-                    _ => Nullability::Unknown,
-                };
+                ]);
             }
             columns.push(Column::from_typed(
                 match self.dialect {
@@ -819,7 +816,7 @@ impl<'a> Analyzer<'a> {
             .json_extract(expr, scope)
             .is_some_and(|value| value.null)
         {
-            nullability = Nullability::Nullable;
+            nullability = self.null_over(|| nullability);
         }
         let json = match converted {
             Some(_) => None,

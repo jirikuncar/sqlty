@@ -1,11 +1,8 @@
-use std::ops::ControlFlow;
-
 use sqlparser::ast::{
-    CreateView, Distinct, Expr, GroupByExpr, ObjectName, Query, SelectItem, SetExpr, TableFactor,
-    Visit, Visitor,
+    CreateView, Distinct, Expr, GroupByExpr, ObjectName, SelectItem, SetExpr, TableFactor,
 };
 
-use crate::analyzer::{is_aggregate_call, SqlDialect};
+use crate::analyzer::{any_call, is_aggregate_call, SqlDialect};
 use crate::catalog::fold;
 use crate::column::Column;
 use crate::ddl::ViewEvents;
@@ -110,27 +107,7 @@ fn is_column(expr: &Expr) -> bool {
 }
 
 fn computes_rows(item: &SelectItem) -> bool {
-    struct Find {
-        queries: usize,
-    }
-    impl Visitor for Find {
-        type Break = ();
-        fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-            self.queries += 1;
-            ControlFlow::Continue(())
-        }
-        fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-            self.queries -= 1;
-            ControlFlow::Continue(())
-        }
-        fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-            let computes = matches!(expr, Expr::Function(func) if func.over.is_some())
-                || is_aggregate_call(expr);
-            match self.queries == 0 && computes {
-                true => ControlFlow::Break(()),
-                false => ControlFlow::Continue(()),
-            }
-        }
-    }
-    item.visit(&mut Find { queries: 0 }).is_break()
+    any_call(item, |call, func| {
+        func.over.is_some() || is_aggregate_call(call)
+    })
 }
