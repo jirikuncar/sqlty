@@ -175,6 +175,6 @@ def _check_alias_seconds(root, count: int, alias: str) -> float:
 
 @pytest.mark.parametrize("alias", ["Literal[{}]", "tuple[{}]", "'tuple[{}]'"])
 def test_aliases_in_the_return_type_of_a_helper_scale_linearly(tmp_path, alias: str) -> None:
-    small = _check_alias_seconds(tmp_path, 1000, alias)
+    small = _check_alias_seconds(tmp_path, 2000, alias)
     large = _check_alias_seconds(tmp_path, 8000, alias)
-    assert large < 12 * small + 0.05
+    assert large < 6 * small + 0.05

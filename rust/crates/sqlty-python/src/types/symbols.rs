@@ -263,7 +263,12 @@ impl Source {
                 .collect();
             return Some((Some(names?), value));
         }
-        type_alias(alias, &self.aliases).map(|(_, value)| (None, value))
+        let value = match alias {
+            Stmt::Assign(node) => &node.value,
+            Stmt::AnnAssign(node) => node.value.as_ref()?,
+            _ => &alias.as_type_alias_stmt()?.value,
+        };
+        Some((None, value))
     }
 
     pub(crate) fn is_type_var(&self, name: &str) -> bool {
