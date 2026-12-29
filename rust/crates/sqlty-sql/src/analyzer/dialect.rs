@@ -289,6 +289,109 @@ forward! {
 #[derive(Debug)]
 struct Postgres(PostgreSqlDialect);
 
+const POSTGRES_RESERVED: [Keyword; 100] = [
+    Keyword::ALL,
+    Keyword::ANALYZE,
+    Keyword::AND,
+    Keyword::ANY,
+    Keyword::ARRAY,
+    Keyword::AS,
+    Keyword::ASC,
+    Keyword::ASYMMETRIC,
+    Keyword::AUTHORIZATION,
+    Keyword::BINARY,
+    Keyword::BOTH,
+    Keyword::CASE,
+    Keyword::CAST,
+    Keyword::CHECK,
+    Keyword::COLLATE,
+    Keyword::COLLATION,
+    Keyword::COLUMN,
+    Keyword::CONCURRENTLY,
+    Keyword::CONSTRAINT,
+    Keyword::CREATE,
+    Keyword::CROSS,
+    Keyword::CURRENT_CATALOG,
+    Keyword::CURRENT_DATE,
+    Keyword::CURRENT_ROLE,
+    Keyword::CURRENT_SCHEMA,
+    Keyword::CURRENT_TIME,
+    Keyword::CURRENT_TIMESTAMP,
+    Keyword::CURRENT_USER,
+    Keyword::DEFAULT,
+    Keyword::DEFERRABLE,
+    Keyword::DESC,
+    Keyword::DISTINCT,
+    Keyword::DO,
+    Keyword::ELSE,
+    Keyword::END,
+    Keyword::EXCEPT,
+    Keyword::FALSE,
+    Keyword::FETCH,
+    Keyword::FOR,
+    Keyword::FOREIGN,
+    Keyword::FREEZE,
+    Keyword::FROM,
+    Keyword::FULL,
+    Keyword::GRANT,
+    Keyword::GROUP,
+    Keyword::HAVING,
+    Keyword::ILIKE,
+    Keyword::IN,
+    Keyword::INITIALLY,
+    Keyword::INNER,
+    Keyword::INTERSECT,
+    Keyword::INTO,
+    Keyword::IS,
+    Keyword::JOIN,
+    Keyword::LATERAL,
+    Keyword::LEADING,
+    Keyword::LEFT,
+    Keyword::LIKE,
+    Keyword::LIMIT,
+    Keyword::LOCALTIME,
+    Keyword::LOCALTIMESTAMP,
+    Keyword::NATURAL,
+    Keyword::NOT,
+    Keyword::NOTNULL,
+    Keyword::NULL,
+    Keyword::OFFSET,
+    Keyword::ON,
+    Keyword::ONLY,
+    Keyword::OR,
+    Keyword::ORDER,
+    Keyword::OUTER,
+    Keyword::OVERLAPS,
+    Keyword::PLACING,
+    Keyword::PRIMARY,
+    Keyword::REFERENCES,
+    Keyword::RETURNING,
+    Keyword::RIGHT,
+    Keyword::SELECT,
+    Keyword::SESSION_USER,
+    Keyword::SET,
+    Keyword::SIMILAR,
+    Keyword::SOME,
+    Keyword::SYMMETRIC,
+    Keyword::SYSTEM_USER,
+    Keyword::TABLE,
+    Keyword::TABLESAMPLE,
+    Keyword::THEN,
+    Keyword::TO,
+    Keyword::TRAILING,
+    Keyword::TRUE,
+    Keyword::UNION,
+    Keyword::UNIQUE,
+    Keyword::USER,
+    Keyword::USING,
+    Keyword::VARIADIC,
+    Keyword::VERBOSE,
+    Keyword::WHEN,
+    Keyword::WHERE,
+    Keyword::WINDOW,
+    Keyword::WITH,
+];
+
 forward! {
     Postgres {
         fn parse_column_option(
@@ -300,6 +403,10 @@ forward! {
             }
             Ok(parser.maybe_parse(virtual_generated)?.map(Ok))
         }
+
+        fn is_table_alias(&self, kw: &Keyword, _parser: &mut Parser) -> bool {
+            !POSTGRES_RESERVED.contains(kw)
+        }
     }
     supports_cte_materialization() -> bool;
     identifier_quote_style(identifier: &str) -> Option<char>;
@@ -309,7 +416,6 @@ forward! {
     is_identifier_part(ch: char) -> bool;
     supports_unicode_string_literal() -> bool;
     is_reserved_for_identifier(kw: Keyword) -> bool;
-    is_table_alias(kw: &Keyword, parser: &mut Parser) -> bool;
     supports_string_literal_column_alias(explicit: bool) -> bool;
     supports_string_literal_table_alias(explicit: bool) -> bool;
     is_custom_operator_part(ch: char) -> bool;

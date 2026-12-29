@@ -23,13 +23,10 @@ COMMENT ON COLUMN items.id IS 'the '
 ```python
 from sqlty import SQL
 
-# rewritten:
-# from sqlty import SQL
-#
-# a = SQL[tuple[Literal["ab"]]]("""--sql
-# SELECT 'a'
-#   'b' AS x
-# """)
+# rewritten: a = SQL[tuple[typing.Literal['ab']]]("""--sql
+# rewritten: SELECT 'a'
+# rewritten:   'b' AS x
+# rewritten: """)
 a = SQL("""--sql
 SELECT 'a'
   'b' AS x
@@ -39,7 +36,12 @@ SELECT 'a'
 ```python
 from sqlty import SQL
 
+# rewritten: a = SQL[tuple[typing.Literal['ab'], typing.Literal['ab', 'c'] | None]]("""--sql
+# rewritten: SELECT 'a' -- the first half
+# rewritten:   -- and the second
 # rewritten:
+# rewritten:   'b' AS x, note FROM items
+# rewritten: """)
 a = SQL("""--sql
 SELECT 'a' -- the first half
   -- and the second
@@ -54,15 +56,22 @@ SELECT 'a' -- the first half
 from sqlty import SQL
 
 q = SQL("--sql\nSELECT i<CURSOR>d FROM items")
+# hover: Result column `id`: `int` (`INT`)
 # hover:
+# hover: the key
 ```
 
 ## A date in two parts
 
 The server reads the joined text.
 
+```toml
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
 ```python
-# error: [rejected-query]
+# error: [rejected-query] "`'2024-01-99'` is not valid input for PostgreSQL `date`"
 a = """--sql
 SELECT '2024-01-'
   '99'::date

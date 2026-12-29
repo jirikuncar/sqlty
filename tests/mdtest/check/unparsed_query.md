@@ -111,19 +111,37 @@ from sqlty import SQL
 # error: [unknown-column] "column `nope` does not exist in `orders`"
 a = "--sql\nSELECT nope FROM orders; ALTER SEQUENCE s OWNED BY orders.id"
 # error: [unknown-column] "column `nope` does not exist in `orders`"
-# error: [unparsed-query] "Expected: an SQL statement, found: SELEC at Line: 1, Column: 60"
+# error: [unparsed-query] "Expected: an SQL statement, found: SELEC at Line: 1, Column: 58"
 b = "--sql\nSELECT nope FROM orders; ALTER SEQUENCE s OWNED BY a.id; SELEC 1"
 # error: [unparsed-query] "found: SELEC at Line: 1, Column: 1"
 c = "--sql\nSELEC 1; SELECT nope FROM orders"
-# error: [column-count-mismatch]
+# error: [narrow-type] "SQL[tuple[int, int]] should be SQL[tuple[int]]"
 d = SQL[tuple[int, int]]("--sql\nSELECT id FROM orders WHERE id = %s; REINDEX INDEX CONCURRENTLY i")
 
 # As in a string that parses, only the first statement is analyzed:
 e = "--sql\nALTER SEQUENCE s OWNED BY orders.id; SELECT nope FROM orders"
 
+# error: [unparsed-query] "found: SELEC"
+h = "--sql\nALTER SEQUENCE s OWNED BY orders.id; SELEC 1"
+
 # A semicolon in parentheses, a string or a body ends no statement:
 f = "--sql\nCREATE RULE r AS ON INSERT TO orders DO ALSO (SELEC 1; SELEC 2)"
 g = "--sql\nCOMMENT ON SEQUENCE s IS 'a; SELEC 1'; ALTER SEQUENCE s OWNED BY orders.id"
+```
+
+A `?` is a placeholder in the statements that do not parse otherwise.
+
+```python
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+a = "--sql\nSELECT nope FROM orders WHERE id = ?; REINDEX INDEX CONCURRENTLY i"
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+b = "--sql\nSELECT nope FROM orders; UPDATE orders SET name = ? WHERE id = ?"
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+# error: [unparsed-query] "found: SELEC"
+c = "--sql\nSELECT nope FROM orders; SELEC ?"
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+# error: [unparsed-query] "found: SELEC"
+d = "--sql\nSELECT nope FROM orders WHERE '{}'::jsonb ? 'a'; SELEC 1"
 ```
 
 ## Statements no rule reads
@@ -151,6 +169,6 @@ j = "--sql\nDROP DATABASE IF EXISTS d WITH (FORCE)"
 k = "--sql\nCREATE VIEW v AS SELECT NULL::xml IS DOCUMENT"
 # error: [unparsed-query] "found: DOCUMENT"
 l = "--sql\nCREATE TABLE t AS (WITH x AS (SELECT 1) SELECT NULL::xml IS DOCUMENT)"
-# error: [unparsed-query] "found: DOCUMENT"
+# error: [unparsed-query] "found: NULL"
 m = "--sql\nEXPLAIN SELECT NULL::xml IS DOCUMENT"
 ```
