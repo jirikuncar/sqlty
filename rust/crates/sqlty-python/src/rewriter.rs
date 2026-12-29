@@ -11,9 +11,6 @@ use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::LazyLock;
-
-use regex::Regex;
 
 use crate::edit::{apply_edits, Edit};
 use crate::header::{insert_imports, insert_inline, lines_in_strings, string_spans, token_lines};
@@ -25,6 +22,7 @@ use crate::scan::Scan;
 use crate::sql_marker::{after_marker, is_sqlty_managed, marked_query, strip_line_break};
 use crate::templates::Fields;
 use sqlty_sql::analyzer::{infer_type, returns_rows, route, SchemaData};
+use sqlty_sql::{pattern, Pattern};
 
 pub(crate) const TYPE_MODULES: [&str; 5] = ["datetime", "uuid", "decimal", "ipaddress", "typing"];
 const GENERATED_MODULES: [&str; 3] = ["dataclasses", "pydantic", "sqlty"];
@@ -304,7 +302,7 @@ fn is_untyped(sql_content: &str, dialect: &str, schema: Option<&SchemaData>) -> 
         .is_some_and(|query| returns_rows(query, route(sql_content, dialect, schema).0))
 }
 
-static NO_PARAMS: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"\bNoParams\b"));
+static NO_PARAMS: Pattern = pattern!(r"\bNoParams\b");
 
 fn remove_unused_imports(source: &str, istyle: &ImportStyle) -> String {
     let wrapper_marker = format!("{}[", istyle.wrapper_name);

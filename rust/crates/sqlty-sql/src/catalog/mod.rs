@@ -36,6 +36,7 @@ use sqlparser::ast::{CreatePolicyCommand, Expr};
 
 use crate::analyzer::SqlDialect;
 use crate::ddl::RowEvents;
+use crate::{pattern, Pattern};
 
 use crate::column::Column;
 use linked::Linked;
@@ -535,8 +536,7 @@ pub fn deprecated_type(
     (format!("{DEPRECATED}{column}"), value)
 }
 
-static DOTTED: LazyLock<regex::Regex> =
-    LazyLock::new(|| crate::regex(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+"));
+static DOTTED: Pattern = pattern!(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+");
 
 impl TypeOverrides {
     /// Overrides from `(key, python type)` pairs: a key with a dot is `table.column`, any

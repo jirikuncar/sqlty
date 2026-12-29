@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::ops::{ControlFlow, Range};
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use rayon::prelude::*;
 use sqlparser::ast::{
@@ -13,6 +13,7 @@ use sqlparser::parser::Parser;
 use crate::analyzer::{arrays_too_deep, parse_ddl, parse_function_without_hints, SqlDialect};
 use crate::ddl;
 use crate::values::{self};
+use crate::{pattern, Pattern};
 
 use super::alter::changes_columns;
 use super::columns::{add_values, is_key, unique_key};
@@ -22,11 +23,9 @@ use super::state::{Commented, Loader, Op, OpKind, RawIndex, Taint, TypeDef, View
 use super::TypeOverrides;
 use super::{Arbiter, Catalog, ConflictKey, Index, IndexMethod, NameIndex, SkippedObject};
 
-pub(super) static COLLATE: LazyLock<regex::Regex> =
-    LazyLock::new(|| crate::regex(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#));
+pub(super) static COLLATE: Pattern = pattern!(r#"(?i)\s+COLLATE\s+(?:"[^"]*"|[\w.]+)"#);
 
-static IDENTITY_OPTIONS: LazyLock<regex::Regex> =
-    LazyLock::new(|| crate::regex(r"(?i)\bAS\s+IDENTITY\s*\([^()]*\)"));
+static IDENTITY_OPTIONS: Pattern = pattern!(r"(?i)\bAS\s+IDENTITY\s*\([^()]*\)");
 
 const KEYS_AND_NULLS: [&str; 7] = [
     "constraint",
@@ -47,11 +46,10 @@ fn statement_text(stmt: &ddl::Statement) -> String {
     }
 }
 
-static FK_ACTION_COLUMNS: LazyLock<regex::Regex> =
-    LazyLock::new(|| crate::regex(r"(?i)\bON\s+DELETE\s+SET\s+(NULL|DEFAULT)\s*\([^()]*\)"));
+static FK_ACTION_COLUMNS: Pattern =
+    pattern!(r"(?i)\bON\s+DELETE\s+SET\s+(NULL|DEFAULT)\s*\([^()]*\)");
 
-static DROP_EXPRESSION: LazyLock<regex::Regex> =
-    LazyLock::new(|| crate::regex(r"(?i)\bDROP\s+EXPRESSION(?:\s+IF\s+EXISTS)?\b"));
+static DROP_EXPRESSION: Pattern = pattern!(r"(?i)\bDROP\s+EXPRESSION(?:\s+IF\s+EXISTS)?\b");
 
 const BATCH_BYTES: usize = 1 << 14;
 
