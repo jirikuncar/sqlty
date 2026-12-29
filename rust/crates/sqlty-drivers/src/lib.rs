@@ -207,6 +207,10 @@ pub struct Values {
     pub classes: &'static [(&'static str, &'static str)],
     /// The host type of a value none of the tables names.
     pub otherwise: Option<&'static str>,
+    /// The classes `reads` names that are tuples.
+    pub tuples: &'static [&'static str],
+    /// The classes `reads` names that are iterable and not tuples.
+    pub sequences: &'static [&'static str],
     /// Whether these are how the reference driver of its dialects loads values, which the
     /// dialect gets without a `driver` setting, rather than what a `driver` setting adds.
     pub baseline: bool,

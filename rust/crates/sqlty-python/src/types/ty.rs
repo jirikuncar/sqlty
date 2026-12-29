@@ -5,7 +5,8 @@
 //! Equality ([`Ty::same`]) is that of the `typing` objects: classes and `NewType`s by
 //! identity, unions and literals as sets.
 
-use foldhash::HashSet;
+use foldhash::{HashMap, HashSet};
+use sqlty_drivers::{valued, Language};
 use std::sync::{Arc, LazyLock};
 
 enum Layout {
@@ -128,6 +129,7 @@ pub struct Builtins {
     pub set: Arc<Class>,
     pub frozenset: Arc<Class>,
     pub tuple: Arc<Class>,
+    pub iterable: Arc<Class>,
     pub date: Arc<Class>,
     pub datetime: Arc<Class>,
     pub time: Arc<Class>,
@@ -186,6 +188,7 @@ pub fn builtins() -> &'static Builtins {
             set: own("set", "builtins"),
             frozenset: own("frozenset", "builtins"),
             tuple: own("tuple", "builtins"),
+            iterable: Class::real("Iterable", "collections.abc", false, &[&object]),
             datetime: Class::real("datetime", "datetime", true, &[&date]),
             time: own("time", "datetime"),
             timedelta: own("timedelta", "datetime"),
@@ -233,6 +236,31 @@ impl Builtins {
             _ => return None,
         })
     }
+}
+
+fn driver_class(python_type: &str) -> Option<&'static Arc<Class>> {
+    static CLASSES: LazyLock<HashMap<&str, Arc<Class>>> = LazyLock::new(|| {
+        let b = builtins();
+        let mut classes = HashMap::default();
+        for values in valued(Language::Python).flat_map(|driver| driver.values) {
+            let hosts = values.reads.iter().flat_map(|(_, hosts)| *hosts);
+            for qualname in hosts.filter_map(|host| host.split('[').next()) {
+                let Some((module, name)) = qualname.rsplit_once('.') else {
+                    continue;
+                };
+                let bases: &[&Arc<Class>] = if values.tuples.contains(&qualname) {
+                    &[&b.tuple, &b.iterable]
+                } else if values.sequences.contains(&qualname) {
+                    &[&b.iterable]
+                } else {
+                    &[&b.object]
+                };
+                classes.insert(qualname, Class::real(name, module, true, bases));
+            }
+        }
+        classes
+    });
+    CLASSES.get(python_type.split('[').next()?)
 }
 
 pub struct NewType {
@@ -519,14 +547,15 @@ impl Promotions {
         let b = builtins();
         let numeric: [(&Arc<Class>, &[&'static Arc<Class>]); 2] =
             [(&b.float, &[&b.int]), (&b.complex, &[&b.int, &b.float])];
-        let lax: [(&Arc<Class>, &[&'static Arc<Class>]); 7] = [
+        let lax: [(&Arc<Class>, &[&'static Arc<Class>]); 8] = [
             (&b.int, &[&b.decimal, &b.float]),
             (&b.decimal, &[&b.int, &b.float]),
             (&b.bool, &[&b.int]),
             (&b.datetime, &[&b.date]),
-            (&b.tuple, &[&b.list]),
-            (&b.set, &[&b.list]),
-            (&b.frozenset, &[&b.list]),
+            (&b.list, &[&b.iterable]),
+            (&b.tuple, &[&b.list, &b.iterable]),
+            (&b.set, &[&b.list, &b.iterable]),
+            (&b.frozenset, &[&b.list, &b.iterable]),
         ];
         let lax = if self == Promotions::Lax {
             &lax[..]
@@ -610,7 +639,11 @@ pub fn column_type(python_type: &str) -> Option<Ty> {
     }
     let members: Option<Vec<Ty>> = python_type
         .split(" | ")
-        .map(|name| b.column(py_strip(name)).cloned().map(Ty::Class))
+        .map(|name| {
+            let name = py_strip(name);
+            let class = b.column(name).or_else(|| driver_class(name))?;
+            Some(Ty::Class(Arc::clone(class)))
+        })
         .collect();
     Ty::union(members?)
 }
