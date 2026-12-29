@@ -1,8 +1,13 @@
+//! What `pattern!` writes, and what it refuses.
+
 use proc_macro2::TokenStream;
 use quote::quote;
 
+#[path = "../src/expand.rs"]
+mod expand;
+
 fn expanded(call: TokenStream) -> String {
-    crate::expand::expand(call).to_string()
+    expand::expand(call).to_string()
 }
 
 #[test]

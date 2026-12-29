@@ -1,8 +1,6 @@
 //! The macro behind `sqlty_sql::pattern!`.
 
 mod expand;
-#[cfg(test)]
-mod tests;
 
 /// A `sqlty_sql::Pattern` whose automaton for ASCII text is built with the crate: the pattern
 /// as string literals, joined, then a `name = "..."` for each `{name}` in them.
