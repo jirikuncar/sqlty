@@ -33,6 +33,7 @@ impl Analyzer<'_> {
             relations: Vec::new(),
             ons: Vec::new(),
             usings: Vec::new(),
+            united: 0,
         };
         for table in &select.from {
             joined.add(table, Joins::Rows);
@@ -123,6 +124,7 @@ struct Joined<'q> {
     relations: Vec<(&'q TableFactor, Joins)>,
     ons: Vec<On<'q>>,
     usings: Vec<Using<'q>>,
+    united: usize,
 }
 
 impl<'q> Joined<'q> {
@@ -179,9 +181,10 @@ impl<'q> Joined<'q> {
         let node = self.relations.len();
         self.relations.push((factor, joins));
         if correlated(factor) {
-            for earlier in 0..node {
+            for earlier in self.united.saturating_sub(1)..node {
                 self.union(earlier, node);
             }
+            self.united = node + 1;
         }
         node
     }

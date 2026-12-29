@@ -12,11 +12,12 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Span;
 
 use super::ast::{conjuncts, strip};
-use super::cardinality::{whole_rows, Side};
+use super::cardinality::Side;
 use super::context::Analyzer;
 use super::functions::{function_name, is_aggregate_call};
 use super::grouping::has_aggregate;
 use super::names::table_key;
+use super::reads::whole_rows;
 use super::sources::{join_constraint, Scope};
 use crate::catalog::fold;
 use crate::column::Column;

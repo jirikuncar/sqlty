@@ -351,6 +351,18 @@ fn joined_tables(n: usize) -> Measured {
     };
     let mut measured = chain(|i| format!("t{i}.next"));
     measured.extend(chain(|i| format!("abs(t{i}.next)")));
+    let laterals: String = (1..n)
+        .map(|i| {
+            format!(
+                " CROSS JOIN LATERAL (SELECT x.next FROM t x WHERE x.id = t{}.next) t{i}",
+                i - 1
+            )
+        })
+        .collect();
+    measured.extend(checked(
+        &format!("SELECT sum(t0.next) FROM t t0{laterals}"),
+        &schema,
+    ));
     measured
 }
 

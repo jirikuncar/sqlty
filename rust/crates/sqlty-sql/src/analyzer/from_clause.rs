@@ -148,7 +148,7 @@ impl<'a> Analyzer<'a> {
                 } => {
                     let mut inner = analyzer.clone();
                     if *lateral || !analyzer.dialect.checks_names() {
-                        inner.outer = scope.with_outer(&analyzer.outer);
+                        inner.outer = analyzer.outer_of(subquery, &scope);
                     }
                     let before: Vec<&Expr> = ons
                         .get(read..)
@@ -169,6 +169,7 @@ impl<'a> Analyzer<'a> {
                         rename_columns(&mut columns, alias, analyzer.dialect);
                     }
                     let carried = inner.carried(&columns);
+                    drop(inner);
                     let table = derived_table(factor);
                     let key = analyzer.output_key(subquery, &columns);
                     let single = analyzer.diag.enabled() && analyzer.at_most_one(subquery);
