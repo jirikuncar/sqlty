@@ -49,6 +49,145 @@ union("SELECT NULL", str)
 # error:
 ```
 
+### Quoted in part, or with metadata
+
+```python
+from typing import Annotated, Literal, LiteralString, Optional as Opt
+
+from sqlty import SQL
+
+def part[T](query: Annotated[LiteralString, SQL], form: type[T], default: T) -> tuple[T, "T | None"]: ...
+def renamed[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Opt[T]: ...
+def metadata[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Annotated[T, "x"] | None: ...
+def text[T](query: Annotated[LiteralString, SQL], form: type[T]) -> tuple[T, Literal["T | None"]]: ...
+def note[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Annotated[T, "T | None"]: ...
+
+part("SELECT nickname FROM users", str, "")
+renamed("SELECT nickname FROM users", str)
+metadata("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+text("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+note("SELECT nickname FROM users", str)
+```
+
+### A type alias in the return annotation
+
+`pkg/types.py`:
+
+```python
+from typing import Optional, TypeVar
+
+V = TypeVar("V")
+
+type Maybe[T] = T | None
+type Pair[A, B] = tuple[A, B | None]
+Old = Optional[V]
+```
+
+`pkg/__init__.py`:
+
+```python
+from .types import Maybe as Perhaps
+```
+
+```python
+from collections.abc import Awaitable, Callable
+from typing import Annotated, LiteralString, Optional, TypeAlias, TypeVar
+
+import pkg.types
+from pkg import Perhaps
+from pkg.types import Maybe, Old, Pair
+from sqlty import SQL
+
+K = TypeVar("K")
+U = TypeVar("U")
+
+type Own[T] = T | None
+type Chain[T] = Awaitable[Own[T]]
+type Same[T] = T
+type Nothing = None
+class Missing: ...
+type Loop[T] = tuple[Loop[T], Loop[T]]
+Typed: TypeAlias = Optional[U]
+Keyed = dict[K, U | None]
+Twice = Optional[U]
+Twice = list[U]
+
+def own[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Own[T]: ...
+def chain[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Chain[T]: ...
+def same[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Same[T] | Nothing: ...
+def typed(query: Annotated[LiteralString, SQL], form: type[U]) -> Typed[U]: ...
+def second[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Keyed[int, T]: ...
+def imported[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Maybe[T]: ...
+def dotted[T](query: Annotated[LiteralString, SQL], form: type[T]) -> pkg.types.Maybe[T]: ...
+def exported[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Perhaps[T]: ...
+def old[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Old[T]: ...
+def last[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Pair[int, T]: ...
+
+own("SELECT nickname FROM users", str)
+chain("SELECT nickname FROM users", str)
+same("SELECT nickname FROM users", str)
+typed("SELECT nickname FROM users", str)
+second("SELECT nickname FROM users", str)
+imported("SELECT nickname FROM users", str)
+dotted("SELECT nickname FROM users", str)
+exported("SELECT nickname FROM users", str)
+old("SELECT nickname FROM users", str)
+last("SELECT nickname FROM users", str)
+
+def first[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Pair[T, int]: ...
+def key[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Keyed[T, int]: ...
+def alone[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Same[T]: ...
+def listed[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Own[list[T]]: ...
+def loop[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Loop[T]: ...
+def twice[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Twice[T]: ...
+def classes[T](query: Annotated[LiteralString, SQL], form: type[T]) -> T | Missing: ...
+def argument[T](query: Annotated[LiteralString, SQL], form: type[T]) -> tuple[T, Callable[[T | None], T]]: ...
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+first("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+key("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+alone("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+listed("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+loop("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+twice("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+classes("SELECT nickname FROM users", str)
+
+# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+argument("SELECT nickname FROM users", str)
+```
+
+An argument annotated with a generic alias keeps its placeholder nullable.
+
+```python
+from typing import Annotated, LiteralString
+
+from sqlty import SQL
+
+type Own[T] = T | None
+
+def fetch[T](query: Annotated[LiteralString, SQL], form: type[T], **params: object) -> T: ...
+
+def larger(value: Own[int]) -> None:
+    # error: [nullable-mismatch] "row type is int but query column 'n' can be NULL"
+    fetch("SELECT id + %(value)s AS n FROM users", int, value=value)
+```
+
 ### An alias of a value
 
 ```python
@@ -88,19 +227,16 @@ fetch_value("SELECT email, nickname FROM users", str)
 ### `None` that is not the value
 
 `None` stands for a missing row of a `tuple[...]` or a class, not for one of its values, and
-beside `list[T]` for a missing list. A union behind a type alias is not read.
+beside `list[T]` for a missing list.
 
 ```python
 from typing import Annotated, LiteralString, TypedDict
 
 from sqlty import SQL
 
-type Maybe[T] = T | None
-
 class User(TypedDict):
     nickname: str
 
-def fetch_alias[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Maybe[T]: ...
 def fetch_one[T](query: Annotated[LiteralString, SQL], form: type[T]) -> T | None: ...
 def fetch_strict[T](query: Annotated[LiteralString, SQL], form: type[T]) -> T: ...
 def fetch_list[T](query: Annotated[LiteralString, SQL], form: type[T]) -> list[T] | None: ...
@@ -117,9 +253,6 @@ fetch_strict("SELECT nickname FROM users", str)
 
 # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
 fetch_list("SELECT nickname FROM users", str)
-
-# error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
-fetch_alias("SELECT nickname FROM users", str)
 
 # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
 fetch_other("SELECT nickname FROM users", str, 1)
@@ -168,6 +301,16 @@ query-param = "query"
 return-type-param = "return_tp"
 
 [[tool.sqlty.functions]]
+import-path = "pkg.db.fetch_maybe"
+query-param = "query"
+return-type-param = "return_tp"
+
+[[tool.sqlty.functions]]
+import-path = "pkg.db.fetch_unannotated"
+query-param = "query"
+return-type-param = "return_tp"
+
+[[tool.sqlty.functions]]
 import-path = "pkg.db.fetch_strict"
 query-param = "query"
 return-type-param = "return_tp"
@@ -188,12 +331,24 @@ query-param = "query"
 return-type-param = "return_tp"
 ```
 
+`pkg/types.py`:
+
+```python
+type Maybe[T] = T | None
+```
+
 `pkg/db.py`:
 
 ```python
 from typing import Any, LiteralString, overload
 
+from .types import Maybe
+
+async def fetch_maybe[T](conn: Any, query: LiteralString, return_tp: type[T], /) -> Maybe[T]: ...
+
 async def fetch_value[T](conn: Any, query: LiteralString, return_tp: type[T], /, **params: Any) -> T | None: ...
+
+async def fetch_unannotated[T](conn: Any, query: LiteralString, return_tp: type[T], /): ...
 
 async def fetch_strict[T](conn: Any, query: LiteralString, return_tp: type[T], /, **params: Any) -> T: ...
 
@@ -213,16 +368,20 @@ The definition of `elsewhere.fetch_value` is not among the checked files.
 from typing import Any
 
 import elsewhere
-from pkg.db import Db, fetch_overloaded, fetch_strict, fetch_value
+from pkg.db import Db, fetch_maybe, fetch_overloaded, fetch_strict, fetch_unannotated, fetch_value
 
 async def nickname(conn: Any, db: Db) -> None:
     await fetch_value(conn, "SELECT nickname FROM users", str)
     await fetch_value(conn, "SELECT email FROM users", str)
+    await fetch_maybe(conn, "SELECT nickname FROM users", str)
     await fetch_overloaded(conn, "SELECT nickname FROM users", str)
     await db.fetch_value("SELECT nickname FROM users", str)
 
     # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
     await fetch_strict(conn, "SELECT nickname FROM users", str)
+
+    # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
+    await fetch_unannotated(conn, "SELECT nickname FROM users", str)
 
     # error: [nullable-mismatch] "row type is str but query column 'nickname' can be NULL"
     await elsewhere.fetch_value(query="SELECT nickname FROM users", return_tp=str)
