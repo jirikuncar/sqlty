@@ -157,11 +157,11 @@ def _check_alias_seconds(root, count: int, alias: str) -> float:
     (project / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
     (project / "schema.sql").write_text("CREATE TABLE users (nickname text);\n")
     (project / "m.py").write_text(
-        "from typing import Annotated, Literal, LiteralString, TypeVar\n\nfrom sqlty import SQL\n\n"
+        "from typing import Annotated, Literal, LiteralString, TypeAlias, TypeVar\n\nfrom sqlty import SQL\n\n"
         'U = TypeVar("U")\n'
-        f"Big = {alias.format(', '.join('1' * count))}\n"
+        f"Big: TypeAlias = {alias.format(', '.join('1' * count))}\n"
         "def fetch[T](query: Annotated[LiteralString, SQL], form: type[T]) -> "
-        f"tuple[{'Big[T], ' * (count // 8)}T]: ...\n"
+        f"tuple[{'Big[T], ' * count}T]: ...\n"
         + 'fetch("SELECT nickname FROM users", str)\n'
         * (count // 8)
     )
