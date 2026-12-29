@@ -33,7 +33,7 @@ $ sqlty format --project pkg --check
 All files up to date
 
 $ sqlty complete --json --project pkg pkg/app/q.py:2:20
-{"end":{"column":20,"line":1},"incomplete":false,"items":[{"detail":"users","kind":"column","label":"id","nullable":false,"sql_type":"INT"},{"detail":null,"kind":"keyword","label":"DISTINCT","nullable":null,"sql_type":null},{"detail":"DISTINCT ON (${1})","kind":"keyword","label":"DISTINCT ON (…)","nullable":null,"sql_type":null}],"start":{"column":20,"line":1}}
+{"start":{"line":1,"column":20},"end":{"line":1,"column":20},"incomplete":false,"items":[{"label":"id","kind":"column","detail":"users","sql_type":"INT","nullable":false},{"label":"DISTINCT","kind":"keyword","detail":null,"sql_type":null,"nullable":null},{"label":"DISTINCT ON (…)","kind":"keyword","detail":"DISTINCT ON (${1})","sql_type":null,"nullable":null}]}
 
 $ sqlty check --project missing
 ? 2

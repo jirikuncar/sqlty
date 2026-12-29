@@ -21,16 +21,16 @@ sqlty [VERSION]
 
 $ sqlty version --output-format json
 {
+  "version": "[VERSION]",
   "commit_info": {
-    "commit_date": [..],
     "commit_hash": [..]
+    "commit_date": [..]
   },
   "target": {
-    "arch": [..],
-    "distribution": "native",
     "os": [..]
-  },
-  "version": "[VERSION]"
+    "arch": [..]
+    "distribution": "native"
+  }
 }
 
 $ sqlty generate-shell-completion fish

@@ -736,6 +736,42 @@ fn reads_max_query_variants_with_preview() {
 }
 
 #[test]
+fn the_entry_nearest_a_file_types_a_shared_column() {
+    let mut workspace = opened(&[
+        (
+            "/repo/base/sqlty.toml",
+            "schema = \"schema.sql\"\n[types]\n\"b.a_id\" = \"app.Base\"\n\"b.other\" = \"app.O\"\n",
+        ),
+        (
+            "/repo/base/schema.sql",
+            "CREATE TABLE a (id INT PRIMARY KEY); CREATE TABLE b (a_id INT REFERENCES a, other INT);\n\
+             CREATE TABLE c (a_id INT REFERENCES a);",
+        ),
+        (
+            "/repo/sqlty.toml",
+            "extend = \"base/sqlty.toml\"\n[types]\n\"c.a_id\" = \"app.Child\"\n\
+             [databases.logs]\ninclude = [\"logs\"]\ntypes = { \"b.a_id\" = \"app.Logs\" }\n",
+        ),
+    ]);
+    let mut typed = |path: &str| {
+        let sql = "-- name: q\nSELECT a.id, b.other FROM a, b;\n";
+        workspace.query_types(Path::new(path), sql).expect("types")
+    };
+    assert_eq!(
+        typed("/repo/base/q.sql"),
+        ["q() -> tuple[app.Base, app.O | None]"]
+    );
+    assert_eq!(
+        typed("/repo/q.sql"),
+        ["q() -> tuple[app.Child, app.O | None]"]
+    );
+    assert_eq!(
+        typed("/repo/logs/q.sql"),
+        ["q() -> tuple[app.Logs, app.O | None]"]
+    );
+}
+
+#[test]
 fn warns_about_a_schema_too_large_to_load() {
     let columns: Vec<String> = (0..=4096).map(|i| format!("c{i} int")).collect();
     let schema = format!("CREATE TABLE wide ({});", columns.join(", "));

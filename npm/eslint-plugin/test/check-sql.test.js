@@ -13,6 +13,8 @@ const schema = fileURLToPath(new URL("./fixtures/schema.sql", import.meta.url));
 const empty = fileURLToPath(new URL("./fixtures/empty.sql", import.meta.url));
 const plain = fileURLToPath(new URL("./fixtures/plain.sql", import.meta.url));
 const arms = fileURLToPath(new URL("./fixtures/arms.sql", import.meta.url));
+const keys = fileURLToPath(new URL("./fixtures/keys.sql", import.meta.url));
+const mapped = [{ schema: keys, overrides: { types: { "orders.customer_id": "CustomerId" } } }];
 const tester = new RuleTester({ languageOptions: { parser } });
 const rule = plugin.rules["check-sql"];
 const options = (more = {}) => [{ schema, ...more }];
@@ -20,6 +22,7 @@ const user = "{ id: string; name: string; email: string | null }";
 
 tester.run("check-sql", rule, {
   valid: [
+    { options: mapped, code: "sql<{ id: CustomerId }>`SELECT id FROM customers`" },
     { options: options(), code: `sql<${user}>\`SELECT id, name, email FROM users\`` },
     { options: options(), code: "sql<{ n: number }>`SELECT 1 AS n`" },
     { options: [{ schema: arms }], code: "sql<{ kind: 'card'; card: string; iban: null } | { kind: 'iban'; card: null; iban: string }>`SELECT kind, card, iban FROM payments`" },
@@ -276,6 +279,13 @@ export const ternary = (age) => sql\`SELECT id FROM users \${age ? sql\`WHERE no
       code: "sql`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u CROSS JOIN (SELECT tags, name FROM users) s`",
       output:
         "sql<{ e: Email | null; tags: Tag[]; id: bigint; name: Text }>`WITH u AS (SELECT email AS e, tags, id FROM users) SELECT e, s.tags, id, name FROM u CROSS JOIN (SELECT tags, name FROM users) s`",
+      errors: [{ messageId: "sql" }],
+    },
+    {
+      name: "an override of a foreign key types the column it references and its other foreign keys",
+      options: mapped,
+      code: "sql`SELECT c.id, i.customer_id FROM customers c JOIN invoices i ON i.customer_id = c.id`",
+      output: "sql<{ id: CustomerId; customer_id: CustomerId }>`SELECT c.id, i.customer_id FROM customers c JOIN invoices i ON i.customer_id = c.id`",
       errors: [{ messageId: "sql" }],
     },
     {

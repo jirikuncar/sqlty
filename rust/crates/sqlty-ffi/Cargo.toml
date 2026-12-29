@@ -17,7 +17,7 @@ crate-type = ["staticlib", "rlib"]
 test = false
 
 [dependencies]
-serde_json = "1"
+serde_json.workspace = true
 jiter = { workspace = true, features = ["serde"] }
 sqlty-project.workspace = true
 sqlty-python.workspace = true
