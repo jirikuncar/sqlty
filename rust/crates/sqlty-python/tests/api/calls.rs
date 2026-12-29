@@ -117,3 +117,19 @@ fn a_helper_call_with_an_any_row_is_not_reported() {
         .collect();
     assert_eq!(lines, [6, 13, 15]);
 }
+
+#[test]
+fn a_query_is_marked_by_its_first_comment() {
+    let marker =
+        regex::Regex::new(r"^[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql(?:[\s\x1c-\x1f]|$)").unwrap();
+    let pieces = ["", "\n", "\x1c", "\u{a0}", "-", "--", "sql", "é"];
+    let mut marked = 0;
+    for at in 0..pieces.len().pow(5) {
+        let query: String = (0..5)
+            .map(|place| pieces[at / pieces.len().pow(place) % pieces.len()])
+            .collect();
+        assert_eq!(is_marked(&query), marker.is_match(&query), "{query:?}");
+        marked += usize::from(is_marked(&query));
+    }
+    assert!(marked > 100, "{marked}");
+}

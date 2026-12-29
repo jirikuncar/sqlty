@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
@@ -70,7 +70,32 @@ pub struct Excludes(Mutex<HashMap<Vec<String>, Globs>>);
 /// A set of globs compiled: the `(name, relative path)` matchers [`Excludes`] reads them
 /// with.
 #[derive(Clone)]
-pub struct Globs(Arc<(Regex, Regex)>);
+pub struct Globs(Arc<(Matcher, Matcher)>);
+
+struct Matcher {
+    exact: HashSet<String>,
+    globs: Option<Regex>,
+}
+
+impl Matcher {
+    fn new<'g>(patterns: impl Iterator<Item = &'g str>, translated: fn(&str) -> String) -> Self {
+        let (globs, exact): (Vec<&str>, Vec<&str>) =
+            patterns.partition(|pattern| has_magic(pattern));
+        let globs: Vec<String> = globs.into_iter().map(translated).collect();
+        Self {
+            exact: exact.into_iter().map(str::to_string).collect(),
+            globs: (!globs.is_empty()).then(|| compile(&format!("^(?:{})", globs.join("|")))),
+        }
+    }
+
+    fn is_match(&self, text: &str) -> bool {
+        self.exact.contains(text)
+            || self
+                .globs
+                .as_ref()
+                .is_some_and(|globs| globs.is_match(text))
+    }
+}
 
 impl Globs {
     pub fn new(globs: &[String]) -> Self {
@@ -135,21 +160,10 @@ impl Excludes {
     }
 }
 
-fn matchers(globs: &[String]) -> (Regex, Regex) {
-    let mut names = Vec::new();
-    let mut paths = Vec::new();
-    for pattern in globs {
-        let pattern = pattern.trim_matches('/');
-        if !pattern.contains('/') {
-            names.push(fnmatch(pattern));
-        }
-        paths.push(path(pattern));
-    }
-    let compile = |found: Vec<String>| match found.is_empty() {
-        true => compile(NEVER),
-        false => compile(&format!("^(?:{})", found.join("|"))),
-    };
-    (compile(names), compile(paths))
+fn matchers(globs: &[String]) -> (Matcher, Matcher) {
+    let globs = || globs.iter().map(|pattern| pattern.trim_matches('/'));
+    let names = globs().filter(|pattern| !pattern.contains('/'));
+    (Matcher::new(names, fnmatch), Matcher::new(globs(), path))
 }
 
 #[expect(clippy::expect_used, reason = "a translated glob is a valid pattern")]

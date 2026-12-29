@@ -50,7 +50,8 @@ fn quotes_comments_and_dollars_do_not_split_a_statement() {
 fn planner_hints_load_like_the_function_without_them() {
     let function_as_loaded = |ddl: &str| {
         let (schema, skipped) = analyzer::load_schema_with_skipped(ddl, "postgres");
-        let name = sqlty_sql::regex(r"(?is)^(?:--[^\n]*\n)*.*?function\s+(.+?)\s*\(")
+        let name = regex::Regex::new(r"(?is)^(?:--[^\n]*\n)*.*?function\s+(.+?)\s*\(")
+            .unwrap()
             .captures(ddl)
             .unwrap()[1]
             .to_string();

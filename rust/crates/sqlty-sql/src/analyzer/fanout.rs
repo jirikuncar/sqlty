@@ -13,7 +13,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::{conjuncts, strip};
+use super::ast::{conjuncts, is_star, strip};
 use super::context::Analyzer;
 use super::functions::{function_name, is_aggregate_call};
 use super::grouping::has_aggregate;
@@ -276,12 +276,7 @@ impl Analyzer<'_> {
 
     fn key_positions(&self, select: &Select, ctes: &[String]) -> Option<Vec<usize>> {
         let items = &select.projection;
-        let starred = items.iter().any(|item| {
-            matches!(
-                item,
-                SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
-            )
-        });
+        let starred = items.iter().any(is_star);
         let grouping = match &select.group_by {
             GroupByExpr::Expressions(keys, _) => keys.as_slice(),
             GroupByExpr::All(_) => return None,

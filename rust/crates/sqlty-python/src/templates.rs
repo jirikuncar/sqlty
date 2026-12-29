@@ -2,15 +2,14 @@
 //! a field that passes a value becoming `%s`, and the types of those values.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use ruff_python_ast::{
     ConversionFlag, Expr, ExprTString, InterpolatedStringElement, InterpolatedStringFormatSpec,
     Stmt,
 };
 use ruff_python_parser::parse_expression;
 use ruff_text_size::Ranged;
+use sqlty_sql::{pattern, Pattern};
 
 use crate::analyses;
 use crate::arg_types::ArgTypes;
@@ -23,11 +22,8 @@ use crate::source_types::{Project, SourceTypes};
 use crate::types::stdlib::Version;
 use crate::types::symbols::Source;
 
-static MARKED: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(
-        r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#,
-    )
-});
+static MARKED: Pattern =
+    pattern!(r#"(?:^|[^\w])(?:[tT][rR]?|[rR][tT])(?:'|")+[\s\x1c-\x1f]*--[\s\x1c-\x1f]?sql"#);
 
 pub(crate) fn marked_in<'t>(
     facts: &ModuleFacts<'_>,

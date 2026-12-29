@@ -3,27 +3,24 @@
 
 use std::sync::{Arc, Mutex};
 
-use regex::Regex;
 use ruff_text_size::{Ranged, TextRange};
+use sqlty_sql::Words;
 
 use crate::scopes::{Lines, Node};
 
-pub(crate) fn mentions(names: &[String]) -> Option<Arc<Regex>> {
-    type Last = Option<(Vec<String>, Option<Arc<Regex>>)>;
+pub(crate) fn mentions(names: &[String]) -> Arc<Words> {
+    type Last = Option<(Vec<String>, Arc<Words>)>;
     static LAST: Mutex<Last> = Mutex::new(None);
     let mut last = LAST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((known, pattern)) = last.as_ref() {
         if known == names {
-            return pattern.clone();
+            return Arc::clone(pattern);
         }
     }
-    let escaped: Vec<String> = names.iter().map(|name| regex::escape(name)).collect();
-    let pattern = Regex::new(&format!(r"\b(?:{})\b", escaped.join("|")))
-        .ok()
-        .map(Arc::new);
-    *last = Some((names.to_vec(), pattern.clone()));
+    let pattern = Arc::new(Words::new(names.iter().map(String::as_str)));
+    *last = Some((names.to_vec(), Arc::clone(&pattern)));
     pattern
 }
 

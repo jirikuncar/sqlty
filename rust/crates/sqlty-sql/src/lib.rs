@@ -45,6 +45,7 @@ pub(crate) mod finding;
 pub mod highlight;
 pub mod json;
 pub mod migrations;
+extern crate self as sqlty_sql;
 mod pattern;
 pub mod pg_input;
 pub mod placeholders;
@@ -53,4 +54,6 @@ pub mod signatures;
 pub(crate) mod values;
 
 #[doc(hidden)]
-pub use pattern::regex;
+pub use pattern::{Aligned, Pattern, Words};
+#[doc(hidden)]
+pub use sqlty_pattern::pattern;
