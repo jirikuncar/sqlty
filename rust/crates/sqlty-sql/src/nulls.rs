@@ -36,11 +36,7 @@ impl Nulls {
     }
 
     pub(crate) const fn parameter(row: Nullability) -> Self {
-        let null = match row {
-            Nullability::NonNull => Origin::Nobody,
-            _ => Origin::Parameter,
-        };
-        Self::of(row, null, Origin::Parameter)
+        Self::of(row, Origin::Parameter, Origin::Parameter)
     }
 
     pub(crate) fn is_non_null(self) -> bool {

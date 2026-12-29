@@ -520,7 +520,7 @@ impl<'a> Analyzer<'a> {
                     Nulls::parameter(Nullability::Nullable)
                 }
                 Value::Placeholder(text) if BOUND.contains(&text.as_str()) => {
-                    Nulls::parameter(Nullability::NonNull)
+                    Nulls::parameter(Nullability::Unknown).narrowed()
                 }
                 Value::Placeholder(_) => Nulls::parameter(Nullability::Unknown),
                 _ => Nulls::NON_NULL,
