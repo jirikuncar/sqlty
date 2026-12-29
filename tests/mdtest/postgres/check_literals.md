@@ -431,7 +431,7 @@ CREATE VIEW order_status AS SELECT id, status, 'order' AS kind FROM orders;
 ```sql
 SELECT status, kind FROM order_status
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
--- columns: kind: typing.Literal['order'] (None)
+-- columns: kind: typing.Literal['order'] (TEXT)
 
 WITH o AS (SELECT status FROM orders) SELECT status FROM (SELECT status FROM o) t
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
@@ -548,7 +548,7 @@ SELECT a, b FROM t
 ## Views over a table whose constraint is dropped
 
 A view typed while the `CHECK` held would keep its values, so dropping a constraint widens the
-text and integer columns of the existing views. Enum labels and constants stay.
+text and integer columns of the existing views, constants included. Enum labels stay.
 
 `schema.sql`:
 
@@ -564,7 +564,7 @@ CREATE VIEW w AS SELECT s FROM t;
 SELECT s, m, kind FROM v
 -- columns: s: str | None (TEXT)
 -- columns: m: typing.Literal['sad', 'ok'] | None (MOOD)
--- columns: kind: typing.Literal['k'] (None)
+-- columns: kind: str (TEXT)
 
 SELECT s FROM w
 -- columns: s: str | None (TEXT)

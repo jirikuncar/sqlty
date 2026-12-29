@@ -69,8 +69,6 @@ SELECT n + 3000000000 AS a, COALESCE(n, 3000000000) AS b, ARRAY[3000000000] AS c
 
 ## An expression of untyped NULLs is text
 
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
-
 ```sql
 SELECT COALESCE(NULL, NULL) AS a, CASE WHEN n > 0 THEN NULL END AS b, GREATEST(NULL, NULL) AS c, MAX(NULL) OVER () AS d FROM t
 -- columns: a: str | None (TEXT)
@@ -81,16 +79,12 @@ SELECT COALESCE(NULL, NULL) AS a, CASE WHEN n > 0 THEN NULL END AS b, GREATEST(N
 
 ## A text NULL meets another type
 
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
-
 ```python
 # error: [rejected-query] "PostgreSQL has no operator INT = TEXT"
 query = "--sql\nSELECT n = COALESCE(NULL, NULL) AS a FROM t"
 ```
 
 ## CASE with a text NULL
-
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
 
 ```python
 # error: [rejected-query] "PostgreSQL cannot match CASE types INT and TEXT"
@@ -100,8 +94,6 @@ query = "--sql\nSELECT CASE WHEN n > 0 THEN 1 ELSE COALESCE(NULL, NULL) END AS a
 ## Set operations resolve in pairs
 
 `NULL UNION NULL` is text before the third branch is read, so an integer there does not match.
-
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
 
 ```python
 # error: [unsupported-syntax] "set operation branches disagree on the type of column `a`"
@@ -119,8 +111,6 @@ SELECT NULL AS a UNION (SELECT NULL UNION SELECT 1)
 ```
 
 ## A subquery over an untyped constant is text
-
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
 
 ```sql
 SELECT s.a, s.b, (SELECT NULL) AS c FROM (SELECT NULL AS a, 'x' AS b) s
@@ -142,8 +132,6 @@ query = "--sql\nSELECT n = a AS same FROM t, (SELECT NULL AS a) s"
 
 ## NAME among other strings
 
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
-
 `varchar` and `char` convert to `name` implicitly but not back. Between `name` and `text`, which
 convert both ways, the first branch wins.
 
@@ -162,8 +150,6 @@ SELECT x AS a FROM t UNION ALL SELECT x::name FROM t
 ```
 
 ## NULLIF is the first operand of its `=`
-
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
 
 An integer becomes `numeric` beside a `numeric` and `double precision` beside a float; two integers
 or two floats compare as they are.
@@ -188,8 +174,6 @@ SELECT nullif(NULL, day) AS a, nullif('x', NULL) AS b, nullif(NULL, NULL) AS c F
 ```
 
 ## MOD of two numeric types
-
-<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
 
 ```sql
 SELECT mod(1, 3000000000) AS a, mod(s, 1) AS b, mod(s, u) AS c, mod(b, s) AS d FROM k

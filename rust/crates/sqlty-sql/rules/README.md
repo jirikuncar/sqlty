@@ -141,7 +141,9 @@ argument `k`, counting from 0:
 | `@argument`, `@argument(k)` | The type of argument 0 or `k` (0 or 1), value set included, as `MIN` and `MAX` return one of the values |
 | `@argument-as TYPE` | The first argument's Python type under another SQL type |
 | `@argument-type(k)` | The type of argument `k`, whatever value it computes (`ABS`) |
-| `@same(k)` | Argument `k`'s type and values (`NULLIF`) |
+| `@same(k)` | Argument `k`'s type and values (`LAG`) |
+| `@compared` | The first operand's type in `first = second` (PostgreSQL's `NULLIF`) |
+| `@common` | The common type of the first two arguments (PostgreSQL's `MOD`) |
 | `@element(k)` | The element type of array argument `k` (`UNNEST`) |
 | `@array(k)` | An array of argument `k`'s type (`ARRAY_AGG`) |
 | `@first-known` | The first argument of known type, skipping `NULL` and placeholders (`COALESCE`) |

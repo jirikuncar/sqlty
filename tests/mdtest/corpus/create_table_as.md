@@ -39,7 +39,7 @@ SELECT id, note FROM altered
 -- inferred: None
 
 SELECT * FROM blank
--- inferred: None
+-- inferred: tuple[int | None, str | None]
 
 -- A `NULL` in `RETURNING` is `None`, after a `WITH` too.
 WITH old AS (SELECT id FROM blank) INSERT INTO blank (id) SELECT id FROM old RETURNING id, NULL AS note

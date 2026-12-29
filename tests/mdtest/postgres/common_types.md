@@ -98,11 +98,11 @@ SELECT ARRAY[i, 1.5], ARRAY[i, b], ARRAY[tx, 'a'] FROM t
 -- Columns are `column1`, `column2`, ... typed by their common type.
 VALUES (1, 'a'), (2.5, 'b')
 -- columns: column1: decimal.Decimal (DECIMAL)
--- columns: column2: typing.Literal['a', 'b'] (None)
+-- columns: column2: typing.Literal['a', 'b'] (TEXT)
 
 VALUES (1, NULL), (2, 'b')
 -- columns: column1: typing.Literal[1, 2] (INT)
--- columns: column2: typing.Literal['b'] | None (None)
+-- columns: column2: typing.Literal['b'] | None (TEXT)
 
 SELECT x, y FROM (VALUES (1, 2), (3, 4)) AS v (x, y)
 -- columns: x: typing.Literal[1, 3] (INT)

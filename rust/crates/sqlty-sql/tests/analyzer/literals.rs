@@ -67,7 +67,7 @@ fn a_union_unites_two_sets() {
     assert_eq!(
         pg("SELECT CASE WHEN n = 1 THEN 'a' ELSE 'b' END FROM t UNION \
             SELECT CASE WHEN n = 1 THEN 'b' ELSE 'c' END FROM t"),
-        "typing.Literal['a', 'b', 'c'] | ?"
+        "typing.Literal['a', 'b', 'c'] | TEXT"
     );
 }
 

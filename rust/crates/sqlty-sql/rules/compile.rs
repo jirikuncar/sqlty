@@ -219,7 +219,7 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-const FUNCTION_RESULTS: [(&str, &str); 29] = [
+const FUNCTION_RESULTS: [(&str, &str); 31] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
     ("@code", "FunctionType::Code"),
@@ -231,6 +231,8 @@ const FUNCTION_RESULTS: [(&str, &str); 29] = [
         "FunctionType::Returns(Returns::Arg({}))",
     ),
     ("@same(k)", "FunctionType::Returns(Returns::Same({}))"),
+    ("@compared", "FunctionType::Returns(Returns::Compared)"),
+    ("@common", "FunctionType::Returns(Returns::Common)"),
     ("@element(k)", "FunctionType::Returns(Returns::Elem({}))"),
     ("@array(k)", "FunctionType::Returns(Returns::ArrayOf({}))"),
     ("@first-known", "FunctionType::Returns(Returns::FirstKnown)"),

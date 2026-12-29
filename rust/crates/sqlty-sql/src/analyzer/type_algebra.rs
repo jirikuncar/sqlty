@@ -28,6 +28,7 @@ pub(super) fn strip(typed: Typed, dialect: SqlDialect) -> Typed {
     let Some(kind) = typed.python().and_then(values::base) else {
         return Typed {
             values: None,
+            null: false,
             ..typed
         };
     };
@@ -36,7 +37,7 @@ pub(super) fn strip(typed: Typed, dialect: SqlDialect) -> Typed {
         Some(sql_type) => Typed {
             python: python_type(&sql_type, dialect).map(Rc::from),
             sql: Some(sql_type),
-            values: None,
+            ..Typed::UNKNOWN
         },
     }
 }
@@ -188,8 +189,11 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
     if right == Typed::UNKNOWN || left == right {
         return Some(left);
     }
-    if left == Typed::UNKNOWN {
+    if left == Typed::UNKNOWN || left.null {
         return Some(right);
+    }
+    if right.null {
+        return Some(left);
     }
     if let Some(merged) = merge(&left, &right, dialect) {
         return merged;
@@ -249,6 +253,9 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
     if named.is_some() {
         return named;
     }
+    if let (true, Some(name)) = (postgres, pg_name(&left, &right)) {
+        return Some(name.clone());
+    }
     let (a, b) = (category(&left)?, category(&right)?);
     const TEMPORAL: [&str; 3] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ"];
     let temporal = |ty: &str| TEMPORAL.iter().position(|known| *known == ty);
@@ -261,6 +268,15 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
                 .map(|(x, y)| TEMPORAL[x.max(y)])
         })?;
     Some(Typed::of_sql(common, dialect))
+}
+
+fn pg_name<'a>(left: &'a Typed, right: &'a Typed) -> Option<&'a Typed> {
+    let base = |typed: &'a Typed| typed.sql().map(type_base);
+    match (base(left)?, base(right)?) {
+        ("NAME", "NAME" | "TEXT" | "VARCHAR" | "CHAR") | ("TEXT", "NAME") => Some(left),
+        ("VARCHAR" | "CHAR", "NAME") => Some(right),
+        _ => None,
+    }
 }
 
 fn named_integer<'a>(left: &'a Typed, right: &'a Typed) -> Option<&'a Typed> {
@@ -405,9 +421,57 @@ pub(super) fn common_of(
     types: impl IntoIterator<Item = Typed>,
     dialect: SqlDialect,
 ) -> Option<Typed> {
-    types.into_iter().try_fold(Typed::UNKNOWN, |acc, typed| {
+    let mut opaque = false;
+    let common = types.into_iter().try_fold(Typed::UNKNOWN, |acc, typed| {
+        opaque |= typed == Typed::UNKNOWN;
         common_type(acc, typed, dialect)
+    })?;
+    Some(match (opaque, common.null) {
+        (true, true) => Typed::UNKNOWN,
+        (true, false) => common,
+        (false, _) => settled(common, dialect),
     })
+}
+
+fn is_untyped(typed: &Typed) -> bool {
+    typed.null || is_unknown_literal(typed)
+}
+
+pub(super) fn settled(typed: Typed, dialect: SqlDialect) -> Typed {
+    match dialect {
+        SqlDialect::POSTGRES if is_untyped(&typed) => Typed {
+            python: typed.python.or_else(|| Some(Rc::from("str"))),
+            sql: Some(Rc::from("TEXT")),
+            values: typed.values,
+            null: false,
+        },
+        _ if typed.null => Typed::UNKNOWN,
+        _ => typed,
+    }
+}
+
+pub(super) fn compared(first: Typed, second: &Typed, dialect: SqlDialect) -> Typed {
+    if *second == Typed::UNKNOWN {
+        return if first.null { Typed::UNKNOWN } else { first };
+    }
+    if is_untyped(&first) {
+        return match is_untyped(second) || is_text(second) {
+            true => settled(first, dialect),
+            false => strip(second.clone(), dialect),
+        };
+    }
+    let rank = |typed: &Typed| operand_type(typed).and_then(numeric_rank);
+    let base = |typed: &Typed| typed.sql().map(type_base).unwrap_or_default().to_string();
+    let promoted = match (rank(&first), rank(second)) {
+        (Some(0..=2), Some(3)) => "DECIMAL",
+        (Some(0..=3), Some(4..)) => "DOUBLE",
+        _ => match (base(&first).as_str(), base(second).as_str()) {
+            ("VARCHAR", "CHAR") => "CHAR",
+            ("VARCHAR", _) | ("CHAR", "TEXT" | "NAME") => "TEXT",
+            _ => return first,
+        },
+    };
+    Typed::of_sql(promoted, dialect)
 }
 
 pub(super) fn unmatched(types: &[Typed]) -> Option<(&str, &str)> {
@@ -425,7 +489,7 @@ fn pg_category(typed: &Typed) -> Option<(char, &str)> {
     };
     let category = match name {
         _ if numeric_rank(name).is_some() => 'N',
-        "TEXT" | "VARCHAR" | "CHAR" => 'S',
+        "TEXT" | "VARCHAR" | "CHAR" | "NAME" => 'S',
         "BOOLEAN" => 'B',
         "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" | "TIME" | "TIMETZ" => 'D',
         "INTERVAL" => 'T',

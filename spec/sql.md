@@ -290,14 +290,14 @@ In PostgreSQL a bare `NULL` or string literal MUST take the type of what it meet
 `CASE`, `COALESCE`, `NULLIF`, `GREATEST`, `LEAST`, `MAX`, `MIN` or a subquery over nothing but
 these MUST be `TEXT`. A set operation MUST be resolved pair by pair in the query's
 nesting, so `NULL UNION NULL UNION 1` is reported and `NULL UNION (NULL UNION 1)` is `INT`.
-Status: planned (plans/2026-12-26-typed-sql-core.md, stage 2)
+Verified by: tests/mdtest/postgres/sql_types.md, rust/fuzz/tests/properties/analyzer.rs
 
 r[sql.types.server-agreement]
 Every comparison of SQLTy with a live PostgreSQL MUST compare SQL types: a column SQLTy types
 without a SQL type fails it, as does one whose Python type alone agrees. The generated queries
 MUST include integer literals past 32 and 64 bits, untyped `NULL`s and set operations of
 three branches.
-Status: planned (plans/2026-12-26-typed-sql-core.md, untyped `NULL`s and three branches in stage 2)
+Verified by: tests/test_pg_describe.py, rust/fuzz/tests/properties/analyzer.rs
 
 r[sql.types.rejected-clauses]
 In PostgreSQL these MUST be reported as `rejected-query`: a constant other than an `integer`

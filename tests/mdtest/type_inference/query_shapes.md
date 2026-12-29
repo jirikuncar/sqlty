@@ -982,7 +982,7 @@ SELECT NULLIF(nope, 1) FROM f
 -- columns: nullif: None (None)
 
 SELECT NULLIF(NULL, 1)
--- columns: nullif: None (None)
+-- columns: nullif: int | None (INT)
 
 SELECT bad FROM bad GROUP BY 1
 -- columns: bad: None (None)
@@ -1577,7 +1577,7 @@ SELECT 1 FROM f WHERE $1 = ANY(i)
 -- params: 1: None (None)
 
 SELECT 1 FROM f WHERE $1 IN (SELECT NULL)
--- params: 1: None (None)
+-- params: 1: str (TEXT)
 
 SELECT 1 FROM f x, g x WHERE x.i = $1
 -- params: 1: int (INT)

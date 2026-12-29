@@ -42,7 +42,7 @@ pub(super) fn category(name: &str) -> Option<Category> {
     let name = type_base(name);
     Some(match name {
         _ if numeric_rank(name).is_some() => Category::Number,
-        "TEXT" | "VARCHAR" | "CHAR" => Category::String,
+        "TEXT" | "VARCHAR" | "CHAR" | "NAME" => Category::String,
         "BOOLEAN" => Category::Boolean,
         "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => Category::Date,
         "TIME" | "TIMETZ" => Category::Time,
@@ -137,7 +137,7 @@ impl Visitor for UnknownMarks {
 }
 
 fn is_unknown(expr: &Expr) -> bool {
-    matches!(expr, Expr::Value(value) if matches!(value.value, Value::Null | Value::Placeholder(_)))
+    matches!(expr, Expr::Value(value) if matches!(value.value, Value::Placeholder(_)))
 }
 
 pub(super) fn untyped_string(expr: &Expr) -> Option<&str> {

@@ -262,7 +262,7 @@ impl<'a> Analyzer<'a> {
         let typed = |python: &str, sql: &str| Typed {
             python: Some(Rc::from(python)),
             sql: Some(Rc::from(sql)),
-            values: None,
+            ..Typed::UNKNOWN
         };
         match (self.dialect, column) {
             (SqlDialect::Sqlite, "rowid" | "oid" | "_rowid_") => Some(typed("int", "INT")),

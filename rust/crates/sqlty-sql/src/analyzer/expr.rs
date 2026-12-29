@@ -21,8 +21,7 @@ use super::sources::Scope;
 use super::sql_type::is_unmapped_builtin;
 use super::sql_type::{array_element, type_base};
 use super::type_algebra::{
-    category, common_of, common_type, constant, operand_type, python_kind, strip, unmatched,
-    value_set,
+    category, common_of, constant, operand_type, python_kind, settled, strip, unmatched, value_set,
 };
 use super::typed::Typed;
 use super::versions::added;
@@ -374,21 +373,15 @@ impl<'a> Analyzer<'a> {
     }
 
     fn array_typed(&self, elems: &[Expr], scope: &Scope) -> Inferred<Typed> {
-        let mut common: Option<Typed> = None;
+        let mut types = Vec::with_capacity(elems.len());
         for elem in elems {
-            if matches!(elem, Expr::Value(value) if matches!(value.value, Value::Null)) {
-                continue;
-            }
             let typed = self.expr(elem, scope)?;
-            common = match common {
-                _ if typed == Typed::UNKNOWN => None,
-                Some(common) => common_type(common, typed, self.dialect),
-                None => Some(typed),
-            };
-            if common.is_none() {
-                return Ok(Typed::UNKNOWN);
+            if typed == Typed::UNKNOWN {
+                return Ok(typed);
             }
+            types.push(typed);
         }
+        let common = common_of(types, self.dialect);
         let elem =
             common.and_then(|typed| typed.sql().or_else(|| category(&typed)).map(String::from));
         Ok(elem.map_or(Typed::UNKNOWN, |elem| self.array_of(&elem)))
@@ -460,7 +453,8 @@ impl<'a> Analyzer<'a> {
         match value {
             Value::Number(number, _) => Ok(number_typed(number, self.dialect)),
             Value::Boolean(_) => Ok(boolean_typed(self.dialect)),
-            Value::Null | Value::Placeholder(_) => Ok(Typed::UNKNOWN),
+            Value::Null => Ok(Typed::NULL),
+            Value::Placeholder(_) => Ok(Typed::UNKNOWN),
             Value::SingleQuotedString(text) => {
                 Ok(constant(crate::values::Value::Str(text.clone())))
             }
@@ -613,7 +607,7 @@ impl<'a> Analyzer<'a> {
                 FunctionType::Sql(sql) => from_sql_type(sql, self.dialect),
                 FunctionType::Any => Typed::python_only("typing.Any"),
                 FunctionType::Unknown => Typed::UNKNOWN,
-                FunctionType::Argument(position) => at(position),
+                FunctionType::Argument(position) => settled(at(position), self.dialect),
                 FunctionType::ArgumentAs(sql) => {
                     let typed = argument();
                     Typed::with_values(

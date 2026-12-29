@@ -45,6 +45,7 @@ pub struct Column {
     pub json: Option<JsonShape>,
     pub(crate) values: Option<Arc<[values::Value]>>,
     pub(crate) null: bool,
+    pub(crate) untyped_null: bool,
 }
 
 impl Column {
@@ -57,6 +58,7 @@ impl Column {
             json: None,
             values: None,
             null: false,
+            untyped_null: false,
         }
     }
 

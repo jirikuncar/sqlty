@@ -19,11 +19,10 @@ a: ? | ? | Nullable
 [rejected-query] PostgreSQL cannot match CASE types INT and TEXT
 
 SELECT CASE i WHEN 1 THEN 'one' WHEN 2 THEN 'two' ELSE 'many' END AS a FROM t
-a: typing.Literal['one', 'two', 'many'] | ? | NonNull
+a: typing.Literal['one', 'two', 'many'] | TEXT | NonNull
 
 SELECT CASE WHEN i > 1 THEN NULL ELSE NULL END AS a FROM t
-a: ? | ? | Nullable
-[unsupported-syntax] expression `CASE WHEN i > 1 THEN NULL ELSE NULL END` is not typed
+a: str | TEXT | Nullable
 
 SELECT CASE WHEN i > 1 THEN m ELSE 'sad' END AS a FROM t
 a: typing.Literal['sad', 'ok', 'happy'] | MOOD | NonNull
