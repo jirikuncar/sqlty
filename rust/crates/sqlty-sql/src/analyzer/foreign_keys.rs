@@ -696,8 +696,7 @@ impl<'s> Analyzer<'s> {
             .collect();
         terms.extend(&select.selection);
         terms.extend(&select.having);
-        let combined = scope.with_outer(&self.outer);
-        self.enclosing = self.enclosed_by(self.enclosing.clone(), terms, scope, &combined);
+        self.enclosing = self.enclosed_by(self.enclosing.clone(), terms, scope);
     }
 
     pub(super) fn enclosed_by<'e>(
@@ -705,14 +704,17 @@ impl<'s> Analyzer<'s> {
         parent: Option<Rc<Enclosing<'s>>>,
         terms: impl IntoIterator<Item = &'e Expr>,
         scope: &Scope,
-        combined: &Scope,
     ) -> Option<Rc<Enclosing<'s>>> {
         if !self.diag.enabled() || !self.judges_names() {
             return parent;
         }
         let located = |expr: &Expr| {
             let column = self.locate(expr, scope, "")?;
-            Some((source(combined, &column.row)?, column.name))
+            let home = match scope.reads(&column.row) {
+                true => scope,
+                false => &self.outer,
+            };
+            Some((source(home, &column.row)?, column.name))
         };
         let (mut equal, mut pinned) = (Vec::new(), Vec::new());
         for term in terms.into_iter().flat_map(conjuncts) {

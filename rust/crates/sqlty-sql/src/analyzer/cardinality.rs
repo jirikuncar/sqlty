@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -12,9 +13,10 @@ use super::context::Analyzer;
 use super::dml::dml_scope;
 use super::fanout::{join_conditions, pins};
 use super::grouping::has_aggregate;
-use super::sources::{merged_columns, relations, table_source, Scope, Source};
+use super::sources::{merged_columns, relations, table_source, Scope, Source, Table};
 use super::{Inferred, SqlDialect};
 use crate::catalog::fold;
+use crate::diagnostics::Diagnostics;
 
 /// How many rows a statement returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +65,11 @@ pub(super) struct Using<'q> {
     pub(super) limits: Range<usize>,
 }
 
+pub(super) struct Side {
+    pub(super) reads: Vec<usize>,
+    pub(super) node: usize,
+}
+
 type Scoped<'a> = fn(&Analyzer<'a>, &Select) -> Inferred<Option<(Analyzer<'a>, Scope)>>;
 
 impl<'a> Analyzer<'a> {
@@ -95,6 +102,38 @@ impl<'a> Analyzer<'a> {
             )
     }
 
+    pub(super) fn one_row_sides(&self, from: &[TableWithJoins], scope: &Scope) -> Vec<Side> {
+        let inside = LazyCell::new(|| {
+            let mut inside = self.correlated(scope);
+            inside.diag = Diagnostics::default();
+            inside
+        });
+        let sides = scope.iter().zip(relations(from)).enumerate();
+        sides
+            .filter_map(|(at, (source, factor))| {
+                let single = self.virtuals.is_single(source.table.named()?);
+                let reads = match factor {
+                    TableFactor::Derived {
+                        lateral: true,
+                        subquery,
+                        ..
+                    } => (single || inside.one_row_inside(subquery))
+                        .then(|| inside.read_by(subquery, scope).before(at)),
+                    _ => single.then(Vec::new),
+                };
+                Some(Side {
+                    reads: reads?,
+                    node: at,
+                })
+            })
+            .collect()
+    }
+
+    fn one_row_inside(&self, query: &Query) -> bool {
+        let rows = self.query_rows(query, |analyzer, select| Ok(analyzer.inside_scope(select)));
+        matches!(rows, Ok(Rows::One | Rows::AtMostOne))
+    }
+
     fn single_row(&self, query: &Query) -> bool {
         let fetched = query
             .fetch
@@ -123,23 +162,41 @@ impl<'a> Analyzer<'a> {
     }
 
     fn plain_scope(&self, select: &Select) -> Option<(Self, Scope)> {
-        let from = &select.from;
-        if !self.virtuals.any_single() && !compares_value(select) {
-            return None;
-        }
-        let mut scope = Scope::new();
-        for factor in relations(from) {
-            match factor {
-                TableFactor::Table {
-                    alias, args: None, ..
-                } if alias.as_ref().is_none_or(|alias| alias.columns.is_empty()) => {
-                    scope.push(table_source(factor, self.dialect));
-                }
-                _ => return None,
+        (self.virtuals.any_single() || compares_value(select))
+            .then(|| self.tables_scope(select))
+            .flatten()
+    }
+
+    fn tables_scope(&self, select: &Select) -> Option<(Self, Scope)> {
+        self.scope_with(select, |factor| self.plain_table(factor))
+    }
+
+    fn inside_scope(&self, select: &Select) -> Option<(Self, Scope)> {
+        self.scope_with(select, |factor| match factor {
+            TableFactor::Derived { subquery, .. } => {
+                self.one_row_inside(subquery).then(|| Source {
+                    table: Table::OneRow,
+                    ..table_source(factor, self.dialect)
+                })
             }
-        }
+            _ => self.plain_table(factor),
+        })
+    }
+
+    fn plain_table(&self, factor: &TableFactor) -> Option<Source> {
+        let plain = matches!(factor, TableFactor::Table { alias, args: None, .. }
+            if alias.as_ref().is_none_or(|alias| alias.columns.is_empty()));
+        plain.then(|| table_source(factor, self.dialect))
+    }
+
+    fn scope_with(
+        &self,
+        select: &Select,
+        source: impl Fn(&TableFactor) -> Option<Source>,
+    ) -> Option<(Self, Scope)> {
+        let scope = relations(&select.from).map(source).collect::<Option<_>>()?;
         let mut analyzer = self.clone();
-        analyzer.merged = merged_columns(from, self.dialect).into();
+        analyzer.merged = merged_columns(&select.from, self.dialect).into();
         Some((analyzer, scope))
     }
 
@@ -322,7 +379,9 @@ impl<'a> Analyzer<'a> {
 
     fn source_keys(&self, source: &Source) -> Option<Vec<Vec<String>>> {
         let table = source.table.named();
-        if table.is_some_and(|table| self.virtuals.is_single(table)) {
+        if source.table == Table::OneRow
+            || table.is_some_and(|table| self.virtuals.is_single(table))
+        {
             return Some(vec![Vec::new()]);
         }
         let mut keys = self.keys_of(table)?;
@@ -350,6 +409,9 @@ impl<'a> Analyzer<'a> {
             return;
         };
         let keeps = |node: usize| limits.contains(&node);
+        let fixed = |value: &Expr, node: usize| {
+            pins_value(value, scope, node) || self.locate_column(value, scope).is_some()
+        };
         match (self.key_column(left, scope), self.key_column(right, scope)) {
             (Some(a), Some(b)) if a.0 != b.0 => {
                 if keeps(b.0) {
@@ -359,10 +421,10 @@ impl<'a> Analyzer<'a> {
                     pins.follows.push((b.0, a));
                 }
             }
-            (Some(column), None) if keeps(column.0) && pins_value(right, scope, column.0) => {
+            (Some(column), None) if keeps(column.0) && fixed(right, column.0) => {
                 pins.fixed.push(column);
             }
-            (None, Some(column)) if keeps(column.0) && pins_value(left, scope, column.0) => {
+            (None, Some(column)) if keeps(column.0) && fixed(left, column.0) => {
                 pins.fixed.push(column);
             }
             _ => {}

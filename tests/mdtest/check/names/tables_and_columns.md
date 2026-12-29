@@ -52,6 +52,28 @@ names a table under its alias ("invalid reference to FROM-clause entry for table
 A name close to one column of the tables it can come from gets a hint, and
 `sqlty check --fix` writes that column instead.
 
+`u.*` of an enclosing query is read as `u.id` is. A derived table reads the `FROM` items before it
+only with `LATERAL`.
+
+```python
+from sqlty import SQL
+
+# error:
+in_lateral = SQL[tuple[str | None]]("--sql\nSELECT z.title FROM teams t CROSS JOIN LATERAL (SELECT t.*) z")
+in_exists = SQL[tuple[int]]("--sql\nSELECT u.id FROM users u WHERE EXISTS (SELECT u.* FROM teams t WHERE t.id = u.team_id)")
+in_grouped = SQL[tuple[int]]("--sql\nSELECT teams.id FROM teams WHERE EXISTS (SELECT teams.* FROM users u GROUP BY u.name)")
+in_alias = SQL[tuple[str]]("--sql\nSELECT j.name FROM users u, (teams t JOIN LATERAL (SELECT u.name) x ON true) AS j")
+```
+
+```python
+from sqlty import SQL
+
+# error: [unknown-table] "`u` is not a table or alias in the FROM clause"
+column = SQL[tuple[int]]("--sql\nSELECT z.id FROM users u CROSS JOIN (SELECT u.id) z")
+# error: [unknown-table] "`u` in `u.*` is not a table or alias in the FROM clause"
+star = SQL[tuple[int]]("--sql\nSELECT z.id FROM users u CROSS JOIN (SELECT u.*) z")
+```
+
 ```python
 from sqlty import SQL
 

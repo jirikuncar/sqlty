@@ -695,13 +695,11 @@ impl<'a> Analyzer<'a> {
                     _,
                 ) => {
                     let reference = object_name(name);
-                    let scope = if from.is_none()
-                        && !scope.reads(&reference)
-                        && self.outer.reads(&reference)
-                    {
-                        &self.outer
-                    } else {
-                        scope
+                    let returned = from.is_none() && self.outer.reads(&reference);
+                    let (scope, from) = match self.outer_star(&reference, scope) {
+                        Some(outer) => (outer, None),
+                        None if returned && !scope.reads(&reference) => (&*self.outer, None),
+                        None => (scope, from),
                     };
                     columns.extend(self.star(Some(&reference), scope, from));
                     if let Some(rules) = &mut rules {
