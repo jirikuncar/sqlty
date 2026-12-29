@@ -24,8 +24,8 @@ use super::params::{
     conflicts, params_from, params_in, placeholder_hints, skipped, styles, Collector, Param, Read,
 };
 use super::preprocess::{
-    checked_statements, parse_input_renumbered, parse_query, parse_statements, parse_tokens,
-    too_deep, Renumbered, TooDeep, MAX_DEPTH,
+    parse_input_renumbered, parse_query, parse_statements, parse_tokens, too_deep,
+    unread_statements, Renumbered, TooDeep, MAX_DEPTH,
 };
 use super::star_expand::star_columns;
 use super::subjects::Searched;
@@ -223,7 +223,7 @@ pub fn statement_ranges(sql: &str, dialect: &str) -> Vec<std::ops::Range<usize>>
 }
 
 /// Why `sql` does not parse in `dialect`, as sqlparser words it; `None` when it parses
-/// (empty SQL included).
+/// (empty SQL included) or no rule reads it.
 pub fn parse_error(sql: &str, dialect: &str) -> Option<String> {
     parse(sql, dialect).error()
 }
@@ -300,7 +300,7 @@ impl Parsed {
                 .unwrap_or(&text)
                 .to_string()
         };
-        let statements = match checked_statements(self.dialect, &self.input.source) {
+        let statements = match unread_statements(self.dialect, &self.input.source) {
             Ok(statements) => statements,
             Err(err) => return Some(worded(err)),
         };

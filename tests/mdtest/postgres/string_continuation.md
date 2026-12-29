@@ -16,6 +16,8 @@ CREATE TABLE items (id integer PRIMARY KEY, note text CHECK (note IN ('a'
   'b', 'c')));
 COMMENT ON COLUMN items.id IS 'the '
   'key';
+CREATE FUNCTION f(a int) RETURNS TABLE (x int, y text) LANGUAGE sql COST 5 ROWS 3 AS 'SELECT 1, '
+  '''z''';
 ```
 
 ## One literal
@@ -59,6 +61,13 @@ q = SQL("--sql\nSELECT i<CURSOR>d FROM items")
 # hover: Result column `id`: `int` (`INT`)
 # hover:
 # hover: the key
+```
+
+```python
+from sqlty import SQL
+
+# rewritten: q = SQL[tuple[int | None, str | None]]("--sql\nSELECT x, y FROM f(1)")
+q = SQL("--sql\nSELECT x, y FROM f(1)")
 ```
 
 ## A date in two parts

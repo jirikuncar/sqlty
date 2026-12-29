@@ -171,4 +171,26 @@ k = "--sql\nCREATE VIEW v AS SELECT NULL::xml IS DOCUMENT"
 l = "--sql\nCREATE TABLE t AS (WITH x AS (SELECT 1) SELECT NULL::xml IS DOCUMENT)"
 # error: [unparsed-query] "found: NULL"
 m = "--sql\nEXPLAIN SELECT NULL::xml IS DOCUMENT"
+# error: [unparsed-query] "found: 1"
+n = "--sql\nCREATE TABLE t AS TABLE u 1 1"
+```
+
+## Queries of MySQL and MariaDB statements
+
+MySQL needs no `AS` before the query, and MariaDB's `ANALYZE` runs one.
+
+```toml
+[tool.sqlty]
+dialect = "mariadb"
+
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
+```python
+# error: [unparsed-query] "found: 1"
+a = "-- sql\nCREATE TABLE t SELECT id 1 FROM orders"
+# error: [unparsed-query] "found: "
+b = "-- sql\nANALYZE FORMAT=JSON SELECT id FROM orders"
+c = "-- sql\nALTER TABLE t DISCARD TABLESPACE"
 ```
