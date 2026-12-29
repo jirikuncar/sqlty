@@ -26,7 +26,7 @@ use super::preprocess::{
     parse_input_renumbered, parse_placeholders, parse_query, parse_sql, too_deep, Renumbered,
     TooDeep, MAX_DEPTH,
 };
-use super::star_expand::{star_columns, statement_stars};
+use super::star_expand::star_columns;
 use super::subjects::Searched;
 use super::text_names::Offsets;
 use super::views::{empty, view_columns};
@@ -781,9 +781,10 @@ impl Parsed {
     }
 
     /// The stars that shape a statement's result, each named by its clause: `SELECT *`,
-    /// `SELECT u.*`, `RETURNING *`, and `WITH c AS (SELECT *)` for a CTE. `None` if the
-    /// statement does not parse. A star that doesn't shape the result, such as
-    /// `EXISTS (SELECT * ...)` or `count(*)`, is not listed.
+    /// `SELECT u.*`, `RETURNING *`, `WITH c AS (SELECT *)` for a CTE and `FROM (SELECT *) d`
+    /// for a derived table. `None` if the statement does not parse. A star that doesn't shape
+    /// the result, such as `EXISTS (SELECT * ...)` or `count(*)`, is not listed, nor is one in a
+    /// CTE or derived table whose columns the query itself names.
     ///
     /// Example:
     /// ```
@@ -796,9 +797,10 @@ impl Parsed {
     /// assert_eq!(parse("SELECT 1 WHERE EXISTS (SELECT * FROM t)", "postgres").result_stars(), Some(vec![]));
     /// ```
     pub fn result_stars(&self) -> Option<Vec<String>> {
-        let mut stars = Vec::new();
-        statement_stars(self.first()?, &mut stars);
-        Some(stars)
+        Some(super::result_stars::result_stars(
+            self.first()?,
+            self.dialect,
+        ))
     }
 
     /// Where the `*`s of the SELECT list are, each with the columns `check --fix` writes in its

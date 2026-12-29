@@ -5,8 +5,9 @@ use std::sync::LazyLock;
 use regex::Captures;
 use sqlparser::ast::{
     Assignment, AssignmentTarget, BinaryOperator, DataType, Expr, Function, FunctionArguments,
-    ObjectName, ObjectNamePart, OnConflict, OnConflictAction, OnInsert, Query, Select, SetExpr,
-    Statement, TableFactor, Value, ValueWithSpan, Values, Visit, VisitMut, Visitor, VisitorMut,
+    ObjectName, ObjectNamePart, OnConflict, OnConflictAction, OnInsert, Query, Select, SelectItem,
+    SetExpr, Statement, TableFactor, Value, ValueWithSpan, Values, Visit, VisitMut, Visitor,
+    VisitorMut, WildcardAdditionalOptions,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserError};
@@ -194,6 +195,7 @@ fn aliased_join(factor: &mut TableFactor) {
         return;
     };
     let select = Select {
+        projection: vec![SelectItem::Wildcard(WildcardAdditionalOptions::default())],
         from: vec![(**table_with_joins).clone()],
         ..SELECT_STAR.clone()
     };

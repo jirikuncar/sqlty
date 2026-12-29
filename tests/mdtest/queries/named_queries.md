@@ -196,6 +196,14 @@ SELECT count(*) FROM users;
 -- name: publish<!
 -- error: [select-star] "RETURNING * used — expand to explicit column list"
 INSERT INTO blogs (author_id, title) VALUES (:author_id, :title) RETURNING *;
+
+-- name: named-columns
+-- error:
+WITH named AS (SELECT id FROM users), kept AS (SELECT named.* FROM named) SELECT id FROM kept;
+
+-- name: table-columns
+-- error: [select-star] "WITH kept AS (SELECT users.*) used — expand to explicit column list"
+WITH kept AS (SELECT users.* FROM users) SELECT id FROM kept;
 ```
 
 ## Query rules
