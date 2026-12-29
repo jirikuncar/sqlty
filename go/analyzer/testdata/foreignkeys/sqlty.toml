@@ -1,0 +1,4 @@
+schema = "../schema.sql"
+
+[types]
+"posts.user_id" = "example.com/testdata/foreignkeys.UserID"
