@@ -143,6 +143,20 @@ A suggestion or fix MUST be offered only when it is unambiguous: a tie between c
 names offers none ([adr/0014](../adr/0014-diagnostics-rules-and-fixes.md)).
 Verified by: tests/test_name_rules.py
 
+r[diagnostics.rules.select-star]
+`select-star`, and `select-star-no-schema` without a schema, MUST report every star of the
+outer `SELECT` (each arm of a set operation) and of every `RETURNING`. In the `SELECT` of a
+CTE, or of a derived table in the `FROM` of a `SELECT`, they MUST report a star unless its
+columns are fixed by the query: every relation it stands for is a CTE written before it or a
+derived table, and no output column of that relation comes from a star, or a `TABLE` command,
+that is not itself fixed. `VALUES` columns are fixed; those of a table, view, function,
+pivot, pipe operator or expression that spreads into several columns (`(row).*`,
+`COLUMNS(*)`) are not, nor are those of a relation the rule cannot resolve in the same `FROM`.
+A recursive CTE's reference to itself is fixed when the arms before it are. Column aliases fix
+nothing. A star in `EXISTS`, `IN`, a scalar subquery, the source of an `INSERT`, `count(*)` or
+`(row).*` MUST NOT be reported. The cost MUST stay linear in the query.
+Verified by: tests/mdtest/check/star_expansion.md, tests/mdtest/queries/named_queries.md, rust/crates/sqlty-sql/tests/api.rs
+
 r[diagnostics.rules.untyped-complete]
 With the first six Name rules enabled and a schema configured, a result column MUST NOT
 be left untyped without a diagnostic that says why, and an expression column the driver or
