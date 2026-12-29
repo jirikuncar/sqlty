@@ -361,17 +361,19 @@ Verified by: tests/mdtest/nullability/narrowing.md
 
 r[sql.nullability.one-row]
 A scalar subquery MUST take the nullability of its column when its query always returns a row:
-an aggregate without `GROUP BY` or `HAVING`, a `SELECT` without `FROM` or `WHERE`, or a `SELECT`
-without `WHERE`, `GROUP BY` or `HAVING` from a single CTE or derived table that always returns
-one by the same test. A `LIMIT`, `OFFSET` or `FETCH`, a set-returning function in the select
-list, a recursive CTE and any other query MUST count as able to return no row.
+an aggregate without `HAVING` and without `GROUP BY` other than `()`, a `SELECT` without `FROM`
+or `WHERE`, or a `SELECT` without `WHERE`, `GROUP BY` or `HAVING` from a single CTE or derived
+table that always returns one by the same test. A `LIMIT`, `OFFSET` or `FETCH`, a set-returning
+function in the select list, `DISTINCT ON`, `WINDOW` or `ORDER BY`, an aggregate over the outer
+query's columns, a recursive CTE and any other query MUST count as able to return no row.
 Verified by: tests/mdtest/nullability/one_row_subqueries.md
 
 r[sql.nullability.unnest]
-In PostgreSQL, `unnest` of an array constructor MUST give a column that is NULL only when one of
-the elements, in every dimension, can be. In `FROM`, several arrays MUST all be constructors of
-equal length for that, since PostgreSQL pads the shorter ones with NULL; elements that are
-arrays built elsewhere and every other array MUST stay nullable.
+In PostgreSQL, `unnest` of an array constructor in `FROM` MUST give a column that is NULL only
+when one of the elements, in every dimension, can be. Several arrays MUST all be constructors
+of equal length for that, since PostgreSQL pads the shorter ones with NULL; elements that are
+arrays built elsewhere and every other array MUST stay nullable. So MUST `unnest` in a select
+list, which PostgreSQL pads next to any other set-returning function of the query.
 Verified by: tests/mdtest/postgres/set_returning_functions.md
 
 r[sql.nullability.json-null]

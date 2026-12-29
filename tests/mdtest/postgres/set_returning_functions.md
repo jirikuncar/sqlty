@@ -63,21 +63,28 @@ SELECT * FROM unnest('{a,NULL}'::text[]) AS s
 SELECT s FROM posts p, unnest(ARRAY[p.id, 1]) AS s
 -- columns: s: int (INT)
 
-SELECT unnest(ARRAY['a', 'b']) AS s, unnest(ARRAY['a', NULL]) IS NULL AS n
+SELECT unnest(ARRAY['a', 'b']) AS s, unnest(ARRAY[1, 2]) AS n
 -- columns: s: str | None (TEXT)
--- columns: n: bool (BOOLEAN)
+-- columns: n: int | None (INT)
 
+-- In a select list, PostgreSQL pads next to any other set-returning function of the query.
 SELECT unnest(ARRAY['a', 'b']) AS s
--- columns: s: str (TEXT)
+-- columns: s: str | None (TEXT)
 
 SELECT unnest(ARRAY['a', NULL]) AS s
 -- columns: s: str | None (TEXT)
+
+SELECT s FROM posts p LEFT JOIN posts q ON q.id = p.id + 1, unnest(ARRAY[q.id]) AS s
+-- columns: s: int | None (INT)
 
 -- Every dimension is unnested; an element that is an array from elsewhere can hold a NULL.
 SELECT * FROM unnest(ARRAY[ARRAY[1, 2], ARRAY[3, 4]]) AS n
 -- columns: n: int (INT)
 
 SELECT * FROM unnest(ARRAY[[1, 2], [3, NULL]]) AS n
+-- columns: n: int | None (INT)
+
+SELECT * FROM unnest(ARRAY[ARRAY[1], '{NULL}']) AS n
 -- columns: n: int | None (INT)
 
 SELECT s FROM posts p, unnest(ARRAY[p.tags]) AS s

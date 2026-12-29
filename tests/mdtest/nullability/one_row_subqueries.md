@@ -12,6 +12,7 @@ schema = "schema.sql"
 
 ```sql
 CREATE TABLE t (id INT PRIMARY KEY, a INT NOT NULL, b INT);
+CREATE TABLE w (id INT PRIMARY KEY, c INT NOT NULL);
 ```
 
 ## A row from a CTE or a derived table
@@ -66,6 +67,51 @@ WITH s AS (SELECT count(*) AS n FROM t FETCH FIRST 0 ROWS ONLY) SELECT (SELECT n
 
 WITH s AS (SELECT generate_series(1, 0) AS n) SELECT (SELECT n FROM s), (SELECT generate_series(1, 0))
 -- inferred: tuple[int | None, int | None]
+
+-- A set-returning function anywhere in the select list, or in `ORDER BY`, can remove the row.
+WITH s AS (SELECT ARRAY[generate_series(1, 0)] AS n) SELECT (SELECT n FROM s)
+-- inferred: tuple[list[int] | None]
+
+WITH s AS (SELECT generate_series(1, 0) IS NULL AS n) SELECT (SELECT n FROM s)
+-- inferred: tuple[bool | None]
+
+WITH s AS (SELECT trim(regexp_split_to_table('a', 'b')) AS n) SELECT (SELECT n FROM s WHERE n = '')
+-- inferred: tuple[str | None]
+
+WITH s AS (SELECT 1 AS n ORDER BY generate_series(1, 0)) SELECT (SELECT n FROM s)
+-- inferred: tuple[int | None]
+
+-- An aggregate over the outer query's columns belongs to the outer query.
+SELECT (SELECT n FROM (SELECT coalesce(max(p.id), 0) AS n FROM t WHERE false) AS q) FROM t AS p
+-- inferred: tuple[int | None]
+
+SELECT (SELECT n FROM (SELECT coalesce(max(t.id), 0) AS n FROM t WHERE false) AS q) FROM t AS p
+-- inferred: tuple[int]
+
+SELECT (SELECT n FROM (SELECT coalesce(max(c), 0) AS n FROM t WHERE false) AS q) FROM w
+-- inferred: tuple[int | None]
+
+SELECT (SELECT n FROM (SELECT coalesce(max(a), 0) AS n FROM t WHERE false) AS q) FROM w
+-- inferred: tuple[int]
+
+SELECT (SELECT n FROM (SELECT count(w) AS n FROM t WHERE false) AS q) FROM w
+-- inferred: tuple[int | None]
+
+SELECT (SELECT n FROM (SELECT count(t) AS n FROM t WHERE false) AS q) FROM w
+-- inferred: tuple[int]
+
+SELECT (SELECT n FROM (SELECT coalesce(max(w.c), 0) AS n FROM generate_series(1, 0) AS g) AS q) FROM w
+-- inferred: tuple[int | None]
+
+SELECT (SELECT n FROM (SELECT coalesce(max(g), 0) AS n FROM generate_series(1, 0) AS g) AS q) FROM w
+-- inferred: tuple[int]
+
+WITH s AS (SELECT 1 AS n WINDOW w AS (ORDER BY generate_series(1, 0))) SELECT (SELECT n FROM s)
+-- inferred: tuple[int | None]
+
+-- One group of every row is there without rows, too.
+SELECT (SELECT count(*) FROM t GROUP BY ())
+-- inferred: tuple[int]
 
 WITH s AS (SELECT count(*) AS n FROM t) SELECT (SELECT n FROM s WHERE n > 5)
 -- inferred: tuple[int | None]
