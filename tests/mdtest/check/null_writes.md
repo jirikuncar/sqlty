@@ -261,14 +261,17 @@ rows = "--sql\nINSERT INTO person (id, first_name) SELECT id, name FROM pet UNIO
 # error:
 arguments = "--sql\nINSERT INTO person (id, first_name) SELECT 1, %s UNION ALL SELECT id, name FROM pet"
 common = "--sql\nINSERT INTO person (id, first_name) SELECT id, tag FROM pet INTERSECT SELECT id, name FROM pet"
+common_branch = "--sql\nINSERT INTO person (id, first_name) (SELECT id, tag FROM pet INTERSECT SELECT id, name FROM pet) UNION ALL SELECT id, name FROM pet"
 star = "--sql\nINSERT INTO person (id, first_name) SELECT * FROM (SELECT id, tag FROM pet) s UNION ALL SELECT id, name FROM pet"
 ```
 
-`LATERAL` reads the nullable side of an outer join as nullable.
+`LATERAL` reads the nullable side of an outer join as nullable, unless a later inner join needs its row.
 
 ```python
 # error: [nullable-write] "`person.first_name` is NOT NULL, but `x.n` can be NULL"
 lateral = "--sql\nINSERT INTO person (id, first_name) SELECT p.id, x.n FROM person p LEFT JOIN pet q ON q.owner_id = p.id, LATERAL (SELECT q.name || %s AS n) x"
+# error:
+joined = "--sql\nINSERT INTO person (id, first_name) SELECT p.id, x.n FROM person p LEFT JOIN pet q ON q.owner_id = p.id JOIN pet a ON a.id = q.id, LATERAL (SELECT q.name AS n) x"
 ```
 
 ## A subquery that always finds a row, and a spelled-out array

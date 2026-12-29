@@ -78,5 +78,7 @@ limit stays 100 µs per query (`r[perf.sql]`), measured by `make bench-ab`.
 
 - New `nullable-write` reports on `nickname || %s` and on unions; each fails on the server when the
   column is NULL.
+- New reports on a bulk update without `ELSE`, `SET name = CASE WHEN id = %s THEN %s END WHERE id IN
+  (%s)`: it runs when the ids match, but only the arguments know that. Main reports it with literals.
 - An operator that can give NULL over a value built from a parameter and a table
   (`nullif(name || %s, '')`) counts as the query's, where today it counts as the parameter's.

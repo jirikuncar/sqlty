@@ -388,19 +388,20 @@ Verified by: tests/test_pg_nullability.py, tests/mdtest/check/null_writes.md
 | Expression | Origin |
 |------------|--------|
 | column | `never` when `NOT NULL` or narrowed, else `query` |
-| parameter, column of a table function over one | `parameter` |
+| parameter, column of a table function over one | `parameter`; `query` for an array constructor padded to a longer one |
 | `NULL` / any other literal | `query` / `never` |
-| operator or function that is NULL only over a NULL; `CASE`, set operation | the highest of its parts |
+| operator or function that is NULL only over a NULL; `CASE`, `UNION` | the highest of its parts |
+| `INTERSECT` / `EXCEPT` | the lowest of its sides / that of its left side |
 | operator or function that can give NULL over a value (`->>`, `nullif`) | the highest of its parts and of `parameter` where that value is read from parameters alone, else `query` |
 | `COALESCE` | the lowest of its parts |
-| aggregate other than `count` over a query without `GROUP BY` | `query`; `parameter` where the rows come from parameters alone |
+| aggregate other than `count` over a query without `GROUP BY` | `query`; `parameter` where the rows come from parameters alone and no `WHERE`, `FILTER`, join or `LIMIT` drops one |
 | scalar subquery | its column's where the subquery always returns a row (`r[sql.nullability.one-row]`), else `query` |
 
 r[sql.nullability.relations]
 A `FROM` item, CTE or subquery MUST be typed as its columns with their origins, and by whether it
 always has a row. An outer join MUST raise every column of the side it can leave empty to
 `query`, for all that reads it later: a `LATERAL` subquery or function after `p LEFT JOIN q` sees
-`q` as nullable. The column that `USING` or `NATURAL` merges MUST have the common type of its two
+`q` as nullable, unless the `ON` of an inner join before it rules the empty row out. The column that `USING` or `NATURAL` merges MUST have the common type of its two
 sides (`r[sql.types.postgres-resolution]`) and be `never` in an inner join, take the origin of
 the kept side in a `LEFT` or `RIGHT` join and the highest of both in a `FULL` one, each read
 before the join; so MUST `coalesce(a.x, b.x)` over `a FULL JOIN b ON a.x = b.x`. A condition MUST

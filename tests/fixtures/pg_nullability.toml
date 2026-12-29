@@ -32,6 +32,7 @@ cases = [
   { origin = "parameter", type = "int4", query = "SELECT s.id AS v FROM (SELECT i.id FROM unnest(%(ints)s::int[], %(texts)s::text[]) AS i(id, name)) s" },
   { origin = "parameter", type = "text", query = "WITH s(v) AS (VALUES (%(text)s::text)) SELECT v FROM s" },
   { origin = "parameter", type = "text", query = "SELECT n AS v FROM unnest(ARRAY[%(text)s::text]) AS n" },
+  { origin = "query", type = "text", query = "SELECT b AS v FROM unnest(ARRAY['a', 'b'], ARRAY[%(text)s::text]) AS u(a, b)" },
 ]
 
 [[rules]]
@@ -45,7 +46,7 @@ cases = [
 ]
 
 [[rules]]
-rule = "operator or function that is NULL only over a NULL; `CASE`, set operation"
+rule = "operator or function that is NULL only over a NULL; `CASE`, `UNION`"
 cases = [
   { origin = "parameter", type = "text", query = "SELECT name || %(text)s::text AS v FROM person" },
   { origin = "query", type = "text", query = "SELECT nickname || %(text)s::text AS v FROM person" },
@@ -55,8 +56,14 @@ cases = [
   { origin = "query", type = "text", query = "SELECT n AS v FROM person, unnest(ARRAY[name, nickname]) AS n" },
   { origin = "query", type = "text", query = "SELECT %(text)s::text AS v UNION ALL SELECT nickname FROM person" },
   { origin = "parameter", type = "text", query = "SELECT %(text)s::text AS v UNION ALL SELECT name FROM person" },
+]
+
+[[rules]]
+rule = "`INTERSECT` / `EXCEPT`"
+cases = [
   { origin = "parameter", type = "text", query = "SELECT %(text)s::text AS v INTERSECT SELECT nickname FROM person" },
   { origin = "never", type = "text", query = "SELECT name AS v FROM person EXCEPT SELECT nickname FROM person" },
+  { origin = "never", type = "text", query = "(SELECT nickname AS v FROM person INTERSECT SELECT name FROM person) UNION ALL SELECT name FROM person" },
 ]
 
 [[rules]]
@@ -84,6 +91,13 @@ cases = [
   { origin = "query", type = "text", query = "SELECT max(name) AS v FROM person WHERE id < %(int)s::int" },
   { origin = "query", type = "text", query = "SELECT max(coalesce(%(text)s::text, 'x')) AS v FROM person" },
   { origin = "parameter", type = "text", query = "SELECT max(i.name) AS v FROM unnest(%(ints)s::int[], %(texts)s::text[]) AS i(id, name)" },
+  { origin = "query", type = "text", query = "SELECT max(s.n) AS v FROM (SELECT %(text)s::text AS n FROM pet WHERE id = 5) s" },
+  { origin = "query", type = "text", query = "WITH s AS (SELECT %(text)s::text AS n FROM pet WHERE id = 5) SELECT max(s.n) AS v FROM s" },
+  { origin = "query", type = "text", query = "SELECT max(%(text)s::text) AS v WHERE false" },
+  { origin = "query", type = "text", query = "SELECT max(n) FILTER (WHERE false) AS v FROM unnest(%(texts)s::text[]) AS n" },
+  { origin = "parameter", type = "text", query = "SELECT max(%(text)s::text) AS v" },
+  { origin = "parameter", type = "text", query = "WITH s AS (SELECT n FROM unnest(%(texts)s::text[]) AS n) SELECT max(n) AS v FROM s" },
+  { origin = "parameter", type = "text", query = "SELECT max(s.n) AS v FROM (SELECT x.n FROM (SELECT %(text)s::text AS n) x) s" },
   { origin = "never", type = "int8", query = "SELECT count(*) AS v FROM person" },
   { origin = "never", type = "text", query = "SELECT max(name) AS v FROM person GROUP BY id" },
 ]
@@ -107,6 +121,9 @@ cases = [
   { origin = "query", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100, LATERAL unnest(ARRAY[q.name]) AS x(n)" },
   { origin = "query", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100, LATERAL (SELECT n FROM unnest(ARRAY[q.name]) AS n) x" },
   { origin = "never", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100, LATERAL (SELECT p.name AS n) x" },
+  { origin = "never", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 1 JOIN person a ON a.id = q.id, LATERAL (SELECT q.name AS n) x" },
+  { origin = "never", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 1 JOIN person a ON a.id = q.id JOIN LATERAL unnest(ARRAY[q.name]) AS x(n) ON true" },
+  { origin = "query", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100 JOIN person a ON a.id = p.id, LATERAL (SELECT q.name AS n) x" },
   { origin = "never", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100, LATERAL (SELECT q.name AS n FROM pet q) x" },
   { origin = "never", type = "int8", query = "SELECT x.c AS v FROM person p LEFT JOIN LATERAL (SELECT count(*) AS c FROM pet WHERE owner_id = p.id) x ON true" },
 ]
