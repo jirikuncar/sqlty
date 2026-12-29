@@ -223,6 +223,34 @@ SELECT during, days FROM bookings
 -- columns: days: psycopg.types.range.Range[datetime.date] | None (DATERANGE)
 ```
 
+### A column tied to a `NewType` of `Range` is undecided
+
+```toml
+[tool.sqlty.types]
+"bookings.during" = "app.Stay"
+```
+
+`app.py`:
+
+```python
+from datetime import datetime
+from typing import NewType
+from psycopg.types.range import Range
+
+Stay = NewType("Stay", Range[datetime])
+```
+
+```python
+from typing import TypedDict
+from sqlty import SQL
+
+class During(TypedDict):
+    during: int
+
+# error:
+q = SQL[During]("--sql\nSELECT during FROM bookings")
+```
+
 ### A class of your own in `types` is unknown
 
 ```toml

@@ -152,7 +152,8 @@ field or a one-column row type of another known type, as any other column is. Th
 `object`, `Any` and itself; one its driver definition lists as a tuple (`asyncpg.Point`) fits
 `tuple`, and one it lists as a tuple or a sequence (`Multirange`) also the `list`, `tuple`, `set`
 or `frozenset` of a Pydantic model that is not strict. A range is neither. A field annotated with a class of the
-driver stays undecided: its element type and a missing `| None` are not reported. A class
+driver stays undecided: its element type and a missing `| None` are not reported. So does a
+column `[types]` ties to a `NewType` of such a class, whose supertype is not read. A class
 `[types]` names that no driver loads is unknown, so nothing is reported for it. Go and
 TypeScript drivers name no type for these columns, so this holds for Python only.
 Verified by: tests/mdtest/postgres/psycopg_ranges.md, tests/mdtest/postgres/asyncpg_types.md
@@ -185,7 +186,8 @@ checked modules, whichever path or alias either side names it by, and a fix or `
 module that defines it MUST write its bare name and import nothing. A tuple item of a `NewType` no entry
 names is `narrow-type`; a row class field of one is checked as its supertype, but does not fit a
 tied column. A field or an argument of any other type MUST be checked against a tied column as
-against the supertype, so tying a column loses no report. A name is resolved only when the text does not already match,
+against the supertype, so tying a column loses no report, except where the supertype is a
+class SQLTy does not read (`r[hosts.python.sql.driver-classes]`). A name is resolved only when the text does not already match,
 once per module.
 Verified by: tests/mdtest/check/tied_newtypes.md
 
