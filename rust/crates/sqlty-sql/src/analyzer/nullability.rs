@@ -24,6 +24,7 @@ use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
 use super::registry::{lookup, Behavior};
 use super::resolve::{ColumnRef, Resolved};
+use super::sent::is_unknown_type;
 use super::sources::{table_source, Scope, Source};
 use super::type_algebra::{operand_type, python_kind};
 use super::typed::Typed;
@@ -542,6 +543,7 @@ impl<'a> Analyzer<'a> {
             } => match kind {
                 CastKind::TryCast | CastKind::SafeCast => Nullability::Nullable,
                 _ if self.mysql_cast_can_fail(inner, data_type, scope) => Nullability::Nullable,
+                _ if is_unknown_type(data_type) => Nullability::Unknown,
                 _ => of(inner),
             },
             Expr::Identifier(_) | Expr::CompoundIdentifier(_) => {

@@ -313,3 +313,21 @@ wrapped = PgSQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 # rewritten: plain = PgSQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 # rewritten: wrapped = PgSQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 ```
+
+## A Literal is a value of unknown type
+
+`Literal(1)` is `1` and `Literal(None)` is `NULL`, so no rule reports the value as either.
+
+`literals.py`:
+
+```python
+import psycopg
+from psycopg import sql
+
+def values(conn: psycopg.Connection, value: int) -> None:
+    one = sql.Literal(value)
+    conn.execute(sql.SQL("INSERT INTO orders (id, user_id, total) VALUES ({}, {}, 1)").format(one, one))
+    conn.execute(sql.SQL("SELECT o.id FROM orders o JOIN (SELECT {} AS id) s ON s.id = o.user_id").format(one))
+    conn.execute(sql.SQL("SELECT {} AS id UNION SELECT {} UNION SELECT user_id FROM orders").format(one, one))
+    conn.execute(sql.SQL("SELECT id FROM orders WHERE user_id = COALESCE({}, {})").format(one, one))
+```

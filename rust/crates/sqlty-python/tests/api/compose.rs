@@ -87,7 +87,7 @@ const RENDERED: &[(&str, &str)] = &[
     (r#"q = sql.Identifier()"#, r#"<none>"#),
     (r#"q = sql.Identifier("a", x="b")"#, r#"<none>"#),
     (r#"q = sql.Identifier(1)"#, r#"<none>"#),
-    (r#"q = sql.Literal(1)"#, r#"NULL"#),
+    (r#"q = sql.Literal(1)"#, r#"CAST('' AS unknown)"#),
     (r#"q = sql.SQL("a") + sql.SQL("b")"#, r#"ab"#),
     (r#"q = sql.SQL("a") + sql.Composed([sql.SQL("b")])"#, r#"ab"#),
     (r#"q = sql.SQL("a") + "b""#, r#"<none>"#),

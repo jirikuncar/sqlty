@@ -98,7 +98,7 @@ Verified by: tests/mdtest/check/driver_queries.md, tests/mdtest/check/driver_par
 r[hosts.python.marker.psycopg-sql]
 `psycopg.sql` compositions (`SQL`, `Identifier`, `Literal`, `format`, `join`) MUST be
 evaluated on a model of those classes, never by running them; where the model falls
-short, the query is skipped.
+short, the query is skipped. A `Literal` is a value of unknown type and nullability.
 Verified by: tests/mdtest/check/psycopg_sql.md, tests/test_rust_compose.py
 
 r[hosts.python.marker.variants]

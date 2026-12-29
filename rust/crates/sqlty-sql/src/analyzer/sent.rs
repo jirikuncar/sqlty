@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use rustc_hash::FxHashSet;
-use sqlparser::ast::{Expr, SelectItem, SetExpr, Statement, Value, ValueWithSpan, Visit, Visitor};
+use sqlparser::ast::{
+    DataType, Expr, SelectItem, SetExpr, Statement, Value, ValueWithSpan, Visit, Visitor,
+};
 use sqlparser::tokenizer::Location;
 
 use super::context::Analyzer;
@@ -11,6 +13,13 @@ use super::expr::from_sql_type;
 use super::type_algebra::{is_arithmetic, is_text};
 
 const SENT: &str = "sqlty sent value ";
+
+/// The SQL of a value whose type and nullability are not known.
+pub const UNKNOWN_VALUE: &str = "CAST('' AS unknown)";
+
+pub(super) fn is_unknown_type(data_type: &DataType) -> bool {
+    matches!(data_type, DataType::Custom(name, _) if name.to_string().eq_ignore_ascii_case("unknown"))
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Accepted(Rc<RefCell<FxHashSet<Location>>>);

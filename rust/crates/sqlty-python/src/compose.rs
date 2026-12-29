@@ -16,6 +16,7 @@ use ruff_python_ast::{
     Expr, ExprContext, ExprIf, ExprList, ExprName, ExprTuple, Number, Operator, Parameters, Stmt,
 };
 use ruff_text_size::Ranged;
+use sqlty_sql::analyzer::UNKNOWN_VALUE;
 
 use crate::scopes::dotted;
 use crate::types::symbols::Source;
@@ -940,7 +941,7 @@ impl<'a, 'r> Run<'a, 'r> {
                 if let Some(class) = self.scan.symbol(&call.func) {
                     self.seen = true;
                     if class == "Literal" {
-                        return Ok(Value::Sql("NULL".to_string()));
+                        return Ok(Value::Sql(UNKNOWN_VALUE.to_string()));
                     }
                     let arguments = self.arguments(call)?;
                     return construct(class, arguments);

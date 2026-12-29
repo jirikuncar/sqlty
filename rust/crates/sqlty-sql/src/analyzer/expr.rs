@@ -16,6 +16,7 @@ use super::literals::{boolean_typed, number_typed};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::operators::OperandTyping;
+use super::sent::is_unknown_type;
 use super::sources::Scope;
 use super::sql_type::is_unmapped_builtin;
 use super::sql_type::{array_element, type_base};
@@ -164,6 +165,10 @@ impl<'a> Analyzer<'a> {
     fn expr_typed(&self, expr: &Expr, scope: &Scope) -> Inferred<Typed> {
         let _at = self.diag.enabled().then(|| self.diag.at(name_span(expr)));
         match expr {
+            Expr::Cast { data_type, .. } if is_unknown_type(data_type) => {
+                self.diag.explain_silently();
+                Ok(Typed::UNKNOWN)
+            }
             Expr::Cast { data_type, .. } => Ok(self.cast_typed(data_type)),
             Expr::Convert {
                 data_type: Some(data_type),

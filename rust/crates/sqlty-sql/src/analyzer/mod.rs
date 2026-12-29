@@ -127,7 +127,7 @@ pub use params::Param;
 pub(crate) use preprocess::{
     arrays_too_deep, parse_ddl, parse_function_without_hints, parse_query,
 };
-pub use sent::sent_value;
+pub use sent::{sent_value, UNKNOWN_VALUE};
 pub use signature_help::{signature_help, SignatureHelp};
 pub use sql_type::python_types;
 pub(crate) use sql_type::{canonical_type, typed};
