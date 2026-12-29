@@ -73,7 +73,7 @@ pub(super) struct Side {
 
 pub(super) struct Tie {
     pub(super) side: usize,
-    pub(super) key: Vec<String>,
+    pub(super) key: Option<Vec<String>>,
     pub(super) tables: Vec<usize>,
 }
 
@@ -155,13 +155,15 @@ impl<'a> Analyzer<'a> {
         keys: &[Option<Vec<Vec<String>>>],
         one: &impl Fn(usize, usize) -> bool,
     ) -> Vec<Tie> {
+        let is_lateral =
+            |factor: &TableFactor| matches!(factor, TableFactor::Derived { lateral: true, .. });
+        if !relations(from).any(is_lateral) {
+            return Vec::new();
+        }
         let mut inside = self.correlated(scope);
         inside.diag = Diagnostics::default();
-        let keys: Vec<_> = (relations(from).zip(keys))
-            .map(|(factor, keys)| match factor {
-                TableFactor::Derived { lateral: true, .. } => None,
-                _ => keys.clone(),
-            })
+        let mut keys: Vec<_> = (relations(from).zip(keys))
+            .map(|(factor, keys)| (!is_lateral(factor)).then(|| keys.clone()).flatten())
             .collect();
         let sides = scope.iter().zip(relations(from)).enumerate();
         sides
@@ -180,12 +182,10 @@ impl<'a> Analyzer<'a> {
                 if !(inside.read_by(subquery, scope).before(side).iter()).all(follows) {
                     return None;
                 }
-                let names = key.iter().map(|&at| Some(columns.get(at)?.name.clone()));
-                Some(Tie {
-                    side,
-                    key: names.collect::<Option<_>>()?,
-                    tables,
-                })
+                let name = |at: usize| Some(columns.get(at)?.name.clone());
+                let key: Option<Vec<_>> = key.and_then(|key| key.into_iter().map(name).collect());
+                *keys.get_mut(side)? = key.clone().map(|key| vec![key]);
+                Some(Tie { side, key, tables })
             })
             .collect()
     }
@@ -195,7 +195,7 @@ impl<'a> Analyzer<'a> {
         subquery: &Query,
         scope: &Scope,
         keys: &[Option<Vec<Vec<String>>>],
-    ) -> Option<(Vec<usize>, Vec<usize>)> {
+    ) -> Option<(Option<Vec<usize>>, Vec<usize>)> {
         let SetExpr::Select(select) = subquery.body.as_ref() else {
             return None;
         };
@@ -213,18 +213,35 @@ impl<'a> Analyzer<'a> {
         if inner.iter().any(|source| source.table == Table::OneRow) {
             return None;
         }
-        let selected = analyzer.selected_columns(select, &inner)?;
         let equated = analyzer.equated_outside(select, &inner, scope);
-        let mut tied = (equated.iter())
+        let tied: Vec<_> = (equated.iter())
             .map(|(&node, columns)| (node, keyed_tables(columns, keys)))
-            .filter(|(_, tables)| !tables.is_empty());
-        let (node, key, tables) = tied.find_map(|(node, tables)| {
-            let own = analyzer.source_keys(inner.get(node)?)?;
+            .filter(|(_, tables)| !tables.is_empty())
+            .collect();
+        let nodes = tied.iter().map(|(node, _)| *node);
+        match analyzer.selected_key(select, &inner, nodes) {
+            Some((node, key)) => {
+                let tables = tied.into_iter().find(|(tied, _)| *tied == node)?.1;
+                Some((Some(key), tables))
+            }
+            None => Some((None, tied.into_iter().next()?.1)),
+        }
+    }
+
+    fn selected_key(
+        &self,
+        select: &Select,
+        scope: &Scope,
+        mut nodes: impl Iterator<Item = usize>,
+    ) -> Option<(usize, Vec<usize>)> {
+        let selected = self.selected_columns(select, scope)?;
+        let (node, key) = nodes.find_map(|node| {
+            let own = self.source_keys(scope.get(node)?)?;
             let is_selected = |key: &Vec<String>| {
                 !key.is_empty()
                     && (key.iter()).all(|name| selected.contains_key(&(node, name.clone())))
             };
-            Some((node, own.into_iter().find(is_selected)?, tables))
+            Some((node, own.into_iter().find(is_selected)?))
         })?;
         let fixed: Vec<_> = key.into_iter().map(|name| (node, name)).collect();
         let positions = (fixed.iter())
@@ -234,8 +251,8 @@ impl<'a> Analyzer<'a> {
             fixed,
             follows: Vec::new(),
         };
-        let rows = analyzer.pinned(select, &[], &inner, pins);
-        (rows == Rows::AtMostOne).then_some((positions, tables))
+        let rows = self.pinned(select, &[], scope, pins);
+        (rows == Rows::AtMostOne).then_some((node, positions))
     }
 
     fn selected_columns(
