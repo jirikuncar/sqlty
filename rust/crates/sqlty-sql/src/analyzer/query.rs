@@ -8,7 +8,7 @@ use sqlparser::tokenizer::Location;
 
 use crate::catalog::fold;
 use crate::column::MAX_COLUMNS;
-use crate::diagnostics::{Diagnostics, Rule};
+use crate::diagnostics::{Diagnostics, Rule, NO_HOST_TYPE};
 use crate::json::JsonShape;
 use crate::values;
 
@@ -605,6 +605,23 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn explain_untyped(&self, expr: &Expr, sql_type: Option<&str>) {
+        if !self.diag.enabled() {
+            return;
+        }
+        let text = shorten(&expr.to_string());
+        match sql_type {
+            Some(sql_type) => self.diag.record(
+                Rule::UnknownType,
+                format!("expression `{text}` has type `{sql_type}`, which has no {NO_HOST_TYPE}"),
+            ),
+            None => self.diag.record(
+                Rule::UnsupportedSyntax,
+                format!("expression `{text}` is not typed"),
+            ),
+        }
+    }
+
     pub(super) fn projection(
         &self,
         items: &[SelectItem],
@@ -779,7 +796,6 @@ impl<'a> Analyzer<'a> {
         }
         typed.sql = column_type(expr, &typed, self.dialect);
         let sql_type = typed.sql.clone();
-        let known = typed.is_known();
         let mut values = typed.values.clone();
         let (mut python_type, _) = typed.into_strings();
         let converted = self.converted(expr, sql_type.as_deref());
@@ -787,11 +803,8 @@ impl<'a> Analyzer<'a> {
             python_type = converted.clone();
             values = None;
         }
-        if !known && self.diag.enabled() && self.diag.explained() == explained && !is_wild(expr) {
-            self.diag.record(
-                Rule::UnsupportedSyntax,
-                format!("expression `{}` is not typed", shorten(&expr.to_string())),
-            );
+        if python_type.is_none() && self.diag.explained() == explained && !is_wild(expr) {
+            self.explain_untyped(expr, sql_type.as_deref());
         }
         if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
             self.check_references(expr, scope);

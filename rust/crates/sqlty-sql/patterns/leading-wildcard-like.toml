@@ -1,0 +1,5 @@
+[[pattern]]
+match = ["condition __column LIKE __pattern", "condition __column ILIKE __pattern"]
+where.column = "indexed"
+where.pattern = "open"
+message = "a pattern starting with `{wildcard}` cannot use the {index} index on `{column}`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it"
