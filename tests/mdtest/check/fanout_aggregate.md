@@ -399,6 +399,12 @@ from sqlty import SQL
 
 # error: [fanout-aggregate] "count(cur.b) aggregates cur, whose rows repeat once per marks row"
 grown = SQL[tuple[int]]("--sql\nSELECT count(cur.b) FROM settings c CROSS JOIN LATERAL (SELECT x.id AS k, x.id AS b FROM members x WHERE x.team_id = c.team_id) cur JOIN targets g ON g.revision = cur.k JOIN marks k ON k.target_id = g.id AND k.revision = c.revision")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per ranks row"
+optional = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM members m JOIN ranks r ON r.member_id = m.id JOIN teams t ON t.id = r.team_id LEFT JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) cur ON cur.id = m.id")
+# error: [fanout-aggregate] "count(m.id) aggregates m, whose rows repeat once per y row"
+beyond = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) cur JOIN members m ON m.id = cur.id JOIN scores r ON r.member_id = m.id AND r.team_id = t.id AND r.revision = t.id JOIN settings c ON c.revision = r.revision JOIN members y ON y.team_id = c.team_id")
+# error: [fanout-aggregate] "count(m.id) aggregates targets, whose rows repeat once per marks row"
+grouped_side = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT k.revision FROM marks k WHERE k.target_id > t.id GROUP BY k.revision) g CROSS JOIN LATERAL (SELECT x.id FROM targets x WHERE x.revision = g.revision) cur JOIN targets m ON m.id = cur.id JOIN marks r ON r.target_id = m.id AND r.revision = g.revision")
 # error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per rank_notes row"
 notes = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) cur JOIN members m ON m.id = cur.id JOIN ranks r ON r.member_id = m.id AND r.team_id = t.id JOIN rank_notes n ON n.member_id = r.member_id AND n.team_id = r.team_id")
 # error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per scores row"
