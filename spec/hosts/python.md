@@ -142,8 +142,9 @@ A row type MUST be checked against the query's columns: count, order or names, t
 nullability, `Literal` values and JSON shapes, by the Row type rules
 ([diagnostics.md](../diagnostics.md)). Types the driver returns are compared with the
 widening a type checker allows (`int` for `float`); Pydantic rows with their lax input
-types.
-Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
+types. A field is checked by its declared type alone: a Pydantic validator, in `Annotated` or as
+a method, MUST NOT change what is reported, whether or not it converts the column first.
+Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/pydantic_validators.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
 
 r[hosts.python.sql.driver-classes]
 A column a driver loads as a class of its own (`driver = "psycopg"`: `Range`, `Multirange`;
