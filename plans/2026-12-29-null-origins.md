@@ -1,6 +1,6 @@
 # Null origins
 
-> **Status:** spec delta waits for approval.
+> **Status:** spec approved 2026-12-29; no stage is done.
 
 Requirements: `r[sql.nullability.origin]`, `r[sql.nullability.relations]`,
 `r[sql.nullability.server-agreement]`, `r[diagnostics.rules.nullable-write]`, D11, D12.
