@@ -380,9 +380,10 @@ Verified by: tests/mdtest/postgres/set_returning_functions.md
 r[sql.nullability.origin]
 Every value MUST have an origin beside its SQL type, inferred in the one analysis of the query:
 `never` NULL, NULL only through a `parameter`, NULL through the `query` whatever the arguments
-are, or not decided (`r[sql.nullability.unknown]`), and whether it may be read from a table. The
-rules are those of the table below, where `query` > `parameter` > `never`. A `parameter` origin
-MUST NOT hide a NULL that the query brings. A returned column keeps the type it has today.
+are, or not decided (`r[sql.nullability.unknown]`), and who it is read from: a table, a parameter
+or nobody (a literal). The rules are those of the table below, where `query` > `parameter` >
+`never`. A `parameter` origin MUST NOT hide a NULL that the query brings. The type of a returned
+column does not depend on its origin.
 Status: planned (plans/2026-12-29-null-origins.md, stage A)
 
 | Expression | Origin |
@@ -391,9 +392,9 @@ Status: planned (plans/2026-12-29-null-origins.md, stage A)
 | parameter, column of a table function over one | `parameter` |
 | `NULL` / any other literal | `query` / `never` |
 | operator or function that is NULL only over a NULL; `CASE`, set operation | the highest of its parts |
-| operator or function that can give NULL over a value (`->>`, `nullif`) | the highest of its parts and of `query` where that value may be read from a table, else `parameter` |
+| operator or function that can give NULL over a value (`->>`, `nullif`) | the highest of its parts and of `parameter` where that value is read from parameters alone, else `query` |
 | `COALESCE` | the lowest of its parts |
-| aggregate other than `count` over a query without `GROUP BY` | `query`; `parameter` where the rows come from one |
+| aggregate other than `count` over a query without `GROUP BY` | `query`; `parameter` where the rows come from parameters alone |
 | scalar subquery | its column's where the subquery always returns a row (`r[sql.nullability.one-row]`), else `query` |
 
 r[sql.nullability.relations]

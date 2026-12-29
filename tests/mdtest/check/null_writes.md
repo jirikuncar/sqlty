@@ -233,6 +233,44 @@ from sqlty import SQL
 returned = SQL[tuple[str]]("--sql\nWITH s AS (SELECT %s::int AS id, %s::text AS name) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id RETURNING s.name")
 ```
 
+## A value built with a parameter
+
+It is judged by who can bring the NULL: the parameter alone, or the query.
+
+```python
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `nickname || %s` can be NULL"
+own = "--sql\nUPDATE person SET first_name = nickname || %s WHERE id = 1"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `v.doc ->> %s` can be NULL"
+key = "--sql\nUPDATE person p SET first_name = v.doc ->> %s FROM visit v WHERE v.id = p.id"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `(SELECT max(coalesce(%s, name)) FROM pet)` can be NULL"
+empty = "--sql\nUPDATE person SET first_name = (SELECT max(coalesce(%s, name)) FROM pet) WHERE id = 1"
+# error:
+argument = "--sql\nUPDATE person SET first_name = nullif(%s, '') || first_name WHERE id = 1"
+default = "--sql\nUPDATE person SET first_name = coalesce(nickname, %s) WHERE id = 1"
+```
+
+Of a set operation, the branch that brings the NULL is named.
+
+```python
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `tag` can be NULL"
+second = "--sql\nINSERT INTO person (id, first_name) SELECT 1, %s UNION ALL SELECT id, tag FROM pet"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `s.tag` can be NULL"
+nested = "--sql\nINSERT INTO person (id, first_name) (WITH s AS (SELECT id, tag FROM pet) SELECT 1, 'a' UNION SELECT s.id, s.tag FROM s)"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `nullif('a', 'a')` can be NULL"
+rows = "--sql\nINSERT INTO person (id, first_name) SELECT id, name FROM pet UNION ALL VALUES (1, nullif('a', 'a'))"
+# error:
+arguments = "--sql\nINSERT INTO person (id, first_name) SELECT 1, %s UNION ALL SELECT id, name FROM pet"
+common = "--sql\nINSERT INTO person (id, first_name) SELECT id, tag FROM pet INTERSECT SELECT id, name FROM pet"
+star = "--sql\nINSERT INTO person (id, first_name) SELECT * FROM (SELECT id, tag FROM pet) s UNION ALL SELECT id, name FROM pet"
+```
+
+`LATERAL` reads the nullable side of an outer join as nullable.
+
+```python
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `x.n` can be NULL"
+lateral = "--sql\nINSERT INTO person (id, first_name) SELECT p.id, x.n FROM person p LEFT JOIN pet q ON q.owner_id = p.id, LATERAL (SELECT q.name || %s AS n) x"
+```
+
 ## A subquery that always finds a row, and a spelled-out array
 
 ```python
