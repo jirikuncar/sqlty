@@ -8,6 +8,7 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Span;
 
 use super::names::{called, object_name};
+use super::writes::whole_table;
 use crate::diagnostics::Rule;
 use crate::rule_patterns::{
     class, follow, given, glob, listed, scan_subject, Candidate, Conditions, Match, State, Word,
@@ -27,15 +28,25 @@ pub(super) const GUARDS: [&str; 8] = [
 
 type Finding = (Rule, String, Span);
 
-pub(super) fn findings(stmt: &Statement) -> Vec<Finding> {
-    let mut found = Found::default();
+pub(super) fn findings(stmt: &Statement, searched: Searched) -> Vec<Finding> {
+    let mut found = Found {
+        searched,
+        ..Found::default()
+    };
     let _ = stmt.visit(&mut found);
     found.found.sort_by_key(|(at, _)| *at);
     found.found.into_iter().map(|(_, found)| found).collect()
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct Searched {
+    pub(super) guards: bool,
+    pub(super) writes: bool,
+}
+
 #[derive(Default)]
 struct Found {
+    searched: Searched,
     found: Vec<(usize, Finding)>,
     visited: usize,
     compared: Vec<Compared>,
@@ -54,6 +65,14 @@ impl Visitor for Found {
     type Break = ();
 
     fn pre_visit_statement(&mut self, stmt: &Statement) -> ControlFlow<()> {
+        if self.searched.writes {
+            if let Some((found, span)) = whole_table(stmt) {
+                self.report(self.visited, found, || span);
+            }
+        }
+        if !self.searched.guards {
+            return ControlFlow::Continue(());
+        }
         match stmt {
             Statement::Copy {
                 source, to, target, ..
@@ -112,6 +131,9 @@ impl Visitor for Found {
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
+        if !self.searched.guards {
+            return ControlFlow::Continue(());
+        }
         if let Expr::Function(function) = expr {
             let have = given(NESTED, !self.compared.is_empty());
             self.call(&function.name, arguments(function), have, expr);
@@ -127,7 +149,7 @@ impl Visitor for Found {
     }
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
-        if let Some((name, args)) = called(factor) {
+        if let Some((name, args)) = called(factor).filter(|_| self.searched.guards) {
             self.call(name, args, 0, name);
         }
         ControlFlow::Continue(())
@@ -327,7 +349,8 @@ fn completed<'w>(
 ) -> impl Iterator<Item = Match> + 'w {
     calls.into_iter().filter_map(move |call| {
         let mut candidate = Candidate::new(words.map(Cow::Borrowed).to_vec(), 0);
-        candidate.given = call.message.into();
+        let nested = |_, text: &mut String| text.push_str(&call.message);
+        candidate.given = &nested;
         let mut found = state.matches(&candidate);
         found.find(|found| found.rule == call.rule)
     })

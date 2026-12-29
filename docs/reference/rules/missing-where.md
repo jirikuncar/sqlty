@@ -43,6 +43,20 @@ from sqlty import SQL
 q = SQL[tuple[()]]("--sql\nUPDATE users SET name = 'x' WHERE true")
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+Of those that fit the same part of the SQL, the first is reported:
+
+- a query `UPDATE <table>`
+- a query `DELETE FROM <table>`
+- a query `UPDATE <table> WHERE <expr>`
+    - `<expr>` is an expression that is true for every row, other than a bare `true`
+- a query `DELETE FROM <table> WHERE <expr>`
+    - `<expr>` is an expression that is true for every row, other than a bare `true`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A forgotten `WHERE`, or one left as `1 = 1` from debugging, rewrites or empties the whole

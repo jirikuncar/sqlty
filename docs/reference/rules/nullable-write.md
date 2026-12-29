@@ -23,6 +23,15 @@ A parameter's nullability, also through a VALUES list or `unnest` it fills, is n
 known here: `sqlty check` compares the Python type of the argument with the column (see
 [`params-type-mismatch`](params-type-mismatch.md)).
 
+<!-- generated:patterns -->
+## What it matches
+
+- a write `<column> = <value>`
+    - `<column>` is a column the schema declares `NOT NULL`
+    - `<value>` is an expression that can be null, other than `NULL`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 PostgreSQL rejects the statement with `NotNullViolation` when the value is NULL, which

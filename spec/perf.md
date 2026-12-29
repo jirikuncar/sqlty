@@ -21,7 +21,7 @@ r[perf.linear]
 Time and memory MUST grow at most linearly with every input size: files, queries, tables,
 columns, statements, nesting depth and line length. Scaling tests compare ratios: 8x the
 input well under 64x the time; 1000 against 8000 files under 12x.
-Verified by: tests/test_performance.py::test_wrapped_and_unwrapped_queries_scale_linearly, tests/test_performance.py::test_many_schema_or_query_files_scale_linearly, tests/test_performance.py::test_nested_expressions_scale_linearly, rust/crates/sqlty-sql/tests/scaling.rs
+Verified by: tests/test_performance.py::test_wrapped_and_unwrapped_queries_scale_linearly, tests/test_performance.py::test_fixes_that_add_imports_scale_linearly, tests/test_performance.py::test_many_schema_or_query_files_scale_linearly, tests/test_performance.py::test_nested_expressions_scale_linearly, rust/crates/sqlty-sql/tests/scaling.rs
 
 r[perf.sqruff]
 With the `sqruff` rule on, SQLTy MUST remember sqruff's findings for the query texts it

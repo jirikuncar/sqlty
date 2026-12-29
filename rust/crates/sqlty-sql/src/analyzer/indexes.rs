@@ -13,6 +13,7 @@ use super::dialect::SqlDialect;
 use super::sources::{join_constraint, table_source, Scope};
 use crate::catalog::{Index, IndexMethod};
 use crate::diagnostics::{NameDiagnostic, Rule};
+use crate::rule_patterns::{judged, shape, Given, INDEXED, OPEN};
 
 #[derive(Clone)]
 struct ColumnAt {
@@ -121,14 +122,20 @@ impl Analyzer<'_> {
             true => "B-tree",
             false => "hash",
         };
+        let shape = match expr {
+            Expr::ILike { .. } => shape!["condition" "" "ilike" ""],
+            _ => shape!["condition" "" "like" ""],
+        };
+        let named = || [format!("{}.{name}", short(&found.table))];
+        let given = |value, text: &mut String| match value {
+            Given::Wildcard => text.push(wildcard),
+            _ => text.push_str(kind),
+        };
         let _at = self.diag.at(subject.span().union(&pattern.span()));
-        self.diag.warn(NameDiagnostic::new(
-            Rule::LeadingWildcardLike,
-            format!(
-                "a pattern starting with `{wildcard}` cannot use the {kind} index on `{}.{name}`, so PostgreSQL reads every row: a `pg_trgm` GIN index (`gin_trgm_ops`) serves it",
-                short(&found.table)
-            ),
-        ));
+        let found = judged(&shape, INDEXED | OPEN, named, &given).into_iter();
+        found.for_each(|found| {
+            self.diag.warn(NameDiagnostic::matched(found));
+        });
     }
 
     fn check_or_join(&self, join: &Join, filters: &[&Expr], scope: &Scope) {

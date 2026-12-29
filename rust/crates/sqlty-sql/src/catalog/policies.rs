@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
 
@@ -6,12 +7,15 @@ use rustc_hash::FxHashMap;
 use sqlparser::ast::{
     visit_expressions, visit_expressions_mut, AlterPolicy, AlterPolicyOperation, BinaryOperator,
     CreatePolicy, CreatePolicyCommand, CreatePolicyType, Expr, Ident, Owner, SelectItem, SetExpr,
+    Value,
 };
 
 use super::names::fold;
 use super::{short_name, Catalog, Policy, Relation, Tenancy};
 use crate::analyzer::ast::{always_holds, conjuncts, strip};
 use crate::analyzer::SqlDialect;
+use crate::finding::Finding;
+use crate::rule_patterns::{class, follow, given, scan, Candidate, State, PERMISSIVE, TRUE};
 
 #[derive(Clone)]
 pub(super) enum Change {
@@ -197,30 +201,52 @@ impl Policy {
     pub(super) fn at(&self) -> Range<usize> {
         self.at.clone()
     }
+
+    fn risks(&self, table: &str, clauses: [&'static State; 2], found: &mut Vec<Finding>) {
+        let known = found.len();
+        for (clause, expr) in clauses.into_iter().zip([&self.using, &self.with_check]) {
+            let Some(expr) = expr else { continue };
+            let state = after_names(clause, expr);
+            let have =
+                given(PERMISSIVE, !self.restrictive) | given(TRUE, always_holds(expr, false));
+            if !state.matched(have) {
+                continue;
+            }
+            let words = ["policy", &self.name, "on", table].map(Cow::Borrowed);
+            for risk in state.matches(&Candidate::new(words.to_vec(), have)) {
+                let reported = found.iter().skip(known).any(|own| own.rule == risk.rule);
+                if !reported {
+                    found.push(Finding {
+                        rule: risk.rule,
+                        message: risk.message,
+                        span: self.at(),
+                        fix: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
 }
 
-const USER_METADATA: [&str; 2] = ["user_metadata", "raw_user_meta_data"];
-
-fn reads_user_metadata(expr: &Expr) -> bool {
-    visit_expressions(expr, |expr| {
+fn after_names(state: &'static State, expr: &Expr) -> &'static State {
+    let mut state = state;
+    let _ = visit_expressions(expr, |expr| {
         let named = match expr {
-            Expr::Value(value) => matches!(
-                &value.value,
-                sqlparser::ast::Value::SingleQuotedString(text) if USER_METADATA.contains(&text.as_str())
-            ),
-            Expr::Identifier(ident) => USER_METADATA.contains(&ident.value.to_lowercase().as_str()),
-            Expr::CompoundIdentifier(parts) => parts
-                .last()
-                .is_some_and(|part| USER_METADATA.contains(&part.value.to_lowercase().as_str())),
-            _ => false,
+            Expr::Value(value) => match &value.value {
+                Value::SingleQuotedString(text) if state.wakes(text) => {
+                    Some(text).filter(|text| !text.bytes().any(|byte| byte.is_ascii_uppercase()))
+                }
+                _ => None,
+            },
+            expr => last_ident(expr).map(|ident| &ident.value),
         };
-        if named {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
+        state = scan(state, named.map(String::as_str));
+        match state.last() {
+            true => ControlFlow::Break(()),
+            false => ControlFlow::Continue(()),
         }
-    })
-    .is_break()
+    });
+    state
 }
 
 fn pinned(expr: &Expr, functions: &[String]) -> Vec<String> {
@@ -351,8 +377,7 @@ impl Catalog {
     /// Why each tenant table with row-level security is not scoped by the database, at the
     /// statement that leaves it so: `tenant-policy` findings, sorted by position. The table's
     /// queries are judged by `tenant-scope` meanwhile.
-    pub fn tenant_policies(&self) -> Vec<crate::finding::Finding> {
-        use crate::finding::Finding;
+    pub fn tenant_policies(&self) -> Vec<Finding> {
         let functions = self.overrides.tenancy.as_ref();
         let functions = functions.map_or(&[][..], |tenancy| &tenancy.session_functions);
         let mut found = Vec::new();
@@ -420,46 +445,26 @@ impl Catalog {
 
     /// Policies that let everyone through or trust what users can edit: `permissive-policy`
     /// and `user-editable-policy` findings, sorted by position.
-    pub fn policy_risks(&self) -> Vec<crate::finding::Finding> {
-        use crate::finding::Finding;
+    pub fn policy_risks(&self) -> Vec<Finding> {
+        const NAMED: [usize; 4] = [class("policy"), 0, class("on"), 0];
+        const USING: &[usize] = &[class("using"), class("("), 0, class(")")];
+        const CHECK: &[usize] = &[class("with"), class("check"), class("("), 0, class(")")];
+        let clauses = [USING, CHECK].map(|clause| follow(NAMED.iter().chain(clause).copied()));
         let mut found = Vec::new();
         for (key, relation) in &self.relations {
-            let Relation::Table(table) = relation else {
-                continue;
+            let policies = match relation {
+                Relation::Table(table) => table.policies.as_slice(),
+                _ => &[],
             };
+            if policies.is_empty() {
+                continue;
+            }
             let name = short_name(key);
-            for policy in table
-                .policies
-                .iter()
-                .filter(|policy| !policy.name.is_empty())
-            {
-                let own = &policy.name;
-                let clauses = [("USING", &policy.using), ("WITH CHECK", &policy.with_check)];
-                let open = clauses
-                    .iter()
-                    .find(|(_, expr)| expr.as_ref().is_some_and(|expr| always_holds(expr, false)));
-                if let Some((clause, _)) = open.filter(|_| !policy.restrictive) {
-                    found.push(Finding {
-                        rule: sqlty_rules::Rule::PermissivePolicy,
-                        message: format!("policy `{own}` on `{name}` has `{clause}` true for every row, so it lets every role it applies to through: compare a column with the session, or drop the policy"),
-                        span: policy.at(),
-                        fix: Vec::new(),
-                    });
-                }
-                if clauses
-                    .iter()
-                    .any(|(_, expr)| expr.as_ref().is_some_and(reads_user_metadata))
-                {
-                    found.push(Finding {
-                        rule: sqlty_rules::Rule::UserEditablePolicy,
-                        message: format!("policy `{own}` on `{name}` reads `user_metadata` from the JWT, which the user can change: read `app_metadata` or a table the user cannot write"),
-                        span: policy.at(),
-                        fix: Vec::new(),
-                    });
-                }
+            for policy in policies.iter().filter(|policy| !policy.name.is_empty()) {
+                policy.risks(&name, clauses, &mut found);
             }
         }
-        found.sort_by_key(|finding| (finding.span.start, finding.message.clone()));
+        found.sort_by(|a, b| (a.span.start, &a.message).cmp(&(b.span.start, &b.message)));
         found
     }
 

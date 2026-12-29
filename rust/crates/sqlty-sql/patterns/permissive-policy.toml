@@ -1,0 +1,11 @@
+[[pattern]]
+match = "policy __policy ON __table USING (__expr) __rest"
+when = ["permissive"]
+where.expr = "true"
+message = "policy `{policy}` on `{table}` has `USING` true for every row, so it lets every role it applies to through: compare a column with the session, or drop the policy"
+
+[[pattern]]
+match = "policy __policy ON __table WITH CHECK (__expr) __rest"
+when = ["permissive"]
+where.expr = "true"
+message = "policy `{policy}` on `{table}` has `WITH CHECK` true for every row, so it lets every role it applies to through: compare a column with the session, or drop the policy"

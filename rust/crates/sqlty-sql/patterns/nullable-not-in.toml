@@ -1,0 +1,9 @@
+[[pattern]]
+match = "condition __value NOT IN (SELECT __column)"
+where.column = "nullable"
+message = "`NOT IN` over {read}, which can be NULL, is never true when it holds a NULL: use `NOT EXISTS`"
+
+[[pattern]]
+match = "condition __value NOT IN (__list)"
+where.list = "holding-null"
+message = "`NOT IN` a list holding NULL is never true: drop the NULL"

@@ -48,6 +48,32 @@ SET lock_timeout = '2s';
 ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE USING INDEX users_email_key;
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+Of those that fit the same part of the SQL, the first is reported:
+
+- `CREATE INDEX ...` or `CREATE UNIQUE INDEX ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - the table of the index is not partitioned
+- `DROP INDEX ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+- `REFRESH MATERIALIZED VIEW ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+- `REINDEX ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+- `ALTER TABLE <table> DETACH PARTITION <partition> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `...` does not contain `CONCURRENTLY`
+- `ALTER TABLE <table> ADD UNIQUE ...` or `ALTER TABLE <table> ADD PRIMARY KEY ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `...` does not contain `USING INDEX`
+- `ALTER TABLE <table> ADD COLUMN <column> <type> ...`
+    - the table can hold rows, and the statement takes a lock on it that blocks writes
+    - `...` contains `UNIQUE` or `PRIMARY KEY`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A plain `CREATE INDEX` takes a `SHARE` lock: reads go on, but every `INSERT`,
