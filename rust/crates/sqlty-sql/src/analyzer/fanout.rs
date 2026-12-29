@@ -11,7 +11,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::{conjuncts, equalities, is_star, strip};
+use super::ast::{as_written, conjuncts, equalities, is_star, strip};
 use super::cardinality::{Side, Tie};
 use super::context::Analyzer;
 use super::functions::{function_name, is_aggregate_call};
@@ -793,7 +793,7 @@ fn collect_aggregates(expr: &Expr, into: &mut Vec<Aggregate>) {
                 columns_in(&func.args, &mut columns);
                 let name = function_name(func);
                 self.into.push(Aggregate {
-                    text: expr.to_string(),
+                    text: as_written(expr),
                     span: expr.span(),
                     sensitive: !distinct && DUPLICATE_SENSITIVE.contains(&name.as_str()),
                     idempotent: name == "AVG",

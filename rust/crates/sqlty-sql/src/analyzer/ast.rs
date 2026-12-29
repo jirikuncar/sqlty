@@ -1,11 +1,12 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SelectItem, SetExpr,
+    visit_expressions, visit_expressions_mut, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SelectItem, SetExpr,
     Value, Visit,
 };
 
 use super::functions::{arg_list, function_name};
+use super::input::PSYCOPG;
 use super::table_functions::table_args;
 
 pub(crate) fn is_do_select(update: &DoUpdate) -> bool {
@@ -150,4 +151,18 @@ pub(crate) fn listed(expr: &Expr) -> Option<(&Expr, &[Expr])> {
         } => Some((expr, list)),
         _ => None,
     }
+}
+
+pub(super) fn as_written(expr: &Expr) -> String {
+    let mut written = expr.clone();
+    let _ = visit_expressions_mut(&mut written, |part| {
+        if let Expr::Value(value) = part {
+            if matches!(&value.value, Value::Placeholder(text) if PSYCOPG.contains(&text.as_str()))
+            {
+                value.value = Value::Placeholder("%s".to_string());
+            }
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    written.to_string()
 }

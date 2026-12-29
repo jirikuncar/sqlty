@@ -13,7 +13,7 @@ use crate::json::JsonShape;
 use crate::values;
 
 use super::aliases::Renamed;
-use super::ast::selects_into;
+use super::ast::{as_written, selects_into};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
@@ -606,7 +606,7 @@ impl<'a> Analyzer<'a> {
         if !self.diag.enabled() {
             return;
         }
-        let text = shorten(&expr.to_string());
+        let text = shorten(&as_written(expr));
         match sql_type {
             Some(sql_type) => self.diag.record(
                 Rule::UnknownType,
