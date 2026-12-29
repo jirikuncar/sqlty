@@ -64,7 +64,10 @@ pub(super) fn parse_statements(sql: &str, dialect: SqlDialect) -> Option<Read> {
 }
 
 fn parse_each(sql: &str, dialect: SqlDialect) -> Option<Read> {
-    let statements = split(&tokenize(dialect, sql).ok()?);
+    if !may_split(sql) {
+        return None;
+    }
+    let statements = split(tokenize(dialect, sql).ok()?);
     if matches!(statements.as_slice(), [only] if !unchecked(only, dialect)) {
         return None;
     }
@@ -92,14 +95,22 @@ fn checked_statements(
     dialect: SqlDialect,
     sql: &str,
 ) -> Result<Vec<Vec<TokenWithSpan>>, ParserError> {
-    let mut statements = split(&tokenize(dialect, sql)?);
+    let mut statements = split(tokenize(dialect, sql)?);
     statements.retain(|statement| !unchecked(statement, dialect));
     Ok(statements)
 }
 
-fn split(tokens: &[TokenWithSpan]) -> Vec<Vec<TokenWithSpan>> {
+fn may_split(sql: &str) -> bool {
+    let inner = sql.trim_end().trim_end_matches(';');
+    inner.contains(';')
+        || inner
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .any(opens_unchecked)
+}
+
+fn split(tokens: Vec<TokenWithSpan>) -> Vec<Vec<TokenWithSpan>> {
     let mut depth = 0usize;
-    tokens
+    let lengths: Vec<usize> = tokens
         .split_inclusive(|token| {
             match token.token {
                 Token::LParen => depth += 1,
@@ -108,8 +119,13 @@ fn split(tokens: &[TokenWithSpan]) -> Vec<Vec<TokenWithSpan>> {
             }
             token.token == Token::SemiColon && depth == 0
         })
+        .map(<[_]>::len)
+        .collect();
+    let mut tokens = tokens.into_iter();
+    lengths
+        .into_iter()
+        .map(|length| tokens.by_ref().take(length).collect::<Vec<_>>())
         .filter(|statement| significant(statement).any(|token| *token != Token::SemiColon))
-        .map(<[_]>::to_vec)
         .collect()
 }
 
@@ -141,11 +157,12 @@ const UNCHECKED: [&str; 18] = [
     "VACUUM",
 ];
 
+fn opens_unchecked(word: &str) -> bool {
+    UNCHECKED.iter().any(|name| word.eq_ignore_ascii_case(name))
+}
+
 fn unchecked(statement: &[TokenWithSpan], dialect: SqlDialect) -> bool {
-    let opens = |token: &Token| {
-        matches!(token, Token::Word(word) if word.quote_style.is_none()
-            && UNCHECKED.iter().any(|name| word.value.eq_ignore_ascii_case(name)))
-    };
+    let opens = |token: &Token| matches!(token, Token::Word(word) if word.quote_style.is_none() && opens_unchecked(&word.value));
     significant(statement).next().is_some_and(opens) && !defines_query(statement, dialect)
 }
 
