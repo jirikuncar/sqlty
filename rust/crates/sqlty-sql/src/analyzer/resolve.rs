@@ -346,7 +346,7 @@ impl<'a> Analyzer<'a> {
             .then_some(at)
     }
 
-    fn reads_columns(&self, source: &Source) -> bool {
+    pub(super) fn reads_columns(&self, source: &Source) -> bool {
         (source.table.named())
             .is_some_and(|table| self.knows_table(table) && !self.has_unknown_star(table))
     }

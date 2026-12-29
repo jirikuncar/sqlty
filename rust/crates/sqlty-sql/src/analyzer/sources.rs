@@ -73,7 +73,7 @@ pub(super) struct Scope {
     correlated: OnceCell<(Rc<Scope>, Rc<Scope>)>,
 }
 
-pub(super) const SCANNED: usize = 8;
+const SCANNED: usize = 8;
 
 impl Scope {
     pub(super) fn new() -> Self {

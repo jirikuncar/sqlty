@@ -3,13 +3,14 @@ use std::ops::{ControlFlow, Range};
 
 use sqlparser::ast::{
     visit_expressions, Expr, FunctionArg, FunctionArgExpr, InTarget, JoinConstraint, JoinOperator,
-    Select, TableFactor, TableWithJoins,
+    Select, TableFactor, TableWithJoins, Visit, Visitor,
 };
 
 use super::ast::conjuncts;
 use super::cardinality::{On, Using};
 use super::context::Analyzer;
-use super::sources::{written_at, Scope, Table};
+use super::reads::{qualifiers, star_qualifiers};
+use super::sources::{relation_name, relations, written_at, Scope, Table};
 use crate::diagnostics::{NameDiagnostic, Rule};
 
 impl Analyzer<'_> {
@@ -216,7 +217,7 @@ fn limited(operator: &JoinOperator, left: Range<usize>, end: usize) -> Range<usi
     }
 }
 
-pub(super) fn correlated(factor: &TableFactor) -> bool {
+fn correlated(factor: &TableFactor) -> bool {
     let reads = |arg: &FunctionArg| matches!(arg, FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) if reads_column(expr));
     match factor {
         TableFactor::Derived { lateral, .. } => *lateral,
@@ -238,4 +239,48 @@ fn reads_column(expr: &Expr) -> bool {
         _ => ControlFlow::Continue(()),
     })
     .is_break()
+}
+
+#[derive(Default)]
+struct Names {
+    relations: HashSet<String>,
+    read: Vec<String>,
+}
+
+impl Visitor for Names {
+    type Break = ();
+
+    fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<Self::Break> {
+        self.relations.extend(relation_name(factor));
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_select(&mut self, select: &Select) -> ControlFlow<Self::Break> {
+        let stars = star_qualifiers(select).map(|table| table.value.to_lowercase());
+        self.read.extend(stars);
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<Self::Break> {
+        let name = match expr {
+            Expr::Identifier(name) => Some(name),
+            _ => None,
+        };
+        let names = qualifiers(expr).into_iter().chain(name);
+        self.read
+            .extend(names.map(|name| name.value.to_lowercase()));
+        ControlFlow::Continue(())
+    }
+}
+
+pub(super) fn reads_beyond(from: &[TableWithJoins]) -> bool {
+    let mut names = Names::default();
+    let mut read = Names::default();
+    for factor in relations(from) {
+        let _ = factor.visit(&mut names);
+        if correlated(factor) {
+            let _ = factor.visit(&mut read);
+        }
+    }
+    (read.read.iter()).any(|name| !names.relations.contains(name))
 }

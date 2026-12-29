@@ -262,9 +262,6 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT count(c.id) FROM orders o JOIN customers c ON c.id = o.customer_id CROSS JOIN LATERAL (SELECT md5(to_jsonb(o.*)::text) AS code LIMIT 1) t", &["[fanout-aggregate] count(c.id) aggregates customers, whose rows repeat once per orders row"]),
     ("postgres", "SELECT count(o.id) FROM orders o CROSS JOIN LATERAL (SELECT x.* FROM order_items x WHERE x.order_id = o.id UNION ALL SELECT y.* FROM payments y WHERE y.order_id = o.id LIMIT 1) t JOIN order_items i ON i.order_id = o.id AND i.id = t.id", &[]),
     ("postgres", "SELECT count(o.id) FROM orders o CROSS JOIN LATERAL (VALUES (o.customer_id)) t (item) JOIN order_items i ON i.order_id = o.id AND i.id = t.item", &[]),
-    ("postgres", "SELECT t.name FROM orders o JOIN customers c0 ON c0.id = o.customer_id JOIN customers c1 ON c1.id = o.customer_id JOIN customers c2 ON c2.id = o.customer_id JOIN customers c3 ON c3.id = o.customer_id JOIN customers c4 ON c4.id = o.customer_id JOIN customers c5 ON c5.id = o.customer_id JOIN customers c6 ON c6.id = o.customer_id JOIN customers c7 ON c7.id = o.customer_id JOIN customers c8 ON c8.id = o.customer_id CROSS JOIN LATERAL (SELECT c4.name) t", &[]),
-    ("postgres", "SELECT t.note FROM orders o JOIN customers c0 ON c0.id = o.customer_id JOIN customers c1 ON c1.id = o.customer_id JOIN customers c2 ON c2.id = o.customer_id JOIN customers c3 ON c3.id = o.customer_id JOIN customers c4 ON c4.id = o.customer_id JOIN customers c5 ON c5.id = o.customer_id JOIN customers c6 ON c6.id = o.customer_id JOIN customers c7 ON c7.id = o.customer_id JOIN customers c8 ON c8.id = o.customer_id CROSS JOIN LATERAL (SELECT note FROM tags WHERE order_id = o.id) t", &[]),
-    ("postgres", "SELECT t.name FROM orders o JOIN customers c0 ON c0.id = o.customer_id JOIN customers c1 ON c1.id = o.customer_id JOIN customers c2 ON c2.id = o.customer_id JOIN customers c3 ON c3.id = o.customer_id JOIN customers c4 ON c4.id = o.customer_id JOIN customers c5 ON c5.id = o.customer_id JOIN customers c6 ON c6.id = o.customer_id JOIN customers c7 ON c7.id = o.customer_id JOIN customers c8 ON c8.id = o.customer_id CROSS JOIN LATERAL (WITH x AS (SELECT c4.name) SELECT name FROM x) t", &[]),
     ("postgres", "SELECT t.name FROM orders o JOIN customers c0 ON c0.id = o.customer_id JOIN customers c1 ON c1.id = o.customer_id JOIN customers c2 ON c2.id = o.customer_id JOIN customers c3 ON c3.id = o.customer_id JOIN customers c4 ON c4.id = o.customer_id JOIN customers c5 ON c5.id = o.customer_id JOIN customers c6 ON c6.id = o.customer_id JOIN customers c7 ON c7.id = o.customer_id JOIN customers c8 ON c8.id = o.customer_id CROSS JOIN LATERAL (SELECT c44.name) t", &["[unknown-table] `c44` is not a table or alias in the FROM clause; did you mean `c4`?"]),
     ("postgres", "SELECT t.nope FROM orders o JOIN customers c0 ON c0.id = o.customer_id JOIN customers c1 ON c1.id = o.customer_id JOIN customers c2 ON c2.id = o.customer_id JOIN customers c3 ON c3.id = o.customer_id JOIN customers c4 ON c4.id = o.customer_id JOIN customers c5 ON c5.id = o.customer_id JOIN customers c6 ON c6.id = o.customer_id JOIN customers c7 ON c7.id = o.customer_id JOIN customers c8 ON c8.id = o.customer_id CROSS JOIN LATERAL (SELECT nope) t", &["[unknown-column] column `nope` does not exist in `o`, `c0`, `c1`, `c2`, `c3`, `c4`, `c5`, `c6`, `c7`, `c8`; did you mean `note`?"]),
     ("postgres", "SELECT a.id FROM audited a WHERE EXISTS (SELECT 1 FROM orders o JOIN customers c0 ON c0.id = o.customer_id JOIN customers c1 ON c1.id = o.customer_id JOIN customers c2 ON c2.id = o.customer_id JOIN customers c3 ON c3.id = o.customer_id JOIN customers c4 ON c4.id = o.customer_id JOIN customers c5 ON c5.id = o.customer_id JOIN customers c6 ON c6.id = o.customer_id JOIN customers c7 ON c7.id = o.customer_id JOIN customers c8 ON c8.id = o.customer_id CROSS JOIN LATERAL (SELECT a.name) t WHERE t.name = o.note)", &[]),
@@ -276,6 +273,14 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT count(o.id) FROM orders o CROSS JOIN LATERAL (SELECT id AS item FROM order_items WHERE amount < customer_id AND current_date IS NOT NULL LIMIT 1) t JOIN order_items i ON i.order_id = o.id AND i.id = t.item", &[]),
     ("postgres", "SELECT sum(t.top) FROM orders o JOIN order_items i ON i.order_id = o.id CROSS JOIN LATERAL (SELECT max(amount) AS top FROM payments WHERE order_id = o.id) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (SELECT max(amount) AS top FROM payments) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
+    ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (SELECT max(id) AS top FROM (SELECT id FROM payments WHERE amount > 3) z) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
+    ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (WITH z AS (SELECT id FROM payments WHERE amount > 3) SELECT max(id) AS top FROM z) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
+    ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (SELECT max(note) AS top FROM payments AS z (note, a, b)) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
+    ("postgres", "SELECT o.id, j.id FROM orders o, (customers c JOIN LATERAL (SELECT c.name) x ON true) AS j", &["[cross-join] `j` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
+    ("postgres", "SELECT o.id, j.id FROM orders o, (customers c JOIN LATERAL (SELECT c.*, to_jsonb(c.*) AS doc) x ON true) AS j", &["[cross-join] `j` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
+    ("postgres", "SELECT o.id, j.id FROM orders o, (customers c JOIN generate_series(1, c.id) x ON true) AS j", &["[cross-join] `j` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it"]),
+    ("postgres", "SELECT o.id, j.id FROM orders o, (customers c JOIN LATERAL (SELECT o.note) x ON true) AS j", &[]),
+    ("postgres", "SELECT c.id, j.label FROM customers c, (tags t JOIN LATERAL (SELECT email) x ON true) AS j", &[]),
     ("postgres", "SELECT sum(x.customer_id) FROM customers c CROSS JOIN LATERAL (SELECT o.id AS latest FROM orders o WHERE o.customer_id = c.id ORDER BY o.id DESC LIMIT 1) t JOIN orders x ON x.id = t.latest", &[]),
     ("postgres", "SELECT o.id, avg(t.top) FROM orders o CROSS JOIN LATERAL (SELECT max(p.amount) AS top FROM payments p WHERE p.order_id = o.id) s CROSS JOIN LATERAL (SELECT max(p.amount) AS top FROM payments p WHERE p.amount < s.top) t JOIN order_items i ON i.order_id = o.id GROUP BY o.id", &[]),
     ("postgres", "SELECT id FROM orders ORDER BY (5)", &["[position-out-of-range] ORDER BY position 5 is not in the select list (1 column)"]),
@@ -756,6 +761,39 @@ fn found(dialect: &str, sql: &str) -> Vec<String> {
 #[test]
 fn each_query_reports_what_it_breaks() {
     check(CASES, found);
+}
+
+#[rustfmt::skip]
+const LATERAL_BODIES: &[&str] = &[
+    "SELECT c4.name",
+    "SELECT note FROM tags WHERE order_id = o.id",
+    "SELECT note FROM tags AS x (note_id, tag)",
+    "SELECT c4.name FROM customers c4 WHERE c4.id = 1 UNION ALL SELECT c4.name",
+    "SELECT note FROM orders WHERE id = 1 UNION ALL SELECT note",
+    "SELECT z.note FROM tags q, (SELECT note) z",
+    "SELECT z.name FROM customers c4, (SELECT c4.name) z",
+    "SELECT max(total) FROM (SELECT amount AS total FROM payments WHERE order_id = o.id) z",
+    "WITH x AS (SELECT c4.name) SELECT name FROM x",
+    "WITH audited AS (SELECT o.note AS label) SELECT (SELECT name FROM audited)",
+    "SELECT 1 WHERE EXISTS (SELECT 1 FROM tags WHERE label = c4.name AND order_id = o.id)",
+    "SELECT to_jsonb(c4.*) FROM tags",
+];
+
+fn joined(body: &str, customers: std::ops::Range<usize>) -> String {
+    let joins: String = customers
+        .map(|n| format!(" JOIN customers c{n} ON c{n}.id = o.customer_id"))
+        .collect();
+    format!("SELECT t.* FROM orders o{joins} CROSS JOIN LATERAL ({body}) t")
+}
+
+#[test]
+fn a_lateral_side_reads_the_same_from_few_tables_as_from_many() {
+    for body in LATERAL_BODIES {
+        for customers in [4..5, 0..9] {
+            let sql = joined(body, customers);
+            assert_eq!(found("postgres", &sql), [""; 0], "{sql}");
+        }
+    }
 }
 
 fn column(c: analyzer::Column) -> String {
