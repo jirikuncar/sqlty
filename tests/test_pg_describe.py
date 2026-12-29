@@ -37,6 +37,7 @@ SQL_TO_PG = {
     "TEXT": "text",
     "VARCHAR": "varchar",
     "CHAR": "bpchar",
+    '"CHAR"': "char",
     "BOOLEAN": "bool",
     "DATE": "date",
     "TIME": "time",
@@ -178,13 +179,11 @@ def conn() -> Iterator[Any]:
 
 
 def load_pg_types(conn: Any) -> dict[int, tuple[str, str]]:
-    rows = conn.execute(
-        "SELECT oid, typname, typtype, typelem, typcategory FROM pg_type"
-    ).fetchall()
-    by_oid = {oid: (name, kind, elem, category) for oid, name, kind, elem, category in rows}
+    rows = conn.execute("SELECT oid, typname, typtype, typelem, typarray FROM pg_type").fetchall()
+    by_oid = {oid: (name, kind, elem, array) for oid, name, kind, elem, array in rows}
     types: dict[int, tuple[str, str]] = {}
-    for oid, (name, kind, elem, category) in by_oid.items():
-        if category == "A" and elem in by_oid:
+    for oid, (name, kind, elem, _) in by_oid.items():
+        if elem in by_oid and by_oid[elem][3] == oid:
             element_name, element_kind, _, _ = by_oid[elem]
             types[oid] = (element_name + "[]", element_kind)
         else:

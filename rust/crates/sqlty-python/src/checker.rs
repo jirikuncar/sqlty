@@ -7,11 +7,9 @@
 //! cannot read (`fstring-skipped`, `tstring-skipped`, `unchecked-query`, unless the call is
 //! one of `any_calls`), and what the analyzer finds in each query.
 
-use regex::Regex;
 use std::cell::{Cell, LazyCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::LazyLock;
 
 use crate::analyses::{Analyses, Analysis};
 pub use crate::diagnostic::{Diagnostic, Related};
@@ -28,26 +26,29 @@ use crate::sql_marker::{
 };
 use crate::wrappers::{content, query_offset, Call};
 use sqlty_sql::analyzer::{expand_star, parse, route, unknown_database, SchemaData};
+use sqlty_sql::{pattern, Pattern};
 use std::ops::Range;
 
-const INLINE_SQL_COMMENT: &str = concat!(
-    r"--sql[ \t]+(?i:",
-    r"SELECT\s+[^\s;]",
-    r"|WITH\s+(?:RECURSIVE\s+)?\w+[^;]*?\bAS\s*\(",
-    r"|INSERT\s+INTO\b",
-    r#"|UPDATE\s+[\w."]+(?:\s+(?:AS\s+)?\w+)?\s+SET\b"#,
-    r"|DELETE\s+FROM\b",
-    r"|VALUES\s*\(",
-    r"|(?:CREATE|ALTER|DROP)\s+(?:(?:OR\s+REPLACE|TEMP|TEMPORARY|UNIQUE|MATERIALIZED)\s+)*",
-    r"(?:TABLE|VIEW|INDEX|SCHEMA|SEQUENCE|FUNCTION|TYPE|EXTENSION|DATABASE|TRIGGER|PROCEDURE|ROLE)\b",
-    r"|TRUNCATE\s+(?:TABLE\s+)?\w",
-    r"|MERGE\s+INTO\b",
-    r"|EXPLAIN\s+(?:(?:ANALYZE|VERBOSE)\s+)*(?:SELECT|WITH|INSERT|UPDATE|DELETE|VALUES)\b",
+static INLINE_SQL_COMMENT: Pattern = pattern!(
+    r"^--sql[ \t]+(?i:"
+    r"SELECT\s+[^\s;]"
+    r"|WITH\s+(?:RECURSIVE\s+)?\w+[^;]*?\bAS\s*\("
+    r"|INSERT\s+INTO\b"
+    r#"|UPDATE\s+[\w."]+(?:\s+(?:AS\s+)?\w+)?\s+SET\b"#
+    r"|DELETE\s+FROM\b"
+    r"|VALUES\s*\("
+    r"|(?:CREATE|ALTER|DROP)\s+(?:(?:OR\s+REPLACE|TEMP|TEMPORARY|UNIQUE|MATERIALIZED)\s+)*"
+    r"(?:TABLE|VIEW|INDEX|SCHEMA|SEQUENCE|FUNCTION|TYPE|EXTENSION|DATABASE|TRIGGER|PROCEDURE|ROLE)\b"
+    r"|TRUNCATE\s+(?:TABLE\s+)?\w"
+    r"|MERGE\s+INTO\b"
+    r"|EXPLAIN\s+(?:(?:ANALYZE|VERBOSE)\s+)*(?:SELECT|WITH|INSERT|UPDATE|DELETE|VALUES)\b"
     r")"
 );
 
-pub(crate) static INLINE_SQL_COMMENT_CONTENT: LazyLock<Regex> =
-    LazyLock::new(|| sqlty_sql::regex(&format!("^{INLINE_SQL_COMMENT}")));
+fn is_inline_comment(content: &str) -> bool {
+    let after = content.strip_prefix("--sql").unwrap_or_default();
+    after.starts_with([' ', '\t']) && INLINE_SQL_COMMENT.is_match(content)
+}
 
 fn mysql_markers(scan: &Scan) -> Vec<(Range<usize>, Edit)> {
     let source = scan.source();
@@ -67,13 +68,17 @@ fn mysql_markers(scan: &Scan) -> Vec<(Range<usize>, Edit)> {
         .collect()
 }
 
+fn opening_quote(quoted: &str) -> &'static str {
+    let mut quotes = QUOTES.into_iter();
+    quotes
+        .find(|quote| quoted.starts_with(quote))
+        .unwrap_or("\"")
+}
+
 fn inline_comment_edit(source: &str, span: &Range<usize>) -> Edit {
     let literal = &source[span.clone()];
     let quoted = literal.trim_start_matches(['u', 'U']);
-    let quote = QUOTES
-        .into_iter()
-        .find(|q| quoted.starts_with(q))
-        .unwrap_or("\"");
+    let quote = opening_quote(quoted);
     let at = span.end - quoted.len() + quote.len() + "--sql".len();
     Edit::new(at..at + 1, "\\n")
 }
@@ -371,15 +376,14 @@ impl Checker<'_> {
         first: &Range<usize>,
         template: bool,
     ) {
-        if INLINE_SQL_COMMENT_CONTENT.is_match(sql_content) {
+        if is_inline_comment(sql_content) {
             let source = self.scan.source();
             let literal = &source[first.clone()];
             let plain = literal
                 .trim_start_matches(['u', 'U'])
                 .starts_with(['"', '\'']);
-            let fix = (plain
-                && INLINE_SQL_COMMENT_CONTENT.is_match(extract_string_content(literal)))
-            .then(|| inline_comment_edit(source, first));
+            let fix = (plain && is_inline_comment(extract_string_content(literal)))
+                .then(|| inline_comment_edit(source, first));
             self.report_fix(
                 Rule::InlineSqlComment,
                 INLINE_MESSAGE.to_string(),
@@ -512,7 +516,9 @@ impl Checker<'_> {
         if let Some(diagnostic) = cause {
             let hint = match diagnostic.rule {
                 Rule::UnknownFunction => "; cast its result, or declare the function in the schema",
-                Rule::UnknownType => "; declare the type in the schema",
+                Rule::UnknownType => {
+                    "; cast it to a type sqlty maps, or declare the type in the schema"
+                }
                 Rule::UnsupportedSyntax => "; cast it to a type",
                 _ => "",
             };
@@ -802,10 +808,7 @@ fn expanded_literal(
     let literal = &source[span.clone()];
     let quoted = literal.trim_start_matches(['u', 'U']);
     let prefix = &literal[..literal.len() - quoted.len()];
-    let quote = QUOTES
-        .into_iter()
-        .find(|q| quoted.starts_with(q))
-        .unwrap_or("\"");
+    let quote = opening_quote(quoted);
     let caps = SQL_PREFIX.captures(content)?;
     let (marker, query) = (&caps[1], &caps[2]);
     let quote_char = &quote[..1];
@@ -825,11 +828,9 @@ fn expanded_literal(
     ))
 }
 
-static SQL_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(
-        r"(?s)^(\s*(?:--sql|-- sql)(?:[ \t]+sqlty:[ \t]*db=[\w-]+)?(?:\\r\\n|\\n|\r?\n))(.*)",
-    )
-});
+static SQL_PREFIX: Pattern = pattern!(
+    r"(?s)^(\s*(?:--sql|-- sql)(?:[ \t]+sqlty:[ \t]*db=[\w-]+)?(?:\\r\\n|\\n|\r?\n))(.*)",
+);
 
 const INLINE_MESSAGE: &str = r#""--sql SELECT ..." treats the query as a SQL comment; use "--sql\nSELECT ..." or run sqlty check --fix"#;
 

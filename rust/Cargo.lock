@@ -2012,6 +2012,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqlty-pattern"
+version = "0.10.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "regex-automata",
+ "syn 2.0.114",
+]
+
+[[package]]
 name = "sqlty-project"
 version = "0.10.0"
 dependencies = [
@@ -2069,10 +2079,12 @@ dependencies = [
  "rayon",
  "recursive",
  "regex",
+ "regex-automata",
  "rustc-hash",
  "serde",
  "sqlparser",
  "sqlty-drivers",
+ "sqlty-pattern",
  "sqlty-rules",
  "stacker",
  "thiserror",

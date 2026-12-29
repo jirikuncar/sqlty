@@ -22,12 +22,11 @@
 //! expansions maps to its `:x`.
 
 use std::ops::Range;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use sqlty_sql::analyzer::{
     self, database_name, parse, route_named, statement_ranges, unknown_named,
 };
+use sqlty_sql::{pattern, Pattern};
 
 use crate::checker::{star_finding, unparsed_message};
 use crate::diagnostic::{Diagnostic, Related};
@@ -121,31 +120,23 @@ pub type Rewritten = (
     Vec<Slice>,
 );
 
-static NAME_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| sqlty_sql::regex(r"(?m)^[ \t]*--[ \t]*name:[ \t]*([A-Za-z_][\w-]*)([^\n]*)$"));
+static NAME_HEADER: Pattern = pattern!(r"(?m)^[ \t]*--[ \t]*name:[ \t]*([A-Za-z_][\w-]*)([^\n]*)$");
 
-static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(
-        r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|@@\w+|\bsqlc\.(?P<call>n?arg|slice)\(\s*'?(?P<arg>[A-Za-z_]\w*)'?\s*\)|\bsqlc\.embed\(\s*(?P<embed>[A-Za-z_]\w*)\s*\)|@(?P<at>[A-Za-z_]\w*)|:(?P<obj>[A-Za-z_]\w*)\.(?P<attr>[A-Za-z_]\w*)"#,
-    )
-});
+static PLACEHOLDER: Pattern = Pattern::new(
+    r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|@@\w+|\bsqlc\.(?P<call>n?arg|slice)\(\s*'?(?P<arg>[A-Za-z_]\w*)'?\s*\)|\bsqlc\.embed\(\s*(?P<embed>[A-Za-z_]\w*)\s*\)|@(?P<at>[A-Za-z_]\w*)|:(?P<obj>[A-Za-z_]\w*)\.(?P<attr>[A-Za-z_]\w*)"#,
+);
 
-static PUGSQL_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| sqlty_sql::regex(r"(?m)^[ \t]*--[ \t]*:name[ \t]+([A-Za-z_]\w*)[^\n]*$"));
+static PUGSQL_HEADER: Pattern = pattern!(r"(?m)^[ \t]*--[ \t]*:name[ \t]+([A-Za-z_]\w*)[^\n]*$");
 
-static PGTYPED_HEADER: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(r"/\*(?:[^*]|\*+[^*/])*?@name[ \t]+([A-Za-z_]\w*)(?:[^*]|\*+[^*/])*\*+/")
-});
+static PGTYPED_HEADER: Pattern =
+    pattern!(r"/\*(?:[^*]|\*+[^*/])*?@name[ \t]+([A-Za-z_]\w*)(?:[^*]|\*+[^*/])*\*+/");
 
-static PGTYPED_PARAM: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(r"@param[ \t]+([A-Za-z_]\w*)[ \t]*->[ \t]*\((\(?)([^()]*)\)")
-});
+static PGTYPED_PARAM: Pattern =
+    pattern!(r"@param[ \t]+([A-Za-z_]\w*)[ \t]*->[ \t]*\((\(?)([^()]*)\)");
 
-static PGTYPED_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    sqlty_sql::regex(
-        r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|:(?P<name>[A-Za-z_]\w*)"#,
-    )
-});
+static PGTYPED_PLACEHOLDER: Pattern = Pattern::new(
+    r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*(?s:.)*?\*/|::\w+|:(?P<name>[A-Za-z_]\w*)"#,
+);
 
 /// The named queries of `source`, a `.sql` file called `stem` (without its extension).
 ///

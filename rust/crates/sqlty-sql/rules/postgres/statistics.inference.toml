@@ -1,0 +1,155 @@
+# PostgreSQL statistics functions.
+
+[[function]]
+id = "postgres.statistics.void"
+functions = ["PG_STAT_CLEAR_SNAPSHOT", "PG_STAT_FORCE_NEXT_FLUSH", "PG_STAT_RESET", "PG_STAT_RESET_BACKEND_STATS", "PG_STAT_RESET_REPLICATION_SLOT", "PG_STAT_RESET_SHARED", "PG_STAT_RESET_SINGLE_FUNCTION_COUNTERS", "PG_STAT_RESET_SINGLE_TABLE_COUNTERS", "PG_STAT_RESET_SLRU", "PG_STAT_RESET_SUBSCRIPTION_STATS"]
+dialects = ["postgres"]
+type = "@void"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Additional Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+reasoning = "Each gives `void`, which the driver reads as None."
+
+[[function]]
+id = "postgres.statistics.bigint-nullable"
+functions = ["PG_STAT_GET_DB_CHECKSUM_FAILURES", "PG_STAT_GET_FUNCTION_CALLS", "PG_STAT_GET_XACT_FUNCTION_CALLS"]
+dialects = ["postgres"]
+type = "BIGINT"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Additional Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+reasoning = "Each gives `bigint`, NULL when the server holds no such statistics."
+
+[[function]]
+id = "postgres.statistics.bigint"
+functions = ["PG_STAT_GET_ANALYZE_COUNT", "PG_STAT_GET_AUTOANALYZE_COUNT", "PG_STAT_GET_AUTOVACUUM_COUNT", "PG_STAT_GET_BGWRITER_BUF_WRITTEN_CLEAN", "PG_STAT_GET_BGWRITER_MAXWRITTEN_CLEAN", "PG_STAT_GET_BLOCKS_FETCHED", "PG_STAT_GET_BLOCKS_HIT", "PG_STAT_GET_BUF_ALLOC", "PG_STAT_GET_CHECKPOINTER_BUFFERS_WRITTEN", "PG_STAT_GET_CHECKPOINTER_NUM_PERFORMED", "PG_STAT_GET_CHECKPOINTER_NUM_REQUESTED", "PG_STAT_GET_CHECKPOINTER_NUM_TIMED", "PG_STAT_GET_CHECKPOINTER_RESTARTPOINTS_PERFORMED", "PG_STAT_GET_CHECKPOINTER_RESTARTPOINTS_REQUESTED", "PG_STAT_GET_CHECKPOINTER_RESTARTPOINTS_TIMED", "PG_STAT_GET_CHECKPOINTER_SLRU_WRITTEN", "PG_STAT_GET_DB_BLOCKS_FETCHED", "PG_STAT_GET_DB_BLOCKS_HIT", "PG_STAT_GET_DB_CONFLICT_ALL", "PG_STAT_GET_DB_CONFLICT_BUFFERPIN", "PG_STAT_GET_DB_CONFLICT_LOCK", "PG_STAT_GET_DB_CONFLICT_LOGICALSLOT", "PG_STAT_GET_DB_CONFLICT_SNAPSHOT", "PG_STAT_GET_DB_CONFLICT_STARTUP_DEADLOCK", "PG_STAT_GET_DB_CONFLICT_TABLESPACE", "PG_STAT_GET_DB_DEADLOCKS", "PG_STAT_GET_DB_PARALLEL_WORKERS_LAUNCHED", "PG_STAT_GET_DB_PARALLEL_WORKERS_TO_LAUNCH", "PG_STAT_GET_DB_SESSIONS", "PG_STAT_GET_DB_SESSIONS_ABANDONED", "PG_STAT_GET_DB_SESSIONS_FATAL", "PG_STAT_GET_DB_SESSIONS_KILLED", "PG_STAT_GET_DB_TEMP_BYTES", "PG_STAT_GET_DB_TEMP_FILES", "PG_STAT_GET_DB_TUPLES_DELETED", "PG_STAT_GET_DB_TUPLES_FETCHED", "PG_STAT_GET_DB_TUPLES_INSERTED", "PG_STAT_GET_DB_TUPLES_RETURNED", "PG_STAT_GET_DB_TUPLES_UPDATED", "PG_STAT_GET_DB_XACT_COMMIT", "PG_STAT_GET_DB_XACT_ROLLBACK", "PG_STAT_GET_DEAD_TUPLES", "PG_STAT_GET_INS_SINCE_VACUUM", "PG_STAT_GET_LIVE_TUPLES", "PG_STAT_GET_MOD_SINCE_ANALYZE", "PG_STAT_GET_NUMSCANS", "PG_STAT_GET_TUPLES_DELETED", "PG_STAT_GET_TUPLES_FETCHED", "PG_STAT_GET_TUPLES_HOT_UPDATED", "PG_STAT_GET_TUPLES_INSERTED", "PG_STAT_GET_TUPLES_NEWPAGE_UPDATED", "PG_STAT_GET_TUPLES_RETURNED", "PG_STAT_GET_TUPLES_UPDATED", "PG_STAT_GET_VACUUM_COUNT", "PG_STAT_GET_XACT_BLOCKS_FETCHED", "PG_STAT_GET_XACT_BLOCKS_HIT", "PG_STAT_GET_XACT_NUMSCANS", "PG_STAT_GET_XACT_TUPLES_DELETED", "PG_STAT_GET_XACT_TUPLES_FETCHED", "PG_STAT_GET_XACT_TUPLES_HOT_UPDATED", "PG_STAT_GET_XACT_TUPLES_INSERTED", "PG_STAT_GET_XACT_TUPLES_NEWPAGE_UPDATED", "PG_STAT_GET_XACT_TUPLES_RETURNED", "PG_STAT_GET_XACT_TUPLES_UPDATED"]
+dialects = ["postgres"]
+type = "BIGINT"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Additional Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+reasoning = "Each gives `bigint`, never NULL for an argument that is not: they count zero for an object without statistics."
+
+[[function]]
+id = "postgres.statistics.boolean"
+function = "PG_STAT_HAVE_STATS"
+dialects = ["postgres"]
+type = "BOOLEAN"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Additional Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+reasoning = "It tells whether the statistics exist, so its `boolean` is NULL only for a NULL argument."
+
+[[function]]
+id = "postgres.statistics.double-nullable"
+functions = ["PG_STAT_GET_FUNCTION_SELF_TIME", "PG_STAT_GET_FUNCTION_TOTAL_TIME", "PG_STAT_GET_XACT_FUNCTION_SELF_TIME", "PG_STAT_GET_XACT_FUNCTION_TOTAL_TIME"]
+dialects = ["postgres"]
+type = "DOUBLE"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Additional Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+reasoning = "Each gives `double precision`, NULL when the server holds no such statistics."
+
+[[function]]
+id = "postgres.statistics.double"
+functions = ["PG_STAT_GET_CHECKPOINTER_SYNC_TIME", "PG_STAT_GET_CHECKPOINTER_WRITE_TIME", "PG_STAT_GET_DB_ACTIVE_TIME", "PG_STAT_GET_DB_BLK_READ_TIME", "PG_STAT_GET_DB_BLK_WRITE_TIME", "PG_STAT_GET_DB_IDLE_IN_TRANSACTION_TIME", "PG_STAT_GET_DB_SESSION_TIME", "PG_STAT_GET_TOTAL_ANALYZE_TIME", "PG_STAT_GET_TOTAL_AUTOANALYZE_TIME", "PG_STAT_GET_TOTAL_AUTOVACUUM_TIME", "PG_STAT_GET_TOTAL_VACUUM_TIME"]
+dialects = ["postgres"]
+type = "DOUBLE"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Additional Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+reasoning = "Each gives `double precision`, never NULL for an argument that is not: they count zero for an object without statistics."
+
+[[function]]
+id = "postgres.statistics.inet"
+function = "PG_STAT_GET_BACKEND_CLIENT_ADDR"
+dialects = ["postgres"]
+type = "INET"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Per-Backend Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-BACKEND-FUNCS-TABLE"
+reasoning = "It gives `inet`, NULL when the server holds no such statistics."
+
+[[function]]
+id = "postgres.statistics.int-nullable"
+functions = ["PG_STAT_GET_BACKEND_CLIENT_PORT", "PG_STAT_GET_BACKEND_PID"]
+dialects = ["postgres"]
+type = "INT"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Per-Backend Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-BACKEND-FUNCS-TABLE"
+reasoning = "Each gives `integer`, NULL when the server holds no such statistics."
+
+[[function]]
+id = "postgres.statistics.int"
+functions = ["PG_STAT_GET_BACKEND_IDSET", "PG_STAT_GET_DB_NUMBACKENDS"]
+dialects = ["postgres"]
+type = "INT"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Additional Statistics Functions, Per-Backend Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+reasoning = "Each gives `integer`, and no backend has a NULL number."
+
+[[function]]
+id = "postgres.statistics.oid"
+functions = ["PG_STAT_GET_BACKEND_DBID", "PG_STAT_GET_BACKEND_USERID"]
+dialects = ["postgres"]
+type = "OID"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Per-Backend Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-BACKEND-FUNCS-TABLE"
+reasoning = "Each gives `oid`, NULL when the server holds no such statistics."
+
+[[function]]
+id = "postgres.statistics.record"
+functions = ["PG_STAT_GET_ACTIVITY", "PG_STAT_GET_ARCHIVER", "PG_STAT_GET_AUTOVACUUM_SCORES", "PG_STAT_GET_BACKEND_IO", "PG_STAT_GET_BACKEND_SUBXACT", "PG_STAT_GET_BACKEND_WAL", "PG_STAT_GET_IO", "PG_STAT_GET_LOCK", "PG_STAT_GET_PROGRESS_INFO", "PG_STAT_GET_RECOVERY", "PG_STAT_GET_RECOVERY_PREFETCH", "PG_STAT_GET_REPLICATION_SLOT", "PG_STAT_GET_SLRU", "PG_STAT_GET_SUBSCRIPTION", "PG_STAT_GET_SUBSCRIPTION_STATS", "PG_STAT_GET_WAL", "PG_STAT_GET_WAL_RECEIVER", "PG_STAT_GET_WAL_SENDERS"]
+dialects = ["postgres"]
+type = "RECORD"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Additional Statistics Functions, Per-Backend Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+reasoning = "Each gives `record`, NULL when the server holds no such statistics."
+
+[[function]]
+id = "postgres.statistics.text-nullable"
+functions = ["PG_STAT_GET_BACKEND_WAIT_EVENT", "PG_STAT_GET_BACKEND_WAIT_EVENT_TYPE"]
+dialects = ["postgres"]
+type = "TEXT"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Per-Backend Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-BACKEND-FUNCS-TABLE"
+reasoning = "Each gives `text`, NULL when the server holds no such statistics."
+
+[[function]]
+id = "postgres.statistics.text"
+function = "PG_STAT_GET_BACKEND_ACTIVITY"
+dialects = ["postgres"]
+type = "TEXT"
+nullability = "strict"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Per-Backend Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-BACKEND-FUNCS-TABLE"
+reasoning = "It gives `text`, a message instead of NULL, for a backend it cannot show."
+
+[[function]]
+id = "postgres.statistics.timestamptz"
+functions = ["PG_STAT_GET_BACKEND_ACTIVITY_START", "PG_STAT_GET_BACKEND_START", "PG_STAT_GET_BACKEND_XACT_START", "PG_STAT_GET_BGWRITER_STAT_RESET_TIME", "PG_STAT_GET_CHECKPOINTER_STAT_RESET_TIME", "PG_STAT_GET_DB_CHECKSUM_LAST_FAILURE", "PG_STAT_GET_DB_STAT_RESET_TIME", "PG_STAT_GET_FUNCTION_STAT_RESET_TIME", "PG_STAT_GET_LAST_ANALYZE_TIME", "PG_STAT_GET_LAST_AUTOANALYZE_TIME", "PG_STAT_GET_LAST_AUTOVACUUM_TIME", "PG_STAT_GET_LAST_VACUUM_TIME", "PG_STAT_GET_LASTSCAN", "PG_STAT_GET_SNAPSHOT_TIMESTAMP", "PG_STAT_GET_STAT_RESET_TIME"]
+dialects = ["postgres"]
+type = "TIMESTAMPTZ"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 19 documentation, The Cumulative Statistics System, Additional Statistics Functions, Per-Backend Statistics Functions; its pg_proc catalog for those the tables leave out"
+versions.postgres = ">=0"
+docs.postgres = "monitoring-stats.html#MONITORING-STATS-FUNCS-TABLE"
+reasoning = "Each gives `timestamp with time zone`, NULL when the server holds no such statistics."

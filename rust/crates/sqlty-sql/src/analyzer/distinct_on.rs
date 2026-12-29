@@ -3,6 +3,7 @@ use sqlparser::ast::{Distinct, Expr, Select, SelectItem, Spanned};
 use crate::catalog::fold;
 use crate::diagnostics::Rule;
 
+use super::ast::is_star;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::grouping::position;
@@ -77,13 +78,6 @@ fn distinct_key(dialect: SqlDialect, key: &Expr, select: &Select) -> Option<Stri
         Some(None) => None,
         None => Some(name),
     }
-}
-
-fn is_star(item: &SelectItem) -> bool {
-    matches!(
-        item,
-        SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
-    )
 }
 
 fn input_column(dialect: SqlDialect, expr: &Expr) -> Option<String> {
