@@ -141,6 +141,14 @@ pub(super) fn has_placeholder<V: Visit>(value: &V) -> bool {
     found.is_break()
 }
 
+pub(super) fn reads_a_column<V: Visit>(value: &V) -> bool {
+    let found = visit_expressions(value, |expr| match expr {
+        Expr::Identifier(_) | Expr::CompoundIdentifier(_) => ControlFlow::Break(()),
+        _ => ControlFlow::Continue(()),
+    });
+    found.is_break()
+}
+
 pub(crate) fn listed(expr: &Expr) -> Option<(&Expr, &[Expr])> {
     match expr {
         Expr::In {

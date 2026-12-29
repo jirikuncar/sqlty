@@ -8,7 +8,7 @@ use sqlparser::ast::{
     Statement, TableFactor, TableWithJoins, Value,
 };
 
-use super::ast::{conjuncts, equalities, strip};
+use super::ast::{conjuncts, equalities, has_placeholder, reads_a_column, strip};
 use super::context::Analyzer;
 use super::dml::dml_scope;
 use super::fanout::{columns_in, inner_ons, join_conditions, pins};
@@ -190,6 +190,32 @@ impl<'a> Analyzer<'a> {
             inside.resolves_in(relation.as_ref(), column, &scope)
                 || relation.is_none() && inside.resolves_in(Some(column), column, &scope)
         })
+    }
+
+    #[recursive::recursive]
+    pub(super) fn returns_given_rows(&self, query: &Query) -> bool {
+        let given = match query.body.as_ref() {
+            SetExpr::Select(select) => select.having.is_none() && self.rows_are_given(select),
+            _ => false,
+        };
+        let limited = query.limit_clause.is_some() || query.fetch.is_some();
+        given && !limited && query.with.is_none() || self.always_returns_a_row(query)
+    }
+
+    pub(super) fn rows_are_given(&self, select: &Select) -> bool {
+        let given =
+            |table: &TableWithJoins| table.joins.is_empty() && self.gives_rows(&table.relation);
+        select.selection.is_none() && select.qualify.is_none() && select.from.iter().all(given)
+    }
+
+    fn gives_rows(&self, factor: &TableFactor) -> bool {
+        match factor {
+            TableFactor::Derived { subquery, .. } => self.returns_given_rows(subquery),
+            TableFactor::Table {
+                name, args: None, ..
+            } => name.0.len() == 1 && self.virtuals.is_given(&table_key(name, self.dialect)),
+            called => has_placeholder(called) && !reads_a_column(called),
+        }
     }
 
     fn always_has_a_row(&self, factor: &TableFactor) -> bool {

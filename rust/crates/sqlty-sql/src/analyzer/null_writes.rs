@@ -2,8 +2,8 @@ use std::cell::LazyCell;
 
 use sqlparser::ast::{
     Assignment, CastKind, Expr, Merge, MergeAction, MergeClauseKind, MergeInsertExpr,
-    MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName, Query, SetExpr, Spanned,
-    TableWithJoins, Value,
+    MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName, Query, SetExpr, SetOperator,
+    Spanned, TableWithJoins, Value,
 };
 
 use super::ast::as_written;
@@ -14,7 +14,7 @@ use super::facts::Learned;
 use super::names::{object_name, table_key};
 use super::sources::{table_scope, Scope};
 use super::writes::{assigned_values, written_rows, WRITE};
-use crate::column::{Column, Nulls, Origin};
+use crate::column::{all_nullable, Column, Nulls, Origin};
 use crate::ddl::RowEvents;
 use crate::diagnostics::{Diagnostics, NameDiagnostic};
 use crate::rule_patterns::{given, judged, NOT_NULL, NULL, NULLABLE};
@@ -91,9 +91,20 @@ impl Analyzer<'_> {
             SetExpr::SetOperation {
                 op, left, right, ..
             } => {
+                let first = into.len();
                 self.add_branch_nulls(left, into);
-                if *op == sqlparser::ast::SetOperator::Union {
-                    self.add_branch_nulls(right, into);
+                match op {
+                    SetOperator::Union => self.add_branch_nulls(right, into),
+                    SetOperator::Intersect => {
+                        let Ok(right) = self.set_columns(right, None);
+                        let right = right.unwrap_or_default();
+                        for row in into.iter_mut().skip(first) {
+                            for (nulls, column) in row.iter_mut().zip(&right) {
+                                *nulls = all_nullable([*nulls, column.nulls()]);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
             SetExpr::Query(query) => self.add_query_nulls(query, into),

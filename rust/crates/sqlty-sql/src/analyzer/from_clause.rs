@@ -1,5 +1,6 @@
 use std::cell::LazyCell;
 use std::collections::HashSet;
+use std::iter::Peekable;
 
 use sqlparser::ast::{
     DataType, Expr, JsonTableColumn, Spanned, TableFactor, TableWithJoins, Value,
@@ -14,6 +15,7 @@ use super::context::Analyzer;
 use super::facts::Facts;
 use super::fanout::inner_ons;
 use super::names::{alias_name, object_name, rename_columns, table_key};
+use super::narrowing::inner_conditions;
 use super::sources::{
     derived_table, merged_columns, opaque_source, relation_name, relations, table_source,
     written_at, Renames, Scope, Source,
@@ -30,6 +32,17 @@ fn written_name(factor: &TableFactor) -> Option<&sqlparser::ast::Ident> {
 
 type Defined<'f> = (Vec<&'f Expr>, Vec<Column>);
 
+type Conditions<'f> = Peekable<std::vec::IntoIter<(usize, &'f Expr)>>;
+
+fn kept_ons(from: &[TableWithJoins]) -> Conditions<'_> {
+    let kept: HashSet<*const Expr> = (inner_conditions(from).into_iter())
+        .map(std::ptr::from_ref)
+        .collect();
+    let mut ons = inner_ons(from);
+    ons.retain(|(_, on)| kept.contains(&std::ptr::from_ref(*on)));
+    ons.into_iter().peekable()
+}
+
 impl<'a> Analyzer<'a> {
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
@@ -37,10 +50,11 @@ impl<'a> Analyzer<'a> {
         analyzer.merged = merged_columns(from, analyzer.dialect).into();
         let mut scope = Scope::new();
         let ons = LazyCell::new(|| inner_ons(from));
-        let facts = LazyCell::new(|| self.lateral_facts(from));
+        let mut before = None;
         let (mut read, mut joined) = (0, analyzer.enclosing.clone());
         for (index, factor) in relations(from).enumerate() {
             let misspelled = analyzer.check_table_function(factor);
+            let facts = analyzer.facts_before(factor, (from, index), &scope, &mut before);
             if let Some(defined) = analyzer.defined_columns(factor) {
                 scope.push(analyzer.arguments_source(factor, defined, &scope, &facts));
                 continue;
@@ -146,7 +160,7 @@ impl<'a> Analyzer<'a> {
                     let mut inner = analyzer.clone();
                     if *lateral || !analyzer.dialect.checks_names() {
                         inner.outer = analyzer.outer_of(subquery, &scope);
-                        inner.facts = facts.clone();
+                        inner.facts = facts;
                     }
                     let before: Vec<&Expr> = ons
                         .get(read..)
@@ -215,7 +229,30 @@ impl<'a> Analyzer<'a> {
         Ok((analyzer, scope))
     }
 
-    fn lateral_facts(&self, from: &[TableWithJoins]) -> Facts {
+    fn facts_before<'f>(
+        &self,
+        factor: &TableFactor,
+        (from, index): (&'f [TableWithJoins], usize),
+        scope: &Scope,
+        before: &mut Option<(Facts, Conditions<'f>)>,
+    ) -> Facts {
+        let reads_siblings = match factor {
+            TableFactor::Table { args: None, .. } => false,
+            TableFactor::Derived { lateral, .. } => *lateral || !self.dialect.checks_names(),
+            _ => true,
+        };
+        if !reads_siblings {
+            return Facts::default();
+        }
+        let (facts, conditions) =
+            before.get_or_insert_with(|| (self.joined_facts(from), kept_ons(from)));
+        while let Some((_, on)) = conditions.next_if(|(at, _)| *at <= index) {
+            *facts = std::mem::take(facts).and(self.learn(on, true, scope));
+        }
+        facts.clone()
+    }
+
+    fn joined_facts(&self, from: &[TableWithJoins]) -> Facts {
         let names: HashSet<String> = relations(from).filter_map(relation_name).collect();
         let mut facts = self.facts.clone();
         facts.without(|reference| names.contains(reference));

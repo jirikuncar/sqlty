@@ -174,11 +174,13 @@ impl<'a> Analyzer<'a> {
                 .flatten();
             let single = !recursive && inner.diag.enabled() && inner.at_most_one(&cte.query);
             let filled = !recursive && inner.always_returns_a_row(&cte.query);
+            let given = !recursive && inner.returns_given_rows(&cte.query);
             inner.check_alias_count(&cte.alias, &columns, Renamed::Cte);
             inner.virtuals.insert(name.clone(), columns);
             inner.virtuals.set_key(&name, key);
             inner.virtuals.set_single(&name, single);
             inner.virtuals.set_filled(&name, filled);
+            inner.virtuals.set_given(&name, given);
             inner.virtuals.set_carried(&name, carried);
         }
         Ok(inner)
@@ -406,7 +408,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn set_columns(
+    pub(super) fn set_columns(
         &self,
         body: &SetExpr,
         mut collector: Option<&mut Collector>,

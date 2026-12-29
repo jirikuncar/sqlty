@@ -27,6 +27,7 @@ pub(super) struct Facts {
     pub(super) non_null_exprs: Rc<FxHashSet<ExprKey>>,
     pub(super) grouped: bool,
     pub(super) one_group: bool,
+    pub(super) given_rows: bool,
     pub(super) lockstep: bool,
     rolled_up: Rc<Columns>,
     pub(super) rolled_up_exprs: Rc<FxHashSet<ExprKey>>,

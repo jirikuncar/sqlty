@@ -19,6 +19,7 @@ use super::inference::{
     binary_rules, function_rules, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
 };
 use super::input::{BOUND, PSYCOPG};
+use super::json::Extracted;
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
@@ -452,6 +453,7 @@ impl<'a> Analyzer<'a> {
         facts.join_matched(matched);
         facts.grouped = is_grouped(select);
         facts.one_group = !facts.grouped && aggregates(select, self.dialect);
+        facts.given_rows = facts.one_group && self.rows_are_given(select);
         for expr in rolled_up(select) {
             match self.locate_column(expr, scope) {
                 Some((reference, _, column)) => {
@@ -864,6 +866,28 @@ impl<'a> Analyzer<'a> {
     }
 
     #[recursive::recursive]
+    fn spine_extract<'l>(
+        &self,
+        spine: &[Operation<'_>],
+        levels: &'l [Level],
+        at: usize,
+        scope: &Scope,
+    ) -> Option<&'l Extracted> {
+        let &(_, left, op, right) = spine.get(at)?;
+        let shape = || {
+            let child = spine
+                .get(at + 1)
+                .filter(|child| std::ptr::eq(left, child.0));
+            child
+                .and_then(|_| self.spine_extract(spine, levels, at + 1, scope))
+                .map_or_else(|| self.shape_of(left, scope), |value| value.shape.clone())
+        };
+        let base = || self.operand_typed(spine, levels, at, left, scope);
+        let extract = || self.extracted(op, right, base, shape);
+        levels.get(at)?.extracted.get_or_init(extract).as_ref()
+    }
+
+    #[recursive::recursive]
     fn spine_nullability(
         &self,
         spine: &[Operation<'_>],
@@ -882,12 +906,6 @@ impl<'a> Analyzer<'a> {
             if let Some(known) = known {
                 return self.known_from(node, known, scope, facts);
             }
-            if self
-                .json_extract(node, scope)
-                .is_some_and(|value| !value.missing)
-            {
-                return self.nullability(left, scope, facts);
-            }
         }
         let of = |inner: &Expr| match spine.get(at + 1) {
             Some(child) if std::ptr::eq(inner, child.0) => {
@@ -895,6 +913,10 @@ impl<'a> Analyzer<'a> {
             }
             _ => self.operand_nullability(inner, scope, facts),
         };
+        let extracted = || self.spine_extract(spine, levels, at, scope);
+        if at > 0 && extracted().is_some_and(|value| !value.missing) {
+            return of(left);
+        }
         let typed = |operand: &Expr| Ok(self.operand_typed(spine, levels, at, operand, scope));
         if matches!(self.dialect, SqlDialect::MySql(_))
             && matches!(op, Plus | Minus)
@@ -1307,7 +1329,11 @@ impl<'a> Analyzer<'a> {
                 _ if empty_possible || behavior == Behavior::NullOnFewRows => {
                     let ordered = func.within_group.first().map(|key| &key.expr);
                     let value = || in_rows(ordered.or(args.first().copied()));
-                    self.null_over(value, || self.missing_row(scope))
+                    let missing_row = match facts.given_rows && func.filter.is_none() {
+                        true => Nulls::NON_NULL,
+                        false => Nulls::NULLABLE,
+                    };
+                    self.null_over(value, || missing_row)
                 }
                 Behavior::AlwaysValued => self.non_null_over(|| in_rows(args.first().copied())),
                 _ => in_rows(args.first().copied()),
@@ -1365,6 +1391,7 @@ impl<'a> Analyzer<'a> {
 #[derive(Default)]
 struct Level {
     typed: OnceCell<Typed>,
+    extracted: OnceCell<Option<Extracted>>,
     cases: [OnceCell<Vec<Learned>>; 2],
     known: Cell<Option<Facts>>,
     key: Option<ExprKey>,

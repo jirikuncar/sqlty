@@ -109,6 +109,17 @@ impl Extracted {
     };
 }
 
+fn extract(base: &JsonShape, op: &BinaryOperator, right: &Expr) -> Extracted {
+    match (op, string_literal(right), index_literal(right)) {
+        (BinaryOperator::HashArrow, ..) => {
+            path_keys(right).map_or(Extracted::UNKNOWN, |keys| follow(base, &keys))
+        }
+        (_, Some(key), _) => member(base, key),
+        (_, None, Some(_)) => element(base),
+        _ => Extracted::UNKNOWN,
+    }
+}
+
 fn member(base: &JsonShape, key: &str) -> Extracted {
     match base {
         JsonShape::Object(fields) => {
@@ -203,9 +214,9 @@ impl<'a> Analyzer<'a> {
             }
             Expr::BinaryOp {
                 left,
-                op: BinaryOperator::Arrow | BinaryOperator::HashArrow,
+                op: op @ (BinaryOperator::Arrow | BinaryOperator::HashArrow),
                 right,
-            } => Ok(self.extracted(left, right, expr, scope)?.shape),
+            } => Ok(extract(&self.json_shape(left, scope)?, op, right).shape),
             Expr::Case {
                 operand,
                 conditions,
@@ -260,26 +271,17 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn extracted(
+    pub(super) fn extracted(
         &self,
-        left: &Expr,
+        op: &BinaryOperator,
         right: &Expr,
-        expr: &Expr,
-        scope: &Scope,
-    ) -> Inferred<Extracted> {
-        let base = self.json_shape(left, scope)?;
-        let unknown = Extracted::UNKNOWN;
-        Ok(match expr {
-            Expr::BinaryOp {
-                op: BinaryOperator::HashArrow,
-                ..
-            } => path_keys(right).map_or(unknown, |keys| follow(&base, &keys)),
-            _ => match (string_literal(right), index_literal(right)) {
-                (Some(key), _) => member(&base, key),
-                (None, Some(_)) => element(&base),
-                _ => unknown,
-            },
-        })
+        base: impl FnOnce() -> Typed,
+        shape: impl FnOnce() -> JsonShape,
+    ) -> Option<Extracted> {
+        let extracts = matches!(op, BinaryOperator::Arrow | BinaryOperator::HashArrow)
+            && matches!(self.dialect, SqlDialect::Postgres(_))
+            && matches!(base().sql().map(type_base), Some("JSON" | "JSONB"));
+        extracts.then(|| extract(&shape(), op, right))
     }
 
     pub(super) fn json_extract(&self, expr: &Expr, scope: &Scope) -> Option<Extracted> {
@@ -295,23 +297,19 @@ impl<'a> Analyzer<'a> {
                 _ => None,
             };
         }
-        let Expr::BinaryOp {
-            left,
-            op: BinaryOperator::Arrow | BinaryOperator::HashArrow,
-            right,
-        } = expr
-        else {
+        let Expr::BinaryOp { left, op, right } = expr else {
             return None;
         };
-        if !matches!(self.dialect, SqlDialect::Postgres(_))
-            || !matches!(
-                self.expr(left, scope).ok()?.sql().map(type_base),
-                Some("JSON" | "JSONB")
-            )
-        {
-            return None;
-        }
-        self.extracted(left, right, expr, scope).ok()
+        let base = || {
+            let Ok(typed) = self.expr(left, scope);
+            typed
+        };
+        self.extracted(op, right, base, || self.shape_of(left, scope))
+    }
+
+    pub(super) fn shape_of(&self, expr: &Expr, scope: &Scope) -> JsonShape {
+        let Ok(shape) = self.json_shape(expr, scope);
+        shape
     }
 
     fn extract_path(&self, base: &Expr, keys: &[&Expr], scope: &Scope) -> Inferred<Extracted> {

@@ -175,12 +175,13 @@ impl Analyzer<'_> {
                     .iter()
                     .map(|arg| self.constructed_elements(arg, scope, facts))
                     .collect();
-                let mut lengths = constructed
-                    .iter()
-                    .map(|array| array.and_then(|(length, _)| length));
-                let first = lengths.next().flatten();
-                let padded =
-                    args.len() > 1 && !lengths.all(|length| length.is_some() && length == first);
+                let lengths = || {
+                    constructed
+                        .iter()
+                        .map(|array| array.and_then(|(length, _)| length))
+                };
+                let longest = lengths().flatten().max();
+                let padded = args.len() > 1 && lengths().any(|length| length != longest);
                 let mut columns = Vec::new();
                 for (arg, array) in args.iter().zip(&constructed) {
                     let typed = self.unnested_typed(self.expr(arg, scope)?.sql());
@@ -188,6 +189,7 @@ impl Analyzer<'_> {
                     let nullability = match array {
                         Some(_) if composite.is_some() => nullable,
                         Some((_, nullability)) if !padded => *nullability,
+                        Some((length, _)) if length.is_some() && *length < longest => nullable,
                         Some((_, nullability)) => any_nullable([*nullability, non_null]).may_miss(),
                         None => self.null_over(|| of(arg), || Nulls::NON_NULL),
                     };
