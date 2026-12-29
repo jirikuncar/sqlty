@@ -706,7 +706,6 @@ impl<'a> Collect<'a, '_> {
     }
 }
 
-/// The driver whose `composes` module builds queries from parts.
 fn follows_is(sql: &str) -> bool {
     let mut words = sql.split_whitespace().rev();
     let last = words
@@ -716,6 +715,7 @@ fn follows_is(sql: &str) -> bool {
     last.is_some_and(|word| word.eq_ignore_ascii_case("IS"))
 }
 
+/// The driver whose `composes` module builds queries from parts.
 pub fn composer() -> Option<&'static sqlty_drivers::Driver> {
     sqlty_drivers::composer(sqlty_drivers::Language::Python)
 }
