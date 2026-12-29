@@ -5,13 +5,13 @@ use std::slice;
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{visit_expressions, Function, InTarget, Spanned};
 use sqlparser::ast::{
-    BinaryOperator, Distinct, DuplicateTreatment, Expr, FunctionArguments, GroupByExpr, Ident,
-    JoinConstraint, JoinOperator, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor,
-    TableWithJoins, Value, Visit, Visitor,
+    Distinct, DuplicateTreatment, Expr, FunctionArguments, GroupByExpr, Ident, JoinConstraint,
+    JoinOperator, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor, TableWithJoins,
+    Value, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::{conjuncts, is_star, strip};
+use super::ast::{conjuncts, equalities, is_star, strip};
 use super::cardinality::Side;
 use super::context::Analyzer;
 use super::functions::{function_name, is_aggregate_call};
@@ -90,11 +90,14 @@ impl Analyzer<'_> {
         });
         conditions.extend(&select.selection);
         for condition in conditions {
-            for conjunct in conjuncts(condition) {
-                self.add_equality(conjunct, scope, &mut graph);
+            for equality in conjuncts(condition).into_iter().flat_map(equalities) {
+                self.add_equality(equality, scope, &mut graph);
             }
         }
-        let joins = Joins::new(&graph);
+        let joins = Joins::new(&graph, &[]);
+        let anchors = LazyCell::new(|| self.anchors(&select.from, scope, &graph.keys));
+        let anchored = LazyCell::new(|| Joins::new(&graph, &anchors));
+        let matched = |a, b| !anchors.is_empty() && anchored.one(a, b);
         let grouped: Vec<(usize, String)> = match &select.group_by {
             GroupByExpr::Expressions(keys, _) => keys
                 .iter()
@@ -114,7 +117,7 @@ impl Analyzer<'_> {
             }
             let repeated: Option<Vec<(usize, usize)>> = nodes
                 .iter()
-                .map(|&node| joins.multiplier(node).map(|by| (node, by)))
+                .map(|&node| joins.multiplier(node, &matched).map(|by| (node, by)))
                 .collect();
             let Some(&(node, by)) = repeated.as_ref().and_then(|found| found.first()) else {
                 continue;
@@ -185,15 +188,7 @@ impl Analyzer<'_> {
         Some((node, column))
     }
 
-    fn add_equality(&self, conjunct: &Expr, scope: &Scope, graph: &mut Graph) {
-        let Expr::BinaryOp {
-            left,
-            op: BinaryOperator::Eq,
-            right,
-        } = conjunct
-        else {
-            return;
-        };
+    fn add_equality(&self, (left, right): (&Expr, &Expr), scope: &Scope, graph: &mut Graph) {
         match (self.column_of(left, scope), self.column_of(right, scope)) {
             (Some(a), Some(b)) if a.0 != b.0 => graph.pairs.push((a, b)),
             (Some(column), None) => self.add_value(column, right, scope, graph),
@@ -454,7 +449,7 @@ struct Joins<'a> {
 }
 
 impl<'a> Joins<'a> {
-    fn new(graph: &'a Graph) -> Self {
+    fn new(graph: &'a Graph, anchors: &'a [(usize, usize)]) -> Self {
         let mut joins = Joins {
             keys: &graph.keys,
             matches: Vec::new(),
@@ -476,6 +471,9 @@ impl<'a> Joins<'a> {
         for Side { reads, node } in &graph.sides {
             (joins.neighbors.get_mut(*node).into_iter()).for_each(|near| near.extend(reads));
             joins.add(reads, *node, None);
+        }
+        for (side, table) in anchors {
+            joins.add(slice::from_ref(side), *table, None);
         }
         for near in &mut joins.neighbors {
             near.sort_unstable();
@@ -646,11 +644,11 @@ impl<'a> Joins<'a> {
         }
     }
 
-    fn multiplier(&self, a: usize) -> Option<usize> {
+    fn multiplier(&self, a: usize, matched: &impl Fn(usize, usize) -> bool) -> Option<usize> {
         let closure = self.closure(a)?;
         (closure.order.iter())
             .flat_map(|&x| self.repeating(x).into_iter().map(move |y| (x, y)))
-            .find(|&(x, y)| !closure.nodes.contains(&y) && self.many(x, y))
+            .find(|&(x, y)| !closure.nodes.contains(&y) && self.many(x, y) && !matched(a, y))
             .map(|(_, y)| y)
     }
 

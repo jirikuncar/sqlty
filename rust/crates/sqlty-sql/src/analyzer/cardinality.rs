@@ -1,14 +1,14 @@
 use std::cell::LazyCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use sqlparser::ast::{
-    BinaryOperator, Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator,
-    LimitClause, ObjectName, OnConflictAction, OnInsert, Query, Select, SelectItem, SetExpr,
-    SqliteOnConflict, Statement, TableFactor, TableWithJoins, Value,
+    Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator, LimitClause,
+    ObjectName, OnConflictAction, OnInsert, Query, Select, SelectItem, SetExpr, SqliteOnConflict,
+    Statement, TableFactor, TableWithJoins, Value,
 };
 
-use super::ast::{conjuncts, strip};
+use super::ast::{conjuncts, equalities, strip};
 use super::context::Analyzer;
 use super::dml::dml_scope;
 use super::fanout::{join_conditions, pins};
@@ -127,6 +127,70 @@ impl<'a> Analyzer<'a> {
                 })
             })
             .collect()
+    }
+
+    pub(super) fn anchors(
+        &self,
+        from: &[TableWithJoins],
+        scope: &Scope,
+        keys: &[Option<Vec<Vec<String>>>],
+    ) -> Vec<(usize, usize)> {
+        let mut inside = self.correlated(scope);
+        inside.diag = Diagnostics::default();
+        let mut anchors = Vec::new();
+        for (side, factor) in relations(from).enumerate() {
+            let Some(columns) = inside.equated_outside(factor, scope) else {
+                continue;
+            };
+            let nodes: BTreeSet<usize> = columns.iter().map(|(node, _)| *node).collect();
+            let anchored = |node: &usize| {
+                let keys = keys.get(*node).and_then(Option::as_ref);
+                let equated = |column: &String| columns.contains(&(*node, column.clone()));
+                *node < side
+                    && keys.is_some_and(|keys| keys.iter().any(|key| key.iter().all(equated)))
+            };
+            anchors.extend(nodes.into_iter().filter(anchored).map(|node| (side, node)));
+        }
+        anchors
+    }
+
+    fn equated_outside(
+        &self,
+        factor: &TableFactor,
+        scope: &Scope,
+    ) -> Option<BTreeSet<(usize, String)>> {
+        let TableFactor::Derived {
+            lateral: true,
+            subquery,
+            ..
+        } = factor
+        else {
+            return None;
+        };
+        let SetExpr::Select(select) = subquery.body.as_ref() else {
+            return None;
+        };
+        let ungrouped = GroupByExpr::Expressions(Vec::new(), Vec::new());
+        if subquery.with.is_some() || select.distinct.is_some() || select.group_by != ungrouped {
+            return None;
+        }
+        let [TableWithJoins { joins, .. }] = select.from.as_slice() else {
+            return None;
+        };
+        if !joins.is_empty() {
+            return None;
+        }
+        let (analyzer, inner) = self.inside_scope(select)?;
+        let equated = |(left, right): (&Expr, &Expr)| {
+            let own = |expr: &Expr| analyzer.column_of(expr, &inner).is_some();
+            match (own(left), own(right)) {
+                (true, false) => analyzer.column_of(right, scope),
+                (false, true) => analyzer.column_of(left, scope),
+                _ => None,
+            }
+        };
+        let conjuncts = select.selection.iter().flat_map(conjuncts);
+        Some(conjuncts.flat_map(equalities).filter_map(equated).collect())
     }
 
     fn one_row_inside(&self, query: &Query) -> bool {
@@ -349,8 +413,8 @@ impl<'a> Analyzer<'a> {
     }
 
     fn pin_on(&self, on: &On, scope: &Scope, pins: &mut Pins) {
-        for conjunct in conjuncts(on.condition) {
-            self.add_pin(conjunct, scope, &on.limits, pins);
+        for equality in conjuncts(on.condition).into_iter().flat_map(equalities) {
+            self.add_pin(equality, scope, &on.limits, pins);
         }
     }
 
@@ -399,15 +463,13 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn add_pin(&self, conjunct: &Expr, scope: &Scope, limits: &Range<usize>, pins: &mut Pins) {
-        let Expr::BinaryOp {
-            left,
-            op: BinaryOperator::Eq,
-            right,
-        } = strip(conjunct)
-        else {
-            return;
-        };
+    fn add_pin(
+        &self,
+        (left, right): (&Expr, &Expr),
+        scope: &Scope,
+        limits: &Range<usize>,
+        pins: &mut Pins,
+    ) {
         let keeps = |node: usize| limits.contains(&node);
         let fixed = |value: &Expr, node: usize| {
             pins_value(value, scope, node) || self.locate_column(value, scope).is_some()
@@ -523,10 +585,11 @@ fn compares_value(select: &Select) -> bool {
             Expr::Identifier(_) | Expr::CompoundIdentifier(_)
         )
     };
-    conditions.into_iter().flat_map(conjuncts).any(|conjunct| {
-        matches!(conjunct, Expr::BinaryOp { left, op: BinaryOperator::Eq, right }
-            if column(left) != column(right))
-    })
+    (conditions
+        .into_iter()
+        .flat_map(conjuncts)
+        .flat_map(equalities))
+    .any(|(left, right)| column(left) != column(right))
 }
 
 fn count(expr: &Expr) -> Option<u64> {

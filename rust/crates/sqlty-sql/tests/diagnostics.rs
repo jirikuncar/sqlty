@@ -272,6 +272,10 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT count(o.id) FROM orders o CROSS JOIN LATERAL (SELECT z.item FROM (SELECT customer_id AS item FROM orders x WHERE x.id = o.id) z) t JOIN order_items i ON i.order_id = o.id AND i.id = t.item", &[]),
     ("postgres", "SELECT count(o.id) FROM orders o CROSS JOIN LATERAL (SELECT id AS item FROM order_items WHERE amount < customer_id AND current_date IS NOT NULL LIMIT 1) t JOIN order_items i ON i.order_id = o.id AND i.id = t.item", &[]),
     ("postgres", "SELECT sum(t.top) FROM orders o JOIN order_items i ON i.order_id = o.id CROSS JOIN LATERAL (SELECT max(amount) AS top FROM payments WHERE order_id = o.id) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per order_items row"]),
+    ("postgres", "SELECT count(n.a) FROM pair_notes n JOIN pairs p ON (p.a, p.b) = (n.a, n.b)", &[]),
+    ("postgres", "SELECT count(p.a) FROM pair_notes n JOIN pairs p ON (p.a, p.b) = (n.a, n.b)", &["[fanout-aggregate] count(p.a) aggregates pairs, whose rows repeat once per pair_notes row"]),
+    ("postgres", "SELECT o.id, p.a FROM orders o JOIN pairs p ON (p.a, p.b) = (1, 2)", &[]),
+    ("postgres", "WITH p AS (SELECT a FROM pairs WHERE (a, b) = (1, 2)) SELECT o.id, p.a FROM orders o, p", &[]),
     ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (SELECT max(amount) AS top FROM payments) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
     ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (SELECT max(id) AS top FROM (SELECT id FROM payments WHERE amount > 3) z) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
     ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (WITH z AS (SELECT id FROM payments WHERE amount > 3) SELECT max(id) AS top FROM z) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
@@ -784,6 +788,48 @@ fn joined(body: &str, customers: std::ops::Range<usize>) -> String {
         .map(|n| format!(" JOIN customers c{n} ON c{n}.id = o.customer_id"))
         .collect();
     format!("SELECT t.* FROM orders o{joins} CROSS JOIN LATERAL ({body}) t")
+}
+
+const TIED_BODIES: &[&str] = &[
+    "SELECT x.id FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x WHERE o.id = x.order_id AND x.amount > 1",
+    "SELECT x.id FROM order_items x WHERE (x.order_id, x.amount) = ROW(o.id, 1)",
+];
+
+const UNTIED_BODIES: &[&str] = &[
+    "SELECT x.id FROM order_items x JOIN tags t ON o.id = t.order_id",
+    "SELECT x.id FROM order_items x, tags t WHERE x.order_id = o.id",
+    "SELECT DISTINCT x.amount AS id FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.amount AS id FROM order_items x WHERE x.order_id = o.id GROUP BY x.amount",
+    "SELECT x.order_id AS id FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x WHERE x.order_id > o.id",
+    "SELECT x.id FROM order_items x WHERE x.order_id = o.customer_id",
+    "SELECT x.id FROM order_items x WHERE o.id = 1 AND o.id = c.id AND x.id = x.order_id",
+    "SELECT x.id FROM order_items x LEFT JOIN tags t ON t.order_id = o.id",
+    "WITH x AS (SELECT id, order_id FROM order_items) SELECT x.id FROM x WHERE x.order_id = o.id",
+    "SELECT x.id FROM (SELECT id, order_id FROM order_items) x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x WHERE x.order_id = o.id UNION SELECT 1",
+];
+
+fn repeats(body: &str) -> bool {
+    let sql = format!(
+        "SELECT count(i.id) FROM orders o JOIN customers c ON c.id = o.customer_id \
+         CROSS JOIN LATERAL ({body}) cur JOIN order_items i ON i.id = cur.id \
+         CROSS JOIN LATERAL (SELECT z.id AS b FROM customers z WHERE z.id > c.id AND z.id > i.id LIMIT 1) l \
+         JOIN pairs p ON p.a = i.id AND p.b = l.b"
+    );
+    let found = found("postgres", &sql);
+    found.iter().any(|d| d.starts_with("[fanout-aggregate]"))
+}
+
+#[test]
+fn a_lateral_side_is_tied_to_the_table_whose_key_it_equates() {
+    for body in TIED_BODIES {
+        assert!(!repeats(body), "{body}");
+    }
+    for body in UNTIED_BODIES {
+        assert!(repeats(body), "{body}");
+    }
 }
 
 #[test]

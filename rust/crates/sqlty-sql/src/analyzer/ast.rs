@@ -5,6 +5,9 @@ use sqlparser::ast::{
     Value, Visit,
 };
 
+use super::functions::{arg_list, function_name};
+use super::table_functions::table_args;
+
 pub(crate) fn is_do_select(update: &DoUpdate) -> bool {
     update.assignments.is_empty()
 }
@@ -64,6 +67,33 @@ pub(super) fn equal_sides(expr: &Expr) -> Option<(&Expr, &Expr)> {
             op: BinaryOperator::Eq,
             right,
         } => Some((left, right)),
+        _ => None,
+    }
+}
+
+pub(super) fn equalities(expr: &Expr) -> Vec<(&Expr, &Expr)> {
+    let Expr::BinaryOp {
+        left,
+        op: BinaryOperator::Eq,
+        right,
+    } = strip(expr)
+    else {
+        return Vec::new();
+    };
+    match (row_items(left), row_items(right)) {
+        (Some(lefts), Some(rights)) if lefts.len() == rights.len() => {
+            lefts.into_iter().zip(rights).collect()
+        }
+        _ => vec![(left, right)],
+    }
+}
+
+fn row_items(expr: &Expr) -> Option<Vec<&Expr>> {
+    match strip(expr) {
+        Expr::Tuple(items) => Some(items.iter().collect()),
+        Expr::Function(func) if function_name(func) == "ROW" => {
+            Some(table_args(arg_list(&func.args)))
+        }
         _ => None,
     }
 }
