@@ -487,3 +487,68 @@ JOIN orders ON o_custkey = c_custkey
 JOIN lineitem ON l_orderkey = o_orderkey
 GROUP BY c_mktsegment""")
 ```
+
+## Lists read through LATERAL
+
+A `LATERAL` side that lists the rows of a table for each outer row repeats the outer row, as the plain
+`JOIN` does.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE teams (id INTEGER PRIMARY KEY);
+CREATE TABLE members (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, age INTEGER NOT NULL);
+CREATE TABLE badges (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams);
+CREATE TABLE notes (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members);
+CREATE TABLE titles (team_id INTEGER NOT NULL REFERENCES teams, lang TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY (team_id, lang));
+```
+
+```python
+from sqlty import SQL
+
+# error: [fanout-aggregate] "count(t.id) aggregates teams, whose rows repeat once per members row"
+plain = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t JOIN members m ON m.team_id = t.id")
+# error: [fanout-aggregate] "count(t.id) aggregates teams, whose rows repeat once per l row"
+listed = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t CROSS JOIN LATERAL (SELECT m.id FROM members m WHERE m.team_id = t.id) l")
+# error: [fanout-aggregate] "count(t.id) aggregates teams, whose rows repeat once per l row"
+no_key = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t LEFT JOIN LATERAL (SELECT m.age FROM members m WHERE m.team_id = t.id LIMIT 5) l ON true")
+# error: [fanout-aggregate] "count(l.id) aggregates l, whose rows repeat once per n row"
+nested = SQL[tuple[int]]("--sql\nSELECT count(l.id) FROM teams t CROSS JOIN LATERAL (SELECT m.id FROM members m WHERE m.team_id = t.id) l CROSS JOIN LATERAL (SELECT x.id FROM notes x WHERE x.member_id = l.id) n")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per badges row"
+# error: [chasm-join] "teams joins l and badges one-to-many, so each row of one repeats once per row of the other"
+child = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) l JOIN members m ON m.id = l.id JOIN badges b ON b.team_id = t.id")
+```
+
+Two lists of one table multiply each other.
+
+```python
+from sqlty import SQL
+
+# error: [fanout-aggregate] "count(l.id) aggregates l, whose rows repeat once per b row"
+# error: [chasm-join] "teams joins l and b one-to-many, so each row of one repeats once per row of the other"
+both = SQL[tuple[int]]("--sql\nSELECT count(l.id) FROM teams t CROSS JOIN LATERAL (SELECT m.id FROM members m WHERE m.team_id = t.id) l CROSS JOIN LATERAL (SELECT x.id FROM badges x WHERE x.team_id = t.id) b")
+```
+
+The rows of the list itself do not repeat, and neither do those of a table joined on its key. A side
+with one row at most is no list.
+
+```python
+from sqlty import SQL
+
+# error:
+own = SQL[tuple[int]]("--sql\nSELECT count(l.id) FROM teams t CROSS JOIN LATERAL (SELECT m.id FROM members m WHERE m.team_id = t.id) l")
+# error:
+joined = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) l JOIN members m ON m.id = l.id")
+# error:
+latest = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t LEFT JOIN LATERAL (SELECT m.id FROM members m WHERE m.team_id = t.id ORDER BY m.id DESC LIMIT 1) l ON true")
+# error:
+one_lang = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t CROSS JOIN LATERAL (SELECT i.lang, i.title FROM titles i WHERE i.team_id = t.id) l WHERE l.lang = 'en'")
+# error:
+distinct = SQL[tuple[int]]("--sql\nSELECT count(DISTINCT t.id) FROM teams t CROSS JOIN LATERAL (SELECT m.id FROM members m WHERE m.team_id = t.id) l")
+```
