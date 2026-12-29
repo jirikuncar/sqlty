@@ -98,8 +98,136 @@ func Sqlx(ctx context.Context, db *sqlx.DB, pool *pgxpool.Pool, q string) {
 	_ = pgxscan.Get(ctx, pool, &u, q) // want "\\[dynamic-query\\]"
 	_ = db.Get(&u, "SELECT id, email FROM users WHERE id = $1", 1)
 	_ = db.SelectContext(ctx, &u, "SELECT id FROM users WHERE id = $1")               // want "query takes 1 parameters, 0 given" "sqlx\\.Select scans rows into a slice, not plain\\.User"
-	_, _ = db.NamedExec("INSERT INTO users (email, valu) VALUES (:email, :value)", u) // want "\\[unknown-column\\]"
+	_, _ = db.NamedExec("INSERT INTO users (email, valu) VALUES (:email, :value)", u) // want "\\[unknown-column\\]" "`:value` is not in the fields of plain\\.User"
 	_, _ = db.NamedExec("DELETE FROM users WHERE id = $1", u)                         // want "sqlx's Named functions bind :name placeholders, but the query numbers its parameters"
 	_, _ = db.Exec("DELETE FROM users WHERE id = :id", 1)                             // want "the query has :name placeholders, which only sqlx's Named functions bind"
 	_ = pgxscan.Get(ctx, pool, &u, "SELECT id, email FROM userz")                     // want "\\[unknown-table\\]"
+}
+
+type G0 struct {
+	ID   int64
+	Name string
+	R1   *G1
+	R2   *G2
+	R3   *G3
+	R4   *G4
+	R5   *G5
+	R6   *G6
+	R7   *G7
+	R8   *G8
+}
+
+type G1 struct {
+	ID   int64
+	Name string
+	R0   *G0
+	R2   *G2
+	R3   *G3
+	R4   *G4
+	R5   *G5
+	R6   *G6
+	R7   *G7
+	R8   *G8
+}
+
+type G2 struct {
+	ID   int64
+	Name string
+	R0   *G0
+	R1   *G1
+	R3   *G3
+	R4   *G4
+	R5   *G5
+	R6   *G6
+	R7   *G7
+	R8   *G8
+}
+
+type G3 struct {
+	ID   int64
+	Name string
+	R0   *G0
+	R1   *G1
+	R2   *G2
+	R4   *G4
+	R5   *G5
+	R6   *G6
+	R7   *G7
+	R8   *G8
+}
+
+type G4 struct {
+	ID   int64
+	Name string
+	R0   *G0
+	R1   *G1
+	R2   *G2
+	R3   *G3
+	R5   *G5
+	R6   *G6
+	R7   *G7
+	R8   *G8
+}
+
+type G5 struct {
+	ID   int64
+	Name string
+	R0   *G0
+	R1   *G1
+	R2   *G2
+	R3   *G3
+	R4   *G4
+	R6   *G6
+	R7   *G7
+	R8   *G8
+}
+
+type G6 struct {
+	ID   int64
+	Name string
+	R0   *G0
+	R1   *G1
+	R2   *G2
+	R3   *G3
+	R4   *G4
+	R5   *G5
+	R7   *G7
+	R8   *G8
+}
+
+type G7 struct {
+	ID   int64
+	Name string
+	R0   *G0
+	R1   *G1
+	R2   *G2
+	R3   *G3
+	R4   *G4
+	R5   *G5
+	R6   *G6
+	R8   *G8
+}
+
+type G8 struct {
+	ID   int64
+	Name string
+	R0   *G0
+	R1   *G1
+	R2   *G2
+	R3   *G3
+	R4   *G4
+	R5   *G5
+	R6   *G6
+	R7   *G7
+}
+
+type Loop []Loop
+
+func Graph(db *sqlx.DB) {
+	var g G0
+	_ = db.Get(&g, `SELECT id, email AS name, id AS "r1.r2.id" FROM users`)
+	_ = db.Get(&g, `SELECT id, email AS nope FROM users`)  // want "column `nope` has no field in plain\\.G0"
+	_ = db.Get(&g, `SELECT id AS "r1.r2.nope" FROM users`) // want "column `r1.r2.nope` has no field in plain\\.G0"
+	var loop struct{ ID Loop }
+	_ = db.Get(&loop, `SELECT id FROM users`) // want "use int64 or int in Go"
 }

@@ -34,6 +34,8 @@ var Found = sqlty.SQL[User, func(id int64)](`SELECT id, email FROM users WHERE i
 
 var Deleted = sqlty.SQL[sqlty.NoRows, func(id int64)](`DELETE FROM users WHERE id = @id`)
 
+var Tagged = sqlty.SQL[User, func(tags []string)](`SELECT u.id, u.email FROM users u JOIN kinds k ON k.small = u.id WHERE k.tags @> $1`)
+
 const byID = `SELECT id, email FROM users WHERE id = $1`
 
 func Typed(ctx context.Context, db *sqlx.DB, tx *sqlx.Tx) {
@@ -140,3 +142,31 @@ func Unknown(db *sqlx.DB, given *sqlx.Stmt, s *store, again bool) {
 }
 
 func pair() (any, any) { return nil, nil }
+
+func Reassigned(db *sqlx.DB, tx *sql.Tx, txx *sqlx.Tx) {
+	var short Short
+	raw, _ := db.Prepare(string(GetUser))
+	raw = tx.Stmt(raw)
+	_, _ = raw.Exec("1") // want "argument `id` is string"
+	stmt, _ := db.Preparex(string(GetUser))
+	if txx != nil {
+		stmt = txx.Stmtx(stmt)
+	}
+	_ = stmt.Get(&short, "1") // want "argument `id` is string" "Short\\.ID is int32" "column `email` has no field"
+}
+
+func Contained(db *sqlx.DB, args []any) {
+	var user User
+	var short Short
+	stmt, _ := db.Preparex(string(Tagged))
+	_ = stmt.Get(&user, args...)
+	_ = stmt.Get(&short, args...) // want "Short\\.ID is int32" "column `email` has no field"
+	_ = db.Get(&user, string(Deleted), args...)
+}
+
+func ConstantNamed(db *sqlx.DB) {
+	stmt, _ := db.PrepareNamed(`UPDATE users SET name = :name WHERE id = :id`)
+	_, _ = stmt.Exec(Renamed{ID: 1})
+	_, _ = stmt.Exec([]Renamed{{ID: 1}}) // want "a prepared named statement binds one struct or map, not \\[\\]prepared\\.Renamed"
+	_, _ = stmt.Exec(WrongName{})        // want "`:name` is not in the fields of prepared\\.WrongName"
+}

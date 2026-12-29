@@ -112,9 +112,10 @@ The query of `sqlx.In(query, args...)` MUST be checked as a driver call's query
 (an `IN` or `VALUES` list, a function's arguments) or of `ARRAY[...]`, and any other
 (`id = ?`, `id = ANY(?)`) is `param-count-mismatch`. Such a list has any number of items, so
 what counts them (`insert-value-count`, `insert-missing-column`, `argument-count-mismatch`,
-`column-alias-count`, `set-column-count`) MUST NOT be reported. A pointer to such a slice is `param-type-mismatch`, since sqlx
-panics on it. An argument of interface type may be either, so its `?` is not
-judged, and a call that spreads `args...` is not counted. A `SQL[R, P]` given to `sqlx.In`
+`column-alias-count`, `set-column-count`) MUST NOT be reported, nor, when it may fill a row
+of a `VALUES` other than an `INSERT`'s own, `rejected-query` and `unknown-column`. A pointer
+to such a slice is `param-type-mismatch`, since sqlx panics on it. An
+argument of interface type may be either, so its `?` is not judged, and a call that spreads `args...` is not counted. A `SQL[R, P]` given to `sqlx.In`
 is checked for its SQL and row only, not against `P`.
 Verified by: go/analyzer/testdata/in/in.go, rust/crates/sqlty-wasm/tests/declared.rs
 
@@ -136,7 +137,8 @@ r[hosts.go.mappers]
 Destinations of sqlx and scany calls, and the `:name` fields of sqlx's `Named` calls and
 `PrepareNamed` statements, MUST be matched to columns by the names the package configures:
 the tag key (`db` by default), else the field name as the library's mapper function maps it,
-by default `strings.ToLower` in sqlx and `dbscan.SnakeCaseMapper` in scany. The mapper
+by default `strings.ToLower` in sqlx and `dbscan.SnakeCaseMapper` in scany. A `:name` of a
+constant query is matched by name only, since no `P` types it. The mapper
 function MUST be one of `strings.ToLower`, `strings.ToUpper` and `dbscan.SnakeCaseMapper`,
 or none (names as written), and the tag key a constant. A tag with an empty name leaves its
 field without a column in sqlx. The engine MUST map the names, as

@@ -642,6 +642,25 @@ fn placeholders_that_may_expand_to_several_values() {
 }
 
 #[test]
+fn values_a_placeholder_may_widen() {
+    for (sql, expected) in [
+        ("SELECT 1 WHERE (1, 2) IN (VALUES (?))", true),
+        ("WITH v(a, b) AS (VALUES (1, 2), (?)) SELECT b FROM v", true),
+        ("SELECT b FROM (values (?)) AS v(a, b)", true),
+        ("VALUES (?)", true),
+        ("INSERT INTO t VALUES (?)", false),
+        ("INSERT INTO t SELECT * FROM (VALUES (?)) v", true),
+        ("SELECT * FROM (VALUES (1)) v WHERE a IN (?)", false),
+        ("SELECT * FROM (VALUES (abs(?))) v", false),
+        (") ? (", false),
+        ("", false),
+    ] {
+        let found = analyzer::values_of_unknown_width(sql, Dialect::POSTGRES);
+        assert_eq!(found, expected, "{sql}");
+    }
+}
+
+#[test]
 fn placeholders_after_in_are_those_of_a_list() {
     for (sql, expected) in [
         ("SELECT 1 FROM t WHERE a IN $1", vec![(27, false)]),

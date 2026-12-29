@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/jirikuncar/sqlty/go/engine"
 )
@@ -183,7 +184,26 @@ func (by *naming) whole(t types.Type) bool {
 	return scanner(t) || !slices.ContainsFunc(slices.Collect(st.Fields()), func(f *types.Var) bool { return f.Exported() || f.Embedded() })
 }
 
-func (by *naming) fields(st *types.Struct) ([]mapped, bool) {
+func depth(sql string) int {
+	words := strings.FieldsFunc(sql, func(r rune) bool { return r != '.' && r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	most := 0
+	for _, word := range words {
+		most = max(most, strings.Count(word, "."))
+	}
+	return most + 1
+}
+
+func steps(path []engine.Part) int {
+	named := 0
+	for _, part := range path {
+		if part.Name != "" {
+			named++
+		}
+	}
+	return named
+}
+
+func (by *naming) fields(st *types.Struct, depth int) ([]mapped, bool) {
 	type queued struct {
 		st   *types.Struct
 		path []engine.Part
@@ -211,6 +231,9 @@ func (by *naming) fields(st *types.Struct) ([]mapped, bool) {
 				out = append(out, mapped{v: f, path: path, mapper: by.mapper})
 				tagged = tagged && part.Tag
 			}
+			if steps(path) == depth {
+				continue
+			}
 			inner := f.Type()
 			if ptr, ok := inner.Underlying().(*types.Pointer); ok {
 				inner = ptr.Elem()
@@ -224,7 +247,7 @@ func (by *naming) fields(st *types.Struct) ([]mapped, bool) {
 		}
 	}
 	if by.also != nil {
-		others, _ := by.also.fields(st)
+		others, _ := by.also.fields(st, depth)
 		for _, other := range others {
 			other.also = true
 			out = append(out, other)
@@ -244,7 +267,7 @@ func (s *scope) describeDest(u use) *engine.Row {
 	if _, generic := row.(*types.TypeParam); generic {
 		return nil
 	}
-	library := &engine.Library{Name: by.library, Mapper: by.mapper, At: int(u.dest.Pos())}
+	library := &engine.Library{Name: by.library, Mapper: by.mapper, At: int(u.dest.Pos()), Depth: depth(u.query.sql)}
 	if u.driver.call.Dest == "slice" {
 		slice, ok := row.Underlying().(*types.Slice)
 		if !ok {
@@ -263,23 +286,25 @@ func (s *scope) describeDest(u use) *engine.Row {
 		return nil
 	}
 	library.Judged = r == nil || !types.Identical(row, r)
-	described := &engine.Row{Name: typeName(row), Library: library}
+	reached := &described{}
+	out := &engine.Row{Name: typeName(row), Library: library}
 	st, ok := row.Underlying().(*types.Struct)
 	if !ok || by.whole(row) {
-		value := describe(row, map[*types.Named]bool{})
-		described.Value = &value
+		value := reached.describe(row)
+		out.Value, out.Structs = &value, reached.structs
 		if !ok || !by.scany {
-			return described
+			return out
 		}
 	}
-	found, ok := by.fields(st)
+	found, ok := by.fields(st, library.Depth)
 	if !ok {
 		return nil
 	}
 	for _, f := range found {
-		field := describe(f.v.Type(), map[*types.Named]bool{})
+		field := reached.describe(f.v.Type())
 		field.Name, field.Path, field.Mapper, field.Also = f.v.Name(), f.path, f.mapper, f.also
-		described.Fields = append(described.Fields, field)
+		out.Fields = append(out.Fields, field)
 	}
-	return described
+	out.Structs = reached.structs
+	return out
 }

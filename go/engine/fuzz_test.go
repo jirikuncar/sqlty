@@ -33,7 +33,9 @@ func FuzzQuery(f *testing.F) {
 		if args != 255 {
 			call.Args = new(int(args))
 		}
-		for _, declared := range []engine.Declared{{}, {Call: call}} {
+		lists := &engine.Call{Lists: true, Spread: named, Styled: prepared, Driver: call.Driver, Given: []engine.Given{{Type: "[]int64", Expands: "list"}}}
+		row := &engine.Row{Name: "R", Fields: []engine.Type{{Name: "ID", Type: "int64", Base: "int64", Names: []string{"int64"}, Path: []engine.Part{{Name: "ID"}}}}, Library: &engine.Library{Name: "sqlx", Mapper: "lower", Depth: 1, Judged: true}}
+		for _, declared := range []engine.Declared{{}, {Call: call}, {Call: lists, Row: row}} {
 			q, err := p.Query("q.go", sql, declared)
 			if err != nil {
 				t.Fatalf("%q: %v", sql, err)
@@ -135,4 +137,53 @@ func unparsed(q *engine.Query) bool {
 		}
 	}
 	return false
+}
+
+var listPieces = []string{
+	"SELECT id FROM users WHERE id IN (?)", "SELECT id FROM users WHERE (id, email) IN ((?))",
+	"SELECT id FROM users WHERE (id, email) IN (VALUES (?))", "INSERT INTO users (id, email) VALUES (?)",
+	"INSERT INTO users VALUES (?)", "INSERT INTO users (id, email) VALUES (?), (?)", "INSERT INTO users (id, email) SELECT * FROM (VALUES (?)) v",
+	"WITH v(a, b) AS (VALUES (?)) SELECT a, b FROM v", "SELECT v.b FROM (VALUES (?)) AS v(a, b)",
+	"SELECT coalesce(?)", "SELECT greatest(?), concat(?)", "SELECT round(?)", "SELECT left(?)", "SELECT ROW(?) = ROW(1, 2)", "UPDATE users SET (id, email) = (?) WHERE id = 1",
+	"UPDATE users SET (id, email) = ROW(?) WHERE id = 1", "SELECT ARRAY[?]", "SELECT id FROM users WHERE id = ANY(ARRAY[?])", "VALUES (?)", "VALUES (1, 2), (?)",
+	"SELECT 1, 2 UNION VALUES (?)", "SELECT 1, 2 UNION SELECT * FROM (VALUES (?)) v", "SELECT id FROM users WHERE id IN (?::bigint)", "SELECT count(*) FROM users WHERE id NOT IN (1, ?)",
+	"SELECT id FROM users WHERE id BETWEEN (?) AND 3", "SELECT id FROM users WHERE id = (?)", "SELECT id FROM users LIMIT (?)", "SELECT (?) AS a", "SELECT id FROM users ORDER BY (?)",
+	"SELECT id FROM users WHERE (id, email) = (?)", "SELECT id FROM users WHERE (id, email) IN (?)", "SELECT id FROM users WHERE email LIKE (?)", "SELECT id FROM users GROUP BY (?)",
+	"SELECT id FROM users WHERE EXISTS (SELECT 1 FROM (VALUES (?)) AS v(a, b) WHERE v.b = users.email)", "MERGE INTO users USING (VALUES (?)) AS v(a, b) ON v.a = id WHEN MATCHED THEN DELETE",
+	"DELETE FROM users USING (VALUES (?)) AS v(a, b) WHERE v.b = email", "SELECT substring(?)", "SELECT max(?)", "SELECT now(?)", "SELECT row_number() OVER (PARTITION BY (?)) FROM users",
+	"INSERT INTO users (id, email) VALUES (?) ON CONFLICT (id) DO UPDATE SET (id, email) = (?)", "SELECT nope FROM users WHERE id IN (?)", "SELECT id FROM users WHERE (id, email, name) IN (VALUES (?))",
+}
+
+func TestListsAreReportedOnlyWhereEveryLengthIs(t *testing.T) {
+	p := open(t)
+	for _, sql := range listPieces {
+		given := make([]engine.Given, strings.Count(sql, "?"))
+		for i := range given {
+			given[i] = engine.Given{Type: "[]any", Expands: "list"}
+		}
+		q, err := p.Query("q.go", sql, engine.Declared{Call: &engine.Call{Lists: true, Given: given}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		accepted := map[string]bool{}
+		for n := 1; n <= 4; n++ {
+			expanded := strings.ReplaceAll(sql, "?", "?"+strings.Repeat(", ?", n-1))
+			plain, err := p.Query("q.go", expanded, engine.Declared{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules := map[string]bool{}
+			for _, d := range plain.Diagnostics {
+				rules[d.Rule] = true
+			}
+			for _, d := range q.Diagnostics {
+				accepted[d.Rule] = accepted[d.Rule] || !rules[d.Rule]
+			}
+		}
+		for _, d := range q.Diagnostics {
+			if accepted[d.Rule] && d.Rule != "unsupported-syntax" {
+				t.Errorf("%s: %s: %s, which a longer list does not give", sql, d.Rule, d.Message)
+			}
+		}
+	}
 }

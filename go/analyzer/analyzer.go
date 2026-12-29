@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/types/typeutil"
 
 	"github.com/jirikuncar/sqlty/go/engine"
 )
@@ -486,16 +487,17 @@ func fields(st *types.Struct) []field {
 
 func (s *scope) describeRow(at ast.Expr, r types.Type) (*engine.Row, []*types.Var) {
 	row := &engine.Row{Name: typeName(r), None: isNoRows(r)}
+	reached := &described{}
 	st, ok := r.Underlying().(*types.Struct)
 	if row.None || !ok || scansWhole(r) {
-		value := describe(r, map[*types.Named]bool{})
+		value := reached.describe(r)
 		value.Name = "R"
-		row.Value = &value
+		row.Value, row.Structs = &value, reached.structs
 		return row, nil
 	}
 	var vars []*types.Var
 	for _, f := range fields(st) {
-		field := describe(f.v.Type(), map[*types.Named]bool{})
+		field := reached.describe(f.v.Type())
 		field.Name, field.Column, field.Tagged = f.v.Name(), f.column, f.tagged
 		if typ := s.declared(at, f.v); typ != nil {
 			pos := int(typ.Pos())
@@ -507,35 +509,53 @@ func (s *scope) describeRow(at ast.Expr, r types.Type) (*engine.Row, []*types.Va
 		row.Fields = append(row.Fields, field)
 		vars = append(vars, f.v)
 	}
+	row.Structs = reached.structs
 	return row, vars
 }
 
-func describe(t types.Type, seen map[*types.Named]bool) engine.Type {
-	d := shallow(t)
+type described struct {
+	structs [][]engine.Type
+	at      typeutil.Map
+}
+
+func (d *described) describe(t types.Type) engine.Type {
+	out := shallow(t)
 	base, _ := nullable(t)
-	if named, ok := types.Unalias(base).(*types.Named); ok {
-		if seen[named] {
-			return d
+	var seen []types.Type
+	at := &out
+	for {
+		slice, ok := base.Underlying().(*types.Slice)
+		if !ok || canonical(base) == "[]byte" || slices.ContainsFunc(seen, func(t types.Type) bool { return types.Identical(t, base) }) {
+			break
 		}
-		seen[named] = true
-		defer delete(seen, named)
-	}
-	if slice, ok := base.Underlying().(*types.Slice); ok && canonical(base) != "[]byte" {
+		seen = append(seen, base)
 		elem, _ := nullable(slice.Elem())
-		described := describe(elem, seen)
-		d.Elem = &described
+		at.Elem = new(shallow(elem))
+		base, at = elem, at.Elem
 	}
-	if st, ok := base.Underlying().(*types.Struct); ok && !d.Whole {
-		d.Exported = []engine.Type{}
-		for f := range st.Fields() {
-			if f.Exported() {
-				field := describe(f.Type(), seen)
-				field.Name = f.Name()
-				d.Exported = append(d.Exported, field)
-			}
+	if st, ok := base.Underlying().(*types.Struct); ok && !at.Whole {
+		at.Exported = new(d.exported(base, st))
+	}
+	return out
+}
+
+func (d *described) exported(t types.Type, st *types.Struct) int {
+	if at, seen := d.at.At(t).(int); seen {
+		return at
+	}
+	at := len(d.structs)
+	d.at.Set(t, at)
+	d.structs = append(d.structs, nil)
+	exported := []engine.Type{}
+	for f := range st.Fields() {
+		if f.Exported() {
+			field := d.describe(f.Type())
+			field.Name = f.Name()
+			exported = append(exported, field)
 		}
 	}
-	return d
+	d.structs[at] = exported
+	return at
 }
 
 func shallow(t types.Type) engine.Type {

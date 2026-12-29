@@ -424,6 +424,40 @@ pub fn expandable_placeholders(sql: &str, dialect: SqlDialect) -> Vec<bool> {
     found
 }
 
+/// Whether a `?` of `sql` is in a row of a `VALUES` that is not an `INSERT`'s own: once several
+/// values take its place, that `VALUES` has more columns than `sql` shows.
+pub fn values_of_unknown_width(sql: &str, dialect: SqlDialect) -> bool {
+    let tokens = tokens(sql, dialect);
+    let words = || {
+        tokens
+            .iter()
+            .map(|t| sql.get(t.start..t.end).unwrap_or_default())
+    };
+    let is = |word: &str, name: &str| word.eq_ignore_ascii_case(name);
+    let own = usize::from(words().any(|word| is(word, "INSERT")));
+    let mut groups = vec![false];
+    let mut rows = Vec::new();
+    for word in words() {
+        let listing = groups.last().copied().unwrap_or_default();
+        match word {
+            "(" => {
+                rows.push(listing);
+                groups.push(false);
+            }
+            ")" if rows.pop().is_some() => {
+                groups.pop();
+            }
+            "?" if rows.last() == Some(&true) && rows.len() > own => return true,
+            "," => {}
+            _ => {
+                groups.pop();
+                groups.push(is(word, "VALUES"));
+            }
+        }
+    }
+    false
+}
+
 fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
     for value in values_after_in(sql, tokens) {
         let any = match value.negated {

@@ -86,10 +86,10 @@ func isTuple(t types.Type) bool {
 func (s *scope) check(u use) {
 	q := u.query
 	at := strings.Contains(q.sql, "@")
-	if q.p == nil && !q.read || q.p != nil && at && u.spread {
+	if q.p == nil && !q.read {
 		return
 	}
-	call := &engine.Call{Named: u.driver.does("named-params"), Prepared: u.prepared, Lists: u.driver.does("expands-lists") || q.in}
+	call := &engine.Call{Named: u.driver.does("named-params"), Prepared: u.prepared, Lists: u.driver.does("expands-lists") || q.in, Spread: u.spread}
 	call.Styled = u.dest != nil || u.driver.does("prepares")
 	if u.driver.driver != nil {
 		call.Driver = u.driver.driver.Name
@@ -125,7 +125,7 @@ func (s *scope) check(u use) {
 func (s *scope) describeArgs(u use, call *engine.Call, kinds []types.Type) {
 	pass, typed := s.pass, u.query.p != nil
 	if call.Named {
-		if typed && len(u.args) == 1 {
+		if len(u.args) == 1 {
 			s.bindNamed(u, call, kinds)
 		}
 		return
@@ -223,7 +223,7 @@ func (s *scope) bindNamed(u use, call *engine.Call, kinds []types.Type) {
 		if by == nil {
 			return
 		}
-		found, ok := by.fields(st)
+		found, ok := by.fields(st, depth(u.query.sql))
 		if !ok {
 			return
 		}

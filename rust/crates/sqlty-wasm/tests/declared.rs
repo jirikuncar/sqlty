@@ -197,8 +197,9 @@ fn composites_unwrap_arrays_and_match_exported_fields_in_order() {
     };
     let city = json!([{"name": "city", "sql_type": "TEXT", "nullable": true, "types": ["string"]}]);
     let mut address = go("R", &["Address", "struct{City string}"]);
-    address["exported"] = json!([go("City", &["string"])]);
-    let value = |field: &Value| json!({"row": {"name": "T", "value": field}});
+    address["exported"] = json!(0);
+    let structs = json!([[go("City", &["string"])]]);
+    let value = |field: &Value| json!({"row": {"name": "T", "value": field, "structs": structs}});
     assert_eq!(
         messages(&composite("address", city.clone()), &value(&address)),
         ["[nullable-mismatch] column `home.city` can be NULL, but Address.City is string: use *string"]
@@ -778,7 +779,7 @@ fn named_functions_bind_the_fields_of_a_struct_or_map() {
         ["[param-type-mismatch] a prepared named statement binds one struct or map, not int"]
     );
     let unread = json!({"signature": {"name": "GetUser"}, "call": {"named": true, "bound": {"by": "map"}, "given": []}});
-    assert_eq!(messages(&named, &unread), Vec::<String>::new());
+    assert_eq!(messages(&named, &unread).len(), 2);
     let unknown = json!({"signature": {"name": "GetUser", "params": []}, "call": {"named": true, "bound": {"by": "map"}}});
     assert_eq!(messages(&named, &unknown), Vec::<String>::new());
 }
@@ -1022,4 +1023,46 @@ fn the_arguments_of_an_unread_query_are_not_counted() {
     query["returns_rows"] = json!(true);
     query["columns"] = Value::Null;
     assert_eq!(messages(&query, &call), Vec::<String>::new());
+}
+
+#[test]
+fn values_that_a_list_fills_have_any_number_of_columns() {
+    let found = |sql: &str, lists: bool| {
+        let mut query = answer(&json!([]));
+        query["diagnostics"] = json!([{"rule": "unknown-column"}, {"rule": "unknown-table"}]);
+        let declared = serde_json::from_value(json!({"call": {"lists": lists}})).unwrap();
+        judge(&mut query, &declared, true, sql);
+        query["diagnostics"].as_array().map(Vec::len)
+    };
+    let derived = "SELECT b FROM (VALUES (?)) AS v(a, b)";
+    assert_eq!(found(derived, true), Some(1));
+    assert_eq!(found(derived, false), Some(2));
+    assert_eq!(found("SELECT b FROM v WHERE a IN (?)", true), Some(2));
+}
+
+#[test]
+fn a_column_deeper_than_the_fields_sent_is_not_missing() {
+    let row =
+        |depth: usize| json!({"row": {"name": "Row", "library": {"name": "sqlx", "depth": depth}}});
+    let query = answer(&json!([column("a.b", false, &["int64"])]));
+    assert_eq!(messages(&query, &row(1)), Vec::<String>::new());
+    assert_eq!(messages(&query, &row(2)).len(), 1);
+}
+
+#[test]
+fn the_names_of_a_constant_query_are_matched_but_not_typed() {
+    let query = params("postgres", &[Some("id"), Some("name")]);
+    let mut id = given(&[], "string", &[], 1);
+    id["path"] = json!([{"name": "ID"}]);
+    let call = |bound: Value, prepared: bool| json!({"call": {"named": true, "prepared": prepared, "bound": bound, "given": [id]}});
+    let user = json!({"by": "struct", "of": "User", "tag": "db"});
+    assert_eq!(
+        messages(&query, &call(user, false)),
+        ["[param-count-mismatch] `:name` is not in the fields of User, as sqlx names them (a `db` tag, else the lowercased name)"]
+    );
+    let unfit = json!({"by": "unfit", "of": "[]User"});
+    assert_eq!(
+        messages(&query, &call(unfit, true)),
+        ["[param-type-mismatch] a prepared named statement binds one struct or map, not []User"]
+    );
 }

@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlty_python::utf16::Utf16;
-use sqlty_sql::analyzer::{expandable_placeholders, route, SchemaData, SqlDialect};
+use sqlty_sql::analyzer::{
+    expandable_placeholders, route, values_of_unknown_width, SchemaData, SqlDialect,
+};
 use sqlty_sql::placeholders::{has_double_colon, pgx_names, Rewritten};
 
 use crate::naming::{Mapper, Part};
@@ -17,6 +19,8 @@ const COUNTS: [&str; 5] = [
     "insert-value-count",
     "set-column-count",
 ];
+
+const WIDTHS: [&str; 2] = ["rejected-query", "unknown-column"];
 
 /// What a Go host declares for a query: its row type and the parameters of `P`.
 #[derive(Default, Deserialize)]
@@ -39,6 +43,8 @@ struct Call {
     prepared: bool,
     #[serde(default)]
     lists: bool,
+    #[serde(default)]
+    spread: bool,
     #[serde(default)]
     styled: bool,
     #[serde(default)]
@@ -117,6 +123,8 @@ struct Row {
     fields: Vec<Field>,
     #[serde(default)]
     library: Option<Library>,
+    #[serde(default)]
+    structs: Vec<Vec<Field>>,
 }
 
 #[derive(Deserialize)]
@@ -128,6 +136,8 @@ struct Library {
     at: Option<usize>,
     #[serde(default)]
     slice: Option<bool>,
+    #[serde(default)]
+    depth: Option<usize>,
     #[serde(default)]
     judged: bool,
 }
@@ -167,7 +177,7 @@ struct Field {
     #[serde(default)]
     elem: Option<Box<Field>>,
     #[serde(default)]
-    exported: Option<Vec<Field>>,
+    exported: Option<usize>,
     #[serde(default)]
     at: Option<usize>,
     #[serde(default)]
@@ -190,7 +200,8 @@ struct Read<'a> {
     known: bool,
 }
 
-struct Judge {
+struct Judge<'a> {
+    structs: &'a [Vec<Field>],
     database: String,
     found: Vec<Value>,
     scanned: Vec<Value>,
@@ -361,11 +372,22 @@ pub fn judge(answer: &mut Value, declared: &Declared, schema: bool, sql: &str) {
         return;
     }
     if declared.call.as_ref().is_some_and(|call| call.lists) {
+        let dialect = text(answer, "dialect")
+            .parse()
+            .unwrap_or(SqlDialect::POSTGRES);
+        let widths: &[&str] = match values_of_unknown_width(sql, dialect) {
+            true => &WIDTHS,
+            false => &[],
+        };
         if let Some(diagnostics) = answer["diagnostics"].as_array_mut() {
-            diagnostics.retain(|d| !COUNTS.contains(&text(d, "rule")));
+            diagnostics.retain(|d| {
+                let rule = &text(d, "rule");
+                !COUNTS.contains(rule) && !widths.contains(rule)
+            });
         }
     }
     let mut judge = Judge {
+        structs: declared.row.as_ref().map_or(&[], |row| &row.structs),
         database: answer["database"].as_str().unwrap_or_default().to_string(),
         found: Vec::new(),
         scanned: Vec::new(),
@@ -379,7 +401,7 @@ pub fn judge(answer: &mut Value, declared: &Declared, schema: bool, sql: &str) {
     answer["scanned"] = json!(scanned);
 }
 
-impl Judge {
+impl Judge<'_> {
     fn report(&mut self, rule: &str, message: &str, fix: Option<Value>) {
         let mut found = json!({"rule": rule, "message": message, "fix": fix.map_or_else(Vec::new, |fix| vec![fix])});
         if let Some((found, at)) = found.as_object_mut().zip(self.at) {
@@ -556,7 +578,10 @@ impl Judge {
                     judge.field(column, &format!("{name}.{}", field.name), field);
                 }
             });
-            if !found {
+            let sent = library
+                .depth
+                .is_none_or(|depth| column_name.matches('.').count() < depth);
+            if !found && sent {
                 self.report(
                     "column-name-mismatch",
                     &format!(
@@ -655,6 +680,7 @@ impl Judge {
     fn composite(&mut self, column: &Value, fields: &[Value], name: &str, field: &Field) {
         let column_name = text(column, "name");
         let mut sql_type = text(column, "sql_type");
+        let structs = self.structs;
         let mut at = field;
         while let Some(inner) = sql_type
             .strip_prefix("ARRAY<")
@@ -667,7 +693,7 @@ impl Judge {
         }
         let exported = at
             .exported
-            .as_ref()
+            .and_then(|index| structs.get(index))
             .filter(|_| !at.whole && !sql_type.starts_with("ARRAY<"));
         let Some(exported) = exported else {
             if !(at.interface
@@ -692,7 +718,7 @@ impl Judge {
     fn call(&mut self, call: &Call, query: &Read, declared: &Declared) -> bool {
         let signature = declared.signature.as_ref();
         if query.pgx.is_some() && !matches!(call.bound, Some(Bound::Pgx(_))) && !query.rejected {
-            if !call.prepared {
+            if !call.prepared && !call.spread {
                 self.report(
                     "param-count-mismatch",
                     "the query has @name placeholders, which only pgx's NamedArgs bind",
@@ -715,7 +741,7 @@ impl Judge {
             Some(Bound::SqlNamed { names }) => self.sql_named(names, given, query),
             Some(source) if self.styled(call, query, true) => {
                 self.at = call.at;
-                self.fields(call, source, given, &query.params);
+                self.fields(call, source, signature, &query.params);
                 self.at = None;
             }
             None if signature.is_none() => return self.positional(call, query),
@@ -820,10 +846,10 @@ impl Judge {
         &mut self,
         call: &Call,
         source: &Bound,
-        given: Option<(&[Given], &Signature)>,
+        signature: Option<&Signature>,
         params: &[&Value],
     ) {
-        let Some((given, signature)) = given else {
+        let Some(given) = &call.given else {
             return;
         };
         let place = match source {
@@ -841,17 +867,17 @@ impl Judge {
             }
             _ => "the keys of the map".to_string(),
         };
-        let Some(declared) = &signature.params else {
-            return;
-        };
-        let bound: Option<Vec<(&str, &Field)>> = params
-            .iter()
-            .map(|param| param["name"].as_str().zip(declared.get(position(param)?)))
-            .collect();
         let fields = by_name(given, |g| (g.mapper.column(&g.path), g.also));
-        for (name, param) in bound.unwrap_or_default() {
+        for param in params {
+            let name = text(param, "name");
+            let takes = signature.and_then(|signature| {
+                let takes = signature.params.as_ref()?.get(position(param)?)?;
+                Some((takes, &signature.name))
+            });
             let found = self.either(&fields, name, |judge, argument| {
-                judge.fit(&format!("`:{name}`"), argument, param, &signature.name);
+                if let Some((takes, signature)) = takes {
+                    judge.fit(&format!("`:{name}`"), argument, takes, signature);
+                }
             });
             if !found {
                 self.report(

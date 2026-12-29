@@ -69,13 +69,15 @@ type Function struct {
 // Signature the query is a constant, checked only with a schema, and its placeholders are
 // compared with Args, the number of arguments after it (nil when unknown), or with sqlx's
 // :name binding when Named. Given are the arguments to judge against P, or against the lists
-// they expand to when the call expands Lists, nil when unknown. Styled is whether the style of
+// they expand to when the call expands Lists, nil when unknown. Spread is whether it is
+// given args..., Styled whether the style of
 // the placeholders is judged, and At the argument that Named binds from.
 type Call struct {
 	Args     *int    `json:"args,omitempty"`
 	Named    bool    `json:"named"`
 	Prepared bool    `json:"prepared,omitempty"`
 	Lists    bool    `json:"lists,omitempty"`
+	Spread   bool    `json:"spread,omitempty"`
 	Styled   bool    `json:"styled,omitempty"`
 	Driver   string  `json:"driver,omitempty"`
 	Bound    *Bound  `json:"bound,omitempty"`
@@ -117,22 +119,26 @@ type Bound struct {
 }
 
 // Row is a row type: sqlty.NoRows, one Value, or struct Fields matched to columns by name.
-// With Library, that library scans the rows and matches each field by its Path.
+// With Library, that library scans the rows and matches each field by its Path. Structs
+// are the exported fields of each struct type the row reaches.
 type Row struct {
 	Name    string   `json:"name"`
 	None    bool     `json:"none"`
 	Value   *Type    `json:"value,omitempty"`
 	Fields  []Type   `json:"fields,omitempty"`
 	Library *Library `json:"library,omitempty"`
+	Structs [][]Type `json:"structs,omitempty"`
 }
 
 // Library scans rows into its destination, At, naming fields as Mapper does ("lower",
 // "upper", "snake", "exact" or "unknown"); Slice is false for a Select into something other
-// than a slice, and Judged whether field types are judged.
+// than a slice, and Judged whether field types are judged. Fields whose name has more than
+// Depth parts are left out.
 type Library struct {
 	Name   string `json:"name"`
 	Mapper string `json:"mapper"`
 	At     int    `json:"at"`
+	Depth  int    `json:"depth"`
 	Slice  *bool  `json:"slice,omitempty"`
 	Judged bool   `json:"judged"`
 }
@@ -141,7 +147,7 @@ type Library struct {
 // Names are the canonical spellings of Base, its type without a pointer or SQL null wrapper,
 // and of its underlying type; Full is Base with its package path. Custom is whether it scans
 // or encodes itself, Whole whether it scans as one value; Elem is the element of a slice and
-// Exported the exported fields of a struct. At and Star are where a field's declaration
+// Exported the index in Row.Structs of the fields of a struct. At and Star are where a field's declaration
 // takes or drops its `*`. Path and Mapper name a field a Library scans, and Kind is the index
 // of a parameter's type among the types of P, for Given.Fits.
 type Type struct {
@@ -162,7 +168,7 @@ type Type struct {
 	Pointer   bool     `json:"pointer"`
 	Whole     bool     `json:"whole"`
 	Elem      *Type    `json:"elem,omitempty"`
-	Exported  []Type   `json:"exported"`
+	Exported  *int     `json:"exported,omitempty"`
 	At        *int     `json:"at,omitempty"`
 	Star      *[2]int  `json:"star,omitempty"`
 }

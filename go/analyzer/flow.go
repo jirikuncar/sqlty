@@ -100,30 +100,45 @@ func (s *scope) written(e ast.Expr, w write) {
 }
 
 func (s *scope) given(arg ast.Expr) *query {
-	pass := s.pass
-	if r, p, ok := SQLArgs(pass.TypesInfo.TypeOf(queryExpr(pass, arg))); ok {
-		sql, read := s.sqlOf(arg)
-		return &query{sql: sql, read: read, r: r, p: p}
-	}
-	if tv := pass.TypesInfo.Types[arg]; tv.Value != nil {
-		return &query{lit: arg, sql: constant.StringVal(tv.Value), read: true}
-	}
-	if s.helpers().forwarded[object(pass, ast.Unparen(arg))] {
-		return &query{}
-	}
-	return s.resolve(arg)
+	return s.settle(s.source(arg))
 }
 
 func (s *scope) resolve(e ast.Expr) *query {
+	return s.settle(s.follow(e))
+}
+
+func (s *scope) settle(q *query, v *types.Var) *query {
+	if v != nil {
+		return s.holds(v)
+	}
+	return q
+}
+
+func (s *scope) source(arg ast.Expr) (*query, *types.Var) {
+	pass := s.pass
+	if r, p, ok := SQLArgs(pass.TypesInfo.TypeOf(queryExpr(pass, arg))); ok {
+		sql, read := s.sqlOf(arg)
+		return &query{sql: sql, read: read, r: r, p: p}, nil
+	}
+	if tv := pass.TypesInfo.Types[arg]; tv.Value != nil {
+		return &query{lit: arg, sql: constant.StringVal(tv.Value), read: true}, nil
+	}
+	if s.helpers().forwarded[object(pass, ast.Unparen(arg))] {
+		return &query{}, nil
+	}
+	return s.follow(arg)
+}
+
+func (s *scope) follow(e ast.Expr) (*query, *types.Var) {
 	switch e := ast.Unparen(e).(type) {
 	case *ast.Ident:
 		if v, ok := s.pass.TypesInfo.Uses[e].(*types.Var); ok && v.Parent() != v.Pkg().Scope() {
-			return s.holds(v)
+			return nil, v
 		}
 	case *ast.CallExpr:
 		return s.returned(e)
 	}
-	return nil
+	return nil, nil
 }
 
 func (s *scope) holds(v *types.Var) *query {
@@ -132,40 +147,41 @@ func (s *scope) holds(v *types.Var) *query {
 	}
 	s.held[v] = nil
 	var held *query
-	for _, w := range s.writes[v] {
-		if s.rebindsItself(w, v) {
-			continue
+	visited := map[*types.Var]bool{v: true}
+	for queue := []*types.Var{v}; len(queue) > 0; queue = queue[1:] {
+		for _, w := range s.writes[queue[0]] {
+			q, next := s.writtenQuery(w)
+			if visited[next] {
+				continue
+			}
+			if known, seen := s.held[next]; seen {
+				q = known
+			} else if next != nil {
+				visited[next] = true
+				queue = append(queue, next)
+				continue
+			}
+			if held != nil {
+				q = same(held, q)
+			}
+			if q == nil {
+				return nil
+			}
+			held = q
 		}
-		q := s.writtenQuery(w)
-		if held != nil {
-			q = same(held, q)
-		}
-		if q == nil {
-			return nil
-		}
-		held = q
 	}
 	s.held[v] = held
 	return held
 }
 
-func (s *scope) writtenQuery(w write) *query {
+func (s *scope) writtenQuery(w write) (*query, *types.Var) {
 	if w.value == nil || w.index != 0 {
-		return nil
+		return nil, nil
 	}
 	if _, alias := ast.Unparen(w.value).(*ast.Ident); alias && !isString(s.pass.TypesInfo.TypeOf(w.value)) {
-		return nil
+		return nil, nil
 	}
-	return s.resolve(w.value)
-}
-
-func (s *scope) rebindsItself(w write, v *types.Var) bool {
-	call, ok := w.value.(*ast.CallExpr)
-	if !ok {
-		return false
-	}
-	i, driver, ok := s.queryOf(call)
-	return ok && driver.does("rebinds") && object(s.pass, ast.Unparen(call.Args[i])) == v
+	return s.follow(w.value)
 }
 
 func same(a, b *query) *query {
@@ -184,25 +200,25 @@ func same(a, b *query) *query {
 	return nil
 }
 
-func (s *scope) returned(call *ast.CallExpr) *query {
+func (s *scope) returned(call *ast.CallExpr) (*query, *types.Var) {
 	if i, driver, ok := s.queryOf(call); ok {
-		q := s.given(call.Args[i])
 		switch {
 		case driver.does("prepares"), driver.does("rebinds"):
-			return q
-		case driver.does("expands-lists") && q == nil:
-			return &query{in: true}
+			return s.source(call.Args[i])
 		case driver.does("expands-lists"):
-			expanded := *q
+			expanded := query{}
+			if q := s.given(call.Args[i]); q != nil {
+				expanded = *q
+			}
 			expanded.in = true
-			return &expanded
+			return &expanded, nil
 		}
-		return nil
+		return nil, nil
 	}
 	if fn, ok := callee(s.pass, call).(*types.Func); ok && callOf(fn).does("returns-statement") {
-		return s.resolve(call.Args[len(call.Args)-1])
+		return s.follow(call.Args[len(call.Args)-1])
 	}
-	return nil
+	return nil, nil
 }
 
 func (s *scope) queryOf(call *ast.CallExpr) (int, driverCall, bool) {

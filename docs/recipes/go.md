@@ -253,8 +253,10 @@ _, err = db.NamedExec(string(Rename), map[string]any{"name": nil, "id": 1})
 ```
 
 A map built at run time is not checked. The destination of a constant query is checked as
-that of a `string(q)`, only without `redundant-optional`. Conversions that work for some
-values, such as a `BIGINT` into an `int32`, are reported as `column-type-mismatch`:
+that of a `string(q)`, only without `redundant-optional`. Its fields need the types a
+`SQL[R, P]` accepts, which are stricter than what `database/sql` converts: a `BIGINT` into an `int32`, which fails
+on large values, and a `TIMESTAMPTZ` into a `string`, which does not fail, are both
+`column-type-mismatch`:
 
 ```go
 var row struct{ ID int32 }

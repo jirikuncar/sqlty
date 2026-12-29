@@ -38,6 +38,9 @@ func In(db *sqlx.DB, ids []int64, list List, joined Joined, raw []byte, doc json
 	_, _, _ = sqlx.In(`UPDATE kinds SET doc = ? WHERE raw = ?`, doc, &raw) // want "`doc` expands to a list"
 	_, _, _ = sqlx.In(`INSERT INTO users (id, email) VALUES (?)`, args)
 	_, _, _ = sqlx.In(`INSERT INTO users VALUES (?)`, args)
+	_, _, _ = sqlx.In(`SELECT id FROM users WHERE (id::text, email) IN (VALUES (?))`, []any{"1", "a@b"})
+	_, _, _ = sqlx.In(`WITH v(a, b) AS (VALUES (?)) SELECT b FROM v`, []any{"q", "z"})
+	_, _, _ = sqlx.In(`SELECT v.b FROM (VALUES (?)) AS v(a, b)`, []any{"q", "z"})
 	_, _, _ = sqlx.In(`SELECT id FROM users WHERE id IN (?::bigint)`, ids)
 	_, _, _ = sqlx.In(string(ListUsers), 1, 2)
 	var q string
@@ -98,4 +101,19 @@ func Rebind(db *sqlx.DB, where string) {
 	b = db.Rebind(a)
 	_ = db.Get(&user, a) // want "\\[dynamic-query\\]"
 	_ = db.Rebind(where)
+}
+
+func Rebound(db *sqlx.DB, ids []int64) {
+	var users []User
+	q, args, _ := sqlx.In(`SELECT id, email FROM users WHERE id IN (?)`, ids)
+	bound := db.Rebind(q)
+	q = bound
+	_ = db.Select(&users, q, args...)
+	_ = db.Select(&users, bound, args...)
+	p, args, _ := sqlx.In(`SELECT id, email FROM users WHERE id IN (?)`, ids)
+	p = (db.Rebind(p))
+	_ = db.Select(&users, p, args...)
+	var a, b string
+	a, b = b, a
+	_ = db.Select(&users, a) // want "\\[dynamic-query\\]"
 }
