@@ -371,6 +371,15 @@ fn joined_tables(n: usize) -> Measured {
             )
         })
         .collect();
+    let keys: String = (0..n).map(|i| format!("x{i}.id AS c{i}, ")).collect();
+    let children: String = (1..n)
+        .map(|i| format!(" JOIN t x{i} ON x{i}.next = x{}.next", i - 1))
+        .collect();
+    let side = format!("SELECT {keys}1 FROM t x0{children} WHERE x0.next = t0.id");
+    measured.extend(checked(
+        &format!("SELECT sum(m.next) FROM t t0 CROSS JOIN LATERAL ({side}) c JOIN t m ON m.id = c.c0 JOIN t y ON y.next = m.id"),
+        &schema,
+    ));
     measured.extend(checked(
         &format!("SELECT sum(t0.next) FROM t t0{laterals}"),
         &schema,
