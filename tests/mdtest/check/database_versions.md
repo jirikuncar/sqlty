@@ -134,7 +134,8 @@ f = "--sql\nMERGE INTO users u USING users s ON u.id = s.id WHEN MATCHED THEN DE
 ## Functions a later allowed version removed
 
 A built-in that an allowed version no longer has is `unknown-function` naming the version
-that removed it: PostgreSQL 15 dropped the exclusive backup functions.
+that removed it: PostgreSQL 15 dropped the exclusive backup functions, 17 the background
+writer's checkpoint counters.
 
 ```toml
 [tool.sqlty]
@@ -148,6 +149,9 @@ a = "--sql\nSELECT pg_start_backup('x') AS l"
 # error: [unknown-function] "function `pg_is_in_backup` was removed in PostgreSQL 15; this database allows >=14"
 # error: [unknown-function] "function `pg_catalog.pg_is_in_backup` is not known to sqlty"
 b = "--sql\nSELECT 1 AS x FROM users WHERE pg_catalog.pg_is_in_backup()"
+# error: [unknown-function] "function `pg_stat_get_buf_written_backend` was removed in PostgreSQL 17; this database allows >=14"
+# error: [unknown-function] "function `pg_stat_get_buf_written_backend` is not known to sqlty"
+c = "--sql\nSELECT pg_stat_get_buf_written_backend() AS n"
 ```
 
 ### Every allowed version has it
