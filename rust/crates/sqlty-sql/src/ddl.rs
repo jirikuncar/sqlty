@@ -1,6 +1,6 @@
-use regex::Regex;
 use std::borrow::Cow;
-use std::sync::LazyLock;
+
+use crate::{pattern, Pattern};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -1260,8 +1260,7 @@ impl Statement<'_> {
     }
 }
 
-static SET_CONFIG: LazyLock<Regex> =
-    LazyLock::new(|| crate::regex(r"(?is)\bset_config\s*\(\s*'search_path'\s*,\s*'([^']*)'"));
+static SET_CONFIG: Pattern = pattern!(r"(?is)\bset_config\s*\(\s*'search_path'\s*,\s*'([^']*)'");
 
 fn path_list(text: &str) -> Vec<String> {
     text.split(',')

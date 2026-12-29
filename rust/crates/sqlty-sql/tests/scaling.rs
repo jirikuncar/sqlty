@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use sqlty_sql::analyzer::{
-    analyze_with_diagnostics, complete, definition, hover, load_schema_with_skipped,
+    analyze_with_diagnostics, complete, definition, hover, load_schema_with_skipped, parse,
     signature_help, SchemaData,
 };
 use sqlty_sql::highlight::highlight;
@@ -161,6 +161,18 @@ fn ctes(n: usize) -> Measured {
         .map(|i| format!("c{i} AS (SELECT id, name FROM users)"))
         .collect();
     editor(&format!("WITH {} SELECT u.id FROM c0 u", ctes.join(", ")))
+}
+
+fn starred_relations(n: usize) -> Measured {
+    let each = |part: fn(usize) -> String, by: &str| (0..n).map(part).collect::<Vec<_>>().join(by);
+    let named = each(|i| format!("c{i} AS (SELECT id FROM users)"), ", ");
+    let stars = each(|i| format!("d{i}.*"), ", ");
+    let derived = each(|i| format!("(SELECT * FROM c{i}) d{i}"), ", ");
+    let parsed = parse(
+        &format!("WITH {named}, r AS (SELECT {stars} FROM {derived}) SELECT 1 FROM r"),
+        "postgres",
+    );
+    vec![("stars", best(|| parsed.result_stars()))]
 }
 
 fn whens(n: usize) -> Measured {
@@ -428,7 +440,7 @@ fn rejected_values(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 24] = [
+const CASES: [Case; 25] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -451,6 +463,7 @@ const CASES: [Case; 24] = [
     Case { name: "nested composites", small: 128, large: 2048, measure: nested_composites },
     Case { name: "migrated", small: 1000, large: 16_000, measure: migrated },
     Case { name: "inserted passwords", small: 32, large: 512, measure: inserted_passwords },
+    Case { name: "starred relations", small: 256, large: 4096, measure: starred_relations },
     Case { name: "nested hashes", small: 2, large: 32, measure: nested_hashes },
     Case { name: "rejected values", small: 256, large: 4096, measure: rejected_values },
 ];

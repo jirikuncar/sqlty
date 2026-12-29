@@ -534,6 +534,7 @@ static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyL
         ("PG_SNAPSHOT", "str"),
         ("TXID_SNAPSHOT", "str"),
         ("CID", "str"),
+        ("CSTRING", "str"),
         ("REGPROC", "str"),
         ("REGPROCEDURE", "str"),
         ("REGOPER", "str"),

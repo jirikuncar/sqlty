@@ -9,13 +9,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use regex::Regex;
 use ruff_python_ast::comparable::ComparableStmt;
 use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
 use sqlty_sql::analyzer::{self, Nullability};
 use sqlty_sql::json::{JsonField, JsonShape, JsonValue};
 use sqlty_sql::Dialect;
+use sqlty_sql::Pattern;
 
 use crate::header::lines_in_strings;
 use crate::options::Options;
@@ -299,12 +299,12 @@ impl<'a> Module<'a> {
     }
 
     fn with_classes(self, mut edited: String) -> String {
-        static GROUP: LazyLock<Regex> = LazyLock::new(|| {
+        static GROUP: LazyLock<Pattern> = LazyLock::new(|| {
             let block = format!(
                 r"{}\r?\n(?:class [^\r\n]*:\r?\n(?:    [^\r\n]*\r?\n)+|[A-Za-z_]\w* = typing\.TypedDict\([^\r\n]*\)\r?\n)",
                 regex::escape(MARKER)
             );
-            sqlty_sql::regex(&format!(
+            Pattern::from(format!(
                 r"(?:\r?\n){{2}}{block}(?:(?:\r?\n){{2}}{block})*(?:\r?\n){{2}}"
             ))
         });

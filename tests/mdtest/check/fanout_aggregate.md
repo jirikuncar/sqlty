@@ -165,6 +165,7 @@ l = SQL[tuple[float]]("--sql\nSELECT SUM(o.total + (SELECT max(amount) FROM paym
 m = SQL[tuple[float]]("--sql\nSELECT SUM(p.amount) FROM orders o JOIN (SELECT order_id, 1 AS amount FROM payments) p ON p.order_id = o.id")
 # error: [unused-cte] "CTE `x` is never read"
 n = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (WITH x AS (SELECT 1) SELECT order_id FROM payments GROUP BY order_id) p ON p.order_id = o.id")
+# error: [select-star] "FROM (SELECT *) p used — expand to explicit column list"
 r = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT * FROM payments) p ON p.order_id = o.id")
 s = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT order_id FROM (SELECT order_id FROM payments) z) p ON p.order_id = o.id")
 t = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT o2.id FROM orders o2 JOIN payments x ON x.order_id = o2.id) p ON p.id = o.id")
@@ -172,6 +173,7 @@ t = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT o2.
 u = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT code FROM code_labels) p ON p.code = o.code")
 v = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT p2.id, p2.order_id FROM payments p2) p ON p.id = o.id")
 w = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT order_id AS oid FROM payments GROUP BY oid) p ON p.oid = o.id")
+# error: [select-star] "FROM (SELECT *) p used — expand to explicit column list"
 x = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM orders o JOIN (SELECT DISTINCT ON (order_id) * FROM payments) p ON p.order_id = o.id")
 # error: [fanout-aggregate] "SUM(o.total) aggregates orders, whose rows repeat once per order_items row"
 y = SQL[tuple[float]]("--sql\nSELECT SUM(o.total) FROM (orders o JOIN order_items i ON i.order_id = o.id)")

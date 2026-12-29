@@ -70,6 +70,7 @@ mod rejected_clauses;
 mod resolve;
 mod respell;
 mod result_keys;
+mod result_stars;
 mod row_locks;
 mod scope;
 mod sent;
