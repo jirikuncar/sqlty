@@ -152,6 +152,7 @@ impl<'a> Analyzer<'a> {
         from: &[TableWithJoins],
         scope: &Scope,
         keys: &[Option<Vec<Vec<String>>>],
+        one: &impl Fn(usize, usize) -> bool,
     ) -> Vec<Tie> {
         let mut inside = self.correlated(scope);
         inside.diag = Diagnostics::default();
@@ -159,7 +160,19 @@ impl<'a> Analyzer<'a> {
         sides
             .filter_map(|(side, (source, factor))| {
                 let columns = self.virtual_columns(source.table.named()?)?;
-                let (key, tables) = inside.tied(factor, scope, keys.get(..side)?)?;
+                let TableFactor::Derived {
+                    lateral: true,
+                    subquery,
+                    ..
+                } = factor
+                else {
+                    return None;
+                };
+                let (key, tables) = inside.tied(subquery, scope, keys.get(..side)?)?;
+                let follows = |read: &usize| tables.iter().any(|&at| at == *read || one(at, *read));
+                if !(inside.read_by(subquery, scope).before(side).iter()).all(follows) {
+                    return None;
+                }
                 let names = key.iter().map(|&at| Some(columns.get(at)?.name.clone()));
                 Some(Tie {
                     side,
@@ -172,18 +185,10 @@ impl<'a> Analyzer<'a> {
 
     fn tied(
         &self,
-        factor: &TableFactor,
+        subquery: &Query,
         scope: &Scope,
         keys: &[Option<Vec<Vec<String>>>],
     ) -> Option<(Vec<usize>, Vec<usize>)> {
-        let TableFactor::Derived {
-            lateral: true,
-            subquery,
-            ..
-        } = factor
-        else {
-            return None;
-        };
         let SetExpr::Select(select) = subquery.body.as_ref() else {
             return None;
         };
@@ -195,6 +200,9 @@ impl<'a> Analyzer<'a> {
             return None;
         }
         let (analyzer, inner) = self.inside_scope(select)?;
+        if inner.iter().any(|source| source.table == Table::OneRow) {
+            return None;
+        }
         let selected = analyzer.selected_columns(select, &inner)?;
         let equated = analyzer.equated_outside(select, &inner, scope);
         let mut tied = (equated.iter())
@@ -395,13 +403,6 @@ impl<'a> Analyzer<'a> {
                 None => Rows::One,
             });
         }
-        if select.from.iter().any(|table| {
-            std::iter::once(&table.relation)
-                .chain(table.joins.iter().map(|join| &join.relation))
-                .any(|factor| matches!(factor, TableFactor::NestedJoin { .. }))
-        }) {
-            return Ok(Rows::Unknown);
-        }
         let Some((analyzer, scope)) = scoped(self, select)? else {
             return Ok(Rows::Unknown);
         };
@@ -409,6 +410,13 @@ impl<'a> Analyzer<'a> {
     }
 
     fn pinned(&self, select: &Select, group_by: &[Expr], scope: &Scope, mut pins: Pins) -> Rows {
+        if select.from.iter().any(|table| {
+            std::iter::once(&table.relation)
+                .chain(table.joins.iter().map(|join| &join.relation))
+                .any(|factor| matches!(factor, TableFactor::NestedJoin { .. }))
+        }) {
+            return Rows::Unknown;
+        }
         let mut at = 0;
         for table in &select.from {
             let start = at;

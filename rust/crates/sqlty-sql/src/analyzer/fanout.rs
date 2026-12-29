@@ -95,7 +95,8 @@ impl Analyzer<'_> {
             }
         }
         let joins = Joins::new(&graph, &graph.keys, &[]);
-        let ties = LazyCell::new(|| self.ties(&select.from, scope, &graph.keys));
+        let ties =
+            LazyCell::new(|| self.ties(&select.from, scope, &graph.keys, &|a, b| joins.one(a, b)));
         let tied_keys = LazyCell::new(|| {
             let mut keys = graph.keys.clone();
             for Tie { side, key, .. } in ties.iter() {
@@ -104,7 +105,10 @@ impl Analyzer<'_> {
             keys
         });
         let tied = LazyCell::new(|| Joins::new(&graph, &tied_keys, &ties));
-        let matched = |a, b| !ties.is_empty() && tied.one(a, b);
+        let known = || match ties.is_empty() {
+            true => &joins,
+            false => &*tied,
+        };
         let grouped: Vec<(usize, String)> = match &select.group_by {
             GroupByExpr::Expressions(keys, _) => keys
                 .iter()
@@ -124,7 +128,10 @@ impl Analyzer<'_> {
             }
             let repeated: Option<Vec<(usize, usize)>> = nodes
                 .iter()
-                .map(|&node| joins.multiplier(node, &matched).map(|by| (node, by)))
+                .map(|&node| {
+                    joins.multiplier(node)?;
+                    Some((node, known().multiplier(node)?))
+                })
                 .collect();
             let Some(&(node, by)) = repeated.as_ref().and_then(|found| found.first()) else {
                 continue;
@@ -141,7 +148,7 @@ impl Analyzer<'_> {
                 ),
             );
         }
-        if let Some((from, a, b)) = joins.chasm(&matched) {
+        if let Some((from, a, b)) = joins.chasm().and_then(|_| known().chasm()) {
             self.diag.record(
                 Rule::ChasmJoin,
                 format!(
@@ -653,11 +660,11 @@ impl<'a> Joins<'a> {
         }
     }
 
-    fn multiplier(&self, a: usize, matched: &impl Fn(usize, usize) -> bool) -> Option<usize> {
+    fn multiplier(&self, a: usize) -> Option<usize> {
         let closure = self.closure(a)?;
         (closure.order.iter())
             .flat_map(|&x| self.repeating(x).into_iter().map(move |y| (x, y)))
-            .find(|&(x, y)| !closure.nodes.contains(&y) && self.many(x, y) && !matched(a, y))
+            .find(|&(x, y)| !closure.nodes.contains(&y) && self.many(x, y))
             .map(|(_, y)| y)
     }
 
@@ -666,7 +673,7 @@ impl<'a> Joins<'a> {
             .is_some_and(|closure| !closure.nodes.contains(&b))
     }
 
-    fn chasm(&self, matched: &impl Fn(usize, usize) -> bool) -> Option<(usize, usize, usize)> {
+    fn chasm(&self) -> Option<(usize, usize, usize)> {
         (0..self.keys.len()).find_map(|x| {
             let mut fans = self.repeating(x);
             if fans.len() < 2 {
@@ -676,8 +683,7 @@ impl<'a> Joins<'a> {
             fans.iter().enumerate().find_map(|(i, &a)| {
                 fans.iter()
                     .skip(i + 1)
-                    .filter(|&&b| self.apart(a, b) && self.apart(b, a))
-                    .find(|&&b| !matched(a, b) && !matched(b, a))
+                    .find(|&&b| self.apart(a, b) && self.apart(b, a))
                     .map(|&b| (x, a, b))
             })
         })
