@@ -24,7 +24,7 @@ use super::facts::Learned;
 use super::names::{object_name, table_key};
 use super::operand_types::untyped_string;
 use crate::catalog::fold;
-use crate::column::Nullability;
+use crate::column::Nulls;
 use crate::ddl::RowEvents;
 use crate::diagnostics::{Diagnostics, NameDiagnostic, Related, Rule};
 use crate::rule_patterns::{judged, Given, UNLISTED};
@@ -322,7 +322,7 @@ impl Analyzer<'_> {
             }
             _ => seen.clone(),
         };
-        let non_null = |nullability| nullability == Nullability::NonNull;
+        let non_null = |nulls: Nulls| nulls.is_non_null();
         let written: Vec<String> = match stmt {
             Statement::Insert(insert) => {
                 let table = key
@@ -387,7 +387,7 @@ impl Analyzer<'_> {
                 let inserted: Vec<String> = columns
                     .into_iter()
                     .zip(values.flatten().unwrap_or_default())
-                    .filter(|(_, value)| non_null(value.nullability))
+                    .filter(|(_, value)| non_null(value.nulls()))
                     .map(|(column, _)| column)
                     .chain(defaulted)
                     .collect();

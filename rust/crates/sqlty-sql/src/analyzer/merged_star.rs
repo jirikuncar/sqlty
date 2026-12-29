@@ -2,7 +2,7 @@ use rustc_hash::FxHashMap;
 use sqlparser::ast::{Join, JoinConstraint, JoinOperator, ObjectName, TableFactor, TableWithJoins};
 
 use crate::catalog::fold;
-use crate::column::MAX_COLUMNS;
+use crate::column::{Nulls, MAX_COLUMNS};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
@@ -138,23 +138,24 @@ impl Analyzer<'_> {
         };
         let merged = |(l, r): (usize, usize)| {
             let (from_left, from_right) = (&left[l], &right[r]);
-            let nullability = match side {
-                Side::Inner => Nullability::NonNull,
-                Side::Left => from_left.column.nullability,
-                Side::Right => from_right.column.nullability,
-                Side::Full if present(from_left) && present(from_right) => Nullability::NonNull,
-                Side::Full => Nullability::Nullable,
+            let nulls = match side {
+                Side::Inner => from_left.column.nulls().narrowed(),
+                Side::Left => from_left.column.nulls(),
+                Side::Right => from_right.column.nulls(),
+                Side::Full if present(from_left) && present(from_right) => {
+                    from_left.column.nulls().narrowed()
+                }
+                Side::Full => Nulls::NULLABLE,
             };
             let kept = if side == Side::Right {
                 from_right
             } else {
                 from_left
             };
+            let mut column = kept.column.clone();
+            column.set_nulls(nulls);
             Entry {
-                column: Column {
-                    nullability,
-                    ..kept.column.clone()
-                },
+                column,
                 origin: None,
                 reference: matches!(side, Side::Inner | Side::Left)
                     .then(|| from_left.reference.clone())

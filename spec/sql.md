@@ -341,7 +341,6 @@ A column that the schema or the query shows can be NULL MUST be typed nullable u
 proves it is not: `NOT NULL` columns, literals, outer-join sides, aggregates over empty input,
 and narrowing by `WHERE`, `ON`, `CASE` and `COALESCE` follow the database's semantics.
 Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/soundness.md, tests/mdtest/nullability/narrowing.md
-Status: divergent (D11)
 
 r[sql.nullability.unknown]
 A column whose nullability neither the schema nor the query decides (an unknown function, a
@@ -384,7 +383,7 @@ are, or not decided (`r[sql.nullability.unknown]`), and who it is read from: a t
 or nobody (a literal). The rules are those of the table below, where `query` > `parameter` >
 `never`. A `parameter` origin MUST NOT hide a NULL that the query brings. The type of a returned
 column does not depend on its origin.
-Status: planned (plans/2026-12-29-null-origins.md, stage A)
+Verified by: tests/test_pg_nullability.py, tests/mdtest/check/null_writes.md
 
 | Expression | Origin |
 |------------|--------|
@@ -407,7 +406,8 @@ the kept side in a `LEFT` or `RIGHT` join and the highest of both in a `FULL` on
 before the join; so MUST `coalesce(a.x, b.x)` over `a FULL JOIN b ON a.x = b.x`. A condition MUST
 narrow alike in `WHERE`, `ON`, `USING`, a row comparison (`(a, b) = (%s, %s)`) and the joined
 source of a `MERGE`.
-Status: planned (plans/2026-12-29-null-origins.md, stages A and B)
+Verified by: tests/test_pg_nullability.py, tests/mdtest/corpus/lateral_and_arrays.md
+Status: divergent (D12)
 
 r[sql.nullability.server-agreement]
 Every rule of `r[sql.nullability.origin]` and `r[sql.nullability.relations]` MUST have a case in
@@ -417,7 +417,7 @@ none with these and one with others, a `never` one MUST return none at all, on e
 tables; its SQL type MUST be the server's (`r[sql.types.server-agreement]`). The generated
 queries MUST include `USING`, `NATURAL`, `LATERAL`, CTEs, scalar subqueries and parameters. A new
 or changed rule MUST change its case in the same commit.
-Status: planned (plans/2026-12-29-null-origins.md, stage A)
+Verified by: tests/test_pg_nullability.py, rust/fuzz/tests/properties/analyzer.rs::server_agrees
 
 r[sql.nullability.json-null]
 A JSON extraction that may yield a JSON null MUST be nullable even under `IS NOT NULL`.

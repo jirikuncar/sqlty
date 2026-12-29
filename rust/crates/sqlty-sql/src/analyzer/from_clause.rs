@@ -7,14 +7,13 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use crate::column::{Column, Nullability};
+use crate::column::{any_nullable, Column, Nullability, Nulls};
 
 use super::aliases::Renamed;
 use super::context::Analyzer;
 use super::facts::Facts;
 use super::fanout::inner_ons;
 use super::names::{alias_name, object_name, rename_columns, table_key};
-use super::nullability::any_nullable;
 use super::sources::{
     derived_table, merged_columns, opaque_source, relation_name, relations, table_source,
     written_at, Renames, Scope, Source,
@@ -147,6 +146,7 @@ impl<'a> Analyzer<'a> {
                     let mut inner = analyzer.clone();
                     if *lateral || !analyzer.dialect.checks_names() {
                         inner.outer = analyzer.outer_of(subquery, &scope);
+                        inner.facts = facts.clone();
                     }
                     let before: Vec<&Expr> = ons
                         .get(read..)
@@ -219,7 +219,9 @@ impl<'a> Analyzer<'a> {
         let names: HashSet<String> = relations(from).filter_map(relation_name).collect();
         let mut facts = self.facts.clone();
         facts.without(|reference| names.contains(reference));
-        facts.join(self.null_extended(from));
+        let (extended, matched) = self.outer_joins(from);
+        facts.join(extended);
+        facts.join_matched(matched);
         facts
     }
 
@@ -230,20 +232,16 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
         facts: &Facts,
     ) -> Source {
-        let nullable = self.null_over(|| {
-            any_nullable(
-                arguments
-                    .iter()
-                    .map(|arg| self.nullability(arg, scope, facts)),
-            )
+        let non_null = self.non_null_over(|| {
+            let of = |arg: &&Expr| self.nullability(arg, scope, facts);
+            any_nullable(arguments.iter().map(of))
         });
-        let non_null = self.non_null_over([nullable]);
         for column in &mut columns {
-            column.nullability = match column.nullability {
-                Nullability::NonNull => non_null,
-                Nullability::Nullable => nullable,
-                Nullability::Unknown => Nullability::Unknown,
-            };
+            match column.nullability {
+                Nullability::NonNull => column.set_nulls(non_null),
+                Nullability::Nullable => column.set_nulls(non_null.may_miss()),
+                Nullability::Unknown => {}
+            }
         }
         self.function_source(factor, columns)
     }
@@ -258,7 +256,7 @@ impl<'a> Analyzer<'a> {
     fn json_table_columns(
         &self,
         columns: &[JsonTableColumn],
-        present: Nullability,
+        present: Nulls,
         defined: &mut Vec<Column>,
     ) {
         for column in columns {
@@ -269,7 +267,7 @@ impl<'a> Analyzer<'a> {
                     if column.exists {
                         present
                     } else {
-                        Nullability::Nullable
+                        Nulls::NULLABLE
                     },
                 )),
                 JsonTableColumn::ForOrdinality(name) => defined.push(Column::from_typed(
@@ -278,7 +276,7 @@ impl<'a> Analyzer<'a> {
                     present,
                 )),
                 JsonTableColumn::Nested(nested) => {
-                    self.json_table_columns(&nested.columns, Nullability::Nullable, defined);
+                    self.json_table_columns(&nested.columns, Nulls::NULLABLE, defined);
                 }
             }
         }
@@ -293,7 +291,7 @@ impl<'a> Analyzer<'a> {
         } = factor
         {
             let mut defined = Vec::new();
-            self.json_table_columns(columns, Nullability::NonNull, &mut defined);
+            self.json_table_columns(columns, Nulls::NON_NULL, &mut defined);
             return Some((vec![json_expr], defined));
         }
         if let TableFactor::XmlTable {
@@ -323,13 +321,13 @@ impl<'a> Analyzer<'a> {
                         Column::from_typed(
                             alias_name(&column.name, self.dialect),
                             self.cast_typed(r#type),
-                            Nullability::declared(not_null || constant_default),
+                            Nulls::declared(not_null || constant_default),
                         )
                     }
                     XmlTableColumnOption::ForOrdinality => Column::from_typed(
                         alias_name(&column.name, self.dialect),
                         self.cast_typed(&DataType::Int(None)),
-                        Nullability::NonNull,
+                        Nulls::NON_NULL,
                     ),
                 })
                 .collect();
@@ -363,7 +361,7 @@ impl<'a> Analyzer<'a> {
                 Some(Column::from_typed(
                     alias_name(&column.name, self.dialect),
                     typed,
-                    Nullability::Nullable,
+                    Nulls::NULLABLE,
                 ))
             })
             .collect::<Option<Vec<Column>>>()?;

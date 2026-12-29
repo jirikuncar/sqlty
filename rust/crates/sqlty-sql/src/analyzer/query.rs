@@ -7,7 +7,7 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::Location;
 
 use crate::catalog::fold;
-use crate::column::MAX_COLUMNS;
+use crate::column::{all_nullable, any_nullable, Nulls, MAX_COLUMNS};
 use crate::diagnostics::{Diagnostics, Rule, NO_HOST_TYPE};
 use crate::json::JsonShape;
 use crate::values;
@@ -24,14 +24,13 @@ use super::json::is_null_literal;
 use super::literals::column_type;
 use super::misplaced_calls::{window_definitions, Clause};
 use super::names::{alias_name, column_name, object_name, rename_columns};
-use super::nullability::any_nullable;
 use super::params::Collector;
 use super::sources::{any_merging_join, Scope, Table};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
 use super::type_algebra::{common_of, common_type, strip};
 use super::typed::Typed;
 use super::Inferred;
-use crate::column::{Column, Nullability};
+use crate::column::Column;
 
 impl<'a> Analyzer<'a> {
     pub(super) fn statement_columns(
@@ -156,14 +155,14 @@ impl<'a> Analyzer<'a> {
                 if !recursive {
                     break;
                 }
-                let known: Vec<Nullability> = inner
+                let known: Vec<Nulls> = inner
                     .virtuals
                     .get(&name)
                     .unwrap_or_default()
                     .iter()
-                    .map(|col| col.nullability)
+                    .map(Column::nulls)
                     .collect();
-                let now: Vec<Nullability> = columns.iter().map(|col| col.nullability).collect();
+                let now: Vec<Nulls> = columns.iter().map(Column::nulls).collect();
                 if known == now {
                     break;
                 }
@@ -274,7 +273,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn select_columns(
+    pub(super) fn select_columns(
         &self,
         select: &Select,
         collector: Option<&mut Collector>,
@@ -447,11 +446,11 @@ impl<'a> Analyzer<'a> {
         if self.diag.enabled() {
             self.check_set_widths(body, &branches);
         }
-        let shapes: Vec<Option<Vec<Nullability>>> = branches
+        let shapes: Vec<Option<Vec<Nulls>>> = branches
             .iter()
             .map(|b| {
                 b.as_ref()
-                    .map(|cols| cols.iter().map(|c| c.nullability).collect())
+                    .map(|cols| cols.iter().map(Column::nulls).collect())
             })
             .collect();
         let width = branches.first().and_then(|b| b.as_ref()).map(Vec::len);
@@ -501,7 +500,7 @@ impl<'a> Analyzer<'a> {
             (column.python_type, column.sql_type) = common.into_strings();
         }
         for ((column, nullability), shape) in columns.iter_mut().zip(nullability).zip(shapes) {
-            column.nullability = nullability;
+            column.set_nulls(nullability);
             column.json = shape;
         }
         Ok(Some(columns))
@@ -554,7 +553,7 @@ impl<'a> Analyzer<'a> {
         let mut columns = Vec::with_capacity(width);
         for index in 0..width {
             let mut types = Vec::new();
-            let mut nullability = Nullability::NonNull;
+            let mut nullability = Nulls::NON_NULL;
             for row in values.rows.iter().filter(|row| row.content.len() == width) {
                 let expr = &row.content[index];
                 types.push(analyzer.expr(expr, &scope)?);
@@ -804,19 +803,19 @@ impl<'a> Analyzer<'a> {
             self.check_references(expr, scope);
         }
         let mut nullability = self.nullability(expr, scope, facts);
-        if nullability != Nullability::NonNull
+        if !nullability.is_non_null()
             && !facts.cases.is_empty()
             && facts
                 .cases()
-                .all(|case| self.nullability(expr, scope, &case) == Nullability::NonNull)
+                .all(|case| self.nullability(expr, scope, &case).is_non_null())
         {
-            nullability = Nullability::NonNull;
+            nullability = nullability.narrowed();
         }
         if self
             .json_extract(expr, scope)
             .is_some_and(|value| value.null)
         {
-            nullability = self.null_over(|| nullability);
+            nullability = nullability.may_miss();
         }
         let json = match converted {
             Some(_) => None,
@@ -832,7 +831,9 @@ impl<'a> Analyzer<'a> {
             name,
             python_type,
             sql_type: sql_type.map(|ty| ty.to_string()),
-            nullability,
+            nullability: nullability.row,
+            null_from: nullability.null,
+            value_from: nullability.value,
             json,
             values,
             null,
@@ -865,13 +866,7 @@ impl<'a> Analyzer<'a> {
                 fields
                     .iter()
                     .filter(|field| !field.invisible)
-                    .map(|field| {
-                        Column::from_typed(
-                            field.name.clone(),
-                            field.typed(self.dialect),
-                            Nullability::Nullable,
-                        )
-                    })
+                    .map(|field| field.column(self.dialect, Nulls::NULLABLE))
                     .collect()
             }
             None => vec![Column::unknown("*")],
@@ -910,11 +905,11 @@ impl<'a> Analyzer<'a> {
 
 fn set_nullability(
     body: &SetExpr,
-    shapes: &mut std::vec::IntoIter<Option<Vec<Nullability>>>,
+    shapes: &mut std::vec::IntoIter<Option<Vec<Nulls>>>,
     width: Option<usize>,
-) -> Vec<Nullability> {
+) -> Vec<Nulls> {
     use sqlparser::ast::SetOperator;
-    let unknown = || vec![Nullability::Unknown; width.unwrap_or(0)];
+    let unknown = || vec![Nulls::UNKNOWN; width.unwrap_or(0)];
     match body {
         SetExpr::SetOperation {
             op, left, right, ..
@@ -923,19 +918,10 @@ fn set_nullability(
             let right = set_nullability(right, shapes, width);
             left.into_iter()
                 .zip(right)
-                .map(|(l, r)| match (op, l, r) {
-                    (SetOperator::Except | SetOperator::Minus, l, _) => l,
-                    (SetOperator::Intersect, Nullability::Nullable, Nullability::Nullable) => {
-                        Nullability::Nullable
-                    }
-                    (SetOperator::Intersect, Nullability::NonNull, _)
-                    | (SetOperator::Intersect, _, Nullability::NonNull) => Nullability::NonNull,
-                    (SetOperator::Intersect, _, _) => Nullability::Unknown,
-                    (_, Nullability::Nullable, _) | (_, _, Nullability::Nullable) => {
-                        Nullability::Nullable
-                    }
-                    (_, Nullability::NonNull, Nullability::NonNull) => Nullability::NonNull,
-                    _ => Nullability::Unknown,
+                .map(|(l, r)| match op {
+                    SetOperator::Except | SetOperator::Minus => l,
+                    SetOperator::Intersect => all_nullable([l, r]),
+                    _ => any_nullable([l, r]),
                 })
                 .collect()
         }

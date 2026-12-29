@@ -1,0 +1,112 @@
+schema = """
+CREATE TABLE person (id INT PRIMARY KEY, name TEXT NOT NULL, nickname TEXT);
+CREATE TABLE pet (id INT PRIMARY KEY, name TEXT NOT NULL, tag TEXT, owner_id INT);
+"""
+rows = """
+INSERT INTO person VALUES (1, 'a', NULL), (2, 'b', 'n'), (3, 'c', NULL), (4, 'd', 'k');
+INSERT INTO pet VALUES (1, 'a', NULL, 1), (2, 'b', 'n', 2), (4, 'd', 'k', NULL);
+"""
+
+[arguments]
+int = 1
+text = "n"
+ints = [1, 9]
+texts = ["n", "z"]
+
+[[rules]]
+rule = "column"
+cases = [
+  { origin = "never", type = "text", query = "SELECT name AS v FROM person WHERE id <> %(int)s::int" },
+  { origin = "query", type = "text", query = "SELECT nickname AS v FROM person" },
+  { origin = "never", type = "text", query = "SELECT nickname AS v FROM person WHERE nickname = %(text)s::text" },
+  { origin = "query", type = "text", query = "WITH s AS (SELECT nickname FROM person WHERE id <> %(int)s::int) SELECT nickname AS v FROM s" },
+  { origin = "never", type = "text", query = "SELECT x.tag AS v FROM person p, LATERAL (SELECT tag FROM pet WHERE owner_id = p.id) x WHERE x.tag IS NOT NULL" },
+]
+
+[[rules]]
+rule = "parameter, column of a table function over one"
+cases = [
+  { origin = "parameter", type = "text", query = "SELECT %(text)s::text AS v" },
+  { origin = "parameter", type = "text", query = "SELECT i.name AS v FROM unnest(%(ints)s::int[], %(texts)s::text[]) AS i(id, name)" },
+  { origin = "parameter", type = "text", query = "WITH s AS (SELECT i.name FROM unnest(%(ints)s::int[], %(texts)s::text[]) AS i(id, name)) SELECT name AS v FROM s" },
+  { origin = "parameter", type = "int4", query = "SELECT s.id AS v FROM (SELECT i.id FROM unnest(%(ints)s::int[], %(texts)s::text[]) AS i(id, name)) s" },
+  { origin = "parameter", type = "text", query = "WITH s(v) AS (VALUES (%(text)s::text)) SELECT v FROM s" },
+  { origin = "parameter", type = "text", query = "SELECT n AS v FROM unnest(ARRAY[%(text)s::text]) AS n" },
+]
+
+[[rules]]
+rule = "`NULL` / any other literal"
+cases = [
+  { origin = "query", type = "text", query = "SELECT NULL::text AS v" },
+  { origin = "never", type = "int4", query = "SELECT 1 AS v" },
+  { origin = "never", type = "text", query = "SELECT n AS v FROM unnest(ARRAY['a', 'b']) AS n" },
+  { origin = "never", type = "text", query = "SELECT b AS v FROM unnest(ARRAY['a', 'b'], ARRAY['c', 'd']) AS u(a, b)" },
+  { origin = "query", type = "text", query = "SELECT b AS v FROM unnest(ARRAY['a', 'b'], ARRAY['c']) AS u(a, b)" },
+]
+
+[[rules]]
+rule = "operator or function that is NULL only over a NULL; `CASE`, set operation"
+cases = [
+  { origin = "parameter", type = "text", query = "SELECT name || %(text)s::text AS v FROM person" },
+  { origin = "query", type = "text", query = "SELECT nickname || %(text)s::text AS v FROM person" },
+  { origin = "never", type = "int4", query = "SELECT length(name) AS v FROM person" },
+  { origin = "query", type = "text", query = "SELECT CASE WHEN id > 0 THEN nickname ELSE %(text)s::text END AS v FROM person" },
+  { origin = "query", type = "text", query = "SELECT CASE WHEN id > 1 THEN name END AS v FROM person" },
+  { origin = "query", type = "text", query = "SELECT n AS v FROM person, unnest(ARRAY[name, nickname]) AS n" },
+  { origin = "query", type = "text", query = "SELECT %(text)s::text AS v UNION ALL SELECT nickname FROM person" },
+  { origin = "parameter", type = "text", query = "SELECT %(text)s::text AS v UNION ALL SELECT name FROM person" },
+  { origin = "parameter", type = "text", query = "SELECT %(text)s::text AS v INTERSECT SELECT nickname FROM person" },
+  { origin = "never", type = "text", query = "SELECT name AS v FROM person EXCEPT SELECT nickname FROM person" },
+]
+
+[[rules]]
+rule = "operator or function that can give NULL over a value (`->>`, `nullif`)"
+cases = [
+  { origin = "query", type = "text", query = "SELECT nullif(name, 'a') || %(text)s::text AS v FROM person" },
+  { origin = "parameter", type = "text", query = "SELECT nullif(%(text)s::text, '') AS v" },
+  { origin = "query", type = "text", query = "SELECT nullif('a', 'a') AS v" },
+  { origin = "query", type = "text", query = "SELECT jsonb_build_object('a', name) ->> 'b' AS v FROM person" },
+  { origin = "parameter", type = "text", query = "SELECT jsonb_build_object('a', %(text)s::text) ->> 'a' AS v" },
+  { origin = "query", type = "text", query = "SELECT (ARRAY[name])[2] AS v FROM person" },
+]
+
+[[rules]]
+rule = "`COALESCE`"
+cases = [
+  { origin = "parameter", type = "text", query = "SELECT coalesce(nickname, %(text)s::text) AS v FROM person" },
+  { origin = "never", type = "text", query = "SELECT coalesce(%(text)s::text, 'x') AS v" },
+  { origin = "query", type = "text", query = "SELECT coalesce(p.nickname, q.tag) AS v FROM person p JOIN pet q ON p.id = q.id" },
+]
+
+[[rules]]
+rule = "aggregate other than `count` over a query without `GROUP BY`"
+cases = [
+  { origin = "query", type = "text", query = "SELECT max(name) AS v FROM person WHERE id < %(int)s::int" },
+  { origin = "query", type = "text", query = "SELECT max(coalesce(%(text)s::text, 'x')) AS v FROM person" },
+  { origin = "parameter", type = "text", query = "SELECT max(i.name) AS v FROM unnest(%(ints)s::int[], %(texts)s::text[]) AS i(id, name)" },
+  { origin = "never", type = "int8", query = "SELECT count(*) AS v FROM person" },
+  { origin = "never", type = "text", query = "SELECT max(name) AS v FROM person GROUP BY id" },
+]
+
+[[rules]]
+rule = "scalar subquery"
+cases = [
+  { origin = "never", type = "text", query = "WITH s AS (SELECT coalesce(max(name), 'z') AS r FROM person) SELECT (SELECT r FROM s) AS v" },
+  { origin = "never", type = "text", query = "WITH s AS (SELECT 'a' AS r) SELECT (SELECT r FROM s) AS v" },
+  { origin = "parameter", type = "text", query = "WITH s AS (SELECT %(text)s::text AS r) SELECT (SELECT r FROM s) AS v" },
+  { origin = "query", type = "text", query = "SELECT (SELECT name FROM person WHERE id = -1) AS v" },
+  { origin = "query", type = "text", query = "SELECT (SELECT 'a' OFFSET 1) AS v" },
+  { origin = "query", type = "int8", query = "SELECT (SELECT count(*) FROM person WHERE id < 0 GROUP BY id) AS v" },
+]
+
+[[rules]]
+rule = "relations"
+cases = [
+  { origin = "query", type = "text", query = "SELECT i.name AS v FROM person p LEFT JOIN unnest(%(ints)s::int[], %(texts)s::text[]) AS i(id, name) ON i.id = p.id" },
+  { origin = "query", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100, LATERAL (SELECT q.name AS n) x" },
+  { origin = "query", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100, LATERAL unnest(ARRAY[q.name]) AS x(n)" },
+  { origin = "query", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100, LATERAL (SELECT n FROM unnest(ARRAY[q.name]) AS n) x" },
+  { origin = "never", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100, LATERAL (SELECT p.name AS n) x" },
+  { origin = "never", type = "text", query = "SELECT x.n AS v FROM person p LEFT JOIN pet q ON q.id = p.id + 100, LATERAL (SELECT q.name AS n FROM pet q) x" },
+  { origin = "never", type = "int8", query = "SELECT x.c AS v FROM person p LEFT JOIN LATERAL (SELECT count(*) AS c FROM pet WHERE owner_id = p.id) x ON true" },
+]

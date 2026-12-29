@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, visit_expressions_mut, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SelectItem, SetExpr,
-    Value, Visit,
+    visit_expressions, visit_expressions_mut, BinaryOperator, CaseWhen, DoUpdate, Expr, Select,
+    SelectItem, SetExpr, Value, Visit,
 };
 
 use super::functions::{arg_list, function_name};
@@ -151,6 +151,22 @@ pub(crate) fn listed(expr: &Expr) -> Option<(&Expr, &[Expr])> {
         } => Some((expr, list)),
         _ => None,
     }
+}
+
+pub(super) fn tests_null(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::IsNull(_)
+            | Expr::IsNotNull(_)
+            | Expr::IsTrue(_)
+            | Expr::IsNotTrue(_)
+            | Expr::IsFalse(_)
+            | Expr::IsNotFalse(_)
+            | Expr::IsUnknown(_)
+            | Expr::IsNotUnknown(_)
+            | Expr::IsDistinctFrom(..)
+            | Expr::IsNotDistinctFrom(..)
+    )
 }
 
 pub(super) fn as_written(expr: &Expr) -> String {

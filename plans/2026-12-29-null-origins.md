@@ -1,9 +1,9 @@
 # Null origins
 
-> **Status:** spec approved 2026-12-29; no stage is done.
+> **Status:** spec approved 2026-12-29; stage A is done.
 
 Requirements: `r[sql.nullability.origin]`, `r[sql.nullability.relations]`,
-`r[sql.nullability.server-agreement]`, `r[diagnostics.rules.nullable-write]`, D11, D12.
+`r[sql.nullability.server-agreement]`, `r[diagnostics.rules.nullable-write]`, D12.
 It is the nullability half of the [typed SQL core](2026-12-26-typed-sql-core.md), which gives each
 value its SQL type and leaves nullability beside it.
 
@@ -54,7 +54,6 @@ Each is one pull request, after stage 2 of the typed core, which edits the same 
 
 | Stage | Content |
 |-------|---------|
-| A | Origins replace `Parameters` and the second analysis; outer joins reach `LATERAL`; the fixture, its test and the generated queries. Closes D11. |
 | B | Merged columns (origin and common type), `FULL JOIN` keys, row comparisons, `MERGE` sources. Closes D12. |
 
 ## Hosts

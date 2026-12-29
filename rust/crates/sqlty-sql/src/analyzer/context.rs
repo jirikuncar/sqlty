@@ -15,7 +15,6 @@ use super::facts::Facts;
 use super::foreign_keys::Enclosing;
 use super::inference::RuleRef;
 use super::misplaced_calls::Clause;
-use super::parameter_nulls::Parameters;
 use super::sent::Accepted;
 use super::sources::Scope;
 use super::{Inferred, SchemaData};
@@ -36,7 +35,6 @@ pub(super) struct Analyzer<'a> {
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
-    pub(super) parameters: Parameters,
     pub(super) numbers: Rc<Numbers>,
     pub(super) enclosing: Option<Rc<Enclosing<'a>>>,
     pub(super) barring: Option<Clause>,
@@ -77,7 +75,6 @@ impl<'a> Analyzer<'a> {
             cte_orders: CteOrders::default(),
             tenant_sink: None,
             param_nulls: Rc::default(),
-            parameters: Parameters::default(),
             numbers: empty.numbers,
             enclosing: None,
             barring: None,

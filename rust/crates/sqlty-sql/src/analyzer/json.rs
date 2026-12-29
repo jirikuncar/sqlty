@@ -459,7 +459,7 @@ impl<'a> Analyzer<'a> {
                 row.nullable || self.facts.is_null_extended(&reference),
             ));
         }
-        let nullable = self.nullability(expr, scope, &self.facts) == Nullability::Nullable
+        let nullable = self.nullability(expr, scope, &self.facts).row == Nullability::Nullable
             || self
                 .json_extract(expr, scope)
                 .is_some_and(|value| value.null);
