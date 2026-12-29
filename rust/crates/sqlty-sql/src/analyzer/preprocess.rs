@@ -64,7 +64,7 @@ pub(super) fn parse_statements(sql: &str, dialect: SqlDialect) -> Option<Read> {
 }
 
 fn parse_each(sql: &str, dialect: SqlDialect) -> Option<Read> {
-    let statements = split(tokenize(dialect, sql).ok()?);
+    let statements = split(&tokenize(dialect, sql).ok()?);
     if matches!(statements.as_slice(), [only] if !unchecked(only)) {
         return None;
     }
@@ -92,30 +92,25 @@ pub(super) fn checked_statements(
     dialect: SqlDialect,
     sql: &str,
 ) -> Result<Vec<Vec<TokenWithSpan>>, ParserError> {
-    let mut statements = split(tokenize(dialect, sql)?);
+    let mut statements = split(&tokenize(dialect, sql)?);
     statements.retain(|statement| !unchecked(statement));
     Ok(statements)
 }
 
-fn split(tokens: Vec<TokenWithSpan>) -> Vec<Vec<TokenWithSpan>> {
+fn split(tokens: &[TokenWithSpan]) -> Vec<Vec<TokenWithSpan>> {
     let mut depth = 0usize;
-    let mut statements = vec![Vec::new()];
-    for token in tokens {
-        match token.token {
-            Token::LParen => depth += 1,
-            Token::RParen => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-        let ends = token.token == Token::SemiColon && depth == 0;
-        if let Some(statement) = statements.last_mut() {
-            statement.push(token);
-        }
-        if ends {
-            statements.push(Vec::new());
-        }
-    }
-    statements.retain(|statement| significant(statement).any(|token| *token != Token::SemiColon));
-    statements
+    tokens
+        .split_inclusive(|token| {
+            match token.token {
+                Token::LParen => depth += 1,
+                Token::RParen => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            token.token == Token::SemiColon && depth == 0
+        })
+        .filter(|statement| significant(statement).any(|token| *token != Token::SemiColon))
+        .map(<[_]>::to_vec)
+        .collect()
 }
 
 fn significant(tokens: &[TokenWithSpan]) -> impl Iterator<Item = &Token> {

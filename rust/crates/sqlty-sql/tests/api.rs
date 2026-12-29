@@ -22,6 +22,44 @@ fn parse_errors_say_why() {
 }
 
 #[test]
+fn each_statement_of_a_string_is_read() {
+    let owned = "ALTER SEQUENCE s OWNED BY t.id";
+    let deep = format!("SELECT 1; SELECT 1{}; {owned}", " + 1".repeat(1100));
+    for (sql, dialect, reason) in [
+        (&*format!("SELECT 1; {owned}"), "postgres", ""),
+        (&*format!("{owned}; SELECT 1"), "postgres", ""),
+        (&*format!("SELECT ?; {owned}"), "postgres", ""),
+        (
+            "CREATE FUNCTION f(a int) RETURNS int ROWS 1 AS $$ $$",
+            "postgres",
+            "",
+        ),
+        ("SELECT (1; 2)", "postgres", "Expected"),
+        ("SELECT 1; SELEC 1", "mysql", "found: SELEC"),
+        ("SELECT 1; SELEC ?", "postgres", "found: SELEC"),
+        ("SELECT a ? 'b'; SELEC 1", "postgres", "found: SELEC"),
+        ("CREATE VIEW v AS (SELECT 1 1)", "postgres", "found: 1"),
+        ("SELECT 'a '\n'b' 'c'", "postgres", "found: 'c'"),
+        (&*deep, "postgres", "nest"),
+    ] {
+        let error = analyzer::parse_error(sql, dialect).unwrap_or_default();
+        assert!(error.contains(reason), "{sql}: {error}");
+        assert_eq!(error.is_empty(), reason.is_empty(), "{sql}: {error}");
+    }
+}
+
+#[test]
+fn literals_on_two_lines_are_one() {
+    for (sql, columns) in [
+        ("SELECT 'a '\n'b'", 1),
+        ("SELECT 'a ' -- c\n \t'b'\n'c', 1", 2),
+    ] {
+        let read = analyzer::analyze_query(sql, "postgres", None).0;
+        assert_eq!(read.map(|read| read.len()), Some(columns), "{sql}");
+    }
+}
+
+#[test]
 fn a_long_chain_of_set_operations_is_refused_without_overflowing() {
     let chain = vec!["SELECT 1"; 50_000].join(" UNION ");
     let (columns, params) = analyzer::analyze_query(&chain, "postgres", None);
