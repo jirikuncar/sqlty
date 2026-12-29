@@ -162,10 +162,11 @@ SELECT nullif(1, u) AS a, nullif(s, b) AS b, nullif(b, f) AS c, nullif(u, f) AS 
 -- columns: d: float | None (DOUBLE)
 -- columns: e: float | None (FLOAT)
 
-SELECT nullif(v, 'x') AS a, nullif(c, c) AS b, nullif(c, v) AS c FROM k
+SELECT nullif(v, 'x') AS a, nullif(c, c) AS b, nullif(c, v) AS c, nullif(v, c) AS d FROM k
 -- columns: a: str | None (TEXT)
 -- columns: b: str | None (CHAR(3))
 -- columns: c: str | None (CHAR(3))
+-- columns: d: str | None (CHAR)
 
 SELECT nullif(NULL, day) AS a, nullif('x', NULL) AS b, nullif(NULL, NULL) AS c FROM k
 -- columns: a: datetime.date | None (DATE)

@@ -240,7 +240,6 @@ rust/crates/sqlty-sql/src/analyzer/params.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/pg_record_functions.rs clippy::indexing_slicing 7
 rust/crates/sqlty-sql/src/analyzer/preprocess.rs clippy::indexing_slicing 10
 rust/crates/sqlty-sql/src/analyzer/preprocess.rs clippy::string_slice 4
-rust/crates/sqlty-sql/src/analyzer/query.rs clippy::excessive_nesting 1
 rust/crates/sqlty-sql/src/analyzer/query.rs clippy::indexing_slicing 2
 rust/crates/sqlty-sql/src/analyzer/query.rs clippy::string_slice 1
 rust/crates/sqlty-sql/src/analyzer/query.rs clippy::too_many_lines 1
