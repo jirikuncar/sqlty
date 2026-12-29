@@ -5,14 +5,14 @@ use std::slice;
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{visit_expressions, Function, InTarget, Spanned};
 use sqlparser::ast::{
-    BinaryOperator, Distinct, DuplicateTreatment, Expr, FunctionArguments, GroupByExpr, Ident,
-    JoinConstraint, JoinOperator, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor,
-    TableWithJoins, Value, Visit, Visitor,
+    Distinct, DuplicateTreatment, Expr, FunctionArguments, GroupByExpr, Ident, JoinConstraint,
+    JoinOperator, ObjectNamePart, Query, Select, SelectItem, SetExpr, TableFactor, TableWithJoins,
+    Value, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::{conjuncts, is_star, strip};
-use super::cardinality::Side;
+use super::ast::{conjuncts, equalities, is_star, strip};
+use super::cardinality::{Side, Tie};
 use super::context::Analyzer;
 use super::functions::{function_name, is_aggregate_call};
 use super::grouping::has_aggregate;
@@ -90,11 +90,31 @@ impl Analyzer<'_> {
         });
         conditions.extend(&select.selection);
         for condition in conditions {
-            for conjunct in conjuncts(condition) {
-                self.add_equality(conjunct, scope, &mut graph);
+            for equality in conjuncts(condition).into_iter().flat_map(equalities) {
+                self.add_equality(equality, scope, &mut graph);
             }
         }
-        let joins = Joins::new(&graph);
+        let joins = Joins::new(&graph, &graph.keys, &[], &[]);
+        let ties =
+            LazyCell::new(|| self.ties(&select.from, scope, &graph.keys, &|a, b| joins.one(a, b)));
+        let tied_keys = LazyCell::new(|| {
+            let mut keys = graph.keys.clone();
+            for Tie { side, key, .. } in ties.iter() {
+                (keys.get_mut(*side).into_iter()).for_each(|own| *own = Some(vec![key.clone()]));
+            }
+            keys
+        });
+        let optional = LazyCell::new(|| {
+            let mut optional = vec![false; graph.keys.len()];
+            for reference in self.null_extended(&select.from) {
+                let node = scope.position(&reference);
+                let node = node.and_then(|node| optional.get_mut(node));
+                node.into_iter().for_each(|node| *node = true);
+            }
+            optional
+        });
+        let tied = LazyCell::new(|| Joins::new(&graph, &tied_keys, &ties, &optional));
+        let tied = || (!ties.is_empty()).then(|| &*tied);
         let grouped: Vec<(usize, String)> = match &select.group_by {
             GroupByExpr::Expressions(keys, _) => keys
                 .iter()
@@ -114,7 +134,7 @@ impl Analyzer<'_> {
             }
             let repeated: Option<Vec<(usize, usize)>> = nodes
                 .iter()
-                .map(|&node| joins.multiplier(node).map(|by| (node, by)))
+                .map(|&node| Some((node, joins.multiplier(node, &tied)?)))
                 .collect();
             let Some(&(node, by)) = repeated.as_ref().and_then(|found| found.first()) else {
                 continue;
@@ -131,7 +151,7 @@ impl Analyzer<'_> {
                 ),
             );
         }
-        if let Some((from, a, b)) = joins.chasm() {
+        if let Some((from, a, b)) = joins.chasm(&tied) {
             self.diag.record(
                 Rule::ChasmJoin,
                 format!(
@@ -185,15 +205,7 @@ impl Analyzer<'_> {
         Some((node, column))
     }
 
-    fn add_equality(&self, conjunct: &Expr, scope: &Scope, graph: &mut Graph) {
-        let Expr::BinaryOp {
-            left,
-            op: BinaryOperator::Eq,
-            right,
-        } = conjunct
-        else {
-            return;
-        };
+    fn add_equality(&self, (left, right): (&Expr, &Expr), scope: &Scope, graph: &mut Graph) {
         match (self.column_of(left, scope), self.column_of(right, scope)) {
             (Some(a), Some(b)) if a.0 != b.0 => graph.pairs.push((a, b)),
             (Some(column), None) => self.add_value(column, right, scope, graph),
@@ -443,20 +455,28 @@ struct Match<'a> {
 
 struct Joins<'a> {
     keys: &'a [Option<Vec<Vec<String>>>],
+    optional: &'a [bool],
     matches: Vec<Match<'a>>,
     readers: Vec<Vec<usize>>,
     direct: Vec<(usize, &'a str, Option<usize>)>,
     neighbors: Vec<Vec<usize>>,
     constant: Vec<usize>,
     reachable: Vec<usize>,
-    reached: Vec<OnceCell<FxHashSet<usize>>>,
+    reached: Vec<OnceCell<Closure>>,
     closures: Vec<OnceCell<Closure>>,
+    fans: Vec<OnceCell<Vec<usize>>>,
 }
 
 impl<'a> Joins<'a> {
-    fn new(graph: &'a Graph) -> Self {
+    fn new(
+        graph: &'a Graph,
+        keys: &'a [Option<Vec<Vec<String>>>],
+        ties: &'a [Tie],
+        optional: &'a [bool],
+    ) -> Self {
         let mut joins = Joins {
-            keys: &graph.keys,
+            keys,
+            optional,
             matches: Vec::new(),
             readers: vec![Vec::new(); graph.keys.len()],
             direct: Vec::new(),
@@ -465,6 +485,7 @@ impl<'a> Joins<'a> {
             reachable: Vec::new(),
             reached: vec![OnceCell::new(); graph.keys.len()],
             closures: vec![OnceCell::new(); graph.keys.len()],
+            fans: vec![OnceCell::new(); graph.keys.len()],
         };
         for column in &graph.fixed {
             joins.add_direct(&[], column);
@@ -476,6 +497,11 @@ impl<'a> Joins<'a> {
         for Side { reads, node } in &graph.sides {
             (joins.neighbors.get_mut(*node).into_iter()).for_each(|near| near.extend(reads));
             joins.add(reads, *node, None);
+        }
+        for Tie { side, tables, .. } in ties {
+            for &table in tables {
+                joins.add(slice::from_ref(side), table, None);
+            }
         }
         for near in &mut joins.neighbors {
             near.sort_unstable();
@@ -535,13 +561,15 @@ impl<'a> Joins<'a> {
         keys.is_some_and(|keys| keys.iter().any(|key| key.iter().all(|name| column(name))))
     }
 
-    fn to_one(&self, from: usize) -> FxHashSet<usize> {
+    fn to_one(&self, from: usize) -> Closure {
         let mut known = FxHashSet::default();
         let mut met: FxHashMap<usize, usize> = FxHashMap::default();
+        let mut present = FxHashSet::from_iter([from]);
         let mut ready: Vec<&Match> = (self.matches.iter())
             .filter(|found| found.sources.is_empty())
             .collect();
-        let mut reached: FxHashSet<usize> = self.constant.iter().copied().collect();
+        let mut reached = Closure::default();
+        reached.extend(self.constant.iter().copied());
         let mut queue = self.constant.clone();
         queue.extend(reached.insert(from).then_some(from));
         loop {
@@ -557,7 +585,12 @@ impl<'a> Joins<'a> {
                 return reached;
             };
             let readers = self.readers.get(node).into_iter().flatten();
-            for (at, found) in readers.filter_map(|&at| Some((at, self.matches.get(at)?))) {
+            let is_present = present.contains(&node) || self.optional.get(node) != Some(&true);
+            let readers = readers
+                .filter_map(|&at| Some((at, self.matches.get(at)?)))
+                .filter(|(_, found)| is_present || found.node > node);
+            for (at, found) in readers {
+                present.extend((found.node < node).then_some(found.node));
                 let count = match found.sources {
                     [_] => 1,
                     _ => *met.entry(at).and_modify(|count| *count += 1).or_insert(1),
@@ -567,13 +600,16 @@ impl<'a> Joins<'a> {
         }
     }
 
-    fn reached(&self, from: usize) -> Option<&FxHashSet<usize>> {
+    fn reached(&self, from: usize) -> Option<&Closure> {
         Some(self.reached.get(from)?.get_or_init(|| self.to_one(from)))
     }
 
     fn one(&self, a: usize, b: usize) -> bool {
         self.reachable.binary_search(&b).is_ok()
-            && (self.proven(a, b) || self.reached(a).is_some_and(|reached| reached.contains(&b)))
+            && (self.proven(a, b)
+                || self
+                    .reached(a)
+                    .is_some_and(|reached| reached.nodes.contains(&b)))
     }
 
     fn proven(&self, a: usize, b: usize) -> bool {
@@ -598,6 +634,11 @@ impl<'a> Joins<'a> {
         (candidates.into_iter())
             .filter(|&b| self.proven(b, a))
             .collect()
+    }
+
+    fn fans(&self, a: usize) -> &[usize] {
+        let fans = self.fans.get(a);
+        fans.map_or(&[], |fans| fans.get_or_init(|| self.repeating(a)))
     }
 
     fn unproven(&self) -> Vec<(usize, usize)> {
@@ -639,19 +680,34 @@ impl<'a> Joins<'a> {
                 return closure;
             };
             let more: Vec<usize> = (self.reachable.iter().copied())
-                .filter(|node| reached.contains(node))
+                .filter(|node| reached.nodes.contains(node))
                 .collect();
             spread.extend(more.iter().copied().chain([from]));
             closure.extend(more);
         }
     }
 
-    fn multiplier(&self, a: usize) -> Option<usize> {
+    fn multiplier<'t>(&self, a: usize, tied: &impl Fn() -> Option<&'t Joins<'t>>) -> Option<usize> {
         let closure = self.closure(a)?;
-        (closure.order.iter())
-            .flat_map(|&x| self.repeating(x).into_iter().map(move |y| (x, y)))
-            .find(|&(x, y)| !closure.nodes.contains(&y) && self.many(x, y))
-            .map(|(_, y)| y)
+        let fans = |x: &usize| {
+            let (x, fans) = (*x, self.fans(*x).iter().copied());
+            fans.filter(move |y| !closure.nodes.contains(y) && self.many(x, *y))
+        };
+        let first = closure.order.iter().flat_map(fans).next()?;
+        let Some(tied) = tied() else {
+            return Some(first);
+        };
+        let is_one = |node: &usize| tied.one(a, *node);
+        let unexplained = |order: &[usize]| order.iter().flat_map(fans).find(|y| !is_one(y));
+        let beyond = || {
+            let explained = closure.order.iter().flat_map(fans);
+            let near = explained.flat_map(|y| self.neighbors(y).map(move |near| (y, near)));
+            near.filter(|(y, near)| !is_one(near) && !self.many(*y, *near))
+                .find_map(|(_, near)| unexplained(&self.closure(near)?.order))
+        };
+        unexplained(&closure.order)
+            .or_else(|| unexplained(&tied.reached(a)?.order))
+            .or_else(beyond)
     }
 
     fn apart(&self, a: usize, b: usize) -> bool {
@@ -659,9 +715,13 @@ impl<'a> Joins<'a> {
             .is_some_and(|closure| !closure.nodes.contains(&b))
     }
 
-    fn chasm(&self) -> Option<(usize, usize, usize)> {
+    fn chasm<'t>(
+        &self,
+        tied: &impl Fn() -> Option<&'t Joins<'t>>,
+    ) -> Option<(usize, usize, usize)> {
+        let one = |a, b| tied().is_some_and(|tied| tied.one(a, b));
         (0..self.keys.len()).find_map(|x| {
-            let mut fans = self.repeating(x);
+            let mut fans = self.fans(x).to_vec();
             if fans.len() < 2 {
                 return None;
             }
@@ -669,7 +729,8 @@ impl<'a> Joins<'a> {
             fans.iter().enumerate().find_map(|(i, &a)| {
                 fans.iter()
                     .skip(i + 1)
-                    .find(|&&b| self.apart(a, b) && self.apart(b, a))
+                    .filter(|&&b| self.apart(a, b) && self.apart(b, a))
+                    .find(|&&b| !one(a, b) && !one(b, a))
                     .map(|&b| (x, a, b))
             })
         })
@@ -685,10 +746,14 @@ struct Closure {
 impl Closure {
     fn extend(&mut self, nodes: impl IntoIterator<Item = usize>) {
         for node in nodes {
-            if self.nodes.insert(node) {
-                self.order.push(node);
-            }
+            self.insert(node);
         }
+    }
+
+    fn insert(&mut self, node: usize) -> bool {
+        let is_new = self.nodes.insert(node);
+        self.order.extend(is_new.then_some(node));
+        is_new
     }
 }
 

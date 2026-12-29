@@ -342,6 +342,104 @@ shared_alias = SQL[tuple[int | None]]("--sql\nSELECT sum(t.cost) FROM users u JO
 reads_nothing = SQL[tuple[int | None]]("--sql\nSELECT sum(t.cost) FROM users u CROSS JOIN LATERAL (SELECT max(cost) AS cost FROM targets) t")
 ```
 
+## Sides read through rows and other sides
+
+An equality of rows is the equalities of their columns. A `LATERAL` side that
+selects a key, and equates that table's columns with the key of an outer table, is to-one toward the
+outer table.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+
+[tool.sqlty.rules]
+unproven-join = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE teams (id INTEGER PRIMARY KEY);
+CREATE TABLE settings (team_id INTEGER PRIMARY KEY REFERENCES teams, revision INTEGER NOT NULL);
+CREATE TABLE members (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, UNIQUE (team_id, id));
+CREATE TABLE states (team_id INTEGER NOT NULL, member_id INTEGER NOT NULL, note TEXT, PRIMARY KEY (team_id, member_id), FOREIGN KEY (team_id, member_id) REFERENCES members (team_id, id));
+CREATE TABLE targets (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members, revision INTEGER NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE ranks (member_id INTEGER NOT NULL REFERENCES members, team_id INTEGER NOT NULL REFERENCES teams, PRIMARY KEY (member_id, team_id));
+CREATE TABLE deliveries (member_id INTEGER NOT NULL REFERENCES members, hash TEXT NOT NULL, PRIMARY KEY (member_id, hash));
+CREATE TABLE marks (target_id INTEGER NOT NULL REFERENCES targets, revision INTEGER NOT NULL, PRIMARY KEY (target_id, revision));
+CREATE TABLE rank_notes (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, team_id INTEGER NOT NULL, FOREIGN KEY (member_id, team_id) REFERENCES ranks (member_id, team_id));
+CREATE TABLE scores (member_id INTEGER NOT NULL REFERENCES members, team_id INTEGER NOT NULL REFERENCES teams, revision INTEGER NOT NULL, PRIMARY KEY (member_id, team_id, revision));
+```
+
+```python
+from sqlty import SQL
+
+# error:
+row_join = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM members m LEFT JOIN states s ON (s.team_id, s.member_id) = (m.team_id, m.id) LEFT JOIN LATERAL (SELECT x.hash FROM targets x WHERE x.member_id = m.id AND s.note IS NOT NULL ORDER BY x.id LIMIT 1) l ON true LEFT JOIN deliveries d ON d.member_id = m.id AND d.hash = l.hash")
+row_function = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM members m LEFT JOIN deliveries d ON (d.member_id, d.hash) = ROW(m.id, 'a')")
+row_in_side = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM members m LEFT JOIN LATERAL (SELECT s.note FROM states s WHERE (s.team_id, s.member_id) = (m.team_id, m.id)) l ON true LEFT JOIN deliveries d ON d.member_id = m.id AND d.hash = l.note")
+row_key = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM members m LEFT JOIN LATERAL (SELECT x.hash FROM targets x WHERE x.member_id = m.id LIMIT 1) l ON true LEFT JOIN deliveries d ON (d.member_id, d.hash) = (m.id, l.hash)")
+reads_team = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t LEFT JOIN settings c ON c.team_id = t.id LEFT JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) cur ON true LEFT JOIN members m ON m.id = cur.id LEFT JOIN LATERAL (SELECT g.hash FROM targets g WHERE g.member_id = m.id AND g.revision >= c.revision ORDER BY g.id LIMIT 1) l ON true LEFT JOIN deliveries d ON d.member_id = m.id AND d.hash = l.hash")
+```
+
+```python
+from sqlty import SQL
+
+# the side looks up a parent, which repeats no member
+# error:
+parent = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM settings c JOIN teams t ON t.id = c.team_id CROSS JOIN LATERAL (SELECT x.id FROM members x JOIN teams g ON g.id = x.team_id WHERE x.team_id = t.id) cur JOIN members m ON m.id = cur.id JOIN ranks r ON r.member_id = m.id AND r.team_id = t.id")
+
+# each target has one rank, so neither repeats the other
+no_chasm = SQL[tuple[int]]("--sql\nSELECT count(cur.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id, x.member_id FROM targets x WHERE x.revision = t.id) cur JOIN members m ON m.id = cur.member_id JOIN ranks r ON r.member_id = m.id AND r.team_id = t.id")
+```
+
+```python
+from sqlty import SQL
+
+# error: [fanout-aggregate] "count(cur.b) aggregates cur, whose rows repeat once per marks row"
+grown = SQL[tuple[int]]("--sql\nSELECT count(cur.b) FROM settings c CROSS JOIN LATERAL (SELECT x.id AS k, x.id AS b FROM members x WHERE x.team_id = c.team_id) cur JOIN targets g ON g.revision = cur.k JOIN marks k ON k.target_id = g.id AND k.revision = c.revision")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per ranks row"
+optional = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM members m JOIN ranks r ON r.member_id = m.id JOIN teams t ON t.id = r.team_id LEFT JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) cur ON cur.id = m.id")
+# error: [fanout-aggregate] "count(m.id) aggregates m, whose rows repeat once per y row"
+beyond = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) cur JOIN members m ON m.id = cur.id JOIN scores r ON r.member_id = m.id AND r.team_id = t.id AND r.revision = t.id JOIN settings c ON c.revision = r.revision JOIN members y ON y.team_id = c.team_id")
+# error: [fanout-aggregate] "count(m.id) aggregates targets, whose rows repeat once per marks row"
+grouped_side = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT k.revision FROM marks k WHERE k.target_id > t.id GROUP BY k.revision) g CROSS JOIN LATERAL (SELECT x.id FROM targets x WHERE x.revision = g.revision) cur JOIN targets m ON m.id = cur.id JOIN marks r ON r.target_id = m.id AND r.revision = g.revision")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per rank_notes row"
+notes = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) cur JOIN members m ON m.id = cur.id JOIN ranks r ON r.member_id = m.id AND r.team_id = t.id JOIN rank_notes n ON n.member_id = r.member_id AND n.team_id = r.team_id")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per scores row"
+revisions = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN settings c CROSS JOIN LATERAL (SELECT x.id, c.revision FROM members x WHERE x.team_id = t.id) cur JOIN members m ON m.id = cur.id JOIN scores r ON r.member_id = cur.id AND r.team_id = t.id AND r.revision = cur.revision")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per ranks row"
+child = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id FROM members x JOIN targets g ON g.member_id = x.id WHERE x.team_id = t.id) cur JOIN members m ON m.id = cur.id JOIN ranks r ON r.member_id = m.id AND r.team_id = t.id")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per ranks row"
+unnested = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id, generate_series(1, 2) FROM members x WHERE x.team_id = t.id) cur JOIN members m ON m.id = cur.id JOIN ranks r ON r.member_id = m.id AND r.team_id = t.id")
+```
+
+```python
+from sqlty import SQL
+
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per deliveries row"
+row_join_many = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM members m LEFT JOIN states s ON (s.team_id, s.member_id) = (m.team_id, m.id) LEFT JOIN LATERAL (SELECT x.hash FROM targets x WHERE x.member_id = m.id AND s.note IS NOT NULL) l ON true LEFT JOIN deliveries d ON d.member_id = m.id AND d.hash = l.hash")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per deliveries row"
+part_of_row = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM members m JOIN deliveries d ON (d.member_id, 1) = (m.id, 1)")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per deliveries row"
+not_equal = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM members m JOIN deliveries d ON d.member_id = m.id AND (d.hash, 1) > ('a', 1)")
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per deliveries row"
+reads_team_many = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t LEFT JOIN settings c ON c.team_id = t.id LEFT JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) cur ON true LEFT JOIN members m ON m.id = cur.id LEFT JOIN LATERAL (SELECT g.hash FROM targets g WHERE g.member_id = m.id AND g.revision >= c.revision) l ON true LEFT JOIN deliveries d ON d.member_id = m.id AND d.hash = l.hash")
+
+# the setting is not the member's, so a member meets the hash of every setting
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per deliveries row"
+reads_unrelated = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM settings c CROSS JOIN members m CROSS JOIN LATERAL (SELECT hash FROM targets WHERE revision = c.revision LIMIT 1) l JOIN deliveries d ON d.member_id = m.id AND d.hash = l.hash")
+
+# a member may have joined before many settings
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per ranks row"
+not_tied = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM settings c CROSS JOIN LATERAL (SELECT x.id FROM members x WHERE x.id >= c.revision) cur JOIN members m ON m.id = cur.id JOIN ranks r ON r.member_id = m.id AND r.team_id = c.team_id")
+
+# a target's member is not a key of the side, which lists a member once per target
+# error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per ranks row"
+not_the_key = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.member_id FROM targets x WHERE x.revision = t.id) cur JOIN members m ON m.id = cur.member_id JOIN ranks r ON r.member_id = m.id AND r.team_id = t.id")
+```
+
 ## TPC-H
 
 ```toml
