@@ -8,6 +8,7 @@ way: `INT` and `BIGINT` are both `int`, and different types in Go. Checked again
 ```sql
 CREATE TABLE t (n INTEGER NOT NULL, x TEXT NOT NULL);
 CREATE TABLE k (s SMALLINT, b BIGINT, f REAL, d DOUBLE PRECISION, u NUMERIC(8, 2), v VARCHAR(9), c CHAR(3), day DATE);
+CREATE TABLE p (kind VARCHAR(9) NOT NULL CHECK (kind IN ('a', 'b')), net CIDR, at TIME, atz TIMETZ, span INTERVAL, bits BIT(3), vbits VARBIT(3), id OID);
 ```
 
 ```toml
@@ -172,6 +173,18 @@ SELECT nullif(NULL, day) AS a, nullif('x', NULL) AS b, nullif(NULL, NULL) AS c F
 -- columns: a: datetime.date | None (DATE)
 -- columns: b: typing.Literal['x'] | None (TEXT)
 -- columns: c: str | None (TEXT)
+
+SELECT nullif(NULL, c) AS a, nullif(kind, '') AS b FROM k, p
+-- columns: a: str | None (CHAR(3))
+-- columns: b: typing.Literal['a', 'b'] | None (TEXT)
+
+SELECT nullif(net, net) AS a, nullif(NULL, net) AS b, nullif(at, atz) AS c, nullif(at, span) AS d, nullif(bits, vbits) AS e, nullif(1, id) AS f FROM p
+-- columns: a: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface | None (INET)
+-- columns: b: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface | None (INET)
+-- columns: c: datetime.time | None (TIMETZ)
+-- columns: d: datetime.timedelta | None (INTERVAL)
+-- columns: e: str | None (VARBIT)
+-- columns: f: int | None (OID)
 ```
 
 ## MOD of two numeric types
@@ -182,4 +195,16 @@ SELECT mod(1, 3000000000) AS a, mod(s, 1) AS b, mod(s, u) AS c, mod(b, s) AS d F
 -- columns: b: int | None (INT)
 -- columns: c: decimal.Decimal | None (DECIMAL)
 -- columns: d: int | None (BIGINT)
+```
+
+`MOD` takes no other type, and a window function gives an untyped `NULL` no type.
+
+```python
+# error: [unsupported-syntax] "is not typed"
+query = "--sql\nSELECT mod(NULL, f) AS a FROM k"
+```
+
+```python
+# error: [unsupported-syntax] "is not typed"
+query = "--sql\nSELECT first_value(NULL) OVER () AS a FROM k"
 ```

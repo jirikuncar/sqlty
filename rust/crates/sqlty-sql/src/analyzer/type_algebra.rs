@@ -455,19 +455,29 @@ pub(super) fn compared(first: Typed, second: &Typed, dialect: SqlDialect) -> Typ
         return if first.null { Typed::UNKNOWN } else { first };
     }
     if is_untyped(&first) {
-        return match is_untyped(second) || is_text(second) {
+        let varying = second.sql().map(type_base) != Some("CHAR");
+        return match is_untyped(second) || (is_text(second) && varying) {
             true => settled(first, dialect),
-            false => strip(second.clone(), dialect),
+            false => compared(strip(second.clone(), dialect), second, dialect),
         };
     }
     let rank = |typed: &Typed| operand_type(typed).and_then(numeric_rank);
     let base = |typed: &Typed| typed.sql().map(type_base).unwrap_or_default().to_string();
+    let string = |sql: &str| Typed {
+        sql: Some(Rc::from(sql)),
+        ..first.clone()
+    };
     let promoted = match (rank(&first), rank(second)) {
         (Some(0..=2), Some(3)) => "DECIMAL",
         (Some(0..=3), Some(4..)) => "DOUBLE",
         _ => match (base(&first).as_str(), base(second).as_str()) {
-            ("VARCHAR", "CHAR") => "CHAR",
-            ("VARCHAR", _) | ("CHAR", "TEXT" | "NAME") => "TEXT",
+            ("VARCHAR", "CHAR") => return string("CHAR"),
+            ("VARCHAR", _) | ("CHAR", "TEXT" | "NAME") => return string("TEXT"),
+            ("SMALLINT" | "INT" | "BIGINT", "OID") => "OID",
+            ("TIME", "TIMETZ") => "TIMETZ",
+            ("TIME", "INTERVAL") => "INTERVAL",
+            ("BIT", "VARBIT") => "VARBIT",
+            ("CIDR", _) => "INET",
             _ => return first,
         },
     };

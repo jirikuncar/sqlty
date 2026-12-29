@@ -13,7 +13,7 @@ use super::registry::lookup;
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
     common_of, compared, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type,
-    settled, strip, value_set,
+    strip, value_set,
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
@@ -95,11 +95,17 @@ impl<'a> Analyzer<'a> {
                 let default = arg(args.len() - 1)?;
                 Ok(common_of([value.clone(), default], self.dialect).unwrap_or(value))
             }
-            Returns::Same(i) => Ok(settled(arg(i)?, self.dialect)),
+            Returns::Same(i) => Ok(Some(arg(i)?)
+                .filter(|typed| !typed.null)
+                .unwrap_or(Typed::UNKNOWN)),
             Returns::Compared => Ok(compared(arg(0)?, &arg(1)?, self.dialect)),
             Returns::Common => {
                 let args = [strip(arg(0)?, self.dialect), strip(arg(1)?, self.dialect)];
-                Ok(common_of(args, self.dialect).unwrap_or(Typed::UNKNOWN))
+                Ok(common_of(args, self.dialect)
+                    .filter(|typed| {
+                        matches!(operand_type(typed).and_then(numeric_rank), Some(0..=3))
+                    })
+                    .unwrap_or(Typed::UNKNOWN))
             }
             Returns::FirstKnown => {
                 let mut typed_args = Vec::with_capacity(args.len());

@@ -10,14 +10,14 @@ use crate::draw::{check, Draw};
 use crate::engine;
 
 #[rustfmt::skip]
-const TYPES: [(&str, &str); 26] = [
+const TYPES: [(&str, &str); 27] = [
     ("BIGINT", "2::BIGINT"), ("BOOLEAN", "TRUE"), ("BYTEA", "'\\x00'::BYTEA"),
     ("DATE", "DATE '2024-01-01'"), ("DOUBLE PRECISION", "2.5::DOUBLE PRECISION"),
     ("INTEGER", "1"), ("INTEGER[]", "ARRAY[1]"), ("INTERVAL", "INTERVAL '1 day'"),
     ("JSONB", "'{}'::JSONB"), ("NUMERIC(10, 2)", "1.5"), ("REAL", "1.5::REAL"),
     ("SMALLINT", "3::SMALLINT"), ("TEXT", "'a'"), ("TEXT[]", "ARRAY['a']"),
     ("TIMESTAMP", "TIMESTAMP '2024-01-01 00:00:00'"), ("TIMESTAMPTZ", "now()"),
-    ("UUID", "gen_random_uuid()"), ("VARCHAR(20)", "'b'::VARCHAR(20)"),
+    ("UUID", "gen_random_uuid()"), ("VARCHAR(20)", "'b'::VARCHAR(20)"), ("CHAR(3)", "'c'::CHAR(3)"),
     ("JSON", "'[1]'::JSON"), ("INT4RANGE", "'[1,3)'::INT4RANGE"), ("BIT(3)", "B'101'"),
     ("POINT", "POINT(1, 2)"), ("INTEGER[][]", "ARRAY[[1, 2], [3, 4]]"), ("INET", "'10.0.0.1'::INET"),
     ("TIME", "TIME '01:02:03'"), ("TSTZRANGE", "tstzrange(now(), NULL)"),
@@ -39,7 +39,7 @@ const NUMBERS: [&str; 7] = [
     "1.5",
     "1e3",
 ];
-const TEXT: [&str; 2] = ["TEXT", "VARCHAR(20)"];
+const TEXT: [&str; 3] = ["TEXT", "VARCHAR(20)", "CHAR(3)"];
 const TEMPORAL: [&str; 4] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ", "INTERVAL"];
 
 fn literal(kind: &str) -> &'static str {
