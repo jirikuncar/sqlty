@@ -25,7 +25,7 @@ gate() {
   local others missed
   others=$(grep -vx "$1" <<<"$crates" | paste -sd'|')
   missed=$(
-    (cd rust && cargo llvm-cov report --show-missing-lines --ignore-filename-regex "crates/($others)/") |
+    (cd rust && cargo llvm-cov report --show-missing-lines --ignore-filename-regex "crates/($others)/|crates/sqlty-pattern/") |
       tee /dev/stderr |
       awk '/^Uncovered Lines:/ { listed = 1; next } listed && /: / {
         sub(/^[^:]*: /, "")

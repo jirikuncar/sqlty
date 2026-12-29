@@ -11,15 +11,15 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-use regex::Regex;
 use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
 use sqlty_drivers::Placeholders;
 use sqlty_sql::analyzer::{self, Nullability, SchemaData};
 use sqlty_sql::placeholders::percent_placeholders_in;
 use sqlty_sql::Dialect;
+use sqlty_sql::{pattern, Pattern};
 
 use crate::analyses::Analyses;
 use crate::calls::{helper_calls_in, is_marked, runs_helper_query, Call, Reader};
@@ -172,10 +172,10 @@ type Span = (usize, usize);
 type Unread = (String, usize, Option<Span>);
 
 fn may_need_lexing(text: &str, wrapper: &str) -> bool {
-    static MARKER: LazyLock<Regex> = LazyLock::new(|| {
-        let gap = r#"(?:[\s\x1c-\x1f"'rRuU]|#[^\n]*\n)*"#;
-        sqlty_sql::regex(&format!("(?i)-{gap}-{gap}s{gap}q{gap}l"))
-    });
+    static MARKER: Pattern = pattern!(
+        r"(?i)-{gap}-{gap}s{gap}q{gap}l",
+        gap = r#"(?:[\s\x1c-\x1f"'rRuU]|#[^\n]*\n)*"#
+    );
     text.contains(&format!("{wrapper}[")) || text.contains("UNTYPED") || MARKER.is_match(text)
 }
 
@@ -1215,7 +1215,7 @@ impl<'a> Module<'a, '_> {
     }
 
     fn unparsed(&mut self) {
-        static FORMAT_FIELD: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"\{\w*\}"));
+        static FORMAT_FIELD: Pattern = pattern!(r"\{\w*\}");
         if !self.enabled(Rule::UnparsedQuery) {
             return;
         }

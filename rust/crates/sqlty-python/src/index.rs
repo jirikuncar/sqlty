@@ -11,6 +11,7 @@ use rayon::prelude::*;
 use regex::Regex;
 use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
 use sqlty_sql::analyzer::TypeOverrides;
+use sqlty_sql::{pattern, Pattern, Words};
 
 use crate::frozen::Table;
 use crate::helper_defs::{
@@ -135,9 +136,8 @@ impl Module {
 const STACK_RED_ZONE: usize = 2 << 20;
 const STACK_SEGMENT: usize = 16 << 20;
 
-static IMPORT_AS: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
-    sqlty_sql::regex(r"\bimport\b(?:[^\n;#(\\]|\\\r?\n|\((?:[^)#]|#[^\n]*)*)*?\bas\b")
-});
+static IMPORT_AS: Pattern =
+    pattern!(r"\bimport\b(?:[^\n;#(\\]|\\\r?\n|\((?:[^)#]|#[^\n]*)*)*?\bas\b");
 
 type Sources = HashMap<Arc<str>, Arc<Module>>;
 
@@ -218,7 +218,7 @@ pub struct HelperIndex {
     read: Arc<Mutex<Read>>,
     names: Arc<HashSet<String>>,
     pattern: Option<Regex>,
-    words: Option<Arc<Regex>>,
+    words: Arc<Words>,
 }
 
 /// Whether a module of `text` may define helpers; no other is read for them.
@@ -233,21 +233,16 @@ pub fn helpers_of(source: &Source) -> Dict<Helper> {
 }
 
 fn alternation(names: &HashSet<String>) -> Option<Regex> {
-    let escaped = escaped(names);
+    let escaped: Vec<String> = sorted(names).into_iter().map(regex::escape).collect();
     (!escaped.is_empty())
         .then(|| Regex::new(&escaped.join("|")).ok())
         .flatten()
 }
 
-fn words(names: &HashSet<String>) -> Option<Arc<Regex>> {
-    let pattern = format!(r"\b(?:{})\b", escaped(names).join("|"));
-    Regex::new(&pattern).ok().map(Arc::new)
-}
-
-fn escaped(names: &HashSet<String>) -> Vec<String> {
-    let mut sorted: Vec<&String> = names.iter().collect();
-    sorted.sort();
-    sorted.iter().map(|name| regex::escape(name)).collect()
+fn sorted(names: &HashSet<String>) -> Vec<&str> {
+    let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    sorted
 }
 
 /// An index being filled.
@@ -488,11 +483,13 @@ impl Builder {
             .collect();
         let mut names = names;
         let mut added = names.clone();
-        for _ in 0..8 {
+        let defined = (names.len(), alternation(&names));
+        for round in 0..8 {
             if added.is_empty() {
                 break;
             }
-            let named = alternation(&added);
+            let aliased = (round > 0).then(|| alternation(&added));
+            let named = aliased.as_ref().unwrap_or(&defined.1);
             let mut renamed = HashSet::new();
             let aliases = |known: &&Arc<Module>| {
                 known.imports_as()
@@ -538,8 +535,11 @@ impl Builder {
                 if let Some(under) = &self.under {
                     names.extend(HashSet::clone(&under.names));
                 }
-                let pattern = alternation(&names);
-                let words = words(&names);
+                let pattern = match defined {
+                    (count, pattern) if count == names.len() => pattern,
+                    _ => alternation(&names),
+                };
+                let words = Arc::new(Words::new(sorted(&names)));
                 (Arc::new(names), pattern, words)
             }
         };
@@ -633,8 +633,8 @@ impl HelperIndex {
         &self.names
     }
 
-    pub(crate) fn words(&self) -> Option<Arc<Regex>> {
-        self.words.clone()
+    pub(crate) fn words(&self) -> Arc<Words> {
+        Arc::clone(&self.words)
     }
 
     /// Whether `text` contains the name of some helper, so it may call one.

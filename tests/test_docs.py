@@ -659,9 +659,9 @@ def test_comparison_page_is_verified_and_has_search_metadata(page: Path) -> None
 
 def test_bump_version_writes_every_place(tmp_path: Path) -> None:
     places = {
-        "rust/Cargo.toml": 10,
+        "rust/Cargo.toml": 11,
         "rust/fuzz/Cargo.toml": 4,
-        "rust/Cargo.lock": 13,
+        "rust/Cargo.lock": 14,
         ".claude-plugin/plugin.json": 1,
         ".claude-plugin/marketplace.json": 2,
         ".codex-plugin/plugin.json": 1,
