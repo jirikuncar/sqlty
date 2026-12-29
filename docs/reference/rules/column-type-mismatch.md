@@ -85,3 +85,37 @@ class User(NamedTuple):
 q = SQL[User]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
 # error:
 ```
+
+With [`driver`](../configuration.md#driver), a column the driver loads as its own class,
+such as psycopg's `Range`, needs a field of that class:
+
+```toml
+[tool.sqlty]
+driver = "psycopg"
+```
+
+```python
+from typing import TypedDict
+
+from psycopg.types.range import Range
+
+from sqlty import SQL
+
+
+class Seats(TypedDict):
+    seats: Range[int]
+
+
+class Count(TypedDict):
+    seats: int
+
+
+q = SQL[Seats]("--sql\nSELECT int4range(1, 5) AS seats")
+# error: [column-type-mismatch] "Count.seats is int but query column 'seats' infers psycopg.types.range.Range[int]"
+n = SQL[Count]("--sql\nSELECT int4range(1, 5) AS seats")
+```
+
+The element type of the field's class is not compared. asyncpg's `Point`, `Line`,
+`LineSegment`, `Box` and `Circle` also fit a `tuple`, and a Pydantic model that is not strict
+reads those, `Path`, `Polygon`, `BitString` and psycopg's `Multirange` into a `list`, `tuple`,
+`set` or `frozenset`.

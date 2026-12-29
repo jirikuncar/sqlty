@@ -67,6 +67,51 @@ SELECT array_agg(flags) AS f, array_agg(at) AS p, array_agg(doc) AS d FROM shape
 -- columns: d: list[str] | None (ARRAY<JSONB>)
 ```
 
+## A field of another type cannot hold asyncpg's classes
+
+`Point`, `Line`, `LineSegment`, `Box` and `Circle` are tuples; `Path`, `Polygon`, `Range` and
+`BitString` are not.
+
+```python
+from typing import Any, TypedDict
+from pydantic import BaseModel
+from sqlty import SQL
+
+class Tuples(TypedDict):
+    a: tuple[float, float]
+    b: tuple[float, float, float]
+    c: tuple[Any, Any]
+    d: tuple[Any, Any]
+    e: tuple[Any, float]
+
+class Wrong(TypedDict):
+    a: str
+    b: tuple[Any, ...]
+    c: tuple[Any, ...]
+    d: int
+    e: str
+
+class Lists(BaseModel):
+    a: list[float]
+    b: list[Any]
+    c: tuple[Any, ...]
+    d: list[int]
+
+class Bounds(BaseModel):
+    a: list[Any]
+
+q = SQL[Tuples]("--sql\nSELECT '(1,2)'::point AS a, '{1,2,3}'::line AS b, '[(1,2),(3,4)]'::lseg AS c, '(1,2),(3,4)'::box AS d, '<(1,2),3>'::circle AS e")
+# error: [column-type-mismatch] "Wrong.a is str but query column 'a' infers asyncpg.Point"
+# error: [column-type-mismatch] "Wrong.b is tuple[Any, ...] but query column 'b' infers asyncpg.Path"
+# error: [column-type-mismatch] "Wrong.c is tuple[Any, ...] but query column 'c' infers asyncpg.Polygon"
+# error: [column-type-mismatch] "Wrong.d is int but query column 'd' infers asyncpg.BitString"
+# error: [column-type-mismatch] "Wrong.e is str but query column 'e' infers asyncpg.Range[int]"
+w = SQL[Wrong]("--sql\nSELECT '(1,2)'::point AS a, '((1,2))'::path AS b, '((1,2))'::polygon AS c, '101'::bit(3) AS d, int4range(1, 2) AS e")
+p = SQL[Lists]("--sql\nSELECT '(1,2)'::point AS a, '((1,2))'::path AS b, '((1,2))'::polygon AS c, '101'::bit(3) AS d")
+# error: [column-type-mismatch] "Bounds.a is list[Any] but query column 'a' infers asyncpg.Range[int]"
+r = SQL[Bounds]("--sql\nSELECT int4range(1, 2) AS a")
+```
+
 ## A column typed by name keeps its type
 
 ```toml

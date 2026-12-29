@@ -227,6 +227,10 @@ struct Values {
     classes: toml::Table,
     otherwise: Option<String>,
     #[serde(default)]
+    tuples: Vec<String>,
+    #[serde(default)]
+    sequences: Vec<String>,
+    #[serde(default)]
     baseline: bool,
 }
 
@@ -370,6 +374,14 @@ fn check_values(values: &Entry<Values>, lists: bool) -> Result<(), String> {
     }
     if let Some((class, _)) = values.classes.iter().find(|(_, host)| !host.is_str()) {
         return Err(format!("{id}: classes.{class} is not a string"));
+    }
+    let read = |class: &str| {
+        let mut hosts = values.reads.values().filter_map(toml::Value::as_str);
+        hosts.any(|host| host.split('[').next() == Some(class))
+    };
+    let mut collections = values.tuples.iter().chain(&values.sequences);
+    if let Some(class) = collections.find(|class| !read(class)) {
+        return Err(format!("{id}: reads names no {class}"));
     }
     Ok(())
 }
@@ -585,12 +597,14 @@ fn generate(drivers: &[Parsed]) -> String {
                 .collect();
             let _ = writeln!(
                 out,
-                "            Values {{ id: {:?}, reads: &{}, arrays: &{}, binds: &{}, classes: &{classes:?}, otherwise: {:?}, baseline: {} }},",
+                "            Values {{ id: {:?}, reads: &{}, arrays: &{}, binds: &{}, classes: &{classes:?}, otherwise: {:?}, tuples: &{:?}, sequences: &{:?}, baseline: {} }},",
                 values.source.id,
                 slices(&table(&values.reads)),
                 slices(&table(&values.arrays)),
                 slices(&table(&values.binds)),
                 values.otherwise,
+                values.tuples,
+                values.sequences,
                 values.baseline,
             );
         }
