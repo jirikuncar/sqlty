@@ -157,6 +157,16 @@ nothing. A star in `EXISTS`, `IN`, a scalar subquery, the source of an `INSERT`,
 `(row).*` MUST NOT be reported. The cost MUST stay linear in the query.
 Verified by: tests/mdtest/check/star_expansion.md, tests/mdtest/queries/named_queries.md, rust/crates/sqlty-sql/tests/api.rs
 
+r[diagnostics.rules.nullable-write]
+`nullable-write` MUST judge each written value, not the `FROM` it is read from. A NULL that
+only a parameter can bring, through any number of CTEs, derived tables, `VALUES` lists, table
+functions and expressions, MUST NOT be reported: the host compares the argument's type
+(`r[hosts.python.sql.argument-none]`). A NULL that the query brings whatever the arguments are,
+from a nullable column, the nullable side of an outer join or a subquery without a row, MUST be
+reported, also when the query has parameters elsewhere. A written value that itself holds a
+parameter is not judged. The type of a returned column does not change.
+Verified by: tests/mdtest/check/null_writes.md
+
 r[diagnostics.rules.untyped-complete]
 With the first six Name rules enabled and a schema configured, a result column MUST NOT
 be left untyped without a diagnostic that says why, and an expression column the driver or

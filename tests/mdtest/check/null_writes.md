@@ -85,6 +85,75 @@ a = "--sql\nINSERT INTO person (id, first_name) SELECT 21, 'a' UNION ALL SELECT 
 b = "--sql\nINSERT INTO person (id, first_name) SELECT id + 200, name FROM pet UNION SELECT id + 300, name FROM pet"
 ```
 
+## A parameter behind a CTE or a derived table
+
+Only the parameter can bring the NULL, so the caller's types tell.
+
+```python
+# error:
+unnested = "--sql\nWITH s AS (SELECT i.id, i.name FROM unnest(%s::int[], %s::text[]) AS i(id, name)) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id"
+derived = "--sql\nUPDATE person p SET first_name = s.name FROM (SELECT i.id, i.name FROM unnest(%s::int[], %s::text[]) AS i(id, name)) s WHERE p.id = s.id"
+values = "--sql\nWITH s(id, name) AS (VALUES (%s::int, %s::text)) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id"
+selected = "--sql\nWITH s AS (SELECT %s::int AS id, %s::text AS name) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id"
+named = "--sql\nWITH s AS (SELECT %(id)s::int AS id, %(name)s::text AS name) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id"
+recordset = "--sql\nWITH s AS (SELECT * FROM jsonb_to_recordset(%s::jsonb) AS r(id int, name text)) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id"
+document = "--sql\nWITH d AS (SELECT %s::jsonb AS doc) UPDATE person p SET first_name = r.name FROM d, jsonb_to_recordset(d.doc) AS r(id int, name text) WHERE p.id = r.id"
+member = "--sql\nWITH d AS (SELECT %s::jsonb AS doc) UPDATE person p SET first_name = d.doc->>'name' FROM d WHERE p.id = 1"
+elements = "--sql\nWITH s AS (SELECT unnest(%s::int[]) AS id, unnest(%s::text[]) AS name) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id"
+inserted = "--sql\nWITH s AS (SELECT i.id, i.name FROM unnest(%s::int[], %s::text[]) AS i(id, name)) INSERT INTO person (id, first_name) SELECT id, name FROM s"
+starred = "--sql\nWITH s AS (SELECT * FROM unnest(%s::int[], %s::text[]) AS i(id, name)) INSERT INTO person (id, first_name) SELECT * FROM s"
+merged = "--sql\nWITH s AS (SELECT i.id, i.name FROM unnest(%s::int[], %s::text[]) AS i(id, name)) MERGE INTO person p USING s ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = s.name WHEN NOT MATCHED THEN INSERT (id, first_name) VALUES (s.id, s.name)"
+chained = "--sql\nWITH s AS (SELECT i.id, i.name FROM unnest(%s::int[], %s::text[]) AS i(id, name)), t AS (SELECT id, upper(name) AS name FROM s UNION ALL SELECT id, name FROM pet) UPDATE person p SET first_name = t.name FROM t WHERE p.id = t.id"
+```
+
+A NULL from elsewhere is reported, whatever the parameters are.
+
+```python
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `s.nickname` can be NULL"
+column = "--sql\nWITH s AS (SELECT id, nickname FROM person WHERE id = %s) UPDATE person p SET first_name = s.nickname FROM s WHERE p.id = s.id"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `s.nickname` can be NULL"
+derived = "--sql\nUPDATE person p SET first_name = s.nickname FROM (SELECT id, nickname FROM person WHERE id = %s) s WHERE p.id = s.id"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `s.name` can be NULL"
+joined = "--sql\nWITH s AS (SELECT q.id, i.name FROM person q LEFT JOIN unnest(%s::int[], %s::text[]) AS i(id, name) ON i.id = q.id) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `i.name` can be NULL"
+direct_join = "--sql\nINSERT INTO person (id, first_name) SELECT q.id + 100, i.name FROM person q LEFT JOIN unnest(%s::int[], %s::text[]) AS i(id, name) ON i.id = q.id"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `s.name` can be NULL"
+concatenated = "--sql\nWITH s AS (SELECT id, nickname || %s AS name FROM person) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `s.tag` can be NULL"
+subquery = "--sql\nWITH s AS (SELECT (SELECT tag FROM pet WHERE id = %s) AS tag) UPDATE person p SET first_name = s.tag FROM s WHERE p.id = 1"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `(SELECT s.name FROM s WHERE s.id = person.id)` can be NULL"
+missing = "--sql\nWITH s AS (SELECT i.id, i.name FROM unnest(%s::int[], %s::text[]) AS i(id, name)) UPDATE person SET first_name = (SELECT s.name FROM s WHERE s.id = person.id) WHERE id = 1"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `t.name` can be NULL"
+united = "--sql\nWITH s AS (SELECT %s::int AS id, %s::text AS name), t AS (SELECT id, name FROM s UNION ALL SELECT id, tag FROM pet) UPDATE person p SET first_name = t.name FROM t WHERE p.id = t.id"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `s.tag` can be NULL"
+one_of_two = "--sql\nWITH s AS (SELECT p.id, p.tag, i.name FROM pet p, unnest(%s::text[]) AS i(name)) UPDATE person p SET first_name = s.tag, nickname = s.name FROM s WHERE p.id = s.id"
+```
+
+The rows a write returns keep their types.
+
+```python
+from sqlty import SQL
+
+# error: [nullable-mismatch]
+returned = SQL[tuple[str]]("--sql\nWITH s AS (SELECT %s::int AS id, %s::text AS name) UPDATE person p SET first_name = s.name FROM s WHERE p.id = s.id RETURNING s.name")
+```
+
+## A subquery that always finds a row, and a spelled-out array
+
+```python
+# error:
+aggregate = "--sql\nWITH s AS (SELECT coalesce(max(name), 'x') AS r FROM pet) UPDATE person SET first_name = (SELECT r FROM s) WHERE id = %s"
+constant = "--sql\nWITH s AS (SELECT 'x' AS r) UPDATE person SET first_name = (SELECT r FROM s) WHERE id = %s"
+literal = "--sql\nUPDATE person SET first_name = n FROM unnest(ARRAY['a']) AS n WHERE id = %s"
+
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `(SELECT r FROM s)` can be NULL"
+no_row = "--sql\nWITH s AS (SELECT name AS r FROM pet WHERE id = 5) UPDATE person SET first_name = (SELECT r FROM s) WHERE id = %s"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `(SELECT r FROM s)` can be NULL"
+null_row = "--sql\nWITH s AS (SELECT max(name) AS r FROM pet) UPDATE person SET first_name = (SELECT r FROM s) WHERE id = %s"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `n` can be NULL"
+null_element = "--sql\nUPDATE person SET first_name = n FROM unnest(ARRAY['a', NULL]) AS n WHERE id = %s"
+```
+
 ## A BEFORE trigger may fill the value
 
 `schema.sql`:

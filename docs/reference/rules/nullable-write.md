@@ -19,9 +19,10 @@ checks the same statements as [`null-write`](null-write.md), which reports a lit
 `NULL`. A condition that rules NULL out is taken into account: a `WHERE`, the `AND` of
 a `MERGE` clause and the earlier clauses of its kind, and
 `ON CONFLICT DO UPDATE SET col = EXCLUDED.col` follows the value the INSERT proposed.
-A parameter's nullability, also through a VALUES list or `unnest` it fills, is not
-known here: `sqlty check` compares the Python type of the argument with the column (see
-[`params-type-mismatch`](params-type-mismatch.md)).
+A parameter's nullability, also through a VALUES list, `unnest`, CTE or derived table it
+fills, is not known here: `sqlty check` compares the Python type of the argument with the
+column (see [`params-type-mismatch`](params-type-mismatch.md)). A nullable column or a
+`LEFT JOIN` next to the parameter is still reported.
 
 <!-- generated:patterns -->
 ## What it matches

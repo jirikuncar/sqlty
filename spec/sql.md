@@ -359,6 +359,21 @@ Nullability facts MUST be keyed by the resolved identity of a column, never its 
 facts about expressions MUST be dropped when entering a nested `SELECT`.
 Verified by: tests/mdtest/nullability/narrowing.md
 
+r[sql.nullability.one-row]
+A scalar subquery MUST take the nullability of its column when its query always returns a row:
+an aggregate without `GROUP BY` or `HAVING`, a `SELECT` without `FROM` or `WHERE`, or a `SELECT`
+without `WHERE`, `GROUP BY` or `HAVING` from a single CTE or derived table that always returns
+one by the same test. A `LIMIT`, `OFFSET` or `FETCH`, a set-returning function in the select
+list, a recursive CTE and any other query MUST count as able to return no row.
+Verified by: tests/mdtest/nullability/one_row_subqueries.md
+
+r[sql.nullability.unnest]
+In PostgreSQL, `unnest` of an array constructor MUST give a column that is NULL only when one of
+the elements, in every dimension, can be. In `FROM`, several arrays MUST all be constructors of
+equal length for that, since PostgreSQL pads the shorter ones with NULL; elements that are
+arrays built elsewhere and every other array MUST stay nullable.
+Verified by: tests/mdtest/postgres/set_returning_functions.md
+
 r[sql.nullability.json-null]
 A JSON extraction that may yield a JSON null MUST be nullable even under `IS NOT NULL`.
 Verified by: tests/mdtest/postgres/json_typing.md
