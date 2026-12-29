@@ -82,7 +82,7 @@ field (`column-name-mismatch`) of a type and nullability that reads it
 number of columns (`column-count-mismatch`). `redundant-optional` MUST NOT be reported,
 since one struct may serve several queries. Without a schema, or when the query's columns
 are unknown, the destination MUST NOT be judged.
-Verified by: go/analyzer/testdata/plain/plain.go, go/analyzer/testdata/prepared/prepared.go, go/analyzer/testdata/noschema/noschema.go, rust/crates/sqlty-wasm/tests/declared.rs
+Verified by: go/analyzer/testdata/plain/plain.go, go/analyzer/testdata/prepared/prepared.go, go/analyzer/testdata/noschema/noschema.go, go/analyzer/testdata/graph/graph.go, rust/crates/sqlty-wasm/tests/declared.rs
 
 r[hosts.go.prepared]
 A statement prepared from a constant query or a `SQL[R, P]`, called directly or held in a

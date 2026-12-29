@@ -23,7 +23,7 @@ func withoutFacts() *analysis.Analyzer {
 }
 
 func TestAnalyzer(t *testing.T) {
-	results := analysistest.Run(t, analysistest.TestData(), withoutFacts(), "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb", "./sqlxscany", "./sqlxscany/remapped", "./sqlxscany/sqlitenamed", "./helpers", "./plain", "./functions", "./named", "./prepared", "./in", "./mappers/upper", "./mappers/exact", "./mappers/global", "./mappers/jsontag", "./mappers/unknown", "./mappers/conflict", "./mappers/constructor", "./mappers/scany")
+	results := analysistest.Run(t, analysistest.TestData(), withoutFacts(), "./clean", "./broken", "./crlf", "./ignored", "./noschema", "./cgo", "./dynamic", "./overrides", "./databasesql", "./mysql", "./sqlite", "./duckdb", "./sqlxscany", "./sqlxscany/remapped", "./sqlxscany/sqlitenamed", "./helpers", "./plain", "./graph", "./functions", "./named", "./prepared", "./in", "./mappers/upper", "./mappers/exact", "./mappers/global", "./mappers/jsontag", "./mappers/unknown", "./mappers/conflict", "./mappers/constructor", "./mappers/scany")
 	called := map[string]bool{}
 	for _, result := range results {
 		for _, file := range result.Pass.Files {
