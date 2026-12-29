@@ -301,21 +301,20 @@ impl Builder {
         if let Some(tree) = self.tree.take() {
             self.added.clone_from(&tree.sources);
         }
-        self.added.insert(Arc::from(module), Arc::clone(&source));
-        if found.is_empty() {
-            return false;
+        if !found.is_empty() {
+            let known = self.helpers_mut(module.to_string());
+            for (name, helper) in found.iter() {
+                known.insert(
+                    name,
+                    Helper {
+                        returned: helper.returned.clone().defined_in(&source),
+                        ..helper.clone()
+                    },
+                );
+            }
         }
-        let known = self.helpers_mut(module.to_string());
-        for (name, helper) in found.iter() {
-            known.insert(
-                name,
-                Helper {
-                    returned: helper.returned.clone().defined_in(&source),
-                    ..helper.clone()
-                },
-            );
-        }
-        true
+        self.added.insert(Arc::from(module), source);
+        !found.is_empty()
     }
 
     /// `HelperIndex.register`: `import_path` (`pkg.mod.func` or `pkg.mod.Class.method`) as

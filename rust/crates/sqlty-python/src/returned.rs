@@ -1,7 +1,7 @@
 use std::ops::BitOr;
 use std::sync::Arc;
 
-use ruff_python_ast::{Expr, Operator};
+use ruff_python_ast::{Expr, ExprStringLiteral, ExprSubscript, Operator};
 
 use crate::index::Module;
 use crate::scopes::dotted;
@@ -104,50 +104,43 @@ struct Reader<'i> {
 }
 
 impl Reader<'_> {
+    fn spend(&mut self, parts: usize) -> bool {
+        let left = self.left.checked_sub(parts);
+        self.left = left.unwrap_or_default();
+        left.is_some()
+    }
+
+    fn quoted(&mut self, text: &ExprStringLiteral) -> Option<Expr> {
+        let text = text.value.to_str().trim();
+        let parsed = (self.spend(text.len())).then(|| crate::parse::expression(text))??;
+        Some(*parsed.into_syntax().body)
+    }
+
     fn all(&mut self, items: &[Expr], source: &Source, bound: &[Bound<'_>]) -> Held {
-        (items.iter()).fold(Held::default(), |held, item| {
+        (items.iter().take(self.left)).fold(Held::default(), |held, item| {
             held | self.read(item, source, bound)
         })
     }
 
     #[recursive::recursive]
     fn read(&mut self, expr: &Expr, source: &Source, bound: &[Bound<'_>]) -> Held {
-        let Some(left) = self.left.checked_sub(1) else {
+        if !self.spend(1) {
             return Held::default();
-        };
-        self.left = left;
+        }
         match expr {
             Expr::NoneLiteral(_) => Held::NONE,
-            Expr::StringLiteral(text) => {
-                let parsed = text.value.to_str().trim();
-                crate::parse::expression(parsed).map_or_else(Held::default, |parsed| {
-                    self.read(&parsed.syntax().body, source, bound)
-                })
-            }
+            Expr::StringLiteral(text) => (self.quoted(text))
+                .map_or_else(Held::default, |inner| self.read(&inner, source, bound)),
             Expr::BinOp(op) if op.op == Operator::BitOr => {
                 self.read(&op.left, source, bound) | self.read(&op.right, source, bound)
             }
             Expr::Name(_) | Expr::Attribute(_) => self.named(expr, &[], source, bound),
-            Expr::Subscript(sub) => self.subscript(&sub.value, &sub.slice, source, bound),
+            Expr::Subscript(sub) => match type_args(sub, source) {
+                (Some("Optional"), items) => Held::NONE | self.all(items, source, bound),
+                (Some("Union" | "Annotated" | "Literal"), items) => self.all(items, source, bound),
+                (_, items) => self.named(&sub.value, items, source, bound),
+            },
             _ => Held::default(),
-        }
-    }
-
-    fn subscript(
-        &mut self,
-        value: &Expr,
-        slice: &Expr,
-        source: &Source,
-        bound: &[Bound<'_>],
-    ) -> Held {
-        let items = slice_items(slice);
-        let name = get_name(value).map(|name| source.aliases.get(name).map_or(name, |at| at));
-        match name {
-            Some("Literal") => Held::default(),
-            Some("Optional") => Held::NONE | self.all(items, source, bound),
-            Some("Union") => self.all(items, source, bound),
-            Some("Annotated") => self.all(items.get(..1).unwrap_or_default(), source, bound),
-            _ => self.named(value, items, source, bound),
         }
     }
 
@@ -156,18 +149,67 @@ impl Reader<'_> {
         if let Some((_, held)) = bound.iter().find(|(param, _)| *param == name) {
             return *held;
         }
-        let args: Vec<Held> = (args.iter())
+        let args: Vec<Held> = (args.iter().take(self.left))
             .map(|arg| self.read(arg, source, bound))
             .collect();
-        let inside = (args.iter()).fold(Held::default(), |held, arg| held | arg.inside());
         let alias = (source.alias(&name).map(|alias| (source, alias)))
             .or_else(|| self.index?.alias(source, &name));
         let Some((at, (params, value))) =
             alias.and_then(|(at, alias)| Some((at, at.alias_value(alias)?)))
         else {
-            return inside;
+            return (args.iter()).fold(Held::default(), |held, arg| held | arg.inside());
         };
-        let bound: Vec<Bound<'_>> = params.into_iter().zip(args).collect();
-        inside | self.read(value, at, &bound)
+        let params = params.unwrap_or_else(|| {
+            let mut found = Vec::new();
+            if !args.is_empty() {
+                self.type_vars(value, at, &mut found);
+            }
+            found
+        });
+        let bound: Vec<Bound<'_>> = params.iter().map(String::as_str).zip(args).collect();
+        self.read(value, at, &bound)
     }
+
+    #[recursive::recursive]
+    fn type_vars(&mut self, expr: &Expr, source: &Source, found: &mut Vec<String>) {
+        if !self.spend(1) {
+            return;
+        }
+        let items = match expr {
+            Expr::Name(name) => {
+                let name = name.id.as_str();
+                if source.is_type_var(name) && !found.iter().any(|known| known == name) {
+                    found.push(name.to_string());
+                }
+                return;
+            }
+            Expr::StringLiteral(text) => {
+                if let Some(inner) = self.quoted(text) {
+                    self.type_vars(&inner, source, found);
+                }
+                return;
+            }
+            Expr::BinOp(op) => {
+                self.type_vars(&op.left, source, found);
+                return self.type_vars(&op.right, source, found);
+            }
+            Expr::Subscript(sub) => type_args(sub, source).1,
+            Expr::List(list) => &list.elts,
+            _ => return,
+        };
+        for item in items.iter().take(self.left) {
+            self.type_vars(item, source, found);
+        }
+    }
+}
+
+fn type_args<'e>(sub: &'e ExprSubscript, source: &'e Source) -> (Option<&'e str>, &'e [Expr]) {
+    let items = slice_items(&sub.slice);
+    let name = get_name(&sub.value).map(|name| source.aliases.get(name).map_or(name, |at| at));
+    let read = match name {
+        Some("Literal") => 0,
+        Some("Annotated") => 1,
+        _ => items.len(),
+    };
+    (name, items.get(..read).unwrap_or_default())
 }

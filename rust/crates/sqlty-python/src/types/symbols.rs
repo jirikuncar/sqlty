@@ -251,21 +251,24 @@ impl Source {
         }
     }
 
-    pub(crate) fn alias_value<'s>(&'s self, alias: &'s Stmt) -> Option<(Vec<&'s str>, &'s Expr)> {
-        if let Some(params) = alias
-            .as_type_alias_stmt()
-            .and_then(|node| node.type_params.as_deref())
-        {
-            let names = params.iter().map(|param| param.name().as_str()).collect();
-            return Some((names, &alias.as_type_alias_stmt()?.value));
+    pub(crate) fn alias_value<'s>(
+        &'s self,
+        alias: &'s Stmt,
+    ) -> Option<(Option<Vec<String>>, &'s Expr)> {
+        let generic = (alias.as_type_alias_stmt())
+            .and_then(|node| Some((node.type_params.as_deref()?, &node.value)));
+        if let Some((params, value)) = generic {
+            let names: Option<Vec<String>> = (params.iter())
+                .map(|param| Some(param.as_type_var()?.name.to_string()))
+                .collect();
+            return Some((Some(names?), value));
         }
-        let (_, value) = type_alias(alias, &self.aliases)?;
-        let mut params = TypeVars {
-            source: self,
-            found: Vec::new(),
-        };
-        params.visit_expr(value);
-        Some((params.found, value))
+        type_alias(alias, &self.aliases).map(|(_, value)| (None, value))
+    }
+
+    pub(crate) fn is_type_var(&self, name: &str) -> bool {
+        (self.constant(name).and_then(Expr::as_call_expr))
+            .is_some_and(|call| is_name(&call.func, "TypeVar", &self.aliases))
     }
 
     /// The `typing` member `expr` names, if any.
@@ -572,27 +575,6 @@ fn module_types(body: &[Stmt], aliases: &TypingAliases, imports: &Table) -> Hash
     }
     found.retain(|name, _| once(name));
     found
-}
-
-struct TypeVars<'s> {
-    source: &'s Source,
-    found: Vec<&'s str>,
-}
-
-impl<'s> Visitor<'s> for TypeVars<'s> {
-    #[recursive::recursive]
-    fn visit_expr(&mut self, expr: &'s Expr) {
-        if let Expr::Name(name) = expr {
-            let name = name.id.as_str();
-            let value = self.source.constant(name).and_then(Expr::as_call_expr);
-            if value.is_some_and(|call| is_name(&call.func, "TypeVar", &self.source.aliases))
-                && !self.found.contains(&name)
-            {
-                self.found.push(name);
-            }
-        }
-        walk_expr(self, expr);
-    }
 }
 
 fn type_alias<'a>(stmt: &'a Stmt, aliases: &TypingAliases) -> Option<(&'a str, &'a Expr)> {
