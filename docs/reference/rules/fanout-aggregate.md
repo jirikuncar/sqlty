@@ -106,9 +106,11 @@ then reaches what is to-one from the outer table. A `LEFT JOIN` that matches the
 `ON` does not tie the earlier tables: it keeps their rows where the side is `NULL`.
 
 Such a side also repeats the rows of the outer table, as a plain `JOIN` of the table it selects from
-does, whether it selects a key or not. SQLTy does not report it when it has one row at most, when it
-uses `DISTINCT`, `GROUP BY` or `WITH`, or when a condition outside it, such as `cur.id = m.id`, binds
-one of its columns to a constant or to a table that the aggregated one is to-one toward.
+does, whether it selects a key or not. SQLTy does not report it when it has one row at most, also
+when a key equals an expression over the outer tables, when it uses `DISTINCT`, `GROUP BY`, `WITH`, or
+a `NATURAL`, `RIGHT`, `FULL` or parenthesized join, or when a condition outside it, such as
+`cur.id = m.id`, binds one of its columns to a constant or to a table that the aggregated one is
+to-one toward.
 
 A table's rows repeat when a table it reaches through to-one joins is joined to
 another one whose key the join does not match, but whose own join matches the

@@ -551,4 +551,19 @@ latest = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t LEFT JOIN LATER
 one_lang = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t CROSS JOIN LATERAL (SELECT i.lang, i.title FROM titles i WHERE i.team_id = t.id) l WHERE l.lang = 'en'")
 # error:
 distinct = SQL[tuple[int]]("--sql\nSELECT count(DISTINCT t.id) FROM teams t CROSS JOIN LATERAL (SELECT m.id FROM members m WHERE m.team_id = t.id) l")
+# error:
+computed = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t CROSS JOIN LATERAL (SELECT m.id FROM members m WHERE m.team_id = t.id AND m.id = abs(t.id)) l")
+# error:
+right = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t CROSS JOIN LATERAL (SELECT m.id FROM members m RIGHT JOIN badges b ON b.id = m.id WHERE m.team_id = t.id AND m.id = t.id) l")
+# error:
+bound = SQL[tuple[int]]("--sql\nSELECT count(t.id) FROM teams t CROSS JOIN LATERAL (SELECT i.lang, i.title FROM titles i WHERE i.team_id = t.id) l CROSS JOIN LATERAL (SELECT x.title FROM titles x WHERE x.team_id = t.id AND x.title = l.lang LIMIT 1) z")
+```
+
+A condition that only repeats the one inside the side does not hide that two branches multiply.
+
+```python
+from sqlty import SQL
+
+# error: [chasm-join] "teams joins badges and l one-to-many, so each row of one repeats once per row of the other"
+again = SQL[tuple[int]]("--sql\nSELECT count(*) FROM teams t JOIN badges b ON b.team_id = t.id JOIN LATERAL (SELECT x.id, x.team_id FROM members x WHERE x.team_id = t.id) l ON l.team_id = t.id")
 ```
