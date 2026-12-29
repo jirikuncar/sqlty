@@ -120,6 +120,31 @@ fn an_entry_types_a_long_chain_of_foreign_keys() {
 }
 
 #[test]
+fn an_entry_types_a_long_chain_of_referenced_columns() {
+    let types = [("t1999.a".to_string(), "app.Id".to_string())];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
+    let tables: String = (1..2000)
+        .map(|n| format!("CREATE TABLE t{n} (a INT REFERENCES t{} (a));", n - 1))
+        .rev()
+        .chain(["CREATE TABLE t0 (a INT NOT NULL);".to_string()])
+        .collect();
+    let schema = analyzer::load_schema_with_overrides(&tables, "postgres", overrides).0;
+    let found = analyzer::infer_type("--sql\nSELECT a FROM t0", "postgres", Some(&schema));
+    assert_eq!(found.as_deref(), Some("tuple[app.Id]"));
+}
+
+#[test]
+fn an_entry_types_nothing_through_a_table_the_schema_lacks() {
+    let types = [("a.x".to_string(), "app.Id".to_string())];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
+    let tables = "CREATE TABLE a (x INT NOT NULL REFERENCES gone (id));
+        CREATE TABLE b (y INT NOT NULL REFERENCES missing (id));";
+    let schema = analyzer::load_schema_with_overrides(tables, "postgres", overrides).0;
+    let found = analyzer::infer_type("--sql\nSELECT x, y FROM a, b", "postgres", Some(&schema));
+    assert_eq!(found.as_deref(), Some("tuple[app.Id, int]"));
+}
+
+#[test]
 fn type_overrides_name_their_modules() {
     let types = [
         ("DATE".to_string(), "pendulum.Date".to_string()),

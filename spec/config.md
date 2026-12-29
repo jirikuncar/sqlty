@@ -108,9 +108,19 @@ A `table.column` entry of `[types]` MUST also type each column whose foreign key
 that column, through any number of foreign keys, a composite key column by column. A column's
 own entry wins, then the entry nearest along its foreign keys; a cycle ends the search. This
 holds for every type an entry can name and in every host that reads `[types]`. The entries are
-followed once, when the schema loads, in time linear in its foreign keys, and only when
-`[types]` has a `table.column` entry.
+followed when the schema loads, in time linear in its foreign keys, and only when
+`[types]` has a `table.column` entry. Several entries may name the same type.
 Verified by: tests/mdtest/type_inference/type_overrides.md
+
+r[config.types.referenced]
+An entry on a foreign key column MUST also type the column it references, on through that
+column's own foreign key, and every other column that references one of these
+(`r[config.types.foreign-keys]`). It types only columns that `r[config.types.foreign-keys]`
+leaves without an entry; where several entries reach the same column, or name it twice, the
+first in the configuration wins. The entries of a file come before those of the file it extends,
+and a database's before the project's. A column that is alone its table's primary key MUST NOT pass its type to the
+column it references: it names a narrower entity, as `employees.id` does for `persons.id`.
+Verified by: tests/mdtest/type_inference/type_overrides.md, rust/crates/sqlty-project/tests/workspace.rs::the_entry_nearest_a_file_types_a_shared_column
 
 r[config.files.selection]
 Walking a directory MUST skip the default excludes (`.venv`, `.git`, `node_modules`, ...),

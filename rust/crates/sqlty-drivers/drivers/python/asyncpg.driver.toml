@@ -167,6 +167,8 @@ reference = "asyncpg documentation, Type Conversion: bit, varbit as asyncpg.BitS
 docs = "https://magicstack.github.io/asyncpg/current/usage.html#type-conversion"
 versions = ">=0.25"
 reasoning = "asyncpg loads bit strings and geometric types as its own classes and oid8 as int."
+tuples = ["asyncpg.Box", "asyncpg.Circle", "asyncpg.Line", "asyncpg.LineSegment", "asyncpg.Point"]
+sequences = ["asyncpg.BitString", "asyncpg.Path", "asyncpg.Polygon"]
 
 [values.reads]
 BIT = "asyncpg.BitString"

@@ -11,6 +11,25 @@ fn invalid(toml: &str) -> String {
 }
 
 #[test]
+fn settings_are_laid_on_others_entry_by_entry() {
+    let mut under: Table = "driver = 'psycopg'\n[types]\nDATE = 'str'\nUUID = 'str'\n\
+        [rules]\nselect-star = 'warn'\n[databases.a]\ndialect = 'mysql'"
+        .parse()
+        .unwrap();
+    let over = "driver = 'asyncpg'\n[types]\n't.id' = 'app.Id'\nUUID = 'app.Uuid'\n\
+        [rules]\nunknown-column = 'warn'\n[databases.b]\ndialect = 'sqlite'";
+    merge(&mut under, over.parse().unwrap());
+    let merged =
+        "driver = 'asyncpg'\n[types]\n't.id' = 'app.Id'\nUUID = 'app.Uuid'\nDATE = 'str'\n\
+        [rules]\nselect-star = 'warn'\nunknown-column = 'warn'\n\
+        [databases.a]\ndialect = 'mysql'\n[databases.b]\ndialect = 'sqlite'";
+    assert_eq!(
+        under.to_string(),
+        merged.parse::<Table>().unwrap().to_string()
+    );
+}
+
+#[test]
 fn a_rule_table_gives_its_severity_and_options() {
     let config = validate(
         "[rules]\nselect-star = 'error'\nmissing-lock-timeout = { max = '2s' }\n\

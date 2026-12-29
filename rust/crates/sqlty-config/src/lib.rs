@@ -543,6 +543,38 @@ fn check_rules(rules: &Value, key: &str, place: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The settings `over` laid on those of `under`, which they win over: the tables of
+/// `rules`, `types`, `deprecated-columns` and `databases` entry by entry, `types` with
+/// those of `over` first.
+///
+/// ```
+/// use sqlty_config::merge;
+///
+/// let mut under = "types = { DATE = 'str', UUID = 'str' }".parse().unwrap();
+/// merge(&mut under, "types = { 't.id' = 'app.Id', UUID = 'app.Uuid' }".parse().unwrap());
+/// let types = "types = { 't.id' = 'app.Id', UUID = 'app.Uuid', DATE = 'str' }";
+/// assert_eq!(under.to_string(), types.parse::<toml::Table>().unwrap().to_string());
+/// ```
+pub fn merge(under: &mut Table, over: Table) {
+    for (key, value) in over {
+        match (key.as_str(), under.get_mut(&key), value) {
+            ("rules", Some(Value::Table(under)), Value::Table(over)) => merge_rules(under, over),
+            ("types", Some(Value::Table(under)), Value::Table(mut over)) => {
+                for (name, python) in std::mem::take(under) {
+                    over.entry(name).or_insert(python);
+                }
+                *under = over;
+            }
+            ("deprecated-columns" | "databases", Some(Value::Table(under)), Value::Table(over)) => {
+                under.extend(over);
+            }
+            (_, _, value) => {
+                under.insert(key, value);
+            }
+        }
+    }
+}
+
 /// `over` merged into the `rules` table `under`, rule by rule: a severity, plain or in
 /// `severity`, keeps the options `under` gives the rule, and an option keeps its severity.
 ///

@@ -1,4 +1,5 @@
 use std::cell::{LazyCell, OnceCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::slice;
 
@@ -100,7 +101,9 @@ impl Analyzer<'_> {
         let tied_keys = LazyCell::new(|| {
             let mut keys = graph.keys.clone();
             for Tie { side, key, .. } in ties.iter() {
-                (keys.get_mut(*side).into_iter()).for_each(|own| *own = Some(vec![key.clone()]));
+                if let (Some(own), Some(key)) = (keys.get_mut(*side), key) {
+                    *own = Some(vec![key.clone()]);
+                }
             }
             keys
         });
@@ -465,6 +468,8 @@ struct Joins<'a> {
     reached: Vec<OnceCell<Closure>>,
     closures: Vec<OnceCell<Closure>>,
     fans: Vec<OnceCell<Vec<usize>>>,
+    lists: BTreeMap<usize, Vec<usize>>,
+    limits: BTreeMap<usize, Vec<&'a [usize]>>,
 }
 
 impl<'a> Joins<'a> {
@@ -486,6 +491,8 @@ impl<'a> Joins<'a> {
             reached: vec![OnceCell::new(); graph.keys.len()],
             closures: vec![OnceCell::new(); graph.keys.len()],
             fans: vec![OnceCell::new(); graph.keys.len()],
+            lists: BTreeMap::new(),
+            limits: BTreeMap::new(),
         };
         for column in &graph.fixed {
             joins.add_direct(&[], column);
@@ -498,10 +505,20 @@ impl<'a> Joins<'a> {
             (joins.neighbors.get_mut(*node).into_iter()).for_each(|near| near.extend(reads));
             joins.add(reads, *node, None);
         }
-        for Tie { side, tables, .. } in ties {
+        let single: BTreeSet<usize> = graph.sides.iter().map(|side| side.node).collect();
+        for Tie {
+            side,
+            tables,
+            is_list,
+            ..
+        } in ties
+        {
             for &table in tables {
                 joins.add(slice::from_ref(side), table, None);
+                let list = (*is_list && !single.contains(side)).then_some(*side);
+                joins.lists.entry(table).or_default().extend(list);
             }
+            joins.limits.insert(*side, Vec::new());
         }
         for near in &mut joins.neighbors {
             near.sort_unstable();
@@ -509,6 +526,18 @@ impl<'a> Joins<'a> {
         }
         for (sources, column) in &graph.computed {
             joins.add(sources, column.0, Some(&column.1));
+        }
+        for found in &joins.matches {
+            let limits = found.column.and_then(|_| joins.limits.get_mut(&found.node));
+            limits
+                .into_iter()
+                .for_each(|limits| limits.push(found.sources));
+        }
+        for Side { reads, .. } in graph.sides.iter().filter(|side| side.reads.len() > 1) {
+            for read in reads {
+                let limits = joins.limits.get_mut(read);
+                limits.into_iter().for_each(|limits| limits.push(reads));
+            }
         }
         joins.direct.sort_unstable();
         let mut bound: Vec<(usize, Option<&str>)> = (joins.matches.iter())
@@ -687,15 +716,27 @@ impl<'a> Joins<'a> {
         }
     }
 
+    fn repeats(&self, a: usize, b: usize) -> bool {
+        let Some(reached) = self.reached(a).filter(|_| !self.one(a, b)) else {
+            return false;
+        };
+        let is_bound = |node: &usize| *node == b || reached.nodes.contains(node);
+        let mut limits = self.limits.get(&b).into_iter().flatten();
+        !limits.any(|limit| limit.iter().all(is_bound))
+    }
+
+    fn lists(&self, a: usize) -> impl Iterator<Item = usize> + '_ {
+        self.lists.get(&a).into_iter().flatten().copied()
+    }
+
     fn multiplier<'t>(&self, a: usize, tied: &impl Fn() -> Option<&'t Joins<'t>>) -> Option<usize> {
         let closure = self.closure(a)?;
         let fans = |x: &usize| {
             let (x, fans) = (*x, self.fans(*x).iter().copied());
             fans.filter(move |y| !closure.nodes.contains(y) && self.many(x, *y))
         };
-        let first = closure.order.iter().flat_map(fans).next()?;
         let Some(tied) = tied() else {
-            return Some(first);
+            return closure.order.iter().flat_map(fans).next();
         };
         let is_one = |node: &usize| tied.one(a, *node);
         let unexplained = |order: &[usize]| order.iter().flat_map(fans).find(|y| !is_one(y));
@@ -705,9 +746,12 @@ impl<'a> Joins<'a> {
             near.filter(|(y, near)| !is_one(near) && !self.many(*y, *near))
                 .find_map(|(_, near)| unexplained(&self.closure(near)?.order))
         };
+        let reached = &tied.reached(a)?.order;
+        let mut lists = reached.iter().flat_map(|&x| tied.lists(x));
         unexplained(&closure.order)
-            .or_else(|| unexplained(&tied.reached(a)?.order))
+            .or_else(|| unexplained(reached))
             .or_else(beyond)
+            .or_else(|| lists.find(|&list| list != a && tied.repeats(a, list)))
     }
 
     fn apart(&self, a: usize, b: usize) -> bool {
@@ -720,18 +764,26 @@ impl<'a> Joins<'a> {
         tied: &impl Fn() -> Option<&'t Joins<'t>>,
     ) -> Option<(usize, usize, usize)> {
         let one = |a, b| tied().is_some_and(|tied| tied.one(a, b));
+        let repeats = |a, b| tied().is_some_and(|tied| tied.repeats(a, b));
         (0..self.keys.len()).find_map(|x| {
-            let mut fans = self.fans(x).to_vec();
+            let lists = tied().into_iter().flat_map(|tied| tied.lists(x));
+            let mut fans: BTreeMap<usize, bool> = lists.map(|list| (list, true)).collect();
+            fans.extend(self.fans(x).iter().map(|&fan| (fan, false)));
             if fans.len() < 2 {
                 return None;
             }
-            fans.retain(|&fan| self.many(x, fan));
-            fans.iter().enumerate().find_map(|(i, &a)| {
-                fans.iter()
-                    .skip(i + 1)
-                    .filter(|&&b| self.apart(a, b) && self.apart(b, a))
-                    .find(|&&b| !one(a, b) && !one(b, a))
-                    .map(|&b| (x, a, b))
+            fans.retain(|&fan, is_list| match is_list {
+                true => repeats(x, fan),
+                false => self.many(x, fan),
+            });
+            fans.iter().enumerate().find_map(|(i, (&a, &a_list))| {
+                (fans.iter().skip(i + 1))
+                    .filter(|(&b, _)| self.apart(a, b) && self.apart(b, a))
+                    .find(|(&b, &b_list)| match a_list || b_list {
+                        true => repeats(a, b) && repeats(b, a),
+                        false => !one(a, b) && !one(b, a),
+                    })
+                    .map(|(&b, _)| (x, a, b))
             })
         })
     }
@@ -816,7 +868,7 @@ fn collect_aggregates(expr: &Expr, into: &mut Vec<Aggregate>) {
     });
 }
 
-fn columns_in<V: Visit>(node: &V, into: &mut Vec<Expr>) {
+pub(super) fn columns_in<V: Visit>(node: &V, into: &mut Vec<Expr>) {
     struct Find<'a> {
         into: &'a mut Vec<Expr>,
         queries: usize,
