@@ -164,27 +164,3 @@ func sqlNamed(pass *analysis.Pass, args []ast.Expr) []namedArg {
 	}
 	return named
 }
-
-func checkTyped(s *scope, call *ast.CallExpr, query ast.Expr, args []ast.Expr) {
-	pass := s.pass
-	p, _ := queryParams(pass, query)
-	bound, named := boundArgs(pass, args)
-	var q *engine.Query
-	if sql, ok := s.sqlOf(query); ok && (bound != nil || strings.Contains(sql, "@")) {
-		q = s.query(query, sql, engine.Declared{Signature: describeSignature(p), Call: &engine.Call{Bound: bound}})
-	}
-	if bound == nil && (q == nil || len(q.Judged) == 0) {
-		checkArgs(pass, call, p, args)
-	}
-	if q == nil {
-		return
-	}
-	reportJudged(pass, call.Pos(), q.Judged)
-	tuple, ok := params(p)
-	for i, at := range q.Binds {
-		if !ok || at == nil || *at > tuple.Len() || named[i].fits(tuple.At(*at-1).Type()) {
-			continue
-		}
-		report(pass, call.Pos(), "param-type-mismatch", "`%s` is %s, but %s expects %s", named[i].name, typeName(named[i].typ), typeName(p), typeName(tuple.At(*at-1).Type()))
-	}
-}

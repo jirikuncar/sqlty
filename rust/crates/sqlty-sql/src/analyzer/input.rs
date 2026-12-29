@@ -386,6 +386,81 @@ pub fn placeholders_after_in(sql: &str, dialect: SqlDialect) -> Vec<(usize, bool
         .collect()
 }
 
+/// Per `?` of `sql`, in order, whether several values may take its place: it is an item in
+/// parentheses, but for those of `ANY`, `ALL` and `SOME`, or in brackets, with a `::` cast or not.
+pub fn expandable_placeholders(sql: &str, dialect: SqlDialect) -> Vec<bool> {
+    let tokens = tokens(sql, dialect);
+    let text = |i: usize| {
+        tokens
+            .get(i)
+            .and_then(|t| sql.get(t.start..t.end))
+            .unwrap_or_default()
+    };
+    let one_value = |word: &str| {
+        ["ANY", "ALL", "SOME"]
+            .iter()
+            .any(|name| word.eq_ignore_ascii_case(name))
+    };
+    let mut open = Vec::new();
+    let mut found = Vec::new();
+    for i in 0..tokens.len() {
+        match text(i) {
+            "(" | "[" => open.push(i),
+            ")" | "]" => {
+                open.pop();
+            }
+            "?" => {
+                let before = i.checked_sub(1).map_or("", text);
+                let item = matches!(before, "(" | "[" | ",")
+                    && matches!(
+                        (text(i + 1), text(i + 2)),
+                        (")" | "]" | ",", _) | (":", ":")
+                    );
+                let opener = open.last().copied().unwrap_or_default();
+                let one = text(opener) == "("
+                    && opener.checked_sub(1).is_some_and(|i| one_value(text(i)));
+                found.push(item && !open.is_empty() && !one);
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Whether a `?` of `sql` is in a row of a `VALUES` that is not an `INSERT`'s own: once several
+/// values take its place, that `VALUES` has more columns than `sql` shows.
+pub fn values_of_unknown_width(sql: &str, dialect: SqlDialect) -> bool {
+    let tokens = tokens(sql, dialect);
+    let words = || {
+        tokens
+            .iter()
+            .map(|t| sql.get(t.start..t.end).unwrap_or_default())
+    };
+    let is = |word: &str, name: &str| word.eq_ignore_ascii_case(name);
+    let own = usize::from(words().any(|word| is(word, "INSERT")));
+    let mut groups = vec![false];
+    let mut rows = Vec::new();
+    for word in words() {
+        let listing = groups.last().copied().unwrap_or_default();
+        match word {
+            "(" => {
+                rows.push(listing);
+                groups.push(false);
+            }
+            ")" if rows.pop().is_some() => {
+                groups.pop();
+            }
+            "?" if rows.last() == Some(&true) && rows.len() > own => return true,
+            "," => {}
+            _ => {
+                groups.pop();
+                groups.push(is(word, "VALUES"));
+            }
+        }
+    }
+    false
+}
+
 fn in_lists(sql: &str, tokens: &[Token], edits: &mut Vec<Edit>) {
     for value in values_after_in(sql, tokens) {
         let any = match value.negated {

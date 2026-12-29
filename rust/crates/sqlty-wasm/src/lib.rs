@@ -59,6 +59,7 @@ pub use typescript::TypeScript;
 pub mod declared;
 mod go;
 mod kind;
+mod naming;
 mod template;
 mod typescript;
 

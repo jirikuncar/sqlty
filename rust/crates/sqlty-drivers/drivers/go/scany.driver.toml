@@ -8,6 +8,20 @@ docs = "https://pkg.go.dev/github.com/georgysavva/scany/v2"
 versions = ">=2.0"
 reasoning = "scany scans rows of pgx or database/sql into structs, matching columns to snake_case field names unless a db tag names them."
 
+[driver.mapper-functions]
+"strings.ToLower" = "lower"
+"strings.ToUpper" = "upper"
+"github.com/georgysavva/scany/v2/dbscan.SnakeCaseMapper" = "snake"
+
+[driver.configures]
+"github.com/georgysavva/scany/v2/pgxscan.NewAPI" = ["config"]
+"github.com/georgysavva/scany/v2/sqlscan.NewAPI" = ["config"]
+"github.com/georgysavva/scany/v2/pgxscan.NewDBScanAPI" = ["config"]
+"github.com/georgysavva/scany/v2/sqlscan.NewDBScanAPI" = ["config"]
+"github.com/georgysavva/scany/v2/dbscan.NewAPI" = ["config"]
+"github.com/georgysavva/scany/v2/dbscan.WithFieldNameMapper" = ["names"]
+"github.com/georgysavva/scany/v2/dbscan.WithStructTagKey" = ["tag"]
+
 [[calls]]
 id = "go.scany.get"
 functions = ["github.com/georgysavva/scany/v2/pgxscan.Get", "github.com/georgysavva/scany/v2/sqlscan.Get"]
@@ -31,11 +45,27 @@ versions = ">=2.0"
 reasoning = "Select scans every row into the slice before the query."
 
 [[calls]]
-id = "go.scany.api"
+id = "go.scany.api-get"
 packages = ["github.com/georgysavva/scany/v2/pgxscan", "github.com/georgysavva/scany/v2/sqlscan"]
-methods = ["Get", "Select"]
+methods = ["Get"]
 params = "variadic"
-reference = "scany v2, API.Get and API.Select of a configured API"
+dest = "one"
+dest-names = "snake"
+behaviours = ["configured-names"]
+reference = "scany v2, API.Get(ctx, db Querier, dst interface{}, query string, args ...interface{})"
+docs = "https://pkg.go.dev/github.com/georgysavva/scany/v2/pgxscan#API.Get"
+versions = ">=2.0"
+reasoning = "Get scans the first row as pgxscan.Get does, by the names its API is built with."
+
+[[calls]]
+id = "go.scany.api-select"
+packages = ["github.com/georgysavva/scany/v2/pgxscan", "github.com/georgysavva/scany/v2/sqlscan"]
+methods = ["Select"]
+params = "variadic"
+dest = "slice"
+dest-names = "snake"
+behaviours = ["configured-names"]
+reference = "scany v2, API.Select(ctx, db Querier, dst interface{}, query string, args ...interface{})"
 docs = "https://pkg.go.dev/github.com/georgysavva/scany/v2/pgxscan#API.Select"
 versions = ">=2.0"
-reasoning = "A configured API runs the query with the arguments after it; its own options decide how it scans, so the destination is not checked."
+reasoning = "Select scans every row as pgxscan.Select does, by the names its API is built with."

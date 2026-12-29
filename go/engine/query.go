@@ -65,56 +65,98 @@ type Function struct {
 	QueryParam string `json:"query_param"`
 }
 
-// Call is a driver call given a constant query string: the engine checks it only with a
-// schema, and compares its placeholders with Args, the number of arguments after it (nil
-// when unknown), or with sqlx's :name binding when Named.
+// Call is a driver call or a call of a statement (Prepared) given a query. Without a
+// Signature the query is a constant, checked only with a schema, and its placeholders are
+// compared with Args, the number of arguments after it (nil when unknown), or with sqlx's
+// :name binding when Named. Given are the arguments to judge against P, or against the lists
+// they expand to when the call expands Lists, nil when unknown. Spread is whether it is
+// given args..., Styled whether the style of
+// the placeholders is judged, and At the argument that Named binds from.
 type Call struct {
-	Args   *int   `json:"args,omitempty"`
-	Named  bool   `json:"named"`
-	Typed  bool   `json:"typed,omitempty"`
-	Driver string `json:"driver,omitempty"`
-	Bound  *Bound `json:"bound,omitempty"`
+	Args     *int    `json:"args,omitempty"`
+	Named    bool    `json:"named"`
+	Prepared bool    `json:"prepared,omitempty"`
+	Lists    bool    `json:"lists,omitempty"`
+	Spread   bool    `json:"spread,omitempty"`
+	Styled   bool    `json:"styled,omitempty"`
+	Driver   string  `json:"driver,omitempty"`
+	Bound    *Bound  `json:"bound,omitempty"`
+	Given    []Given `json:"given,omitzero"`
+	At       *int    `json:"at,omitempty"`
 }
 
-// Bound is the named arguments of a call: By "pgx" for pgx's NamedArgs, StructArgs and their
+// Given is an argument, or a field or key of one, of Type: Fits are the Kinds of the
+// parameters Go assigns it to, and Expands "list" or "pointer" for a slice, or a pointer to
+// one, that sqlx.In expands. Also marks a name another DB of the package may use instead.
+type Given struct {
+	Path    []Part `json:"path,omitempty"`
+	Mapper  string `json:"mapper,omitempty"`
+	Type    string `json:"type"`
+	Fits    []int  `json:"fits,omitempty"`
+	At      *int   `json:"at,omitempty"`
+	Expands string `json:"expands,omitempty"`
+	Also    bool   `json:"also,omitempty"`
+}
+
+// Part is a step from a struct to a field: its Tag, or the name of an untagged field.
+type Part struct {
+	Name string `json:"name"`
+	Tag  bool   `json:"tag,omitempty"`
+}
+
+// Bound is what named placeholders bind: By "pgx" for pgx's NamedArgs, StructArgs and their
 // Strict forms (Of names it, Names its keys when known, After the arguments that follow it),
-// or "sql-named" for database/sql's sql.Named values.
+// "sql-named" for database/sql's sql.Named values, "struct" for the fields of a struct, named
+// by Tag or else Mapper, "map" for the keys of a map, and "unfit" for a type that binds none.
 type Bound struct {
 	By     string   `json:"by"`
 	Of     string   `json:"of,omitempty"`
 	Strict bool     `json:"strict,omitempty"`
 	Names  []string `json:"names"`
 	After  int      `json:"after,omitempty"`
+	Tag    string   `json:"tag"`
+	Mapper string   `json:"mapper,omitempty"`
 }
 
 // Row is a row type: sqlty.NoRows, one Value, or struct Fields matched to columns by name.
-// With Library, that library scans the rows and each field's Column is its name for it.
+// With Library, that library scans the rows and matches each field by its Path. Structs
+// are the exported fields of each struct type the row reaches.
 type Row struct {
 	Name    string   `json:"name"`
 	None    bool     `json:"none"`
 	Value   *Type    `json:"value,omitempty"`
 	Fields  []Type   `json:"fields,omitempty"`
 	Library *Library `json:"library,omitempty"`
+	Structs [][]Type `json:"structs,omitempty"`
 }
 
-// Library scans rows by field name, as Example shows; Slice is false for a Select into
-// something other than a slice, and Judged whether field types are judged.
+// Library scans rows into its destination, At, naming fields as Mapper does ("lower",
+// "upper", "snake", "exact" or "unknown"); Slice is false for a Select into something other
+// than a slice, and Judged whether field types are judged. Fields whose name has more than
+// Depth parts are left out.
 type Library struct {
-	Name    string `json:"name"`
-	Example string `json:"example"`
-	Slice   *bool  `json:"slice,omitempty"`
-	Judged  bool   `json:"judged"`
+	Name   string `json:"name"`
+	Mapper string `json:"mapper"`
+	At     int    `json:"at"`
+	Depth  int    `json:"depth"`
+	Slice  *bool  `json:"slice,omitempty"`
+	Judged bool   `json:"judged"`
 }
 
 // Type is a Go type as the analyzer reads it, named Name where it is a field or parameter.
 // Names are the canonical spellings of Base, its type without a pointer or SQL null wrapper,
 // and of its underlying type; Full is Base with its package path. Custom is whether it scans
 // or encodes itself, Whole whether it scans as one value; Elem is the element of a slice and
-// Exported the exported fields of a struct. At and Star are where a field's declaration
-// takes or drops its `*`.
+// Exported the index in Row.Structs of the fields of a struct. At and Star are where a field's declaration
+// takes or drops its `*`. Path and Mapper name a field a Library scans, and Kind is the index
+// of a parameter's type among the types of P, for Given.Fits.
 type Type struct {
 	Name      string   `json:"name"`
 	Column    string   `json:"column"`
+	Path      []Part   `json:"path,omitempty"`
+	Mapper    string   `json:"mapper,omitempty"`
+	Also      bool     `json:"also,omitempty"`
+	Kind      int      `json:"kind,omitempty"`
 	Tagged    bool     `json:"tagged"`
 	Type      string   `json:"type"`
 	Base      string   `json:"base"`
@@ -126,7 +168,7 @@ type Type struct {
 	Pointer   bool     `json:"pointer"`
 	Whole     bool     `json:"whole"`
 	Elem      *Type    `json:"elem,omitempty"`
-	Exported  []Type   `json:"exported"`
+	Exported  *int     `json:"exported,omitempty"`
 	At        *int     `json:"at,omitempty"`
 	Star      *[2]int  `json:"star,omitempty"`
 }
@@ -137,8 +179,10 @@ type Signature struct {
 	Params []Type `json:"params"`
 }
 
-// Judged is a problem of what a query is declared with.
+// Judged is a problem of what a query is declared with, At a position when it is not about
+// the call or query as a whole.
 type Judged struct {
+	At      *int   `json:"at"`
 	Rule    string `json:"rule"`
 	Message string `json:"message"`
 	Fix     []Edit `json:"fix"`
@@ -154,9 +198,6 @@ type Scanned struct {
 // Dialect is the canonical name of the dialect it is read in, such as mysql, and Database
 // the name of its database, such as MySQL.
 // Warnings are what the configuration and schemas could not read, each once per project.
-// For a Typed Call, Bound is what is wrong with how it binds the placeholders, and Unbound
-// says it cannot bind them, so the row is not judged. For a Call's Bound names, Binds is
-// the number of the parameter each name binds, nil when none.
 type Query struct {
 	ReturnsRows bool         `json:"returns_rows"`
 	Columns     []Column     `json:"columns"`
@@ -166,9 +207,6 @@ type Query struct {
 	Database    string       `json:"database"`
 	Warnings    []string     `json:"warnings"`
 	Judged      []Judged     `json:"judged"`
-	Bound       []Judged     `json:"bound"`
-	Unbound     bool         `json:"unbound"`
-	Binds       []*int       `json:"binds"`
 	Scanned     []Scanned    `json:"scanned"`
 	failure
 }

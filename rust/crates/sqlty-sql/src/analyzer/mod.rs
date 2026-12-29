@@ -123,7 +123,7 @@ pub(crate) use inference::extension_bit;
 pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
 pub(crate) use input::iso_types;
-pub use input::placeholders_after_in;
+pub use input::{expandable_placeholders, placeholders_after_in, values_of_unknown_width};
 pub use params::Param;
 pub(crate) use preprocess::{
     arrays_too_deep, parse_ddl, parse_function_without_hints, parse_query,

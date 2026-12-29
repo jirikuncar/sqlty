@@ -24,7 +24,7 @@ complement each other: SQLTy checks, the scanner runs.
 | When a mismatch shows | At runtime ("missing destination name") | In `go vet` |
 | Drivers | `database/sql` and pgx (scany); `database/sql` (sqlx) | pgx v5 through `pgxq` and direct pgx calls; `database/sql`, sqlx and scany calls |
 | Named parameters | sqlx `:name` | sqlx `:name`, checked against the struct fields or map keys |
-| `IN` lists | `sqlx.In` | `= ANY($1)` |
+| `IN` lists | `sqlx.In` | `sqlx.In`, checked with its result; `= ANY($1)` in a typed query |
 | Nested structs | Nested and embedded, prefixed with the field name | The same names, checked for each column |
 
 ## Where SQLTy is stronger
@@ -35,7 +35,7 @@ complement each other: SQLTy checks, the scanner runs.
 ## Where scany and sqlx are stronger
 
 - Any database, and scanning rows into structs on `database/sql`.
-- `In` expansion, and sqlx's `Preparex` and `PrepareNamed` statements.
+- `In` expansion, and any function as a `NameMapper`.
 
 ## Which should you choose?
 
@@ -44,16 +44,17 @@ also scans rows into the same structs that SQLTy checks.
 
 ## What SQLTy is missing
 
-- Prepared statements of sqlx (`Preparex`, `PrepareNamed`), `sqlx.In` and a custom
-  `NameMapper` or scany `WithFieldNameMapper`.
+- Statements held in a struct field, and structs without tags under a `NameMapper` or scany
+  `WithFieldNameMapper` of your own.
 
 ## Common questions
 
 ### Does SQLTy check scany or sqlx calls?
 
 Yes. It checks the arguments of sqlx's `Get`, `Select`, `Queryx`, `QueryRowx`, `MustExec`,
-`NamedExec` and `NamedQuery`, and of scany's `Get` and `Select`, and the struct each
-`Get` and `Select` scans into, named as each library names fields.
+`NamedExec` and `NamedQuery`, of its prepared statements and `sqlx.In`, and of scany's `Get`
+and `Select`, and the struct each `Get` and `Select` scans into, named as each library names
+fields.
 
 ## Sources
 

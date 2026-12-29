@@ -14,6 +14,18 @@ docs = "https://pkg.go.dev/github.com/jmoiron/sqlx"
 versions = ">=1.3"
 reasoning = "sqlx extends database/sql: Get and Select scan into structs by the lower-cased field name or db tag, Named functions bind :name, and a package can change the mapping."
 
+[driver.mapper-functions]
+"strings.ToLower" = "lower"
+"strings.ToUpper" = "upper"
+"github.com/georgysavva/scany/v2/dbscan.SnakeCaseMapper" = "snake"
+
+[driver.configures]
+"github.com/jmoiron/sqlx.NameMapper" = ["names"]
+"github.com/jmoiron/sqlx.MapperFunc" = ["names"]
+"github.com/jmoiron/sqlx.Mapper" = ["config"]
+"github.com/jmoiron/sqlx/reflectx.NewMapperFunc" = ["tag", "names"]
+"github.com/jmoiron/sqlx/reflectx.NewMapper" = ["tag", "exact"]
+
 [[calls]]
 id = "go.sqlx.query"
 methods = ["Queryx", "QueryxContext", "QueryRowx", "QueryRowxContext", "MustExec", "MustExecContext"]
@@ -49,8 +61,135 @@ reasoning = "Select scans every row into the slice before the query, naming colu
 id = "go.sqlx.named"
 methods = ["NamedExec", "NamedExecContext", "NamedQuery", "NamedQueryContext"]
 params = "variadic"
+dest-names = "lower"
 behaviours = ["named-params"]
 reference = "sqlx v1.4, DB.NamedExec(query string, arg interface{})"
 docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#DB.NamedExec"
 versions = ">=1.3"
 reasoning = "Named functions bind :name placeholders from one struct or map, and read :: as an escaped colon."
+
+[[calls]]
+id = "go.sqlx.prepare"
+methods = ["Preparex", "PreparexContext"]
+behaviours = ["prepares"]
+params = "variadic"
+reference = "sqlx v1.4, DB.PreparexContext(ctx, query string) (*Stmt, error)"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#DB.PreparexContext"
+versions = ">=1.3"
+reasoning = "Preparex returns a Stmt that runs the query with the arguments of its later calls."
+
+[[calls]]
+id = "go.sqlx.prepare-named"
+methods = ["PrepareNamed", "PrepareNamedContext"]
+behaviours = ["prepares", "named-params"]
+params = "variadic"
+reference = "sqlx v1.4, DB.PrepareNamedContext(ctx, query string) (*NamedStmt, error)"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#DB.PrepareNamedContext"
+versions = ">=1.3"
+reasoning = "PrepareNamed returns a NamedStmt that binds :name placeholders from the argument of its later calls."
+
+[[calls]]
+id = "go.sqlx.statement"
+methods = ["MustExec", "MustExecContext", "Queryx", "QueryxContext", "QueryRowx", "QueryRowxContext"]
+type = "Stmt"
+behaviours = ["runs-prepared"]
+params = "variadic"
+reference = "sqlx v1.4, Stmt.QueryxContext(ctx, args ...interface{})"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#Stmt.QueryxContext"
+versions = ">=1.3"
+reasoning = "A Stmt runs its prepared query with its arguments as the parameters."
+
+[[calls]]
+id = "go.sqlx.statement-get"
+methods = ["Get", "GetContext"]
+type = "Stmt"
+dest = "one"
+dest-names = "lower"
+behaviours = ["runs-prepared"]
+params = "variadic"
+reference = "sqlx v1.4, Stmt.Get(dest interface{}, args ...interface{})"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#Stmt.Get"
+versions = ">=1.3"
+reasoning = "Get scans the first row of the prepared query into its first argument, naming columns as DB.Get does."
+
+[[calls]]
+id = "go.sqlx.statement-select"
+methods = ["Select", "SelectContext"]
+type = "Stmt"
+dest = "slice"
+dest-names = "lower"
+behaviours = ["runs-prepared"]
+params = "variadic"
+reference = "sqlx v1.4, Stmt.Select(dest interface{}, args ...interface{})"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#Stmt.Select"
+versions = ">=1.3"
+reasoning = "Select scans every row of the prepared query into the slice before its arguments."
+
+[[calls]]
+id = "go.sqlx.named-statement"
+methods = ["Exec", "ExecContext", "MustExec", "MustExecContext", "Query", "QueryContext", "QueryRow", "QueryRowContext", "Queryx", "QueryxContext", "QueryRowx", "QueryRowxContext"]
+type = "NamedStmt"
+dest-names = "lower"
+behaviours = ["runs-prepared", "named-params"]
+params = "variadic"
+reference = "sqlx v1.4, NamedStmt.ExecContext(ctx, arg interface{})"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#NamedStmt.ExecContext"
+versions = ">=1.3"
+reasoning = "A NamedStmt binds :name placeholders from one struct or map; unlike NamedExec it does not expand a slice."
+
+[[calls]]
+id = "go.sqlx.named-statement-get"
+methods = ["Get", "GetContext"]
+type = "NamedStmt"
+dest = "one"
+dest-names = "lower"
+behaviours = ["runs-prepared", "named-params"]
+params = "variadic"
+reference = "sqlx v1.4, NamedStmt.Get(dest interface{}, arg interface{})"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#NamedStmt.Get"
+versions = ">=1.3"
+reasoning = "Get scans the first row into the argument before the struct or map it binds."
+
+[[calls]]
+id = "go.sqlx.named-statement-select"
+methods = ["Select", "SelectContext"]
+type = "NamedStmt"
+dest = "slice"
+dest-names = "lower"
+behaviours = ["runs-prepared", "named-params"]
+params = "variadic"
+reference = "sqlx v1.4, NamedStmt.Select(dest interface{}, arg interface{})"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#NamedStmt.Select"
+versions = ">=1.3"
+reasoning = "Select scans every row into the slice before the struct or map it binds."
+
+[[calls]]
+id = "go.sqlx.transaction-statement"
+methods = ["Stmtx", "StmtxContext", "NamedStmt", "NamedStmtContext"]
+type = "Tx"
+behaviours = ["returns-statement"]
+params = "variadic"
+reference = "sqlx v1.4, Tx.Stmtx(stmt interface{}) *Stmt and Tx.NamedStmt(stmt *NamedStmt) *NamedStmt"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#Tx.Stmtx"
+versions = ">=1.3"
+reasoning = "The statement returned runs the same query in the transaction."
+
+[[calls]]
+id = "go.sqlx.in"
+functions = ["github.com/jmoiron/sqlx.In"]
+behaviours = ["expands-lists"]
+params = "variadic"
+reference = "sqlx v1.4, In(query string, args ...interface{}) (string, []interface{}, error)"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#In"
+versions = ">=1.3"
+reasoning = "In writes the `?` of each slice argument, except []byte, once per element, and returns the query and the flattened arguments."
+
+[[calls]]
+id = "go.sqlx.rebind"
+methods = ["Rebind"]
+behaviours = ["rebinds"]
+params = "variadic"
+reference = "sqlx v1.4, Rebind(bindType int, query string) string and the methods of DB, Tx and Conn"
+docs = "https://pkg.go.dev/github.com/jmoiron/sqlx#Rebind"
+versions = ">=1.3"
+reasoning = "Rebind returns the query with its `?` placeholders in the style of the driver."

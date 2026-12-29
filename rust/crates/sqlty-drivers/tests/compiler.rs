@@ -293,3 +293,21 @@ fn sent_types_are_strict_or_typed() {
         code.contains(r#"Sends { id: "python.demo.json", strict: &[], types: &[("int", "INT")] }"#)
     );
 }
+
+#[test]
+fn how_a_library_names_fields_is_validated() {
+    let path = "drivers/python/demo.driver.toml";
+    let with = |line: &str| HEAD.replace("[driver]\n", &format!("[driver]\n{line}\n"));
+    assert_eq!(
+        error(path, &with(r#"mapper-functions = { "a.F" = "title" }"#)),
+        format!(r#"{path}: [driver] mapper-functions: "title" is not one of lower, upper, snake"#)
+    );
+    assert_eq!(
+        error(path, &with(r#"configures = { "a.F" = ["tag", "sep"] }"#)),
+        format!(r#"{path}: [driver] configures: "sep" is not one of tag, names, config, exact"#)
+    );
+    let good = with(
+        "mapper-functions = { \"a.F\" = \"upper\" }\nconfigures = { \"a.G\" = [\"tag\", \"names\"] }",
+    );
+    assert!(compile(&[(path.to_string(), good)]).is_ok());
+}
