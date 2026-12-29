@@ -268,7 +268,8 @@ fn parameter_takes(label: &str) -> Takes {
         | "anymultirange"
         | "anycompatiblerange"
         | "anycompatiblemultirange"
-        | "anyenum" => Takes::None,
+        | "anyenum"
+        | "cstring" => Takes::None,
         _ => Takes::Any,
     }
 }

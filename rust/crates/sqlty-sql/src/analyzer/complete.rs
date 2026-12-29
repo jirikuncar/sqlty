@@ -45,7 +45,7 @@ use super::keywords::keywords;
 
 use super::result_keys::result_keys;
 use super::{parse, SchemaData, SqlDialect};
-use crate::catalog::{ColumnOf, Columns, RelationKind, RelationRef};
+use crate::catalog::{ColumnOf, Columns, NameRef, RelationKind, RelationRef};
 use crate::column::Nullability;
 use crate::editor::{Candidate, CandidateKind, PLACEHOLDER};
 use crate::signatures::Signature;
@@ -492,15 +492,8 @@ fn functions<'a>(
     let defined = schema
         .functions_with_prefix(typed, None, limit)
         .into_iter()
-        .map(move |function| Candidate {
-            label: spelled(function.name, dialect),
-            kind: CandidateKind::Function,
-            detail: function.schema.map(str::to_string),
-            sql_type: None,
-            nullable: None,
-            description: None,
-        });
-    let builtin = crate::signatures::with_prefix(dialect, typed)
+        .map(move |function| user_defined(&function, dialect));
+    let builtin = builtins(typed, dialect)
         .take(limit)
         .map(|overloads| builtin(&overloads.iter().collect::<Vec<_>>()));
     defined.chain(builtin)
@@ -521,15 +514,8 @@ fn table_functions<'a>(
         .functions_with_prefix(typed, None, limit)
         .into_iter()
         .filter(|function| schema.returns_rows(function.key))
-        .map(move |function| Candidate {
-            label: spelled(function.name, dialect),
-            kind: CandidateKind::Function,
-            detail: function.schema.map(str::to_string),
-            sql_type: None,
-            nullable: None,
-            description: None,
-        });
-    let builtin = crate::signatures::with_prefix(dialect, typed)
+        .map(move |function| user_defined(&function, dialect));
+    let builtin = builtins(typed, dialect)
         .filter(move |overloads| overloads.iter().any(|s| rows(&s)))
         .take(limit)
         .map(move |overloads| builtin(&overloads.iter().filter(rows).collect::<Vec<_>>()));
@@ -537,6 +523,22 @@ fn table_functions<'a>(
         .then(|| defined.chain(builtin))
         .into_iter()
         .flatten()
+}
+
+fn builtins(typed: &str, dialect: SqlDialect) -> impl Iterator<Item = &'static [Signature]> + '_ {
+    crate::signatures::with_prefix(dialect, typed)
+        .filter(|overloads| !overloads.iter().any(Signature::is_type_io))
+}
+
+fn user_defined(function: &NameRef<'_>, dialect: SqlDialect) -> Candidate {
+    Candidate {
+        label: spelled(function.name, dialect),
+        kind: CandidateKind::Function,
+        detail: function.schema.map(str::to_string),
+        sql_type: None,
+        nullable: None,
+        description: None,
+    }
 }
 
 fn builtin(overloads: &[&Signature]) -> Candidate {

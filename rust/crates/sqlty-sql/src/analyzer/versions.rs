@@ -140,6 +140,13 @@ const POSTGRES_REMOVED: &[(&str, u32)] = &[
     ("pg_backup_start_time", 15),
     ("pg_is_in_backup", 15),
     ("pg_start_backup", 15),
+    ("pg_stat_get_bgwriter_buf_written_checkpoints", 17),
+    ("pg_stat_get_bgwriter_requested_checkpoints", 17),
+    ("pg_stat_get_bgwriter_timed_checkpoints", 17),
+    ("pg_stat_get_buf_fsync_backend", 17),
+    ("pg_stat_get_buf_written_backend", 17),
+    ("pg_stat_get_checkpoint_sync_time", 17),
+    ("pg_stat_get_checkpoint_write_time", 17),
     ("pg_stop_backup", 15),
 ];
 
