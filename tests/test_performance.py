@@ -162,7 +162,8 @@ def _check_alias_seconds(root, count: int, alias: str) -> float:
         f"Big = {alias.format(', '.join('1' * count))}\n"
         "def fetch[T](query: Annotated[LiteralString, SQL], form: type[T]) -> "
         f"tuple[{'Big[T], ' * (count // 8)}T]: ...\n"
-        + 'fetch("SELECT nickname FROM users", str)\n' * (count // 8)
+        + 'fetch("SELECT nickname FROM users", str)\n'
+        * (count // 8)
     )
     best = float("inf")
     for _ in range(2):
