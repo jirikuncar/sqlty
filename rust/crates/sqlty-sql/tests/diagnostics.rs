@@ -272,6 +272,10 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT count(o.id) FROM orders o CROSS JOIN LATERAL (SELECT z.item FROM (SELECT customer_id AS item FROM orders x WHERE x.id = o.id) z) t JOIN order_items i ON i.order_id = o.id AND i.id = t.item", &[]),
     ("postgres", "SELECT count(o.id) FROM orders o CROSS JOIN LATERAL (SELECT id AS item FROM order_items WHERE amount < customer_id AND current_date IS NOT NULL LIMIT 1) t JOIN order_items i ON i.order_id = o.id AND i.id = t.item", &[]),
     ("postgres", "SELECT sum(t.top) FROM orders o JOIN order_items i ON i.order_id = o.id CROSS JOIN LATERAL (SELECT max(amount) AS top FROM payments WHERE order_id = o.id) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per order_items row"]),
+    ("postgres", "SELECT count(n.a) FROM pair_notes n JOIN pairs p ON (p.a, p.b) = (n.a, n.b)", &[]),
+    ("postgres", "SELECT count(p.a) FROM pair_notes n JOIN pairs p ON (p.a, p.b) = (n.a, n.b)", &["[fanout-aggregate] count(p.a) aggregates pairs, whose rows repeat once per pair_notes row"]),
+    ("postgres", "SELECT o.id, p.a FROM orders o JOIN pairs p ON (p.a, p.b) = (1, 2)", &[]),
+    ("postgres", "WITH p AS (SELECT a FROM pairs WHERE (a, b) = (1, 2)) SELECT o.id, p.a FROM orders o, p", &[]),
     ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (SELECT max(amount) AS top FROM payments) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
     ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (SELECT max(id) AS top FROM (SELECT id FROM payments WHERE amount > 3) z) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
     ("postgres", "SELECT sum(t.top) FROM orders o CROSS JOIN LATERAL (WITH z AS (SELECT id FROM payments WHERE amount > 3) SELECT max(id) AS top FROM z) t", &["[fanout-aggregate] sum(t.top) aggregates t, whose rows repeat once per orders row"]),
@@ -322,6 +326,8 @@ const CASES: &[Case] = &[
     ("postgres", "SELECT o.id, SUM(d.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN (SELECT id, amount FROM payments UNION SELECT 1, 2) d ON d.id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(d.amount) aggregates d, whose rows repeat once per order_items row"]),
     ("postgres", "WITH c AS (SELECT DISTINCT ON (order_id) order_id, amount FROM payments) SELECT o.id, SUM(c.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN c ON c.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(c.amount) aggregates c, whose rows repeat once per order_items row"]),
     ("postgres", "SELECT o.id, SUM(o2.customer_id) FROM orders o JOIN orders o2 ON o2.customer_id = o.customer_id JOIN order_items i ON i.order_id = o.id GROUP BY o.id", &["[fanout-aggregate] SUM(o2.customer_id) aggregates o2, whose rows repeat once per order_items row", "[unproven-join] the join of o and o2 matches no primary or unique key, so how often it repeats their rows is unknown"]),
+    ("postgres", "SELECT count(c.id) FROM customers c JOIN orders o ON o.customer_id = c.id LEFT JOIN LATERAL (SELECT x.id FROM order_items x WHERE x.order_id = o.id) cur ON cur.id = c.id", &["[fanout-aggregate] count(c.id) aggregates customers, whose rows repeat once per orders row"]),
+    ("postgres", "SELECT count(i.id) FROM orders o CROSS JOIN LATERAL (SELECT x.id FROM order_items x WHERE x.order_id = o.id) cur JOIN order_items i ON i.id = cur.id JOIN pairs p ON p.a = i.id AND p.b = o.id JOIN payments z ON z.amount = p.b JOIN pairs w ON w.a = z.id", &["[fanout-aggregate] count(i.id) aggregates order_items, whose rows repeat once per w row", "[unproven-join] the join of p and payments matches no primary or unique key, so how often it repeats their rows is unknown", "[foreign-key-mismatch] pairs.a references orders.id, not order_items.id", "[entity-mismatch] pairs.a holds orders keys, order_items.id holds order_items keys", "[foreign-key-mismatch] pairs.b references customers.id, not orders.id", "[entity-mismatch] pairs.b holds customers keys, orders.id holds orders keys", "[foreign-key-mismatch] pairs.b references customers.id, not payments.amount", "[foreign-key-mismatch] pairs.a references orders.id, not payments.id", "[entity-mismatch] pairs.a holds orders keys, payments.id holds payments keys"]),
     ("postgres", "SELECT o.id, AVG(p.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id GROUP BY o.id, p.id", &["[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
     ("postgres", "SELECT o.id, AVG(p.amount) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.order_id = o.id GROUP BY o.id, i.id", &["[fanout-aggregate] AVG(p.amount) aggregates payments, whose rows repeat once per order_items row", "[chasm-join] orders joins order_items and payments one-to-many, so each row of one repeats once per row of the other"]),
     ("postgres", "SELECT o.id, AVG(o.customer_id) FROM orders o JOIN order_items i ON i.order_id = o.id JOIN payments p ON p.id = i.id GROUP BY i.order_id", &["[ungrouped-column] column `o.id` must appear in GROUP BY or be used in an aggregate function", "[entity-mismatch] payments.id holds payments keys, order_items.id holds order_items keys"]),
@@ -784,6 +790,60 @@ fn joined(body: &str, customers: std::ops::Range<usize>) -> String {
         .map(|n| format!(" JOIN customers c{n} ON c{n}.id = o.customer_id"))
         .collect();
     format!("SELECT t.* FROM orders o{joins} CROSS JOIN LATERAL ({body}) t")
+}
+
+const TIED_BODIES: &[&str] = &[
+    "SELECT x.id FROM order_items x WHERE x.order_id = o.id AND x.id > c.id",
+    "SELECT x.id, x.id AS again FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x JOIN orders y ON y.id = x.order_id WHERE x.order_id = o.id",
+    "SELECT x.id FROM orders y JOIN order_items x ON y.id = x.order_id AND x.order_id = o.id",
+    "SELECT x.id FROM order_items x LEFT JOIN orders y ON y.id = x.order_id WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x WHERE o.id = x.order_id AND x.amount > 1",
+    "SELECT x.id FROM order_items x WHERE (x.order_id, x.amount) = ROW(o.id, 1)",
+];
+
+const UNTIED_BODIES: &[&str] = &[
+    "SELECT x.id FROM order_items x WHERE x.order_id = o.id ORDER BY generate_series(1, 2)",
+    "SELECT x.id FROM order_items x WHERE x.order_id = c.id AND x.id > o.id",
+    "SELECT x.id FROM order_items x CROSS JOIN (SELECT 1 AS id LIMIT 1) o WHERE x.order_id = o.id",
+    "SELECT x.id FROM (order_items x CROSS JOIN orders y) LEFT JOIN (SELECT 1 AS one LIMIT 1) z ON y.id = x.order_id WHERE x.order_id = o.id",
+    "SELECT x.id, generate_series(1, 2) FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.* FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x JOIN customers z ON z.id = o.id",
+    "SELECT x.id FROM order_items x JOIN tags t ON o.id = t.order_id",
+    "SELECT x.id FROM order_items x, tags t WHERE x.order_id = o.id",
+    "SELECT DISTINCT x.amount AS id FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.amount AS id FROM order_items x WHERE x.order_id = o.id GROUP BY x.amount",
+    "SELECT x.order_id AS id FROM order_items x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x WHERE x.order_id > o.id",
+    "SELECT x.id FROM order_items x WHERE x.order_id = o.customer_id",
+    "SELECT x.id FROM order_items x WHERE o.id = 1 AND o.id = c.id AND x.id = x.order_id",
+    "SELECT x.id FROM order_items x LEFT JOIN tags t ON t.order_id = o.id",
+    "WITH x AS (SELECT id, order_id FROM order_items) SELECT x.id FROM x WHERE x.order_id = o.id",
+    "SELECT x.id FROM (SELECT id, order_id FROM order_items) x WHERE x.order_id = o.id",
+    "SELECT x.id FROM order_items x WHERE x.order_id = o.id UNION SELECT 1",
+];
+
+fn repeats(body: &str) -> bool {
+    let sql = format!(
+        "SELECT count(i.id) FROM orders o JOIN customers c ON c.id = o.customer_id \
+         CROSS JOIN LATERAL ({body}) cur JOIN order_items i ON i.id = cur.id \
+         CROSS JOIN LATERAL (SELECT z.id AS b FROM customers z WHERE z.id > c.id AND z.id > i.id LIMIT 1) l \
+         JOIN pairs p ON p.a = i.id AND p.b = l.b"
+    );
+    let found = found("postgres", &sql);
+    found.iter().any(|d| d.starts_with("[fanout-aggregate]"))
+}
+
+#[test]
+fn a_lateral_side_is_tied_to_the_table_whose_key_it_equates() {
+    for body in TIED_BODIES {
+        assert!(!repeats(body), "{body}");
+    }
+    for body in UNTIED_BODIES {
+        assert!(repeats(body), "{body}");
+    }
 }
 
 #[test]
