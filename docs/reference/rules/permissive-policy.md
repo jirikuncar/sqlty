@@ -29,6 +29,20 @@ ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
 CREATE POLICY read_all ON notes USING (true);
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+Of those that fit the same part of the SQL, the first is reported:
+
+- a policy `<policy> ON <table> USING (<expr>) ...`
+    - the policy is not `RESTRICTIVE`
+    - `<expr>` is an expression that is true for every row
+- a policy `<policy> ON <table> WITH CHECK (<expr>) ...`
+    - the policy is not `RESTRICTIVE`
+    - `<expr>` is an expression that is true for every row
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 Permissive policies are combined with `OR`: one that is always true opens the table to

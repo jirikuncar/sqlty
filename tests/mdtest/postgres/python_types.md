@@ -91,21 +91,21 @@ SELECT X'41' AS a, B'101' AS b
 
 -- `0x1F` is an integer, as are digits grouped with `_`.
 SELECT 0x1F AS a, 0x1F + 1 AS b, 1_000 AS c, 0xFFFFFFFFFFFFFFFF AS d
--- columns: a: int (None)
+-- columns: a: int (INT)
 -- columns: b: int (INT)
--- columns: c: int (None)
--- columns: d: decimal.Decimal (None)
+-- columns: c: int (INT)
+-- columns: d: decimal.Decimal (DECIMAL)
 
 -- The `0x`, `0o` and `0b` prefixes are case-insensitive, and `_` may follow them.
 SELECT 0X1F AS a, 0x_1F AS b, 0o17 AS c, 0O7_7 AS d, 0b101 AS e, 0B1_0 + 1 AS f,
        0o7777777777777777777777 AS g
--- columns: a: int (None)
--- columns: b: int (None)
--- columns: c: int (None)
--- columns: d: int (None)
--- columns: e: int (None)
+-- columns: a: int (INT)
+-- columns: b: int (INT)
+-- columns: c: int (INT)
+-- columns: d: int (INT)
+-- columns: e: int (INT)
 -- columns: f: int (INT)
--- columns: g: decimal.Decimal (None)
+-- columns: g: decimal.Decimal (DECIMAL)
 ```
 
 ## Checks

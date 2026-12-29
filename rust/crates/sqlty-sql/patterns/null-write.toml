@@ -1,0 +1,5 @@
+[[pattern]]
+match = "write __column = __value"
+where.column = "not-null"
+where.value = "null"
+message = "`{column}` is NOT NULL, but NULL is written to it"

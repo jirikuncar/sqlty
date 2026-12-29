@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::edit::Edit;
-use crate::tokens::{string_at, tokenize, Kind};
+use crate::tokens::{string_at, tokenize, Kind, Token};
 
 static CODING: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"^#.*?coding[:=]"));
 
@@ -63,15 +63,26 @@ pub(crate) fn line_ending(source: &str, at: usize) -> &'static str {
 }
 
 pub(crate) fn string_spans(source: &str) -> Vec<Range<usize>> {
-    tokenize(source)
-        .into_iter()
+    spans_of_strings(&tokenize(source))
+}
+
+fn spans_of_strings(tokens: &[Token]) -> Vec<Range<usize>> {
+    tokens
+        .iter()
         .filter(|token| token.kind == Kind::Str)
-        .map(|token| token.span)
+        .map(|token| token.span.clone())
         .collect()
 }
 
 pub(crate) fn lines_in_strings(source: &str) -> impl Iterator<Item = (&str, bool)> {
-    let strings = string_spans(source);
+    token_lines(source, &tokenize(source))
+}
+
+pub(crate) fn token_lines<'s>(
+    source: &'s str,
+    tokens: &[Token],
+) -> impl Iterator<Item = (&'s str, bool)> + use<'s> {
+    let strings = spans_of_strings(tokens);
     let mut at = 0;
     source.split_inclusive('\n').map(move |line| {
         let start = at;

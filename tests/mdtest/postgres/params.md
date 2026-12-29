@@ -202,7 +202,7 @@ INSERT INTO users (name, age) SELECT %s AS name, %s AS age UNION BY NAME SELECT 
 -- In a row, the values are typed one after another, each by its column and then by its
 -- expression:
 INSERT INTO users (id, name) VALUES ($1 + 1, $1)
--- params: 1: int (None) NOT NULL
+-- params: 1: int (INT) NOT NULL
 
 -- A parenthesized query or one with a `WITH` clause is stored as well:
 INSERT INTO users (name, age) (SELECT %s, %s)
@@ -428,7 +428,7 @@ INSERT INTO events (id, n, note) SELECT %s, %s, %s
 -- params: 3: str (TEXT) NOT NULL
 
 SELECT g FROM generate_series(1, %s) AS g
--- params: 1: int (None)
+-- params: 1: int (INT)
 ```
 
 ## Edge cases

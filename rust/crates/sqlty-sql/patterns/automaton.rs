@@ -10,6 +10,7 @@ type State = Vec<Option<At>>;
 enum At {
     Part(usize),
     Named(usize),
+    Excepted(usize),
     Dotted(usize),
     Rest {
         seen: bool,
@@ -22,7 +23,10 @@ impl Part {
     fn admits(&self, word: &str) -> bool {
         match self {
             Part::Word(expected) => word == expected,
-            Part::Any { among, .. } => among.is_empty() || among.iter().any(|known| known == word),
+            Part::Any { among, except, .. } => {
+                (among.is_empty() || among.iter().any(|known| known == word))
+                    && !except.iter().any(|known| known == word)
+            }
             Part::Rest => true,
         }
     }
@@ -47,12 +51,14 @@ impl Pattern {
     fn step(&self, at: &At, word: &str) -> Option<At> {
         match at {
             At::Done => Some(At::Done),
-            At::Named(part) if word == "." => Some(At::Dotted(*part)),
+            At::Named(part) | At::Excepted(part) if word == "." => Some(At::Dotted(*part)),
             At::Named(part) => self.step(&self.enter(part + 1), word),
+            At::Excepted(_) => None,
             At::Dotted(part) => Some(At::Named(*part)),
             At::Part(at) => match self.parts.get(*at) {
                 None => (word == "(").then_some(At::Done),
-                Some(part) if part.is_open() => Some(At::Named(*at)),
+                Some(part) if part.is_open() && part.admits(word) => Some(At::Named(*at)),
+                Some(part) if part.is_open() => Some(At::Excepted(*at)),
                 Some(part) => part.admits(word).then(|| self.enter(at + 1)),
             },
             At::Rest { seen, open } => self.search(*seen, open, word),
@@ -86,6 +92,7 @@ impl Pattern {
         match at {
             At::Done => true,
             At::Named(part) | At::Dotted(part) => self.accepts(&self.enter(part + 1)),
+            At::Excepted(_) => false,
             At::Part(at) => *at == self.parts.len(),
             At::Rest { seen, .. } => *seen || self.contains.is_empty(),
         }
@@ -99,7 +106,9 @@ pub(super) fn generate(patterns: &[Pattern]) -> String {
         for part in sequences.chain([&pattern.parts]).flatten() {
             match part {
                 Part::Word(word) => drop(words.insert(word)),
-                Part::Any { among, .. } => words.extend(among.iter().map(String::as_str)),
+                Part::Any { among, except, .. } => {
+                    words.extend(among.iter().chain(except).map(String::as_str));
+                }
                 Part::Rest => {}
             }
         }

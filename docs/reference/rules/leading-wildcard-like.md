@@ -40,6 +40,15 @@ from sqlty import SQL
 q = SQL[tuple[int]]("--sql\nSELECT id FROM users WHERE name LIKE '%son'")
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- a condition `<column> LIKE <pattern>` or `<column> ILIKE <pattern>`
+    - `<column>` is a column that a B-tree or hash index starts with, that no other index holds, in a query of one table with no other indexed condition
+    - `<pattern>` is a pattern that starts with `%` or `_`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A B-tree finds values by their leading characters. A pattern that starts with a wildcard has
