@@ -1657,6 +1657,29 @@ fn an_edit_keeps_the_helpers_of_other_modules_until_a_helper_changes() {
 }
 
 #[test]
+fn an_edit_of_an_alias_reaches_the_helpers_that_return_it() {
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+        ("/repo/schema.sql", "CREATE TABLE users (nickname TEXT);"),
+        (
+            "/repo/db.py",
+            "from typing import Annotated, LiteralString\nfrom sqlty import SQL\nfrom aliases import Maybe\n\ndef fetch[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Maybe[T]: ...\n",
+        ),
+    ]);
+    let call = "from db import fetch\n\nfetch(\"SELECT nickname FROM users\", str)\n";
+    for (alias, reported) in [
+        ("T | None", Vec::new()),
+        ("list[T]", vec!["nullable-mismatch"]),
+        ("T | None", Vec::new()),
+    ] {
+        let alias = format!("type Maybe[T] = {alias}\n");
+        workspace.update(Path::new("/repo/aliases.py"), &alias);
+        let found = workspace.check(Path::new("/repo/use.py"), call);
+        assert_eq!(rules(&found.expect("checks")), reported);
+    }
+}
+
+#[test]
 fn reads_again_the_files_that_changed_on_the_disk_as_if_opened_again() {
     let root = disk_project(
         "changed",

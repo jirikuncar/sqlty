@@ -145,6 +145,24 @@ widening a type checker allows (`int` for `float`); Pydantic rows with their lax
 types.
 Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
 
+r[hosts.python.sql.helper-none]
+A one-column row type of a query helper MUST admit NULL when the helper returns it with `None`:
+the type variable of its row parameter (`type[T]`) is a member of a union with `None` in the
+return annotation, as in `T | None`, `Optional[T]`, `Awaitable[T | None]` or `list[T | None]`,
+wherever it is quoted. A type alias (`r[hosts.python.types.static]`), its own or imported from a
+checked module, MUST count as the type it names, its type parameters being those of
+`type Maybe[T] = ...` or the `TypeVar`s its module defines, in the order `Maybe = Optional[U]`
+names them; the default of a parameter and an alias with a `*Ts` or `**P` parameter are not read.
+An annotation of more than 1,000 parts, aliases and each character of a quoted part included, is
+read up to there.
+A `None` beside a type that holds `T` (`list[T] | None`), an item of a `tuple[...]` row and a
+field of a row class keep their check, as does a helper whose definition is not read. Of an
+`@overload`ed helper, every overload that takes the row type MUST return it with `None`; the
+implementation counts only without overloads. SQLTy cannot tell a helper that returns `None` for
+a missing row and raises on a NULL value from one that returns `None` for both, so neither is
+reported. Go and TypeScript have no such helpers.
+Verified by: tests/mdtest/nullability/optional_helpers.md
+
 r[hosts.python.sql.tied-newtypes]
 A `NewType` that a `table.column` entry of `[types]` names is tied to the columns that take
 that entry (`r[config.types.foreign-keys]`): an item of a `SQL[tuple[...]]` or a field of a row

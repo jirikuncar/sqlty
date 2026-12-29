@@ -31,6 +31,7 @@ use crate::facts::ModuleFacts;
 use crate::frozen::Table;
 use crate::index::HelperIndex;
 use crate::options::{may_wrap, ImportStyle, Options};
+use crate::returned::Returned;
 use crate::rows::{
     alias_target, row_queries, row_shape, value_diagnostics, Check, NewTypes, RowQuery, RowShape,
     Settings,
@@ -1423,6 +1424,15 @@ impl<'a> Module<'a, '_> {
         bound
     }
 
+    fn returned(&self) -> HashMap<(usize, usize), Returned> {
+        let rows = self.found.iter().filter_map(|call| {
+            let span = call.row?.range();
+            let span = (span.start().to_usize(), span.end().to_usize());
+            Some((span, call.returned.clone()))
+        });
+        rows.collect()
+    }
+
     fn values(&mut self) {
         let aliases = self.source.type_aliases();
         let names = NewTypes::new(self.ctx.names());
@@ -1450,9 +1460,10 @@ impl<'a> Module<'a, '_> {
             let span = (node.start().to_usize(), node.end().to_usize());
             let rules = self.run.settings.rules;
             let tied = self.ctx.analyses.tied();
-            for (rule, message) in
-                value_diagnostics(shape.as_ref(), &columns, rules, &self.ctx.type_defs, tied)
-            {
+            let mut found =
+                value_diagnostics(shape.as_ref(), &columns, rules, &self.ctx.type_defs, tied);
+            self.ctx.admit_null(shape.as_ref(), span, &mut found);
+            for (rule, message) in found {
                 reports.push((rule, message, call.line, span));
             }
         }
@@ -1751,6 +1762,7 @@ fn driver_calls_in<'a, 't>(
                 line: call.line,
                 query: built.query,
                 row: None,
+                returned: Returned::default(),
                 params: call.params,
                 end_line: Some(lines.line(unread.call.end().to_usize().saturating_sub(1))),
                 driver: Some(call.driver),
@@ -1883,6 +1895,7 @@ fn check_module(mut module: Module<'_, '_>) -> Found {
     module.names();
     let bound = module.bound_params();
     module.ctx.structural(&bound);
+    module.ctx.returned = module.returned();
     module.ctx.aliases();
     module.values();
     module.ctx.finish()
