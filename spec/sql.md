@@ -263,8 +263,9 @@ Verified by: tests/mdtest/type_inference/functions.md, tests/mdtest/mysql/functi
 r[sql.types.postgres-resolution]
 PostgreSQL's common-type resolution (`CASE`, `COALESCE`, `GREATEST`, `VALUES`, `ARRAY`,
 set operations) and operator selection MUST match what PostgreSQL 17 describes for every
-query in `tests/fixtures/pg_common_types.toml`, with no known gaps.
-Verified by: tests/test_pg_common_types.py, tests/test_pg_operators.py, tests/mdtest/postgres/union_types.md
+query in `tests/fixtures/pg_common_types.toml`, with no known gaps. `NULLIF` MUST have the type
+of the first operand of the `=` it stands for, and `MOD` the common type of its arguments.
+Verified by: tests/test_pg_common_types.py, tests/test_pg_operators.py, tests/mdtest/postgres/union_types.md, tests/mdtest/postgres/sql_types.md
 
 r[sql.types.core]
 Every expression and result column MUST carry the SQL type the server gives it, or be

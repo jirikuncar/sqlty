@@ -7,6 +7,7 @@ way: `INT` and `BIGINT` are both `int`, and different types in Go. Checked again
 
 ```sql
 CREATE TABLE t (n INTEGER NOT NULL, x TEXT NOT NULL);
+CREATE TABLE k (s SMALLINT, b BIGINT, f REAL, d DOUBLE PRECISION, u NUMERIC(8, 2), v VARCHAR(9), c CHAR(3), day DATE);
 ```
 
 ```toml
@@ -117,16 +118,83 @@ SELECT NULL AS a UNION (SELECT NULL UNION SELECT 1)
 -- columns: a: int | None (INT)
 ```
 
+## A subquery over an untyped constant is text
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
+
+```sql
+SELECT s.a, s.b, (SELECT NULL) AS c FROM (SELECT NULL AS a, 'x' AS b) s
+-- columns: a: str | None (TEXT)
+-- columns: b: typing.Literal['x'] (TEXT)
+-- columns: c: str | None (TEXT)
+
+WITH s AS (SELECT NULL AS a) SELECT a FROM s
+-- columns: a: str | None (TEXT)
+
+SELECT a FROM (VALUES (NULL), (NULL)) AS v(a)
+-- columns: a: str | None (TEXT)
+```
+
+```python
+# error: [rejected-query] "PostgreSQL has no operator INT = TEXT"
+query = "--sql\nSELECT n = a AS same FROM t, (SELECT NULL AS a) s"
+```
+
 ## NAME among other strings
 
 <!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
 
-`varchar` converts to `name` implicitly, and `name` to `text`, the preferred type.
+`varchar` and `char` convert to `name` implicitly but not back. Between `name` and `text`, which
+convert both ways, the first branch wins.
 
 ```sql
 SELECT x::name AS a FROM t UNION ALL SELECT x::varchar FROM t
 -- columns: a: str (NAME)
 
+SELECT x::char(3) AS a FROM t UNION ALL SELECT x::name FROM t
+-- columns: a: str (NAME)
+
 SELECT x::name AS a FROM t UNION ALL SELECT x FROM t
+-- columns: a: str (NAME)
+
+SELECT x AS a FROM t UNION ALL SELECT x::name FROM t
 -- columns: a: str (TEXT)
+```
+
+## NULLIF is the first operand of its `=`
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
+
+An integer becomes `numeric` beside a `numeric` and `double precision` beside a float; two integers
+or two floats compare as they are.
+
+```sql
+SELECT nullif(1, u) AS a, nullif(s, b) AS b, nullif(b, f) AS c, nullif(u, f) AS d, nullif(f, d) AS e FROM k
+-- columns: a: decimal.Decimal | None (DECIMAL)
+-- columns: b: int | None (SMALLINT)
+-- columns: c: float | None (DOUBLE)
+-- columns: d: float | None (DOUBLE)
+-- columns: e: float | None (FLOAT)
+
+SELECT nullif(v, 'x') AS a, nullif(c, c) AS b, nullif(c, v) AS c FROM k
+-- columns: a: str | None (TEXT)
+-- columns: b: str | None (CHAR(3))
+-- columns: c: str | None (CHAR(3))
+
+SELECT nullif(NULL, day) AS a, nullif('x', NULL) AS b, nullif(NULL, NULL) AS c FROM k
+-- columns: a: datetime.date | None (DATE)
+-- columns: b: typing.Literal['x'] | None (TEXT)
+-- columns: c: str | None (TEXT)
+```
+
+## MOD of two numeric types
+
+<!-- mdtest:xfail plans/2026-12-26-typed-sql-core.md stage 2 -->
+
+```sql
+SELECT mod(1, 3000000000) AS a, mod(s, 1) AS b, mod(s, u) AS c, mod(b, s) AS d FROM k
+-- columns: a: int (BIGINT)
+-- columns: b: int | None (INT)
+-- columns: c: decimal.Decimal | None (DECIMAL)
+-- columns: d: int | None (BIGINT)
 ```
