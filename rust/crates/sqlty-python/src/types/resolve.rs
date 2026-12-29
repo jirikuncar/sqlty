@@ -32,7 +32,7 @@ pub enum Found<'a> {
     Type(Ty),
 }
 
-const MAX_PARTS: usize = 1_000;
+pub(crate) const MAX_PARTS: usize = 1_000;
 
 const MAX_UNCACHED: usize = 1_000;
 

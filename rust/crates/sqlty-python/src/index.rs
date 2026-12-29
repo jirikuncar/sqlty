@@ -9,14 +9,15 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use rayon::prelude::*;
 use regex::Regex;
-use ruff_python_ast::{Expr, StmtFunctionDef};
+use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
 use sqlty_sql::analyzer::TypeOverrides;
 
 use crate::frozen::Table;
 use crate::helper_defs::{
-    definitions, helper, index_functions, optional_row, parameter_names, rank, Helper, Kind,
+    definitions, helper, index_functions, parameter_names, rank, returned, Helper, Kind,
 };
 pub use crate::imports::{imports_of, module_of, Functions, Targets};
+use crate::returned::Returned;
 use crate::types::extract::extract_type_definitions;
 use crate::types::info::{Dict, TypeInfo};
 use crate::types::pydantic::Known;
@@ -300,13 +301,19 @@ impl Builder {
         if let Some(tree) = self.tree.take() {
             self.added.clone_from(&tree.sources);
         }
-        self.added.insert(Arc::from(module), source);
+        self.added.insert(Arc::from(module), Arc::clone(&source));
         if found.is_empty() {
             return false;
         }
         let known = self.helpers_mut(module.to_string());
         for (name, helper) in found.iter() {
-            known.insert(name, helper.clone());
+            known.insert(
+                name,
+                Helper {
+                    returned: helper.returned.clone().defined_in(&source),
+                    ..helper.clone()
+                },
+            );
         }
         true
     }
@@ -350,7 +357,7 @@ impl Builder {
                     keywords: keywords.clone(),
                     query: query.to_string(),
                     row: row.map(str::to_string),
-                    optional_row: false,
+                    returned: Returned::default(),
                     kind: Kind::Function,
                     params: None,
                     rest: None,
@@ -396,7 +403,8 @@ impl Builder {
                 row.map(str::to_string),
             );
             return Some(Helper {
-                optional_row: optional_row(&functions, row),
+                returned: returned(&functions, row)
+                    .defined_in(&Arc::new(Module::parsed(Arc::clone(&source)))),
                 ..found
             });
         }
@@ -889,5 +897,10 @@ impl Index for Tree {
     fn type_alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Expr)> {
         let (module, name) = target(source, dotted)?;
         self.value(&module, &name, Source::type_alias, 0)
+    }
+
+    fn alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Stmt)> {
+        let (module, name) = target(source, dotted)?;
+        self.value(&module, &name, Source::alias, 0)
     }
 }

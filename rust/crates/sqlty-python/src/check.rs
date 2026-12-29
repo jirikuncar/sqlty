@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
-use ruff_python_ast::{Expr, ExprCall};
+use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
 use sqlty_drivers::Placeholders;
 use sqlty_sql::analyzer::{self, Nullability, SchemaData};
@@ -29,12 +29,12 @@ use crate::compose;
 use crate::diagnostic::{Diagnostic, Found, Reported};
 use crate::facts::ModuleFacts;
 use crate::frozen::Table;
-use crate::helper_defs::union_members;
 use crate::index::HelperIndex;
 use crate::options::{may_wrap, ImportStyle, Options};
+use crate::returned::Returned;
 use crate::rows::{
-    admit_null, alias_target, row_queries, row_shape, value_diagnostics, Check, NewTypes, RowQuery,
-    RowShape, Settings,
+    alias_target, row_queries, row_shape, value_diagnostics, Check, NewTypes, RowQuery, RowShape,
+    Settings,
 };
 use crate::rules::{Rule, RuleConfig, SQL_RULES};
 use crate::scan::Scan;
@@ -409,6 +409,30 @@ fn field_takes(expected: &str, declared: &Ty, postgres: bool) -> bool {
         !is_scalar(&actual)
             || mismatch(Some(expected), None, Some(&actual), postgres, None).is_none()
     })
+}
+
+fn union_members(annotation: &Expr) -> Vec<Option<&Expr>> {
+    match annotation {
+        Expr::BinOp(op) if op.op == Operator::BitOr => {
+            let mut members = union_members(&op.left);
+            members.extend(union_members(&op.right));
+            members
+        }
+        Expr::Subscript(sub) => {
+            let name = dotted(&sub.value).unwrap_or_default();
+            if name.ends_with("Optional") {
+                let mut members = union_members(&sub.slice);
+                members.push(None);
+                members
+            } else if let (true, Expr::Tuple(items)) = (name.ends_with("Union"), sub.slice.as_ref())
+            {
+                items.elts.iter().flat_map(union_members).collect()
+            } else {
+                vec![Some(annotation)]
+            }
+        }
+        _ => vec![Some(annotation)],
+    }
 }
 
 fn parameters(n: usize) -> String {
@@ -1400,13 +1424,13 @@ impl<'a> Module<'a, '_> {
         bound
     }
 
-    fn optional_rows(&self) -> HashSet<(usize, usize)> {
-        self.found
-            .iter()
-            .filter(|call| call.optional_row)
-            .filter_map(|call| call.row)
-            .map(|row| (row.start().to_usize(), row.end().to_usize()))
-            .collect()
+    fn returned(&self) -> HashMap<(usize, usize), Returned> {
+        let rows = self.found.iter().filter_map(|call| {
+            let span = call.row?.range();
+            let span = (span.start().to_usize(), span.end().to_usize());
+            Some((span, call.returned.clone()))
+        });
+        rows.collect()
     }
 
     fn values(&mut self) {
@@ -1438,9 +1462,7 @@ impl<'a> Module<'a, '_> {
             let tied = self.ctx.analyses.tied();
             let mut found =
                 value_diagnostics(shape.as_ref(), &columns, rules, &self.ctx.type_defs, tied);
-            if call.optional_row {
-                admit_null(shape.as_ref(), &mut found);
-            }
+            self.ctx.admit_null(shape.as_ref(), span, &mut found);
             for (rule, message) in found {
                 reports.push((rule, message, call.line, span));
             }
@@ -1740,7 +1762,7 @@ fn driver_calls_in<'a, 't>(
                 line: call.line,
                 query: built.query,
                 row: None,
-                optional_row: false,
+                returned: Returned::default(),
                 params: call.params,
                 end_line: Some(lines.line(unread.call.end().to_usize().saturating_sub(1))),
                 driver: Some(call.driver),
@@ -1873,8 +1895,8 @@ fn check_module(mut module: Module<'_, '_>) -> Found {
     module.names();
     let bound = module.bound_params();
     module.ctx.structural(&bound);
-    let optional = module.optional_rows();
-    module.ctx.aliases(&optional);
+    module.ctx.returned = module.returned();
+    module.ctx.aliases();
     module.values();
     module.ctx.finish()
 }

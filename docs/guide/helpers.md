@@ -80,7 +80,8 @@ email = fetch_value("SELECT email FROM users WHERE id = 1", str)
 row = fetch_value("SELECT id, email FROM users WHERE id = 1", tuple[int, str])
 ```
 
-SQLTy reads this from the return annotation alone. A helper that returns `None` for a missing
+SQLTy reads this from the return annotation alone, through type aliases such as
+`type Maybe[T] = T | None` too. A helper that returns `None` for a missing
 row but raises on a NULL value has the same one, so its calls are not reported either.
 
 A `--sql` string passed with a row type is typed by it, so

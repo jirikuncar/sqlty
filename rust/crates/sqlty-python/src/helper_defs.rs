@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use ruff_python_ast::visitor::{walk_expr, Visitor};
-use ruff_python_ast::{Expr, Operator, Parameters, Stmt, StmtFunctionDef};
+use ruff_python_ast::{Expr, Parameters, Stmt, StmtFunctionDef};
 
+use crate::returned::{Overload, Returned};
 use crate::scopes::dotted;
 use crate::types::info::Dict;
 use crate::types::symbols::Source;
@@ -25,14 +26,14 @@ pub enum Kind {
 
 /// A function that runs the query it is passed: one with a parameter marked
 /// `Annotated[str, SQL]`, or one `[[tool.sqlty.functions]]` names; see `sqlty._helpers.Helper`.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Helper {
     pub name: String,
     pub positional: Vec<String>,
     pub keywords: HashSet<String>,
     pub query: String,
     pub row: Option<String>,
-    pub optional_row: bool,
+    pub(crate) returned: Returned,
     pub kind: Kind,
     pub params: Option<String>,
     pub rest: Option<String>,
@@ -183,85 +184,20 @@ fn row_param(function: &StmtFunctionDef) -> Option<String> {
         .map(|parameter| parameter.name.to_string())
 }
 
-#[recursive::recursive]
-pub(crate) fn union_members(annotation: &Expr) -> Vec<Option<&Expr>> {
-    match annotation {
-        Expr::BinOp(op) if op.op == Operator::BitOr => {
-            let mut members = union_members(&op.left);
-            members.extend(union_members(&op.right));
-            members
-        }
-        Expr::Subscript(sub) => {
-            let name = dotted(&sub.value).unwrap_or_default();
-            if name.ends_with("Optional") {
-                let mut members = union_members(&sub.slice);
-                members.push(None);
-                members
-            } else if let (true, Expr::Tuple(items)) = (name.ends_with("Union"), sub.slice.as_ref())
-            {
-                items.elts.iter().flat_map(union_members).collect()
-            } else {
-                vec![Some(annotation)]
-            }
-        }
-        _ => vec![Some(annotation)],
-    }
-}
-
-struct Optional<'s> {
-    row: &'s [String],
-    found: bool,
-}
-
-impl<'a> Visitor<'a> for Optional<'_> {
-    #[recursive::recursive]
-    fn visit_expr(&mut self, expr: &'a Expr) {
-        let members = union_members(expr);
-        if let [Some(_)] = members.as_slice() {
-            walk_expr(self, expr);
-            return;
-        }
-        let none = |member: &Option<&Expr>| member.is_none_or(Expr::is_none_literal_expr);
-        let row = |member: &&Expr| {
-            let name = member.as_name_expr();
-            name.is_some_and(|name| self.row.iter().any(|row| *row == name.id.as_str()))
-        };
-        self.found |= members.iter().any(none) && members.iter().flatten().any(row);
-        for member in members.into_iter().flatten() {
-            self.visit_expr(member);
-        }
-    }
-}
-
-fn returns_optional(function: &StmtFunctionDef, row: &str) -> Option<bool> {
-    let parameter =
-        named_parameters(&function.parameters).find(|parameter| parameter.name.as_str() == row)?;
-    let row = type_forms(parameter);
-    if row.is_empty() {
-        return None;
-    }
-    let found = with_annotation(function.returns.as_deref(), |returns| {
-        let mut visitor = Optional {
-            row: &row,
-            found: false,
-        };
-        visitor.visit_expr(returns);
-        visitor.found
-    });
-    Some(found.unwrap_or(false))
-}
-
-pub(crate) fn optional_row(functions: &[&StmtFunctionDef], row: Option<&str>) -> bool {
-    let Some(row) = row else {
-        return false;
-    };
+pub(crate) fn returned(functions: &[&StmtFunctionDef], row: Option<&str>) -> Returned {
     let overloaded = functions.iter().any(|function| is_overload(function));
-    let mut read = functions
+    let read = functions
         .iter()
-        .filter(|function| !overloaded || is_overload(function))
-        .filter_map(|function| returns_optional(function, row))
-        .peekable();
-    read.peek().is_some() && read.all(|optional| optional)
+        .filter(|function| !overloaded || is_overload(function));
+    let overloads = read.filter_map(|function| {
+        let mut parameters = named_parameters(&function.parameters);
+        let row = type_forms(parameters.find(|parameter| Some(parameter.name.as_str()) == row)?);
+        (!row.is_empty()).then(|| Overload {
+            row,
+            annotation: function.returns.as_deref().cloned(),
+        })
+    });
+    Returned::new(overloads.collect())
 }
 
 fn decorators(function: &StmtFunctionDef) -> impl Iterator<Item = Option<String>> + '_ {
@@ -335,7 +271,7 @@ pub(crate) fn helper(
         named: variadic(parameters.kwarg.as_deref(), &PARAMS_KEYWORDS),
         query,
         row,
-        optional_row: false,
+        returned: Returned::default(),
         kind,
         configured: false,
         database: None,
@@ -410,7 +346,7 @@ pub fn index_functions(source: &Source) -> Dict<Helper> {
         out.insert(
             name,
             Helper {
-                optional_row: optional_row(functions, helper.row.as_deref()),
+                returned: returned(functions, helper.row.as_deref()),
                 ..helper.clone()
             },
         );

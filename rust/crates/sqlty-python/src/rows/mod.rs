@@ -20,6 +20,7 @@ use crate::checker::{
 };
 pub use crate::diagnostic::{FieldKey, Found, Reported};
 use crate::options::Options;
+use crate::returned::Returned;
 use crate::rules::{Rule, RuleConfig};
 use crate::scan::Scan;
 use crate::scopes::Param;
@@ -99,6 +100,7 @@ pub(crate) struct Check<'a> {
     tuples: Vec<RowQuery>,
     unions: Vec<(RowQuery, Vec<String>)>,
     found: Found,
+    pub(crate) returned: HashMap<(usize, usize), Returned>,
     pub(crate) analyses: Analyses<'a>,
     module_defs: OnceCell<Dict<Arc<TypeInfo>>>,
 }
@@ -128,6 +130,24 @@ impl Check<'_> {
             redundant: None,
         });
         self.found.diagnostics.last_mut()
+    }
+
+    pub(crate) fn admit_null(
+        &self,
+        shape: Option<&RowShape>,
+        span: (usize, usize),
+        found: &mut Vec<Finding>,
+    ) {
+        let null = |(rule, _): &Finding| *rule == Rule::NullableMismatch;
+        if shape.is_some_and(|shape| !shape.is_tuple)
+            && found.iter().any(null)
+            && self
+                .returned
+                .get(&span)
+                .is_some_and(|returned| returned.is_optional(self.source, self.settings.index))
+        {
+            found.retain(|finding| !null(finding));
+        }
     }
 
     fn report_all(&mut self, found: Vec<Finding>, line: usize, span: (usize, usize)) {
@@ -273,7 +293,7 @@ pub fn check(source: &Arc<Source>, settings: &Settings<'_>) -> Found {
     let mut ctx = Check::new(source, settings, queries, Vec::new(), &[], analyses);
     ctx.typeddict_inheritance();
     ctx.structural(&HashMap::new());
-    ctx.aliases(&HashSet::new());
+    ctx.aliases();
     ctx.finish()
 }
 
@@ -331,6 +351,7 @@ impl<'a> Check<'a> {
             tuples: Vec::new(),
             unions: Vec::new(),
             found: Found::default(),
+            returned: HashMap::new(),
             analyses,
             module_defs: OnceCell::new(),
         };
@@ -579,9 +600,9 @@ impl<'a> Check<'a> {
         self.report_all(found, *line, *span);
     }
 
-    pub(crate) fn aliases(&mut self, optional: &HashSet<(usize, usize)>) {
+    pub(crate) fn aliases(&mut self) {
         let aliased = std::mem::take(&mut self.aliased);
-        check_aliases(self, &aliased, optional);
+        check_aliases(self, &aliased);
     }
 }
 
@@ -749,11 +770,7 @@ fn keep_last(columns: &mut Vec<RowColumn>) {
     });
 }
 
-fn check_aliases(
-    ctx: &mut Check<'_>,
-    aliased: &[(RowQuery, &Expr)],
-    optional: &HashSet<(usize, usize)>,
-) {
+fn check_aliases(ctx: &mut Check<'_>, aliased: &[(RowQuery, &Expr)]) {
     let names = NewTypes::new(ctx.names());
     let mut shapes: HashMap<&str, Option<RowShape>> = HashMap::new();
     for ((line, name, query, span), target) in aliased {
@@ -776,9 +793,7 @@ fn check_aliases(
             &ctx.type_defs,
             ctx.analyses.tied(),
         );
-        if optional.contains(span) {
-            admit_null(shape.as_ref(), &mut found);
-        }
+        ctx.admit_null(shape.as_ref(), *span, &mut found);
         ctx.report_all(found, *line, *span);
     }
 }
@@ -1317,12 +1332,6 @@ pub(crate) fn row_shape(
         )],
         aliases: Arc::clone(&source.aliases),
     })
-}
-
-pub(crate) fn admit_null(shape: Option<&RowShape>, found: &mut Vec<Finding>) {
-    if shape.is_some_and(|shape| !shape.is_tuple) {
-        found.retain(|(rule, _)| *rule != Rule::NullableMismatch);
-    }
 }
 
 pub(crate) fn value_diagnostics(
