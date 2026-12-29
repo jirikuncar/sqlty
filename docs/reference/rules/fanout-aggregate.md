@@ -98,8 +98,9 @@ reads, also when it selects from a table, or a subquery over one, whose key is f
 columns, as in `WHERE t.user_id = u.id`: it is to-one from those tables, and its rows repeat when
 theirs do.
 
-A `LATERAL` side that selects from one table, and equates its columns with a key of an outer table,
-such as `(SELECT x.id FROM members x WHERE x.team_id = t.id)`, is to-one toward the outer table. A
+A `LATERAL` side that selects a key of one of its tables, and equates that table's columns with a key
+of an outer table, such as `(SELECT x.id FROM members x WHERE x.team_id = t.id)`, is to-one toward
+the outer table. Its other tables must be to-one from the first, such as a parent it looks up. A
 table joined on the key the side selects then reaches what is to-one from the outer table.
 
 A table's rows repeat when a table it reaches through to-one joins is joined to
