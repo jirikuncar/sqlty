@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import io
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -139,6 +140,12 @@ def test_rust_formatting_rewrites_only_the_edited_file(tmp_path: Path, monkeypat
     assert (tmp_path / "other.rs").read_text() == "fn  g( ) {}\n"
     (tmp_path / "lib.rs").write_text("fn f( {\n")
     assert [p.split(": ")[0] for p in agent_check.formatted("lib.rs")] == ["lib.rs"]
+
+
+def test_duplicates_skip_rust_imports_only() -> None:
+    (imports,) = json.loads((ROOT / ".jscpd.json").read_text())["ignorePattern"]
+    source = "use a::{\n    B, C,\n};\npub(super) use d::E;\nfn f() {\n    use_it(1);\n}\n"
+    assert re.sub(imports, "", source).split() == ["fn", "f()", "{", "use_it(1);", "}"]
 
 
 def test_duplicates_fail_without_a_base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
