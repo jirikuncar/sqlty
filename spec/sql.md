@@ -61,13 +61,13 @@ Verified by: tests/mdtest/postgres/system_functions.md, tests/mdtest/completion/
 r[sql.dialect.postgres-aliases]
 In `postgres` and `cockroachdb`, a table alias without `AS` MUST be any word PostgreSQL does not
 reserve, those other databases reserve included (`settings`, `format`, `pivot`, `asof`). `set`
-stays a clause: PostgreSQL reads it as an alias in `FROM` but not in `UPDATE`.
+and `multiset` still need `AS`: the first starts a clause of `UPDATE`, the second an array type.
 Verified by: tests/mdtest/postgres/table_aliases.md
 
 r[sql.dialect.postgres-string-continuation]
-In `postgres` and `cockroachdb`, string literals with only whitespace and `--` comments between
-them, a line break included, MUST be read as one literal, in queries and schemas. On one line
-they are a syntax error.
+In `postgres` and `cockroachdb`, plain string literals (`'...'`) with only whitespace and `--`
+comments between them, a line break included, MUST be read as one literal, in queries and
+schemas. On one line they are a syntax error.
 Verified by: tests/mdtest/postgres/string_continuation.md
 
 r[sql.dialect.mariadb]
