@@ -145,6 +145,28 @@ widening a type checker allows (`int` for `float`); Pydantic rows with their lax
 types.
 Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
 
+r[hosts.python.sql.converted-fields]
+A field whose value a Pydantic validator sees before its type does MUST NOT be judged against
+its column's type, nullability, `Literal` values or JSON shape: the validator may turn any
+column into the type. Such a field has `BeforeValidator`, `PlainValidator` or `WrapValidator` in
+its `Annotated`, itself or as a member of its union, quoted, or in a type alias
+(`r[hosts.python.types.static]`) of the module or a checked one; or a method of the class or of
+a base row class names it in `@field_validator` with a `mode` other than `"after"` or in
+`@validator` with a `pre` other than `False`, where `"*"` names every field; `@model_validator`
+and `@root_validator` with these name every field too. A field or method a subclass declares
+again replaces the inherited one. This holds where Pydantic validates the row: a
+model, a `pydantic.dataclasses` dataclass and a row `coerce-row-types` names, and the classes
+its JSON columns fill. Count, names and
+missing fields MUST still be checked, as MUST a field with only an `AfterValidator`, and a row
+type as `P`, whose value is sent after it is validated. A validator inside another type
+(`list[Annotated[...]]`), in the argument of a generic class, named by a variable or applied by a
+call in the class body is not read, nor is a `@model_validator` of a class a JSON column fills
+applied to the object as a whole, nor what follows the first 1,000 parts of an annotation, each
+character of a quoted part included.
+Go and TypeScript have no such row types. The cost is one read of each class body and
+annotation, none per query.
+Verified by: tests/mdtest/check/pydantic_validators.md
+
 r[hosts.python.sql.helper-none]
 A one-column row type of a query helper MUST admit NULL when the helper returns it with `None`:
 the type variable of its row parameter (`type[T]`) is a member of a union with `None` in the
