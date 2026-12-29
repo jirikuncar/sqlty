@@ -14,7 +14,7 @@ use super::context::Analyzer;
 use super::dml::dml_scope;
 use super::fanout::{join_conditions, pins};
 use super::grouping::has_aggregate;
-use super::sources::{merged_columns, relations, table_source, Scope, Source};
+use super::sources::{merged_columns, relations, table_source, Scope, Source, Table};
 use super::{Inferred, SqlDialect};
 use crate::catalog::fold;
 use crate::diagnostics::Diagnostics;
@@ -131,7 +131,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn one_row_inside(&self, query: &Query) -> bool {
-        let rows = self.query_rows(query, |analyzer, select| Ok(analyzer.tables_scope(select)));
+        let rows = self.query_rows(query, |analyzer, select| Ok(analyzer.inside_scope(select)));
         matches!(rows, Ok(Rows::One | Rows::AtMostOne))
     }
 
@@ -184,20 +184,35 @@ impl<'a> Analyzer<'a> {
     }
 
     fn tables_scope(&self, select: &Select) -> Option<(Self, Scope)> {
-        let from = &select.from;
-        let mut scope = Scope::new();
-        for factor in relations(from) {
-            match factor {
-                TableFactor::Table {
-                    alias, args: None, ..
-                } if alias.as_ref().is_none_or(|alias| alias.columns.is_empty()) => {
-                    scope.push(table_source(factor, self.dialect));
-                }
-                _ => return None,
+        self.scope_with(select, |factor| self.plain_table(factor))
+    }
+
+    fn inside_scope(&self, select: &Select) -> Option<(Self, Scope)> {
+        self.scope_with(select, |factor| match factor {
+            TableFactor::Derived { subquery, .. } => {
+                self.one_row_inside(subquery).then(|| Source {
+                    table: Table::OneRow,
+                    ..table_source(factor, self.dialect)
+                })
             }
-        }
+            _ => self.plain_table(factor),
+        })
+    }
+
+    fn plain_table(&self, factor: &TableFactor) -> Option<Source> {
+        let plain = matches!(factor, TableFactor::Table { alias, args: None, .. }
+            if alias.as_ref().is_none_or(|alias| alias.columns.is_empty()));
+        plain.then(|| table_source(factor, self.dialect))
+    }
+
+    fn scope_with(
+        &self,
+        select: &Select,
+        source: impl Fn(&TableFactor) -> Option<Source>,
+    ) -> Option<(Self, Scope)> {
+        let scope = relations(&select.from).map(source).collect::<Option<_>>()?;
         let mut analyzer = self.clone();
-        analyzer.merged = merged_columns(from, self.dialect).into();
+        analyzer.merged = merged_columns(&select.from, self.dialect).into();
         Some((analyzer, scope))
     }
 
@@ -380,7 +395,9 @@ impl<'a> Analyzer<'a> {
 
     fn source_keys(&self, source: &Source) -> Option<Vec<Vec<String>>> {
         let table = source.table.named();
-        if table.is_some_and(|table| self.virtuals.is_single(table)) {
+        if source.table == Table::OneRow
+            || table.is_some_and(|table| self.virtuals.is_single(table))
+        {
             return Some(vec![Vec::new()]);
         }
         let mut keys = self.keys_of(table)?;

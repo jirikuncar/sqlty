@@ -93,8 +93,9 @@ table it selects from, when it selects it.
 
 A CTE or derived table with one row at most, such as one with `LIMIT 1` or an aggregate without
 `GROUP BY`, matches every join. A `LATERAL` one has one row at most for each row of the tables it
-reads, also when it selects from a table whose key it fixes to their columns, as in
-`WHERE t.user_id = u.id`: it is to-one from those tables, and its rows repeat when theirs do.
+reads, also when it selects from a table, or a subquery over one, whose key is fixed to their
+columns, as in `WHERE t.user_id = u.id`: it is to-one from those tables, and its rows repeat when
+theirs do.
 
 A table's rows repeat when a table it reaches through to-one joins is joined to
 another one whose key the join does not match, but whose own join matches the

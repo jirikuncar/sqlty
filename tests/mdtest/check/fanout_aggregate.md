@@ -290,6 +290,8 @@ fetched = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATE
 aggregated = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT max(t.hash) AS hash FROM targets t WHERE t.user_id = u.id) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
 key_fixed = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t WHERE t.user_id = u.id) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
 key_fixed_unqualified = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT hash FROM targets WHERE user_id = id) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+key_fixed_deeper = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT z.hash FROM (SELECT hash FROM targets WHERE user_id = u.id) z) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+key_fixed_joined = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT z.hash FROM (SELECT hash FROM targets WHERE user_id = u.id) z JOIN teams g ON g.id = u.team_id) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
 column = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u JOIN LATERAL (SELECT hash FROM targets WHERE user_id = u.id LIMIT 1) t ON true JOIN deliveries d ON d.user_id = u.id AND d.hash = t.hash")
 not_lateral = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN (SELECT hash FROM targets LIMIT 1) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
 cte = SQL[tuple[int]]("--sql\nWITH t AS (SELECT hash FROM targets LIMIT 1) SELECT count(u.id) FROM users u CROSS JOIN t LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
@@ -312,6 +314,8 @@ from sqlty import SQL
 any_target = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
 # error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
 two_rows = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t WHERE t.cost = u.id LIMIT 2) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
+# error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
+two_rows_deeper = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT z.hash FROM (SELECT hash FROM targets WHERE cost = u.id) z) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
 # error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
 no_key = SQL[tuple[int]]("--sql\nSELECT count(u.id) FROM users u LEFT JOIN LATERAL (SELECT t.hash FROM targets t WHERE t.cost = u.id) t ON true LEFT JOIN deliveries d ON d.user_id = u.id AND d.hash = coalesce(t.hash, %(fallback)s)")
 # error: [fanout-aggregate] "count(u.id) aggregates users, whose rows repeat once per deliveries row"
