@@ -34,6 +34,9 @@ fn the_first_line_names_the_database() {
     assert_eq!(database_name("--sql\nSELECT 'sqlty:db=x'"), None);
     assert_eq!(database_name("--sql\\nSELECT 1 -- sqlty:db=x"), None);
     assert_eq!(database_name("SELECT 1 -- sqlty:db=x"), None);
+    assert_eq!(database_name("--sql\n-- sqlty:db=x"), None);
+    assert_eq!(database_name("\u{a0}--é sqlty:\ndb=x"), Some("x"));
+    assert_eq!(database_name("--sql xsqlty:db=x"), None);
 }
 
 #[test]

@@ -1,12 +1,11 @@
 use std::ops::Range;
-use std::sync::LazyLock;
 
-use regex::Regex;
+use sqlty_sql::{pattern, Pattern};
 
 use crate::edit::Edit;
 use crate::tokens::{string_at, tokenize, Kind, Token};
 
-static CODING: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"^#.*?coding[:=]"));
+static CODING: Pattern = pattern!(r"^#.*?coding[:=]");
 
 pub(crate) fn insert_imports(source: &str, imports: &[String]) -> String {
     let edit = import_edit(source, imports);
