@@ -64,3 +64,16 @@ fn a_protocol_is_a_row_kind_of_its_own() {
         Some("Protocol")
     );
 }
+
+#[test]
+fn an_int_field_takes_only_the_numbers_a_driver_loads() {
+    let int = Ty::Class(Arc::clone(builtins().column("int").unwrap()));
+    let drivers = sqlty_drivers::valued(sqlty_drivers::Language::Python);
+    for (sql, host) in drivers.flat_map(sqlty_drivers::Driver::reads) {
+        assert_eq!(
+            accepts(Some(&int), Some(host), Promotions::Numeric),
+            matches!(host, "int" | "typing.Any"),
+            "{sql} is {host}"
+        );
+    }
+}

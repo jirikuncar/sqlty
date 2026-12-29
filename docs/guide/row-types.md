@@ -483,6 +483,10 @@ them: `ConfigDict(strict=True)` (or `class Config: strict = True`),
 `StrictFloat`, `StrictBool` and `StrictStr` types. TypedDict, NamedTuple and
 dataclass rows are not converted.
 
+Validators are not read: a field is checked by its declared type, so
+`Annotated[str, BeforeValidator(str)]` over a `timestamptz` column is a
+`column-type-mismatch`. Declare the type the query returns, or cast the column in SQL.
+
 ```python
 from pydantic import BaseModel, ConfigDict, Field
 from sqlty import SQL
