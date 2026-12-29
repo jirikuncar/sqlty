@@ -158,20 +158,16 @@ nothing. A star in `EXISTS`, `IN`, a scalar subquery, the source of an `INSERT`,
 Verified by: tests/mdtest/check/star_expansion.md, tests/mdtest/queries/named_queries.md, rust/crates/sqlty-sql/tests/api.rs
 
 r[diagnostics.rules.nullable-write]
-`nullable-write` MUST judge each written value, not the `FROM` it is read from. A NULL that
-only a parameter can bring, through any number of CTEs, derived tables, `VALUES` lists, table
-functions and expressions, MUST NOT be reported. A NULL that the query brings whatever the
-arguments are, from a nullable column, the nullable side of an outer join, a subquery without a
-row or an operator or function that gives NULL over a value of the query (`doc ->> %s`,
-`max(name) || %s`), MUST be reported, also when the query has parameters elsewhere. The same
-operator or function over a value that comes from a parameter (`nullif(%s, '')`) counts as the
-parameter's, also where the query proves that value not NULL (`jsonb_array_elements(%s)`). A
-value built from both counts as the parameter's unless one of the query's own parts can be
-NULL. The host compares the type of an argument written directly
-(`r[hosts.python.sql.argument-none]`); nothing checks one that reaches the column any other
-way. A written value that itself holds a parameter is not judged. The type of a returned column
-does not change.
+`nullable-write` MUST report a written value exactly when its origin is `query`
+(`r[sql.nullability.origin]`), whether the value is written directly or read through any number of
+CTEs, derived tables, `VALUES` lists and table functions. A NULL that only a parameter can bring
+(`%s`, `nullif(%s, '')`, `jsonb_array_elements(%s)`) MUST NOT be reported, and one that the query
+brings whatever the arguments are (a nullable column, the nullable side of an outer join, a
+subquery without a row, `doc ->> %s`, `nickname || %s`) MUST be, also next to a parameter. The host
+compares the type of an argument written directly (`r[hosts.python.sql.argument-none]`); nothing
+checks one that reaches the column any other way. The type of a returned column does not change.
 Verified by: tests/mdtest/check/null_writes.md
+Status: divergent (D12)
 
 r[diagnostics.rules.untyped-complete]
 With the first six Name rules enabled and a schema configured, a result column MUST NOT
