@@ -462,7 +462,7 @@ struct Joins<'a> {
     neighbors: Vec<Vec<usize>>,
     constant: Vec<usize>,
     reachable: Vec<usize>,
-    reached: Vec<OnceCell<FxHashSet<usize>>>,
+    reached: Vec<OnceCell<Closure>>,
     closures: Vec<OnceCell<Closure>>,
     fans: Vec<OnceCell<Vec<usize>>>,
 }
@@ -561,14 +561,15 @@ impl<'a> Joins<'a> {
         keys.is_some_and(|keys| keys.iter().any(|key| key.iter().all(|name| column(name))))
     }
 
-    fn to_one(&self, from: usize) -> FxHashSet<usize> {
+    fn to_one(&self, from: usize) -> Closure {
         let mut known = FxHashSet::default();
         let mut met: FxHashMap<usize, usize> = FxHashMap::default();
         let mut present = FxHashSet::from_iter([from]);
         let mut ready: Vec<&Match> = (self.matches.iter())
             .filter(|found| found.sources.is_empty())
             .collect();
-        let mut reached: FxHashSet<usize> = self.constant.iter().copied().collect();
+        let mut reached = Closure::default();
+        reached.extend(self.constant.iter().copied());
         let mut queue = self.constant.clone();
         queue.extend(reached.insert(from).then_some(from));
         loop {
@@ -599,13 +600,16 @@ impl<'a> Joins<'a> {
         }
     }
 
-    fn reached(&self, from: usize) -> Option<&FxHashSet<usize>> {
+    fn reached(&self, from: usize) -> Option<&Closure> {
         Some(self.reached.get(from)?.get_or_init(|| self.to_one(from)))
     }
 
     fn one(&self, a: usize, b: usize) -> bool {
         self.reachable.binary_search(&b).is_ok()
-            && (self.proven(a, b) || self.reached(a).is_some_and(|reached| reached.contains(&b)))
+            && (self.proven(a, b)
+                || self
+                    .reached(a)
+                    .is_some_and(|reached| reached.nodes.contains(&b)))
     }
 
     fn proven(&self, a: usize, b: usize) -> bool {
@@ -676,7 +680,7 @@ impl<'a> Joins<'a> {
                 return closure;
             };
             let more: Vec<usize> = (self.reachable.iter().copied())
-                .filter(|node| reached.contains(node))
+                .filter(|node| reached.nodes.contains(node))
                 .collect();
             spread.extend(more.iter().copied().chain([from]));
             closure.extend(more);
@@ -695,7 +699,6 @@ impl<'a> Joins<'a> {
         };
         let is_one = |node: &usize| tied.one(a, *node);
         let unexplained = |order: &[usize]| order.iter().flat_map(fans).find(|y| !is_one(y));
-        let reached: Vec<usize> = tied.reachable.iter().copied().filter(is_one).collect();
         let beyond = || {
             let explained = closure.order.iter().flat_map(fans);
             let near = explained.flat_map(|y| self.neighbors(y).map(move |near| (y, near)));
@@ -703,7 +706,7 @@ impl<'a> Joins<'a> {
                 .find_map(|(_, near)| unexplained(&self.closure(near)?.order))
         };
         unexplained(&closure.order)
-            .or_else(|| unexplained(&reached))
+            .or_else(|| unexplained(&tied.reached(a)?.order))
             .or_else(beyond)
     }
 
@@ -743,10 +746,14 @@ struct Closure {
 impl Closure {
     fn extend(&mut self, nodes: impl IntoIterator<Item = usize>) {
         for node in nodes {
-            if self.nodes.insert(node) {
-                self.order.push(node);
-            }
+            self.insert(node);
         }
+    }
+
+    fn insert(&mut self, node: usize) -> bool {
+        let is_new = self.nodes.insert(node);
+        self.order.extend(is_new.then_some(node));
+        is_new
     }
 }
 
