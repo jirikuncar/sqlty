@@ -1,0 +1,81 @@
+# PostgreSQL string continuation
+
+String literals that only whitespace with a line break separates are one literal
+([Lexical structure](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-STRINGS)).
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE items (id integer PRIMARY KEY, note text CHECK (note IN ('a'
+  'b', 'c')));
+COMMENT ON COLUMN items.id IS 'the '
+  'key';
+```
+
+## One literal
+
+```python
+from sqlty import SQL
+
+# rewritten:
+# from sqlty import SQL
+#
+# a = SQL[tuple[Literal["ab"]]]("""--sql
+# SELECT 'a'
+#   'b' AS x
+# """)
+a = SQL("""--sql
+SELECT 'a'
+  'b' AS x
+""")
+```
+
+```python
+from sqlty import SQL
+
+# rewritten:
+a = SQL("""--sql
+SELECT 'a' -- the first half
+  -- and the second
+
+  'b' AS x, note FROM items
+""")
+```
+
+## In a schema
+
+```python
+from sqlty import SQL
+
+q = SQL("--sql\nSELECT i<CURSOR>d FROM items")
+# hover:
+```
+
+## A date in two parts
+
+The server reads the joined text.
+
+```python
+# error: [rejected-query]
+a = """--sql
+SELECT '2024-01-'
+  '99'::date
+"""
+b = """--sql
+SELECT '2024-01-'
+  '09'::date
+"""
+```
+
+## On one line
+
+```python
+# error: [unparsed-query] "found: 'b'"
+q = "--sql\nSELECT 'a' 'b'"
+```
