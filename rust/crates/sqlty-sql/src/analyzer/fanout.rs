@@ -94,7 +94,7 @@ impl Analyzer<'_> {
                 self.add_equality(equality, scope, &mut graph);
             }
         }
-        let joins = Joins::new(&graph, &graph.keys, &[]);
+        let joins = Joins::new(&graph, &graph.keys, &[], &[]);
         let ties =
             LazyCell::new(|| self.ties(&select.from, scope, &graph.keys, &|a, b| joins.one(a, b)));
         let tied_keys = LazyCell::new(|| {
@@ -104,7 +104,16 @@ impl Analyzer<'_> {
             }
             keys
         });
-        let tied = LazyCell::new(|| Joins::new(&graph, &tied_keys, &ties));
+        let optional = LazyCell::new(|| {
+            let mut optional = vec![false; graph.keys.len()];
+            for reference in self.null_extended(&select.from) {
+                let node = scope.position(&reference);
+                let node = node.and_then(|node| optional.get_mut(node));
+                node.into_iter().for_each(|node| *node = true);
+            }
+            optional
+        });
+        let tied = LazyCell::new(|| Joins::new(&graph, &tied_keys, &ties, &optional));
         let tied = || (!ties.is_empty()).then(|| &*tied);
         let grouped: Vec<(usize, String)> = match &select.group_by {
             GroupByExpr::Expressions(keys, _) => keys
@@ -446,6 +455,7 @@ struct Match<'a> {
 
 struct Joins<'a> {
     keys: &'a [Option<Vec<Vec<String>>>],
+    optional: &'a [bool],
     matches: Vec<Match<'a>>,
     readers: Vec<Vec<usize>>,
     direct: Vec<(usize, &'a str, Option<usize>)>,
@@ -458,9 +468,15 @@ struct Joins<'a> {
 }
 
 impl<'a> Joins<'a> {
-    fn new(graph: &'a Graph, keys: &'a [Option<Vec<Vec<String>>>], ties: &'a [Tie]) -> Self {
+    fn new(
+        graph: &'a Graph,
+        keys: &'a [Option<Vec<Vec<String>>>],
+        ties: &'a [Tie],
+        optional: &'a [bool],
+    ) -> Self {
         let mut joins = Joins {
             keys,
+            optional,
             matches: Vec::new(),
             readers: vec![Vec::new(); graph.keys.len()],
             direct: Vec::new(),
@@ -548,6 +564,7 @@ impl<'a> Joins<'a> {
     fn to_one(&self, from: usize) -> FxHashSet<usize> {
         let mut known = FxHashSet::default();
         let mut met: FxHashMap<usize, usize> = FxHashMap::default();
+        let mut present = FxHashSet::from_iter([from]);
         let mut ready: Vec<&Match> = (self.matches.iter())
             .filter(|found| found.sources.is_empty())
             .collect();
@@ -567,7 +584,12 @@ impl<'a> Joins<'a> {
                 return reached;
             };
             let readers = self.readers.get(node).into_iter().flatten();
-            for (at, found) in readers.filter_map(|&at| Some((at, self.matches.get(at)?))) {
+            let is_present = present.contains(&node) || self.optional.get(node) != Some(&true);
+            let readers = readers
+                .filter_map(|&at| Some((at, self.matches.get(at)?)))
+                .filter(|(_, found)| is_present || found.node > node);
+            for (at, found) in readers {
+                present.extend((found.node < node).then_some(found.node));
                 let count = match found.sources {
                     [_] => 1,
                     _ => *met.entry(at).and_modify(|count| *count += 1).or_insert(1),
@@ -671,10 +693,18 @@ impl<'a> Joins<'a> {
         let Some(tied) = tied() else {
             return Some(first);
         };
-        let mut reached: Vec<usize> = tied.reached(a)?.iter().copied().collect();
-        reached.sort_unstable();
-        let order = closure.order.iter().chain(&reached);
-        order.flat_map(fans).find(|&y| !tied.one(a, y))
+        let is_one = |node: &usize| tied.one(a, *node);
+        let unexplained = |order: &[usize]| order.iter().flat_map(fans).find(|y| !is_one(y));
+        let reached: Vec<usize> = tied.reachable.iter().copied().filter(is_one).collect();
+        let beyond = || {
+            let explained = closure.order.iter().flat_map(fans);
+            let near = explained.flat_map(|y| self.neighbors(y).map(move |near| (y, near)));
+            near.filter(|(y, near)| !is_one(near) && !self.many(*y, *near))
+                .find_map(|(_, near)| unexplained(&self.closure(near)?.order))
+        };
+        unexplained(&closure.order)
+            .or_else(|| unexplained(&reached))
+            .or_else(beyond)
     }
 
     fn apart(&self, a: usize, b: usize) -> bool {

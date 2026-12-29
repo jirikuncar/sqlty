@@ -802,6 +802,7 @@ const TIED_BODIES: &[&str] = &[
 ];
 
 const UNTIED_BODIES: &[&str] = &[
+    "SELECT x.id FROM order_items x WHERE x.order_id = o.id ORDER BY generate_series(1, 2)",
     "SELECT x.id FROM order_items x WHERE x.order_id = c.id AND x.id > o.id",
     "SELECT x.id FROM order_items x CROSS JOIN (SELECT 1 AS id LIMIT 1) o WHERE x.order_id = o.id",
     "SELECT x.id FROM (order_items x CROSS JOIN orders y) LEFT JOIN (SELECT 1 AS one LIMIT 1) z ON y.id = x.order_id WHERE x.order_id = o.id",

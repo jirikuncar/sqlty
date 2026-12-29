@@ -13,6 +13,7 @@ use super::context::Analyzer;
 use super::dml::dml_scope;
 use super::fanout::{inner_ons, join_conditions, pins};
 use super::grouping::has_aggregate;
+use super::query::order_keys;
 use super::sources::{merged_columns, relations, table_source, Scope, Source, Table};
 use super::{Inferred, SqlDialect};
 use crate::catalog::fold;
@@ -156,6 +157,12 @@ impl<'a> Analyzer<'a> {
     ) -> Vec<Tie> {
         let mut inside = self.correlated(scope);
         inside.diag = Diagnostics::default();
+        let keys: Vec<_> = (relations(from).zip(keys))
+            .map(|(factor, keys)| match factor {
+                TableFactor::Derived { lateral: true, .. } => None,
+                _ => keys.clone(),
+            })
+            .collect();
         let sides = scope.iter().zip(relations(from)).enumerate();
         sides
             .filter_map(|(side, (source, factor))| {
@@ -196,7 +203,10 @@ impl<'a> Analyzer<'a> {
         if subquery.with.is_some() || select.distinct.is_some() || select.group_by != ungrouped {
             return None;
         }
-        if self.set_returning_items(&select.projection) > 0 {
+        let mut order = order_keys(subquery).into_iter();
+        if self.set_returning_items(&select.projection) > 0
+            || order.any(|key| self.calls_set_returning(key))
+        {
             return None;
         }
         let (analyzer, inner) = self.inside_scope(select)?;
