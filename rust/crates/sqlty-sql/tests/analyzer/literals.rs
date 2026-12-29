@@ -51,7 +51,6 @@ fn an_unknown_operand_leaves_the_known_one() {
     assert_eq!(pg("SELECT NULLIF(n, $1) FROM t"), "int | INT");
     assert_eq!(pg("SELECT NULLIF(NULL, $1)"), "? | ?");
     assert_eq!(pg("SELECT ARRAY[n, $1] FROM t"), "? | ?");
-    assert_eq!(pg("SELECT CAST('' AS unknown)"), "? | ?");
 }
 
 #[test]

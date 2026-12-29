@@ -19,6 +19,9 @@ CREATE TABLE orders (
     status TEXT DEFAULT 'pending',
     created_at TIMESTAMP DEFAULT NOW()
 );
+
+CREATE TYPE mood AS ENUM ('sad', 'ok');
+CREATE TABLE notes (mood mood NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('a', 'b')), day DATE);
 ```
 
 ```toml
@@ -330,4 +333,11 @@ def values(conn: psycopg.Connection, value: int) -> None:
     conn.execute(sql.SQL("SELECT o.id FROM orders o JOIN (SELECT {} AS id) s ON s.id = o.user_id").format(one))
     conn.execute(sql.SQL("SELECT {} AS id UNION SELECT {} UNION SELECT user_id FROM orders").format(one, one))
     conn.execute(sql.SQL("SELECT id FROM orders WHERE user_id = COALESCE({}, {})").format(one, one))
+    conn.execute(sql.SQL("SELECT day FROM notes WHERE mood = {} AND kind IN ({}, {})").format(one, one, one))
+    conn.execute(sql.SQL("INSERT INTO notes (mood, kind) VALUES ({}, {})").format(one, one))
+    conn.execute(sql.SQL("UPDATE notes SET kind = {} WHERE day > DATE {}").format(one, one))
+    conn.execute(sql.SQL("SELECT day FROM notes FETCH FIRST {} ROWS ONLY").format(one))
+    conn.execute(sql.SQL("COMMENT ON TABLE notes IS {}").format(one))
+    conn.execute(sql.SQL("SELECT day FROM notes WHERE day IS NOT {}").format(sql.Literal(None)))
+    conn.execute(sql.SQL("SELECT id FROM users WHERE id = {} AND name = %s").format(one), ("a",))
 ```

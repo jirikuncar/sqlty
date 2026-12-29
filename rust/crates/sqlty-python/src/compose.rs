@@ -149,6 +149,7 @@ impl<'a> Value<'a> {
 
     fn write(&self, out: &mut String) -> Eval<()> {
         match self {
+            Value::Sql(text) if text == UNKNOWN_VALUE && follows_is(out) => out.push_str("NULL"),
             Value::Sql(text) => out.push_str(text),
             Value::Identifier(parts) => {
                 for (i, part) in parts.iter().enumerate() {
@@ -706,6 +707,15 @@ impl<'a> Collect<'a, '_> {
 }
 
 /// The driver whose `composes` module builds queries from parts.
+fn follows_is(sql: &str) -> bool {
+    let mut words = sql.split_whitespace().rev();
+    let last = words
+        .next()
+        .filter(|word| !word.eq_ignore_ascii_case("NOT"))
+        .or_else(|| words.next());
+    last.is_some_and(|word| word.eq_ignore_ascii_case("IS"))
+}
+
 pub fn composer() -> Option<&'static sqlty_drivers::Driver> {
     sqlty_drivers::composer(sqlty_drivers::Language::Python)
 }
