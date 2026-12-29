@@ -197,7 +197,7 @@ r[sql.schema.builtin]
 The PostgreSQL built-in catalog (`pg_catalog`, `information_schema`) MUST be available
 without being configured, with the shared dependencies and role memberships
 (`pg_shdepend`, `pg_auth_members`).
-Verified by: tests/mdtest/postgres/schema/builtin_catalog.md
+Verified by: tests/mdtest/postgres/schema/builtin_catalog.md, tests/mdtest/postgres/schema/introspection.md
 
 r[sql.schema.linear]
 Loading MUST stay linear in the number of statements: 4x the statements under 5x the
@@ -472,7 +472,8 @@ A statement that does not parse MUST NOT be `unparsed-query` when no rule of `ch
 it: one that starts with `ALTER`, `ANALYZE`, `CHECKPOINT`, `CLUSTER`, `COMMENT`, `CREATE`,
 `DROP`, `GRANT`, `IMPORT`, `LOCK`, `REASSIGN`, `REFRESH`, `REINDEX`, `REPACK`, `REVOKE`,
 `SECURITY`, `TRUNCATE` or `VACUUM` and defines no query (`CREATE VIEW ... AS SELECT`,
-`CREATE TABLE ... AS WITH`). It returns no rows. The message for another statement points at
+`CREATE TABLE ... AS TABLE`, in MySQL and MariaDB also `CREATE TABLE ... SELECT` and
+`ANALYZE`). It returns no rows. The message for another statement points at
 that statement, not at one it follows.
 Verified by: tests/mdtest/check/unparsed_query.md, rust/crates/sqlty-wasm/tests/query.rs::statements_are_read_on_their_own
 
