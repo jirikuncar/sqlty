@@ -145,6 +145,18 @@ widening a type checker allows (`int` for `float`); Pydantic rows with their lax
 types.
 Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
 
+r[hosts.python.sql.driver-classes]
+A column a driver loads as a class of its own (`driver = "psycopg"`: `Range`, `Multirange`;
+`"asyncpg"`: `Range`, `BitString` and the geometric classes) MUST be `column-type-mismatch` for a
+field or a one-column row type of another known type, as any other column is. The class fits
+`object`, `Any` and itself; one its driver definition lists as a tuple (`asyncpg.Point`) fits
+`tuple`, and one it lists as a tuple or a sequence (`Multirange`) also the `list`, `tuple`, `set`
+or `frozenset` of a Pydantic model that is not strict. A range is neither. A field annotated with a class of the
+driver stays undecided: its element type and a missing `| None` are not reported. A class
+`[types]` names that no driver loads is unknown, so nothing is reported for it. Go and
+TypeScript drivers name no type for these columns, so this holds for Python only.
+Verified by: tests/mdtest/postgres/psycopg_ranges.md, tests/mdtest/postgres/asyncpg_types.md
+
 r[hosts.python.sql.helper-none]
 A one-column row type of a query helper MUST admit NULL when the helper returns it with `None`:
 the type variable of its row parameter (`type[T]`) is a member of a union with `None` in the

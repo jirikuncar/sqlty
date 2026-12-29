@@ -85,3 +85,7 @@ class User(NamedTuple):
 q = SQL[User]("--sql\nSELECT id::INTEGER, tags::TEXT[] FROM users")
 # error:
 ```
+
+A class [`driver`](../configuration.md#driver) loads, such as psycopg's `Range`, fits no
+`int` or `str` field either. A field annotated with that class is accepted whatever its element
+type.

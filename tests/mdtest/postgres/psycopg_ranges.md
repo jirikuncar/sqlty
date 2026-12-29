@@ -77,6 +77,90 @@ t = SQL[tuple[int, Range[date]]]("--sql\nSELECT id, during FROM bookings")
 undecided: a wrong element type or a missing `| None` is not reported. An inline
 `tuple` is compared as text, so `narrow-type` above names the type the query returns.
 
+### A field of another type cannot hold a range
+
+```python
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, NewType, TypedDict
+from psycopg.types.range import Range
+from pydantic import BaseModel
+from sqlty import SQL
+
+Stay = NewType("Stay", str)
+
+class Period(Range[datetime]): ...
+
+class During(TypedDict):
+    during: int
+
+class Days(TypedDict):
+    days: str | None
+
+class Spans(TypedDict):
+    spans: int | None
+
+class Named(TypedDict):
+    during: Stay
+
+class Merged(TypedDict):
+    merged: datetime | None
+
+@dataclass
+class Fits:
+    during: object
+    days: Any
+    id: int
+
+class Own(TypedDict):
+    during: Period
+
+class Lax(BaseModel):
+    during: list[Any]
+
+# error: [column-type-mismatch] "During.during is int but query column 'during' infers psycopg.types.range.Range[datetime.datetime]"
+a = SQL[During]("--sql\nSELECT during FROM bookings")
+# error: [column-type-mismatch] "Days.days is str but query column 'days' infers psycopg.types.range.Range[datetime.date]"
+b = SQL[Days]("--sql\nSELECT days FROM bookings")
+# error: [column-type-mismatch] "Spans.spans is int but query column 'spans' infers list[psycopg.types.multirange.Multirange[int]]"
+c = SQL[Spans]("--sql\nSELECT spans FROM bookings")
+# error: [column-type-mismatch] "Named.during is Stay but query column 'during' infers psycopg.types.range.Range[datetime.datetime]"
+d = SQL[Named]("--sql\nSELECT during FROM bookings")
+# error: [column-type-mismatch] "Merged.merged is datetime but query column 'merged' infers psycopg.types.range.Range[datetime.datetime]"
+e = SQL[Merged]("--sql\nSELECT range_merge(range_agg(during)) AS merged FROM bookings")
+f = SQL[Fits]("--sql\nSELECT during, days, id FROM bookings")
+g = SQL[Own]("--sql\nSELECT during FROM bookings")
+# error: [column-type-mismatch] "Lax.during is list[Any] but query column 'during' infers psycopg.types.range.Range[datetime.datetime]"
+h = SQL[Lax]("--sql\nSELECT during FROM bookings")
+```
+
+Pydantic fills a collection from a multirange, which is a sequence, unless the model is strict:
+
+```python
+from psycopg.types.range import Range
+from pydantic import BaseModel, ConfigDict
+from sqlty import SQL
+
+class Lists(BaseModel):
+    a: list[Range[int]]
+    b: tuple[Range[int], ...]
+    c: set[Range[int]]
+    d: frozenset[Range[int]]
+
+class Text(BaseModel):
+    a: str
+
+class Strict(BaseModel):
+    model_config = ConfigDict(strict=True)
+    a: list[Range[int]]
+
+q = SQL[Lists]("--sql\nSELECT int4multirange() AS a, int4multirange() AS b, int4multirange() AS c, int4multirange() AS d")
+# error: [column-type-mismatch]
+t = SQL[Text]("--sql\nSELECT int4multirange() AS a")
+# error: [column-type-mismatch]
+s = SQL[Strict]("--sql\nSELECT int4multirange() AS a")
+```
+
 ### Range functions are typed
 
 ```python
@@ -137,6 +221,24 @@ TSTZRANGE = "str"
 SELECT during, days FROM bookings
 -- columns: during: str (TSTZRANGE)
 -- columns: days: psycopg.types.range.Range[datetime.date] | None (DATERANGE)
+```
+
+### A class of your own in `types` is unknown
+
+```toml
+[tool.sqlty.types]
+TSTZRANGE = "app.Period"
+```
+
+```python
+from typing import TypedDict
+from sqlty import SQL
+
+class During(TypedDict):
+    during: int
+
+# error:
+q = SQL[During]("--sql\nSELECT during FROM bookings")
 ```
 
 ## Other dialects ignore the driver
