@@ -367,6 +367,7 @@ CREATE TABLE states (team_id INTEGER NOT NULL, member_id INTEGER NOT NULL, note 
 CREATE TABLE targets (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members, revision INTEGER NOT NULL, hash TEXT NOT NULL);
 CREATE TABLE ranks (member_id INTEGER NOT NULL REFERENCES members, team_id INTEGER NOT NULL REFERENCES teams, PRIMARY KEY (member_id, team_id));
 CREATE TABLE deliveries (member_id INTEGER NOT NULL REFERENCES members, hash TEXT NOT NULL, PRIMARY KEY (member_id, hash));
+CREATE TABLE marks (target_id INTEGER NOT NULL REFERENCES targets, revision INTEGER NOT NULL, PRIMARY KEY (target_id, revision));
 CREATE TABLE rank_notes (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, team_id INTEGER NOT NULL, FOREIGN KEY (member_id, team_id) REFERENCES ranks (member_id, team_id));
 CREATE TABLE scores (member_id INTEGER NOT NULL REFERENCES members, team_id INTEGER NOT NULL REFERENCES teams, revision INTEGER NOT NULL, PRIMARY KEY (member_id, team_id, revision));
 ```
@@ -396,6 +397,8 @@ no_chasm = SQL[tuple[int]]("--sql\nSELECT count(cur.id) FROM teams t CROSS JOIN 
 ```python
 from sqlty import SQL
 
+# error: [fanout-aggregate] "count(cur.b) aggregates cur, whose rows repeat once per marks row"
+grown = SQL[tuple[int]]("--sql\nSELECT count(cur.b) FROM settings c CROSS JOIN LATERAL (SELECT x.id AS k, x.id AS b FROM members x WHERE x.team_id = c.team_id) cur JOIN targets g ON g.revision = cur.k JOIN marks k ON k.target_id = g.id AND k.revision = c.revision")
 # error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per rank_notes row"
 notes = SQL[tuple[int]]("--sql\nSELECT count(m.id) FROM teams t CROSS JOIN LATERAL (SELECT x.id FROM members x WHERE x.team_id = t.id) cur JOIN members m ON m.id = cur.id JOIN ranks r ON r.member_id = m.id AND r.team_id = t.id JOIN rank_notes n ON n.member_id = r.member_id AND n.team_id = r.team_id")
 # error: [fanout-aggregate] "count(m.id) aggregates members, whose rows repeat once per scores row"
