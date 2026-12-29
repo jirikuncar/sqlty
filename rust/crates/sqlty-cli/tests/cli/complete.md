@@ -52,7 +52,7 @@ $ sqlty complete q.py:5:32
 name	column	users	TEXT
 
 $ sqlty complete --json q.py:5:32
-{"end":{"column":32,"line":5},"incomplete":false,"items":[{"detail":"users","kind":"column","label":"name","nullable":true,"sql_type":"TEXT"}],"start":{"column":30,"line":5}}
+{"start":{"line":5,"column":30},"end":{"line":5,"column":32},"incomplete":false,"items":[{"label":"name","kind":"column","detail":"users","sql_type":"TEXT","nullable":true}]}
 
 ```
 

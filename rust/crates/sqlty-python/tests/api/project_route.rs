@@ -25,7 +25,7 @@ fn a_file_takes_its_database_and_overrides() {
     assert_eq!(table["dialect"].as_str(), Some("duckdb"));
     assert_eq!(
         table["types"].to_string(),
-        "{ DATE = \"str\", TIME = \"str\" }"
+        "{ TIME = \"str\", DATE = \"str\" }"
     );
     assert_eq!(
         table["rules"].to_string(),
