@@ -478,10 +478,10 @@ fn driver_placeholders_and_escaped_percents_read_as_written() {
         Err("Expected: an expression, found: % at Line: 1, Column: 8".into())
     );
     assert_eq!(read("--sql SELECT 1", "mysql"), Err(String::new()));
-    assert_eq!(
-        read("--sql\nSELECT 1 AS x", "mysql"),
-        Ok(vec!["x: int".into()])
-    );
+    for marker in ["--sql\n", "\u{a0}\n --sqlx y\n"] {
+        let sql = format!("{marker}SELECT 1 AS x");
+        assert_eq!(read(&sql, "mysql"), Ok(vec!["x: int".into()]), "{sql:?}");
+    }
     let (schema, skipped) =
         load_schema_with_skipped("CREATE TABLE t (a INT DEFAULT %s)", "postgres");
     assert_eq!(skipped, [("table", "t".to_string())]);
