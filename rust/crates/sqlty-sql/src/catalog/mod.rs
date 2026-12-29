@@ -452,10 +452,16 @@ impl Source {
 #[derive(Clone, Debug, Default)]
 pub struct TypeOverrides {
     types: FxHashMap<String, String>,
-    columns: BTreeMap<String, String>,
+    columns: BTreeMap<String, Entry>,
     linked: Linked,
     deprecated: FxHashMap<String, Deprecation>,
     tenancy: Option<Tenancy>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Entry {
+    order: usize,
+    python: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -540,12 +546,12 @@ static DOTTED: Pattern = pattern!(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+");
 
 impl TypeOverrides {
     /// Overrides from `(key, python type)` pairs: a key with a dot is `table.column`, any
-    /// other a SQL type name, read in `dialect` (`NUMERIC` sets `DECIMAL`). An error names
-    /// a key that is no type.
+    /// other a SQL type name, read in `dialect` (`NUMERIC` sets `DECIMAL`). The first of two
+    /// pairs for one column or type wins. An error names a key that is no type.
     pub fn new(entries: &[(String, String)], dialect: &str) -> Result<Self, String> {
         let dialect = SqlDialect::from_name(dialect);
         let mut overrides = TypeOverrides::default();
-        for (key, python) in entries {
+        for (order, (key, python)) in entries.iter().enumerate() {
             if key == TENANCY {
                 let mut parts = python.split('\t');
                 let table = parts.next().unwrap_or_default().to_lowercase();
@@ -588,7 +594,11 @@ impl TypeOverrides {
             if let Some((table, column)) = key.rsplit_once('.') {
                 let table = table.rsplit('.').next().unwrap_or(table);
                 let key = format!("{}.{}", table.to_lowercase(), column.to_lowercase());
-                overrides.columns.insert(key, python.clone());
+                let python = python.clone();
+                overrides
+                    .columns
+                    .entry(key)
+                    .or_insert(Entry { order, python });
                 continue;
             }
             let parsed = sqlparser::parser::Parser::new(dialect.parser_dialect().as_ref())
@@ -602,7 +612,8 @@ impl TypeOverrides {
             let canonical = crate::analyzer::canonical_type(&parsed, dialect);
             overrides
                 .types
-                .insert(base_name(&canonical).to_string(), python.clone());
+                .entry(base_name(&canonical).to_string())
+                .or_insert_with(|| python.clone());
         }
         Ok(overrides)
     }
@@ -622,14 +633,14 @@ impl TypeOverrides {
     /// The dotted names in the Python types of the `table.column` entries.
     pub fn column_types(&self) -> impl Iterator<Item = &str> {
         let types = self.columns.values();
-        types.flat_map(|python| DOTTED.find_iter(python).map(|name| name.as_str()))
+        types.flat_map(|entry| DOTTED.find_iter(&entry.python).map(|name| name.as_str()))
     }
 
     fn modules(&self) -> Vec<String> {
         let mut modules: Vec<String> = self
             .types
             .values()
-            .chain(self.columns.values())
+            .chain(self.columns.values().map(|entry| &entry.python))
             .flat_map(|python| DOTTED.find_iter(python))
             .filter_map(|name| {
                 name.as_str()
@@ -661,7 +672,8 @@ impl TypeOverrides {
                 static INFERRED: LazyLock<std::collections::BTreeSet<&str>> =
                     LazyLock::new(crate::analyzer::python_types);
                 python.filter(|python| {
-                    self.columns.values().any(|value| value == python) && !INFERRED.contains(python)
+                    self.columns.values().any(|entry| entry.python == *python)
+                        && !INFERRED.contains(python)
                 })
             })
     }
@@ -679,17 +691,15 @@ impl TypeOverrides {
     }
 
     fn for_column(&self, relation: &str, column: &str) -> Option<&str> {
-        self.own_entry(relation, column).or_else(|| {
-            let columns = self.linked.get(relation)?;
-            columns.get(column).map(String::as_str)
-        })
+        match self.own_entry(relation, column) {
+            Some(entry) => Some(&entry.python),
+            None => self.linked.get(relation)?.get(column).map(String::as_str),
+        }
     }
 
-    fn own_entry(&self, relation: &str, column: &str) -> Option<&str> {
+    fn own_entry(&self, relation: &str, column: &str) -> Option<&Entry> {
         let table = relation.rsplit('.').next().unwrap_or(relation);
-        self.columns
-            .get(&format!("{table}.{column}"))
-            .map(String::as_str)
+        self.columns.get(&format!("{table}.{column}"))
     }
 }
 

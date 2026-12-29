@@ -397,6 +397,10 @@ app/q.py:2: [unknown-column] column `bio` does not exist in `users` (backward: t
 A schema file, such as the output of `pg_dump --schema-only` in CI, has no
 queries, so it is only checked forward: the new queries against that schema.
 
+A snapshot saved by SQLTy 0.10 or older lists the [`types`](../reference/configuration.md#types)
+by name, not in the order of the configuration. Save it again if foreign keys tie one column to
+two of them.
+
 !!! note "A snapshot holds source code"
     A snapshot holds the full text of every checked Python and query file. Commit it where the
     code may be read, or store it as a CI artifact.

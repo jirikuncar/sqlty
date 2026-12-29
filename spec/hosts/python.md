@@ -179,7 +179,7 @@ Verified by: tests/mdtest/nullability/optional_helpers.md
 
 r[hosts.python.sql.tied-newtypes]
 A `NewType` that a `table.column` entry of `[types]` names is tied to the columns that take
-that entry (`r[config.types.foreign-keys]`): an item of a `SQL[tuple[...]]` or a field of a row
+that entry (`r[config.types.foreign-keys]`, `r[config.types.referenced]`): an item of a `SQL[tuple[...]]` or a field of a row
 class of that `NewType` MUST be accepted for those columns and for expressions that keep their
 type, and reported for any other column whose type is known (`narrow-type`,
 `column-type-mismatch`). The `NewType` is the one the name resolves to in the module or the
