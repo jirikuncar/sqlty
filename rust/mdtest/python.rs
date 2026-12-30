@@ -165,7 +165,7 @@ impl harness::Runner for Python {
                     ));
                 }
                 (
-                    md_lines[d.line - 1],
+                    md_lines.get(d.line - 1).copied().unwrap(),
                     d.rule.name().to_string(),
                     message,
                     format!(
@@ -362,32 +362,7 @@ impl<'s> Run<'s> {
                 let stripped = rewriter::strip_source(text, &self.style()?);
                 parses(text, stripped, true)?.trim().to_string()
             }
-            "completions" => {
-                let offset = self.cursor(unit, kind)?;
-                let queries = self.queries_of(unit, text)?;
-                let found =
-                    locate::complete(&queries, offset, self.dialect, self.schema.as_deref(), 200);
-                match found {
-                    Some(found) if !found.candidates.is_empty() => {
-                        let more = found.incomplete || found.candidates.len() > COMPLETIONS_SHOWN;
-                        let mut lines: Vec<String> = found
-                            .candidates
-                            .into_iter()
-                            .take(COMPLETIONS_SHOWN)
-                            .map(|c| {
-                                let detail = c.detail.filter(|d| !d.is_empty());
-                                let detail = detail.as_deref().unwrap_or("-");
-                                format!("{} {} {detail}", c.label, candidate_kind(c.kind))
-                            })
-                            .collect();
-                        if more {
-                            lines.push("...".to_string());
-                        }
-                        lines.join("\n")
-                    }
-                    _ => "None".to_string(),
-                }
-            }
+            "completions" => self.completions(unit, text)?,
             "hover" => {
                 let offset = self.cursor(unit, kind)?;
                 let queries = self.queries_of(unit, text)?;
@@ -400,7 +375,7 @@ impl<'s> Run<'s> {
                 let sql = self.section.schema_sql();
                 let schema = self.schema.as_deref();
                 match locate::definition(&queries, offset, self.dialect, schema, sql.as_deref()) {
-                    Some(Definition::Query(range)) => format!("query {}", &text[range]),
+                    Some(Definition::Query(range)) => format!("query {}", text.get(range).unwrap()),
                     Some(Definition::Schema(range)) => self.in_schema(range),
                     None => "None".to_string(),
                 }
@@ -417,7 +392,8 @@ impl<'s> Run<'s> {
                     .highlights(self.dialect, self.schema.as_deref())
                     .into_iter()
                     .flat_map(|(range, kind)| {
-                        text[range]
+                        text.get(range)
+                            .unwrap()
                             .lines()
                             .filter(|line| !line.trim().is_empty())
                             .map(|line| format!("{} {line}", highlight_kind(kind)))
@@ -438,6 +414,32 @@ impl<'s> Run<'s> {
                 lines_or_none(&lines)
             }
             _ => return Err(format!("not a Python assertion: {kind}")),
+        })
+    }
+
+    fn completions(&self, unit: &Unit, text: &str) -> Result<String, String> {
+        let offset = self.cursor(unit, "completions")?;
+        let queries = self.queries_of(unit, text)?;
+        let found = locate::complete(&queries, offset, self.dialect, self.schema.as_deref(), 200);
+        Ok(match found {
+            Some(found) if !found.candidates.is_empty() => {
+                let more = found.incomplete || found.candidates.len() > COMPLETIONS_SHOWN;
+                let mut lines: Vec<String> = found
+                    .candidates
+                    .into_iter()
+                    .take(COMPLETIONS_SHOWN)
+                    .map(|c| {
+                        let detail = c.detail.filter(|d| !d.is_empty());
+                        let detail = detail.as_deref().unwrap_or("-");
+                        format!("{} {} {detail}", c.label, candidate_kind(c.kind))
+                    })
+                    .collect();
+                if more {
+                    lines.push("...".to_string());
+                }
+                lines.join("\n")
+            }
+            _ => "None".to_string(),
         })
     }
 
@@ -591,8 +593,8 @@ impl<'s> Run<'s> {
             let end = start + text.len();
             if range.start <= end {
                 let at = range.start - start;
-                let line = text[..at].matches('\n').count() + 1;
-                return format!("{name}:{line} {}", &text[at..range.end - start]);
+                let line = text.get(..at).unwrap().matches('\n').count() + 1;
+                return format!("{name}:{line} {}", text.get(at..range.end - start).unwrap());
             }
             start = end + 1;
         }
@@ -795,11 +797,11 @@ fn shown(tp: &Ty) -> String {
 
 fn position(text: &str, offset: usize) -> (usize, usize) {
     let offset = offset.min(text.len());
-    let before = &text[..offset];
+    let before = text.get(..offset).unwrap();
     let start = before.rfind('\n').map_or(0, |at| at + 1);
     (
         before.matches('\n').count() + 1,
-        before[start..].chars().count() + 1,
+        before.get(start..).unwrap().chars().count() + 1,
     )
 }
 
@@ -861,7 +863,12 @@ fn comments(source: &str) -> Vec<String> {
         .tokens()
         .iter()
         .filter(|token| token.kind() == TokenKind::Comment)
-        .map(|token| source[token.range()].to_string())
+        .map(|token| {
+            source
+                .get(token.range().to_std_range())
+                .unwrap()
+                .to_string()
+        })
         .collect();
     found.sort();
     found
@@ -921,14 +928,17 @@ fn signature_lines(help: &analyzer::SignatureHelp) -> String {
             if at != help.active_signature {
                 return signature.label.to_string();
             }
-            let label = match help.active_parameter.map(|p| signature.parameters[p].label) {
+            let label = match help
+                .active_parameter
+                .map(|p| signature.parameters.get(p).unwrap().label)
+            {
                 Some((start, end)) => {
                     let label = signature.label;
                     format!(
                         "{}**{}**{}",
-                        &label[..start],
-                        &label[start..end],
-                        &label[end..]
+                        label.get(..start).unwrap(),
+                        label.get(start..end).unwrap(),
+                        label.get(end..).unwrap()
                     )
                 }
                 None => signature.label.to_string(),
