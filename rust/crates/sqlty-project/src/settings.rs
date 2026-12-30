@@ -14,6 +14,7 @@ use sqlty_python::row_types::RowStyle;
 use sqlty_python::types::stdlib::Version;
 use sqlty_sql::analyzer::{self, Databases, Schema, SchemaData, TypeOverrides};
 use sqlty_sql::migrations::{up_sections, MigrationTool};
+use sqlty_sql::Pattern;
 use toml::{Table, Value};
 
 use crate::files::Shared;
@@ -304,7 +305,7 @@ impl Directory {
             .cloned()
             .unwrap_or_default();
         if databases.is_empty() && !table.contains_key("version") {
-            own.types = sorted(own_types(&table, own.dialect));
+            own.types = own_types(&table, own.dialect);
             own.schema = (schema_sql.schema.as_ref())
                 .map(|schema| schemas.load(&schema.text, own.dialect, &own.types))
                 .transpose()?;
@@ -405,7 +406,7 @@ impl Directory {
             };
             settings.schema = Some(SchemaData::with_databases(&loaded, databases));
             settings.set_sources(schema);
-            settings.types = sorted(types);
+            settings.types = types;
             settings.functions.extend(functions.iter().cloned());
             routed.push((name, Arc::new(settings)));
         }
@@ -525,11 +526,6 @@ impl FileSettings {
     }
 }
 
-fn sorted(mut types: Vec<(String, String)>) -> Vec<(String, String)> {
-    types.sort();
-    types
-}
-
 /// The schema `text` defines in `dialect`, with the column types `types` overrides; fails
 /// on an invalid entry of `types`.
 pub fn load_schema(
@@ -543,21 +539,7 @@ pub fn load_schema(
 fn merged(table: &Table, database: &Table) -> Table {
     let mut merged = table.clone();
     merged.remove("databases");
-    for (key, value) in database {
-        match (merged.get_mut(key), value) {
-            (Some(Value::Table(own)), Value::Table(value))
-                if matches!(key.as_str(), "rules" | "types" | "deprecated-columns") =>
-            {
-                match key == "rules" {
-                    true => config::merge_rules(own, value.clone()),
-                    false => own.extend(value.clone()),
-                }
-            }
-            _ => {
-                merged.insert(key.clone(), value.clone());
-            }
-        }
-    }
+    config::merge(&mut merged, database.clone());
     merged
 }
 
@@ -573,18 +555,18 @@ fn dialect(table: &Table) -> Option<&'static str> {
 }
 
 fn own_types(table: &Table, dialect: &str) -> Vec<(String, String)> {
-    let mut types = match table.get("driver").and_then(Value::as_str) {
-        Some(driver) => config::driver_types(driver, dialect),
-        None => Vec::new(),
-    };
     let own = table
         .get("types")
         .and_then(Value::as_table)
         .into_iter()
         .flatten();
-    for (key, value) in own.filter_map(|(key, value)| Some((key, value.as_str()?))) {
-        types.retain(|(known, _)| known != key);
-        types.push((key.clone(), value.to_string()));
+    let mut types: Vec<(String, String)> = own
+        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
+        .collect();
+    if let Some(driver) = table.get("driver").and_then(Value::as_str) {
+        let mut driver = config::driver_types(driver, dialect);
+        driver.retain(|(key, _)| types.iter().all(|(known, _)| known != key));
+        types.extend(driver);
     }
     types.extend(config::deprecated_types(table));
     types
@@ -796,8 +778,8 @@ fn requires_python(directory: &Path, files: &Shared) -> Option<Version> {
 }
 
 fn lower_bound(requires_python: &str) -> Option<Version> {
-    let bounds = sqlty_sql::regex(r"(?:>=|~=|==)\s*(\d+)\.(\d+)");
-    bounds
+    static BOUND: Pattern = Pattern::new(r"(?:>=|~=|==)\s*(\d+)\.(\d+)");
+    BOUND
         .captures_iter(requires_python)
         .filter_map(|found| Some((found[1].parse().ok()?, found[2].parse().ok()?)))
         .min()

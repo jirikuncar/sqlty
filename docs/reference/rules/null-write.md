@@ -20,6 +20,15 @@ NOT NULL columns a value for `NULL` (a `rowid`, an `AUTO_INCREMENT`). A table wi
 `BEFORE` row trigger for the statement is not checked, since the trigger may replace
 the value.
 
+<!-- generated:patterns -->
+## What it matches
+
+- a write `<column> = <value>`
+    - `<column>` is a column the schema declares `NOT NULL`
+    - `<value>` is `NULL`, cast or not
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 PostgreSQL rejects the statement with `NotNullViolation` at runtime.

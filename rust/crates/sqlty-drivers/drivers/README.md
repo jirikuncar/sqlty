@@ -70,6 +70,7 @@ JSONB = "str"
 | | `binds` | Go: types a parameter also binds from |
 | | `baseline` | How the dialect's reference (`default`) driver loads values where they differ from the dialect's own mapping, which every project of the dialect gets; other entries are what a `driver` setting adds |
 | | `classes`, `otherwise` | TypeScript: the type by the storage class's Python type (`int`, `str`), for a driver that loads by what is stored, and the type when nothing matches |
+| | `tuples`, `sequences` | Python: the classes of the driver in `reads` that are tuples, and the other iterable ones, which a Pydantic model reads into a collection |
 | `[[sends]]` | `id` | `<driver id>.<name>` |
 | | `strict` | Host types the driver encodes a parameter as, refusing text for them; a name also covers its generics (`list` covers `list[int]`) |
 | | `types` | Host types the driver sends with a SQL type of their own, whatever the query says, to that type |

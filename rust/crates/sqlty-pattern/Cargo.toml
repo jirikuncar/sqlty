@@ -1,0 +1,21 @@
+[package]
+name = "sqlty-pattern"
+version.workspace = true
+edition.workspace = true
+description = "Internal component of the sqlty CLI: the macro that compiles its regexes when it is built. No stability promise."
+license.workspace = true
+repository.workspace = true
+publish = true
+rust-version.workspace = true
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+regex-automata = { workspace = true, features = ["std", "syntax", "dfa-build"] }
+syn = "2"

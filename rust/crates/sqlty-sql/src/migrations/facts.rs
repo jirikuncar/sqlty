@@ -10,14 +10,14 @@ use sqlparser::ast::{
 use super::locks::{Lazy, Locks, Mode, On};
 use super::volatility::{self, Volatility};
 use super::{
-    create_index, drop_index, is_off, keeps_storage, keeps_value, key, name, token_name, Model,
-    Rule,
+    create_index, drop_index, is_off, keeps_storage, keeps_value, key, name, rerun_insert,
+    token_name, Backfill, Model, Rule,
 };
 use crate::rule_patterns::{
     class, follow, given, listed, scan, scan_statement, Candidate, Conditions, Given, Match, State,
     CONVERTED, EVERY_TABLE, EXISTING, HELD, IN_TRANSACTION, LOCKING, REFERENCED, REFERENCING,
-    RUN_BY_TOOL, STORED_DIFFERENTLY, UNCLASSIFIED_DEFAULT, UNPARTITIONED, UNPROVEN,
-    VOLATILE_DEFAULT,
+    REFILLED, RUN_BY_TOOL, STORED_DIFFERENTLY, UNBATCHED, UNCLASSIFIED_DEFAULT, UNPARTITIONED,
+    UNPROVEN, VOLATILE_DEFAULT,
 };
 
 type Unstable = (Volatility, String);
@@ -31,6 +31,7 @@ pub(super) struct Facts<'s, 'l> {
     pub(super) locks: &'s Lazy<'l>,
     pub(super) held: &'s Locks,
     pub(super) transaction: bool,
+    pub(super) changed: Option<&'s (Backfill, Option<&'s Expr>)>,
     pub(super) remedy: Option<&'static str>,
 }
 
@@ -48,6 +49,7 @@ impl Facts<'_, '_> {
     pub(super) fn judge(&self, report: &mut impl FnMut(Match)) {
         self.statement(report);
         self.tables(report);
+        self.rows(report);
         self.partition(report);
         if let [alter, table, rest @ ..] = self.words {
             if is(alter, "alter") && is(table, "table") {
@@ -137,6 +139,26 @@ impl Facts<'_, '_> {
         };
         let state = scan_statement(words.iter().map(|word| &**word));
         state.matches(&Candidate::new(words, have)).for_each(report);
+    }
+
+    fn rows(&self, report: &mut impl FnMut(Match)) {
+        let refilled = self.parsed.and_then(rerun_insert);
+        let refilled = refilled.filter(|table| !self.model.created.contains(table));
+        let (known, table, have): (&[&str], &str, Conditions) = match (self.changed, &refilled) {
+            (Some((target, selection)), _) => {
+                let batched = selection.is_some_and(|expr| self.model.batched(target, expr));
+                (target.words, &target.table, given(UNBATCHED, !batched))
+            }
+            (None, Some(table)) => (&["insert", "into"], table, REFILLED),
+            (None, None) => return,
+        };
+        let words = known.iter().copied().chain([table]);
+        let state = scan_statement(words.clone());
+        if state.matched(have) {
+            let words = words.map(Cow::Borrowed).collect();
+            let candidate = Candidate::new(words, have);
+            state.matches(&candidate).for_each(report);
+        }
     }
 
     fn partition(&self, report: &mut impl FnMut(Match)) {

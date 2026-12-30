@@ -448,6 +448,10 @@ SUBJECTS = {
     "compare": "a comparison",
     "assign": "a written column",
     "partition": "a new partition",
+    "policy": "a policy",
+    "query": "a query",
+    "write": "a write",
+    "condition": "a condition",
 }
 
 

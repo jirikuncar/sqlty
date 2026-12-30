@@ -31,4 +31,4 @@ paths:
 
 - `rust/crates/sqlty-sql/functions/<dialect>.txt` lists each built-in function's overloads
   for signature help. `scripts/generate_function_catalog.py` generates them from vendor
-  docs: regenerate, never edit. `build.rs` compiles them into `sqlty_sql::signatures`.
+  docs and system catalogs: regenerate, never edit. `build.rs` compiles them into `sqlty_sql::signatures`.

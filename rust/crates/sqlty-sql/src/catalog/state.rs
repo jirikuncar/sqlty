@@ -114,7 +114,7 @@ pub(super) struct RawForeignKey {
 
 #[derive(Clone)]
 pub(super) enum Rel {
-    Table(Box<RawTable>),
+    Table(Arc<RawTable>),
     View(Vec<Column>),
 }
 
@@ -228,6 +228,7 @@ pub(crate) type ViewTyper = fn(&Catalog, SqlDialect, &CreateView) -> Vec<Column>
 pub(super) struct Loader {
     pub(super) dialect: SqlDialect,
     pub(super) view_typer: ViewTyper,
+    pub(super) builtin: Option<&'static Loader>,
     pub(super) postgres: bool,
     pub(super) relations: FxHashMap<String, Rel>,
     pub(super) types: FxHashMap<String, TypeDef>,
@@ -266,6 +267,7 @@ impl Loader {
         Loader {
             dialect,
             view_typer,
+            builtin: None,
             postgres: matches!(dialect, SqlDialect::Postgres(_)),
             relations: FxHashMap::default(),
             types: FxHashMap::default(),
@@ -292,10 +294,11 @@ impl Loader {
         }
     }
 
-    pub(super) fn fork(&self) -> Self {
+    pub(super) fn fork(&'static self) -> Self {
         Loader {
             dialect: self.dialect,
             view_typer: self.view_typer,
+            builtin: Some(self),
             postgres: self.postgres,
             relations: self.relations.clone(),
             types: self.types.clone(),
@@ -455,7 +458,7 @@ impl Loader {
         let Some(Rel::Table(table)) = rel else { return };
         let mut table = std::mem::take(table);
         self.held = self.held.saturating_sub(table.columns.len());
-        change(&mut table);
+        change(Arc::make_mut(&mut table));
         self.set_relation(key, Some(Rel::Table(table)));
     }
 
@@ -475,8 +478,11 @@ impl Loader {
             Some(mut rel) => {
                 if let Rel::Table(table) = &mut rel {
                     let at = u32_range(&self.at);
-                    for column in table.columns.iter_mut().filter(|c| c.at.end == 0) {
-                        column.at = at.clone();
+                    if table.columns.iter().any(|c| c.at.end == 0) {
+                        let columns = &mut Arc::make_mut(table).columns;
+                        for column in columns.iter_mut().filter(|c| c.at.end == 0) {
+                            column.at = at.clone();
+                        }
                     }
                 }
                 let rel = self.within_limits(&key, rel);
@@ -515,7 +521,7 @@ impl Loader {
         let rel = if self.too_wide(rel.width()) {
             self.skipped.push(("limit", key.to_string()));
             match rel {
-                Rel::Table(_) => Rel::Table(Box::new(RawTable {
+                Rel::Table(_) => Rel::Table(Arc::new(RawTable {
                     unknown: true,
                     ..RawTable::default()
                 })),
@@ -545,7 +551,7 @@ impl Loader {
                     for name in std::iter::once(key.clone()).chain(self.descendants(&key)) {
                         self.set_relation(
                             name,
-                            Some(Rel::Table(Box::new(RawTable {
+                            Some(Rel::Table(Arc::new(RawTable {
                                 unknown: true,
                                 parents: parents.clone(),
                                 ..RawTable::default()

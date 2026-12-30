@@ -34,6 +34,8 @@ use sqlty_python::project::Read;
 use sqlty_python::report;
 use sqlty_python::rules::{Rule, Severity};
 
+use sqlty_sql::Pattern;
+
 use crate::args::{Change, CheckArgs, Common, OutputFormat};
 use crate::baseline::Baseline;
 use crate::color::Palette;
@@ -527,9 +529,9 @@ fn rule(host: &mut dyn Host, name: Option<&str>) -> i32 {
 }
 
 fn rule_doc(text: &str) -> String {
-    let link =
-        sqlty_sql::regex(r"\]\((?P<up>(?:\.\./)*)(?P<page>[^)\s:]+)\.md(?P<anchor>#[^)\s]*)?\)");
-    link.replace_all(text, |found: &regex::Captures<'_>| {
+    static LINK: Pattern =
+        Pattern::new(r"\]\((?P<up>(?:\.\./)*)(?P<page>[^)\s:]+)\.md(?P<anchor>#[^)\s]*)?\)");
+    LINK.replace_all(text, |found: &regex::Captures<'_>| {
         let mut dir = vec!["reference", "rules"];
         dir.truncate(dir.len().saturating_sub(found["up"].len() / 3));
         dir.push(&found["page"]);
@@ -559,7 +561,7 @@ fn skill(
         .collect();
     if list {
         let width = names.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
-        let description = sqlty_sql::regex(r"(?m)^description: (.*)$");
+        let description = Pattern::new(r"(?m)^description: (.*)$");
         for (skill, text) in &names {
             let summary = description.captures(text).map_or(String::new(), |found| {
                 found[1]

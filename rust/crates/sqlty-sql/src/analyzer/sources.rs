@@ -27,6 +27,7 @@ pub(super) enum Table {
     Named(String),
     Opaque(String),
     ExtraSources,
+    OneRow,
 }
 
 impl Table {
@@ -39,7 +40,7 @@ impl Table {
 
     pub(super) fn opaque_description(&self) -> Option<&str> {
         match self {
-            Table::Named(_) => None,
+            Table::Named(_) | Table::OneRow => None,
             Table::Opaque(description) => Some(description),
             Table::ExtraSources => Some("tables joined to the target with FROM or USING"),
         }

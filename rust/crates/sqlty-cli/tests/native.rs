@@ -372,6 +372,64 @@ fn a_snapshot_reports_only_what_the_schema_of_the_working_tree_breaks() {
 }
 
 #[test]
+fn a_snapshot_keeps_the_order_of_the_types() {
+    let schema = "CREATE TABLE a (id INT PRIMARY KEY);\n\
+                  CREATE TABLE b (a_id INT REFERENCES a);\n\
+                  CREATE TABLE c (a_id INT REFERENCES a);\n";
+    let config = "[tool.sqlty]\nschema = \"schema.sql\"\n\n[tool.sqlty.types]\n\
+                  \"c.a_id\" = \"app.C\"\n\"b.a_id\" = \"app.B\"\n";
+    let reversed = "[tool.sqlty]\nschema = \"../schema.sql\"\n\n[tool.sqlty.types]\n\
+                    \"b.a_id\" = \"app.B\"\n\"c.a_id\" = \"app.C\"\n";
+    let app = "from typing import NewType\n\nB = NewType(\"B\", int)\nC = NewType(\"C\", int)\n";
+    let code = "from sqlty import SQL\nimport app\n\n\
+                q = SQL[tuple[app.C]](\"--sql\\nSELECT id FROM a\")\n";
+    let other = "from sqlty import SQL\nimport app\n\n\
+                 q = SQL[tuple[app.B]](\"--sql\\nSELECT id FROM a\")\n";
+    let files = [
+        ("pyproject.toml", config),
+        ("schema.sql", schema),
+        ("app.py", app),
+        ("q.py", code),
+        ("sub/pyproject.toml", reversed),
+        ("sub/r.py", other),
+    ];
+    let root = project("snapshot-types", &files);
+    let (found, out, err) = sqlty(&root, &["check"], &[]);
+    assert_eq!(found, 0, "{out}{err}");
+    save_snapshot(&root);
+    let unchanged = breaking(&root, &["--against", "snapshot.json"]);
+    assert_eq!(unchanged, (0, String::new(), NOTE.to_string()));
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn a_snapshot_of_an_earlier_release_keeps_its_types() {
+    let schema = "CREATE TABLE users (id INT);\n";
+    let config = "[tool.sqlty]\nschema = \"schema.sql\"\ntypes = { INTEGER = \"str\" }\n";
+    let code = "from sqlty import SQL\n\nq = SQL[tuple[str]](\"--sql\\nSELECT id FROM users\")\n";
+    let files = [
+        ("pyproject.toml", config),
+        ("schema.sql", schema),
+        ("q.py", code),
+    ];
+    let root = project("snapshot-earlier", &files);
+    save_snapshot(&root);
+    let saved = std::fs::read_to_string(root.join("snapshot.json")).expect("reads");
+    let mut saved: serde_json::Value = serde_json::from_str(&saved).expect("json");
+    let mut against = |types: serde_json::Value| {
+        saved["schemas"][0]["types"] = types;
+        write(&root, "snapshot.json", &saved.to_string());
+        breaking(&root, &["--against", "snapshot.json"])
+    };
+    let earlier = against(serde_json::json!({"INTEGER": "str"}));
+    assert_eq!(earlier, (0, String::new(), NOTE.to_string()));
+    let (code, _, err) = against(serde_json::json!([["INTEGER"]]));
+    assert_eq!(code, 2);
+    assert!(err.contains("types"), "{err}");
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
 fn a_snapshot_binds_a_script_folder_module_for_its_own_folder() {
     let row =
         |kind| format!("from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: {kind}\n");

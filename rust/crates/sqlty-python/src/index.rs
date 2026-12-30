@@ -9,14 +9,16 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use rayon::prelude::*;
 use regex::Regex;
-use ruff_python_ast::{Expr, StmtFunctionDef};
+use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
 use sqlty_sql::analyzer::TypeOverrides;
+use sqlty_sql::{pattern, Pattern, Words};
 
 use crate::frozen::Table;
 use crate::helper_defs::{
-    definitions, helper, index_functions, parameter_names, rank, Helper, Kind,
+    definitions, helper, index_functions, parameter_names, rank, returned, Helper, Kind,
 };
 pub use crate::imports::{imports_of, module_of, Functions, Targets};
+use crate::returned::Returned;
 use crate::types::extract::extract_type_definitions;
 use crate::types::info::{Dict, TypeInfo};
 use crate::types::pydantic::Known;
@@ -134,9 +136,8 @@ impl Module {
 const STACK_RED_ZONE: usize = 2 << 20;
 const STACK_SEGMENT: usize = 16 << 20;
 
-static IMPORT_AS: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
-    sqlty_sql::regex(r"\bimport\b(?:[^\n;#(\\]|\\\r?\n|\((?:[^)#]|#[^\n]*)*)*?\bas\b")
-});
+static IMPORT_AS: Pattern =
+    pattern!(r"\bimport\b(?:[^\n;#(\\]|\\\r?\n|\((?:[^)#]|#[^\n]*)*)*?\bas\b");
 
 type Sources = HashMap<Arc<str>, Arc<Module>>;
 
@@ -217,7 +218,7 @@ pub struct HelperIndex {
     read: Arc<Mutex<Read>>,
     names: Arc<HashSet<String>>,
     pattern: Option<Regex>,
-    words: Option<Arc<Regex>>,
+    words: Arc<Words>,
 }
 
 /// Whether a module of `text` may define helpers; no other is read for them.
@@ -232,21 +233,16 @@ pub fn helpers_of(source: &Source) -> Dict<Helper> {
 }
 
 fn alternation(names: &HashSet<String>) -> Option<Regex> {
-    let escaped = escaped(names);
+    let escaped: Vec<String> = sorted(names).into_iter().map(regex::escape).collect();
     (!escaped.is_empty())
         .then(|| Regex::new(&escaped.join("|")).ok())
         .flatten()
 }
 
-fn words(names: &HashSet<String>) -> Option<Arc<Regex>> {
-    let pattern = format!(r"\b(?:{})\b", escaped(names).join("|"));
-    Regex::new(&pattern).ok().map(Arc::new)
-}
-
-fn escaped(names: &HashSet<String>) -> Vec<String> {
-    let mut sorted: Vec<&String> = names.iter().collect();
-    sorted.sort();
-    sorted.iter().map(|name| regex::escape(name)).collect()
+fn sorted(names: &HashSet<String>) -> Vec<&str> {
+    let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    sorted
 }
 
 /// An index being filled.
@@ -300,15 +296,20 @@ impl Builder {
         if let Some(tree) = self.tree.take() {
             self.added.clone_from(&tree.sources);
         }
+        if !found.is_empty() {
+            let known = self.helpers_mut(module.to_string());
+            for (name, helper) in found.iter() {
+                known.insert(
+                    name,
+                    Helper {
+                        returned: helper.returned.clone().defined_in(&source),
+                        ..helper.clone()
+                    },
+                );
+            }
+        }
         self.added.insert(Arc::from(module), source);
-        if found.is_empty() {
-            return false;
-        }
-        let known = self.helpers_mut(module.to_string());
-        for (name, helper) in found.iter() {
-            known.insert(name, helper.clone());
-        }
-        true
+        !found.is_empty()
     }
 
     /// `HelperIndex.register`: `import_path` (`pkg.mod.func` or `pkg.mod.Class.method`) as
@@ -350,6 +351,7 @@ impl Builder {
                     keywords: keywords.clone(),
                     query: query.to_string(),
                     row: row.map(str::to_string),
+                    returned: Returned::default(),
                     kind: Kind::Function,
                     params: None,
                     rest: None,
@@ -377,21 +379,28 @@ impl Builder {
             None => self.module_source(parts, roots)?,
         };
         let wanted: Vec<&str> = [Some(query), row].into_iter().flatten().collect();
-        let found = definitions(&source)
+        let named: Vec<_> = definitions(&source)
             .into_iter()
             .filter(|(known, _, _)| known == name)
-            .min_by_key(|(_, function, _)| {
-                let names = parameter_names(function);
-                rank(function, wanted.iter().all(|name| names.contains(*name)))
-            });
+            .collect();
+        let found = named.iter().min_by_key(|(_, function, _)| {
+            let names = parameter_names(function);
+            rank(function, wanted.iter().all(|name| names.contains(*name)))
+        });
         if let Some((_, function, kind)) = found {
-            return Some(helper(
+            let functions: Vec<_> = named.iter().map(|(_, function, _)| *function).collect();
+            let found = helper(
                 name.to_string(),
                 function,
-                kind,
+                *kind,
                 query.to_string(),
                 row.map(str::to_string),
-            ));
+            );
+            return Some(Helper {
+                returned: returned(&functions, row)
+                    .defined_in(&Arc::new(Module::parsed(Arc::clone(&source)))),
+                ..found
+            });
         }
         if depth > 8 {
             return None;
@@ -474,11 +483,13 @@ impl Builder {
             .collect();
         let mut names = names;
         let mut added = names.clone();
-        for _ in 0..8 {
+        let defined = (names.len(), alternation(&names));
+        for round in 0..8 {
             if added.is_empty() {
                 break;
             }
-            let named = alternation(&added);
+            let aliased = (round > 0).then(|| alternation(&added));
+            let named = aliased.as_ref().unwrap_or(&defined.1);
             let mut renamed = HashSet::new();
             let aliases = |known: &&Arc<Module>| {
                 known.imports_as()
@@ -524,8 +535,11 @@ impl Builder {
                 if let Some(under) = &self.under {
                     names.extend(HashSet::clone(&under.names));
                 }
-                let pattern = alternation(&names);
-                let words = words(&names);
+                let pattern = match defined {
+                    (count, pattern) if count == names.len() => pattern,
+                    _ => alternation(&names),
+                };
+                let words = Arc::new(Words::new(sorted(&names)));
                 (Arc::new(names), pattern, words)
             }
         };
@@ -619,8 +633,8 @@ impl HelperIndex {
         &self.names
     }
 
-    pub(crate) fn words(&self) -> Option<Arc<Regex>> {
-        self.words.clone()
+    pub(crate) fn words(&self) -> Arc<Words> {
+        Arc::clone(&self.words)
     }
 
     /// Whether `text` contains the name of some helper, so it may call one.
@@ -882,5 +896,10 @@ impl Index for Tree {
     fn type_alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Expr)> {
         let (module, name) = target(source, dotted)?;
         self.value(&module, &name, Source::type_alias, 0)
+    }
+
+    fn alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Stmt)> {
+        let (module, name) = target(source, dotted)?;
+        self.value(&module, &name, Source::alias, 0)
     }
 }

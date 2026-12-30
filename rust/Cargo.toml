@@ -15,12 +15,15 @@ rust-version = "1.99"
 pyo3 = "0.30"
 sqlparser = { version = "0.64", default-features = false, features = ["std", "visitor"] }
 regex = "1"
+regex-automata = { version = "0.4.19", default-features = false }
 aho-corasick = "1.1"
 unicode-normalization = "0.1"
 recursive = "0.1"
 rustc-hash = "2"
 jiter = { version = "0.21", default-features = false }
 foldhash = "0.2"
+indexmap = { version = "2", features = ["serde"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 mimalloc = { version = "0.1.52", default-features = false }
 libmimalloc-sys = { version = "0.1.49", default-features = false }
 thiserror = "2"
@@ -30,6 +33,7 @@ ruff_python_ast = "=0.0.25"
 ruff_python_parser = { version = "=0.0.25", features = ["stacker"] }
 ruff_unicode_names2 = "=0.0.25"
 ruff_text_size = "=0.0.25"
+sqlty-pattern = { path = "crates/sqlty-pattern", version = "0.10.0" }
 sqlty-rules = { path = "crates/sqlty-rules", version = "0.10.0" }
 sqlty-drivers = { path = "crates/sqlty-drivers", version = "0.10.0" }
 sqlty-config = { path = "crates/sqlty-config", version = "0.10.0" }

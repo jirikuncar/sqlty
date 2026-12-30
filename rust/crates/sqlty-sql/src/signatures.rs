@@ -84,6 +84,10 @@ impl Signature {
         self.page
     }
 
+    pub(crate) fn is_type_io(&self) -> bool {
+        self.page == "xtypes.html"
+    }
+
     pub(crate) fn since(&self) -> &'static [u32] {
         self.since
     }

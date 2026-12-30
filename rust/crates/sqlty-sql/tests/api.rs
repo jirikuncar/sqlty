@@ -120,6 +120,31 @@ fn an_entry_types_a_long_chain_of_foreign_keys() {
 }
 
 #[test]
+fn an_entry_types_a_long_chain_of_referenced_columns() {
+    let types = [("t1999.a".to_string(), "app.Id".to_string())];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
+    let tables: String = (1..2000)
+        .map(|n| format!("CREATE TABLE t{n} (a INT REFERENCES t{} (a));", n - 1))
+        .rev()
+        .chain(["CREATE TABLE t0 (a INT NOT NULL);".to_string()])
+        .collect();
+    let schema = analyzer::load_schema_with_overrides(&tables, "postgres", overrides).0;
+    let found = analyzer::infer_type("--sql\nSELECT a FROM t0", "postgres", Some(&schema));
+    assert_eq!(found.as_deref(), Some("tuple[app.Id]"));
+}
+
+#[test]
+fn an_entry_types_nothing_through_a_table_the_schema_lacks() {
+    let types = [("a.x".to_string(), "app.Id".to_string())];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
+    let tables = "CREATE TABLE a (x INT NOT NULL REFERENCES gone (id));
+        CREATE TABLE b (y INT NOT NULL REFERENCES missing (id));";
+    let schema = analyzer::load_schema_with_overrides(tables, "postgres", overrides).0;
+    let found = analyzer::infer_type("--sql\nSELECT x, y FROM a, b", "postgres", Some(&schema));
+    assert_eq!(found.as_deref(), Some("tuple[app.Id, int]"));
+}
+
+#[test]
 fn type_overrides_name_their_modules() {
     let types = [
         ("DATE".to_string(), "pendulum.Date".to_string()),
@@ -266,9 +291,119 @@ fn result_stars_list_the_stars_that_shape_rows() {
         stars("WITH c AS (SELECT 1) DELETE FROM t RETURNING *"),
         Some(vec!["RETURNING *".to_string()])
     );
+    assert_eq!(
+        stars("MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN DELETE RETURNING *"),
+        Some(vec!["RETURNING *".to_string()])
+    );
     assert_eq!(stars("VALUES (1)"), Some(vec![]));
     assert_eq!(stars("CREATE TABLE t (a INT)"), Some(vec![]));
     assert_eq!(stars("SELEC"), None);
+}
+
+#[test]
+fn result_stars_leave_out_columns_the_query_names() {
+    let read = |source: &str, dialect: &str| {
+        let sql = format!("WITH s AS ({source}), r AS (SELECT s.* FROM s) SELECT 1 FROM r");
+        let stars = analyzer::parse(&sql, dialect).result_stars();
+        stars.unwrap_or_else(|| panic!("{sql} does not parse"))
+    };
+    let open = vec!["WITH r AS (SELECT s.*)".to_string()];
+    for (source, dialect) in [
+        ("SELECT id FROM t", "postgres"),
+        ("(SELECT id FROM t)", "postgres"),
+        ("SELECT id FROM t UNION ALL VALUES (1)", "postgres"),
+        ("WITH S AS (SELECT 1 AS a) TABLE s", "duckdb"),
+        (
+            "MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN DELETE RETURNING t.id",
+            "postgres",
+        ),
+    ] {
+        assert_eq!(read(source, dialect), Vec::<String>::new(), "{source}");
+    }
+    for (source, dialect) in [
+        ("SELECT (t.address).* FROM t", "postgres"),
+        ("SELECT id FROM t |> JOIN u ON true", "bigquery"),
+        ("SELECT COLUMNS(*)::TEXT FROM t", "duckdb"),
+        ("SELECT unnest(t) FROM t", "duckdb"),
+        ("SELECT untuple(tuple(1, 2))", "clickhouse"),
+        ("DELETE FROM t RETURNING (t.address).*", "postgres"),
+        ("TABLE t", "duckdb"),
+        ("TABLE a.t", "duckdb"),
+        ("FROM t", "duckdb"),
+    ] {
+        assert_eq!(read(source, dialect), open, "{source}");
+    }
+}
+
+#[test]
+fn result_stars_look_under_pivots() {
+    for (pivot, dialect) in [
+        ("PIVOT (count(id) FOR name IN ('a', 'b'))", "duckdb"),
+        ("UNPIVOT (v FOR n IN (id, name))", "bigquery"),
+    ] {
+        let sql = format!("SELECT id FROM (SELECT * FROM t) {pivot}");
+        assert_eq!(
+            analyzer::parse(&sql, dialect).result_stars(),
+            Some(vec!["FROM (SELECT *)".to_string()]),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn result_stars_know_recursion_without_the_keyword() {
+    let sql = "WITH r AS (SELECT 1 AS n UNION ALL SELECT r.* FROM r WHERE n < 3) SELECT n FROM r";
+    let stars = |dialect: &str| analyzer::parse(sql, dialect).result_stars();
+    for dialect in ["sqlite", "mssql", "oracle"] {
+        assert_eq!(stars(dialect), Some(vec![]), "{dialect}");
+    }
+    assert_eq!(
+        stars("postgres"),
+        Some(vec!["WITH r AS (SELECT r.*)".to_string()])
+    );
+}
+
+#[test]
+fn result_stars_read_each_name_from_its_own_scope() {
+    let stars = |sql: &str| {
+        analyzer::parse(sql, "postgres")
+            .result_stars()
+            .unwrap_or_default()
+    };
+    let named = |star: &str| vec![star.to_string()];
+    assert_eq!(
+        stars("WITH s AS (SELECT 1 AS a), q AS (SELECT * FROM public.s) SELECT 1 FROM q"),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars("WITH q AS (SELECT * FROM (SELECT 1 AS a)) SELECT 1 FROM q"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        stars("WITH r AS (WITH s AS (SELECT 1 AS a) SELECT a FROM s), q AS (SELECT * FROM s) SELECT 1 FROM r, q"),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars(r#"WITH "S" AS (SELECT 1 AS a), q AS (SELECT * FROM S) SELECT 1 FROM q"#),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars("WITH s AS (SELECT 1 AS a), q AS (SELECT * FROM s(1)) SELECT 1 FROM q"),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars("WITH q AS (SELECT * FROM generate_series(1, 2)) SELECT 1 FROM q"),
+        named("WITH q AS (SELECT *)")
+    );
+    assert_eq!(
+        stars("WITH s AS (SELECT 1 AS a), q AS (SELECT x.* FROM s) SELECT 1 FROM q"),
+        named("WITH q AS (SELECT x.*)")
+    );
+    let bigquery = "WITH s AS (SELECT 1 AS a), q AS (SELECT s.a[0].* FROM s) SELECT 1 FROM q";
+    assert_eq!(
+        analyzer::parse(bigquery, "bigquery").result_stars(),
+        Some(named("WITH q AS (SELECT s.a[0].*)"))
+    );
 }
 
 #[test]

@@ -2,47 +2,47 @@ use std::convert::Infallible;
 use std::ops::ControlFlow;
 use std::sync::LazyLock;
 
-use regex::{Captures, Regex};
+use regex::Captures;
 use sqlparser::ast::{
     Assignment, AssignmentTarget, BinaryOperator, DataType, Expr, Function, FunctionArguments,
-    ObjectName, ObjectNamePart, OnConflict, OnConflictAction, OnInsert, Query, Select, SetExpr,
-    Statement, TableFactor, Value, ValueWithSpan, Values, Visit, VisitMut, Visitor, VisitorMut,
+    ObjectName, ObjectNamePart, OnConflict, OnConflictAction, OnInsert, Query, Select, SelectItem,
+    SetExpr, Statement, TableFactor, Value, ValueWithSpan, Values, Visit, VisitMut, Visitor,
+    VisitorMut, WildcardAdditionalOptions,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserError};
 use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
+use crate::{pattern, Pattern};
+
 use super::ast::selects_into;
+use super::cross_join::reads_beyond;
 use super::dialect::SqlDialect;
 use super::flavor_ddl::flavored_ddl;
 use super::input::{iso_types, parser_input, respelled_words, DO_SELECT};
 use super::text_names::{line_starts, offset};
 use super::tokens::has_pair;
 
-pub(super) static QMARK: LazyLock<Regex> = LazyLock::new(|| {
-    crate::regex(r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|(?s:/\*.*?\*/)|\?[|&]|(\?)"#)
-});
+pub(super) static QMARK: Pattern =
+    Pattern::new(r#"'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|(?s:/\*.*?\*/)|\?[|&]|(\?)"#);
 
-pub(super) static MYSQL_TYPE_FIXES: LazyLock<[(Regex, &str); 4]> = LazyLock::new(|| {
-    [
-        (
-            crate::regex(r"(?i)\bNATIONAL\s+(?:VARCHAR|(?:CHAR|CHARACTER)\s+VARYING)\b"),
-            "NVARCHAR",
-        ),
-        (
-            crate::regex(r"(?i)\bNATIONAL\s+(?:CHAR|CHARACTER)\b"),
-            "NCHAR",
-        ),
-        (
-            crate::regex(r"(?i)(?:\s+(?:UN)?SIGNED)?\s+ZEROFILL\b(?:\s+(?:UN)?SIGNED\b)?"),
-            " UNSIGNED",
-        ),
-        (
-            crate::regex(r"(?i)\b(?:INT3|MIDDLEINT)\b(\s*\(\s*\d+\s*\))?(\s+UNSIGNED\b)"),
-            "MEDIUMINT$1$2",
-        ),
-    ]
-});
+pub(super) static MYSQL_TYPE_FIXES: [(Pattern, &str); 4] = [
+    (
+        pattern!(r"(?i)\bNATIONAL\s+(?:VARCHAR|(?:CHAR|CHARACTER)\s+VARYING)\b"),
+        "NVARCHAR",
+    ),
+    (pattern!(r"(?i)\bNATIONAL\s+(?:CHAR|CHARACTER)\b"), "NCHAR"),
+    (
+        pattern!(r"(?i)(?:\s+(?:UN)?SIGNED)?\s+ZEROFILL\b(?:\s+(?:UN)?SIGNED\b)?"),
+        " UNSIGNED",
+    ),
+    (
+        pattern!(r"(?i)\b(?:INT3|MIDDLEINT)\b(\s*\(\s*\d+\s*\))?(\s+UNSIGNED\b)"),
+        "MEDIUMINT$1$2",
+    ),
+];
+
+static MYSQL_RARE_TYPES: Pattern = pattern!(r"(?i)NATIONAL|ZEROFILL|INT3|MIDDLEINT");
 
 #[cfg(test)]
 thread_local! {
@@ -195,12 +195,15 @@ fn aliased_join(factor: &mut TableFactor) {
     else {
         return;
     };
+    let from = vec![(**table_with_joins).clone()];
+    let lateral = reads_beyond(&from);
     let select = Select {
-        from: vec![(**table_with_joins).clone()],
+        projection: vec![SelectItem::Wildcard(WildcardAdditionalOptions::default())],
+        from,
         ..SELECT_STAR.clone()
     };
     *factor = TableFactor::Derived {
-        lateral: false,
+        lateral,
         subquery: Box::new(Query {
             with: None,
             body: Box::new(SetExpr::Select(Box::new(select))),
@@ -330,6 +333,9 @@ pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>
     if !matches!(dialect, SqlDialect::MySql(_)) {
         return parse(sql, dialect).or_else(|| parse(&respelled_words(sql, dialect)?, dialect));
     }
+    if !MYSQL_RARE_TYPES.is_match(sql) {
+        return parse(sql, dialect);
+    }
     let sql = MYSQL_TYPE_FIXES
         .iter()
         .fold(sql.to_string(), |sql, (pattern, replacement)| {
@@ -388,15 +394,13 @@ const SQLITE_CONSTRAINTS: [&str; 12] = [
 ];
 
 pub(super) fn sqlite_type_names(sql: &str) -> Option<String> {
-    static COLUMN: LazyLock<Regex> = LazyLock::new(|| {
-        let name = r#"(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|\w+)"#;
-        crate::regex(&format!(
-            r"(?i)([(,]\s*{name}\s+)([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)+)"
-        ))
-    });
+    static COLUMN: Pattern = Pattern::new(
+        r#"(?i)([(,]\s*(?:"[^"]*"|`[^`]*`|\[[^\]]*\]|\w+)\s+)([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)+)"#,
+    );
     let open = sql.find('(')?;
     let mut changed = false;
-    let columns = COLUMN.replace_all(&sql[open..], |caps: &Captures| {
+    let body = &sql[open..];
+    let columns = COLUMN.replace_all(body, |caps: &Captures| {
         let words: Vec<&str> = caps[2].split_whitespace().collect();
         let end = words
             .iter()
@@ -487,6 +491,7 @@ pub(super) fn numbered_with_growth(sql: &str) -> Renumbered {
 
 pub(super) const MAX_DEPTH: usize = 1000;
 
+const PRESIZED: usize = 64;
 const PARSE_RED_ZONE: usize = 2 << 20;
 const PARSE_SEGMENT: usize = 8 << 20;
 const PARSE_STACK_PER_BYTE: usize = 64;
@@ -514,7 +519,11 @@ pub(super) fn parse_sql(dialect: SqlDialect, sql: &str) -> Result<Vec<Statement>
         return Err(ParserError::ParserError(error));
     }
     on_parse_stack(sql, || {
-        Parser::parse_sql(dialect.parser_dialect().as_ref(), sql)
+        let dialect = dialect.parser_dialect();
+        let mut tokens = Vec::with_capacity((sql.len() / 2 + sql.len() / 8).min(PRESIZED));
+        Tokenizer::new(dialect.as_ref(), sql).tokenize_with_location_into_buf(&mut tokens)?;
+        let parser = Parser::new(dialect.as_ref());
+        parser.with_tokens_with_locations(tokens).parse_statements()
     })
 }
 

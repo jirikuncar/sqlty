@@ -30,6 +30,14 @@ ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
 CREATE POLICY by_org ON projects USING (org_id = current_setting('request.jwt.claims')::jsonb -> 'user_metadata' ->> 'org_id');
 ```
 
+<!-- generated:patterns -->
+## What it matches
+
+- a policy `<policy> ON <table> ...`
+    - `...` contains `user_metadata` or `raw_user_meta_data`
+
+<!-- /generated:patterns -->
+
 ## Why is this bad?
 
 A signed-in user can change their own `user_metadata`, so a policy that reads it lets

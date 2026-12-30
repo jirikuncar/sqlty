@@ -29,7 +29,9 @@ impl Analyzer<'_> {
                 SelectItem::QualifiedWildcard(
                     SelectItemQualifiedWildcardKind::ObjectName(name),
                     _,
-                ) => self.check_star(&grouped, Some(&object_name(name)), scope),
+                ) if self.outer_star(&object_name(name), scope).is_none() => {
+                    self.check_star(&grouped, Some(&object_name(name)), scope);
+                }
                 _ => {}
             }
             if let SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } = item {

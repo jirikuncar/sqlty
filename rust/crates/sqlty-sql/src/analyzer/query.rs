@@ -1,14 +1,14 @@
 use sqlparser::ast::{
-    AccessExpr, Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select,
-    SelectItem, SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement,
-    TableWithJoins, Value, With,
+    Cte, Expr, GroupByExpr, JoinConstraint, JoinOperator, OrderByKind, Query, Select, SelectItem,
+    SelectItemQualifiedWildcardKind, SetExpr, SetOperator, Spanned, Statement, TableWithJoins,
+    Value, With,
 };
 
 use sqlparser::tokenizer::Location;
 
 use crate::catalog::fold;
 use crate::column::MAX_COLUMNS;
-use crate::diagnostics::{Diagnostics, Rule};
+use crate::diagnostics::{Diagnostics, Rule, NO_HOST_TYPE};
 use crate::json::JsonShape;
 use crate::values;
 
@@ -17,7 +17,7 @@ use super::ast::selects_into;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
-use super::expr::is_field_star;
+use super::expr::stars_row;
 use super::facts::Facts;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
@@ -605,6 +605,23 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn explain_untyped(&self, expr: &Expr, sql_type: Option<&str>) {
+        if !self.diag.enabled() {
+            return;
+        }
+        let text = shorten(&expr.to_string());
+        match sql_type {
+            Some(sql_type) => self.diag.record(
+                Rule::UnknownType,
+                format!("expression `{text}` has type `{sql_type}`, which has no {NO_HOST_TYPE}"),
+            ),
+            None => self.diag.record(
+                Rule::UnsupportedSyntax,
+                format!("expression `{text}` is not typed"),
+            ),
+        }
+    }
+
     pub(super) fn projection(
         &self,
         items: &[SelectItem],
@@ -643,9 +660,8 @@ impl<'a> Analyzer<'a> {
                 break;
             }
             let (expr, name) = match item {
-                SelectItem::UnnamedExpr(Expr::CompoundFieldAccess { root, access_chain })
-                    if matches!(access_chain.as_slice(),
-                        [AccessExpr::Dot(Expr::Identifier(field))] if is_field_star(field)) =>
+                SelectItem::UnnamedExpr(Expr::CompoundFieldAccess { root, .. })
+                    if stars_row(item) =>
                 {
                     columns.extend(self.field_star(root, scope, from)?);
                     if let Some(rules) = &mut rules {
@@ -679,13 +695,11 @@ impl<'a> Analyzer<'a> {
                     _,
                 ) => {
                     let reference = object_name(name);
-                    let scope = if from.is_none()
-                        && !scope.reads(&reference)
-                        && self.outer.reads(&reference)
-                    {
-                        &self.outer
-                    } else {
-                        scope
+                    let returned = from.is_none() && self.outer.reads(&reference);
+                    let (scope, from) = match self.outer_star(&reference, scope) {
+                        Some(outer) => (outer, None),
+                        None if returned && !scope.reads(&reference) => (&*self.outer, None),
+                        None => (scope, from),
                     };
                     columns.extend(self.star(Some(&reference), scope, from));
                     if let Some(rules) = &mut rules {
@@ -779,7 +793,6 @@ impl<'a> Analyzer<'a> {
         }
         typed.sql = column_type(expr, &typed, self.dialect);
         let sql_type = typed.sql.clone();
-        let known = typed.is_known();
         let mut values = typed.values.clone();
         let (mut python_type, _) = typed.into_strings();
         let converted = self.converted(expr, sql_type.as_deref());
@@ -787,11 +800,8 @@ impl<'a> Analyzer<'a> {
             python_type = converted.clone();
             values = None;
         }
-        if !known && self.diag.enabled() && self.diag.explained() == explained && !is_wild(expr) {
-            self.diag.record(
-                Rule::UnsupportedSyntax,
-                format!("expression `{}` is not typed", shorten(&expr.to_string())),
-            );
+        if python_type.is_none() && self.diag.explained() == explained && !is_wild(expr) {
+            self.explain_untyped(expr, sql_type.as_deref());
         }
         if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
             self.check_references(expr, scope);

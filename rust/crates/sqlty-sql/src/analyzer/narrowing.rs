@@ -19,12 +19,30 @@ use super::sources::Scope;
 use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
 use crate::column::{Column, Nullability};
-use crate::diagnostics::Rule;
+use crate::diagnostics::NameDiagnostic;
+use crate::rule_patterns::{given, judged, shape, Known, UNLISTED};
 use crate::values::Value;
 use rustc_hash::FxHashSet;
 
 const MAX_CASES: usize = 32;
 const MAX_ARMS: usize = 8;
+
+struct Compared {
+    reference: String,
+    name: String,
+    constants: Vec<Value>,
+    known: Option<std::sync::Arc<[Value]>>,
+}
+
+impl Compared {
+    fn kept(self, equal: bool) -> Option<ColumnValues> {
+        let values = match equal {
+            true => self.constants,
+            false => crate::values::difference(self.known.as_deref()?, &self.constants),
+        };
+        Some((self.reference, self.name, values))
+    }
+}
 
 pub(super) fn both(mut left: Vec<Learned>, mut right: Vec<Learned>) -> Vec<Learned> {
     if let ([_], [_]) = (left.as_slice(), right.as_slice()) {
@@ -372,59 +390,28 @@ impl<'a> Analyzer<'a> {
             }
             Expr::BinaryOp {
                 left,
-                op: Eq,
+                op: op @ (Eq | NotEq),
                 right,
             } if truth => {
                 let mut learned = self.proven(cond, scope);
-                restrict(
-                    &mut learned.values,
-                    self.column_values(left, &[right.as_ref()], scope),
-                );
-                restrict(
-                    &mut learned.values,
-                    self.column_values(right, &[left.as_ref()], scope),
-                );
+                for (column, constant) in [(left, right), (right, left)] {
+                    let constants = std::slice::from_ref(&**constant);
+                    let compared = self.compared_values(column, constants, scope);
+                    let kept = compared.and_then(|compared| compared.kept(*op == Eq));
+                    restrict(&mut learned.values, kept);
+                }
                 learned
             }
             Expr::In {
                 expr: inner,
                 target: InTarget::List(list),
-                negated: false,
+                negated,
                 ..
             } if truth => {
                 let mut learned = self.proven(cond, scope);
-                let list: Vec<&Expr> = list.iter().collect();
-                restrict(&mut learned.values, self.column_values(inner, &list, scope));
-                learned
-            }
-            Expr::In {
-                expr: inner,
-                target: InTarget::List(list),
-                negated: true,
-                ..
-            } if truth => {
-                let mut learned = self.proven(cond, scope);
-                let list: Vec<&Expr> = list.iter().collect();
-                restrict(
-                    &mut learned.values,
-                    self.values_besides(inner, &list, scope),
-                );
-                learned
-            }
-            Expr::BinaryOp {
-                left,
-                op: NotEq,
-                right,
-            } if truth => {
-                let mut learned = self.proven(cond, scope);
-                restrict(
-                    &mut learned.values,
-                    self.values_besides(left, &[right.as_ref()], scope),
-                );
-                restrict(
-                    &mut learned.values,
-                    self.values_besides(right, &[left.as_ref()], scope),
-                );
+                let compared = self.compared_values(inner, list, scope);
+                let kept = compared.and_then(|compared| compared.kept(!negated));
+                restrict(&mut learned.values, kept);
                 learned
             }
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right)
@@ -448,50 +435,17 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn learn_skipped(&self, cond: &Expr, scope: &Scope) -> Learned {
-        let (column, constants): (&Expr, Vec<&Expr>) = match cond {
-            Expr::Nested(inner) => return self.learn_skipped(inner, scope),
-            Expr::BinaryOp {
-                left,
-                op: BinaryOperator::Eq,
-                right,
-            } if matches!(**left, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) => {
-                (left, vec![right])
-            }
-            Expr::BinaryOp {
-                left,
-                op: BinaryOperator::Eq,
-                right,
-            } => (right, vec![left]),
-            Expr::In {
-                expr,
-                target: InTarget::List(list),
-                negated: false,
-                ..
-            } => (expr, list.iter().collect()),
-            _ => return Learned::default(),
+        if let Expr::Nested(inner) = cond {
+            return self.learn_skipped(inner, scope);
+        }
+        let Some((_, column, constants)) = compared(cond) else {
+            return Learned::default();
         };
+        let compared = self.compared_values(column, constants, scope);
         Learned {
-            values: restricted(self.values_besides(column, &constants, scope)),
+            values: restricted(compared.and_then(|compared| compared.kept(false))),
             ..Learned::default()
         }
-    }
-
-    fn values_besides(
-        &self,
-        column: &Expr,
-        constants: &[&Expr],
-        scope: &Scope,
-    ) -> Vec<ColumnValues> {
-        let known = self
-            .resolve_column(column, scope)
-            .and_then(|typed| typed.values);
-        let (Some((reference, name, excluded)), Some(known)) =
-            (self.column_values(column, constants, scope), known)
-        else {
-            return Vec::new();
-        };
-        let kept = crate::values::difference(&known, &excluded);
-        vec![(reference, name, kept)]
     }
 
     pub(super) fn check_unmatched(&self, selection: &Expr, scope: &Scope) {
@@ -499,51 +453,33 @@ impl<'a> Analyzer<'a> {
             return;
         }
         for term in super::ast::conjuncts(selection) {
-            let (column, constants): (&Expr, Vec<&Expr>) = match term {
-                Expr::BinaryOp {
-                    left,
-                    op: BinaryOperator::Eq,
-                    right,
-                } if crate::values::constant(right).is_some() => (left, vec![right]),
-                Expr::BinaryOp {
-                    left,
-                    op: BinaryOperator::Eq,
-                    right,
-                } => (right, vec![left]),
-                Expr::In {
-                    expr,
-                    target: InTarget::List(list),
-                    negated: false,
-                    ..
-                } => (expr, list.iter().collect()),
-                _ => continue,
-            };
-            let known = self
-                .resolve_column(column, scope)
-                .and_then(|typed| typed.values);
-            let (Some((reference, name, constants)), Some(known)) =
-                (self.column_values(column, &constants, scope), known)
-            else {
+            let Some((shape, column, constants)) = compared(term) else {
                 continue;
             };
-            if crate::values::excludes(&known, &constants) {
-                self.diag.record(
-                    Rule::UnmatchedLiteral,
-                    format!(
-                        "`{reference}.{name}` is never {}, so this WHERE matches no row",
-                        crate::values::spell(&constants, "or")
-                    ),
-                );
+            let Some(compared) = self.compared_values(column, constants, scope) else {
+                continue;
+            };
+            let known = compared.known.as_deref().unwrap_or_default();
+            let have = given(
+                UNLISTED,
+                crate::values::excludes(known, &compared.constants),
+            );
+            let named = || [format!("{}.{}", compared.reference, compared.name)];
+            let given = |_, text: &mut String| {
+                text.push_str(&crate::values::spell(&compared.constants, "or"));
+            };
+            if let Some(found) = judged(shape, have, named, &given) {
+                self.diag.push(NameDiagnostic::matched(found));
             }
         }
     }
 
-    fn column_values(
+    fn compared_values(
         &self,
         column: &Expr,
-        constants: &[&Expr],
+        constants: &[Expr],
         scope: &Scope,
-    ) -> Option<ColumnValues> {
+    ) -> Option<Compared> {
         if !matches!(self.dialect, SqlDialect::Postgres(_) | SqlDialect::Sqlite)
             || !matches!(column, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
         {
@@ -551,10 +487,10 @@ impl<'a> Analyzer<'a> {
         }
         let values = constants
             .iter()
-            .map(|expr| crate::values::constant(expr))
+            .map(crate::values::constant)
             .collect::<Option<Vec<_>>>()?;
-        let (reference, _, name) = self.locate_column(column, scope)?;
-        let typed = self.resolve_column(column, scope)?;
+        let resolved = self.resolve_reference(column, scope)?;
+        let typed = resolved.found.typed(self.dialect);
         if typed
             .sql()
             .is_some_and(|sql| sql.eq_ignore_ascii_case("CITEXT"))
@@ -573,7 +509,12 @@ impl<'a> Analyzer<'a> {
             Some(known) => self.as_compared(typed.sql(), known, values),
             None => values,
         };
-        Some((reference, name, values))
+        Some(Compared {
+            reference: resolved.reference.into_owned(),
+            name: resolved.column.into_owned(),
+            constants: values,
+            known: typed.values,
+        })
     }
 
     pub(super) fn as_compared(
@@ -746,5 +687,22 @@ impl<'a> Analyzer<'a> {
             }
         }
         learned.union(self.proven(first, scope))
+    }
+}
+
+fn compared(term: &Expr) -> Option<(&'static [Known], &Expr, &[Expr])> {
+    const EQUAL: [Known; 4] = shape!["condition" "" "=" ""];
+    const LISTED: [Known; 6] = shape!["condition" "" "in" "(" "" ")"];
+    match term {
+        Expr::BinaryOp { left, op, right } if *op == BinaryOperator::Eq => {
+            let column_first = matches!(**left, Expr::Identifier(_) | Expr::CompoundIdentifier(_));
+            let sides = if column_first {
+                (left, right)
+            } else {
+                (right, left)
+            };
+            Some((&EQUAL, sides.0, std::slice::from_ref(sides.1)))
+        }
+        _ => super::ast::listed(term).map(|(column, list)| (&LISTED[..], column, list)),
     }
 }

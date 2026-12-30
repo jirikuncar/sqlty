@@ -1,8 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ruff_python_ast::visitor::{walk_expr, Visitor};
 use ruff_python_ast::{Expr, Parameters, Stmt, StmtFunctionDef};
 
+use crate::returned::{Overload, Returned};
 use crate::scopes::dotted;
 use crate::types::info::Dict;
 use crate::types::symbols::Source;
@@ -25,13 +26,14 @@ pub enum Kind {
 
 /// A function that runs the query it is passed: one with a parameter marked
 /// `Annotated[str, SQL]`, or one `[[tool.sqlty.functions]]` names; see `sqlty._helpers.Helper`.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Helper {
     pub name: String,
     pub positional: Vec<String>,
     pub keywords: HashSet<String>,
     pub query: String,
     pub row: Option<String>,
+    pub(crate) returned: Returned,
     pub kind: Kind,
     pub params: Option<String>,
     pub rest: Option<String>,
@@ -129,19 +131,17 @@ impl<'a> Visitor<'a> for Names<'a> {
     }
 }
 
-struct TypeForm<'s> {
-    returned: &'s HashSet<String>,
-    found: bool,
-}
+#[derive(Default)]
+struct TypeForms(Vec<String>);
 
-impl<'a> Visitor<'a> for TypeForm<'_> {
+impl<'a> Visitor<'a> for TypeForms {
     #[recursive::recursive]
     fn visit_expr(&mut self, expr: &'a Expr) {
         if let Expr::Subscript(sub) = expr {
             if let (Some(name), Expr::Name(item)) = (dotted(&sub.value), sub.slice.as_ref()) {
                 let last = name.rsplit('.').next().unwrap_or(&name);
-                if TYPE_FORMS.contains(&last) && self.returned.contains(item.id.as_str()) {
-                    self.found = true;
+                if TYPE_FORMS.contains(&last) {
+                    self.0.push(item.id.to_string());
                 }
             }
         }
@@ -160,6 +160,15 @@ pub(crate) fn named_parameters(
         .map(|parameter| &parameter.parameter)
 }
 
+fn type_forms(parameter: &ruff_python_ast::Parameter) -> Vec<String> {
+    with_annotation(parameter.annotation.as_deref(), |annotation| {
+        let mut visitor = TypeForms::default();
+        visitor.visit_expr(annotation);
+        visitor.0
+    })
+    .unwrap_or_default()
+}
+
 fn row_param(function: &StmtFunctionDef) -> Option<String> {
     let returned: HashSet<String> = with_annotation(function.returns.as_deref(), |returns| {
         let mut names = Names(HashSet::new());
@@ -168,17 +177,27 @@ fn row_param(function: &StmtFunctionDef) -> Option<String> {
     })?;
     named_parameters(&function.parameters)
         .find(|parameter| {
-            with_annotation(parameter.annotation.as_deref(), |annotation| {
-                let mut visitor = TypeForm {
-                    returned: &returned,
-                    found: false,
-                };
-                visitor.visit_expr(annotation);
-                visitor.found
-            })
-            .unwrap_or(false)
+            type_forms(parameter)
+                .iter()
+                .any(|name| returned.contains(name))
         })
         .map(|parameter| parameter.name.to_string())
+}
+
+pub(crate) fn returned(functions: &[&StmtFunctionDef], row: Option<&str>) -> Returned {
+    let overloaded = functions.iter().any(|function| is_overload(function));
+    let read = functions
+        .iter()
+        .filter(|function| !overloaded || is_overload(function));
+    let overloads = read.filter_map(|function| {
+        let mut parameters = named_parameters(&function.parameters);
+        let row = type_forms(parameters.find(|parameter| Some(parameter.name.as_str()) == row)?);
+        (!row.is_empty()).then(|| Overload {
+            row,
+            annotation: function.returns.as_deref().cloned(),
+        })
+    });
+    Returned::new(overloads.collect())
 }
 
 fn decorators(function: &StmtFunctionDef) -> impl Iterator<Item = Option<String>> + '_ {
@@ -252,6 +271,7 @@ pub(crate) fn helper(
         named: variadic(parameters.kwarg.as_deref(), &PARAMS_KEYWORDS),
         query,
         row,
+        returned: Returned::default(),
         kind,
         configured: false,
         database: None,
@@ -276,10 +296,13 @@ pub(crate) fn definitions(source: &Source) -> Vec<(String, &StmtFunctionDef, Kin
     functions.chain(methods).collect()
 }
 
+fn is_overload(function: &StmtFunctionDef) -> bool {
+    decorators(function)
+        .any(|decorator| decorator.is_some_and(|name| name.rsplit('.').next() == Some("overload")))
+}
+
 pub(crate) fn rank(function: &StmtFunctionDef, complete: bool) -> (bool, bool) {
-    let overload = decorators(function)
-        .any(|decorator| decorator.is_some_and(|name| name.rsplit('.').next() == Some("overload")));
-    (!complete, overload)
+    (!complete, is_overload(function))
 }
 
 pub(crate) fn parameter_names(function: &StmtFunctionDef) -> HashSet<String> {
@@ -294,6 +317,7 @@ pub(crate) fn parameter_names(function: &StmtFunctionDef) -> HashSet<String> {
 pub fn index_functions(source: &Source) -> Dict<Helper> {
     let (annotated, marker) = marker_names(source);
     let mut found: Dict<((bool, bool), Helper)> = Dict::new();
+    let mut functions: HashMap<String, Vec<&StmtFunctionDef>> = HashMap::new();
     if annotated.is_empty() || marker.is_empty() {
         return Dict::new();
     }
@@ -306,6 +330,7 @@ pub fn index_functions(source: &Source) -> Dict<Helper> {
         else {
             continue;
         };
+        functions.entry(name.clone()).or_default().push(function);
         let row = row_param(function);
         let rank = rank(function, row.is_some());
         if found.get(&name).is_none_or(|(known, _)| rank < *known) {
@@ -317,7 +342,14 @@ pub fn index_functions(source: &Source) -> Dict<Helper> {
     }
     let mut out = Dict::new();
     for (name, (_, helper)) in found.iter() {
-        out.insert(name, helper.clone());
+        let functions = functions.get(name).map_or(&[][..], Vec::as_slice);
+        out.insert(
+            name,
+            Helper {
+                returned: returned(functions, helper.row.as_deref()),
+                ..helper.clone()
+            },
+        );
     }
     out
 }

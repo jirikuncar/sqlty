@@ -5,7 +5,7 @@ use sqlty_rules::Rule;
 
 mod automaton;
 
-const CONDITIONS: [(Subject, &str, &str); 12] = [
+const CONDITIONS: [(Subject, &str, &str); 25] = [
     (Subject::Column, "name", "primary-key"),
     (Subject::Column, "name", "identity"),
     (Subject::Column, "name", "scalar"),
@@ -18,9 +18,22 @@ const CONDITIONS: [(Subject, &str, &str); 12] = [
     (Subject::Partition, "default", "unproven"),
     (Subject::Action, "new", "converted"),
     (Subject::Action, "new", "stored-differently"),
+    (Subject::Query, "expr", "true-by-accident"),
+    (Subject::Policy, "expr", "true"),
+    (Subject::Statement, "table", "unbatched"),
+    (Subject::Statement, "table", "refilled"),
+    (Subject::Write, "column", "not-null"),
+    (Subject::Write, "value", "null"),
+    (Subject::Write, "value", "nullable"),
+    (Subject::Write, "value", "unlisted"),
+    (Subject::Condition, "value", "unlisted"),
+    (Subject::Condition, "column", "nullable"),
+    (Subject::Condition, "list", "holding-null"),
+    (Subject::Condition, "column", "indexed"),
+    (Subject::Condition, "pattern", "open"),
 ];
 
-const FACTS: [(Subject, &str); 10] = [
+const FACTS: [(Subject, &str); 11] = [
     (Subject::Statement, "locking"),
     (Subject::Action, "locking"),
     (Subject::Statement, "in-transaction"),
@@ -31,9 +44,10 @@ const FACTS: [(Subject, &str); 10] = [
     (Subject::Action, "run-by-tool"),
     (Subject::Action, "volatile-default"),
     (Subject::Action, "unclassified-default"),
+    (Subject::Policy, "permissive"),
 ];
 
-const GIVEN: [(Subject, &str); 12] = [
+const GIVEN: [(Subject, &str); 18] = [
     (Subject::Column, "type"),
     (Subject::Expression, "found"),
     (Subject::Statement, "locks"),
@@ -44,6 +58,12 @@ const GIVEN: [(Subject, &str); 12] = [
     (Subject::Action, "call"),
     (Subject::Action, "type"),
     (Subject::Action, "using"),
+    (Subject::Write, "listed"),
+    (Subject::Write, "values"),
+    (Subject::Condition, "values"),
+    (Subject::Condition, "read"),
+    (Subject::Condition, "wildcard"),
+    (Subject::Condition, "index"),
     (Subject::Statement, "remedy"),
     (Subject::Action, "remedy"),
 ];
@@ -107,6 +127,9 @@ enum Subject {
     Expression,
     Action,
     Partition,
+    Policy,
+    Write,
+    Condition,
 }
 
 impl Subject {
@@ -114,7 +137,10 @@ impl Subject {
         match head {
             "alter" if parts.get(1) == Some(&Part::Word("table".to_string())) => Subject::Action,
             "partition" => Subject::Partition,
-            "copy" | "set" => Subject::Query,
+            "policy" => Subject::Policy,
+            "write" => Subject::Write,
+            "condition" => Subject::Condition,
+            "copy" | "set" | "query" => Subject::Query,
             "column" => Subject::Column,
             "check" => Subject::Check,
             "grant" => Subject::Grant,

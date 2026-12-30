@@ -20,8 +20,10 @@ sqlparser.workspace = true
 recursive.workspace = true
 stacker = "0.1"
 regex.workspace = true
+regex-automata = { workspace = true, features = ["std", "perf-inline", "dfa-search"] }
 rustc-hash.workspace = true
 sqlty-drivers.workspace = true
+sqlty-pattern.workspace = true
 sqlty-rules.workspace = true
 thiserror.workspace = true
 
@@ -34,7 +36,7 @@ toml = "1.1"
 insta.workspace = true
 # For `tests/inference_compiler.rs`, which tests the build script's compiler.
 serde = { version = "1", features = ["derive"] }
-toml = "1.1"
+toml.workspace = true
 
 # For `tests/scaling.rs`, which times the CPU of its thread.
 [target.'cfg(unix)'.dev-dependencies]

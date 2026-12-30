@@ -65,6 +65,14 @@ impl<'a> Analyzer<'a> {
         inner
     }
 
+    pub(super) fn outer_star(&self, reference: &str, scope: &Scope) -> Option<&Scope> {
+        let reference = reference.to_lowercase();
+        let outer = matches!(self.dialect, SqlDialect::Postgres(_))
+            && !scope.reads(&reference)
+            && self.outer.reads(&reference);
+        outer.then_some(&*self.outer)
+    }
+
     pub(super) fn star_resolvable(&self, from: &[TableWithJoins], reference: Option<&str>) -> bool {
         if reference.is_none() && any_merging_join(from) {
             return false;

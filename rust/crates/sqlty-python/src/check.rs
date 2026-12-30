@@ -11,15 +11,15 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-use regex::Regex;
 use ruff_python_ast::{Expr, ExprCall, Operator};
 use ruff_text_size::Ranged;
 use sqlty_drivers::Placeholders;
 use sqlty_sql::analyzer::{self, Nullability, SchemaData};
 use sqlty_sql::placeholders::percent_placeholders_in;
 use sqlty_sql::Dialect;
+use sqlty_sql::{pattern, Pattern};
 
 use crate::analyses::Analyses;
 use crate::calls::{helper_calls_in, is_marked, runs_helper_query, Call, Reader};
@@ -31,6 +31,7 @@ use crate::facts::ModuleFacts;
 use crate::frozen::Table;
 use crate::index::HelperIndex;
 use crate::options::{may_wrap, ImportStyle, Options};
+use crate::returned::Returned;
 use crate::rows::{
     alias_target, row_queries, row_shape, value_diagnostics, Check, NewTypes, RowQuery, RowShape,
     Settings,
@@ -171,10 +172,10 @@ type Span = (usize, usize);
 type Unread = (String, usize, Option<Span>);
 
 fn may_need_lexing(text: &str, wrapper: &str) -> bool {
-    static MARKER: LazyLock<Regex> = LazyLock::new(|| {
-        let gap = r#"(?:[\s\x1c-\x1f"'rRuU]|#[^\n]*\n)*"#;
-        sqlty_sql::regex(&format!("(?i)-{gap}-{gap}s{gap}q{gap}l"))
-    });
+    static MARKER: Pattern = pattern!(
+        r"(?i)-{gap}-{gap}s{gap}q{gap}l",
+        gap = r#"(?:[\s\x1c-\x1f"'rRuU]|#[^\n]*\n)*"#
+    );
     text.contains(&format!("{wrapper}[")) || text.contains("UNTYPED") || MARKER.is_match(text)
 }
 
@@ -1214,7 +1215,7 @@ impl<'a> Module<'a, '_> {
     }
 
     fn unparsed(&mut self) {
-        static FORMAT_FIELD: LazyLock<Regex> = LazyLock::new(|| sqlty_sql::regex(r"\{\w*\}"));
+        static FORMAT_FIELD: Pattern = pattern!(r"\{\w*\}");
         if !self.enabled(Rule::UnparsedQuery) {
             return;
         }
@@ -1423,6 +1424,15 @@ impl<'a> Module<'a, '_> {
         bound
     }
 
+    fn returned(&self) -> HashMap<(usize, usize), Returned> {
+        let rows = self.found.iter().filter_map(|call| {
+            let span = call.row?.range();
+            let span = (span.start().to_usize(), span.end().to_usize());
+            Some((span, call.returned.clone()))
+        });
+        rows.collect()
+    }
+
     fn values(&mut self) {
         let aliases = self.source.type_aliases();
         let names = NewTypes::new(self.ctx.names());
@@ -1450,9 +1460,10 @@ impl<'a> Module<'a, '_> {
             let span = (node.start().to_usize(), node.end().to_usize());
             let rules = self.run.settings.rules;
             let tied = self.ctx.analyses.tied();
-            for (rule, message) in
-                value_diagnostics(shape.as_ref(), &columns, rules, &self.ctx.type_defs, tied)
-            {
+            let mut found =
+                value_diagnostics(shape.as_ref(), &columns, rules, &self.ctx.type_defs, tied);
+            self.ctx.admit_null(shape.as_ref(), span, &mut found);
+            for (rule, message) in found {
                 reports.push((rule, message, call.line, span));
             }
         }
@@ -1751,6 +1762,7 @@ fn driver_calls_in<'a, 't>(
                 line: call.line,
                 query: built.query,
                 row: None,
+                returned: Returned::default(),
                 params: call.params,
                 end_line: Some(lines.line(unread.call.end().to_usize().saturating_sub(1))),
                 driver: Some(call.driver),
@@ -1883,6 +1895,7 @@ fn check_module(mut module: Module<'_, '_>) -> Found {
     module.names();
     let bound = module.bound_params();
     module.ctx.structural(&bound);
+    module.ctx.returned = module.returned();
     module.ctx.aliases();
     module.values();
     module.ctx.finish()

@@ -1,8 +1,12 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SetExpr, Value, Visit,
+    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SelectItem, SetExpr,
+    Value, Visit,
 };
+
+use super::functions::{arg_list, function_name};
+use super::table_functions::table_args;
 
 pub(crate) fn is_do_select(update: &DoUpdate) -> bool {
     update.assignments.is_empty()
@@ -67,6 +71,33 @@ pub(super) fn equal_sides(expr: &Expr) -> Option<(&Expr, &Expr)> {
     }
 }
 
+pub(super) fn equalities(expr: &Expr) -> Vec<(&Expr, &Expr)> {
+    let Expr::BinaryOp {
+        left,
+        op: BinaryOperator::Eq,
+        right,
+    } = strip(expr)
+    else {
+        return Vec::new();
+    };
+    match (row_items(left), row_items(right)) {
+        (Some(lefts), Some(rights)) if lefts.len() == rights.len() => {
+            lefts.into_iter().zip(rights).collect()
+        }
+        _ => vec![(left, right)],
+    }
+}
+
+fn row_items(expr: &Expr) -> Option<Vec<&Expr>> {
+    match strip(expr) {
+        Expr::Tuple(items) => Some(items.iter().collect()),
+        Expr::Function(func) if function_name(func) == "ROW" => {
+            Some(table_args(arg_list(&func.args)))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn strip(expr: &Expr) -> &Expr {
     match expr {
         Expr::Nested(inner) => strip(inner),
@@ -81,6 +112,13 @@ pub(super) fn selects_into(body: &SetExpr) -> bool {
         SetExpr::Query(query) => selects_into(&query.body),
         _ => false,
     }
+}
+
+pub(super) fn is_star(item: &SelectItem) -> bool {
+    matches!(
+        item,
+        SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
+    )
 }
 
 pub(super) fn leftmost_select(body: &SetExpr) -> Option<&Select> {
@@ -100,4 +138,16 @@ pub(super) fn has_placeholder<V: Visit>(value: &V) -> bool {
         _ => ControlFlow::Continue(()),
     });
     found.is_break()
+}
+
+pub(crate) fn listed(expr: &Expr) -> Option<(&Expr, &[Expr])> {
+    match expr {
+        Expr::In {
+            expr,
+            target: sqlparser::ast::InTarget::List(list),
+            negated: false,
+            ..
+        } => Some((expr, list)),
+        _ => None,
+    }
 }

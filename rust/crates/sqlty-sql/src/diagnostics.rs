@@ -4,13 +4,16 @@
 //! every untyped column has a reason; those of subqueries and CTEs join their query's.
 
 use std::cell::RefCell;
+use std::hash::BuildHasher as _;
 use std::ops::Range;
 use std::rc::Rc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use sqlparser::tokenizer::Span;
 
 pub use sqlty_rules::Rule;
+
+use crate::rule_patterns::Match;
 
 /// What an `unknown-type` message ends with; a host checking another language names its
 /// own types in its place.
@@ -38,6 +41,7 @@ pub struct NameDiagnostic {
     /// Other places of the query it is about, each with what is there: the tables an
     /// ambiguous column is in.
     pub related: Vec<Related>,
+    pub(crate) cut: u64,
 }
 
 /// A place of the query a diagnostic points at besides its own.
@@ -64,13 +68,28 @@ impl NameDiagnostic {
     pub(crate) fn new(rule: Rule, message: impl Into<String>) -> Self {
         found(rule, message.into())
     }
+
+    pub(crate) fn matched(found: Match) -> Self {
+        NameDiagnostic {
+            cut: found.cut,
+            ..NameDiagnostic::new(found.rule, found.message)
+        }
+    }
+
+    fn identity(&self) -> (Rule, &str, u64) {
+        (self.rule, &self.message, self.cut)
+    }
+
+    fn key(&self) -> u64 {
+        FxBuildHasher.hash_one(self.identity())
+    }
 }
 
 #[derive(Default)]
 struct Inner {
     enabled: bool,
     items: Vec<(NameDiagnostic, Span)>,
-    recorded: FxHashSet<(Rule, String)>,
+    recorded: FxHashMap<u64, usize>,
     at: Vec<Span>,
     explained: usize,
     probing: bool,
@@ -88,12 +107,25 @@ impl Inner {
             return;
         }
         for (item, span) in self.items.split_off(start) {
+            let key = item.key();
             if keep(item.rule) {
+                self.recorded.insert(key, self.items.len());
                 self.items.push((item, span));
             } else {
-                self.recorded.remove(&(item.rule, item.message));
+                self.recorded.remove(&key);
             }
         }
+    }
+
+    fn push_new(&mut self, item: NameDiagnostic) {
+        let key = item.key();
+        let known = self.recorded.get(&key).and_then(|&at| self.items.get(at));
+        if known.is_some_and(|(known, _)| known.identity() == item.identity()) {
+            return;
+        }
+        let at = self.at.last().copied().unwrap_or(Span::empty());
+        self.recorded.insert(key, self.items.len());
+        self.items.push((item, at));
     }
 }
 
@@ -213,10 +245,7 @@ impl Diagnostics {
             return;
         }
         inner.explained += explains;
-        if inner.recorded.insert((item.rule, item.message.clone())) {
-            let at = inner.at.last().copied().unwrap_or(Span::empty());
-            inner.items.push((item, at));
-        }
+        inner.push_new(item);
     }
 
     pub(crate) fn at(&self, span: Span) -> Option<At> {
@@ -257,8 +286,8 @@ impl Diagnostics {
         self.0.borrow_mut().drop_since(items, keep);
     }
 
-    pub(crate) fn located(&self) -> Vec<(NameDiagnostic, Span)> {
-        self.0.borrow().items.clone()
+    pub(crate) fn take_located(&self) -> Vec<(NameDiagnostic, Span)> {
+        std::mem::take(&mut self.0.borrow_mut().items)
     }
 }
 
@@ -280,5 +309,6 @@ fn found(rule: Rule, message: String) -> NameDiagnostic {
         column: None,
         shadowed_by: None,
         related: Vec::new(),
+        cut: 0,
     }
 }

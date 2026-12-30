@@ -39,7 +39,7 @@ fn a_definition_compiles_into_a_table() {
         format!("{HEAD}{VALUES}"),
     )])
     .unwrap_or_else(|error| error);
-    assert!(code.contains(r#"Values { id: "python.demo.json", reads: &[("JSON", &["str"])], arrays: &[], binds: &[], classes: &[], otherwise: None, baseline: false }"#));
+    assert!(code.contains(r#"Values { id: "python.demo.json", reads: &[("JSON", &["str"])], arrays: &[], binds: &[], classes: &[], otherwise: None, tuples: &[], sequences: &[], baseline: false }"#));
     assert!(code.contains(r#"title: "demo","#));
 }
 
@@ -66,6 +66,20 @@ fn go_values_are_lists_and_keys_are_names_or_kinds() {
     let text = format!("{HEAD}{VALUES}classes = {{ int = 1 }}\n");
     assert!(error("drivers/python/demo.driver.toml", &text)
         .ends_with("python.demo.json: classes.int is not a string"));
+}
+
+#[test]
+fn a_collection_is_a_class_the_values_read() {
+    let path = "drivers/python/demo.driver.toml";
+    let values = VALUES.replace(r#""str""#, r#""demo.Point[int]""#);
+    let text = |entry: &str| format!("{HEAD}{values}{entry}\n");
+    let tuples = text(r#"tuples = ["demo.Point"]"#);
+    let code = compile(&[(path.into(), tuples)]).unwrap_or_else(|error| error);
+    assert!(code.contains(r#"tuples: &["demo.Point"], sequences: &[]"#));
+    assert_eq!(
+        error(path, &text(r#"sequences = ["demo.Path"]"#)),
+        format!("{path}: python.demo.json: reads names no demo.Path")
+    );
 }
 
 #[test]

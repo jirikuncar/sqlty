@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use sqlty_sql::analyzer::{
-    analyze_with_diagnostics, complete, definition, hover, load_schema_with_skipped,
+    analyze_with_diagnostics, complete, definition, hover, load_schema_with_skipped, parse,
     signature_help, SchemaData,
 };
 use sqlty_sql::highlight::highlight;
@@ -200,6 +200,18 @@ fn ctes(n: usize) -> Measured {
     editor(&format!("WITH {} SELECT u.id FROM c0 u", ctes.join(", ")))
 }
 
+fn starred_relations(n: usize) -> Measured {
+    let each = |part: fn(usize) -> String, by: &str| (0..n).map(part).collect::<Vec<_>>().join(by);
+    let named = each(|i| format!("c{i} AS (SELECT id FROM users)"), ", ");
+    let stars = each(|i| format!("d{i}.*"), ", ");
+    let derived = each(|i| format!("(SELECT * FROM c{i}) d{i}"), ", ");
+    let parsed = parse(
+        &format!("WITH {named}, r AS (SELECT {stars} FROM {derived}) SELECT 1 FROM r"),
+        "postgres",
+    );
+    vec![("stars", best(|| parsed.result_stars()))]
+}
+
 fn whens(n: usize) -> Measured {
     let whens: Vec<String> = (0..n)
         .map(|i| format!("WHEN u.id = {i} THEN lower(u.name)"))
@@ -388,6 +400,27 @@ fn joined_tables(n: usize) -> Measured {
     };
     let mut measured = chain(|i| format!("t{i}.next"));
     measured.extend(chain(|i| format!("abs(t{i}.next)")));
+    let laterals: String = (1..n)
+        .map(|i| {
+            format!(
+                " CROSS JOIN LATERAL (SELECT x.next FROM t x WHERE x.id = t{}.next) t{i}",
+                i - 1
+            )
+        })
+        .collect();
+    let keys: String = (0..n).map(|i| format!("x{i}.id AS c{i}, ")).collect();
+    let children: String = (1..n)
+        .map(|i| format!(" JOIN t x{i} ON x{i}.next = x{}.next", i - 1))
+        .collect();
+    let side = format!("SELECT {keys}1 FROM t x0{children} WHERE x0.next = t0.id");
+    measured.extend(checked(
+        &format!("SELECT sum(m.next) FROM t t0 CROSS JOIN LATERAL ({side}) c JOIN t m ON m.id = c.c0 JOIN t y ON y.next = m.id"),
+        &schema,
+    ));
+    measured.extend(checked(
+        &format!("SELECT sum(t0.next) FROM t t0{laterals}"),
+        &schema,
+    ));
     measured
 }
 
@@ -442,8 +475,18 @@ fn nested_hashes(n: usize) -> Measured {
     vec![("check", time)]
 }
 
+fn rejected_values(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(
+        "CREATE TABLE t (id INT NOT NULL, st TEXT CHECK (st IN ('on', 'off')));",
+        "postgres",
+    );
+    let rows = vec!["(NULL, 'gone')"; n].join(", ");
+    let sql = format!("INSERT INTO t (id, st) VALUES {rows}");
+    checked(&sql, &schema)
+}
+
 #[rustfmt::skip]
-const CASES: [Case; 24] = [
+const CASES: [Case; 26] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -467,7 +510,9 @@ const CASES: [Case; 24] = [
     Case { name: "migrated", small: 1000, large: 16_000, measure: migrated },
     Case { name: "lock fixes", small: 128, large: 2048, measure: lock_fixed },
     Case { name: "inserted passwords", small: 32, large: 512, measure: inserted_passwords },
+    Case { name: "starred relations", small: 256, large: 4096, measure: starred_relations },
     Case { name: "nested hashes", small: 2, large: 32, measure: nested_hashes },
+    Case { name: "rejected values", small: 256, large: 4096, measure: rejected_values },
 ];
 
 #[test]
