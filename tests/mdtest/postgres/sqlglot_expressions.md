@@ -19,229 +19,139 @@ schema = "schema.sql"
 ```sql
 SELECT tbl.str_col ~ 'a' AS x FROM tbl
 -- columns: x: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT tbl.str_col ~* 'a' AS x FROM tbl
 -- columns: x: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT tbl.array_col @> tbl.array_col AS x FROM tbl
 -- columns: x: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT tbl.array_col <@ tbl.array_col AS x FROM tbl
 -- columns: x: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT tbl.array_col && tbl.array_col AS x FROM tbl
 -- columns: x: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT tbl.obj_col ? 'a' AS x FROM tbl
 -- columns: x: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT tbl.obj_col ?& tbl.array_col AS x FROM tbl
 -- columns: x: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT tbl.obj_col ?| tbl.array_col AS x FROM tbl
 -- columns: x: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT INT4RANGE(1, 2) -|- INT4RANGE(2, 3) AS x FROM tbl
 -- columns: x: bool (BOOLEAN)
-```
 
-```sql
 SELECT INT4RANGE(1, 2) &< INT4RANGE(2, 3) AS x FROM tbl
 -- columns: x: bool (BOOLEAN)
-```
 
-```sql
 SELECT INT4RANGE(1, 2) &> INT4RANGE(2, 3) AS x FROM tbl
 -- columns: x: bool (BOOLEAN)
-```
 
-```sql
 SELECT (tbl.date_col, tbl.date_col) OVERLAPS (tbl.date_col, tbl.date_col) AS x FROM tbl
 -- columns: x: bool | None (BOOLEAN)
-```
 
-```sql
 SELECT LEFT(tbl.str_col, tbl.int_col) AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT RPAD(tbl.str_col, 10, 'x') AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT TO_HEX(2147483647) AS x FROM tbl
 -- columns: x: str (TEXT)
-```
 
-```sql
 SELECT SPLIT_PART(tbl.str_col, '~@~', 2) AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT NORMALIZE(tbl.str_col) AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT WIDTH_BUCKET(5, 1, 10, 5) AS x FROM tbl
 -- columns: x: int (INT)
-```
 
-```sql
 SELECT TO_NUMBER('123.45', '999.99') AS x FROM tbl
 -- columns: x: decimal.Decimal (DECIMAL)
-```
 
-```sql
 SELECT FORMAT('Hello %s, %1$s', 'World') AS x FROM tbl
 -- columns: x: str (TEXT)
-```
 
-```sql
 SELECT ENCODE(tbl.bin_col, 'base64') AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT RIGHT(tbl.str_col, tbl.int_col) AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT OVERLAY(tbl.str_col PLACING tbl.str_col FROM tbl.int_col FOR tbl.int_col) AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT REVERSE(tbl.str_col) AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT MAKE_TIME(tbl.int_col, tbl.int_col, tbl.double_col) AS x FROM tbl
 -- columns: x: datetime.time | None (TIME)
-```
 
-```sql
 SELECT REGEXP_REPLACE(tbl.str_col, '[0-9]+', '') AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT REGEXP_REPLACE(tbl.str_col, '[0-9]+', '', 'g') AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT REGEXP_REPLACE(tbl.str_col, '.', 'X', 3) AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT REGEXP_REPLACE(tbl.str_col, '.', 'X', 3, 2) AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT REGEXP_REPLACE(tbl.str_col, '.', 'X', 3, 2, 'i') AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT MAKE_TIMESTAMP(tbl.int_col, tbl.int_col, tbl.int_col, tbl.int_col, tbl.int_col, tbl.double_col) AS x FROM tbl
 -- columns: x: datetime.datetime | None (TIMESTAMP)
-```
 
-```sql
 SELECT BIT_AND(tbl.int_col) AS x FROM tbl
 -- columns: x: int | None (INT)
-```
 
-```sql
 SELECT BIT_AND(tbl.bigint_col) AS x FROM tbl
 -- columns: x: int | None (BIGINT)
-```
 
-```sql
 SELECT BIT_AND(tbl.smallint_col) AS x FROM tbl
 -- columns: x: int | None (SMALLINT)
-```
 
-```sql
 SELECT BIT_AND(tbl.bit_col) AS x FROM tbl
 -- columns: x: str | None (BIT(3))
-```
 
-```sql
 SELECT BIT_OR(tbl.int_col) AS x FROM tbl
 -- columns: x: int | None (INT)
-```
 
-```sql
 SELECT BIT_OR(tbl.bigint_col) AS x FROM tbl
 -- columns: x: int | None (BIGINT)
-```
 
-```sql
 SELECT BIT_OR(tbl.smallint_col) AS x FROM tbl
 -- columns: x: int | None (SMALLINT)
-```
 
-```sql
 SELECT BIT_OR(tbl.bit_col) AS x FROM tbl
 -- columns: x: str | None (BIT(3))
-```
 
-```sql
 SELECT BIT_XOR(tbl.int_col) AS x FROM tbl
 -- columns: x: int | None (INT)
-```
 
-```sql
 SELECT BIT_XOR(tbl.bigint_col) AS x FROM tbl
 -- columns: x: int | None (BIGINT)
-```
 
-```sql
 SELECT BIT_XOR(tbl.smallint_col) AS x FROM tbl
 -- columns: x: int | None (SMALLINT)
-```
 
-```sql
 SELECT BIT_XOR(tbl.bit_col) AS x FROM tbl
 -- columns: x: str | None (BIT(3))
-```
 
-```sql
 SELECT LOCALTIMESTAMP AS x FROM tbl
 -- columns: x: datetime.datetime (TIMESTAMP)
-```
 
-```sql
 SELECT REPLACE(tbl.str_col, tbl.str_col, tbl.str_col) AS x FROM tbl
 -- columns: x: str | None (TEXT)
-```
 
-```sql
 SELECT NTILE(4) OVER (ORDER BY 1) AS x FROM tbl
 -- columns: x: int (INT)
 ```

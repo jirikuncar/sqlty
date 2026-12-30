@@ -149,20 +149,14 @@ unqualified name is the built-in type.
 ```sql
 SELECT c.relname, l.label, l.title FROM pg_class c JOIN labels l ON l.id = c.relnatts
 -- inferred: tuple[str, int, str]
-```
 
-```sql
 SELECT s.nspname, c.nspname FROM snapshot s JOIN child c ON c.oid = s.oid WHERE s.nspname = 'x'
 -- inferred: tuple[str, str]
-```
 
-```sql
 SELECT oid FROM pg_class WHERE hashname(%s) = 1
 -- inferred: tuple[int]
 -- params: 1: str (NAME)
-```
 
-```sql
 SELECT feeling FROM information_schema.moods
 -- inferred: tuple[typing.Literal['sad', 'happy']]
 ```

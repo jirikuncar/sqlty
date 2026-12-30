@@ -21,14 +21,10 @@ CREATE DEFINER = CURRENT_USER VIEW w AS SELECT 1 AS b;
 ```sql
 SELECT * FROM v
 -- columns: a: int (None)
-```
 
-```sql
 SELECT * FROM w
 -- columns: b: int (None)
-```
 
-```sql
 SELECT * FROM ignored
 -- columns: *: None (None)
 ```
@@ -45,9 +41,7 @@ CREATE TABLE plain (id INT);
 ```sql
 SELECT * FROM t
 -- columns: id: int (INT)
-```
 
-```sql
 SELECT * FROM plain
 -- columns: id: int | None (INT)
 ```
@@ -78,25 +72,17 @@ SELECT * FROM t
 -- columns: b: int | None (INT)
 -- columns: c: decimal.Decimal (DECIMAL(5, 2))
 -- columns: d: int | None (INT)
-```
 
-```sql
 SELECT * FROM u
 -- columns: id: int (INT)
 -- columns: e: int | None (INT)
-```
 
-```sql
 SELECT * FROM v1
 -- columns: *: None (None)
-```
 
-```sql
 SELECT * FROM v2
 -- columns: *: None (None)
-```
 
-```sql
 SELECT * FROM w
 -- columns: id: int | None (INT)
 ```

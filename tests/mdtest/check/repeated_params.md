@@ -20,9 +20,7 @@ CREATE TABLE person (id INTEGER PRIMARY KEY, first_name TEXT, age INTEGER, score
 SELECT id FROM person WHERE (%(first_name)s::text IS NULL OR first_name = %(first_name)s) AND (age > %(age)s OR score > %(age)s)
 -- params: first_name: str (TEXT)
 -- params: age: int (INT)
-```
 
-```sql
 SELECT id FROM person WHERE $1::text IS NULL OR first_name = $1
 -- params: 1: str (TEXT)
 ```
