@@ -9,8 +9,8 @@ use sqlparser::ast::{
 use super::ast::as_written;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::facts::Facts;
-use super::facts::Learned;
+use super::dml::source_names;
+use super::facts::{Facts, Learned};
 use super::names::{object_name, table_key};
 use super::sources::{table_scope, Scope};
 use super::writes::{assigned_values, written_rows, WRITE};
@@ -128,14 +128,11 @@ impl Analyzer<'_> {
         &self,
         table: &ObjectName,
         assignments: &[Assignment],
-        (analyzer, scope, conditions): (&Analyzer, &Scope, &[&Expr]),
-        known: Learned,
+        (analyzer, scope, condition): (&Analyzer, &Scope, Option<&Expr>),
+        known: Facts,
     ) {
-        let facts = conditions
-            .iter()
-            .fold(self.facts.with(known), |facts, cond| {
-                facts.with(analyzer.learn(cond, true, scope))
-            });
+        let learned = condition.map(|cond| analyzer.learn(cond, true, scope));
+        let facts = known.and(learned.unwrap_or_default());
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
             let nulls = || analyzer.nullability(value, scope, &facts);
@@ -157,12 +154,19 @@ impl Analyzer<'_> {
             .into_iter()
             .for_each(|target| read.push(target));
         let matched = reader.learn(&merge.on, true, &read);
+        let joined = reader.matched_facts(reader.joined_facts(&source), &source, &read);
+        let mut unmatched = self.facts.clone();
+        unmatched.join(source_names(&source));
         let mut skipped: Vec<(&MergeClauseKind, Facts)> = Vec::new();
         for clause in &merge.clauses {
             let kind = by_target(&clause.clause_kind);
             let at = skipped.iter().position(|(seen, _)| *seen == kind);
             let at = at.unwrap_or_else(|| {
-                skipped.push((kind, self.facts.clone()));
+                let facts = match kind {
+                    MergeClauseKind::NotMatchedBySource => &unmatched,
+                    _ => &joined,
+                };
+                skipped.push((kind, facts.clone()));
                 skipped.len() - 1
             });
             let mut facts = skipped[at].1.clone();

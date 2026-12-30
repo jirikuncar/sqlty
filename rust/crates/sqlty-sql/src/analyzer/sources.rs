@@ -365,15 +365,16 @@ pub(super) fn merged_columns(from: &[TableWithJoins], dialect: SqlDialect) -> Ve
                 _ => {}
             }
         }
-        if let TableFactor::NestedJoin {
-            table_with_joins,
-            alias: None,
-        } = &table.relation
-        {
-            merged.extend(merged_columns(
-                std::slice::from_ref(table_with_joins),
-                dialect,
-            ));
+        let joined = table.joins.iter().map(|join| &join.relation);
+        for factor in std::iter::once(&table.relation).chain(joined) {
+            if let TableFactor::NestedJoin {
+                table_with_joins,
+                alias: None,
+            } = factor
+            {
+                let nested = std::slice::from_ref(&**table_with_joins);
+                merged.extend(merged_columns(nested, dialect));
+            }
         }
     }
     merged

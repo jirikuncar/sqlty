@@ -16,6 +16,13 @@ type ByColumn<T> = FxHashMap<String, FxHashMap<String, T>>;
 
 pub(super) type Values = ByColumn<Vec<Value>>;
 
+#[derive(Default)]
+pub(super) struct Joins {
+    pub(super) extended: Vec<String>,
+    pub(super) matched: Vec<Matched>,
+    pub(super) full: Vec<[Vec<String>; 2]>,
+}
+
 type MatchedKeys = FxHashMap<String, Vec<Vec<(String, String)>>>;
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -24,6 +31,7 @@ pub(super) struct Facts {
     non_null: Rc<Columns>,
     present: Rc<FxHashSet<String>>,
     matched: Rc<MatchedKeys>,
+    full: Rc<Vec<[Vec<String>; 2]>>,
     pub(super) non_null_exprs: Rc<FxHashSet<ExprKey>>,
     pub(super) grouped: bool,
     pub(super) one_group: bool,
@@ -46,8 +54,38 @@ impl Facts {
         }
     }
 
-    pub(super) fn extensions(&self, reference: &str) -> usize {
-        self.null_extended.get(reference).copied().unwrap_or(0)
+    pub(super) fn join_all(&mut self, joins: Joins) {
+        self.join(joins.extended);
+        self.join_matched(joins.matched);
+        if !joins.full.is_empty() {
+            Rc::make_mut(&mut self.full).extend(joins.full);
+        }
+    }
+
+    pub(super) fn joins_in_full(&self) -> bool {
+        !self.full.is_empty()
+    }
+
+    pub(super) fn one_is_present<'r>(&self, mut references: Vec<&'r str>) -> Vec<&'r str> {
+        references.sort_unstable();
+        references.dedup();
+        let read = |side: &[String], of: &[&str]| side.iter().any(|r| of.contains(&r.as_str()));
+        loop {
+            let across: Vec<&[Vec<String>; 2]> = (self.full.iter())
+                .filter(|sides| sides.iter().all(|side| read(side, &references)))
+                .collect();
+            let before = references.len();
+            references.retain(|reference| {
+                let joined = across.iter().filter(|sides| {
+                    let mut sides = sides.iter().flatten();
+                    sides.any(|joined| joined == reference)
+                });
+                self.null_extended.get(*reference) == Some(&joined.count())
+            });
+            if references.len() == before {
+                return references;
+            }
+        }
     }
 
     pub(super) fn without_joins(&self) -> Self {
@@ -64,7 +102,7 @@ impl Facts {
         }
     }
 
-    pub(super) fn join_matched(&mut self, matched: Vec<Matched>) {
+    fn join_matched(&mut self, matched: Vec<Matched>) {
         if !matched.is_empty() {
             let by_reference = Rc::make_mut(&mut self.matched);
             for (reference, key) in matched {
@@ -164,6 +202,9 @@ impl Facts {
                 keys.retain(|key| !key.iter().any(|(r, _)| shadowed(r)));
                 !keys.is_empty()
             });
+        }
+        if self.full.iter().flatten().flatten().any(&shadowed) {
+            Rc::make_mut(&mut self.full).retain(|sides| !sides.iter().flatten().any(&shadowed));
         }
         forget(&mut self.rolled_up, &shadowed);
         forget(&mut self.values, &shadowed);

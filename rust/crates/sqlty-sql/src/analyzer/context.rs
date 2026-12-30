@@ -14,6 +14,7 @@ use super::dialect::SqlDialect;
 use super::facts::Facts;
 use super::foreign_keys::Enclosing;
 use super::inference::RuleRef;
+use super::merged::Merges;
 use super::misplaced_calls::Clause;
 use super::sent::Accepted;
 use super::sources::Scope;
@@ -27,7 +28,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) virtuals: Virtuals,
     pub(super) diag: Diagnostics,
     pub(super) outer: Rc<Scope>,
-    pub(super) merged: Rc<[String]>,
+    pub(super) merged: Rc<Merges>,
     pub(super) facts: Facts,
     pub(super) explain: Option<Explained>,
     pub(super) source: Option<Rc<str>>,
@@ -46,7 +47,7 @@ pub(super) struct Analyzer<'a> {
 struct Empty {
     virtuals: Virtuals,
     outer: Rc<Scope>,
-    merged: Rc<[String]>,
+    merged: Rc<Merges>,
     facts: Facts,
     numbers: Rc<Numbers>,
 }
@@ -295,7 +296,7 @@ pub(super) type SubqueryColumns = Rc<Inferred<Option<Vec<Column>>>>;
 struct Entry {
     query: Query,
     outer: Rc<Scope>,
-    merged: Rc<[String]>,
+    merged: Rc<Merges>,
     facts: Facts,
     barred: Option<Rc<Barred>>,
     recorded: bool,

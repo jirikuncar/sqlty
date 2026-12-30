@@ -15,6 +15,7 @@ use crate::signatures::{set_returning, signatures};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::merged::Merged;
 use super::names::table_key;
 use super::sources::{relations, Named, Scope, Source, Table};
 use super::suggest;
@@ -85,6 +86,7 @@ pub(super) struct Resolved<'r, 'c> {
     pub(super) found: ColumnRef<'r, 'c>,
     parts: &'r [Ident],
     ambiguous: bool,
+    pub(super) merged: Option<&'r Merged>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -355,6 +357,15 @@ impl<'a> Analyzer<'a> {
         let (source, column, parts, (table, original, found)) = match expr {
             Expr::Identifier(ident) => {
                 let column = folded(ident, self.dialect);
+                let merged = self.merged.column(&column);
+                let kept = merged.and_then(|merged| self.key(merged.keys.first()?, scope));
+                if let Some(kept) = kept {
+                    return Some(Resolved {
+                        parts: std::slice::from_ref(ident),
+                        merged,
+                        ..kept
+                    });
+                }
                 let (source, read) = sources(scope, &self.outer)
                     .find_map(|source| Some((source, self.source_column(source, &column)?)))?;
                 (source, column, std::slice::from_ref(ident), read)
@@ -380,10 +391,36 @@ impl<'a> Analyzer<'a> {
             column: original.map_or(column, Cow::Borrowed),
             found,
             parts,
+            merged: None,
         })
     }
 
-    fn source_column<'r>(
+    pub(super) fn key<'r>(
+        &'r self,
+        (reference, name): &'r (String, String),
+        scope: &'r Scope,
+    ) -> Option<Resolved<'r, 'a>> {
+        let source = scope.find(reference)?;
+        let (table, original, found) = self.source_column(source, name)?;
+        Some(Resolved {
+            reference: Cow::Borrowed(&source.reference),
+            table: Cow::Borrowed(table),
+            column: Cow::Borrowed(original.unwrap_or(name)),
+            found,
+            parts: &[],
+            ambiguous: false,
+            merged: None,
+        })
+    }
+
+    pub(super) fn merges_both_sides(&self, expr: &Expr) -> bool {
+        matches!(expr, Expr::Identifier(ident) if self
+            .merged
+            .column(&folded(ident, self.dialect))
+            .is_some_and(|merged| merged.keys.len() > 1))
+    }
+
+    pub(super) fn source_column<'r>(
         &'r self,
         source: &'r Source,
         column: &str,
@@ -475,7 +512,10 @@ impl<'a> Analyzer<'a> {
                     self.check_deprecated(&resolved.table, &resolved.column);
                 }
                 let typed = resolved.found.typed(self.dialect);
-                let typed = self.narrowed_values(&resolved.reference, &resolved.column, typed);
+                let typed = match resolved.merged.and_then(|merged| merged.typed.clone()) {
+                    Some(typed) => typed,
+                    None => self.narrowed_values(&resolved.reference, &resolved.column, typed),
+                };
                 if typed.python.is_none() && self.diag.enabled() {
                     let origin = Self::origin(&resolved.found, &resolved.table, &resolved.column);
                     match (origin, &typed.sql) {
@@ -560,6 +600,7 @@ impl<'a> Analyzer<'a> {
         let column = folded(ident, self.dialect);
         if self
             .merged
+            .names
             .iter()
             .any(|merged| *merged == "*" || *merged == column)
         {

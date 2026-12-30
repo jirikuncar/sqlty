@@ -18,9 +18,7 @@ use super::misplaced_calls::{any_call, columns_read};
 use super::names::table_key;
 use super::nullability::aggregates;
 use super::query::order_keys;
-use super::sources::{
-    merged_columns, relation_name, relations, table_source, Scope, Source, Table,
-};
+use super::sources::{relation_name, relations, table_source, Scope, Source, Table};
 use super::{Inferred, SqlDialect};
 use crate::catalog::fold;
 use crate::diagnostics::Diagnostics;
@@ -498,7 +496,7 @@ impl<'a> Analyzer<'a> {
     ) -> Option<(Self, Scope)> {
         let scope = relations(&select.from).map(source).collect::<Option<_>>()?;
         let mut analyzer = self.clone();
-        analyzer.merged = merged_columns(&select.from, self.dialect).into();
+        analyzer.merged = self.merges(&select.from, &scope);
         Some((analyzer, scope))
     }
 

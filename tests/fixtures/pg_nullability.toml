@@ -178,4 +178,7 @@ cases = [
   { origin = "never", type = "int4", query = "SELECT greatest(p.id, q.id) AS v FROM person p FULL JOIN pet q USING (id)" },
   { origin = "query", type = "int4", query = "SELECT greatest(p.id, q.id) AS v FROM person p LEFT JOIN pet q USING (id) RIGHT JOIN (SELECT 7 AS n) z ON n = p.id" },
   { origin = "never", type = "text", query = "SELECT coalesce(p.name, i.tag, 'x') AS v FROM person p FULL JOIN unnest(%(texts)s::text[]) AS i(tag) ON p.name = i.tag" },
+  { origin = "never", type = "int4", query = "SELECT id AS v FROM (SELECT owner_id AS id FROM pet) q FULL JOIN (SELECT owner_id AS id FROM pet) r USING (id) WHERE q.id IS NOT NULL" },
+  { origin = "query", type = "int4", query = "SELECT (SELECT coalesce(p.id, q.id) FROM person p LEFT JOIN pet q ON p.id = q.id WHERE p.id = 9) AS v FROM person p FULL JOIN pet q ON p.id = q.id" },
+  { origin = "never", type = "int4", query = "SELECT (SELECT coalesce(p.id, q.id)) AS v FROM person p FULL JOIN pet q ON p.id = q.id" },
 ]

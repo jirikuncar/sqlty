@@ -66,8 +66,9 @@ fn ddl((name, columns): &Table) -> String {
             format!("{c} {kind}{}", if *not_null { " NOT NULL" } else { "" })
         })
         .collect();
+    let id = if name == "t1" { "BIGINT" } else { "INTEGER" };
     format!(
-        "CREATE TABLE {name} (id INTEGER PRIMARY KEY, {});",
+        "CREATE TABLE {name} (id {id} PRIMARY KEY, {});",
         columns.join(", ")
     )
 }

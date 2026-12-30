@@ -47,6 +47,7 @@ mod json;
 mod keywords;
 mod literals;
 mod memo;
+mod merged;
 mod merged_star;
 mod misplaced_calls;
 mod names;

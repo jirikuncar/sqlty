@@ -12,7 +12,7 @@ use super::ast::{conjuncts, has_placeholder, tests_null};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
-use super::facts::{merge, Facts, Learned, Matched};
+use super::facts::{merge, Facts, Joins, Learned};
 use super::functions::{arg_list, function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::{
@@ -21,6 +21,7 @@ use super::inference::{
 use super::input::{BOUND, PSYCOPG};
 use super::json::Extracted;
 use super::memo::{first_column, Reporting};
+use super::merged_star::MAX_JOINED;
 use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
 use super::registry::{lookup, Behavior};
@@ -51,11 +52,11 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn null_extended(&self, from: &[TableWithJoins]) -> Vec<String> {
-        self.outer_joins(from).0
+        self.outer_joins(from).extended
     }
 
-    pub(super) fn outer_joins(&self, from: &[TableWithJoins]) -> (Vec<String>, Vec<Matched>) {
-        let mut extended = (Vec::new(), Vec::new());
+    pub(super) fn outer_joins(&self, from: &[TableWithJoins]) -> Joins {
+        let mut extended = Joins::default();
         for table in from {
             self.group(table, &mut extended);
         }
@@ -65,23 +66,23 @@ impl Analyzer<'_> {
     fn group<'f>(
         &self,
         table: &'f TableWithJoins,
-        extended: &mut (Vec<String>, Vec<Matched>),
+        extended: &mut Joins,
     ) -> Vec<(String, Option<&'f TableFactor>)> {
         let mut left = self.factor_references(&table.relation, extended);
         for join in &table.joins {
             let right = self.factor_references(&join.relation, extended);
             let extend = |inner: &[(String, Option<&TableFactor>)],
                           outer: &[(String, Option<&TableFactor>)],
-                          extended: &mut (Vec<String>, Vec<Matched>)| {
-                let found = self.joins_a_reference(inner, outer, join, &extended.0);
+                          extended: &mut Joins| {
+                let found = self.joins_a_reference(inner, outer, join, &extended.extended);
                 if let Some((key, always)) = found {
                     if always {
                         return;
                     }
-                    extended.1.push((outer[0].0.clone(), key));
+                    extended.matched.push((outer[0].0.clone(), key));
                 }
                 extended
-                    .0
+                    .extended
                     .extend(outer.iter().map(|(reference, _)| reference.clone()));
             };
             match &join.join_operator {
@@ -94,12 +95,16 @@ impl Analyzer<'_> {
                     extend(&right, &left, extended);
                 }
                 JoinOperator::FullOuter(_) => {
-                    extended
-                        .0
-                        .extend(left.iter().map(|(reference, _)| reference.clone()));
-                    extended
-                        .0
-                        .extend(right.iter().map(|(reference, _)| reference.clone()));
+                    let names = |side: &[(String, _)]| -> Vec<String> {
+                        side.iter()
+                            .map(|(reference, _)| reference.clone())
+                            .collect()
+                    };
+                    let sides = [names(&left), names(&right)];
+                    extended.extended.extend(sides.iter().flatten().cloned());
+                    if left.len() + right.len() <= MAX_JOINED {
+                        extended.full.push(sides);
+                    }
                 }
                 _ => {}
             }
@@ -122,7 +127,7 @@ impl Analyzer<'_> {
     fn factor_references<'f>(
         &self,
         factor: &'f TableFactor,
-        extended: &mut (Vec<String>, Vec<Matched>),
+        extended: &mut Joins,
     ) -> Vec<(String, Option<&'f TableFactor>)> {
         match factor {
             TableFactor::NestedJoin {
@@ -448,9 +453,8 @@ impl<'a> Analyzer<'a> {
     pub(super) fn select_facts(&self, select: &Select, scope: &Scope) -> Facts {
         let mut facts = self.facts.clone();
         facts.without(|reference| scope.reads(reference));
-        let (extended, matched) = self.outer_joins(&select.from);
-        facts.join(extended);
-        facts.join_matched(matched);
+        facts.join_all(self.outer_joins(&select.from));
+        facts = facts.and(self.merged.learned());
         facts.grouped = is_grouped(select);
         facts.one_group = !facts.grouped && aggregates(select, self.dialect);
         facts.given_rows = facts.one_group && self.rows_are_given(select);
@@ -683,6 +687,9 @@ impl<'a> Analyzer<'a> {
             return false;
         }
         let (reference, column) = (&*resolved.reference, &*resolved.column);
+        if self.merges_both_sides(expr) {
+            return false;
+        }
         let null = |facts: &Facts| {
             facts.is_null(reference, column) && !facts.is_non_null(reference, column)
         };
@@ -693,7 +700,14 @@ impl<'a> Analyzer<'a> {
         let Some(resolved) = self.resolve_reference(expr, scope) else {
             return Nulls::NULLABLE.undecided();
         };
-        let declared = self.declared_nullability(&resolved);
+        match resolved.merged {
+            Some(merged) => self.merged_nulls(merged, scope, facts),
+            None => self.resolved_nulls(&resolved, facts),
+        }
+    }
+
+    pub(super) fn resolved_nulls(&self, resolved: &Resolved, facts: &Facts) -> Nulls {
+        let declared = self.declared_nullability(resolved);
         let (reference, table, column) =
             (&*resolved.reference, &*resolved.table, &*resolved.column);
         let nullability = facts.column(reference, column, declared);
@@ -1269,7 +1283,8 @@ impl<'a> Analyzer<'a> {
                         return Nulls::declared(true);
                     }
                     FunctionNullability::AllArguments => {
-                        return all_nullable(args.iter().map(|arg| of(arg)));
+                        let full = self.coalesced_nulls(&args, scope, facts);
+                        return all_nullable(args.iter().map(|arg| of(arg)).chain(full));
                     }
                     FunctionNullability::Leading(k) => {
                         return any_nullable(args.iter().take(k).map(|arg| of(arg)));

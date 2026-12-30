@@ -15,7 +15,6 @@ use sqlparser::tokenizer::Span;
 use super::ast::{is_do_select, selects_into};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::narrowing::inner_conditions;
 use super::sources::{relation_name, relations, table_scope, Scope, Source, Table};
 use super::writes::{assigned_values, written_rows};
 
@@ -159,7 +158,7 @@ pub(super) fn merge_source(stmt: &Statement) -> Option<Vec<TableWithJoins>> {
     }
 }
 
-pub(super) fn unmatched_sources(stmt: &Statement, dialect: SqlDialect) -> Vec<String> {
+pub(super) fn unmatched_sources(stmt: &Statement) -> Vec<String> {
     let Statement::Merge(merge) = stmt else {
         return Vec::new();
     };
@@ -170,10 +169,11 @@ pub(super) fn unmatched_sources(stmt: &Statement, dialect: SqlDialect) -> Vec<St
     if !by_source {
         return Vec::new();
     }
-    table_scope(&merge.source, dialect)
-        .into_iter()
-        .map(|source| source.reference)
-        .collect()
+    source_names(merge_source(stmt).as_deref().unwrap_or_default())
+}
+
+pub(super) fn source_names(from: &[TableWithJoins]) -> Vec<String> {
+    relations(from).filter_map(relation_name).collect()
 }
 
 pub(super) fn joined_tables(stmt: &Statement) -> Option<&[TableWithJoins]> {
@@ -572,13 +572,12 @@ impl Analyzer<'_> {
                             update.assignments.iter().for_each(assigned);
                             update.selection.iter().for_each(check);
                             if checked.update {
-                                let conditions: Vec<_> = update.selection.iter().collect();
-                                let read = (&analyzer, &upsert, conditions.as_slice());
+                                let read = (&analyzer, &upsert, update.selection.as_ref());
                                 self.check_assigned_nulls(
                                     name,
                                     &update.assignments,
                                     read,
-                                    excluded,
+                                    self.facts.with(excluded),
                                 );
                             }
                         }
@@ -600,17 +599,11 @@ impl Analyzer<'_> {
                     self.check_target_columns(name, &targets);
                     self.check_assigned_values(name, &update.assignments);
                     if self.null_checked(name).update {
-                        let mut conditions = joined_tables(stmt)
-                            .map(inner_conditions)
-                            .unwrap_or_default();
-                        conditions.extend(&update.selection);
-                        let read = (&analyzer, &scope, conditions.as_slice());
-                        self.check_assigned_nulls(
-                            name,
-                            &update.assignments,
-                            read,
-                            Learned::default(),
-                        );
+                        let from = joined_tables(stmt).unwrap_or_default();
+                        let joined = analyzer.joined_facts(from);
+                        let facts = analyzer.matched_facts(joined, from, &scope);
+                        let read = (&analyzer, &scope, update.selection.as_ref());
+                        self.check_assigned_nulls(name, &update.assignments, read, facts);
                     }
                 }
                 let assigned = |a| analyzer.check_assigned(a, &scope);

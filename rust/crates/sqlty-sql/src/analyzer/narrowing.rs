@@ -96,6 +96,15 @@ pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
 }
 
 pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
+    (inner_joins(from).into_iter())
+        .filter_map(|constraint| match constraint {
+            JoinConstraint::On(on) => Some(on),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(super) fn inner_joins(from: &[TableWithJoins]) -> Vec<&JoinConstraint> {
     fn extends_left(join: &Join) -> bool {
         matches!(
             join.join_operator,
@@ -111,7 +120,7 @@ pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
                 | JoinOperator::OuterApply
         )
     }
-    fn group<'s>(factor: &'s TableFactor, into: &mut Vec<&'s Expr>) {
+    fn group<'s>(factor: &'s TableFactor, into: &mut Vec<&'s JoinConstraint>) {
         if let TableFactor::NestedJoin {
             table_with_joins,
             alias: None,
@@ -120,7 +129,7 @@ pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
             chain(table_with_joins, into);
         }
     }
-    fn chain<'s>(table: &'s TableWithJoins, into: &mut Vec<&'s Expr>) {
+    fn chain<'s>(table: &'s TableWithJoins, into: &mut Vec<&'s JoinConstraint>) {
         let mut later = vec![false; table.joins.len() + 1];
         for (k, join) in table.joins.iter().enumerate() {
             if extends_left(join) {
@@ -135,10 +144,10 @@ pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
                 continue;
             }
             group(&join.relation, into);
-            if let JoinOperator::Join(JoinConstraint::On(on))
-            | JoinOperator::Inner(JoinConstraint::On(on)) = &join.join_operator
+            if let JoinOperator::Join(constraint) | JoinOperator::Inner(constraint) =
+                &join.join_operator
             {
-                into.push(on);
+                into.push(constraint);
             }
         }
     }
@@ -381,7 +390,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 if truth != *negated {
-                    self.proven(inner, scope)
+                    (self.proven(inner, scope)).union(self.proven_row(inner, scope))
                 } else {
                     Learned::default()
                 }
@@ -399,6 +408,9 @@ impl<'a> Analyzer<'a> {
                 right,
             } if truth => {
                 let mut learned = self.proven(cond, scope);
+                for side in [left, right].into_iter().filter(|_| *op == Eq) {
+                    learned = learned.union(self.proven_row(side, scope));
+                }
                 for (column, constant) in [(left, right), (right, left)] {
                     let constants = std::slice::from_ref(&**constant);
                     let compared = self.compared_values(column, constants, scope);
@@ -414,6 +426,9 @@ impl<'a> Analyzer<'a> {
                 ..
             } if truth => {
                 let mut learned = self.proven(cond, scope);
+                if !negated {
+                    learned = learned.union(self.proven_row(inner, scope));
+                }
                 let compared = self.compared_values(inner, list, scope);
                 let kept = compared.and_then(|compared| compared.kept(!negated));
                 restrict(&mut learned.values, kept);
@@ -605,6 +620,7 @@ impl<'a> Analyzer<'a> {
             }
             Expr::UnaryOp { expr: inner, .. } => return self.proven(inner, scope),
             Expr::Value(_) => return learned,
+            Expr::Identifier(_) if self.merges_both_sides(expr) => {}
             Expr::Identifier(_) | Expr::CompoundIdentifier(_) => {
                 if let Some((reference, _, column)) = self.locate_column(expr, scope) {
                     learned.present.insert(reference.clone());
@@ -675,6 +691,16 @@ impl<'a> Analyzer<'a> {
         }
         learned.exprs.insert(ExprKey::of(expr));
         learned
+    }
+
+    fn proven_row(&self, expr: &Expr, scope: &Scope) -> Learned {
+        match expr {
+            Expr::Nested(inner) => self.proven_row(inner, scope),
+            Expr::Tuple(items) => (items.iter()).fold(Learned::default(), |learned, item| {
+                learned.union(self.proven(item, scope))
+            }),
+            _ => Learned::default(),
+        }
     }
 
     fn proven_chain(&self, expr: &Expr, scope: &Scope) -> Learned {

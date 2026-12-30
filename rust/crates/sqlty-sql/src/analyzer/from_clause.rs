@@ -1,6 +1,7 @@
 use std::cell::LazyCell;
 use std::collections::HashSet;
 use std::iter::Peekable;
+use std::rc::Rc;
 
 use sqlparser::ast::{
     DataType, Expr, JsonTableColumn, Spanned, TableFactor, TableWithJoins, Value,
@@ -14,10 +15,11 @@ use super::aliases::Renamed;
 use super::context::Analyzer;
 use super::facts::Facts;
 use super::fanout::inner_ons;
+use super::merged_star::{joined as joined_relations, MAX_JOINED};
 use super::names::{alias_name, object_name, rename_columns, table_key};
 use super::narrowing::inner_conditions;
 use super::sources::{
-    derived_table, merged_columns, opaque_source, relation_name, relations, table_source,
+    any_merging_join, derived_table, opaque_source, relation_name, relations, table_source,
     written_at, Renames, Scope, Source,
 };
 use super::table_functions::table_args;
@@ -47,13 +49,18 @@ impl<'a> Analyzer<'a> {
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();
-        analyzer.merged = merged_columns(from, analyzer.dialect).into();
+        analyzer.merged = Rc::default();
+        let merging = any_merging_join(from);
+        let merged_early = merging && joined_relations(from) <= MAX_JOINED;
         let mut scope = Scope::new();
         let ons = LazyCell::new(|| inner_ons(from));
         let mut before = None;
         let (mut read, mut joined) = (0, analyzer.enclosing.clone());
         for (index, factor) in relations(from).enumerate() {
             let misspelled = analyzer.check_table_function(factor);
+            if merged_early && analyzer.reads_siblings(factor) {
+                analyzer.merged = analyzer.merges(from, &scope);
+            }
             let facts = analyzer.facts_before(factor, (from, index), &scope, &mut before);
             if let Some(defined) = analyzer.defined_columns(factor) {
                 scope.push(analyzer.arguments_source(factor, defined, &scope, &facts));
@@ -226,6 +233,9 @@ impl<'a> Analyzer<'a> {
                 }
             }
         }
+        if merging {
+            analyzer.merged = analyzer.merges(from, &scope);
+        }
         Ok((analyzer, scope))
     }
 
@@ -236,12 +246,7 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
         before: &mut Option<(Facts, Conditions<'f>)>,
     ) -> Facts {
-        let reads_siblings = match factor {
-            TableFactor::Table { args: None, .. } => false,
-            TableFactor::Derived { lateral, .. } => *lateral || !self.dialect.checks_names(),
-            _ => true,
-        };
-        if !reads_siblings {
+        if !self.reads_siblings(factor) {
             return Facts::default();
         }
         let (facts, conditions) =
@@ -249,16 +254,34 @@ impl<'a> Analyzer<'a> {
         while let Some((_, on)) = conditions.next_if(|(at, _)| *at <= index) {
             *facts = std::mem::take(facts).and(self.learn(on, true, scope));
         }
-        facts.clone()
+        facts.clone().and(self.merged.learned())
     }
 
-    fn joined_facts(&self, from: &[TableWithJoins]) -> Facts {
+    fn reads_siblings(&self, factor: &TableFactor) -> bool {
+        match factor {
+            TableFactor::Table { args: None, .. } => false,
+            TableFactor::Derived { lateral, .. } => *lateral || !self.dialect.checks_names(),
+            _ => true,
+        }
+    }
+
+    pub(super) fn matched_facts(
+        &self,
+        facts: Facts,
+        from: &[TableWithJoins],
+        scope: &Scope,
+    ) -> Facts {
+        let joined = facts.and(self.merged.learned());
+        inner_conditions(from)
+            .into_iter()
+            .fold(joined, |facts, on| facts.and(self.learn(on, true, scope)))
+    }
+
+    pub(super) fn joined_facts(&self, from: &[TableWithJoins]) -> Facts {
         let names: HashSet<String> = relations(from).filter_map(relation_name).collect();
         let mut facts = self.facts.clone();
         facts.without(|reference| names.contains(reference));
-        let (extended, matched) = self.outer_joins(from);
-        facts.join(extended);
-        facts.join_matched(matched);
+        facts.join_all(self.outer_joins(from));
         facts
     }
 
