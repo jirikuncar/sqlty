@@ -40,11 +40,14 @@ e = SQL("--sql\nSELECT DISTINCT ON ('x') id FROM posts")
 f = SQL("--sql\nSELECT id FROM posts UNION SELECT 2 ORDER BY 'x'")
 # error: [rejected-query] "PostgreSQL rejects a constant in ORDER BY"
 g = SQL("--sql\nSELECT id FROM posts WHERE id IN (SELECT id FROM votes ORDER BY 'x')")
+# error: [rejected-query] "PostgreSQL rejects a constant in ORDER BY"
+n = SQL("--sql\nSELECT id FROM posts ORDER BY -(1.5)")
 h = SQL("--sql\nSELECT id FROM posts ORDER BY 1, 'x'::text, NULL::int, lower('x'), true")
 i = SQL("--sql\nSELECT count(*) AS n FROM posts GROUP BY 'x'::text")
 j = SQL("--sql\nSELECT row_number() OVER (PARTITION BY 1.5 ORDER BY 'x') AS r, array_agg(id) OVER (ORDER BY 'x') AS a FROM posts")
 k = SQL("--sql\nSELECT string_agg(title, ',' ORDER BY 'x') AS s FROM posts")
 l = SQL("--sql\nSELECT id FROM posts ORDER BY N'x'")
+m = SQL("--sql\nSELECT id FROM posts ORDER BY -n")
 # error:
 ```
 
@@ -158,6 +161,8 @@ a = SQL("--sql\nSELECT json_object('a': 1 RETURNING int) AS a")
 b = SQL("--sql\nSELECT json_array(1 RETURNING date) AS a")
 # error: [rejected-query] "PostgreSQL cannot return JSON from `json_arrayagg` as INT"
 c = SQL("--sql\nSELECT json_arrayagg(id RETURNING int) AS a FROM posts")
+# error: [unknown-type] "type `nope` has no Python type"
+g = SQL("--sql\nSELECT json_object('a': 1 RETURNING nope) AS a")
 d = SQL("--sql\nSELECT json_object('a': 1 RETURNING jsonb) AS a, json_array(1 RETURNING text) AS b")
 e = SQL("--sql\nSELECT json_object('a': 1 RETURNING varchar(20)) AS a, json_object('a': 1 RETURNING bytea) AS b")
 f = SQL("--sql\nSELECT json_value('[1]', '$[0]' RETURNING int) AS a")

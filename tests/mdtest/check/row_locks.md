@@ -106,6 +106,8 @@ c = SQL("--sql\nSELECT o.id FROM jobs j FULL JOIN owners o ON o.id = j.owner FOR
 d = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WHERE queue = 'a' AND o.id IS NULL FOR UPDATE")
 # error: [rejected-query] "PostgreSQL rejects row locks of `o`, on the nullable side of an outer join"
 f = SQL("--sql\nSELECT q.id FROM (SELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner) q FOR UPDATE")
+# error: [rejected-query] "PostgreSQL rejects row locks of `o`, on the nullable side of an outer join"
+g = SQL("--sql\nSELECT j.id FROM jobs j CROSS JOIN owners p LEFT JOIN owners o ON o.id = j.owner FOR UPDATE")
 
 e1 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner FOR UPDATE OF j")
 e2 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WHERE o.name = 'a' FOR UPDATE")
@@ -118,5 +120,10 @@ e8 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN numbers n ON n.id = j.owner F
 e9 = SQL("--sql\nSELECT q.id FROM (SELECT j.id, o.name FROM jobs j LEFT JOIN owners o ON o.id = j.owner) q WHERE q.name = 'a' FOR UPDATE")
 f1 = SQL("--sql\nSELECT q.id FROM (SELECT j.id, o.name FROM jobs j LEFT JOIN owners o ON o.id = j.owner FOR UPDATE) q WHERE q.name = 'a'")
 f2 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WHERE to_jsonb(o.*) ->> 'name' = 'a' FOR UPDATE")
+f3 = SQL("--sql\nSELECT j.id FROM jobs j LEFT JOIN owners o ON o.id = j.owner WHERE o.* = ROW(1, 'a')::owners FOR UPDATE")
+f4 = SQL("--sql\nSELECT o.id FROM generate_series(1, 2) g LEFT JOIN owners o ON o.id = g WHERE name = 'a' FOR UPDATE")
+f5 = SQL("--sql\nSELECT o.id FROM (SELECT 1 AS x) g LEFT JOIN owners o ON o.id = g.x WHERE name = 'a' FOR UPDATE")
+f6 = SQL("--sql\nTABLE jobs FOR UPDATE")
+f7 = SQL("--sql\nSELECT v.x FROM jobs j, (VALUES (1)) v(x) FOR UPDATE")
 # error:
 ```
