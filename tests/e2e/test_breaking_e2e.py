@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -44,15 +45,20 @@ def commit(repo: Path, schema: str, code: str, message: str) -> None:
     commit_all(repo, message)
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    (repo / "app").mkdir(parents=True)
+@pytest.fixture(scope="session")
+def two_commits(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    repo = tmp_path_factory.mktemp("two_commits")
+    (repo / "app").mkdir()
     init_repo(repo)
     (repo / "pyproject.toml").write_text('[tool.sqlty]\nschema = "schema.sql"\n')
     commit(repo, OLD_SCHEMA, OLD_CODE, "old")
     commit(repo, NEW_SCHEMA, NEW_CODE, "new")
     return repo
+
+
+@pytest.fixture
+def repo(tmp_path: Path, two_commits: Path) -> Path:
+    return shutil.copytree(two_commits, tmp_path / "repo")
 
 
 def lines(result: subprocess.CompletedProcess[str]) -> list[str]:
@@ -511,10 +517,10 @@ def test_query_files_are_compared_in_both_directions(cli: Cli, repo: Path) -> No
         ]
 
 
-@pytest.fixture
-def migrations(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    (repo / "app").mkdir(parents=True)
+@pytest.fixture(scope="session")
+def one_migration(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    repo = tmp_path_factory.mktemp("one_migration")
+    (repo / "app").mkdir()
     (repo / "migrations").mkdir()
     init_repo(repo)
     (repo / "pyproject.toml").write_text('[tool.sqlty]\nmigrations = "migrations/"\n')
@@ -525,6 +531,11 @@ def migrations(tmp_path: Path) -> Path:
         "SET lock_timeout = '2s';\nCREATE INDEX users_email ON users (email);\n"
     )
     return repo
+
+
+@pytest.fixture
+def migrations(tmp_path: Path, one_migration: Path) -> Path:
+    return shutil.copytree(one_migration, tmp_path / "repo")
 
 
 def test_new_migration_statements_are_judged(cli: Cli, migrations: Path) -> None:
