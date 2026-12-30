@@ -52,8 +52,8 @@ pub type Lint = fn(&str, &str, &ImportStyle, Option<&Path>) -> Vec<check::Lint>;
 /// sqruff's layout of a module's queries.
 pub type Format = fn(&str, &str, &ImportStyle, Option<&Path>) -> String;
 /// The Python assertions; with `sqruff`, only those that need its linter or formatter.
-/// With `version`, the sections that set no Python version are read as that environment's
-/// Python, and those that set another one are left out.
+/// With `version`, the Python of sections that set no Python version is read as that
+/// environment's and their SQL only at `VERSION`; sections that set another one are left out.
 pub struct Python {
     pub sqruff: Option<(Lint, Format)>,
     pub version: Option<(u8, u8)>,

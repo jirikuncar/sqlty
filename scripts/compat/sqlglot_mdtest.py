@@ -46,8 +46,8 @@ def main() -> None:
             schema=rows[0]["schema"],
             dialect=dialect,
         )
-        for row in rows:
-            text += f"\n```sql\nSELECT {row['sql']} AS x FROM tbl\n-- columns:\n```\n"
+        queries = "\n".join(f"SELECT {row['sql']} AS x FROM tbl\n-- columns:\n" for row in rows)
+        text += f"\n```sql\n{queries}```\n"
         (ROOT / "tests" / "mdtest" / dialect / "sqlglot_expressions.md").write_text(text)
 
 
