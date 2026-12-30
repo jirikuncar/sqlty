@@ -86,3 +86,111 @@ c = "-- sql\nINSERT INTO users (id) VALUES (1) ON DUPLICATE KEY UPDATE (id, name
 d = "-- sql\nWITH x AS (SELECT 1) UPDATE users SET (id, name) = (1, 'a')"
 e = "-- sql\nINSERT INTO users SET id = 1, name = 'a' ON DUPLICATE KEY UPDATE name = 'b'"
 ```
+
+## Statements of one string
+
+Each statement is read on its own, so one that does not parse hides none of the others.
+
+```toml
+[tool.sqlty]
+schema = "schema.sql"
+
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE orders (id integer PRIMARY KEY, name text);
+```
+
+```python
+from sqlty import SQL
+
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+a = "--sql\nSELECT nope FROM orders; ALTER SEQUENCE s OWNED BY orders.id"
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+# error: [unparsed-query] "Expected: an SQL statement, found: SELEC at Line: 1, Column: 58"
+b = "--sql\nSELECT nope FROM orders; ALTER SEQUENCE s OWNED BY a.id; SELEC 1"
+# error: [unparsed-query] "found: SELEC at Line: 1, Column: 1"
+c = "--sql\nSELEC 1; SELECT nope FROM orders"
+# error: [narrow-type] "SQL[tuple[int, int]] should be SQL[tuple[int]]"
+d = SQL[tuple[int, int]]("--sql\nSELECT id FROM orders WHERE id = %s; REINDEX INDEX CONCURRENTLY i")
+
+# As in a string that parses, only the first statement is analyzed:
+e = "--sql\nALTER SEQUENCE s OWNED BY orders.id; SELECT nope FROM orders"
+
+# error: [unparsed-query] "found: SELEC"
+h = "--sql\nALTER SEQUENCE s OWNED BY orders.id; SELEC 1"
+
+# A semicolon in parentheses, a string or a body ends no statement:
+f = "--sql\nCREATE RULE r AS ON INSERT TO orders DO ALSO (SELEC 1; SELEC 2)"
+g = "--sql\nCOMMENT ON SEQUENCE s IS 'a; SELEC 1'; ALTER SEQUENCE s OWNED BY orders.id"
+```
+
+A `?` is a placeholder in the statements that do not parse otherwise.
+
+```python
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+a = "--sql\nSELECT nope FROM orders WHERE id = ?; REINDEX INDEX CONCURRENTLY i"
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+b = "--sql\nSELECT nope FROM orders; UPDATE orders SET name = ? WHERE id = ?"
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+# error: [unparsed-query] "found: SELEC"
+c = "--sql\nSELECT nope FROM orders; SELEC ?"
+# error: [unknown-column] "column `nope` does not exist in `orders`"
+# error: [unparsed-query] "found: SELEC"
+d = "--sql\nSELECT nope FROM orders WHERE '{}'::jsonb ? 'a'; SELEC 1"
+```
+
+## Statements no rule reads
+
+A schema or maintenance statement that does not parse is not reported, unless it defines a query.
+
+```toml
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
+```python
+a = "--sql\nDROP INDEX CONCURRENTLY IF EXISTS i"
+b = "--sql\nCREATE TABLE t (a int, b int, FOREIGN KEY (a, b) REFERENCES u (a, b) ON DELETE SET NULL (b))"
+c = "--sql\nALTER TABLE t ADD FOREIGN KEY (a, b) REFERENCES u (a, b) ON DELETE SET NULL (b)"
+d = "--sql\nALTER DOMAIN d DROP CONSTRAINT c"
+e = "--sql\nALTER SEQUENCE s OWNED BY t.id"
+f = "--sql\nCREATE FUNCTION f() RETURNS SETOF integer LANGUAGE sql ROWS 1 AS $$ SELECT 1; $$"
+g = "--sql\nCREATE TRIGGER t AFTER INSERT ON u FOR EACH ROW EXECUTE FUNCTION f('a-b')"
+h = "--sql\nREINDEX INDEX CONCURRENTLY i"
+i = "--sql\n-- keep the statistics fresh\nvacuum ANALYZE t"
+j = "--sql\nDROP DATABASE IF EXISTS d WITH (FORCE)"
+
+# error: [unparsed-query] "found: DOCUMENT"
+k = "--sql\nCREATE VIEW v AS SELECT NULL::xml IS DOCUMENT"
+# error: [unparsed-query] "found: DOCUMENT"
+l = "--sql\nCREATE TABLE t AS (WITH x AS (SELECT 1) SELECT NULL::xml IS DOCUMENT)"
+# error: [unparsed-query] "found: NULL"
+m = "--sql\nEXPLAIN SELECT NULL::xml IS DOCUMENT"
+# error: [unparsed-query] "found: 1"
+n = "--sql\nCREATE TABLE t AS TABLE u 1 1"
+```
+
+## Queries of MySQL and MariaDB statements
+
+MySQL needs no `AS` before the query, and MariaDB's `ANALYZE` runs one.
+
+```toml
+[tool.sqlty]
+dialect = "mariadb"
+
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
+```python
+# error: [unparsed-query] "found: 1"
+a = "-- sql\nCREATE TABLE t SELECT id 1 FROM orders"
+# error: [unparsed-query] "found: "
+b = "-- sql\nANALYZE FORMAT=JSON SELECT id FROM orders"
+c = "-- sql\nALTER TABLE t DISCARD TABLESPACE"
+```

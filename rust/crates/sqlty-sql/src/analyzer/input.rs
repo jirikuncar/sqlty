@@ -318,7 +318,7 @@ fn row_lock(sql: &str, tokens: &[Token], i: usize, edits: &mut Vec<Edit>) {
         }
         Some(j)
     };
-    let next = format!(" FOR {} OF", text(mode));
+    let next = format!(" FOR {} OF ", text(mode));
     let mut last = name_end(mode + 2);
     while let Some(comma) = last
         .and_then(|last| tokens.get(last + 1))

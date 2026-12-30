@@ -99,6 +99,22 @@ SELECT relkind, relfrozenxid, relacl, relpartbound FROM pg_class
 -- inferred: tuple[str, str, list[str] | None, str | None]
 ```
 
+## Shared catalogs
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+```
+
+```sql
+SELECT dbid, classid, objid, objsubid, refclassid, refobjid, deptype FROM pg_catalog.pg_shdepend
+-- inferred: tuple[int, int, int, int, int, int, str]
+
+SELECT r.rolname, m.member, m.admin_option, m.inherit_option, m.set_option
+FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+-- inferred: tuple[str | None, int, bool, bool, bool]
+```
+
 ## Typos and unmodelled relations
 
 ```toml
