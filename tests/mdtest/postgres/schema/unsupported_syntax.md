@@ -4,12 +4,6 @@ Syntax sqlparser cannot read must not produce a wrong type. A table changed by a
 statement the catalog cannot follow has an unknown shape: its columns get no type
 and a `*` over it is left alone.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Statements the catalog cannot read
 
 An `ALTER TABLE` it cannot read leaves the table's shape unknown. An `ALTER` of a
@@ -50,7 +44,6 @@ and `DROP`.
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

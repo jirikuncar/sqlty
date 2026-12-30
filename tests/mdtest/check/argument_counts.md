@@ -5,11 +5,6 @@ overloads, wherever it is in the query but `FROM`.
 
 ## PostgreSQL
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -82,9 +77,6 @@ read fits any overload, and so do polymorphic and variadic parameters and a func
 schema defines.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```
@@ -138,11 +130,6 @@ e = SQL("--sql\nSELECT lower(name, 1) AS a FROM users")
 
 ## A `substr` the schema defines
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -162,7 +149,6 @@ q = SQL[tuple[str | None]]("--sql\nSELECT substr(name) FROM users")
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -185,7 +171,6 @@ r = SQL[tuple[str | None]]("-- sql\nSELECT substring(name) FROM users")
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -225,7 +210,6 @@ SQLite's catalog is the forms its documentation gives, which name parameters but
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

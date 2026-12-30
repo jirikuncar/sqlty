@@ -14,12 +14,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Unknown function
 
 ```sql
@@ -68,8 +62,6 @@ SELECT lower(location) FROM users
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 untyped = "sentinel"
 ```
 

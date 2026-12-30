@@ -4,11 +4,6 @@ A plain single-table `SELECT` over a table whose `CHECK` is an OR of arms has on
 type per arm. A union of tuple row types passes when every arm's row type is covered by
 some member.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -98,11 +93,6 @@ cards = SQL[tuple[Literal["card"], str, None] | tuple[Literal["card"], str, None
 
 An arm allowing several tag values is one row type per value, so either one member per value
 or one member with all values covers it.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -201,11 +191,6 @@ an alias, is checked the same way: every arm must fit some member. A member fits
 when its fields match the arm's columns, so the `Literal` discriminator picks the member.
 An arm no member fits reports the mismatches of the one member whose literals match it,
 or `literal-mismatch` naming the arm otherwise.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -325,9 +310,6 @@ plain = SQL[Note | Note]("--sql\nSELECT note FROM notes")
 A member's `Literal` values pick the arm it covers even when `literal-mismatch` is off.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 literal-mismatch = "ignore"
 ```
@@ -370,11 +352,6 @@ wrong = SQL[Card | WrongIban]("--sql\nSELECT kind, card_last4, iban FROM payment
 
 An arm's mismatches are reported once, however many tag values share them, and a composite
 field is compared with its type.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

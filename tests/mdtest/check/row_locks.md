@@ -4,10 +4,6 @@
 each table they lock.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```

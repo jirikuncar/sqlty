@@ -3,11 +3,6 @@
 Where NULL can occur, the column is optional. These are the cases where a looser
 reading would call a nullable value non-null.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -232,11 +227,6 @@ SELECT t.id IN (SELECT t.a + 1 FROM u t) FROM t
 ## Narrowing follows the column's identity, not its spelling
 
 A quoted mixed-case column is narrowed by a condition on it.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

@@ -50,7 +50,8 @@ its row to the table of `docs/reference/rules.md`.
   ` - ` (the H1 title excluded).
 - Setup is inherited by nested headings, code is not: an unlabelled `toml`
   block is `[tool.sqlty]` config (unknown keys and rules are errors); a
-  `` `schema.sql`: `` label before a block makes it a file; a labelled `.py`
+  `` `schema.sql`: `` label before a block makes it a file, and `schema` names it unless
+  set (`schema = []` for none); a labelled `.py`
   file is a helper module (`pkg/db.py` is `pkg.db`) for `# error:` checks, and with
   `# error:` assertions of its own is also checked as that module.
 - Each block with assertions is checked on its own, together with the
@@ -76,11 +77,6 @@ its row to the table of `docs/reference/rules.md`.
 
 ````markdown
 ## Schema-based TypedDict mismatch
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -133,7 +129,7 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
   line than the diagnostic's is written `+1.5`. `make update-mdtest` drops ranges.
 
 Each crate runs the assertions it implements, from `rust/mdtest/`: sqlty-sql the
-SQL ones, sqlty-format `# formatted:` and the `sqruff` rule's diagnostics,
+SQL ones and `# error:`, sqlty-format `# formatted:` and the `sqruff` rule's diagnostics,
 sqlty-python the rest, and the SQL ones of `driver` sections. pytest runs
 `# decoded:`, which needs the Python codec.
 

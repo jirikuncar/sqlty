@@ -1,9 +1,6 @@
 # entity-mismatch
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 entity-mismatch = "warn"
 foreign-key-mismatch = "ignore"

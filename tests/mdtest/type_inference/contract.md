@@ -74,11 +74,6 @@ SELECT ts::DOUBLE PRECISION, tags::INT[] FROM t
 CREATE TABLE users (id INTEGER, name TEXT, score NUMERIC(10,2));CREATE TABLE orders (oid INT4, user_id INT, placed TIMESTAMP WITH TIME ZONE);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ```sql
 SELECT id, name FROM users
 -- inferred: tuple[int | None, str | None]

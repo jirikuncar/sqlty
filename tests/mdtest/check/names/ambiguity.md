@@ -5,9 +5,6 @@
 ## With a schema
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 cross-join = "ignore"
 ```

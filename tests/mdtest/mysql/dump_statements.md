@@ -3,7 +3,6 @@
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ## A mysqldump view

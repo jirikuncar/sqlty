@@ -2,11 +2,6 @@
 
 All 27 SQL types map to Python types; one query casts to each of them, and the sections after it cover the spellings around them.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## All 27 types in one query
 
 Every mapped type appears in this query, so each one has a Python type:

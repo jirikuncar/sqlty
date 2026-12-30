@@ -19,7 +19,6 @@ type matched the type of the value {driver} returned from a live {server}. Gener
 ```toml
 [tool.sqlty]
 dialect = "{dialect}"
-schema = "schema.sql"
 ```
 """
 SERVERS = {"postgres": ("psycopg", "PostgreSQL 17"), "mysql": ("PyMySQL", "MySQL 9.2")}

@@ -2,12 +2,6 @@
 
 `ALTER TYPE` and `DROP` change the schema that later queries read.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## ALTER TYPE ... ADD VALUE
 
 A label added after the table is declared is part of the `Literal`; `BEFORE` and

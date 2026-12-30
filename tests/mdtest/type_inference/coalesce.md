@@ -11,12 +11,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## COALESCE skips placeholders and NULL
 
 A placeholder first:

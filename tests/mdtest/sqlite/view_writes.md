@@ -5,7 +5,6 @@ view of a view included. Each case was run on SQLite 3.46.
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "sqlite"
 
 [tool.sqlty.rules]

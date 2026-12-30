@@ -13,7 +13,6 @@ CREATE TABLE tbl (bin_col BYTEA, str_col TEXT, date_col DATE, float_col REAL, ti
 ```toml
 [tool.sqlty]
 dialect = "postgres"
-schema = "schema.sql"
 ```
 
 ```sql

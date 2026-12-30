@@ -6,10 +6,6 @@ system columns and lets `pg_catalog.` qualify a built-in function. MySQL and SQL
 keep their own rules (see the last section).
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unknown-table = "error"
 unknown-column = "error"
@@ -190,7 +186,6 @@ Names compare case-insensitively, a schema qualifier is dropped, and there is no
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 
 [tool.sqlty.rules]
 unknown-table = "error"
@@ -218,7 +213,6 @@ d = SQL[tuple[int]]("-- sql\nSELECT userid FROM `Users`")
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.rules]
 unknown-table = "error"

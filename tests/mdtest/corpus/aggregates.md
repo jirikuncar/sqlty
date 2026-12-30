@@ -3,12 +3,6 @@
 Every aggregate except `count` is NULL over zero input rows, which an ungrouped query or a
 `FILTER` can give. Array aggregates keep NULL inputs as NULL elements.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

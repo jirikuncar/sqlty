@@ -7,11 +7,6 @@ values fit the field, not that the annotations are spelled the same.
 does not fit an `int` column. This holds whether field types are resolved at
 runtime or read from source (when an import is unavailable).
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## Annotation forms
 
 Each accepted column fits its field, whether the annotations are resolved

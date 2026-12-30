@@ -20,12 +20,6 @@ CREATE TABLE t (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ### Rules by kind
 
 ```sql
@@ -747,7 +741,6 @@ CREATE TABLE t (
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ### Rules by kind
@@ -1000,7 +993,6 @@ CREATE TABLE t (i INTEGER NOT NULL, tx TEXT NOT NULL);
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ### Rules by kind
@@ -1120,7 +1112,6 @@ CREATE TABLE t (i INTEGER NOT NULL, tm TIME NOT NULL, d DATE NOT NULL, b BOOLEAN
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 ```sql
@@ -1159,7 +1150,6 @@ CREATE TABLE t (i Int32, b Bool)
 ```toml
 [tool.sqlty]
 dialect = "clickhouse"
-schema = "schema.sql"
 ```
 
 ```sql
@@ -1198,7 +1188,6 @@ CREATE TABLE t (j JSON NOT NULL, jb JSONB NOT NULL);
 ```toml
 [tool.sqlty]
 dialect = "ansi"
-schema = "schema.sql"
 ```
 
 ```sql

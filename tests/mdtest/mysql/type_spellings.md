@@ -18,7 +18,6 @@ CREATE TABLE t (
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ## MySQL spellings

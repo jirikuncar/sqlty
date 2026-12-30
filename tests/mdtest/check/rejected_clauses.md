@@ -1,10 +1,6 @@
 # Clauses the database rejects
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 missing-where = "ignore"
@@ -196,10 +192,6 @@ h = SQL("--sql\nSELECT 1 AS a FROM votes v, LATERAL (VALUES (v.*), (1, 2)) x")
 With that rule off, an `INSERT` still reports its uneven rows:
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 insert-value-count = "ignore"
@@ -219,7 +211,6 @@ lengths and the calls in `WHERE` are judged:
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "sqlite"
 ```
 

@@ -4,9 +4,6 @@
 another number of columns than the first one, on that branch.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```

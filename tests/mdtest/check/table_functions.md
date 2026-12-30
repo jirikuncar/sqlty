@@ -7,11 +7,6 @@ Without a close name the function may be an extension's the schema does not decl
 
 ## PostgreSQL
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -90,7 +85,6 @@ q = SQL[tuple[int]]("--sql\nSELECT n FROM my_generate_series_helper(1) AS n")
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -111,7 +105,6 @@ q = SQL("--sql\nSELECT * FROM read_csvv('users.csv')")
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -133,7 +126,6 @@ q = SQL("-- sql\nSELECT * FROM generate_series(1, 3)")
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

@@ -5,9 +5,6 @@
 ## With a schema
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 cross-join = "ignore"
 ```
@@ -179,7 +176,6 @@ d = SQL[tuple[int, str]]("--sql\nSELECT id, mixd FROM users")
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -230,7 +226,6 @@ b = SQL[tuple[int]]("--sql\nSELECT users.id FROM teams")
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

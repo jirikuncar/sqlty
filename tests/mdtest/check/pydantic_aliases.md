@@ -11,12 +11,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Field aliases
 
 The query column is the field's alias, not the field's name. A column named after the

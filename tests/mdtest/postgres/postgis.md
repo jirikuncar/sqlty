@@ -13,12 +13,6 @@ CREATE EXTENSION postgis;
 CREATE TABLE places (id int PRIMARY KEY, kind text NOT NULL, geom geometry(Point, 4326) NOT NULL, shape geometry, area geography NOT NULL, region geography(Polygon, 4326));
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Columns and operators
 
 ```sql
@@ -208,10 +202,6 @@ SELECT kind, ST_MakeLine(geom, geom) AS line, ST_Union(ARRAY[geom, geom]) AS mer
 ## With `register_shapely`
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.types]
 GEOMETRY = "shapely.geometry.base.BaseGeometry"
 ```

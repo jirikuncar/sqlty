@@ -4,12 +4,6 @@ A LATERAL subquery can read earlier FROM items; `CROSS JOIN LATERAL` and `JOIN L
 keep its nullability and `LEFT JOIN LATERAL` null-extends it. Array elements can be NULL
 whatever the array's own constraint.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

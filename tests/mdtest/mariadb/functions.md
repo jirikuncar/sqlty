@@ -22,7 +22,6 @@ CREATE TABLE g (
 ```toml
 [tool.sqlty]
 dialect = "mariadb"
-schema = "schema.sql"
 ```
 
 ## Spatial

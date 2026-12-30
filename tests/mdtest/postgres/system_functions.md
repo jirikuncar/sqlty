@@ -18,12 +18,6 @@ CREATE TABLE sessions (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Send and output functions
 
 ```sql

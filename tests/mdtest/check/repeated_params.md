@@ -3,11 +3,6 @@
 A named parameter, or a numbered one such as `$1`, is one value wherever the query uses
 it: it takes the type of the first use that gives one.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -30,7 +25,6 @@ SELECT id FROM person WHERE $1::text IS NULL OR first_name = $1
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ```sql
@@ -89,7 +83,6 @@ And a named query of a `.sql` file:
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 queries = ["queries.sql"]
 ```
 
@@ -138,7 +131,6 @@ e = "--sql\nINSERT INTO person (id, first_name) SELECT 1, $1 FROM person AS p JO
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ```python

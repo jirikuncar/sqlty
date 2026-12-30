@@ -18,12 +18,6 @@ CREATE TABLE orders (
     created_at TIMESTAMP DEFAULT NOW()
 );
 ```
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Diagnostics after many plain strings keep their line
 
 ```python

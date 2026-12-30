@@ -6,10 +6,6 @@ matching the ON CONFLICT specification`, and only when it plans the query, so pr
 not enough to notice.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```

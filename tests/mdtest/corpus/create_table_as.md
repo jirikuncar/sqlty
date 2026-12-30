@@ -8,12 +8,6 @@ MySQL keeps it where the query cannot return NULL.
 No constraints carry over, so a `CHECK`-limited value may now be any text. `WITH NO DATA` still creates the
 columns, an `ALTER TABLE` makes them unknown, and a `NULL` column stays untyped.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -51,7 +45,6 @@ WITH old AS (SELECT id FROM blank) INSERT INTO blank (id) SELECT id FROM old RET
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -78,7 +71,6 @@ SELECT * FROM user_ids
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

@@ -3,11 +3,6 @@
 Each statement here fails on PostgreSQL 16 with `NotNullViolation` where an error is
 asserted, and runs where none is.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -106,7 +101,6 @@ b = "--sql\nINSERT INTO person (id, first_name) VALUES (2, NULL)"
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "sqlite"
 ```
 

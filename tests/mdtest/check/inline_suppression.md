@@ -18,12 +18,6 @@ CREATE TABLE orders (
     created_at TIMESTAMP DEFAULT NOW()
 );
 ```
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## A comment ignores the diagnostics on its line
 
 `# sqlty: ignore[rule]` drops one rule, several rules go in one comment, and a

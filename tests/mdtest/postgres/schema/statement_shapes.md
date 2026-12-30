@@ -3,12 +3,6 @@
 Statements the loader reads by their words before a parser sees them: domains, constraints
 sqlparser cannot hold, `SET search_path`, `LIKE`.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Domains name a base type and their checks
 
 A domain's base type types its columns, in any spelling of the name; `CHECK (VALUE IN

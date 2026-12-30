@@ -13,7 +13,6 @@ CREATE TABLE tbl (bin_col BLOB, str_col TEXT, date_col DATE, float_col FLOAT, ti
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ```sql

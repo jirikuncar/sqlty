@@ -22,7 +22,6 @@ CREATE TABLE events (
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ## Control flow
@@ -659,7 +658,6 @@ CREATE TABLE places (
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ```sql

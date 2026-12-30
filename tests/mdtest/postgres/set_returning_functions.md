@@ -12,12 +12,6 @@ the columns in order, and `WITH ORDINALITY` adds a `bigint` column
 CREATE TABLE posts (id INTEGER PRIMARY KEY, tags TEXT[] NOT NULL, doc JSONB NOT NULL, published TIMESTAMPTZ NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## generate_series and unnest
 
 ```sql

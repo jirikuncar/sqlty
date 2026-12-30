@@ -3,12 +3,6 @@
 A `CREATE VIEW` in the schema becomes a table whose columns are typed from its
 query. Views are analyzed in order, so a view may read the views before it.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

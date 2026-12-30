@@ -8,12 +8,6 @@ statements arrive. These pin what a later view sees after such an update.
 A `CREATE OR REPLACE FUNCTION` the loader cannot read (no `RETURNS`, no `OUT`
 parameters) makes the function unknown, also for views created after it.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

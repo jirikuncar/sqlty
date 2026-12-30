@@ -6,9 +6,6 @@ are strict: remove the marker when the section passes, and change nothing else
 (`tests/test_query_variants_spec.py`).
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 dynamic-query = "warn"
 ```

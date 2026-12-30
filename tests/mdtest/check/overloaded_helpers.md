@@ -9,11 +9,6 @@ both the query and the row parameter when the implementation does not.
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email VARCHAR(255));
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Configured
 
 ```toml

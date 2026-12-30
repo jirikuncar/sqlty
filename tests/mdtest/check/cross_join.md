@@ -4,10 +4,6 @@
 connects to the others: its rows pair with every row of theirs.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```

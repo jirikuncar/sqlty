@@ -3,12 +3,6 @@
 `CREATE FUNCTION ... RETURNS` gives calls their type: a scalar, a `SETOF`, or the
 columns of `RETURNS TABLE (...)`. A built-in function of the same name wins.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Scalar functions
 
 `schema.sql`:

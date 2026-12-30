@@ -4,9 +4,6 @@
 column of the select list, on the integer.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 cross-join = "ignore"
 select-star = "ignore"

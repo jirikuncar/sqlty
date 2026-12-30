@@ -25,7 +25,6 @@ CREATE SEQUENCE `odd name`;
 ```toml
 [tool.sqlty]
 dialect = "mariadb"
-schema = "schema.sql"
 
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
