@@ -169,7 +169,6 @@ pub fn types(section: &Section, defaults: Vec<(String, String)>) -> Vec<(String,
     types
 }
 
-/// The section's schema with its `types`, or else `defaults`, loaded once.
 pub fn schema(
     section: &Section,
     defaults: Vec<(String, String)>,

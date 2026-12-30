@@ -2,7 +2,7 @@
 //! each column, its parameters and inference rules, and what a schema defines or skips.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use sqlty_sql::analyzer::{self, Schema};
 use sqlty_sql::diagnostics::Rule;
@@ -748,7 +748,7 @@ const EXPLAINED: &[Case] = &[
 
 fn schema(dialect: &str) -> Arc<Schema> {
     static LOADED: Mutex<BTreeMap<String, Arc<Schema>>> = Mutex::new(BTreeMap::new());
-    let mut loaded = LOADED.lock().expect("no test panics holding the schemas");
+    let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
     let load = || Arc::new(analyzer::load_schema_with_skipped(SCHEMA, dialect).0);
     Arc::clone(loaded.entry(dialect.to_string()).or_insert_with(load))
 }

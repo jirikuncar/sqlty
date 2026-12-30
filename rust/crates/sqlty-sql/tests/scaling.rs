@@ -488,7 +488,6 @@ const CASES: [Case; 26] = [
     Case { name: "rejected values", small: 256, large: 4096, measure: rejected_values },
 ];
 
-/// Noise only adds time: a large size within the bound at its first run needs no second one.
 fn over_bound(case: &Case) -> Vec<String> {
     let small = (case.measure)(case.small);
     let slow = |runs: usize| -> Vec<String> {

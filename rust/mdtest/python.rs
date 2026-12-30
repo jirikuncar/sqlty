@@ -59,8 +59,7 @@ pub struct Python {
     pub version: Option<(u8, u8)>,
 }
 
-/// The version a unit that pins none runs at: SQL reads the same at each, so it runs at one.
-fn at(unit: &Unit, version: (u8, u8)) -> (u8, u8) {
+fn unpinned_version(unit: &Unit, version: (u8, u8)) -> (u8, u8) {
     if unit.lang == "sql" {
         VERSION
     } else {
@@ -70,10 +69,9 @@ fn at(unit: &Unit, version: (u8, u8)) -> (u8, u8) {
 
 impl harness::Runner for Python {
     fn owns(&self, section: &Section, unit: &Unit, kind: &str) -> bool {
-        if self
-            .version
-            .is_some_and(|version| pinned(section).unwrap_or_else(|| at(unit, version)) != version)
-        {
+        if self.version.is_some_and(|version| {
+            pinned(section).unwrap_or_else(|| unpinned_version(unit, version)) != version
+        }) {
             return false;
         }
         if self.sqruff.is_some() {
