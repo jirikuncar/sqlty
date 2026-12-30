@@ -59,6 +59,7 @@ mod nullable_sides;
 mod operand_types;
 mod operators;
 mod outer_ons;
+mod parameter_nulls;
 mod params;
 mod pg_record_functions;
 mod preprocess;
@@ -125,6 +126,7 @@ pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
 pub(crate) use input::iso_types;
 pub use input::placeholders_after_in;
+pub(crate) use misplaced_calls::any_call;
 pub use params::Param;
 pub(crate) use preprocess::{
     arrays_too_deep, parse_ddl, parse_function_without_hints, parse_query,

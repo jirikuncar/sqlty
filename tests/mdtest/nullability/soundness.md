@@ -159,6 +159,9 @@ SELECT g IN (SELECT unnest(nums)) FROM t
 -- An array spelled out lists its elements.
 SELECT g = ANY (ARRAY[1, 2]), g = ANY (ARRAY[1, a]) FROM t
 -- inferred: tuple[bool, bool | None]
+
+SELECT g = ANY (ARRAY[ARRAY[1, 2]]), g = ANY (ARRAY[ARRAY[1, NULL]]), g = ANY (ARRAY[nums]) FROM t
+-- inferred: tuple[bool, bool | None, bool | None]
 ```
 
 `substring(s FROM 'pattern')` is NULL when nothing matches, and `current_setting(name, true)`

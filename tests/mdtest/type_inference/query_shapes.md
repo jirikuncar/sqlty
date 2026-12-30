@@ -1047,7 +1047,7 @@ SELECT * FROM p, (c JOIN f ON true) AS j GROUP BY p.id
 SELECT * FROM p, unnest(ARRAY[1]) GROUP BY p.id
 -- columns: id: int (INT)
 -- columns: name: str (TEXT)
--- columns: unnest: int | None (INT)
+-- columns: unnest: int (INT)
 
 SELECT * FROM p, pg_nothing() GROUP BY p.id
 -- columns: *: None (None)

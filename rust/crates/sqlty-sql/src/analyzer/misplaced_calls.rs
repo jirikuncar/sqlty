@@ -353,6 +353,16 @@ impl Analyzer<'_> {
     }
 }
 
+pub(crate) fn any_call<V: Visit>(node: &V, test: impl Fn(&Expr, &Function) -> bool) -> bool {
+    let mut found = false;
+    let mut calls = Calls::new(|expr, func| {
+        found |= test(expr, func);
+        found
+    });
+    let _ = node.visit(&mut calls);
+    found
+}
+
 struct Calls<F> {
     found: F,
     skipping: Option<*const Expr>,
@@ -396,6 +406,14 @@ impl<F: FnMut(&Expr, &Function) -> bool> Visitor for Calls<F> {
             self.skipping = None;
         }
         ControlFlow::Continue(())
+    }
+}
+
+pub(super) fn columns_read(call: &Expr) -> Vec<(Option<Ident>, Ident)> {
+    let mut columns = Columns::default();
+    match call.visit(&mut columns) {
+        ControlFlow::Break(()) => Vec::new(),
+        ControlFlow::Continue(()) => columns.found,
     }
 }
 

@@ -15,7 +15,7 @@ SELECT * FROM (SELECT 1)
 ?column?: int | INT | NonNull
 
 SELECT * FROM unnest(ARRAY[1]) AS u
-u: int | INT | Nullable
+u: int | INT | NonNull
 
 SELECT j.a FROM JSON_TABLE('[]', '$' COLUMNS (a int PATH '$')) AS J
 a: int | INT | Nullable
@@ -23,5 +23,5 @@ a: int | INT | Nullable
 SELECT * FROM users, unnest(ARRAY[1])
 id: int | INT | NonNull
 name: str | TEXT | Nullable
-unnest: int | INT | Nullable
+unnest: int | INT | NonNull
 [cross-join] `unnest` is joined by no condition, so each of its rows pairs with every row of the other tables: add one, or write `CROSS JOIN` to mean it
