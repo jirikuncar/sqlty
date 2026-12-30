@@ -15,11 +15,13 @@ use crate::diagnostics::{Diagnostics, NameDiagnostic};
 use crate::highlight::Highlight;
 use crate::placeholders::{self, Rewritten, Styles};
 
+use super::ast::has_placeholder;
 use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::dml::statement_returns_rows;
 use super::input::{parser_input, Input, PSYCOPG};
 use super::naming;
+use super::parameter_nulls::Parameters;
 use super::params::{
     conflicts, params_from, params_in, placeholder_hints, skipped, styles, Collector, Param, Read,
 };
@@ -619,6 +621,7 @@ impl Parsed {
             analyzer.diag.record(Rule::RejectedQuery, message);
         }
         let mut found = analyzer.diag.take_located();
+        self.keep_decided_nulls(stmt, schema, &mut found);
         let spans: Vec<Span> = found
             .iter()
             .flat_map(|(found, at)| std::iter::once(*at).chain(found.related.iter().map(|r| r.at)))
@@ -632,6 +635,37 @@ impl Parsed {
         }
         let found = found.into_iter().map(|(found, _)| found).collect();
         (columns, found, param_nulls)
+    }
+
+    fn keep_decided_nulls(
+        &self,
+        stmt: &Statement,
+        schema: Option<&SchemaData>,
+        found: &mut Vec<(NameDiagnostic, Span)>,
+    ) {
+        let nullable = |(item, _): &(NameDiagnostic, Span)| item.rule == Rule::NullableWrite;
+        if !found.iter().any(nullable) || !has_placeholder(stmt) {
+            return;
+        }
+        let mut analyzer = self.analyzer(schema);
+        analyzer.parameters = Parameters::Undecided;
+        let Ok(_) = analyzer.statement_columns(stmt, None);
+        let decided: HashMap<_, _> = analyzer
+            .diag
+            .take_located()
+            .into_iter()
+            .filter(nullable)
+            .map(|(item, at)| ((item.message, item.cut), at))
+            .collect();
+        found.retain_mut(|found| {
+            if !nullable(found) {
+                return true;
+            }
+            let (item, at) = found;
+            let decided = decided.get(&(item.message.clone(), item.cut));
+            *at = decided.copied().unwrap_or(*at);
+            decided.is_some()
+        });
     }
 
     /// `unsupported-syntax` for each construct, and `unknown-function` for each built-in

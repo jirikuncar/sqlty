@@ -56,6 +56,13 @@ impl Facts {
         }
     }
 
+    pub(super) fn without_exprs(&self) -> Self {
+        Self {
+            non_null_exprs: Rc::default(),
+            ..self.clone()
+        }
+    }
+
     pub(super) fn join_matched(&mut self, matched: Vec<Matched>) {
         if !matched.is_empty() {
             let by_reference = Rc::make_mut(&mut self.matched);

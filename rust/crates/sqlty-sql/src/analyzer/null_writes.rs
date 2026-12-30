@@ -43,11 +43,9 @@ impl Analyzer<'_> {
             for (at, (column, value)) in listed.iter().zip(row).enumerate() {
                 let nullability = || match (source.body.as_ref(), columns) {
                     (SetExpr::Values(_), _) => self.nullability(value, &Scope::new(), &self.facts),
-                    (SetExpr::Select(select), Some(columns)) if !has_placeholder(&select.from) => {
-                        columns
-                            .get(at)
-                            .map_or(Nullability::Unknown, |column| column.nullability)
-                    }
+                    (SetExpr::Select(_), Some(columns)) => columns
+                        .get(at)
+                        .map_or(Nullability::Unknown, |column| column.nullability),
                     _ => Nullability::Unknown,
                 };
                 non_null[at] &= self.check_null_write(table, column.as_deref(), value, nullability);
@@ -64,19 +62,17 @@ impl Analyzer<'_> {
         &self,
         table: &ObjectName,
         assignments: &[Assignment],
-        selection: Option<&Expr>,
-        (analyzer, scope, from): (&Analyzer, &Scope, &[TableWithJoins]),
+        (analyzer, scope, conditions): (&Analyzer, &Scope, &[&Expr]),
         known: Learned,
     ) {
-        let learned = selection.map(|cond| analyzer.learn(cond, true, scope));
-        let facts = self.facts.with(known).with(learned.unwrap_or_default());
-        let parameters = from.iter().any(has_placeholder);
+        let facts = conditions
+            .iter()
+            .fold(self.facts.with(known), |facts, cond| {
+                facts.with(analyzer.learn(cond, true, scope))
+            });
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
-            let nullability = || match parameters {
-                true => Nullability::Unknown,
-                false => analyzer.nullability(value, scope, &facts),
-            };
+            let nullability = || analyzer.nullability(value, scope, &facts);
             self.check_null_write(table, column.as_deref(), value, nullability);
         }
     }
@@ -95,7 +91,6 @@ impl Analyzer<'_> {
             .into_iter()
             .for_each(|target| read.push(target));
         let matched = reader.learn(&merge.on, true, &read);
-        let parameters = has_placeholder(&merge.source);
         let mut skipped: Vec<(&MergeClauseKind, Facts)> = Vec::new();
         for clause in &merge.clauses {
             let kind = by_target(&clause.clause_kind);
@@ -114,10 +109,7 @@ impl Analyzer<'_> {
                 facts = facts.with(matched.clone());
             }
             let check = |column: Option<&str>, value: &Expr| {
-                let nullability = || match parameters {
-                    true => Nullability::Unknown,
-                    false => reader.nullability(value, &read, &facts),
-                };
+                let nullability = || reader.nullability(value, &read, &facts);
                 self.check_null_write(name, column, value, nullability);
             };
             match &clause.action {

@@ -89,6 +89,13 @@ fn possible(mut cases: Vec<Learned>) -> Vec<Learned> {
 }
 
 pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
+    let mut found = inner_conditions(&select.from);
+    found.extend(select.selection.iter());
+    found.extend(select.having.iter());
+    found
+}
+
+pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
     fn extends_left(join: &Join) -> bool {
         matches!(
             join.join_operator,
@@ -136,11 +143,9 @@ pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
         }
     }
     let mut found = Vec::new();
-    for table in &select.from {
+    for table in from {
         chain(table, &mut found);
     }
-    found.extend(select.selection.iter());
-    found.extend(select.having.iter());
     found
 }
 

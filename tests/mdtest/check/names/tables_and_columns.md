@@ -577,7 +577,7 @@ d4 = SQL[tuple[int]]("--sql\nSELECT id FROM (SELECT 1::INTEGER AS id) AS s")
 # Table functions
 t1 = SQL[tuple[int]]("--sql\nSELECT g FROM generate_series(1, 3) AS g")
 t2 = SQL[tuple[int]]("--sql\nSELECT g.n FROM generate_series(1, 3) AS g(n)")
-t3 = SQL[tuple[int | None]]("--sql\nSELECT n FROM unnest(ARRAY[1, 2]) AS n")
+t3 = SQL[tuple[int]]("--sql\nSELECT n FROM unnest(ARRAY[1, 2]) AS n")
 t4 = SQL[tuple[str | None]]("--sql\nSELECT k.word FROM pg_get_keywords() AS k")
 # error: [unknown-function] "table function `st_dump` is not known to sqlty"
 # error: [unsupported-syntax] "column `path` may come from table function st_dump, which sqlty does not read the columns of"

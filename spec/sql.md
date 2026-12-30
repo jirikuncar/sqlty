@@ -354,6 +354,7 @@ A column that the schema or the query shows can be NULL MUST be typed nullable u
 proves it is not: `NOT NULL` columns, literals, outer-join sides, aggregates over empty input,
 and narrowing by `WHERE`, `ON`, `CASE` and `COALESCE` follow the database's semantics.
 Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/soundness.md, tests/mdtest/nullability/narrowing.md
+Status: divergent (D11)
 
 r[sql.nullability.unknown]
 A column whose nullability neither the schema nor the query decides (an unknown function, a
@@ -371,6 +372,64 @@ r[sql.nullability.identity]
 Nullability facts MUST be keyed by the resolved identity of a column, never its text, and
 facts about expressions MUST be dropped when entering a nested `SELECT`.
 Verified by: tests/mdtest/nullability/narrowing.md
+
+r[sql.nullability.one-row]
+A scalar subquery MUST take the nullability of its column when its query always returns a row:
+an aggregate without `HAVING` and without `GROUP BY` other than `()`, a `SELECT` without `FROM`
+or `WHERE`, or a `SELECT` without `WHERE`, `GROUP BY` or `HAVING` from a single CTE or derived
+table that always returns one by the same test. A `LIMIT`, `OFFSET` or `FETCH`, a set-returning
+function in the select list, `DISTINCT ON`, `WINDOW` or `ORDER BY`, an aggregate over the outer
+query's columns, a recursive CTE and any other query MUST count as able to return no row.
+Verified by: tests/mdtest/nullability/one_row_subqueries.md
+
+r[sql.nullability.unnest]
+In PostgreSQL, `unnest` of an array constructor in `FROM` MUST give a column that is NULL only
+when one of the elements, in every dimension, can be. Several arrays MUST all be constructors
+of equal length for that, since PostgreSQL pads the shorter ones with NULL; elements that are
+arrays built elsewhere and every other array MUST stay nullable. So MUST `unnest` in a select
+list, which PostgreSQL pads next to any other set-returning function of the query.
+Verified by: tests/mdtest/postgres/set_returning_functions.md
+
+r[sql.nullability.origin]
+Every value MUST have an origin beside its SQL type, inferred in the one analysis of the query:
+`never` NULL, NULL only through a `parameter`, NULL through the `query` whatever the arguments
+are, or not decided (`r[sql.nullability.unknown]`), and whether it may be read from a table. The
+rules are those of the table below, where `query` > `parameter` > `never`. A `parameter` origin
+MUST NOT hide a NULL that the query brings. A returned column keeps the type it has today.
+Status: planned (plans/2026-12-29-null-origins.md, stage A)
+
+| Expression | Origin |
+|------------|--------|
+| column | `never` when `NOT NULL` or narrowed, else `query` |
+| parameter, column of a table function over one | `parameter` |
+| `NULL` / any other literal | `query` / `never` |
+| operator or function that is NULL only over a NULL; `CASE`, set operation | the highest of its parts |
+| operator or function that can give NULL over a value (`->>`, `nullif`) | the highest of its parts and of `query` where that value may be read from a table, else `parameter` |
+| `COALESCE` | the lowest of its parts |
+| aggregate other than `count` over a query without `GROUP BY` | `query`; `parameter` where the rows come from one |
+| scalar subquery | its column's where the subquery always returns a row (`r[sql.nullability.one-row]`), else `query` |
+
+r[sql.nullability.relations]
+A `FROM` item, CTE or subquery MUST be typed as its columns with their origins, and by whether it
+always has a row. An outer join MUST raise every column of the side it can leave empty to
+`query`, for all that reads it later: a `LATERAL` subquery or function after `p LEFT JOIN q` sees
+`q` as nullable. The column that `USING` or `NATURAL` merges MUST have the common type of its two
+sides (`r[sql.types.postgres-resolution]`) and be `never` in an inner join, take the origin of
+the kept side in a `LEFT` or `RIGHT` join and the highest of both in a `FULL` one, each read
+before the join; so MUST `coalesce(a.x, b.x)` over `a FULL JOIN b ON a.x = b.x`. A condition MUST
+narrow alike in `WHERE`, `ON`, `USING`, a row comparison (`(a, b) = (%s, %s)`) and the joined
+source of a `MERGE`.
+Status: planned (plans/2026-12-29-null-origins.md, stages A and B)
+
+r[sql.nullability.server-agreement]
+Every rule of `r[sql.nullability.origin]` and `r[sql.nullability.relations]` MUST have a case in
+`tests/fixtures/pg_nullability.toml` that a live PostgreSQL judges from both sides: a column
+expected `query` MUST return a NULL with arguments that hold none, a `parameter` one MUST return
+none with these and one with others, a `never` one MUST return none at all, on empty and filled
+tables; its SQL type MUST be the server's (`r[sql.types.server-agreement]`). The generated
+queries MUST include `USING`, `NATURAL`, `LATERAL`, CTEs, scalar subqueries and parameters. A new
+or changed rule MUST change its case in the same commit.
+Status: planned (plans/2026-12-29-null-origins.md, stage A)
 
 r[sql.nullability.json-null]
 A JSON extraction that may yield a JSON null MUST be nullable even under `IS NOT NULL`.

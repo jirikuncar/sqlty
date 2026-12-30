@@ -930,7 +930,8 @@ fn signature_lines(help: &analyzer::SignatureHelp) -> String {
             }
             let label = match help
                 .active_parameter
-                .map(|p| signature.parameters.get(p).unwrap().label)
+                .and_then(|p| signature.parameters.get(p))
+                .map(|p| p.label)
             {
                 Some((start, end)) => {
                     let label = signature.label;

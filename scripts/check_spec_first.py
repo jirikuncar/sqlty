@@ -10,7 +10,7 @@ CODE = re.compile(
     r"^(src/|rust/crates/[^/]+/src/|go/(?!.*(_test\.go$|/testdata/))|npm/[^/]+/src/|editors/[^/]+/src/)"
 )
 NORMATIVE = re.compile(r"^(spec/|docs/reference/rules/)")
-SPEC = re.compile(r"^(spec/|docs/reference/rules/|plans/|tests/|rust/crates/[^/]+/tests/)")
+SPEC = re.compile(r"^(spec/|adr/|docs/reference/rules/|plans/|tests/|rust/crates/[^/]+/tests/)")
 EXEMPT = re.compile(r"^Spec: none \(.+\)$", re.M)
 HINT = (
     "commit the spec delta (spec/ or a rule page, its mdtests) before the code, or explain in a"

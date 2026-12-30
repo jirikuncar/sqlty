@@ -15,6 +15,7 @@ use super::facts::Facts;
 use super::foreign_keys::Enclosing;
 use super::inference::RuleRef;
 use super::misplaced_calls::Clause;
+use super::parameter_nulls::Parameters;
 use super::sent::Accepted;
 use super::sources::Scope;
 use super::{Inferred, SchemaData};
@@ -35,6 +36,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
+    pub(super) parameters: Parameters,
     pub(super) numbers: Rc<Numbers>,
     pub(super) enclosing: Option<Rc<Enclosing<'a>>>,
     pub(super) barring: Option<Clause>,
@@ -75,6 +77,7 @@ impl<'a> Analyzer<'a> {
             cte_orders: CteOrders::default(),
             tenant_sink: None,
             param_nulls: Rc::default(),
+            parameters: Parameters::default(),
             numbers: empty.numbers,
             enclosing: None,
             barring: None,
@@ -148,6 +151,7 @@ pub(super) struct Virtuals {
     names: Rc<HashMap<String, Rc<NameIndex>>>,
     keys: Rc<HashMap<String, Vec<String>>>,
     single: Rc<HashSet<String>>,
+    filled: Rc<HashSet<String>>,
     tenancy: Rc<HashMap<String, Rc<Carried>>>,
     pub(super) memo: SubqueryMemo,
 }
@@ -171,6 +175,7 @@ impl Virtuals {
     pub(super) fn insert(&mut self, table: String, columns: Vec<Column>) {
         self.set_key(&table, None);
         self.set_single(&table, false);
+        self.set_filled(&table, false);
         if self.tenancy.contains_key(&table) {
             Rc::make_mut(&mut self.tenancy).remove(&table);
         }
@@ -200,15 +205,15 @@ impl Virtuals {
     }
 
     pub(super) fn set_single(&mut self, table: &str, single: bool) {
-        match single {
-            true => {
-                Rc::make_mut(&mut self.single).insert(table.to_string());
-            }
-            false if self.single.contains(table) => {
-                Rc::make_mut(&mut self.single).remove(table);
-            }
-            false => {}
-        }
+        mark(&mut self.single, table, single);
+    }
+
+    pub(super) fn is_filled(&self, table: &str) -> bool {
+        self.filled.contains(table)
+    }
+
+    pub(super) fn set_filled(&mut self, table: &str, filled: bool) {
+        mark(&mut self.filled, table, filled);
     }
 
     pub(super) fn carried(&self, table: &str) -> Option<&Carried> {
@@ -231,6 +236,18 @@ impl Virtuals {
             }
             None => {}
         }
+    }
+}
+
+fn mark(marked: &mut Rc<HashSet<String>>, table: &str, holds: bool) {
+    match holds {
+        true => {
+            Rc::make_mut(marked).insert(table.to_string());
+        }
+        false if marked.contains(table) => {
+            Rc::make_mut(marked).remove(table);
+        }
+        false => {}
     }
 }
 

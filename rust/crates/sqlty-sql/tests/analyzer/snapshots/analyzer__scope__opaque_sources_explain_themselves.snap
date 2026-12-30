@@ -1,6 +1,5 @@
 ---
 source: crates/sqlty-sql/tests/analyzer/scope.rs
-assertion_line: 70
 expression: "reports(&queries, \"postgres\", Some(DDL))"
 ---
 SELECT * FROM generate_series(1, 3) AS g
@@ -10,7 +9,7 @@ SELECT g FROM generate_series(1, 3) AS g
 g: int | INT | NonNull
 
 SELECT * FROM unnest(ARRAY[1, 2]) AS u(n)
-n: int | INT | Nullable
+n: int | INT | NonNull
 
 SELECT * FROM pg_catalog.pg_tables
 schemaname: str | NAME | Nullable

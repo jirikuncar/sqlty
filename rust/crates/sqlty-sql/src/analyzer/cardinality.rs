@@ -12,9 +12,15 @@ use super::ast::{conjuncts, equalities, strip};
 use super::context::Analyzer;
 use super::dml::dml_scope;
 use super::fanout::{columns_in, inner_ons, join_conditions, pins};
+use super::functions::is_aggregate_call;
 use super::grouping::has_aggregate;
+use super::misplaced_calls::{any_call, columns_read};
+use super::names::table_key;
+use super::nullability::aggregates;
 use super::query::order_keys;
-use super::sources::{merged_columns, relations, table_source, Scope, Source, Table};
+use super::sources::{
+    merged_columns, relation_name, relations, table_source, Scope, Source, Table,
+};
 use super::{Inferred, SqlDialect};
 use crate::catalog::fold;
 use crate::diagnostics::Diagnostics;
@@ -131,6 +137,69 @@ impl<'a> Analyzer<'a> {
                 self.query_rows(query, |analyzer, select| Ok(analyzer.plain_scope(select))),
                 Ok(Rows::One | Rows::AtMostOne)
             )
+    }
+
+    #[recursive::recursive]
+    pub(super) fn always_returns_a_row(&self, query: &Query) -> bool {
+        let SetExpr::Select(select) = query.body.as_ref() else {
+            return false;
+        };
+        let filtered = query.limit_clause.is_some()
+            || query.fetch.is_some()
+            || select.having.is_some()
+            || select.qualify.is_some()
+            || !groups_everything(&select.group_by);
+        let filled = || match select.from.as_slice() {
+            [] => true,
+            [from] if from.joins.is_empty() && query.with.is_none() => {
+                self.always_has_a_row(&from.relation)
+            }
+            _ => false,
+        };
+        let returns_sets = self.calls_set_returning(&select.projection)
+            || self.calls_set_returning(&select.distinct)
+            || self.calls_set_returning(&select.named_window)
+            || self.calls_set_returning(&query.order_by);
+        !filtered
+            && (self.aggregates_own_rows(select) || select.selection.is_none() && filled())
+            && !returns_sets
+    }
+
+    fn aggregates_own_rows(&self, select: &Select) -> bool {
+        aggregates(select, self.dialect)
+            && any_call(&select.projection, |call, _| {
+                is_aggregate_call(call) && !self.reads_only_outer(call, select)
+            })
+    }
+
+    fn reads_only_outer(&self, call: &Expr, select: &Select) -> bool {
+        let read = columns_read(call);
+        if read.is_empty() {
+            return false;
+        }
+        let inside = self
+            .tables_scope(select)
+            .filter(|(inside, scope)| scope.iter().all(|source| inside.reads_columns(source)));
+        let Some((inside, scope)) = inside else {
+            let names: Vec<_> = relations(&select.from).filter_map(relation_name).collect();
+            return read.iter().all(|(relation, _)| {
+                (relation.as_ref()).is_some_and(|name| !names.contains(&name.value.to_lowercase()))
+            });
+        };
+        !read.iter().any(|(relation, column)| {
+            inside.resolves_in(relation.as_ref(), column, &scope)
+                || relation.is_none() && inside.resolves_in(Some(column), column, &scope)
+        })
+    }
+
+    fn always_has_a_row(&self, factor: &TableFactor) -> bool {
+        match factor {
+            TableFactor::Derived { subquery, .. } => self.always_returns_a_row(subquery),
+            TableFactor::Table {
+                name, args: None, ..
+            } => name.0.len() == 1 && self.virtuals.is_filled(&table_key(name, self.dialect)),
+            _ => false,
+        }
     }
 
     pub(super) fn one_row_sides(&self, from: &[TableWithJoins], scope: &Scope) -> Vec<Side> {
@@ -701,6 +770,12 @@ fn settled<'p>(
 
 fn pins_value(value: &Expr, scope: &Scope, node: usize) -> bool {
     pins(value, &scope[node].reference)
+}
+
+fn groups_everything(group_by: &GroupByExpr) -> bool {
+    matches!(group_by, GroupByExpr::Expressions(keys, modifiers)
+        if modifiers.is_empty()
+            && keys.iter().all(|key| matches!(key, Expr::Tuple(items) if items.is_empty())))
 }
 
 fn aggregates_all(select: &Select) -> bool {
