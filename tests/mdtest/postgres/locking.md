@@ -40,6 +40,12 @@ SELECT id FROM users WHERE id = %(id)s FOR KEY SHARE
 SELECT u.id, o.status FROM users u JOIN orders o ON o.user_id = u.id FOR UPDATE OF u, o
 -- inferred: tuple[int, str | None]
 
+SELECT u.id FROM users u JOIN orders o ON o.user_id = u.id FOR SHARE OF u,o
+-- inferred: tuple[int]
+
+SELECT u.id FROM users u JOIN orders o ON o.user_id = u.id FOR NO KEY UPDATE OF u,o SKIP LOCKED
+-- inferred: tuple[int]
+
 -- An empty target list locks rows without returning columns.
 SELECT FROM users WHERE id = %(id)s FOR UPDATE
 -- inferred: tuple[()]

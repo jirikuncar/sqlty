@@ -114,6 +114,36 @@ fn query_reports_what_does_not_parse_unless_ignored() {
 }
 
 #[test]
+fn statements_are_read_on_their_own() {
+    let asked = |sql: &str| ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));
+    let rules = |answer: &Value| -> Vec<String> {
+        let found = answer["diagnostics"].as_array().unwrap();
+        found
+            .iter()
+            .map(|d| d["rule"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let answer = asked("SELECT id FROM users; ALTER SEQUENCE s OWNED BY users.id");
+    assert_eq!(
+        (rules(&answer), &answer["returns_rows"]),
+        (vec![], &json!(true))
+    );
+    assert_eq!(answer["columns"][0]["name"], "id");
+    let answer = asked("SELECT nope FROM users; SELEC 1");
+    assert_eq!(rules(&answer), ["unparsed-query", "unknown-column"]);
+    let answer = asked("ALTER SEQUENCE s OWNED BY users.id");
+    assert_eq!(
+        (rules(&answer), &answer["returns_rows"]),
+        (vec![], &json!(false))
+    );
+    let answer = asked("SELEC 1; SELECT nope FROM users");
+    assert_eq!(
+        (rules(&answer), &answer["returns_rows"]),
+        (vec!["unparsed-query".to_string()], &json!(true))
+    );
+}
+
+#[test]
 fn query_reports_columns_that_share_a_name() {
     let sql = "SELECT u.id, v.id FROM users u JOIN users v ON v.id = u.id";
     let answer = ask(&json!({"op": "query", "sql": sql, "schema": SCHEMA}));

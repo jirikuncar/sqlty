@@ -11,7 +11,7 @@ use sqlparser::ast::{
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserError};
-use sqlparser::tokenizer::{Location, Token, Tokenizer};
+use sqlparser::tokenizer::{Location, Token, TokenWithSpan, Tokenizer, Whitespace};
 
 use crate::{pattern, Pattern};
 
@@ -56,45 +56,186 @@ pub(super) fn parse(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>> {
 pub(super) struct Read {
     pub(super) stmts: Vec<Statement>,
     pub(super) placeholders: Vec<(Location, String)>,
+    pub(super) incomplete: bool,
+}
+
+pub(super) fn parse_statements(sql: &str, dialect: SqlDialect) -> Option<Read> {
+    parse_placeholders(sql, dialect).or_else(|| parse_each(sql, dialect))
+}
+
+fn parse_each(sql: &str, dialect: SqlDialect) -> Option<Read> {
+    if !may_split(sql) {
+        return None;
+    }
+    let statements = split(tokenize(dialect, sql).ok()?);
+    if matches!(statements.as_slice(), [only] if !unchecked(only, dialect)) {
+        return None;
+    }
+    let mut all = Read {
+        stmts: Vec::new(),
+        placeholders: Vec::new(),
+        incomplete: false,
+    };
+    let mut walk = Prepare::new(sql, dialect);
+    for (at, tokens) in statements.into_iter().enumerate() {
+        let skipped = unchecked(&tokens, dialect);
+        let read = parse_tokens(dialect, tokens).ok();
+        match read.and_then(|stmts| checked(stmts, &mut walk)) {
+            Some(first) if at == 0 => all = first,
+            Some(next) if !all.stmts.is_empty() => all.stmts.extend(next.stmts),
+            None if at == 0 && !skipped => return None,
+            None => all.incomplete |= !skipped,
+            Some(_) => {}
+        }
+    }
+    Some(all)
+}
+
+fn checked_statements(
+    dialect: SqlDialect,
+    sql: &str,
+) -> Result<Vec<Vec<TokenWithSpan>>, ParserError> {
+    let mut statements = split(tokenize(dialect, sql)?);
+    statements.retain(|statement| !unchecked(statement, dialect));
+    Ok(statements)
+}
+
+fn may_split(sql: &str) -> bool {
+    let inner = sql.trim_end().trim_end_matches(';');
+    inner.contains(';')
+        || inner
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .any(opens_unchecked)
+}
+
+fn split(tokens: Vec<TokenWithSpan>) -> Vec<Vec<TokenWithSpan>> {
+    let mut depth = 0usize;
+    let lengths: Vec<usize> = tokens
+        .split_inclusive(|token| {
+            match token.token {
+                Token::LParen => depth += 1,
+                Token::RParen => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            token.token == Token::SemiColon && depth == 0
+        })
+        .map(<[_]>::len)
+        .collect();
+    let mut tokens = tokens.into_iter();
+    lengths
+        .into_iter()
+        .map(|length| tokens.by_ref().take(length).collect::<Vec<_>>())
+        .filter(|statement| significant(statement).any(|token| *token != Token::SemiColon))
+        .collect()
+}
+
+fn significant(tokens: &[TokenWithSpan]) -> impl Iterator<Item = &Token> {
+    tokens
+        .iter()
+        .map(|token| &token.token)
+        .filter(|token| !matches!(token, Token::Whitespace(_)))
+}
+
+const UNCHECKED: [&str; 18] = [
+    "ALTER",
+    "ANALYZE",
+    "CHECKPOINT",
+    "CLUSTER",
+    "COMMENT",
+    "CREATE",
+    "DROP",
+    "GRANT",
+    "IMPORT",
+    "LOCK",
+    "REASSIGN",
+    "REFRESH",
+    "REINDEX",
+    "REPACK",
+    "REVOKE",
+    "SECURITY",
+    "TRUNCATE",
+    "VACUUM",
+];
+
+fn opens_unchecked(word: &str) -> bool {
+    UNCHECKED.iter().any(|name| word.eq_ignore_ascii_case(name))
+}
+
+fn unchecked(statement: &[TokenWithSpan], dialect: SqlDialect) -> bool {
+    let opens = |token: &Token| matches!(token, Token::Word(word) if word.quote_style.is_none() && opens_unchecked(&word.value));
+    significant(statement).next().is_some_and(opens) && !defines_query(statement, dialect)
+}
+
+fn defines_query(statement: &[TokenWithSpan], dialect: SqlDialect) -> bool {
+    let keywords: Vec<Keyword> = significant(statement)
+        .filter(|token| **token != Token::LParen)
+        .map(|token| match token {
+            Token::Word(word) => word.keyword,
+            _ => Keyword::NoKeyword,
+        })
+        .collect();
+    let follows_as = keywords.windows(2).any(|pair| {
+        matches!(
+            pair,
+            [
+                Keyword::AS,
+                Keyword::SELECT
+                    | Keyword::VALUES
+                    | Keyword::WITH
+                    | Keyword::TABLE
+                    | Keyword::EXECUTE
+                    | Keyword::FROM
+            ]
+        )
+    });
+    follows_as || matches!(dialect, SqlDialect::MySql(_)) && holds_mysql_query(&keywords)
+}
+
+fn holds_mysql_query(keywords: &[Keyword]) -> bool {
+    keywords.first() == Some(&Keyword::ANALYZE)
+        || keywords
+            .iter()
+            .skip_while(|keyword| **keyword != Keyword::TABLE)
+            .any(|keyword| *keyword == Keyword::SELECT)
 }
 
 pub(super) fn parse_placeholders(sql: &str, dialect: SqlDialect) -> Option<Read> {
     #[cfg(test)]
     PARSES.with(|n| n.set(n.get() + 1));
-    checked(parse_sql(dialect, sql).ok()?, sql, dialect)
+    let tokens = tokenize(dialect, sql).ok()?;
+    checked(
+        parse_tokens(dialect, tokens).ok()?,
+        &mut Prepare::new(sql, dialect),
+    )
 }
 
-fn checked(stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
-    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || {
-        prepared(stmts, sql, dialect)
-    })
+fn checked(stmts: Vec<Statement>, walk: &mut Prepare) -> Option<Read> {
+    stacker::maybe_grow(PARSE_RED_ZONE, PARSE_SEGMENT, || prepared(stmts, walk))
 }
 
-fn prepared(mut stmts: Vec<Statement>, sql: &str, dialect: SqlDialect) -> Option<Read> {
-    let mut walk = Prepare {
-        sql,
-        dialect,
-        bare_functions: matches!(dialect, SqlDialect::Postgres(_)) && names_bare_function(sql),
-        integers: spells_integers(sql).then(|| line_starts(sql)),
-        depth: 0,
-        chained: 0,
-        placeholders: Some(Vec::new()),
-    };
+fn prepared(mut stmts: Vec<Statement>, walk: &mut Prepare) -> Option<Read> {
+    (walk.depth, walk.chained) = (0, 0);
+    walk.placeholders = Some(Vec::new());
     let mut placeholders = Vec::new();
     let broke = stmts.iter_mut().any(|stmt| {
-        let broke = stmt.visit(&mut walk).is_break();
+        let broke = stmt.visit(walk).is_break();
         if let Some(first) = walk.placeholders.take() {
             placeholders = first;
         }
         broke
     });
-    if broke || stmts.iter().any(|stmt| rejected_statement(stmt, dialect)) {
+    if broke
+        || stmts
+            .iter()
+            .any(|stmt| rejected_statement(stmt, walk.dialect))
+    {
         discard(stmts);
         return None;
     }
     Some(Read {
         stmts,
         placeholders,
+        incomplete: false,
     })
 }
 
@@ -106,6 +247,20 @@ struct Prepare<'a> {
     depth: usize,
     chained: usize,
     placeholders: Option<Vec<(Location, String)>>,
+}
+
+impl<'a> Prepare<'a> {
+    fn new(sql: &'a str, dialect: SqlDialect) -> Self {
+        Self {
+            sql,
+            dialect,
+            bare_functions: matches!(dialect, SqlDialect::Postgres(_)) && names_bare_function(sql),
+            integers: spells_integers(sql).then(|| line_starts(sql)),
+            depth: 0,
+            chained: 0,
+            placeholders: None,
+        }
+    }
 }
 
 impl VisitorMut for Prepare<'_> {
@@ -346,18 +501,14 @@ pub(crate) fn parse_ddl(sql: &str, dialect: SqlDialect) -> Option<Vec<Statement>
 
 pub(crate) fn parse_function_without_hints(sql: &str) -> Option<Vec<Statement>> {
     let sql = iso_types(sql, SqlDialect::POSTGRES);
-    if arrays_too_deep(&sql, SqlDialect::POSTGRES) {
-        return None;
-    }
+    let mut tokens = tokenize(SqlDialect::POSTGRES, &sql).ok()?;
     let dialect = SqlDialect::POSTGRES.parser_dialect();
-    let mut tokens = Tokenizer::new(dialect.as_ref(), &sql)
-        .tokenize_with_location()
-        .ok()?;
     loop {
         let mut parser = Parser::new(dialect.as_ref()).with_tokens_with_locations(tokens.clone());
-        let stmt = on_parse_stack(&sql, || parser.parse_statement()).ok()?;
+        let stmt = on_parse_stack(sql.len(), || parser.parse_statement()).ok()?;
         if matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
-            return checked(vec![stmt], &sql, SqlDialect::POSTGRES).map(|read| read.stmts);
+            return checked(vec![stmt], &mut Prepare::new(&sql, SqlDialect::POSTGRES))
+                .map(|read| read.stmts);
         }
         discard(vec![stmt]);
         let at = parser.index();
@@ -444,14 +595,37 @@ pub(super) fn parse_input_renumbered(
     sql: &str,
     dialect: SqlDialect,
 ) -> (Option<Read>, Option<Renumbered>) {
-    if let Some(read) = parse_placeholders(sql, dialect) {
-        return (Some(read), None);
-    }
-    if !matches!(dialect, SqlDialect::Postgres(_)) || !sql.contains('?') {
-        return (None, None);
+    let read = parse_statements(sql, dialect);
+    let complete = read.as_ref().is_some_and(|read| !read.incomplete);
+    if complete || !may_number(sql, dialect) {
+        return (read, None);
     }
     let numbered = numbered_with_growth(sql);
-    (parse_placeholders(&numbered.0, dialect), Some(numbered))
+    match (read, parse_statements(&numbered.0, dialect)) {
+        (Some(read), None) => (Some(read), None),
+        (Some(read), Some(other)) if other.incomplete => (Some(read), None),
+        (_, other) => (other, Some(numbered)),
+    }
+}
+
+fn may_number(sql: &str, dialect: SqlDialect) -> bool {
+    matches!(dialect, SqlDialect::Postgres(_)) && sql.contains('?')
+}
+
+pub(super) fn unread_statements(
+    dialect: SqlDialect,
+    sql: &str,
+) -> Result<Vec<Vec<TokenWithSpan>>, ParserError> {
+    let mut statements = checked_statements(dialect, sql)?;
+    if may_number(sql, dialect) {
+        let mut numbered = checked_statements(dialect, &numbered_with_growth(sql).0)?.into_iter();
+        statements.retain(|_| {
+            numbered
+                .next()
+                .is_none_or(|tokens| parse_tokens(dialect, tokens).is_err())
+        });
+    }
+    Ok(statements)
 }
 
 pub(super) fn quoted_end(bytes: &[u8], start: usize) -> usize {
@@ -498,14 +672,14 @@ const PARSE_STACK_PER_BYTE: usize = 64;
 const MAX_PARSED: usize = 8 << 20;
 
 fn on_parse_stack<T>(
-    sql: &str,
+    len: usize,
     parse: impl FnOnce() -> Result<T, ParserError>,
 ) -> Result<T, ParserError> {
-    if sql.len() > MAX_PARSED {
+    if len > MAX_PARSED {
         let limit = format!("SQL is longer than {} MiB", MAX_PARSED >> 20);
         return Err(ParserError::ParserError(limit));
     }
-    let dropped = sql.len() * PARSE_STACK_PER_BYTE;
+    let dropped = len * PARSE_STACK_PER_BYTE;
     stacker::maybe_grow(
         PARSE_RED_ZONE.max(dropped),
         PARSE_SEGMENT.max(dropped),
@@ -513,18 +687,71 @@ fn on_parse_stack<T>(
     )
 }
 
-pub(super) fn parse_sql(dialect: SqlDialect, sql: &str) -> Result<Vec<Statement>, ParserError> {
+fn tokenize(dialect: SqlDialect, sql: &str) -> Result<Vec<TokenWithSpan>, ParserError> {
     if arrays_too_deep(sql, dialect) {
         let error = format!("array types nest more than {MAX_DEPTH} levels deep");
         return Err(ParserError::ParserError(error));
     }
-    on_parse_stack(sql, || {
-        let dialect = dialect.parser_dialect();
+    on_parse_stack(sql.len(), || {
         let mut tokens = Vec::with_capacity((sql.len() / 2 + sql.len() / 8).min(PRESIZED));
-        Tokenizer::new(dialect.as_ref(), sql).tokenize_with_location_into_buf(&mut tokens)?;
-        let parser = Parser::new(dialect.as_ref());
-        parser.with_tokens_with_locations(tokens).parse_statements()
+        Tokenizer::new(dialect.parser_dialect().as_ref(), sql)
+            .tokenize_with_location_into_buf(&mut tokens)?;
+        let continued = matches!(dialect, SqlDialect::Postgres(_)) && opens_line_with_quote(sql);
+        Ok(if continued {
+            join_strings(tokens)
+        } else {
+            tokens
+        })
     })
+}
+
+pub(super) fn parse_tokens(
+    dialect: SqlDialect,
+    tokens: Vec<TokenWithSpan>,
+) -> Result<Vec<Statement>, ParserError> {
+    on_parse_stack(tokens.len(), || {
+        Parser::new(dialect.parser_dialect().as_ref())
+            .with_tokens_with_locations(tokens)
+            .parse_statements()
+    })
+}
+
+fn opens_line_with_quote(sql: &str) -> bool {
+    sql.lines()
+        .skip(1)
+        .any(|line| line.trim_start().starts_with('\''))
+}
+
+fn join_strings(tokens: Vec<TokenWithSpan>) -> Vec<TokenWithSpan> {
+    let mut joined: Vec<TokenWithSpan> = Vec::with_capacity(tokens.len());
+    let mut literal = None;
+    let mut broken = false;
+    for token in tokens {
+        match &token.token {
+            Token::Whitespace(Whitespace::Newline | Whitespace::SingleLineComment { .. }) => {
+                broken = true;
+            }
+            Token::Whitespace(Whitespace::Space | Whitespace::Tab) => {}
+            Token::SingleQuotedString(more) => {
+                let start = literal.filter(|_| broken);
+                broken = false;
+                if let Some(TokenWithSpan {
+                    token: Token::SingleQuotedString(text),
+                    span,
+                }) = start.and_then(|at: usize| joined.get_mut(at))
+                {
+                    text.push_str(more);
+                    span.end = token.span.end;
+                    joined.truncate(start.map_or(0, |at| at + 1));
+                    continue;
+                }
+                literal = Some(joined.len());
+            }
+            _ => literal = None,
+        }
+        joined.push(token);
+    }
+    joined
 }
 
 pub(crate) fn arrays_too_deep(sql: &str, dialect: SqlDialect) -> bool {

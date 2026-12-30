@@ -381,7 +381,7 @@ In PostgreSQL the schema is a catalog that the statements build, not a list of
 - `pg_catalog` and `information_schema` relations are always known, with their
   PostgreSQL column types and `NOT NULL` columns: `pg_class`, `pg_namespace`,
   `pg_attribute`, `pg_type`, `pg_index`, `pg_constraint`, `pg_enum`, `pg_proc`,
-  `pg_attrdef`, `pg_depend`, `pg_description`, `pg_roles`, `pg_settings`,
+  `pg_attrdef`, `pg_depend`, `pg_shdepend`, `pg_description`, `pg_roles`, `pg_auth_members`, `pg_settings`,
   `pg_stat_activity`, `pg_tables`, `pg_views`, `pg_indexes`, `pg_sequences`, and
   in `information_schema` `schemata`, `tables`, `views`, `columns`, `routines`,
   `key_column_usage` and `table_constraints`. Types follow psycopg 3, which loads only `oid` specially: `oid` is
