@@ -1,6 +1,9 @@
 //! What the analyzer's public API reads: a query's diagnostics, rule by rule, the type of
 //! each column, its parameters and inference rules, and what a schema defines or skips.
 
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
 use sqlty_sql::analyzer::{self, Schema};
 use sqlty_sql::diagnostics::Rule;
 
@@ -743,8 +746,11 @@ const EXPLAINED: &[Case] = &[
     ("postgres", "SELECT id FROM orders ORDER BY id", &["id: -, -"]),
 ];
 
-fn schema(dialect: &str) -> Schema {
-    analyzer::load_schema_with_skipped(SCHEMA, dialect).0
+fn schema(dialect: &str) -> Arc<Schema> {
+    static LOADED: Mutex<BTreeMap<String, Arc<Schema>>> = Mutex::new(BTreeMap::new());
+    let mut loaded = LOADED.lock().expect("no test panics holding the schemas");
+    let load = || Arc::new(analyzer::load_schema_with_skipped(SCHEMA, dialect).0);
+    Arc::clone(loaded.entry(dialect.to_string()).or_insert_with(load))
 }
 
 fn check(cases: &[Case], read: fn(&str, &str) -> Vec<String>) {

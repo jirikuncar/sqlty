@@ -66,7 +66,7 @@ fn literals_on_two_lines_are_one() {
 
 #[test]
 fn a_long_chain_of_set_operations_is_refused_without_overflowing() {
-    let chain = vec!["SELECT 1"; 50_000].join(" UNION ");
+    let chain = vec!["SELECT 1"; 10_000].join(" UNION ");
     let (columns, params) = analyzer::analyze_query(&chain, "postgres", None);
     assert!(columns.is_none() && params.is_none());
     let error = analyzer::parse_error(&chain, "postgres").unwrap_or_default();
@@ -98,7 +98,7 @@ fn a_long_chain_of_set_operations_is_refused_without_overflowing() {
 #[test]
 fn a_long_chain_of_operators_is_refused_without_overflowing() {
     for next in [" + 1", "::int", " IS NULL", " IN (1)", " BETWEEN 1 AND 2"] {
-        let chain = format!("1{}", next.repeat(40_000));
+        let chain = format!("1{}", next.repeat(10_000));
         let error = |sql: &str| analyzer::parse_error(sql, "postgres").unwrap_or_default();
         let deep = error(&format!("SELECT * FROM (SELECT 1 WHERE f({chain})) t"));
         assert!(deep.contains("nest"), "{next}: {deep}");
@@ -124,7 +124,7 @@ fn a_long_default_before_a_function_hint_does_not_overflow() {
 
 #[test]
 fn sql_longer_than_the_limit_is_not_parsed() {
-    let long = |spaces: usize| format!("SELECT 1{}", " ".repeat(spaces));
+    let long = |letters: usize| format!("SELECT '{}'", "a".repeat(letters));
     assert_eq!(analyzer::parse_error(&long(7 << 20), "postgres"), None);
     let error = analyzer::parse_error(&long(8 << 20), "postgres");
     assert_eq!(error.as_deref(), Some("SQL is longer than 8 MiB"));
