@@ -30,12 +30,12 @@ SELECT conname, contype, conrelid, confrelid, conkey, confkey, conbin FROM pg_co
 SELECT tc.constraint_name, tc.constraint_type, kcu.column_name, kcu.position_in_unique_constraint
 FROM information_schema.table_constraints tc
 JOIN information_schema.key_column_usage kcu USING (constraint_name)
--- inferred: tuple[str | None, str | None, str | None, int | None]
+-- inferred: tuple[str, str | None, str | None, int | None]
 
 SELECT tc.constraint_name, ccu.table_name, ccu.column_name
 FROM information_schema.table_constraints tc
 JOIN information_schema.constraint_column_usage ccu USING (constraint_name)
--- inferred: tuple[str | None, str | None, str | None]
+-- inferred: tuple[str, str | None, str | None]
 
 -- Columns, functions and dependencies
 SELECT a.attname, a.atttypid, a.attnotnull, a.attidentity, d.adbin

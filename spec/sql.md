@@ -420,8 +420,7 @@ the kept side in a `LEFT` or `RIGHT` join and the highest of both in a `FULL` on
 before the join; so MUST `coalesce(a.x, b.x)` over `a FULL JOIN b ON a.x = b.x`. A condition MUST
 narrow alike in `WHERE`, `ON`, `USING`, a row comparison (`(a, b) = (%s, %s)`) and the joined
 source of a `MERGE`.
-Verified by: tests/test_pg_nullability.py, tests/mdtest/corpus/lateral_and_arrays.md
-Status: divergent (D12)
+Verified by: tests/test_pg_nullability.py, tests/mdtest/corpus/lateral_and_arrays.md, tests/mdtest/check/null_writes.md
 
 r[sql.nullability.server-agreement]
 Every rule of `r[sql.nullability.origin]` and `r[sql.nullability.relations]` MUST have a case in

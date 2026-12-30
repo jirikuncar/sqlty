@@ -319,3 +319,24 @@ dialect = "sqlite"
 # error:
 a = "--sql\nUPDATE person SET first_name = NULL WHERE id = 1"
 ```
+
+A join and a row comparison prove a value not NULL wherever they stand.
+
+```python
+using = "--sql\nINSERT INTO person (id, first_name) SELECT id + 400, tag FROM (SELECT id, tag FROM pet) a JOIN unnest(%s::text[]) AS i(tag) USING (tag)"
+full = "--sql\nWITH s AS (SELECT id, coalesce(p.name, i.name) AS name FROM pet p FULL JOIN unnest(%s::int[], %s::text[]) AS i(id, name) USING (id)) INSERT INTO person (id, first_name) SELECT id + 500, name FROM s"
+row = "--sql\nUPDATE person p SET first_name = s.tag FROM pet s WHERE (p.id, s.tag) = (s.id, %s)"
+listed = "--sql\nUPDATE person p SET first_name = s.tag FROM pet s WHERE (p.id, s.tag) IN ((%s, %s))"
+updated = "--sql\nUPDATE person p SET first_name = s.tag FROM pet s JOIN unnest(%s::text[]) AS i(tag) USING (tag) WHERE p.id = s.id"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `i.tag` can be NULL"
+optional = "--sql\nUPDATE person p SET first_name = i.tag FROM pet s LEFT JOIN unnest(%s::text[]) AS i(tag) USING (tag) WHERE p.id = s.id"
+```
+
+So does the joined source of a MERGE, except in `NOT MATCHED BY SOURCE`, which has no row of it.
+
+```python
+inner = "--sql\nMERGE INTO person p USING (pet s JOIN unnest(%s::text[]) AS i(tag) ON s.tag = i.tag) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = s.tag WHEN NOT MATCHED THEN INSERT (id, first_name) VALUES (s.id, i.tag)"
+using = "--sql\nMERGE INTO person p USING (pet s JOIN unnest(%s::text[]) AS i(tag) USING (tag)) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = tag"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `i.tag` can be NULL"
+outer = "--sql\nMERGE INTO person p USING (pet s LEFT JOIN unnest(%s::text[]) AS i(tag) ON s.name = i.tag) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = i.tag"
+```
