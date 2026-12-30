@@ -454,19 +454,24 @@ impl<'a> Analyzer<'a> {
         let mut facts = self.facts.clone();
         facts.without(|reference| scope.reads(reference));
         facts.join_all(self.outer_joins(&select.from));
-        facts = facts.and(self.merged.learned());
+        facts = self.with_using(facts);
         facts.grouped = is_grouped(select);
         facts.one_group = !facts.grouped && aggregates(select, self.dialect);
         facts.given_rows = facts.one_group && self.rows_are_given(select);
         for expr in rolled_up(select) {
-            match self.locate_column(expr, scope) {
-                Some((reference, _, column)) => {
-                    facts.roll_up(reference, column);
-                }
-                None => {
-                    Rc::make_mut(&mut facts.rolled_up_exprs).insert(ExprKey::of(expr));
+            let Some(resolved) = self.resolve_reference(expr, scope) else {
+                Rc::make_mut(&mut facts.rolled_up_exprs).insert(ExprKey::of(expr));
+                continue;
+            };
+            if let Some((sources, merged)) = &resolved.merged {
+                for key in merged.keys.iter().filter_map(|key| self.key(key, sources)) {
+                    facts.roll_up(key.reference.into_owned(), key.column.into_owned());
                 }
             }
+            facts.roll_up(
+                resolved.reference.into_owned(),
+                resolved.column.into_owned(),
+            );
         }
         self.narrow_select(select, scope, &facts)
     }
@@ -687,7 +692,7 @@ impl<'a> Analyzer<'a> {
             return false;
         }
         let (reference, column) = (&*resolved.reference, &*resolved.column);
-        if self.merges_both_sides(expr) {
+        if self.merges_both_sides(expr, scope) {
             return false;
         }
         let null = |facts: &Facts| {
@@ -700,8 +705,8 @@ impl<'a> Analyzer<'a> {
         let Some(resolved) = self.resolve_reference(expr, scope) else {
             return Nulls::NULLABLE.undecided();
         };
-        match resolved.merged {
-            Some(merged) => self.merged_nulls(merged, scope, facts),
+        match &resolved.merged {
+            Some((sources, merged)) => self.merged_nulls(merged, sources, facts),
             None => self.resolved_nulls(&resolved, facts),
         }
     }
@@ -710,7 +715,13 @@ impl<'a> Analyzer<'a> {
         let declared = self.declared_nullability(resolved);
         let (reference, table, column) =
             (&*resolved.reference, &*resolved.table, &*resolved.column);
-        let nullability = facts.column(reference, column, declared);
+        let mut nullability = facts.column(reference, column, declared);
+        if !nullability.is_non_null()
+            && !facts.is_rolled_up(reference, column)
+            && self.shares_a_name(resolved, facts)
+        {
+            nullability = nullability.narrowed();
+        }
         if nullability.is_non_null()
             || !(facts.column(reference, column, Nulls::NON_NULL)).is_non_null()
         {

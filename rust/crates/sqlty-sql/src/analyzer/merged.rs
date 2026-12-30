@@ -3,19 +3,23 @@ use super::dialect::SqlDialect;
 use super::facts::{Facts, Learned};
 use super::merged_star::{joined, shape, using_names, Shape, Side, MAX_JOINED};
 use super::narrowing::inner_joins;
-use super::resolve::Resolved;
-use super::sources::{join_constraint, merged_columns, Scope};
+use super::resolve::{ColumnRef, Resolved};
+use super::sources::{any_merging_join, join_constraint, merged_columns, Scope, Source};
 use super::type_algebra::common_type;
 use super::typed::Typed;
 use crate::column::{all_nullable, any_nullable, Column, Nulls};
 
-use std::ops::Range;
-use std::rc::Rc;
-
 use rustc_hash::{FxHashMap, FxHashSet};
-use sqlparser::ast::{Expr, JoinConstraint, ObjectName, TableFactor, TableWithJoins};
+use sqlparser::ast::{Expr, JoinConstraint, TableFactor, TableWithJoins};
 
-type Key = (String, String);
+use std::{cell::RefCell, ops::Range, rc::Rc};
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Key {
+    pub(super) reference: String,
+    pub(super) column: String,
+    proven: bool,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Merged {
@@ -23,152 +27,240 @@ pub(super) struct Merged {
     pub(super) typed: Option<Typed>,
 }
 
-#[derive(Default, PartialEq, Eq)]
-pub(super) struct Merges {
-    pub(super) names: Vec<String>,
-    columns: FxHashMap<String, Merged>,
-    non_null: Vec<Key>,
-}
-
-impl Merges {
-    pub(super) fn column(&self, name: &str) -> Option<&Merged> {
-        self.columns.get(name)
-    }
-
-    pub(super) fn learned(&self) -> Learned {
-        Learned {
-            present: self.non_null.iter().map(|(r, _)| r.clone()).collect(),
-            ..Learned::columns(self.non_null.clone())
-        }
-    }
-}
-
-struct Walk<'w> {
-    scope: &'w Scope,
-    kept: FxHashSet<*const JoinConstraint>,
-    non_null: Vec<Key>,
-    at: usize,
-}
-
-type Tree = (Range<usize>, FxHashMap<String, Merged>);
-
 impl Merged {
     pub(super) fn of(reference: &str, column: String) -> Self {
+        let key = Key {
+            reference: reference.to_string(),
+            column,
+            proven: false,
+        };
         Merged {
-            keys: vec![(reference.to_string(), column)],
+            keys: vec![key],
             typed: None,
         }
     }
 }
 
-impl Analyzer<'_> {
-    pub(super) fn merges(&self, from: &[TableWithJoins], scope: &Scope) -> Rc<Merges> {
-        let names = merged_columns(from, self.dialect);
-        if names.is_empty() {
-            return Rc::default();
-        }
-        let mut merges = Merges {
-            names,
-            ..Merges::default()
-        };
-        if joined(from) <= MAX_JOINED {
-            let mut walk = Walk {
-                scope,
-                kept: inner_joins(from)
-                    .into_iter()
-                    .map(std::ptr::from_ref)
-                    .collect(),
-                non_null: Vec::new(),
-                at: 0,
-            };
-            for table in from {
-                merges.columns.extend(self.merge_joins(table, &mut walk).1);
-            }
-            merges.non_null = walk.non_null;
-        }
-        Rc::new(merges)
+#[derive(PartialEq, Eq)]
+struct Step {
+    left: Range<usize>,
+    right: Range<usize>,
+    side: Side,
+    kept: bool,
+    using: Option<Vec<String>>,
+}
+
+#[derive(Default)]
+struct Read {
+    merged: Option<Rc<Merged>>,
+    non_null: Vec<(String, String)>,
+}
+
+#[derive(Default)]
+pub(super) struct Merges {
+    pub(super) names: Vec<String>,
+    steps: Vec<Step>,
+    pub(super) sources: Scope,
+    outer: Option<Rc<Merges>>,
+    read: RefCell<FxHashMap<String, Rc<Read>>>,
+}
+
+impl PartialEq for Merges {
+    fn eq(&self, other: &Self) -> bool {
+        self.names == other.names
+            && self.steps == other.steps
+            && self.sources == other.sources
+            && self.outer == other.outer
+    }
+}
+
+impl Eq for Merges {}
+
+impl Merges {
+    pub(super) fn proves_shared_names(&self) -> bool {
+        (self.steps.iter()).any(|step| step.kept && step.using.is_none())
     }
 
-    fn merge_joins(&self, table: &TableWithJoins, walk: &mut Walk) -> Tree {
-        let mut left = self.merge_factor(&table.relation, walk);
+    fn level(self: &Rc<Self>) -> Option<Rc<Self>> {
+        match self.steps.is_empty() {
+            true => self.outer.clone(),
+            false => Some(Rc::clone(self)),
+        }
+    }
+}
+
+struct Walk {
+    dialect: SqlDialect,
+    kept: FxHashSet<*const JoinConstraint>,
+    steps: Vec<Step>,
+    at: usize,
+}
+
+impl Walk {
+    fn joins(&mut self, table: &TableWithJoins) -> Range<usize> {
+        let mut left = self.factor(&table.relation);
         for join in &table.joins {
-            let right = self.merge_factor(&join.relation, walk);
+            let right = self.factor(&join.relation);
+            let end = right.end;
             if let Shape::Merge(side, using) = shape(join, self.dialect) {
-                let kept = join_constraint(join)
-                    .is_some_and(|constraint| walk.kept.contains(&std::ptr::from_ref(constraint)));
-                for name in self.merged_names(using, &right, walk.scope) {
-                    let of = |tree| self.operand(&name, tree, walk.scope);
-                    let (Some(l), Some(r)) = (of(&left), of(&right)) else {
-                        continue;
-                    };
-                    if kept {
-                        walk.non_null.extend(
-                            [&l, &r]
-                                .map(|side| self.proven_key(side, walk.scope))
-                                .into_iter()
-                                .flatten(),
-                        );
-                    }
-                    left.1.insert(name, self.combined(l, r, side, walk.scope));
-                }
+                let constraint = join_constraint(join).map(std::ptr::from_ref);
+                self.steps.push(Step {
+                    left: left.clone(),
+                    right,
+                    side,
+                    kept: constraint.is_some_and(|constraint| self.kept.contains(&constraint)),
+                    using: using.map(|names| using_names(names, self.dialect).unwrap_or_default()),
+                });
             }
-            let mut merged = right.1;
-            merged.extend(left.1);
-            left.1 = merged;
-            left.0.end = right.0.end;
+            left.end = end;
         }
         left
     }
 
-    fn proven_key(&self, side: &Merged, scope: &Scope) -> Option<Key> {
-        let [key] = side.keys.as_slice() else {
-            return None;
-        };
-        let read = self.key(key, scope)?;
-        Some((read.reference.into_owned(), read.column.into_owned()))
-    }
-
-    fn merge_factor(&self, factor: &TableFactor, walk: &mut Walk) -> Tree {
+    fn factor(&mut self, factor: &TableFactor) -> Range<usize> {
         if let TableFactor::NestedJoin {
             table_with_joins,
             alias: None,
         } = factor
         {
-            return self.merge_joins(table_with_joins, walk);
+            return self.joins(table_with_joins);
         }
-        walk.at += 1;
-        (walk.at - 1..walk.at, FxHashMap::default())
+        self.at += 1;
+        self.at - 1..self.at
+    }
+}
+
+impl<'a> Analyzer<'a> {
+    pub(super) fn merges(&self, from: &[TableWithJoins], scope: &Scope) -> Rc<Merges> {
+        let outer = self.merged.level();
+        if outer.is_none() && !any_merging_join(from) {
+            return Rc::default();
+        }
+        let mut merges = Merges {
+            names: merged_columns(from, self.dialect),
+            outer,
+            ..Merges::default()
+        };
+        if !merges.names.is_empty() && joined(from) <= MAX_JOINED {
+            let mut walk = Walk {
+                dialect: self.dialect,
+                kept: (inner_joins(from).into_iter())
+                    .map(std::ptr::from_ref)
+                    .collect(),
+                steps: Vec::new(),
+                at: 0,
+            };
+            for table in from {
+                walk.joins(table);
+            }
+            merges.steps = walk.steps;
+            merges.sources = scope.clone();
+        }
+        Rc::new(merges)
     }
 
-    fn merged_names(
+    pub(super) fn merged_from(
         &self,
-        using: Option<&[ObjectName]>,
-        right: &Tree,
-        scope: &Scope,
-    ) -> Vec<String> {
-        if let Some(names) = using {
-            return using_names(names, self.dialect).unwrap_or_default();
-        }
-        let sources = scope.get(right.0.clone()).unwrap_or_default();
-        let columns = sources
-            .iter()
-            .filter_map(|source| self.star_columns(Some(&source.reference), scope))
-            .flatten();
-        columns
-            .map(|column| self.column_key(&column.name))
-            .collect()
+        source: &Source,
+        column: &str,
+    ) -> Option<(&Merges, Rc<Merged>)> {
+        let mut levels =
+            std::iter::successors(Some(&*self.merged), |merges| merges.outer.as_deref());
+        let merges = levels.find(|merges| merges.sources.contains(source))?;
+        Some((merges, self.read(merges, column).merged.clone()?))
     }
 
-    fn operand(&self, name: &str, (range, merged): &Tree, scope: &Scope) -> Option<Merged> {
-        if let Some(merged) = merged.get(name) {
-            return Some(merged.clone());
+    pub(super) fn using_facts(&self) -> Learned {
+        let merges = &self.merged;
+        let using = merges.steps.iter().filter(|step| step.kept);
+        let mut names: Vec<&String> = (using.filter_map(|step| step.using.as_ref()))
+            .flatten()
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        let proven = (names.into_iter()).flat_map(|name| self.read(merges, name).non_null.clone());
+        let columns: Vec<_> = proven.collect();
+        Learned {
+            present: columns.iter().map(|(r, _)| r.clone()).collect(),
+            ..Learned::columns(columns)
         }
-        let sources = scope.get(range.clone())?;
-        let mut having = sources
-            .iter()
-            .filter(|source| self.source_column(source, name).is_some());
-        let source = having.next()?;
-        (having.next().is_none()).then(|| Merged::of(&source.reference, name.to_string()))
+    }
+
+    pub(super) fn shares_a_name(&self, resolved: &Resolved, facts: &Facts) -> bool {
+        facts.natural.iter().any(|merges| {
+            let source = merges.sources.find(&resolved.reference);
+            source.is_some_and(|source| {
+                let column = &*resolved.column;
+                let renamed = source.renames.as_ref().and_then(|names| names.of(column));
+                let name = renamed.map_or_else(
+                    || column.to_string(),
+                    |rename| self.column_key(&rename.alias),
+                );
+                (self.read(merges, &name).non_null.iter())
+                    .any(|(r, c)| *r == resolved.reference && *c == column)
+            })
+        })
+    }
+
+    fn read(&self, merges: &Merges, name: &str) -> Rc<Read> {
+        if let Some(read) = merges.read.borrow().get(name) {
+            return Rc::clone(read);
+        }
+        let read = Rc::new(self.merge_name(merges, name));
+        (merges.read.borrow_mut()).insert(name.to_string(), Rc::clone(&read));
+        read
+    }
+
+    fn merge_name(&self, merges: &Merges, name: &str) -> Read {
+        let scope = &merges.sources;
+        let having: Vec<(usize, bool)> = (scope.iter().enumerate())
+            .filter_map(|(at, source)| match self.source_column(source, name)?.2 {
+                ColumnRef::System(_) => None,
+                ColumnRef::Schema(column) => Some((at, column.invisible)),
+                ColumnRef::Virtual { .. } => Some((at, false)),
+            })
+            .collect();
+        let mut trees: Vec<(usize, Merged)> = Vec::new();
+        let mut non_null = Vec::new();
+        for step in &merges.steps {
+            let using = step.using.as_ref();
+            if using.is_some_and(|names| !names.iter().any(|using| using == name)) {
+                continue;
+            }
+            let operand = |range: &Range<usize>| {
+                if let Some((_, merged)) = trees.iter().find(|(at, _)| range.contains(at)) {
+                    return Some(merged.clone());
+                }
+                let mut own = (having.iter())
+                    .filter(|(at, hidden)| range.contains(at) && !(*hidden && using.is_none()));
+                let source = scope.get(own.next()?.0)?;
+                (own.next().is_none()).then(|| Merged::of(&source.reference, name.to_string()))
+            };
+            let (Some(left), Some(right)) = (operand(&step.left), operand(&step.right)) else {
+                continue;
+            };
+            if step.kept {
+                let proven = [&left, &right].map(|side| self.proven_key(side, scope));
+                non_null.extend(proven.into_iter().flatten());
+            }
+            trees.retain(|(at, _)| !step.left.contains(at) && !step.right.contains(at));
+            trees.push((
+                step.left.start,
+                self.combined(left, right, step.side, scope),
+            ));
+        }
+        Read {
+            merged: trees.into_iter().next().map(|(_, merged)| Rc::new(merged)),
+            non_null,
+        }
+    }
+
+    fn proven_key(&self, side: &Merged, scope: &Scope) -> Option<(String, String)> {
+        let [key] = side.keys.as_slice() else {
+            return None;
+        };
+        let read = self.key(key, scope)?;
+        Some((read.reference.into_owned(), read.column.into_owned()))
     }
 
     pub(super) fn combined(
@@ -190,15 +282,19 @@ impl Analyzer<'_> {
         let kept = match side {
             Side::Full => Merged {
                 keys: [left.keys, right.keys].concat(),
-                typed: None,
+                typed: left.typed,
             },
             Side::Right => right,
             Side::Inner if left.keys.len() > right.keys.len() => right,
             _ => left,
         };
+        let mut keys = kept.keys;
+        for key in &mut keys {
+            key.proven |= side == Side::Inner;
+        }
         Merged {
             typed: typed.or(kept.typed),
-            keys: kept.keys,
+            keys,
         }
     }
 
@@ -222,10 +318,10 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn merged_nulls(&self, merged: &Merged, scope: &Scope, facts: &Facts) -> Nulls {
-        let keys: Vec<Resolved> = (merged.keys.iter())
-            .filter_map(|key| self.key(key, scope))
+        let keys: Vec<(Resolved, bool)> = (merged.keys.iter())
+            .filter_map(|key| Some((self.key(key, scope)?, key.proven)))
             .collect();
-        let read = keys.iter().map(|key| self.resolved_nulls(key, facts));
+        let read = (keys.iter()).map(|(key, _)| self.resolved_nulls(key, facts));
         all_nullable(read.chain(self.full_join_nulls(&keys, facts)))
     }
 
@@ -238,22 +334,29 @@ impl Analyzer<'_> {
         if !facts.joins_in_full() {
             return None;
         }
-        let keys: Vec<Resolved> = (args.iter())
+        let keys: Vec<(Resolved, bool)> = (args.iter())
             .filter_map(|arg| self.resolve_reference(arg, scope))
             .filter(|key| key.merged.is_none())
+            .map(|key| (key, false))
             .collect();
         self.full_join_nulls(&keys, facts)
     }
 
-    fn full_join_nulls(&self, keys: &[Resolved], facts: &Facts) -> Option<Nulls> {
-        let present = facts.one_is_present(keys.iter().map(|key| &*key.reference).collect());
+    fn full_join_nulls(&self, keys: &[(Resolved, bool)], facts: &Facts) -> Option<Nulls> {
+        let present = facts.one_is_present(keys.iter().map(|(key, _)| &*key.reference).collect());
         if present.is_empty() {
             return None;
         }
         let before = facts.without_joins();
         Some(any_nullable(present.into_iter().map(|reference| {
-            let own = keys.iter().filter(|key| key.reference == reference);
-            all_nullable(own.map(|key| self.resolved_nulls(key, &before)))
+            let own = (keys.iter()).filter(|(key, _)| key.reference == reference);
+            all_nullable(own.map(|(key, proven)| {
+                let nulls = self.resolved_nulls(key, &before);
+                match proven {
+                    true => nulls.narrowed(),
+                    false => nulls,
+                }
+            }))
         })))
     }
 }

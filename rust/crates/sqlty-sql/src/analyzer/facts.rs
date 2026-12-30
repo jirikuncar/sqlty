@@ -5,6 +5,7 @@ use std::rc::Rc;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::hashing::ExprKey;
+use super::merged::Merges;
 use crate::column::Nulls;
 use crate::values::Value;
 
@@ -32,6 +33,7 @@ pub(super) struct Facts {
     present: Rc<FxHashSet<String>>,
     matched: Rc<MatchedKeys>,
     full: Rc<Vec<[Vec<String>; 2]>>,
+    pub(super) natural: Rc<Vec<Rc<Merges>>>,
     pub(super) non_null_exprs: Rc<FxHashSet<ExprKey>>,
     pub(super) grouped: bool,
     pub(super) one_group: bool,
@@ -124,6 +126,10 @@ impl Facts {
         has(&self.non_null, reference, column)
     }
 
+    pub(super) fn is_rolled_up(&self, reference: &str, column: &str) -> bool {
+        has(&self.rolled_up, reference, column)
+    }
+
     pub(super) fn is_null(&self, reference: &str, column: &str) -> bool {
         has(&self.null, reference, column)
     }
@@ -168,7 +174,7 @@ impl Facts {
     }
 
     pub(super) fn column(&self, reference: &str, column: &str, declared: Nulls) -> Nulls {
-        let rolled = has(&self.rolled_up, reference, column);
+        let rolled = self.is_rolled_up(reference, column);
         if !rolled && self.is_non_null(reference, column) {
             return declared.narrowed();
         }
@@ -205,6 +211,10 @@ impl Facts {
         }
         if self.full.iter().flatten().flatten().any(&shadowed) {
             Rc::make_mut(&mut self.full).retain(|sides| !sides.iter().flatten().any(&shadowed));
+        }
+        let hidden = |merges: &Rc<Merges>| merges.sources.iter().any(|s| shadowed(&s.reference));
+        if self.natural.iter().any(hidden) {
+            Rc::make_mut(&mut self.natural).retain(|merges| !hidden(merges));
         }
         forget(&mut self.rolled_up, &shadowed);
         forget(&mut self.values, &shadowed);

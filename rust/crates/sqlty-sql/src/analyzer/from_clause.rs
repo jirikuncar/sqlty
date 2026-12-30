@@ -49,7 +49,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();
-        analyzer.merged = Rc::default();
+        analyzer.merged = self.merges(&[], &Scope::new());
         let merging = any_merging_join(from);
         let merged_early = merging && joined_relations(from) <= MAX_JOINED;
         let mut scope = Scope::new();
@@ -59,7 +59,7 @@ impl<'a> Analyzer<'a> {
         for (index, factor) in relations(from).enumerate() {
             let misspelled = analyzer.check_table_function(factor);
             if merged_early && analyzer.reads_siblings(factor) {
-                analyzer.merged = analyzer.merges(from, &scope);
+                analyzer.merged = self.merges(from, &scope);
             }
             let facts = analyzer.facts_before(factor, (from, index), &scope, &mut before);
             if let Some(defined) = analyzer.defined_columns(factor) {
@@ -233,9 +233,7 @@ impl<'a> Analyzer<'a> {
                 }
             }
         }
-        if merging {
-            analyzer.merged = analyzer.merges(from, &scope);
-        }
+        analyzer.merged = self.merges(from, &scope);
         Ok((analyzer, scope))
     }
 
@@ -254,7 +252,15 @@ impl<'a> Analyzer<'a> {
         while let Some((_, on)) = conditions.next_if(|(at, _)| *at <= index) {
             *facts = std::mem::take(facts).and(self.learn(on, true, scope));
         }
-        facts.clone().and(self.merged.learned())
+        self.with_using(facts.clone())
+    }
+
+    pub(super) fn with_using(&self, facts: Facts) -> Facts {
+        let mut facts = facts.and(self.using_facts());
+        if self.merged.proves_shared_names() && !facts.natural.contains(&self.merged) {
+            Rc::make_mut(&mut facts.natural).push(Rc::clone(&self.merged));
+        }
+        facts
     }
 
     fn reads_siblings(&self, factor: &TableFactor) -> bool {
@@ -271,7 +277,7 @@ impl<'a> Analyzer<'a> {
         from: &[TableWithJoins],
         scope: &Scope,
     ) -> Facts {
-        let joined = facts.and(self.merged.learned());
+        let joined = self.with_using(facts);
         inner_conditions(from)
             .into_iter()
             .fold(joined, |facts, on| facts.and(self.learn(on, true, scope)))

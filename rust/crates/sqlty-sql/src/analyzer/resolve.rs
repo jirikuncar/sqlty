@@ -15,7 +15,7 @@ use crate::signatures::{set_returning, signatures};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::merged::Merged;
+use super::merged::{Key, Merged};
 use super::names::table_key;
 use super::sources::{relations, Named, Scope, Source, Table};
 use super::suggest;
@@ -86,7 +86,7 @@ pub(super) struct Resolved<'r, 'c> {
     pub(super) found: ColumnRef<'r, 'c>,
     parts: &'r [Ident],
     ambiguous: bool,
-    pub(super) merged: Option<&'r Merged>,
+    pub(super) merged: Option<(&'r Scope, Rc<Merged>)>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -357,17 +357,16 @@ impl<'a> Analyzer<'a> {
         let (source, column, parts, (table, original, found)) = match expr {
             Expr::Identifier(ident) => {
                 let column = folded(ident, self.dialect);
-                let merged = self.merged.column(&column);
-                let kept = merged.and_then(|merged| self.key(merged.keys.first()?, scope));
-                if let Some(kept) = kept {
+                let (source, read) = sources(scope, &self.outer)
+                    .find_map(|source| Some((source, self.source_column(source, &column)?)))?;
+                if let Some((merges, merged)) = self.merged_from(source, &column) {
+                    let kept = self.key(merged.keys.first()?, &merges.sources)?;
                     return Some(Resolved {
                         parts: std::slice::from_ref(ident),
-                        merged,
+                        merged: Some((&merges.sources, merged)),
                         ..kept
                     });
                 }
-                let (source, read) = sources(scope, &self.outer)
-                    .find_map(|source| Some((source, self.source_column(source, &column)?)))?;
                 (source, column, std::slice::from_ref(ident), read)
             }
             Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
@@ -395,17 +394,13 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    pub(super) fn key<'r>(
-        &'r self,
-        (reference, name): &'r (String, String),
-        scope: &'r Scope,
-    ) -> Option<Resolved<'r, 'a>> {
-        let source = scope.find(reference)?;
-        let (table, original, found) = self.source_column(source, name)?;
+    pub(super) fn key<'r>(&'r self, key: &Key, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
+        let source = scope.find(&key.reference)?;
+        let (table, original, found) = self.source_column(source, &key.column)?;
         Some(Resolved {
             reference: Cow::Borrowed(&source.reference),
             table: Cow::Borrowed(table),
-            column: Cow::Borrowed(original.unwrap_or(name)),
+            column: original.map_or_else(|| Cow::Owned(key.column.clone()), Cow::Borrowed),
             found,
             parts: &[],
             ambiguous: false,
@@ -413,11 +408,10 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    pub(super) fn merges_both_sides(&self, expr: &Expr) -> bool {
-        matches!(expr, Expr::Identifier(ident) if self
-            .merged
-            .column(&folded(ident, self.dialect))
-            .is_some_and(|merged| merged.keys.len() > 1))
+    pub(super) fn merges_both_sides(&self, expr: &Expr, scope: &Scope) -> bool {
+        (self.find_reference(expr, scope))
+            .and_then(|resolved| resolved.merged)
+            .is_some_and(|(_, merged)| merged.keys.len() > 1)
     }
 
     pub(super) fn source_column<'r>(
@@ -512,7 +506,11 @@ impl<'a> Analyzer<'a> {
                     self.check_deprecated(&resolved.table, &resolved.column);
                 }
                 let typed = resolved.found.typed(self.dialect);
-                let typed = match resolved.merged.and_then(|merged| merged.typed.clone()) {
+                let typed = match resolved
+                    .merged
+                    .as_ref()
+                    .and_then(|(_, merged)| merged.typed.clone())
+                {
                     Some(typed) => typed,
                     None => self.narrowed_values(&resolved.reference, &resolved.column, typed),
                 };

@@ -408,8 +408,8 @@ impl<'a> Analyzer<'a> {
                 right,
             } if truth => {
                 let mut learned = self.proven(cond, scope);
-                for side in [left, right].into_iter().filter(|_| *op == Eq) {
-                    learned = learned.union(self.proven_row(side, scope));
+                if *op == Eq {
+                    learned = learned.union(self.proven_rows([left, right], scope));
                 }
                 for (column, constant) in [(left, right), (right, left)] {
                     let constants = std::slice::from_ref(&**constant);
@@ -426,7 +426,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } if truth => {
                 let mut learned = self.proven(cond, scope);
-                if !negated {
+                if !negated && list.iter().all(is_row) {
                     learned = learned.union(self.proven_row(inner, scope));
                 }
                 let compared = self.compared_values(inner, list, scope);
@@ -620,7 +620,7 @@ impl<'a> Analyzer<'a> {
             }
             Expr::UnaryOp { expr: inner, .. } => return self.proven(inner, scope),
             Expr::Value(_) => return learned,
-            Expr::Identifier(_) if self.merges_both_sides(expr) => {}
+            Expr::Identifier(_) if self.merges_both_sides(expr, scope) => {}
             Expr::Identifier(_) | Expr::CompoundIdentifier(_) => {
                 if let Some((reference, _, column)) = self.locate_column(expr, scope) {
                     learned.present.insert(reference.clone());
@@ -693,8 +693,20 @@ impl<'a> Analyzer<'a> {
         learned
     }
 
+    fn proven_rows(&self, sides: [&Expr; 2], scope: &Scope) -> Learned {
+        match sides.into_iter().all(is_row) {
+            true => (self.proven_row(sides[0], scope)).union(self.proven_row(sides[1], scope)),
+            false => Learned::default(),
+        }
+    }
+
     fn proven_row(&self, expr: &Expr, scope: &Scope) -> Learned {
+        let by_field = matches!(
+            self.dialect,
+            SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
+        );
         match expr {
+            _ if !by_field => Learned::default(),
             Expr::Nested(inner) => self.proven_row(inner, scope),
             Expr::Tuple(items) => (items.iter()).fold(Learned::default(), |learned, item| {
                 learned.union(self.proven(item, scope))
@@ -718,6 +730,13 @@ impl<'a> Analyzer<'a> {
             }
         }
         learned.union(self.proven(first, scope))
+    }
+}
+
+fn is_row(expr: &Expr) -> bool {
+    match expr {
+        Expr::Nested(inner) => is_row(inner),
+        other => matches!(other, Expr::Tuple(_) | Expr::Subquery(_)),
     }
 }
 

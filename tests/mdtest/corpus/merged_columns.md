@@ -91,4 +91,67 @@ SELECT tag FROM pet WHERE (id, tag) NOT IN ((1, 'a'))
 
 SELECT tag FROM pet WHERE (id, tag) <> (1, 'a')
 -- columns: tag: str | None (TEXT)
+
+SELECT tag FROM pet, (SELECT ROW(2, NULL::text) AS r) x WHERE (id, tag) = x.r
+-- columns: tag: str | None (TEXT)
+
+SELECT p.nickname FROM person p, person q WHERE (p.id, p.nickname) IN (q, (1, 'k'))
+-- columns: nickname: str | None (TEXT)
+
+SELECT id FROM person FULL JOIN visit USING (id) WHERE visit.id IS NOT NULL GROUP BY ROLLUP (id)
+-- columns: id: int | None (BIGINT)
+
+SELECT id FROM person FULL JOIN visit USING (id) FULL JOIN (SELECT id FROM visit) c USING (id)
+-- columns: id: int (BIGINT)
+
+SELECT id FROM (SELECT id FROM person) p NATURAL FULL JOIN ((SELECT id FROM visit) v NATURAL FULL JOIN (SELECT id FROM pet) q)
+-- columns: id: int (BIGINT)
+
+SELECT tag FROM (SELECT tag FROM pet) a JOIN (SELECT tag FROM pet) b USING (tag) FULL JOIN (SELECT 'x' AS tag) c USING (tag)
+-- columns: tag: str (TEXT)
+
+SELECT a.n FROM pet AS a(i, n, o) NATURAL JOIN (SELECT note AS n FROM visit) b
+-- columns: n: str (TEXT)
+
+SELECT x.n FROM (SELECT tag FROM pet) a NATURAL JOIN (SELECT tag FROM pet) b, LATERAL (SELECT a.tag AS n) x
+-- columns: n: str (TEXT)
+
+SELECT (SELECT a.tag FROM (SELECT tag FROM pet) a LIMIT 1) AS tag FROM (SELECT tag FROM pet) a NATURAL JOIN (SELECT tag FROM pet) b
+-- columns: tag: str | None (TEXT)
+
+SELECT a.id FROM person a RIGHT JOIN visit b USING (id) WHERE EXISTS (SELECT 1 FROM pet z WHERE z.owner_id = id)
+-- columns: id: int | None (INT)
+
+SELECT x.n FROM person a FULL JOIN visit b USING (id), LATERAL (SELECT a.id AS n WHERE id = 4) x
+-- columns: n: int | None (INT)
+
+SELECT (SELECT id) AS id FROM person a FULL JOIN visit b USING (id)
+-- columns: id: int (BIGINT)
+
+SELECT xmin FROM (SELECT id FROM pet) p NATURAL JOIN person
+-- columns: xmin: str (XID)
+```
+
+## DuckDB compares rows as values
+
+There `NULL = NULL` holds inside a row, so a comparison proves nothing.
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+schema = "schema.sql"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE pet (id INT PRIMARY KEY, tag TEXT, owner_id INT);
+```
+
+```sql
+SELECT tag FROM pet WHERE (id, tag) = (2, NULL)
+-- columns: tag: str | None (TEXT)
+
+SELECT tag FROM pet WHERE (id, tag) IN ((2, 'a'))
+-- columns: tag: str | None (TEXT)
 ```
