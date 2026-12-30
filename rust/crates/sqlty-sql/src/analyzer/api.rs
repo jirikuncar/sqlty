@@ -7,6 +7,7 @@ use aho_corasick::AhoCorasick;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{visit_expressions, Expr, SetExpr, Statement, Value};
+use sqlparser::parser::ParserError;
 use sqlparser::tokenizer::{Location, Span};
 
 use crate::diagnostics::Rule;
@@ -23,8 +24,8 @@ use super::params::{
     conflicts, params_from, params_in, placeholder_hints, skipped, styles, Collector, Param, Read,
 };
 use super::preprocess::{
-    parse_input_renumbered, parse_placeholders, parse_query, parse_sql, too_deep, Renumbered,
-    TooDeep, MAX_DEPTH,
+    parse_input_renumbered, parse_query, parse_statements, parse_tokens, too_deep,
+    unread_statements, Renumbered, TooDeep, MAX_DEPTH,
 };
 use super::star_expand::star_columns;
 use super::subjects::Searched;
@@ -222,7 +223,7 @@ pub fn statement_ranges(sql: &str, dialect: &str) -> Vec<std::ops::Range<usize>>
 }
 
 /// Why `sql` does not parse in `dialect`, as sqlparser words it; `None` when it parses
-/// (empty SQL included).
+/// (empty SQL included) or no rule reads it.
 pub fn parse_error(sql: &str, dialect: &str) -> Option<String> {
     parse(sql, dialect).error()
 }
@@ -243,12 +244,14 @@ pub fn parse(sql: &str, dialect: &str) -> Parsed {
     let dialect = SqlDialect::from_name(dialect);
     let input = parser_input(sql, dialect).into_owned();
     let (read, renumbered) = parse_input_renumbered(input.text(), dialect);
+    let incomplete = read.as_ref().is_none_or(|read| read.incomplete);
     let (stmts, placeholders) = read.map_or((None, Vec::new()), |read| {
         (Some(read.stmts), read.placeholders)
     });
     Parsed {
         input,
         stmts,
+        incomplete,
         placeholders,
         dialect,
         as_written: renumbered.is_none(),
@@ -278,6 +281,7 @@ pub struct QueryAnalysis {
 pub struct Parsed {
     input: Input<'static>,
     stmts: Option<Vec<Statement>>,
+    incomplete: bool,
     placeholders: Vec<(Location, String)>,
     dialect: SqlDialect,
     as_written: bool,
@@ -287,26 +291,34 @@ pub struct Parsed {
 impl Parsed {
     /// [`parse_error`] of the query.
     pub fn error(&self) -> Option<String> {
-        if self.stmts.is_some() {
+        if !self.incomplete {
             return None;
         }
-        Some(match parse_sql(self.dialect, &self.input.source) {
-            Ok(stmts) => match too_deep(stmts) {
-                Some(TooDeep::Expressions) => {
-                    format!("expressions nest more than {MAX_DEPTH} levels deep")
-                }
-                Some(TooDeep::SetOperations) => {
-                    format!("a chain of more than {MAX_DEPTH} set operations")
-                }
-                None => "unsupported in this dialect".to_string(),
-            },
-            Err(err) => {
-                let text = err.to_string();
-                text.strip_prefix("sql parser error: ")
-                    .unwrap_or(&text)
-                    .to_string()
-            }
-        })
+        let worded = |err: ParserError| {
+            let text = err.to_string();
+            text.strip_prefix("sql parser error: ")
+                .unwrap_or(&text)
+                .to_string()
+        };
+        let statements = match unread_statements(self.dialect, &self.input.source) {
+            Ok(statements) => statements,
+            Err(err) => return Some(worded(err)),
+        };
+        let reason =
+            statements
+                .into_iter()
+                .find_map(|tokens| match parse_tokens(self.dialect, tokens) {
+                    Ok(stmts) => Some(match too_deep(stmts)? {
+                        TooDeep::Expressions => {
+                            format!("expressions nest more than {MAX_DEPTH} levels deep")
+                        }
+                        TooDeep::SetOperations => {
+                            format!("a chain of more than {MAX_DEPTH} set operations")
+                        }
+                    }),
+                    Err(err) => Some(worded(err)),
+                });
+        Some(reason.unwrap_or_else(|| "unsupported in this dialect".to_string()))
     }
 
     /// [`returns_rows`] of the query.
@@ -932,7 +944,7 @@ pub(super) fn params_of(
                 #[cfg(test)]
                 PARSED.with(|count| count.set(count.get() + 1));
                 let input = parser_input(&rewritten.text, dialect);
-                let read = parse_placeholders(input.text(), dialect)?;
+                let read = parse_statements(input.text(), dialect)?;
                 let stmt = read.stmts.into_iter().next()?;
                 Some((stmt, read.placeholders, rewritten.names))
             };
