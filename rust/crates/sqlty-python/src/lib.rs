@@ -77,6 +77,7 @@ pub mod parse;
 pub mod project;
 pub mod queries;
 pub mod report;
+pub(crate) mod returned;
 pub mod rewriter;
 pub mod row_types;
 #[allow(missing_docs)]

@@ -22,6 +22,49 @@ fn parse_errors_say_why() {
 }
 
 #[test]
+fn each_statement_of_a_string_is_read() {
+    let owned = "ALTER SEQUENCE s OWNED BY t.id";
+    let deep = format!("SELECT 1; SELECT 1{}; {owned}", " + 1".repeat(1100));
+    for (sql, dialect, reason) in [
+        (&*format!("SELECT 1; {owned}"), "postgres", ""),
+        (&*format!("{owned}; SELECT 1"), "postgres", ""),
+        (&*format!("SELECT ?; {owned}"), "postgres", ""),
+        (
+            "CREATE FUNCTION f(a int) RETURNS int ROWS 1 AS $$ $$",
+            "postgres",
+            "",
+        ),
+        ("SELECT (1; 2)", "postgres", "Expected"),
+        ("SELECT 1; SELEC 1", "mysql", "found: SELEC"),
+        ("CREATE TABLE t SELECT 1 1", "mysql", "found: 1"),
+        ("ANALYZE FORMAT=JSON SELECT 1", "mariadb", "found: "),
+        ("ALTER TABLE t DISCARD TABLESPACE", "mysql", ""),
+        ("SELECT 1; SELEC ?", "postgres", "found: SELEC"),
+        ("SELECT ?; SELEC 1", "postgres", "found: SELEC"),
+        ("SELECT 1; SELECT ?; SELEC ?", "postgres", "found: SELEC"),
+        ("SELECT a ? 'b'; SELEC 1", "postgres", "found: SELEC"),
+        ("CREATE VIEW v AS (SELECT 1 1)", "postgres", "found: 1"),
+        ("SELECT 'a '\n'b' 'c'", "postgres", "found: 'c'"),
+        (&*deep, "postgres", "nest"),
+    ] {
+        let error = analyzer::parse_error(sql, dialect).unwrap_or_default();
+        assert!(error.contains(reason), "{sql}: {error}");
+        assert_eq!(error.is_empty(), reason.is_empty(), "{sql}: {error}");
+    }
+}
+
+#[test]
+fn literals_on_two_lines_are_one() {
+    for (sql, columns) in [
+        ("SELECT 'a '\n'b'", 1),
+        ("SELECT 'a ' -- c\n \t'b'\n'c', 1", 2),
+    ] {
+        let read = analyzer::analyze_query(sql, "postgres", None).0;
+        assert_eq!(read.map(|read| read.len()), Some(columns), "{sql}");
+    }
+}
+
+#[test]
 fn a_long_chain_of_set_operations_is_refused_without_overflowing() {
     let chain = vec!["SELECT 1"; 50_000].join(" UNION ");
     let (columns, params) = analyzer::analyze_query(&chain, "postgres", None);
@@ -117,6 +160,31 @@ fn an_entry_types_a_long_chain_of_foreign_keys() {
     let schema = analyzer::load_schema_with_overrides(&tables, "postgres", overrides).0;
     let found = analyzer::infer_type("--sql\nSELECT id FROM t1999", "postgres", Some(&schema));
     assert_eq!(found.as_deref(), Some("tuple[app.Id]"));
+}
+
+#[test]
+fn an_entry_types_a_long_chain_of_referenced_columns() {
+    let types = [("t1999.a".to_string(), "app.Id".to_string())];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
+    let tables: String = (1..2000)
+        .map(|n| format!("CREATE TABLE t{n} (a INT REFERENCES t{} (a));", n - 1))
+        .rev()
+        .chain(["CREATE TABLE t0 (a INT NOT NULL);".to_string()])
+        .collect();
+    let schema = analyzer::load_schema_with_overrides(&tables, "postgres", overrides).0;
+    let found = analyzer::infer_type("--sql\nSELECT a FROM t0", "postgres", Some(&schema));
+    assert_eq!(found.as_deref(), Some("tuple[app.Id]"));
+}
+
+#[test]
+fn an_entry_types_nothing_through_a_table_the_schema_lacks() {
+    let types = [("a.x".to_string(), "app.Id".to_string())];
+    let overrides = TypeOverrides::new(&types, "postgres").unwrap_or_else(|e| panic!("{e}"));
+    let tables = "CREATE TABLE a (x INT NOT NULL REFERENCES gone (id));
+        CREATE TABLE b (y INT NOT NULL REFERENCES missing (id));";
+    let schema = analyzer::load_schema_with_overrides(tables, "postgres", overrides).0;
+    let found = analyzer::infer_type("--sql\nSELECT x, y FROM a, b", "postgres", Some(&schema));
+    assert_eq!(found.as_deref(), Some("tuple[app.Id, int]"));
 }
 
 #[test]

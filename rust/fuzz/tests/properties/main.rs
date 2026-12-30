@@ -16,6 +16,7 @@ mod fragments;
 mod indexes;
 mod input;
 mod json_types;
+mod linked_types;
 mod migrations;
 mod newtypes;
 mod params;

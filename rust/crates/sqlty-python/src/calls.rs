@@ -19,6 +19,7 @@ use crate::arg_types::ArgTypes;
 use crate::compose::{self, Declared, Rendered};
 use crate::facts::ModuleFacts;
 use crate::helpers::{mentions, region};
+use crate::returned::Returned;
 use crate::scopes::{dotted, Key, Lines, Node, Param, Scan, Scope};
 use crate::suppress::blank;
 use crate::types::info::Dict;
@@ -43,6 +44,7 @@ pub struct Call<'a> {
     pub query: Option<String>,
     /// The row type the call names.
     pub row: Option<&'a Expr>,
+    pub(crate) returned: Returned,
     /// The arguments for the placeholders, `None` when not spelled out.
     pub params: Option<Vec<Param>>,
     pub end_line: Option<usize>,
@@ -314,6 +316,7 @@ pub fn helper_calls_in<'a, 't>(
             variants: built.variants,
             declared: built.declared,
             row: argument(helper, call, helper.row.as_deref()),
+            returned: helper.returned.clone(),
             params: call_params(helper, call, stack, types),
             end_line: Some(lines.line(call.end().to_usize().saturating_sub(1))),
             driver: None,

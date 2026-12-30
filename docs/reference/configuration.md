@@ -568,6 +568,13 @@ every foreign key to it:
 `SELECT customer_id FROM orders` is then `SQL[tuple[app.ids.CustomerId]]`, and `CustomerId` is
 reported on any other column, such as `products.id`.
 
+It works from the other end too: `"orders.customer_id" = "app.ids.CustomerId"` also types
+`customers.id` and every other foreign key to it, unless an entry already reaches them. Where
+two entries reach the same column, the first in the file wins, and an entry of a database or of a
+file that extends another comes before those it adds to. A column that is alone its
+table's primary key keeps its type to itself: `"employees.id"` does not type the `persons.id` it
+references. Without a foreign key, give each column an entry; several can name one type.
+
 `ARRAY = "list"` types every array column as a list of its element's type, with
 the element's own override: in SQLite, where an ORM decodes the JSON text it
 stores, `INT[]` and `ARRAY_DATE` become `list[int]` and `list[datetime.date]`

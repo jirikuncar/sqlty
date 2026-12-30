@@ -143,12 +143,44 @@ A row type MUST be checked against the query's columns: count, order or names, t
 nullability, `Literal` values and JSON shapes, by the Row type rules
 ([diagnostics.md](../diagnostics.md)). Types the driver returns are compared with the
 widening a type checker allows (`int` for `float`); Pydantic rows with their lax input
-types.
-Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
+types. A field is checked by its declared type alone: a Pydantic validator, in `Annotated` or as
+a method, MUST NOT change what is reported, whether or not it converts the column first.
+Verified by: tests/mdtest/check/type_annotation.md, tests/mdtest/check/pydantic_lax.md, tests/mdtest/check/pydantic_validators.md, tests/mdtest/check/literals.md, tests/mdtest/check/json_shapes.md
+
+r[hosts.python.sql.driver-classes]
+A column a driver loads as a class of its own (`driver = "psycopg"`: `Range`, `Multirange`;
+`"asyncpg"`: `Range`, `BitString` and the geometric classes) MUST be `column-type-mismatch` for a
+field or a one-column row type of another known type, as any other column is. The class fits
+`object`, `Any` and itself; one its driver definition lists as a tuple (`asyncpg.Point`) fits
+`tuple`, and one it lists as a tuple or a sequence (`Multirange`) also the `list`, `tuple`, `set`
+or `frozenset` of a Pydantic model that is not strict. A range is neither. A field annotated with a class of the
+driver stays undecided: its element type and a missing `| None` are not reported. So does a
+column `[types]` ties to a `NewType` of such a class, whose supertype is not read. A class
+`[types]` names that no driver loads is unknown, so nothing is reported for it. Go and
+TypeScript drivers name no type for these columns, so this holds for Python only.
+Verified by: tests/mdtest/postgres/psycopg_ranges.md, tests/mdtest/postgres/asyncpg_types.md
+
+r[hosts.python.sql.helper-none]
+A one-column row type of a query helper MUST admit NULL when the helper returns it with `None`:
+the type variable of its row parameter (`type[T]`) is a member of a union with `None` in the
+return annotation, as in `T | None`, `Optional[T]`, `Awaitable[T | None]` or `list[T | None]`,
+wherever it is quoted. A type alias (`r[hosts.python.types.static]`), its own or imported from a
+checked module, MUST count as the type it names, its type parameters being those of
+`type Maybe[T] = ...` or the `TypeVar`s its module defines, in the order `Maybe = Optional[U]`
+names them; the default of a parameter and an alias with a `*Ts` or `**P` parameter are not read.
+An annotation of more than 1,000 parts, aliases and each character of a quoted part included, is
+read up to there.
+A `None` beside a type that holds `T` (`list[T] | None`), an item of a `tuple[...]` row and a
+field of a row class keep their check, as does a helper whose definition is not read. Of an
+`@overload`ed helper, every overload that takes the row type MUST return it with `None`; the
+implementation counts only without overloads. SQLTy cannot tell a helper that returns `None` for
+a missing row and raises on a NULL value from one that returns `None` for both, so neither is
+reported. Go and TypeScript have no such helpers.
+Verified by: tests/mdtest/nullability/optional_helpers.md
 
 r[hosts.python.sql.tied-newtypes]
 A `NewType` that a `table.column` entry of `[types]` names is tied to the columns that take
-that entry (`r[config.types.foreign-keys]`): an item of a `SQL[tuple[...]]` or a field of a row
+that entry (`r[config.types.foreign-keys]`, `r[config.types.referenced]`): an item of a `SQL[tuple[...]]` or a field of a row
 class of that `NewType` MUST be accepted for those columns and for expressions that keep their
 type, and reported for any other column whose type is known (`narrow-type`,
 `column-type-mismatch`). The `NewType` is the one the name resolves to in the module or the
@@ -156,7 +188,8 @@ checked modules, whichever path or alias either side names it by, and a fix or `
 module that defines it MUST write its bare name and import nothing. A tuple item of a `NewType` no entry
 names is `narrow-type`; a row class field of one is checked as its supertype, but does not fit a
 tied column. A field or an argument of any other type MUST be checked against a tied column as
-against the supertype, so tying a column loses no report. A name is resolved only when the text does not already match,
+against the supertype, so tying a column loses no report, except where the supertype is a
+class SQLTy does not read (`r[hosts.python.sql.driver-classes]`). A name is resolved only when the text does not already match,
 once per module.
 Verified by: tests/mdtest/check/tied_newtypes.md
 

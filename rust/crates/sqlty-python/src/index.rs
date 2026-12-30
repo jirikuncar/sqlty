@@ -9,15 +9,16 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use rayon::prelude::*;
 use regex::Regex;
-use ruff_python_ast::{Expr, StmtFunctionDef};
+use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
 use sqlty_sql::analyzer::TypeOverrides;
 use sqlty_sql::{pattern, Pattern, Words};
 
 use crate::frozen::Table;
 use crate::helper_defs::{
-    definitions, helper, index_functions, parameter_names, rank, Helper, Kind,
+    definitions, helper, index_functions, parameter_names, rank, returned, Helper, Kind,
 };
 pub use crate::imports::{imports_of, module_of, Functions, Targets};
+use crate::returned::Returned;
 use crate::types::extract::extract_type_definitions;
 use crate::types::info::{Dict, TypeInfo};
 use crate::types::pydantic::Known;
@@ -295,15 +296,20 @@ impl Builder {
         if let Some(tree) = self.tree.take() {
             self.added.clone_from(&tree.sources);
         }
+        if !found.is_empty() {
+            let known = self.helpers_mut(module.to_string());
+            for (name, helper) in found.iter() {
+                known.insert(
+                    name,
+                    Helper {
+                        returned: helper.returned.clone().defined_in(&source),
+                        ..helper.clone()
+                    },
+                );
+            }
+        }
         self.added.insert(Arc::from(module), source);
-        if found.is_empty() {
-            return false;
-        }
-        let known = self.helpers_mut(module.to_string());
-        for (name, helper) in found.iter() {
-            known.insert(name, helper.clone());
-        }
-        true
+        !found.is_empty()
     }
 
     /// `HelperIndex.register`: `import_path` (`pkg.mod.func` or `pkg.mod.Class.method`) as
@@ -345,6 +351,7 @@ impl Builder {
                     keywords: keywords.clone(),
                     query: query.to_string(),
                     row: row.map(str::to_string),
+                    returned: Returned::default(),
                     kind: Kind::Function,
                     params: None,
                     rest: None,
@@ -372,21 +379,28 @@ impl Builder {
             None => self.module_source(parts, roots)?,
         };
         let wanted: Vec<&str> = [Some(query), row].into_iter().flatten().collect();
-        let found = definitions(&source)
+        let named: Vec<_> = definitions(&source)
             .into_iter()
             .filter(|(known, _, _)| known == name)
-            .min_by_key(|(_, function, _)| {
-                let names = parameter_names(function);
-                rank(function, wanted.iter().all(|name| names.contains(*name)))
-            });
+            .collect();
+        let found = named.iter().min_by_key(|(_, function, _)| {
+            let names = parameter_names(function);
+            rank(function, wanted.iter().all(|name| names.contains(*name)))
+        });
         if let Some((_, function, kind)) = found {
-            return Some(helper(
+            let functions: Vec<_> = named.iter().map(|(_, function, _)| *function).collect();
+            let found = helper(
                 name.to_string(),
                 function,
-                kind,
+                *kind,
                 query.to_string(),
                 row.map(str::to_string),
-            ));
+            );
+            return Some(Helper {
+                returned: returned(&functions, row)
+                    .defined_in(&Arc::new(Module::parsed(Arc::clone(&source)))),
+                ..found
+            });
         }
         if depth > 8 {
             return None;
@@ -882,5 +896,10 @@ impl Index for Tree {
     fn type_alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Expr)> {
         let (module, name) = target(source, dotted)?;
         self.value(&module, &name, Source::type_alias, 0)
+    }
+
+    fn alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Stmt)> {
+        let (module, name) = target(source, dotted)?;
+        self.value(&module, &name, Source::alias, 0)
     }
 }

@@ -244,6 +244,38 @@ impl Source {
         type_alias(self.body().get(at)?, &self.aliases).map(|(_, value)| value)
     }
 
+    pub(crate) fn alias(&self, name: &str) -> Option<&Stmt> {
+        match *self.local().get(name)? {
+            Local::Alias(at) | Local::Generic(at) => self.body().get(at),
+            Local::NewType(_) | Local::Class(_) => None,
+        }
+    }
+
+    pub(crate) fn alias_value<'s>(
+        &'s self,
+        alias: &'s Stmt,
+    ) -> Option<(Option<Vec<String>>, &'s Expr)> {
+        let generic = (alias.as_type_alias_stmt())
+            .and_then(|node| Some((node.type_params.as_deref()?, &node.value)));
+        if let Some((params, value)) = generic {
+            let names: Option<Vec<String>> = (params.iter())
+                .map(|param| Some(param.as_type_var()?.name.to_string()))
+                .collect();
+            return Some((Some(names?), value));
+        }
+        let value = match alias {
+            Stmt::Assign(node) => &node.value,
+            Stmt::AnnAssign(node) => node.value.as_ref()?,
+            _ => &alias.as_type_alias_stmt()?.value,
+        };
+        Some((None, value))
+    }
+
+    pub(crate) fn is_type_var(&self, name: &str) -> bool {
+        (self.constant(name).and_then(Expr::as_call_expr))
+            .is_some_and(|call| is_name(&call.func, "TypeVar", &self.aliases))
+    }
+
     /// The `typing` member `expr` names, if any.
     pub fn typing_name<'e>(&'e self, expr: &'e Expr) -> Option<&'e str> {
         match expr {
@@ -326,6 +358,8 @@ pub trait Index: Send + Sync {
     /// The type the alias `NAME` or `module.NAME` that `source` imports from a checked
     /// module declares, with the source it is an expression of.
     fn type_alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Expr)>;
+    /// The statement of that alias, generic ones included.
+    fn alias(&self, source: &Source, dotted: &str) -> Option<(&Source, &Stmt)>;
 }
 
 #[derive(Default)]
@@ -506,6 +540,7 @@ fn plain_class(node: &StmtClassDef, aliases: &TypingAliases) -> bool {
 #[derive(Clone, Copy)]
 enum Local {
     Alias(usize),
+    Generic(usize),
     NewType(usize),
     Class(usize),
 }
@@ -520,6 +555,10 @@ fn module_types(body: &[Stmt], aliases: &TypingAliases, imports: &Table) -> Hash
                 found.insert(node.name.to_string(), Local::Class(index));
             }
         }
+        let generic = (stmt.as_type_alias_stmt())
+            .filter(|node| node.type_params.is_some())
+            .and_then(|node| node.name.as_name_expr());
+        found.extend(generic.map(|name| (name.id.to_string(), Local::Generic(index))));
     }
     let bound = bound_names(body);
     let once = |name: &str| bound.get(name) == Some(&1);
@@ -669,6 +708,7 @@ impl<S: std::ops::Deref<Target = Source>> Names for ModuleTypes<S> {
                 let (_, value) = type_alias(&body[index], &self.source.aliases)?;
                 Some(Found::Alias(value, text, &self.aliases))
             }
+            Some((Local::Generic(_), _)) => None,
             None => {
                 if self.source.bound(name.split('.').next().unwrap_or(name)) > 1 {
                     return None;

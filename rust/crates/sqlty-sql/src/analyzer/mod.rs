@@ -63,6 +63,7 @@ mod params;
 mod pg_record_functions;
 mod preprocess;
 mod query;
+mod reads;
 mod references;
 mod registry;
 mod rejected_clauses;

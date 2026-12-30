@@ -736,6 +736,42 @@ fn reads_max_query_variants_with_preview() {
 }
 
 #[test]
+fn the_entry_nearest_a_file_types_a_shared_column() {
+    let mut workspace = opened(&[
+        (
+            "/repo/base/sqlty.toml",
+            "schema = \"schema.sql\"\n[types]\n\"b.a_id\" = \"app.Base\"\n\"b.other\" = \"app.O\"\n",
+        ),
+        (
+            "/repo/base/schema.sql",
+            "CREATE TABLE a (id INT PRIMARY KEY); CREATE TABLE b (a_id INT REFERENCES a, other INT);\n\
+             CREATE TABLE c (a_id INT REFERENCES a);",
+        ),
+        (
+            "/repo/sqlty.toml",
+            "extend = \"base/sqlty.toml\"\n[types]\n\"c.a_id\" = \"app.Child\"\n\
+             [databases.logs]\ninclude = [\"logs\"]\ntypes = { \"b.a_id\" = \"app.Logs\" }\n",
+        ),
+    ]);
+    let mut typed = |path: &str| {
+        let sql = "-- name: q\nSELECT a.id, b.other FROM a, b;\n";
+        workspace.query_types(Path::new(path), sql).expect("types")
+    };
+    assert_eq!(
+        typed("/repo/base/q.sql"),
+        ["q() -> tuple[app.Base, app.O | None]"]
+    );
+    assert_eq!(
+        typed("/repo/q.sql"),
+        ["q() -> tuple[app.Child, app.O | None]"]
+    );
+    assert_eq!(
+        typed("/repo/logs/q.sql"),
+        ["q() -> tuple[app.Logs, app.O | None]"]
+    );
+}
+
+#[test]
 fn warns_about_a_schema_too_large_to_load() {
     let columns: Vec<String> = (0..=4096).map(|i| format!("c{i} int")).collect();
     let schema = format!("CREATE TABLE wide ({});", columns.join(", "));
@@ -1654,6 +1690,29 @@ fn an_edit_keeps_the_helpers_of_other_modules_until_a_helper_changes() {
     assert_eq!(check(usage, call), ["unknown-column"]);
     assert!(check(db, "def run(query: str) -> None: ...\n").is_empty());
     assert!(check(usage, call).is_empty());
+}
+
+#[test]
+fn an_edit_of_an_alias_reaches_the_helpers_that_return_it() {
+    let mut workspace = opened(&[
+        ("/repo/pyproject.toml", "[tool.sqlty]\nschema = \"schema.sql\"\n"),
+        ("/repo/schema.sql", "CREATE TABLE users (nickname TEXT);"),
+        (
+            "/repo/db.py",
+            "from typing import Annotated, LiteralString\nfrom sqlty import SQL\nfrom aliases import Maybe\n\ndef fetch[T](query: Annotated[LiteralString, SQL], form: type[T]) -> Maybe[T]: ...\n",
+        ),
+    ]);
+    let call = "from db import fetch\n\nfetch(\"SELECT nickname FROM users\", str)\n";
+    for (alias, reported) in [
+        ("T | None", Vec::new()),
+        ("list[T]", vec!["nullable-mismatch"]),
+        ("T | None", Vec::new()),
+    ] {
+        let alias = format!("type Maybe[T] = {alias}\n");
+        workspace.update(Path::new("/repo/aliases.py"), &alias);
+        let found = workspace.check(Path::new("/repo/use.py"), call);
+        assert_eq!(rules(&found.expect("checks")), reported);
+    }
 }
 
 #[test]

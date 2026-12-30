@@ -73,6 +73,27 @@ Fields typed `Any` or `object`, and fields whose annotation SQLTy cannot resolve
 not reported. A column whose nullability is unknown, such as `id::INTEGER` with no
 schema, is never reported: SQLTy only reports what the schema or the query proves.
 
+A [query helper](../../guide/helpers.md) that returns `T | None` hands a NULL value to its caller as
+`None`, so a one-column row type such as `int` is not reported there. This also holds for a
+helper that returns `None` only for a missing row and raises on a NULL value: its signature
+does not tell them apart.
+
+```python
+from typing import Annotated, LiteralString
+
+from sqlty import SQL
+
+
+def fetch_value[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> T | None: ...
+def fetch_values[T](query: Annotated[LiteralString, SQL], form: type[T], /) -> list[T]: ...
+
+
+longest = fetch_value("SELECT max(length(name)) FROM users", int)
+
+# error: [nullable-mismatch] "row type is int but query column 'max' can be NULL"
+longest = fetch_values("SELECT max(length(name)) FROM users", int)
+```
+
 ## Configuration
 
 A field annotated `T | None` is accepted for a column that cannot be NULL; only

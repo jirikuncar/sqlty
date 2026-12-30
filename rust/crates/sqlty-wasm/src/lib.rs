@@ -367,7 +367,8 @@ pub fn run(request: &str) -> String {
         #[expect(clippy::panic, reason = "the request asks for it")]
         std::panic::panic_any(message);
     }
-    settings.types.extend(
+    settings.types.splice(
+        0..0,
         request
             .asked
             .typescript
@@ -631,11 +632,11 @@ fn resolved(table: &serde_json::Map<String, Value>) -> Settings {
             .collect::<Vec<_>>()
     };
     let dialect = text("dialect");
-    let mut types = match text("driver") {
-        Some(driver) => config::driver_types(&driver, dialect.as_deref().unwrap_or("postgres")),
-        None => Vec::new(),
-    };
-    types.extend(pairs("types"));
+    let mut types = pairs("types");
+    if let Some(driver) = text("driver") {
+        let dialect = dialect.as_deref().unwrap_or("postgres");
+        types.extend(config::driver_types(&driver, dialect));
+    }
     let configured = ["deprecated-columns", "tenancy"]
         .into_iter()
         .filter_map(|key| {
@@ -910,28 +911,25 @@ pub fn query(
             })
         })
     };
-    if let Some(error) = parsed.error() {
-        let found = diagnostic(
-            Rule::UnparsedQuery,
-            format!("query does not parse: {error}"),
-            0..sql.len(),
-            None,
-        );
-        return json!({"returns_rows": true, "columns": null, "params": [], "diagnostics": found.into_iter().collect::<Vec<_>>(), "dialect": named});
-    }
+    let unparsed = parsed.error().and_then(|error| {
+        let message = format!("query does not parse: {error}");
+        diagnostic(Rule::UnparsedQuery, message, 0..sql.len(), None)
+    });
     let analysis = parsed.analyze_with_params(sql, schema);
     let (columns, mut found) = (analysis.columns, analysis.diagnostics);
     let params = analysis.params.unwrap_or_default();
     found.extend(param_conflicts(&params, parsed.dialect()));
     found.extend(parsed.version_gaps(analyzer::database_name(sql), full));
-    let mut diagnostics: Vec<Value> = found
-        .into_iter()
-        .filter(|found| !found.shadowed_by.is_some_and(|rule| rules.is_enabled(rule)))
-        .filter_map(|found| {
-            let span = found.span.unwrap_or(0..sql.len());
-            diagnostic(found.rule, found.message, span, found.replacement)
-        })
-        .collect();
+    let mut diagnostics: Vec<Value> = unparsed.into_iter().collect();
+    diagnostics.extend(
+        found
+            .into_iter()
+            .filter(|found| !found.shadowed_by.is_some_and(|rule| rules.is_enabled(rule)))
+            .filter_map(|found| {
+                let span = found.span.unwrap_or(0..sql.len());
+                diagnostic(found.rule, found.message, span, found.replacement)
+            }),
+    );
     let postgres = matches!(routed.parse(), Ok(analyzer::SqlDialect::Postgres(_)));
     for (param, sent) in params.iter().zip(values) {
         if let Some(message) = sent

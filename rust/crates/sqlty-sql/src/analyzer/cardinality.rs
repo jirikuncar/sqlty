@@ -1,20 +1,23 @@
-use std::collections::{HashMap, HashSet};
+use std::cell::LazyCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use sqlparser::ast::{
-    BinaryOperator, Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator,
-    LimitClause, ObjectName, OnConflictAction, OnInsert, Query, Select, SelectItem, SetExpr,
-    SqliteOnConflict, Statement, TableFactor, TableWithJoins, Value,
+    Expr, FromTable, GroupByExpr, Ident, Insert, JoinConstraint, JoinOperator, LimitClause,
+    ObjectName, OnConflictAction, OnInsert, Query, Select, SelectItem, SetExpr, SqliteOnConflict,
+    Statement, TableFactor, TableWithJoins, Value,
 };
 
-use super::ast::{conjuncts, strip};
+use super::ast::{conjuncts, equalities, strip};
 use super::context::Analyzer;
 use super::dml::dml_scope;
-use super::fanout::{join_conditions, pins};
+use super::fanout::{columns_in, inner_ons, join_conditions, pins};
 use super::grouping::has_aggregate;
-use super::sources::{merged_columns, relations, table_source, Scope, Source};
+use super::query::order_keys;
+use super::sources::{merged_columns, relations, table_source, Scope, Source, Table};
 use super::{Inferred, SqlDialect};
 use crate::catalog::fold;
+use crate::diagnostics::Diagnostics;
 
 /// How many rows a statement returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +66,42 @@ pub(super) struct Using<'q> {
     pub(super) limits: Range<usize>,
 }
 
+pub(super) struct Side {
+    pub(super) reads: Vec<usize>,
+    pub(super) node: usize,
+}
+
+pub(super) struct Tie {
+    pub(super) side: usize,
+    pub(super) key: Option<Vec<String>>,
+    pub(super) tables: Vec<usize>,
+    pub(super) is_list: bool,
+}
+
+struct Tied {
+    key: Option<Vec<usize>>,
+    tables: Vec<usize>,
+    is_list: bool,
+}
+
+type Equated = BTreeSet<(usize, String)>;
+
 type Scoped<'a> = fn(&Analyzer<'a>, &Select) -> Inferred<Option<(Analyzer<'a>, Scope)>>;
+
+fn inner_conjuncts(select: &Select) -> impl Iterator<Item = &Expr> {
+    let ons = inner_ons(&select.from).into_iter().map(|(_, on)| on);
+    ons.chain(&select.selection).flat_map(conjuncts)
+}
+
+fn keyed_tables(columns: &Equated, keys: &[Option<Vec<Vec<String>>>]) -> Vec<usize> {
+    let nodes: BTreeSet<usize> = columns.iter().map(|(node, _)| *node).collect();
+    let is_keyed = |&node: &usize| {
+        let is_equated = |name: &String| columns.contains(&(node, name.clone()));
+        let mut keys = keys.get(node).into_iter().flatten().flatten();
+        keys.any(|key| key.iter().all(is_equated))
+    };
+    nodes.into_iter().filter(is_keyed).collect()
+}
 
 impl<'a> Analyzer<'a> {
     pub(super) fn statement_rows(&self, stmt: &Statement) -> Inferred<Rows> {
@@ -95,6 +133,214 @@ impl<'a> Analyzer<'a> {
             )
     }
 
+    pub(super) fn one_row_sides(&self, from: &[TableWithJoins], scope: &Scope) -> Vec<Side> {
+        let inside = LazyCell::new(|| {
+            let mut inside = self.correlated(scope);
+            inside.diag = Diagnostics::default();
+            inside
+        });
+        let sides = scope.iter().zip(relations(from)).enumerate();
+        sides
+            .filter_map(|(at, (source, factor))| {
+                let single = self.virtuals.is_single(source.table.named()?);
+                let reads = match factor {
+                    TableFactor::Derived {
+                        lateral: true,
+                        subquery,
+                        ..
+                    } => (single || inside.one_row_inside(subquery))
+                        .then(|| inside.read_by(subquery, scope).before(at)),
+                    _ => single.then(Vec::new),
+                };
+                Some(Side {
+                    reads: reads?,
+                    node: at,
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn ties(
+        &self,
+        from: &[TableWithJoins],
+        scope: &Scope,
+        keys: &[Option<Vec<Vec<String>>>],
+        one: &impl Fn(usize, usize) -> bool,
+    ) -> Vec<Tie> {
+        let is_lateral =
+            |factor: &TableFactor| matches!(factor, TableFactor::Derived { lateral: true, .. });
+        if !relations(from).any(is_lateral) {
+            return Vec::new();
+        }
+        let mut inside = self.correlated(scope);
+        inside.diag = Diagnostics::default();
+        let mut keys: Vec<_> = (relations(from).zip(keys))
+            .map(|(factor, keys)| (!is_lateral(factor)).then(|| keys.clone()).flatten())
+            .collect();
+        let sides = scope.iter().zip(relations(from)).enumerate();
+        sides
+            .filter_map(|(side, (source, factor))| {
+                let columns = self.virtual_columns(source.table.named()?)?;
+                let TableFactor::Derived {
+                    lateral: true,
+                    subquery,
+                    ..
+                } = factor
+                else {
+                    return None;
+                };
+                let Tied {
+                    key,
+                    tables,
+                    is_list,
+                } = inside.tied(subquery, scope, keys.get(..side)?)?;
+                let follows = |read: &usize| tables.iter().any(|&at| at == *read || one(at, *read));
+                if !(inside.read_by(subquery, scope).before(side).iter()).all(follows) {
+                    return None;
+                }
+                let name = |at: usize| Some(columns.get(at)?.name.clone());
+                let key: Option<Vec<_>> = key.and_then(|key| key.into_iter().map(name).collect());
+                *keys.get_mut(side)? = key.clone().map(|key| vec![key]);
+                Some(Tie {
+                    side,
+                    key,
+                    tables,
+                    is_list,
+                })
+            })
+            .collect()
+    }
+
+    fn tied(
+        &self,
+        subquery: &Query,
+        scope: &Scope,
+        keys: &[Option<Vec<Vec<String>>>],
+    ) -> Option<Tied> {
+        let SetExpr::Select(select) = subquery.body.as_ref() else {
+            return None;
+        };
+        let ungrouped = GroupByExpr::Expressions(Vec::new(), Vec::new());
+        if subquery.with.is_some() || select.distinct.is_some() || select.group_by != ungrouped {
+            return None;
+        }
+        let mut order = order_keys(subquery).into_iter();
+        if self.set_returning_items(&select.projection) > 0
+            || order.any(|key| self.calls_set_returning(key))
+        {
+            return None;
+        }
+        let (analyzer, inner) = self.inside_scope(select)?;
+        if inner.iter().any(|source| source.table == Table::OneRow) {
+            return None;
+        }
+        let equated = analyzer.equated_outside(select, &inner, scope);
+        let tied: Vec<_> = (equated.iter())
+            .map(|(&node, columns)| (node, keyed_tables(columns, keys)))
+            .filter(|(_, tables)| !tables.is_empty())
+            .collect();
+        let nodes = tied.iter().map(|(node, _)| *node);
+        let (node, key) = analyzer.selected_key(select, &inner, nodes).unzip();
+        let (_, tables) = (tied.into_iter()).find(|(tied, _)| node.is_none_or(|at| at == *tied))?;
+        let fixed = Pins {
+            fixed: analyzer.fixed_outside(select, &inner),
+            follows: Vec::new(),
+        };
+        Some(Tied {
+            key,
+            tables,
+            is_list: analyzer.pinned(select, &[], &inner, fixed) == Rows::Many,
+        })
+    }
+
+    fn fixed_outside(&self, select: &Select, inner: &Scope) -> Vec<(usize, String)> {
+        let reads_inner = |value: &Expr| {
+            let mut read = Vec::new();
+            columns_in(value, &mut read);
+            read.iter()
+                .any(|column| self.column_of(column, inner).is_some())
+        };
+        let fixed = |(left, right): (&Expr, &Expr)| match (reads_inner(left), reads_inner(right)) {
+            (true, false) => self.key_column(left, inner),
+            (false, true) => self.key_column(right, inner),
+            _ => None,
+        };
+        let conjuncts = inner_conjuncts(select);
+        conjuncts.flat_map(equalities).filter_map(fixed).collect()
+    }
+
+    fn selected_key(
+        &self,
+        select: &Select,
+        scope: &Scope,
+        mut nodes: impl Iterator<Item = usize>,
+    ) -> Option<(usize, Vec<usize>)> {
+        let selected = self.selected_columns(select, scope)?;
+        let (node, key) = nodes.find_map(|node| {
+            let own = self.source_keys(scope.get(node)?)?;
+            let is_selected = |key: &Vec<String>| {
+                !key.is_empty()
+                    && (key.iter()).all(|name| selected.contains_key(&(node, name.clone())))
+            };
+            Some((node, own.into_iter().find(is_selected)?))
+        })?;
+        let fixed: Vec<_> = key.into_iter().map(|name| (node, name)).collect();
+        let positions = (fixed.iter())
+            .filter_map(|column| selected.get(column).copied())
+            .collect();
+        let pins = Pins {
+            fixed,
+            follows: Vec::new(),
+        };
+        let rows = self.pinned(select, &[], scope, pins);
+        (rows == Rows::AtMostOne).then_some((node, positions))
+    }
+
+    fn selected_columns(
+        &self,
+        select: &Select,
+        scope: &Scope,
+    ) -> Option<BTreeMap<(usize, String), usize>> {
+        let mut selected = BTreeMap::new();
+        for (at, item) in select.projection.iter().enumerate() {
+            let (SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }) = item
+            else {
+                return None;
+            };
+            if let Some(column) = self.key_column(expr, scope) {
+                selected.entry(column).or_insert(at);
+            }
+        }
+        Some(selected)
+    }
+
+    fn equated_outside(
+        &self,
+        select: &Select,
+        inner: &Scope,
+        scope: &Scope,
+    ) -> BTreeMap<usize, Equated> {
+        let own = |expr: &Expr| self.column_of(expr, inner).map(|(at, _)| at);
+        let equated = |(left, right): (&Expr, &Expr)| match (own(left), own(right)) {
+            (Some(at), None) => Some((at, self.column_of(right, scope)?)),
+            (None, Some(at)) => Some((at, self.column_of(left, scope)?)),
+            _ => None,
+        };
+        let mut columns: BTreeMap<usize, Equated> = BTreeMap::new();
+        for (at, column) in inner_conjuncts(select)
+            .flat_map(equalities)
+            .filter_map(equated)
+        {
+            columns.entry(at).or_default().insert(column);
+        }
+        columns
+    }
+
+    fn one_row_inside(&self, query: &Query) -> bool {
+        let rows = self.query_rows(query, |analyzer, select| Ok(analyzer.inside_scope(select)));
+        matches!(rows, Ok(Rows::One | Rows::AtMostOne))
+    }
+
     fn single_row(&self, query: &Query) -> bool {
         let fetched = query
             .fetch
@@ -123,23 +369,41 @@ impl<'a> Analyzer<'a> {
     }
 
     fn plain_scope(&self, select: &Select) -> Option<(Self, Scope)> {
-        let from = &select.from;
-        if !self.virtuals.any_single() && !compares_value(select) {
-            return None;
-        }
-        let mut scope = Scope::new();
-        for factor in relations(from) {
-            match factor {
-                TableFactor::Table {
-                    alias, args: None, ..
-                } if alias.as_ref().is_none_or(|alias| alias.columns.is_empty()) => {
-                    scope.push(table_source(factor, self.dialect));
-                }
-                _ => return None,
+        (self.virtuals.any_single() || compares_value(select))
+            .then(|| self.tables_scope(select))
+            .flatten()
+    }
+
+    fn tables_scope(&self, select: &Select) -> Option<(Self, Scope)> {
+        self.scope_with(select, |factor| self.plain_table(factor))
+    }
+
+    fn inside_scope(&self, select: &Select) -> Option<(Self, Scope)> {
+        self.scope_with(select, |factor| match factor {
+            TableFactor::Derived { subquery, .. } => {
+                self.one_row_inside(subquery).then(|| Source {
+                    table: Table::OneRow,
+                    ..table_source(factor, self.dialect)
+                })
             }
-        }
+            _ => self.plain_table(factor),
+        })
+    }
+
+    fn plain_table(&self, factor: &TableFactor) -> Option<Source> {
+        let plain = matches!(factor, TableFactor::Table { alias, args: None, .. }
+            if alias.as_ref().is_none_or(|alias| alias.columns.is_empty()));
+        plain.then(|| table_source(factor, self.dialect))
+    }
+
+    fn scope_with(
+        &self,
+        select: &Select,
+        source: impl Fn(&TableFactor) -> Option<Source>,
+    ) -> Option<(Self, Scope)> {
+        let scope = relations(&select.from).map(source).collect::<Option<_>>()?;
         let mut analyzer = self.clone();
-        analyzer.merged = merged_columns(from, self.dialect).into();
+        analyzer.merged = merged_columns(&select.from, self.dialect).into();
         Some((analyzer, scope))
     }
 
@@ -208,29 +472,22 @@ impl<'a> Analyzer<'a> {
                 None => Rows::One,
             });
         }
+        let Some((analyzer, scope)) = scoped(self, select)? else {
+            return Ok(Rows::Unknown);
+        };
+        Ok(analyzer.pinned(select, group_by, &scope, Pins::default()))
+    }
+
+    fn pinned(&self, select: &Select, group_by: &[Expr], scope: &Scope, mut pins: Pins) -> Rows {
         if select.from.iter().any(|table| {
             std::iter::once(&table.relation)
                 .chain(table.joins.iter().map(|join| &join.relation))
                 .any(|factor| matches!(factor, TableFactor::NestedJoin { .. }))
         }) {
-            return Ok(Rows::Unknown);
+            return Rows::Unknown;
         }
-        let Some((analyzer, scope)) = scoped(self, select)? else {
-            return Ok(Rows::Unknown);
-        };
-        Ok(analyzer.pinned(&select.from, select.selection.as_ref(), group_by, &scope))
-    }
-
-    fn pinned(
-        &self,
-        from: &[TableWithJoins],
-        selection: Option<&Expr>,
-        group_by: &[Expr],
-        scope: &Scope,
-    ) -> Rows {
-        let mut pins = Pins::default();
         let mut at = 0;
-        for table in from {
+        for table in &select.from {
             let start = at;
             at += 1;
             for join in &table.joins {
@@ -265,7 +522,7 @@ impl<'a> Analyzer<'a> {
                 at += 1;
             }
         }
-        self.pin_where(selection, scope, &mut pins);
+        self.pin_where(select.selection.as_ref(), scope, &mut pins);
         self.resolve(scope, &pins, group_by)
     }
 
@@ -292,8 +549,8 @@ impl<'a> Analyzer<'a> {
     }
 
     fn pin_on(&self, on: &On, scope: &Scope, pins: &mut Pins) {
-        for conjunct in conjuncts(on.condition) {
-            self.add_pin(conjunct, scope, &on.limits, pins);
+        for equality in conjuncts(on.condition).into_iter().flat_map(equalities) {
+            self.add_pin(equality, scope, &on.limits, pins);
         }
     }
 
@@ -322,7 +579,9 @@ impl<'a> Analyzer<'a> {
 
     fn source_keys(&self, source: &Source) -> Option<Vec<Vec<String>>> {
         let table = source.table.named();
-        if table.is_some_and(|table| self.virtuals.is_single(table)) {
+        if source.table == Table::OneRow
+            || table.is_some_and(|table| self.virtuals.is_single(table))
+        {
             return Some(vec![Vec::new()]);
         }
         let mut keys = self.keys_of(table)?;
@@ -340,16 +599,17 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn add_pin(&self, conjunct: &Expr, scope: &Scope, limits: &Range<usize>, pins: &mut Pins) {
-        let Expr::BinaryOp {
-            left,
-            op: BinaryOperator::Eq,
-            right,
-        } = strip(conjunct)
-        else {
-            return;
-        };
+    fn add_pin(
+        &self,
+        (left, right): (&Expr, &Expr),
+        scope: &Scope,
+        limits: &Range<usize>,
+        pins: &mut Pins,
+    ) {
         let keeps = |node: usize| limits.contains(&node);
+        let fixed = |value: &Expr, node: usize| {
+            pins_value(value, scope, node) || self.locate_column(value, scope).is_some()
+        };
         match (self.key_column(left, scope), self.key_column(right, scope)) {
             (Some(a), Some(b)) if a.0 != b.0 => {
                 if keeps(b.0) {
@@ -359,10 +619,10 @@ impl<'a> Analyzer<'a> {
                     pins.follows.push((b.0, a));
                 }
             }
-            (Some(column), None) if keeps(column.0) && pins_value(right, scope, column.0) => {
+            (Some(column), None) if keeps(column.0) && fixed(right, column.0) => {
                 pins.fixed.push(column);
             }
-            (None, Some(column)) if keeps(column.0) && pins_value(left, scope, column.0) => {
+            (None, Some(column)) if keeps(column.0) && fixed(left, column.0) => {
                 pins.fixed.push(column);
             }
             _ => {}
@@ -461,10 +721,11 @@ fn compares_value(select: &Select) -> bool {
             Expr::Identifier(_) | Expr::CompoundIdentifier(_)
         )
     };
-    conditions.into_iter().flat_map(conjuncts).any(|conjunct| {
-        matches!(conjunct, Expr::BinaryOp { left, op: BinaryOperator::Eq, right }
-            if column(left) != column(right))
-    })
+    (conditions
+        .into_iter()
+        .flat_map(conjuncts)
+        .flat_map(equalities))
+    .any(|(left, right)| column(left) != column(right))
 }
 
 fn count(expr: &Expr) -> Option<u64> {

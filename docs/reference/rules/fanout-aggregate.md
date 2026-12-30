@@ -77,19 +77,40 @@ GROUP BY c.segment""")
 
 ## How SQLTy decides
 
-A join is to-one toward a table when its conditions equate, or fix to a
-constant, every column of one of the table's keys: the primary key, a `UNIQUE`
-constraint or a unique index without `WHERE`. A scalar subquery whose columns are
-all qualified, none by that table, is a constant here: the "latest child" pattern
+A join is to-one toward a table when its conditions equate, or fix to a constant, every column of
+one of the table's keys: the primary key, a `UNIQUE` constraint or a unique index without `WHERE`.
+An equality of rows, such as `(s.team_id, s.member_id) = (m.team_id, m.id)`, is read as the
+equalities of its columns. A scalar subquery whose columns are all qualified, none by that table,
+is a constant here: the "latest child" pattern
 `i.id = (SELECT max(i2.id) FROM order_items i2 WHERE i2.order_id = o.id)`. A key column is also
 matched by an expression over the other tables of the join, such as
 `d.hash = coalesce(u.name, %(fallback)s)`: it has one value per joined row, unless it calls a
 built-in volatile function, such as `random()` or `uuid()`. A function the schema creates is taken
-to return the same value for the same row. Inside a subquery, its columns too must be qualified.
-The tables that match a key may be several, when a row of the first table joins one row of each.
+to return the same value for the same row. Inside a subquery, its columns too must be qualified. The
+tables that match a key may be several, when a row of the first table joins one row of each.
 The `GROUP BY` or `DISTINCT`
 columns of a CTE or derived table are its key, and so is the key of the one
 table it selects from, when it selects it.
+
+A CTE or derived table with one row at most, such as one with `LIMIT 1` or an aggregate without
+`GROUP BY`, matches every join. A `LATERAL` one has one row at most for each row of the tables it
+reads, also when it selects from a table, or a subquery over one, whose key is fixed to their
+columns, as in `WHERE t.user_id = u.id`: it is to-one from those tables, and its rows repeat when
+theirs do.
+
+A `LATERAL` side that selects a key of one of its tables, and equates that table's columns with a key
+of an outer table, such as `(SELECT x.id FROM members x WHERE x.team_id = t.id)`, is to-one toward
+the outer table. Its other tables must be to-one from the first, such as a parent it looks up, and
+the outer tables it reads to-one from the outer table. A table joined on the key the side selects
+then reaches what is to-one from the outer table. A `LEFT JOIN` that matches the side in its own
+`ON` does not tie the earlier tables: it keeps their rows where the side is `NULL`.
+
+Such a side also repeats the rows of the outer table, as a plain `JOIN` of the table it selects from
+does, whether it selects a key or not. SQLTy does not report it when it has one row at most, also
+when a key equals an expression over the outer tables, when it uses `DISTINCT`, `GROUP BY`, `WITH`, or
+a `NATURAL`, `RIGHT`, `FULL` or parenthesized join, or when a condition outside it, such as
+`cur.id = m.id`, binds one of its columns to a constant or to a table that the aggregated one is
+to-one toward.
 
 A table's rows repeat when a table it reaches through to-one joins is joined to
 another one whose key the join does not match, but whose own join matches the

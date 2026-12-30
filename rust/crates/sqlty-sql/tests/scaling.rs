@@ -284,6 +284,11 @@ fn or_chains(n: usize) -> Measured {
     checked(&sql, &schema)
 }
 
+fn unread_statements(n: usize) -> Measured {
+    let unread = "SELECT u.id FROM users u; ALTER SEQUENCE s OWNED BY users.id; ".repeat(n);
+    checked(&format!("{unread} SELEC 1"), &EDITOR_SCHEMA)
+}
+
 fn row_locks(n: usize) -> Measured {
     let each =
         |part: &dyn Fn(usize) -> String, by: &str| (0..n).map(part).collect::<Vec<_>>().join(by);
@@ -363,6 +368,27 @@ fn joined_tables(n: usize) -> Measured {
     };
     let mut measured = chain(|i| format!("t{i}.next"));
     measured.extend(chain(|i| format!("abs(t{i}.next)")));
+    let laterals: String = (1..n)
+        .map(|i| {
+            format!(
+                " CROSS JOIN LATERAL (SELECT x.next FROM t x WHERE x.id = t{}.next) t{i}",
+                i - 1
+            )
+        })
+        .collect();
+    let keys: String = (0..n).map(|i| format!("x{i}.id AS c{i}, ")).collect();
+    let children: String = (1..n)
+        .map(|i| format!(" JOIN t x{i} ON x{i}.next = x{}.next", i - 1))
+        .collect();
+    let side = format!("SELECT {keys}1 FROM t x0{children} WHERE x0.next = t0.id");
+    measured.extend(checked(
+        &format!("SELECT sum(m.next) FROM t t0 CROSS JOIN LATERAL ({side}) c JOIN t m ON m.id = c.c0 JOIN t y ON y.next = m.id"),
+        &schema,
+    ));
+    measured.extend(checked(
+        &format!("SELECT sum(t0.next) FROM t t0{laterals}"),
+        &schema,
+    ));
     measured
 }
 
@@ -428,12 +454,13 @@ fn rejected_values(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 25] = [
+const CASES: [Case; 26] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
     Case { name: "nested subqueries", small: 128, large: 2048, measure: nested_subqueries },
     Case { name: "statements", small: 128, large: 2048, measure: statements },
+    Case { name: "unread statements", small: 128, large: 2048, measure: unread_statements },
     Case { name: "operator chains", small: 32, large: 512, measure: operator_chains },
     Case { name: "comparison chains", small: 32, large: 512, measure: comparison_chains },
     Case { name: "comparison chains in where", small: 32, large: 512, measure: comparison_chains_in_where },

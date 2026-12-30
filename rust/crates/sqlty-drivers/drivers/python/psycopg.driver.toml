@@ -75,6 +75,7 @@ reference = "psycopg 3.2 documentation, Adapting other PostgreSQL types, Range a
 docs = "https://www.psycopg.org/psycopg3/docs/basic/pgtypes.html#range-adaptation"
 versions = ">=3.1"
 reasoning = "psycopg loads a range as Range and a multirange as Multirange of the element's Python type."
+sequences = ["psycopg.types.multirange.Multirange"]
 
 [values.reads]
 INT4RANGE = "psycopg.types.range.Range[int]"

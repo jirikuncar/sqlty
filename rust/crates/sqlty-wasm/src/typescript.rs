@@ -1,5 +1,4 @@
-use std::collections::BTreeMap;
-
+use indexmap::IndexMap;
 use serde::Deserialize;
 use sqlty_drivers::{by_dialect, find, valued, Behaviour, Language};
 use sqlty_sql::analyzer::{Column, Nullability, SqlDialect};
@@ -19,7 +18,7 @@ pub struct TypeScript {
     #[serde(default)]
     driver: Option<String>,
     #[serde(default)]
-    types: BTreeMap<String, String>,
+    types: IndexMap<String, String>,
 }
 
 pub(crate) fn driver_of(dialect: &str) -> Result<Driver, String> {
@@ -29,7 +28,7 @@ pub(crate) fn driver_of(dialect: &str) -> Result<Driver, String> {
 pub(crate) struct Types<'t> {
     driver: Driver,
     dialect: Option<SqlDialect>,
-    types: &'t BTreeMap<String, String>,
+    types: &'t IndexMap<String, String>,
 }
 
 impl TypeScript {
