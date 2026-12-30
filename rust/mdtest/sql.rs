@@ -183,7 +183,6 @@ pub fn schema(
     Ok(schema)
 }
 
-/// The section's schema with `types` and its other `databases`, as the Python runner loads it.
 fn load(section: &Section, types: &[(String, String)]) -> Result<Option<Schema>, String> {
     let dialect = dialect(section.str_setting("dialect").unwrap_or("postgres"));
     let sql = section.schema_sql();
