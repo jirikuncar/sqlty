@@ -239,11 +239,13 @@ def test_prek_reports_only_what_failed(monkeypatch: pytest.MonkeyPatch, code: in
         ([("spec", ["spec/cli.md", "tests/test_packaging.py"]), ("code", ["src/sqlty/a.py"])], False),
         ([("spec", ["spec/cli.md", "rust/crates/sqlty-project/tests/workspace.rs"]), ("code", ["src/sqlty/a.py"])], False),
         ([("rule", ["docs/reference/rules/a.md", "tests/mdtest/check/a.md"]), ("code", ["rust/crates/sqlty-sql/src/a.rs"])], False),
+        ([("spec", ["adr/0011-a.md", "spec/sql.md"]), ("code", ["src/sqlty/a.py"])], False),
         ([("fix\n\nSpec: none (matches r[sql.styles])", ["rust/crates/sqlty-sql/src/a.rs"])], False),
         ([("docs", ["docs/a.md"]), ("tests", ["go/analyzer/a_test.go"])], False),
         ([("code", ["src/sqlty/a.py"]), ("spec", ["spec/sql.md"])], True),
         ([("both", ["spec/sql.md", "rust/crates/sqlty-sql/src/a.rs"])], True),
         ([("plan", ["plans/x.md"]), ("code", ["go/engine/a.go"])], True),
+        ([("adr", ["adr/0011-a.md"]), ("code", ["src/sqlty/a.py"])], True),
         ([("guide", ["docs/guide/a.md", "tests/mdtest/a.md"]), ("code", ["rust/crates/sqlty-sql/src/a.rs"])], True),
     ],
 )
