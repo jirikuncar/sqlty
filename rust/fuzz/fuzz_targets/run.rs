@@ -9,7 +9,24 @@ use libfuzzer_sys::fuzz_target;
 const OPS: [&str; 4] = ["analyze", "complete", "hover", "format"];
 const DIALECTS: [&str; 4] = ["postgres", "sqlite", "duckdb", "mysql"];
 
-fuzz_target!(|data: &[u8]| {
+fn run(op: &str, dialect: &str, source: &str, schema: &str, offset: usize) {
+    let request = serde_json::json!({
+        "op": op,
+        "dialect": dialect,
+        "source": source,
+        "schema": schema,
+        "offset": offset,
+    });
+    sqlty_wasm::run(&request.to_string());
+}
+
+fn load_formatters() {
+    for dialect in DIALECTS {
+        run("format", dialect, "q = \"--sql\\nSELECT 1\"", "", 0);
+    }
+}
+
+fuzz_target!(init: load_formatters(), |data: &[u8]| {
     let Some((&head, rest)) = data.split_first() else {
         return;
     };
@@ -18,12 +35,6 @@ fuzz_target!(|data: &[u8]| {
     };
     let (source, schema) = text.split_once('\0').unwrap_or((text, ""));
     let offset = source.encode_utf16().count() * usize::from(head >> 4) / 16;
-    let request = serde_json::json!({
-        "op": OPS[usize::from(head & 3)],
-        "dialect": DIALECTS[usize::from(head >> 2 & 3)],
-        "source": source,
-        "schema": schema,
-        "offset": offset,
-    });
-    sqlty_wasm::run(&request.to_string());
+    let (op, dialect) = (OPS[usize::from(head & 3)], DIALECTS[usize::from(head >> 2 & 3)]);
+    run(op, dialect, source, schema, offset);
 });
