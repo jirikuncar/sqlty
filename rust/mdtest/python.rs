@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use super::parser::{Section, Unit};
 use super::{harness, sql};
@@ -59,11 +59,20 @@ pub struct Python {
     pub version: Option<(u8, u8)>,
 }
 
+/// The version a unit that pins none runs at: SQL reads the same at each, so it runs at one.
+fn at(unit: &Unit, version: (u8, u8)) -> (u8, u8) {
+    if unit.lang == "sql" {
+        VERSION
+    } else {
+        version
+    }
+}
+
 impl harness::Runner for Python {
     fn owns(&self, section: &Section, unit: &Unit, kind: &str) -> bool {
         if self
             .version
-            .is_some_and(|version| pinned(section).is_some_and(|pin| pin != version))
+            .is_some_and(|version| pinned(section).unwrap_or_else(|| at(unit, version)) != version)
         {
             return false;
         }
@@ -246,7 +255,7 @@ impl<'s> Run<'s> {
             .str_setting("driver")
             .map(|driver| config::driver_types(driver, dialect))
             .unwrap_or_default();
-        let schema = schema(section, defaults)?;
+        let schema = sql::schema(section, defaults)?;
         let flag = |key: &str, default: bool| {
             section
                 .setting(key)
@@ -679,17 +688,6 @@ fn helpers(section: &Section, version: (u8, u8)) -> Option<Arc<HelperIndex>> {
         index.register(&path, &query, row.as_deref(), roots, database.as_deref());
     }
     Some(index.build())
-}
-
-fn schema(section: &Section, defaults: Vec<(String, String)>) -> Result<Option<Schema>, String> {
-    static LOADED: Mutex<BTreeMap<(PathBuf, usize), Option<Schema>>> = Mutex::new(BTreeMap::new());
-    let key = (section.path.clone(), section.line);
-    if let Some(schema) = LOADED.lock().unwrap().get(&key) {
-        return Ok(schema.clone());
-    }
-    let schema = sql::schema(section, &sql::types(section, defaults))?;
-    LOADED.lock().unwrap().insert(key, schema.clone());
-    Ok(schema)
 }
 
 fn pinned(section: &Section) -> Option<(u8, u8)> {

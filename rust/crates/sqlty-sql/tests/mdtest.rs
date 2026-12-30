@@ -26,7 +26,7 @@ impl harness::Runner for Sql {
     }
 
     fn compute(&self, section: &Section, unit: &Unit, kind: &str) -> Result<String, String> {
-        let schema = sql::schema(section, &sql::types(section, Vec::new()))?;
+        let schema = sql::schema(section, Vec::new())?;
         sql::compute(section, unit, kind, schema.as_ref())
     }
 }
