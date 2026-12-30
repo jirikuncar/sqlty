@@ -130,8 +130,8 @@ q = SQL[User]("--sql\nSELECT id, name FROM users")
 
 Each crate runs the assertions it implements, from `rust/mdtest/`: sqlty-sql the
 SQL ones and `# error:`, sqlty-format `# formatted:` and the `sqruff` rule's diagnostics,
-sqlty-python the rest, and the SQL ones of `driver` sections. pytest runs
-`# decoded:`, which needs the Python codec.
+sqlty-python the rest, `# error:` too, and the SQL ones of `driver` sections. pytest
+runs `# decoded:`, which needs the Python codec.
 
 ## Workflow
 

@@ -114,8 +114,6 @@ def test_invalid_settings_reach_the_core(tmp_path, bad, good, message):
         nearest_table(tmp_path / "bad")
 
 
-
-
 def test_values_only_the_cli_checks_are_loaded_as_written(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text("[tool.sqlty]\nuntyped = [1.5, 1979-05-27]\n")
 
