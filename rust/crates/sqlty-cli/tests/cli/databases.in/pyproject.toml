@@ -10,3 +10,12 @@ schema = "db/analytics.sql"
 queries = ["sql"]
 include = ["app/reports"]
 exclude = ["legacy.py"]
+deprecated-columns = { "events.kind" = { remove-after = "2027-01-01" } }
+
+[[tool.sqlty.databases.analytics.functions]]
+import-path = "app.warehouse.fetch"
+query-param = "query"
+return-type-param = "form"
+
+[tool.sqlty.deprecated-columns]
+"events.kind" = { use = "type" }

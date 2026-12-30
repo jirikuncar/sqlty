@@ -63,6 +63,10 @@ $ sqlty breaking --python app --against schema.sql
 ? 2
 sqlty: error: --python app: not a Python environment; expected an interpreter, a virtual environment or a sys.prefix directory
 
+$ sqlty breaking --against schema.sql gone.py
+? 2
+sqlty: error: path does not exist: [..]gone.py
+
 $ sqlty check --python app app
 ? 2
 sqlty: error: --python app: not a Python environment; expected an interpreter, a virtual environment or a sys.prefix directory

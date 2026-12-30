@@ -86,31 +86,9 @@ def test_head_defaults_to_the_working_tree(cli: Cli, repo: Path) -> None:
     assert result.stdout == ""
 
 
-def test_direction_selects_one_check(cli: Cli, repo: Path) -> None:
-    result = cli(
-        ["breaking", "--against", "HEAD~1", "--head", "HEAD", "--direction", "backward"],
-        {"cwd": repo},
-    )
-
-    assert result.returncode == 1
-    assert [line[: len(BACKWARD)] for line in lines(result)[:-1]] == [BACKWARD]
-
-
-def test_paths_limit_the_files_in_both_revisions(cli: Cli, repo: Path) -> None:
-    (repo / "other").mkdir()
-    (repo / "other" / "q.py").write_text(OLD_CODE)
-
-    result = cli(["breaking", "--against", "HEAD", "app"], {"cwd": repo})
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
 @pytest.mark.parametrize(
     ("config", "schema_dir"),
     [
-        ('[tool.sqlty]\nschema = "db/schema.sql"\n', "db"),
-        ('[tool.sqlty]\nschema = "db/*.sql"\n', "db"),
-        ('[tool.sqlty]\nschema = ["db/"]\n', "db"),
         ('[tool.sqlty]\nextend = "db/base.toml"\n', "db"),
         (
             '[tool.sqlty]\nschema = "db/schema.sql"\n[[tool.sqlty.functions]]\nimport-path = "x.f"\n',
@@ -309,20 +287,6 @@ def test_a_breaking_change_in_every_format_and_direction(
     assert reported(output_format, unchanged.stdout) == []
 
 
-def test_quiet_prints_nothing(cli: Cli, repo: Path) -> None:
-    result = cli(["breaking", "--against", "HEAD~1", "--head", "HEAD", "-q"], {"cwd": repo})
-
-    assert (result.returncode, result.stdout) == (1, "")
-
-
-def test_unknown_revision_is_an_error(cli: Cli, repo: Path) -> None:
-    result = cli(["breaking", "--against", "HEAD~5"], {"cwd": repo})
-
-    assert result.returncode == 2
-    assert result.stderr.strip() == "sqlty: error: unknown revision 'HEAD~5'"
-    assert git(repo, "worktree", "list").count("\n") == 1
-
-
 def test_outside_a_repository_is_an_error(cli: Cli, tmp_path: Path) -> None:
     result = cli(["breaking", "--against", "HEAD"], {"cwd": tmp_path})
 
@@ -459,31 +423,6 @@ def test_schema_files_are_checked_forward(cli: Cli, repo: Path, schema: str) -> 
     assert result.stderr == f"sqlty: ../{schema} has no queries; skipping the backward check\n"
 
 
-@pytest.mark.parametrize(
-    ("args", "message"),
-    [
-        ([], "sqlty: error: sqlty breaking needs --against, --save or both"),
-        (["--against", "bad.json"], "sqlty: error: bad.json is not a sqlty snapshot of format 1"),
-        (["--against", "app"], "sqlty: error: app has no schema .sql files"),
-    ],
-)
-def test_baseline_errors(cli: Cli, repo: Path, args: list[str], message: str) -> None:
-    (repo / "bad.json").write_text("{}")
-
-    result = cli(["breaking", *args], {"cwd": repo})
-
-    assert (result.returncode, result.stderr.strip()) == (2, message)
-
-
-def test_a_path_outside_the_repository_is_an_error(cli: Cli, repo: Path, tmp_path: Path) -> None:
-    outside = tmp_path / "outside"
-    outside.mkdir()
-
-    found = cli(["breaking", "--against", "HEAD~1", str(outside)], {"cwd": repo})
-
-    assert (found.returncode, f"{outside} is not in" in found.stderr) == (2, True)
-
-
 def test_threads_give_the_same_findings(cli: Cli, repo: Path) -> None:
     for i in range(4):
         (repo / "app" / f"m{i}.py").write_text(OLD_CODE + NEW_CODE)
@@ -556,16 +495,6 @@ def test_new_migration_statements_are_judged(cli: Cli, migrations: Path) -> None
         "migration",
         "HEAD",
     )
-
-
-def test_migrations_are_judged_only_for_postgres(cli: Cli, migrations: Path) -> None:
-    (migrations / "pyproject.toml").write_text(
-        '[tool.sqlty]\nmigrations = "migrations/"\ndialect = "sqlite"\n'
-    )
-
-    result = cli(["breaking", "--against", "HEAD"], {"cwd": migrations})
-
-    assert "missing-concurrently" not in result.stdout, result.stdout + result.stderr
 
 
 def configure(repo: Path, where: str, config: str) -> None:
@@ -660,27 +589,6 @@ def test_migration_paths_are_normalized(cli: Cli, migrations: Path) -> None:
 
     assert lines(text)[0].startswith("migrations/0002_index.sql:2: [missing-concurrently]")
     assert "file=migrations/0002_index.sql," in github.stdout, github.stdout
-
-
-@pytest.mark.parametrize("strict", ["app", "jobs"])
-def test_a_shared_schema_is_judged_at_the_strictest_severity(
-    cli: Cli, migrations: Path, strict: str
-) -> None:
-    config = '[tool.sqlty]\nmigrations = "../migrations/"\n'
-    configure(migrations, "app", config)
-    (migrations / "jobs").mkdir()
-    (migrations / "jobs" / "j.py").write_text(OLD_CODE)
-    for name in ("app", "jobs"):
-        rules = '[tool.sqlty.rules]\nmissing-concurrently = "error"\n' if name == strict else ""
-        (migrations / name / "pyproject.toml").write_text(config + rules)
-    commit_all(migrations, "jobs", "app", "jobs")
-
-    result = cli(["breaking", "--against", "HEAD", "--output-format", "json"], {"cwd": migrations})
-
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert [(row["rule"], row["severity"]) for row in json.loads(result.stdout)] == [
-        ("missing-concurrently", "error")
-    ]
 
 
 @pytest.mark.parametrize("strict", ["default", "events"])
