@@ -123,12 +123,18 @@ def non_null(column: core.ColumnInfo) -> bool:
     return not {"None", "typing.Any"} & set(column.python_type.split(" | "))
 
 
+def _bounded(query: str) -> str:
+    if not re.search(r"\bWITH RECURSIVE\b", query):
+        return query
+    return f"SELECT * FROM (\n{query}\n) q LIMIT 100"
+
+
 def run(conn: Any, query: str) -> list[tuple[Any, ...]] | None:
     import psycopg
 
     try:
         with conn.transaction(force_rollback=True):
-            cursor = conn.execute(query)
+            cursor = conn.execute(_bounded(query))
             return cursor.fetchall() if cursor.description else []
     except psycopg.Error:
         return None
@@ -329,7 +335,8 @@ def test_a_recursive_cte_reading_only_itself_never_runs(conn: Any) -> None:
     assert conn.execute(ENDLESS).fetchall() == [(1,)]
     plan = "\n".join(row[0] for row in conn.execute(f"EXPLAIN {ENDLESS}"))
     assert "Recursive Union" not in plan
-    with pytest.raises(Exception, match="statement timeout"):
+    with pytest.raises(Exception, match="statement timeout"), conn.transaction():
+        conn.execute("SET LOCAL statement_timeout = '100ms'")
         conn.execute(ENDLESS.removesuffix("SELECT 1") + "SELECT count(*) FROM r")
 
 
