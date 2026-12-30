@@ -59,11 +59,11 @@ q = "--sql\nSELECT count(*) FROM <CURSOR>"
 # completions: users table public
 # completions: pg_attrdef table pg_catalog
 # completions: pg_attribute table pg_catalog
+# completions: pg_auth_members table pg_catalog
 # completions: pg_available_extension_versions table pg_catalog
 # completions: pg_available_extensions table pg_catalog
 # completions: pg_backend_memory_contexts table pg_catalog
 # completions: pg_class table pg_catalog
-# completions: pg_config table pg_catalog
 # completions: ...
 ```
 
@@ -81,10 +81,10 @@ q = "--sql\nSELECT * FROM users u JOIN <CURSOR>"
 # completions: users table public
 # completions: pg_attrdef table pg_catalog
 # completions: pg_attribute table pg_catalog
+# completions: pg_auth_members table pg_catalog
 # completions: pg_available_extension_versions table pg_catalog
 # completions: pg_available_extensions table pg_catalog
 # completions: pg_backend_memory_contexts table pg_catalog
-# completions: pg_class table pg_catalog
 # completions: ...
 ```
 
@@ -263,9 +263,9 @@ SELECT * FROM <CURSOR>
 # completions: users table public
 # completions: pg_attrdef table pg_catalog
 # completions: pg_attribute table pg_catalog
+# completions: pg_auth_members table pg_catalog
 # completions: pg_available_extension_versions table pg_catalog
 # completions: pg_available_extensions table pg_catalog
-# completions: pg_backend_memory_contexts table pg_catalog
 # completions: ...
 ```
 
@@ -435,11 +435,11 @@ q = "--sql\nSELECT o.user_id, total, FROM <CURSOR> WHERE"
 # completions: users table public
 # completions: pg_attrdef table pg_catalog
 # completions: pg_attribute table pg_catalog
+# completions: pg_auth_members table pg_catalog
 # completions: pg_available_extension_versions table pg_catalog
 # completions: pg_available_extensions table pg_catalog
 # completions: pg_backend_memory_contexts table pg_catalog
 # completions: pg_class table pg_catalog
-# completions: pg_config table pg_catalog
 # completions: ...
 ```
 

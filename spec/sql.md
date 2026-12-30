@@ -58,6 +58,18 @@ functions. A function that takes or returns `internal`, such as
 `uuid_recv`, stays `unknown-function`: no query can call it.
 Verified by: tests/mdtest/postgres/system_functions.md, tests/mdtest/completion/completion.md
 
+r[sql.dialect.postgres-aliases]
+In `postgres` and `cockroachdb`, a table alias without `AS` MUST be any word PostgreSQL does not
+reserve, those other databases reserve included (`settings`, `format`, `pivot`, `asof`). `set`
+and `multiset` still need `AS`: the first starts a clause of `UPDATE`, the second an array type.
+Verified by: tests/mdtest/postgres/table_aliases.md
+
+r[sql.dialect.postgres-string-continuation]
+In `postgres` and `cockroachdb`, plain string literals (`'...'`) with only whitespace and `--`
+comments between them, a line break included, MUST be read as one literal, in queries and
+schemas. On one line they are a syntax error.
+Verified by: tests/mdtest/postgres/string_continuation.md
+
 r[sql.dialect.mariadb]
 `mariadb` MUST parse, check names, read placeholders, report `mysql-sql-marker` and type
 as `mysql` does, with PyMySQL's Python types, except where the requirements below say
@@ -183,8 +195,9 @@ Verified by: tests/mdtest/postgres/schema/alter_table.md, tests/mdtest/postgres/
 
 r[sql.schema.builtin]
 The PostgreSQL built-in catalog (`pg_catalog`, `information_schema`) MUST be available
-without being configured.
-Verified by: tests/mdtest/postgres/schema/builtin_catalog.md
+without being configured, with the shared dependencies and role memberships
+(`pg_shdepend`, `pg_auth_members`).
+Verified by: tests/mdtest/postgres/schema/builtin_catalog.md, tests/mdtest/postgres/schema/introspection.md
 
 r[sql.schema.linear]
 Loading MUST stay linear in the number of statements: 4x the statements under 5x the
@@ -507,6 +520,23 @@ r[sql.analyze-once]
 A query MUST be parsed once and analyzed once per check, its analysis shared by every
 rule, its subqueries memoized ([adr/0005](../adr/0005-analyze-each-query-once.md)).
 Verified by: rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_the_parts_of_a_query
+
+r[sql.statements]
+When a string of several statements does not parse as a whole, each statement between its
+semicolons outside parentheses MUST be read on its own, so one that does not parse hides none
+of the others. The string is then analyzed as if it had parsed: its first statement gives the
+columns, the parameters and the diagnostics.
+Verified by: tests/mdtest/check/unparsed_query.md, rust/crates/sqlty-sql/tests/scaling.rs::work_grows_linearly_with_the_parts_of_a_query
+
+r[sql.statements.unchecked]
+A statement that does not parse MUST NOT be `unparsed-query` when no rule of `check` would read
+it: one that starts with `ALTER`, `ANALYZE`, `CHECKPOINT`, `CLUSTER`, `COMMENT`, `CREATE`,
+`DROP`, `GRANT`, `IMPORT`, `LOCK`, `REASSIGN`, `REFRESH`, `REINDEX`, `REPACK`, `REVOKE`,
+`SECURITY`, `TRUNCATE` or `VACUUM` and defines no query (`CREATE VIEW ... AS SELECT`,
+`CREATE TABLE ... AS TABLE`, in MySQL and MariaDB also `CREATE TABLE ... SELECT` and
+`ANALYZE`). It returns no rows. The message for another statement points at
+that statement, not at one it follows.
+Verified by: tests/mdtest/check/unparsed_query.md, rust/crates/sqlty-wasm/tests/query.rs::statements_are_read_on_their_own
 
 ## Editor answers
 

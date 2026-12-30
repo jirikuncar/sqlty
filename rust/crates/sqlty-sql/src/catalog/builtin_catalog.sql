@@ -68,6 +68,12 @@ CREATE TABLE pg_catalog.pg_attrdef (
 CREATE TABLE pg_catalog.pg_depend (
     classid oid NOT NULL, objid oid NOT NULL, objsubid int4 NOT NULL, refclassid oid NOT NULL,
     refobjid oid NOT NULL, refobjsubid int4 NOT NULL, deptype "char" NOT NULL);
+CREATE TABLE pg_catalog.pg_shdepend (
+    dbid oid NOT NULL, classid oid NOT NULL, objid oid NOT NULL, objsubid int4 NOT NULL,
+    refclassid oid NOT NULL, refobjid oid NOT NULL, deptype "char" NOT NULL);
+CREATE TABLE pg_catalog.pg_auth_members (
+    oid oid NOT NULL, roleid oid NOT NULL, member oid NOT NULL, grantor oid NOT NULL,
+    admin_option bool NOT NULL, inherit_option bool NOT NULL, set_option bool NOT NULL);
 CREATE TABLE pg_catalog.pg_description (
     objoid oid NOT NULL, classoid oid NOT NULL, objsubid int4 NOT NULL,
     description text NOT NULL);

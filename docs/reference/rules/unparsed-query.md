@@ -21,6 +21,11 @@ nest more than 1000 levels deep, such as a chain of a thousand `OR`s, or that
 chains more than 1000 `UNION`, `INTERSECT` or `EXCEPT` operations, is not
 analyzed either: its depth bounds the time and memory the analysis takes.
 
+In a string of several statements, each one is read on its own. A schema or
+maintenance statement that does not parse, such as `ALTER SEQUENCE` or
+`VACUUM`, is not reported: no rule of `sqlty check` reads it. One that defines a
+query, such as `CREATE VIEW`, is.
+
 ```toml
 [tool.sqlty.rules]
 unparsed-query = "warn"
@@ -31,6 +36,9 @@ from sqlty import SQL
 
 # error: [unparsed-query] "found: DOCUMENT"
 q = SQL[tuple[str]]("--sql\nSELECT NULL::xml IS DOCUMENT")
+
+# Not reported: no rule reads the statement.
+r = "--sql\nALTER SEQUENCE order_ids OWNED BY orders.id"
 ```
 
 ## Why is this bad?

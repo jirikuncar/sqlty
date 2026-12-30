@@ -72,3 +72,7 @@ SELECT * FROM a SEMI JOIN b ON a.id = b.id
 id: int | INT | NonNull
 kind: str | TEXT | Nullable
 x: int | INT | Nullable
+id: int | INT | NonNull
+kind: str | TEXT | Nullable
+x: int | INT | Nullable
+[unknown-table] `a` is not a table or alias in the FROM clause; did you mean `semi`?
