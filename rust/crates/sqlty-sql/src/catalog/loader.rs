@@ -700,9 +700,9 @@ impl Loader {
 
     pub(super) fn create_view(
         &mut self,
-        view: &Arc<CreateView>,
+        view: &CreateView,
         table: bool,
-        path: &[String],
+        path: &Arc<Vec<String>>,
         force: bool,
     ) -> bool {
         if view.if_not_exists && self.relations.contains_key(&self.new_key(&view.name, path)) {
@@ -740,7 +740,7 @@ impl Loader {
         match table {
             true => self.views.remove(&key),
             false => {
-                self.remember_view(&key, view, sources.unwrap_or_default(), &columns);
+                self.remember_view(&key, path, sources.unwrap_or_default(), &columns);
                 let kind = self.view_kind(view, &columns, path);
                 self.views.insert(key.clone(), kind)
             }

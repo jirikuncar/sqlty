@@ -1,20 +1,30 @@
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sqlparser::ast::CreateView;
+use sqlparser::ast::{CreateView, Statement};
 
-use crate::analyzer::Nullability;
+use crate::analyzer::{Nullability, SqlDialect};
 use crate::column::{Column, Nulls};
+use crate::ddl;
 
+use super::read::parse_view;
 use super::state::{Loader, RawTable, Rel};
 
 #[derive(Clone)]
 pub(super) struct ViewQuery {
     order: u32,
-    size: usize,
     path: Arc<Vec<String>>,
-    view: Option<Arc<CreateView>>,
+    at: Range<usize>,
+}
+
+impl ViewQuery {
+    fn parse(&self, source: &str, dialect: SqlDialect) -> Option<Statement> {
+        let text = source.get(self.at.clone())?;
+        let statements = ddl::split_statements(text, matches!(dialect, SqlDialect::MySql(_)));
+        parse_view(statements.first()?, dialect)
+    }
 }
 
 pub(super) struct Losses {
@@ -80,11 +90,11 @@ impl Loader {
     pub(super) fn remember_view(
         &mut self,
         key: &str,
-        view: &Arc<CreateView>,
+        path: &Arc<Vec<String>>,
         sources: Vec<String>,
         columns: &[Column],
     ) {
-        if !columns.iter().any(proven) {
+        if self.source.is_empty() || !columns.iter().any(proven) {
             self.view_queries.remove(key);
             return;
         }
@@ -92,21 +102,20 @@ impl Loader {
         let order = (self.view_queries.get(key)).map_or(self.numbered, |known| known.order);
         let query = ViewQuery {
             order,
-            size: self.at.len(),
-            path: Arc::new(self.search_path.clone()),
-            view: Some(Arc::clone(view)),
+            path: Arc::clone(path),
+            at: self.at.clone(),
         };
         self.view_queries.insert(key.to_string(), query);
         for source in sources {
             let readers = self.view_readers.entry(source).or_default();
-            readers.insert(key.to_string());
+            readers.push(key.to_string());
         }
     }
 
     pub(super) fn outdate_view_queries(&mut self, source: &str) {
         for reader in self.view_readers.get(source).into_iter().flatten() {
             if let Some(query) = self.view_queries.get_mut(reader) {
-                query.view = None;
+                query.at = 0..0;
             }
         }
     }
@@ -118,7 +127,7 @@ impl Loader {
             waiting.extend(self.readers_of(relation));
         }
         while let Some(((_, key), query)) = waiting.pop_first() {
-            if self.retype_view(&key, query) {
+            if self.retype_view(&key, &query) {
                 waiting.extend(self.readers_of(&key));
             }
         }
@@ -132,10 +141,12 @@ impl Loader {
             .collect()
     }
 
-    fn retype_view(&mut self, key: &str, query: ViewQuery) -> bool {
-        self.written += query.size;
-        let typed = match query.view {
-            Some(view) if !self.exhausted() => self.typed_in(&view, &query.path),
+    fn retype_view(&mut self, key: &str, query: &ViewQuery) -> bool {
+        self.written += query.at.len();
+        let typed = match query.parse(&self.source, self.dialect) {
+            Some(Statement::CreateView(view)) if !self.exhausted() => {
+                self.typed_in(&view, &query.path)
+            }
             _ => Vec::new(),
         };
         let columns = self.relations.get_mut(key).and_then(Rel::view_mut);

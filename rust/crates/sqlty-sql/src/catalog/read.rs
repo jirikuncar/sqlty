@@ -179,6 +179,7 @@ impl Reading {
             }
         }
         self.loader.allow(text);
+        self.loader.source = Arc::from(text);
         self.read(text, statements, dialect, true);
         Some(self)
     }
@@ -379,7 +380,7 @@ fn read_create_table(
             stmt => Some(stmt),
         });
     match parsed {
-        Some(Statement::CreateView(view)) => push(OpKind::View(Arc::new(view), true)),
+        Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), true)),
         Some(Statement::CreateTable(create))
             if !create.columns.is_empty()
                 || postgres
@@ -503,16 +504,20 @@ fn read_type(
     }
 }
 
+pub(super) fn parse_view(stmt: &ddl::Statement, dialect: SqlDialect) -> Option<Statement> {
+    parse_ddl(&stmt.sql(), dialect)
+        .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect))
+        .and_then(|stmts| stmts.into_iter().next())
+}
+
 fn read_view(
     stmt: &ddl::Statement,
     dialect: SqlDialect,
     push: &mut impl FnMut(OpKind),
     skipped: &mut Vec<SkippedObject>,
 ) {
-    let parsed = parse_ddl(&stmt.sql(), dialect)
-        .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect));
-    match parsed.and_then(|stmts| stmts.into_iter().next()) {
-        Some(Statement::CreateView(view)) => push(OpKind::View(Arc::new(view), false)),
+    match parse_view(stmt, dialect) {
+        Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), false)),
         _ => {
             skipped.push(("view", stmt.view_name()));
             if matches!(dialect, SqlDialect::Postgres(_)) {
@@ -898,6 +903,7 @@ fn fresh(
 ) -> Reading {
     let mut reading = begin(schema_sql, dialect, overrides, view_typer);
     let statements = ddl::statements(schema_sql, matches!(dialect, SqlDialect::MySql(_)));
+    reading.loader.source = Arc::from(schema_sql);
     reading.read(schema_sql, statements, dialect, parallel);
     reading
 }

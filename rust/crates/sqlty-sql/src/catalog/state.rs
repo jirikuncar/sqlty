@@ -190,7 +190,7 @@ pub(super) enum RawReturn {
 #[derive(Clone)]
 pub(super) enum OpKind {
     Table(Box<CreateTable>, Vec<Like>),
-    View(Arc<CreateView>, bool),
+    View(Box<CreateView>, bool),
     Domain(ObjectName, DataType, Option<Vec<Value>>, bool),
     Type(ObjectName, TypeDef),
     AlterTable(Box<AlterTable>),
@@ -282,7 +282,8 @@ pub(super) struct Loader {
     pub(super) defined: FxHashMap<String, Defined>,
     pub(super) views: FxHashMap<String, ViewKind>,
     pub(super) view_queries: FxHashMap<String, ViewQuery>,
-    pub(super) view_readers: FxHashMap<String, FxHashSet<String>>,
+    pub(super) view_readers: FxHashMap<String, Vec<String>>,
+    pub(super) source: Arc<str>,
     pub(super) instead: FxHashMap<String, Vec<InsteadOf>>,
 }
 
@@ -325,6 +326,7 @@ impl Loader {
             views: FxHashMap::default(),
             view_queries: FxHashMap::default(),
             view_readers: FxHashMap::default(),
+            source: Arc::from(""),
             instead: FxHashMap::default(),
         }
     }
@@ -357,8 +359,9 @@ impl Loader {
             at: 0..0,
             defined: FxHashMap::default(),
             views: self.views.clone(),
-            view_queries: self.view_queries.clone(),
-            view_readers: self.view_readers.clone(),
+            view_queries: FxHashMap::default(),
+            view_readers: FxHashMap::default(),
+            source: Arc::from(""),
             instead: self.instead.clone(),
         }
     }
