@@ -449,10 +449,11 @@ Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgre
 r[sql.values.origin]
 A value set MUST keep which columns' `CHECK` constraints it relies on, through views, set
 operations and expressions; a constant or an enum label relies on none. When a `DROP CONSTRAINT`
-takes values from a column, a view column whose set relies on that column MUST become the plain
-type, and every other view column MUST keep its set. A set narrowed because a constraint makes a
-case of a condition impossible relies on every constraint. The cost is linear in the columns of
-the views, once per `DROP CONSTRAINT`.
+takes values from a column, a view column whose set relies on that column MUST get the type it has
+without constraints (an enum's labels, or the plain type), and every other view column MUST keep
+its set. A set narrowed with the help of a table's `CHECK` relies on every constraint. A
+`DROP CONSTRAINT` on a table whose constraints SQLTy cannot name takes the values of all its
+columns. The cost is linear in the columns of the views, once per `DROP CONSTRAINT`.
 Verified by: tests/mdtest/postgres/check_literals.md, rust/crates/sqlty-sql/tests/analyzer/literals.rs
 
 r[sql.values.input]
