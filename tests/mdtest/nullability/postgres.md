@@ -3,11 +3,6 @@
 An expression that can be NULL infers `T | None`. Expressions
 sqlty cannot read stay non-optional.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

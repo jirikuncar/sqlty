@@ -70,11 +70,6 @@ j = t"--sql\nSELECT id::INTEGER FROM users WHERE {plain:q}"
 psycopg sends each field's value as a parameter, so a value of the wrong type
 is reported like one passed to a driver call.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

@@ -6,7 +6,6 @@ not spell out as `sqlty.JSON`, and JSON of known shape as with `"typing.TypedDic
 ```toml
 [tool.sqlty]
 json-types = "sqlty.JSON"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -70,7 +69,6 @@ q = "--sql\nSELECT data FROM events"
 ```toml
 [tool.sqlty]
 json-types = "sqlty.JSON"
-schema = "schema.sql"
 import-style = "import sqlty as sy"
 ```
 
@@ -105,7 +103,6 @@ q = SQL[tuple[typing.Any, JSON]]("--sql\nSELECT data, meta FROM events")
 ```toml
 [tool.sqlty]
 json-types = "sqlty.JSON"
-schema = "schema.sql"
 driver = "asyncpg"
 ```
 
@@ -124,7 +121,6 @@ Only PostgreSQL drivers decode JSON; the others return it as text.
 ```toml
 [tool.sqlty]
 json-types = "sqlty.JSON"
-schema = "schema.sql"
 dialect = "sqlite"
 ```
 
@@ -140,7 +136,6 @@ q = "--sql\nSELECT data FROM events"
 ```toml
 [tool.sqlty]
 json-types = "sqlty.JSON"
-schema = "schema.sql"
 dialect = "mysql"
 ```
 

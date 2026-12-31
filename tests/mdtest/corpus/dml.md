@@ -3,12 +3,6 @@
 `RETURNING` yields the rows as stored: the table's nullability, unless the statement writes a value that
 is never NULL, a `DEFAULT` fills the column, or a trigger may clear it.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

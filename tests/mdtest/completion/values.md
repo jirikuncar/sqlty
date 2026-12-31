@@ -17,11 +17,6 @@ CREATE TABLE invoices (
 CREATE TABLE payments (id INT, invoice_id INT, state status);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Compared
 
 ```python

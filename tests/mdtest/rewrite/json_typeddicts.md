@@ -6,7 +6,6 @@ generated classes instead of `typing.Any`.
 ```toml
 [tool.sqlty]
 json-types = "typing.TypedDict"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

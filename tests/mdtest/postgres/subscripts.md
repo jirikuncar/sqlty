@@ -12,12 +12,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Subscripts and fields
 
 ```sql

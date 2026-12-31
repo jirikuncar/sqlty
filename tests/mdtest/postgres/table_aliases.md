@@ -2,12 +2,6 @@
 
 A table alias needs `AS` only when it is one of the words PostgreSQL reserves.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

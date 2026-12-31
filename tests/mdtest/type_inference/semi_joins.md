@@ -6,7 +6,6 @@ those that have none: `*` lists that side's columns only. ClickHouse lists both 
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "duckdb"
 ```
 

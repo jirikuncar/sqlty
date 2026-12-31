@@ -2,11 +2,6 @@
 
 The common system relations are known without any schema file content.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## Without a schema file
 
 The built-in relations are there even when the project has no schema.
@@ -17,11 +12,6 @@ SELECT relname, relnatts FROM pg_class
 ```
 
 ## With a schema
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -80,7 +70,6 @@ SELECT column_name FROM columns
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -98,12 +87,6 @@ SELECT relname FROM pg_class
 
 As in PostgreSQL, `pg_catalog` comes first on the search path, so a bare `pg_class`
 is the system one; the user's is `public.pg_class`.
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -126,12 +109,6 @@ SELECT id, total FROM pg_orders
 
 ## A user type named like a built-in one
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -149,20 +126,14 @@ unqualified name is the built-in type.
 ```sql
 SELECT c.relname, l.label, l.title FROM pg_class c JOIN labels l ON l.id = c.relnatts
 -- inferred: tuple[str, int, str]
-```
 
-```sql
 SELECT s.nspname, c.nspname FROM snapshot s JOIN child c ON c.oid = s.oid WHERE s.nspname = 'x'
 -- inferred: tuple[str, str]
-```
 
-```sql
 SELECT oid FROM pg_class WHERE hashname(%s) = 1
 -- inferred: tuple[int]
 -- params: 1: str (NAME)
-```
 
-```sql
 SELECT feeling FROM information_schema.moods
 -- inferred: tuple[typing.Literal['sad', 'happy']]
 ```
@@ -172,10 +143,6 @@ SELECT feeling FROM information_schema.moods
 A type set for a SQL type or a column applies to PostgreSQL's own relations too.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.types]
 OID = "app.Oid"
 "pg_class.relname" = "app.RelationName"
@@ -197,7 +164,6 @@ SELECT oid, relname, relnatts FROM pg_class
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -218,7 +184,6 @@ SELECT x FROM pg_class
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ```sql

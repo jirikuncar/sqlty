@@ -3,12 +3,6 @@
 A strict operator or function is NULL when an operand is, a `CASE` is NULL when a branch can
 be, and a cast never turns NULL into a value.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

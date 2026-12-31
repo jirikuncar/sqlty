@@ -6,7 +6,6 @@ in file order.
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ## ADD, DROP and RENAME COLUMN

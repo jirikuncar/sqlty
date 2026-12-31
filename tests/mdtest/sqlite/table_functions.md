@@ -12,7 +12,6 @@ CREATE TABLE events (id INTEGER PRIMARY KEY, note TEXT);
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ## json_each and json_tree

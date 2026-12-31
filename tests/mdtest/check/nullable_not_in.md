@@ -4,10 +4,6 @@
 holds a `NULL` literal: the comparison is never true once a NULL is among the values.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```

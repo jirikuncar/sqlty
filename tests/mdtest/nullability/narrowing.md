@@ -4,11 +4,6 @@ A row that survives a condition NULL cannot satisfy has a non-null column there.
 `WHERE`, `HAVING` and the `ON` of inner joins narrow the columns they
 test.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

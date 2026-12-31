@@ -31,11 +31,6 @@ SELECT CAST(tags AS INT[]) FROM t
 
 ## Column types
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ### Columns of a query's literals
 
 `schema.sql`:

@@ -6,11 +6,6 @@ A field annotated with a `Literal` is compared with the values its query column 
 values by class (`str`, `int`, `Any`, an enum class) is never reported, except a
 `str` enum field of a Pydantic model.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -198,9 +193,6 @@ forgiving = SQL[Forgiving]("--sql\nSELECT mood FROM orders")
 ## redundant-literal
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 redundant-literal = "warn"
 ```

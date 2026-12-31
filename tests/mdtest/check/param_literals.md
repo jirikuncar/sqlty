@@ -4,12 +4,6 @@ A column with a value set (a `CHECK ... IN`, an enum, a constant) gives its para
 type `str` or `int`, not a `Literal`: the check cannot know which value a caller passes,
 and a `str` is accepted unless it is a literal outside the set.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

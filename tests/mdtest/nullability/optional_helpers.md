@@ -8,12 +8,6 @@ A helper that returns its row type with `None` gives a NULL value to the caller 
 CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, nickname TEXT);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Annotated helpers
 
 ```python

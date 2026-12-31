@@ -16,11 +16,6 @@ CREATE TABLE orders (
 );
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Conditions narrow value sets
 
 ```sql
@@ -107,7 +102,6 @@ never narrows.
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

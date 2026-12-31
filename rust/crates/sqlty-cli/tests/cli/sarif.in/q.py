@@ -1,4 +1,4 @@
 from sqlty import SQL
 
-q = SQL[tuple[str]]("""--sql
+é = SQL[tuple[str]]("""--sql
 SELECT id FROM users""")

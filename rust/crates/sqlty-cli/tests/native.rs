@@ -174,9 +174,35 @@ fn walks_as_the_discovery_flags_say() {
         (&["check", "--exclude", "gen.py"][..], 0),
         (&["check", "-c", "exclude = [\"gen.py\"]"][..], 0),
         (&["check", "-c", "extend-exclude = [\"gen.py\"]"][..], 0),
+        (&["check", "app/gen.py"][..], 1),
     ] {
         let (code, out, err) = sqlty(&root, args, &[]);
         assert_eq!(code, found, "{args:?}: {out}{err}");
+    }
+    std::fs::remove_dir_all(root.join("app/.git")).expect("removes");
+    assert_eq!(sqlty(&root, &["check"], &[]).0, 1);
+    std::fs::remove_dir_all(&root).expect("removes");
+}
+
+#[test]
+fn reads_the_configuration_file_the_environment_names() {
+    let files = [
+        ("q.py", ""),
+        ("ci.toml", "dialect = \"sqlite\"\n"),
+        ("other.toml", "dialect = \"mysql\"\n"),
+    ];
+    let root = project("config-variable", &files);
+    for (flags, dialect) in [
+        (&[][..], "sqlite"),
+        (&["--isolated"][..], "postgres"),
+        (&["--config-file", "other.toml"][..], "mysql"),
+    ] {
+        let args = [&["check", "--show-settings", "q.py"], flags].concat();
+        let (_, out, err) = sqlty(&root, &args, &[("SQLTY_CONFIG_FILE", "ci.toml")]);
+        assert!(
+            out.contains(&format!("dialect = \"{dialect}\"")),
+            "{out}{err}"
+        );
     }
     std::fs::remove_dir_all(&root).expect("removes");
 }
@@ -258,6 +284,15 @@ fn reads_sources_as_the_python_version_it_resolves() {
             "[project]\nrequires-python = \">=3.8\"\n[tool.sqlty]\n",
         ),
         ("legacy/q.py", ""),
+        (
+            "work/pyproject.toml",
+            "[project]\nrequires-python = \">=3.15\"\n",
+        ),
+        (
+            "work/app/pyproject.toml",
+            "[project]\nname = \"app\"\n[tool.sqlty]\n",
+        ),
+        ("work/app/q.py", ""),
         (".venv/pyvenv.cfg", "version_info = 3.13.1\n"),
     ];
     let root = project("python-version", &files);
@@ -277,6 +312,10 @@ fn reads_sources_as_the_python_version_it_resolves() {
     assert_eq!(
         shown(&["legacy"]),
         "python-version = \"3.12\"  # requires-python"
+    );
+    assert_eq!(
+        shown(&["work/app"]),
+        "python-version = \"3.15\"  # requires-python"
     );
     assert_eq!(
         shown(&["--python-version", "3.15", "old"]),

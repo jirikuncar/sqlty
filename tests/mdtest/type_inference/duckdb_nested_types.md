@@ -47,7 +47,6 @@ SELECT CAST(x AS STRUCT(a UNION(x VARCHAR, y INT)[], b STRUCT(c UNION(x VARCHAR,
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

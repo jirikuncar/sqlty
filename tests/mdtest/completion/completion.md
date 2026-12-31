@@ -12,11 +12,6 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES
 CREATE VIEW user_names AS SELECT id, name FROM users;
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Alias lists
 
 A function registered in `[[tool.sqlty.functions]]` needs no marked parameter; which strings
@@ -517,7 +512,6 @@ the tables of the schema `Other`, `other.` and `OTHER.` those of `other`.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
 schema = "quoted.sql"
 ```
 
@@ -546,7 +540,6 @@ A column of a table named in quotes is written with the table's name as the quer
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
 schema = "quoted_tables.sql"
 ```
 

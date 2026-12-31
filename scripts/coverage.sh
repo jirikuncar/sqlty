@@ -50,10 +50,7 @@ python_package() {
       return
     fi
     local pytest=(uv run --no-sync pytest --cov --cov-append --cov-fail-under=0)
-    "${pytest[@]}" -m "not timing and not pg" --junit-xml="$reports/python.xml"
-    if [[ -n ${SQLTY_PG_DSN:-} ]]; then
-      "${pytest[@]}" -m pg -n 0 --junit-xml="$reports/python-pg.xml"
-    fi
+    "${pytest[@]}" --junit-xml="$reports/python.xml"
     "${pytest[@]}" -m timing -n 0 -p no:randomly --junit-xml="$reports/python-timing.xml"
     (cd rust && uv run --no-sync cargo "${tests[@]}" -p sqlty-core)
     report python-core

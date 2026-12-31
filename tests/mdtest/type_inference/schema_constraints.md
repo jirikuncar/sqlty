@@ -3,12 +3,6 @@
 A clause the SQL parser rejects doesn't hide the table: it is retried without its table
 constraints and `CHECK` / `REFERENCES` clauses, which don't affect column types.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

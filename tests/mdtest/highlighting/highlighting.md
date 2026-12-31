@@ -257,9 +257,6 @@ unless the schema defines them. A name that resolves to nothing stays uncolored.
 ### PostgreSQL
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.deprecated-columns]
 "users.legacy_email" = { use = "email" }
 ```
@@ -430,7 +427,6 @@ q = "--sql\nSELECT id:: FROM users"
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -465,7 +461,6 @@ q = "--sql\nSELECT u.`name`, CAST(u.id AS CHAR) FROM users AS u WHERE id = ?"
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -503,7 +498,6 @@ q = "--sql\nWITH named AS (SELECT id, name FROM users) SELECT n.name FROM named 
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

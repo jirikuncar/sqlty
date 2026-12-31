@@ -180,18 +180,17 @@ def mdtest(found: list[tuple[str, str, str, str, int]]) -> str:
         "[tool.sqlty]",
         'dialect = "cockroachdb"',
         "```",
+        "",
+        "```sql",
     ]
     for name, _, _, _, arity in found:
         rule_id = f"cockroachdb.catalog.{name.replace('_', '-')}"
         args = ", ".join(["NULL"] * arity)
         out += [
-            "",
-            "```sql",
             f"SELECT {name}({args}) AS r",
             f"-- rules: r: {rule_id} / {rule_id}",
-            "```",
         ]
-    return "\n".join(out) + "\n"
+    return "\n".join([*out, "```"]) + "\n"
 
 
 def generate(dsn: str) -> dict[Path, str]:

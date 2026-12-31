@@ -1,9 +1,6 @@
 # insert-missing-column
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 insert-missing-column = "error"
 ```

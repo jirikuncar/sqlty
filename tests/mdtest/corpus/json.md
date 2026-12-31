@@ -4,12 +4,6 @@
 never return NULL; JSON aggregates do over no rows. JSON values are `typing.Any`, which
 already admits `None`, so a `::text` cast shows their nullability.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

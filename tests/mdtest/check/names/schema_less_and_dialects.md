@@ -31,7 +31,6 @@ d = SQL[tuple[str]]("--sql\nSELECT 'x'::mood")
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.rules]
 unknown-column = "error"
@@ -59,9 +58,6 @@ b = SQL[tuple[str]]("--sql\nSELECT nope FROM users")
 A view column the view's own query leaves untyped is explained where it is read.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unknown-table = "error"
 unknown-column = "error"
@@ -95,9 +91,6 @@ Columns every table has, and PostgreSQL's `FROM ONLY`, are not unknown.
 ### postgres
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unknown-table = "error"
 unknown-column = "error"
@@ -132,7 +125,6 @@ f = SQL[tuple[int]]("--sql\nSELECT rowid FROM users")
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.rules]
 unknown-table = "error"
@@ -159,9 +151,6 @@ b = SQL[tuple[int]]("--sql\nSELECT ctid FROM users")
 A column a star lists without a type is explained like a named one.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unknown-type = "error"
 unsupported-syntax = "error"
@@ -195,10 +184,6 @@ A composite column is a `tuple` of its fields, each of which can be NULL, and
 a field read from it, `(p).x`, has the field's type; neither is reported.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unknown-type = "error"
 ```

@@ -10,12 +10,6 @@ the line are still fixed.
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Unsuppressed select-star is expanded
 
 ```python

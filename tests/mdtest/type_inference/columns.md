@@ -77,11 +77,6 @@ its name, also in parentheses or qualified, and MySQL names a string literal by 
 CREATE TABLE users (id INTEGER NOT NULL, name TEXT NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ### MySQL
 
 ```toml

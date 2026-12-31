@@ -268,6 +268,11 @@ fn add_block(
             if let Some(module) = label.strip_suffix(".py") {
                 add_python(section, body, start, Some(module.replace('/', ".")));
             }
+            if label == "schema.sql" {
+                let config = std::mem::take(&mut section.config);
+                section.config = toml::toml! { tool.sqlty.schema = "schema.sql" };
+                merge(&mut section.config, config);
+            }
             section.files.insert(label, body.join("\n"));
         }
         (None, "toml") => {

@@ -4,9 +4,6 @@
 return at most one.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 first-row-of-many = "warn"
 ```

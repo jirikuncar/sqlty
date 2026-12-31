@@ -2,12 +2,6 @@
 
 The `search_path` and the schema of a name decide which table a query reads.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Qualified names pick their schema
 
 Two tables with the same name in different schemas stay apart.

@@ -4,10 +4,6 @@ An entry of `[types]` ties a `NewType` to one column. Only that column and the f
 it take the type.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.types]
 "customers.id" = "app.ids.CustomerId"
 ```
