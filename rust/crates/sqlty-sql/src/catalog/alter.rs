@@ -794,12 +794,12 @@ fn forget_every_check(table: &mut RawTable) {
     table.checks.clear();
 }
 
-fn forget_checks(table: &mut RawTable, dropped: &[NamedCheck], dialect: SqlDialect) {
+fn forget_checks(table: &mut RawTable, dropped: &[Arc<NamedCheck>], dialect: SqlDialect) {
     for check in dropped {
         forget_proofs(table, &check.expr, dialect);
     }
     let kept = table.named_checks.iter().flat_map(|named| &named.checks);
-    let kept: Vec<&NamedCheck> = kept.collect();
+    let kept: Vec<&Arc<NamedCheck>> = kept.collect();
     let read = |column: &&mut RawColumn| dropped.iter().any(|c| c.reads.contains(&column.name));
     for column in table.columns.iter_mut().filter(read) {
         column.values = None;
@@ -828,6 +828,7 @@ fn rename_in_checks(table: &mut RawTable, old: &str, new: &str, dialect: SqlDial
         return;
     };
     for check in named.checks.iter_mut().filter(|c| c.reads.contains(old)) {
+        let check = Arc::make_mut(check);
         forget_proofs(table, &check.expr, dialect);
         policies::rename_read(&mut check.expr, old, new, dialect);
         check.reads = columns_read(&check.expr, dialect);

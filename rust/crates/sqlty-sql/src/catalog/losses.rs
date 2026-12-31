@@ -112,6 +112,7 @@ impl Loader {
     pub(super) fn settle_losses(&mut self) {
         let lost = std::mem::take(&mut self.losses.lost).into_iter().collect();
         self.retype_readers(lost);
+        self.losses = Losses::default();
     }
 
     fn retype_readers(&mut self, lost: Vec<String>) {

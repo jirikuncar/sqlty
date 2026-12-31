@@ -200,9 +200,16 @@ CREATE TABLE t (n INTEGER, k TEXT NOT NULL, j TEXT NOT NULL CHECK (j IN ('p', 'q
 CREATE VIEW v AS SELECT j, k FROM t;
 ALTER TABLE fields DROP COLUMN n;
 ALTER TABLE t DROP COLUMN n;
+CREATE TABLE reused (s TEXT NOT NULL, n INTEGER, CHECK (n > 0 AND s <> ''));
+ALTER TABLE reused DROP COLUMN n;
+ALTER TABLE reused ADD COLUMN n INTEGER, ADD CHECK (n > 0 AND s IN ('a', 'b'));
+ALTER TABLE reused DROP CONSTRAINT reused_check;
 ```
 
 ```sql
+SELECT s FROM reused
+-- columns: s: str (TEXT)
+
 SELECT s FROM fields
 -- columns: s: typing.Literal['a', 'b'] (TEXT)
 

@@ -39,18 +39,18 @@ pub(super) struct RawTable {
     pub(super) policies: Vec<Policy>,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct NamedCheck {
-    name: String,
+    name: Arc<str>,
     pub(super) expr: Expr,
     pub(super) reads: FxHashSet<String>,
 }
 
 #[derive(Clone, Default)]
 pub(super) struct NamedChecks {
-    pub(super) checks: Vec<NamedCheck>,
+    pub(super) checks: Vec<Arc<NamedCheck>>,
     pub(super) unsure: bool,
-    taken: FxHashSet<String>,
+    taken: FxHashSet<Arc<str>>,
     next_suffix: FxHashMap<String, usize>,
 }
 
@@ -80,7 +80,7 @@ impl NamedChecks {
             n => format!("{base}{n}"),
         };
         let mut n = self.next_suffix.get(&base).copied().unwrap_or(0);
-        while self.taken.contains(&suffixed(n)) {
+        while self.taken.contains(suffixed(n).as_str()) {
             n += 1;
         }
         let name = suffixed(n);
@@ -89,23 +89,26 @@ impl NamedChecks {
     }
 
     fn add(&mut self, check: NamedCheck) {
-        self.taken.insert(check.name.clone());
-        self.checks.push(check);
+        self.taken.insert(Arc::clone(&check.name));
+        self.checks.push(Arc::new(check));
     }
 
-    pub(super) fn drop_where(&mut self, dropped: impl Fn(&NamedCheck) -> bool) -> Vec<NamedCheck> {
-        let (dropped, kept) = (self.checks.drain(..)).partition(dropped);
+    pub(super) fn drop_where(
+        &mut self,
+        dropped: impl Fn(&NamedCheck) -> bool,
+    ) -> Vec<Arc<NamedCheck>> {
+        let (dropped, kept): (Vec<_>, _) = self.checks.drain(..).partition(|check| dropped(check));
         self.checks = kept;
+        for check in &dropped {
+            self.taken.remove(&check.name);
+            self.next_suffix.clear();
+        }
         dropped
     }
 
-    pub(super) fn remove(&mut self, name: &str) -> Vec<NamedCheck> {
-        if self.unsure {
-            return self.drop_where(|_| true);
-        }
-        self.next_suffix.clear();
-        self.taken.remove(name);
-        self.drop_where(|check| check.name == name)
+    pub(super) fn remove(&mut self, name: &str) -> Vec<Arc<NamedCheck>> {
+        let every = self.unsure;
+        self.drop_where(|check| every || *check.name == *name)
     }
 }
 
@@ -696,7 +699,7 @@ pub(super) fn name_check(
     };
     named.unsure |= name.len() > 63;
     named.add(NamedCheck {
-        name,
+        name: Arc::from(name),
         expr: expr.clone(),
         reads,
     });
