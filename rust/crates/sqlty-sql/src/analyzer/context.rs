@@ -14,6 +14,7 @@ use super::dialect::SqlDialect;
 use super::facts::Facts;
 use super::foreign_keys::Enclosing;
 use super::inference::RuleRef;
+use super::merged::Merges;
 use super::misplaced_calls::Clause;
 use super::sent::Accepted;
 use super::sources::Scope;
@@ -27,7 +28,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) virtuals: Virtuals,
     pub(super) diag: Diagnostics,
     pub(super) outer: Rc<Scope>,
-    pub(super) merged: Rc<[String]>,
+    pub(super) merged: Rc<Merges>,
     pub(super) facts: Facts,
     pub(super) explain: Option<Explained>,
     pub(super) source: Option<Rc<str>>,
@@ -40,13 +41,14 @@ pub(super) struct Analyzer<'a> {
     pub(super) barring: Option<Clause>,
     pub(super) barred: Option<Rc<Barred>>,
     pub(super) accepted: Option<Accepted>,
+    pub(super) per_group: bool,
 }
 
 #[derive(Clone, Default)]
 struct Empty {
     virtuals: Virtuals,
     outer: Rc<Scope>,
-    merged: Rc<[String]>,
+    merged: Rc<Merges>,
     facts: Facts,
     numbers: Rc<Numbers>,
 }
@@ -80,6 +82,7 @@ impl<'a> Analyzer<'a> {
             barring: None,
             barred: None,
             accepted: None,
+            per_group: false,
         }
     }
 
@@ -157,6 +160,13 @@ pub(super) struct Virtuals {
 impl Virtuals {
     pub(super) fn get(&self, table: &str) -> Option<&[Column]> {
         self.tables.get(table).map(|columns| &**columns)
+    }
+
+    pub(super) fn rows(&self, table: &str) -> Option<Rows> {
+        Some(Rows {
+            columns: Rc::clone(self.tables.get(table)?),
+            names: self.names.get(table).cloned(),
+        })
     }
 
     pub(super) fn names(&self) -> impl Iterator<Item = &str> {
@@ -258,8 +268,32 @@ fn mark(marked: &mut Rc<HashSet<String>>, table: &str, holds: bool) {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct Rows {
+    columns: Rc<[Column]>,
+    names: Option<Rc<NameIndex>>,
+}
+
+impl Rows {
+    pub(super) fn find(&self, column: &str, same: impl Fn(&str) -> bool) -> Option<&Column> {
+        match &self.names {
+            Some(index) => index.find(&self.columns, column, same),
+            None => self.columns.iter().find(|col| same(&col.name)),
+        }
+    }
+}
+
+impl PartialEq for Rows {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.columns, &other.columns) || self.columns == other.columns
+    }
+}
+
+impl Eq for Rows {}
+
 const INDEXED_WIDTH: usize = 64;
 
+#[derive(Debug)]
 pub(super) struct NameIndex(HashMap<String, Vec<u32>>);
 
 impl NameIndex {
@@ -295,7 +329,7 @@ pub(super) type SubqueryColumns = Rc<Inferred<Option<Vec<Column>>>>;
 struct Entry {
     query: Query,
     outer: Rc<Scope>,
-    merged: Rc<[String]>,
+    merged: Rc<Merges>,
     facts: Facts,
     barred: Option<Rc<Barred>>,
     recorded: bool,

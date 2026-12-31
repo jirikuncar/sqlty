@@ -11,7 +11,9 @@ use sqlparser::tokenizer::Span;
 
 use crate::catalog::fold;
 
+use super::context::Rows;
 use super::dialect::SqlDialect;
+use super::facts::Shadow;
 use super::names::{alias_name, object_name, table_key};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,6 +22,7 @@ pub(super) struct Source {
     pub(super) table: Table,
     pub(super) span: Span,
     pub(super) renames: Option<Rc<Renames>>,
+    pub(super) rows: Option<Rows>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +57,7 @@ impl Source {
             table: Table::Named(key),
             span: Span::empty(),
             renames: None,
+            rows: None,
         }
     }
 
@@ -106,6 +110,14 @@ impl Scope {
             .correlated
             .set((Rc::clone(outer), Rc::clone(&combined)));
         combined
+    }
+
+    pub(super) fn hidden(&self, by: &Shadow) -> Scope {
+        let hide = |source: &Source| Source {
+            reference: by.name(source.reference.clone()),
+            ..source.clone()
+        };
+        self.iter().map(hide).collect()
     }
 
     pub(super) fn position(&self, reference: &str) -> Option<usize> {
@@ -283,6 +295,7 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
         table: Table::Opaque(description),
         span: written_at(factor),
         renames: None,
+        rows: None,
     }
 }
 
@@ -365,15 +378,16 @@ pub(super) fn merged_columns(from: &[TableWithJoins], dialect: SqlDialect) -> Ve
                 _ => {}
             }
         }
-        if let TableFactor::NestedJoin {
-            table_with_joins,
-            alias: None,
-        } = &table.relation
-        {
-            merged.extend(merged_columns(
-                std::slice::from_ref(table_with_joins),
-                dialect,
-            ));
+        let joined = table.joins.iter().map(|join| &join.relation);
+        for factor in std::iter::once(&table.relation).chain(joined) {
+            if let TableFactor::NestedJoin {
+                table_with_joins,
+                alias: None,
+            } = factor
+            {
+                let nested = std::slice::from_ref(&**table_with_joins);
+                merged.extend(merged_columns(nested, dialect));
+            }
         }
     }
     merged

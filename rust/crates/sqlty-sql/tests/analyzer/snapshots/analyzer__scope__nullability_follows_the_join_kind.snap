@@ -22,7 +22,7 @@ SELECT id FROM a LEFT JOIN b USING (id)
 id: int | INT | NonNull
 
 SELECT id FROM a RIGHT JOIN b USING (id)
-id: int | INT | Nullable
+id: int | INT | NonNull
 
 SELECT b.* FROM a LEFT JOIN b ON true
 id: int | INT | Nullable
