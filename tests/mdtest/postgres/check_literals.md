@@ -644,3 +644,77 @@ SELECT v.r, w.st, plain.kind, later.r AS now FROM v, w, plain, later
 -- columns: kind: typing.Literal['i', 'j'] (TEXT)
 -- columns: now: typing.Literal['p', 'q'] (TEXT)
 ```
+
+## A copied table outlives the constraint of its source
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (s TEXT NOT NULL CONSTRAINT s_values CHECK (s IN ('a', 'b')));
+CREATE TABLE copied AS SELECT s FROM t;
+CREATE TABLE twin (LIKE t INCLUDING ALL);
+CREATE VIEW source AS SELECT s FROM t;
+CREATE TABLE u (s TEXT NOT NULL CONSTRAINT u_values CHECK (s IN ('a', 'b')));
+CREATE TABLE u_copy AS SELECT s FROM u;
+ALTER TABLE u DROP CONSTRAINT u_values;
+ALTER TABLE twin DROP CONSTRAINT s_values;
+```
+
+```sql
+SELECT s FROM copied WHERE s = 'zz'
+-- columns: s: str (TEXT)
+
+SELECT s FROM u_copy
+-- columns: s: str | None (TEXT)
+
+SELECT s FROM source
+-- columns: s: typing.Literal['a', 'b'] (TEXT)
+```
+
+## A dropped constraint SQLTy cannot name
+
+`SET STATISTICS` leaves `t` unknown, and a renamed column leaves the names of `e`'s constraints
+unknown.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE k AS ENUM ('a', 'b');
+CREATE TABLE t (id INTEGER, s TEXT NOT NULL CHECK (s IN ('a', 'b')));
+CREATE TABLE e (kind k NOT NULL, a INTEGER, n INTEGER NOT NULL, CONSTRAINT pairs CHECK
+    (CASE WHEN kind = 'a' THEN n = 1 AND a IS NOT NULL ELSE n = 2 AND a IS NULL END));
+CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')));
+CREATE VIEW v AS SELECT s FROM t;
+CREATE VIEW w AS SELECT r FROM e, o WHERE ((n = 1 AND r = 'p') OR (n = 2 AND r = 'q')) AND kind = 'a';
+ALTER TABLE t ALTER COLUMN id SET STATISTICS 5;
+ALTER TABLE t DROP CONSTRAINT t_s_check;
+ALTER TABLE e RENAME COLUMN kind TO renamed;
+ALTER TABLE e DROP CONSTRAINT pairs;
+```
+
+```sql
+SELECT v.s, w.r FROM v, w
+-- columns: s: str (TEXT)
+-- columns: r: str (TEXT)
+```
+
+## An enum column gets its labels back
+
+`schema.sql`:
+
+```sql
+CREATE TYPE m AS ENUM ('m', 'n', 'o');
+CREATE TABLE one (st m NOT NULL CONSTRAINT only_m CHECK (st IN ('m')));
+CREATE TABLE e (kind TEXT NOT NULL, a INTEGER, st m NOT NULL, CONSTRAINT pairs CHECK
+    (CASE WHEN kind = 'a' THEN st = 'm' AND a IS NOT NULL ELSE st = 'm' AND a IS NULL END));
+CREATE VIEW v AS SELECT st FROM one;
+CREATE VIEW w AS SELECT st FROM e WHERE st <> 'o';
+ALTER TABLE one DROP CONSTRAINT only_m;
+ALTER TABLE e DROP CONSTRAINT pairs;
+```
+
+```sql
+SELECT v.st, w.st AS narrowed FROM v, w
+-- columns: st: typing.Literal['m', 'n', 'o'] (M)
+-- columns: narrowed: typing.Literal['m', 'n', 'o'] (M)
+```

@@ -328,6 +328,7 @@ impl Loader {
         table.unread_keys = true;
         let copied = from_table.columns.iter().map(|column| RawColumn {
             at: 0..0,
+            number: 0,
             ..column.clone()
         });
         merge_columns(&mut table.columns, copied.collect::<Vec<_>>());

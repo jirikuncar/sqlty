@@ -34,7 +34,7 @@ pub(super) struct Facts {
     values: Rc<Values>,
     null: Rc<Columns>,
     pub(super) cases: Rc<Vec<Learned>>,
-    pub(super) excludes_case: bool,
+    pub(super) relies_on_checks: bool,
 }
 
 impl Facts {
@@ -190,7 +190,7 @@ pub(super) struct Learned {
     pub(super) exprs: FxHashSet<ExprKey>,
     pub(super) values: Values,
     pub(super) null: FxHashSet<(String, String)>,
-    pub(super) excludes_case: bool,
+    pub(super) relies_on_checks: bool,
 }
 
 fn has(columns: &Columns, reference: &str, column: &str) -> bool {
@@ -299,13 +299,13 @@ impl Learned {
         extend_set(&mut self.exprs, other.exprs);
         extend_set(&mut self.null, other.null);
         restrict_all(&mut self.values, other.values);
-        self.excludes_case |= other.excludes_case;
+        self.relies_on_checks |= other.relies_on_checks;
         self
     }
 
     fn intersect(self, other: &Learned) -> Learned {
         Learned {
-            excludes_case: self.excludes_case || other.excludes_case,
+            relies_on_checks: self.relies_on_checks || other.relies_on_checks,
             values: self.values,
             columns: self
                 .columns
@@ -400,7 +400,7 @@ impl Facts {
             restrict_all(Rc::make_mut(&mut self.values), learned.values);
         }
         add(&mut self.null, learned.null);
-        self.excludes_case |= learned.excludes_case;
+        self.relies_on_checks |= learned.relies_on_checks;
         self
     }
 

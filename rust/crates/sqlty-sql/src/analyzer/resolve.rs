@@ -544,7 +544,7 @@ impl<'a> Analyzer<'a> {
         let Some(allowed) = self.facts.allowed_values(reference, column) else {
             return typed;
         };
-        let relies = match self.facts.excludes_case {
+        let relies = match self.facts.relies_on_checks {
             true => Reliance::Everything,
             false => known.relies.clone(),
         };

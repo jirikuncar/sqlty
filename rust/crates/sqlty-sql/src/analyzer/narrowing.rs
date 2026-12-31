@@ -85,7 +85,7 @@ fn possible(mut cases: Vec<Learned>) -> Vec<Learned> {
     }
     if cases.len() < given {
         for case in &mut cases {
-            case.excludes_case = true;
+            case.relies_on_checks = true;
         }
     }
     if cases.len() > MAX_CASES {
@@ -279,6 +279,9 @@ impl<'a> Analyzer<'a> {
         if cases.iter().any(Learned::limits_values) || facts.limits_values() {
             for check in self.checks_in(scope, facts) {
                 cases = both(cases, self.learn_cases(&check, true, scope));
+                for case in &mut cases {
+                    case.relies_on_checks = true;
+                }
             }
         }
         cases
@@ -579,7 +582,7 @@ impl<'a> Analyzer<'a> {
                 .filter(|(r, _)| outer(r))
                 .collect(),
             null: learned.null.into_iter().filter(|(r, _)| outer(r)).collect(),
-            excludes_case: learned.excludes_case,
+            relies_on_checks: learned.relies_on_checks,
         }
     }
 

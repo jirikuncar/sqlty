@@ -119,18 +119,21 @@ impl Loader {
         let drops =
             |op: &AlterTableOperation| matches!(op, AlterTableOperation::DropConstraint { .. });
         let drops = alter.operations.iter().any(drops);
-        let mut lost = FxHashSet::default();
+        let mut lost = Some(FxHashSet::default());
         for (name, mut table) in changed {
             table.unknown |= unsupported;
             if let (true, Some(Rel::Table(old))) = (drops, self.relations.get(&name)) {
-                lost.extend(loosened(old, &table));
+                lost = lost.zip(loosened(old, &table)).map(|(mut all, more)| {
+                    all.extend(more);
+                    all
+                });
             }
             if matches!(self.relations.get(&name), Some(Rel::Table(old)) if **old == table) {
                 continue;
             }
             self.set_relation(name, Some(Rel::Table(Arc::new(table))));
         }
-        self.forget_view_values(&lost);
+        self.forget_view_values(lost.as_ref());
         if let Some(new_name) = rename {
             let (schema, _) = key.split_once('.').unwrap_or(("public", ""));
             let new_key = match parts(&new_name, self.dialect).as_slice() {
@@ -710,13 +713,17 @@ pub(super) fn alter_op(
     Ok(())
 }
 
-fn loosened<'a>(old: &'a RawTable, new: &'a RawTable) -> impl Iterator<Item = u32> + 'a {
-    let every = new.unknown || old.checks != new.checks;
+fn loosened(old: &RawTable, new: &RawTable) -> Option<Vec<u32>> {
+    if old.unknown {
+        return None;
+    }
+    let every = new.unknown || new.named_checks.is_none() || old.checks != new.checks;
     let held: FxHashMap<u32, _> = new.columns.iter().map(|c| (c.number, &c.values)).collect();
-    old.columns
+    let lost = old
+        .columns
         .iter()
-        .filter(move |c| every || held.get(&c.number) != Some(&&c.values))
-        .map(|c| c.number)
+        .filter(|c| every || held.get(&c.number) != Some(&&c.values));
+    Some(lost.map(|c| c.number).collect())
 }
 
 fn drop_check(table: &mut RawTable, name: &str, dialect: SqlDialect) {

@@ -45,11 +45,11 @@ impl Reliance {
         }
     }
 
-    pub(crate) fn is_on(&self, columns: &FxHashSet<u32>) -> bool {
-        match self {
-            Reliance::Nothing => false,
-            Reliance::Columns(own) => own.iter().any(|column| columns.contains(column)),
-            Reliance::Everything => true,
+    pub(crate) fn is_on(&self, lost: Option<&FxHashSet<u32>>) -> bool {
+        match (self, lost) {
+            (Reliance::Nothing, _) => false,
+            (Reliance::Columns(own), Some(lost)) => own.iter().any(|column| lost.contains(column)),
+            (Reliance::Everything, _) | (_, None) => true,
         }
     }
 }
