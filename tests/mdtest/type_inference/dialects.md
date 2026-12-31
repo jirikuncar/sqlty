@@ -11,7 +11,6 @@ generic SQL. Common type names are spelled the PostgreSQL way.
 ```toml
 [tool.sqlty]
 dialect = "bigquery"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -35,7 +34,6 @@ SELECT * FROM t
 ```toml
 [tool.sqlty]
 dialect = "snowflake"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -58,7 +56,6 @@ SELECT * FROM t
 ```toml
 [tool.sqlty]
 dialect = "clickhouse"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -85,7 +82,6 @@ SELECT coalesce(a, b, 0) AS n FROM t
 ```toml
 [tool.sqlty]
 dialect = "tsql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -108,7 +104,6 @@ SELECT * FROM t
 ```toml
 [tool.sqlty]
 dialect = "oracle"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -159,7 +154,6 @@ smallest type that holds both.
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -215,7 +209,6 @@ SELECT -2147483648 AS a, -9223372036854775808 AS b, 1.5 AS c, 1e3 AS d, true AS 
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

@@ -9,19 +9,9 @@ DuckDB on the field.
 CREATE TABLE orders (id INT PRIMARY KEY, placed_at TIMESTAMP NOT NULL, shipped DATE)
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## PostgreSQL
 
 `numeric` for every field since PostgreSQL 14; `date_part` stays `double precision`.
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
 
 ```sql
 SELECT EXTRACT(YEAR FROM placed_at) AS y, EXTRACT(EPOCH FROM placed_at) AS e, date_part('year', placed_at) AS p, EXTRACT(DAY FROM shipped) AS d FROM orders

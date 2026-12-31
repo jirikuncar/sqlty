@@ -21,12 +21,6 @@ CREATE TABLE orders (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `db.py`:
 
 ```python

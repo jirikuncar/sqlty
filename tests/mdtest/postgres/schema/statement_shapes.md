@@ -3,12 +3,6 @@
 Statements the loader reads by their words before a parser sees them: domains, constraints
 sqlparser cannot hold, `SET search_path`, `LIKE`.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Domains name a base type and their checks
 
 A domain's base type types its columns, in any spelling of the name; `CHECK (VALUE IN
@@ -54,15 +48,11 @@ SELECT * FROM t
 -- columns: a: int (INT)
 -- columns: b: int (INT)
 -- columns: c: str | None (TEXT)
-```
 
-```sql
 SELECT * FROM plain
 -- columns: a: int | None (INT)
 -- columns: b: str | None (TEXT)
-```
 
-```sql
 SELECT * FROM odd
 -- columns: a: int | None (INT)
 ```
@@ -95,34 +85,22 @@ CREATE TABLE seven (id int);
 ```sql
 SELECT * FROM app.one
 -- columns: id: int | None (INT)
-```
 
-```sql
 SELECT * FROM a.two
 -- columns: id: int | None (INT)
-```
 
-```sql
 SELECT * FROM public.three
 -- columns: id: int | None (INT)
-```
 
-```sql
 SELECT * FROM b.four
 -- columns: id: int | None (INT)
-```
 
-```sql
 SELECT * FROM public.five
 -- columns: id: int | None (INT)
-```
 
-```sql
 SELECT * FROM app.six
 -- columns: id: int | None (INT)
-```
 
-```sql
 SELECT * FROM app.seven
 -- columns: id: int | None (INT)
 ```
@@ -144,9 +122,7 @@ SELECT * FROM copy
 -- columns: k: int (INT)
 -- columns: x: int | None (INT)
 -- columns: y: str | None (TEXT)
-```
 
-```sql
 SELECT * FROM p
 -- columns: id: int | None (INT)
 ```
@@ -163,9 +139,7 @@ CREATE TABLE view (a INT);
 ```sql
 SELECT * FROM mv
 -- columns: x: int (INT)
-```
 
-```sql
 SELECT * FROM view
 -- columns: a: int | None (INT)
 ```

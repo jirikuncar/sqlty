@@ -6,10 +6,6 @@ reports a pattern that starts with a wildcard on a column a B-tree index leads, 
 by default, so a project turns them on.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 leading-wildcard-like = "warn"

@@ -14,12 +14,6 @@ mysql-sql-marker = "ignore"
 
 ## Shapes (postgres)
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -164,7 +158,6 @@ q25 = '--sql\nSELECT * FROM t JOIN v USING (a)'
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -193,7 +186,6 @@ q1 = '--sql\nWITH RECURSIVE r AS (VALUES ROW(1) UNION ALL SELECT column_0 + 1 FR
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -222,7 +214,6 @@ q1 = '--sql\nWITH RECURSIVE r AS (VALUES (1) UNION ALL SELECT column1 + 1 FROM r
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -271,7 +262,6 @@ q5 = '--sql\nWITH RECURSIVE r AS (TABLE t UNION ALL SELECT a, b FROM r) SELECT *
 ```toml
 [tool.sqlty]
 dialect = "databricks"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -300,7 +290,6 @@ q1 = '--sql\nSELECT stack(1, a, b) AS (x, y) FROM t'
 ```toml
 [tool.sqlty]
 dialect = "bigquery"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -329,7 +318,6 @@ q1 = '--sql\nSELECT STRUCT(1 AS x).* FROM t'
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -554,7 +542,6 @@ q39 = '--sql\nWITH c AS (SELECT 1 AS UserName) SELECT UserNam FROM c'
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -603,12 +590,6 @@ q6 = '--sql\nSELECT LOCALTIME'
 ```
 
 ## Expressions (postgres)
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -1255,12 +1236,6 @@ q115 = '--sql\nSELECT coalesce((ptt.q)."*", 1) AS n FROM ptt'
 
 ## Statements (postgres)
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -1340,7 +1315,6 @@ q11 = '--sql\nDELETE FROM t USING u WHERE t.a = u.a RETURNING t.a'
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -1383,7 +1357,6 @@ q4 = '--sql\nUPDATE (SELECT 1 AS a) AS x SET a = 1'
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -1412,7 +1385,6 @@ q1 = "--sql\nINSERT INTO t VALUES (1, 'x', 2) ON CONFLICT DO UPDATE SET (a, b) =
 ```toml
 [tool.sqlty]
 dialect = "clickhouse"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -1440,12 +1412,6 @@ q2 = "--sql\nINSERT INTO TABLE FUNCTION remote('x', t) (a) SELECT a FROM t RETUR
 ```
 
 ## JSON shapes (postgres)
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -1500,7 +1466,6 @@ SELECT to_jsonb(r) AS x FROM r
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -1517,12 +1482,6 @@ SELECT JSON_OBJECT('a', a > 0) AS x FROM t
 ```
 
 ## Parameters (postgres)
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -1615,7 +1574,6 @@ UPDATE g SET nope = $1
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -1635,7 +1593,6 @@ SELECT a FROM g WHERE a = ? UNION TABLE g
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -1661,7 +1618,6 @@ SELECT 1 FROM f WHERE i = ANY(SELECT ?)
 ```toml
 [tool.sqlty]
 dialect = "clickhouse"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -1681,7 +1637,6 @@ INSERT INTO TABLE FUNCTION remote('x', f) (i) VALUES (1)
 ```toml
 [tool.sqlty]
 dialect = "snowflake"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -1701,12 +1656,6 @@ SELECT 1 FROM f WHERE tx LIKE ANY (?)
 ```
 
 ## Rules of columns (postgres)
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -1740,7 +1689,6 @@ SELECT nofunc(1)
 ```toml
 [tool.sqlty]
 dialect = "bigquery"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

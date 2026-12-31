@@ -26,11 +26,6 @@ CREATE TABLE items (
 CREATE TABLE owners (id INTEGER PRIMARY KEY, item_id INTEGER);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## A group where one column is NULL
 
 Where a condition proves the other columns of a group NULL, the one left is
@@ -239,11 +234,6 @@ SELECT iban FROM payments WHERE kind = 'card' UNION ALL SELECT card_last4 FROM p
 -- A derived table or a view reading it keeps its type.
 SELECT d.iban FROM (SELECT iban FROM payments WHERE kind = 'card') AS d
 -- inferred: tuple[str | None]
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
 ```
 
 ```python

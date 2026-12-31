@@ -18,10 +18,6 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER, status TEXT NOT NU
 ### At error
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.deprecated-columns]
 "users.legacy_email" = {}
 
@@ -146,10 +142,6 @@ x = 1  # sqlty: ignore
 ### At ignore
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.deprecated-columns]
 "users.legacy_email" = {}
 

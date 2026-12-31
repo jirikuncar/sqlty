@@ -13,9 +13,6 @@ The columns of a composite foreign key match pairwise and together: each column 
 own referenced column, all of them against one row (one alias) of the referenced table.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 cross-join = "ignore"
 stale-type = "ignore"
@@ -519,7 +516,6 @@ SET FOREIGN_KEY_CHECKS = 1;
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 
 ```
 
@@ -600,13 +596,6 @@ ALTER TABLE orders ADD CONSTRAINT orders_customer FOREIGN KEY (customer_id) REFE
 ALTER TABLE orders ADD CONSTRAINT orders_product FOREIGN KEY (product_id) REFERENCES products (id) NOT VALID;
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
-```
-
 A `NOT VALID` key is still declared and meant to hold, so it is judged too.
 
 ```python
@@ -632,7 +621,6 @@ CREATE TABLE stock (region TEXT, code TEXT, FOREIGN KEY (region, code) REFERENCE
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 ```
 
@@ -686,7 +674,6 @@ CREATE TABLE archive (id INT PRIMARY KEY, customer_id INT, FOREIGN KEY (customer
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 
 ```
 

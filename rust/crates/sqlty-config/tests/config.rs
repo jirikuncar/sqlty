@@ -433,6 +433,8 @@ fn reports_values_of_the_wrong_type() {
     for (toml, message) in [
         ("dialet = 'mysql'", "unknown key 'dialet' in [tool.sqlty] (did you mean 'dialect'?)"),
         ("preview = 1", "[tool.sqlty] preview must be true or false"),
+        ("param-types = 1", "[tool.sqlty] param-types must be true or false"),
+        ("respect-gitignore = 'no'", "[tool.sqlty] respect-gitignore must be true or false"),
         ("query-format = 'sqlcc'", "unknown query-format 'sqlcc' (did you mean 'sqlc'?); expected one of: auto, aiosql, sqlc, pugsql, pgtyped, file"),
         ("overrides = 1", "[tool.sqlty] overrides must be an array of tables"),
         ("[[overrides]]\ninclude = 'a'", "[[tool.sqlty.overrides]] include must be a list of glob strings"),

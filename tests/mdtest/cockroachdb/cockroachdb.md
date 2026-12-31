@@ -24,7 +24,6 @@ CREATE TABLE quoted ("Id" INT PRIMARY KEY, "Value" INT DEFAULT 0);
 ```toml
 [tool.sqlty]
 dialect = "cockroachdb"
-schema = "schema.sql"
 
 [tool.sqlty.rules]
 stale-rewrite = "ignore"

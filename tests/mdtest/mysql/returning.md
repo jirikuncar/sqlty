@@ -12,7 +12,6 @@ CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 
 [tool.sqlty.rules]
 stale-rewrite = "ignore"

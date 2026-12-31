@@ -39,9 +39,6 @@ rust/crates/sqlty-format/tests/../../../mdtest/harness.rs clippy::indexing_slici
 rust/crates/sqlty-format/tests/../../../mdtest/harness.rs clippy::string_slice 3
 rust/crates/sqlty-format/tests/../../../mdtest/parser.rs clippy::indexing_slicing 12
 rust/crates/sqlty-format/tests/../../../mdtest/parser.rs clippy::too_many_arguments 1
-rust/crates/sqlty-format/tests/../../../mdtest/python.rs clippy::indexing_slicing 2
-rust/crates/sqlty-format/tests/../../../mdtest/python.rs clippy::string_slice 10
-rust/crates/sqlty-format/tests/../../../mdtest/python.rs clippy::too_many_lines 1
 rust/crates/sqlty-format/tests/api.rs clippy::string_slice 1
 rust/crates/sqlty-lsp/src/editor/completion.rs clippy::indexing_slicing 3
 rust/crates/sqlty-lsp/src/editor/mod.rs clippy::indexing_slicing 2
@@ -168,9 +165,6 @@ rust/crates/sqlty-python/tests/../../../mdtest/harness.rs clippy::indexing_slici
 rust/crates/sqlty-python/tests/../../../mdtest/harness.rs clippy::string_slice 3
 rust/crates/sqlty-python/tests/../../../mdtest/parser.rs clippy::indexing_slicing 12
 rust/crates/sqlty-python/tests/../../../mdtest/parser.rs clippy::too_many_arguments 1
-rust/crates/sqlty-python/tests/../../../mdtest/python.rs clippy::indexing_slicing 2
-rust/crates/sqlty-python/tests/../../../mdtest/python.rs clippy::string_slice 10
-rust/crates/sqlty-python/tests/../../../mdtest/python.rs clippy::too_many_lines 1
 rust/crates/sqlty-python/tests/api/checker.rs clippy::string_slice 4
 rust/crates/sqlty-python/tests/api/checker.rs clippy::too_many_arguments 1
 rust/crates/sqlty-python/tests/api/locate.rs clippy::string_slice 7
@@ -347,7 +341,6 @@ rust/crates/sqlty-sql/tests/analyzer/operators.rs clippy::indexing_slicing 1
 rust/crates/sqlty-sql/tests/analyzer/params.rs clippy::indexing_slicing 1
 rust/crates/sqlty-sql/tests/analyzer/query.rs clippy::string_slice 1
 rust/crates/sqlty-sql/tests/api.rs clippy::string_slice 3
-rust/crates/sqlty-sql/tests/argument_counts.rs clippy::string_slice 1
 rust/crates/sqlty-sql/tests/catalog.rs clippy::cast_possible_truncation 1
 rust/crates/sqlty-sql/tests/ddl.rs clippy::string_slice 1
 rust/crates/sqlty-sql/tests/definition.rs clippy::string_slice 3
@@ -361,7 +354,6 @@ rust/crates/sqlty-sql/tests/pg_input.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/tests/scaling.rs clippy::cast_possible_truncation 1
 rust/crates/sqlty-sql/tests/signatures.rs clippy::indexing_slicing 2
 rust/crates/sqlty-sql/tests/signatures.rs clippy::string_slice 3
-rust/crates/sqlty-sql/tests/table_functions.rs clippy::string_slice 1
 rust/crates/sqlty-wasm/src/declared.rs clippy::indexing_slicing 4
 rust/crates/sqlty-wasm/src/lib.rs clippy::indexing_slicing 13
 rust/crates/sqlty-wasm/src/lib.rs clippy::too_many_arguments 1

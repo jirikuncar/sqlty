@@ -4,11 +4,6 @@ Typical queries over `pg_catalog` and `information_schema` get the PostgreSQL
 column types: `oid` is `int`; `name`, `"char"`, `reg*`, `xid` and the vector types are `str`, as psycopg loads them. A column the catalog
 declares `NOT NULL` is not optional.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## Catalog queries
 
 ```sql
@@ -101,11 +96,6 @@ SELECT relkind, relfrozenxid, relacl, relpartbound FROM pg_class
 
 ## Shared catalogs
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```sql
 SELECT dbid, classid, objid, objsubid, refclassid, refobjid, deptype FROM pg_catalog.pg_shdepend
 -- inferred: tuple[int, int, int, int, int, int, str]
@@ -118,10 +108,6 @@ FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
 ## Typos and unmodelled relations
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unknown-column = "error"
 unsupported-syntax = "error"

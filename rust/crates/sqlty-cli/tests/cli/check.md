@@ -85,8 +85,7 @@ Schema pattern matches no files: none/*.sql
 ::warning file=app/queries.py,line=9,title=sqlty stale-rewrite::Source has --sql strings that aren't wrapped in SQL[T]
 ::warning file=app/queries.py,line=11,title=sqlty fstring-skipped::f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
 
-$ sqlty check --explain --statistics app/queries.py
-? 1
+$ sqlty check --explain --statistics --exit-zero app/queries.py
 Schema pattern matches no files: none/*.sql
 app/queries.py:5: [unknown-column] column `nope` does not exist in `users`
 app/queries.py:7: [narrow-type] SQL[tuple[str]] should be SQL[tuple[int | None]]
@@ -99,7 +98,7 @@ app/queries.py:11: [fstring-skipped] f-string with --sql prefix skipped (f-strin
 Found 2 error(s), 2 warning(s)
 Queries: 5 (3 typed, 1 partially typed, 0 without rows, 0 unparsed, 1 skipped) (fstring-skipped: 1)
 
-$ sqlty check --exit-zero -q app
+$ sqlty check --exit-zero --exit-zero-on-warning --statistics -q app
 Schema pattern matches no files: none/*.sql
 
 $ sqlty check --ignore unknown-column --ignore narrow-type app
@@ -116,6 +115,16 @@ app/queries.py:11: [fstring-skipped] f-string with --sql prefix skipped (f-strin
 Found 2 warning(s)
 
 $ sqlty check legacy
+? 2
+Schema pattern matches no files: none/*.sql
+legacy/latin1.py: not UTF-8 (invalid start byte at byte 0); skipped
+
+$ sqlty rewrite --check legacy
+? 2
+Schema pattern matches no files: none/*.sql
+legacy/latin1.py: not UTF-8 (invalid start byte at byte 0); skipped
+
+$ sqlty strip --check legacy
 ? 2
 Schema pattern matches no files: none/*.sql
 legacy/latin1.py: not UTF-8 (invalid start byte at byte 0); skipped

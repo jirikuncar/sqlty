@@ -16,7 +16,6 @@ The name has SQLite's numeric affinity.
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ```sql
@@ -31,7 +30,6 @@ SELECT tags, path, embedding FROM items
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ```sql

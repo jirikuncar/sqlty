@@ -3,11 +3,6 @@
 A `sql` block with `-- error:` assertions is a `.sql` file of named queries, checked as
 `sqlty check` checks the files `queries` matches.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -308,7 +303,6 @@ With `query-format`, only that format's headers start a query.
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 query-format = "file"
 ```
 

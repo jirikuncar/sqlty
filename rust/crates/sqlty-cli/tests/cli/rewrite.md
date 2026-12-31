@@ -54,6 +54,11 @@ $ sqlty format --diff app
  dynamic = f"""--sql
  select {column} from users"""
 
+$ sqlty format --check app
+? 1
+Would format app/users.py
+1 file(s) would be formatted
+
 $ sqlty format app
 $ sqlty strip --diff
 ? 1
@@ -80,7 +85,14 @@ $ sqlty strip --diff
  dynamic = f"""--sql
  select {column} from users"""
 
-$ sqlty strip
+$ sqlty strip --check
+? 1
+Would strip app/users.py
+1 file(s) would be stripped
+
+$ sqlty strip -v
+Stripped app/users.py
+
 $ sqlty rewrite -c 'format-command = ["sh", "-c", "echo bad layout >&2; exit 1"]'
 app/users.py:7: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
 format-command sh failed on app/users.py: bad layout
@@ -92,6 +104,9 @@ format-command /nonexistent/fmt failed on app/users.py: No such file or director
 
 $ sqlty rewrite --check
 app/users.py:16: [fstring-skipped] f-string with --sql prefix skipped (f-strings cannot be statically rewritten)
+All files up to date
+
+$ sqlty rewrite --check -c 'rules.fstring-skipped = "ignore"'
 All files up to date
 
 $ sqlty rewrite --check --quiet

@@ -19,12 +19,6 @@ CREATE TABLE orders (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## CTEs and derived tables
 
 ```sql

@@ -12,7 +12,6 @@ CREATE TABLE events (d DATE NOT NULL, n INTEGER NOT NULL);
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ```sql

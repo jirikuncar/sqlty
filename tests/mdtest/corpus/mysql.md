@@ -6,7 +6,6 @@ branch matches without an `ELSE`.
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ## CASE over NOT NULL integer columns

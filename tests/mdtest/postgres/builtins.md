@@ -25,12 +25,6 @@ CREATE TABLE t (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Regular expressions and time zones
 
 `regexp_match` is NULL when nothing matches. `timezone(zone, x)` is

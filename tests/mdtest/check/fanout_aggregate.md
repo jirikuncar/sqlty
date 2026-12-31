@@ -1,9 +1,6 @@
 # fanout-aggregate, chasm-join and unproven-join
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 cross-join = "ignore"
 unproven-join = "warn"
@@ -203,10 +200,6 @@ An expression only shows that a join is to-one, never that it repeats rows: `tex
 o.id::text` pairs rows one to one, and no key says so.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 stale-type = "ignore"
 narrow-type = "ignore"
@@ -272,10 +265,6 @@ A CTE or derived table with one row at most matches every join. A `LATERAL` one 
 most for each row of the tables it reads: it is to-one from them, and its rows repeat with theirs.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unproven-join = "ignore"
 stale-type = "ignore"
@@ -358,10 +347,6 @@ selects a key, and equates that table's columns with the key of an outer table, 
 outer table.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unproven-join = "ignore"
 ```
@@ -501,12 +486,6 @@ GROUP BY c_mktsegment""")
 
 A `LATERAL` side that lists the rows of a table for each outer row repeats the outer row, as the plain
 `JOIN` does.
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

@@ -4,12 +4,6 @@ A statement whose dependencies are not defined yet is retried, so a schema that
 lists migrations out of order (or a directory of files read alphabetically) loads
 the same as one in dependency order.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## ALTER before CREATE
 
 `schema.sql`:

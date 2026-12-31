@@ -19,15 +19,15 @@ SOURCES = [ROOT / "tests" / "mdtest", ROOT / "docs"]
 LITERAL_TYPES = {"'": "str", '"': "str", "T": "bool", "F": "bool"}
 
 KNOWN_DIFFERENCES: dict[str, str] = {
-    "mysql:tests/mdtest/mysql/functions.md:338": "MySQL predicates are `int`; sqlty types `MEMBER OF` like `IN`",
-    "mysql:tests/mdtest/mysql/functions.md:539": "MySQL predicates are `int`; sqlty types `SOUNDS LIKE` like `=`",
-    "mysql:tests/mdtest/mysql/functions.md:578": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
-    "mysql:tests/mdtest/mysql/functions.md:583": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
-    "mysql:tests/mdtest/mysql/functions.md:600": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
-    "mysql:tests/mdtest/mysql/functions.md:735": "MySQL predicates are `int`; sqlty types `!x` like `NOT x`",
-    "mysql:tests/mdtest/type_inference/query_shapes.md:408": "MySQL predicates are `int`; sqlty types `!x` like `NOT x`",
-    "sqlite:tests/mdtest/sqlite/types.md:61": "`INT[]` has INTEGER affinity, but the JSON text ORMs store stays text",
-    "sqlite:tests/mdtest/type_inference/query_shapes.md:580": "sqlty does not read the columns of a table function",
+    "mysql:tests/mdtest/mysql/functions.md:329": "MySQL predicates are `int`; sqlty types `MEMBER OF` like `IN`",
+    "mysql:tests/mdtest/mysql/functions.md:524": "MySQL predicates are `int`; sqlty types `SOUNDS LIKE` like `=`",
+    "mysql:tests/mdtest/mysql/functions.md:563": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
+    "mysql:tests/mdtest/mysql/functions.md:566": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
+    "mysql:tests/mdtest/mysql/functions.md:579": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
+    "mysql:tests/mdtest/mysql/functions.md:707": "MySQL predicates are `int`; sqlty types `!x` like `NOT x`",
+    "mysql:tests/mdtest/type_inference/query_shapes.md:396": "MySQL predicates are `int`; sqlty types `!x` like `NOT x`",
+    "sqlite:tests/mdtest/sqlite/types.md:60": "`INT[]` has INTEGER affinity, but the JSON text ORMs store stays text",
+    "sqlite:tests/mdtest/type_inference/query_shapes.md:567": "sqlty does not read the columns of a table function",
 }
 
 MYSQL_TYPES = {

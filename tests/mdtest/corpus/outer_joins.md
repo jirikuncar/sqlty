@@ -3,12 +3,6 @@
 An outer join null-extends its optional side, whatever the constraints, until a condition NULL
 cannot satisfy brings it back. Inner joins keep the declared nullability.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

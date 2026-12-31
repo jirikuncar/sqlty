@@ -13,12 +13,6 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, avatar BYTEA);
 
 ## Without a version, the newest documentation
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ```sql
 SELECT upper(name) AS u, casefold(name) AS c FROM users
 -- columns: u: str (TEXT)
@@ -37,8 +31,6 @@ column, and `check` reports the call.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 version = ">=17"
 ```
 
@@ -59,8 +51,6 @@ publish.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 version = ">=20"
 ```
 
@@ -76,8 +66,6 @@ link names the oldest manual the vendor publishes.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 version = ">=13"
 ```
 
@@ -96,8 +84,6 @@ the call is untyped and reported while `lpad` is typed.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 version = ">=16"
 ```
 
@@ -133,8 +119,8 @@ SELECT upper(name) AS u FROM users
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
 version = ">=17"
+schema = []
 ```
 
 ```sql
@@ -148,10 +134,6 @@ SELECT uuidv7() AS r, upper('a') AS u
 ## A database a query names
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.databases.old]
 version = ">=17"
 schema = "schema.sql"
@@ -169,10 +151,6 @@ SELECT uuidv7() AS r, upper(name) AS u FROM users
 ## A database without a schema a query names
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.databases.bare]
 version = ">=17"
 ```

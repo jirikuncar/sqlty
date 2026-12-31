@@ -7,7 +7,6 @@ not limit the values of a column.
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

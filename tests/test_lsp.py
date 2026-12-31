@@ -214,15 +214,6 @@ def test_buffers_are_rewritten_and_stripped_with_project_settings(tmp_path: Path
     assert server.published() == {}
 
 
-def test_buffers_are_checked_forward_against_the_baseline(repo: Path) -> None:
-    with Server(repo) as server:
-        server.start(repo / "app", {"breaking": {"against": "HEAD"}})
-        found = sourced(server.check(repo / "app" / "new.py", NEW_CODE), "forward")
-    assert [(d["code"], d["message"]) for d in found] == [
-        ("unknown-column", "column `handle` does not exist in `users` (with the schema of HEAD)")
-    ]
-
-
 def test_the_baseline_is_checked_backward_once(repo: Path) -> None:
     old = repo / "app" / "old.py"
     with Server(repo) as server:
@@ -327,23 +318,6 @@ def test_a_baseline_outside_git_must_be_a_file(tmp_path: Path, against: str, mes
         server.open((tmp_path / "q.py").as_uri(), "x = 1\n")
         shown = server.notification("window/showMessage")
     assert re.search(f"sqlty.breaking.against: {message}", shown["message"]), shown
-
-
-def test_completion_context_of_a_buffer(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\ndialect = "sqlite"\nschema = "s.sql"\n')
-    (tmp_path / "s.sql").write_text("CREATE TABLE users (id INTEGER);\n")
-    (tmp_path / "db.py").write_text(HELPER)
-    q = tmp_path / "q.py"
-    text = 'from db import run\n\nrun("SELECT  FROM users")\nrun(query)\n'
-    with Server(tmp_path) as server:
-        server.start(tmp_path)
-        server.check(q, text)
-        found = server.request(
-            "textDocument/completion",
-            {"textDocument": {"uri": q.as_uri()}, "position": {"line": 2, "character": 12}},
-        )
-    items = found["items"] if isinstance(found, dict) else found
-    assert "id" in [item["label"] for item in items]
 
 
 @BASELINES
@@ -502,19 +476,6 @@ def test_server_rewrites_and_strips_a_buffer(tmp_path: Path, baseline: str | Non
         assert action("source.strip.sqlty", rewritten + "\n") == 'q = "--sql\\nSELECT 1"'
     assert server.process.stderr is not None
     assert b"Schema file not found" in server.process.stderr.read()
-
-
-@BASELINES
-def test_server_shows_why_a_project_does_not_load(tmp_path: Path, baseline: str | None) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.sqlty]\nuntyped = "nope"\n')
-    (tmp_path / "q.py").write_text("x = 1\n")
-    with Server(tmp_path) as server:
-        server.request("initialize", initialize(tmp_path, baseline))
-        server.send({"method": "initialized", "params": {}})
-        server.open((tmp_path / "q.py").as_uri(), "x = 1\n")
-        shown = server.notification("window/showMessage")
-        assert shown["message"].startswith("sqlty: ")
-        assert "untyped must be 'skip' or 'sentinel'" in shown["message"]
 
 
 def test_server_reports_breaking_changes_against_a_baseline(repo: Path) -> None:

@@ -5,11 +5,6 @@ accepts. A `NewType` field accepts the columns its supertype accepts. This
 holds whether field types are resolved at runtime or read from source (when
 an import is unavailable).
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## `list[...]` and `NewType` fields
 
 Parametrised tuple items are not stale. Only an item that is exactly `list[...]` refines an

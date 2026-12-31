@@ -68,11 +68,6 @@ SELECT id::INTEGER FROM users WHERE id = %d
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 A DML statement with `RETURNING` is typed from the table:
 
 ```sql
@@ -153,11 +148,6 @@ SELECT id::INTEGER FROM users WHERE tags ? 'admin' AND id = ?
 `schema.sql`:
 ```sql
 CREATE TABLE users (id INTEGER, name TEXT);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
 ```
 
 ```sql

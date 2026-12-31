@@ -10,12 +10,6 @@ prints them.
 CREATE TABLE orders (id INTEGER NOT NULL, qty SMALLINT NOT NULL, price NUMERIC(10, 2), doc JSONB, placed DATE NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Rules by kind of expression
 
 A column gets the rules of its outermost operator or function call.

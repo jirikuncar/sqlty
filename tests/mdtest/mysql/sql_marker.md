@@ -11,7 +11,6 @@ that starts with `--sql` followed by a newline (error 1064), so
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

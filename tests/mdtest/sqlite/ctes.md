@@ -6,7 +6,6 @@ DuckDB read only the ones before it.
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -75,7 +74,6 @@ WITH a AS (SELECT name FROM users), users AS (SELECT 1 AS name) SELECT name FROM
 ```toml
 [tool.sqlty]
 dialect = "postgres"
-schema = "schema.sql"
 ```
 
 ```python

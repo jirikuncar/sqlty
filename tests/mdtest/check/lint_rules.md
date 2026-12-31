@@ -69,8 +69,6 @@ CREATE TABLE users (
 ```
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
 [tool.sqlty.rules]
 select-star = "error"
 ```

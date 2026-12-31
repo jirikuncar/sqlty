@@ -14,12 +14,6 @@ CREATE TABLE usage (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Lax mode accepts conversions Pydantic performs
 
 Pydantic models take `Decimal` for `int`, `int` for `Decimal` and the like. `TypedDict` rows are not

@@ -7,7 +7,6 @@ SQLite follows the same NULL rules for joins, aggregates and set operations. An
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

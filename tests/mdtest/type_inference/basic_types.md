@@ -66,11 +66,6 @@ SELECT tags::INT[], metadata::JSON, extra::JSONB FROM t
 
 ## PostgreSQL dialect with named parameters
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```sql
 SELECT id::INTEGER FROM users WHERE id = :id
 -- inferred: tuple[int]

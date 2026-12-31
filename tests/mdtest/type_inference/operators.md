@@ -15,12 +15,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Operators give bool, text, numbers and dates
 
 ```sql

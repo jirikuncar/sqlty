@@ -2,11 +2,6 @@
 
 Aggregates have their own result types, and a cast picks the Python type when sqlty cannot.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## Single aggregates
 
 ```sql
@@ -71,12 +66,6 @@ PostgreSQL has no `min` or `max` for `varchar`; it reads the column as `text`.
 
 ```sql
 CREATE TABLE codes (v VARCHAR(20) NOT NULL, c CHAR(3) NOT NULL);
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 ```
 
 ```sql

@@ -3,11 +3,6 @@
 `rewrite` writes the type of the parameters of each query, `SQL[R, P]`: a `tuple` for
 positional parameters, and a generated `TypedDict` for named ones.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

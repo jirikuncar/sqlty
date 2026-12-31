@@ -2,11 +2,6 @@
 
 A row mapped by name keeps only the last of the columns that share a name.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

@@ -6,7 +6,6 @@ With `row-style`, a composite column is read as a class named after its type.
 [tool.sqlty]
 row-style = "namedtuple"
 param-types = false
-schema = "schema.sql"
 ```
 
 `schema.sql`:

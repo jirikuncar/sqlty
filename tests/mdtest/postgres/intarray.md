@@ -10,12 +10,6 @@ CREATE EXTENSION intarray;
 CREATE TABLE posts (id int PRIMARY KEY, tags int[] NOT NULL, extra int[], words text[] NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Functions and operators
 
 ```sql

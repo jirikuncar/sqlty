@@ -3,12 +3,6 @@
 A CTE's columns have the types and nullability of its query. A recursive CTE's column is
 nullable when the anchor or any recursive step can produce NULL there.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
