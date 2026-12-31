@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use sqlparser::ast::{CreateView, Statement};
 
 use crate::analyzer::{Nullability, SqlDialect};
@@ -29,7 +29,7 @@ pub(super) struct Losses {
     readers: FxHashMap<String, Vec<String>>,
     outdated: FxHashMap<String, u32>,
     pub(super) moved: FxHashMap<String, String>,
-    lost: FxHashSet<String>,
+    lost: BTreeSet<String>,
     pub(super) source: Arc<str>,
 }
 
@@ -94,7 +94,7 @@ impl Loader {
     pub(super) fn outdate_readers(&mut self, source: &str) {
         if self.losses.lost.remove(source) {
             let direct = self.readers_of(source);
-            self.retype(direct.iter().cloned().collect());
+            self.retype(&direct.iter().cloned().collect());
             for (_, view) in direct {
                 self.lose(&view);
             }
@@ -114,16 +114,16 @@ impl Loader {
     }
 
     pub(super) fn settle_losses(&mut self) {
-        let mut found: Vec<String> = self.losses.lost.drain().collect();
+        let mut found = std::mem::take(&mut self.losses.lost);
         let mut views = BTreeSet::new();
-        while let Some(source) = found.pop() {
+        while let Some(source) = found.pop_first() {
             for view in self.readers_of(&source) {
                 if views.insert(view.clone()) {
-                    found.push(view.1);
+                    found.insert(view.1);
                 }
             }
         }
-        self.retype(views);
+        self.retype(&views);
         self.losses = Losses::default();
     }
 
@@ -139,7 +139,7 @@ impl Loader {
             .collect()
     }
 
-    fn retype(&mut self, views: BTreeSet<(u32, String)>) {
+    fn retype(&mut self, views: &BTreeSet<(u32, String)>) {
         let current = self.search_path.clone();
         let queries: Vec<_> = (views.iter())
             .filter_map(|(_, key)| self.losses.queries.remove_entry(key))
