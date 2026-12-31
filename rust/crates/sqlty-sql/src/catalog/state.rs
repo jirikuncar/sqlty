@@ -7,6 +7,7 @@ use sqlparser::ast::{
     ForeignKeyConstraint, Ident, ObjectName, Statement, Visit, Visitor,
 };
 
+use crate::analyzer::ast::strip;
 use crate::analyzer::{typed, SqlDialect};
 use crate::column::{Column, MAX_COLUMNS};
 use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
@@ -55,6 +56,10 @@ pub(super) struct NamedChecks {
 }
 
 impl RawTable {
+    pub(super) fn has_column(&self, name: &str) -> bool {
+        self.columns.iter().any(|column| column.name == name)
+    }
+
     pub(super) fn names_checks(&self) -> bool {
         (self.named_checks.as_ref()).is_some_and(|named| !named.unsure)
     }
@@ -682,10 +687,10 @@ pub(super) fn name_check(
     expr: &Expr,
     dialect: SqlDialect,
 ) {
+    let reads = columns_read(expr, dialect, &|root| table.has_column(root));
     let Some(named) = table.named_checks.as_deref_mut() else {
         return;
     };
-    let reads = columns_read(expr, dialect);
     let name = match name {
         Some(name) => fold(name, dialect),
         None => {
@@ -705,35 +710,44 @@ pub(super) fn name_check(
     });
 }
 
-pub(super) fn columns_read(expr: &Expr, dialect: SqlDialect) -> FxHashSet<String> {
+pub(super) fn columns_read(
+    expr: &Expr,
+    dialect: SqlDialect,
+    is_column: &dyn Fn(&str) -> bool,
+) -> FxHashSet<String> {
     let mut read = ColumnsRead {
         columns: FxHashSet::default(),
         fields: FxHashSet::default(),
         dialect,
+        is_column,
     };
     let _ = expr.visit(&mut read);
     read.columns
 }
 
-struct ColumnsRead {
+struct ColumnsRead<'a> {
     columns: FxHashSet<String>,
     fields: FxHashSet<*const Expr>,
     dialect: SqlDialect,
+    is_column: &'a dyn Fn(&str) -> bool,
 }
 
-impl Visitor for ColumnsRead {
+impl Visitor for ColumnsRead<'_> {
     type Break = ();
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
         let ident = match expr {
             Expr::Identifier(ident) => Some(ident),
             Expr::CompoundIdentifier(parts) => parts.last(),
-            Expr::CompoundFieldAccess { access_chain, .. } => {
+            Expr::CompoundFieldAccess { root, access_chain } => {
+                let whole_row = matches!(strip(root), Expr::Identifier(row)
+                    if !(self.is_column)(&fold(row, self.dialect)));
+
                 let fields = access_chain.iter().filter_map(|access| match access {
                     AccessExpr::Dot(field) => Some(std::ptr::from_ref(field)),
                     AccessExpr::Subscript(_) => None,
                 });
-                self.fields.extend(fields);
+                self.fields.extend(fields.skip(usize::from(whole_row)));
                 None
             }
             _ => None,

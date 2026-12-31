@@ -823,7 +823,7 @@ fn forget_proofs(table: &mut RawTable, check: &Expr, dialect: SqlDialect) {
 
 fn rename_in_checks(table: &mut RawTable, old: &str, new: &str, dialect: SqlDialect) {
     let Some(mut named) = table.named_checks.take() else {
-        let reads = |check: &Expr| columns_read(check, dialect).contains(old);
+        let reads = |check: &Expr| columns_read(check, dialect, &|_| true).contains(old);
         table.checks.retain(|check| !reads(check));
         return;
     };
@@ -831,7 +831,7 @@ fn rename_in_checks(table: &mut RawTable, old: &str, new: &str, dialect: SqlDial
         let check = Arc::make_mut(check);
         forget_proofs(table, &check.expr, dialect);
         policies::rename_read(&mut check.expr, old, new, dialect);
-        check.reads = columns_read(&check.expr, dialect);
+        check.reads = columns_read(&check.expr, dialect, &|root| table.has_column(root));
         add_proofs(table, &check.expr, dialect);
     }
     table.named_checks = Some(named);

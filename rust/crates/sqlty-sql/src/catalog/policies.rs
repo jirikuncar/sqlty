@@ -93,7 +93,7 @@ fn is_public(to: Option<&[Owner]>) -> bool {
 pub(super) fn drop_column(policies: &mut Vec<Policy>, column: &str, dialect: SqlDialect) {
     policies.retain(|policy| {
         let mut read = [&policy.using, &policy.with_check].into_iter().flatten();
-        !read.any(|expr| columns_read(expr, dialect).contains(column))
+        !read.any(|expr| columns_read(expr, dialect, &|_| true).contains(column))
     });
 }
 

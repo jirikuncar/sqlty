@@ -125,6 +125,11 @@ ALTER TABLE t DROP CONSTRAINT one;
 ALTER TABLE p DROP CONSTRAINT p_o;
 ALTER TABLE moved ADD COLUMN c INTEGER;
 ALTER TABLE moved ALTER COLUMN a DROP NOT NULL;
+CREATE TABLE renamed (a INTEGER NOT NULL, b INTEGER);
+CREATE VIEW near AS SELECT a, 1 AS one FROM renamed;
+CREATE VIEW far AS SELECT a, one FROM near;
+ALTER TABLE renamed ALTER COLUMN a DROP NOT NULL;
+ALTER TABLE renamed RENAME COLUMN b TO c;
 CREATE SCHEMA app;
 SET search_path = app;
 CREATE TABLE t (a INTEGER NOT NULL);
@@ -153,6 +158,9 @@ SELECT name FROM joined
 -- inferred: tuple[str | None]
 
 SELECT * FROM star
+-- inferred: tuple[int | None, int]
+
+SELECT a, one FROM far
 -- inferred: tuple[int | None, int]
 
 SELECT a FROM app.inside

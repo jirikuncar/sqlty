@@ -93,7 +93,11 @@ impl Loader {
 
     pub(super) fn outdate_readers(&mut self, source: &str) {
         if self.losses.lost.remove(source) {
-            self.retype_readers(vec![source.to_string()]);
+            let direct = self.readers_of(source);
+            self.retype(direct.iter().cloned().collect());
+            for (_, view) in direct {
+                self.lose(&view);
+            }
         }
         self.numbered += 1;
         self.losses
@@ -110,16 +114,35 @@ impl Loader {
     }
 
     pub(super) fn settle_losses(&mut self) {
-        let lost = std::mem::take(&mut self.losses.lost).into_iter().collect();
-        self.retype_readers(lost);
+        let mut found: Vec<String> = self.losses.lost.drain().collect();
+        let mut views = BTreeSet::new();
+        while let Some(source) = found.pop() {
+            for view in self.readers_of(&source) {
+                if views.insert(view.clone()) {
+                    found.push(view.1);
+                }
+            }
+        }
+        self.retype(views);
         self.losses = Losses::default();
     }
 
-    fn retype_readers(&mut self, lost: Vec<String>) {
+    fn readers_of(&mut self, source: &str) -> Vec<(u32, String)> {
+        let queries = &self.losses.queries;
+        let Some(readers) = self.losses.readers.get_mut(source) else {
+            return Vec::new();
+        };
+        readers.retain(|key| queries.contains_key(key));
+        let ordered = readers.iter().filter_map(|key| queries.get_key_value(key));
+        ordered
+            .map(|(key, query)| (query.order, key.clone()))
+            .collect()
+    }
+
+    fn retype(&mut self, views: BTreeSet<(u32, String)>) {
         let current = self.search_path.clone();
-        let readers = self.readers_of(lost).into_iter();
-        let queries: Vec<_> = readers
-            .filter_map(|(_, key)| self.losses.queries.remove_entry(&key))
+        let queries: Vec<_> = (views.iter())
+            .filter_map(|(_, key)| self.losses.queries.remove_entry(key))
             .collect();
         for (key, query) in queries {
             let columns = self.typed_again(&query);
@@ -130,24 +153,6 @@ impl Loader {
         if self.search_path != current {
             self.set_search_path(current);
         }
-    }
-
-    fn readers_of(&mut self, mut found: Vec<String>) -> BTreeSet<(u32, String)> {
-        let mut views = BTreeSet::new();
-        while let Some(source) = found.pop() {
-            let queries = &self.losses.queries;
-            let Some(readers) = self.losses.readers.get_mut(&source) else {
-                continue;
-            };
-            readers.retain(|key| queries.contains_key(key));
-            for key in readers {
-                let order = queries.get(key).map_or(0, |query| query.order);
-                if views.insert((order, key.clone())) {
-                    found.push(key.clone());
-                }
-            }
-        }
-        views
     }
 
     fn typed_again(&mut self, query: &ViewQuery) -> Vec<Column> {

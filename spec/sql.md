@@ -378,8 +378,7 @@ When an `ALTER TABLE` takes a `NOT NULL`, `CHECK` or foreign key from a table, a
 over it, direct or through other views, that was not nullable only thanks to it MUST become
 nullable. The non-null columns of a view whose query no longer matches the schema (a renamed
 column, a moved table, a change SQLTy could not read) get unknown nullability
-(`r[sql.nullability.unknown]`). The cost is linear: each view that reads a changed table is typed
-once more.
+(`r[sql.nullability.unknown]`). The cost is linear in the size of the schema.
 Verified by: tests/mdtest/postgres/views.md, rust/crates/sqlty-sql/tests/catalog.rs
 
 r[sql.nullability.unenforced]
