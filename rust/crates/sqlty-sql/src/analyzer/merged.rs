@@ -25,6 +25,7 @@ pub(super) struct Key {
 pub(super) struct Merged {
     pub(super) keys: Vec<Key>,
     pub(super) typed: Option<Typed>,
+    cast: bool,
 }
 
 impl Merged {
@@ -37,6 +38,14 @@ impl Merged {
         Merged {
             keys: vec![key],
             typed: None,
+            cast: false,
+        }
+    }
+
+    fn cast_if(self, cast: bool) -> Self {
+        Merged {
+            cast: self.cast || cast,
+            ..self
         }
     }
 }
@@ -292,15 +301,18 @@ impl<'a> Analyzer<'a> {
             Side::Full => l != r,
             _ => matches!(self.dialect, SqlDialect::Postgres(_)) && l.sql != r.sql,
         };
+        let sides = [l.sql.clone(), r.sql.clone()];
         let typed = differs.then(|| common_type(l, r, self.dialect)).flatten();
+        let [cast_left, cast_right] =
+            sides.map(|sql| typed.as_ref().is_some_and(|common| common.sql != sql));
         let kept = match side {
             Side::Full => Merged {
                 keys: [left.keys, right.keys].concat(),
-                typed: left.typed,
+                ..left
             },
-            Side::Right => right,
-            Side::Inner if left.keys.len() > right.keys.len() => right,
-            _ => left,
+            Side::Inner if !cast_left || cast_right => left.cast_if(cast_left),
+            Side::Left => left.cast_if(cast_left),
+            _ => right.cast_if(cast_right),
         };
         let mut keys = kept.keys;
         for key in &mut keys {
@@ -308,6 +320,7 @@ impl<'a> Analyzer<'a> {
         }
         Merged {
             typed: typed.or(kept.typed),
+            cast: kept.cast,
             keys,
         }
     }
@@ -332,7 +345,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn own_key(&self, merged: &Merged, scope: &Scope) -> Option<AnyOf> {
-        (merged.typed.is_some() || merged.keys.len() > 1).then(|| {
+        (merged.cast || merged.keys.len() > 1).then(|| {
             let mut keys: AnyOf = (merged.keys.iter())
                 .filter_map(|key| self.key(key, scope))
                 .map(|key| (key.reference.into_owned(), key.column.into_owned()))

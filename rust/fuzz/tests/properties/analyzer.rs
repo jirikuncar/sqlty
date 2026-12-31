@@ -142,13 +142,23 @@ fn expression(
     }
 }
 
+fn merges(from: &str) -> bool {
+    from.contains("USING") || from.contains("NATURAL")
+}
+
 type Read = (&'static str, String);
 
-fn read_column(d: &mut Draw<'_>, columns: &[Selected], merges: bool) -> Read {
+fn read_column(d: &mut Draw<'_>, columns: &[Selected], from: &str) -> Read {
     let (alias, name, _) = d.pick(columns);
+    let mut tables = vec!["a"];
+    tables.extend(from.contains(" t1 b").then_some("b"));
+    tables.extend(from.contains(" t0 c").then_some("c"));
     match d.pick(&["column", "own key", "merged key"]) {
-        "own key" => ("a", "a.id".into()),
-        "merged key" if merges => ("", "id".into()),
+        "own key" => {
+            let table = d.pick(&tables);
+            (table, format!("{table}.id"))
+        }
+        "merged key" if merges(from) => ("", "id".into()),
         _ => (alias, format!("{alias}.{name}")),
     }
 }
@@ -160,7 +170,9 @@ fn beside_a_reused_alias((alias, column): &Read, condition: &str) -> String {
 
 fn grouping(d: &mut Draw<'_>, keys: &[Read; 2]) -> String {
     let [(_, one), (_, other)] = keys;
-    let sets = match d.pick(&["rollup", "cube", "sets", "plain"]) {
+    let same = one.ends_with("id") && other.ends_with("id");
+    let sets = match d.pick(&["rollup", "cube", "sets", "plain", "alone"]) {
+        "alone" if same => format!("ROLLUP ({one})"),
         "rollup" => format!("ROLLUP ({one}, {other})"),
         "cube" => format!("CUBE ({one}, {other})"),
         "sets" => format!("GROUPING SETS (({one}), ({other}))"),
@@ -197,6 +209,9 @@ fn cases(d: &mut Draw<'_>) -> Case {
             },
         };
     }
+    if merges(&from) && d.bool() {
+        from += &format!(" {} t0 c USING (id)", d.pick(&["JOIN", "LEFT JOIN"]));
+    }
     let mut columns: Vec<Selected> = tables
         .iter()
         .zip(["a", "b"])
@@ -216,10 +231,10 @@ fn cases(d: &mut Draw<'_>) -> Case {
     let mut items = d.list(1, 4, |d| {
         expression(d, &columns, aggregate, &mut parameters)
     });
-    let merges = from.contains("USING") || from.contains("NATURAL");
+    let merges = merges(&from);
     let keys = [
-        read_column(d, &columns, merges),
-        read_column(d, &columns, merges),
+        read_column(d, &columns, &from),
+        read_column(d, &columns, &from),
     ];
     let grouped = aggregate && d.bool();
     if grouped {
