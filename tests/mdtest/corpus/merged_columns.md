@@ -161,6 +161,12 @@ SELECT (SELECT max(a.k) FROM (SELECT owner_id AS k FROM pet) a) AS top FROM (SEL
 
 UPDATE person SET nickname = 'x' FROM (SELECT owner_id AS k FROM pet) a FULL JOIN (SELECT owner_id AS k FROM pet) b USING (k) WHERE k IS NOT NULL RETURNING k
 -- columns: k: int (INT)
+
+SELECT id FROM person GROUP BY GROUPING SETS (ROLLUP (id), nickname)
+-- columns: id: int | None (BIGINT)
+
+SELECT id FROM person GROUP BY GROUPING SETS (CUBE ((id, nickname)), nickname)
+-- columns: id: int | None (BIGINT)
 ```
 
 ## DuckDB compares rows as values

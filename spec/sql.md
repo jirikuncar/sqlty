@@ -422,8 +422,10 @@ narrow alike in `WHERE`, `ON`, `USING` and the joined source of a `MERGE`, and i
 reads the column. A row comparison (`(a, b) = (%s, %s)`, `= ROW(..)`, `IN`) MUST narrow each column
 where both sides are row constructors or subqueries, except in DuckDB, where rows compare as
 values. A column or expression that `ROLLUP`, `CUBE` or `GROUPING SETS` groups MUST be `query`
-whatever `WHERE` proves, unless `HAVING` proves it outside an aggregate. A name that a subquery
-defines again MUST NOT change what the outer query's columns mean.
+whatever `WHERE` proves, unless `HAVING` proves that same key outside an aggregate; an ordinal or an
+output name groups what it stands for. A merged column that has a type of its own or reads both sides
+is a key of its own, apart from the columns it merges, but a subquery reads it from these. A name
+that a subquery defines again MUST NOT change what the outer query's columns mean.
 Verified by: tests/test_pg_nullability.py, tests/mdtest/corpus/lateral_and_arrays.md, tests/mdtest/check/null_writes.md
 
 r[sql.nullability.server-agreement]
