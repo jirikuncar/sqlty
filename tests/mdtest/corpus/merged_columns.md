@@ -130,6 +130,18 @@ SELECT (SELECT id) AS id FROM person a FULL JOIN visit b USING (id)
 
 SELECT xmin FROM (SELECT id FROM pet) p NATURAL JOIN person
 -- columns: xmin: str (XID)
+
+SELECT id FROM person FULL JOIN visit USING (id) WHERE id > 0 GROUP BY ROLLUP (id)
+-- columns: id: int | None (BIGINT)
+
+SELECT id FROM person FULL JOIN visit USING (id) GROUP BY ROLLUP (id) HAVING id IS NOT NULL
+-- columns: id: int (BIGINT)
+
+WITH o AS (SELECT owner_id AS id FROM pet) SELECT id FROM o RIGHT JOIN visit USING (id) WHERE EXISTS (WITH o AS (SELECT id AS x FROM person) SELECT 1 FROM o AS oo WHERE x = id)
+-- columns: id: int (BIGINT)
+
+SELECT tag FROM pet WHERE ROW(id, tag) = ROW(2, 'n')
+-- columns: tag: str (TEXT)
 ```
 
 ## DuckDB compares rows as values
