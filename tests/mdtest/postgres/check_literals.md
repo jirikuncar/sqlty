@@ -569,3 +569,77 @@ SELECT s, m, kind FROM v
 SELECT s FROM w
 -- columns: s: str | None (TEXT)
 ```
+
+## A dropped constraint widens only the views that rely on it
+
+<!-- mdtest:xfail r[sql.values.origin] is planned -->
+
+A view column keeps its values unless they come from the column that lost its `CHECK`, also after
+that column is renamed.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (id INTEGER NOT NULL, s TEXT NOT NULL CHECK (s IN ('a', 'b')), k TEXT NOT NULL CHECK (k IN ('x', 'y')));
+CREATE TABLE o (id INTEGER NOT NULL, r TEXT NOT NULL CHECK (r IN ('p', 'q')), n INTEGER CONSTRAINT n_pos CHECK (n > 0));
+CREATE VIEW v AS SELECT t.s, t.k, o.r, 'c' AS kind FROM t, o;
+CREATE VIEW nested AS SELECT s AS s2, kind FROM v;
+CREATE VIEW mixed AS SELECT s AS either FROM t UNION ALL SELECT r FROM o;
+CREATE VIEW filtered AS SELECT s, r FROM t, o WHERE s = 'a' AND r = 'p';
+ALTER TABLE o DROP CONSTRAINT n_pos;
+ALTER TABLE t RENAME COLUMN s TO status;
+ALTER TABLE t DROP CONSTRAINT t_s_check;
+```
+
+```sql
+SELECT s, k, r, kind FROM v
+-- columns: s: str (TEXT)
+-- columns: k: typing.Literal['x', 'y'] (TEXT)
+-- columns: r: typing.Literal['p', 'q'] (TEXT)
+-- columns: kind: typing.Literal['c'] (TEXT)
+
+SELECT s2, kind FROM nested
+-- columns: s2: str (TEXT)
+-- columns: kind: typing.Literal['c'] (TEXT)
+
+SELECT either FROM mixed
+-- columns: either: str (TEXT)
+
+SELECT s, r FROM filtered
+-- columns: s: str (TEXT)
+-- columns: r: typing.Literal['p'] (TEXT)
+```
+
+## A set narrowed by two constraints
+
+<!-- mdtest:xfail r[sql.values.origin] is planned -->
+
+`r` is `'p'` in `v` only while `s` cannot be `'z'`, and `k` is `'x'` in `w` only while the pairs of
+`s` and `k` are checked, so dropping either constraint widens the column.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    s TEXT NOT NULL CONSTRAINT s_values CHECK (s IN ('a', 'b')),
+    k TEXT NOT NULL CHECK (k IN ('x', 'y')),
+    CONSTRAINT pairs CHECK ((s = 'a' AND k = 'x') OR (s = 'b' AND k = 'y'))
+);
+CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')), kind TEXT NOT NULL CHECK (kind IN ('m', 'n')));
+CREATE VIEW v AS SELECT r FROM t, o WHERE (s = 'a' AND r = 'p') OR (s = 'z' AND r = 'q');
+CREATE VIEW w AS SELECT k FROM t WHERE s = 'a';
+CREATE VIEW plain AS SELECT kind FROM o;
+ALTER TABLE t DROP CONSTRAINT pairs;
+ALTER TABLE t DROP CONSTRAINT s_values;
+```
+
+```sql
+SELECT r FROM v
+-- columns: r: str (TEXT)
+
+SELECT k FROM w
+-- columns: k: str (TEXT)
+
+SELECT kind FROM plain
+-- columns: kind: typing.Literal['m', 'n'] (TEXT)
+```

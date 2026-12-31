@@ -446,6 +446,15 @@ set, except where the database does not enforce it (MySQL `CHECK` before 8.0.16,
 with a collation, a PostgreSQL `CHECK` that is `NOT ENFORCED`).
 Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgres/check_literals.md, tests/mdtest/type_inference/sqlite_check_literals.md
 
+r[sql.values.origin]
+A value set MUST keep which columns' `CHECK` constraints it relies on, through views, set
+operations and expressions; a constant or an enum label relies on none. When a `DROP CONSTRAINT`
+takes values from a column, a view column whose set relies on that column MUST become the plain
+type, and every other view column MUST keep its set. A set narrowed because a constraint makes a
+case of a condition impossible relies on every constraint. The cost is linear in the columns of
+the views, once per `DROP CONSTRAINT`.
+Status: planned (tests/mdtest/postgres/check_literals.md)
+
 r[sql.values.input]
 In PostgreSQL, a string literal cast to a type (`'x'::type`, `CAST('x' AS type)`, `type 'x'`),
 compared with a value of it or written to a column of it, MUST be reported as `rejected-query`
