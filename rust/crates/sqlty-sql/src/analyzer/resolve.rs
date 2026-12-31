@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 
@@ -18,11 +17,11 @@ use super::dialect::SqlDialect;
 use super::names::table_key;
 use super::sources::{relations, Named, Scope, Source, Table};
 use super::suggest;
-use super::type_algebra::value_set;
 use super::typed::Typed;
 use super::Candidate;
 use super::SchemaColumn;
 use crate::column::{Column, Nullability, Nulls};
+use crate::values::{Reliance, ValueSet};
 
 type Taken<'a> = (Option<Span>, Span, FxHashMap<Cow<'a, str>, Span>);
 
@@ -435,11 +434,7 @@ impl<'a> Analyzer<'a> {
         Some((found, column))
     }
 
-    pub(super) fn checked_values(
-        &self,
-        expr: &Expr,
-        scope: &Scope,
-    ) -> Option<Arc<[crate::values::Value]>> {
+    pub(super) fn checked_values(&self, expr: &Expr, scope: &Scope) -> Option<ValueSet> {
         match self.find_reference(expr, scope)?.found {
             ColumnRef::Schema(column) => column.checked.clone(),
             _ => None,
@@ -543,14 +538,18 @@ impl<'a> Analyzer<'a> {
         if !self.facts.limits_values() {
             return typed;
         }
-        let Some(known) = value_set(&typed) else {
+        let Some(known) = &typed.values else {
             return typed;
         };
         let Some(allowed) = self.facts.allowed_values(reference, column) else {
             return typed;
         };
-        let sql = typed.sql.clone();
-        Typed::of_values(crate::values::intersect(known, allowed), sql).unwrap_or(typed)
+        let relies = match self.facts.excludes_case {
+            true => Reliance::Everything,
+            false => known.relies.clone(),
+        };
+        let kept = crate::values::intersect(known.to_vec(), allowed);
+        Typed::of_values(kept, relies, typed.sql.clone()).unwrap_or(typed)
     }
 
     fn check_ambiguous(&self, ident: &Ident, scope: &Scope) {

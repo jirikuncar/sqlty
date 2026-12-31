@@ -9,7 +9,7 @@ use sqlparser::ast::{
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analyzer::SqlDialect;
-use crate::values::{self, Value};
+use crate::values::{self, Reliance, Value};
 
 use super::names::fold;
 use super::names::parts;
@@ -30,6 +30,7 @@ pub(super) struct RawColumn {
     pub(super) collated: bool,
     pub(super) invisible: bool,
     pub(super) at: std::ops::Range<u32>,
+    pub(super) number: u32,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -57,6 +58,7 @@ impl RawColumn {
         Checks {
             values: self.values.as_deref(),
             collated: self.collated,
+            column: self.number,
         }
     }
 }
@@ -65,6 +67,7 @@ impl RawColumn {
 pub(super) struct Checks<'a> {
     pub(super) values: Option<&'a [Value]>,
     pub(super) collated: bool,
+    pub(super) column: u32,
 }
 
 impl<'a> Checks<'a> {
@@ -78,6 +81,11 @@ impl<'a> Checks<'a> {
             return None;
         }
         narrowed(python, sql_type, self.values)
+    }
+
+    pub(super) fn relied_on(self) -> Reliance {
+        self.values
+            .map_or(Reliance::Nothing, |_| Reliance::on(self.column))
     }
 
     pub(super) fn padded(self, sql_type: &str) -> Option<&'a [Value]> {
@@ -194,6 +202,7 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
             )
         }),
         at: 0..0,
+        number: 0,
         rare: None,
     };
     raw.set_rare(|rare| {

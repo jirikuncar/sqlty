@@ -1,10 +1,9 @@
 use std::rc::Rc;
-use std::sync::Arc;
 
 use super::sql_type::mapped;
 use super::{SchemaColumn, SqlDialect};
 use crate::column::{Column, Nulls};
-use crate::values::{self, Value};
+use crate::values::{self, Reliance, Value, ValueSet};
 
 pub(super) type Inferred<T> = Result<T, std::convert::Infallible>;
 
@@ -12,7 +11,7 @@ pub(super) type Inferred<T> = Result<T, std::convert::Infallible>;
 pub(super) struct Typed {
     pub(super) python: Option<Rc<str>>,
     pub(super) sql: Option<Rc<str>>,
-    pub(super) values: Option<Arc<[Value]>>,
+    pub(super) values: Option<ValueSet>,
     pub(super) null: bool,
 }
 
@@ -40,7 +39,7 @@ impl Typed {
     pub(super) fn with_values(
         python: Option<String>,
         sql: Option<String>,
-        values: Option<Arc<[Value]>>,
+        values: Option<ValueSet>,
     ) -> Self {
         Typed {
             values,
@@ -48,12 +47,16 @@ impl Typed {
         }
     }
 
-    pub(super) fn of_values(set: Vec<Value>, sql: Option<Rc<str>>) -> Option<Self> {
+    pub(super) fn of_values(
+        set: Vec<Value>,
+        relies: Reliance,
+        sql: Option<Rc<str>>,
+    ) -> Option<Self> {
         let python = values::render(&set)?;
         Some(Typed {
             python: Some(Rc::from(python)),
             sql,
-            values: Some(set.into()),
+            values: Some(ValueSet::new(set, relies)),
             null: false,
         })
     }

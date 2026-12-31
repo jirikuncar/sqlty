@@ -246,6 +246,7 @@ pub(super) struct Loader {
     pub(super) returned_by: FxHashMap<String, FxHashSet<String>>,
     pub(super) inherited: FxHashSet<String>,
     pub(super) held: usize,
+    pub(super) numbered: u32,
     pub(super) allowance: usize,
     pub(super) written: usize,
     pub(super) at: Range<usize>,
@@ -285,6 +286,7 @@ impl Loader {
             overrides: Arc::default(),
             inherited: FxHashSet::default(),
             held: 0,
+            numbered: 0,
             allowance: 0,
             written: 0,
             at: 0..0,
@@ -316,6 +318,7 @@ impl Loader {
             returned_by: self.returned_by.clone(),
             inherited: self.inherited.clone(),
             held: self.held,
+            numbered: self.numbered,
             allowance: self.allowance,
             written: 0,
             at: 0..0,
@@ -462,13 +465,19 @@ impl Loader {
         self.set_relation(key, Some(Rel::Table(table)));
     }
 
-    pub(super) fn forget_view_values(&mut self) {
+    pub(super) fn forget_view_values(&mut self, lost: &FxHashSet<u32>) {
+        if lost.is_empty() {
+            return;
+        }
         self.cache = None;
-        let dialect = self.dialect;
         for rel in self.relations.values_mut() {
             let Rel::View(columns) = rel else { continue };
             for column in columns {
-                forget_values(column, dialect);
+                if (column.values.as_ref()).is_some_and(|set| set.relies.is_on(lost)) {
+                    column.values = None;
+                    let plain = column.python_type.as_deref().and_then(values::base);
+                    column.python_type = plain.map(String::from);
+                }
             }
         }
     }
@@ -482,6 +491,10 @@ impl Loader {
                         let columns = &mut Arc::make_mut(table).columns;
                         for column in columns.iter_mut().filter(|c| c.at.end == 0) {
                             column.at = at.clone();
+                            if column.number == 0 {
+                                self.numbered += 1;
+                                column.number = self.numbered;
+                            }
                         }
                     }
                 }

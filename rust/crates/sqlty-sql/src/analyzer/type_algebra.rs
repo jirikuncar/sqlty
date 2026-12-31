@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use sqlparser::ast::{BinaryOperator, Expr};
 
-use crate::values::{self, Value as Lit};
+use crate::values::{self, Reliance, Value as Lit};
 
 use super::dialect::SqlDialect;
 use super::literals::DUCKDB;
@@ -12,7 +12,7 @@ use super::typed::Typed;
 use super::DECIMAL;
 
 pub(super) fn constant(value: Lit) -> Typed {
-    Typed::of_values(vec![value], None).unwrap_or(Typed::UNKNOWN)
+    Typed::of_values(vec![value], Reliance::Nothing, None).unwrap_or(Typed::UNKNOWN)
 }
 
 pub(super) fn value_set(typed: &Typed) -> Option<Vec<Lit>> {
@@ -43,8 +43,7 @@ pub(super) fn strip(typed: Typed, dialect: SqlDialect) -> Typed {
 }
 
 pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<Option<Typed>> {
-    let (known_left, known_right) = (value_set(left), value_set(right));
-    if known_left.is_none() && known_right.is_none() {
+    if left.values.is_none() && right.values.is_none() {
         return None;
     }
     let plain = common_type(
@@ -55,11 +54,11 @@ pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<
     let Some(plain) = plain else {
         return Some(None);
     };
-    if let (Some(a), Some(b)) = (known_left, known_right) {
-        let all = values::union(a, b);
+    if let (Some(a), Some(b)) = (&left.values, &right.values) {
+        let all = values::union(a.to_vec(), b.to_vec());
         let enum_type = plain.python.is_none() && plain.sql.is_some();
         if enum_type || all.len() <= values::MAX_VALUES {
-            if let Some(typed) = Typed::of_values(all, plain.sql.clone()) {
+            if let Some(typed) = Typed::of_values(all, a.relies.and(&b.relies), plain.sql.clone()) {
                 return Some(Some(typed));
             }
         }

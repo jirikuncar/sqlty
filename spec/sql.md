@@ -453,7 +453,7 @@ takes values from a column, a view column whose set relies on that column MUST b
 type, and every other view column MUST keep its set. A set narrowed because a constraint makes a
 case of a condition impossible relies on every constraint. The cost is linear in the columns of
 the views, once per `DROP CONSTRAINT`.
-Status: planned (tests/mdtest/postgres/check_literals.md)
+Verified by: tests/mdtest/postgres/check_literals.md, rust/crates/sqlty-sql/tests/analyzer/literals.rs
 
 r[sql.values.input]
 In PostgreSQL, a string literal cast to a type (`'x'::type`, `CAST('x' AS type)`, `type 'x'`),

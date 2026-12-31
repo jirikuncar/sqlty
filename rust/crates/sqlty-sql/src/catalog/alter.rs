@@ -1,6 +1,7 @@
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
     visit_expressions, AlterColumnOperation, AlterTable, AlterTableOperation, AlterType,
     AlterTypeAddValuePosition, AlterTypeOperation, ColumnDef, ColumnOption, ColumnOptionDef,
@@ -115,20 +116,21 @@ impl Loader {
                 changed.push((child, table));
             }
         }
+        let drops =
+            |op: &AlterTableOperation| matches!(op, AlterTableOperation::DropConstraint { .. });
+        let drops = alter.operations.iter().any(drops);
+        let mut lost = FxHashSet::default();
         for (name, mut table) in changed {
             table.unknown |= unsupported;
+            if let (true, Some(Rel::Table(old))) = (drops, self.relations.get(&name)) {
+                lost.extend(loosened(old, &table));
+            }
             if matches!(self.relations.get(&name), Some(Rel::Table(old)) if **old == table) {
                 continue;
             }
             self.set_relation(name, Some(Rel::Table(Arc::new(table))));
         }
-        if alter
-            .operations
-            .iter()
-            .any(|op| matches!(op, AlterTableOperation::DropConstraint { .. }))
-        {
-            self.forget_view_values();
-        }
+        self.forget_view_values(&lost);
         if let Some(new_name) = rename {
             let (schema, _) = key.split_once('.').unwrap_or(("public", ""));
             let new_key = match parts(&new_name, self.dialect).as_slice() {
@@ -706,6 +708,15 @@ pub(super) fn alter_op(
         _ => {}
     }
     Ok(())
+}
+
+fn loosened<'a>(old: &'a RawTable, new: &'a RawTable) -> impl Iterator<Item = u32> + 'a {
+    let every = new.unknown || old.checks != new.checks;
+    let held: FxHashMap<u32, _> = new.columns.iter().map(|c| (c.number, &c.values)).collect();
+    old.columns
+        .iter()
+        .filter(move |c| every || held.get(&c.number) != Some(&&c.values))
+        .map(|c| c.number)
 }
 
 fn drop_check(table: &mut RawTable, name: &str, dialect: SqlDialect) {

@@ -7,7 +7,7 @@ use sqlparser::ast::{visit_expressions, ArrayElemTypeDef, DataType, EnumMember, 
 
 use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
 use crate::ddl::{RowEvents, ViewEvents};
-use crate::values::{self, Value};
+use crate::values::{self, Reliance, Value, ValueSet};
 
 use super::columns::{narrowed, Checks, RawColumn};
 use super::names::lookup_type;
@@ -369,8 +369,7 @@ impl Loader {
                 sql_type: short,
                 python_type: (!labels.is_empty()).then(|| literal_of(labels)),
                 allowed_values: Some(labels.as_slice().into()),
-                values: (!labels.is_empty())
-                    .then(|| labels.iter().cloned().map(Value::Str).collect()),
+                values: labelled(labels),
                 not_null: false,
             },
             TypeDef::Composite(_) => UserType {
@@ -421,7 +420,7 @@ impl Catalog {
         &self,
         dt: &DataType,
         dialect: SqlDialect,
-    ) -> (String, Option<String>, Option<Arc<[Value]>>) {
+    ) -> (String, Option<String>, Option<ValueSet>) {
         let resolved = self.resolver(dialect).resolve(dt);
         (resolved.sql_type, resolved.python_type, resolved.values)
     }
@@ -438,7 +437,7 @@ pub(super) struct Resolved<'a> {
     pub(super) sql_type: String,
     pub(super) python_type: Option<String>,
     pub(super) allowed_values: Option<&'a Arc<[String]>>,
-    pub(super) values: Option<Arc<[Value]>>,
+    pub(super) values: Option<ValueSet>,
 }
 
 impl<'a> Resolver<'a> {
@@ -540,7 +539,7 @@ impl<'a> Resolver<'a> {
                 sql_type: canonical_type(dt, dialect),
                 python_type: (!labels.is_empty()).then(|| literal_of(&labels)),
                 allowed_values: None,
-                values: (!labels.is_empty()).then(|| labels.into_iter().map(Value::Str).collect()),
+                values: labelled(&labels),
             };
         }
         match self.user_type(dt) {
@@ -575,11 +574,12 @@ impl<'a> Resolver<'a> {
             &resolved.sql_type,
             resolved.allowed_values.is_some(),
         );
-        let values = literal_values(python_type.as_deref());
+        let relies = checked.relied_on();
+        let values = literal_values(python_type.as_deref()).map(|set| set.relying(&relies));
         let checked = checked
             .padded(&resolved.sql_type)
             .filter(|_| values.is_none() && !overridden)
-            .map(Arc::from);
+            .map(|padded| ValueSet::new(padded, relies));
         SchemaColumn {
             name: name.to_string(),
             ident: ident.to_string(),
@@ -791,8 +791,14 @@ fn components(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     found
 }
 
-pub(super) fn literal_values(python: Option<&str>) -> Option<Arc<[Value]>> {
-    python.and_then(values::parse).map(Arc::from)
+pub(super) fn literal_values(python: Option<&str>) -> Option<ValueSet> {
+    let values = python.and_then(values::parse)?;
+    Some(ValueSet::new(values, Reliance::Nothing))
+}
+
+fn labelled(labels: &[String]) -> Option<ValueSet> {
+    let values: Vec<Value> = labels.iter().cloned().map(Value::Str).collect();
+    (!values.is_empty()).then(|| ValueSet::new(values, Reliance::Nothing))
 }
 
 pub(super) fn literal_of(labels: &[String]) -> String {

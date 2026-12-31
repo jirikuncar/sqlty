@@ -547,8 +547,8 @@ SELECT a, b FROM t
 
 ## Views over a table whose constraint is dropped
 
-A view typed while the `CHECK` held would keep its values, so dropping a constraint widens the
-text and integer columns of the existing views, constants included. Enum labels stay.
+A view typed while the `CHECK` held would keep its values, so dropping the constraint widens the
+view columns that read them. Enum labels and constants stay.
 
 `schema.sql`:
 
@@ -564,7 +564,7 @@ CREATE VIEW w AS SELECT s FROM t;
 SELECT s, m, kind FROM v
 -- columns: s: str | None (TEXT)
 -- columns: m: typing.Literal['sad', 'ok'] | None (MOOD)
--- columns: kind: str (TEXT)
+-- columns: kind: typing.Literal['k'] (TEXT)
 
 SELECT s FROM w
 -- columns: s: str | None (TEXT)
@@ -572,9 +572,7 @@ SELECT s FROM w
 
 ## A dropped constraint widens only the views that rely on it
 
-<!-- mdtest:xfail r[sql.values.origin] is planned -->
-
-A view column keeps its values unless they come from the column that lost its `CHECK`, also after
+A view column keeps its values unless they come from a column that lost its `CHECK`, also after
 that column is renamed.
 
 `schema.sql`:
@@ -582,13 +580,16 @@ that column is renamed.
 ```sql
 CREATE TABLE t (id INTEGER NOT NULL, s TEXT NOT NULL CHECK (s IN ('a', 'b')), k TEXT NOT NULL CHECK (k IN ('x', 'y')));
 CREATE TABLE o (id INTEGER NOT NULL, r TEXT NOT NULL CHECK (r IN ('p', 'q')), n INTEGER CONSTRAINT n_pos CHECK (n > 0));
+CREATE TABLE renamed (old TEXT NOT NULL CHECK (old IN ('i', 'j')));
 CREATE VIEW v AS SELECT t.s, t.k, o.r, 'c' AS kind FROM t, o;
 CREATE VIEW nested AS SELECT s AS s2, kind FROM v;
 CREATE VIEW mixed AS SELECT s AS either FROM t UNION ALL SELECT r FROM o;
 CREATE VIEW filtered AS SELECT s, r FROM t, o WHERE s = 'a' AND r = 'p';
+CREATE VIEW before AS SELECT old FROM renamed;
 ALTER TABLE o DROP CONSTRAINT n_pos;
-ALTER TABLE t RENAME COLUMN s TO status;
 ALTER TABLE t DROP CONSTRAINT t_s_check;
+ALTER TABLE renamed RENAME COLUMN old TO new;
+ALTER TABLE renamed DROP CONSTRAINT renamed_old_check;
 ```
 
 ```sql
@@ -608,38 +609,38 @@ SELECT either FROM mixed
 SELECT s, r FROM filtered
 -- columns: s: str (TEXT)
 -- columns: r: typing.Literal['p'] (TEXT)
+
+SELECT old FROM before
+-- columns: old: str (TEXT)
 ```
 
 ## A set narrowed by two constraints
 
-<!-- mdtest:xfail r[sql.values.origin] is planned -->
-
-`r` is `'p'` in `v` only while `s` cannot be `'z'`, and `k` is `'x'` in `w` only while the pairs of
-`s` and `k` are checked, so dropping either constraint widens the column.
+In `v`, `r` is `'p'` only while `s` cannot be `'c'`. In `w`, `st` is `'m'` only while `pairs` holds.
 
 `schema.sql`:
 
 ```sql
-CREATE TABLE t (
-    s TEXT NOT NULL CONSTRAINT s_values CHECK (s IN ('a', 'b')),
-    k TEXT NOT NULL CHECK (k IN ('x', 'y')),
-    CONSTRAINT pairs CHECK ((s = 'a' AND k = 'x') OR (s = 'b' AND k = 'y'))
+CREATE TABLE t (s TEXT NOT NULL CONSTRAINT s_values CHECK (s IN ('a', 'b')));
+CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')), kind TEXT NOT NULL CHECK (kind IN ('i', 'j')));
+CREATE TABLE e (
+    kind TEXT NOT NULL,
+    a INTEGER,
+    st TEXT NOT NULL CHECK (st IN ('m', 'n')),
+    CONSTRAINT pairs CHECK ((kind = 'a' AND st = 'm' AND a IS NOT NULL) OR (kind = 'b' AND st = 'n' AND a IS NULL))
 );
-CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')), kind TEXT NOT NULL CHECK (kind IN ('m', 'n')));
-CREATE VIEW v AS SELECT r FROM t, o WHERE (s = 'a' AND r = 'p') OR (s = 'z' AND r = 'q');
-CREATE VIEW w AS SELECT k FROM t WHERE s = 'a';
+CREATE VIEW v AS SELECT r FROM t, o WHERE ((s = 'a' AND r = 'p') OR (s = 'c' AND r = 'q')) AND s <> 'b';
+CREATE VIEW w AS SELECT st FROM e WHERE kind = 'a';
 CREATE VIEW plain AS SELECT kind FROM o;
-ALTER TABLE t DROP CONSTRAINT pairs;
+ALTER TABLE e DROP CONSTRAINT pairs;
 ALTER TABLE t DROP CONSTRAINT s_values;
+CREATE VIEW later AS SELECT r FROM t, o WHERE ((s = 'a' AND r = 'p') OR (s = 'c' AND r = 'q')) AND s <> 'b';
 ```
 
 ```sql
-SELECT r FROM v
+SELECT v.r, w.st, plain.kind, later.r AS now FROM v, w, plain, later
 -- columns: r: str (TEXT)
-
-SELECT k FROM w
--- columns: k: str (TEXT)
-
-SELECT kind FROM plain
--- columns: kind: typing.Literal['m', 'n'] (TEXT)
+-- columns: st: str (TEXT)
+-- columns: kind: typing.Literal['i', 'j'] (TEXT)
+-- columns: now: typing.Literal['p', 'q'] (TEXT)
 ```
