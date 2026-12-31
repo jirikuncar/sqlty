@@ -219,11 +219,11 @@ impl Facts {
 
     pub(super) fn lift(mut self, proven: Learned) -> Self {
         let rolled_up = Rc::make_mut(&mut self.rolled_up);
-        for (reference, column) in proven.columns {
+        (proven.columns.into_iter()).for_each(|(reference, column)| {
             if let Some(columns) = rolled_up.get_mut(&reference) {
                 columns.remove(&column);
             }
-        }
+        });
         if !self.rolled_up_merged.is_disjoint(&proven.any) {
             Rc::make_mut(&mut self.rolled_up_merged).retain(|keys| !proven.any.contains(keys));
         }
@@ -268,7 +268,7 @@ impl Facts {
         by.rename(&mut self.values);
         by.rename(&mut self.null);
         by.rename(&mut self.matched);
-        if self.present.iter().any(|r| by.hides(r)) {
+        if !self.present.is_empty() {
             let present = std::mem::take(Rc::make_mut(&mut self.present));
             self.present = Rc::new(present.into_iter().map(|r| by.name(r)).collect());
         }
