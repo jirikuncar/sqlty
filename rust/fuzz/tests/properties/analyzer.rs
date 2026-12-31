@@ -142,6 +142,37 @@ fn expression(
     }
 }
 
+type Read = (&'static str, String);
+
+fn read_column(d: &mut Draw<'_>, columns: &[Selected], merges: bool) -> Read {
+    let (alias, name, _) = d.pick(columns);
+    match d.pick(&["column", "own key", "merged key"]) {
+        "own key" => ("a", "a.id".into()),
+        "merged key" if merges => ("", "id".into()),
+        _ => (alias, format!("{alias}.{name}")),
+    }
+}
+
+fn beside_a_reused_alias((alias, column): &Read, condition: &str) -> String {
+    let reused = if *alias == "a" { "b" } else { "a" };
+    format!("(SELECT {column} FROM (SELECT 1 AS w) {reused}{condition})")
+}
+
+fn grouping(d: &mut Draw<'_>, keys: &[Read; 2]) -> String {
+    let [(_, one), (_, other)] = keys;
+    let sets = match d.pick(&["rollup", "cube", "sets", "plain"]) {
+        "rollup" => format!("ROLLUP ({one}, {other})"),
+        "cube" => format!("CUBE ({one}, {other})"),
+        "sets" => format!("GROUPING SETS (({one}), ({other}))"),
+        _ => format!("{one}, ROLLUP ({other})"),
+    };
+    let having = match d.bool() {
+        true => format!(" HAVING count(*) > 0 AND {} IS NOT NULL", d.pick(keys).1),
+        false => String::new(),
+    };
+    format!(" GROUP BY {sets}{having}")
+}
+
 fn cases(d: &mut Draw<'_>) -> Case {
     let tables: Vec<Table> = ["c", "d"][..d.int(1, 2)]
         .iter()
@@ -185,18 +216,18 @@ fn cases(d: &mut Draw<'_>) -> Case {
     let mut items = d.list(1, 4, |d| {
         expression(d, &columns, aggregate, &mut parameters)
     });
-    let (alias, name, _) = d.pick(&columns);
-    let read = format!("{alias}.{name}");
     let merges = from.contains("USING") || from.contains("NATURAL");
-    let key = match merges && d.bool() {
-        true => "id".to_string(),
-        false => read,
-    };
+    let keys = [
+        read_column(d, &columns, merges),
+        read_column(d, &columns, merges),
+    ];
     let grouped = aggregate && d.bool();
     if grouped {
-        items.push(key.clone());
-    } else if merges && !aggregate {
-        items.push("id".into());
+        items.extend(keys.iter().map(|(_, key)| key.clone()));
+        items.extend(keys.iter().map(|key| beside_a_reused_alias(key, "")));
+    } else if !aggregate {
+        items.extend(merges.then(|| "id".into()));
+        items.push(beside_a_reused_alias(&keys[0], ""));
     }
     let select: Vec<String> = items
         .iter()
@@ -204,18 +235,17 @@ fn cases(d: &mut Draw<'_>) -> Case {
         .map(|(i, item)| format!("{item} AS x{i}"))
         .collect();
     let mut query = format!("SELECT {} FROM {from}", select.join(", "));
+    let key = d.pick(&keys);
     query += &match d.pick(&["", "proven", "read"]) {
-        "proven" => format!(" WHERE {key} IS NOT NULL"),
-        "read" => format!(
-            " WHERE EXISTS (SELECT 1 FROM (SELECT 1 AS w) a WHERE w = 1 AND {key} IS NOT NULL)"
-        ),
+        "proven" => format!(" WHERE {} IS NOT NULL", key.1),
+        "read" => {
+            let proven = format!(" WHERE w = 1 AND {} IS NOT NULL", key.1);
+            format!(" WHERE EXISTS {}", beside_a_reused_alias(&key, &proven))
+        }
         _ => String::new(),
     };
     if grouped {
-        query += &format!(" GROUP BY ROLLUP ({key})");
-        if d.bool() {
-            query += &format!(" HAVING count(*) > 0 AND {key} IS NOT NULL");
-        }
+        query += &grouping(d, &keys);
     }
     if d.bool() && !aggregate {
         query = format!("{query} UNION ALL {query}");
