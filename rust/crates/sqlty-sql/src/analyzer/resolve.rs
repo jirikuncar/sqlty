@@ -549,7 +549,8 @@ impl<'a> Analyzer<'a> {
             false => known.relies.clone(),
         };
         let kept = crate::values::intersect(known.to_vec(), allowed);
-        Typed::of_values(kept, relies, typed.sql.clone()).unwrap_or(typed)
+        let kept = ValueSet::new(kept, relies).within(known.unchecked.clone());
+        Typed::of_values(kept, typed.sql.clone()).unwrap_or(typed)
     }
 
     fn check_ambiguous(&self, ident: &Ident, scope: &Scope) {

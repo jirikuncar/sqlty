@@ -671,52 +671,106 @@ SELECT s FROM source
 -- columns: s: typing.Literal['a', 'b'] (TEXT)
 ```
 
+## A constraint dropped from a table SQLTy cannot read
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (id INTEGER, s TEXT NOT NULL CHECK (s IN ('a', 'b')));
+CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')));
+CREATE VIEW v AS SELECT s, r, 'c' AS kind FROM t, o;
+ALTER TABLE t ADD COLUMN y TEXT STORAGE external;
+ALTER TABLE t DROP CONSTRAINT t_s_check;
+```
+
+```sql
+SELECT s, r, kind FROM v
+-- columns: s: str (TEXT)
+-- columns: r: str (TEXT)
+-- columns: kind: typing.Literal['c'] (TEXT)
+```
+
 ## A dropped constraint SQLTy cannot name
 
-`STORAGE` leaves `t` unknown, and a renamed column leaves the names of `e`'s constraints
-unknown.
+A renamed column leaves the names of the table's constraints unknown.
 
 `schema.sql`:
 
 ```sql
 CREATE TYPE k AS ENUM ('a', 'b');
-CREATE TABLE t (id INTEGER, s TEXT NOT NULL CHECK (s IN ('a', 'b')));
 CREATE TABLE e (kind k NOT NULL, a INTEGER, n INTEGER NOT NULL, CONSTRAINT pairs CHECK
     (CASE WHEN kind = 'a' THEN n = 1 AND a IS NOT NULL ELSE n = 2 AND a IS NULL END));
 CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')));
-CREATE VIEW v AS SELECT s FROM t;
 CREATE VIEW w AS SELECT r FROM e, o WHERE ((n = 1 AND r = 'p') OR (n = 2 AND r = 'q')) AND kind = 'a';
 CREATE VIEW more AS SELECT r FROM w UNION ALL SELECT 'z';
-ALTER TABLE t ADD COLUMN y TEXT STORAGE external;
-ALTER TABLE t DROP CONSTRAINT t_s_check;
 ALTER TABLE e RENAME COLUMN kind TO renamed;
 ALTER TABLE e DROP CONSTRAINT pairs;
 ```
 
 ```sql
-SELECT v.s, w.r, more.r AS again FROM v, w, more
--- columns: s: str (TEXT)
+SELECT w.r, more.r AS again FROM w, more
 -- columns: r: str (TEXT)
 -- columns: again: str (TEXT)
 ```
 
 ## An enum column gets its labels back
 
+The labels are those of the column's own type, also when another schema has a type of that name.
+
 `schema.sql`:
 
 ```sql
-CREATE TYPE m AS ENUM ('m', 'n', 'o');
-CREATE TABLE one (st m NOT NULL CONSTRAINT only_m CHECK (st IN ('m')));
-CREATE TABLE e (kind TEXT NOT NULL, a INTEGER, st m NOT NULL, CONSTRAINT pairs CHECK
+CREATE SCHEMA app;
+CREATE TYPE m AS ENUM ('x', 'y');
+CREATE TYPE app.m AS ENUM ('m', 'n', 'o');
+CREATE TYPE "Mood" AS ENUM ('sad', 'ok');
+CREATE DOMAIN d AS TEXT CHECK (VALUE IN ('i', 'j', 'k'));
+CREATE TABLE one (
+    st app.m NOT NULL,
+    mood "Mood" NOT NULL,
+    d d NOT NULL,
+    CONSTRAINT st_values CHECK (st IN ('m')),
+    CONSTRAINT mood_values CHECK (mood IN ('ok')),
+    CONSTRAINT d_values CHECK (d IN ('i'))
+);
+CREATE TABLE e (kind TEXT NOT NULL, a INTEGER, st app.m NOT NULL, CONSTRAINT pairs CHECK
     (CASE WHEN kind = 'a' THEN st = 'm' AND a IS NOT NULL ELSE st = 'm' AND a IS NULL END));
-CREATE VIEW v AS SELECT st FROM one;
+CREATE VIEW v AS SELECT st, mood, d FROM one;
 CREATE VIEW w AS SELECT st FROM e WHERE st <> 'o';
-ALTER TABLE one DROP CONSTRAINT only_m;
+CREATE VIEW both AS SELECT st FROM one UNION ALL SELECT st FROM e;
+CREATE TABLE copied AS SELECT st FROM one;
+ALTER TABLE one DROP CONSTRAINT st_values;
+ALTER TABLE one DROP CONSTRAINT mood_values;
+ALTER TABLE one DROP CONSTRAINT d_values;
 ALTER TABLE e DROP CONSTRAINT pairs;
 ```
 
 ```sql
-SELECT v.st, w.st AS narrowed FROM v, w
+SELECT st, mood, d FROM v
 -- columns: st: typing.Literal['m', 'n', 'o'] (M)
--- columns: narrowed: typing.Literal['m', 'n', 'o'] (M)
+-- columns: mood: typing.Literal['sad', 'ok'] (MOOD)
+-- columns: d: typing.Literal['i', 'j', 'k'] (TEXT)
+
+SELECT w.st, both.st AS either FROM w, both
+-- columns: st: typing.Literal['m', 'n', 'o'] (M)
+-- columns: either: typing.Literal['m', 'n', 'o'] (M)
+
+SELECT st FROM copied
+-- columns: st: typing.Literal['m', 'n', 'o'] | None (M)
+```
+
+## A copy of an enum column has no `CHECK`
+
+`schema.sql`:
+
+```sql
+CREATE TYPE m AS ENUM ('m', 'n');
+CREATE TABLE t (st m NOT NULL CHECK (st IN ('m')));
+CREATE TABLE copied AS SELECT st FROM t;
+```
+
+```sql
+SELECT t.st, copied.st AS copy FROM t, copied
+-- columns: st: typing.Literal['m'] (M)
+-- columns: copy: typing.Literal['m', 'n'] | None (M)
 ```

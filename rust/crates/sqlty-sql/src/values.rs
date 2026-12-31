@@ -58,6 +58,7 @@ impl Reliance {
 pub(crate) struct ValueSet {
     values: Arc<[Value]>,
     pub(crate) relies: Reliance,
+    pub(crate) unchecked: Option<Arc<[Value]>>,
 }
 
 impl ValueSet {
@@ -65,6 +66,18 @@ impl ValueSet {
         ValueSet {
             values: values.into(),
             relies,
+            unchecked: None,
+        }
+    }
+
+    pub(crate) fn within(self, unchecked: Option<Arc<[Value]>>) -> Self {
+        ValueSet { unchecked, ..self }
+    }
+
+    pub(crate) fn without_checks(&self) -> Option<&Arc<[Value]>> {
+        match self.relies {
+            Reliance::Nothing => self.unchecked.as_ref().or(Some(&self.values)),
+            _ => self.unchecked.as_ref(),
         }
     }
 

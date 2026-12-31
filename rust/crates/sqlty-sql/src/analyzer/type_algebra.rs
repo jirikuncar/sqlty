@@ -1,8 +1,9 @@
 use std::rc::Rc;
+use std::sync::Arc;
 
 use sqlparser::ast::{BinaryOperator, Expr};
 
-use crate::values::{self, Reliance, Value as Lit};
+use crate::values::{self, Reliance, Value as Lit, ValueSet};
 
 use super::dialect::SqlDialect;
 use super::literals::DUCKDB;
@@ -12,7 +13,7 @@ use super::typed::Typed;
 use super::DECIMAL;
 
 pub(super) fn constant(value: Lit) -> Typed {
-    Typed::of_values(vec![value], Reliance::Nothing, None).unwrap_or(Typed::UNKNOWN)
+    Typed::of_values(ValueSet::new([value], Reliance::Nothing), None).unwrap_or(Typed::UNKNOWN)
 }
 
 pub(super) fn value_set(typed: &Typed) -> Option<Vec<Lit>> {
@@ -55,10 +56,16 @@ pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<
         return Some(None);
     };
     if let (Some(a), Some(b)) = (&left.values, &right.values) {
-        let all = values::union(a.to_vec(), b.to_vec());
         let enum_type = plain.python.is_none() && plain.sql.is_some();
-        if enum_type || all.len() <= values::MAX_VALUES {
-            if let Some(typed) = Typed::of_values(all, a.relies.and(&b.relies), plain.sql.clone()) {
+        let all = |a: &[Lit], b: &[Lit]| {
+            Some(values::union(a.to_vec(), b.to_vec()))
+                .filter(|all| enum_type || all.len() <= values::MAX_VALUES)
+        };
+        if let Some(set) = all(a, b) {
+            let unchecked = a.without_checks().zip(b.without_checks());
+            let unchecked = unchecked.and_then(|(a, b)| all(a, b)).map(Arc::from);
+            let set = ValueSet::new(set, a.relies.and(&b.relies)).within(unchecked);
+            if let Some(typed) = Typed::of_values(set, plain.sql.clone()) {
                 return Some(Some(typed));
             }
         }

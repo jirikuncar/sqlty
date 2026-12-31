@@ -10,7 +10,7 @@ use sqlparser::ast::{
 use crate::analyzer::{typed, SqlDialect};
 use crate::column::{Column, MAX_COLUMNS};
 use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
-use crate::values::{self, Value, ValueSet};
+use crate::values::{self, Reliance, Value, ValueSet};
 
 use super::columns::RawColumn;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
@@ -470,31 +470,19 @@ impl Loader {
             return;
         }
         self.cache = None;
-        let mut relations = std::mem::take(&mut self.relations);
-        for rel in relations.values_mut() {
+        for rel in self.relations.values_mut() {
             let Rel::View(columns) = rel else { continue };
-            let relies = |column: &&mut Column| {
-                (column.values.as_ref()).is_some_and(|set| set.relies.is_on(lost))
-            };
-            for column in columns.iter_mut().filter(relies) {
-                (column.python_type, column.values) = self.unchecked(column);
-            }
-        }
-        self.relations = relations;
-    }
-
-    fn unchecked(&self, column: &Column) -> (Option<String>, Option<ValueSet>) {
-        let declared = (column.sql_type.as_deref())
-            .and_then(|sql| lookup_key(&self.types, &self.search_path, &sql.to_lowercase()))
-            .and_then(|key| {
-                self.resolve_user_type(key, &self.search_path, 0, &FxHashMap::default())
-            })
-            .filter(|declared| declared.values.is_some());
-        match declared {
-            Some(declared) => (declared.python_type, declared.values),
-            None => {
-                let plain = column.python_type.as_deref().and_then(values::base);
-                (plain.map(String::from), None)
+            for column in columns {
+                let relies = |set: &ValueSet| set.relies.is_on(lost);
+                if let Some(set) = column.values.take_if(|set| relies(set)) {
+                    let plain = column.python_type.as_deref().and_then(values::base);
+                    column.python_type = match &set.unchecked {
+                        Some(declared) => values::render(declared),
+                        None => plain.map(String::from),
+                    };
+                    column.values =
+                        (set.unchecked).map(|own| ValueSet::new(own, Reliance::Nothing));
+                }
             }
         }
     }
@@ -703,5 +691,10 @@ pub(super) fn forget_values(column: &mut Column, dialect: SqlDialect) {
     if checkable && values::parse(python).is_some() {
         column.python_type = typed(sql.clone(), None, dialect).0;
         column.values = None;
+    } else if let Some(own) = column.values.take_if(|set| set.unchecked.is_some()) {
+        column.values = own
+            .unchecked
+            .map(|own| ValueSet::new(own, Reliance::Nothing));
+        column.python_type = column.values.as_ref().and_then(|own| values::render(own));
     }
 }

@@ -575,7 +575,9 @@ impl<'a> Resolver<'a> {
             resolved.allowed_values.is_some(),
         );
         let relies = checked.relied_on();
-        let values = literal_values(python_type.as_deref()).map(|set| set.relying(&relies));
+        let declared = (resolved.values.as_ref()).and_then(|set| set.without_checks().cloned());
+        let values =
+            literal_values(python_type.as_deref()).map(|set| set.relying(&relies).within(declared));
         let checked = checked
             .padded(&resolved.sql_type)
             .filter(|_| values.is_none() && !overridden)

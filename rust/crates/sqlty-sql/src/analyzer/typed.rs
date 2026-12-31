@@ -3,7 +3,7 @@ use std::rc::Rc;
 use super::sql_type::mapped;
 use super::{SchemaColumn, SqlDialect};
 use crate::column::{Column, Nulls};
-use crate::values::{self, Reliance, Value, ValueSet};
+use crate::values::{self, ValueSet};
 
 pub(super) type Inferred<T> = Result<T, std::convert::Infallible>;
 
@@ -47,16 +47,12 @@ impl Typed {
         }
     }
 
-    pub(super) fn of_values(
-        set: Vec<Value>,
-        relies: Reliance,
-        sql: Option<Rc<str>>,
-    ) -> Option<Self> {
+    pub(super) fn of_values(set: ValueSet, sql: Option<Rc<str>>) -> Option<Self> {
         let python = values::render(&set)?;
         Some(Typed {
             python: Some(Rc::from(python)),
             sql,
-            values: Some(ValueSet::new(set, relies)),
+            values: Some(set),
             null: false,
         })
     }

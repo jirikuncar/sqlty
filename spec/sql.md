@@ -453,7 +453,7 @@ takes values from a column, a view column whose set relies on that column MUST g
 without constraints (an enum's labels, or the plain type), and every other view column MUST keep
 its set. A set narrowed with the help of a table's `CHECK` relies on every constraint. A
 `DROP CONSTRAINT` on a table whose constraints SQLTy cannot name takes the values of all its
-columns. The cost is linear in the columns of the views, once per `DROP CONSTRAINT`.
+columns, and one on a table SQLTy could not read takes those of every column of every table. The cost is linear in the columns of the views, once per `DROP CONSTRAINT`.
 Verified by: tests/mdtest/postgres/check_literals.md, rust/crates/sqlty-sql/tests/analyzer/literals.rs
 
 r[sql.values.input]
