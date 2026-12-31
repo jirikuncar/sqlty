@@ -35,7 +35,7 @@ impl Analyzer<'_> {
                 if column.nullability != Nullability::Nullable {
                     return;
                 }
-                let left_known = self.nullability(left, scope, &self.facts) == Nullability::NonNull;
+                let left_known = self.nullability(left, scope, &self.facts).is_non_null();
                 replacement = not_exists(left, subquery).filter(|_| left_known);
                 let read = |_, text: &mut String| match column.name.as_str() {
                     "?column?" => text.push_str("a subquery column"),

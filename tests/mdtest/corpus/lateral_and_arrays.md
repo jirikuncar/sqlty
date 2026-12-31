@@ -21,6 +21,20 @@ CREATE TABLE invoice (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL);
 CREATE TABLE users (id BIGINT PRIMARY KEY, admin BOOLEAN NOT NULL);
 ```
 
+## Lateral items after an outer join
+
+```sql
+-- A LATERAL item reads the nullable side of the join as nullable, a name of its own as declared.
+SELECT outer_side.name AS outer_name, kept_side.name AS kept_name, own.name AS own_name, element
+FROM users u
+LEFT JOIN customer c ON c.id = u.id,
+LATERAL (SELECT c.name, u.admin) outer_side,
+LATERAL (SELECT u.admin AS name) kept_side,
+LATERAL (SELECT c.name FROM customer c) own,
+LATERAL (SELECT n FROM unnest(ARRAY[c.name]) AS n) elements(element)
+-- inferred: tuple[str | None, bool, str, str | None]
+```
+
 ## Lateral joins and unnest
 
 ```sql

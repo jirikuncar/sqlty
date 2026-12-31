@@ -15,7 +15,6 @@ use super::facts::Facts;
 use super::foreign_keys::Enclosing;
 use super::inference::RuleRef;
 use super::misplaced_calls::Clause;
-use super::parameter_nulls::Parameters;
 use super::sent::Accepted;
 use super::sources::Scope;
 use super::{Inferred, SchemaData};
@@ -36,7 +35,6 @@ pub(super) struct Analyzer<'a> {
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
-    pub(super) parameters: Parameters,
     pub(super) numbers: Rc<Numbers>,
     pub(super) enclosing: Option<Rc<Enclosing<'a>>>,
     pub(super) barring: Option<Clause>,
@@ -77,7 +75,6 @@ impl<'a> Analyzer<'a> {
             cte_orders: CteOrders::default(),
             tenant_sink: None,
             param_nulls: Rc::default(),
-            parameters: Parameters::default(),
             numbers: empty.numbers,
             enclosing: None,
             barring: None,
@@ -152,6 +149,7 @@ pub(super) struct Virtuals {
     keys: Rc<HashMap<String, Vec<String>>>,
     single: Rc<HashSet<String>>,
     filled: Rc<HashSet<String>>,
+    given: Rc<HashSet<String>>,
     tenancy: Rc<HashMap<String, Rc<Carried>>>,
     pub(super) memo: SubqueryMemo,
 }
@@ -176,6 +174,7 @@ impl Virtuals {
         self.set_key(&table, None);
         self.set_single(&table, false);
         self.set_filled(&table, false);
+        self.set_given(&table, false);
         if self.tenancy.contains_key(&table) {
             Rc::make_mut(&mut self.tenancy).remove(&table);
         }
@@ -214,6 +213,14 @@ impl Virtuals {
 
     pub(super) fn set_filled(&mut self, table: &str, filled: bool) {
         mark(&mut self.filled, table, filled);
+    }
+
+    pub(super) fn is_given(&self, table: &str) -> bool {
+        self.given.contains(table)
+    }
+
+    pub(super) fn set_given(&mut self, table: &str, given: bool) {
+        mark(&mut self.given, table, given);
     }
 
     pub(super) fn carried(&self, table: &str) -> Option<&Carried> {

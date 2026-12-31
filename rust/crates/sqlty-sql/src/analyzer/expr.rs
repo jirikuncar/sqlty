@@ -8,6 +8,7 @@ use crate::diagnostics::{Rule, NO_HOST_TYPE};
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
+use super::ast::tests_null;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::{arg_list, extract_type, positional_args};
@@ -277,22 +278,13 @@ impl<'a> Analyzer<'a> {
             | Expr::RLike { .. }
             | Expr::AnyOp { .. }
             | Expr::AllOp { .. }
-            | Expr::IsNull(_)
-            | Expr::IsNotNull(_)
-            | Expr::IsTrue(_)
-            | Expr::IsNotTrue(_)
-            | Expr::IsFalse(_)
-            | Expr::IsNotFalse(_)
-            | Expr::IsUnknown(_)
-            | Expr::IsNotUnknown(_)
-            | Expr::IsDistinctFrom(..)
-            | Expr::IsNotDistinctFrom(..)
             | Expr::IsJson { .. }
             | Expr::IsNormalized { .. }
             | Expr::UnaryOp {
                 op: UnaryOperator::Not,
                 ..
             } => Ok(from_sql_type("BOOLEAN", self.dialect)),
+            _ if tests_null(expr) => Ok(from_sql_type("BOOLEAN", self.dialect)),
             Expr::Interval(_) => Ok(from_sql_type("INTERVAL", self.dialect)),
             Expr::Tuple(_) if matches!(self.dialect, SqlDialect::Postgres(_)) => {
                 Ok(from_sql_type("RECORD", self.dialect))

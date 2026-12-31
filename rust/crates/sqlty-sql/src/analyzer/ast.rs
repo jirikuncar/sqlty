@@ -1,11 +1,12 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions, BinaryOperator, CaseWhen, DoUpdate, Expr, Select, SelectItem, SetExpr,
-    Value, Visit,
+    visit_expressions, visit_expressions_mut, BinaryOperator, CaseWhen, DoUpdate, Expr, Select,
+    SelectItem, SetExpr, Value, Visit,
 };
 
 use super::functions::{arg_list, function_name};
+use super::input::PSYCOPG;
 use super::table_functions::table_args;
 
 pub(crate) fn is_do_select(update: &DoUpdate) -> bool {
@@ -140,6 +141,14 @@ pub(super) fn has_placeholder<V: Visit>(value: &V) -> bool {
     found.is_break()
 }
 
+pub(super) fn reads_a_column<V: Visit>(value: &V) -> bool {
+    let found = visit_expressions(value, |expr| match expr {
+        Expr::Identifier(_) | Expr::CompoundIdentifier(_) => ControlFlow::Break(()),
+        _ => ControlFlow::Continue(()),
+    });
+    found.is_break()
+}
+
 pub(crate) fn listed(expr: &Expr) -> Option<(&Expr, &[Expr])> {
     match expr {
         Expr::In {
@@ -150,4 +159,34 @@ pub(crate) fn listed(expr: &Expr) -> Option<(&Expr, &[Expr])> {
         } => Some((expr, list)),
         _ => None,
     }
+}
+
+pub(super) fn tests_null(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::IsNull(_)
+            | Expr::IsNotNull(_)
+            | Expr::IsTrue(_)
+            | Expr::IsNotTrue(_)
+            | Expr::IsFalse(_)
+            | Expr::IsNotFalse(_)
+            | Expr::IsUnknown(_)
+            | Expr::IsNotUnknown(_)
+            | Expr::IsDistinctFrom(..)
+            | Expr::IsNotDistinctFrom(..)
+    )
+}
+
+pub(super) fn as_written(expr: &Expr) -> String {
+    let mut written = expr.clone();
+    let _ = visit_expressions_mut(&mut written, |part| {
+        if let Expr::Value(value) = part {
+            if matches!(&value.value, Value::Placeholder(text) if PSYCOPG.contains(&text.as_str()))
+            {
+                value.value = Value::Placeholder("%s".to_string());
+            }
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    written.to_string()
 }

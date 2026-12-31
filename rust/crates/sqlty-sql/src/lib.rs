@@ -46,6 +46,7 @@ pub mod highlight;
 pub mod json;
 pub mod migrations;
 extern crate self as sqlty_sql;
+mod nulls;
 mod pattern;
 pub mod pg_input;
 pub mod placeholders;
