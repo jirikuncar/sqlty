@@ -123,6 +123,7 @@ CREATE TABLE moved (a INTEGER NOT NULL, b INTEGER NOT NULL);
 CREATE VIEW v AS SELECT a, b, COALESCE(c, d) AS either, 1 AS one FROM t;
 CREATE VIEW nested (x, total) AS SELECT a, count(*) FROM v GROUP BY a;
 CREATE VIEW filtered AS SELECT a FROM t WHERE a > 0;
+CREATE VIEW twice AS SELECT v.a, t.b FROM t JOIN v ON v.b = t.b;
 CREATE VIEW joined AS SELECT o.name FROM p LEFT JOIN o ON o.id = p.o_id;
 CREATE VIEW star AS SELECT * FROM moved;
 ALTER TABLE t ALTER COLUMN a DROP NOT NULL;
@@ -150,6 +151,9 @@ SELECT x, total FROM nested
 
 SELECT a FROM filtered
 -- inferred: tuple[int]
+
+SELECT a, b FROM twice
+-- inferred: tuple[int | None, int]
 
 SELECT name FROM joined
 -- inferred: tuple[str | None]

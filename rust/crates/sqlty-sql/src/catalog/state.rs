@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
-    AlterTable, AlterType, CreateFunction, CreateTable, CreateView, DataType, Expr,
+    AccessExpr, AlterTable, AlterType, CreateFunction, CreateTable, CreateView, DataType, Expr,
     ForeignKeyConstraint, Ident, ObjectName, Statement, Visit, Visitor,
 };
 
@@ -13,7 +13,7 @@ use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
 use crate::values::{self, Reliance, Value, ValueSet};
 
 use super::columns::RawColumn;
-use super::losses::ViewQuery;
+use super::losses::Losses;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
 use super::view_writes::ViewKind;
@@ -39,9 +39,16 @@ pub(super) struct RawTable {
     pub(super) policies: Vec<Policy>,
 }
 
+#[derive(Clone, PartialEq)]
+pub(super) struct NamedCheck {
+    name: String,
+    pub(super) expr: Expr,
+    pub(super) reads: FxHashSet<String>,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct NamedChecks {
-    pub(super) checks: Vec<(String, Expr)>,
+    pub(super) checks: Vec<NamedCheck>,
     pub(super) unsure: bool,
     taken: FxHashSet<String>,
     next_suffix: FxHashMap<String, usize>,
@@ -81,26 +88,24 @@ impl NamedChecks {
         name
     }
 
-    fn add(&mut self, name: String, expr: Expr) {
-        self.taken.insert(name.clone());
-        self.checks.push((name, expr));
+    fn add(&mut self, check: NamedCheck) {
+        self.taken.insert(check.name.clone());
+        self.checks.push(check);
     }
 
-    pub(super) fn drop_reading(&mut self, column: &str, dialect: SqlDialect) -> bool {
-        let before = self.checks.len();
-        self.checks
-            .retain(|(_, check)| !policies::reads(check, column, dialect));
-        self.checks.len() < before
+    pub(super) fn drop_where(&mut self, dropped: impl Fn(&NamedCheck) -> bool) -> Vec<NamedCheck> {
+        let (dropped, kept) = (self.checks.drain(..)).partition(dropped);
+        self.checks = kept;
+        dropped
     }
 
-    pub(super) fn remove(&mut self, name: &str) -> bool {
-        let Some(at) = self.checks.iter().position(|(own, _)| own == name) else {
-            return false;
-        };
-        self.checks.remove(at);
-        self.taken.remove(name);
+    pub(super) fn remove(&mut self, name: &str) -> Vec<NamedCheck> {
+        if self.unsure {
+            return self.drop_where(|_| true);
+        }
         self.next_suffix.clear();
-        true
+        self.taken.remove(name);
+        self.drop_where(|check| check.name == name)
     }
 }
 
@@ -281,9 +286,7 @@ pub(super) struct Loader {
     pub(super) at: Range<usize>,
     pub(super) defined: FxHashMap<String, Defined>,
     pub(super) views: FxHashMap<String, ViewKind>,
-    pub(super) view_queries: FxHashMap<String, ViewQuery>,
-    pub(super) view_readers: FxHashMap<String, Vec<String>>,
-    pub(super) source: Arc<str>,
+    pub(super) losses: Losses,
     pub(super) instead: FxHashMap<String, Vec<InsteadOf>>,
 }
 
@@ -324,9 +327,7 @@ impl Loader {
             at: 0..0,
             defined: FxHashMap::default(),
             views: FxHashMap::default(),
-            view_queries: FxHashMap::default(),
-            view_readers: FxHashMap::default(),
-            source: Arc::from(""),
+            losses: Losses::default(),
             instead: FxHashMap::default(),
         }
     }
@@ -359,9 +360,7 @@ impl Loader {
             at: 0..0,
             defined: FxHashMap::default(),
             views: self.views.clone(),
-            view_queries: FxHashMap::default(),
-            view_readers: FxHashMap::default(),
-            source: Arc::from(""),
+            losses: Losses::default(),
             instead: self.instead.clone(),
         }
     }
@@ -460,10 +459,8 @@ impl Loader {
     }
 
     pub(super) fn move_relation(&mut self, from: &str, to: String) {
-        self.outdate_view_queries(from);
-        if let Some(readers) = self.view_readers.remove(from) {
-            self.view_readers.insert(to.clone(), readers);
-        }
+        self.outdate_readers(from);
+        self.losses.moved.insert(to.clone(), from.to_string());
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
             defined
@@ -547,7 +544,6 @@ impl Loader {
                 self.relations.remove(&key);
                 self.defined.remove(&key);
                 self.views.remove(&key);
-                self.view_queries.remove(&key);
                 self.instead.remove(&key);
             }
         }
@@ -601,7 +597,11 @@ impl Loader {
                         _ => Vec::new(),
                     };
                     self.skipped.push(("table", name.join(".")));
+                    self.outdate_readers(&key);
                     for name in std::iter::once(key.clone()).chain(self.descendants(&key)) {
+                        if !self.losses.queries.contains_key(&name) {
+                            self.lose(&name);
+                        }
                         self.set_relation(
                             name,
                             Some(Rel::Table(Arc::new(RawTable {
@@ -682,12 +682,11 @@ pub(super) fn name_check(
     let Some(named) = table.named_checks.as_deref_mut() else {
         return;
     };
+    let reads = columns_read(expr, dialect);
     let name = match name {
         Some(name) => fold(name, dialect),
         None => {
-            let mut read = FxHashSet::default();
-            let _ = expr.visit(&mut ColumnsRead(&mut read, dialect));
-            let mut read = table.columns.iter().filter(|c| read.contains(&c.name));
+            let mut read = table.columns.iter().filter(|c| reads.contains(&c.name));
             let base = match (read.next(), read.next()) {
                 (Some(only), None) => format!("{bare}_{}_check", only.name),
                 _ => format!("{bare}_check"),
@@ -696,24 +695,49 @@ pub(super) fn name_check(
         }
     };
     named.unsure |= name.len() > 63;
-    named.add(name, expr.clone());
+    named.add(NamedCheck {
+        name,
+        expr: expr.clone(),
+        reads,
+    });
 }
 
-struct ColumnsRead<'a>(&'a mut FxHashSet<String>, SqlDialect);
+pub(super) fn columns_read(expr: &Expr, dialect: SqlDialect) -> FxHashSet<String> {
+    let mut read = ColumnsRead {
+        columns: FxHashSet::default(),
+        fields: FxHashSet::default(),
+        dialect,
+    };
+    let _ = expr.visit(&mut read);
+    read.columns
+}
 
-impl Visitor for ColumnsRead<'_> {
+struct ColumnsRead {
+    columns: FxHashSet<String>,
+    fields: FxHashSet<*const Expr>,
+    dialect: SqlDialect,
+}
+
+impl Visitor for ColumnsRead {
     type Break = ();
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        match expr {
-            Expr::Identifier(ident) => {
-                self.0.insert(fold(ident, self.1));
+        let ident = match expr {
+            Expr::Identifier(ident) => Some(ident),
+            Expr::CompoundIdentifier(parts) => parts.last(),
+            Expr::CompoundFieldAccess { access_chain, .. } => {
+                let fields = access_chain.iter().filter_map(|access| match access {
+                    AccessExpr::Dot(field) => Some(std::ptr::from_ref(field)),
+                    AccessExpr::Subscript(_) => None,
+                });
+                self.fields.extend(fields);
+                None
             }
-            Expr::CompoundIdentifier(parts) => {
-                self.0.extend(parts.last().map(|part| fold(part, self.1)));
-            }
-            _ => {}
-        }
+            _ => None,
+        };
+        let column = ident.filter(|_| !self.fields.contains(&std::ptr::from_ref(expr)));
+        self.columns
+            .extend(column.map(|ident| fold(ident, self.dialect)));
         ControlFlow::Continue(())
     }
 }

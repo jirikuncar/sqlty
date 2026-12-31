@@ -376,10 +376,11 @@ Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/che
 r[sql.nullability.view-loss]
 When an `ALTER TABLE` takes a `NOT NULL`, `CHECK` or foreign key from a table, a column of a view
 over it, direct or through other views, that was not nullable only thanks to it MUST become
-nullable. A view whose query no longer matches the schema (a renamed column or table) gets
-unknown nullability (`r[sql.nullability.unknown]`) for its non-null columns. The cost is one
-typing of each view that reads the table.
-Verified by: tests/mdtest/postgres/views.md, rust/crates/sqlty-sql/tests/catalog.rs::a_view_whose_query_no_longer_matches_has_unknown_nullability
+nullable. The non-null columns of a view whose query no longer matches the schema (a renamed
+column, a moved table, a change SQLTy could not read) get unknown nullability
+(`r[sql.nullability.unknown]`). The cost is linear: each view that reads a changed table is typed
+once more.
+Verified by: tests/mdtest/postgres/views.md, rust/crates/sqlty-sql/tests/catalog.rs
 
 r[sql.nullability.unenforced]
 A PostgreSQL `CHECK` or foreign key that is `NOT ENFORCED`, declared so or turned off with

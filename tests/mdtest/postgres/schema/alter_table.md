@@ -185,6 +185,32 @@ SELECT s, k FROM twin
 -- columns: k: str (TEXT)
 ```
 
+## `DROP COLUMN` keeps the checks that do not name the column
+
+`(c).n` reads a field of `c`, not the column `n`.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE pair AS (n INTEGER, m INTEGER);
+CREATE TABLE fields (c pair, l INTEGER[], n INTEGER,
+    s TEXT NOT NULL CHECK ((c).n > 0 AND l[1] > 0 AND s IN ('a', 'b')));
+CREATE TABLE t (n INTEGER, k TEXT NOT NULL, j TEXT NOT NULL CHECK (j IN ('p', 'q')),
+    CHECK ((k = 'x' AND n IS NOT NULL) OR (k = 'y' AND n IS NULL)));
+CREATE VIEW v AS SELECT j, k FROM t;
+ALTER TABLE fields DROP COLUMN n;
+ALTER TABLE t DROP COLUMN n;
+```
+
+```sql
+SELECT s FROM fields
+-- columns: s: typing.Literal['a', 'b'] (TEXT)
+
+SELECT j, k FROM v
+-- columns: j: typing.Literal['p', 'q'] (TEXT)
+-- columns: k: str (TEXT)
+```
+
 ## An action SQLTy cannot read does not hide the others
 
 `schema.sql`:
@@ -200,6 +226,8 @@ ALTER TABLE ONLY t
     ALTER COLUMN id SET STATISTICS 5,
     ALTER COLUMN price TYPE NUMERIC(12, 2),
     ALTER COLUMN id DROP NOT NULL;
+CREATE TABLE replaced (id INTEGER, s TEXT);
+ALTER TABLE replaced ALTER COLUMN id SET STATISTICS 5, ADD COLUMN s INTEGER, DROP COLUMN s;
 ```
 
 ```sql
@@ -207,4 +235,8 @@ SELECT id, price, s FROM t
 -- columns: id: int | None (INT)
 -- columns: price: decimal.Decimal (DECIMAL(12, 2))
 -- columns: s: str (TEXT)
+
+SELECT id, s FROM replaced
+-- columns: id: int | None (INT)
+-- columns: s: int | None (INT)
 ```

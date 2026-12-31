@@ -14,9 +14,8 @@ use crate::values::{self, Value};
 
 use super::alter::named_not_null;
 use super::columns::{
-    apply_check, column_named, discriminating, is_rowid_type, mark_loose_primary_key,
-    mark_primary_key, merge_columns, nonnull_groups, raw_column, unique_columns, unique_key,
-    RawColumn,
+    add_proofs, apply_check, column_named, is_rowid_type, mark_loose_primary_key, mark_primary_key,
+    merge_columns, raw_column, unique_columns, unique_key, RawColumn,
 };
 use super::names::{fold, key_of, parts, type_key};
 use super::policies;
@@ -510,10 +509,7 @@ impl Loader {
         for def in &create.columns {
             for option in &def.options {
                 if let ColumnOption::Check(check) = &option.option {
-                    table
-                        .nonnull_groups
-                        .extend(nonnull_groups(&check.expr, self.dialect));
-                    table.checks.extend(discriminating(&check.expr));
+                    add_proofs(table, &check.expr, self.dialect);
                     let name = check.name.as_ref().or(option.name.as_ref());
                     name_check(table, bare, name, &check.expr, self.dialect);
                 }
@@ -522,10 +518,7 @@ impl Loader {
         for constraint in &create.constraints {
             if let TableConstraint::Check(check) = constraint {
                 apply_check(&mut table.columns, &check.expr, self.dialect);
-                table
-                    .nonnull_groups
-                    .extend(nonnull_groups(&check.expr, self.dialect));
-                table.checks.extend(discriminating(&check.expr));
+                add_proofs(table, &check.expr, self.dialect);
                 let name = check.name.as_ref();
                 name_check(table, bare, name, &check.expr, self.dialect);
             }

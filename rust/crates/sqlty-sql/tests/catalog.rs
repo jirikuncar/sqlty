@@ -1246,30 +1246,69 @@ fn a_view_whose_query_no_longer_matches_has_unknown_nullability() {
     let start = "CREATE TABLE t (a INTEGER NOT NULL, b INTEGER NOT NULL);\n\
                  CREATE VIEW v AS SELECT a, 1 AS one FROM t;\n";
     let cases = [
-        (
-            "ALTER TABLE t RENAME COLUMN a TO old; ALTER TABLE t RENAME COLUMN b TO a;\n\
-             ALTER TABLE t ALTER COLUMN old DROP NOT NULL;",
-            Nullability::Unknown,
-        ),
-        (
-            "ALTER TABLE t RENAME TO u; CREATE TABLE t (a INTEGER NOT NULL);\n\
-             ALTER TABLE u ALTER COLUMN a DROP NOT NULL;",
-            Nullability::Unknown,
-        ),
-        (
-            "ALTER TABLE t ADD COLUMN c TEXT STORAGE external;\n\
-             ALTER TABLE t DROP COLUMN IF EXISTS a;",
-            Nullability::NonNull,
-        ),
-        (
-            "ALTER TABLE t ADD COLUMN c TEXT STORAGE external;\n\
-             ALTER TABLE t ALTER COLUMN a DROP NOT NULL;",
-            Nullability::NonNull,
-        ),
+        "ALTER TABLE t RENAME COLUMN a TO old; ALTER TABLE t RENAME COLUMN b TO a;\n\
+         ALTER TABLE t ALTER COLUMN old DROP NOT NULL;",
+        "ALTER TABLE t RENAME TO u; CREATE TABLE t (a INTEGER NOT NULL);\n\
+         ALTER TABLE u ALTER COLUMN a DROP NOT NULL;",
+        "ALTER TABLE t ADD COLUMN c TEXT STORAGE external;\n\
+         ALTER TABLE t DROP COLUMN IF EXISTS a;",
+        "ALTER TABLE t ADD COLUMN c TEXT STORAGE external;\n\
+         ALTER TABLE t ALTER COLUMN a DROP NOT NULL;",
     ];
-    for (change, one) in cases {
+    for change in cases {
         let found = columns(&pg(&format!("{start}{change}")), "postgres", "v").unwrap_or_default();
         let nulls: Vec<_> = found.iter().map(|c| c.nullability).collect();
-        assert_eq!(nulls, [Nullability::Unknown, one], "{change}");
+        assert_eq!(nulls, [Nullability::Unknown; 2], "{change}");
     }
+}
+
+#[test]
+fn a_loss_reaches_a_view_through_renames_and_moves() {
+    let table = "CREATE TABLE t (a INTEGER NOT NULL, b INTEGER NOT NULL);\n";
+    let cases = [
+        "CREATE VIEW v AS SELECT a FROM t; CREATE VIEW w AS SELECT a FROM v;\n\
+         ALTER VIEW v RENAME TO vv; ALTER TABLE t ALTER a DROP NOT NULL;",
+        "CREATE VIEW w AS SELECT a FROM t; CREATE SCHEMA s;\n\
+         ALTER TABLE t SET SCHEMA s; ALTER TABLE s.t ALTER a DROP NOT NULL;",
+        "CREATE SCHEMA app; SET search_path = app, public; CREATE VIEW public.w AS SELECT a FROM t;\n\
+         CREATE TABLE app.t (a INTEGER NOT NULL); SET search_path = public;\n\
+         ALTER TABLE public.t ALTER a DROP NOT NULL;",
+        "CREATE TABLE c () INHERITS (t); CREATE VIEW w AS SELECT a FROM c;\n\
+         ALTER TABLE t RENAME a TO old; ALTER TABLE t RENAME b TO a;\n\
+         ALTER TABLE t ALTER old DROP NOT NULL;",
+        "CREATE VIEW w AS SELECT a FROM t; ALTER TABLE t RENAME TO u; ALTER TABLE u RENAME TO t;\n\
+         ALTER TABLE t ALTER a DROP NOT NULL;",
+    ];
+    for change in cases {
+        let found = columns(&pg(&format!("{table}{change}")), "postgres", "w").unwrap_or_default();
+        let nulls: Vec<_> = found.iter().map(|c| c.nullability).collect();
+        assert_eq!(nulls, [Nullability::Unknown], "{change}");
+    }
+}
+
+#[test]
+fn views_over_a_changed_table_leave_room_for_later_statements() {
+    use std::fmt::Write as _;
+
+    let listed: Vec<String> = (0..40).map(|i| format!("c{i}")).collect();
+    let mut schema = format!(
+        "CREATE TABLE t ({} INTEGER NOT NULL);\n",
+        listed.join(" INTEGER NOT NULL, ")
+    );
+    for view in 0..100 {
+        let _ = writeln!(
+            schema,
+            "CREATE VIEW v{view} AS SELECT {} FROM t;",
+            listed.join(&" ".repeat(50)).replace("  c", ", c")
+        );
+    }
+    for column in &listed {
+        let _ = writeln!(schema, "ALTER TABLE t ALTER {column} DROP NOT NULL;");
+    }
+    schema.push_str("CREATE TABLE z (a INTEGER NOT NULL);");
+    let found = columns(&pg(&schema), "postgres", "z").unwrap_or_default();
+    assert_eq!(
+        found.iter().map(|c| c.nullability).collect::<Vec<_>>(),
+        [Nullability::NonNull]
+    );
 }

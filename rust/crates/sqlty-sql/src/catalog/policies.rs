@@ -11,6 +11,7 @@ use sqlparser::ast::{
 };
 
 use super::names::fold;
+use super::state::columns_read;
 use super::{short_name, Catalog, Policy, Relation, Tenancy};
 use crate::analyzer::ast::{always_holds, conjuncts, strip};
 use crate::analyzer::SqlDialect;
@@ -92,7 +93,7 @@ fn is_public(to: Option<&[Owner]>) -> bool {
 pub(super) fn drop_column(policies: &mut Vec<Policy>, column: &str, dialect: SqlDialect) {
     policies.retain(|policy| {
         let mut read = [&policy.using, &policy.with_check].into_iter().flatten();
-        !read.any(|expr| reads(expr, column, dialect))
+        !read.any(|expr| columns_read(expr, dialect).contains(column))
     });
 }
 
@@ -104,14 +105,6 @@ pub(super) fn rename_column(policies: &mut [Policy], old: &str, new: &str, diale
     {
         rename_read(expr, old, new, dialect);
     }
-}
-
-pub(super) fn reads(expr: &Expr, column: &str, dialect: SqlDialect) -> bool {
-    visit_expressions(expr, |expr| match last_ident(expr) {
-        Some(ident) if fold(ident, dialect) == column => ControlFlow::Break(()),
-        _ => ControlFlow::Continue(()),
-    })
-    .is_break()
 }
 
 pub(super) fn rename_read(expr: &mut Expr, old: &str, new: &str, dialect: SqlDialect) {

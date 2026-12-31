@@ -179,7 +179,7 @@ impl Reading {
             }
         }
         self.loader.allow(text);
-        self.loader.source = Arc::from(text);
+        self.loader.losses.source = Arc::from(text);
         self.read(text, statements, dialect, true);
         Some(self)
     }
@@ -223,6 +223,7 @@ impl Reading {
         } = self;
         loader.run(pending);
         loader.resolve_foreign_keys();
+        loader.settle_losses();
         (loader, skipped)
     }
 }
@@ -903,7 +904,7 @@ fn fresh(
 ) -> Reading {
     let mut reading = begin(schema_sql, dialect, overrides, view_typer);
     let statements = ddl::statements(schema_sql, matches!(dialect, SqlDialect::MySql(_)));
-    reading.loader.source = Arc::from(schema_sql);
+    reading.loader.losses.source = Arc::from(schema_sql);
     reading.read(schema_sql, statements, dialect, parallel);
     reading
 }

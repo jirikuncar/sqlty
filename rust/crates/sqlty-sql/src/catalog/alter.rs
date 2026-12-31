@@ -1,24 +1,27 @@
 use std::sync::Arc;
 
+use rustc_hash::FxHashSet;
 use sqlparser::ast::{
     AlterColumnOperation, AlterTable, AlterTableOperation, AlterType, AlterTypeAddValuePosition,
-    AlterTypeOperation, ColumnDef, ColumnOption, ColumnOptionDef, DataType, Ident,
+    AlterTypeOperation, ColumnDef, ColumnOption, ColumnOptionDef, DataType, Expr, Ident,
     MySQLColumnPosition, ObjectName, RenameTableNameKind, TableConstraint,
 };
 
 use crate::analyzer::SqlDialect;
 
 use super::columns::{
-    apply_check, discriminating, mark_primary_key, nonnull_groups, raw_column, unique_columns,
-    unique_key,
+    add_proofs, add_values, apply_check, discriminating, mark_primary_key, nonnull_groups,
+    raw_column, unique_columns, unique_key, RawColumn,
 };
-use super::losses::Losses;
+use super::losses::{lost_values, proves_less};
 use super::names::{fold, parts};
 use super::policies;
 use super::state::{
-    name_check, AlterFail, Loader, NotNullConstraint, RawTable, Rel, Taint, TypeDef, LARGE_ENUM,
+    columns_read, name_check, AlterFail, Loader, NamedCheck, NotNullConstraint, RawTable, Rel,
+    Taint, TypeDef, LARGE_ENUM,
 };
 use crate::ddl::NotNull;
+use crate::values;
 
 impl Loader {
     pub(super) fn alter_table(&mut self, alter: &AlterTable, path: &[String]) -> bool {
@@ -84,8 +87,8 @@ impl Loader {
             }
         }
         if matches!(failed, Some(AlterFail::Missing)) {
-            if root.unknown && alter.operations.iter().any(proves_less) {
-                self.apply_losses(&Losses::of(&key));
+            if root.unknown && alter.operations.iter().any(may_prove_less) {
+                self.lose(&key);
             }
             return false;
         }
@@ -120,26 +123,28 @@ impl Loader {
         }
         let renames =
             |op: &AlterTableOperation| matches!(op, AlterTableOperation::RenameColumn { .. });
-        if alter.operations.iter().any(renames) {
-            self.outdate_view_queries(&key);
-        }
+        let renames = alter.operations.iter().any(renames);
         let unnamed = alter
             .operations
             .iter()
             .any(|op| matches!(op, AlterTableOperation::DropConstraint { .. }));
-        let drops = unnamed || alter.operations.iter().any(proves_less);
-        let mut losses = Losses::none();
+        let drops = unnamed || alter.operations.iter().any(may_prove_less);
+        let mut values = Some(FxHashSet::default());
         for (name, mut table) in changed {
             table.unknown |= unsupported;
+            if renames {
+                self.outdate_readers(&name);
+            }
             if let (true, Some(Rel::Table(old))) = (drops, self.relations.get(&name)) {
-                losses.note(&name, old, &table, unnamed);
+                let old = Arc::clone(old);
+                self.note_losses(&name, (&old, &table), unnamed, &mut values);
             }
             if matches!(self.relations.get(&name), Some(Rel::Table(old)) if **old == table) {
                 continue;
             }
             self.set_relation(name, Some(Rel::Table(Arc::new(table))));
         }
-        self.apply_losses(&losses);
+        self.forget_view_values(values.as_ref());
         if let Some(new_name) = rename {
             let (schema, _) = key.split_once('.').unwrap_or(("public", ""));
             let new_key = match parts(&new_name, self.dialect).as_slice() {
@@ -208,16 +213,33 @@ impl Loader {
         true
     }
 
+    fn note_losses(
+        &mut self,
+        key: &str,
+        (old, new): (&RawTable, &RawTable),
+        unnamed: bool,
+        values: &mut Option<FxHashSet<u32>>,
+    ) {
+        if proves_less(old, new) {
+            self.lose(key);
+        }
+        match values {
+            Some(values) if !old.unknown => values.extend(lost_values(old, new, unnamed)),
+            _ if unnamed => *values = None,
+            _ => {}
+        }
+    }
+
     pub(super) fn unenforce(&mut self, name: &[String], constraint: &str, path: &[String]) -> bool {
         let Some(key) = self.table_key(name, path) else {
             return false;
         };
         let dialect = self.dialect;
         let bare = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
-        let mut losses = Losses::none();
+        let mut values = Some(FxHashSet::default());
         for key in std::iter::once(key.clone()).chain(self.descendants(&key)) {
+            let old = self.relations.get(&key).and_then(Rel::table).cloned();
             self.change_table(key.clone(), |table| {
-                let old = table.clone();
                 drop_check(table, constraint, dialect);
                 for fk in &mut table.foreign_keys {
                     fk.immediate &= match &fk.name {
@@ -225,10 +247,13 @@ impl Loader {
                         None => *constraint != format!("{bare}_{}_fkey", fk.key.columns.join("_")),
                     };
                 }
-                losses.note(&key, &old, table, true);
             });
+            let new = self.relations.get(&key).and_then(Rel::table).cloned();
+            for (old, new) in old.iter().zip(&new) {
+                self.note_losses(&key, (old, new), true, &mut values);
+            }
         }
-        self.apply_losses(&losses);
+        self.forget_view_values(values.as_ref());
         true
     }
 
@@ -570,9 +595,6 @@ pub(super) fn alter_op(
                         table.indexes.retain(|raw| {
                             !raw.index.holds(&name) && !raw.predicate.contains(&name)
                         });
-                        table
-                            .checks
-                            .retain(|check| !policies::reads(check, &name, dialect));
                         drop_checks_reading(table, &name, dialect);
                         policies::drop_column(&mut table.policies, &name, dialect);
                     }
@@ -674,10 +696,7 @@ pub(super) fn alter_op(
             not_valid: false,
         } => {
             apply_check(&mut table.columns, &check.expr, dialect);
-            table
-                .nonnull_groups
-                .extend(nonnull_groups(&check.expr, dialect));
-            table.checks.extend(discriminating(&check.expr));
+            add_proofs(table, &check.expr, dialect);
             let bare = key.split_once('.').map_or(key, |(_, name)| name);
             name_check(table, bare, check.name.as_ref(), &check.expr, dialect);
         }
@@ -728,7 +747,7 @@ pub(super) fn alter_op(
     Ok(())
 }
 
-fn proves_less(op: &AlterTableOperation) -> bool {
+fn may_prove_less(op: &AlterTableOperation) -> bool {
     matches!(
         op,
         AlterTableOperation::DropColumn { .. }
@@ -747,56 +766,74 @@ fn forget_names(table: &mut RawTable) {
 }
 
 fn drop_check(table: &mut RawTable, name: &str, dialect: SqlDialect) {
-    if let Some(named) = table.named_checks.as_deref_mut() {
-        if named.unsure {
-            named.checks.clear();
-        } else if !named.remove(name) {
-            return;
+    match table.named_checks.as_deref_mut() {
+        Some(named) => {
+            let dropped = named.remove(name);
+            forget_checks(table, &dropped, dialect);
         }
+        None => forget_every_check(table),
     }
-    read_checks_again(table, dialect);
 }
 
 fn drop_checks_reading(table: &mut RawTable, column: &str, dialect: SqlDialect) {
-    let lost = match table.named_checks.as_deref_mut() {
-        Some(named) => named.drop_reading(column, dialect),
-        None => matches!(dialect, SqlDialect::Postgres(_)),
-    };
-    if lost {
-        read_checks_again(table, dialect);
+    match table.named_checks.as_deref_mut() {
+        Some(named) => {
+            let dropped = named.drop_where(|check| check.reads.contains(column));
+            forget_checks(table, &dropped, dialect);
+        }
+        None if matches!(dialect, SqlDialect::Postgres(_)) => forget_every_check(table),
+        None => {}
     }
 }
 
-fn read_checks_again(table: &mut RawTable, dialect: SqlDialect) {
+fn forget_every_check(table: &mut RawTable) {
     for column in &mut table.columns {
         column.values = None;
     }
     table.nonnull_groups.clear();
     table.checks.clear();
-    for (_, expr) in table.named_checks.iter().flat_map(|named| &named.checks) {
-        apply_check(&mut table.columns, expr, dialect);
-        table.nonnull_groups.extend(nonnull_groups(expr, dialect));
-        table.checks.extend(discriminating(expr));
+}
+
+fn forget_checks(table: &mut RawTable, dropped: &[NamedCheck], dialect: SqlDialect) {
+    for check in dropped {
+        forget_proofs(table, &check.expr, dialect);
+    }
+    let kept = table.named_checks.iter().flat_map(|named| &named.checks);
+    let kept: Vec<&NamedCheck> = kept.collect();
+    let read = |column: &&mut RawColumn| dropped.iter().any(|c| c.reads.contains(&column.name));
+    for column in table.columns.iter_mut().filter(read) {
+        column.values = None;
+        let name = &column.name;
+        for check in kept.iter().filter(|check| check.reads.contains(name)) {
+            let found = values::check_values(&check.expr, &|ident| fold(ident, dialect) == *name);
+            add_values(&mut column.values, found);
+        }
     }
 }
 
+fn forget_proofs(table: &mut RawTable, check: &Expr, dialect: SqlDialect) {
+    for group in nonnull_groups(check, dialect) {
+        let at = table.nonnull_groups.iter().position(|own| *own == group);
+        at.map(|at| table.nonnull_groups.remove(at));
+    }
+    let discriminating = discriminating(check);
+    let at = (table.checks.iter()).position(|own| Some(own) == discriminating.as_ref());
+    at.map(|at| table.checks.remove(at));
+}
+
 fn rename_in_checks(table: &mut RawTable, old: &str, new: &str, dialect: SqlDialect) {
-    let Some(named) = table.named_checks.as_deref_mut() else {
-        table
-            .checks
-            .retain(|check| !policies::reads(check, old, dialect));
+    let Some(mut named) = table.named_checks.take() else {
+        let reads = |check: &Expr| columns_read(check, dialect).contains(old);
+        table.checks.retain(|check| !reads(check));
         return;
     };
-    let mut renamed = false;
-    for (_, check) in &mut named.checks {
-        if policies::reads(check, old, dialect) {
-            policies::rename_read(check, old, new, dialect);
-            renamed = true;
-        }
+    for check in named.checks.iter_mut().filter(|c| c.reads.contains(old)) {
+        forget_proofs(table, &check.expr, dialect);
+        policies::rename_read(&mut check.expr, old, new, dialect);
+        check.reads = columns_read(&check.expr, dialect);
+        add_proofs(table, &check.expr, dialect);
     }
-    if renamed {
-        read_checks_again(table, dialect);
-    }
+    table.named_checks = Some(named);
 }
 
 fn rename_in_keys(table: &mut RawTable, old: &str, new: &str) {

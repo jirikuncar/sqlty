@@ -13,7 +13,7 @@ use crate::values::{self, Reliance, Value};
 
 use super::names::fold;
 use super::names::parts;
-use super::state::RawUnique;
+use super::state::{RawTable, RawUnique};
 
 #[derive(Clone, PartialEq)]
 pub(super) struct RawColumn {
@@ -298,6 +298,11 @@ fn discriminates(check: &Expr) -> bool {
         }
     }
     values && nulls
+}
+
+pub(super) fn add_proofs(table: &mut RawTable, check: &Expr, dialect: SqlDialect) {
+    table.nonnull_groups.extend(nonnull_groups(check, dialect));
+    table.checks.extend(discriminating(check));
 }
 
 pub(super) fn discriminating(check: &Expr) -> Option<Expr> {
