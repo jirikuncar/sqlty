@@ -658,6 +658,31 @@ v1 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.c
 v2 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region = s.code AND w.code = s.region")
 ```
 
+### An outer alias a subquery reuses
+
+The message names it as the query does.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE p (x INT, y INT, z INT, PRIMARY KEY (x, y));
+CREATE TABLE g (id INT PRIMARY KEY, a INT, b INT, FOREIGN KEY (a, b) REFERENCES p (x, y));
+CREATE TABLE w (k INT);
+```
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+```python
+from sqlty import SQL
+
+# error: [foreign-key-mismatch] "g (a, b) references one p row, compared with q.x and p.y"
+a = SQL[tuple[int]]("--sql\nSELECT 1 FROM p WHERE EXISTS (SELECT 1 FROM g JOIN p q(qx, qy, qz) ON g.a = q.qx CROSS JOIN w p WHERE g.b = y)")
+```
+
 ### MySQL: only InnoDB keys
 
 MySQL parses and ignores the foreign keys of other engines.

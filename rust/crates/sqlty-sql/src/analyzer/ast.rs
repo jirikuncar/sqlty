@@ -89,7 +89,7 @@ pub(super) fn equalities(expr: &Expr) -> Vec<(&Expr, &Expr)> {
     }
 }
 
-fn row_items(expr: &Expr) -> Option<Vec<&Expr>> {
+pub(super) fn row_items(expr: &Expr) -> Option<Vec<&Expr>> {
     match strip(expr) {
         Expr::Tuple(items) => Some(items.iter().collect()),
         Expr::Function(func) if function_name(func) == "ROW" => {

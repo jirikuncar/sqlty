@@ -66,8 +66,9 @@ fn ddl((name, columns): &Table) -> String {
             format!("{c} {kind}{}", if *not_null { " NOT NULL" } else { "" })
         })
         .collect();
+    let id = if name == "t1" { "BIGINT" } else { "INTEGER" };
     format!(
-        "CREATE TABLE {name} (id INTEGER PRIMARY KEY, {});",
+        "CREATE TABLE {name} (id {id} PRIMARY KEY, {});",
         columns.join(", ")
     )
 }
@@ -141,6 +142,49 @@ fn expression(
     }
 }
 
+fn merges(from: &str) -> bool {
+    from.contains("USING") || from.contains("NATURAL")
+}
+
+type Read = (&'static str, String);
+
+fn read_column(d: &mut Draw<'_>, columns: &[Selected], from: &str) -> Read {
+    let (alias, name, _) = d.pick(columns);
+    let mut tables = vec!["a"];
+    tables.extend(from.contains(" t1 b").then_some("b"));
+    tables.extend(from.contains(" t0 c").then_some("c"));
+    match d.pick(&["column", "own key", "merged key"]) {
+        "own key" => {
+            let table = d.pick(&tables);
+            (table, format!("{table}.id"))
+        }
+        "merged key" if merges(from) => ("", "id".into()),
+        _ => (alias, format!("{alias}.{name}")),
+    }
+}
+
+fn beside_a_reused_alias((alias, column): &Read, condition: &str) -> String {
+    let reused = if *alias == "a" { "b" } else { "a" };
+    format!("(SELECT {column} FROM (SELECT 1 AS w) {reused}{condition})")
+}
+
+fn grouping(d: &mut Draw<'_>, keys: &[Read; 2]) -> String {
+    let [(_, one), (_, other)] = keys;
+    let same = one.ends_with("id") && other.ends_with("id");
+    let sets = match d.pick(&["rollup", "cube", "sets", "plain", "alone"]) {
+        "alone" if same => format!("ROLLUP ({one})"),
+        "rollup" => format!("ROLLUP ({one}, {other})"),
+        "cube" => format!("CUBE ({one}, {other})"),
+        "sets" => format!("GROUPING SETS (({one}), ({other}))"),
+        _ => format!("{one}, ROLLUP ({other})"),
+    };
+    let having = match d.bool() {
+        true => format!(" HAVING count(*) > 0 AND {} IS NOT NULL", d.pick(keys).1),
+        false => String::new(),
+    };
+    format!(" GROUP BY {sets}{having}")
+}
+
 fn cases(d: &mut Draw<'_>) -> Case {
     let tables: Vec<Table> = ["c", "d"][..d.int(1, 2)]
         .iter()
@@ -165,6 +209,9 @@ fn cases(d: &mut Draw<'_>) -> Case {
             },
         };
     }
+    if merges(&from) && d.bool() {
+        from += &format!(" {} t0 c USING (id)", d.pick(&["JOIN", "LEFT JOIN"]));
+    }
     let mut columns: Vec<Selected> = tables
         .iter()
         .zip(["a", "b"])
@@ -184,8 +231,18 @@ fn cases(d: &mut Draw<'_>) -> Case {
     let mut items = d.list(1, 4, |d| {
         expression(d, &columns, aggregate, &mut parameters)
     });
-    if !aggregate && (from.contains("USING") || from.contains("NATURAL")) {
-        items.push("id".into());
+    let merges = merges(&from);
+    let keys = [
+        read_column(d, &columns, &from),
+        read_column(d, &columns, &from),
+    ];
+    let grouped = aggregate && d.bool();
+    if grouped {
+        items.extend(keys.iter().map(|(_, key)| key.clone()));
+        items.extend(keys.iter().map(|key| beside_a_reused_alias(key, "")));
+    } else if !aggregate {
+        items.extend(merges.then(|| "id".into()));
+        items.push(beside_a_reused_alias(&keys[0], ""));
     }
     let select: Vec<String> = items
         .iter()
@@ -193,9 +250,17 @@ fn cases(d: &mut Draw<'_>) -> Case {
         .map(|(i, item)| format!("{item} AS x{i}"))
         .collect();
     let mut query = format!("SELECT {} FROM {from}", select.join(", "));
-    if d.bool() {
-        let (alias, name, _) = d.pick(&columns);
-        query += &format!(" WHERE {alias}.{name} IS NOT NULL");
+    let key = d.pick(&keys);
+    query += &match d.pick(&["", "proven", "read"]) {
+        "proven" => format!(" WHERE {} IS NOT NULL", key.1),
+        "read" => {
+            let proven = format!(" WHERE w = 1 AND {} IS NOT NULL", key.1);
+            format!(" WHERE EXISTS {}", beside_a_reused_alias(&key, &proven))
+        }
+        _ => String::new(),
+    };
+    if grouped {
+        query += &grouping(d, &keys);
     }
     if d.bool() && !aggregate {
         query = format!("{query} UNION ALL {query}");

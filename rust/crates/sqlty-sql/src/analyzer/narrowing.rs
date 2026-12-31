@@ -6,10 +6,11 @@ use sqlparser::ast::{
     Select, SelectItem, SetExpr, TableFactor, TableWithJoins, UnaryOperator,
 };
 
+use super::ast::{row_items, strip};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::facts::{merge, restrict, restricted, ColumnValues, Facts, Learned};
-use super::functions::{function_name, positional_args};
+use super::facts::{merge, restrict, restricted, shown, ColumnValues, Facts, Learned};
+use super::functions::{function_name, is_aggregate_call, positional_args};
 use super::hashing::ExprKey;
 use super::inference::FunctionNullability;
 use super::json::is_null_literal;
@@ -96,6 +97,15 @@ pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
 }
 
 pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
+    (inner_joins(from).into_iter())
+        .filter_map(|constraint| match constraint {
+            JoinConstraint::On(on) => Some(on),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(super) fn inner_joins(from: &[TableWithJoins]) -> Vec<&JoinConstraint> {
     fn extends_left(join: &Join) -> bool {
         matches!(
             join.join_operator,
@@ -111,7 +121,7 @@ pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
                 | JoinOperator::OuterApply
         )
     }
-    fn group<'s>(factor: &'s TableFactor, into: &mut Vec<&'s Expr>) {
+    fn group<'s>(factor: &'s TableFactor, into: &mut Vec<&'s JoinConstraint>) {
         if let TableFactor::NestedJoin {
             table_with_joins,
             alias: None,
@@ -120,7 +130,7 @@ pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
             chain(table_with_joins, into);
         }
     }
-    fn chain<'s>(table: &'s TableWithJoins, into: &mut Vec<&'s Expr>) {
+    fn chain<'s>(table: &'s TableWithJoins, into: &mut Vec<&'s JoinConstraint>) {
         let mut later = vec![false; table.joins.len() + 1];
         for (k, join) in table.joins.iter().enumerate() {
             if extends_left(join) {
@@ -135,10 +145,10 @@ pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
                 continue;
             }
             group(&join.relation, into);
-            if let JoinOperator::Join(JoinConstraint::On(on))
-            | JoinOperator::Inner(JoinConstraint::On(on)) = &join.join_operator
+            if let JoinOperator::Join(constraint) | JoinOperator::Inner(constraint) =
+                &join.join_operator
             {
-                into.push(on);
+                into.push(constraint);
             }
         }
     }
@@ -381,7 +391,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 if truth != *negated {
-                    self.proven(inner, scope)
+                    (self.proven(inner, scope)).union(self.proven_row(inner, scope))
                 } else {
                     Learned::default()
                 }
@@ -399,6 +409,9 @@ impl<'a> Analyzer<'a> {
                 right,
             } if truth => {
                 let mut learned = self.proven(cond, scope);
+                if *op == Eq {
+                    learned = learned.union(self.proven_rows([left, right], scope));
+                }
                 for (column, constant) in [(left, right), (right, left)] {
                     let constants = std::slice::from_ref(&**constant);
                     let compared = self.compared_values(column, constants, scope);
@@ -414,6 +427,9 @@ impl<'a> Analyzer<'a> {
                 ..
             } if truth => {
                 let mut learned = self.proven(cond, scope);
+                if !negated && list.iter().all(|item| row_items(item).is_some()) {
+                    learned = learned.union(self.proven_row(inner, scope));
+                }
                 let compared = self.compared_values(inner, list, scope);
                 let kept = compared.and_then(|compared| compared.kept(!negated));
                 restrict(&mut learned.values, kept);
@@ -469,7 +485,7 @@ impl<'a> Analyzer<'a> {
                 UNLISTED,
                 crate::values::excludes(known, &compared.constants),
             );
-            let named = || [format!("{}.{}", compared.reference, compared.name)];
+            let named = || [format!("{}.{}", shown(&compared.reference), compared.name)];
             let given = |_, text: &mut String| {
                 text.push_str(&crate::values::spell(&compared.constants, "or"));
             };
@@ -495,6 +511,9 @@ impl<'a> Analyzer<'a> {
             .map(crate::values::constant)
             .collect::<Option<Vec<_>>>()?;
         let resolved = self.resolve_reference(column, scope)?;
+        if (resolved.merged.as_ref()).is_some_and(|(_, merged)| merged.typed.is_some()) {
+            return None;
+        }
         let typed = resolved.found.typed(self.dialect);
         if typed
             .sql()
@@ -567,6 +586,9 @@ impl<'a> Analyzer<'a> {
                 .collect(),
             present: learned.present.into_iter().filter(|r| outer(r)).collect(),
             exprs: FxHashSet::default(),
+            any: (learned.any.into_iter())
+                .filter(|any| any.iter().all(|(r, _)| outer(r)))
+                .collect(),
             values: learned
                 .values
                 .into_iter()
@@ -606,6 +628,13 @@ impl<'a> Analyzer<'a> {
             Expr::UnaryOp { expr: inner, .. } => return self.proven(inner, scope),
             Expr::Value(_) => return learned,
             Expr::Identifier(_) | Expr::CompoundIdentifier(_) => {
+                if let Some(any) = self.merged_key(expr, scope) {
+                    if let [(reference, _)] = any.as_slice() {
+                        learned.present.insert(reference.clone());
+                    }
+                    learned.any.insert(any);
+                    return learned;
+                }
                 if let Some((reference, _, column)) = self.locate_column(expr, scope) {
                     learned.present.insert(reference.clone());
                     learned.columns.insert((reference, column));
@@ -664,7 +693,11 @@ impl<'a> Analyzer<'a> {
             Expr::Function(func) => {
                 learned.exprs.insert(ExprKey::of(expr));
                 let args = positional_args(&func.args);
-                if func.over.is_none() && self.is_strict_call(&function_name(func), &args, scope) {
+                let of_rows = self.per_group && is_aggregate_call(expr);
+                if func.over.is_none()
+                    && !of_rows
+                    && self.is_strict_call(&function_name(func), &args, scope)
+                {
                     for arg in args {
                         learned = learned.union(self.proven(arg, scope));
                     }
@@ -675,6 +708,24 @@ impl<'a> Analyzer<'a> {
         }
         learned.exprs.insert(ExprKey::of(expr));
         learned
+    }
+
+    fn proven_rows(&self, sides: [&Expr; 2], scope: &Scope) -> Learned {
+        match sides.into_iter().all(is_row) {
+            true => (self.proven_row(sides[0], scope)).union(self.proven_row(sides[1], scope)),
+            false => Learned::default(),
+        }
+    }
+
+    fn proven_row(&self, expr: &Expr, scope: &Scope) -> Learned {
+        let by_field = matches!(
+            self.dialect,
+            SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
+        );
+        let items = row_items(expr).filter(|_| by_field).unwrap_or_default();
+        (items.into_iter()).fold(Learned::default(), |learned, item| {
+            learned.union(self.proven(item, scope))
+        })
     }
 
     fn proven_chain(&self, expr: &Expr, scope: &Scope) -> Learned {
@@ -693,6 +744,10 @@ impl<'a> Analyzer<'a> {
         }
         learned.union(self.proven(first, scope))
     }
+}
+
+fn is_row(expr: &Expr) -> bool {
+    matches!(strip(expr), Expr::Subquery(_)) || row_items(expr).is_some()
 }
 
 fn compared(term: &Expr) -> Option<(&'static [Known], &Expr, &[Expr])> {

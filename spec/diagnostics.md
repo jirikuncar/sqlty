@@ -167,7 +167,6 @@ subquery without a row, `doc ->> %s`, `nickname || %s`) MUST be, also next to a 
 compares the type of an argument written directly (`r[hosts.python.sql.argument-none]`); nothing
 checks one that reaches the column any other way. The type of a returned column does not change.
 Verified by: tests/mdtest/check/null_writes.md
-Status: divergent (D12)
 
 r[diagnostics.rules.untyped-complete]
 With the first six Name rules enabled and a schema configured, a result column MUST NOT
