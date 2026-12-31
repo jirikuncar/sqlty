@@ -135,9 +135,15 @@ impl Analyzer<'_> {
         let facts = known.and(learned.unwrap_or_default());
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
-            let nulls = || analyzer.nullability(value, scope, &facts);
+            let nulls = || analyzer.known_nulls(value, scope, &facts);
             self.check_null_write(table, column.as_deref(), value, nulls);
         }
+    }
+
+    fn known_nulls(&self, value: &Expr, scope: &Scope, facts: &Facts) -> Nulls {
+        let mut reader = self.clone();
+        reader.facts = facts.clone();
+        reader.nullability(value, scope, facts)
     }
 
     pub(super) fn check_merge_nulls(&self, merge: &Merge, name: &ObjectName) {
@@ -179,7 +185,7 @@ impl Analyzer<'_> {
                 facts = facts.with(matched.clone());
             }
             let check = |column: Option<&str>, value: &Expr| {
-                let nulls = || reader.nullability(value, &read, &facts);
+                let nulls = || reader.known_nulls(value, &read, &facts);
                 self.check_null_write(name, column, value, nulls);
             };
             match &clause.action {

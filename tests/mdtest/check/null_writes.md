@@ -305,6 +305,9 @@ optional = "--sql\nUPDATE person p SET first_name = i.tag FROM pet s LEFT JOIN u
 # error: [nullable-write] "`person.first_name` is NOT NULL, but `i.name` can be NULL"
 unmatched = "--sql\nUPDATE person p SET first_name = i.name FROM pet s LEFT JOIN pet i ON i.owner_id = s.id WHERE p.id = s.id"
 either = "--sql\nUPDATE person p SET first_name = coalesce(s.name, i.name) FROM pet s FULL JOIN pet i USING (id) WHERE p.id = 1"
+read = "--sql\nUPDATE person p SET first_name = (SELECT tag) FROM pet s JOIN pet i USING (tag) WHERE p.id = s.id"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `(SELECT i.name)` can be NULL"
+unread = "--sql\nUPDATE person p SET first_name = (SELECT i.name) FROM pet s LEFT JOIN pet i ON i.owner_id = s.id WHERE p.id = s.id"
 ```
 
 So does the joined source of a MERGE, except in `NOT MATCHED BY SOURCE` (PostgreSQL 17), which has no row of it.
@@ -312,6 +315,9 @@ So does the joined source of a MERGE, except in `NOT MATCHED BY SOURCE` (Postgre
 ```python
 inner = "--sql\nMERGE INTO person p USING (pet s JOIN unnest(%s::text[]) AS i(tag) ON s.tag = i.tag) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = s.tag WHEN NOT MATCHED THEN INSERT (id, first_name) VALUES (s.id, i.tag)"
 using = "--sql\nMERGE INTO person p USING (pet s JOIN unnest(%s::text[]) AS i(tag) USING (tag)) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = tag"
+inside = "--sql\nMERGE INTO person p USING (pet s JOIN pet i USING (tag)) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = (SELECT tag)"
+# error: [nullable-write] "`person.first_name` is NOT NULL, but `(SELECT i.name)` can be NULL"
+outside = "--sql\nMERGE INTO person p USING (pet s LEFT JOIN pet i ON i.owner_id = s.id) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = (SELECT i.name)"
 # error: [nullable-write] "`person.first_name` is NOT NULL, but `i.tag` can be NULL"
 outer = "--sql\nMERGE INTO person p USING (pet s LEFT JOIN unnest(%s::text[]) AS i(tag) ON s.name = i.tag) ON p.id = s.id WHEN MATCHED THEN UPDATE SET first_name = i.tag"
 # error: [nullable-write] "`person.first_name` is NOT NULL, but `s.name` can be NULL"
