@@ -144,6 +144,12 @@ CREATE TABLE t (
 CREATE TABLE renamed (n INTEGER, s TEXT NOT NULL, k TEXT NOT NULL CHECK (k IN ('x', 'y')),
     CHECK (s IN ('a', 'b') AND n > 0));
 CREATE TABLE twin (LIKE renamed INCLUDING ALL);
+CREATE TABLE copy (LIKE renamed, CHECK ((k = 'x' AND n = 1) OR (k = 'y' AND n IS NULL)));
+CREATE TABLE added (n INTEGER);
+ALTER TABLE added ADD COLUMN s TEXT NOT NULL CHECK (s IN ('a', 'b') AND n > 0);
+ALTER TABLE added ADD COLUMN k TEXT NOT NULL CHECK (k IN ('x', 'y'));
+ALTER TABLE added DROP COLUMN n;
+ALTER TABLE copy RENAME COLUMN k TO kind;
 CREATE VIEW v AS SELECT s, k FROM t;
 ALTER TABLE t DROP COLUMN n;
 ALTER TABLE renamed RENAME COLUMN n TO m;
@@ -166,6 +172,13 @@ SELECT s, k FROM v
 SELECT s, kind FROM renamed
 -- columns: s: str (TEXT)
 -- columns: kind: typing.Literal['x', 'y'] (TEXT)
+
+SELECT s, k FROM added
+-- columns: s: str (TEXT)
+-- columns: k: typing.Literal['x', 'y'] (TEXT)
+
+SELECT n FROM copy WHERE kind = 'x'
+-- columns: n: int | None (INT)
 
 SELECT s, k FROM twin
 -- columns: s: str (TEXT)

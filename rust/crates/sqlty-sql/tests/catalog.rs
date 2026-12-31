@@ -1258,6 +1258,11 @@ fn a_view_whose_query_no_longer_matches_has_unknown_nullability() {
         ),
         (
             "ALTER TABLE t ADD COLUMN c TEXT STORAGE external;\n\
+             ALTER TABLE t DROP COLUMN IF EXISTS a;",
+            Nullability::NonNull,
+        ),
+        (
+            "ALTER TABLE t ADD COLUMN c TEXT STORAGE external;\n\
              ALTER TABLE t ALTER COLUMN a DROP NOT NULL;",
             Nullability::NonNull,
         ),

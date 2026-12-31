@@ -9,8 +9,8 @@ use sqlparser::ast::{
 use crate::analyzer::SqlDialect;
 
 use super::columns::{
-    apply_check, check_narrows, discriminating, mark_primary_key, nonnull_groups, raw_column,
-    unique_columns, unique_key,
+    apply_check, discriminating, mark_primary_key, nonnull_groups, raw_column, unique_columns,
+    unique_key,
 };
 use super::losses::Losses;
 use super::names::{fold, parts};
@@ -277,14 +277,9 @@ impl Loader {
                 unique_key(name, &unique.columns, self.dialect).is_some()
             }
             AlterTableOperation::AddConstraint {
-                constraint: TableConstraint::Check(check),
+                constraint: TableConstraint::Check(_),
                 not_valid: false,
-            } => {
-                table.named_checks.is_some()
-                    || check_narrows(&table.columns, &check.expr, self.dialect)
-                    || !nonnull_groups(&check.expr, self.dialect).is_empty()
-                    || discriminating(&check.expr).is_some()
-            }
+            } => true,
             AlterTableOperation::AddConstraint {
                 constraint: TableConstraint::ForeignKey(constraint),
                 not_valid,

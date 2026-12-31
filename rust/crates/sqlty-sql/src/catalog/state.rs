@@ -141,6 +141,13 @@ pub(super) enum Rel {
 }
 
 impl Rel {
+    pub(super) fn view_mut(&mut self) -> Option<&mut Vec<Column>> {
+        match self {
+            Rel::Table(_) => None,
+            Rel::View(columns) => Some(columns),
+        }
+    }
+
     pub(super) fn width(&self) -> usize {
         match self {
             Rel::Table(table) => table.columns.len(),
@@ -502,8 +509,7 @@ impl Loader {
             return;
         }
         self.cache = None;
-        for rel in self.relations.values_mut() {
-            let Rel::View(columns) = rel else { continue };
+        for columns in self.relations.values_mut().filter_map(Rel::view_mut) {
             for column in columns {
                 let relies = |set: &ValueSet| set.relies.is_on(lost);
                 if let Some(set) = column.values.take_if(|set| relies(set)) {

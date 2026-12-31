@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -113,38 +113,34 @@ impl Loader {
 
     pub(super) fn apply_losses(&mut self, losses: &Losses) {
         self.forget_view_values(losses.values.as_ref());
-        let mut waiting: BTreeSet<(u32, String)> = BTreeSet::new();
+        let mut waiting: BTreeMap<(u32, String), ViewQuery> = BTreeMap::new();
         for relation in &losses.relations {
             waiting.extend(self.readers_of(relation));
         }
-        while let Some((_, key)) = waiting.pop_first() {
-            if self.retype_view(&key) {
+        while let Some(((_, key), query)) = waiting.pop_first() {
+            if self.retype_view(&key, query) {
                 waiting.extend(self.readers_of(&key));
             }
         }
     }
 
-    fn readers_of(&self, source: &str) -> Vec<(u32, String)> {
+    fn readers_of(&self, source: &str) -> Vec<((u32, String), ViewQuery)> {
         let readers = self.view_readers.get(source).into_iter().flatten();
         readers
-            .filter_map(|key| Some((self.view_queries.get(key)?.order, key.clone())))
+            .filter_map(|key| Some((key, self.view_queries.get(key)?)))
+            .map(|(key, query)| ((query.order, key.clone()), query.clone()))
             .collect()
     }
 
-    fn retype_view(&mut self, key: &str) -> bool {
-        let Some(query) = self.view_queries.get(key).cloned() else {
-            return false;
-        };
+    fn retype_view(&mut self, key: &str, query: ViewQuery) -> bool {
         self.written += query.size;
         let typed = match query.view {
             Some(view) if !self.exhausted() => self.typed_in(&view, &query.path),
             _ => Vec::new(),
         };
-        let Some(Rel::View(columns)) = self.relations.get_mut(key) else {
-            return false;
-        };
+        let columns = self.relations.get_mut(key).and_then(Rel::view_mut);
         let mut changed = false;
-        for column in columns.iter_mut().filter(|column| proven(column)) {
+        for column in columns.into_iter().flatten().filter(|c| proven(c)) {
             let now = typed.iter().find(|now| now.name == column.name);
             let nulls = now.map_or(Nulls::UNKNOWN, Column::nulls);
             changed |= nulls.row != Nullability::NonNull;

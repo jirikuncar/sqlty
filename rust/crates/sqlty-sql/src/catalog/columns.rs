@@ -235,16 +235,6 @@ pub(super) fn apply_check(columns: &mut [RawColumn], expr: &Expr, dialect: SqlDi
     }
 }
 
-pub(super) fn check_narrows(columns: &[RawColumn], expr: &Expr, dialect: SqlDialect) -> bool {
-    checked(columns, expr, dialect)
-        .into_iter()
-        .any(|(at, found)| {
-            let mut values = columns[at].values.clone();
-            add_values(&mut values, Some(found));
-            values != columns[at].values
-        })
-}
-
 fn checked(columns: &[RawColumn], expr: &Expr, dialect: SqlDialect) -> Vec<(usize, Vec<Value>)> {
     if matches!(dialect, SqlDialect::MySql(_)) {
         return Vec::new();

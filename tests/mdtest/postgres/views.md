@@ -130,6 +130,15 @@ ALTER TABLE t DROP CONSTRAINT one;
 ALTER TABLE p DROP CONSTRAINT p_o;
 ALTER TABLE moved ADD COLUMN c INTEGER;
 ALTER TABLE moved ALTER COLUMN a DROP NOT NULL;
+CREATE SCHEMA app;
+SET search_path = app;
+CREATE TABLE t (a INTEGER NOT NULL);
+CREATE VIEW inside AS SELECT a FROM t;
+CREATE VIEW dropped AS SELECT a FROM t;
+SET search_path = public;
+DROP VIEW app.dropped;
+ALTER TABLE app.t ALTER COLUMN a DROP NOT NULL;
+ALTER TABLE app.t RENAME COLUMN a TO b;
 ```
 
 ```sql
@@ -147,4 +156,7 @@ SELECT name FROM joined
 
 SELECT * FROM star
 -- inferred: tuple[int | None, int]
+
+SELECT a FROM app.inside
+-- inferred: tuple[int | None]
 ```
