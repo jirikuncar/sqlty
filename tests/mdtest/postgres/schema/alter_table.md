@@ -123,3 +123,79 @@ constraint is named `<table>_<column>_not_null`:
 SELECT * FROM people
 -- inferred: tuple[int, str | None, str, str | None]
 ```
+
+## `DROP COLUMN` drops the checks that name the column
+
+<!-- mdtest:xfail r[sql.schema.drop-column] is planned -->
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    n INTEGER,
+    s TEXT NOT NULL,
+    k TEXT NOT NULL CHECK (k IN ('x', 'y')),
+    inline TEXT NOT NULL CHECK (inline IN ('i', 'j') AND n > 0),
+    a INTEGER,
+    b INTEGER,
+    c INTEGER,
+    CONSTRAINT both CHECK (s IN ('a', 'b') AND t.n > 0),
+    CHECK (a IS NOT NULL OR b IS NOT NULL),
+    CHECK (b IS NOT NULL OR c IS NOT NULL OR n > 0)
+);
+CREATE TABLE renamed (n INTEGER, s TEXT NOT NULL, k TEXT NOT NULL CHECK (k IN ('x', 'y')),
+    CHECK (s IN ('a', 'b') AND n > 0));
+CREATE TABLE twin (LIKE renamed INCLUDING ALL);
+CREATE VIEW v AS SELECT s, k FROM t;
+ALTER TABLE t DROP COLUMN n;
+ALTER TABLE renamed RENAME COLUMN n TO m;
+ALTER TABLE renamed RENAME COLUMN k TO kind;
+ALTER TABLE renamed DROP COLUMN m;
+ALTER TABLE twin DROP COLUMN n;
+```
+
+```sql
+SELECT s, k, inline, COALESCE(a, b) AS either FROM t
+-- columns: s: str (TEXT)
+-- columns: k: typing.Literal['x', 'y'] (TEXT)
+-- columns: inline: str (TEXT)
+-- columns: either: int (INT)
+
+SELECT s, k FROM v
+-- columns: s: str (TEXT)
+-- columns: k: typing.Literal['x', 'y'] (TEXT)
+
+SELECT s, kind FROM renamed
+-- columns: s: str (TEXT)
+-- columns: kind: typing.Literal['x', 'y'] (TEXT)
+
+SELECT s, k FROM twin
+-- columns: s: str (TEXT)
+-- columns: k: str (TEXT)
+```
+
+## An action SQLTy cannot read does not hide the others
+
+<!-- mdtest:xfail r[sql.schema.alter-actions] is planned -->
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    id INTEGER NOT NULL,
+    price NUMERIC(10, 2) NOT NULL,
+    s TEXT NOT NULL CONSTRAINT s_values CHECK (s IN ('a', 'b'))
+);
+ALTER TABLE ONLY t
+    DROP CONSTRAINT s_values,
+    ALTER COLUMN id SET STATISTICS 5,
+    ALTER COLUMN price TYPE NUMERIC(12, 2),
+    ALTER COLUMN id DROP NOT NULL;
+```
+
+```sql
+SELECT id, price, s FROM t
+-- columns: id: int | None (INT)
+-- columns: price: decimal.Decimal (DECIMAL(12,2))
+-- columns: s: str (TEXT)
+```

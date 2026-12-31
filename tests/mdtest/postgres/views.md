@@ -104,3 +104,49 @@ SELECT * FROM xml_texts
 SELECT * FROM wrapped
 -- inferred: tuple[int, typing.Any]
 ```
+
+## A view column follows its table when a guarantee goes
+
+<!-- mdtest:xfail r[sql.nullability.view-loss] is planned -->
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (
+    a INTEGER NOT NULL,
+    b INTEGER NOT NULL,
+    c INTEGER,
+    d INTEGER,
+    CONSTRAINT one CHECK (c IS NOT NULL OR d IS NOT NULL)
+);
+CREATE TABLE o (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE p (o_id INTEGER NOT NULL CONSTRAINT p_o REFERENCES o);
+CREATE TABLE moved (a INTEGER NOT NULL, b INTEGER NOT NULL);
+CREATE VIEW v AS SELECT a, b, COALESCE(c, d) AS either, 1 AS one FROM t;
+CREATE VIEW nested (x, total) AS SELECT a, count(*) FROM v GROUP BY a;
+CREATE VIEW filtered AS SELECT a FROM t WHERE a > 0;
+CREATE VIEW joined AS SELECT o.name FROM p LEFT JOIN o ON o.id = p.o_id;
+CREATE VIEW star AS SELECT * FROM moved;
+ALTER TABLE t ALTER COLUMN a DROP NOT NULL;
+ALTER TABLE t DROP CONSTRAINT one;
+ALTER TABLE p DROP CONSTRAINT p_o;
+ALTER TABLE moved ADD COLUMN c INTEGER;
+ALTER TABLE moved ALTER COLUMN a DROP NOT NULL;
+```
+
+```sql
+SELECT a, b, either, one FROM v
+-- inferred: tuple[int | None, int, int | None, int]
+
+SELECT x, total FROM nested
+-- inferred: tuple[int | None, int]
+
+SELECT a FROM filtered
+-- inferred: tuple[int]
+
+SELECT name FROM joined
+-- inferred: tuple[str | None]
+
+SELECT * FROM star
+-- inferred: tuple[int | None, int]
+```

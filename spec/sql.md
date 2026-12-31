@@ -193,6 +193,19 @@ change the catalog as the database would. A statement that cannot be applied MUS
 the rest of the schema loaded.
 Verified by: tests/mdtest/postgres/schema/alter_table.md, tests/mdtest/postgres/schema/functions.md, tests/mdtest/postgres/schema/inheritance.md, tests/mdtest/postgres/schema/search_path.md, tests/mdtest/postgres/schema/unsupported_syntax.md
 
+r[sql.schema.alter-actions]
+Each action of an `ALTER TABLE` MUST take effect on its own: one SQLTy cannot read does not hide
+the others.
+Verified by: tests/mdtest/postgres/schema/alter_table.md
+Status: planned (tests/mdtest/postgres/schema/alter_table.md)
+
+r[sql.schema.drop-column]
+In PostgreSQL, `DROP COLUMN` MUST remove every `CHECK` that names the column, with the values and
+the non-null columns it proved, and keep the others, also after a rename. Where SQLTy does not
+know a table's constraints (`LIKE`, `INHERITS`), all of them count as naming it.
+Verified by: tests/mdtest/postgres/schema/alter_table.md
+Status: planned (tests/mdtest/postgres/schema/alter_table.md)
+
 r[sql.schema.builtin]
 The PostgreSQL built-in catalog (`pg_catalog`, `information_schema`) MUST be available
 without being configured, with the shared dependencies and role memberships
@@ -361,6 +374,15 @@ A column whose nullability neither the schema nor the query decides (an unknown 
 cast of a column without a schema) MUST be of unknown nullability: it is typed `T`, and no
 rule reports it as nullable or as not.
 Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/check.md
+
+r[sql.nullability.view-loss]
+When an `ALTER TABLE` takes a `NOT NULL`, `CHECK` or foreign key from a table, a column of a view
+over it, direct or through other views, that was not nullable only thanks to it MUST become
+nullable. A view whose query no longer matches the schema (a renamed column or table) gets
+unknown nullability (`r[sql.nullability.unknown]`) for its non-null columns. The cost is one
+typing of each view that reads the table.
+Verified by: tests/mdtest/postgres/views.md
+Status: planned (tests/mdtest/postgres/views.md)
 
 r[sql.nullability.unenforced]
 A PostgreSQL `CHECK` or foreign key that is `NOT ENFORCED`, declared so or turned off with
